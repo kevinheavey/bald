@@ -66,22 +66,24 @@ fn main() {
     let mut times = Vec::new();
     let mut types = 0;
     let mut phases: Vec<(String, Vec<std::time::Duration>)> = Vec::new();
-    for _ in 0..iterations {
-        let start = Instant::now();
-        let mut last = start;
-        let mut phase = 0;
-        let merged = merge_sources_with_servers_timed(black_box(&sources), None, &[], &mut |name| {
-            if phases.len() == phase {
-                phases.push((name.to_owned(), Vec::new()));
-            }
-            phases[phase].1.push(last.elapsed());
-            last = Instant::now();
-            phase += 1;
-        })
-        .unwrap();
-        times.push(start.elapsed());
-        types = merged.types.len();
-    }
+    bald_test_support_par::par(|par| {
+        for _ in 0..iterations {
+            let start = Instant::now();
+            let mut last = start;
+            let mut phase = 0;
+            let merged = merge_sources_with_servers_timed(par, black_box(&sources), None, &[], &mut |name| {
+                if phases.len() == phase {
+                    phases.push((name.to_owned(), Vec::new()));
+                }
+                phases[phase].1.push(last.elapsed());
+                last = Instant::now();
+                phase += 1;
+            })
+            .unwrap();
+            times.push(start.elapsed());
+            types = merged.types.len();
+        }
+    });
     // Phases are the parallel merger's; none means the scalar merger ran.
     for (name, times) in &mut phases {
         times.sort();

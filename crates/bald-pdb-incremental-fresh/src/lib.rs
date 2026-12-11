@@ -15,7 +15,7 @@ pub type Merged = (Map, [usize; 2]);
 /// as merging the graphs in turn into `tpi` and `ipi` gives them; `None`
 /// where that merge may differ: the tables reuse records, a graph uses a
 /// precompiled header's types or a compiler PDB, or there is one graph.
-pub fn merge(graphs: &[&[u8]], tpi: &mut Table, ipi: &mut Table) -> Result<Option<Vec<Merged>>> {
+pub fn merge(par: &bald_par::Par, graphs: &[&[u8]], tpi: &mut Table, ipi: &mut Table) -> Result<Option<Vec<Merged>>> {
     let reuses = |table: &Table| !table.heads.is_empty() || !table.cycles.is_empty();
     if graphs.len() < 2
         || reuses(tpi)
@@ -26,9 +26,7 @@ pub fn merge(graphs: &[&[u8]], tpi: &mut Table, ipi: &mut Table) -> Result<Optio
         return Ok(None);
     }
     let sources: Vec<_> = graphs.iter().map(|&types| bald_pdb_model::TypeSource { name: "", types }).collect();
-    let Some(merged) =
-        bald_par::temp_root(|par| bald_pdb_type_parallel::merge_with_servers(par, &sources, None, &[], &mut |_| {}))?
-    else {
+    let Some(merged) = bald_pdb_type_parallel::merge_with_servers(par, &sources, None, &[], &mut |_| {})? else {
         return Ok(None);
     };
     if !merged.unusable.is_empty() || merged.maps.len() != graphs.len() {
@@ -38,12 +36,9 @@ pub fn merge(graphs: &[&[u8]], tpi: &mut Table, ipi: &mut Table) -> Result<Optio
     let shift = |space: Space| -> Result<u32> {
         u32::try_from(base[usize::from(space == Space::Id)]).context("PDB type index overflow")
     };
-    bald_par::temp_root(|par| -> Result<()> {
-        for (records, table) in [(&merged.types, &mut *tpi), (&merged.ids, &mut *ipi)] {
-            append(par, records, table, &shift)?;
-        }
-        Ok(())
-    })?;
+    for (records, table) in [(&merged.types, &mut *tpi), (&merged.ids, &mut *ipi)] {
+        append(par, records, table, &shift)?;
+    }
     // A graph's records follow the earlier graphs': its last is the
     // greatest new index any map so far names.
     let mut end = base;
