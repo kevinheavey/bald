@@ -14,7 +14,11 @@ const DIRECT: usize = 1 << 18;
 
 /// Sort `items` ascending. `position` must be monotonic in the order:
 /// `a < b` implies `position(a) <= position(b)`.
-pub fn sort_by_position<T: Ord + Copy + Send + Sync>(items: &mut Vec<T>, position: impl Fn(&T) -> u64 + Sync) {
+pub fn sort_by_position<T: Ord + Copy + Send + Sync>(
+    par: &Par,
+    items: &mut Vec<T>,
+    position: impl Fn(&T) -> u64 + Sync,
+) {
     let n = items.len();
     if n >= 4096 && rayon::current_num_threads() == 1 {
         if items.is_sorted() {
@@ -25,15 +29,13 @@ pub fn sort_by_position<T: Ord + Copy + Send + Sync>(items: &mut Vec<T>, positio
             return;
         }
     }
-    bald_par::temp_root(|par| {
-        if n < DIRECT || rayon::current_num_threads() == 1 {
-            par.sort_unstable(items);
-            return;
-        }
-        let sorted =
-            distribute(par, items, &position, |range| range.sort_unstable(), |par, range| par.sort_unstable(range));
-        *items = sorted;
-    });
+    if n < DIRECT || rayon::current_num_threads() == 1 {
+        par.sort_unstable(items);
+        return;
+    }
+    let sorted =
+        distribute(par, items, &position, |range| range.sort_unstable(), |par, range| par.sort_unstable(range));
+    *items = sorted;
 }
 
 /// Layout groups preserve local order but interleave widely separated addresses.
@@ -94,24 +96,22 @@ fn serial_ranges<T: Ord + Copy>(items: &[T], position: &impl Fn(&T) -> u64) -> O
 }
 
 /// Sort `items` ascending by `key`, whose values order them completely.
-pub fn sort_slice_by_key<T: Copy + Send + Sync>(items: &mut [T], key: impl Fn(&T) -> u64 + Sync) {
-    bald_par::temp_root(|par| {
-        if items.len() < DIRECT || rayon::current_num_threads() == 1 {
-            par.sort_unstable_by_key(items, &key);
-            return;
-        }
-        let sorted = distribute(
-            par,
-            items,
-            &key,
-            |range| range.sort_unstable_by_key(&key),
-            |par, range| par.sort_unstable_by_key(range, &key),
-        );
-        let chunk = items.len().div_ceil(rayon::current_num_threads() * 4);
-        par.chunks_mut(items, chunk)
-            .zip(par.chunks(&sorted, chunk))
-            .for_each(|(items, sorted)| items.copy_from_slice(sorted));
-    });
+pub fn sort_slice_by_key<T: Copy + Send + Sync>(par: &Par, items: &mut [T], key: impl Fn(&T) -> u64 + Sync) {
+    if items.len() < DIRECT || rayon::current_num_threads() == 1 {
+        par.sort_unstable_by_key(items, &key);
+        return;
+    }
+    let sorted = distribute(
+        par,
+        items,
+        &key,
+        |range| range.sort_unstable_by_key(&key),
+        |par, range| par.sort_unstable_by_key(range, &key),
+    );
+    let chunk = items.len().div_ceil(rayon::current_num_threads() * 4);
+    par.chunks_mut(items, chunk)
+        .zip(par.chunks(&sorted, chunk))
+        .for_each(|(items, sorted)| items.copy_from_slice(sorted));
 }
 
 /// `items` distributed into position ranges, each then sorted by `sort`,
@@ -210,7 +210,7 @@ mod tests {
                     (0..count).map(|i| (base + (i % 5) * count + i / 15, (count - i) % 17, i as u32)).collect();
                 let mut expected = items.clone();
                 expected.sort_unstable();
-                install(&pool, |_| sort_by_position(&mut items, |item| item.0));
+                install(&pool, |par| sort_by_position(par, &mut items, |item| item.0));
                 assert_eq!(items, expected);
             }
         }
@@ -218,7 +218,7 @@ mod tests {
             let mut items: Vec<_> = (0..20_000u64).map(|i| (i % range, 20_000 - i)).collect();
             let mut expected = items.clone();
             expected.sort_unstable();
-            install(&pool, |_| sort_by_position(&mut items, |item| item.0));
+            install(&pool, |par| sort_by_position(par, &mut items, |item| item.0));
             assert_eq!(items, expected);
         }
     }
@@ -232,13 +232,10 @@ mod tests {
         let mut expected = items.clone();
         expected.sort_unstable();
         let reads = AtomicUsize::new(0);
-        install(&pool, |_| {
-            sort_by_position(
-                &mut items,
-                |item| {
-                    if reads.fetch_add(1, Ordering::Relaxed) < 2 * count { item.0 } else { 0 }
-                },
-            )
+        install(&pool, |par| {
+            sort_by_position(par, &mut items, |item| {
+                if reads.fetch_add(1, Ordering::Relaxed) < 2 * count { item.0 } else { 0 }
+            })
         });
         assert_eq!(items, expected);
         assert!(reads.load(Ordering::Relaxed) >= 3 * count);
@@ -264,10 +261,10 @@ mod tests {
                 .collect();
             let mut expected = items.clone();
             expected.sort_unstable();
-            sort_by_position(&mut items, |&(at, _)| at);
+            bald_test_support_par::par(|par| sort_by_position(par, &mut items, |&(at, _)| at));
             assert_eq!(items, expected);
             let mut keyed: Vec<(u64, u64)> = expected.iter().rev().map(|&(_, b)| (b, b)).collect();
-            sort_slice_by_key(&mut keyed, |&(key, _)| key);
+            bald_test_support_par::par(|par| sort_slice_by_key(par, &mut keyed, |&(key, _)| key));
             assert!(keyed.windows(2).all(|pair| pair[0].0 <= pair[1].0));
         }
     }

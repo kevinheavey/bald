@@ -793,11 +793,11 @@ fn write_tail_in(
         let class = bald_elf_byteorder::Class::of(layout.arch.is_32bit());
         if !strip {
             let symtab = usize::try_from(symtab_size).map_err(|e| int_context(e, "symbol-table size exceeds usize"))?;
-            bald_elf_byteorder::swap_records(&mut tail[..symtab], class.sym);
+            bald_elf_byteorder::swap_records(par, &mut tail[..symtab], class.sym);
         }
         if !no_shdrs {
             let at = usize::try_from(shoff - symtab_off).map_err(|e| int_context(e, "section headers exceed usize"))?;
-            bald_elf_byteorder::swap_records(&mut tail[at..], class.shdr);
+            bald_elf_byteorder::swap_records(par, &mut tail[at..], class.shdr);
         }
     }
     if !hash_id {

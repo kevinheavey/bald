@@ -9,24 +9,22 @@ pub const READ_CHUNK: usize = 16 << 20;
 /// a few hundred MiB from the file cache far slower than the link's workers
 /// together. A large buffer comes zeroed from the OS for free.
 #[cfg(windows)]
-pub fn read_in_chunks(root: Option<&Path>, path: &Path, len: usize) -> std::io::Result<Vec<u8>> {
+pub fn read_in_chunks(par: &bald_par::Par, root: Option<&Path>, path: &Path, len: usize) -> std::io::Result<Vec<u8>> {
     use rayon::prelude::*;
     use std::os::windows::fs::FileExt;
     let resolved = bald_chroot::resolve(root, path);
     let mut bytes = vec![0u8; len];
-    bald_par::temp_root(|par| {
-        par.chunks_mut(&mut bytes, READ_CHUNK).enumerate().try_for_each(|(index, chunk)| -> std::io::Result<()> {
-            let file = File::open(&resolved)?;
-            let start = (index * READ_CHUNK) as u64;
-            let mut done = 0;
-            while done < chunk.len() {
-                match file.seek_read(&mut chunk[done..], start + done as u64)? {
-                    0 => return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof)),
-                    n => done += n,
-                }
+    par.chunks_mut(&mut bytes, READ_CHUNK).enumerate().try_for_each(|(index, chunk)| -> std::io::Result<()> {
+        let file = File::open(&resolved)?;
+        let start = (index * READ_CHUNK) as u64;
+        let mut done = 0;
+        while done < chunk.len() {
+            match file.seek_read(&mut chunk[done..], start + done as u64)? {
+                0 => return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof)),
+                n => done += n,
             }
-            Ok(())
-        })
+        }
+        Ok(())
     })?;
     // A file that grew while it was read is not the input it was.
     if File::open(&resolved)?.metadata()?.len() != len as u64 {

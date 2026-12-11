@@ -13,7 +13,9 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn a_linked_file_is_equivalent_to_itself() {
         let path = std::env::current_exe().unwrap();
-        let (left, right) = (crate::model::model_file(&path).unwrap(), crate::model::model_file(&path).unwrap());
+        let (left, right) = bald_test_support_par::par(|par| {
+            (crate::model::model_file(par, &path).unwrap(), crate::model::model_file(par, &path).unwrap())
+        });
         assert!(crate::compare::compare(&left, &right).is_empty());
         assert!(!left.sections.is_empty() && !left.symtab.is_empty());
     }

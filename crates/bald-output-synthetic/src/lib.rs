@@ -247,7 +247,7 @@ pub fn write(
         if matches!(iplt.arch, Arch::Riscv64 | Arch::Riscv64Be) && !reach {
             anyhow::bail!("the .iplt at {stubs:#x} cannot reach .igot at {slots:#x}");
         }
-        write_iplt(out, iplt)?;
+        bald_par::temp_root(|par| write_iplt(par, out, iplt))?;
     }
     write_veneers(out, veneers)?;
     write_notes(out, notes, linker_contents);
@@ -265,7 +265,7 @@ fn write_debug_blobs(out: &mut [u8], outsecs: &[OutputSection], debug_blobs: &[D
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]
-fn write_iplt(out: &mut [u8], layout: IpltLayout<'_>) -> Result<(), Elf32RangeError> {
+fn write_iplt(par: &bald_par::Par, out: &mut [u8], layout: IpltLayout<'_>) -> Result<(), Elf32RangeError> {
     // IFUNC machinery: .iplt stubs (jmp through .igot) and .igot initial
     // contents. The IRELATIVE records go in .rela.iplt for a static link
     // (crt processes them) or .rela.dyn for a dynamic/PIE link (ld.so does);
@@ -453,13 +453,13 @@ fn write_iplt(out: &mut [u8], layout: IpltLayout<'_>) -> Result<(), Elf32RangeEr
                 let off = (rela.offset + i as u64 * layout.arch.reloc_entry_size()).get() as usize;
                 let len = bald_elf_abi::put_reloc32(&mut out[off..], &r, layout.arch.uses_rela())?;
                 if big {
-                    swap_records(&mut out[off..off + len], reloc_fields(layout.arch));
+                    swap_records(par, &mut out[off..off + len], reloc_fields(layout.arch));
                 }
             } else {
                 let off = (rela.offset + i as u64 * 24).get() as usize;
                 out[off..off + 24].copy_from_slice(bytemuck::bytes_of(&r));
                 if big {
-                    swap_records(&mut out[off..off + 24], reloc_fields(layout.arch));
+                    swap_records(par, &mut out[off..off + 24], reloc_fields(layout.arch));
                 }
             }
         }
@@ -778,7 +778,7 @@ pub fn write_auxiliary_remapped(
             let table = &mut out[start..start + bytes.len()];
             table.copy_from_slice(bytes);
             if arch.big_endian() {
-                swap_records(table, reloc_fields(arch));
+                bald_par::temp_root(|par| swap_records(par, table, reloc_fields(arch)));
             }
         }
     }

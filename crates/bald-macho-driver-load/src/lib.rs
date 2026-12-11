@@ -490,14 +490,24 @@ fn load_resolved_inputs<'link>(
     } else {
         Vec::new()
     };
-    let mut loaded = par_collect_ok(par.iter(paths).enumerate().map(|(index, (path, whole, weak, _))| {
-        let archive = if repeats.get(index) == Some(&true) {
-            ArchiveLoad::Repeated
-        } else {
-            ArchiveLoad::First { whole: *whole }
-        };
-        load_resolved_input(input_context, path, (archive, *weak), target, (objc_load, arch_errors_fatal), diagnostics)
-    }))?;
+    let mut loaded = par_collect_ok(
+        par,
+        par.iter(paths).enumerate().map(|(index, (path, whole, weak, _))| {
+            let archive = if repeats.get(index) == Some(&true) {
+                ArchiveLoad::Repeated
+            } else {
+                ArchiveLoad::First { whole: *whole }
+            };
+            load_resolved_input(
+                input_context,
+                path,
+                (archive, *weak),
+                target,
+                (objc_load, arch_errors_fatal),
+                diagnostics,
+            )
+        }),
+    )?;
     // --start-lib contributes lazy providers without loading the object body.
     for ((_, whole, _, lazy), input) in paths.iter().zip(&mut loaded) {
         if !lazy || *whole {

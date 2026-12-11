@@ -795,7 +795,7 @@ fn mmap_opened_hinted<'link>(
             && !bald_input_io::is_mapped_file(file)?
         {
             let bytes = if len >= 2 * READ_CHUNK {
-                read_in_chunks(context.chroot.as_deref(), path, len)
+                bald_par::temp_root(|par| read_in_chunks(par, context.chroot.as_deref(), path, len))
             } else {
                 let mut bytes = Vec::with_capacity(len);
                 let mut reader = file;

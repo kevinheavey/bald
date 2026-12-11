@@ -588,16 +588,19 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
     let whole_enabled = bald_performance_policy::merge::PRODUCTION.whole_dedup(merge_inputs.len(), total_bytes)
         && !files.iter().any(|file| file.section_features.has_gnu_mbind());
     if !whole_enabled {
-        let sections = par_collect_ok(par.iter(merge_inputs).map(|&section| {
-            scan_merge_section_obj::<SHARDS, OFFSETS>(
-                storage,
-                cache_session,
-                files[section.file().index()],
-                section.section(),
-                None,
-                hash2,
-            )
-        }))?;
+        let sections = par_collect_ok(
+            par,
+            par.iter(merge_inputs).map(|&section| {
+                scan_merge_section_obj::<SHARDS, OFFSETS>(
+                    storage,
+                    cache_session,
+                    files[section.file().index()],
+                    section.section(),
+                    None,
+                    hash2,
+                )
+            }),
+        )?;
         return Ok(ScannedSections {
             sections,
             representatives: (0..merge_inputs.len()).map(MergeInputId::from_usize_unchecked).collect(),
@@ -606,8 +609,9 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
     }
 
     let (representatives, scan_indices, unique) = {
-        let keys: Vec<WholeKey<'link>> =
-            par_collect_ok(par.iter(merge_inputs).map(|&section| -> Result<WholeKey<'link>> {
+        let keys: Vec<WholeKey<'link>> = par_collect_ok(
+            par,
+            par.iter(merge_inputs).map(|&section| -> Result<WholeKey<'link>> {
                 let obj = &files[section.file().index()];
                 let shdr = &obj.sections[section.section().index()];
                 let data = obj.section_bytes(section.section().index())?;
@@ -623,7 +627,8 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
                     align: obj.section_geometry(section.section().index()).1,
                     data,
                 })
-            }))?;
+            }),
+        )?;
         let mut whole: HashTable<WholeEntry> = HashTable::new();
         let mut representatives = Vec::with_capacity(keys.len());
         let mut scan_indices = Vec::with_capacity(keys.len());
@@ -670,17 +675,20 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
         }
         (representatives, scan_indices, unique)
     };
-    let unique_scans: Vec<ScanResult<'link, OFFSETS>> = par_collect_ok(par.iter(&unique).map(|&si| {
-        let section = merge_inputs[si.index()];
-        scan_merge_section_obj::<SHARDS, OFFSETS>(
-            storage,
-            cache_session,
-            files[section.file().index()],
-            section.section(),
-            None,
-            hash2,
-        )
-    }))?;
+    let unique_scans: Vec<ScanResult<'link, OFFSETS>> = par_collect_ok(
+        par,
+        par.iter(&unique).map(|&si| {
+            let section = merge_inputs[si.index()];
+            scan_merge_section_obj::<SHARDS, OFFSETS>(
+                storage,
+                cache_session,
+                files[section.file().index()],
+                section.section(),
+                None,
+                hash2,
+            )
+        }),
+    )?;
     let sections = representatives
         .iter()
         .zip(scan_indices)
@@ -730,8 +738,9 @@ fn scan_merge_sections_large_pipelined<'link>(
     // Most sections arrive scanned from the archive parse; the rest (loose
     // objects on the command line, typically) cluster in one stretch of the
     // input order. Short chunks keep that stretch from landing on one worker.
-    let sections =
-        par_collect_ok(par.iter(merge_inputs).with_max_len(16).map(|&section| -> Result<LargeScan<'link>> {
+    let sections = par_collect_ok(
+        par,
+        par.iter(merge_inputs).with_max_len(16).map(|&section| -> Result<LargeScan<'link>> {
             if let Some(&loaded_idx) = loaded_indices.get(section.file().index())
                 && let Some(scan) = pipeline.get(loaded_idx, section.section())
                 && (!hash2 || scan.2)
@@ -748,7 +757,8 @@ fn scan_merge_sections_large_pipelined<'link>(
                 pipeline.sketch(output_name(name)),
                 hash2,
             )
-        }))?;
+        }),
+    )?;
     Ok(ScannedSections {
         sections,
         representatives: (0..merge_inputs.len()).map(MergeInputId::from_usize_unchecked).collect(),

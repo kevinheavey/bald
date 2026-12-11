@@ -247,23 +247,26 @@ pub fn materialize_pre_indexed<'link>(
     let indexed: Vec<(usize, FileRef<'link>)> = if objs.iter().any(|(_, f)| matches!(f, LoadedFile::Lazy(_))) {
         // Phase B: `materialize_pre_indexed` takes the caller's `Par`.
         bald_par::temp_root(|par| {
-            par_collect_ok(par.into_iter(objs).map(|(i, f)| {
-                let obj = match f {
-                    LoadedFile::Eager(obj) => Ok(obj),
-                    // Served from the drain's pipeline when it got there first; the
-                    // fallback keeps this correct if the pipeline is off or a slot
-                    // was never filled.
-                    LoadedFile::Lazy(member) => match pre.and_then(|p| p.take(i)) {
-                        Some(r) => r,
-                        // The scan already produced parser-native metadata, even
-                        // when this small archive did not start a parse pipeline.
-                        None => parse_object_prehashed(storage, member.name, member.data, member.meta)
-                            .map(|o| with_archive_origin(o, (member.archive_name_len, member.rank))),
-                    },
-                    LoadedFile::Dso(_) => unreachable!(),
-                }?;
-                Ok((i, obj))
-            }))
+            par_collect_ok(
+                par,
+                par.into_iter(objs).map(|(i, f)| {
+                    let obj = match f {
+                        LoadedFile::Eager(obj) => Ok(obj),
+                        // Served from the drain's pipeline when it got there first; the
+                        // fallback keeps this correct if the pipeline is off or a slot
+                        // was never filled.
+                        LoadedFile::Lazy(member) => match pre.and_then(|p| p.take(i)) {
+                            Some(r) => r,
+                            // The scan already produced parser-native metadata, even
+                            // when this small archive did not start a parse pipeline.
+                            None => parse_object_prehashed(storage, member.name, member.data, member.meta)
+                                .map(|o| with_archive_origin(o, (member.archive_name_len, member.rank))),
+                        },
+                        LoadedFile::Dso(_) => unreachable!(),
+                    }?;
+                    Ok((i, obj))
+                }),
+            )
         })?
     } else {
         objs.into_iter()
@@ -306,24 +309,27 @@ pub fn materialize_selected_raw<'link>(
     }
     // Phase B: `materialize_selected_raw` takes the caller's `Par`.
     let indexed: Vec<(usize, FileRef<'link>)> = bald_par::temp_root(|par| {
-        par_collect_ok(par.into_iter(objs).map(|(i, unit)| {
-            let obj = match unit {
-                RawInput::Object(obj) => Ok(obj),
-                RawInput::Member(member) => match pre.and_then(|p| p.take(i)) {
-                    Some(result) => result,
-                    None => parse_object_prehashed(storage, member.name, member.data, member.meta)
-                        .map(|obj| with_archive_origin(obj, (member.archive_name_len, member.rank))),
-                },
-                // The driver only selects this path after proving no LTO unit
-                // remains, but keep the failure explicit if that invariant is
-                // ever weakened.
-                RawInput::Lto(_) => {
-                    return Err(bald_error::internal("internal error: LTO unit in raw materialization"));
-                }
-                RawInput::Dso(_) => unreachable!(),
-            }?;
-            Ok((i, obj))
-        }))
+        par_collect_ok(
+            par,
+            par.into_iter(objs).map(|(i, unit)| {
+                let obj = match unit {
+                    RawInput::Object(obj) => Ok(obj),
+                    RawInput::Member(member) => match pre.and_then(|p| p.take(i)) {
+                        Some(result) => result,
+                        None => parse_object_prehashed(storage, member.name, member.data, member.meta)
+                            .map(|obj| with_archive_origin(obj, (member.archive_name_len, member.rank))),
+                    },
+                    // The driver only selects this path after proving no LTO unit
+                    // remains, but keep the failure explicit if that invariant is
+                    // ever weakened.
+                    RawInput::Lto(_) => {
+                        return Err(bald_error::internal("internal error: LTO unit in raw materialization"));
+                    }
+                    RawInput::Dso(_) => unreachable!(),
+                }?;
+                Ok((i, obj))
+            }),
+        )
     })?;
     Ok(MaterializedInputs::new(indexed, dsos, dso_indices))
 }

@@ -483,7 +483,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
             sh_type => {
                 dst.copy_from_slice(raw);
                 if BE {
-                    swap_verbatim_table(dst, sh_type, h[2]);
+                    bald_par::temp_root(|par| swap_verbatim_table(par, dst, sh_type, h[2]));
                 }
             }
         }
@@ -602,17 +602,17 @@ fn verbatim<const BE: bool>(h: &[u32; 10]) -> bool {
 /// The tables a 32-bit file carries at the width they have in a 64-bit one,
 /// which widening copies as they are: in a big-endian file their words
 /// still need turning around.
-fn swap_verbatim_table(bytes: &mut [u8], sh_type: u32, flags: u32) {
+fn swap_verbatim_table(par: &bald_par::Par, bytes: &mut [u8], sh_type: u32, flags: u32) {
     match sh_type {
-        SHT_GROUP | SHT_SYMTAB_SHNDX | SHT_HASH => swap_words(bytes, 4),
-        SHT_GNU_VERSYM => swap_words(bytes, 2),
+        SHT_GROUP | SHT_SYMTAB_SHNDX | SHT_HASH => swap_words(par, bytes, 4),
+        SHT_GNU_VERSYM => swap_words(par, bytes, 2),
         SHT_GNU_VERDEF => swap_verdef::<true>(bytes),
         SHT_GNU_VERNEED => swap_verneed::<true>(bytes),
-        SHT_GNU_HASH => swap_gnu_hash::<true>(bytes, &ELF32),
-        SHT_LLVM_CALL_GRAPH_PROFILE => swap_words(bytes, 8),
+        SHT_GNU_HASH => swap_gnu_hash::<true>(par, bytes, &ELF32),
+        SHT_LLVM_CALL_GRAPH_PROFILE => swap_words(par, bytes, 8),
         _ if u64::from(flags) & SHF_COMPRESSED != 0 => {
             let chdr = record_size(ELF32.chdr).min(bytes.len());
-            swap_records(&mut bytes[..chdr], ELF32.chdr);
+            swap_records(par, &mut bytes[..chdr], ELF32.chdr);
         }
         _ => {}
     }

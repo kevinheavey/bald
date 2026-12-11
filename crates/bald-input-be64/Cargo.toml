@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-reloc-wire.workspace = true
 bald-input-splice.workspace = true
 anyhow.workspace = true

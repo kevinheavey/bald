@@ -464,7 +464,7 @@ pub fn precompute<'link>(
     // register their tables for the teardown rewrite.
     bald_par::temp_root(|par| {
         let per_file: Vec<FilePre<'link>> =
-            par_collect_ok(par.iter(files).map_par(|par, obj| file_pre(par, storage, cache_session, obj)))?;
+            par_collect_ok(par, par.iter(files).map_par(|par, obj| file_pre(par, storage, cache_session, obj)))?;
         assemble(par, files, per_file)
     })
 }
@@ -669,23 +669,26 @@ fn assemble<'link>(
     // Group each flat FDE stream in place (the outer vector carries the
     // file). Walking every file's records took Chrome release 14 ms on one
     // thread; groups never span files, so each file's are cut in parallel.
-    let groups = par_collect_ok(par.iter(&per_file).enumerate().map(|(fi, fp)| {
-        const FDE_GROUP: usize = 4096;
-        let words = fp.fdes;
-        validate_fde_capacity(words.len()).with_context(|| format!("{}: FDE count exceeds u32", files[fi].name))?;
-        let mut groups = Vec::new();
-        let mut records = FdeRecords::new(words);
-        let (mut start, mut count) = (0, 0);
-        while records.next().is_some() {
-            count += 1;
-            if count == FDE_GROUP || records.words.is_empty() {
-                let end = words.len() - records.words.len();
-                groups.push(FdeGroup::new(FileId::from_usize_unchecked(fi), start, end));
-                (start, count) = (end, 0);
+    let groups = par_collect_ok(
+        par,
+        par.iter(&per_file).enumerate().map(|(fi, fp)| {
+            const FDE_GROUP: usize = 4096;
+            let words = fp.fdes;
+            validate_fde_capacity(words.len()).with_context(|| format!("{}: FDE count exceeds u32", files[fi].name))?;
+            let mut groups = Vec::new();
+            let mut records = FdeRecords::new(words);
+            let (mut start, mut count) = (0, 0);
+            while records.next().is_some() {
+                count += 1;
+                if count == FDE_GROUP || records.words.is_empty() {
+                    let end = words.len() - records.words.len();
+                    groups.push(FdeGroup::new(FileId::from_usize_unchecked(fi), start, end));
+                    (start, count) = (end, 0);
+                }
             }
-        }
-        Ok(groups)
-    }))?;
+            Ok(groups)
+        }),
+    )?;
     pre.fde_groups = groups.into_iter().flatten().collect();
     for (fi, fp) in per_file.into_iter().enumerate() {
         pre.per_file.push(fp.edges);
@@ -742,7 +745,7 @@ pub fn precompute_pipelined<'link>(
         return precompute(storage, cache_session, files);
     }
     let computed: Vec<FilePre<'link>> = bald_par::temp_root(|par| {
-        par_collect_ok(par.iter(&missing).map_par(|par, &fi| file_pre(par, storage, cache_session, files[fi])))
+        par_collect_ok(par, par.iter(&missing).map_par(|par, &fi| file_pre(par, storage, cache_session, files[fi])))
     })?;
     let mut computed = missing.iter().copied().zip(computed);
     let per_file = (0..files.len()).map(|fi| match slot(fi) {

@@ -726,6 +726,7 @@ fn liveness(
         }
     };
     bald_elf_replace_settle::settle(
+        par,
         roots,
         &bald_elf_replace_settle::Kept {
             keep: &|k, roots| {

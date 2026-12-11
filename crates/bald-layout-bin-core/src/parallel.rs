@@ -46,32 +46,38 @@ pub(super) fn bin<'link>(
     let mut link_order_inputs = Vec::new();
     let mut link_warnings = Vec::new();
     let mut file_bins: Vec<&'link mut FileBin<'link>> = match pre {
-        Some(p) => par_collect_ok(par.iter(files).enumerate().map(|(fi, obj)| {
-            let pf = p.per_file[fi];
-            pack_file(
-                storage,
-                FileId::from_usize_unchecked(fi),
-                obj,
-                (script, opts.fragment),
-                pf,
-                discarded[fi].as_deref(),
-                deletions,
-                opts.incremental,
-            )
-        }))?,
-        None => par_collect_ok(par.iter(files).enumerate().map(|(fi, obj)| {
-            classify_file(
-                storage,
-                FileId::from_usize_unchecked(fi),
-                obj,
-                discarded[fi].as_deref(),
-                strip_debug,
-                deletions,
-                opts.incremental,
-                (script, opts.fragment),
-                opts.naming(),
-            )
-        }))?,
+        Some(p) => par_collect_ok(
+            par,
+            par.iter(files).enumerate().map(|(fi, obj)| {
+                let pf = p.per_file[fi];
+                pack_file(
+                    storage,
+                    FileId::from_usize_unchecked(fi),
+                    obj,
+                    (script, opts.fragment),
+                    pf,
+                    discarded[fi].as_deref(),
+                    deletions,
+                    opts.incremental,
+                )
+            }),
+        )?,
+        None => par_collect_ok(
+            par,
+            par.iter(files).enumerate().map(|(fi, obj)| {
+                classify_file(
+                    storage,
+                    FileId::from_usize_unchecked(fi),
+                    obj,
+                    discarded[fi].as_deref(),
+                    strip_debug,
+                    deletions,
+                    opts.incremental,
+                    (script, opts.fragment),
+                    opts.naming(),
+                )
+            }),
+        )?,
     };
     let stack_exec = execstack.unwrap_or_else(|| file_bins.iter().any(|fb| fb.stack_exec));
     let mut maximum_file_names = 0;

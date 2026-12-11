@@ -673,33 +673,35 @@ pub fn scan_pre(
         arm: opts.arm,
     };
     let noload = opts.prepare.script.filter(|script| bald_layout_script_flags::has_noload(script));
-    let scan = |par: &bald_par::Par| {
-        par_collect_ok(par.iter(files).enumerate().map(|(file_idx, obj)| {
-            let mut result = scan_file(&scan_context, FileId::from_usize_unchecked(file_idx), obj, {
-                let (addr, len) = placements[file_idx];
-                unsafe { std::slice::from_raw_parts(addr as *const Placement, len) }
-            })?;
-            if !result.absolute_sites.is_empty()
-                && (noload.is_some()
-                    || obj
-                        .sections
-                        .iter()
-                        .enumerate()
-                        .any(|(index, section)| section.sh_type == SHT_NOBITS && !obj.relas.get(index).is_empty()))
-            {
-                noload::filter_sites(
-                    &mut result,
-                    noload,
-                    files,
-                    resolution,
-                    (&gflags, &ifunc_exports),
-                    FileId::from_usize_unchecked(file_idx),
-                    opts,
-                )?;
-            }
-            Ok(result)
-        }))
-    };
+    let scan =
+        |par: &bald_par::Par| {
+            par_collect_ok(
+                par,
+                par.iter(files).enumerate().map(|(file_idx, obj)| {
+                    let mut result = scan_file(&scan_context, FileId::from_usize_unchecked(file_idx), obj, {
+                        let (addr, len) = placements[file_idx];
+                        unsafe { std::slice::from_raw_parts(addr as *const Placement, len) }
+                    })?;
+                    if !result.absolute_sites.is_empty()
+                        && (noload.is_some()
+                            || obj.sections.iter().enumerate().any(|(index, section)| {
+                                section.sh_type == SHT_NOBITS && !obj.relas.get(index).is_empty()
+                            }))
+                    {
+                        noload::filter_sites(
+                            &mut result,
+                            noload,
+                            files,
+                            resolution,
+                            (&gflags, &ifunc_exports),
+                            FileId::from_usize_unchecked(file_idx),
+                            opts,
+                        )?;
+                    }
+                    Ok(result)
+                }),
+            )
+        };
     let mut per_file_got: Vec<ScanResult> = bald_par::temp_root(scan)?;
     if !lld && opts.arch == Arch::X86 {
         bald_reloc_scan_i386::tls_models::merge(&scan_context, placements, &mut per_file_got)?;

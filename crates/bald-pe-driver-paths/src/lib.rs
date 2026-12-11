@@ -127,7 +127,7 @@ pub fn load_unique_inputs<'a>(
             })
         })
         .collect();
-    let loaded = bald_par::temp_root(|par| par_collect_ok(par.iter(&unique).map(|path| load(path))))?;
+    let loaded = bald_par::temp_root(|par| par_collect_ok(par, par.iter(&unique).map(|path| load(path))))?;
     // Reuse the existing path index rather than hash every input a second
     // time. Only repeated paths need duplicate tracking storage.
     let mut duplicates = Vec::new();

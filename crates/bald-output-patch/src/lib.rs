@@ -431,8 +431,10 @@ fn write_headers(
     if arch.big_endian() {
         let class = bald_elf_byteorder::Class::of(arch.is_32bit());
         ehdr_out[bald_elf_types::EI_DATA] = bald_elf_types::ELFDATA2MSB;
-        bald_elf_byteorder::swap_records(ehdr_out, class.ehdr);
-        bald_elf_byteorder::swap_records(phdr_out, class.phdr);
+        bald_par::temp_root(|par| {
+            bald_elf_byteorder::swap_records(par, ehdr_out, class.ehdr);
+            bald_elf_byteorder::swap_records(par, phdr_out, class.phdr);
+        });
     }
     Ok(())
 }

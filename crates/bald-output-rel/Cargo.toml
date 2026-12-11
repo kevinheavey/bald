@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-elf-sh4.workspace = true
 bald-layout-assign-finish.workspace = true
 bald-args-diagnostics.workspace = true

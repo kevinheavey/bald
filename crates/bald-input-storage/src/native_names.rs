@@ -104,19 +104,19 @@ impl LinkStorage {
             return [base, run.len(), 0, usize::MAX, 0];
         };
         debug_assert_eq!(names.iter().map(|name| name.len() + 1).sum::<usize>(), run.len());
+        let spans: Vec<(u32, u32)> = (par.iter(names).with_min_len(4096))
+            .filter(|name| !name.is_empty())
+            .map(|name| ((name.as_ptr() as usize - base) as u32, name.len() as u32))
+            .collect();
         self.with_arena(|arena| {
-            let spans: Vec<(u32, u32)> = (par.iter(names).with_min_len(4096))
-                .filter(|name| !name.is_empty())
-                .map(|name| ((name.as_ptr() as usize - base) as u32, name.len() as u32))
-                .collect();
             let spans: &[(u32, u32)] = arena.copy_slice(&spans);
             [base, len as usize, spans.as_ptr() as usize, spans.len(), 0]
         })
     }
     /// The copy of an archive's index and its non-empty names' spans in it,
     /// when they were recorded.
-    pub fn archive_symbol_spans<'a>(&'a self, path: &str) -> Option<ArchiveSpans<'a>> {
-        let [address, len, spans, count] = bald_par::temp_root(|par| self.archive_entry(par, path))?;
+    pub fn archive_symbol_spans<'a>(&'a self, par: &bald_par::Par, path: &str) -> Option<ArchiveSpans<'a>> {
+        let [address, len, spans, count] = self.archive_entry(par, path)?;
         if count == usize::MAX || len == 0 {
             return None;
         }
@@ -130,11 +130,11 @@ impl LinkStorage {
             ))
         }
     }
-    pub fn has_archive_symbols(&self, path: &str) -> bool {
-        bald_par::temp_root(|par| self.archive_entry(par, path)).is_some()
+    pub fn has_archive_symbols(&self, par: &bald_par::Par, path: &str) -> bool {
+        self.archive_entry(par, path).is_some()
     }
-    pub fn archive_symbols<'a>(&'a self, path: &str) -> Option<Vec<&'a [u8]>> {
-        let [address, len, spans, count] = bald_par::temp_root(|par| self.archive_entry(par, path))?;
+    pub fn archive_symbols<'a>(&'a self, par: &bald_par::Par, path: &str) -> Option<Vec<&'a [u8]>> {
+        let [address, len, spans, count] = self.archive_entry(par, path)?;
         if len == 0 {
             return Some(Vec::new());
         }

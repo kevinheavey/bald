@@ -21,7 +21,10 @@ fn main() -> Result<()> {
         anyhow::bail!("usage: bald-elf-equiv LEFT RIGHT [--limit N]");
     };
     let (l, r) = bald_par::Par::enter(|par| {
-        par.join(|_| bald_elf_equiv::model::model_file(left), |_| bald_elf_equiv::model::model_file(right))
+        par.join(
+            |par| bald_elf_equiv::model::model_file(par, left),
+            |par| bald_elf_equiv::model::model_file(par, right),
+        )
     });
     let (l, r) = (l?, r?);
     for note in l.notes.iter().chain(&r.notes) {

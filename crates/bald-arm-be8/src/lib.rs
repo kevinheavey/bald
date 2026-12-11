@@ -11,7 +11,7 @@
 //! objects and their relocations share. Code the linker writes itself (PLT,
 //! thunks, IFUNC stubs) is little-endian to begin with.
 
-use bald_par::Par;
+use bald_par::{Par, ParIteratorExt};
 use rayon::prelude::*;
 
 use bald_elf_types::{SHF_EXECINSTR, STB_LOCAL};
@@ -111,8 +111,8 @@ fn swap_code_in(
         rest = tail;
         at = end;
     }
-    par.into_iter(pieces).for_each(|(piece, width)| {
-        bald_elf_byteorder::swap_words(piece, width);
+    par.into_iter(pieces).for_each_par(|par, (piece, width)| {
+        bald_elf_byteorder::swap_words(par, piece, width);
     });
 }
 

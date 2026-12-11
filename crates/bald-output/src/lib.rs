@@ -289,13 +289,13 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
     // The unwind tables are disjoint from the dynamic sections, and on a
     // large link they would otherwise be written after the copy is done
     // (ClickHouse: 17 ms with nothing beside them).
-    let dyn_eh_side = || -> Result<bald_output_plt::RelAddends> {
+    let dyn_eh_side = |par: &bald_par::Par| -> Result<bald_output_plt::RelAddends> {
         let eh_side = || {
             // SAFETY: this arm writes only the .eh_frame and .eh_frame_hdr sections.
             let out = unsafe { content_view.as_mut_slice() };
             write_eh_frame(cache, mode.preserved_unwind, out, files, EhLayout::new(layout, resolution))
         };
-        let (addends, eh) = bald_join::join(serial, dyn_side, eh_side);
+        let (addends, eh) = bald_join::join(par, serial, |_| dyn_side(), |_| eh_side());
         let addends = addends?;
         eh?;
         Ok(addends)
@@ -375,78 +375,80 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
             tail,
         )
     };
-    let ((content_res, dyn_eh_res, content_partials), tail_partials) = bald_join::join(
-        serial,
-        || {
-            // What the image edits learn from the inputs overlaps the copy.
-            let ((mut content_res, dyn_eh_res), prepared) = if image_edits.any() {
-                bald_join::join(
-                    serial,
-                    || bald_join::join(serial, content_side, dyn_eh_side),
-                    || Some(image_edits.prepare(files, resolution, layout, reuse.is_some())),
-                )
-            } else {
-                (bald_join::join(serial, content_side, dyn_eh_side), None)
-            };
-            // SAFETY: the tail arm writes only at or past `symtab_off`.
-            let content = unsafe { content_view.as_mut_slice() };
-            // REL addends go in places the copy and GOT writers also fill:
-            // store them now, after both, so one write lands last.
-            let dyn_eh_res = dyn_eh_res.map(|addends| addends.apply(content, layout.target.arch));
-            if auth_edits && content_res.is_ok() && dyn_eh_res.is_ok() {
-                content_res = bald_pauth_relr::patch_and_write(content, files, resolution, layout);
-            }
-            if content_res.is_ok()
-                && dyn_eh_res.is_ok()
-                && layout.dynamic.info.as_ref().is_some_and(|info| info.layout.memtag_globals.is_some())
-            {
-                content_res = bald_reloc::memtag::patch(content, files, resolution, layout);
-            }
-            if let Some(prepared) = prepared.as_ref()
-                && content_res.is_ok()
-                && dyn_eh_res.is_ok()
-            {
-                content_res = image_edits.apply(
-                    content,
-                    files,
-                    resolution,
-                    layout,
-                    prepared,
-                    (cache, reuse.map(|reuse| reuse.session.as_ref())),
-                );
-                let redo = image_edits.redigest(layout).filter(|_| early_digest_discard);
-                for chunk in redo.map_or(0..0, |r| r.start / DIGEST_CHUNK..r.end.div_ceil(DIGEST_CHUNK)) {
-                    if let Some(partial) = early_partials.get(chunk) {
-                        partial.with(|partial| *partial = None);
+    let ((content_res, dyn_eh_res, content_partials), tail_partials) = bald_par::temp_root(|par| {
+        bald_join::join(
+            par,
+            serial,
+            |par| {
+                // What the image edits learn from the inputs overlaps the copy.
+                let ((mut content_res, dyn_eh_res), prepared) = if image_edits.any() {
+                    bald_join::join(
+                        par,
+                        serial,
+                        |par| bald_join::join(par, serial, |_| content_side(), dyn_eh_side),
+                        |_| Some(image_edits.prepare(files, resolution, layout, reuse.is_some())),
+                    )
+                } else {
+                    (bald_join::join(par, serial, |_| content_side(), dyn_eh_side), None)
+                };
+                // SAFETY: the tail arm writes only at or past `symtab_off`.
+                let content = unsafe { content_view.as_mut_slice() };
+                // REL addends go in places the copy and GOT writers also fill:
+                // store them now, after both, so one write lands last.
+                let dyn_eh_res = dyn_eh_res.map(|addends| addends.apply(content, layout.target.arch));
+                if auth_edits && content_res.is_ok() && dyn_eh_res.is_ok() {
+                    content_res = bald_pauth_relr::patch_and_write(content, files, resolution, layout);
+                }
+                if content_res.is_ok()
+                    && dyn_eh_res.is_ok()
+                    && layout.dynamic.info.as_ref().is_some_and(|info| info.layout.memtag_globals.is_some())
+                {
+                    content_res = bald_reloc::memtag::patch(content, files, resolution, layout);
+                }
+                if let Some(prepared) = prepared.as_ref()
+                    && content_res.is_ok()
+                    && dyn_eh_res.is_ok()
+                {
+                    content_res = image_edits.apply(
+                        content,
+                        files,
+                        resolution,
+                        layout,
+                        prepared,
+                        (cache, reuse.map(|reuse| reuse.session.as_ref())),
+                    );
+                    let redo = image_edits.redigest(layout).filter(|_| early_digest_discard);
+                    for chunk in redo.map_or(0..0, |r| r.start / DIGEST_CHUNK..r.end.div_ceil(DIGEST_CHUNK)) {
+                        if let Some(partial) = early_partials.get(chunk) {
+                            partial.with(|partial| *partial = None);
+                        }
                     }
                 }
-            }
-            if content_res.is_ok() && dyn_eh_res.is_ok() {
-                content_res = bald_output_synthetic::write_auxiliary_remapped(
-                    content,
-                    layout.target.arch,
-                    &layout.sections.outsecs,
-                    &layout.relocations.emit_relocs,
-                    &layout.script.script_writes,
-                    prepared.as_ref().map(|p| &p.arm_relocation_offsets),
-                    (!layout.script.script_writes.is_empty()
-                        && (!layout.relocations.veneers.is_empty() || !layout.relocations.erratum_patches.is_empty()))
-                    .then(|| bald_output_synthetic::VeneerLayout::of(layout)),
-                );
-            }
-            if content_res.is_ok() && dyn_eh_res.is_ok() {
-                image_edits.record_state((cache, reuse.map(|reuse| reuse.session.as_ref())));
-            }
-            if hash_id
-                && content_res.is_ok()
-                && let Err(error) = write_elf_headers(content, bald_output_header_layout::of(layout), shoff, shnum)
-            {
-                content_res = Err(error);
-            }
-            let partials = (hash_id && content_res.is_ok() && dyn_eh_res.is_ok()).then(|| {
-                if early_digest_discard {
-                    // Phase B: this arm of `bald_join::join` gets no `Par`.
-                    bald_par::temp_root(|par| {
+                if content_res.is_ok() && dyn_eh_res.is_ok() {
+                    content_res = bald_output_synthetic::write_auxiliary_remapped(
+                        content,
+                        layout.target.arch,
+                        &layout.sections.outsecs,
+                        &layout.relocations.emit_relocs,
+                        &layout.script.script_writes,
+                        prepared.as_ref().map(|p| &p.arm_relocation_offsets),
+                        (!layout.script.script_writes.is_empty()
+                            && (!layout.relocations.veneers.is_empty()
+                                || !layout.relocations.erratum_patches.is_empty()))
+                        .then(|| bald_output_synthetic::VeneerLayout::of(layout)),
+                    );
+                }
+                if content_res.is_ok() && dyn_eh_res.is_ok() {
+                    image_edits.record_state((cache, reuse.map(|reuse| reuse.session.as_ref())));
+                }
+                if hash_id
+                    && content_res.is_ok()
+                    && let Err(error) = write_elf_headers(content, bald_output_header_layout::of(layout), shoff, shnum)
+                {
+                    content_res = Err(error);
+                }
+                let partials = (hash_id && content_res.is_ok() && dyn_eh_res.is_ok()).then(|| {
+                    if early_digest_discard {
                         par.into_iter(0..boundary_chunk)
                             .map(|chunk| {
                                 early_partials[chunk].with(Option::take).unwrap_or_else(|| {
@@ -468,16 +470,16 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
                                 })
                             })
                             .collect()
-                    })
-                } else {
-                    // SAFETY: joined content writers; prefix owns complete shared-file pages.
-                    unsafe { digest_mapped_prefix(content, boundary_chunk, compare_reused, &zero_chunks) }
-                }
-            });
-            (content_res, dyn_eh_res, partials)
-        },
-        tail_side,
-    );
+                    } else {
+                        // SAFETY: joined content writers; prefix owns complete shared-file pages.
+                        unsafe { digest_mapped_prefix(content, boundary_chunk, compare_reused, &zero_chunks) }
+                    }
+                });
+                (content_res, dyn_eh_res, partials)
+            },
+            |_| tail_side(),
+        )
+    });
     population.stop()?;
     content_res?;
     dyn_eh_res?;
@@ -685,7 +687,9 @@ fn write_inner(
     let (metadata, open_plan) = if tiny_metadata {
         (metadata_job(), open_job())
     } else {
-        bald_join::join(rayon::current_num_threads() == 1, metadata_job, open_job)
+        bald_par::temp_root(|par| {
+            bald_join::join(par, rayon::current_num_threads() == 1, |_| metadata_job(), |_| open_job())
+        })
     };
     let SymbolMetadata { n_locals, local_bytes: local_meta, global_chunk: gchunk, global_bytes: global_meta } =
         metadata;

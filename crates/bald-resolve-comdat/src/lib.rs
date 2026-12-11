@@ -91,26 +91,29 @@ fn dedup_comdats_in<'link>(
 
     // Every shard's losers are already in file order, so a file finds its own
     // by binary search. Member indices are validated for losing groups only.
-    let filled = par_collect_ok(par.iter(files).enumerate().map(|(fi, obj)| -> Result<_> {
-        let file = FileId::from_usize_unchecked(fi);
-        let mut mask: Option<Vec<bool>> = None;
-        let mut dropped = Some(0u64);
-        for shard in &losers {
-            let start = shard.partition_point(|lost| lost.file < file);
-            for lost in shard[start..].iter().take_while(|lost| lost.file == file) {
-                dropped = dropped.filter(|_| lost.bytes != COMDAT_BYTES_UNKNOWN).map(|d| d + u64::from(lost.bytes));
-                let mask = mask.get_or_insert_with(|| vec![false; obj.sections.len()]);
-                for &member in lost.members {
-                    let m = member.index();
-                    if m >= obj.sections.len() {
-                        bail!("{}: group member section index out of range", obj.name);
+    let filled = par_collect_ok(
+        par,
+        par.iter(files).enumerate().map(|(fi, obj)| -> Result<_> {
+            let file = FileId::from_usize_unchecked(fi);
+            let mut mask: Option<Vec<bool>> = None;
+            let mut dropped = Some(0u64);
+            for shard in &losers {
+                let start = shard.partition_point(|lost| lost.file < file);
+                for lost in shard[start..].iter().take_while(|lost| lost.file == file) {
+                    dropped = dropped.filter(|_| lost.bytes != COMDAT_BYTES_UNKNOWN).map(|d| d + u64::from(lost.bytes));
+                    let mask = mask.get_or_insert_with(|| vec![false; obj.sections.len()]);
+                    for &member in lost.members {
+                        let m = member.index();
+                        if m >= obj.sections.len() {
+                            bail!("{}: group member section index out of range", obj.name);
+                        }
+                        mask[m] = true;
                     }
-                    mask[m] = true;
                 }
             }
-        }
-        Ok((mask, dropped))
-    }))?;
+            Ok((mask, dropped))
+        }),
+    )?;
     let (masks, mut dropped): (Vec<_>, Vec<_>) = filled.into_iter().unzip();
     // Legacy linkonce discards are rare; their files' bytes are recomputed.
     for (dropped, obj) in dropped.iter_mut().zip(files) {

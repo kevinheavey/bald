@@ -288,7 +288,7 @@ impl LazyTable {
 
     /// Clear every definition state, for extraction to start over.
     pub fn reset_states(&self) {
-        self.slots.reset_states();
+        bald_par::temp_root(|par| self.slots.reset_states(par));
     }
 
     /// GNU checks an armap default's explicit version before its plain alias.
@@ -488,7 +488,7 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
             }
         })
         .collect();
-    let mut slots: Slots<ProviderMetadata> = Slots::new(capacities.iter().sum());
+    let mut slots: Slots<ProviderMetadata> = Slots::new(par, capacities.iter().sum());
     let key_ranges = PARTITION.then(|| {
         let mut starts = Vec::with_capacity(shard_count + 1);
         starts.push(0);

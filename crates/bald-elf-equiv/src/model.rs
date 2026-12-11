@@ -479,12 +479,12 @@ fn contents(
     }
 }
 
-pub fn model_file(path: &std::path::Path) -> Result<Model> {
+pub fn model_file(par: &bald_par::Par, path: &std::path::Path) -> Result<Model> {
     let file = std::fs::File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
     // SAFETY: a read-only private mapping of a file this tool does not write.
     let map = unsafe { memmap2::Mmap::map(&file) }.with_context(|| format!("cannot map {}", path.display()))?;
     if map.len() < 64 {
         bail!("{}: too small for ELF", path.display());
     }
-    bald_par::temp_root(|par| model(par, &map)).with_context(|| path.display().to_string())
+    model(par, &map).with_context(|| path.display().to_string())
 }

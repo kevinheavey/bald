@@ -709,13 +709,27 @@ fn prepare_base<'link>(
             dynamic_options,
         );
     }
-    let (core, scan_prepare) = bald_join::join(
-        serial,
-        || match pre {
-            Some(PreLayout::Core(c)) => Ok(*c),
-            Some(PreLayout::Pre(pre)) => {
-                let PreLayoutPrescan { class, merge } = *pre;
-                bald_layout_bin_core::bin_core(
+    let (core, scan_prepare) = bald_par::temp_root(|par| {
+        bald_join::join(
+            par,
+            serial,
+            |_| match pre {
+                Some(PreLayout::Core(c)) => Ok(*c),
+                Some(PreLayout::Pre(pre)) => {
+                    let PreLayoutPrescan { class, merge } = *pre;
+                    bald_layout_bin_core::bin_core(
+                        Some(diagnostics),
+                        storage,
+                        cache,
+                        files,
+                        discarded,
+                        bin_core,
+                        deletions,
+                        Some(class),
+                        merge.map(bald_layout_bin_core::MergePreparation::Deduplicated),
+                    )
+                }
+                None => bald_layout_bin_core::bin_core(
                     Some(diagnostics),
                     storage,
                     cache,
@@ -723,24 +737,13 @@ fn prepare_base<'link>(
                     discarded,
                     bin_core,
                     deletions,
-                    Some(class),
-                    merge.map(bald_layout_bin_core::MergePreparation::Deduplicated),
-                )
-            }
-            None => bald_layout_bin_core::bin_core(
-                Some(diagnostics),
-                storage,
-                cache,
-                files,
-                discarded,
-                bin_core,
-                deletions,
-                None,
-                None,
-            ),
-        },
-        || bald_layout_dyn_scan::scan_prepare(files, dsos, resolution, scan_options.prepare),
-    );
+                    None,
+                    None,
+                ),
+            },
+            |_| bald_layout_dyn_scan::scan_prepare(files, dsos, resolution, scan_options.prepare),
+        )
+    });
     let core = core?;
     let mut scan_prepare = scan_prepare?;
     bald_layout_build_options::exports::check(
@@ -763,12 +766,25 @@ fn prepare_base<'link>(
                 .map(|(header, place)| (header.sh_flags, place.out_sec.output_section().is_some()))
         }),
     );
-    let (bin_res, scan_res) = bald_join::ordered(
-        serial,
-        scan_order,
-        || bald_layout_bin::bin_finish(bin_inputs, core),
-        || bald_layout_dyn_scan::scan_pre(files, dsos, resolution, &views, &flags, scan_options, Some(scan_prepare)),
-    );
+    let (bin_res, scan_res) = bald_par::temp_root(|par| {
+        bald_join::ordered(
+            par,
+            serial,
+            scan_order,
+            |_| bald_layout_bin::bin_finish(bin_inputs, core),
+            |_| {
+                bald_layout_dyn_scan::scan_pre(
+                    files,
+                    dsos,
+                    resolution,
+                    &views,
+                    &flags,
+                    scan_options,
+                    Some(scan_prepare),
+                )
+            },
+        )
+    });
     let bin = bin_res?;
     // The far-target check (`bald_got_reach`) walks relocations only for an
     // image spanning most of rel32's reach or holding a large symbol value:
@@ -855,11 +871,14 @@ fn prepare_shape<'d, 'link>(
         let shape = shape_for(bald_layout_dyn_version_nodes::ResolutionAccess::Mutable(storage, resolution));
         (shape, scans(resolution))
     } else {
-        bald_join::join(
-            serial,
-            || shape_for(bald_layout_dyn_version_nodes::ResolutionAccess::ReadOnly(resolution)),
-            || scans(resolution),
-        )
+        bald_par::temp_root(|par| {
+            bald_join::join(
+                par,
+                serial,
+                |_| shape_for(bald_layout_dyn_version_nodes::ResolutionAccess::ReadOnly(resolution)),
+                |_| scans(resolution),
+            )
+        })
     };
     let mut shape = shape?;
     shape.settle_provides(resolution);
