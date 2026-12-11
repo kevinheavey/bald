@@ -381,7 +381,7 @@ int main(void) {
 }
 
 #[derive(Clone, Copy)]
-enum LegacyEntry {
+enum Entry {
     Main,
     InitArray,
     DsoInit,
@@ -413,24 +413,24 @@ int init_result(void) {
 }
 "#;
 
-fn legacy_transfer(entry: LegacyEntry, static_link: bool, masked: bool) {
+fn legacy_transfer(entry: Entry, static_link: bool, masked: bool) {
     if static_link && !glibc_static_available() {
         eprintln!("skipping static shadow-stack compatibility: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();
     let (source, dso) = match entry {
-        LegacyEntry::Main => (
+        Entry::Main => (
             format!("{LEGACY_TRANSFER}\nint main(void) {{return transfer() != 42 || CPU_FEATURE_ACTIVE(SHSTK);}}"),
             None,
         ),
-        LegacyEntry::InitArray => (
+        Entry::InitArray => (
             format!(
                 "{LEGACY_TRANSFER}{LEGACY_INIT}\nint main(void) {{return init_result() != 42 || CPU_FEATURE_ACTIVE(SHSTK);}}"
             ),
             None,
         ),
-        LegacyEntry::DsoInit => (
+        Entry::DsoInit => (
             "int init_result(void); int main(void) {return init_result() != 42 || CPU_FEATURE_ACTIVE(SHSTK);}"
                 .to_owned(),
             Some(dso(&mut t, "legacy-init.so", &format!("{LEGACY_TRANSFER}{LEGACY_INIT}"), Cet::Legacy, None, false)),
@@ -449,7 +449,7 @@ macro_rules! legacy_transfer_cases {
         $(
             #[test]
             fn $test() {
-                legacy_transfer(LegacyEntry::$entry, $static, $masked);
+                legacy_transfer(Entry::$entry, $static, $masked);
             }
         )*
     };
@@ -514,4 +514,158 @@ fn tst_cet_legacy_9() {
 #[test]
 fn tst_cet_legacy_9_static() {
     call_unmarked_dso(Cet::Full, "glibc.cpu.hwcaps=-IBT,-SHSTK", true);
+}
+
+#[test]
+fn tst_cet_legacy_8() {
+    let mut t = TestDir::new();
+    let legacy =
+        dso(&mut t, "legacy-ibt.so", "int legacy_target(int value) {return value + 1;}", Cet::Legacy, None, false);
+    let marked =
+        dso(&mut t, "marked-ibt.so", "int marked_target(int value) {return value + 1;}", Cet::Branch, None, false);
+    let object = t.obj(
+        "ibt-check.c",
+        r#"
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/platform/x86.h>
+
+static pthread_barrier_t finished;
+
+static void *hold_thread(void *unused) {
+    pthread_barrier_wait(&finished);
+    return NULL;
+}
+
+static int check_loader(void) {
+    int ibt = CPU_FEATURE_ACTIVE(IBT) != 0;
+    void *legacy = dlopen("legacy-ibt.so", RTLD_NOW | RTLD_LOCAL);
+    if (ibt) {
+        if (legacy) {
+            dlclose(legacy);
+            return 1;
+        }
+        const char *error = dlerror();
+        if (!error || !strstr(error, "IBT")) return 2;
+    } else {
+        if (!legacy) return 3;
+        int (*target)(int) = dlsym(legacy, "legacy_target");
+        if (!target || target(41) != 42 || dlclose(legacy)) return 4;
+    }
+
+    void *marked = dlopen("marked-ibt.so", RTLD_NOW | RTLD_LOCAL);
+    if (!marked) return 5;
+    int (*target)(int) = dlsym(marked, "marked_target");
+    if (!target || target(41) != 42 || dlclose(marked)) return 6;
+    if (ibt != (CPU_FEATURE_ACTIVE(IBT) != 0)) return 7;
+    printf("IBT %d\n", ibt);
+    return 0;
+}
+
+int main(void) {
+    pthread_t thread;
+    if (pthread_barrier_init(&finished, NULL, 2) || pthread_create(&thread, NULL, hold_thread, NULL))
+        return 8;
+    int result = check_loader();
+    pthread_barrier_wait(&finished);
+    if (pthread_join(thread, NULL) || pthread_barrier_destroy(&finished))
+        return 9;
+    return result;
+}
+"#,
+        &["-fPIE", Cet::Branch.cc()],
+    );
+    let image = link(&t, "cet", &[&object], Cet::Branch, &["-pie", "-Wl,-rpath,$ORIGIN", "-pthread", "-ldl"]);
+
+    let legacy_code = objdump_mnemonics("objdump", &legacy, "legacy_target");
+    assert!(!legacy_code.is_empty() && legacy_code[0] != "endbr64");
+    let marked_code = objdump_mnemonics("objdump", &marked, "marked_target");
+    assert_eq!(marked_code.first().map(String::as_str), Some("endbr64"));
+
+    let result = run(&image, "glibc.cpu.x86_shstk=off");
+    assert!(result == b"IBT 0\n" || result == b"IBT 1\n", "{result:?}");
+    assert_eq!(run(&image, "glibc.cpu.x86_shstk=off:glibc.cpu.x86_ibt=off"), b"IBT 0\n");
+    if result == b"IBT 0\n" {
+        eprintln!("IBT inactive: verified the legacy load path");
+    }
+}
+
+const SHADOW_PROBE: &str = include_str!("fixtures/glibc/cet_signal_stack.c");
+
+const SHADOW_INIT: &str = r#"
+static int initial_state = -1;
+
+__attribute__((constructor)) static void snapshot_shadow_stack(void) {
+    initial_state = verify_shadow_signal();
+}
+
+int initial_shadow_state(void) {
+    return initial_state;
+}
+"#;
+
+const SHADOW_START: &str = r#"
+#include <stdio.h>
+
+int verify_shadow_signal(void);
+int initial_shadow_state(void);
+
+int main(void) {
+    int initial = initial_shadow_state();
+    if (initial < 0 || verify_shadow_signal() != initial)
+        return 1;
+    printf("SHSTK %d\n", initial);
+    return 0;
+}
+"#;
+
+fn shadow_stack_signal(entry: Entry, static_link: bool) {
+    if static_link && !glibc_static_available() {
+        eprintln!("skipping static shadow-stack signal checks: static glibc development files unavailable");
+        return;
+    }
+    let mut t = TestDir::new();
+    let (source, provider) = match entry {
+        Entry::Main => (
+            format!(
+                "{SHADOW_PROBE}\nint initial_shadow_state(void) {{return verify_shadow_signal();}}\n{SHADOW_START}"
+            ),
+            None,
+        ),
+        Entry::InitArray => (format!("{SHADOW_PROBE}{SHADOW_INIT}{SHADOW_START}"), None),
+        Entry::DsoInit => (
+            SHADOW_START.to_owned(),
+            Some(dso(&mut t, "marked-init.so", &format!("{SHADOW_PROBE}{SHADOW_INIT}"), Cet::Full, None, false)),
+        ),
+    };
+    let deps: Vec<_> = provider.as_deref().into_iter().collect();
+    let image = main(&mut t, &source, Cet::Full, &deps, static_link);
+    assert!(readelf_stdout(&["-Wn"], &image).contains("SHSTK"));
+    let result = run(&image, "glibc.cpu.x86_shstk=on");
+    assert!(result == b"SHSTK 0\n" || result == b"SHSTK 1\n", "{result:?}");
+    assert_eq!(run(&image, "glibc.cpu.x86_shstk=off"), b"SHSTK 0\n");
+    if result == b"SHSTK 0\n" {
+        eprintln!("SHSTK inactive: verified alternate-stack signal delivery without hardware shadow stack");
+    }
+}
+
+macro_rules! shadow_stack_signal_cases {
+    ($($test:ident: $entry:ident, $static:literal;)*) => {
+        $(
+            #[test]
+            fn $test() {
+                shadow_stack_signal(Entry::$entry, $static);
+            }
+        )*
+    };
+}
+
+shadow_stack_signal_cases! {
+    tst_shstk_legacy_1b: Main, false;
+    tst_shstk_legacy_1b_static: Main, true;
+    tst_shstk_legacy_1e: InitArray, false;
+    tst_shstk_legacy_1e_static: InitArray, true;
+    tst_shstk_legacy_1g: DsoInit, false;
 }
