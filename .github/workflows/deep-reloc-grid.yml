@@ -86,8 +86,8 @@ jobs:
       matrix:
         shard: >-
           ${{ fromJSON(inputs.shard == 'all' &&
-              '["x86-64","x86-32","arm-32","arm-64","arm-be","riscv-64","powerpc-32","powerpc-64-be","powerpc-le-text","powerpc-le-data","loongarch","s390x","sparc-text","sparc-data","m68k-sh4"]' ||
-              inputs.shard == 'sparc' && '["sparc-text","sparc-data"]' ||
+              '["x86-64","x86-32","arm-32","arm-64","arm-be","riscv-64","powerpc-32","powerpc-64-be","powerpc-le-text","powerpc-le-data","loongarch","s390x","sparc-insn","sparc-field","m68k-sh4"]' ||
+              inputs.shard == 'sparc' && '["sparc-insn","sparc-field"]' ||
               inputs.shard == 'arm' && '["arm-32","arm-64","arm-be"]' ||
               inputs.shard == 'powerpc' && '["powerpc-32","powerpc-64-be","powerpc-le-text","powerpc-le-data"]' ||
               format('[{0}]', toJSON(inputs.shard))) }}
@@ -128,12 +128,12 @@ jobs:
             powerpc-le-text|powerpc-le-data) arches=ppc64le; triples='powerpc64le-linux-gnu' ;;
             loongarch) arches=loongarch64; triples='loongarch64-linux-gnu' ;;
             s390x) arches=s390x; triples='s390x-linux-gnu' ;;
-            sparc-text|sparc-data) arches=sparc64; triples='sparc64-linux-gnu' ;;
+            sparc-insn|sparc-field) arches=sparc64; triples='sparc64-linux-gnu' ;;
             m68k-sh4) arches=m68k,sh4; triples='m68k-linux-gnu sh4-linux-gnu' ;;
             *) exit 1 ;;
           esac
           packages=(clang llvm)
-          if [[ "$FULL_GRID/$GRID_SHARD" == true/loongarch ]]; then
+          if [[ "$FULL_GRID/$GRID_SHARD" == true/m68k-sh4 ]]; then
             triples+=' riscv64-linux-gnu'
             # RV32 uses clang and the same GNU assembler supplied on the RV64 worker.
             packages+=(binutils-riscv64-linux-gnu)
@@ -189,9 +189,12 @@ jobs:
           # Gate them in the family report once both sets of results exist.
           flags=(--fail-on-untriaged)
           if [[ "$GRID_SHARD" == *-be ]]; then flags=(); fi
-          if [[ "$GRID_SHARD" == sparc-* || "$GRID_SHARD" == powerpc-le-* ]]; then
-            flags+=("--filter=-${GRID_SHARD##*-}-[^-]+$")
-          fi
+          case "$GRID_SHARD" in
+            # Instruction cases include the long-running SPARC branches. Run
+            # them alongside the larger set of field cases on the other worker.
+            sparc-*) flags+=("--filter=^sparc64-${GRID_SHARD#sparc-}-") ;;
+            powerpc-le-*) flags+=("--filter=-${GRID_SHARD##*-}-[^-]+$") ;;
+          esac
           scripts/reloc-grid/run.sh --arch "$GRID_ARCHES" "${flags[@]}"
       - name: Preserve grid report
         if: always()
