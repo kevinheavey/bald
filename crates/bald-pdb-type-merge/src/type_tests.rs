@@ -386,7 +386,10 @@ mod tests {
             let merged = merge(&modules, None).unwrap();
             let sources: Vec<_> =
                 modules.iter().map(|m| bald_pdb_model::TypeSource { name: &m.name, types: m.types }).collect();
-            let parallel = bald_pdb_type_parallel::merge_with_servers(&sources, None, &[], &mut |_| {}).unwrap();
+            let parallel = bald_test_support_par::par(|par| {
+                bald_pdb_type_parallel::merge_with_servers(par, &sources, None, &[], &mut |_| {})
+            })
+            .unwrap();
             assert!(parallel.is_some(), "the parallel merger fell back");
             let unique: std::collections::HashSet<&Vec<u8>> = sections.iter().collect();
             if unique.len() == 1 {
