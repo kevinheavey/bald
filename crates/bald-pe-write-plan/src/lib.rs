@@ -194,13 +194,9 @@ pub struct ArchiveRecord {
     pub importable: Importable,
 }
 
-/// `PeOptions::incremental_archives`: other crates build and lock it as a
-/// std `Mutex`, so the public field keeps that type for now.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: a public field other crates (bald-pe-driver-finish, bald-pe-write-link) build and lock as a std Mutex"
-)]
-type ArchiveReceiver = std::sync::Mutex<std::sync::mpsc::Receiver<ArchiveRecord>>;
+/// `PeOptions::incremental_archives`: the background archive record, received
+/// once under the lock.
+type ArchiveReceiver = bald_par::Mutex<std::sync::mpsc::Receiver<ArchiveRecord>>;
 
 pub struct PeOptions {
     pub script_sections: Option<bald_script_sections::Sections>,
