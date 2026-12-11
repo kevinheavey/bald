@@ -1,7 +1,8 @@
 //! Input-report order survives parallel loading and cached relinks.
+use bald_par::Mutex;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 
 /// Disabled reporting allocates nothing and never acquires a lock.
 #[derive(Clone)]
@@ -27,17 +28,17 @@ impl Ledger {
         Self(enabled.then(|| Arc::new(Mutex::default())))
     }
 
-    fn state(&self) -> Option<MutexGuard<'_, State>> {
-        self.0.as_ref().map(|state| state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    fn with_state<R>(&self, f: impl FnOnce(&mut State) -> R + Send) -> Option<R> {
+        self.0.as_ref().map(|state| state.with(f))
     }
 
     pub fn record(&self, path: &Path) {
-        if let Some(mut state) = self.state()
+        if let Some(state) = &self.0
             && DEFERRED
                 .with_borrow_mut(|deferred| deferred.as_mut().map(|paths| paths.push(path.to_path_buf())))
                 .is_none()
         {
-            state.paths.push(path.to_path_buf());
+            state.with(|state| state.paths.push(path.to_path_buf()));
         }
     }
 
@@ -46,15 +47,17 @@ impl Ledger {
     /// read before: true when earlier entries have changed since (and for a
     /// new cursor), the paths then being all of them.
     pub fn paths_since(&self, cursor: &mut Option<(u64, usize)>) -> (bool, Vec<PathBuf>) {
-        let Some(state) = self.state() else {
+        let Some(state) = &self.0 else {
             return (cursor.replace((0, 0)).is_none(), Vec::new());
         };
-        let (restart, from) = match *cursor {
-            Some((rewrites, read)) if rewrites == state.rewrites => (false, read),
-            _ => (true, 0),
-        };
-        *cursor = Some((state.rewrites, state.paths.len()));
-        (restart, state.paths[from..].to_vec())
+        state.with(|state| {
+            let (restart, from) = match *cursor {
+                Some((rewrites, read)) if rewrites == state.rewrites => (false, read),
+                _ => (true, 0),
+            };
+            *cursor = Some((state.rewrites, state.paths.len()));
+            (restart, state.paths[from..].to_vec())
+        })
     }
 
     /// Run a read ahead of its input's selection, returning what it would
@@ -78,31 +81,36 @@ impl Ledger {
     }
 
     pub fn begin_batch(&self) -> usize {
-        self.state().map_or(0, |mut state| {
+        self.with_state(|state| {
             let batch = state.next_batch;
             state.next_batch += 1;
             batch
         })
+        .unwrap_or(0)
     }
 
     /// Each top-level input expands serially, including its nested scripts.
     /// Order groups by input position, then paths by their group's sequence.
     pub fn note(&self, path: &Path, group: (usize, usize)) {
-        if let Some(mut state) = self.state() {
+        self.with_state(|state| {
             let sequence = state.groups.entry(group).or_default();
             let position = (group.0, group.1, *sequence);
             *sequence += 1;
             state.positions.entry(path.to_path_buf()).and_modify(|old| *old = (*old).min(position)).or_insert(position);
-        }
+        });
     }
 
     pub fn restore(&self, data: &[u8], at: usize) {
-        let Some(mut state) = self.state() else {
+        let Some(state) = &self.0 else {
             return;
         };
         let Some(notes) = crate::DecodedCacheNotes::decode(data, at) else {
             return;
         };
+        state.with(|state| Self::restore_notes(state, notes, data, at));
+    }
+
+    fn restore_notes(state: &mut State, notes: crate::DecodedCacheNotes<'_>, data: &[u8], at: usize) {
         state.rewrites += 1;
         // A full link lists its inputs, not the toolchain it checked.
         let tools = crate::null_only::tools(data, at);
@@ -128,16 +136,17 @@ impl Ledger {
     }
 
     pub fn forget(&self, paths: &[PathBuf]) {
-        if let Some(mut state) = self.state() {
+        self.with_state(|state| {
             state.rewrites += 1;
             state.paths.retain(|path| !paths.contains(path));
-        }
+        });
     }
 
     pub fn snapshot(&self) -> Vec<PathBuf> {
-        let Some(state) = self.state() else {
-            return Vec::new();
-        };
+        self.with_state(Self::snapshot_of).unwrap_or_default()
+    }
+
+    fn snapshot_of(state: &mut State) -> Vec<PathBuf> {
         let mut seen = FxHashSet::default();
         let unique = state.paths.iter().filter(|path| seen.insert(*path));
         // Other formats retain their serial open order. Restoring an ELF

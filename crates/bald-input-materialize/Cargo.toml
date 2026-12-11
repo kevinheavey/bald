@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 rayon.workspace = true
@@ -22,4 +23,5 @@ bald-input-types.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-test-support-elf-images = { path = "../bald-test-support-elf-images" }

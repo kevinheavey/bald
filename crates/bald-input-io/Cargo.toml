@@ -13,6 +13,7 @@ libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 bald-chroot.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 
 [lints]

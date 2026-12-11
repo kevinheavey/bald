@@ -3,6 +3,10 @@
 /// The GNU armap's names, in index order, and the run of bytes they and
 /// their NULs fill.
 pub fn gnu(data: &[u8], wide: bool) -> Option<(Vec<&[u8]>, &[u8])> {
+    bald_par::temp_root(|par| gnu_in(par, data, wide))
+}
+
+pub(crate) fn gnu_in<'a>(par: &bald_par::Par, data: &'a [u8], wide: bool) -> Option<(Vec<&'a [u8]>, &'a [u8])> {
     let width = if wide { 8 } else { 4 };
     let mut count = 0usize;
     for &byte in data.get(..width)? {
@@ -10,7 +14,7 @@ pub fn gnu(data: &[u8], wide: bool) -> Option<(Vec<&[u8]>, &[u8])> {
     }
     let start = count.checked_add(1)?.checked_mul(width)?;
     let bytes = data.get(start..)?;
-    let mut names = names_parallel(bytes, count.min(bytes.len()));
+    let mut names = names_parallel(par, bytes, count.min(bytes.len()));
     if names.len() < count {
         return None;
     }
@@ -22,7 +26,7 @@ pub fn gnu(data: &[u8], wide: bool) -> Option<(Vec<&[u8]>, &[u8])> {
 
 /// Every NUL-terminated string in `bytes`, in order; an unterminated tail is
 /// not one. A large table is split at NULs and its runs read in parallel.
-fn names_parallel(bytes: &[u8], capacity: usize) -> Vec<&[u8]> {
+fn names_parallel<'a>(par: &bald_par::Par, bytes: &'a [u8], capacity: usize) -> Vec<&'a [u8]> {
     use rayon::prelude::*;
     const RUN: usize = 1 << 20;
     fn serial(mut bytes: &[u8], capacity: usize) -> Vec<&[u8]> {
@@ -51,7 +55,7 @@ fn names_parallel(bytes: &[u8], capacity: usize) -> Vec<&[u8]> {
     starts.push(bytes.len());
     // Each run reserves exactly its names: reserving one row per 16 bytes
     // touched a fresh huge page per run (Zed: ~1 GB zeroed for 35 MB of rows).
-    let runs: Vec<Vec<&[u8]>> = (starts.par_windows(2).map(|run| &bytes[run[0]..run[1]]))
+    let runs: Vec<Vec<&[u8]>> = (par.windows(&starts, 2).map(|run| &bytes[run[0]..run[1]]))
         .map(|run| serial(run, memchr::memchr_iter(0, run).count()))
         .collect();
     let mut names = Vec::with_capacity(runs.iter().map(Vec::len).sum());
@@ -109,7 +113,7 @@ fn bsd_endian(data: &[u8], little: bool) -> Option<Vec<&[u8]>> {
 }
 #[cfg(test)]
 mod tests {
-    use super::{bsd, gnu};
+    use super::{bsd, gnu, gnu_in};
     use bald_binary_read::endian::{ByteOrder, Le};
     #[test]
     fn gnu_widths_preserve_index_order_and_reject_truncation() {
@@ -146,14 +150,14 @@ mod tests {
         }
         bytes.extend(b"tail");
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-        let (found, run) = pool.install(|| gnu(&bytes, false)).unwrap();
+        let (found, run) = bald_test_support_par::install(&pool, |par| gnu_in(par, &bytes, false)).unwrap();
         assert_eq!(found.len(), count);
         assert!(found.iter().zip(&names).all(|(found, name)| *found == name.as_slice()));
         assert_eq!(run.as_ptr() as usize - bytes.as_ptr() as usize, start);
         assert_eq!(run.len(), names[..count].iter().map(|name| name.len() + 1).sum::<usize>());
         let short = (names.len() as u32 + 1).to_be_bytes();
         bytes[..4].copy_from_slice(&short);
-        assert!(pool.install(|| gnu(&bytes, false)).is_none());
+        assert!(bald_test_support_par::install(&pool, |par| gnu_in(par, &bytes, false)).is_none());
     }
     #[test]
     fn bsd_rows_sharing_a_long_string_stay_linear() {

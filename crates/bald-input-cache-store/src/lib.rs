@@ -698,7 +698,7 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
                 .split_at_mut_checked(plan.meta)
                 .ok_or_else(|| std::io::Error::other("cache record tables out of order"))?;
             rest = head;
-            stretches.push((i, plan.meta, std::sync::Mutex::new(Some(stretch))));
+            stretches.push((i, plan.meta, bald_par::Mutex::new(Some(stretch))));
         }
         let filled = parallel_map(
             threads,
@@ -706,8 +706,8 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
             |&(i, _, _)| plans[i].patch_len + plans[i].mergescan_len,
             |(i, base, stretch)| -> std::io::Result<()> {
                 let (r, plan, blob) = (&records[*i], &plans[*i], &blobs[*i]);
-                let mut stretch = stretch.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                let stretch = stretch.take().ok_or_else(|| std::io::Error::other("cache record filled twice"))?;
+                let stretch =
+                    stretch.with(Option::take).ok_or_else(|| std::io::Error::other("cache record filled twice"))?;
                 let at = |offset: usize| {
                     offset.checked_sub(*base).ok_or_else(|| std::io::Error::other("cache table before its record"))
                 };

@@ -1,10 +1,10 @@
 //! Invocation-local archive digests, tied to opened generations and raw views.
 #![forbid(unsafe_code)]
 use bald_input_name::NoteTime;
+use bald_par::Mutex;
 use std::collections::HashMap;
 use std::fs::{File, Metadata};
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -69,17 +69,19 @@ impl Digests {
     /// the mapped file's handle, never a preliminary pathname observation.
     pub fn record(&self, path: &Path, generation: Option<Generation>, hash: u64) {
         if let Some(generation) = generation.filter(|g| hash != 0 && g.current(path)) {
-            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            state
-                .probes
-                .entry(generation)
-                .and_modify(|old| {
-                    if *old != hash {
-                        *old = 0;
-                    }
-                })
-                .or_insert(hash);
-            self.present.store(true, Ordering::Relaxed);
+            let present = &self.present;
+            self.state.with(|state| {
+                state
+                    .probes
+                    .entry(generation)
+                    .and_modify(|old| {
+                        if *old != hash {
+                            *old = 0;
+                        }
+                    })
+                    .or_insert(hash);
+                present.store(true, Ordering::Relaxed);
+            });
         }
     }
     /// Bind the full loader's exact raw view only after its opened generation
@@ -91,13 +93,15 @@ impl Digests {
         let Some(generation) = Generation::opened(before) else {
             return;
         };
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(hash) = state.probes.get(&generation).copied().filter(|h| *h != 0) else {
-            return;
-        };
-        if file.metadata().ok().and_then(|m| Generation::opened(&m)) == Some(generation) {
-            state.views.insert((data.as_ptr() as usize, data.len()), Bound { generation, time, hash });
-        }
+        let view = (data.as_ptr() as usize, data.len());
+        self.state.with(|state| {
+            let Some(hash) = state.probes.get(&generation).copied().filter(|h| *h != 0) else {
+                return;
+            };
+            if file.metadata().ok().and_then(|m| Generation::opened(&m)) == Some(generation) {
+                state.views.insert(view, Bound { generation, time, hash });
+            }
+        });
     }
     /// A final full identity check is required even for private loader reads.
     /// Missing paths, new inodes and mtime-restored writes decline the hint.
@@ -105,14 +109,11 @@ impl Digests {
         if !self.present.load(Ordering::Relaxed) {
             return None;
         }
-        let bound = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let bound = *state.views.get(&(data.as_ptr() as usize, data.len()))?;
-            if state.probes.get(&bound.generation) != Some(&bound.hash) {
-                return None;
-            }
-            bound
-        };
+        let view = (data.as_ptr() as usize, data.len());
+        let bound = self.state.with(|state| {
+            let bound = *state.views.get(&view)?;
+            (state.probes.get(&bound.generation) == Some(&bound.hash)).then_some(bound)
+        })?;
         (bound.time == time && bound.generation.current(path)).then_some(bound.hash)
     }
 }

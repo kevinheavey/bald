@@ -19,7 +19,7 @@ fn member<'a>(name: &'a str, data: &'a [u8], meta: &'a [GsymMeta]) -> MemberUnit
 fn one_and_two_workers_preserve_selected_order_prehashes_and_pipeline_origins() {
     for workers in [1, 2] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-        pool.install(|| {
+        bald_test_support_par::install(&pool, |_| {
             for raw in [false, true] {
                 for pipelined in [false, true] {
                     let storage = LinkStorage::new();
@@ -73,7 +73,7 @@ fn one_and_two_workers_preserve_selected_order_prehashes_and_pipeline_origins() 
 fn malformed_members_report_first_selected_error_in_both_collection_modes() {
     for workers in [1, 2] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-        pool.install(|| {
+        bald_test_support_par::install(&pool, |_| {
             for raw in [false, true] {
                 for pipelined in [false, true] {
                     let storage = LinkStorage::new();
