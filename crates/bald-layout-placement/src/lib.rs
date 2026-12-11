@@ -129,6 +129,39 @@ impl Placement {
     }
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RebaseKind {
+    RiscvGp = 3,
+    RiscvTp = 4,
+    LoongArchGotToAddi = 0xf0,
+}
+
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InputOffset(pub u64);
+
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RelaxedOffset(pub u64);
+
+/// One rewrite per original instruction. Merge duplicates during the
+/// planners' existing deduplication pass, rejecting conflicting rewrites.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct SortedRebases(Vec<(u32, RebaseKind)>);
+
+impl SortedRebases {
+    fn new(mut entries: Vec<(u32, RebaseKind)>) -> Option<Self> {
+        entries.sort_unstable_by_key(|e| e.0);
+        let mut conflict = false;
+        entries.dedup_by(|a, b| {
+            conflict |= a.0 == b.0 && a.1 != b.1;
+            a.0 == b.0
+        });
+        (!conflict).then_some(Self(entries))
+    }
+}
+
 /// A section's deletions: sorted `(start offset, byte count)` ranges, plus a
 /// prefix sum `cum` where `cum[k]` is the total bytes deleted by `dels[..k]`.
 /// Deletion ranges are immutable so the cached prefix sums stay in sync.
@@ -145,12 +178,12 @@ pub struct SectionDels {
     /// deleted, each with the base register it now reads from: `gp` (x3) for
     /// a small-data access, `tp` (x4) for a thread-local one. Sorted by
     /// offset. Empty unless riscv64 relaxation rewrote such an access.
-    rebase: Vec<(u32, u8)>,
+    rebase: SortedRebases,
     cum: Vec<u32>,
 }
 
 impl SectionDels {
-    pub fn register_rebases(&self) -> &[(u32, u8)] {
+    pub fn register_rebases(&self) -> &SortedRebases {
         &self.rebase
     }
 
@@ -165,12 +198,16 @@ impl SectionDels {
     }
 
     /// Panics on unsorted, overlapping, or overflowing deletion ranges.
-    pub fn with_rebase(dels: Vec<(u32, u32)>, rebase: Vec<(u32, u8)>) -> Self {
+    pub fn with_rebase(dels: Vec<(u32, u32)>, rebase: Vec<(u32, RebaseKind)>) -> Self {
         Self::try_with_rebase(dels, rebase).expect("invalid relaxation deletion ranges")
     }
 
     /// Reject invalid ranges while constructing their prefix sums in one pass.
-    pub fn try_with_rebase(dels: Vec<(u32, u32)>, rebase: Vec<(u32, u8)>) -> Option<Self> {
+    pub fn try_with_rebase(dels: Vec<(u32, u32)>, rebase: Vec<(u32, RebaseKind)>) -> Option<Self> {
+        Self::try_with_sorted(dels, SortedRebases::new(rebase)?)
+    }
+
+    pub fn try_with_sorted(dels: Vec<(u32, u32)>, rebase: SortedRebases) -> Option<Self> {
         let mut cum = Vec::with_capacity(dels.len() + 1);
         let mut acc = 0u32;
         cum.push(0);
@@ -190,7 +227,8 @@ impl SectionDels {
 
     #[inline]
     pub fn deleted_at(&self, off: u64) -> bool {
-        self.dels.binary_search_by_key(&(off as u32), |&(o, _)| o).is_ok()
+        let Ok(off) = u32::try_from(off) else { return false };
+        self.dels.binary_search_by_key(&off, |&(o, _)| o).is_ok()
     }
 
     /// Whether relaxation left this relocation site with nothing an emitted
@@ -214,17 +252,17 @@ impl SectionDels {
     /// internal TPREL_I/TPREL_S, lld as the TPREL_LO12 it was.
     #[inline]
     pub fn emits_record(&self, off: u64) -> bool {
-        !self.erased(off) || self.rebased(off) == Some(4)
+        !self.erased(off) || self.rebased(off) == Some(RebaseKind::RiscvTp)
     }
 
     /// The base register the low part at input offset `off` now reads from,
     /// if relaxation rebased it.
     #[inline]
-    pub fn rebased(&self, off: u64) -> Option<u8> {
-        if self.rebase.is_empty() {
+    pub fn rebased(&self, off: u64) -> Option<RebaseKind> {
+        if self.rebase.0.is_empty() {
             return None;
         }
-        self.rebase.binary_search_by_key(&(off as u32), |&(o, _)| o).ok().map(|i| self.rebase[i].1)
+        self.rebase.0.binary_search_by_key(&u32::try_from(off).ok()?, |&(o, _)| o).ok().map(|i| self.rebase.0[i].1)
     }
 
     /// A padding boundary inside removed code collapses to the deletion's
@@ -266,12 +304,9 @@ impl SectionRemapper<'_> {
     /// Map an offset and read its deletion decision without walking base-register
     /// changes. High-part indexing needs only these two results.
     #[inline]
-    pub fn remap_deleted(&mut self, off: u64) -> (u64, bool) {
+    pub fn remap_deleted(&mut self, off: InputOffset) -> (RelaxedOffset, bool) {
         let mapped = self.remap(off);
-        if off > u32::MAX as u64 {
-            return (mapped, self.section.deleted_at(off));
-        }
-        let off = off as u32;
+        let Ok(off) = u32::try_from(off.0) else { return (mapped, false) };
         let deleted = self.section.dels.get(self.next).is_some_and(|&(start, _)| start == off)
             || self.next.checked_sub(1).and_then(|i| self.section.dels.get(i)).is_some_and(|&(start, _)| start == off);
         (mapped, deleted)
@@ -280,23 +315,21 @@ impl SectionRemapper<'_> {
     /// Map a relocation and read its deletion/base-register decisions with
     /// the same forward walk. Backtracks retain the stateless lookup semantics.
     #[inline]
-    pub fn relocation(&mut self, off: u64) -> (u64, bool, Option<u8>) {
+    pub fn relocation(&mut self, off: InputOffset) -> (RelaxedOffset, bool, Option<RebaseKind>) {
         let (mapped, deleted) = self.remap_deleted(off);
-        if off > u32::MAX as u64 {
-            return (mapped, deleted, self.section.rebased(off));
-        }
-        let off = off as u32;
-        while self.section.rebase.get(self.rebase_next).is_some_and(|&(start, _)| start < off) {
+        let Ok(off) = u32::try_from(off.0) else { return (mapped, false, None) };
+        while self.section.rebase.0.get(self.rebase_next).is_some_and(|&(start, _)| start < off) {
             self.rebase_next += 1;
         }
-        let base = self.section.rebase.get(self.rebase_next).filter(|&&(start, _)| start == off).map(|&(_, base)| base);
+        let base =
+            self.section.rebase.0.get(self.rebase_next).filter(|&&(start, _)| start == off).map(|&(_, base)| base);
         (mapped, deleted, base)
     }
 
     #[inline]
-    pub fn remap(&mut self, off: u64) -> u64 {
+    pub fn remap(&mut self, InputOffset(off): InputOffset) -> RelaxedOffset {
         if off < self.previous {
-            self.rebase_next = self.section.rebase.partition_point(|&(start, _)| (start as u64) < off);
+            self.rebase_next = self.section.rebase.0.partition_point(|&(start, _)| (start as u64) < off);
             self.next = self.section.dels.partition_point(|&(o, c)| o as u64 + c as u64 <= off);
             self.removed = self.section.cum[self.next] as u64;
         } else if self.section.dels.get(self.next + GALLOP).is_some_and(|&(o, c)| o as u64 + c as u64 <= off) {
@@ -315,7 +348,7 @@ impl SectionRemapper<'_> {
             }
         }
         self.previous = off;
-        off - self.removed
+        RelaxedOffset(off - self.removed)
     }
 }
 
@@ -361,7 +394,7 @@ mod section_remapper_tests {
         // Two ascending runs, as a file lists `.L` labels then `L0^A` ones.
         let offsets = (0..3200).step_by(7).chain((0..3200).step_by(13)).chain([3199, 0, 3199, 17]);
         for off in offsets {
-            assert_eq!(cursor.remap(off), dels.remap(off), "offset {off}");
+            assert_eq!(cursor.remap(InputOffset(off)).0, dels.remap(off), "offset {off}");
         }
     }
 
@@ -388,7 +421,10 @@ mod section_remapper_tests {
     #[test]
     fn streaming_offsets_match_random_access_at_boundaries_and_backtracks() {
         for ranges in [vec![], vec![(4, 4)], vec![(0, 2), (4, 4), (8, 4), (20, 0), (24, 8)]] {
-            let section = SectionDels::with_rebase(ranges, vec![(2, 3), (8, 4), (24, 3)]);
+            let section = SectionDels::with_rebase(
+                ranges,
+                vec![(2, RebaseKind::RiscvGp), (8, RebaseKind::RiscvTp), (24, RebaseKind::RiscvGp)],
+            );
             for interleave in 0..3 {
                 let mut cursor = section.remapper();
                 let offsets = (0..40).flat_map(|x| [x, x]).chain((0..40).rev()).chain([
@@ -404,17 +440,20 @@ mod section_remapper_tests {
                 for off in offsets {
                     // Remap-only consumers may interleave with relocation queries.
                     if interleave == 1 {
-                        assert_eq!(cursor.remap(off / 2), section.remap(off / 2));
+                        assert_eq!(cursor.remap(InputOffset(off / 2)).0, section.remap(off / 2));
                     } else if interleave == 2 {
                         assert_eq!(
-                            cursor.remap_deleted(off / 2),
-                            (section.remap(off / 2), section.deleted_at(off / 2))
+                            cursor.remap_deleted(InputOffset(off / 2)),
+                            (RelaxedOffset(section.remap(off / 2)), section.deleted_at(off / 2))
                         );
                     }
-                    assert_eq!(cursor.remap_deleted(off), (section.remap(off), section.deleted_at(off)));
                     assert_eq!(
-                        cursor.relocation(off),
-                        (section.remap(off), section.deleted_at(off), section.rebased(off)),
+                        cursor.remap_deleted(InputOffset(off)),
+                        (RelaxedOffset(section.remap(off)), section.deleted_at(off))
+                    );
+                    assert_eq!(
+                        cursor.relocation(InputOffset(off)),
+                        (RelaxedOffset(section.remap(off)), section.deleted_at(off), section.rebased(off)),
                         "offset {off}"
                     );
                 }
@@ -719,7 +758,7 @@ mod deletion_length_tests {
         let id = InputSectionId::from_usize_unchecked(0, 1);
         let mut deletions = Deletions::default();
         assert!(!deletions.changes_size());
-        deletions.insert(id, SectionDels::with_rebase(vec![], vec![(0, 1)]));
+        deletions.insert(id, SectionDels::with_rebase(vec![], vec![(0, RebaseKind::RiscvGp)]));
         assert!(!deletions.is_empty());
         assert!(!deletions.changes_size());
         assert!(matches!(deletions.relaxed(id, &[0; 8]), std::borrow::Cow::Borrowed(_)));
@@ -787,4 +826,18 @@ pub fn candidates_cover(placements: &[Placement], candidates: Option<&[u32]>) ->
         }
         placement.out_sec.output_section().is_none()
     })
+}
+
+#[test]
+fn wide_offsets_do_not_alias_edits() {
+    use RebaseKind::{RiscvGp, RiscvTp};
+    let d = SectionDels::with_rebase(vec![(8, 4)], vec![(24, RiscvTp), (16, RiscvGp), (16, RiscvGp)]);
+    assert_eq!(d.rebased(16), Some(RiscvGp));
+    assert_eq!(d.rebased(24), Some(RiscvTp));
+    assert!(SectionDels::try_with_rebase(vec![], vec![(8, RiscvGp), (8, RiscvTp)]).is_none());
+    for off in [(1u64 << 32) + 8, (1u64 << 32) + 16] {
+        assert!(!d.deleted_at(off));
+        assert_eq!(d.rebased(off), None);
+        assert_eq!(d.remapper().relocation(InputOffset(off)), (RelaxedOffset(off - 4), false, None));
+    }
 }
