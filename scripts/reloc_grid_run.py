@@ -10,6 +10,44 @@ import time
 SLOW_CELL_SECONDS = 2
 
 
+def merge_parts(arch, directories, expected, results, **required_metadata):
+    """Reassemble disjoint CI runs in catalog order."""
+    rows = {}
+    parts = []
+    provenance = None
+    for directory in directories:
+        meta = json.loads((directory / f"{arch}.meta.json").read_text())
+        part = {k: meta.pop(k) for k in ("filter", "cells", "jobs", "seconds")}
+        if (meta["arch"] != arch or not meta.pop("partial", False)
+                or any(meta.get(k) != v for k, v in required_metadata.items())):
+            raise SystemExit(f"{directory}: expected a partial {arch} grid")
+        if provenance is not None and meta != provenance:
+            raise SystemExit(f"{directory}: grid inputs or tool versions differ between workers")
+        provenance = meta
+        with (directory / f"{arch}.jsonl").open() as stream:
+            count = 0
+            for line in stream:
+                cell = json.loads(line)["id"]
+                if cell in rows:
+                    raise SystemExit(f"{directory}: duplicate grid case {cell}")
+                rows[cell] = line
+                count += 1
+        if count != part["cells"]:
+            raise SystemExit(f"{directory}: expected {part['cells']} cases, found {count}")
+        parts.append(part)
+
+    missing = set(expected) - rows.keys()
+    extra = rows.keys() - set(expected)
+    if missing or extra:
+        raise SystemExit(f"{arch}: {len(missing)} missing and {len(extra)} unexpected cases")
+    with (results / f"{arch}.jsonl").open("w") as out:
+        out.writelines(rows[cell] for cell in expected)
+    # The workers ran concurrently. Record the longest sweep and total slots.
+    meta = dict(provenance, cells=len(rows), filter=None, parts=parts,
+                seconds=max(p["seconds"] for p in parts), jobs=sum(p["jobs"] for p in parts))
+    (results / f"{arch}.meta.json").write_text(json.dumps(meta, indent=1))
+
+
 def overlap_slow_cells(executor, run_cell, cells, jobs):
     """Keep up to jobs ordinary cases running while older cases finish."""
     pending = {}

@@ -28,8 +28,9 @@ compared by their structural *shape*. Mismatches are triaged against
     python3 scripts/coff-grid/grid.py warm --arch amd64 --jobs 4        # warm vs cold relinks, ~15 min (Warm mode)
 
 CI runs all three machines nightly, and on demand with one machine, in
-`.github/workflows/deep-coff-grid.yml` (`--fail-on-untriaged`; each job keeps
-its report as an artifact). A run of ARM64 cells alone starts no Wine.
+`.github/workflows/deep-coff-grid.yml` (`--fail-on-untriaged`). The AMD64 jobs
+split the output formats and reassemble the complete AMD64 report. CI keeps
+the reports as artifacts. A run of ARM64 cells alone starts no Wine.
 
 `--fail-on-untriaged` and `results/report.txt` are as in the
 [ELF grid](../reloc-grid/README.md#run).
