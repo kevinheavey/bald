@@ -1183,3 +1183,74 @@ fn output_def_keeps_names_resolved_by_stdcall_fixup() {
     let bald = std::fs::read_to_string(t.path("bald/fix.def")).unwrap();
     assert_eq!(bald, gnu);
 }
+
+/// `m.o` (calling `foo`) and DLLs exporting `foo` for the ld.lld MinGW `-l`
+/// search tests; `None` when the tools are missing.
+fn lld_mingw_search_case() -> Option<P> {
+    let gcc = "x86_64-w64-mingw32-gcc";
+    if !available(gcc) || !has("llvm-dlltool") || !available("llvm-readobj") {
+        eprintln!("skipping: {gcc}, llvm-dlltool or llvm-readobj not installed");
+        return None;
+    }
+    let t = P::new();
+    compile(&t, gcc, "a.c", "__declspec(dllexport) int foo(void) { return 1; }\n", &[]);
+    compile(&t, gcc, "m.c", "extern int foo(void);\nint mainCRTStartup(void) { return foo(); }\n", &[]);
+    Some(t)
+}
+
+/// Link `m.o` with Bald as `ld.lld -m i386pep` and `args`.
+fn lld_mingw_link(t: &P, args: &[&str]) -> std::process::Output {
+    Command::new(bald_test_support_base::bald_as(t.dir.path(), "ld.lld"))
+        .current_dir(t.dir.path())
+        .env("BALD_INCREMENTAL", "0")
+        .args(["-m", "i386pep", "-o", "out.exe", "m.o", "-e", "mainCRTStartup"])
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// In lld's MinGW driver `--dll-search-prefix` replaces `lib` in the DLL
+/// step: `-lfoo` tries `<prefix>foo.dll`, then `foo.dll`, never
+/// `libfoo.dll` (GNU ld tries all three). Bald used GNU's order: it imported
+/// from `libfoo.dll` instead of `foo.dll`, and found `libfoo.dll` where lld
+/// reports "unable to find library -lfoo".
+#[test]
+fn lld_mingw_dll_search_prefix_replaces_lib() {
+    let Some(t) = lld_mingw_search_case() else { return };
+    std::fs::create_dir_all(t.path("lib")).unwrap();
+    for (dll, installed) in [("plain.dll", "lib/foo.dll"), ("prefixed.dll", "lib/libfoo.dll")] {
+        run(Command::new("x86_64-w64-mingw32-gcc").current_dir(t.dir.path()).args(["-shared", "-o", dll, "a.o"]));
+        std::fs::copy(t.path(dll), t.path(installed)).unwrap();
+    }
+    let args = ["-Llib", "-lfoo", "--dll-search-prefix=cyg"];
+    let out = lld_mingw_link(&t, &args);
+    assert_ok(&out);
+    let imports = bald_test_support_pe::pe::readobj(&["--coff-imports"], &t.path("out.exe"));
+    assert!(imports.contains("plain.dll") && !imports.contains("prefixed.dll"), "{imports}");
+    std::fs::remove_file(t.path("lib/foo.dll")).unwrap();
+    let out = lld_mingw_link(&t, &args);
+    assert!(!out.status.success(), "found lib/libfoo.dll for -lfoo with --dll-search-prefix=cyg");
+}
+
+/// lld's MinGW driver takes the first library `-l` finds, whatever its
+/// machine, and then fails on the conflict; only GNU ld skips an
+/// incompatible library and searches on. Bald skipped it in ld.lld mode
+/// too and linked against `x64/libfoo.dll.a`.
+#[test]
+fn lld_mingw_library_search_does_not_skip_other_machines() {
+    let Some(t) = lld_mingw_search_case() else { return };
+    for (dir, machine) in [("arm", "arm64"), ("x64", "i386:x86-64")] {
+        std::fs::create_dir_all(t.path(dir)).unwrap();
+        std::fs::write(t.path(&format!("{dir}.def")), format!("LIBRARY {dir}.dll\nEXPORTS\nfoo\n")).unwrap();
+        run(Command::new("llvm-dlltool").current_dir(t.dir.path()).args([
+            "-m",
+            machine,
+            "-d",
+            &format!("{dir}.def"),
+            "-l",
+            &format!("{dir}/libfoo.dll.a"),
+        ]));
+    }
+    let out = lld_mingw_link(&t, &["-Larm", "-Lx64", "-lfoo"]);
+    assert!(!out.status.success(), "skipped arm/libfoo.dll.a: {}", stderr(&out));
+}
