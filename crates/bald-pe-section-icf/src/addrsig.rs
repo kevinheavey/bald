@@ -2,10 +2,7 @@ use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bstr::ByteSlice;
-use rayon::iter::{
-    IndexedParallelIterator as _, IntoParallelIterator as _, IntoParallelRefIterator as _,
-    IntoParallelRefMutIterator as _, ParallelIterator as _,
-};
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::IcfOptions;
@@ -138,7 +135,7 @@ fn scan<'a>(oi: usize, object: &'a CoffObject<'a>, options: IcfOptions<'_>) -> R
     Ok(out)
 }
 
-fn keep_unique(objects: &[CoffObject<'_>], options: IcfOptions<'_>) -> Result<Vec<Vec<bool>>> {
+fn keep_unique(par: &bald_par::Par, objects: &[CoffObject<'_>], options: IcfOptions<'_>) -> Result<Vec<Vec<bool>>> {
     let mut unique = Vec::with_capacity(objects.len());
     let mut section_names = Vec::with_capacity(objects.len());
     let mut aliases: FxHashMap<_, Vec<_>> = FxHashMap::default();
@@ -149,10 +146,10 @@ fn keep_unique(objects: &[CoffObject<'_>], options: IcfOptions<'_>) -> Result<Ve
     // its own: scan them in parallel and merge in object order. The fixed
     // point below does not depend on the merge order.
     let scans =
-        (objects.par_iter().enumerate()).map(|(oi, object)| scan(oi, object, options)).collect::<Result<Vec<_>>>()?;
+        par.iter(objects).enumerate().map(|(oi, object)| scan(oi, object, options)).collect::<Result<Vec<_>>>()?;
     // Merging definitions into one map serially is expensive.
-    let definitions: Vec<Definitions<'_>> = (0..SHARDS)
-        .into_par_iter()
+    let definitions: Vec<Definitions<'_>> = par
+        .into_iter(0..SHARDS)
         .map(|index| {
             // Sized up front: growing shards rehashed millions of names.
             let count = scans.iter().map(|scan| scan.definitions[index].len()).sum();
@@ -174,8 +171,8 @@ fn keep_unique(objects: &[CoffObject<'_>], options: IcfOptions<'_>) -> Result<Ve
         .collect();
     // Significant names are sharded the same way: objects without an
     // address-significance table make every one of their names significant.
-    let mut significant: Vec<FxHashSet<&[u8]>> = (0..SHARDS)
-        .into_par_iter()
+    let mut significant: Vec<FxHashSet<&[u8]>> = par
+        .into_iter(0..SHARDS)
         .map(|index| scans.iter().flat_map(|scan| scan.significant[index].iter().copied()).collect())
         .collect();
     aliases.reserve(scans.iter().map(|scan| scan.aliases.len()).sum());
@@ -197,7 +194,8 @@ fn keep_unique(objects: &[CoffObject<'_>], options: IcfOptions<'_>) -> Result<Ve
     // the next round.
     let mut frontier: Vec<&[u8]> = significant.iter().flat_map(|set| set.iter().copied()).collect();
     while !frontier.is_empty() {
-        let (mut names, sections) = (frontier.par_iter())
+        let (mut names, sections) = par
+            .iter(&frontier)
             .fold(
                 || (Vec::new(), Vec::new()),
                 |(mut names, mut sections): (Vec<&[u8]>, Vec<At>), &name| {
@@ -231,8 +229,10 @@ fn keep_unique(objects: &[CoffObject<'_>], options: IcfOptions<'_>) -> Result<Ve
                 names.extend(section_names[oi].of(si).iter().copied());
             }
         }
-        let shards: Vec<u8> = names.par_iter().map(|name| shard(name) as u8).collect();
-        frontier = (significant.par_iter_mut().enumerate())
+        let shards: Vec<u8> = par.iter(&names).map(|name| shard(name) as u8).collect();
+        frontier = par
+            .iter_mut(&mut significant)
+            .enumerate()
             .flat_map_iter(|(index, set)| {
                 (names.iter().zip(&shards))
                     .filter(|&(_, &at)| usize::from(at) == index)
@@ -263,15 +263,17 @@ pub fn constraints(
     {
         return Ok(None);
     }
-    let mut unique = keep_unique(objects, options)?;
-    if !safe {
-        unique.par_iter_mut().zip(objects).zip(roles).for_each(|((unique, object), roles)| {
-            for (si, role) in roles.iter().enumerate() {
-                if bald_pe_icf_candidates::ignores_significance(object, si, role) {
-                    unique[si] = false;
+    bald_par::temp_root(|par| {
+        let mut unique = keep_unique(par, objects, options)?;
+        if !safe {
+            par.iter_mut(&mut unique).zip(objects).zip(roles).for_each(|((unique, object), roles)| {
+                for (si, role) in roles.iter().enumerate() {
+                    if bald_pe_icf_candidates::ignores_significance(object, si, role) {
+                        unique[si] = false;
+                    }
                 }
-            }
-        });
-    }
-    Ok(Some(unique))
+            });
+        }
+        Ok(Some(unique))
+    })
 }

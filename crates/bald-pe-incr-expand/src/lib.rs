@@ -53,17 +53,19 @@ pub type Expanded<'d> = (Found<'d>, Vec<ArchiveUpdate>, Vec<usize>, bool, Vec<u1
 /// need no second comparison. The owner keeps every listed range's bytes
 /// alive and unchanged while the set is in use.
 #[derive(Default)]
-pub struct Proved(std::sync::Mutex<rustc_hash::FxHashSet<(usize, usize, usize)>>);
+pub struct Proved(bald_par::Mutex<rustc_hash::FxHashSet<(usize, usize, usize)>>);
 
 impl Proved {
     fn key(index: usize, data: &[u8]) -> (usize, usize, usize) {
         (index, data.as_ptr() as usize, data.len())
     }
     fn contains(&self, index: usize, data: &[u8]) -> bool {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).contains(&Self::key(index, data))
+        let key = Self::key(index, data);
+        self.0.with(|set| set.contains(&key))
     }
     fn insert(&self, index: usize, data: &[u8]) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(Self::key(index, data));
+        let key = Self::key(index, data);
+        self.0.with(|set| set.insert(key));
     }
 }
 
@@ -171,34 +173,38 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
     }
     // A rebuilt Debug library holds hundreds of MiB of members to compare.
     use rayon::prelude::*;
-    let found = candidates
-        .into_par_iter()
-        .filter_map(|(index, data)| {
-            let object = &state.objects[index];
-            if proved.contains(index, data) {
-                return None;
-            }
-            // The same contents are the same object; no need to parse it.
-            if bald_pe_write_plan::coff_bytes_digest(data) == Some(object.digest) {
-                proved.insert(index, data);
-                return None;
-            }
-            // Compiled IR leaves an empty source view beside generated owners.
-            // Its new native header, if any, cannot update generated users.
-            if object.ranges.iter().all(|run| run.2 == 0)
-                && object.detail.as_ref().is_none_or(|detail| detail.sections.iter().all(|section| section.len == 0))
-                && bald_pe_incr_pull::source::has_lto(state)
-            {
-                return Some(Err(format!("{} requires LTO code generation", object.name)));
-            }
-            // Its digest, of these same bytes, differs: it changed. (Hashing
-            // them again after parsing doubled this pass.)
-            match bald_coff::CoffObject::parse(object.name.clone(), data) {
-                Ok(_) => Some(Ok((index, data))),
-                Err(_) => Some(Err(format!("{} no longer parses as a COFF object", object.name))),
-            }
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let found = bald_par::temp_root(|par| {
+        par.into_iter(candidates)
+            .filter_map(|(index, data)| {
+                let object = &state.objects[index];
+                if proved.contains(index, data) {
+                    return None;
+                }
+                // The same contents are the same object; no need to parse it.
+                if bald_pe_write_plan::coff_bytes_digest(data) == Some(object.digest) {
+                    proved.insert(index, data);
+                    return None;
+                }
+                // Compiled IR leaves an empty source view beside generated owners.
+                // Its new native header, if any, cannot update generated users.
+                if object.ranges.iter().all(|run| run.2 == 0)
+                    && object
+                        .detail
+                        .as_ref()
+                        .is_none_or(|detail| detail.sections.iter().all(|section| section.len == 0))
+                    && bald_pe_incr_pull::source::has_lto(state)
+                {
+                    return Some(Err(format!("{} requires LTO code generation", object.name)));
+                }
+                // Its digest, of these same bytes, differs: it changed. (Hashing
+                // them again after parsing doubled this pass.)
+                match bald_coff::CoffObject::parse(object.name.clone(), data) {
+                    Ok(_) => Some(Ok((index, data))),
+                    Err(_) => Some(Err(format!("{} no longer parses as a COFF object", object.name))),
+                }
+            })
+            .collect::<Result<Vec<_>, String>>()
+    })?;
     let bytes: u64 = found.iter().map(|(_, data)| data.len() as u64).sum();
     if budget.is_some_and(|budget| bytes > budget) {
         return Err(Refusal {

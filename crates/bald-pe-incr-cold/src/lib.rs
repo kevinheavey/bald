@@ -22,9 +22,13 @@ pub struct NameIndex {
 
 impl NameIndex {
     pub fn new(state: &State) -> Self {
+        bald_par::temp_root(|par| Self::new_in(par, state))
+    }
+
+    fn new_in(par: &bald_par::Par, state: &State) -> Self {
         use rayon::prelude::*;
-        let defined: Vec<(u64, usize, Option<u32>)> = (0..state.names.len())
-            .into_par_iter()
+        let defined: Vec<(u64, usize, Option<u32>)> = par
+            .into_iter(0..state.names.len())
             .filter_map(|index| match state.names.at(index).1 {
                 Resolved::Defined { rva, .. } => Some((rva, index, state.names.owner(index))),
                 Resolved::Absolute(_) | Resolved::Address(_) | Resolved::Gone => None,
@@ -37,12 +41,22 @@ impl NameIndex {
             }
         }
         let mut by_rva: Vec<(u64, usize)> = defined.into_iter().map(|(rva, index, _)| (rva, index)).collect();
-        by_rva.par_sort_unstable();
+        par.sort_unstable(&mut by_rva);
         Self { by_owner, by_rva }
     }
 }
 
 pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>, names: &NameIndex) -> Result<Cold, String> {
+    bald_par::temp_root(|par| detail_in(par, state, oi, object, names))
+}
+
+fn detail_in(
+    par: &bald_par::Par,
+    state: &State,
+    oi: usize,
+    object: &CoffObject<'_>,
+    names: &NameIndex,
+) -> Result<Cold, String> {
     let ordered: Vec<_> =
         state.ordered.as_ref().into_iter().flat_map(|g| &g.previous).filter(|r| r.owner as usize == oi).collect();
     let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
@@ -144,7 +158,8 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>, names: &NameInd
     }
     let section_ordered: Vec<Option<_>> = keys.iter().map(|key| rows.get(key.as_slice()).copied()).collect();
     use rayon::prelude::*;
-    let claims: Vec<_> = (object.symbols.par_iter())
+    let claims: Vec<_> = par
+        .iter(&object.symbols)
         .filter_map(|symbol| {
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                 return None;
@@ -244,8 +259,8 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>, names: &NameInd
     }
     candidates.sort_unstable();
     candidates.dedup();
-    let gone: Vec<(u128, u64)> = candidates
-        .into_par_iter()
+    let gone: Vec<(u128, u64)> = par
+        .into_iter(candidates)
         .filter_map(|index| {
             let (key, resolved) = state.names.at(index);
             let Resolved::Defined { rva, .. } = resolved else {
@@ -293,10 +308,10 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>, names: &NameInd
     // define them now (a patch may pull one in), and their old addresses
     // become jumps there, so no slot may cover them.
     type Named = Vec<(u128, u64)>;
-    let (given_up, gone): (Named, Named) = gone.into_par_iter().partition(|&(key, _)| !state.movable(key));
+    let (given_up, gone): (Named, Named) = par.into_iter(gone).partition(|&(key, _)| !state.movable(key));
     // A COMDAT this object provided must keep its place to stay its own.
     // In an ordered group (`.tls$`, `.rdata$r`), its row records that.
-    let misplaced = roles.par_iter().enumerate().find_map_first(|(si, role)| match role {
+    let misplaced = par.iter(&roles).enumerate().find_map_first(|(si, role)| match role {
         Some(Comdat::Leader { key, .. })
             if let Some(Resolved::Defined { rva, .. }) = state.resolve(key)
                 && run_of(rva).is_some()

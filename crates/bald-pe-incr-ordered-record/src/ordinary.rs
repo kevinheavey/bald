@@ -4,11 +4,16 @@ use bald_pe_incr_model::FIXED_RUN;
 use bald_pe_incr_refs::policy::fixed_position;
 use bald_pe_write_prepare::Prepared;
 use rayon::prelude::*;
-pub fn runs(objects: &[CoffObject<'_>], p: &Prepared<'_>, hot: &[bool]) -> Vec<Vec<(u32, u64, u64)>> {
+pub fn runs(
+    par: &bald_par::Par,
+    objects: &[CoffObject<'_>],
+    p: &Prepared<'_>,
+    hot: &[bool],
+) -> Vec<Vec<(u32, u64, u64)>> {
     // Every contribution as (output, offset, end, object, never moves),
     // sorted by place.
-    let mut all: Vec<(u32, u64, u64, u32, bool)> = objects
-        .par_iter()
+    let mut all: Vec<(u32, u64, u64, u32, bool)> = par
+        .iter(objects)
         .zip(&p.placements)
         .enumerate()
         .flat_map_iter(|(oi, (object, placements))| {
@@ -33,7 +38,7 @@ pub fn runs(objects: &[CoffObject<'_>], p: &Prepared<'_>, hot: &[bool]) -> Vec<V
             })
         })
         .collect();
-    all.par_sort_unstable_by_key(|c| (c.0, c.1));
+    par.sort_unstable_by_key(&mut all, |c| (c.0, c.1));
     let mut runs = vec![Vec::new(); objects.len()];
     let mut i = 0;
     while i < all.len() {

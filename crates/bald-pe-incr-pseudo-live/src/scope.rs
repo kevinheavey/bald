@@ -12,20 +12,24 @@ pub fn refer(state: &mut State<'_>, objects: &[(usize, CoffObject<'_>)]) -> Resu
     if state.pseudo.is_some() {
         return refer_present(state, objects);
     }
+    use bald_par::ParIteratorExt;
     use rayon::prelude::*;
     state.in_patch = objects.iter().map(|(index, _)| *index).collect();
     u32::try_from(objects.iter().map(|o| o.0).max().unwrap_or(0)).map_err(|_| "pseudo owner exceeds u32")?;
     // Each name hashed once, in parallel: Debug objects have tens of thousands.
-    let refs: Vec<_> = (objects.par_iter())
-        .flat_map(|(owner, object)| {
-            (object.symbols.par_iter())
-                .filter(|symbol| {
-                    (symbol.section_number == 0 && symbol.storage_class != IMAGE_SYM_CLASS_STATIC)
-                        || bald_pe_incr_refs::policy::refers(object, symbol)
-                })
-                .map(|symbol| (name_key(object.symbol_name(symbol)), *owner as u32, symbol.section_number == 0))
-        })
-        .collect();
+    let refs: Vec<_> = bald_par::temp_root(|par| {
+        par.iter(objects)
+            .map_par(|par, (owner, object)| {
+                par.iter(&object.symbols)
+                    .filter(|symbol| {
+                        (symbol.section_number == 0 && symbol.storage_class != IMAGE_SYM_CLASS_STATIC)
+                            || bald_pe_incr_refs::policy::refers(object, symbol)
+                    })
+                    .map(|symbol| (name_key(object.symbol_name(symbol)), *owner as u32, symbol.section_number == 0))
+            })
+            .flatten()
+            .collect()
+    });
     state.refer(refs);
     Ok(Vec::new())
 }

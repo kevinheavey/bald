@@ -71,30 +71,31 @@ pub fn reserve<'a>(
     };
     let wanted_ids = ids_of(&wanted.iter().copied().collect::<Vec<_>>());
     let wanted_ids = &wanted_ids;
-    let defined: FxHashSet<_> = objects
-        .par_iter()
-        .enumerate()
-        .flat_map_iter(|(oi, object)| {
-            let ids = wanted_ids.as_ref().and_then(|(table, set)| Some((object.name_ids(*table)?, set)));
-            object
-                .symbols
-                .iter()
-                .enumerate()
-                .filter(move |&(si, _)| {
-                    ids.is_none_or(|(ids, set)| ids.get(si).is_none_or(|&id| id == u32::MAX || set[id as usize]))
-                })
-                .map(|(_, symbol)| symbol)
-                .filter(move |symbol| {
-                    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                        && (symbol.section_number == IMAGE_SYM_ABSOLUTE
-                            || (symbol.section_number == 0 && symbol.value != 0)
-                            || (symbol.section_number > 0
-                                && !placements[oi][symbol.section_number as usize - 1].dropped))
-                })
-                .map(move |symbol| object.symbol_name(symbol))
-        })
-        .filter(|name| lengths.get(name.len()).copied().unwrap_or(false) && wanted.contains(name))
-        .collect();
+    let defined: FxHashSet<_> = bald_par::temp_root(|par| {
+        par.iter(objects)
+            .enumerate()
+            .flat_map_iter(|(oi, object)| {
+                let ids = wanted_ids.as_ref().and_then(|(table, set)| Some((object.name_ids(*table)?, set)));
+                object
+                    .symbols
+                    .iter()
+                    .enumerate()
+                    .filter(move |&(si, _)| {
+                        ids.is_none_or(|(ids, set)| ids.get(si).is_none_or(|&id| id == u32::MAX || set[id as usize]))
+                    })
+                    .map(|(_, symbol)| symbol)
+                    .filter(move |symbol| {
+                        symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                            && (symbol.section_number == IMAGE_SYM_ABSOLUTE
+                                || (symbol.section_number == 0 && symbol.value != 0)
+                                || (symbol.section_number > 0
+                                    && !placements[oi][symbol.section_number as usize - 1].dropped))
+                    })
+                    .map(move |symbol| object.symbol_name(symbol))
+            })
+            .filter(|name| lengths.get(name.len()).copied().unwrap_or(false) && wanted.contains(name))
+            .collect()
+    });
     let mut imported: FxHashMap<&[u8], &[u8]> = opts
         .auto_import_symbols
         .iter()
@@ -177,7 +178,7 @@ pub fn reserve<'a>(
     let sites: Vec<_> = if imported.is_empty() {
         Vec::new()
     } else {
-        objects.par_iter().enumerate().map(|(oi, object)| sites(oi, object)).collect()
+        bald_par::temp_root(|par| par.iter(objects).enumerate().map(|(oi, object)| sites(oi, object)).collect())
     };
     for (oi, sites) in sites.into_iter().enumerate() {
         let object = &objects[oi];

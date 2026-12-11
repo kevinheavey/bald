@@ -65,6 +65,17 @@ pub fn discover<'a>(
     comdat_kept: &[Vec<bool>],
     selected: Option<&[Vec<bool>]>,
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
+    options: DiscoveryOptions,
+) -> Discovered<'a> {
+    bald_par::temp_root(|par| discover_in(par, objects, comdat_kept, selected, folds, options))
+}
+
+fn discover_in<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    comdat_kept: &[Vec<bool>],
+    selected: Option<&[Vec<bool>]>,
+    folds: &FxHashMap<InputSectionRef, InputSectionRef>,
     DiscoveryOptions { gnu_ld, guard_cf, lld_link, mingw_names, .. }: DiscoveryOptions,
 ) -> Discovered<'a> {
     let split = lld_link || mingw_names;
@@ -85,8 +96,8 @@ pub fn discover<'a>(
     };
     // Classify contributions per object in parallel, then merge the handful of
     // output-section names per object in object order.
-    let mut discovered: Vec<_> = objects
-        .par_iter()
+    let mut discovered: Vec<_> = par
+        .iter(objects)
         .enumerate()
         .map(|(oi, o)| {
             let mut outsecs: Vec<OutSec> = Vec::new();
@@ -321,8 +332,8 @@ pub fn discover<'a>(
     if split {
         characteristics::merge_destinations(objects, &mut outsecs, &mut out_index);
     }
-    let remapped: Vec<_> = discovered
-        .into_par_iter()
+    let remapped: Vec<_> = par
+        .into_iter(discovered)
         .zip(remaps)
         .map(|((_, _, mut pl, mut contributions, _), remap)| {
             for placement in &mut pl {

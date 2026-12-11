@@ -34,15 +34,19 @@ pub fn name_key(name: &[u8]) -> u64 {
     u64::from_be_bytes(bytes)
 }
 
-fn stable_radix_sort(contributions: &mut Vec<Contribution>) {
+fn stable_radix_sort(par: &bald_par::Par, contributions: &mut Vec<Contribution>) {
     if contributions.len() < 2 {
         return;
     }
     let mut scratch = vec![contributions[0]; contributions.len()];
-    stable_radix_sort_reusing(contributions, &mut scratch);
+    stable_radix_sort_reusing(par, contributions, &mut scratch);
 }
 
-fn stable_radix_sort_reusing(contributions: &mut Vec<Contribution>, scratch: &mut Vec<Contribution>) {
+fn stable_radix_sort_reusing(
+    par: &bald_par::Par,
+    contributions: &mut Vec<Contribution>,
+    scratch: &mut Vec<Contribution>,
+) {
     // One variability pass is cheaper than counting every invariant high byte
     // in the section-name and output-section keys.
     let first = contributions[0];
@@ -56,23 +60,28 @@ fn stable_radix_sort_reusing(contributions: &mut Vec<Contribution>, scratch: &mu
         if (key_diff >> shift) as u8 == 0 {
             continue;
         }
-        radix_pass(contributions, scratch, |contribution| (contribution.2 >> shift) as u8);
+        radix_pass(par, contributions, scratch, |contribution| (contribution.2 >> shift) as u8);
         std::mem::swap(contributions, scratch);
     }
     for shift in (0..32).step_by(8) {
         if (output_diff >> shift) as u8 == 0 {
             continue;
         }
-        radix_pass(contributions, scratch, |contribution| (contribution.1.get() >> shift) as u8);
+        radix_pass(par, contributions, scratch, |contribution| (contribution.1.get() >> shift) as u8);
         std::mem::swap(contributions, scratch);
     }
 }
 
-fn radix_pass(source: &[Contribution], destination: &mut [Contribution], byte: impl Fn(&Contribution) -> u8 + Sync) {
+fn radix_pass(
+    par: &bald_par::Par,
+    source: &[Contribution],
+    destination: &mut [Contribution],
+    byte: impl Fn(&Contribution) -> u8 + Sync,
+) {
     if source.len() >= LARGE_SORT_MIN_CONTRIBUTIONS && rayon::current_num_threads() > 1 {
         const CHUNK: usize = 16384;
-        let counts: Vec<_> = source
-            .par_chunks(CHUNK)
+        let counts: Vec<_> = par
+            .chunks(source, CHUNK)
             .map(|chunk| {
                 let mut counts = [0usize; 256];
                 for value in chunk {
@@ -90,7 +99,7 @@ fn radix_pass(source: &[Contribution], destination: &mut [Contribution], byte: i
             }
         }
         let writer = bald_parallel_write::SharedMut::new(destination);
-        source.par_chunks(CHUNK).zip(positions).for_each(|(chunk, mut positions)| {
+        par.chunks(source, CHUNK).zip(positions).for_each(|(chunk, mut positions)| {
             for &value in chunk {
                 let bucket = usize::from(byte(&value));
                 // SAFETY: ordered bucket/chunk prefix sums assign each input
@@ -145,6 +154,18 @@ pub fn order(
     objects: &[CoffObject<'_>],
     placements: &[Vec<Placement>],
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
+    contributions: Vec<Contribution>,
+    call_graph: CallGraphOptions<'_>,
+    phase: &mut dyn FnMut(&str),
+) -> Result<Vec<Contribution>> {
+    bald_par::temp_root(|par| order_in(par, objects, placements, folds, contributions, call_graph, phase))
+}
+
+fn order_in(
+    par: &bald_par::Par,
+    objects: &[CoffObject<'_>],
+    placements: &[Vec<Placement>],
+    folds: &FxHashMap<InputSectionRef, InputSectionRef>,
     mut contributions: Vec<Contribution>,
     call_graph: CallGraphOptions<'_>,
     phase: &mut dyn FnMut(&str),
@@ -167,7 +188,9 @@ pub fn order(
     // name, which keeps the same header, members, tail order.
     let mut delay_heads: FxHashMap<Vec<u8>, Vec<u8>> = FxHashMap::default();
     // Few objects are import headers: find them in parallel.
-    let delay_descriptors: Vec<(usize, &bald_coff_types::Symbol)> = (objects.par_iter().enumerate())
+    let delay_descriptors: Vec<(usize, &bald_coff_types::Symbol)> = par
+        .iter(objects)
+        .enumerate()
         .filter_map(|(oi, object)| {
             (object.symbols.iter())
                 .find(|symbol| {
@@ -201,7 +224,9 @@ pub fn order(
         import_group[oi] = Some(group);
         import_role[oi] = 0;
     }
-    let headers: Vec<usize> = (objects.par_iter().enumerate())
+    let headers: Vec<usize> = par
+        .iter(objects)
+        .enumerate()
         .filter(|(_, object)| {
             (object.sections.iter().enumerate())
                 .any(|(si, section)| section.size_of_raw_data != 0 && object.section_name_at(si) == b".idata$2")
@@ -364,12 +389,12 @@ pub fn order(
         // order. A stable LSD radix sort retains input order for equal names
         // and avoids repeatedly invoking the comparison closure on the large
         // fixed-width contribution sets emitted by C++ and debug builds.
-        stable_radix_sort(&mut contributions);
-    } else if short_names::sort(&mut contributions, objects, &import_group, &import_role) {
+        stable_radix_sort(par, &mut contributions);
+    } else if short_names::sort(par, &mut contributions, objects, &import_group, &import_role) {
         // All names fit their numeric keys; the cached key also includes the
         // exact GNU import-group/role order and keeps equal inputs stable.
     } else if contributions.len() >= LARGE_SORT_MIN_CONTRIBUTIONS {
-        contributions.par_sort_by(compare);
+        par.sort_by(&mut contributions, compare);
     } else {
         contributions.sort_by(compare);
     }
@@ -432,11 +457,8 @@ mod tests {
 
         for threads in [1, 4] {
             let mut sorted = actual.clone();
-            rayon::ThreadPoolBuilder::new()
-                .num_threads(threads)
-                .build()
-                .unwrap()
-                .install(|| stable_radix_sort(&mut sorted));
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+            bald_test_support_par::install(&pool, |par| stable_radix_sort(par, &mut sorted));
             assert_eq!(sorted, expected);
         }
     }

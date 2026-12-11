@@ -73,20 +73,23 @@ impl<'a> Selected<'a> {
         Self {
             imports: bald_pe_guid::codec::fields(imports),
             // Digests of the rest: hundreds of megabytes in Debug links.
-            objects: objects
-                .par_iter()
-                .filter(|o| semantic(&o.name))
-                .map(|o| {
-                    let read = match file(&o.name) {
-                        Some(path) if unchanged(path) => Read::Recorded,
-                        Some(path) if let Some(&at) = regular.get(path).filter(|_| !files.contains_key(&o.name)) => {
-                            Read::Member(at)
-                        }
-                        _ => Read::Digest(bald_pe_write_plan::coff_content_digest(o)),
-                    };
-                    (o.name.clone(), read)
-                })
-                .collect(),
+            objects: bald_par::temp_root(|par| {
+                par.iter(objects)
+                    .filter(|o| semantic(&o.name))
+                    .map(|o| {
+                        let read = match file(&o.name) {
+                            Some(path) if unchanged(path) => Read::Recorded,
+                            Some(path)
+                                if let Some(&at) = regular.get(path).filter(|_| !files.contains_key(&o.name)) =>
+                            {
+                                Read::Member(at)
+                            }
+                            _ => Read::Digest(bald_pe_write_plan::coff_content_digest(o)),
+                        };
+                        (o.name.clone(), read)
+                    })
+                    .collect()
+            }),
             archives: archives.into_iter().map(|(p, d)| (p.display().to_string(), *d)).collect(),
         }
     }
@@ -142,7 +145,7 @@ impl<'a> Selected<'a> {
 fn same(a: &[u8], b: &[u8]) -> bool {
     use rayon::prelude::*;
     const PIECE: usize = 1 << 20;
-    a.len() == b.len() && a.par_chunks(PIECE).zip(b.par_chunks(PIECE)).all(|(a, b)| a == b)
+    a.len() == b.len() && bald_par::temp_root(|par| par.chunks(a, PIECE).zip(par.chunks(b, PIECE)).all(|(a, b)| a == b))
 }
 fn has_order(state: &State<'_>) -> bool {
     state.roots.as_ref().and_then(|r| r.selection_order.as_ref()).is_some_and(|o| o.owners.is_some())

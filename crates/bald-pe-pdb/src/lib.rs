@@ -161,6 +161,37 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     writer: &mut OutputWriter<'_>,
     stripped_writer: Option<&mut OutputWriter<'_>>,
 ) -> Result<Written<'a>> {
+    bald_par::temp_root(|par| {
+        write_pdb_in(
+            par,
+            guid,
+            machine,
+            modules,
+            image,
+            contributions,
+            options,
+            prepared,
+            phase,
+            writer,
+            stripped_writer,
+        )
+    })
+}
+
+#[expect(clippy::too_many_arguments)]
+fn write_pdb_in<'a>(
+    par: &bald_par::Par,
+    guid: [u8; 16],
+    machine: u16,
+    modules: &mut [Module<'a>],
+    image: &[u8],
+    contributions: &[Contribution],
+    options: BuildOptions<'_>,
+    prepared: Option<PreparedTypes<'_>>,
+    phase: &mut dyn FnMut(&str),
+    writer: &mut OutputWriter<'_>,
+    stripped_writer: Option<&mut OutputWriter<'_>>,
+) -> Result<Written<'a>> {
     // Thirteen fixed/index/hash streams; 0xffff is the invalid stream-index sentinel.
     if modules.len() + 2 * options.imports.len() > usize::from(u16::MAX) - 13 {
         bail!("too many COFF modules for a PDB DBI stream");
@@ -212,7 +243,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     }
     let extra_names: Vec<String> =
         options.injected_sources.iter().flat_map(|(name, _)| [name.clone(), injected::virtual_name(name)]).collect();
-    let (names_stream, name_ids) = build_names_with_extra(modules, &extra_names)?;
+    let (names_stream, name_ids) = build_names_with_extra(par, modules, &extra_names)?;
     phase("pe-pdb-names");
     // A module's relocated symbols and lines are read only to build its
     // stream. Release them as each stream is built, so a large link does not
@@ -220,11 +251,10 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     // The type maps of compiler PDBs, which their modules' states share:
     // every one, as a patch may first edit any module naming one. Encoded
     // beside the module streams, which read the same maps.
-    let (server_maps, built): (_, Vec<Result<ModuleStream>>) = rayon::join(
-        || options.incremental_inputs.and_then(|_| bald_pdb_incremental_state::servers::encode(&merged, |_| true)),
-        || {
-            modules
-                .par_iter_mut()
+    let (server_maps, built): (_, Vec<Result<ModuleStream>>) = par.join(
+        |_| options.incremental_inputs.and_then(|_| bald_pdb_incremental_state::servers::encode(&merged, |_| true)),
+        |par| {
+            par.iter_mut(&mut *modules)
                 .enumerate()
                 .map(|(i, module)| {
                     let stream = build_module_stream_keyed(module, &name_ids, &merged.maps[i], &merged.ids)
@@ -304,7 +334,9 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     let indexes = index::build(modules, options.publics, &module_streams, &sym_sizes, &module_globals, phase)?;
     drop(module_globals);
     // Each module stream's global references, appended in parallel.
-    let reference_bytes = (module_streams.par_iter_mut().zip(&indexes.module_refs))
+    let reference_bytes = par
+        .iter_mut(&mut module_streams)
+        .zip(&indexes.module_refs)
         .map(|(stream, refs)| {
             // Replace the empty list the module stream was built with.
             ensure!(
@@ -534,7 +566,7 @@ fn release<T>(value: T) {
 type NameIds = FxHashMap<Box<str>, u32>;
 
 /// The /names stream and its IDs.
-fn build_names_with_extra(modules: &[Module<'_>], extra: &[String]) -> Result<(Vec<u8>, NameIds)> {
+fn build_names_with_extra(par: &bald_par::Par, modules: &[Module<'_>], extra: &[String]) -> Result<(Vec<u8>, NameIds)> {
     // Every name in order, hashed in parallel: millions for a large link,
     // mostly repeats, found in parallel too (serially, 114 ms of Chromium's).
     fn hashed(name: &String) -> (u64, &[u8]) {
@@ -542,7 +574,8 @@ fn build_names_with_extra(modules: &[Module<'_>], extra: &[String]) -> Result<(V
         std::hash::Hash::hash(name.as_bytes(), &mut hasher);
         (std::hash::Hasher::finish(&hasher), name.as_bytes())
     }
-    let mut candidates: Vec<(u64, &[u8])> = (modules.par_iter())
+    let mut candidates: Vec<(u64, &[u8])> = par
+        .iter(modules)
         .flat_map_iter(|module| {
             (module.sources.iter())
                 .chain(module.symbol_names.iter().map(|(_, _, name)| name))
@@ -606,8 +639,14 @@ pub fn fuzz_decoders(data: &[u8]) {
     }
     exercise_msf(data);
 
-    static MINIMAL: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    let mut mutated = MINIMAL.get_or_init(|| build_pdb([0x5a; 16], &mut []).expect("empty PDB")).clone();
+    // Built outside the cell: building a PDB runs parallel work, which must
+    // not run inside an initializer others wait on. Racing callers each
+    // build the same bytes; the first stored wins.
+    static MINIMAL: bald_par::Once<Vec<u8>> = bald_par::Once::new();
+    if MINIMAL.get().is_none() {
+        let _ = MINIMAL.set(build_pdb([0x5a; 16], &mut []).expect("empty PDB"));
+    }
+    let mut mutated = MINIMAL.wait().clone();
     for mutation in data.as_chunks::<3>().0 {
         let offset = usize::from(u16::from_le_bytes([mutation[0], mutation[1]])) % mutated.len();
         mutated[offset] ^= mutation[2];
