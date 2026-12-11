@@ -173,6 +173,7 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
                 && output.name.starts_with(b".text");
             // Where the previous job's slot ends, if inside the gap after it.
             let mut slot_end = None;
+            bald_output_apply_types::settle_empty_jobs(section_jobs, previous_end);
             for job in section_jobs.iter() {
                 let start = job.output.start();
                 if start < previous_end {

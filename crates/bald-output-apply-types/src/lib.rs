@@ -74,6 +74,25 @@ pub struct Job {
 
 const _: [(); 32] = [(); std::mem::size_of::<Job>()];
 
+/// An input emptied by deletions (an `.ARM.exidx` whose entries all
+/// repeat the previous input's) still has a copy job, at the offset the
+/// next input starts at. Sorting by start leaves such ties in any order, so
+/// a non-empty job can come first and the empty one appear to start inside
+/// it. An empty job writes nothing: move it to where the jobs before it end,
+/// so a reused output's gaps, validation and fills see ordered, disjoint
+/// jobs. `from` is where the section's first job may start.
+pub fn settle_empty_jobs(jobs: &mut [Job], from: usize) {
+    let mut end = from;
+    for job in jobs {
+        if job.output.is_empty() && job.output.start() < end {
+            // SAFETY: an empty range at an offset the earlier, valid jobs
+            // of this section already reach.
+            job.output = unsafe { OutputRange::new_unchecked(end, 0) };
+        }
+        end = end.max(job.output.end());
+    }
+}
+
 /// Prefetch hints for a worker walking `jobs` in order. Each job reads its
 /// object's section-table fields, then the section header (which may straddle
 /// two cache lines), then the section's bytes, each scattered over the
