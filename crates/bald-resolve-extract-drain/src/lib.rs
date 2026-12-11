@@ -619,8 +619,13 @@ where
         drop_defined_earlier(par, members, tables, &claimed, &mut found, want_why);
         Ok(found)
     })?;
-    bald_parallel_write::append_runs(pool, queue, found.iter().map(|(entries, _)| entries.as_slice()));
-    bald_parallel_write::append_runs(pool, causes, found.iter().map(|(_, member_causes)| member_causes.as_slice()));
+    bald_parallel_write::append_runs(par, pool, queue, found.iter().map(|(entries, _)| entries.as_slice()));
+    bald_parallel_write::append_runs(
+        par,
+        pool,
+        causes,
+        found.iter().map(|(_, member_causes)| member_causes.as_slice()),
+    );
     Ok(end)
 }
 /// Claimed (offset, member) pairs of a segment: the first reference to

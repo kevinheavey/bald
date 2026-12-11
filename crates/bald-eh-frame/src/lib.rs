@@ -99,6 +99,7 @@ pub fn collect_with_policy<'link>(
 ) -> Result<EhFrames> {
     bald_par::temp_root(|par| {
         let sections: Vec<InputSectionId> = bald_parallel_write::par_flatten(
+            par,
             par.iter(placements)
                 .enumerate()
                 .map(|(file_idx, pl)| {

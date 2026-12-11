@@ -343,7 +343,7 @@ pub fn collect<'a, U: Units<'a> + ?Sized>(
         // Both first-name order and each name's CU order survive the shards.
         // SAFETY: each name's ordinal is its first occurrence's index below
         // `total`, and a name is grouped in exactly one shard.
-        Ok(unsafe { in_ordinal_order(grouped, total, |symbol| symbol.0, |(_, name, values)| (name, values)) })
+        Ok(unsafe { in_ordinal_order(par, grouped, total, |symbol| symbol.0, |(_, name, values)| (name, values)) })
     })
 }
 

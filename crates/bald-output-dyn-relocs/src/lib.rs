@@ -686,7 +686,7 @@ fn write_pie_relative<C: Capture, const INPUT_ONLY: bool>(
     let irelative: Vec<Irelative> = runs.iter().flat_map(|run| run.irelative.iter().copied()).collect();
     let tp_words = runs.iter().flat_map(|run| run.tp_words.iter().copied());
     let tp_words: Vec<Irelative> = tp_words.collect();
-    let symbolic = bald_parallel_write::par_flatten(runs.into_iter().map(|run| run.symbolic).collect());
+    let symbolic = bald_parallel_write::par_flatten(par, runs.into_iter().map(|run| run.symbolic).collect());
     if INPUT_ONLY {
         return Ok((symbolic, irelative, tp_words));
     }
@@ -825,7 +825,7 @@ fn collect_non_pie_symbolic(
         .collect::<Vec<_>>()
         .into_iter()
         .collect::<Result<Vec<_>>>()?;
-    Ok(bald_parallel_write::par_flatten(runs))
+    Ok(bald_parallel_write::par_flatten(par, runs))
 }
 
 /// Copy layout's `.relr.dyn` entries into place.

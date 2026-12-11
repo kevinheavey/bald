@@ -7,6 +7,7 @@ use std::ops::Range;
 /// Call only after validating the plan and staging the output for mutation.
 #[cfg(target_os = "linux")]
 pub fn populate_writes<const MINIMUM: usize>(
+    par: &bald_par::Par,
     map: &memmap2::MmapMut,
     ranges: impl Iterator<Item = Range<usize>> + Clone,
 ) {
@@ -16,21 +17,19 @@ pub fn populate_writes<const MINIMUM: usize>(
     }
     let mut ranges: Vec<_> = ranges.collect();
     ranges.sort_unstable_by_key(|r| r.start);
-    bald_par::temp_root(|par| {
-        let mut next = 0;
-        while next < ranges.len() {
-            let start = ranges[next].start;
-            let mut end = ranges[next].end;
+    let mut next = 0;
+    while next < ranges.len() {
+        let start = ranges[next].start;
+        let mut end = ranges[next].end;
+        next += 1;
+        while next < ranges.len() && ranges[next].start <= end {
+            end = end.max(ranges[next].end);
             next += 1;
-            while next < ranges.len() && ranges[next].start <= end {
-                end = end.max(ranges[next].end);
-                next += 1;
-            }
-            if end - start >= MINIMUM {
-                populate_run(par, map, start..end);
-            }
         }
-    });
+        if end - start >= MINIMUM {
+            populate_run(par, map, start..end);
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -56,7 +55,7 @@ fn populate_run(par: &bald_par::Par, map: &memmap2::MmapMut, range: Range<usize>
 /// `len`. Right after a full link, the system cache holds a GiB or more of
 /// its dirty pages, and Windows throttles ordinary writes until they flush
 /// (over half a second for a Debug clang link); mapped writes are not.
-pub fn write_mapped(file: &File, writes: &[(usize, Vec<u8>)], len: Option<u64>) -> io::Result<()> {
+pub fn write_mapped(par: &bald_par::Par, file: &File, writes: &[(usize, Vec<u8>)], len: Option<u64>) -> io::Result<()> {
     let old = file.metadata()?.len();
     let new = len.unwrap_or(old);
     if new > old {
@@ -70,7 +69,7 @@ pub fn write_mapped(file: &File, writes: &[(usize, Vec<u8>)], len: Option<u64>) 
         // SAFETY: the commit holds the file open and has checked its
         // identity; this process is its only writer for the commit.
         let mut map = unsafe { memmap2::MmapOptions::new().len(end).map_mut(file) }?;
-        copy_writes(&mut map, writes);
+        copy_writes(par, &mut map, writes);
     }
     if new < old {
         file.set_len(new)?;
@@ -82,7 +81,7 @@ pub fn write_mapped(file: &File, writes: &[(usize, Vec<u8>)], len: Option<u64>) 
 /// overlap. Disjoint writes of several MiB (a PDB patch's pages) are copied
 /// in parallel: each first touch of a mapped page faults, and the faults
 /// of one thread made the copy most of a patch's write.
-fn copy_writes(map: &mut [u8], writes: &[(usize, Vec<u8>)]) {
+fn copy_writes(par: &bald_par::Par, map: &mut [u8], writes: &[(usize, Vec<u8>)]) {
     use rayon::prelude::*;
     let total: usize = writes.iter().map(|(_, bytes)| bytes.len()).sum();
     let mut order: Vec<(usize, usize)> = writes.iter().map(|(at, bytes)| (*at, at + bytes.len())).collect();
@@ -106,7 +105,7 @@ fn copy_writes(map: &mut [u8], writes: &[(usize, Vec<u8>)]) {
         rest = tail;
         base = at + bytes.len();
     }
-    bald_par::temp_root(|par| par.into_iter(slices).for_each(|(slice, bytes)| slice.copy_from_slice(bytes)));
+    par.into_iter(slices).for_each(|(slice, bytes)| slice.copy_from_slice(bytes));
 }
 
 /// Write each `(offset, bytes)` of `writes` into `file` in order, a later
@@ -237,7 +236,7 @@ mod tests {
                 expected[*at..*at + bytes.len()].copy_from_slice(bytes);
             }
             let mut map = vec![0u8; expected.len()];
-            super::copy_writes(&mut map, &writes);
+            bald_test_support_par::par(|par| super::copy_writes(par, &mut map, &writes));
             assert!(map == expected);
         }
     }

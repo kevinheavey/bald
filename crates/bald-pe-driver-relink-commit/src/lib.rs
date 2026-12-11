@@ -143,10 +143,13 @@ pub fn commit(
             let kept = cache_path.map(|cache| bald_input_cache_io::side_file(cache, PDB_KEPT));
             stage(path, pdb, bald_output_io::OutputMode::Regular, kept)?;
         }
-        bald_output_patch_write::write_mapped(&file, &c.writes, c.len)?;
-        if let Some((_, pdb, writes)) = &pdb_file {
-            bald_output_patch_write::write_mapped(pdb, &writes.writes, Some(writes.len as u64))?;
-        }
+        bald_par::temp_root(|par| -> std::io::Result<()> {
+            bald_output_patch_write::write_mapped(par, &file, &c.writes, c.len)?;
+            if let Some((_, pdb, writes)) = &pdb_file {
+                bald_output_patch_write::write_mapped(par, pdb, &writes.writes, Some(writes.len as u64))?;
+            }
+            Ok(())
+        })?;
         request.output_transaction.publish()?;
         if let Some(digests) = bald_input_cache_state::output_digests(c.cache.read()) {
             let dirty: Vec<_> = (c.writes.iter()).map(|(at, b)| *at..at + b.len()).collect();

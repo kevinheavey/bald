@@ -280,7 +280,7 @@ pub unsafe fn digest_mapped_prefix(
         batches.into_iter().flatten().collect()
     }
     #[cfg(not(target_os = "linux"))]
-    bald_output_digest::digest_partials(data, 0, count)
+    bald_par::temp_root(|par| bald_output_digest::digest_partials(par, data, 0, count))
 }
 
 #[cfg(test)]
@@ -343,7 +343,7 @@ mod digest_discard_tests {
         let mut map = unsafe { memmap2::MmapMut::map_mut(file.as_file()) }.unwrap();
         map[..chunk + 5].fill(7);
         map[5 * chunk - 3..].fill(9);
-        let reference = bald_output_digest::digest_partials(&map, 0, 6);
+        let reference = bald_test_support_par::par(|par| bald_output_digest::digest_partials(par, &map, 0, 6));
         let zero = bald_output_digest::whole_chunks(&[(chunk as u64 + 5, 5 * chunk as u64 - 3)], 6);
         assert_eq!(zero, [2, 3]);
         for discard in [false, true] {
@@ -363,7 +363,8 @@ mod digest_discard_tests {
         let mut map = unsafe { memmap2::MmapMut::map_mut(file.as_file()) }.unwrap();
         let mut expected: Vec<u8> = (0..len).map(|i| (i ^ (i >> 13)) as u8).collect();
         map.copy_from_slice(&expected);
-        let reference = bald_output_digest::digest_partials(&expected, 0, prefix);
+        let reference =
+            bald_test_support_par::par(|par| bald_output_digest::digest_partials(par, &expected, 0, prefix));
         for workers in [1, 8] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
             let seen = bald_test_support_par::install(&pool, |_| {

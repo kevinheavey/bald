@@ -137,10 +137,12 @@ pub fn patched(
     descriptor: Range<usize>,
     dirty: &[Range<usize>],
 ) -> Vec<u8> {
-    bald_par::temp_root(|par| update(par, cache, image, old, descriptor, dirty)).unwrap_or_else(|| {
-        let partials = digest_partials(image, 0, image.len().div_ceil(DIGEST_CHUNK));
-        save(cache, image.len(), &partials);
-        digest_finish(&partials, image.len())[..old.1.len().min(DIGEST_LEN)].to_vec()
+    bald_par::temp_root(|par| {
+        update(par, cache, image, old, descriptor, dirty).unwrap_or_else(|| {
+            let partials = digest_partials(par, image, 0, image.len().div_ceil(DIGEST_CHUNK));
+            save(cache, image.len(), &partials);
+            digest_finish(&partials, image.len())[..old.1.len().min(DIGEST_LEN)].to_vec()
+        })
     })
 }
 
@@ -161,7 +163,7 @@ mod tests {
         let at = DIGEST_CHUNK - 7;
         let mut output = image(3 * DIGEST_CHUNK + 99, 3);
         output[at..at + DIGEST_LEN].fill(0);
-        let partials = digest_partials(&output, 0, 4);
+        let partials = par(|par| digest_partials(par, &output, 0, 4));
         let id = digest_finish(&partials, output.len());
         save(&cache, output.len(), &partials);
         let piece = |k: usize| &output[k * DIGEST_CHUNK..output.len().min((k + 1) * DIGEST_CHUNK)];
@@ -181,8 +183,8 @@ mod tests {
         let descriptor = 700..720;
         let mut old = image(5 * DIGEST_CHUNK + 4321, 7);
         old[descriptor.clone()].fill(0);
-        let old_id = build_id_digest(&old);
-        save(&cache, old.len(), &digest_partials(&old, 0, old.len().div_ceil(DIGEST_CHUNK)));
+        let old_id = par(|par| build_id_digest(par, &old));
+        save(&cache, old.len(), &par(|par| digest_partials(par, &old, 0, old.len().div_ceil(DIGEST_CHUNK))));
         // Same length, shorter and longer; an edit across a chunk boundary.
         let mut ledger = (old.len(), old_id);
         for (len, dirty) in [
@@ -200,8 +202,8 @@ mod tests {
             }
             let id =
                 par(|par| update(par, &cache, &new, (ledger.0, &ledger.1[..16]), descriptor.clone(), &dirty)).unwrap();
-            assert_eq!(id, build_id_digest(&new)[..16]);
-            ledger = (new.len(), build_id_digest(&new));
+            assert_eq!(id, par(|par| build_id_digest(par, &new))[..16]);
+            ledger = (new.len(), par(|par| build_id_digest(par, &new)));
             old = new;
         }
     }
@@ -211,7 +213,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cache = dir.path().join("out.bald-cache");
         let old = image(2 * DIGEST_CHUNK + 9, 3);
-        let id = build_id_digest(&old);
+        let id = par(|par| build_id_digest(par, &old));
         assert_eq!(par(|par| update(par, &cache, &old, (old.len(), &id), 0..0, &[])), None);
         assert_eq!(patched(&cache, &old, (old.len(), &id[..8]), 0..0, &[]), id[..8]);
         assert_eq!(par(|par| update(par, &cache, &old, (old.len(), &id), 0..0, &[])).unwrap(), id);
