@@ -550,6 +550,25 @@ def pack_linux_capture(args: argparse.Namespace) -> None:
     })
 
 
+def relocate_run_with(capture: Path) -> None:
+    """Point a Wild save's leftover absolute paths into the capture. The save rewrites
+    every argument it saved files for, but a search directory that held nothing it read
+    (rustc's raw-dylibs, deleted after the link) keeps its absolute path on the capture
+    host, under /root there: unreadable elsewhere, where Mold then fails to search it.
+    Inside the capture it is missing, as it was on that host, so nothing is found."""
+    script = capture / 'run-with'
+    tops = sorted(path.name for path in capture.iterdir()
+                  if path.is_dir() and not path.is_symlink() and path.name not in LINUX_SYSTEM_TOPS + ('licenses',))
+    if not script.is_file() or not tops:
+        return
+    # An argument's opening quote follows whitespace; a relocated one's inner quote follows "$D".
+    pattern = re.compile("(?<=\\s)'(-L)?/(" + '|'.join(map(re.escape, tops)) + ")/")
+    text = script.read_text(encoding='utf-8')
+    relocated = pattern.sub(lambda match: f"'{match.group(1) or ''}'\"$D\"'/{match.group(2)}/", text)
+    if relocated != text:
+        script.write_text(relocated, encoding='utf-8', newline='\n')
+
+
 def relocate_macho(root: Path, manifest: dict) -> None:
     """Point a fetched capture's arguments at where it now lives and at this host's home."""
     arguments = root / manifest['name'] / 'links/exe.args'
@@ -739,6 +758,8 @@ def fetch(args: argparse.Namespace) -> None:
             link.symlink_to(entry['target'])
         if 'macho' in manifest:
             relocate_macho(root, manifest)
+        if (root / manifest['name'] / 'run-with').is_file():
+            relocate_run_with(root / manifest['name'])
         if 'replay' in manifest and os.name == 'nt':
             # As Chromium's gn gen does (build/win/set_appcontainer_acls.py): its sandboxed
             # processes must read the build directory as ALL RESTRICTED APPLICATION PACKAGES.

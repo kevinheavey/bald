@@ -339,3 +339,24 @@ fn recipes_under_different_roots_share_a_key() {
     assert_eq!(result[0], result[1]);
     assert_ne!(result[0], result[2]);
 }
+
+#[test]
+fn linux_run_with_leftover_capture_host_paths_point_into_the_capture() {
+    let dir = tempfile::tempdir().unwrap();
+    let capture = dir.path().join("rustc-driver");
+    fs::create_dir_all(capture.join("root/build")).unwrap();
+    fs::create_dir_all(capture.join("usr/lib")).unwrap();
+    let script = "exec \"${L[@]}\" \\\n  '-L/root/build/raw-dylibs' \\\n  ''\"$D\"'/root/build/a.o' \\\n  '-L/usr/lib' \\\n  '/root/build/b.o'\n";
+    fs::write(capture.join("run-with"), script).unwrap();
+    let relocate = r#"
+    artifacts.relocate_run_with(Path(data["capture"]))
+    artifacts.relocate_run_with(Path(data["capture"]))
+    result = Path(data["capture"], "run-with").read_text()
+"#;
+    let result = artifacts(relocate, json!({"capture": capture}));
+    assert_eq!(
+        result.as_str().unwrap(),
+        "exec \"${L[@]}\" \\\n  '-L'\"$D\"'/root/build/raw-dylibs' \\\n  ''\"$D\"'/root/build/a.o' \\\n  '-L/usr/lib' \\\n  ''\"$D\"'/root/build/b.o'\n",
+        "only arguments left absolute under the capture's own top-level directories move, once"
+    );
+}
