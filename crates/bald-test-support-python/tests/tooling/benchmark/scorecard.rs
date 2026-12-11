@@ -345,7 +345,7 @@ fn command_input_trace_records_existing_files() {
     let result = scorecard(
         r#"
     rc, diagnostic, files = bench_manifest.trace_command_inputs(
-        ["/bin/true"], cwd=Path("/"), environment=scorecard.bench_env.cold_link_environment(), trace=Path(data))
+        ["/usr/bin/true"], cwd=Path("/"), environment=scorecard.bench_env.cold_link_environment(), trace=Path(data))
     result = [rc, diagnostic, [str(path) for path in files]]
 "#,
         json!(temp.path().join("true.strace")),

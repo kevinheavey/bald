@@ -7,7 +7,7 @@ fn cold_input_cli_requires_distinct_arm_names() {
         "--inputs",
         ".",
         "--linker",
-        "a=/bin/true",
+        "a=/usr/bin/true",
         "--linker",
         "a=/bin/false",
     ]));
