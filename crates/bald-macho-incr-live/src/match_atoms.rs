@@ -90,12 +90,14 @@ pub fn resolve_names(
             }
         }
     }
-    let found: Vec<(usize, Option<u32>)> = (unique.par_iter())
-        .map(|&name| {
-            let index = state.global_index_bytes(names.get(name));
-            (name.index(), index.and_then(|index| u32::try_from(index).ok()))
-        })
-        .collect();
+    let found: Vec<(usize, Option<u32>)> = bald_par::temp_root(|par| {
+        (par.iter(&unique))
+            .map(|&name| {
+                let index = state.global_index_bytes(names.get(name));
+                (name.index(), index.and_then(|index| u32::try_from(index).ok()))
+            })
+            .collect()
+    });
     let mut resolved = vec![None; names.len()];
     for (name, index) in found {
         resolved[name] = index;

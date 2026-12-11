@@ -176,6 +176,16 @@ pub fn changed_objects(
     snapshot: &Snapshot,
     changes: &ForeignChanges,
 ) -> Result<Changes, String> {
+    bald_par::temp_root(|par| changed_objects_in(par, context, state, snapshot, changes))
+}
+
+fn changed_objects_in(
+    par: &bald_par::Par,
+    context: &InputContext<'_>,
+    state: &StateView<'_>,
+    snapshot: &Snapshot,
+    changes: &ForeignChanges,
+) -> Result<Changes, String> {
     let index_of =
         |name: &str| -> Option<usize> { (0..state.object_count()).find(|&index| state.object_name(index) == name) };
     let (mut removed, mut objects) = churn::units(state, snapshot, changes, &index_of)?;
@@ -271,7 +281,7 @@ pub fn changed_objects(
         let mut matched = vec![false; file.members.len()];
         let hashes: Vec<u64> = {
             use rayon::prelude::*;
-            (members.par_iter()).map(|member| bald_input_fingerprint::probe_hash(member.data)).collect()
+            (par.iter(&members)).map(|member| bald_input_fingerprint::probe_hash(member.data)).collect()
         };
         let mut now_members = Vec::with_capacity(members.len());
         for (((member, hash), now), recorded) in members.iter().zip(hashes).zip(now_names).zip(pairs) {
@@ -413,11 +423,12 @@ pub fn parse(
     platform: u32,
 ) -> Result<Vec<bald_macho_input::MachoObject<'static>>, String> {
     use rayon::prelude::*;
-    let mut objects: Vec<_> = changed
-        .par_iter()
-        .map(|object| bald_macho_input::parse_bytes(object.name.clone(), object.data))
-        .collect::<Result<_, _>>()
-        .map_err(|error| error.to_string())?;
+    let mut objects: Vec<_> = bald_par::temp_root(|par| {
+        par.iter(changed)
+            .map(|object| bald_macho_input::parse_bytes(object.name.clone(), object.data))
+            .collect::<Result<_, _>>()
+    })
+    .map_err(|error| error.to_string())?;
     for object in &objects {
         object.validate_platform(platform).map_err(|error| error.to_string())?;
     }

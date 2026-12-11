@@ -119,14 +119,16 @@ pub fn sign(
     let hash_pages = || {
         use rayon::prelude::*;
         let overlay = &*overlay;
-        (fresh.par_iter())
-            .map(|&index| {
-                let start = index as u64 * PAGE;
-                let len = (code_limit - start).min(PAGE) as usize;
-                let page = overlay.page_bytes(index as u64).ok_or("a page cannot be read")?;
-                Ok((index, bald_sha256::sha256(page.get(..len).ok_or("a page is short")?)))
-            })
-            .collect::<Result<Vec<_>, String>>()
+        bald_par::temp_root(|par| {
+            (par.iter(&fresh))
+                .map(|&index| {
+                    let start = index as u64 * PAGE;
+                    let len = (code_limit - start).min(PAGE) as usize;
+                    let page = overlay.page_bytes(index as u64).ok_or("a page cannot be read")?;
+                    Ok((index, bald_sha256::sha256(page.get(..len).ok_or("a page is short")?)))
+                })
+                .collect::<Result<Vec<_>, String>>()
+        })
     };
     let fresh = if fresh.len() as u64 * PAGE >= 1 << 20 {
         bald_execution::threads::scope(|scope| scope.spawn(hash_pages).join().expect("page hashing panicked"))

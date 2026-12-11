@@ -81,6 +81,17 @@ pub struct PrepareOptions<'a> {
 
 pub fn prepare<'link>(
     opts: PrepareOptions<'_>,
+    objects: Vec<MachoObject<'link>>,
+    dylibs: Vec<MachoDylib>,
+    dylib_uses: &[bald_macho_core::DylibUse],
+    phase: &mut dyn FnMut(&str),
+) -> Result<Prepared<'link>> {
+    bald_par::temp_root(|par| prepare_in(par, opts, objects, dylibs, dylib_uses, phase))
+}
+
+fn prepare_in<'link>(
+    par: &bald_par::Par,
+    opts: PrepareOptions<'_>,
     mut objects: Vec<MachoObject<'link>>,
     dylibs: Vec<MachoDylib>,
     dylib_uses: &[bald_macho_core::DylibUse],
@@ -132,7 +143,7 @@ pub fn prepare<'link>(
     // literal folding and the unwind edges, which read only the atoms.
     let symbol_names: Vec<Vec<(&[u8], u64)>> = {
         use rayon::prelude::*;
-        objects.par_iter().map(MachoObject::symbol_names).collect()
+        par.iter(&objects).map(MachoObject::symbol_names).collect()
     };
     // Most symbols repeat a name: half the count bounds a large link's
     // distinct names without regrowing.
@@ -157,8 +168,8 @@ pub fn prepare<'link>(
         separate_cstring_literals: opts.header.separate_cstring_literals,
         routing: &routing,
     };
-    let ((mut object_names, mut boundary_names), split) = rayon::join(
-        || {
+    let ((mut object_names, mut boundary_names), split) = par.join(
+        |_| {
             let mut object_names = ObjectNames::with_capacity(symbol_names.len(), total_symbols);
             // Names that may be section$ or segment$ bound references.
             let mut boundary_names = Vec::new();
@@ -175,7 +186,7 @@ pub fn prepare<'link>(
             object_names.finish();
             (object_names, boundary_names)
         },
-        || atoms::split(atom_options, &mut objects),
+        |par| atoms::split(par, atom_options, &mut objects),
     );
     drop(symbol_names);
     for (real, alias) in opts.aliases {
@@ -204,6 +215,7 @@ pub fn prepare<'link>(
     );
 
     let atoms::Plan { folds, live } = atoms::plan(
+        par,
         atom_options,
         &mut objects,
         split,
@@ -232,9 +244,10 @@ pub fn prepare<'link>(
     // Section merging and symbol resolution read only the objects and
     // neither needs the other, so they run together; merging's error, the
     // earlier step's, still wins.
-    let (merged, resolved) = rayon::join(
-        || {
+    let (merged, resolved) = par.join(
+        |par| {
             sections::merge(
+                par,
                 (opts.order_file, profiled),
                 &objects,
                 &folds,
@@ -243,7 +256,7 @@ pub fn prepare<'link>(
                 opts.header,
             )
         },
-        || {
+        |_| {
             symbols::resolve(symbols::ResolveInputs {
                 aliases: opts.aliases,
                 exported: opts.exported,

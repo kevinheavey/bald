@@ -104,29 +104,30 @@ pub fn live_atoms(
         }
     }
     use rayon::prelude::*;
-    let retained: Vec<Vec<AtomId>> = objects
-        .par_iter()
-        .enumerate()
-        .map(|(oi, object)| {
-            let mut roots = Vec::new();
-            let old_keys: FxHashSet<u64> = state.atoms(old[oi]).map(|atom| atom.key).collect();
-            for ai in 0..object.sections.len() {
-                let held = symbols_by_atom[oi][ai].iter().any(|&si| {
-                    let symbol = &object.symbols[si];
-                    symbol.is_ext()
-                        && (holds(object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(oi, si)))
-                            || (!symbol.is_private_ext()
-                                && (keep_all_globals || exported.is_some())
-                                && exported.as_ref().is_none_or(|p| p.matches(object.sym_name(symbol)))
-                                && unexported.as_ref().is_none_or(|p| !p.matches(object.sym_name(symbol)))))
-                });
-                if (held || old_keys.contains(&keys[oi][ai])) && !dropped.contains(&(oi, ai)) {
-                    roots.push(AtomId::from_indices_unchecked(oi, ai));
+    let retained: Vec<Vec<AtomId>> = bald_par::temp_root(|par| {
+        par.iter(objects)
+            .enumerate()
+            .map(|(oi, object)| {
+                let mut roots = Vec::new();
+                let old_keys: FxHashSet<u64> = state.atoms(old[oi]).map(|atom| atom.key).collect();
+                for ai in 0..object.sections.len() {
+                    let held = symbols_by_atom[oi][ai].iter().any(|&si| {
+                        let symbol = &object.symbols[si];
+                        symbol.is_ext()
+                            && (holds(object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(oi, si)))
+                                || (!symbol.is_private_ext()
+                                    && (keep_all_globals || exported.is_some())
+                                    && exported.as_ref().is_none_or(|p| p.matches(object.sym_name(symbol)))
+                                    && unexported.as_ref().is_none_or(|p| !p.matches(object.sym_name(symbol)))))
+                    });
+                    if (held || old_keys.contains(&keys[oi][ai])) && !dropped.contains(&(oi, ai)) {
+                        roots.push(AtomId::from_indices_unchecked(oi, ai));
+                    }
                 }
-            }
-            roots
-        })
-        .collect();
+                roots
+            })
+            .collect()
+    });
     let live = bald_macho_live::compute_selected(
         objects,
         names,

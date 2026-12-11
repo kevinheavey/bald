@@ -504,9 +504,9 @@ fn select_bitcode_archive_members<'link>(
             state.archive_members.push(member);
         }
     }
-    state.objects.extend(
-        native.into_par_iter().map(bald_macho_load_types::ArchiveMember::materialize).collect::<Result<Vec<_>>>()?,
-    );
+    state.objects.extend(bald_par::temp_root(|par| {
+        par.into_iter(native).map(bald_macho_load_types::ArchiveMember::materialize).collect::<Result<Vec<_>>>()
+    })?);
     Ok(())
 }
 

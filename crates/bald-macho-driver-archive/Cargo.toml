@@ -25,6 +25,7 @@ bald-macho-load-types.workspace = true
 bald-macho-names.workspace = true
 bald-performance-policy.workspace = true
 anyhow.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

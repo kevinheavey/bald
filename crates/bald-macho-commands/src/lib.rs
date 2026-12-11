@@ -720,8 +720,8 @@ mod tests {
     use super::*;
     use bald_binary_read::endian::{ByteOrder, Le};
 
-    static NO_OPTIONS: std::sync::LazyLock<bald_macho_core::HeaderOptions> =
-        std::sync::LazyLock::new(bald_macho_core::HeaderOptions::default);
+    static NO_OPTIONS: bald_par::Lazy<bald_macho_core::HeaderOptions> =
+        bald_par::Lazy::new(bald_macho_core::HeaderOptions::default);
 
     fn static_commands(sizeofcmds: u32) -> CommandInputs<'static> {
         CommandInputs {

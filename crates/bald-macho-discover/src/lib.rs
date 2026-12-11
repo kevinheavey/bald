@@ -113,6 +113,10 @@ fn fde_count(bytes: &[u8]) -> usize {
 }
 
 pub fn discover(inputs: DiscoveryInputs<'_>) -> Discovery {
+    bald_par::temp_root(|par| discover_in(par, inputs))
+}
+
+fn discover_in(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Discovery {
     let DiscoveryInputs {
         arch,
         has_dyld,
@@ -174,8 +178,8 @@ pub fn discover(inputs: DiscoveryInputs<'_>) -> Discovery {
             }
             (import_ord_of(name).is_some(), objc_msg_send.is_some() && names[name].starts_with(b"_objc_msgSend$"))
         };
-        let references: Vec<Vec<(NameId, ImportEvent)>> = objects
-            .par_iter()
+        let references: Vec<Vec<(NameId, ImportEvent)>> = par
+            .iter(objects)
             .enumerate()
             .map(|(object_index, obj)| {
                 let object_id = ObjectId::from_usize_unchecked(object_index);
@@ -307,8 +311,8 @@ pub fn discover(inputs: DiscoveryInputs<'_>) -> Discovery {
     let mut tlvp_idx: FxHashMap<SlotKey, TlvpSlotId> = FxHashMap::default();
     // GOT and TLVP kinds are disjoint. Share the traversal while keeping
     // each table's first-reference order and definition updates independent.
-    let slot_events: Vec<Vec<SlotEvent>> = objects
-        .par_iter()
+    let slot_events: Vec<Vec<SlotEvent>> = par
+        .iter(objects)
         .enumerate()
         .map(|(oi, obj)| {
             let object_id = ObjectId::from_usize_unchecked(oi);
@@ -457,8 +461,8 @@ pub fn discover(inputs: DiscoveryInputs<'_>) -> Discovery {
     // personalities are then merged in object order.
     // (live records, LSDAs, personalities)
     type UnwindScan = (usize, usize, Vec<(NameId, SymbolId)>);
-    let unwind_scans: Vec<UnwindScan> = objects
-        .par_iter()
+    let unwind_scans: Vec<UnwindScan> = par
+        .iter(objects)
         .enumerate()
         .map(|(oi, obj)| {
             let object_id = ObjectId::from_usize_unchecked(oi);

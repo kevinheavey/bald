@@ -17,6 +17,7 @@ bald-macho-sign.workspace = true
 bald-macho-types.workspace = true
 bald-output-stat.workspace = true
 memmap2.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]

@@ -66,27 +66,29 @@ pub fn dropped_definers(
     // defined comes from the members that replaced it, or nowhere.
     let mut present: rustc_hash::FxHashSet<usize> =
         (changed.iter().map(|object| object.index)).chain(removed.iter().copied()).collect();
-    let found: Vec<usize> = (parsed.par_iter())
-        .flat_map_iter(|parsed| {
-            let mut definers = Vec::new();
-            {
-                for symbol in &parsed.symbols {
-                    if symbol.is_stab() || !symbol.is_ext() || symbol.is_defined_sect() {
-                        continue;
-                    }
-                    if let Some(global) =
-                        state.global_index_bytes(parsed.sym_name(symbol)).map(|index| state.global_at(index))
-                        && global.addr == 0
-                        && global.flags & bald_macho_incr_state::GlobalState::ABSOLUTE == 0
-                        && let Some(definer) = global.definer
-                    {
-                        definers.push(definer.index());
+    let found: Vec<usize> = bald_par::temp_root(|par| {
+        (par.iter(parsed))
+            .flat_map_iter(|parsed| {
+                let mut definers = Vec::new();
+                {
+                    for symbol in &parsed.symbols {
+                        if symbol.is_stab() || !symbol.is_ext() || symbol.is_defined_sect() {
+                            continue;
+                        }
+                        if let Some(global) =
+                            state.global_index_bytes(parsed.sym_name(symbol)).map(|index| state.global_at(index))
+                            && global.addr == 0
+                            && global.flags & bald_macho_incr_state::GlobalState::ABSOLUTE == 0
+                            && let Some(definer) = global.definer
+                        {
+                            definers.push(definer.index());
+                        }
                     }
                 }
-            }
-            definers
-        })
-        .collect();
+                definers
+            })
+            .collect()
+    });
     dependency_closure(state, found, &mut present)
 }
 

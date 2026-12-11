@@ -200,97 +200,99 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
     // A pool job, not a stage thread: the encoder's parallel calls would
     // otherwise start Rayon's global pool, a thread per CPU.
     let mut export = None;
-    let dyld = rayon::in_place_scope(|scope| {
-        let replan = context.replan;
-        let export = &mut export;
-        scope.spawn(move |_| *export = Some(bald_macho_dyld::encode_exports_reusing(exports, replan)));
-        (|| -> Result<_> {
-            // Planning the dyld blobs reads only the layout, so it runs while
-            // the image is relocated and its unwind info written; only the
-            // chained fixups wait for the relocated image.
-            let (written, plan) = rayon::join(
-                || -> Result<()> {
-                    relocate(RelocateInput {
-                        output: &mut image.out,
-                        sections: &image.out_secs,
-                        placements: context.link.placements,
-                        objects: context.link.objects,
-                        folds: context.link.folds,
-                        object_names: context.link.object_names,
-                        globals: context.link.globals,
-                        imports: &fixups.imports,
-                        arch: config.arch,
-                        optimize_hints: context.policies.optimize_hints,
-                        demangle: context.policies.demangle,
-                        weak_defs: context.dynamic.weak_defs,
-                        rebased_got: &fixups.local_got_rebases,
-                        thunks: &fixups.thunks,
-                    })?;
-                    write_unwind(UnwindInput {
-                        arch: config.arch,
-                        output: &mut image.out,
-                        sections: &image.out_secs,
-                        placements: context.link.placements,
-                        objects: context.link.objects,
-                        imports: &fixups.imports,
-                        object_names: context.link.object_names,
-                        personality_indices: context.dynamic.pers_idx,
-                        unwind_section: fixups.unwind_sec,
-                        base,
-                    })
-                },
-                || {
-                    plan_dyld(DyldInput {
-                        context: DyldContext {
-                            objects: context.link.objects,
+    let dyld = bald_par::temp_root(|par| {
+        par.in_place_scope(|par, scope| {
+            let replan = context.replan;
+            let export = &mut export;
+            scope.spawn(move |_, _| *export = Some(bald_macho_dyld::encode_exports_reusing(exports, replan)));
+            (|| -> Result<_> {
+                // Planning the dyld blobs reads only the layout, so it runs while
+                // the image is relocated and its unwind info written; only the
+                // chained fixups wait for the relocated image.
+                let (written, plan) = par.join(
+                    |_| -> Result<()> {
+                        relocate(RelocateInput {
+                            output: &mut image.out,
+                            sections: &image.out_secs,
                             placements: context.link.placements,
-                            names: context.link.names,
+                            objects: context.link.objects,
+                            folds: context.link.folds,
                             object_names: context.link.object_names,
                             globals: context.link.globals,
-                            import_ordinals: context.dynamic.import_ordinal,
-                            weak_imports: context.dynamic.weak_imports,
-                            imported_weak_defs,
-                            weak_defs: context.dynamic.weak_defs,
-                            strong_overrides: &strong_overrides,
-                            interposable: context.dynamic.interposable,
-                        },
-                        image: DyldImage {
-                            sections: &image.out_secs,
-                            data_segments: &image.data_segs,
-                            base,
-                            page: config.page,
-                            text_vmsize: image.text_vmsize,
-                            data_fileoff: image.data_fileoff,
-                            data_vmaddr: image.data_vmaddr,
-                            data_vmsize: image.data_vmsize,
-                        },
-                        fixups: DyldFixups {
                             imports: &fixups.imports,
-                            local_got_rebases: &fixups.local_got_rebases,
-                            tlvp_rebases: &fixups.tlvp_rebases,
-                            tlvp_imports: &fixups.tlvp_imports,
-                            got_names: context.dynamic.got_names,
-                            got_addr: fixups.got_addr,
-                            tlvp_addr: fixups.tlvp_addr,
-                        },
-                        mode: DyldMode {
-                            output: config.mode,
-                            chained: config.chained,
-                            arm64e: config.arm64e,
-                            legacy_chained: !bald_macho_core::offset_chained_pointers(
-                                context.policies.emit.commands.platform_version,
-                            ),
-                            no_pie: context.policies.emit.commands.header.no_pie,
-                        },
-                    })
-                },
-            );
-            written?;
-            (context.phase)("macho-relocate");
-            let dyld = plan?.apply(&mut image.out)?;
-            (context.phase)("macho-blobs");
-            Ok(dyld)
-        })()
+                            arch: config.arch,
+                            optimize_hints: context.policies.optimize_hints,
+                            demangle: context.policies.demangle,
+                            weak_defs: context.dynamic.weak_defs,
+                            rebased_got: &fixups.local_got_rebases,
+                            thunks: &fixups.thunks,
+                        })?;
+                        write_unwind(UnwindInput {
+                            arch: config.arch,
+                            output: &mut image.out,
+                            sections: &image.out_secs,
+                            placements: context.link.placements,
+                            objects: context.link.objects,
+                            imports: &fixups.imports,
+                            object_names: context.link.object_names,
+                            personality_indices: context.dynamic.pers_idx,
+                            unwind_section: fixups.unwind_sec,
+                            base,
+                        })
+                    },
+                    |_| {
+                        plan_dyld(DyldInput {
+                            context: DyldContext {
+                                objects: context.link.objects,
+                                placements: context.link.placements,
+                                names: context.link.names,
+                                object_names: context.link.object_names,
+                                globals: context.link.globals,
+                                import_ordinals: context.dynamic.import_ordinal,
+                                weak_imports: context.dynamic.weak_imports,
+                                imported_weak_defs,
+                                weak_defs: context.dynamic.weak_defs,
+                                strong_overrides: &strong_overrides,
+                                interposable: context.dynamic.interposable,
+                            },
+                            image: DyldImage {
+                                sections: &image.out_secs,
+                                data_segments: &image.data_segs,
+                                base,
+                                page: config.page,
+                                text_vmsize: image.text_vmsize,
+                                data_fileoff: image.data_fileoff,
+                                data_vmaddr: image.data_vmaddr,
+                                data_vmsize: image.data_vmsize,
+                            },
+                            fixups: DyldFixups {
+                                imports: &fixups.imports,
+                                local_got_rebases: &fixups.local_got_rebases,
+                                tlvp_rebases: &fixups.tlvp_rebases,
+                                tlvp_imports: &fixups.tlvp_imports,
+                                got_names: context.dynamic.got_names,
+                                got_addr: fixups.got_addr,
+                                tlvp_addr: fixups.tlvp_addr,
+                            },
+                            mode: DyldMode {
+                                output: config.mode,
+                                chained: config.chained,
+                                arm64e: config.arm64e,
+                                legacy_chained: !bald_macho_core::offset_chained_pointers(
+                                    context.policies.emit.commands.platform_version,
+                                ),
+                                no_pie: context.policies.emit.commands.header.no_pie,
+                            },
+                        })
+                    },
+                );
+                written?;
+                (context.phase)("macho-relocate");
+                let dyld = plan?.apply(&mut image.out)?;
+                (context.phase)("macho-blobs");
+                Ok(dyld)
+            })()
+        })
     });
     let export = export.expect("the scope ran the export trie encoding");
     let mut dyld = dyld?;

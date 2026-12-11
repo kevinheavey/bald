@@ -75,14 +75,15 @@ impl Reuse {
         {
             return bald_macho_sign::page_hashes(bytes);
         }
-        let pages: Vec<_> = bytes
-            .par_chunks(PAGE)
-            .enumerate()
-            .map(|(index, page)| {
-                let old = base.checked_add(index * PAGE).and_then(|at| self.cached(page, at));
-                old.map_or_else(|| (bald_macho_sign::code_page_hash(page), false), |hash| (hash, true))
-            })
-            .collect();
+        let pages: Vec<_> = bald_par::temp_root(|par| {
+            par.chunks(bytes, PAGE)
+                .enumerate()
+                .map(|(index, page)| {
+                    let old = base.checked_add(index * PAGE).and_then(|at| self.cached(page, at));
+                    old.map_or_else(|| (bald_macho_sign::code_page_hash(page), false), |hash| (hash, true))
+                })
+                .collect()
+        });
         if !self.unchanged() {
             return bald_macho_sign::page_hashes(bytes);
         }

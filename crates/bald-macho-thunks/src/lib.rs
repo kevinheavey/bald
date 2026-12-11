@@ -167,13 +167,15 @@ pub fn plan(
         // avoids visiting every placed atom serially.
         let branches: usize = {
             use rayon::prelude::*;
-            (objects.par_iter())
-                .map(|object| {
-                    (object.sections.iter().flat_map(|section| &section.relocs))
-                        .filter(|relocation| relocation.r_type() == ARM64_RELOC_BRANCH26)
-                        .count()
-                })
-                .sum()
+            bald_par::temp_root(|par| {
+                (par.iter(objects))
+                    .map(|object| {
+                        (object.sections.iter().flat_map(|section| &section.relocs))
+                            .filter(|relocation| relocation.r_type() == ARM64_RELOC_BRANCH26)
+                            .count()
+                    })
+                    .sum()
+            })
         };
         if branches as u64 <= remaining {
             return Ok(BranchThunks::default());

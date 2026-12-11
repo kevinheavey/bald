@@ -124,6 +124,45 @@ pub fn rebuild(
     providers: &FxHashMap<String, i64>,
     uses: &FxHashMap<usize, (i64, i64)>,
 ) -> Result<Tail, String> {
+    bald_par::temp_root(|par| {
+        rebuild_in(
+            par,
+            file,
+            image,
+            overlay,
+            mini,
+            state,
+            renamed,
+            dyld,
+            options,
+            slots,
+            new_exports,
+            strengths,
+            weak_def_imports,
+            providers,
+            uses,
+        )
+    })
+}
+
+#[expect(clippy::too_many_arguments)]
+fn rebuild_in(
+    par: &bald_par::Par,
+    file: &File,
+    image: &OutputImage,
+    overlay: &mut Overlay<'_, '_>,
+    mini: &Mini,
+    state: &StateView<'_>,
+    renamed: &[(String, String)],
+    dyld: &Dyld,
+    options: SymbolOptions<'_>,
+    slots: &[NewSlots],
+    new_exports: Option<&[u8]>,
+    strengths: &FxHashMap<String, bool>,
+    weak_def_imports: &FxHashSet<Vec<u8>>,
+    providers: &FxHashMap<String, i64>,
+    uses: &FxHashMap<usize, (i64, i64)>,
+) -> Result<Tail, String> {
     let base = image.base();
     let symtab = image.symtab;
     let string_end = u64::from(symtab.stroff) + u64::from(symtab.strsize);
@@ -144,7 +183,7 @@ pub fn rebuild(
             &read
         }
     };
-    let symbols: Vec<Nlist64> = (raw.as_chunks::<16>().0.par_iter())
+    let symbols: Vec<Nlist64> = (par.iter(raw.as_chunks::<16>().0))
         .map(|bytes| Nlist64 {
             n_strx: u32::from_le_bytes(bytes[..4].try_into().unwrap_or_default()),
             n_type: bytes[4],
@@ -196,7 +235,7 @@ pub fn rebuild(
     let oso: Vec<usize> =
         (1..nlocal).filter(|&index| symbols[index].n_type == N_OSO && symbols[index - 1].n_type == N_SO).collect();
     let oso_paths: FxHashMap<usize, Vec<u8>> = {
-        (oso.par_iter())
+        (par.iter(&oso))
             .map(|&index| {
                 let at = u64::from(symtab.stroff) + u64::from(symbols[index].n_strx);
                 let path = read_string(file, map, at, string_end).ok_or("a debug-map path cannot be read")?;
@@ -331,8 +370,7 @@ pub fn rebuild(
     // An alias of a changed object's name is defined where that name is.
     let mut alias_targets: FxHashMap<Vec<u8>, Nlist64> = FxHashMap::default();
     let built: Vec<bald_macho_write::ObjectSymbols> = {
-        (0..mini.objects.len())
-            .into_par_iter()
+        par.into_iter(0..mini.objects.len())
             .map(|object| bald_macho_write::object_symbols(&input, ObjectId::from_usize_unchecked(object)))
             .collect::<Result<_, _>>()
             .map_err(|error| error.to_string())?
@@ -485,7 +523,7 @@ pub fn rebuild(
     let new_ndef = defined.len() as u32;
     let all: Vec<&Nlist64> = locals.iter().chain(&defined).chain(&undefined).collect();
     let mut table = vec![0u8; all.len() * 16];
-    (table.as_chunks_mut::<16>().0.par_iter_mut()).zip(&all).for_each(|(entry, symbol)| {
+    (par.iter_mut(table.as_chunks_mut::<16>().0)).zip(&all).for_each(|(entry, symbol)| {
         Le::put_at::<u32>(entry, 0, symbol.n_strx);
         (entry[4], entry[5]) = (symbol.n_type, symbol.n_sect);
         Le::put_at::<u16>(entry, 6, symbol.n_desc);

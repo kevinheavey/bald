@@ -16,6 +16,7 @@ bald-input-file-name.workspace = true
 bald-binary-read.workspace = true
 bald-macho-read.workspace = true
 bald-macho-sign.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 memmap2.workspace = true
 bald-input-cache-io.workspace = true

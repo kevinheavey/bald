@@ -13,6 +13,7 @@ bald-error.workspace = true
 bald-macho-reloc-target.workspace = true
 bald-macho-loh.workspace = true
 anyhow.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 bald-macho-types.workspace = true

@@ -42,7 +42,8 @@ pub fn load<'link>(
         loader.map_or_else(|| (Vec::new(), Vec::new()), |loader| (loader.exports, loader.weak_exports));
     let loader_names: FxHashSet<_> = loader_exports.iter().map(Vec::as_slice).collect();
     let flags = (request.options.objc_load, request.options.arch_errors_fatal);
-    let mut loaded = load_resolved_inputs(input_context, &paths, target, flags, diagnostics)?;
+    let mut loaded =
+        bald_par::temp_root(|par| load_resolved_inputs(par, input_context, &paths, target, flags, diagnostics))?;
     let mut duplicate_archives = Vec::new();
     if request.options.warn_duplicate_libraries {
         let mut seen = FxHashSet::default();
@@ -162,8 +163,8 @@ pub fn load<'link>(
         };
         // The exporters are mapped beside the start of extraction, which
         // asks about them only once every member's definitions are numbered.
-        let parsed = std::sync::OnceLock::new();
-        let first = std::sync::OnceLock::new();
+        let parsed = bald_par::Once::new();
+        let first = bald_par::Once::new();
         let first_subtype = state.objects.first().map(|object| object.cpusubtype);
         let (dylibs, objects) = (&state.dylibs, &mut state.objects);
         let prepare = || -> Result<()> {
@@ -211,7 +212,8 @@ pub fn load<'link>(
         bald_macho_eh_prune::validate_personalities(object)?;
         bald_macho_eh_prune::implicit::validate_frame_targets(object)
     };
-    let personality_failure = (state.objects.par_iter()).position_first(|object| frame_check(object).is_err());
+    let personality_failure =
+        bald_par::temp_root(|par| par.iter(&state.objects).position_first(|object| frame_check(object).is_err()));
     let platform_version = match request.options.explicit_platform_version {
         true => request.options.platform_version,
         false => (state.objects.iter().find_map(macho_input::MachoObject::build_version))
@@ -469,6 +471,7 @@ enum ArchiveLoad {
 }
 
 fn load_resolved_inputs<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     paths: &[(PathBuf, bool, bool, bool)],
     target: (i32, Option<i32>),
@@ -487,7 +490,7 @@ fn load_resolved_inputs<'link>(
     } else {
         Vec::new()
     };
-    let mut loaded = par_collect_ok(paths.par_iter().enumerate().map(|(index, (path, whole, weak, _))| {
+    let mut loaded = par_collect_ok(par.iter(paths).enumerate().map(|(index, (path, whole, weak, _))| {
         let archive = if repeats.get(index) == Some(&true) {
             ArchiveLoad::Repeated
         } else {

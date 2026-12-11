@@ -77,7 +77,7 @@ pub fn code_page_hash(bytes: &[u8]) -> [u8; 32] {
 /// are independent, so they are hashed in parallel.
 pub fn page_hashes(file: &[u8]) -> Vec<[u8; 32]> {
     let page = 1usize << CS_PAGE_SIZE_LOG2;
-    file.par_chunks(page).map(code_page_hash).collect()
+    bald_par::temp_root(|par| par.chunks(file, page).map(code_page_hash).collect())
 }
 
 /// Rehash the pages overlapping `range` after an in-place edit of `file`.

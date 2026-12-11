@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 rayon.workspace = true
 bald-macho-chain-encoding.workspace = true
 anyhow.workspace = true

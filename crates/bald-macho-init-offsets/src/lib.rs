@@ -29,13 +29,22 @@ struct Section {
 /// Discovery sees temporary call relocations so imported/weak initializers
 /// receive exactly the stubs and GOT slots a call to that function needs.
 pub fn convert(objects: &mut [MachoObject<'_>], live: Option<&LiveSections>, arch: Arch) -> Result<Plan> {
+    bald_par::temp_root(|par| convert_in(par, objects, live, arch))
+}
+
+fn convert_in(
+    par: &bald_par::Par,
+    objects: &mut [MachoObject<'_>],
+    live: Option<&LiveSections>,
+    arch: Arch,
+) -> Result<Plan> {
     use rayon::prelude::*;
     // Per object, its initializer tables. A converted table no longer
     // defines pointer-array symbols, as in LLD; referring to one would
     // otherwise silently use offsets as pointers. A relocation names a
     // symbol of its own object, so each object is checked on its own, and
     // every reference is checked before any table is converted.
-    let tables: Vec<Vec<usize>> = (objects.par_iter().enumerate())
+    let tables: Vec<Vec<usize>> = (par.iter(&*objects).enumerate())
         .map(|(oi, object)| -> Result<Vec<usize>> {
             let tables: Vec<usize> = (object.sections.iter().enumerate())
                 .filter(|(_, section)| section.sect_type() == S_MOD_INIT_FUNC_POINTERS)
@@ -75,7 +84,7 @@ pub fn convert(objects: &mut [MachoObject<'_>], live: Option<&LiveSections>, arc
         // In input order, so the first offending object is always the one named.
         .into_iter()
         .collect::<Result<_>>()?;
-    let converted: Vec<Vec<Section>> = (objects.par_iter_mut().zip(tables).enumerate())
+    let converted: Vec<Vec<Section>> = (par.iter_mut(objects).zip(tables).enumerate())
         .map(|(oi, (object, tables))| -> Result<Vec<Section>> {
             let mut sections = Vec::new();
             for si in tables {

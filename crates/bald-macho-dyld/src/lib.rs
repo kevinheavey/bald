@@ -279,6 +279,10 @@ pub fn encode_exports(exports: Vec<Export<'_>>) -> Vec<u8> {
     if exports.is_empty() {
         return Vec::new();
     }
+    bald_par::temp_root(|par| encode_exports_in(par, exports))
+}
+
+fn encode_exports_in(par: &bald_par::Par, exports: Vec<Export<'_>>) -> Vec<u8> {
     // By name through an inline key of its first 32 bytes, which settles
     // most comparisons without touching the name; then by position, so of
     // repeated names the last still wins below. Names hold no NUL, so the
@@ -293,24 +297,26 @@ pub fn encode_exports(exports: Vec<Export<'_>>) -> Vec<u8> {
         )
     };
     let mut order: Vec<((u128, u128), usize)> =
-        (exports.par_iter().enumerate()).map(|(index, export)| (prefix_key(export.name), index)).collect();
-    order.par_sort_unstable_by(|a, b| {
+        (par.iter(&exports).enumerate()).map(|(index, export)| (prefix_key(export.name), index)).collect();
+    par.sort_unstable_by(&mut order, |a, b| {
         a.0.cmp(&b.0).then_with(|| exports[a.1].name.get(32..).cmp(&exports[b.1].name.get(32..))).then(a.1.cmp(&b.1))
     });
     let sorted: Vec<&Export<'_>> = order.iter().map(|&(_, index)| &exports[index]).collect();
-    let mut nodes = build_trie(&sorted);
+    let mut nodes = build_trie(par, &sorted);
 
     // Only child-offset widths vary during layout. Cache terminal and edge
     // label sizes once instead of recomputing them on every fixed-point pass.
     let size_of = |node: &TrieNode<'_>| NodeSize { fixed: fixed_node_size(node), total: 0 };
     let mut sizes: Vec<NodeSize> =
-        if nodes.len() < RUN { nodes.iter().map(size_of).collect() } else { nodes.par_iter().map(size_of).collect() };
+        if nodes.len() < RUN { nodes.iter().map(size_of).collect() } else { par.iter(&nodes).map(size_of).collect() };
 
     // Each pass sizes every node from the previous pass's child offsets,
     // then lays them out in order. Offsets only grow, and a pass that moves
     // none is a fixed point: every size agrees with the offsets it read.
     let encoded_size = loop {
-        sizes.par_iter_mut().enumerate().for_each(|(index, size)| size.total = node_size(&nodes, index, size.fixed));
+        par.iter_mut(&mut sizes)
+            .enumerate()
+            .for_each(|(index, size)| size.total = node_size(&nodes, index, size.fixed));
         let mut offset = 0usize;
         let mut changed = false;
         for (node, size) in nodes.iter_mut().zip(&sizes) {
@@ -338,7 +344,7 @@ pub fn encode_exports(exports: Vec<Export<'_>>) -> Vec<u8> {
         pieces.push((first..last, piece));
         rest = tail;
     }
-    pieces.into_par_iter().for_each(|(range, piece)| {
+    par.into_iter(pieces).for_each(|(range, piece)| {
         let mut at = 0;
         for index in range {
             serialize_node(&nodes, index, piece, &mut at);
@@ -351,9 +357,9 @@ pub fn encode_exports(exports: Vec<Export<'_>>) -> Vec<u8> {
 /// one before it. The stack holds the path to the previous name's node; a
 /// new name climbs it to its shared depth, splitting an edge if that depth
 /// falls inside one, then hangs its remainder there. No label is copied.
-fn build_trie<'a>(exports: &[&Export<'a>]) -> Vec<TrieNode<'a>> {
-    let shared: Vec<usize> = (0..exports.len())
-        .into_par_iter()
+fn build_trie<'a>(par: &bald_par::Par, exports: &[&Export<'a>]) -> Vec<TrieNode<'a>> {
+    let shared: Vec<usize> = par
+        .into_iter(0..exports.len())
         .map(|index| {
             index.checked_sub(1).map_or(0, |previous| common_prefix(exports[previous].name, exports[index].name))
         })

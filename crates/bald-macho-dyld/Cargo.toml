@@ -14,6 +14,7 @@ bald-macho-chain-encoding.workspace = true
 bald-binary-write.workspace = true
 bald-macho-types.workspace = true
 bald-macho-ids.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 
 [lints]
@@ -28,6 +29,7 @@ libc.workspace = true
 
 [dev-dependencies]
 bald-test-support-macho = { path = "../bald-test-support-macho" }
+bald-test-support-par.workspace = true
 
 [[bench]]
 name = "rebase"

@@ -12,6 +12,7 @@ bald-error.workspace = true
 bald-symbol-pattern.workspace = true
 bald-macho-live-state.workspace = true
 anyhow.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 bald-macho-core.workspace = true
