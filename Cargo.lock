@@ -3169,7 +3169,6 @@ version = "1.0.0"
 name = "bald-elf-replace"
 version = "1.0.0"
 dependencies = [
- "bald-code-rewrite",
  "bald-elf-replace-arch",
  "bald-elf-replace-debug",
  "bald-elf-replace-dynsym",
@@ -3178,6 +3177,7 @@ dependencies = [
  "bald-elf-replace-headers",
  "bald-elf-replace-image",
  "bald-elf-replace-object",
+ "bald-elf-replace-pads",
  "bald-elf-replace-plan",
  "bald-elf-replace-quiet",
  "bald-elf-replace-refused",
@@ -3187,6 +3187,7 @@ dependencies = [
  "bald-elf-replace-resolve",
  "bald-elf-replace-riscv",
  "bald-elf-replace-room",
+ "bald-elf-replace-routes",
  "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-replace-symtab",
@@ -3242,6 +3243,21 @@ dependencies = [
  "bald-elf-replace-reloc-aarch64",
  "bald-elf-replace-reloc-riscv64",
  "bald-elf-types",
+]
+
+[[package]]
+name = "bald-elf-replace-capacity"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace",
+ "bald-elf-replace-first",
+ "bald-elf-replace-image",
+ "bald-elf-replace-object",
+ "bald-elf-replace-state",
+ "bald-elf-types",
+ "bald-fast-relink-plan",
+ "bald-input-cache-state",
+ "memmap2",
 ]
 
 [[package]]
@@ -3472,7 +3488,6 @@ dependencies = [
  "bald-elf-replace-folds",
  "bald-elf-replace-kept",
  "bald-elf-replace-notes",
- "bald-elf-replace-routes",
  "bald-elf-types",
  "bald-rayon",
  "memchr",
@@ -3730,6 +3745,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-pads"
+version = "1.0.0"
+dependencies = [
+ "bald-code-rewrite",
+ "bald-elf-replace-arch",
+ "bald-elf-replace-elf",
+ "bald-elf-replace-image",
+ "bald-elf-types",
+]
+
+[[package]]
 name = "bald-elf-replace-plan"
 version = "5.0.0"
 dependencies = [
@@ -3836,6 +3862,7 @@ dependencies = [
  "bald-elf-replace",
  "bald-elf-replace-admit",
  "bald-elf-replace-again",
+ "bald-elf-replace-capacity",
  "bald-elf-replace-churn",
  "bald-elf-replace-complete",
  "bald-elf-replace-copies",
@@ -3994,7 +4021,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-routes"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-io",
@@ -5377,10 +5404,22 @@ dependencies = [
  "bald-elf-types",
  "bald-elf-x86-64",
  "bald-elf64-view",
+ "bald-input-fingerprint-branches",
  "bald-input-patch-spans",
  "bald-input-types",
  "bald-input-window-proof",
  "bald-reloc-wire",
+ "bytemuck",
+ "twox-hash",
+]
+
+[[package]]
+name = "bald-input-fingerprint-branches"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-elf64-view",
  "bytemuck",
  "twox-hash",
 ]
@@ -12784,7 +12823,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-kept"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bald-elf-replace-kept",
  "bald-elf-replace-reach",
@@ -14863,6 +14902,7 @@ dependencies = [
  "bald-pe-incr-model",
  "bald-pe-incr-ordered",
  "bald-pe-incr-pdb",
+ "bald-pe-incr-permissions",
  "bald-pe-incr-place",
  "bald-pe-incr-pseudo-live",
  "bald-pe-incr-pull",
@@ -15291,6 +15331,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-incr-permissions"
+version = "1.0.0"
+dependencies = [
+ "bald-coff",
+ "bald-pe-incr-image",
+ "bald-pe-incr-model",
+ "bald-pe-incr-ordered",
+ "bald-pe-incr-place",
+ "bald-pe-incr-refs",
+ "bald-pe-incr-state",
+ "bald-pe-incr-tables",
+]
+
+[[package]]
 name = "bald-pe-incr-place"
 version = "1.0.0"
 dependencies = [
@@ -15407,9 +15461,9 @@ dependencies = [
  "bald-pe-incr-model",
  "bald-pe-incr-namespace",
  "bald-pe-incr-refs",
+ "bald-pe-incr-same-copy",
  "bald-pe-incr-state",
  "bald-pe-write-plan",
- "bald-pe-write-reloc",
  "bald-rayon",
  "memmap2",
  "rustc-hash",
@@ -15538,6 +15592,17 @@ version = "2.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-cache-codec",
+]
+
+[[package]]
+name = "bald-pe-incr-same-copy"
+version = "1.0.0"
+dependencies = [
+ "bald-coff",
+ "bald-coff-types",
+ "bald-pe-incr-model",
+ "bald-pe-incr-state",
+ "bald-pe-write-reloc",
 ]
 
 [[package]]

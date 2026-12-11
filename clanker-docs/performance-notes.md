@@ -1164,7 +1164,7 @@ reserve doubles). Looked into:
   patches in 0.49 s, and the patched Blender reports its new version.
   A copy that comes to stand for another object's must also be that
   object's copy, relocated where the image has it
-  (`pull::provide::same_copy`): a COMDAT's copies can differ (one inlined
+  (`bald_pe_incr_same_copy`): a COMDAT's copies can differ (one inlined
   what its own object defined, or names its own private data), and a full
   link lays out the provider's. A literal passes at the cost of reading
   its provider once.

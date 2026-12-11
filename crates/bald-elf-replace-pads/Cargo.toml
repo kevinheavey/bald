@@ -1,0 +1,19 @@
+[package]
+name = "bald-elf-replace-pads"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-code-rewrite.workspace = true
+bald-elf-replace-arch.workspace = true
+bald-elf-replace-elf.workspace = true
+bald-elf-replace-image.workspace = true
+bald-elf-types.workspace = true
+
+[lints]
+workspace = true
