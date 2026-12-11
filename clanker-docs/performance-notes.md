@@ -961,6 +961,44 @@ without recompiling, stash the five libraries commit 113 changes
 commits and swap them around a full link; a copied output directory does
 not serve, as the relink proof checks the outputs' file identities.
 
+## Chromium one-file edit (base/win/enum_variant.cc, 2026-12-12)
+
+llvm/llvm-project#35265 timed touching `base/win/enum_variant.cc` in a debug
+component build: 121.1 s, 98.3 weighted seconds of it linking, as LLD
+rewrote unchanged import libraries and downstream DLLs relinked (since
+fixed). Measured instead in `out\BaldPerf` (775573f259, release with full
+symbols, static, no ThinLTO; `scripts/windows-perf.md`), 48 threads, by a
+logging stand-in for `lld-link.exe` (ninja's commands unchanged), adding a
+line to the file each step. The edit relinks `chrome.dll` and two V8 code
+generators that link `base`, which run and regenerate sources: about 345
+steps, 24-26 weighted seconds of compiles, whatever the linker.
+
+| linker | rebuild | weighted link | chrome.dll | snapshot / code cache generators |
+| --- | --- | --- | --- | --- |
+| LLD (REF, ICF) | 75 s | 43.8 s | 26 s | 13-14 s each |
+| LLD `/OPT:NOREF,NOICF` | 77 s | 45 s | 25 s | 14-16 s |
+| bald full (REF, ICF) | 51-53 s | 16-21 s | 7-11 s | 4.7-5 s |
+| bald `/INCREMENTAL` (NOREF, NOICF), patch | 42-44 s | 8-10 s | 1.6 s | 0.17 s |
+| bald `/INCREMENTAL`, full fallback | 55-60 s | 22-27 s | 11-16 s | 6-7 s |
+
+Using bald in Chromium's build found:
+- Chromium's toolchain is no Visual Studio environment: `mt.exe` (merging
+  `/MANIFESTINPUT`s, which lld-link does itself) is not on `PATH`. bald now
+  falls back to the newest Windows SDK's (`bald_pe_msvc_dirs::output`).
+- Windows would not run an executable written through a mapping for 2-5 s
+  after the link, even after bald exited (`ERROR_SHARING_VIOLATION`; no
+  handle had write access), and the build runs the generators it links at
+  once. Executables are now written with WriteFile. A 65-300 MiB test
+  image did not reproduce it; Chromium's 300 MiB generator did, every time.
+- `<output>.bald-cache.d` beside `initialexe/chrome.exe` breaks Chromium's
+  `reorder-imports.py`, which copies every `chrome.exe.*`: the measurement
+  passed `--cache=` outside the build directory.
+- Open: a patch leaves unchanged side outputs (a generator's PDB) alone,
+  and Siso then sets every output of a step without `restat` to one time,
+  so bald's next link finds its recorded identity changed and links in
+  full; `chrome.dll` (with `restat`) also declined its side-output proof
+  after a patch. So patches and full links alternate.
+
 ## Godot 4.1 header edit under MSVC (godotengine/godot#77968, 2026-12-11)
 
 The report behind Godot disabling MSVC's incremental linking (PR 80482): at
