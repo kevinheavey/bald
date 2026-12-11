@@ -498,8 +498,12 @@ fn previous_output_kept(cache: CacheCommit<'_>) -> Option<Option<bool>> {
         .map(|(_, identity)| identity)
         .or_else(|| bald_output_renamed::previous_identity(output));
     // A cold link disowns the cache it found: the mark it left is newer.
-    if let Some(loaded) =
-        cache.read().loaded().map(|loaded| loaded.output().identity()).filter(|id| id.size != u64::MAX)
+    if let Some(loaded) = cache
+        .read()
+        .loaded()
+        .filter(|loaded| loaded.recorded_command() != RecordedCommand::Unrecorded)
+        .map(|loaded| loaded.output().identity())
+        .filter(|id| id.size != u64::MAX)
     {
         return Some(Some(current == Some(loaded)));
     }
