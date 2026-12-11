@@ -12,7 +12,8 @@ fn size_hints_never_change_the_bytes_read() {
         let bytes: Vec<u8> = (0..len).map(|i| (i * 7 + len) as u8).collect();
         std::fs::write(&path, &bytes).unwrap();
         for hint in [0, len / 2, len, len + 1, 2 * len + 10, 200_000] {
-            let (data, _) = mmap_archive_member(&context, &path, Some(hint), 0).unwrap();
+            let (data, _) =
+                bald_test_support_par::par(|par| mmap_archive_member(par, &context, &path, Some(hint), 0)).unwrap();
             assert_eq!(data, bytes.as_slice(), "len {len} hint {hint}");
         }
     }

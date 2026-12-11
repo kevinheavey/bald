@@ -26,11 +26,7 @@ pub struct BuiltSymtab {
     pub ndef: u32,
 }
 
-pub fn build_symtab(input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
-    bald_par::temp_root(|par| build_symtab_in(par, input))
-}
-
-fn build_symtab_in(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
+pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
     let input = &View::new(input);
     let mut builder = SymtabBuilder::new();
     let header_name = input.header_symbol;

@@ -253,23 +253,26 @@ fn write_reproduction(
         replay_args.extend(directories.iter().map(|path| format!("/libpath:{}", bald_input_file_name::of_path(path))));
     }
     let argv: Vec<&str> = replay_args.iter().map(String::as_str).collect();
-    bald_reproduce::write(
-        path,
-        &args.common.output,
-        &args.common.aux_files,
-        dependencies.iter().cloned(),
-        &argv,
-        bald_args_spelling::program::cli_version(env!("CARGO_PKG_VERSION")),
-        &replay_command(command.program, command.frontend, args.pe.lld_link && !args.pe.lld_mingw),
-        output_transaction,
-        args.common.chroot.as_deref(),
-        elf,
-        bald_reproduce::ResponseSyntax::Linker { driver: args.driver.grammar(), coff_output: args.pe.lld_link },
-        &binary_inputs,
-        |file, error| {
-            diagnostics.warn(format_args!("--reproduce: cannot read {}: {error}", file.display()));
-        },
-    )?;
+    bald_par::temp_root(|par| {
+        bald_reproduce::write(
+            par,
+            path,
+            &args.common.output,
+            &args.common.aux_files,
+            dependencies.iter().cloned(),
+            &argv,
+            bald_args_spelling::program::cli_version(env!("CARGO_PKG_VERSION")),
+            &replay_command(command.program, command.frontend, args.pe.lld_link && !args.pe.lld_mingw),
+            output_transaction,
+            args.common.chroot.as_deref(),
+            elf,
+            bald_reproduce::ResponseSyntax::Linker { driver: args.driver.grammar(), coff_output: args.pe.lld_link },
+            &binary_inputs,
+            |file, error| {
+                diagnostics.warn(format_args!("--reproduce: cannot read {}: {error}", file.display()));
+            },
+        )
+    })?;
     Ok(())
 }
 

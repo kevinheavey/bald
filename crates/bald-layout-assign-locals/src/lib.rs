@@ -136,14 +136,17 @@ fn relaxing_machine(machine: u16) -> bool {
 /// Rust library alone held a worker for 10 ms after every other file.
 const SPLIT_LOCALS: usize = 1 << 15;
 
-pub fn build_file_symbols<'link>(context: &FileSymbolContext<'_, 'link, '_>) -> Vec<FileSymbols<'link>> {
-    let mut result = bald_par::temp_root(|par| {
+pub fn build_file_symbols<'link>(
+    par: &bald_par::Par,
+    context: &FileSymbolContext<'_, 'link, '_>,
+) -> Vec<FileSymbols<'link>> {
+    let mut result = {
         if context.prep.arch == bald_elf_types::Arch::X86_64 && !context.layout.synthetic.got.no_relaxable_addresses {
             build_file_symbols_with_wide::<true>(par, context)
         } else {
             build_file_symbols_with_wide::<false>(par, context)
         }
-    });
+    };
     if context.prep.merge_section_globals.load(std::sync::atomic::Ordering::Relaxed) {
         global_merge_sections(context, &mut result);
     }

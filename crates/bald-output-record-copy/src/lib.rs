@@ -9,6 +9,7 @@ const CHUNK_BYTES: usize = 4096;
 /// Return the first offset after the last record, or leave the output untouched
 /// and return `None` if the starting offset or any run exceeds its bounds.
 pub fn write_runs<'a>(
+    par: &bald_par::Par,
     out: &mut [u8],
     start: usize,
     runs: impl ExactSizeIterator<Item = &'a [Rela]>,
@@ -29,7 +30,7 @@ pub fn write_runs<'a>(
             (pieces, compare_reused)
         };
         let bytes = len - remaining.len() - start;
-        write_batch(pieces, compare, serial_compare || bytes <= CHUNK_BYTES);
+        write_batch(par, pieces, compare, serial_compare || bytes <= CHUNK_BYTES);
     } else if compare_reused {
         first.copy_changed::<CHUNK_BYTES>();
     } else {
@@ -111,19 +112,24 @@ impl<'out, 'src> From<(&'out mut [u8], &'src [Rela])> for RecordCopy<'out, 'src>
     }
 }
 
-pub fn write(pieces: Vec<(&mut [u8], &[Rela])>, compare_reused: bool) {
-    write_batch(pieces, compare_reused, false);
+pub fn write(par: &bald_par::Par, pieces: Vec<(&mut [u8], &[Rela])>, compare_reused: bool) {
+    write_batch(par, pieces, compare_reused, false);
 }
 
-fn write_batch<'out, 'src, T: Into<RecordCopy<'out, 'src>> + Send>(pieces: Vec<T>, compare_reused: bool, small: bool) {
+fn write_batch<'out, 'src, T: Into<RecordCopy<'out, 'src>> + Send>(
+    par: &bald_par::Par,
+    pieces: Vec<T>,
+    compare_reused: bool,
+    small: bool,
+) {
     let serial = small || rayon::current_num_threads() == 1;
     let changed = |piece: T| piece.into().copy_changed::<CHUNK_BYTES>();
     let all = |piece: T| piece.into().overwrite();
     match (serial, compare_reused) {
         (true, true) => pieces.into_iter().for_each(changed),
         (true, false) => pieces.into_iter().for_each(all),
-        (false, true) => bald_par::temp_root(|par| par.into_iter(pieces).for_each(changed)),
-        (false, false) => bald_par::temp_root(|par| par.into_iter(pieces).for_each(all)),
+        (false, true) => par.into_iter(pieces).for_each(changed),
+        (false, false) => par.into_iter(pieces).for_each(all),
     }
 }
 
@@ -143,15 +149,21 @@ mod tests {
             let source: &[u8] = bytemuck::cast_slice(&records);
             for compare in [false, true] {
                 let mut output = vec![0xa5; source.len() + 2];
-                write(vec![(&mut output[1..1 + source.len()], &records)], compare);
+                bald_test_support_par::par(|par| {
+                    write(par, vec![(&mut output[1..1 + source.len()], &records)], compare)
+                });
                 assert_eq!(&output[1..1 + source.len()], source);
-                write(vec![(&mut output[1..1 + source.len()], &records)], compare);
+                bald_test_support_par::par(|par| {
+                    write(par, vec![(&mut output[1..1 + source.len()], &records)], compare)
+                });
                 for offset in [0, 4094, 4095, 4096, source.len().saturating_sub(1)] {
                     if offset < source.len() {
                         output[offset + 1] ^= 0x73;
                     }
                 }
-                write(vec![(&mut output[1..1 + source.len()], &records)], compare);
+                bald_test_support_par::par(|par| {
+                    write(par, vec![(&mut output[1..1 + source.len()], &records)], compare)
+                });
                 assert_eq!(&output[1..1 + source.len()], source);
                 assert_eq!(output[0], 0xa5);
                 assert_eq!(output[source.len() + 1], 0xa5);
@@ -164,11 +176,20 @@ mod tests {
         let runs = [&[][..], &records[..1], &[], &records[1..], &[]];
         let mut out = [0xa5; 74];
         for compare in [false, true] {
-            assert_eq!(write_runs(&mut out[..72], 1, runs.into_iter(), compare), None);
+            assert_eq!(
+                bald_test_support_par::par(|par| write_runs(par, &mut out[..72], 1, runs.into_iter(), compare)),
+                None
+            );
             assert_eq!(out, [0xa5; 74]);
-            assert_eq!(write_runs(&mut out, 75, [].into_iter(), compare), None);
-            assert_eq!(write_runs(&mut out, 74, [&[][..]].into_iter(), compare), Some(74));
-            assert_eq!(write_runs(&mut out, 1, runs.into_iter(), compare), Some(73));
+            assert_eq!(bald_test_support_par::par(|par| write_runs(par, &mut out, 75, [].into_iter(), compare)), None);
+            assert_eq!(
+                bald_test_support_par::par(|par| write_runs(par, &mut out, 74, [&[][..]].into_iter(), compare)),
+                Some(74)
+            );
+            assert_eq!(
+                bald_test_support_par::par(|par| write_runs(par, &mut out, 1, runs.into_iter(), compare)),
+                Some(73)
+            );
             assert_eq!(&out[1..73], bytemuck::cast_slice::<_, u8>(&records));
             assert_eq!((out[0], out[73]), (0xa5, 0xa5));
             out.fill(0xa5);
@@ -187,9 +208,21 @@ mod tests {
                 out[24] ^= 0xaa;
                 out[48 + 4096] ^= 0x55;
                 let dirty = out.clone();
-                assert_eq!(write_runs(&mut out[..source.len() - 1], 0, runs.into_iter(), true), None);
+                assert_eq!(
+                    bald_test_support_par::par(|par| write_runs(
+                        par,
+                        &mut out[..source.len() - 1],
+                        0,
+                        runs.into_iter(),
+                        true
+                    )),
+                    None
+                );
                 assert_eq!(out, dirty);
-                assert_eq!(write_runs(&mut out, 0, runs.into_iter(), true), Some(source.len()));
+                assert_eq!(
+                    bald_test_support_par::par(|par| write_runs(par, &mut out, 0, runs.into_iter(), true)),
+                    Some(source.len())
+                );
                 assert_eq!(out, source);
             });
         }
@@ -209,7 +242,10 @@ mod tests {
         let mut map = unsafe { memmap2::MmapMut::map_mut(&file).unwrap() };
         let old = UNIX_EPOCH + Duration::from_secs(1_000_000_000);
         file.set_times(std::fs::FileTimes::new().set_modified(old)).unwrap();
-        assert_eq!(write_runs(&mut map, 0, [records.as_slice()].into_iter(), true), Some(source.len()));
+        assert_eq!(
+            bald_test_support_par::par(|par| write_runs(par, &mut map, 0, [records.as_slice()].into_iter(), true)),
+            Some(source.len())
+        );
         assert_eq!(&map[..], source);
         assert_eq!(file.metadata().unwrap().modified().unwrap(), old);
     }

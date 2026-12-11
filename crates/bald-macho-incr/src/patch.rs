@@ -119,7 +119,8 @@ pub fn patch(
         phase("patch-plain");
         return result.map_err(Into::into);
     }
-    let state = StateView::parse(&state_map).ok_or("the incremental state is unreadable")?;
+    let state =
+        bald_par::temp_root(|par| StateView::parse(par, &state_map)).ok_or("the incremental state is unreadable")?;
     let mut snapshot = match declined {
         Some(snapshot) => *snapshot,
         None => bald_input_cache_io::read_regular(&snapshot_path)
@@ -196,8 +197,10 @@ pub fn patch(
     let prepared = if maybe_dense {
         None
     } else {
-        bald_output_io::prepare_signed_patch(request.output, Some(&file), request.transaction)
-            .map_err(|error| format!("the output clone cannot be prepared: {error}"))?
+        bald_par::temp_root(|par| {
+            bald_output_io::prepare_signed_patch(par, request.output, Some(&file), request.transaction)
+        })
+        .map_err(|error| format!("the output clone cannot be prepared: {error}"))?
     };
     let mut costed_objects = changed.len();
     // The changed objects' old atoms and the symbol table are read later: have the system fetch them meanwhile.
@@ -508,7 +511,7 @@ pub fn patch(
     writes.sort_by_key(|(at, _)| *at);
     let spans: Vec<(u64, u64)> = (writes.iter()).map(|(at, bytes)| (*at, bytes.len() as u64)).collect();
     bald_macho_incr_clear::fill(&image, &mut overlay, &state, &mini, &spans)?;
-    overlay.preload(&spans).ok_or("the output cannot be read")?;
+    bald_par::temp_root(|par| overlay.preload(par, &spans)).ok_or("the output cannot be read")?;
     let mut run: Vec<u8> = Vec::new();
     let mut run_at = 0;
     let mut borrowed_end = None;
@@ -776,7 +779,7 @@ pub fn patch(
         // rust-analyzer's): close the published file after the link.
         drop(replacement);
         let record = move || {
-            let next = StateView::parse(&state_map).map(|state| {
+            let next = bald_par::temp_root(|par| StateView::parse(par, &state_map)).map(|state| {
                 let mut next = bald_macho_incr_next::next_state(
                     &state,
                     &mini,
@@ -803,8 +806,14 @@ pub fn patch(
                 next
             });
             // Most of the state is as it was: write only what changed.
-            let saved =
-                next.and_then(|next| bald_output_clone::replace_changed(&state_path, &state_map, &next.encode()).ok());
+            let saved = next.and_then(|next| {
+                bald_output_clone::replace_changed(
+                    &state_path,
+                    &state_map,
+                    &bald_par::temp_root(|par| next.encode(par)),
+                )
+                .ok()
+            });
             if saved.is_none() {
                 let _ = std::fs::remove_file(&state_path);
             }
@@ -817,7 +826,7 @@ pub fn patch(
             bald_output_clone::cleanup::with_retention(
                 par,
                 context.mac_cleanup_executor(),
-                || bald_output_retain::retain(&retained_output, &retained_cache),
+                || bald_par::temp_root(|par| bald_output_retain::retain(par, &retained_output, &retained_cache)),
                 record,
             )
         });

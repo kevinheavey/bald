@@ -306,7 +306,7 @@ fn collect_candidates_in<'link>(
         lsda_indexes.push(scan.lsda);
         eh_frames.push(scan.eh_frames);
     }
-    let fingerprints = bald_icf_prefilter::retain(files, &mut per_file, arch);
+    let fingerprints = bald_icf_prefilter::retain(par, files, &mut per_file, arch);
     // Number candidates in file order; fill each file's dense slots in parallel.
     let mut starts = Vec::with_capacity(files.len());
     let mut first_ids = Vec::with_capacity(files.len());

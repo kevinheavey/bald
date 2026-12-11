@@ -12,15 +12,17 @@ fn detection_reads_members_without_registering_codegen_coordinates() {
     let data = storage.retain(archive);
     let context = InputContext::new(&storage, Default::default(), false, false, None);
     let mut visited = 0;
-    probe_archive(&context, "lib.a", std::path::Path::new("lib.a"), data, false, &mut |member| {
-        visited += 1;
-        assert_eq!(member, b"BC\xc0\xde");
-        true
+    bald_test_support_par::par(|par| {
+        probe_archive(par, &context, "lib.a", std::path::Path::new("lib.a"), data, false, &mut |member| {
+            visited += 1;
+            assert_eq!(member, b"BC\xc0\xde");
+            true
+        })
     })
     .unwrap();
     assert_eq!(visited, 1);
     assert!(!storage.has_native_name("lib.a(unit.o)"));
-    let actual = parse_archive::<false>(&context, "lib.a", data).unwrap();
+    let actual = bald_test_support_par::par(|par| parse_archive::<false>(par, &context, "lib.a", data)).unwrap();
     assert_eq!(actual[0].name, "lib.a(unit.o)");
     assert_eq!(actual[0].data, b"BC\xc0\xde");
     assert!(storage.has_native_name(actual[0].name));

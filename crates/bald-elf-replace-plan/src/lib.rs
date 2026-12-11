@@ -227,7 +227,7 @@ pub fn plan(
     let names = bald_elf_replace_copies::names_of(objects.iter().map(|(object, _)| *object));
     // Multiple providers require a full link: the image does not record the winner.
     let mut image_globals = FxHashMap::default();
-    for (name, symbol) in image.globals(&names) {
+    for (name, symbol) in bald_par::temp_root(|par| image.globals(par, &names)) {
         let symbol = symbol.ok_or_else(|| format!("{} has several definitions", String::from_utf8_lossy(&name)))?;
         image_globals.insert(name, symbol);
     }
@@ -236,7 +236,7 @@ pub fn plan(
         bald_elf_replace_object::identity::visibility(object, &image_globals, &owned)?;
     }
     image_globals.retain(|name, _| !options.unused.contains(name));
-    let mut imports = image.imports(&names);
+    let mut imports = bald_par::temp_root(|par| image.imports(par, &names));
     imports.extend(options.imports.iter().cloned());
     let owned = Spans::new((objects.iter()).flat_map(|(_, old)| &old.ranges).map(|&(start, size, _)| (start, size)));
     let in_old = |address: u64| owned.contains(address);
@@ -361,10 +361,13 @@ pub fn plan(
         if !pinned.get(name).is_some_and(|p| p.weak && !p.shared) || !defines[*original].contains(name.as_slice()) {
             return Err("the original weak function is no longer independently placed".into());
         }
-        *original = bald_elf_replace_copies::strong_owner(
-            name,
-            objects.iter().map(|(object, old)| (*object, old.present.is_none() && old.folded.is_empty())),
-        )?;
+        *original = bald_par::temp_root(|par| {
+            bald_elf_replace_copies::strong_owner(
+                par,
+                name,
+                objects.iter().map(|(object, old)| (*object, old.present.is_none() && old.folded.is_empty())),
+            )
+        })?;
         if !defines[*original].contains(name.as_slice()) {
             return Err("the strong function would be discarded".into());
         }
@@ -464,7 +467,7 @@ pub fn plan(
         }
     }
     if let Some(added) = &options.shared {
-        plan.preemptible = image.preemptible(&names);
+        plan.preemptible = bald_par::temp_root(|par| image.preemptible(par, &names));
         plan.preemptible.extend(added.iter().cloned());
     }
     (plan.globals, plan.imports) = (image_globals, imports);
@@ -609,7 +612,11 @@ fn definitions_of<'o>(
                 }
                 // Input order selects weak copies; COMDAT copies share one definition.
                 let grouped = (object.groups.iter()).any(|group| group.comdat && group.members.contains(&section));
-                let identical = || bald_elf_replace_copies::identical(object, section, symbol, other, output);
+                let identical = || {
+                    bald_par::temp_root(|par| {
+                        bald_elf_replace_copies::identical(par, object, section, symbol, other, output)
+                    })
+                };
                 // A definition the image holds as a local does not show its strength.
                 if matches!(other.binding(), STB_WEAK | bald_elf_types::STB_LOCAL) && !grouped && !identical() {
                     return Err(format!(
@@ -682,7 +689,15 @@ fn liveness(
                     .elf
                     .find(b".eh_frame")
                     .map(|index| {
-                        bald_elf_replace_live::select(object, index, &|section| live.get(section) == Some(&true), pic)
+                        bald_par::temp_root(|par| {
+                            bald_elf_replace_live::select(
+                                par,
+                                object,
+                                index,
+                                &|section| live.get(section) == Some(&true),
+                                pic,
+                            )
+                        })
                     })
                     .transpose()?;
                 Ok((live, eh))
@@ -712,7 +727,7 @@ fn liveness(
     }
     let uses = |k: usize, section: usize, ask: bald_elf_replace_settle::Ask<'_>| {
         let object = objects[k].0;
-        for rela in object.applied_relocations_of(section) {
+        for rela in object.applied_relocations_of(par, section) {
             let index = rela.sym as usize;
             if object.symbols.get(index).is_none_or(|symbol| symbol.binding() == bald_elf_types::STB_LOCAL) {
                 continue;
@@ -738,7 +753,16 @@ fn liveness(
                     let local = symbol.binding() == bald_elf_types::STB_LOCAL || !symbol.in_section();
                     local || definitions[k].defined.contains_key(object.symbol_name(at))
                 };
-                bald_elf_replace_live::with_unwind(object, (&discarded[k], &present), roots.to_vec(), &follows, pic)
+                bald_par::temp_root(|par| {
+                    bald_elf_replace_live::with_unwind(
+                        par,
+                        object,
+                        (&discarded[k], &present),
+                        roots.to_vec(),
+                        &follows,
+                        pic,
+                    )
+                })
             },
             sections: &|k| objects[k].0.elf.sections.len(),
             has: &|live: &Live, section| live.0[section],
@@ -818,7 +842,9 @@ fn lay_out(
             // In the template laid out afresh, or where it was; and if it
             // has no place there, the template is to be laid out afresh.
             let placed = plan.thread_local.get(&(k, i)).copied().filter(|_| plan.template.is_some());
-            let placed = placed.or_else(|| bald_elf_replace_tls::place(object, i, &owned, &pins, image).ok());
+            let placed = placed.or_else(|| {
+                bald_par::temp_root(|par| bald_elf_replace_tls::place(par, object, i, &owned, &pins, image)).ok()
+            });
             plan.retemplate |= placed.is_none();
             address[i] = Some(placed.unwrap_or(0));
             continue;
@@ -935,7 +961,7 @@ fn lay_out(
             jumps.push((pinned.address, value));
             (pinned.function && executable && pinned.room >= thunk_size && clear)
                 && pinned.address.wrapping_sub(value) % section.align.max(1) == 0
-                && identity.prove(object, i, value).is_ok()
+                && bald_par::temp_root(|par| identity.prove(par, object, i, value)).is_ok()
         };
         moved[i] = shared || old.folded.contains_key(&i);
         // Exact GC covers the input population. Rebind its callers when a
@@ -973,12 +999,15 @@ fn lay_out(
     plan.defined.push(names);
     // Their unwind records are the image's already.
     let eh = match eh_section.filter(|_| !verify.is_empty() && eh.is_some()) {
-        Some(index) => Some(bald_elf_replace_live::select(
-            object,
-            index,
-            &|section| live[section] && !verify.contains(&section),
-            image.pie,
-        )?),
+        Some(index) => Some(bald_par::temp_root(|par| {
+            bald_elf_replace_live::select(
+                par,
+                object,
+                index,
+                &|section| live[section] && !verify.contains(&section),
+                image.pie,
+            )
+        })?),
         None => eh,
     };
     Ok(Laid { live, address, targets: Vec::new(), eh, eh_section, verify })

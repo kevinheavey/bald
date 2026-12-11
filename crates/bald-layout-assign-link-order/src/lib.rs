@@ -39,16 +39,19 @@ pub fn prepare<'link>(
         for (rank, section) in sections.order.iter().enumerate() {
             ranks[section.index()] = rank as u64;
         }
-        let targets = bald_layout_bin_ordering::apply_link_order(
-            diagnostics,
-            files,
-            deletions,
-            (&inputs, &mut []),
-            &mut sections.outsecs,
-            &mut sections.placements,
-            (options.incremental.1, true, false),
-            Some(&ranks),
-        );
+        let targets = bald_par::temp_root(|par| {
+            bald_layout_bin_ordering::apply_link_order(
+                par,
+                diagnostics,
+                files,
+                deletions,
+                (&inputs, &mut []),
+                &mut sections.outsecs,
+                &mut sections.placements,
+                (options.incremental.1, true, false),
+                Some(&ranks),
+            )
+        });
         sections.link_order_targets.extend(targets);
         return Ok(prepared);
     }
@@ -84,16 +87,19 @@ pub fn prepare<'link>(
                 }
             }
             let before: Vec<_> = bin.placements.iter().map(|p| p.to_vec()).collect();
-            let targets = bald_layout_bin_ordering::apply_link_order(
-                diagnostics,
-                files,
-                deletions,
-                (&inputs, &mut bin.script_plans),
-                &mut bin.outsecs.secs,
-                &mut bin.placements,
-                (options.incremental.1, options.lld, false),
-                Some(&addresses),
-            );
+            let targets = bald_par::temp_root(|par| {
+                bald_layout_bin_ordering::apply_link_order(
+                    par,
+                    diagnostics,
+                    files,
+                    deletions,
+                    (&inputs, &mut bin.script_plans),
+                    &mut bin.outsecs.secs,
+                    &mut bin.placements,
+                    (options.incremental.1, options.lld, false),
+                    Some(&addresses),
+                )
+            });
             if before
                 .iter()
                 .zip(&bin.placements)

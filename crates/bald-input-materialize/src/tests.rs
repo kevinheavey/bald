@@ -24,10 +24,13 @@ fn one_and_two_workers_preserve_selected_order_prehashes_and_pipeline_origins() 
                 for pipelined in [false, true] {
                     let storage = LinkStorage::new();
                     let bytes = lto_opts_object(false);
-                    let scan = scan_elf_member(&storage, "lib.a(live.o)", &bytes).unwrap();
+                    let scan =
+                        bald_test_support_par::par(|par| scan_elf_member(par, &storage, "lib.a(live.o)", &bytes))
+                            .unwrap();
                     let live = member("lib.a(live.o)", &bytes, scan.metadata);
                     let dead = member("lib.a(dead.o)", b"invalid unselected object", &[]);
-                    let eager = parse_object(&storage, "eager.o", &bytes).unwrap();
+                    let eager =
+                        bald_test_support_par::par(|par| parse_object(par, &storage, "eager.o", &bytes)).unwrap();
                     let pre = PreParsed::new(3);
                     let prepared = if pipelined {
                         pre.remember_globals(2, scan.metadata);

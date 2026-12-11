@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-wasm-why-replay.workspace = true
 bald-archive-providers.workspace = true
 bald-archive-extract.workspace = true

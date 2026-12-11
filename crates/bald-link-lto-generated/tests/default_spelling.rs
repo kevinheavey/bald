@@ -73,12 +73,12 @@ fn object() -> Vec<u8> {
 fn native_default_spelling_survives_lto_suppression_without_retaining_its_body() {
     let storage = LinkStorage::new();
     let bytes = object();
-    let native = parse_object(&storage, "native.o", &bytes).unwrap();
+    let native = bald_test_support_par::par(|par| parse_object(par, &storage, "native.o", &bytes)).unwrap();
     let snapshot = lazy_version_definitions(&[RawInput::Object(native)], true);
     assert_eq!(snapshot, vec![b"strong@@V2".as_slice(), b"weak@@V3".as_slice()]);
     assert!(lazy_version_definitions(&[RawInput::Object(native)], false).is_empty());
     let suppressed = bald_lto_wrap::suppress_definitions(&bytes, |name, _| name == b"weak@@V3").unwrap();
-    let replaced = parse_object(&storage, "native.o", &suppressed).unwrap();
+    let replaced = bald_test_support_par::par(|par| parse_object(par, &storage, "native.o", &suppressed)).unwrap();
     assert_eq!(lazy_version_definitions(&[RawInput::Object(replaced)], true), vec![b"strong@@V2".as_slice()]);
     assert_eq!(snapshot[1], b"weak@@V3");
 }

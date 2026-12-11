@@ -23,5 +23,8 @@ bald-output-io.workspace = true
 bald-response.workspace = true
 bald-response-bytes.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

@@ -59,7 +59,7 @@ pub(super) fn load(cache: &Path, loaded: &Loaded<'_>) -> Vec<(String, u64)> {
 /// image has. Two members of one name are told apart by neither's hash.
 pub(super) fn noted(cache: &Path, loaded: &Loaded<'_>) -> Vec<(String, u64)> {
     let scope = [&loaded.generation[..], CacheHeader::output_identity_patch(loaded.output()).bytes()].concat();
-    bald_input_member_hashes::load_agreed(cache, &scope, bald_elf_replace_old::stable)
+    bald_par::temp_root(|par| bald_input_member_hashes::load_agreed(par, cache, &scope, bald_elf_replace_old::stable))
 }
 
 #[test]
@@ -92,7 +92,9 @@ fn ledgers_bind_generation_output_and_every_encoded_byte() {
 }
 pub(super) fn save(cache: CacheCommit<'_>, loaded: &Loaded<'_>, members: &[(String, u64)]) {
     let write = || -> Option<()> {
-        let output = bald_fast_relink_commit::patched_identity(cache, cache.output_path()?, None)?;
+        let output = bald_par::temp_root(|par| {
+            bald_fast_relink_commit::patched_identity(par, cache, cache.output_path()?, None)
+        })?;
         let mut data = scope(loaded.generation, output);
         data.extend_from_slice(&State::ledger(loaded.generation, output.identity().size, members).encode());
         data.extend_from_slice(&probe_hash(&data).to_le_bytes());

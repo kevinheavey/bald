@@ -27,5 +27,8 @@ bald-ragged-table.workspace = true
 bald-wasm-value-types.workspace = true
 bald-wasm-const-expr.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

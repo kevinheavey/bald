@@ -110,7 +110,7 @@ fn run_referrers<const THRESHOLD: usize>(
         .collect();
     let files: Vec<LoadedFile> = input_members.iter().map(LoadedFile::Lazy).collect();
     let lazy_metadata: Vec<(&[GsymMeta], usize)> = metas.iter().map(|meta| (meta.as_slice(), meta.len())).collect();
-    let mut table: LazyTable = build_lazy_table(keys, &files, &lazy_metadata);
+    let mut table: LazyTable = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     if omit_lld_causes.is_some() {
         table.choose_as_lld();
     }

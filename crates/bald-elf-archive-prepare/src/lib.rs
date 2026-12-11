@@ -240,7 +240,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
             pipeline.fill(storage, cache.read(), idx, object);
         }
         if let Some(pipeline) = gc_pipeline.as_ref() {
-            pipeline.fill(storage, cache, idx, object);
+            bald_par::temp_root(|par| pipeline.fill(par, storage, cache, idx, object));
         }
     };
     let expression_key = options.roots.expressions.map(|plan| {
@@ -278,7 +278,9 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     if want_why {
         policy.push_str("|causes");
     }
-    let closure = bald_elf_archive_reuse::Plan::open(cache.read(), population.units(), policy.as_bytes());
+    let closure = bald_par::temp_root(|par| {
+        bald_elf_archive_reuse::Plan::open(par, cache.read(), population.units(), policy.as_bytes())
+    });
     let retained = closure.as_ref().and_then(|plan| plan.load(storage, population.units().len()));
     let mut why_records = Vec::new();
     let mut replayed = false;
@@ -355,7 +357,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
             |par| {
                 par.iter(population.units()).enumerate().for_each(|(idx, unit)| {
                     if let Some(object) = P::eager_object(unit) {
-                        pipeline.fill(storage, cache, idx, object);
+                        bald_par::temp_root(|par| pipeline.fill(par, storage, cache, idx, object));
                     }
                 })
             },
@@ -435,6 +437,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         options.roots.ld_lld,
     );
     bald_elf_reports::symbol_trace::report(
+        par,
         &population.units()[start..start + count],
         &live[start..start + count],
         options.trace_symbols,
@@ -506,11 +509,11 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
             if lazy[input] {
                 analyze(input, object);
             } else if let Some(pipeline) = gc_pipeline.as_ref() {
-                pipeline.fill(storage, cache, input, object);
+                bald_par::temp_root(|par| pipeline.fill(par, storage, cache, input, object));
             }
         });
     }
-    bald_elf_archive_patch::record_members(storage, cache, &mut files);
+    bald_elf_archive_patch::record_members(par, storage, cache, &mut files);
     if retained == 0 {
         extracted.resize(live.len(), 0u32);
         for (position, member) in order.into_iter().enumerate() {

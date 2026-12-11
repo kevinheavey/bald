@@ -51,7 +51,7 @@ fn compact_unwind_records_add_lsda_and_local_personality_edges() {
         .map(|(r_address, r_info)| RelocationInfo { r_address, r_info })
         .to_vec();
     let mut edges = RaggedTable::from_fn([17], |_, section| vec![AtomId::from_indices_unchecked(0, section)]);
-    add_lsda_edges(&[object], &mut edges);
+    bald_test_support_par::par(|par| add_lsda_edges(par, &[object], &mut edges));
     let atom = |section| AtomId::from_indices_unchecked(0, section);
     assert_eq!(edges[0][2], [atom(2), atom(8), atom(4)]);
     assert_eq!(edges[0][3], [atom(3), atom(4)]);
@@ -71,7 +71,7 @@ fn duplicate_addresses_sort_targets_and_preserve_duplicate_edges() {
         .map(|(r_address, target)| RelocationInfo { r_address, r_info: target })
         .to_vec();
     let mut edges = RaggedTable::from_fn([17], |_, _| Vec::new());
-    add_lsda_edges(&[object], &mut edges);
+    bald_test_support_par::par(|par| add_lsda_edges(par, &[object], &mut edges));
     assert_eq!(edges[0][2], [8, 8, 10, 10].map(|section| AtomId::from_indices_unchecked(0, section)));
     assert!(edges[0].iter().enumerate().all(|(i, row)| i == 2 || row.is_empty()));
 }
@@ -84,7 +84,7 @@ fn empty_and_malformed_sections_add_no_edges() {
         object.sections[0].rewritten = Some(bytes);
         object.sections[0].relocs = vec![RelocationInfo { r_address: 8, r_info: 3 }];
         let mut edges = RaggedTable::from_fn([17], |_, _| Vec::new());
-        add_lsda_edges(&[object], &mut edges);
+        bald_test_support_par::par(|par| add_lsda_edges(par, &[object], &mut edges));
         assert!(edges[0].iter().all(Vec::is_empty));
     }
 }

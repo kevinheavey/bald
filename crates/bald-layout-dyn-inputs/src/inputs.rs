@@ -176,7 +176,7 @@ fn collect_in(
         }
     }
     let (mut import_flags, mut import_order) =
-        dense_imports(&per_file_got, resolution.globals.len()).unwrap_or_else(|| {
+        bald_par::temp_root(|par| dense_imports(par, &per_file_got, resolution.globals.len())).unwrap_or_else(|| {
             let mut flags: FxHashMap<GlobalId, RefFlags> = FxHashMap::default();
             let mut order = Vec::new();
             for scan in &per_file_got {
@@ -190,23 +190,28 @@ fn collect_in(
             }
             (ImportFlags::Sparse(flags), order)
         });
-    let symbol_order = bald_layout_import_flags::order::ranks(
-        resolution,
-        scan_options.prepare.lld_exports,
-        import_order.len(),
-        &per_file_got,
-        import_order.iter().copied().chain(iplt.keys.iter().filter_map(|target| match target {
-            bald_got_types::GotTarget::Global(id) => Some(*id),
-            bald_got_types::GotTarget::Local(..) => None,
-        })),
-    );
+    let symbol_order = bald_par::temp_root(|par| {
+        bald_layout_import_flags::order::ranks(
+            par,
+            resolution,
+            scan_options.prepare.lld_exports,
+            import_order.len(),
+            &per_file_got,
+            import_order.iter().copied().chain(iplt.keys.iter().filter_map(|target| match target {
+                bald_got_types::GotTarget::Global(id) => Some(*id),
+                bald_got_types::GotTarget::Local(..) => None,
+            })),
+        )
+    });
     if let Some(ranks) = &symbol_order {
         par.sort_by_key(&mut import_order[..], |id| ranks.get(*id)); // stable
     } else if scan_options.prepare.shared && (scan_options.arch.is_aarch64() || scan_options.arch.is_riscv()) {
         bald_layout_import_flags::order::gnu_ifuncs_last(files, resolution, &mut import_order);
     }
     if scan_options.prepare.lld_exports && resolution.lld_symbol_ranks.is_empty() {
-        bald_layout_import_flags::order::imported_ifuncs_last(dsos, resolution, &mut import_order);
+        bald_par::temp_root(|par| {
+            bald_layout_import_flags::order::imported_ifuncs_last(par, dsos, resolution, &mut import_order)
+        });
     }
     let mut abs64_sites = Vec::with_capacity(files.len());
     let mut auth_data_sites: Option<Box<bald_layout_types::AuthDataSites>> = None;
@@ -278,7 +283,9 @@ fn collect_in(
     // Plain global-address demands from every file merge on all workers.
     let merged_got = !per_file_got.iter().any(|scan| scan.deferred_global_addresses) && {
         let tables: Vec<&[bald_got_types::GotEntry]> = per_file_got.iter().map(|scan| scan.got.as_slice()).collect();
-        bald_layout_ifunc_aliases::got::merge_all_global_addresses(&mut got, &tables, &global_flags)
+        bald_par::temp_root(|par| {
+            bald_layout_ifunc_aliases::got::merge_all_global_addresses(par, &mut got, &tables, &global_flags)
+        })
     };
     let mut gnu_relaxed_got: Option<Box<Vec<GlobalId>>> = None;
     let mut narrow_got = false;

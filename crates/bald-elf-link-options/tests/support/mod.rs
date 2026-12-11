@@ -24,7 +24,9 @@ pub fn dso_link<T>(
     Le::put_at::<u32>(&mut header.0, 48, flags);
     Le::put_at(&mut header.0, 52, 64u16);
     let storage = Default::default();
-    let mut library = SharedObject::parse(&storage, name.into(), name, &header.0, false).unwrap();
+    let mut library =
+        bald_test_support_par::par(|par| SharedObject::parse(par, &storage, name.into(), name, &header.0, false))
+            .unwrap();
     library.big_endian = big_endian;
     let libraries = [library];
     let std::ops::ControlFlow::Continue(mut parsed) = bald_args::parse([name].into_iter()).unwrap() else {

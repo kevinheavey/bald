@@ -9,7 +9,12 @@ use rustc_hash::FxHashSet;
 
 /// Only mixed IE/dynamic shared links need a second TLS-model scan. Ordinary
 /// links reuse the initial scan and allocate no extra target table.
-pub fn merge(context: &ScanContext<'_>, placements: &[(usize, usize)], demands: &mut [ScanResult]) -> Result<()> {
+pub fn merge(
+    par: &bald_par::Par,
+    context: &ScanContext<'_>,
+    placements: &[(usize, usize)],
+    demands: &mut [ScanResult],
+) -> Result<()> {
     if !demands
         .iter()
         .flat_map(|result| result.got.iter())
@@ -29,23 +34,21 @@ pub fn merge(context: &ScanContext<'_>, placements: &[(usize, usize)], demands: 
     }
     let mut options = context.x86;
     options.initial_exec = Some(&initial_exec);
-    bald_par::temp_root(|par| {
-        par.iter_mut(demands).enumerate().try_for_each_par(|par, (index, result)| {
-            let (address, len) = placements[index];
-            // The link storage owns placement slices for the entire scan.
-            let placed = unsafe { std::slice::from_raw_parts(address as *const Placement, len) };
-            let mut rescanned = crate::scan_file_in(
-                Some(par),
-                &context.inputs.common,
-                options,
-                FileId::from_usize_unchecked(index),
-                context.inputs.files[index],
-                placed,
-            )?;
-            // Script NOLOAD filtering already handled these non-TLS data sites.
-            rescanned.absolute_sites = std::mem::take(&mut result.absolute_sites);
-            *result = rescanned;
-            Ok(())
-        })
+    par.iter_mut(demands).enumerate().try_for_each_par(|par, (index, result)| {
+        let (address, len) = placements[index];
+        // The link storage owns placement slices for the entire scan.
+        let placed = unsafe { std::slice::from_raw_parts(address as *const Placement, len) };
+        let mut rescanned = crate::scan_file_in(
+            par,
+            &context.inputs.common,
+            options,
+            FileId::from_usize_unchecked(index),
+            context.inputs.files[index],
+            placed,
+        )?;
+        // Script NOLOAD filtering already handled these non-TLS data sites.
+        rescanned.absolute_sites = std::mem::take(&mut result.absolute_sites);
+        *result = rescanned;
+        Ok(())
     })
 }

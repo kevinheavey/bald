@@ -139,9 +139,9 @@ pub fn add_objc_dispatcher(
     }
 }
 
-pub fn unwind_edges(objects: &[MachoObject]) -> crate::UnwindEdges {
+pub fn unwind_edges(par: &bald_par::Par, objects: &[MachoObject]) -> crate::UnwindEdges {
     let mut edges: Edges = RaggedTable::from_fn(objects.iter().map(|object| object.sections.len()), |_, _| Vec::new());
-    let named = unwind::add_edges(objects, &mut edges);
+    let named = unwind::add_edges(par, objects, &mut edges);
     crate::UnwindEdges { local: edges, named }
 }
 

@@ -37,11 +37,14 @@ fn prove(cache: CacheRead<'_>, args: &LinkArgs<'_, '_>) -> Result<Proved, FastRe
     let blueprint =
         bald_relink_lazy_layout::codec::load(cache.cache_path().ok_or(reject)?, loaded.generation, loaded.args_hash)
             .ok_or(reject)?;
-    let mut changes = match bald_fast_relink_cache::foreign_relink(
-        cache,
-        &|| bald_fast_relink_probe::direct_input_paths(&args.common.inputs).collect(),
-        None,
-    ) {
+    let mut changes = match bald_par::temp_root(|par| {
+        bald_fast_relink_cache::foreign_relink(
+            par,
+            cache,
+            &|| bald_fast_relink_probe::direct_input_paths(&args.common.inputs).collect(),
+            None,
+        )
+    }) {
         ForeignVerdict::Full(reason) => return Err(reason),
         ForeignVerdict::Null(plan) => return Ok(Proved::Null(plan)),
         ForeignVerdict::Changed(changes) => changes,
@@ -135,7 +138,7 @@ impl Patch {
         if let Some(digests) = bald_input_cache_state::output_digests(cache.read()) {
             digests.require();
         }
-        bald_fast_relink_commit::commit_foreign(cache, &self.changes, &dirty);
+        bald_par::temp_root(|par| bald_fast_relink_commit::commit_foreign(par, cache, &self.changes, &dirty));
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
         Ok(())
     }

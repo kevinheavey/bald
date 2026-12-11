@@ -24,6 +24,7 @@ bald-output-apply-types.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-output-section-bits.workspace = true
 bald-binary-read.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }

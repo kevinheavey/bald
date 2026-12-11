@@ -135,7 +135,7 @@ fn build_gdb_index<'a>(
     if !no_pubs && let Some(nested) = nested(&sections, image, storage)? {
         let mut pubs = rust::pubs(&sections, input_pubs)?;
         push_nested(&mut pubs, nested);
-        return Ok(bald_output_gdb_index::prepare(&sections, Some(&pubs), size_hint)?
+        return Ok(bald_par::temp_root(|par| bald_output_gdb_index::prepare(par, &sections, Some(&pubs), size_hint))?
             .map(bald_output_gdb_reuse::Payload::Fresh));
     }
     bald_output_gdb_reuse::prepare(&sections, input_pubs, size_hint, reuse)
@@ -152,15 +152,18 @@ fn nested<'a>(
     let offsets = debug_section(image, b".debug_str_offsets")?.unwrap_or_default();
     let line_strings = debug_section(image, b".debug_line_str")?.unwrap_or_default();
     let lines = debug_section(image, b".debug_line")?.unwrap_or_default();
-    let nested = bald_output_gdb_nested::discover(
-        sections,
-        &bald_output_gdb_nested::Strings {
-            strings: &strings,
-            offsets: &offsets,
-            line_strings: &line_strings,
-            lines: &lines,
-        },
-    )?;
+    let nested = bald_par::temp_root(|par| {
+        bald_output_gdb_nested::discover(
+            par,
+            sections,
+            &bald_output_gdb_nested::Strings {
+                strings: &strings,
+                offsets: &offsets,
+                line_strings: &line_strings,
+                lines: &lines,
+            },
+        )
+    })?;
     // The link owner keeps the names alive through serialization.
     Ok((!nested.is_empty()).then(|| storage.retain(nested).as_slice()))
 }

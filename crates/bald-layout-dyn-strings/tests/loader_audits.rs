@@ -45,8 +45,9 @@ fn options(depaudit: Option<&str>) -> LoaderStrings<'_> {
 fn audits_follow_command_line_provenance_including_dropped_as_needed() {
     let storage = LinkStorage::new();
     let bytes = empty_dso();
-    let mut dsos = ["direct.so", "transitive.so", "dropped.so"]
-        .map(|name| SharedObject::parse(&storage, name.into(), name, &bytes, false).unwrap());
+    let mut dsos = ["direct.so", "transitive.so", "dropped.so"].map(|name| {
+        bald_test_support_par::par(|par| SharedObject::parse(par, &storage, name.into(), name, &bytes, false)).unwrap()
+    });
     dsos[0].audit = vec![b"A::dup"];
     dsos[1].indirect = true;
     dsos[1].audit = vec![b"B"];
@@ -65,7 +66,10 @@ fn audits_follow_command_line_provenance_including_dropped_as_needed() {
 fn transitive_audits_do_not_create_or_normalize_depaudit() {
     let storage = LinkStorage::new();
     let bytes = empty_dso();
-    let mut dso = SharedObject::parse(&storage, "indirect.so".into(), "indirect.so", &bytes, false).unwrap();
+    let mut dso = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "indirect.so".into(), "indirect.so", &bytes, false)
+    })
+    .unwrap();
     dso.indirect = true;
     dso.audit = vec![b"transitive"];
     for explicit in [None, Some("A::A")] {

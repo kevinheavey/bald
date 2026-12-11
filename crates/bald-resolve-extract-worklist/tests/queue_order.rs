@@ -29,7 +29,8 @@ fn serial_and_parallel_merges_preserve_order_causes_and_held_libraries() {
         syms: LazyRows::Ready(&symbols),
         meta: &metadata,
     };
-    let lazy = build_lazy_table(keys, &[LoadedFile::Lazy(&member)], &[(&metadata, 3)]);
+    let lazy =
+        bald_test_support_par::par(|par| build_lazy_table(par, keys, &[LoadedFile::Lazy(&member)], &[(&metadata, 3)]));
     let entries = names.map(|name| lazy.entry_by_name(keys, name).unwrap());
     // The larger case crosses the production parallel-merge threshold.
     for count in [4, 32_768] {
@@ -90,7 +91,8 @@ fn expression_at_a_dso_boundary_is_queued_independently_of_its_held_references()
         syms: LazyRows::Ready(&symbols),
         meta: &metadata,
     };
-    let lazy = build_lazy_table(keys, &[LoadedFile::Lazy(&member)], &[(&metadata, 1)]);
+    let lazy =
+        bald_test_support_par::par(|par| build_lazy_table(par, keys, &[LoadedFile::Lazy(&member)], &[(&metadata, 1)]));
     let entry = lazy.entry_by_name(keys, b"hook").unwrap();
     let ordinary = QueueEntry::new::<false>(&lazy, entry);
     let expression = QueueEntry { expression: true, ..ordinary };

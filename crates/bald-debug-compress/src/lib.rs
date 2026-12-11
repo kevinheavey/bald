@@ -32,11 +32,7 @@ const SHARD: usize = 256 << 10;
 pub const ZLIB_LEVEL: u8 = 1;
 
 /// A zlib stream (RFC 1950) of `data` at deflate `level`.
-pub fn zlib(data: &[u8], level: u8) -> Vec<u8> {
-    bald_par::temp_root(|par| zlib_in(par, data, level))
-}
-
-fn zlib_in(par: &bald_par::Par, data: &[u8], level: u8) -> Vec<u8> {
+pub fn zlib(par: &bald_par::Par, data: &[u8], level: u8) -> Vec<u8> {
     if level == 0 && data.len() <= SHARD {
         // One final stored shard needs neither worker dispatch nor a second buffer.
         let mut out = Vec::with_capacity(stored::finished_size(data.len()) + 6);
@@ -67,11 +63,7 @@ fn zlib_in(par: &bald_par::Par, data: &[u8], level: u8) -> Vec<u8> {
 }
 
 /// A zstd stream of `data`: one frame per shard, at ruzstd's fastest level.
-pub fn zstd(data: &[u8]) -> Vec<u8> {
-    bald_par::temp_root(|par| zstd_in(par, data))
-}
-
-fn zstd_in(par: &bald_par::Par, data: &[u8]) -> Vec<u8> {
+pub fn zstd(par: &bald_par::Par, data: &[u8]) -> Vec<u8> {
     // A single frame already owns the final stream. Return its allocation
     // directly instead of scheduling shards and copying it through concat.
     if data.len() <= SHARD {
@@ -182,7 +174,7 @@ mod tests {
     fn zlib_round_trips_across_shards() {
         for len in [0, 1, 1000, SHARD, SHARD + 1, 3 * SHARD + 12345] {
             let data = sample(len);
-            let stream = zlib(&data, 6);
+            let stream = bald_test_support_par::par(|par| zlib(par, &data, 6));
             assert_eq!(&stream[..2], &[0x78, 0x9c]);
             let decoded =
                 miniz_oxide::inflate::decompress_to_vec_zlib(&stream).unwrap_or_else(|e| panic!("len {len}: {e:?}"));
@@ -195,7 +187,7 @@ mod tests {
         use std::io::Read as _;
         for len in [0, 1, 1000, SHARD - 1, SHARD, SHARD + 1, 2 * SHARD + 7] {
             let data = sample(len);
-            let stream = zstd(&data);
+            let stream = bald_test_support_par::par(|par| zstd(par, &data));
             let expected = if data.is_empty() {
                 compress_frame(&data)
             } else {
@@ -223,7 +215,13 @@ mod tests {
     #[test]
     fn output_is_deterministic() {
         let data = sample(2 * SHARD + 3);
-        assert_eq!(zlib(&data, 6), zlib(&data, 6));
-        assert_eq!(zstd(&data), zstd(&data));
+        assert_eq!(
+            bald_test_support_par::par(|par| zlib(par, &data, 6)),
+            bald_test_support_par::par(|par| zlib(par, &data, 6))
+        );
+        assert_eq!(
+            bald_test_support_par::par(|par| zstd(par, &data)),
+            bald_test_support_par::par(|par| zstd(par, &data))
+        );
     }
 }

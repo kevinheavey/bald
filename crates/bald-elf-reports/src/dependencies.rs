@@ -45,7 +45,7 @@ pub struct DependencyInputs<'a, 'link> {
 
 /// Runs only when the option is given, after resolution; an ordinary link
 /// never reaches it.
-pub fn print_dependencies(inputs: DependencyInputs<'_, '_>) -> Result<()> {
+pub fn print_dependencies(par: &bald_par::Par, inputs: DependencyInputs<'_, '_>) -> Result<()> {
     let DependencyInputs { files, dsos, resolution, comdat_discarded, diagnostics } = inputs;
     let owners = Owners::new(files, resolution);
     let file_names: Vec<String> = files.iter().map(|object| clean_path(object.name)).collect();
@@ -124,7 +124,7 @@ pub fn print_dependencies(inputs: DependencyInputs<'_, '_>) -> Result<()> {
         }
         Ok(out)
     };
-    let lines = bald_par::temp_root(|par| par.into_iter(0..files.len()).map(file_lines).collect::<Result<Vec<_>>>())?;
+    let lines = par.into_iter(0..files.len()).map(file_lines).collect::<Result<Vec<_>>>()?;
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
     out.write_all(HEADER.as_bytes())?;

@@ -417,7 +417,7 @@ fn incremental_links_record_where_every_name_is() {
         .unwrap();
     assert_success(&link, "bald --incremental");
     let bytes = std::fs::read(bald_macho_incr_state::path_beside(&cache)).unwrap();
-    let state = bald_macho_incr_state::StateView::parse(&bytes).unwrap();
+    let state = bald_test_support_par::par(|par| bald_macho_incr_state::StateView::parse(par, &bytes)).unwrap();
     // Every external the image defines is recorded at its address.
     for line in nm_with(&["-P", "-g", "--defined-only"], &out).lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();

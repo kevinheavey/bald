@@ -31,11 +31,11 @@ fn resolver_ownership_uses_code_addends_with_or_without_dynamic_symbols() {
         }
         bytes.extend(rela.encode());
         let image = Image::parse(&bytes).unwrap();
-        assert!(image.owns_indirect_resolver(&[(0x1200, 1, true)]));
-        assert!(!image.owns_indirect_resolver(&[(0x11ff, 1, true)]));
-        assert!(!image.owns_indirect_resolver(&[(0x1200, 1, false)]));
-        assert!(!image.owns_indirect_resolver(&[(0x9000, 8, true)]));
-        assert_eq!(image.dynamic_relocations().len(), usize::from(dynamic));
+        assert!(bald_test_support_par::par(|par| image.owns_indirect_resolver(par, &[(0x1200, 1, true)])));
+        assert!(!bald_test_support_par::par(|par| image.owns_indirect_resolver(par, &[(0x11ff, 1, true)])));
+        assert!(!bald_test_support_par::par(|par| image.owns_indirect_resolver(par, &[(0x1200, 1, false)])));
+        assert!(!bald_test_support_par::par(|par| image.owns_indirect_resolver(par, &[(0x9000, 8, true)])));
+        assert_eq!(bald_test_support_par::par(|par| image.dynamic_relocations(par)).len(), usize::from(dynamic));
     }
 }
 
@@ -107,7 +107,7 @@ fn repeated_queries_keep_hidden_duplicate_tls_and_extended_symbols() {
     let mut image = Image::parse(&bytes).unwrap();
     image.tls = Some(Tls { start: 0x1000, initialized: 0x1008, end: 0x1010, align: 8 });
     let names = names();
-    let globals = image.globals(&names);
+    let globals = bald_test_support_par::par(|par| image.globals(par, &names));
     for name in [b"local".as_slice(), b"undefined", b"glob"] {
         assert!(!globals.contains_key(name));
     }
@@ -117,11 +117,14 @@ fn repeated_queries_keep_hidden_duplicate_tls_and_extended_symbols() {
     assert_eq!(globals[b"tls-duplicate".as_slice()], None);
     assert_eq!(globals[b"tls".as_slice()].unwrap().value, 0x1007);
     assert_eq!(globals[b"extended".as_slice()].unwrap().shndx, 70_001);
-    let decoded = image.symbols().unwrap();
-    assert_eq!(decoded, image.elf.symbols(image.symtab.unwrap()).unwrap());
-    assert_eq!(image.thread_locals(&names), [(b"tls".to_vec(), 0x1007)].into_iter().collect());
-    assert_eq!(image.globals(&names), globals);
-    assert_eq!(decoded.as_ptr(), image.symbols().unwrap().as_ptr());
+    let decoded = bald_test_support_par::par(|par| image.symbols(par)).unwrap();
+    assert_eq!(decoded, bald_test_support_par::par(|par| image.elf.symbols(par, image.symtab.unwrap())).unwrap());
+    assert_eq!(
+        bald_test_support_par::par(|par| image.thread_locals(par, &names)),
+        [(b"tls".to_vec(), 0x1007)].into_iter().collect()
+    );
+    assert_eq!(bald_test_support_par::par(|par| image.globals(par, &names)), globals);
+    assert_eq!(decoded.as_ptr(), bald_test_support_par::par(|par| image.symbols(par)).unwrap().as_ptr());
 }
 
 #[test]
@@ -129,10 +132,10 @@ fn empty_queries_do_not_decode_the_output_symbols() {
     let bytes = fixture(&[("global", STB_GLOBAL << 4, 0, 1, 17)], None);
     let image = Image::parse(&bytes).unwrap();
     let empty = FxHashSet::default();
-    assert!(image.globals(&empty).is_empty());
-    assert!(image.thread_locals(&empty).is_empty());
-    assert!(image.imports(&empty).is_empty());
-    assert!(image.exports(&empty).is_empty());
+    assert!(bald_test_support_par::par(|par| image.globals(par, &empty)).is_empty());
+    assert!(bald_test_support_par::par(|par| image.thread_locals(par, &empty)).is_empty());
+    assert!(bald_test_support_par::par(|par| image.imports(par, &empty)).is_empty());
+    assert!(bald_test_support_par::par(|par| image.exports(par, &empty)).is_empty());
     assert!(image.symbols.get().is_none());
 }
 
@@ -144,8 +147,8 @@ fn malformed_extended_indices_never_expose_partial_query_results() {
         let bytes = fixture(&entries, extended);
         let mut image = Image::parse(&bytes).unwrap();
         image.tls = Some(Tls { start: 0x1000, initialized: 0x1008, end: 0x1010, align: 8 });
-        assert!(image.globals(&names()).is_empty());
-        assert!(image.thread_locals(&names()).is_empty());
+        assert!(bald_test_support_par::par(|par| image.globals(par, &names())).is_empty());
+        assert!(bald_test_support_par::par(|par| image.thread_locals(par, &names())).is_empty());
         assert_eq!(image.symbols.get(), Some(&None));
     }
 }
@@ -155,6 +158,9 @@ fn each_output_image_decodes_its_own_symbol_values() {
     for value in [17, 91] {
         let bytes = fixture(&[("global", STB_GLOBAL << 4, 0, 1, value)], None);
         let image = Image::parse(&bytes).unwrap();
-        assert_eq!(image.globals(&names())[b"global".as_slice()].unwrap().value, value);
+        assert_eq!(
+            bald_test_support_par::par(|par| image.globals(par, &names()))[b"global".as_slice()].unwrap().value,
+            value
+        );
     }
 }

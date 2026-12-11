@@ -14,7 +14,7 @@ fn fresh_image_preserves_live_input_mapping_and_rollback() {
     let mapping = unsafe { memmap2::Mmap::map(&input) }.unwrap();
     let transaction = OutputTransaction::default();
     let image = vec![42; 32768];
-    write_fresh_file::<false>(&path, &image, &transaction).unwrap();
+    bald_test_support_par::par(|par| write_fresh_file::<false>(par, &path, &image, &transaction)).unwrap();
     assert_eq!(&*mapping, original);
     // Until published, the path still names the previous file.
     assert_eq!(std::fs::read(&path).unwrap(), original);

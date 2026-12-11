@@ -115,13 +115,14 @@ pub fn regular_members(data: &[u8]) -> Option<Vec<(&str, &[u8])>> {
 /// The bytes live for the rest of the process, as a changed input's do:
 /// a rebuilt library's members are gigabytes together, and are not copied.
 pub fn member_unchanged(
+    par: &bald_par::Par,
     loaded: &Loaded<'_>,
     output: &[u8],
     c: &PatchCandidate<'_>,
     key: &str,
     data: &'static [u8],
 ) -> bool {
-    object(loaded, output, c, InputBytes::Lent(data), probe_hash(data), None, key)
+    object(par, loaded, output, c, InputBytes::Lent(data), probe_hash(data), None, key)
         .is_some_and(|file| file.drifted.is_empty())
 }
 
@@ -193,7 +194,9 @@ pub fn archive_records<'a>(notes: &'a [Note<'_>]) -> Vec<Record<'a>> {
         .collect()
 }
 
+#[expect(clippy::too_many_arguments, reason = "the parallel-work token joins the member's existing inputs")]
 fn object(
+    par: &bald_par::Par,
     loaded: &Loaded<'_>,
     output: &[u8],
     c: &PatchCandidate<'_>,
@@ -207,7 +210,7 @@ fn object(
     let transcoded = bald_input_elf32::needs_transcoding(&data);
     let data = if transcoded {
         let storage = bald_input_storage::LinkStorage::new();
-        bald_input_elf32::transcode(&storage, key, &data).ok()?.to_vec().into()
+        bald_input_elf32::transcode(par, &storage, key, &data).ok()?.to_vec().into()
     } else {
         data
     };
@@ -290,6 +293,7 @@ fn object(
 /// Every member is proven before any mutation; a torn commit invalidates the
 /// shared output identity exactly as a loose-object patch does.
 pub fn build(
+    par: &bald_par::Par,
     loaded: &Loaded<'_>,
     output: &[u8],
     c: &PatchCandidate<'_>,
@@ -301,7 +305,7 @@ pub fn build(
         return thin::build(loaded, c, data, hash, time);
     }
     if !data.starts_with(bald_ar::ARCHIVE_MAGIC) {
-        return object(loaded, output, c, data, hash, time, c.cache_path);
+        return object(par, loaded, output, c, data, hash, time, c.cache_path);
     }
     // Renamed archives need member cache keys renamed together; until that
     // transaction exists a full link is necessary.
@@ -345,6 +349,7 @@ pub fn build(
             key_checks.push(loaded.renamed_key_check(entry, key.as_bytes(), now.as_bytes())?);
         }
         let mut file = object(
+            par,
             loaded,
             output,
             c,
@@ -449,12 +454,13 @@ fn selection_hash(data: &[u8]) -> Option<u64> {
 /// parser's original identity and avoiding any synthetic filesystem stat.
 #[inline]
 pub fn record_members<'a>(
+    par: &bald_par::Par,
     storage: &'a bald_input_storage::LinkStorage,
     cache: bald_input_cache_state::CacheRecorder<'a>,
     files: &mut [bald_input_types::FileRef<'a>],
 ) {
     if cache.is_enabled() {
-        bald_par::temp_root(|par| record_enabled_members(par, storage, cache, files));
+        record_enabled_members(par, storage, cache, files);
     }
 }
 

@@ -21,6 +21,7 @@ bald-resolve-extract-demand.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-binary-read.workspace = true
 bald-input-parse = { path = "../bald-input-parse" }
 bald-input-storage = { path = "../bald-input-storage" }

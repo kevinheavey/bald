@@ -15,6 +15,7 @@ mod selection;
 pub mod visibility;
 
 pub fn extract_archive_members<'link>(
+    par: &bald_par::Par,
     objects: &mut Vec<macho_input::MachoObject<'link>>,
     members: Vec<ArchiveMember<'link>>,
     why_load: bool,
@@ -22,6 +23,7 @@ pub fn extract_archive_members<'link>(
     link_roots: &[&[u8]],
 ) -> Result<Vec<ArchiveMember<'link>>> {
     extract_archive_members_cached(
+        par,
         bald_input_cache_state::CacheRecorder::disabled().read(),
         objects,
         members,
@@ -45,7 +47,9 @@ pub struct Shadow<'a> {
 }
 type ArchiveOrder = FxHashMap<usize, (usize, usize)>;
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn extract_archive_members_cached<'link>(
+    par: &bald_par::Par,
     cache: bald_input_cache_state::CacheRead<'_>,
     objects: &mut Vec<macho_input::MachoObject<'link>>,
     members: Vec<ArchiveMember<'link>>,
@@ -57,9 +61,7 @@ pub fn extract_archive_members_cached<'link>(
     if members.is_empty() {
         return Ok(members);
     }
-    bald_par::temp_root(|par| {
-        extract_archive_members_in(par, cache, objects, members, why_load, demangle, link_roots, (shadow, order))
-    })
+    extract_archive_members_in(par, cache, objects, members, why_load, demangle, link_roots, (shadow, order))
 }
 
 #[expect(clippy::too_many_arguments, reason = "the public function's arguments and a Par")]
@@ -191,7 +193,7 @@ fn extract_archive_members_in<'link>(
                 let mut key = bald_relink_reuse::Key::default();
                 key.bytes(b"macho-archive-closure");
                 key.bytes(&serde_json::to_vec(&read_order).unwrap());
-                key.bytes_chunked(&names, |name| name.bytes);
+                key.bytes_chunked(par, &names, |name| name.bytes);
                 key.hashed(&definers);
                 key.hashed(&object_ids);
                 key.hashed(&roots);
@@ -303,7 +305,9 @@ fn extract_archive_members_in<'link>(
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn load_archive<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     path: &std::path::Path,
     data: &'link [u8],
@@ -314,7 +318,7 @@ pub fn load_archive<'link>(
 ) -> Result<LoadedInput<'link>> {
     let thin = data.starts_with(bald_ar::THIN_MAGIC);
     let name = input_context.storage().retain(bald_input_file_name::of_path(path).into_owned()).as_str();
-    let mut members = archive::parse_archive_at_path(input_context, name, path, data, thin)?;
+    let mut members = archive::parse_archive_at_path(par, input_context, name, path, data, thin)?;
     let mut has_bitcode = false;
     members.retain(|member| {
         let bitcode = bald_llvm_lto::is_bitcode(member.data);
@@ -361,16 +365,16 @@ pub fn load_archive<'link>(
         && !rlib
         && bald_performance_policy::macho::PRODUCTION.lazy_archive_symbols(macho.len())
     {
-        return Ok(LoadedInput::Archive(bald_par::temp_root(|par| {
+        return Ok(LoadedInput::Archive({
             par_collect_ok(
                 par,
                 par.into_iter(macho).map(|member| ArchiveMember::scan(member.name.to_string(), member.data)),
             )
-        })?));
+        }?));
     }
     // Retain the eager fast path for valid dense archives. Failed members
     // can still supply lazy names, but demanded/forced providers must parse.
-    let parsed = bald_par::temp_root(|par| {
+    let parsed = {
         par_collect_ok(
             par,
             par.into_iter(macho).map(|member| match macho_input::parse_bytes(member.name.to_string(), member.data) {
@@ -383,7 +387,7 @@ pub fn load_archive<'link>(
                 }
             }),
         )
-    })?;
+    }?;
     let (mut forced, members) = if whole_archive || objc_load {
         let mut forced = Vec::new();
         let mut members = Vec::new();

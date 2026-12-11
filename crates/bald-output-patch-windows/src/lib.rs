@@ -32,7 +32,7 @@ pub fn copy_window(output: &mut [u8], patch: &ValidatedWindowPatch<'_>) {
 /// Finish a large window-only program in the current pool, or abstain without
 /// writing. Call only after full validation and output transaction staging.
 /// Mixed operations and slack fills retain their established execution order.
-pub fn parallel_windows(output: &mut [u8], operations: &[ValidatedPatchOperation<'_>]) -> bool {
+pub fn parallel_windows(par: &bald_par::Par, output: &mut [u8], operations: &[ValidatedPatchOperation<'_>]) -> bool {
     if operations.len() < 32 || rayon::current_thread_index().is_none() || rayon::current_num_threads() < 2 {
         return false;
     }
@@ -73,6 +73,6 @@ pub fn parallel_windows(output: &mut [u8], operations: &[ValidatedPatchOperation
         remaining = tail;
         previous = range.end;
     }
-    bald_par::temp_root(|par| par.into_iter(pieces).for_each(|(out, patch)| copy_window(out, patch)));
+    par.into_iter(pieces).for_each(|(out, patch)| copy_window(out, patch));
     true
 }

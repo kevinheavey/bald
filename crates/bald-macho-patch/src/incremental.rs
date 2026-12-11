@@ -57,14 +57,16 @@ pub fn patch(
                 bald_output_clone::cleanup::with_retention(
                     par,
                     context.mac_cleanup_executor(),
-                    || bald_output_retain::retain(&output, &cache),
+                    || bald_par::temp_root(|par| bald_output_retain::retain(par, &output, &cache)),
                     || {
                         // Only the UUID, renamed names and the checksum change:
                         // write those blocks of a clone of the state.
                         let written = bald_input_cache_io::read_regular(&state_path).ok().is_some_and(|bytes| {
-                            let next = StateView::parse(&bytes)
-                                .filter(|state| state.uuid == old_uuid)
-                                .and_then(|state| state.encode_renamed(uuid, |name| renamed.get(name).cloned()));
+                            let next = bald_par::temp_root(|par| {
+                                StateView::parse(par, &bytes).filter(|state| state.uuid == old_uuid).and_then(|state| {
+                                    state.encode_renamed(par, uuid, |name| renamed.get(name).cloned())
+                                })
+                            });
                             next.is_some_and(|next| {
                                 bald_output_clone::replace_changed(&state_path, &bytes, &next).is_ok()
                             })

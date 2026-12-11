@@ -67,7 +67,7 @@ fn deferred_opening_keeps_actual_reads_and_late_extern_cause_suppression() {
         meta: &metadata,
     };
     let files = [LoadedFile::Lazy(&member)];
-    let lazy = build_lazy_table(keys, &files, &[(metadata.as_slice(), 1)]);
+    let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(metadata.as_slice(), 1)]));
     let entry = lazy.entry_by_name(keys, b"x").unwrap();
     let key = Key::Table(entry.key());
     let at = lazy.order().boundary(files.len(), None);
@@ -150,7 +150,7 @@ fn tracked_expression_seeds_observe_already_applied_regular_definitions() {
     };
     let files = [LoadedFile::Lazy(&member)];
     let lazy_metadata = [(&metadata[..], 1)];
-    let table = build_lazy_table(keys, &files, &lazy_metadata);
+    let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     let entry = table.entry_by_name(keys, b"x").unwrap();
     let mut expression = tracker(Key::Table(entry.key()), table.order().read(0), true);
     expression.providers[0].expression = true;
@@ -158,7 +158,7 @@ fn tracked_expression_seeds_observe_already_applied_regular_definitions() {
     expression.providers[0].scan_position = 0;
     assert_eq!(expression.seeds(keys, &table).len(), 1, "undefined expression read still requests its provider");
     for definition in [Definition::Weak, Definition::Common, Definition::Real] {
-        table.reset_states();
+        bald_test_support_par::par(|par| table.reset_states(par));
         raise_definition_state(entry.state(&table), definition);
         assert!(expression.seeds(keys, &table).is_empty(), "an earlier regular definition settles an alias read");
         expression.providers[0].expression = false;
@@ -225,7 +225,9 @@ fn retained_definition_after_script_settles_only_a_later_archive_fallback() {
         has_deplibs: false,
     };
     let files = [LoadedFile::Lazy(&empty), LoadedFile::Lazy(&empty), LoadedFile::Lazy(&member)];
-    let lazy = build_lazy_table(keys, &files, &[(&[][..], 0), (&[][..], 0), (&metadata[..], 1)]);
+    let lazy = bald_test_support_par::par(|par| {
+        build_lazy_table(par, keys, &files, &[(&[][..], 0), (&[][..], 0), (&metadata[..], 1)])
+    });
     let entry = lazy.entry_by_name(keys, b"x").unwrap();
     let key = Key::Table(entry.key());
     let mut state = tracker(key, lazy.order().boundary(1, None), true);

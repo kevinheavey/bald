@@ -107,12 +107,15 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
         save_bytes(&proof_file, &old_proof).unwrap();
         let captured = capture(&paths, &cache_path, &[]).unwrap();
         let payload = encode(&captured, arguments.args_hash()).unwrap();
-        bald_relink_artifact::save_payload(
-            &cache_path,
-            &output,
-            &payload,
-            bald_relink_artifact::input_manifest(cache).unwrap(),
-        )
+        bald_test_support_par::par(|par| {
+            bald_relink_artifact::save_payload(
+                par,
+                &cache_path,
+                &output,
+                &payload,
+                bald_relink_artifact::input_manifest(cache).unwrap(),
+            )
+        })
         .unwrap();
         // Preserve the old inode so the filesystem cannot recycle its number.
         std::fs::rename(&pdb, dir.path().join("old.pdb")).unwrap();
@@ -122,20 +125,26 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
         let request = request(&output, &transaction, &options, &diagnostics);
         // Raw argv identities cannot authorize replay in a bound namespace.
         let unbound = encode(&captured, 7).unwrap();
-        bald_relink_artifact::save_payload(
-            &cache_path,
-            &output,
-            &unbound,
-            bald_relink_artifact::input_manifest(cache).unwrap(),
-        )
+        bald_test_support_par::par(|par| {
+            bald_relink_artifact::save_payload(
+                par,
+                &cache_path,
+                &output,
+                &unbound,
+                bald_relink_artifact::input_manifest(cache).unwrap(),
+            )
+        })
         .unwrap();
         assert!(Proof::read(cache, &request).is_none());
-        bald_relink_artifact::save_payload(
-            &cache_path,
-            &output,
-            &payload,
-            bald_relink_artifact::input_manifest(cache).unwrap(),
-        )
+        bald_test_support_par::par(|par| {
+            bald_relink_artifact::save_payload(
+                par,
+                &cache_path,
+                &output,
+                &payload,
+                bald_relink_artifact::input_manifest(cache).unwrap(),
+            )
+        })
         .unwrap();
         let proof = Proof::read(cache, &request).expect("missing PDB has sealed replay bytes");
         // Model clonefile's result with an ordinary copy, regardless of host.
@@ -209,12 +218,15 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
         save_bytes(&proof_path(cache).unwrap(), &output_proof(&paths).unwrap()).unwrap();
         if sealed {
             let payload = encode(&capture(&paths, &cache_path, &[]).unwrap(), arguments.args_hash()).unwrap();
-            bald_relink_artifact::save_payload(
-                &cache_path,
-                &output,
-                &payload,
-                bald_relink_artifact::input_manifest(cache).unwrap(),
-            )
+            bald_test_support_par::par(|par| {
+                bald_relink_artifact::save_payload(
+                    par,
+                    &cache_path,
+                    &output,
+                    &payload,
+                    bald_relink_artifact::input_manifest(cache).unwrap(),
+                )
+            })
             .unwrap();
         }
         std::fs::remove_file(&manifest).unwrap();

@@ -55,16 +55,19 @@ pub(super) fn supplement<'a>(
     let offsets = super::debug_section(image, b".debug_str_offsets")?.unwrap_or_default();
     let line_strings = super::debug_section(image, b".debug_line_str")?.unwrap_or_default();
     let lines = super::debug_section(image, b".debug_line")?.unwrap_or_default();
-    let discovered = bald_output_gdb_rust::discover(
-        sections,
-        &bald_output_gdb_rust::Strings {
-            strings: &strings,
-            offsets: &offsets,
-            line_strings: &line_strings,
-            lines: &lines,
-        },
-        missing,
-    )?;
+    let discovered = bald_par::temp_root(|par| {
+        bald_output_gdb_rust::discover(
+            par,
+            sections,
+            &bald_output_gdb_rust::Strings {
+                strings: &strings,
+                offsets: &offsets,
+                line_strings: &line_strings,
+                lines: &lines,
+            },
+            missing,
+        )
+    })?;
     let extra = match discovered {
         bald_output_gdb_rust::Discovery::Complete(extra) => extra,
         bald_output_gdb_rust::Discovery::Unsupported(reason) => {
@@ -84,7 +87,7 @@ pub(super) fn supplement<'a>(
         super::push_nested(&mut pubs, nested);
     }
     // No retained plan can omit these additional string-section dependencies.
-    let mut index = bald_output_gdb_index::prepare(sections, Some(&pubs), hint)?
+    let mut index = bald_par::temp_root(|par| bald_output_gdb_index::prepare(par, sections, Some(&pubs), hint))?
         .context("Rust supplement has no compilation units")?;
     if let Some(main) = main {
         index = index.with_rust_main(&main)?;

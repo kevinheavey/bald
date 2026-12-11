@@ -313,7 +313,7 @@ impl SectionRemapper<'_> {
 /// --icf: give every folded section its representative's placement, so
 /// address assignment, symbol values and the symbol-table writers need no
 /// fold awareness. Big fold lists run in parallel.
-pub fn apply_folds(placements: &mut [&mut [Placement]], folds: &[bald_input_types::SectionFold]) {
+pub fn apply_folds(par: &bald_par::Par, placements: &mut [&mut [Placement]], folds: &[bald_input_types::SectionFold]) {
     use rayon::prelude::*;
     if folds.len() < 1 << 14 {
         for fold in folds {
@@ -325,21 +325,19 @@ pub fn apply_folds(placements: &mut [&mut [Placement]], folds: &[bald_input_type
     }
     let files: Vec<bald_parallel_write::SharedMut<'_, Placement>> =
         placements.iter_mut().map(|file| bald_parallel_write::SharedMut::new(file)).collect();
-    bald_par::temp_root(|par| {
-        par.iter(folds).for_each(|fold| {
-            let (removed, representative) = (fold.removed(), fold.representative());
-            let (rep_file, rep_section) = (representative.file().index(), representative.section().index());
-            let (file, section) = (removed.file().index(), removed.section().index());
-            assert!(rep_section < files[rep_file].len() && section < files[file].len());
-            // SAFETY: in bounds (checked above). Each fold removes a distinct
-            // section and representatives are never themselves folded, so every
-            // write owns its slot and no read aliases a write.
-            unsafe {
-                let rep = files[rep_file].as_mut_ptr().add(rep_section).read();
-                files[file].write(section, rep);
-            }
-        })
-    });
+    par.iter(folds).for_each(|fold| {
+        let (removed, representative) = (fold.removed(), fold.representative());
+        let (rep_file, rep_section) = (representative.file().index(), representative.section().index());
+        let (file, section) = (removed.file().index(), removed.section().index());
+        assert!(rep_section < files[rep_file].len() && section < files[file].len());
+        // SAFETY: in bounds (checked above). Each fold removes a distinct
+        // section and representatives are never themselves folded, so every
+        // write owns its slot and no read aliases a write.
+        unsafe {
+            let rep = files[rep_file].as_mut_ptr().add(rep_section).read();
+            files[file].write(section, rep);
+        }
+    })
 }
 
 #[cfg(test)]

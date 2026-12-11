@@ -32,7 +32,9 @@ fn first_rescan_replays_operational_frontiers_and_original_lazy_states() {
         .collect();
     let files = [Input(2, &[LazySym::StrongDef(b"w"), LazySym::StrongDef(b"z")], &metadata), Input(4, &[], &[])];
     let order = ScanOrder::new(&files);
-    let lazy = bald_resolve_lazy_table::build_lazy_table(keys.keys(), &files, &[(metadata.as_slice(), 2), (&[], 0)]);
+    let lazy = bald_test_support_par::par(|par| {
+        bald_resolve_lazy_table::build_lazy_table(par, keys.keys(), &files, &[(metadata.as_slice(), 2), (&[], 0)])
+    });
     let w = lazy.entry_by_name(keys.keys(), b"w").unwrap();
     let z = lazy.entry_by_name(keys.keys(), b"z").unwrap();
     w.raise_definition(&lazy, bald_resolve_lazy_table::Definition::Common);

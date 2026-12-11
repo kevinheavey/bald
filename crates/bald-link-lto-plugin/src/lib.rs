@@ -76,7 +76,7 @@ pub fn requested(input_context: &InputContext<'_>, raw: &[RawInput<'_>], config:
         || raw.iter().any(|unit| {
             matches!(unit, RawInput::Lto(unit)
                 if (!preserve_gcc || bald_input_scan::is_bitcode(unit.data))
-                    && is_slim_lto(storage, unit.name, unit.data))
+                    && bald_par::temp_root(|par| is_slim_lto(par, storage, unit.name, unit.data)))
         })
 }
 /// Configure and load the selected linker plugin, including the GCC wrapper

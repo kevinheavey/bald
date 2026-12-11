@@ -14,6 +14,7 @@ use bald_input_name::{NameHashKeys, c_str_hash2, name_bytes_hash, name_confirm};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, LazyKind, LazyRowSource, LazyRows, LazySym};
 use bald_llvm_irsymtab::SymbolKind;
+use bald_par::Par;
 use bald_parallel_write::assume_init_prefix;
 
 pub fn is_bitcode(data: &[u8]) -> bool {
@@ -245,11 +246,12 @@ fn retain_summary_rows<'link>(
 /// fields the extraction fixpoint needs; full validation happens later in
 /// ObjectFile::parse for members that actually join the link.
 pub fn scan_lazy_symbols<'link>(
+    par: &Par,
     storage: &'link LinkStorage,
     name: &str,
     data: &'link [u8],
 ) -> Result<Vec<LazySym<'link>>> {
-    Ok(scan_member_retained(storage, name, data)?.symbols.to_vec())
+    Ok(scan_member_retained(par, storage, name, data)?.symbols.to_vec())
 }
 
 /// Archive-member facts discovered in one section-header walk.
@@ -326,13 +328,14 @@ fn validate_large_object(name: &str, data: &[u8]) -> Result<()> {
 /// without one and unknown future LTO encodings leave `summary_known` false
 /// so the caller can fail closed.
 pub fn scan_member_retained<'link>(
+    par: &Par,
     storage: &'link LinkStorage,
     name: &str,
     data: &'link [u8],
 ) -> Result<MemberScan<'link>> {
-    let mut scan = scan_member_impl::<true>(storage, name, data)?;
+    let mut scan = scan_member_impl::<true>(par, storage, name, data)?;
     if scan.is_lto && scan.has_object_only {
-        scan = object_only::with_native_symbols(storage, name, data, scan)?;
+        scan = object_only::with_native_symbols(par, storage, name, data, scan)?;
     }
     if scan.has_deplibs {
         storage.note_dependent_libraries();
@@ -343,24 +346,26 @@ pub fn scan_member_retained<'link>(
 /// Validate an ordinary GNU index during the native summary's existing walk.
 /// Reordered indexes and IR summaries leave the caller a cold set comparison.
 pub fn scan_indexed_member<'link>(
+    par: &Par,
     storage: &'link LinkStorage,
     name: &str,
     data: &'link [u8],
     names: &[&[u8]],
 ) -> Result<(MemberScan<'link>, bool)> {
     let bytes: Vec<_> = names.iter().flat_map(|name| name.iter().copied().chain(std::iter::once(0))).collect();
-    scan_raw_indexed_member(storage, name, data, &bytes, names.len())
+    scan_raw_indexed_member(par, storage, name, data, &bytes, names.len())
 }
 
 /// Consume a counted raw GNU run; native names may be arbitrarily suffix packed.
 pub fn scan_raw_indexed_member<'link>(
+    par: &Par,
     storage: &'link LinkStorage,
     name: &str,
     data: &'link [u8],
     bytes: &[u8],
     count: usize,
 ) -> Result<(MemberScan<'link>, bool)> {
-    let scan = scan_member_retained(storage, name, data)?;
+    let scan = scan_member_retained(par, storage, name, data)?;
     let matched = indexed::matches(&scan, bytes, count);
     Ok((scan, matched))
 }
@@ -368,16 +373,21 @@ pub fn scan_raw_indexed_member<'link>(
 /// Scan the proxy ELF symbols of a fat LTO object that the plugin declined,
 /// rather than its IR symbols. These rows must remain parallel to the ELF
 /// symbol table because full parsing can reuse them.
-pub fn scan_elf_member<'link>(storage: &'link LinkStorage, name: &str, data: &'link [u8]) -> Result<MemberScan<'link>> {
-    scan_member_impl::<false>(storage, name, data)
+pub fn scan_elf_member<'link>(
+    par: &Par,
+    storage: &'link LinkStorage,
+    name: &str,
+    data: &'link [u8],
+) -> Result<MemberScan<'link>> {
+    scan_member_impl::<false>(par, storage, name, data)
 }
 
 /// Whether an LTO input has no machine code to link without a plugin: LLVM
 /// bitcode, or a GCC object carrying the `__gnu_lto_slim` marker. A fat GCC
 /// object has both its IR and ordinary sections.
-pub fn is_slim_lto<'link>(storage: &'link LinkStorage, name: &str, data: &'link [u8]) -> bool {
+pub fn is_slim_lto<'link>(par: &Par, storage: &'link LinkStorage, name: &str, data: &'link [u8]) -> bool {
     is_bitcode(data)
-        || scan_elf_member(storage, name, data).is_ok_and(|scan| {
+        || scan_elf_member(par, storage, name, data).is_ok_and(|scan| {
             scan.symbols.iter().any(|symbol| {
                 let name = symbol.name();
                 name == b"__gnu_lto_slim"
@@ -400,6 +410,7 @@ fn checked_elf64_view<'a>(name: &str, data: &'a [u8]) -> Result<Elf64View<'a>> {
 }
 
 fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
+    par: &Par,
     storage: &'link LinkStorage,
     name: &str,
     data: &'link [u8],
@@ -411,7 +422,7 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     // those tables, converted exactly as a later full parse of the same
     // member sees them. Most members are only ever scanned.
     let native = !elf32::needs_transcoding(data);
-    let data = if !native { elf32::transcode_summary(storage, name, data)? } else { data };
+    let data = if !native { elf32::transcode_summary(par, storage, name, data)? } else { data };
     if is_bitcode(data) {
         let summary = scan_bitcode_symbols(storage, name_hash_keys, data);
         return Ok(MemberScan {

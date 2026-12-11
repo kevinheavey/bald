@@ -21,15 +21,20 @@ fn retained_refinement_matches_fresh_after_edits_with_colliding_hashes() {
         let equal = |a: usize, b: usize, classes: &[u32]| {
             classes[a] == classes[b] && classes[targets[a]] == classes[targets[b]]
         };
-        let expected = crate::refine_classes(initial.clone(), |i| std::iter::once(targets[i]), |_, _| 0, equal);
+        let expected = bald_test_support_par::par(|par| {
+            crate::refine_classes(par, initial.clone(), |i| std::iter::once(targets[i]), |_, _| 0, equal)
+        });
         let session = Session::open_proven(read, bald_relink_reuse::ReuseStore::Scratch("test-icf")).unwrap();
-        let actual = super::refine_pe_components(
-            initial.clone(),
-            |i| std::iter::once(targets[i]),
-            |_, _| 0,
-            equal,
-            Some(&session),
-        );
+        let actual = bald_test_support_par::par(|par| {
+            super::refine_pe_components(
+                par,
+                initial.clone(),
+                |i| std::iter::once(targets[i]),
+                |_, _| 0,
+                equal,
+                Some(&session),
+            )
+        });
         assert_eq!(actual, expected, "step {step}: {targets:?}");
         session.save();
     }
@@ -59,13 +64,16 @@ fn component_positions_have_canonical_keys_and_reuse_classes() {
         classes[a] == classes[b]
     };
     let run = |session: &Session| {
-        super::refine_pe_components(
-            vec![0, 0, 2, 2],
-            |i| std::iter::once(targets[i]),
-            |i, classes| u64::from(classes[i]),
-            equal,
-            Some(session),
-        )
+        bald_test_support_par::par(|par| {
+            super::refine_pe_components(
+                par,
+                vec![0, 0, 2, 2],
+                |i| std::iter::once(targets[i]),
+                |i, classes| u64::from(classes[i]),
+                equal,
+                Some(session),
+            )
+        })
     };
     let mut key = Key::default();
     key.bytes(b"icf-component");

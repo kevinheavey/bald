@@ -25,6 +25,7 @@ bald-version-script.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-args-state.workspace = true
 bald-binary-read.workspace = true
 bald-input-storage = { path = "../bald-input-storage" }

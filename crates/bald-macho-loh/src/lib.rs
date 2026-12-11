@@ -384,6 +384,7 @@ struct GotTail {
 /// Only GOT loads through `rebased_slots`, the slots holding an image
 /// address dyld merely slides, are relaxed.
 pub fn apply_optimization_hints_arm64(
+    par: &bald_par::Par,
     out: &mut [u8],
     out_secs: &[OutSec],
     placements: &MachoPlacements,
@@ -399,17 +400,15 @@ pub fn apply_optimization_hints_arm64(
     use rayon::prelude::*;
     let view = bald_parallel_write::SharedMut::new(out);
     let view = &view;
-    bald_par::temp_root(|par| {
-        par.iter(objects)
-            .enumerate()
-            .map(|(oi, object)| {
-                // SAFETY: each object's hints write only instructions inside its
-                // own placed code atoms, which no other object's atoms overlap.
-                let out = unsafe { view.as_mut_slice() };
-                apply_object(out, out_secs, placements, rebased_slots, oi, object)
-            })
-            .sum()
-    })
+    par.iter(objects)
+        .enumerate()
+        .map(|(oi, object)| {
+            // SAFETY: each object's hints write only instructions inside its
+            // own placed code atoms, which no other object's atoms overlap.
+            let out = unsafe { view.as_mut_slice() };
+            apply_object(out, out_secs, placements, rebased_slots, oi, object)
+        })
+        .sum()
 }
 
 fn apply_object(

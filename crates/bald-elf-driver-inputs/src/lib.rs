@@ -305,7 +305,7 @@ pub fn expand_undefined_globs<'link, T: bald_resolve_extract_types::ExtractionIn
     undefined_globs: &[String],
     inputs: &[T],
 ) -> Vec<bald_script_name::Name> {
-    bald_resolve_extract_globs::expand_inputs(lld, undefined, undefined_globs, inputs)
+    bald_par::temp_root(|par| bald_resolve_extract_globs::expand_inputs(par, lld, undefined, undefined_globs, inputs))
 }
 
 /// Catalog matching names before LLD's deferred read-phase expansion.
@@ -337,11 +337,11 @@ fn dependent_library_inputs<'link>(
             RawInput::Object(obj) if obj.has_deplibs => *obj,
             RawInput::Member(member) if member.has_deplibs && live.is_some_and(|live| live[index]) => {
                 let data = if bald_input_elf32::needs_transcoding(member.data) {
-                    bald_input_elf32::transcode(storage, member.name, member.data)?
+                    bald_par::temp_root(|par| bald_input_elf32::transcode(par, storage, member.name, member.data))?
                 } else {
                     member.data
                 };
-                bald_input_parse::parse_object(storage, member.name, data)?
+                bald_par::temp_root(|par| bald_input_parse::parse_object(par, storage, member.name, data))?
             }
             RawInput::Lto(unit) if !unit.lazy || live.is_some_and(|live| live[index]) => {
                 for name in bald_llvm_deplibs::dependent_libraries(unit.data).unwrap_or_default() {
@@ -504,7 +504,7 @@ impl DependentLibraries {
                 input.kind = dependent_library_kind(
                     std::mem::take(name),
                     |path| bald_input_libsearch::probe(input_context, path.into()).is_ok(),
-                    |spec| search.find(input_context, spec, link_static).is_ok(),
+                    |spec| bald_par::temp_root(|par| search.find(par, input_context, spec, link_static)).is_ok(),
                 );
             }
             if verbose {
@@ -654,7 +654,7 @@ mod just_symbols_tests {
         let storage = LinkStorage::new();
         let context = InputContext::new(&storage, CacheHandles::new(None).recorder(), false, false, None);
         // The small-input reader transcodes before donor construction sees it.
-        let staged = mmap_input(&context, &path).unwrap();
+        let staged = bald_test_support_par::par(|par| mmap_input(par, &context, &path)).unwrap();
         assert_eq!(staged[5], 1);
         assert_eq!(staged[bald_elf_types::EI_TRANSCODED_MSB], 2);
         let file = super::donors::object(&context, path.to_str().unwrap(), true, None).unwrap().unwrap();

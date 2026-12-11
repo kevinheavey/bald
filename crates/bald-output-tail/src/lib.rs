@@ -209,11 +209,7 @@ pub fn section_names(outsecs: &[OutputSection], order: &[OutputSectionId], symbo
     SectionNames { bytes, offsets, symtab, strtab, symtab_shndx, shstrtab }
 }
 
-pub fn write_tail(request: TailRequest<'_, '_>, tail: &mut [u8]) -> Result<Option<Vec<DigestPartial>>> {
-    bald_par::temp_root(|par| write_tail_in(par, request, tail))
-}
-
-fn write_tail_in(
+pub fn write_tail(
     par: &bald_par::Par,
     request: TailRequest<'_, '_>,
     tail: &mut [u8],

@@ -12,12 +12,18 @@ mod tests;
 
 pub type QueryNames<'link> = HashTable<(&'link [u8], u64)>;
 
-pub fn collect<'link, T, R>(files: &[T], lazy: &LazyTable, keys: &NameHashKeys, rename: &R) -> QueryNames<'link>
+pub fn collect<'link, T, R>(
+    par: &bald_par::Par,
+    files: &[T],
+    lazy: &LazyTable,
+    keys: &NameHashKeys,
+    rename: &R,
+) -> QueryNames<'link>
 where
     T: ExtractionInput<'link> + Sync,
     R: Fn(&[u8]) -> Option<&'link [u8]>,
 {
-    bald_par::temp_root(|par| collect_with::<T, R, true>(par, files, lazy, keys, rename))
+    collect_with::<T, R, true>(par, files, lazy, keys, rename)
 }
 fn collect_with<'link, T, R, const BATCH: bool>(
     par: &bald_par::Par,

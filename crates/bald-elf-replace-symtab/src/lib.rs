@@ -55,7 +55,7 @@ pub fn rewrite(
     bald_par::temp_root(|par| {
         let table = image.symtab.ok_or("the image has no symbol table")?;
         let section = image.elf.sections[table];
-        let old = image.symbols().ok_or("the image's symbols are malformed")?;
+        let old = bald_par::temp_root(|par| image.symbols(par)).ok_or("the image's symbols are malformed")?;
         let strings = image
             .elf
             .bytes(usize::try_from(section.link).map_err(|_| "bad .strtab")?)

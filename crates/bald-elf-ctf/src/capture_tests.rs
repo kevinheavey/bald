@@ -83,10 +83,12 @@ fn object(dynamic: bool) -> Vec<u8> {
 fn even_an_empty_dynamic_symbol_table_declines_static_context_proofs() {
     let storage = LinkStorage::new();
     let bytes = object(false);
-    let plain = bald_input_parse::parse_object(&storage, "plain.o", &bytes).unwrap();
+    let plain =
+        bald_test_support_par::par(|par| bald_input_parse::parse_object(par, &storage, "plain.o", &bytes)).unwrap();
     assert!(super::merged(&[plain], true).unwrap().unwrap().labels.is_some());
     let bytes = object(true);
-    let dynamic = bald_input_parse::parse_object(&storage, "dynamic.o", &bytes).unwrap();
+    let dynamic =
+        bald_test_support_par::par(|par| bald_input_parse::parse_object(par, &storage, "dynamic.o", &bytes)).unwrap();
     let smaller = Limits { max_strings: 2048, ..Limits::default() };
     let mut names_left = smaller.max_strings;
     assert!(

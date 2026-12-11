@@ -63,7 +63,7 @@ fn lazy_indexed_unit_at<'link>(
     archive_offset: Option<usize>,
     indexed: Option<(&bald_input_archive::index::Index<'link>, usize)>,
 ) -> Result<RawInput<'link>> {
-    let scan = scan_member_retained(storage, name, data)?;
+    let scan = bald_par::temp_root(|par| scan_member_retained(par, storage, name, data))?;
     Ok(lazy_scanned_unit_at(storage, name, data, (archive_name_len, rank), archive_offset, (indexed, scan)))
 }
 fn lazy_scanned_unit_at<'link>(
@@ -75,7 +75,7 @@ fn lazy_scanned_unit_at<'link>(
     (indexed, mut scan): (Option<(&bald_input_archive::index::Index<'link>, usize)>, MemberScan<'link>),
 ) -> RawInput<'link> {
     if let Some((index, offset)) = indexed {
-        let names = index.names(offset);
+        let names = bald_par::temp_root(|par| index.names(par, offset));
         let definition = |symbol: &&bald_input_types::LazySym<'_>| {
             matches!(
                 symbol,
@@ -169,13 +169,13 @@ pub(crate) fn eager_unit_at<'link>(
     (archive_name_len, rank): (u32, u32),
     archive_offset: Option<usize>,
 ) -> Result<RawInput<'link>> {
-    Ok(match parse_object_or_lto(storage, recorder, name, data, cache_key)? {
+    Ok(match bald_par::temp_root(|par| parse_object_or_lto(par, storage, recorder, name, data, cache_key))? {
         Some(object) => {
             object.origin = (object.origin).with_archive_name_len(archive_name_len).with_rank(rank);
             RawInput::Object(object)
         }
         None => {
-            let scan = scan_member_retained(storage, name, data)?;
+            let scan = bald_par::temp_root(|par| scan_member_retained(par, storage, name, data))?;
             if let Some(offset) = archive_offset
                 && bald_input_archive::lto::parts(name, archive_name_len as usize).is_none()
             {
@@ -203,13 +203,13 @@ pub fn binary_input<'link>(
     rank: u32,
     position: usize,
 ) -> Result<RawGroup<'link>> {
-    let data = mmap_input_at(input_context, path.as_path(), position)?;
+    let data = bald_par::temp_root(|par| mmap_input_at(par, input_context, path.as_path(), position))?;
     let storage = input_context.storage();
     // The file's bytes are mapped behind the headers, not copied.
     let obj = mapped_binary_object(storage, path.as_path(), data)
         .unwrap_or_else(|| binary_object(storage, path.as_path(), data));
     let path = path.name(storage);
-    let object = parse_object(storage, path, obj)?;
+    let object = bald_par::temp_root(|par| parse_object(par, storage, path, obj))?;
     object.origin = object.origin.with_rank(rank);
     object.name_flags = object.name_flags.with_binary_root(!input_context.lld());
     Ok(RawGroup::One(RawInput::Object(object), obj.len() as u64))

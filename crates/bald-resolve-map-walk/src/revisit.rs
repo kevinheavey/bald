@@ -35,6 +35,7 @@ impl Revisit {
     }
     pub(super) fn collect<'link, T: ExtractionInput<'link>>(
         &mut self,
+        par: &bald_par::Par,
         keys: &NameHashKeys,
         files: &[T],
         lazy: &LazyTable,
@@ -87,6 +88,7 @@ impl Revisit {
             Vec::new()
         } else {
             bald_resolve_extract_demand::as_needed_libraries_demanded(
+                par,
                 keys,
                 files,
                 &libraries,

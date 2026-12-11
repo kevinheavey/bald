@@ -445,6 +445,7 @@ fn movable_globals(par: &bald_par::Par, layout: &RelaxLayout<'_, '_>) -> Vec<boo
 /// option fixes where some sections go (see `Drift`). Without `relax`
 /// (--no-relax) only `R_RISCV_ALIGN` padding shrinks.
 pub fn plan_layout<'link>(
+    par: &bald_par::Par,
     (files, resolution): (&[FileRef<'link>], &Resolution<'link>),
     layout: &Layout<'link>,
     (pinned, relax): (bool, bool),
@@ -479,7 +480,7 @@ pub fn plan_layout<'link>(
         icf: &icf,
         isa: &isa,
     };
-    bald_par::temp_root(|par| plan(par, layout))
+    plan(par, layout)
 }
 
 /// Plan every executable section's deletions once, on the unrelaxed layout

@@ -7,14 +7,6 @@ use rustc_hash::FxHashMap;
 /// Hashes must be stable and equal for equivalent nodes. Every proposed
 /// nonrepresentative is verified; hashes never establish equality.
 pub fn partition(
-    n: usize,
-    hash: impl Fn(usize) -> u64 + Sync,
-    equal: impl Fn(usize, usize) -> bool + Sync,
-) -> (Vec<u32>, usize) {
-    bald_par::temp_root(|par| partition_in(par, n, hash, equal))
-}
-
-fn partition_in(
     par: &bald_par::Par,
     n: usize,
     hash: impl Fn(usize) -> u64 + Sync,
@@ -22,9 +14,9 @@ fn partition_in(
 ) -> (Vec<u32>, usize) {
     assert!(u32::try_from(n).is_ok(), "partition node count exceeds u32");
     if n < 16_384 || rayon::current_num_threads() == 1 {
-        return bald_icf_partition::partition(n, hash, equal);
+        return bald_icf_partition::partition(par, n, hash, equal);
     }
-    let batches = bald_icf_partition::hash_shards(n, &hash);
+    let batches = bald_icf_partition::hash_shards(par, n, &hash);
     let mut classes = vec![0; n];
     let writer = SharedMut::new(&mut classes);
     let count: usize = par
@@ -56,7 +48,7 @@ fn partition_in(
     // that class. Partition only failures with the original exact method.
     failed.sort_unstable();
     let (fallback, extra) =
-        bald_icf_partition::partition(failed.len(), |i| hash(failed[i]), |a, b| equal(failed[a], failed[b]));
+        { bald_icf_partition::partition(par, failed.len(), |i| hash(failed[i]), |a, b| equal(failed[a], failed[b])) };
     for (i, &representative) in fallback.iter().enumerate() {
         classes[failed[i]] = failed[representative as usize] as u32;
     }

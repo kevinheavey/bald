@@ -83,150 +83,149 @@ struct Found {
 /// output offsets fold serially in input order, so the result matches a
 /// sequential walk.
 pub fn collect<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     placements: &[&'link mut [Placement]],
 ) -> Result<EhFrames> {
-    collect_with_policy(diagnostics, files, resolution, placements, Default::default())
+    collect_with_policy(par, diagnostics, files, resolution, placements, Default::default())
 }
 pub fn collect_with_policy<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     placements: &[&'link mut [Placement]],
     policy: bald_eh_frame_policy::Policy,
 ) -> Result<EhFrames> {
-    bald_par::temp_root(|par| {
-        let sections: Vec<InputSectionId> = bald_parallel_write::par_flatten(
-            par,
-            par.iter(placements)
-                .enumerate()
-                .map(|(file_idx, pl)| {
-                    pl.iter()
-                        .enumerate()
-                        .filter(|(_, placement)| placement.out_sec == EH_FRAME_SEC)
-                        .map(|(shndx, _)| InputSectionId::from_usize_unchecked(file_idx, shndx))
-                        .collect()
-                })
-                .collect(),
-        );
-        // LLD's `.eh_frame_hdr` reserves a row for every FDE and its writer drops
-        // repeated addresses, so it needs no layout proof of distinct addresses:
-        // only GNU tables track their FDE coordinates while parsing.
-        let track = policy.header && !policy.lld;
-        let parsed: Vec<Result<Parsed<'link>>> = par
-            .iter(&sections)
-            .map(|&section| {
-                let obj = &files[section.file().index()];
-                let parsed = if track {
-                    parse_section::<true>(files, resolution, placements, section, obj, policy)
-                } else {
-                    parse_section::<false>(files, resolution, placements, section, obj, policy)
-                };
-                match parsed {
-                    Err(_) if !policy.lld => {
-                        if policy.header {
-                            diagnostics.warn(format_args!(
-                                "error in {}(.eh_frame); no .eh_frame_hdr table will be created",
-                                obj.name
-                            ));
-                        }
-                        let bytes = obj.section_bytes(section.section().index())?;
-                        Ok((
-                            vec![Rec {
-                                in_off: 0,
-                                len: u32::try_from(bytes.len())?,
-                                payload: 0,
-                                pc_enc: 0,
-                                kind: RecKind::Cie,
-                            }],
-                            vec![CieKey { bytes, relocs: Vec::new(), opaque: Some(section) }],
-                            Found { opaque: true, ..Found::default() },
-                            None,
-                        ))
+    let sections: Vec<InputSectionId> = bald_parallel_write::par_flatten(
+        par,
+        par.iter(placements)
+            .enumerate()
+            .map(|(file_idx, pl)| {
+                pl.iter()
+                    .enumerate()
+                    .filter(|(_, placement)| placement.out_sec == EH_FRAME_SEC)
+                    .map(|(shndx, _)| InputSectionId::from_usize_unchecked(file_idx, shndx))
+                    .collect()
+            })
+            .collect(),
+    );
+    // LLD's `.eh_frame_hdr` reserves a row for every FDE and its writer drops
+    // repeated addresses, so it needs no layout proof of distinct addresses:
+    // only GNU tables track their FDE coordinates while parsing.
+    let track = policy.header && !policy.lld;
+    let parsed: Vec<Result<Parsed<'link>>> = par
+        .iter(&sections)
+        .map(|&section| {
+            let obj = &files[section.file().index()];
+            let parsed = if track {
+                parse_section::<true>(files, resolution, placements, section, obj, policy)
+            } else {
+                parse_section::<false>(files, resolution, placements, section, obj, policy)
+            };
+            match parsed {
+                Err(_) if !policy.lld => {
+                    if policy.header {
+                        diagnostics.warn(format_args!(
+                            "error in {}(.eh_frame); no .eh_frame_hdr table will be created",
+                            obj.name
+                        ));
                     }
-                    other => other.map_err(|e| context_error(e, format!("{}: bad .eh_frame", obj.name))),
+                    let bytes = obj.section_bytes(section.section().index())?;
+                    Ok((
+                        vec![Rec {
+                            in_off: 0,
+                            len: u32::try_from(bytes.len())?,
+                            payload: 0,
+                            pc_enc: 0,
+                            kind: RecKind::Cie,
+                        }],
+                        vec![CieKey { bytes, relocs: Vec::new(), opaque: Some(section) }],
+                        Found { opaque: true, ..Found::default() },
+                        None,
+                    ))
                 }
-            })
-            .collect();
-        let parsed = parsed.into_iter().collect::<Result<Vec<_>>>()?;
-        let unsorted = (sections.iter().zip(&parsed))
-            .filter(|(_, (_, _, found, _))| found.unsorted)
-            .map(|(&section, _)| section)
-            .collect();
-        let mut header = track.then(Box::<bald_eh_frame_policy::HeaderPlanBuilder>::default);
-        let mut input = Found::default();
-        let parsed: Vec<_> = parsed
-            .into_iter()
-            .map(|(recs, keys, found, proof)| {
-                input.cfi |= found.cfi;
-                input.relative |= found.relative;
-                input.opaque |= found.opaque;
-                input.empty_target |= found.empty_target;
-                if let Some(proof) = proof {
-                    header.as_mut().unwrap().append((*proof).finish());
-                }
-                (recs, keys)
-            })
-            .collect();
-        let records: usize = parsed.iter().map(|(recs, _)| recs.len()).sum();
-        let mut eh = if !bald_performance_policy::unwind::PRODUCTION.parallel_fragments(records) {
-            collect_serial(&sections, parsed)?
-        } else {
-            collect_parallel(par, &sections, parsed)?
-        };
-        if eh.size == 0
-            && sections.iter().any(|s| {
-                files[s.file().index()].section_bytes(s.section().index()).is_ok_and(|b| b.starts_with(&[0; 4]))
-            })
-        {
-            eh.size = 4;
-        }
-        // One cold header per input section: read them in parallel.
-        eh.input_align_power = par
-            .iter(&sections)
-            .map(|section| {
-                files[section.file().index()].sections[section.section().index()].sh_addralign.max(1).trailing_zeros()
-                    as u8
-            })
-            .max()
-            .unwrap_or(0);
-        eh.input_type = if policy.lld {
-            bald_elf_types::SHT_PROGBITS
-        } else {
-            sections
-                .first()
-                .map_or(bald_elf_types::SHT_PROGBITS, |s| files[s.file().index()].sections[s.section().index()].sh_type)
-        };
-        eh.unsorted = unsorted;
-        eh.input = bald_eh_frame_policy::input(usize::from(input.cfi), policy.lld);
-        if input.opaque {
-            eh.table = bald_eh_frame_policy::Table::Omit;
-        } else if track {
-            bald_eh_frame_plan::plan(diagnostics, &mut eh, *header.unwrap());
-        } else if policy.header {
-            eh.count_estimated = true;
-            eh.table = bald_eh_frame_policy::Table::Unique;
-        }
-        if input.relative {
-            bald_eh_frame_convert::prepare(files, &mut eh)?;
-        }
-        // The plan could not prove every FDE address distinct.
-        let unproven = policy.header
-            && eh.table == bald_eh_frame_policy::Table::All
-            && eh.header_proof.as_ref().is_some_and(|proof| proof.exact);
-        if policy.lld && (input.empty_target || unproven) && eh.table != bald_eh_frame_policy::Table::Omit {
-            // An empty function starts where the next one does, and LLD writes
-            // one `.eh_frame_hdr` row per address. Reserve a row for every FDE:
-            // the writer drops the repeats and records the real count, so a
-            // settled layout fits whatever the addresses alias, without a walk
-            // of every FDE to count them first.
-            eh.count_estimated = true;
-            eh.table = bald_eh_frame_policy::Table::Unique;
-        }
-        Ok(eh)
-    })
+                other => other.map_err(|e| context_error(e, format!("{}: bad .eh_frame", obj.name))),
+            }
+        })
+        .collect();
+    let parsed = parsed.into_iter().collect::<Result<Vec<_>>>()?;
+    let unsorted = (sections.iter().zip(&parsed))
+        .filter(|(_, (_, _, found, _))| found.unsorted)
+        .map(|(&section, _)| section)
+        .collect();
+    let mut header = track.then(Box::<bald_eh_frame_policy::HeaderPlanBuilder>::default);
+    let mut input = Found::default();
+    let parsed: Vec<_> = parsed
+        .into_iter()
+        .map(|(recs, keys, found, proof)| {
+            input.cfi |= found.cfi;
+            input.relative |= found.relative;
+            input.opaque |= found.opaque;
+            input.empty_target |= found.empty_target;
+            if let Some(proof) = proof {
+                header.as_mut().unwrap().append((*proof).finish());
+            }
+            (recs, keys)
+        })
+        .collect();
+    let records: usize = parsed.iter().map(|(recs, _)| recs.len()).sum();
+    let mut eh = if !bald_performance_policy::unwind::PRODUCTION.parallel_fragments(records) {
+        collect_serial(&sections, parsed)?
+    } else {
+        collect_parallel(par, &sections, parsed)?
+    };
+    if eh.size == 0
+        && sections
+            .iter()
+            .any(|s| files[s.file().index()].section_bytes(s.section().index()).is_ok_and(|b| b.starts_with(&[0; 4])))
+    {
+        eh.size = 4;
+    }
+    // One cold header per input section: read them in parallel.
+    eh.input_align_power = par
+        .iter(&sections)
+        .map(|section| {
+            files[section.file().index()].sections[section.section().index()].sh_addralign.max(1).trailing_zeros() as u8
+        })
+        .max()
+        .unwrap_or(0);
+    eh.input_type = if policy.lld {
+        bald_elf_types::SHT_PROGBITS
+    } else {
+        sections
+            .first()
+            .map_or(bald_elf_types::SHT_PROGBITS, |s| files[s.file().index()].sections[s.section().index()].sh_type)
+    };
+    eh.unsorted = unsorted;
+    eh.input = bald_eh_frame_policy::input(usize::from(input.cfi), policy.lld);
+    if input.opaque {
+        eh.table = bald_eh_frame_policy::Table::Omit;
+    } else if track {
+        bald_eh_frame_plan::plan(diagnostics, &mut eh, *header.unwrap());
+    } else if policy.header {
+        eh.count_estimated = true;
+        eh.table = bald_eh_frame_policy::Table::Unique;
+    }
+    if input.relative {
+        bald_eh_frame_convert::prepare(files, &mut eh)?;
+    }
+    // The plan could not prove every FDE address distinct.
+    let unproven = policy.header
+        && eh.table == bald_eh_frame_policy::Table::All
+        && eh.header_proof.as_ref().is_some_and(|proof| proof.exact);
+    if policy.lld && (input.empty_target || unproven) && eh.table != bald_eh_frame_policy::Table::Omit {
+        // An empty function starts where the next one does, and LLD writes
+        // one `.eh_frame_hdr` row per address. Reserve a row for every FDE:
+        // the writer drops the repeats and records the real count, so a
+        // settled layout fits whatever the addresses alias, without a walk
+        // of every FDE to count them first.
+        eh.count_estimated = true;
+        eh.table = bald_eh_frame_policy::Table::Unique;
+    }
+    Ok(eh)
 }
 
 /// Whether the FDE at `record` covers no code (`pc_range` zero): an empty

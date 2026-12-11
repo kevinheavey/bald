@@ -24,9 +24,18 @@ fn a34_libsearch_04_gnu_search_skips_a_directory_named_like_a_library() {
     let context = InputContext::new(&storage, CacheRecorder::disabled(), false, false, None);
     let dirs: Vec<PathBuf> = vec![first.clone(), second.clone(), third.clone()];
     let search = LibrarySearch::new(&dirs);
-    assert_eq!(search.find(&context, "foo", false).unwrap(), first.join("libfoo.a"));
-    assert_eq!(search.find(&context, "bar", false).unwrap(), third.join("libbar.a"));
+    assert_eq!(
+        bald_test_support_par::par(|par| search.find(par, &context, "foo", false)).unwrap(),
+        first.join("libfoo.a")
+    );
+    assert_eq!(
+        bald_test_support_par::par(|par| search.find(par, &context, "bar", false)).unwrap(),
+        third.join("libbar.a")
+    );
     std::fs::create_dir_all(second.join("exact.o")).unwrap();
     std::fs::write(third.join("exact.o"), b"").unwrap();
-    assert_eq!(search.find(&context, ":exact.o", false).unwrap(), third.join("exact.o"));
+    assert_eq!(
+        bald_test_support_par::par(|par| search.find(par, &context, ":exact.o", false)).unwrap(),
+        third.join("exact.o")
+    );
 }

@@ -87,7 +87,7 @@ pub(super) fn build(
     let ranks: &[usize] = if !resolution.lld_symbol_ranks.is_empty() || !sysv_order {
         &resolution.lld_symbol_ranks
     } else {
-        file_ranks = bald_layout_import_flags::order::file_ranks(resolution);
+        file_ranks = bald_par::temp_root(|par| bald_layout_import_flags::order::file_ranks(par, resolution));
         &file_ranks
     };
     if policy.lld && !ranks.is_empty() {

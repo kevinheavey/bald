@@ -136,11 +136,11 @@ pub fn prepare(
         }
     }
     if split.all {
-        bald_macho_atoms::split_atoms(&mut objects);
+        bald_par::temp_root(|par| bald_macho_atoms::split_atoms(par, &mut objects));
     } else {
-        bald_macho_atoms::split_weak_functions::<true>(&mut objects, false);
+        bald_par::temp_root(|par| bald_macho_atoms::split_weak_functions::<true>(par, &mut objects, false));
     }
-    bald_macho_eh_prune::implicit::explicit_frame_pointers(&mut objects);
+    bald_par::temp_root(|par| bald_macho_eh_prune::implicit::explicit_frame_pointers(par, &mut objects));
     let old: Vec<usize> = changed.iter().map(|object| object.index).collect();
     // The recorded objects this patch replaces: the changed ones, then the
     // ones an archive lost, whose slots and names it takes over too.
@@ -417,7 +417,11 @@ pub fn prepare(
     );
     // Each object keeps the frames of its live functions, as the full link
     // keeps them; its pruned `__eh_frame` is then live if anything is left.
-    bald_macho_eh_prune::prune_eh_frame(&mut objects, |atom| live[atom.object().index()][atom.section().index()]);
+    bald_par::temp_root(|par| {
+        bald_macho_eh_prune::prune_eh_frame(par, &mut objects, |atom| {
+            live[atom.object().index()][atom.section().index()]
+        })
+    });
     for (object, flags) in objects.iter().zip(&mut live) {
         for (atom, section) in object.sections.iter().enumerate() {
             if section.is_section(bald_macho_types::SectionKind::EhFrame) {

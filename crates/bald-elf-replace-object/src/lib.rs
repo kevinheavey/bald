@@ -99,15 +99,15 @@ impl<'a> Object<'a> {
     /// The object as a patch lays it out, or why it cannot: a RISC-V
     /// object without the alignment padding a link trims, in a copy
     /// `copies` keeps.
-    pub fn parse_in(data: &'a [u8], copies: &'a Copies) -> Result<Self, String> {
-        match trim::trimmed(data)? {
-            Some(copy) => Ok(Self { identity: data.as_ptr() as usize, ..Self::parse(copies.keep(copy))? }),
-            None => Self::parse(data),
+    pub fn parse_in(par: &bald_par::Par, data: &'a [u8], copies: &'a Copies) -> Result<Self, String> {
+        match trim::trimmed(par, data)? {
+            Some(copy) => Ok(Self { identity: data.as_ptr() as usize, ..Self::parse(par, copies.keep(copy))? }),
+            None => Self::parse(par, data),
         }
     }
 
     /// The object as its file has it, or why a patch cannot read it.
-    pub fn parse(data: &'a [u8]) -> Result<Self, String> {
+    pub fn parse(par: &bald_par::Par, data: &'a [u8]) -> Result<Self, String> {
         let elf = Elf::parse(data).ok_or("a changed object is not ELF64 little-endian")?;
         if elf.header.kind != ET_REL || !matches!(elf.header.machine, EM_X86_64 | EM_AARCH64 | EM_RISCV) {
             return Err("a changed object is not an x86-64, AArch64 or RISC-V relocatable object".into());
@@ -115,7 +115,7 @@ impl<'a> Object<'a> {
         let symtab = (0..elf.sections.len())
             .find(|&i| elf.sections[i].kind == SHT_SYMTAB)
             .ok_or("a changed object has no symbol table")?;
-        let symbols = elf.symbols(symtab).ok_or("a changed object's symbols are malformed")?;
+        let symbols = elf.symbols(par, symtab).ok_or("a changed object's symbols are malformed")?;
         for (index, symbol) in symbols.iter().enumerate() {
             if symbol.shndx < 0xff00 && symbol.shndx as usize >= elf.sections.len() {
                 return Err(format!(
@@ -134,7 +134,7 @@ impl<'a> Object<'a> {
                 SHT_RELA | bald_elf_types::SHT_CREL => {
                     // A compact table may leave its addends in the section.
                     let explicit = || elf.bytes(i).and_then(|table| bald_elf_crel::has_addends(table).ok());
-                    if section.kind != SHT_RELA && (explicit() != Some(true) || elf.relas(i).is_none()) {
+                    if section.kind != SHT_RELA && (explicit() != Some(true) || elf.relas(par, i).is_none()) {
                         return Err("a changed object has relocations without addends".into());
                     }
                     let target = usize::try_from(section.info).map_err(|_| "bad relocation target")?;
@@ -190,7 +190,12 @@ impl<'a> Object<'a> {
     /// The complete relocation stream against a section, bound to this
     /// object's symbol table. Absence means zero edges. An unreadable
     /// table cannot establish reachability.
-    pub fn visit_relocations(&self, index: usize, mut visit: impl FnMut(Rela) -> Option<()>) -> Option<()> {
+    pub fn visit_relocations(
+        &self,
+        par: &bald_par::Par,
+        index: usize,
+        mut visit: impl FnMut(Rela) -> Option<()>,
+    ) -> Option<()> {
         let Some(table) = *self.relocations.get(index)? else { return Some(()) };
         let header = self.elf.sections.get(table)?;
         if header.link as usize != self.symtab {
@@ -202,21 +207,21 @@ impl<'a> Object<'a> {
             }
             return Rela::visit(self.elf.bytes(table)?, visit);
         }
-        for row in self.elf.relas(table)? {
+        for row in self.elf.relas(par, table)? {
             visit(row)?;
         }
         Some(())
     }
 
-    pub fn relocations_of(&self, index: usize) -> Vec<Rela> {
-        self.relocations.get(index).copied().flatten().and_then(|table| self.elf.relas(table)).unwrap_or_default()
+    pub fn relocations_of(&self, par: &bald_par::Par, index: usize) -> Vec<Rela> {
+        self.relocations.get(index).copied().flatten().and_then(|table| self.elf.relas(par, table)).unwrap_or_default()
     }
 
     /// The relocations against section `index` a patch applies: all but
     /// the `__tls_get_addr` calls of x86-64's general- and local-dynamic
     /// accesses, which become local-exec in an executable and call nothing.
-    pub fn applied_relocations_of(&self, index: usize) -> Vec<Rela> {
-        let mut relocations = self.relocations_of(index);
+    pub fn applied_relocations_of(&self, par: &bald_par::Par, index: usize) -> Vec<Rela> {
+        let mut relocations = self.relocations_of(par, index);
         // The same numbers are other types on other machines. RISC-V's
         // marks of what a link may relax apply nothing.
         if self.elf.header.machine == EM_RISCV {

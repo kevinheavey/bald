@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 fn discover(paths: &[PathBuf]) -> Option<InputFormat> {
     let names: Vec<_> = paths.iter().map(|path| path.to_str().unwrap()).collect();
     let args = bald_args::parse(names.into_iter()).unwrap().continue_value().unwrap();
-    match detect_with_elf_arch(None, &args.common.inputs, &[]).0 {
+    match bald_test_support_par::par(|par| detect_with_elf_arch(par, None, &args.common.inputs, &[])).0 {
         Detection::Recognized(format) => Some(format),
         Detection::Unknown { .. } | Detection::AmbiguousBitcode { .. } => None,
         Detection::Unreadable(_) => panic!("fixture was not readable"),
@@ -81,7 +81,17 @@ fn weak_archives_yield_to_the_first_archive_with_concrete_members() {
     let remapped = bald_args::parse(["logical"; 17].into_iter()).unwrap().continue_value().unwrap();
     let lookup = |_: &Path, position: usize| Some(if position == 16 { coff.clone() } else { empty.clone() });
     let detect = |open_target| {
-        detect_with_remap(None, &remapped.common.inputs, &[], Some(&lookup), DetectFlags { lld: true, open_target }).0
+        bald_test_support_par::par(|par| {
+            detect_with_remap(
+                par,
+                None,
+                &remapped.common.inputs,
+                &[],
+                Some(&lookup),
+                DetectFlags { lld: true, open_target },
+            )
+        })
+        .0
     };
     assert!(matches!(detect(true), Detection::Recognized(InputFormat::Coff)));
     // A driver that fixes the target keeps the first archive's answer, as
@@ -90,7 +100,7 @@ fn weak_archives_yield_to_the_first_archive_with_concrete_members() {
     let weak = [empty.to_str().unwrap(), bitcode.to_str().unwrap(), empty.to_str().unwrap()];
     let parsed = bald_args::parse(weak.into_iter()).unwrap().continue_value().unwrap();
     assert!(matches!(
-        detect_with_elf_arch(None, &parsed.common.inputs, &[]).0,
+        bald_test_support_par::par(|par| detect_with_elf_arch(par, None, &parsed.common.inputs, &[])).0,
         Detection::AmbiguousBitcode { path } if path == bitcode
     ));
     for (first, second, format) in [(&wasm, &coff, InputFormat::Wasm), (&coff, &wasm, InputFormat::Coff)] {

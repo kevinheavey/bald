@@ -100,13 +100,16 @@ impl Policy {
                 .collect()
         };
         let defined: Vec<(Vec<u8>, bool)> = changed.iter().flat_map(added).collect();
-        let known = image.globals(&defined.iter().map(|(name, _)| name.as_slice()).collect());
+        let known =
+            bald_par::temp_root(|par| image.globals(par, &defined.iter().map(|(name, _)| name.as_slice()).collect()));
         let new = defined.into_iter().filter(|(name, data)| !known.contains_key(name) && self.exports(name, *data));
         let new: Vec<Vec<u8>> = new.map(|(name, _)| name).collect();
         // A name the image holds as a local was hidden by another object's
         // view of it, which a full link would merge into this one's.
         let hidden = image.symtab.filter(|_| !new.is_empty()).and_then(|table| {
-            let locals = image.elf.symbols(table)?.into_iter().filter(|symbol| symbol.binding() == STB_LOCAL);
+            let locals = bald_par::temp_root(|par| image.elf.symbols(par, table))?
+                .into_iter()
+                .filter(|symbol| symbol.binding() == STB_LOCAL);
             locals.filter_map(|symbol| image.elf.symbol_name(table, symbol)).find(|name| new.iter().any(|n| n == name))
         });
         if let Some(name) = hidden {

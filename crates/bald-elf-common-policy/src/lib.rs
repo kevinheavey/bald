@@ -66,7 +66,7 @@ pub fn hide_excluded(
         .collect();
     let common_owners = (lld && resolution.has_common).then(|| {
         if commons.dsos.is_empty() {
-            bald_layout_common_storage::owners(files, resolution)
+            bald_par::temp_root(|par| bald_layout_common_storage::owners(par, files, resolution))
         } else {
             bald_lld_common_owners::owners(
                 files,
@@ -215,7 +215,7 @@ pub fn collect(
     if !resolution.has_common {
         return Ok(());
     }
-    let owners = bald_layout_common_storage::owners(files, resolution);
+    let owners = bald_par::temp_root(|par| bald_layout_common_storage::owners(par, files, resolution));
     let slot = |id: bald_input_types::GlobalId, owner: &bald_input_types::InputSymbolId| {
         if roots.lld { id.index() } else { owner.file.index() }
     };

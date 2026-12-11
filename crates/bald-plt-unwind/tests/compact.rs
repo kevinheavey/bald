@@ -59,7 +59,7 @@ fn frames() -> EhFrames {
 fn compact_near_reuses_the_actual_standard_cie_and_baseline_program() {
     let bytes = object(&CIE);
     let storage = LinkStorage::new();
-    let file = parse_object(&storage, "near.o", &bytes).unwrap();
+    let file = bald_test_support_par::par(|par| parse_object(par, &storage, "near.o", &bytes)).unwrap();
     let sections = [section(b".plt", 0x1000, 32)];
     let mut eh = frames();
     bald_plt_unwind::attach(&mut eh, plt(), &sections, (Arch::X86_64, &[file], Hints::NONE)).unwrap();
@@ -83,7 +83,7 @@ fn compact_near_reuses_the_actual_standard_cie_and_baseline_program() {
 fn far_or_large_ranges_promote_once_without_reusing_a_narrow_cie() {
     let bytes = object(&CIE);
     let storage = LinkStorage::new();
-    let file = parse_object(&storage, "far.o", &bytes).unwrap();
+    let file = bald_test_support_par::par(|par| parse_object(par, &storage, "far.o", &bytes)).unwrap();
     for (pc, span, eh_addr) in [(0x1000, 32, 0x9000_0000), (0x1000, 0x8000_0000, 0x2000)] {
         let sections = [section(b".plt", pc, span)];
         let mut eh = frames();
@@ -111,7 +111,7 @@ fn far_or_large_ranges_promote_once_without_reusing_a_narrow_cie() {
 fn biased_plt_keeps_the_correct_expression_even_if_later_layout_aligns_it() {
     let bytes = object(&CIE);
     let storage = LinkStorage::new();
-    let file = parse_object(&storage, "bias.o", &bytes).unwrap();
+    let file = bald_test_support_par::par(|par| parse_object(par, &storage, "bias.o", &bytes)).unwrap();
     let sections = [section(b".plt", 0x1001, 32)];
     let mut eh = frames();
     bald_plt_unwind::attach(&mut eh, plt(), &sections, (Arch::X86_64, &[file], Hints::NONE)).unwrap();

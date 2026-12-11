@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-wasm-instructions.workspace = true
 bald-wasm-gc-types.workspace = true
 bald-wasm-object.workspace = true

@@ -5,11 +5,17 @@ use bald_elf_types::SHT_GNU_OBJECT_ONLY;
 use bald_input_storage::LinkStorage;
 use bald_input_types::GsymMeta;
 use bald_input_types::LazyRows;
+use bald_par::Par;
 
 /// Read only when the existing section scan found the native container.
 /// A full transcode preserves payload bytes for ELF32/big-endian inputs.
-pub fn payloads<'link>(storage: &'link LinkStorage, name: &str, data: &'link [u8]) -> Result<Vec<&'link [u8]>> {
-    let data = if elf32::needs_transcoding(data) { elf32::transcode(storage, name, data)? } else { data };
+pub fn payloads<'link>(
+    par: &Par,
+    storage: &'link LinkStorage,
+    name: &str,
+    data: &'link [u8],
+) -> Result<Vec<&'link [u8]>> {
+    let data = if elf32::needs_transcoding(data) { elf32::transcode(par, storage, name, data)? } else { data };
     let view = checked_elf64_view(name, data)?;
     let mut payloads = Vec::new();
     // A linker script can rename an older metadata section while retaining
@@ -29,6 +35,7 @@ pub fn payloads<'link>(storage: &'link LinkStorage, name: &str, data: &'link [u8
 /// Native definitions must also extract a mixed member from an archive.
 /// Keep each original IR/native metadata row, including its binding flags.
 pub(super) fn with_native_symbols<'link>(
+    par: &Par,
     storage: &'link LinkStorage,
     name: &str,
     data: &'link [u8],
@@ -36,8 +43,8 @@ pub(super) fn with_native_symbols<'link>(
 ) -> Result<MemberScan<'link>> {
     let mut symbols = scan.symbols.to_vec();
     let mut metadata = scan.metadata.to_vec();
-    for payload in payloads(storage, name, data)? {
-        let native = scan_member_impl::<false>(storage, name, payload)?;
+    for payload in payloads(par, storage, name, data)? {
+        let native = scan_member_impl::<false>(par, storage, name, payload)?;
         ensure!(
             !native.is_lto && !native.has_object_only,
             "{name}: native partial payload contains IR or nested payloads"

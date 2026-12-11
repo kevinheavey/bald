@@ -20,55 +20,58 @@ fn render(arch: Arch, entries: &[(Sym, &[u8])], extended: bool, reused: bool, ta
     let local_meta = [totals(locals[0]), totals(locals[1])];
     let globals = &entries[second..];
     let global_meta: Vec<_> = globals.chunks(2).map(totals).collect();
-    write_tail(
-        TailRequest {
-            layout: TailLayout {
-                arch,
-                lld: false,
-                dynamic_tables: None,
-                plt_relocations: None,
-                outsecs: &[],
-                order: &[],
-                emit_relocs: &[],
-                link_order_targets: &[],
-                verneed_count: 0,
-                verdef_count: 0,
+    bald_test_support_par::par(|par| {
+        write_tail(
+            par,
+            TailRequest {
+                layout: TailLayout {
+                    arch,
+                    lld: false,
+                    dynamic_tables: None,
+                    plt_relocations: None,
+                    outsecs: &[],
+                    order: &[],
+                    emit_relocs: &[],
+                    link_order_targets: &[],
+                    verneed_count: 0,
+                    verdef_count: 0,
+                },
+                symbols: SymbolTablePlan {
+                    local_chunks: &locals,
+                    global_syms: globals,
+                    local_meta: &local_meta,
+                    global_meta: &global_meta,
+                    gchunk: 2,
+                    strip: false,
+                    symtab_off: 0,
+                    symtab_size: symbol_bytes as u64,
+                    strtab_off: symbol_bytes as u64,
+                    strtab_size: string_bytes as u64,
+                    first_global: second as u32 + 1,
+                },
+                sections: SectionHeaderPlan {
+                    shstrtab_off: end,
+                    shoff: end,
+                    no_shdrs: true,
+                    shstrtab: &[],
+                    name_offsets: &[],
+                    symtab_name: None,
+                    strtab_name: None,
+                    symtab_shndx: indices,
+                    shstrtab_name: 0,
+                },
+                mode: TailMode {
+                    compare_reused: reused,
+                    hash_id: false,
+                    tail_chunk: 0,
+                    streaming_write: false,
+                    giant_write: false,
+                    prepared_covers_output: false,
+                },
             },
-            symbols: SymbolTablePlan {
-                local_chunks: &locals,
-                global_syms: globals,
-                local_meta: &local_meta,
-                global_meta: &global_meta,
-                gchunk: 2,
-                strip: false,
-                symtab_off: 0,
-                symtab_size: symbol_bytes as u64,
-                strtab_off: symbol_bytes as u64,
-                strtab_size: string_bytes as u64,
-                first_global: second as u32 + 1,
-            },
-            sections: SectionHeaderPlan {
-                shstrtab_off: end,
-                shoff: end,
-                no_shdrs: true,
-                shstrtab: &[],
-                name_offsets: &[],
-                symtab_name: None,
-                strtab_name: None,
-                symtab_shndx: indices,
-                shstrtab_name: 0,
-            },
-            mode: TailMode {
-                compare_reused: reused,
-                hash_id: false,
-                tail_chunk: 0,
-                streaming_write: false,
-                giant_write: false,
-                prepared_covers_output: false,
-            },
-        },
-        tail,
-    )?;
+            tail,
+        )
+    })?;
     Ok(())
 }
 

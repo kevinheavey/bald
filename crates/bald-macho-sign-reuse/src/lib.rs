@@ -59,10 +59,7 @@ impl Reuse {
     }
     /// `base` is the aligned file offset of the already final image tail. A
     /// changed extent or any predecessor mutation takes the ordinary SHA path.
-    pub fn page_hashes(&self, bytes: &[u8], base: usize) -> Vec<[u8; 32]> {
-        bald_par::temp_root(|par| self.page_hashes_in(par, bytes, base))
-    }
-    fn page_hashes_in(&self, par: &bald_par::Par, bytes: &[u8], base: usize) -> Vec<[u8; 32]> {
+    pub fn page_hashes(&self, par: &bald_par::Par, bytes: &[u8], base: usize) -> Vec<[u8; 32]> {
         if !base.is_multiple_of(PAGE) || !self.unchanged() {
             return bald_macho_sign::page_hashes(par, bytes);
         }

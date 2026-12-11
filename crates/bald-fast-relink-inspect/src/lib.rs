@@ -6,6 +6,7 @@ use bald_input_cache_patch::PatchFile;
 use bald_input_fingerprint::{ProbeHasher, UNKNOWN_CONTENT_HASH, probe_hash};
 use bald_input_name::{MetadataIdentity, NoteTime};
 use bald_input_patch_bytes::InputBytes;
+use bald_par::ParIteratorExt;
 use bald_performance_policy::fast_relink::{InspectionRoute, PRODUCTION as FAST_RELINK_POLICY, PatchBackend};
 
 mod proven;
@@ -17,7 +18,7 @@ pub struct Inspection<P> {
 
 /// Build a proved patch, preserving backend refusal reasons during inspection.
 pub type Build<'a, P> =
-    dyn Fn(&FileCheck<'_>, InputBytes, u64, Option<NoteTime>) -> Result<P, FastRelinkMiss> + Sync + 'a;
+    dyn Fn(&bald_par::Par, &FileCheck<'_>, InputBytes, u64, Option<NoteTime>) -> Result<P, FastRelinkMiss> + Sync + 'a;
 
 /// Bounded changed-input reads, mapped rather than copied when `map`.
 #[derive(Clone, Copy)]
@@ -181,17 +182,6 @@ fn inspection_bytes_of<'a, 'c: 'a, 'l: 'c>(candidates: impl Iterator<Item = &'a 
 }
 
 pub fn inspect<P: Send>(
-    loaded: &Loaded<'_>,
-    candidates: &[Candidate<'_, '_>],
-    file_count: usize,
-    positional_rename: bool,
-    limit: Reads<'_>,
-    build: &Build<'_, P>,
-) -> Result<Inspection<P>, FastRelinkMiss> {
-    bald_par::temp_root(|par| inspect_in(par, loaded, candidates, file_count, positional_rename, limit, build))
-}
-
-fn inspect_in<P: Send>(
     par: &bald_par::Par,
     loaded: &Loaded<'_>,
     candidates: &[Candidate<'_, '_>],
@@ -289,7 +279,9 @@ fn inspect_in<P: Send>(
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn inspect_candidate<P>(
+    par: &bald_par::Par,
     loaded: &Loaded<'_>,
     candidate: &Candidate<'_, '_>,
     can_patch: bool,
@@ -329,7 +321,7 @@ fn inspect_candidate<P>(
     if !can_patch {
         return Err(FastRelinkMiss::InspectionFilePolicy { candidates: candidate_count, limit: limit.max_files });
     }
-    let patch_file = build(check, data, new_content_hash, verified_time)?;
+    let patch_file = build(par, check, data, new_content_hash, verified_time)?;
     Ok(Inspected::Patch(patch_file))
 }
 
@@ -375,7 +367,9 @@ fn inspect_serial<P: Send>(
             let observed = cfg!(target_os = "macos").then_some(candidate.observed).flatten();
             let inspected = match same {
                 Some(same) => same,
-                None => inspect_candidate(loaded, candidate, can_patch, candidates.len(), observed, limit, build)?,
+                None => bald_par::temp_root(|par| {
+                    inspect_candidate(par, loaded, candidate, can_patch, candidates.len(), observed, limit, build)
+                })?,
             };
             // Objects that keep their size when rebuilt are found changed one
             // by one: past what the backend places sooner than a full link,
@@ -414,15 +408,18 @@ fn inspect_batch<P: Send>(
         if let Some(same) = repaired(loaded, candidate, stable_reads) {
             return Ok(same);
         }
-        inspect_candidate(
-            loaded,
-            candidate,
-            true,
-            candidates.len(),
-            stable_reads.then_some(candidate.observed).flatten(),
-            reads,
-            build,
-        )
+        bald_par::temp_root(|par| {
+            inspect_candidate(
+                par,
+                loaded,
+                candidate,
+                true,
+                candidates.len(),
+                stable_reads.then_some(candidate.observed).flatten(),
+                reads,
+                build,
+            )
+        })
     };
     // Private prefix reads retain the cheap timestamp-only path. Sampling
     // changes only I/O; every candidate still needs the complete proof.
@@ -515,11 +512,14 @@ fn inspect_bulk_rename<P: Send>(
     if changed.len() > limit.max_files {
         return Err(FastRelinkMiss::InspectionFilePolicy { candidates: changed.len(), limit: limit.max_files });
     }
-    let patch = |(index, data, hash, mtime): (usize, InputBytes, u64, Option<NoteTime>)| {
-        build(candidates[index].check, data, hash, mtime)
+    let patch = |par: &bald_par::Par, (index, data, hash, mtime): (usize, InputBytes, u64, Option<NoteTime>)| {
+        build(par, candidates[index].check, data, hash, mtime)
     };
-    let built: Result<Vec<P>, FastRelinkMiss> =
-        if parallel { par.into_iter(changed).map(patch).collect() } else { changed.into_iter().map(patch).collect() };
+    let built: Result<Vec<P>, FastRelinkMiss> = if parallel {
+        par.into_iter(changed).map_par(patch).collect()
+    } else {
+        changed.into_iter().map(|item| patch(par, item)).collect()
+    };
     result.patch_files = built?;
     Ok(result)
 }
@@ -546,6 +546,7 @@ fn cache_repair(loaded: &Loaded<'_>, candidate: &FileCheck<'_>, verified_time: O
 }
 
 pub fn build_patch_file(
+    par: &bald_par::Par,
     loaded: &Loaded<'_>,
     output: &[u8],
     candidate: &FileCheck<'_>,
@@ -554,6 +555,7 @@ pub fn build_patch_file(
     verified_time: Option<NoteTime>,
 ) -> Option<PatchFile> {
     bald_elf_archive_patch::build(
+        par,
         loaded,
         output,
         &bald_input_cache_patch::PatchCandidate {

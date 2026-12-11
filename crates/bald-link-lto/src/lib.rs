@@ -212,12 +212,15 @@ fn claim_inputs<'link: 'names, 'names>(
                 }
                 if let Some((owner, handle, symbols)) = claim {
                     if unit.has_object_only {
-                        let objects = bald_input_parse::object_only::load(
-                            storage,
-                            unit.name,
-                            unit.data,
-                            (unit.archive_name_len, unit.rank),
-                        )?;
+                        let objects = bald_par::temp_root(|par| {
+                            bald_input_parse::object_only::load(
+                                par,
+                                storage,
+                                unit.name,
+                                unit.data,
+                                (unit.archive_name_len, unit.rank),
+                            )
+                        })?;
                         for object in objects {
                             kept_positions.push(index);
                             kept.push(RawInput::Object(object));

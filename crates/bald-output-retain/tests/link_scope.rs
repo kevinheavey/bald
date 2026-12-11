@@ -7,7 +7,7 @@ fn a_restore_is_remembered_only_by_the_link_that_made_it() {
     let output = dir.path().join("out");
     let cache = dir.path().join("cache");
     std::fs::write(&output, b"the output as linked").unwrap();
-    bald_output_retain::retain(&output, &cache);
+    bald_test_support_par::par(|par| bald_output_retain::retain(par, &output, &cache));
     let expected = bald_input_name::metadata_identity(&std::fs::metadata(&output).unwrap());
     std::fs::remove_file(&output).unwrap();
 
@@ -16,7 +16,9 @@ fn a_restore_is_remembered_only_by_the_link_that_made_it() {
     let first = open_for_output(&storage, &mode, &output, 1, 1, 0, false).unwrap();
     let first = CacheHandles::new(Some(&first)).commit().read();
     assert!(!bald_output_retain::restored(first, &output));
-    assert!(bald_output_retain::restore_in_link(first, &output, &cache, expected));
+    assert!(bald_test_support_par::par(|par| bald_output_retain::restore_in_link(
+        par, first, &output, &cache, expected
+    )));
     assert!(bald_output_retain::restored(first, &output));
 
     // A later link in the same process must prove the output afresh.

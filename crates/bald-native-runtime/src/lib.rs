@@ -354,7 +354,12 @@ fn run(
         failure_cleanup.commit();
         return Err(CliFailure::categorized(
             ErrorKind::InvalidInvocation,
-            anyhow::anyhow!(bald_input_format::wrong_format(&parsed.common.inputs, target, input_format)),
+            anyhow::anyhow!(bald_par::temp_root(|par| bald_input_format::wrong_format(
+                par,
+                &parsed.common.inputs,
+                target,
+                input_format
+            ))),
             1,
         ));
     }
@@ -784,12 +789,16 @@ fn run(
                         let unwritten = bald_input_cache_state::output_digests(input_context.cache_read())
                             .map_or_else(Vec::new, |digests| digests.unwritten().to_vec());
                         retain = Some(Box::new(move || {
-                            bald_output_retain::retain_sealed(&output, &cache, seal, &unwritten, snapshot);
+                            bald_par::temp_root(|par| {
+                                bald_output_retain::retain_sealed(par, &output, &cache, seal, &unwritten, snapshot)
+                            });
                             bald_output_superseded::sweep(&output, &cache);
                         }));
                     } else {
                         input_context.defer(move |context| {
-                            bald_output_retain::digest::retain_recorded(context, &output, &cache);
+                            bald_par::temp_root(|par| {
+                                bald_output_retain::digest::retain_recorded(par, context, &output, &cache)
+                            });
                             bald_output_superseded::sweep(&output, &cache);
                         });
                     }
@@ -819,7 +828,7 @@ fn run(
                     #[cfg(not(target_os = "linux"))]
                     let handed_off = false;
                     if !handed_off {
-                        input_context.discard_input_pages(workers);
+                        bald_par::temp_root(|par| input_context.discard_input_pages(par, workers));
                     }
                     // The quick exit joins its deferred teardown before exiting.
                     if let Some(thread) = sweep.take_if(|_| handed_off) {

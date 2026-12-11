@@ -21,20 +21,23 @@ struct Tables {
 fn run(base: &Tables, strings: &[u8], prefix: usize, gnu: bool) -> (Duration, Tables) {
     let mut data = base.clone();
     let start = Instant::now();
-    order(
-        DynsymTables {
-            dynstr: black_box(strings),
-            dynsyms: &mut data.ids,
-            name_offsets: &mut data.offsets,
-            hashes: &mut data.hashes,
-            map: &mut data.map,
-            aliases: &mut data.aliases,
-            versym: &mut data.versions,
-            symoffset: DynamicSymbolId::from_usize_unchecked(prefix + 1),
-        },
-        gnu,
-        true,
-    );
+    bald_test_support_par::par(|par| {
+        order(
+            par,
+            DynsymTables {
+                dynstr: black_box(strings),
+                dynsyms: &mut data.ids,
+                name_offsets: &mut data.offsets,
+                hashes: &mut data.hashes,
+                map: &mut data.map,
+                aliases: &mut data.aliases,
+                versym: &mut data.versions,
+                symoffset: DynamicSymbolId::from_usize_unchecked(prefix + 1),
+            },
+            gnu,
+            true,
+        )
+    });
     let elapsed = start.elapsed();
     black_box(&data);
     (elapsed, data)

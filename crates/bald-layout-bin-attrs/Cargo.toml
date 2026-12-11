@@ -19,6 +19,7 @@ bald-input-types.workspace = true
 bald-riscv-isa-implications.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-input-parse = { path = "../bald-input-parse" }
 bald-input-storage = { path = "../bald-input-storage" }
 bald-test-support-base = { path = "../bald-test-support-base" }

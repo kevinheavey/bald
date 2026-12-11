@@ -28,8 +28,9 @@ fn hashed_lookups_match_the_eager_map() {
         let Ok(data) = std::fs::read(&path) else { continue };
         let data: &[u8] = storage.retain(data);
         let name = path.display().to_string();
-        let Ok(dso) = SharedObject::parse_with_policy(&storage, name.clone(), name.as_bytes(), data, false, true)
-        else {
+        let Ok(dso) = bald_test_support_par::par(|par| {
+            SharedObject::parse_with_policy(par, &storage, name.clone(), name.as_bytes(), data, false, true)
+        }) else {
             continue;
         };
         libraries += 1;

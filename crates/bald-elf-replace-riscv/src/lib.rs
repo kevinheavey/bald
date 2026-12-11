@@ -115,7 +115,10 @@ pub fn exports(
     for ((object, old), laid) in objects.iter().zip(&plan.objects) {
         let had = |section: &usize| old.present.as_ref().is_some_and(|present| present.contains_key(section));
         for section in (0..object.elf.sections.len()).filter(|section| laid.live[*section] || had(section)) {
-            for rela in object.relocations_of(section).iter().filter(|rela| machine.exports_loaded(rela.kind)) {
+            for rela in bald_par::temp_root(|par| object.relocations_of(par, section))
+                .iter()
+                .filter(|rela| machine.exports_loaded(rela.kind))
+            {
                 let index = rela.sym as usize;
                 let Some(symbol) = object.symbols.get(index).filter(|symbol| symbol.binding() != STB_LOCAL) else {
                     continue;
@@ -133,8 +136,8 @@ pub fn exports(
         }
     }
     let names: rustc_hash::FxHashSet<&[u8]> = loaded.keys().chain(held.keys()).copied().collect();
-    let exported = image.exports(&names);
-    let known = image.globals(&names);
+    let exported = bald_par::temp_root(|par| image.exports(par, &names));
+    let known = bald_par::temp_root(|par| image.globals(par, &names));
     let defines = |name: &&[u8]| known.get(*name).copied().flatten().is_some_and(|symbol| symbol.in_section());
     for (name, hidden) in held.into_iter().filter(|(name, _)| defines(name)) {
         *loaded.entry(name).or_default() |= hidden;
@@ -153,8 +156,8 @@ pub fn exports(
         return Ok(loads);
     };
     // A copy of a shared library's variable is there for the direct reads.
-    let copies = image.copied_names()?;
-    for symbol in image.elf.symbols(table).unwrap_or_default().into_iter().skip(1) {
+    let copies = bald_par::temp_root(|par| image.copied_names(par))?;
+    for symbol in bald_par::temp_root(|par| image.elf.symbols(par, table)).unwrap_or_default().into_iter().skip(1) {
         let name = image.elf.symbol_name(table, symbol).unwrap_or_default();
         let depends = symbol.in_section()
             && symbol.kind() != STT_SECTION

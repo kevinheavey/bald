@@ -73,11 +73,16 @@ const PARALLEL_DEMANDS: usize = 1 << 18;
 /// dense table holds (what [`merge`]'s first fast path takes file by file).
 /// Each global's slot goes to its first demand in file order, as the serial
 /// merge would place it. Returns false, changing nothing, otherwise.
-pub fn merge_all_global_addresses(got: &mut GotTable, tables: &[&[GotEntry]], flags: &[u8]) -> bool {
+pub fn merge_all_global_addresses(
+    par: &bald_par::Par,
+    got: &mut GotTable,
+    tables: &[&[GotEntry]],
+    flags: &[u8],
+) -> bool {
     if tables.iter().map(|table| table.len()).sum::<usize>() < PARALLEL_DEMANDS || tables.len() >= 1 << 31 {
         return false;
     }
-    bald_par::temp_root(|par| merge_all_global_addresses_in(par, got, tables, flags))
+    merge_all_global_addresses_in(par, got, tables, flags)
 }
 
 fn merge_all_global_addresses_in(

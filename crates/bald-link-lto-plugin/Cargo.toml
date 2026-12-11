@@ -45,6 +45,7 @@ bald-lto.workspace = true
 bald-lto-abi.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-dynamic = { path = "../bald-dynamic" }
 bald-test-support-elf-images = { path = "../bald-test-support-elf-images" }
 

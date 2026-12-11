@@ -9,6 +9,7 @@ repository.workspace = true
 description.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-input-generation-note.workspace = true
 bald-fast-relink-probe.workspace = true
 bald-output-renamed.workspace = true

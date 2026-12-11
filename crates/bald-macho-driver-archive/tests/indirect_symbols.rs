@@ -52,7 +52,9 @@ fn parsed_and_lazy_alias_members_are_archive_providers() {
                 }
             })
             .collect();
-        let remaining = extract_archive_members(&mut objects, members, false, false, &[]).unwrap();
+        let remaining =
+            bald_test_support_par::par(|par| extract_archive_members(par, &mut objects, members, false, false, &[]))
+                .unwrap();
         assert!(remaining.is_empty(), "lazy={lazy}");
         assert_eq!(objects.len(), 3);
     }

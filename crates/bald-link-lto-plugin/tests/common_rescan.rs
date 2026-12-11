@@ -57,9 +57,11 @@ fn common_rescan_preserves_a_library_already_needed_before_late_member_reference
         meta: retained[2].1,
     };
     let native_image = object_bytes(&[(b"f3", true)]);
-    let native = parse_object(&storage, "native.o", &native_image).unwrap();
+    let native = bald_test_support_par::par(|par| parse_object(par, &storage, "native.o", &native_image)).unwrap();
     let image = shared_image(0x12);
-    let mut library = SharedObject::parse(&storage, "libd.so".into(), "libd.so", &image, true).unwrap();
+    let mut library =
+        bald_test_support_par::par(|par| SharedObject::parse(par, &storage, "libd.so".into(), "libd.so", &image, true))
+            .unwrap();
     library.defs.map_mut().remove(b"f1".as_slice());
     library.rank = 10;
     let raw = [

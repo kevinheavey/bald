@@ -69,9 +69,14 @@ fn later_native_definition_and_strong_use_retain_only_a_reloadable_library() {
         let image = library_image();
         let definition = object_image(false, false);
         let reference = object_image(true, weak_reference);
-        let definition = parse_object(&storage, "definition.o", &definition).unwrap();
-        let reference = parse_object(&storage, "reference.o", &reference).unwrap();
-        let dso = SharedObject::parse(&storage, "data.so".into(), "data.so", &image, true).unwrap();
+        let definition =
+            bald_test_support_par::par(|par| parse_object(par, &storage, "definition.o", &definition)).unwrap();
+        let reference =
+            bald_test_support_par::par(|par| parse_object(par, &storage, "reference.o", &reference)).unwrap();
+        let dso = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "data.so".into(), "data.so", &image, true)
+        })
+        .unwrap();
         let mut inputs = [RawInput::Dso(Box::new(dso)), RawInput::Object(definition), RawInput::Object(reference)];
         let mut native = NativeSymbols::default();
         native.record(LazySym::StrongDef(b"target"), "definition.o", Place::at(definition_at), true);
@@ -95,7 +100,10 @@ fn only_libraries_after_the_first_claim_reload_over_native_common() {
             for strong in [false, true] {
                 let storage = LinkStorage::new();
                 let image = library_image();
-                let dso = SharedObject::parse(&storage, "data.so".into(), "data.so", &image, as_needed).unwrap();
+                let dso = bald_test_support_par::par(|par| {
+                    SharedObject::parse(par, &storage, "data.so".into(), "data.so", &image, as_needed)
+                })
+                .unwrap();
                 let mut inputs = [RawInput::Dso(Box::new(dso))];
                 let mut native = NativeSymbols::default();
                 let symbol = if strong { LazySym::StrongDef(b"target") } else { LazySym::Common(b"target") };
@@ -137,14 +145,20 @@ fn needed_duplicate_is_skipped_only_when_it_is_the_original_ir_provider() {
         for dependency in [false, true] {
             let storage = LinkStorage::new();
             let image = library_image();
-            let mut parent = SharedObject::parse(&storage, "parent.so".into(), "parent.so", &image, false).unwrap();
+            let mut parent = bald_test_support_par::par(|par| {
+                SharedObject::parse(par, &storage, "parent.so".into(), "parent.so", &image, false)
+            })
+            .unwrap();
             parent.defs.map_mut().clear();
             // retain_shared kept this originally as-needed library for IR demand.
             parent.common_checked = true;
             if dependency {
                 parent.needed.push(b"child.so");
             }
-            let child = SharedObject::parse(&storage, "child.so".into(), "child.so", &image, false).unwrap();
+            let child = bald_test_support_par::par(|par| {
+                SharedObject::parse(par, &storage, "child.so".into(), "child.so", &image, false)
+            })
+            .unwrap();
             let mut inputs = if reverse {
                 [RawInput::Dso(Box::new(child)), RawInput::Dso(Box::new(parent))]
             } else {
@@ -177,12 +191,18 @@ fn only_retained_conditional_libraries_acquired_a_dependency_before_reload() {
     ] {
         let storage = LinkStorage::new();
         let image = library_image();
-        let mut parent = SharedObject::parse(&storage, "parent.so".into(), "parent.so", &image, as_needed).unwrap();
+        let mut parent = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "parent.so".into(), "parent.so", &image, as_needed)
+        })
+        .unwrap();
         let definition = parent.defs.map_mut().remove(b"target".as_slice()).unwrap();
         parent.defs.map_mut().insert(b"parent_hook", definition);
         parent.common_checked = common_checked;
         parent.needed.push(b"child.so");
-        let child = SharedObject::parse(&storage, "child.so".into(), "child.so", &image, false).unwrap();
+        let child = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "child.so".into(), "child.so", &image, false)
+        })
+        .unwrap();
         let mut inputs = [RawInput::Dso(Box::new(parent)), RawInput::Dso(Box::new(child))];
         let mut native = NativeSymbols::default();
         let mut facts = Some(Box::new(IrFacts {
@@ -208,7 +228,10 @@ fn common_reopens_an_earlier_library_only_after_an_ordinary_ir_weak_definition()
     ] {
         let storage = LinkStorage::new();
         let image = library_image();
-        let dso = SharedObject::parse(&storage, "data.so".into(), "data.so", &image, true).unwrap();
+        let dso = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "data.so".into(), "data.so", &image, true)
+        })
+        .unwrap();
         let mut inputs = [RawInput::Dso(Box::new(dso))];
         let mut weak = claimed(weak_kind, weak_at);
         weak.probed = probed;
@@ -228,11 +251,17 @@ fn common_reopens_an_earlier_library_only_after_an_ordinary_ir_weak_definition()
 fn needed_dependency_releases_provisional_ir_retention() {
     let storage = LinkStorage::new();
     let image = library_image();
-    let mut parent = SharedObject::parse(&storage, "parent.so".into(), "parent.so", &image, false).unwrap();
+    let mut parent = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "parent.so".into(), "parent.so", &image, false)
+    })
+    .unwrap();
     parent.defs.map_mut().clear();
     parent.common_checked = true;
     parent.needed.push(b"child.so");
-    let mut child = SharedObject::parse(&storage, "child.so".into(), "child.so", &image, false).unwrap();
+    let mut child = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "child.so".into(), "child.so", &image, false)
+    })
+    .unwrap();
     child.common_checked = true;
     let mut inputs = [RawInput::Dso(Box::new(parent)), RawInput::Dso(Box::new(child))];
     let mut native = NativeSymbols::default();
@@ -249,7 +278,10 @@ fn an_already_needed_library_reloads_over_common_after_an_ir_weak_definition() {
     for (weak_first, library_at, reloaded) in [(false, 1, false), (true, 1, true), (true, 3, false)] {
         let storage = LinkStorage::new();
         let image = library_image();
-        let dso = SharedObject::parse(&storage, "data.so".into(), "data.so", &image, false).unwrap();
+        let dso = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "data.so".into(), "data.so", &image, false)
+        })
+        .unwrap();
         let mut native = NativeSymbols::default();
         record_shared(&mut native, &dso);
         native.common_history.entry(b"target").or_default();
@@ -279,7 +311,10 @@ fn an_explicit_root_preserves_the_shared_provider_after_its_ir_common_disappears
             if weak {
                 image[364] = 0x21;
             }
-            let dso = SharedObject::parse(&storage, "data.so".into(), "data.so", &image, true).unwrap();
+            let dso = bald_test_support_par::par(|par| {
+                SharedObject::parse(par, &storage, "data.so".into(), "data.so", &image, true)
+            })
+            .unwrap();
             let mut inputs = [RawInput::Dso(Box::new(dso))];
             let mut common = claimed(LDPK_COMMON, 3);
             common.symbols[0].name = b"target".to_vec();
@@ -313,7 +348,10 @@ fn only_an_original_weak_ir_reference_before_the_library_reopens_a_later_common(
     ] {
         let storage = LinkStorage::new();
         let image = library_image();
-        let dso = SharedObject::parse(&storage, "data.so".into(), "data.so", &image, true).unwrap();
+        let dso = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "data.so".into(), "data.so", &image, true)
+        })
+        .unwrap();
         let mut inputs = [RawInput::Dso(Box::new(dso))];
         let mut reference = claimed(LDPK_WEAKUNDEF, reference_at);
         reference.symbols[0].name = b"target".to_vec();
@@ -347,8 +385,10 @@ fn relocated_strong_ir_demand_reopens_only_its_later_retained_shared_binding() {
                     for visibility in [0, 2] {
                         let storage = LinkStorage::new();
                         let image = library_image();
-                        let dso =
-                            SharedObject::parse(&storage, "data.so".into(), "data.so", &image, conditional).unwrap();
+                        let dso = bald_test_support_par::par(|par| {
+                            SharedObject::parse(par, &storage, "data.so".into(), "data.so", &image, conditional)
+                        })
+                        .unwrap();
                         let mut inputs = [RawInput::Dso(Box::new(dso))];
                         let mut reference = claimed(if weak { LDPK_WEAKUNDEF } else { bald_lto_abi::LDPK_UNDEF }, 2);
                         reference.symbols[0].name = b"target".to_vec();

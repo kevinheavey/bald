@@ -40,11 +40,11 @@ pub struct Exports<'a> {
 /// The image's exports. Executables export too: dyld resolves `dlsym`,
 /// plugins' flat lookups and weak coalescing against the main image
 /// through its trie.
-pub fn collect<'a>(input: &ExportInputs<'a, '_>) -> Exports<'a> {
+pub fn collect<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Exports<'a> {
     if !input.mode.has_dyld() {
         return Exports { exports: Vec::new(), strong_overrides: Vec::new(), weak_exports: false };
     }
-    let mut exports = bald_par::temp_root(|par| collect_exports(par, input));
+    let mut exports = collect_exports(par, input);
     if !input.mode.is_dylib_like() {
         exports.push(Export {
             name: b"__mh_execute_header",
@@ -244,12 +244,12 @@ pub struct WeakDefinitionInputs<'a> {
 /// programs that may define the same names, so all of its exported weak
 /// definitions count; an executable only competes with the weak exports of
 /// the dylibs it links.
-pub fn weak_definitions(input: &WeakDefinitionInputs<'_>) -> FxHashSet<NameId> {
+pub fn weak_definitions(par: &bald_par::Par, input: &WeakDefinitionInputs<'_>) -> FxHashSet<NameId> {
     if !input.mode.has_dyld() || !input.objects.iter().any(|object| object.has_weak_definitions) {
         return FxHashSet::default();
     }
     use rayon::prelude::*;
-    let mut weak: FxHashSet<NameId> = bald_par::temp_root(|par| {
+    let mut weak: FxHashSet<NameId> = {
         par.iter(input.objects)
             .enumerate()
             .filter(|(_, object)| object.has_weak_definitions)
@@ -272,7 +272,7 @@ pub fn weak_definitions(input: &WeakDefinitionInputs<'_>) -> FxHashSet<NameId> {
                 })
             })
             .collect()
-    });
+    };
     if !weak.is_empty() {
         loop {
             let before = weak.len();

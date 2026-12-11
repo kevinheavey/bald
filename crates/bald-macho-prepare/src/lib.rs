@@ -226,7 +226,7 @@ fn prepare_in<'link>(
     );
     phase("macho-icf");
     let init_offsets = if opts.init_offsets {
-        bald_macho_init_offsets::convert(&mut objects, live.as_ref(), arch)?
+        bald_par::temp_root(|par| bald_macho_init_offsets::convert(par, &mut objects, live.as_ref(), arch))?
     } else {
         bald_macho_init_offsets::Plan::default()
     };
@@ -257,20 +257,26 @@ fn prepare_in<'link>(
             )
         },
         |_| {
-            symbols::resolve(symbols::ResolveInputs {
-                aliases: opts.aliases,
-                exported: opts.exported,
-                objects: &objects,
-                base,
-                header_symbol: opts.kind.header_symbol(),
-                dylib_uses: &dylib_plan.uses,
-                import_ordinal: &dylib_plan.import_ordinal,
-                names: &mut names,
-                object_names: &object_names,
-                demangle: opts.demangle,
-                live: live.as_ref(),
-                track_resolved_imports: (opts.dead_strip || opts.dead_strip_dylibs) && !dylib_plan.dylibs.is_empty(),
-                max_default_common_align: opts.max_default_common_align,
+            bald_par::temp_root(|par| {
+                symbols::resolve(
+                    par,
+                    symbols::ResolveInputs {
+                        aliases: opts.aliases,
+                        exported: opts.exported,
+                        objects: &objects,
+                        base,
+                        header_symbol: opts.kind.header_symbol(),
+                        dylib_uses: &dylib_plan.uses,
+                        import_ordinal: &dylib_plan.import_ordinal,
+                        names: &mut names,
+                        object_names: &object_names,
+                        demangle: opts.demangle,
+                        live: live.as_ref(),
+                        track_resolved_imports: (opts.dead_strip || opts.dead_strip_dylibs)
+                            && !dylib_plan.dylibs.is_empty(),
+                        max_default_common_align: opts.max_default_common_align,
+                    },
+                )
             })
         },
     );
@@ -288,9 +294,10 @@ fn prepare_in<'link>(
     } = resolved?;
     if !import_aliases.is_empty() {
         object_names.remap(|id| import_aliases.get(&id).copied().unwrap_or(id));
-        weak_imports =
-            symbols::import_facts(&objects, &dylib_plan.uses, &dylib_plan.import_ordinal, &object_names, None)
-                .weak_imports;
+        weak_imports = bald_par::temp_root(|par| {
+            symbols::import_facts(par, &objects, &dylib_plan.uses, &dylib_plan.import_ordinal, &object_names, None)
+        })
+        .weak_imports;
         // Preserve the pre-GC native/common filtering while applying the
         // same canonical import aliases as the object-name table.
         for name in &mut resolved_imports {
@@ -396,8 +403,10 @@ fn prepare_in<'link>(
     // Aliases have remapped object names, and native definitions/commons
     // still win over dylib exports. Keep resolution history only for the
     // undefined references that actually chose an import provider.
-    resolved_imports = symbols::keep_imports(resolved_imports, |name| {
-        !globals.contains_key(name) && !commons.contains_key(name) && dylib_plan.import_ordinal.contains_key(name)
+    resolved_imports = bald_par::temp_root(|par| {
+        symbols::keep_imports(par, resolved_imports, |name| {
+            !globals.contains_key(name) && !commons.contains_key(name) && dylib_plan.import_ordinal.contains_key(name)
+        })
     });
     phase("macho-resolve");
 

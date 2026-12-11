@@ -32,13 +32,13 @@ pub fn added<'s>(
 /// Each versioned import's name as an object may spell a reference to
 /// it: `name@VERSION`.
 fn versioned(image: &Image<'_>) -> rustc_hash::FxHashMap<Vec<u8>, Vec<u8>> {
-    let names: FxHashSet<&[u8]> = image.import_names();
+    let names: FxHashSet<&[u8]> = bald_par::temp_root(|par| image.import_names(par));
     let spelled = |(name, import): (Vec<u8>, bald_elf_replace_image::Import)| {
         let version = image.import_version(import.index).ok().flatten()?;
         let spelled = [name.as_slice(), b"@", version].concat();
         Some((name, spelled))
     };
-    image.imports(&names).into_iter().filter_map(spelled).collect()
+    bald_par::temp_root(|par| image.imports(par, &names)).into_iter().filter_map(spelled).collect()
 }
 
 /// `names` with the versioned spellings of those that have one.
@@ -98,9 +98,11 @@ pub fn prove<'s>(
     let named = |name: &[u8]| before(name) || spelled(name).is_some_and(&before);
     let names =
         |name: &[u8]| undefined.contains(name) || spelled(name).is_some_and(|spelled| undefined.contains(spelled));
-    let affected: FxHashSet<&[u8]> =
-        image.import_names().into_iter().filter(|name| named(name) || names(name)).collect();
-    let imports = image.imports(&affected);
+    let affected: FxHashSet<&[u8]> = bald_par::temp_root(|par| image.import_names(par))
+        .into_iter()
+        .filter(|name| named(name) || names(name))
+        .collect();
+    let imports = bald_par::temp_root(|par| image.imports(par, &affected));
     if imports.iter().any(|(name, import)| import.weak && strong_reference(&strong, name, spelled(name))) {
         return Err("an import gained a strong reference".into());
     }
@@ -131,17 +133,20 @@ pub fn prove<'s>(
     // last reference to one takes its slot with it.
     // A binding in a changed object's own slots goes with them.
     let own = owned(changed);
-    let bound = image.bound_exports(&own);
+    let bound = bald_par::temp_root(|par| image.bound_exports(par, &own));
     // One of them the objects define is referred to where a relocation
     // of theirs names it.
     let mut referred: FxHashSet<&[u8]> = FxHashSet::default();
     for c in changed.iter().filter(|_| !bound.is_empty()) {
         for section in 0..c.object.elf.sections.len() {
-            referred.extend(c.object.relocations_of(section).iter().map(|r| c.object.symbol_name(r.sym as usize)));
+            referred.extend(
+                bald_par::temp_root(|par| c.object.relocations_of(par, section))
+                    .iter()
+                    .map(|r| c.object.symbol_name(r.sym as usize)),
+            );
         }
     }
-    let possibly_lost: FxHashSet<Vec<u8>> = image
-        .import_names()
+    let possibly_lost: FxHashSet<Vec<u8>> = bald_par::temp_root(|par| image.import_names(par))
         .into_iter()
         .chain(bound)
         // (What the objects named before is asked first: of a library's
@@ -292,7 +297,9 @@ impl Visibility {
         // defines the name default, a full link may export it default: the
         // loader sees which.
         if let Some(table) = image.dynsym.filter(|_| !self.gone.is_empty() || !self.plain.is_empty()) {
-            for symbol in image.elf.symbols(table).ok_or("the image's .dynsym is malformed")? {
+            for symbol in
+                bald_par::temp_root(|par| image.elf.symbols(par, table)).ok_or("the image's .dynsym is malformed")?
+            {
                 let Some(name) = image.elf.symbol_name(table, symbol).filter(|_| symbol.visibility() != 0) else {
                     continue;
                 };
@@ -307,7 +314,7 @@ impl Visibility {
             }
         }
         let names: FxHashSet<&[u8]> = self.added.iter().map(|(name, _)| name.as_slice()).collect();
-        let held = image.globals(&names);
+        let held = bald_par::temp_root(|par| image.globals(par, &names));
         // A name the image lacks waits for `defined`: a changed object may
         // newly define it, as rustc gives a new generic instance to another
         // codegen unit, or an unchanged one in a section the image dropped.
@@ -328,7 +335,7 @@ impl Visibility {
         let lengths: FxHashSet<u32> = self.dropped.iter().map(|&(_, _, len, _)| len).collect();
         let mut wanted: FxHashSet<_> = self.dropped.iter().copied().collect();
         let mut freed = FxHashSet::default();
-        for &(name, symbol) in image.named_globals() {
+        for &(name, symbol) in bald_par::temp_root(|par| image.named_globals(par)) {
             if symbol.visibility() == 0 || !lengths.contains(&(name.len() as u32)) {
                 continue;
             }
@@ -349,7 +356,7 @@ impl Visibility {
         // or is one a GNU link wrote local with its visibility cleared:
         // `kept` asks the other objects whether they hide it still.
         wanted.retain(|&(_, _, _, visibility)| !matches!(visibility, 1 | 2));
-        let dsos = shelf.others.dsos(&freed)?;
+        let dsos = bald_par::temp_root(|par| shelf.others.dsos(par, &freed))?;
         if !wanted.is_empty() || !dsos.undefined.is_empty() || !dsos.defined.is_empty() {
             return Err(refused());
         }
@@ -465,13 +472,17 @@ fn named_still(
         });
     // Its class and byte order, and its machine.
     let kind = |data: &[u8]| Some((data.get(4..6)?.to_vec(), data.get(18..20)?.to_vec()));
-    if now || recorded || placed || shelf.others.script_names()?.iter().any(|name| wanted(name)) {
+    if now
+        || recorded
+        || placed
+        || bald_par::temp_root(|par| shelf.others.script_names(par))?.iter().any(|name| wanted(name))
+    {
         return Ok(true);
     }
     // A shared library that names it would bind to the definition, or have
     // the link export it. One whose names cannot be read may. A library of
     // another machine is one the link's search passed over.
-    for (_, data) in shelf.others.all()? {
+    for (_, data) in bald_par::temp_root(|par| shelf.others.all(par))? {
         let library = data.filter(|data| {
             data.starts_with(b"\x7fELF") && data.get(16..18) == Some(&[3, 0]) && kind(data) == kind(image.elf.data)
         });
@@ -480,7 +491,11 @@ fn named_still(
         };
         let names = bald_elf_replace_elf::Elf::parse(data).and_then(|elf| {
             let table = elf.find(b".dynsym")?;
-            Some(elf.symbols(table)?.into_iter().any(|symbol| elf.symbol_name(table, symbol).is_none_or(wanted)))
+            Some(
+                bald_par::temp_root(|par| elf.symbols(par, table))?
+                    .into_iter()
+                    .any(|symbol| elf.symbol_name(table, symbol).is_none_or(wanted)),
+            )
         });
         if names.unwrap_or(true) {
             return Ok(true);
@@ -513,7 +528,7 @@ impl Visibility {
             (bald_input_name::name_bytes_hash(name), bald_input_name::name_confirm(keys, name), name.len() as u32)
         };
         let lengths: FxHashSet<usize> = self.lost.iter().chain(&referred).map(|&(_, _, len)| len as usize).collect();
-        for &(name, symbol) in image.named_globals() {
+        for &(name, symbol) in bald_par::temp_root(|par| image.named_globals(par)) {
             if symbol.visibility() != 0 && lengths.contains(&name.len()) {
                 referred.remove(&hashes(name));
             }
@@ -522,7 +537,7 @@ impl Visibility {
         let mut names: FxHashSet<Vec<u8>> = FxHashSet::default();
         // The names a reference hid: each must be hidden still.
         let mut needed: FxHashSet<Vec<u8>> = FxHashSet::default();
-        for symbol in image.symbols().ok_or("the image symbols are unreadable")? {
+        for symbol in bald_par::temp_root(|par| image.symbols(par)).ok_or("the image symbols are unreadable")? {
             let name = image.elf.symbol_name(table, *symbol).unwrap_or_default();
             if symbol.shndx != u32::from(SHN_UNDEF) && lengths.contains(&name.len()) && wanted.contains(&hashes(name)) {
                 names.insert(name.to_vec());

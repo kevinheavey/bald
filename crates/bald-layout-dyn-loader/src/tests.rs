@@ -15,7 +15,7 @@ fn header() -> Header {
     Header(bytes)
 }
 fn dso<'a>(storage: &'a LinkStorage, header: &'a Header, name: &str) -> SharedObject<'a> {
-    SharedObject::parse(storage, name.into(), name, &header.0, false).unwrap()
+    bald_test_support_par::par(|par| SharedObject::parse(par, storage, name.into(), name, &header.0, false)).unwrap()
 }
 fn id(index: usize) -> DsoId {
     DsoId::from_usize_unchecked(index)

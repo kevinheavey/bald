@@ -541,7 +541,9 @@ pub fn finish<'link>(
     const MAX_PARALLEL_IMAGE_BYTES: usize = 256 * 1024 * 1024;
     let alongside = opts.incremental_record && !bald_input_cache_io::output_digest::forked();
     let overlap_image = request.can_overlap_output_writes(alongside, rayon::current_num_threads());
-    let write_image = |image: &[u8]| bald_output_io::write_fresh_file::<true>(output, image, output_transaction);
+    let write_image = |image: &[u8]| {
+        bald_par::temp_root(|par| bald_output_io::write_fresh_file::<true>(par, output, image, output_transaction))
+    };
     // Keep the tracked file even if mapping succeeds. A linker script can discard
     // the mapped layout and produce the final image on the heap on its next pass.
     let mapped_output = bald_pe_image_buf::mapping_pays()
@@ -590,7 +592,7 @@ pub fn finish<'link>(
                 // needed: reading 1.8 GB of compiler PDBs here, serially, took
                 // 0.27 s of O3DE's link before the type merge read them again.
                 if found && input_context.cache_recorder().is_enabled() {
-                    mmap_input(input_context, &path)?;
+                    bald_par::temp_root(|par| mmap_input(par, input_context, &path))?;
                 } else if found {
                     // Reports read it from its path. Never the output, as for any input.
                     input_context.check_not_output(&path.to_string_lossy(), &path)?;
@@ -785,10 +787,18 @@ pub fn finish<'link>(
     if !published.with_context(|| format!("cannot write {}", output.display()))?
         && (!overlap_image || mapped_output || linked.image.len() > MAX_PARALLEL_IMAGE_BYTES)
     {
-        bald_output_io::write_file(output, &linked.image, output_transaction, bald_output_io::OutputMode::Executable)?;
+        bald_par::temp_root(|par| {
+            bald_output_io::write_file(
+                par,
+                output,
+                &linked.image,
+                output_transaction,
+                bald_output_io::OutputMode::Executable,
+            )
+        })?;
     }
     if let Some(digests) = bald_input_cache_state::output_digests(input_context.cache_read()) {
-        digests.note_written(output, &[&linked.image]);
+        bald_par::temp_root(|par| digests.note_written(par, output, &[&linked.image]));
     }
     let recorded = bald_pe_write_plan::Recorded {
         incremental: linked.incremental,

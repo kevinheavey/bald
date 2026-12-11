@@ -71,7 +71,9 @@ fn verify_sources<const SELECTED: bool>(
         return Err("selected property proof requires ordinary direct inputs".into());
     }
     let owners = SELECTED.then(|| sources.iter().map(|(_, bytes)| (bytes.as_ptr() as usize, bytes.len())).collect());
-    let configs = bald_elf_needed::paths::configuration_files(context, &options.sysroot).map_err(|e| e.to_string())?;
+    let configs =
+        bald_par::temp_root(|par| bald_elf_needed::paths::configuration_files(par, context, &options.sysroot))
+            .map_err(|e| e.to_string())?;
     let mut files: Vec<FileRef<'_>> = Vec::new();
     let mut inputs = Vec::new();
     for (name, data) in sources {
@@ -118,7 +120,8 @@ fn verify_sources<const SELECTED: bool>(
             return Err("the selected archive has unsupported GNU properties".into());
         }
         let file =
-            bald_input_parse::parse_object(context.storage(), "<property proof>", data).map_err(|e| e.to_string())?;
+            bald_par::temp_root(|par| bald_input_parse::parse_object(par, context.storage(), "<property proof>", data))
+                .map_err(|e| e.to_string())?;
         for (section, header) in file.sections.iter().enumerate() {
             if file.section_name(header) == b".note.gnu.property" {
                 if header.sh_flags
@@ -132,14 +135,17 @@ fn verify_sources<const SELECTED: bool>(
         }
         files.push(file);
     }
-    let mut merged = bald_gnu_properties::merge(
-        &bald_args_diagnostics::Diagnostics::default(),
-        &files,
-        &inputs,
-        &options.donors,
-        options.cet,
-        bald_gnu_properties::Target::new(true, false, lld),
-    )
+    let mut merged = bald_par::temp_root(|par| {
+        bald_gnu_properties::merge(
+            par,
+            &bald_args_diagnostics::Diagnostics::default(),
+            &files,
+            &inputs,
+            &options.donors,
+            options.cet,
+            bald_gnu_properties::Target::new(true, false, lld),
+        )
+    })
     .map_err(|e| e.to_string())?;
     if !lld {
         if let Some(seal) = options.seal {

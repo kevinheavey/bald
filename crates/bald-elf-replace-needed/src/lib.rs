@@ -73,7 +73,7 @@ pub fn unchanged(image: &Image<'_>, shelf: &Shelf<'_, '_, '_>, changed: &[Change
     }
     let lengths: FxHashSet<u32> = went.iter().chain(&came).map(|key| key.0).collect();
     // The image's strong imports, each with the libraries that define it.
-    let symbols = image.elf.symbols(table).ok_or("the image's .dynsym is malformed")?;
+    let symbols = bald_par::temp_root(|par| image.elf.symbols(par, table)).ok_or("the image's .dynsym is malformed")?;
     let imported = |symbol: &bald_elf_replace_elf::Symbol| {
         (symbol.shndx == u32::from(SHN_UNDEF) && symbol.binding() != STB_WEAK)
             .then(|| image.elf.symbol_name(table, *symbol))
@@ -97,7 +97,8 @@ pub fn unchanged(image: &Image<'_>, shelf: &Shelf<'_, '_, '_>, changed: &[Change
     // passes the others over.
     let kind = |data: &[u8]| Some((data.get(4..6)?.to_vec(), data.get(18..20)?.to_vec()));
     let ours = kind(image.elf.data);
-    let libraries = shelf.others.all()?.iter().filter_map(|(path, data)| Some((path, (*data)?)));
+    let libraries =
+        bald_par::temp_root(|par| shelf.others.all(par))?.iter().filter_map(|(path, data)| Some((path, (*data)?)));
     for (path, data) in libraries.filter(|(_, data)| data.get(16..18) == Some(&[3, 0]) && kind(data) == ours) {
         let unreadable = || format!("{path} has dynamic symbols a patch cannot read");
         let elf = Elf::parse(data).ok_or_else(unreadable)?;
@@ -114,7 +115,9 @@ pub fn unchanged(image: &Image<'_>, shelf: &Shelf<'_, '_, '_>, changed: &[Change
             named.push(is_named);
         }
         let versions = elf.find(b".gnu.version").and_then(|index| elf.bytes(index));
-        for (index, symbol) in elf.symbols(table).ok_or_else(unreadable)?.into_iter().enumerate().skip(1) {
+        for (index, symbol) in
+            bald_par::temp_root(|par| elf.symbols(par, table)).ok_or_else(unreadable)?.into_iter().enumerate().skip(1)
+        {
             // A name's other versions bind only what asks for them by name.
             let hidden =
                 versions.and_then(|versions| u16_at(versions, index * 2)).is_some_and(|version| version & 0x8000 != 0);

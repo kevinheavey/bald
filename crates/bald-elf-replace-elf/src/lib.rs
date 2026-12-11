@@ -1,6 +1,7 @@
 use bald_binary_read::FixedRecord;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_types::{SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_NOBITS, SHT_SYMTAB, SHT_SYMTAB_SHNDX};
+use bald_par::Par;
 
 pub mod copies;
 
@@ -156,20 +157,18 @@ impl Writes {
     /// pieces no other write touches are copied on every core, which
     /// writes through a descriptor are not (the file's lock takes them one
     /// at a time).
-    pub fn store_in(&self, file: &mut [u8]) -> std::io::Result<()> {
+    pub fn store_in(&self, par: &Par, file: &mut [u8]) -> std::io::Result<()> {
         let (base, length) = (file.as_mut_ptr() as usize, file.len());
-        bald_par::temp_root(|par| {
-            self.store(par, &|bytes, at| {
-                let end = usize::try_from(at).ok().and_then(|at| at.checked_add(bytes.len()));
-                if end.is_none_or(|end| end > length) {
-                    return Err(std::io::Error::other("a write is past the end of the output"));
-                }
-                // SAFETY: the range is inside `file`, which this call borrows
-                // alone; `store` hands ranges that overlap to one thread, in
-                // their order, and the others to one thread each.
-                unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), (base + at as usize) as *mut u8, bytes.len()) };
-                Ok(())
-            })
+        self.store(par, &|bytes, at| {
+            let end = usize::try_from(at).ok().and_then(|at| at.checked_add(bytes.len()));
+            if end.is_none_or(|end| end > length) {
+                return Err(std::io::Error::other("a write is past the end of the output"));
+            }
+            // SAFETY: the range is inside `file`, which this call borrows
+            // alone; `store` hands ranges that overlap to one thread, in
+            // their order, and the others to one thread each.
+            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), (base + at as usize) as *mut u8, bytes.len()) };
+            Ok(())
         })
     }
 
@@ -512,7 +511,7 @@ impl<'a> Elf<'a> {
     }
 
     /// The symbols of table `index`, extended section indices resolved.
-    pub fn symbols(&self, index: usize) -> Option<Vec<Symbol>> {
+    pub fn symbols(&self, par: &Par, index: usize) -> Option<Vec<Symbol>> {
         use rayon::iter::ParallelIterator as _;
         let table = self.bytes(index)?;
         let count = table.len() / SYMBOL_SIZE;
@@ -536,7 +535,7 @@ impl<'a> Elf<'a> {
                 Symbol::default()
             })
         };
-        let symbols: Vec<Symbol> = bald_par::temp_root(|par| par.into_iter(0..count).map(or_note).collect());
+        let symbols: Vec<Symbol> = par.into_iter(0..count).map(or_note).collect();
         (!failed.into_inner()).then_some(symbols)
     }
 
@@ -546,7 +545,7 @@ impl<'a> Elf<'a> {
     }
 
     /// The records of `SHT_RELA` or `SHT_CREL` section `index`.
-    pub fn relas(&self, index: usize) -> Option<Vec<Rela>> {
+    pub fn relas(&self, par: &Par, index: usize) -> Option<Vec<Rela>> {
         let table = self.bytes(index)?;
         if self.sections.get(index)?.kind == bald_elf_types::SHT_CREL {
             return Some(bald_elf_crel::decode(table).ok()?.into_iter().map(Rela::from).collect());
@@ -557,12 +556,12 @@ impl<'a> Elf<'a> {
         if rows.len() < 1 << 16 {
             return Some(rows.iter().copied().map(Rela::from_le).collect());
         }
-        Some(bald_par::temp_root(|par| par.iter(rows).copied().map(Rela::from_le).collect()))
+        Some(par.iter(rows).copied().map(Rela::from_le).collect())
     }
 
     /// The records of `SHT_RELA` section `index` whose type is `kind`, in
     /// their order, with no other decoded.
-    pub fn relas_of(&self, index: usize, kind: u32) -> Vec<Rela> {
+    pub fn relas_of(&self, par: &Par, index: usize, kind: u32) -> Vec<Rela> {
         use rayon::iter::ParallelIterator as _;
         let table = self.bytes(index).unwrap_or_default();
         let rows =
@@ -571,7 +570,7 @@ impl<'a> Elf<'a> {
         if rows.len() < 1 << 16 {
             return rows.iter().filter(of_kind).copied().map(Rela::from_le).collect();
         }
-        bald_par::temp_root(|par| par.iter(rows).filter(of_kind).copied().map(Rela::from_le).collect())
+        par.iter(rows).filter(of_kind).copied().map(Rela::from_le).collect()
     }
 
     /// The file offset of loaded address `vaddr`, if a `PT_LOAD` maps it

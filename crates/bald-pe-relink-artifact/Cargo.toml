@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 anyhow.workspace = true
 memmap2.workspace = true
 twox-hash.workspace = true
@@ -24,6 +25,7 @@ bald-relink-artifact.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-args-diagnostics = { path = "../bald-args-diagnostics" }
 bald-args-pe = { path = "../bald-args-pe" }
 bald-env = { path = "../bald-env" }

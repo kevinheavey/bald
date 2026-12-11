@@ -97,7 +97,7 @@ impl<'f, 'i> Overlay<'f, 'i> {
 
     /// Read the pages that `writes` (file offset, length) touch but do not
     /// cover whole, in parallel, ahead of the writes themselves.
-    pub fn preload(&mut self, writes: &[(u64, u64)]) -> Option<()> {
+    pub fn preload(&mut self, par: &bald_par::Par, writes: &[(u64, u64)]) -> Option<()> {
         use rayon::prelude::*;
         let mut wanted = std::collections::BTreeSet::new();
         for &(at, len) in writes {
@@ -112,7 +112,7 @@ impl<'f, 'i> Overlay<'f, 'i> {
         }
         let (file, file_len, mapped) = (self.file, self.file_len, &self.mapped);
         let wanted: Vec<_> = wanted.into_iter().collect();
-        let loaded: Vec<(u64, Vec<u8>)> = bald_par::temp_root(|par| {
+        let loaded: Vec<(u64, Vec<u8>)> = {
             par.iter(&wanted)
                 .map(|&index| {
                     let start = index * PAGE;
@@ -128,7 +128,7 @@ impl<'f, 'i> Overlay<'f, 'i> {
                     Some((index, bytes))
                 })
                 .collect::<Option<_>>()
-        })?;
+        }?;
         for (index, bytes) in loaded {
             let start = index * PAGE;
             let before = (mapped.is_none() && file_len >= start + PAGE).then(|| bytes.clone());

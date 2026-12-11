@@ -54,22 +54,24 @@ pub fn run() {
         .collect();
     let storage = LinkStorage::new();
     let context = InputContext::new(&storage, Default::default(), false, false, None);
-    let state = IncrState {
-        optional_dylibs: vec![],
-        uuid: [0; 16],
-        strings_used: 0,
-        object_bytes: 0,
-        has_weak_exports: false,
-        has_weak_dylib_exports: false,
-        sections: vec![],
-        globals: vec![],
-        imports: vec![],
-        local_got: vec![],
-        local_symbol_slots: Default::default(),
-        objects: vec![],
-    }
-    .encode();
-    let state = StateView::parse(&state).unwrap();
+    let state = bald_test_support_par::par(|par| {
+        IncrState {
+            optional_dylibs: vec![],
+            uuid: [0; 16],
+            strings_used: 0,
+            object_bytes: 0,
+            has_weak_exports: false,
+            has_weak_dylib_exports: false,
+            sections: vec![],
+            globals: vec![],
+            imports: vec![],
+            local_got: vec![],
+            local_symbol_slots: Default::default(),
+            objects: vec![],
+        }
+        .encode(par)
+    });
+    let state = bald_test_support_par::par(|par| StateView::parse(par, &state)).unwrap();
     let image = OutputImage {
         head: vec![],
         arch: Arch::X86_64,

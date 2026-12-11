@@ -57,7 +57,7 @@ fn members<'a>(archive: &str, bytes: &'a [u8]) -> Option<Files<'a>> {
             if stable(&key) != key {
                 return None;
             }
-            let object = Object::parse(entry.data).ok()?;
+            let object = bald_par::temp_root(|par| Object::parse(par, entry.data)).ok()?;
             if symbols(&object)?.member.definitions.iter().any(|(name, _)| index.remove(name) != Some(at)) {
                 return None;
             }
@@ -156,7 +156,7 @@ pub fn read<'a>(
             member_positions.extend(std::iter::repeat_n(shelf.order[path], files.len()));
             archived.extend(files);
         } else {
-            all.push((path.to_owned(), Object::parse(data).ok()?));
+            all.push((path.to_owned(), bald_par::temp_root(|par| Object::parse(par, data)).ok()?));
             positions.push(shelf.order[path]);
         }
     }
@@ -249,7 +249,7 @@ pub fn read<'a>(
     let mut properties = image.elf.find(b".note.gnu.property").is_some();
     for (i, (key, object)) in all.iter().enumerate() {
         if selected[i] || old.contains(key.as_str()) {
-            if !plain[i] || !ordinary::<true>(object) {
+            if !plain[i] || !bald_par::temp_root(|par| ordinary::<true>(par, object)) {
                 return None;
             }
             properties |= object.elf.find(b".note.gnu.property").is_some();
@@ -376,8 +376,10 @@ impl<'a> Selection<'a> {
         }
         let whole: FxHashSet<_> = changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()).collect();
         for input in self.population.inputs.iter().filter(|i| !whole.contains(i.key.as_str())) {
-            let object = Object::parse(input.bytes)?;
-            bald_elf_replace_reach::input::check_new_definitions(&object, &input.live, names)?;
+            let object = bald_par::temp_root(|par| Object::parse(par, input.bytes))?;
+            bald_par::temp_root(|par| {
+                bald_elf_replace_reach::input::check_new_definitions(par, &object, &input.live, names)
+            })?;
         }
         Ok(())
     }
@@ -422,7 +424,7 @@ impl<'a> Selection<'a> {
                     let c =
                         changed.iter_mut().find(|c| &c.key == key).ok_or("cannot recover retired archive member")?;
                     c.hash = 0;
-                    c.object = Object::parse(bald_elf_replace_object::empty())?;
+                    c.object = bald_par::temp_root(|par| Object::parse(par, bald_elf_replace_object::empty()))?;
                     continue;
                 }
                 _ if changed.iter().any(|c| &c.key == key) => continue,
@@ -436,7 +438,7 @@ impl<'a> Selection<'a> {
                 key: key.clone(),
                 rekey: None,
                 hash,
-                object: Object::parse_in(bytes, &shelf.copies)?,
+                object: bald_par::temp_root(|par| Object::parse_in(par, bytes, &shelf.copies))?,
                 old,
             });
         }

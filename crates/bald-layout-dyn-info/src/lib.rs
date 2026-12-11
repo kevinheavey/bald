@@ -241,38 +241,44 @@ pub fn build_dyn_info(request: DynInfoRequest<'_>) -> Result<DynamicMetadata> {
     );
     let gnu_hash_nexports = u32::try_from(gnu_hash_nexports)
         .map_err(|error| integer_context(error, "GNU hash export count exceeds u32"))?;
-    let mut requirements = versions::build_requirements(
-        &mut symbols.dynstr,
-        dsos,
-        resolution,
-        &effective_dynamic,
-        versions::RequirementInputs {
-            lld: options.lld,
-            needed_names: if options.lld { &loader.needed } else { &[] },
-            dynsyms: &symbols.dynsyms,
-            verdefs: &definitions.records,
-            definitions: &definitions,
-            export_node: &export_node,
-            alias_versions: aliases.versions,
-            relr_provider,
-            mark_plt,
-        },
-    )?;
+    let mut requirements = bald_par::temp_root(|par| {
+        versions::build_requirements(
+            par,
+            &mut symbols.dynstr,
+            dsos,
+            resolution,
+            &effective_dynamic,
+            versions::RequirementInputs {
+                lld: options.lld,
+                needed_names: if options.lld { &loader.needed } else { &[] },
+                dynsyms: &symbols.dynsyms,
+                verdefs: &definitions.records,
+                definitions: &definitions,
+                export_node: &export_node,
+                alias_versions: aliases.versions,
+                relr_provider,
+                mark_plt,
+            },
+        )
+    })?;
     let mut copy_aliases = aliases.records;
-    bald_layout_dyn_gnu_order::order(
-        bald_layout_dyn_gnu_order::DynsymTables {
-            dynstr: &symbols.dynstr,
-            dynsyms: &mut symbols.dynsyms,
-            name_offsets: &mut symbols.name_offsets,
-            hashes: &mut symbols.hashes,
-            map: &mut symbols.map,
-            aliases: &mut copy_aliases,
-            versym: &mut requirements.symbols,
-            symoffset: gnu_hash_symoffset,
-        },
-        options.hash_style != bald_args_elf::HashStyle::Sysv,
-        options.hash_style != bald_args_elf::HashStyle::Gnu,
-    );
+    bald_par::temp_root(|par| {
+        bald_layout_dyn_gnu_order::order(
+            par,
+            bald_layout_dyn_gnu_order::DynsymTables {
+                dynstr: &symbols.dynstr,
+                dynsyms: &mut symbols.dynsyms,
+                name_offsets: &mut symbols.name_offsets,
+                hashes: &mut symbols.hashes,
+                map: &mut symbols.map,
+                aliases: &mut copy_aliases,
+                versym: &mut requirements.symbols,
+                symoffset: gnu_hash_symoffset,
+            },
+            options.hash_style != bald_args_elf::HashStyle::Sysv,
+            options.hash_style != bald_args_elf::HashStyle::Gnu,
+        )
+    });
     bald_layout_dyn_copies::allocate(
         (&mut imports.copies, &mut copy_aliases),
         &displaced,

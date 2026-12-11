@@ -91,13 +91,16 @@ pub(super) fn emit<'link>(
     shadow[groups.pool].size = count * stride;
     shadow[groups.pool].sh_type = if layout.arch.uses_rela() { SHT_RELA } else { SHT_REL };
     let mut scratch = vec![0; usize::try_from(count * stride)?];
-    bald_output_dyn_relocs::write_dynamic(
-        &mut scratch,
-        files,
-        resolution,
-        RelocationLayout { outsecs: &shadow, ..layout },
-        RelocationInfo { rela_dyn_sec: Some(groups.pool), relacount: relative, ..dynamic },
-    )?;
+    bald_par::temp_root(|par| {
+        bald_output_dyn_relocs::write_dynamic(
+            par,
+            &mut scratch,
+            files,
+            resolution,
+            RelocationLayout { outsecs: &shadow, ..layout },
+            RelocationInfo { rela_dyn_sec: Some(groups.pool), relacount: relative, ..dynamic },
+        )
+    })?;
     let mut partitioned: Vec<Vec<u8>> =
         generated.iter().map(|g| Vec::with_capacity((g.count * stride) as usize)).collect();
     let mut pool = Vec::with_capacity(usize::try_from(groups.pool_count() * stride)?);

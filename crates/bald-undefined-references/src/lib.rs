@@ -145,7 +145,7 @@ fn gnu_place(object: &FileRef<'_>, section: usize, offset: u64) -> String {
 
 pub type References = (FxHashMap<GlobalId, usize>, FxHashSet<GlobalId>, FxHashMap<GlobalId, Locations>);
 
-pub fn collect(inputs: Inputs<'_, '_>) -> References {
+pub fn collect(par: &bald_par::Par, inputs: Inputs<'_, '_>) -> References {
     // Discarded references only excuse a hidden or protected candidate, and
     // only non-allocated sections (debug information above all) hold most
     // relocations of a debug link. Skip those unless one can matter.
@@ -163,7 +163,7 @@ pub fn collect(inputs: Inputs<'_, '_>) -> References {
             .is_some_and(|mask| mask.get(target.section().index()).copied().unwrap_or(false))
     };
     type PerFile = (Vec<(GlobalId, usize, u64)>, Vec<GlobalId>);
-    let per_file: Vec<PerFile> = bald_par::temp_root(|par| {
+    let per_file: Vec<PerFile> = {
         par.iter(inputs.files)
             .enumerate()
             .map(|(file_index, object)| {
@@ -271,7 +271,7 @@ pub fn collect(inputs: Inputs<'_, '_>) -> References {
                 (live, dead_refs)
             })
             .collect()
-    });
+    };
     // Each referenced candidate's first referencing file.
     let mut referenced: FxHashMap<GlobalId, usize> = FxHashMap::default();
     let mut discarded_references: FxHashSet<GlobalId> = FxHashSet::default();

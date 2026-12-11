@@ -98,7 +98,7 @@ fn decode(contribution: &Contribution) -> Vec<(String, u8)> {
 fn discover_in(info: &[u8]) -> Vec<Contribution> {
     let abbrev = abbrev();
     let sections = DebugSections { info, abbrev: &abbrev, ..DebugSections::default() };
-    discover(&sections, &Strings::default()).unwrap()
+    bald_test_support_par::par(|par| discover(par, &sections, &Strings::default())).unwrap()
 }
 
 fn program(producer: &str, language: u8) -> Vec<u8> {

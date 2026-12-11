@@ -27,5 +27,8 @@ bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

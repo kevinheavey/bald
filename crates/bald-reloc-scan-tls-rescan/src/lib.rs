@@ -13,6 +13,7 @@ use rustc_hash::FxHashSet;
 /// them. `rescan` scans file `index` over its placements. A file keeps the
 /// absolute sites of its first scan.
 pub fn merge(
+    par: &bald_par::Par,
     placements: &[(usize, usize)],
     demands: &mut [ScanResult],
     dynamic: impl Fn(&GotEntry, &FxHashSet<GotTarget>) -> bool + Sync,
@@ -29,18 +30,16 @@ pub fn merge(
         .flat_map(|result| &result.got)
         .filter_map(|entry| if let GotEntry::TpOff(target) = entry { Some(*target) } else { None })
         .collect();
-    bald_par::temp_root(|par| {
-        par.iter_mut(demands).enumerate().try_for_each(|(index, result)| {
-            if result.i386_tls_models & 2 == 0 || !result.got.iter().any(|entry| dynamic(entry, &initial_exec)) {
-                return Ok(());
-            }
-            let (address, len) = placements[index];
-            // The link's storage keeps these slices alive throughout scanning.
-            let placed = unsafe { std::slice::from_raw_parts(address as *const Placement, len) };
-            let mut rescanned = rescan(index, placed, &initial_exec)?;
-            rescanned.absolute_sites = std::mem::take(&mut result.absolute_sites);
-            *result = rescanned;
-            Ok(())
-        })
+    par.iter_mut(demands).enumerate().try_for_each(|(index, result)| {
+        if result.i386_tls_models & 2 == 0 || !result.got.iter().any(|entry| dynamic(entry, &initial_exec)) {
+            return Ok(());
+        }
+        let (address, len) = placements[index];
+        // The link's storage keeps these slices alive throughout scanning.
+        let placed = unsafe { std::slice::from_raw_parts(address as *const Placement, len) };
+        let mut rescanned = rescan(index, placed, &initial_exec)?;
+        rescanned.absolute_sites = std::mem::take(&mut result.absolute_sites);
+        *result = rescanned;
+        Ok(())
     })
 }

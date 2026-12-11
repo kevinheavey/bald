@@ -11,6 +11,7 @@ use bald_elf_types::SHF_LINK_ORDER;
 /// a reference to a global whose definition here lost to another's keeps
 /// that other, not this one.
 pub fn live(
+    par: &bald_par::Par,
     object: &Object<'_>,
     roots: impl IntoIterator<Item = usize>,
     skip: &dyn Fn(usize) -> bool,
@@ -32,7 +33,7 @@ pub fn live(
     let pending: Vec<_> = roots.into_iter().filter(|&root| mark(root)).collect();
     bald_gc_edges::walk::drain(pending, mark, |section, visit| {
         let siblings = object.group_of[section].filter(|&group| !std::mem::replace(&mut expanded_groups[group], true));
-        let relocations = object.relocations_of(section);
+        let relocations = object.relocations_of(par, section);
         let targets = relocations.iter().filter(|rela| follows(rela.sym as usize)).filter_map(|rela| {
             object.symbols.get(rela.sym as usize).filter(|s| s.in_section()).map(|s| s.shndx as usize)
         });
@@ -55,6 +56,7 @@ pub fn live(
 /// unwind records and the exception tables those reach. `present` names
 /// the sections the image has already, which are not laid out.
 pub fn with_unwind(
+    par: &bald_par::Par,
     object: &Object<'_>,
     (discarded, present): (&[bool], &dyn Fn(usize) -> bool),
     roots: Vec<usize>,
@@ -64,23 +66,24 @@ pub fn with_unwind(
     let sections = object.elf.sections.len();
     let eh_section = object.elf.find(b".eh_frame");
     let skip = |section: usize| discarded[section] || Some(section) == eh_section || present(section);
-    let mut live = live(object, roots, &skip, follows);
+    let mut live = live(par, object, roots, &skip, follows);
     let Some(eh_index) = eh_section else {
         return Ok((live, None));
     };
     loop {
-        let selected = select(object, eh_index, &|section| live.get(section) == Some(&true), pic)?;
+        let selected = select(par, object, eh_index, &|section| live.get(section) == Some(&true), pic)?;
         let missing: Vec<usize> = (selected.lsdas.iter().copied()).filter(|&lsda| !live[lsda]).collect();
         if missing.is_empty() {
             return Ok((live, Some(selected)));
         }
         let roots: Vec<usize> = (0..sections).filter(|&i| live[i]).chain(missing).collect();
-        live = self::live(object, roots, &skip, follows);
+        live = self::live(par, object, roots, &skip, follows);
     }
 }
 
 /// The object's unwind records for the functions of the sections `live` takes.
 pub fn select(
+    par: &bald_par::Par,
     object: &Object<'_>,
     eh_index: usize,
     live: &dyn Fn(usize) -> bool,
@@ -91,5 +94,5 @@ pub fn select(
         let symbol = object.symbols.get(rela.sym as usize)?;
         symbol.in_section().then_some(symbol.shndx as usize)
     };
-    bald_elf_replace_eh::select(data, &object.relocations_of(eh_index), &section_of, live, pic)
+    bald_elf_replace_eh::select(data, &object.relocations_of(par, eh_index), &section_of, live, pic)
 }

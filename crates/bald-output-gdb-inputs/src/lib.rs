@@ -42,14 +42,14 @@ impl InputPubs<'_> {
 
 /// Collect every pubnames/pubtypes unit that `OmitGnuPubnames` dropped.
 pub fn collect<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     discarded: &[Option<Vec<bool>>],
     values: &[&[SymbolValue]],
     symbol_flags: &[&[u8]],
     arch: Arch,
 ) -> Result<InputPubs<'link>> {
-    // Phase B: `collect` takes the caller's `Par`.
-    let per_file = bald_par::temp_root(|par| {
+    let per_file = {
         par.iter(files)
             .enumerate()
             .map(|(file, obj)| {
@@ -62,7 +62,7 @@ pub fn collect<'link>(
                 )
             })
             .collect::<Vec<_>>()
-    });
+    };
     let mut pubs = InputPubs::default();
     for result in per_file {
         let (names, types) = result?;

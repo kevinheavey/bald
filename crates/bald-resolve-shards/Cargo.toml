@@ -38,5 +38,6 @@ bald-par.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-input-parse = { path = "../bald-input-parse" }
 tempfile.workspace = true

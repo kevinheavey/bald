@@ -36,8 +36,8 @@ fn empty_missing_and_repeated_copy_runs_preserve_order_visibility_and_counts() {
             object("repeat", &[("_a", false), ("_a", false)]),
         ],
     };
-    let bytes = state.encode();
-    let view = StateView::parse(&bytes).unwrap();
+    let bytes = bald_test_support_par::par(|par| state.encode(par));
+    let view = bald_test_support_par::par(|par| StateView::parse(par, &bytes)).unwrap();
     assert_eq!(view.weak_copies(0).collect::<Vec<_>>(), [(1, false), (0, true), (1, true)]);
     assert_eq!(view.weak_copies(1).count(), 0);
     assert_eq!(view.weak_copies(2).collect::<Vec<_>>(), [(2, true)]);

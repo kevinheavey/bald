@@ -287,8 +287,8 @@ impl LazyTable {
     }
 
     /// Clear every definition state, for extraction to start over.
-    pub fn reset_states(&self) {
-        bald_par::temp_root(|par| self.slots.reset_states(par));
+    pub fn reset_states(&self, par: &bald_par::Par) {
+        self.slots.reset_states(par);
     }
 
     /// GNU checks an armap default's explicit version before its plain alias.
@@ -412,15 +412,17 @@ impl LazyTable {
 
 /// Preserve the direct scan for small archives; partition only a parallel namespace.
 pub fn build_lazy_table<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     lazy_metadata: &[(&'link [GsymMeta], usize)],
 ) -> LazyTable {
-    build_lazy_table_query_for_driver(keys, files, lazy_metadata, None::<fn() -> Option<NameQueries>>, false)
+    build_lazy_table_query_for_driver(par, keys, files, lazy_metadata, None::<fn() -> Option<NameQueries>>, false)
 }
 
 /// LLD's COMMON upgrade candidates include global function definitions.
 pub fn build_lazy_table_query_for_driver<'link, T: ExtractionInput<'link>, F: FnOnce() -> Option<NameQueries>>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     lazy_metadata: &[(&'link [GsymMeta], usize)],
@@ -438,15 +440,13 @@ pub fn build_lazy_table_query_for_driver<'link, T: ExtractionInput<'link>, F: Fn
     // shard owns whole key ranges (`LazyTable::key_ranges`).
     let shards = bald_performance_policy::extraction::PRODUCTION.lazy_shards::<NSHARDS>(definitions);
     let queries = if shards == 1 { None } else { queries.and_then(|make| make()) };
-    bald_par::temp_root(|par| {
-        if shards == 1 {
-            build_table::<T, false, false>(par, keys, files, lazy_metadata, definitions, 1, order, None)
-        } else if queries.is_some() {
-            build_table::<T, true, true>(par, keys, files, lazy_metadata, definitions, shards, order, queries)
-        } else {
-            build_table::<T, true, false>(par, keys, files, lazy_metadata, definitions, shards, order, None)
-        }
-    })
+    if shards == 1 {
+        build_table::<T, false, false>(par, keys, files, lazy_metadata, definitions, 1, order, None)
+    } else if queries.is_some() {
+        build_table::<T, true, true>(par, keys, files, lazy_metadata, definitions, shards, order, queries)
+    } else {
+        build_table::<T, true, false>(par, keys, files, lazy_metadata, definitions, shards, order, None)
+    }
 }
 
 #[expect(clippy::too_many_arguments, reason = "the table's inputs, and the Par it builds in")]
@@ -941,7 +941,7 @@ mod tests {
                 assert_eq!(hit.member.index(), 0);
                 assert_eq!(hit.state.load(Ordering::Relaxed), (i % 4) as u8);
             }
-            moved.reset_states();
+            bald_test_support_par::par(|par| moved.reset_states(par));
             for name in &aliases {
                 assert_eq!(
                     moved.entry_by_name(keys, name.as_bytes()).unwrap().definition_state(&moved),

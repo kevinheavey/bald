@@ -47,7 +47,10 @@ fn relocated_ir_shared_history_still_obeys_archive_order_and_surviving_codegen_d
                 let mut shared = script_opening_fixture::image(&definition);
                 Le::put_at(&mut shared, 16, 3u16);
                 Le::put_at(&mut shared, 64 + 3 * 64 + 4, 11u32);
-                let mut dso = SharedObject::parse(&storage, "lib.so".into(), "lib.so", &shared, false).unwrap();
+                let mut dso = bald_test_support_par::par(|par| {
+                    SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &shared, false)
+                })
+                .unwrap();
                 dso.rank = provider as u32 * 2 + 2;
                 let mut raw = vec![RawInput::Lto(&units[0]), RawInput::Lto(&units[1])];
                 raw.insert(provider, RawInput::Dso(Box::new(dso)));

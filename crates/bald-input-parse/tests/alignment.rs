@@ -21,19 +21,22 @@ fn object(kind: u32, alignment: u64) -> Vec<u8> {
 fn nobits_alignment_cannot_be_non_power_of_two() {
     for alignment in [3, 7, 24] {
         let bytes = object(8, alignment);
-        assert!(parse_object(&lld_storage(), "invalid.o", &bytes).is_err());
+        let storage = lld_storage();
+        assert!(bald_test_support_par::par(|par| parse_object(par, &storage, "invalid.o", &bytes)).is_err());
     }
 }
 #[test]
 fn file_backed_alignment_cannot_be_non_power_of_two() {
     let bytes = object(1, 3);
-    assert!(parse_object(&lld_storage(), "invalid.o", &bytes).is_err());
+    let storage = lld_storage();
+    assert!(bald_test_support_par::par(|par| parse_object(par, &storage, "invalid.o", &bytes)).is_err());
 }
 #[test]
 fn zero_and_power_of_two_section_alignments_are_valid() {
     for alignment in [0, 1, 2, 16, 1 << 31] {
         let bytes = object(8, alignment);
-        assert!(parse_object(&LinkStorage::new(), "valid.o", &bytes).is_ok());
+        let storage = LinkStorage::new();
+        assert!(bald_test_support_par::par(|par| parse_object(par, &storage, "valid.o", &bytes)).is_ok());
     }
 }
 

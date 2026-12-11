@@ -128,24 +128,27 @@ pub fn live_atoms(
             })
             .collect()
     });
-    let live = bald_macho_live::compute_selected(
-        objects,
-        names,
-        object_names,
-        selected,
-        retained.into_iter().flatten().collect(),
-        keep_all_globals && exported.is_none() && unexported.is_none(),
-        |name| {
-            matches!(globals.get(&name), Some(Def::Common { addr }) if *addr != 0)
-                && std::str::from_utf8(names.get(name)).ok().and_then(|name| state.global(name)).is_some_and(|g| {
-                    g.definer.is_some()
-                        && g.flags
-                            & (bald_macho_incr_state::GlobalState::ABSOLUTE
-                                | bald_macho_incr_state::GlobalState::COMMON)
-                            == 0
-                })
-        },
-    );
+    let live = bald_par::temp_root(|par| {
+        bald_macho_live::compute_selected(
+            par,
+            objects,
+            names,
+            object_names,
+            selected,
+            retained.into_iter().flatten().collect(),
+            keep_all_globals && exported.is_none() && unexported.is_none(),
+            |name| {
+                matches!(globals.get(&name), Some(Def::Common { addr }) if *addr != 0)
+                    && std::str::from_utf8(names.get(name)).ok().and_then(|name| state.global(name)).is_some_and(|g| {
+                        g.definer.is_some()
+                            && g.flags
+                                & (bald_macho_incr_state::GlobalState::ABSOLUTE
+                                    | bald_macho_incr_state::GlobalState::COMMON)
+                                == 0
+                    })
+            },
+        )
+    });
     objects
         .iter()
         .enumerate()

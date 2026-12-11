@@ -34,9 +34,14 @@ pub fn llvm_plugin(context: &InputContext<'_>) -> Result<Option<String>, bald_en
 
 /// Record what the plugins loaded at `plugins` make the output depend on,
 /// or veto null reuse when this link's plugin output is not reproducible.
-pub fn record<'a>(context: &InputContext<'_>, args: &LinkArgs<'_, '_>, plugins: impl IntoIterator<Item = &'a str>) {
+pub fn record<'a>(
+    par: &bald_par::Par,
+    context: &InputContext<'_>,
+    args: &LinkArgs<'_, '_>,
+    plugins: impl IntoIterator<Item = &'a str>,
+) {
     let cache = context.cache_recorder();
-    if cache.is_enabled() && recorded(context, args, plugins).is_none() {
+    if cache.is_enabled() && recorded(par, context, args, plugins).is_none() {
         // External plugin output this proof cannot account for.
         veto_null(cache);
     }
@@ -49,6 +54,7 @@ fn recorded<'a>(_: &InputContext<'_>, _: &LinkArgs<'_, '_>, _: impl IntoIterator
 
 #[cfg(unix)]
 fn recorded<'a>(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     args: &LinkArgs<'_, '_>,
     plugins: impl IntoIterator<Item = &'a str>,
@@ -87,7 +93,7 @@ fn recorded<'a>(
         runtime(context, Path::new(plugin), &data, |name| name.windows(4).any(|w| w == b"LLVM"))?;
         for path in reads.into_iter().flatten() {
             // Profiles are inputs: an unchanged rewrite keeps the output.
-            bald_input_probe::record_file_probe(context, Path::new(path)).ok()?;
+            bald_input_probe::record_file_probe(par, context, Path::new(path)).ok()?;
         }
         if args.elf.linking.plugin.is_none() && bald_env::llvm_plugin().ok()?.is_none() {
             discovery(context)?;

@@ -47,7 +47,9 @@ pub fn select_comdats<'a>(objects: &mut [Object<'a>], active: &[bool], selected:
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn definitions<'a>(
+    par: &bald_par::Par,
     objects: &[Object<'a>],
     active: &[bool],
     opts: &Options,
@@ -65,7 +67,7 @@ pub fn definitions<'a>(
         return Ok((defs, BTreeMap::new()));
     }
     let before = warnings.len();
-    let result = definitions_fresh(objects, active, opts, warnings, lto, pool, first)?;
+    let result = definitions_fresh(par, objects, active, opts, warnings, lto, pool, first)?;
     if result.1.is_empty()
         && warnings.len() == before
         && let Some((session, key)) = opts.replan.as_deref().zip(key.as_ref())
@@ -75,7 +77,9 @@ pub fn definitions<'a>(
     Ok(result)
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn definitions_fresh<'a>(
+    par: &bald_par::Par,
     objects: &[Object<'a>],
     active: &[bool],
     opts: &Options,
@@ -88,9 +92,9 @@ fn definitions_fresh<'a>(
         pool.current_num_threads() > 1
             && !opts.relocatable()
             && objects.iter().map(|o| o.symbols.len()).sum::<usize>() >= 16 * 1024
-    }) && let Some(defs) = bald_par::temp_root(|par| {
-        parallel_definitions(par, objects, active, opts, (&lto.winning_bitcode, &lto.generated), pool)
-    }) {
+    }) && let Some(defs) =
+        { parallel_definitions(par, objects, active, opts, (&lto.winning_bitcode, &lto.generated), pool) }
+    {
         return Ok((defs, BTreeMap::new()));
     }
     // Ordinary definitions can be selected while proving that their function
@@ -691,9 +695,10 @@ mod tests {
         objects[0].symbols[1].name = storage.retain("owned".to_owned());
         let generated_name = objects[0].symbols[1].name.as_ptr();
         let input_name = objects[0].symbols[0].name.as_ptr();
-        let (defs, _) =
-            definitions(&objects, &[true], &Options::default(), &mut vec![], &crate::lto::Lto::new(), None, &[])
-                .unwrap();
+        let (defs, _) = bald_test_support_par::par(|par| {
+            definitions(par, &objects, &[true], &Options::default(), &mut vec![], &crate::lto::Lto::new(), None, &[])
+        })
+        .unwrap();
         let key = defs.get_key_value("borrowed").unwrap().0;
         assert_eq!(key.as_ptr(), input_name);
         assert_eq!(defs.get_key_value("owned").unwrap().0.as_ptr(), generated_name);

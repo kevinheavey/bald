@@ -94,15 +94,18 @@ pub fn drop_unneeded_exports(
     explicit_ver: &mut FxHashMap<GlobalId, (Vec<u8>, bool)>,
     bindings: (&mut GlobalSet, &mut [u8], &mut Vec<GlobalId>),
 ) {
-    bald_layout_gnu_got_exports::drop_unneeded_exports(
-        (files, dsos),
-        resolution,
-        (opts.lld_exports, opts.shared, opts.needed, opts.script, opts.dynamic_undefined_weak == Some(true)),
-        used_dsos,
-        (exports, library_exports),
-        explicit_ver,
-        bindings,
-    );
+    bald_par::temp_root(|par| {
+        bald_layout_gnu_got_exports::drop_unneeded_exports(
+            par,
+            (files, dsos),
+            resolution,
+            (opts.lld_exports, opts.shared, opts.needed, opts.script, opts.dynamic_undefined_weak == Some(true)),
+            used_dsos,
+            (exports, library_exports),
+            explicit_ver,
+            bindings,
+        )
+    });
 }
 pub fn scan_prepare(
     files: &[FileRef],
@@ -280,11 +283,14 @@ fn scan_prepare_in(
                 }
                 Some(GlobalId::from_usize_unchecked(gidx))
             };
-            exports = bald_layout_gnu_got_exports::scan_exports(
-                &resolution.globals,
-                classify,
-                collect_ifuncs.then_some(&record_ifunc),
-            );
+            exports = bald_par::temp_root(|par| {
+                bald_layout_gnu_got_exports::scan_exports(
+                    par,
+                    &resolution.globals,
+                    classify,
+                    collect_ifuncs.then_some(&record_ifunc),
+                )
+            });
             if has_symver.load(Ordering::Relaxed) {
                 if lld_exports && !shared {
                     let defaults: FxHashSet<_> = exports
@@ -349,11 +355,14 @@ fn scan_prepare_in(
                     symver.map(|(version, default)| (version.to_vec(), default)),
                 ))
             };
-            let classified = bald_layout_gnu_got_exports::scan_exports(
-                &resolution.globals,
-                classify,
-                collect_ifuncs.then_some(&record_ifunc),
-            );
+            let classified = bald_par::temp_root(|par| {
+                bald_layout_gnu_got_exports::scan_exports(
+                    par,
+                    &resolution.globals,
+                    classify,
+                    collect_ifuncs.then_some(&record_ifunc),
+                )
+            });
             exports.reserve(classified.len());
             explicit_ver.reserve(classified.len().min(64));
             for (gidx, version, symver) in classified {
@@ -374,7 +383,15 @@ fn scan_prepare_in(
     let hidden_base = bald_layout_version_checks::defaults::hidden_base_versions(&explicit_ver);
     explicit_ver.retain(|_, (version, _)| !version.is_empty());
     if let Some(script) = version_script {
-        bald_layout_version_checks::check(script, resolution, files, no_undefined_version, &explicit_ver, diagnostics)?;
+        bald_layout_version_checks::check(
+            par,
+            script,
+            resolution,
+            files,
+            no_undefined_version,
+            &explicit_ver,
+            diagnostics,
+        )?;
     }
     bald_layout_version_checks::defaults::settle_defaults(
         resolution,
@@ -525,20 +542,23 @@ fn scan_prepare_in(
         } else {
             GF_INTERPOSABLE | GF_UNDEFINED_WEAK
         };
-    let mut gflags = bald_reloc::build_global_flags(
-        files,
-        resolution,
-        &preemptible,
-        loader_weak,
-        bald_reloc::imports_ignored_strong(shared, lld_exports, loader_present),
-        !lld_exports
-            && !shared
-            && dynamic_undefined_weak != Some(true)
-            && files
-                .iter()
-                .find(|file| file.e_machine != 0)
-                .is_some_and(|file| matches!(file.e_machine, bald_elf_types::EM_386 | bald_elf_types::EM_X86_64)),
-    );
+    let mut gflags = bald_par::temp_root(|par| {
+        bald_reloc::build_global_flags(
+            par,
+            files,
+            resolution,
+            &preemptible,
+            loader_weak,
+            bald_reloc::imports_ignored_strong(shared, lld_exports, loader_present),
+            !lld_exports
+                && !shared
+                && dynamic_undefined_weak != Some(true)
+                && files
+                    .iter()
+                    .find(|file| file.e_machine != 0)
+                    .is_some_and(|file| matches!(file.e_machine, bald_elf_types::EM_386 | bald_elf_types::EM_X86_64)),
+        )
+    });
     if memtag {
         for (fi, file) in files.iter().enumerate().filter(|(_, file)| file.name_flags.memtag()) {
             bald_aarch64_memtag::for_each_symbol(file, |si| {
@@ -609,10 +629,12 @@ pub fn scan_pre(
         None => scan_prepare(files, dsos, resolution, opts.prepare)?,
     };
     if opts.arch.is_ppc64() {
-        bald_reloc_scan_ppc64::record_attributes(files, dsos, resolution, &mut gflags, !pic && !lld, !lld);
+        bald_par::temp_root(|par| {
+            bald_reloc_scan_ppc64::record_attributes(par, files, dsos, resolution, &mut gflags, !pic && !lld, !lld)
+        });
     }
     if opts.arch == Arch::Ppc32 && !pic && !lld {
-        bald_reloc_scan_ppc32::protected::mark(dsos, resolution, &mut gflags);
+        bald_par::temp_root(|par| bald_reloc_scan_ppc32::protected::mark(par, dsos, resolution, &mut gflags));
     }
     let eh = unsafe { bald_reloc_scan::EhInputs::new(files, placements) };
     let symbolic_ifuncs = (has_ifuncs && opts.prepare.shared && !lld && opts.arch == Arch::X86_64)
@@ -704,11 +726,17 @@ pub fn scan_pre(
         };
     let mut per_file_got: Vec<ScanResult> = bald_par::temp_root(scan)?;
     if !lld && opts.arch == Arch::X86 {
-        bald_reloc_scan_i386::tls_models::merge(&scan_context, placements, &mut per_file_got)?;
+        bald_par::temp_root(|par| {
+            bald_reloc_scan_i386::tls_models::merge(par, &scan_context, placements, &mut per_file_got)
+        })?;
     } else if !lld && opts.arch.is_aarch64() && opts.prepare.shared {
-        bald_reloc_scan_aarch64::tls_models::merge(&scan_context, placements, &mut per_file_got)?;
+        bald_par::temp_root(|par| {
+            bald_reloc_scan_aarch64::tls_models::merge(par, &scan_context, placements, &mut per_file_got)
+        })?;
     } else if !lld && opts.arch == Arch::X86_64 && opts.prepare.shared {
-        bald_reloc_scan_x86_64::tls_models::merge(&scan_context, placements, &mut per_file_got)?;
+        bald_par::temp_root(|par| {
+            bald_reloc_scan_x86_64::tls_models::merge(par, &scan_context, placements, &mut per_file_got)
+        })?;
     } else if !lld && opts.arch.is_loongarch() && opts.prepare.shared {
         bald_reloc_scan_loongarch64::tls_models::merge(&scan_context, placements, &mut per_file_got)?;
     }

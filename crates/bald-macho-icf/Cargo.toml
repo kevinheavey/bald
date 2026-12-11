@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-macho-atoms.workspace = true
 bald-macho-icf-candidates.workspace = true
 bald-macho-icf-refine.workspace = true

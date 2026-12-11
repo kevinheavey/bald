@@ -216,7 +216,7 @@ pub fn link<'link>(
         dylib_weak_exports: &dylib_weak_exports,
         mode,
     };
-    let mut weak_defs = weak_definitions(&weak_inputs);
+    let mut weak_defs = bald_par::temp_root(|par| weak_definitions(par, &weak_inputs));
     // A flat-namespace dylib reaches its own exports as the weak ones,
     // through stubs and bound slots, but bound by flat lookup.
     let interposable = if opts.flat_namespace { interposable_definitions(&weak_inputs) } else { FxHashSet::default() };
@@ -238,18 +238,23 @@ pub fn link<'link>(
         tlvp_names,
         tlvp_local,
         tlvp_owner,
-    } = discover(DiscoveryInputs {
-        arch,
-        has_dyld: mode.has_dyld(),
-        objects: &objects,
-        live: live.as_ref(),
-        names: &names,
-        object_names: &object_names,
-        globals: &globals,
-        commons: &commons,
-        import_ordinal: &import_ordinal,
-        flat_ok,
-        weak_defs: &weak_defs,
+    } = bald_par::temp_root(|par| {
+        discover(
+            par,
+            DiscoveryInputs {
+                arch,
+                has_dyld: mode.has_dyld(),
+                objects: &objects,
+                live: live.as_ref(),
+                names: &names,
+                object_names: &object_names,
+                globals: &globals,
+                commons: &commons,
+                import_ordinal: &import_ordinal,
+                flat_ok,
+                weak_defs: &weak_defs,
+            },
+        )
     });
     if opts.header.objc_stubs_small
         && arch == Arch::Arm64
@@ -419,7 +424,9 @@ pub fn link<'link>(
         bald_macho_core::add_incremental_sections(&mut out_secs);
     }
     let thunks = if arch == bald_macho_core::Arch::Arm64 {
-        bald_macho_thunks::plan(&objects, &object_names, &mut out_secs, &mut placements)?
+        bald_par::temp_root(|par| {
+            bald_macho_thunks::plan(par, &objects, &object_names, &mut out_secs, &mut placements)
+        })?
     } else {
         bald_macho_thunks::BranchThunks::default()
     };
@@ -548,39 +555,44 @@ pub fn link<'link>(
         local_got_rebases,
         tlvp_rebases,
         tlvp_imports,
-    } = bald_macho_link_image::image::build(ImageRequest {
-        options: ImageOptions {
-            arch,
-            page,
-            init: opts.init,
-            demangle: opts.demangle,
-            sectcreate: opts.sectcreate,
-            stub_size,
-            linkedit_fileoff,
-            flat_ok,
-        },
-        link: ImageLink {
-            objects: &objects,
-            placements: &placements,
-            names: &names,
-            globals: &globals,
-            import_ordinal: &import_ordinal,
-        },
-        synthetics: ImageSynthetics {
-            synthetic: &synthetic,
-            stub_names: &stub_names,
-            objc_stub_names: &objc_stub_names,
-            objc_msg_send,
-            got_names: &got_names,
-            local_got_names: &local_got_names,
-            local_got_def: &local_got_def,
-            local_got_owner: &local_got_owner,
-            tlvp_names: &tlvp_names,
-            tlvp_local: &tlvp_local,
-            tlvp_owner: &tlvp_owner,
-        },
-        out_secs,
-        addresses,
+    } = bald_par::temp_root(|par| {
+        bald_macho_link_image::image::build(
+            par,
+            ImageRequest {
+                options: ImageOptions {
+                    arch,
+                    page,
+                    init: opts.init,
+                    demangle: opts.demangle,
+                    sectcreate: opts.sectcreate,
+                    stub_size,
+                    linkedit_fileoff,
+                    flat_ok,
+                },
+                link: ImageLink {
+                    objects: &objects,
+                    placements: &placements,
+                    names: &names,
+                    globals: &globals,
+                    import_ordinal: &import_ordinal,
+                },
+                synthetics: ImageSynthetics {
+                    synthetic: &synthetic,
+                    stub_names: &stub_names,
+                    objc_stub_names: &objc_stub_names,
+                    objc_msg_send,
+                    got_names: &got_names,
+                    local_got_names: &local_got_names,
+                    local_got_def: &local_got_def,
+                    local_got_owner: &local_got_owner,
+                    tlvp_names: &tlvp_names,
+                    tlvp_local: &tlvp_local,
+                    tlvp_owner: &tlvp_owner,
+                },
+                out_secs,
+                addresses,
+            },
+        )
     })?;
     init_offsets.write(
         &mut image,

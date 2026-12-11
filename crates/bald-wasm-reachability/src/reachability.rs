@@ -176,6 +176,7 @@ fn chase<'sc, 'input: 'sc>(scope: &bald_par::Scope<'sc>, graph: &'sc Graph<'sc, 
 
 #[expect(clippy::too_many_arguments)]
 pub fn mark(
+    par: &bald_par::Par,
     objects: &[Object<'_>],
     defs: &Definitions<'_>,
     cache: &FrozenResolution,
@@ -221,15 +222,13 @@ pub fn mark(
     }
     let batch_size = pending.len().div_ceil(graph.job_limit).max(1);
     graph.jobs.store(pending.len().div_ceil(batch_size), Ordering::Relaxed);
-    bald_par::temp_root(|par| {
-        par.install_in(pool, |par| {
-            par.scope(|_, scope| {
-                for seeds in pending.chunks(batch_size) {
-                    let batch = seeds.to_vec();
-                    let graph = &graph;
-                    scope.spawn(move |_, scope| chase(scope, graph, batch));
-                }
-            })
+    par.install_in(pool, |par| {
+        par.scope(|_, scope| {
+            for seeds in pending.chunks(batch_size) {
+                let batch = seeds.to_vec();
+                let graph = &graph;
+                scope.spawn(move |_, scope| chase(scope, graph, batch));
+            }
         })
     });
     debug_assert_eq!(graph.jobs.load(Ordering::Relaxed), 0);
@@ -314,7 +313,8 @@ mod tests {
             let mut symbols = Reachable::new([5], true);
             let mut code = Reachable::new([0], true);
             let mut data = Reachable::new([5], true);
-            assert!(mark(
+            assert!(bald_test_support_par::par(|par| mark(
+                par,
                 &objects,
                 &defs,
                 &frozen,
@@ -325,7 +325,7 @@ mod tests {
                 &mut data,
                 &mut BTreeSet::new(),
                 &mut BTreeSet::new()
-            ));
+            )));
             assert_eq!(symbols.into_sorted_positions(), (0..4).map(|i| (0, i)).collect::<Vec<_>>());
             assert_eq!(data.into_sorted_positions(), (0..4).map(|i| (0, i)).collect::<Vec<_>>());
             objects[0].comdats.push(Comdat { name: "discarded", entries: vec![] });
@@ -334,7 +334,8 @@ mod tests {
             let mut code = Reachable::new([0], true);
             let mut data = Reachable::new([5], true);
             data.insert((0, 4));
-            assert!(!mark(
+            assert!(!bald_test_support_par::par(|par| mark(
+                par,
                 &objects,
                 &defs,
                 &frozen,
@@ -345,7 +346,7 @@ mod tests {
                 &mut data,
                 &mut BTreeSet::new(),
                 &mut BTreeSet::new()
-            ));
+            )));
             assert!(symbols.into_sorted_positions().is_empty());
             assert_eq!(data.into_sorted_positions(), [(0, 4)]);
             objects[0].data[2].discarded = false;
@@ -384,7 +385,8 @@ mod tests {
                 let mut data = Reachable::new([edges.len()], true);
                 let mut globals = BTreeSet::new();
                 let mut tags = BTreeSet::new();
-                assert!(mark(
+                assert!(bald_test_support_par::par(|par| mark(
+                    par,
                     &objects,
                     &defs,
                     &frozen,
@@ -395,7 +397,7 @@ mod tests {
                     &mut data,
                     &mut globals,
                     &mut tags
-                ));
+                )));
                 assert_eq!(symbols.iter().collect::<BTreeSet<_>>(), expected);
                 assert_eq!(data.iter().collect::<BTreeSet<_>>(), expected);
                 assert_eq!(code.iter().count(), 0);
@@ -407,7 +409,8 @@ mod tests {
             let mut code = Reachable::new([0], true);
             let mut data = Reachable::new([edges.len()], true);
             data.insert((0, 4095));
-            assert!(!mark(
+            assert!(!bald_test_support_par::par(|par| mark(
+                par,
                 &objects,
                 &defs,
                 &frozen,
@@ -418,7 +421,7 @@ mod tests {
                 &mut data,
                 &mut BTreeSet::new(),
                 &mut BTreeSet::new()
-            ));
+            )));
             assert_eq!(symbols.iter().count(), 0);
             assert_eq!(data.iter().collect::<Vec<_>>(), [(0, 4095)]);
             objects[0].data[35].discarded = false;

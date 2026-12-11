@@ -4,9 +4,11 @@ use bald_input_name::NameHashContext;
 #[test]
 fn complete_names_remain_distinct_through_colliding_table_growth() {
     let context = NameHashContext::default();
-    let lazy = bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(context.keys(), &[], &[]);
+    let lazy = bald_test_support_par::par(|par| {
+        bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(par, context.keys(), &[], &[])
+    });
     let names: Vec<_> = (0..512).map(|i| format!("collision_{i}")).collect();
-    let mut growing = GrowingPasses::new(context.keys(), vec![], &[], &lazy);
+    let mut growing = bald_test_support_par::par(|par| GrowingPasses::new(par, context.keys(), vec![], &[], &lazy));
     for (index, name) in names.iter().enumerate() {
         *growing.state(7, Cow::Borrowed(name.as_bytes())) = (index % 4) as u8;
     }
@@ -58,19 +60,22 @@ fn closed_queries_prune_unused_definitions_without_losing_renamed_weak_history()
     let files = [Input { symbols: &symbols, metadata: &metadata }];
     let rename = |name: &[u8]| (name == b"weak").then_some(b"__wrap_weak".as_slice());
     let roots = ["kept".into()];
-    let lazy = build_lazy_table_query_for_driver(
-        keys,
-        &files,
-        &[(metadata.as_slice(), 16_386)],
-        Some(|| Some(NameQueries::collect(keys, &files, &roots, &rename))),
-        false,
-    );
+    let lazy = bald_test_support_par::par(|par| {
+        build_lazy_table_query_for_driver(
+            par,
+            keys,
+            &files,
+            &[(metadata.as_slice(), 16_386)],
+            Some(|| Some(bald_test_support_par::par(|par| NameQueries::collect(par, keys, &files, &roots, &rename)))),
+            false,
+        )
+    });
     assert!(lazy.filters_definitions());
     let absent = metadata[..16_384].iter().position(|meta| !lazy.may_query(meta.c)).unwrap();
     let visit = Visit::default();
     let next = Visit::from_sweep_key(1u128 << 64).0;
     let eager = vec![(visit, EagerName::hashed(keys, unused[absent].as_bytes()), Event::StrongDefinition)];
-    let mut growing = GrowingPasses::new(keys, eager, &roots, &lazy);
+    let mut growing = bald_test_support_par::par(|par| GrowingPasses::new(par, keys, eager, &roots, &lazy));
     assert!(growing.allows(visit));
     assert!(growing.names.iter().all(|s| lazy.may_query(s.confirm)));
     assert!(growing.names.iter().any(|s| matches!(s.name, Cow::Owned(_))));

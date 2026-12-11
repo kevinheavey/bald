@@ -157,21 +157,26 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
     // Addresses are final, so the exports are known now. Their trie is
     // mostly serial work, so it is encoded on its own thread while the
     // image is relocated and the other dyld blobs are built.
-    let Exports { strong_overrides, mut exports, mut weak_exports } = collect_exports(&ExportInputs {
-        objects: context.link.objects,
-        placements: context.link.placements,
-        sections: &image.out_secs,
-        globals: context.link.globals,
-        hidden_weak: context.link.hidden_weak,
-        object_names: context.link.object_names,
-        common_symbols: &fixups.common_syms,
-        names: context.link.names,
-        aliases: context.policies.emit.symbols.aliases,
-        exported: context.policies.emit.symbols.exported,
-        unexported: context.policies.emit.symbols.unexported,
-        dylib_weak_exports: &dylib_weak_exports,
-        mode: config.mode,
-        base,
+    let Exports { strong_overrides, mut exports, mut weak_exports } = bald_par::temp_root(|par| {
+        collect_exports(
+            par,
+            &ExportInputs {
+                objects: context.link.objects,
+                placements: context.link.placements,
+                sections: &image.out_secs,
+                globals: context.link.globals,
+                hidden_weak: context.link.hidden_weak,
+                object_names: context.link.object_names,
+                common_symbols: &fixups.common_syms,
+                names: context.link.names,
+                aliases: context.policies.emit.symbols.aliases,
+                exported: context.policies.emit.symbols.exported,
+                unexported: context.policies.emit.symbols.unexported,
+                dylib_weak_exports: &dylib_weak_exports,
+                mode: config.mode,
+                base,
+            },
+        )
     });
     // A re-export names its dylib by ordinal, and is weak if the dylib's
     // definition is, which makes the image MH_WEAK_DEFINES, as in ld64.
@@ -204,7 +209,9 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
         par.in_place_scope(|par, scope| {
             let replan = context.replan;
             let export = &mut export;
-            scope.spawn(move |_, _| *export = Some(bald_macho_dyld::encode_exports_reusing(exports, replan)));
+            scope.spawn(move |_, _| {
+                *export = Some(bald_par::temp_root(|par| bald_macho_dyld::encode_exports_reusing(par, exports, replan)))
+            });
             (|| -> Result<_> {
                 // Planning the dyld blobs reads only the layout, so it runs while
                 // the image is relocated and its unwind info written; only the

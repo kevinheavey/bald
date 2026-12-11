@@ -56,15 +56,14 @@ impl VeneerLayout<'_, '_> {
 
     /// Keep short veneers in ordinary images. Spans beyond 2 GiB reserve
     /// room for a literal delta, including the possible call-to-stub drift.
-    pub fn wide_aarch64(&self, calls: &[Vec<Call>]) -> bool {
+    pub fn wide_aarch64(&self, par: &bald_par::Par, calls: &[Vec<Call>]) -> bool {
         // Execute-only veneers sit in the calls' own sections: another
         // execute-only section (lld's `.plt`) holds no island. Millions of
         // calls, usually none that far: test files in parallel.
         let purecode = |c: &Call| self.lld && self.outsecs[c.out_sec].flags & 0x2000_0000 != 0;
-        self.ppc64.is_none()
-            && bald_par::temp_root(|par| {
-                par.iter(calls).any(|calls| calls.iter().any(|c| c.target.abs_diff(c.site) >= 1 << 31 || purecode(c)))
-            })
+        self.ppc64.is_none() && {
+            par.iter(calls).any(|calls| calls.iter().any(|c| c.target.abs_diff(c.site) >= 1 << 31 || purecode(c)))
+        }
     }
 
     /// Anchor an insertion independently of provisional script offsets.
@@ -97,22 +96,20 @@ impl VeneerLayout<'_, '_> {
     /// so a parallel scan beats collecting and sorting every boundary of a
     /// large section. A boundary off a word (after a Thumb section ending on
     /// a halfword) takes a padded group (see [`group_bytes`]).
-    pub fn boundary_below(&self, output: OutputSectionId, limit: u64, end: u64) -> Option<u64> {
-        bald_par::temp_root(|par| {
-            par.iter(self.placements)
-                .filter_map(|placements| {
-                    placements
-                        .iter()
-                        .filter(|placement| placement.out_sec.output_section() == Some(output))
-                        .map(|placement| placement.offset)
-                        .filter(|&offset| offset < limit)
-                        .max()
-                })
-                .max()
-        })
-        // After the last section, a Thumb one ending mid-word included: the
-        // group starts at the next word, past two bytes of padding.
-        .max(Some(end.next_multiple_of(4)).filter(|&end| end < limit))
+    pub fn boundary_below(&self, par: &bald_par::Par, output: OutputSectionId, limit: u64, end: u64) -> Option<u64> {
+        par.iter(self.placements)
+            .filter_map(|placements| {
+                placements
+                    .iter()
+                    .filter(|placement| placement.out_sec.output_section() == Some(output))
+                    .map(|placement| placement.offset)
+                    .filter(|&offset| offset < limit)
+                    .max()
+            })
+            .max()
+            // After the last section, a Thumb one ending mid-word included: the
+            // group starts at the next word, past two bytes of padding.
+            .max(Some(end.next_multiple_of(4)).filter(|&end| end < limit))
     }
 }
 

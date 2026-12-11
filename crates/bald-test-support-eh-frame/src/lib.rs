@@ -107,7 +107,8 @@ impl Fixture {
         f: impl FnOnce(&Diagnostics, &[FileRef<'_>], &Resolution<'_>, &[&mut [Placement]]) -> R,
     ) -> R {
         let storage = LinkStorage::default();
-        let obj = bald_input_parse::parse_object(&storage, "fixture.o", &self.bytes).unwrap();
+        let obj =
+            bald_par::temp_root(|par| bald_input_parse::parse_object(par, &storage, "fixture.o", &self.bytes)).unwrap();
         let mut placements = vec![Placement { out_sec: DROPPED, offset: 0 }; obj.sections.len()];
         placements[1].out_sec = EH_FRAME_SEC;
         let resolution = Resolution {

@@ -24,12 +24,12 @@ fn discarding_input_ptes_preserves_mappings_and_file_bytes() {
         let storage = LinkStorage::new();
         let context = InputContext::new(&storage, cache::CacheHandles::new(None).recorder(), false, false, None);
         let path = PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
-        let (map, _) = mmap_input_meta(&context, &path).unwrap();
+        let (map, _) = bald_test_support_par::par(|par| mmap_input_meta(par, &context, &path)).unwrap();
         for workers in [1, 4, 16] {
             for (i, &offset) in positions.iter().enumerate() {
                 assert_eq!(map[offset as usize], i as u8 + 17);
             }
-            context.discard_input_pages(workers);
+            bald_test_support_par::par(|par| context.discard_input_pages(par, workers));
             for (i, &offset) in positions.iter().enumerate() {
                 assert_eq!(map[offset as usize], i as u8 + 17);
                 let mut byte = [0];
@@ -38,7 +38,7 @@ fn discarding_input_ptes_preserves_mappings_and_file_bytes() {
             }
         }
         context.retain_executor(rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap());
-        context.discard_input_pages(16);
+        bald_test_support_par::par(|par| context.discard_input_pages(par, 16));
         for (i, &offset) in positions.iter().enumerate() {
             assert_eq!(map[offset as usize], i as u8 + 17);
         }

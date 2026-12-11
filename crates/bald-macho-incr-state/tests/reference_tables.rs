@@ -61,10 +61,10 @@ fn reference_runs_keep_legacy_bytes_order_duplicates_and_weak_flags() {
             object("missing.o", &["_absent", "_selector"], &["_selector"]),
         ],
     };
-    let encoded = state.encode();
+    let encoded = bald_test_support_par::par(|par| state.encode(par));
     // An independent oracle for the table layout.
     assert_eq!(encoded, include_bytes!("reference-state.bin"));
-    let view = StateView::parse(&encoded).unwrap();
+    let view = bald_test_support_par::par(|par| StateView::parse(par, &encoded)).unwrap();
     assert_eq!(view.refs(0).collect::<Vec<_>>(), [1, 0, 1, 2]);
     assert_eq!(view.import_ref_strengths(0).collect::<Vec<_>>(), [(2, true), (1, false), (2, true)]);
     assert_eq!(view.import_ref_strengths(2).collect::<Vec<_>>(), [(1, false), (2, false), (1, false)]);
@@ -98,8 +98,8 @@ fn dead_declarations_keep_strength_without_counting_as_live_users() {
         local_symbol_slots: Default::default(),
         objects: vec![dead, object("weak.o", &["_hook"], &["_hook"])],
     };
-    let bytes = state.encode();
-    let view = StateView::parse(&bytes).unwrap();
+    let bytes = bald_test_support_par::par(|par| state.encode(par));
+    let view = bald_test_support_par::par(|par| StateView::parse(par, &bytes)).unwrap();
     assert_eq!(view.import_refs(0).count(), 0);
     assert_eq!(view.dead_import_refs(0).collect::<Vec<_>>(), [0]);
     assert_eq!(view.import_ref_strengths(0).collect::<Vec<_>>(), [(0, false)]);

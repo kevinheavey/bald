@@ -203,21 +203,24 @@ pub fn finish(
             Some("bald-wasm" | "bald-wasm-lto") => "bald-wasm @response.txt\n",
             _ => "bald --flavor wasm-ld @response.txt\n\nFor the standalone linker, run bald-wasm @response.txt.\n",
         };
-        bald_reproduce::write(
-            path,
-            &opts.output,
-            &opts.aux_files,
-            dependencies.iter().cloned(),
-            &argv,
-            bald_args_spelling::program::cli_version(env!("CARGO_PKG_VERSION")),
-            replay,
-            transaction,
-            None,
-            false,
-            bald_reproduce::ResponseSyntax::Wasm,
-            &[],
-            |path, error| diagnostics.warn(format_args!("cannot reproduce {}: {error}", path.display())),
-        )?;
+        bald_par::temp_root(|par| {
+            bald_reproduce::write(
+                par,
+                path,
+                &opts.output,
+                &opts.aux_files,
+                dependencies.iter().cloned(),
+                &argv,
+                bald_args_spelling::program::cli_version(env!("CARGO_PKG_VERSION")),
+                replay,
+                transaction,
+                None,
+                false,
+                bald_reproduce::ResponseSyntax::Wasm,
+                &[],
+                |path, error| diagnostics.warn(format_args!("cannot reproduce {}: {error}", path.display())),
+            )
+        })?;
     }
     if succeeded {
         write_depfile(opts, dependencies, transaction)?;

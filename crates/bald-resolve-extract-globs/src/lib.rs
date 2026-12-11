@@ -111,17 +111,19 @@ pub fn catalog_inputs<'link, T: bald_resolve_extract_types::ExtractionInput<'lin
 /// earlier eager undefined reference inserts the lazy name too. Unextracted
 /// members publish definitions, not their private undefined declarations.
 pub fn expand_inputs<'link, T: bald_resolve_extract_types::ExtractionInput<'link>>(
+    par: &bald_par::Par,
     lld: bool,
     undefined: &[bald_script_name::Name],
     patterns: &[String],
     inputs: &[T],
 ) -> Vec<bald_script_name::Name> {
-    expand_inputs_at_read(lld, undefined, patterns, inputs, None)
+    expand_inputs_at_read(par, lld, undefined, patterns, inputs, None)
 }
 
 /// Observe member references at their actual read frontier after the ordinary
 /// worklist has drained. Entry-loaded members are at EOF, after lazy names.
 pub fn expand_inputs_at_read<'link, T: bald_resolve_extract_types::ExtractionInput<'link>>(
+    par: &bald_par::Par,
     lld: bool,
     undefined: &[bald_script_name::Name],
     patterns: &[String],
@@ -176,7 +178,9 @@ pub fn expand_inputs_at_read<'link, T: bald_resolve_extract_types::ExtractionInp
                 }
             }
             ExtractionView::Dso(dso) => {
-                let mut names: Vec<_> = bald_par::temp_root(|par| dso.defs.iter(par))
+                let mut names: Vec<_> = dso
+                    .defs
+                    .iter(par)
                     .map(|(&name, sym)| (dso.definition_index(sym), name))
                     .chain(dso.refs.iter().map(|reference| (reference.symbol_index, reference.name)))
                     .collect();
