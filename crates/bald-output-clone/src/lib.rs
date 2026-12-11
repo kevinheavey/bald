@@ -162,21 +162,23 @@ impl Drop for Pending {
 }
 
 fn wait(receive: std::sync::mpsc::Receiver<io::Result<Option<Ready>>>) -> io::Result<Option<Ready>> {
-    loop {
-        match receive.try_recv() {
-            Ok(result) => return result,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                return Err(io::Error::other("output clone worker stopped"));
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                // A one-worker pool, or several concurrent library links, must
-                // be able to run queued clones while waiting for their own.
-                if rayon::yield_now().is_none() {
-                    std::thread::yield_now();
+    bald_par::temp_root(|par| {
+        loop {
+            match receive.try_recv() {
+                Ok(result) => return result,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    return Err(io::Error::other("output clone worker stopped"));
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    // A one-worker pool, or several concurrent library links, must
+                    // be able to run queued clones while waiting for their own.
+                    if par.yield_now().is_none() {
+                        std::thread::yield_now();
+                    }
                 }
             }
         }
-    }
+    })
 }
 
 /// Apply one complete patch to an unmodified private copy of `source`, on

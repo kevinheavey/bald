@@ -20557,6 +20557,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-providers",
+ "bald-par",
  "bald-rayon",
  "bald-wasm-archive",
  "bald-wasm-inputs",

@@ -38,7 +38,7 @@ impl<T> Pending<T> {
     }
     pub fn insert<'scope>(
         &mut self,
-        scope: &rayon::ScopeFifo<'scope>,
+        scope: &bald_par::ScopeFifo<'scope>,
         index: usize,
         job: impl FnOnce() -> T + Send + 'scope,
     ) -> bool
@@ -54,7 +54,7 @@ impl<T> Pending<T> {
         let running = Running(self.active.clone());
         let (sender, receiver) = mpsc::sync_channel(1);
         self.entries.insert(index, receiver);
-        scope.spawn_fifo(move |_| {
+        scope.spawn_fifo(move |_, _| {
             let _running = running;
             // A single result fits without waiting, even if never selected.
             // On panic this sole sender drops, releasing a waiting consumer.
@@ -69,17 +69,22 @@ impl<T> Pending<T> {
                 // Help queued parses while waiting instead of idling half the
                 // pool. Outside a worker, or once only running jobs remain,
                 // the channel can wait without spinning.
-                loop {
-                    match receiver.try_recv() {
-                        Ok(value) => return value,
-                        Err(mpsc::TryRecvError::Disconnected) => {
-                            panic!("archive parse worker stopped")
+                let helped = bald_par::temp_root(|par| {
+                    loop {
+                        match receiver.try_recv() {
+                            Ok(value) => return Some(value),
+                            Err(mpsc::TryRecvError::Disconnected) => {
+                                panic!("archive parse worker stopped")
+                            }
+                            Err(mpsc::TryRecvError::Empty) => {}
                         }
-                        Err(mpsc::TryRecvError::Empty) => {}
+                        if par.yield_now() != Some(rayon::Yield::Executed) {
+                            return None;
+                        }
                     }
-                    if rayon::yield_now() != Some(rayon::Yield::Executed) {
-                        break;
-                    }
+                });
+                if let Some(value) = helped {
+                    return value;
                 }
             }
             receiver.recv().expect("archive parse worker stopped")
@@ -91,10 +96,12 @@ impl<T> Pending<T> {
 /// the pool and the scope together.
 pub fn scoped<'scope, R>(
     pool: Option<&rayon::ThreadPool>,
-    operation: impl FnOnce(Option<(&rayon::ThreadPool, &rayon::ScopeFifo<'scope>)>) -> R,
+    operation: impl FnOnce(Option<(&rayon::ThreadPool, &bald_par::ScopeFifo<'scope>)>) -> R,
 ) -> R {
     match pool {
-        Some(pool) => pool.in_place_scope_fifo(|scope| operation(Some((pool, scope)))),
+        Some(pool) => {
+            bald_par::temp_root(|par| par.in_place_scope_fifo_in(pool, |_, scope| operation(Some((pool, scope)))))
+        }
         None => operation(None),
     }
 }

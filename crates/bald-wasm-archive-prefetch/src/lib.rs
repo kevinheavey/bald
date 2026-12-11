@@ -7,7 +7,7 @@ use bald_wasm_options::Options;
 use hashbrown::HashSet;
 pub struct Prefetch<'view, 'scope, 'a> {
     /// The parse pool and the scope its jobs run in, when parsing is parallel.
-    pub parallel: Option<(&'view rayon::ThreadPool, &'view rayon::ScopeFifo<'scope>)>,
+    pub parallel: Option<(&'view rayon::ThreadPool, &'view bald_par::ScopeFifo<'scope>)>,
     pub opts: &'scope Options,
     pub lazy: &'view [Lazy<'a>],
     pub needed: &'view HashSet<usize>,
