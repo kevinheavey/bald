@@ -10488,7 +10488,6 @@ name = "bald-macho-incr-sign"
 version = "1.0.0"
 dependencies = [
  "bald-binary-read",
- "bald-execution",
  "bald-macho-finish-emit",
  "bald-macho-incr-image",
  "bald-macho-incr-linkedit",
