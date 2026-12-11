@@ -239,7 +239,19 @@ pub fn comdat_selection_digest(
     dropped: impl Fn(usize) -> bool,
     resolved: impl Fn(&[u8]) -> bool,
 ) -> u64 {
-    let discarded = discarded_comdats_digest(object, roles, dropped, resolved);
+    match contents_comdats_digest(object, roles) {
+        0 => discarded_comdats_digest(object, roles, dropped, resolved),
+        contents => {
+            let mut bytes = discarded_comdats_digest(object, roles, dropped, resolved).to_le_bytes().to_vec();
+            bytes.extend_from_slice(&contents.to_le_bytes());
+            (twox_hash::XxHash3_128::oneshot(&bytes) as u64).max(1)
+        }
+    }
+}
+
+/// The object's COMDATs a full link selects by their contents: each one's
+/// selection, key, size and bytes; 0 if it has none.
+pub fn contents_comdats_digest(object: &CoffObject<'_>, roles: &[Option<bald_pe_comdat::Comdat<'_>>]) -> u64 {
     let mut chosen: Vec<_> = roles
         .iter()
         .enumerate()
@@ -258,10 +270,10 @@ pub fn comdat_selection_digest(
         })
         .collect();
     if chosen.is_empty() {
-        return discarded;
+        return 0;
     }
     chosen.sort_unstable();
-    let mut bytes = discarded.to_le_bytes().to_vec();
+    let mut bytes = Vec::new();
     for (key, selection, size, contents) in chosen {
         bytes.push(selection);
         write_blob(&mut bytes, key);

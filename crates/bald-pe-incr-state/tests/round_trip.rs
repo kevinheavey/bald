@@ -54,6 +54,7 @@ fn fixture() -> State<'static> {
                 digest: [2; 16],
                 invariants: 0x1234,
                 discarded_comdats: 0x5678,
+                contents_comdats: 0x9abc,
                 has_directives: true,
                 private_weak: false,
                 section_flags: bald_pe_incr_refs::policy::section_flags(
@@ -77,6 +78,7 @@ fn fixture() -> State<'static> {
                 digest: [3; 16],
                 invariants: 0,
                 discarded_comdats: 0,
+                contents_comdats: 0,
                 has_directives: false,
                 private_weak: false,
                 section_flags: Default::default(),
@@ -171,6 +173,7 @@ fn state_round_trips() {
     assert_eq!(State::recorded_revision(&encoded), Some(state.revision));
     assert_eq!(decoded.code, state.code);
     assert_eq!(decoded.objects[0].discarded_comdats, 0x5678);
+    assert_eq!(decoded.objects[0].contents_comdats, 0x9abc);
     assert!(decoded.exports_all);
     assert_eq!(decoded.resolve(b"missing"), None,);
     // A patch's tail, spliced over the old one, decodes to its state.

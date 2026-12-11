@@ -262,6 +262,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
                     |si| p.placements[oi][si].discarded(),
                     |name| inputs.definitions.contains_key(name),
                 ),
+                contents_comdats: bald_pe_incr_refs::policy::contents_comdats_digest(object, &p.comdats[oi]),
                 has_directives: (0..object.sections.len()).any(|si| object.section_name_at(si) == b".drectve"),
                 section_flags: bald_pe_incr_refs::policy::section_flags(
                     object

@@ -16,6 +16,7 @@ pub fn fresh_owner(name: String, digest: [u8; 16]) -> bald_pe_incr_model::Object
         digest,
         invariants: 0,
         discarded_comdats: 0,
+        contents_comdats: 0,
         has_directives: false,
         private_weak: false,
         section_flags: Default::default(),

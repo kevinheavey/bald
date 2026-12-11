@@ -1851,6 +1851,36 @@ fn re_placing_refuses_content_comdats_and_damaged_state() {
     assert_patched(&link_replacing(&t, &o, &[]), "unchanged largest COMDAT");
     assert_exit(&t, 42);
 
+    // Nor does it when the edit also discards a new copy of an ANY COMDAT
+    // an earlier object provides (an inline function the edit started to
+    // use): only that discard needs a proof.
+    let t = P::new();
+    let first = t.cc(
+        "first.s",
+        ".text\n.globl first\nfirst: retq\n\
+         .section .text$shared,\"xr\",discard,shared\n.globl shared\nshared: movl $5,%eax\nretq\n",
+    );
+    let code = |value: u32, shared: bool| {
+        let copy = if shared {
+            ".section .text$shared,\"xr\",discard,shared\n.globl shared\nshared: movl $5,%eax\nretq\n"
+        } else {
+            ""
+        };
+        t.cc(
+            "entry.s",
+            &format!(
+                ".text\n.globl entry\nentry: movl ${value},%eax\nretq\n.fill {value},1,0x90\n\
+                 .section .rdata,\"dr\",largest,table\n.globl table\ntable: .long 7\n{copy}"
+            ),
+        )
+    };
+    let o = code(1, false);
+    let entry = o.to_str().unwrap().to_owned();
+    link_replacing(&t, &first, &[&entry]);
+    code(42, true);
+    assert_patched(&link_replacing(&t, &first, &[&entry]), "largest COMDAT beside a new discard");
+    assert_exit(&t, 42);
+
     let t = P::new();
     let o = cv(&t, "entry.c", "int entry(void){return 42;}");
     link_replacing(&t, &o, &[]);

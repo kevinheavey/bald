@@ -128,8 +128,9 @@ fn discards_hold(
     roles: &[Option<Comdat<'_>>],
     keep: &[Option<bool>],
     image: ImageBytes<'_>,
+    contents_hold: bool,
 ) -> bool {
-    use bald_coff_types::IMAGE_COMDAT_SELECT_ANY;
+    use bald_coff_types::{IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_NODUPLICATES};
     // A section defining an external name besides its leader's, found in
     // one pass: an object can discard tens of thousands of COMDATs.
     let mut others = vec![false; object.sections.len()];
@@ -156,6 +157,9 @@ fn discards_hold(
     roles.iter().enumerate().all(|(si, role)| {
         let Some(Comdat::Leader { key, selection, .. }) = role else { return true };
         if keep[si] != Some(false) {
+            return true;
+        }
+        if contents_hold && !matches!(*selection, IMAGE_COMDAT_SELECT_ANY | IMAGE_COMDAT_SELECT_NODUPLICATES) {
             return true;
         }
         if *selection != IMAGE_COMDAT_SELECT_ANY || others[si] {
@@ -380,10 +384,14 @@ pub fn place(
             matches!(role, Some(Comdat::Leader { selection, .. })
                 if !matches!(*selection, bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES))
         });
-        if contents {
+        // Its copies selected by contents as they were, each such choice is
+        // too, and only its other discards need a proof.
+        let contents_hold = contents
+            && bald_pe_incr_refs::policy::contents_comdats_digest(object, &roles) == state.objects[oi].contents_comdats;
+        if contents && !contents_hold {
             return Err(format!("{} has a COMDAT selected by its contents", object.name).into());
         }
-        if !discards_hold(state, oi, object, &roles, &keep, image) {
+        if !discards_hold(state, oi, object, &roles, &keep, image, contents_hold) {
             return Err(format!("{} changes discarded COMDAT definitions", object.name).into());
         }
     }

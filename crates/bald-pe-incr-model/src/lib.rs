@@ -81,6 +81,10 @@ pub struct ObjectState {
     pub invariants: u64,
     /// Rejected COMDAT definitions whose selection must stay unchanged.
     pub discarded_comdats: u64,
+    /// The COMDATs it holds that a full link selects by their contents
+    /// (`contents_comdats_digest`): while they are as they were, so is
+    /// every such choice, and only its other discards need a proof.
+    pub contents_comdats: u64,
     pub has_directives: bool,
     /// Any private weak fallback, including a losing declaration.
     pub private_weak: bool,
