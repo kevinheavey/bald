@@ -87,6 +87,37 @@ trap cleanup_test_all EXIT
 source scripts/test-tmpdir.sh
 select_test_tmpdir || exit 1
 
+# The cargo test arguments that run the doctests of the packages "$@" selects,
+# one per line; fails if "$@" selects targets other than doctests. A
+# workspace-wide run names only the packages whose sources have doc code
+# blocks: rustdoc on all 1,300 crates takes minutes for 30 doctests.
+doctest_args() {
+    local arg exclude_next=0 explicit=0
+    local -a args=() excluded=()
+    for arg in "$@"; do
+        if [ "$exclude_next" = 1 ]; then
+            excluded+=("$arg")
+            exclude_next=0
+            continue
+        fi
+        case $arg in
+            --lib|--bin|--bin=*|--bins|--test|--test=*|--tests) return 1 ;;
+            --workspace|--all) ;;
+            --exclude) exclude_next=1 ;;
+            --exclude=*) excluded+=("${arg#--exclude=}") ;;
+            -p|-p?*|--package|--package=*) explicit=1; args+=("$arg") ;;
+            *) args+=("$arg") ;;
+        esac
+    done
+    if [ "$explicit" = 0 ]; then
+        local package
+        while IFS= read -r package; do
+            [[ " ${excluded[*]} " == *" $package "* ]] || args+=(-p "$package")
+        done < <(grep -rlE '^\s*(//[/!].*```|#!?\[.*doc *= *include_str)' crates/*/src | cut -d/ -f2 | sort -u)
+    fi
+    printf '%s\n' "${args[@]}"
+}
+
 workspace_tests() {
     echo "== test suite =="
     # cargo nextest runs each test in its own process, all binaries in one pool;
@@ -98,14 +129,13 @@ workspace_tests() {
     local suite_rc=$?
 
     # nextest does not run doctests. Cargo rejects --doc beside target selections.
-    local arg doctests=1
-    for arg in "$@"; do
-        case $arg in --lib|--bin|--bin=*|--bins|--test|--test=*|--tests) doctests=0 ;; esac
-    done
-    if [ "$doctests" = 1 ]; then
+    local doc_args
+    if doc_args=$(doctest_args "$@"); then
         echo
         echo "== doctests =="
-        cargo test --profile ci-test --locked --no-fail-fast --doc --quiet "$@" || suite_rc=$?
+        local -a args
+        mapfile -t args <<< "$doc_args"
+        cargo test --profile ci-test --locked --no-fail-fast --doc --quiet "${args[@]}" || suite_rc=$?
     fi
 
     echo
