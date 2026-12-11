@@ -107,11 +107,7 @@ pub struct ArchiveSymbols {
     pub weak_indices: Vec<usize>,
     /// IDs of the `weak_indices` names, interned when first needed so
     /// default-library restarts keep the original interning order.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "Phase A: unconverted: a public field other crates read and set; its initializers are serial"
-    )]
-    pub weak_ids: std::sync::OnceLock<Vec<usize>>,
+    pub weak_ids: bald_par::Once<Vec<usize>>,
     /// Whether the object has `/ALTERNATENAME` directives.
     pub alternate_names: bool,
     /// Deferred LLD export directives, separate from ordinary references.
