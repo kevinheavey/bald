@@ -262,8 +262,7 @@ pub fn dedup_fragment_slice<'link, const CHECK_ALIGN: bool>(
         {
             // SAFETY: `fi < output.len`, and this shard is the only writer.
             unsafe {
-                output
-                    .write(fi.index(), MergeFrag { in_off, out_off: out, len, owned: false, shard });
+                output.write(fi.index(), MergeFrag { in_off, out_off: out, len, owned: false, shard });
             }
             continue;
         }

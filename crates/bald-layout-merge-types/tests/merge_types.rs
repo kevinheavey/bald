@@ -170,13 +170,7 @@ fn concurrent_lazy_publication_matches_eager_maps_in_both_representations() {
     for compact in [false, true] {
         let storage = LinkStorage::new();
         let frags: Vec<_> = (0..1024)
-            .map(|i| MergeFrag {
-                in_off: i * 8,
-                out_off: (1023 - i) * 8,
-                len: 8,
-                owned: true,
-                shard: 0,
-            })
+            .map(|i| MergeFrag { in_off: i * 8, out_off: (1023 - i) * 8, len: 8, owned: true, shard: 0 })
             .collect();
         let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counter = calls.clone();
