@@ -580,3 +580,56 @@ fn new_weak_copies_of_dead_archive_definitions_require_replanning() {
         }
     }
 }
+
+/// Weak names an image exports are coalesced at load time: every reference
+/// to one goes through a slot dyld may point at another image's definition,
+/// in a fresh link of an unchanged caller as of the edited object. An edit
+/// that exports a weak definition it kept hidden routes the unchanged
+/// caller's references the same way.
+#[test]
+fn a_weak_definition_an_edit_exports_is_bound_where_unchanged_objects_use_it() {
+    if !have_tools() {
+        return;
+    }
+    for arch in ["arm64", "x86_64"] {
+        for chained in [false, true] {
+            let p = Project::new(arch, chained);
+            let entry = if arch == "arm64" {
+                ".text\n.globl _entry\n_entry: bl _f\nadrp x8, _d@GOTPAGE\nldr x8, [x8, _d@GOTPAGEOFF]\nldr w0, [x8]\nret\n"
+            } else {
+                ".text\n.globl _entry\n_entry: callq _f\nmovq _d@GOTPCREL(%rip), %rax\nmovl (%rax), %eax\nretq\n"
+            };
+            p.object("entry", entry);
+            // The image already exports a weak definition before the edit.
+            p.object("w", &p.function("w", 2, true, false));
+            let definitions = |hidden: bool| {
+                p.function("f", 1, true, hidden)
+                    + &format!(
+                        ".data\n.globl _d\n.weak_definition _d\n{}.p2align 2\n_d: .long 4\n",
+                        if hidden { ".private_extern _d\n" } else { "" }
+                    )
+            };
+            p.object("f", &definitions(true));
+            let inputs = ["entry.o", "w.o", "f.o"];
+            p.link(&inputs, false);
+            p.object("f", &definitions(false));
+            let (cached, log) = p.link(&inputs, false);
+            let (fresh, _) = p.link(&inputs, true);
+            let bound = |image: &Path| {
+                let mut names: Vec<String> =
+                    [&["--macho", "--weak-bind"][..], &["--macho", "--bind"], &["--macho", "--dyld-info"]]
+                        .iter()
+                        .flat_map(|flags| objdump(flags, image).lines().map(str::to_owned).collect::<Vec<_>>())
+                        .filter_map(|line| {
+                            line.split_whitespace().find(|word| *word == "_f" || *word == "_d").map(str::to_owned)
+                        })
+                        .collect();
+                names.sort();
+                names.dedup();
+                names
+            };
+            assert!(!bound(&fresh).is_empty(), "{arch}, chained={chained}: a fresh link binds _f and _d");
+            assert_eq!(bound(&cached), bound(&fresh), "{arch}, chained={chained}: {log}");
+        }
+    }
+}

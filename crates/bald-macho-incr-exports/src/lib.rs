@@ -88,6 +88,13 @@ pub fn rewrite(request: &Request<'_>) -> Result<Option<Vec<u8>>, String> {
             (_, Some((flags, _))) if flags & WEAK_DEFINITION != 0 && !request.weak_defines => {
                 return Err(format!("{} becomes the image's first weak export", String::from_utf8_lossy(name)));
             }
+            // Unchanged callers may still call directly or use a local GOT
+            // slot. Only an existing weak export already has dyld bindings.
+            (_, Some((flags, _)))
+                if flags & WEAK_DEFINITION != 0 && !old.is_some_and(|(f, _)| f & WEAK_DEFINITION != 0) =>
+            {
+                return Err("a new weak export needs fresh dyld coalescing bindings".into());
+            }
             (Some((old_flags, _)), Some((new_flags, _)))
                 if old_flags & WEAK_DEFINITION != 0
                     && new_flags & WEAK_DEFINITION == 0
