@@ -54,7 +54,12 @@ fn ordinal_objects(t: &P, target: Target) -> (PathBuf, PathBuf) {
     (export, import)
 }
 
-fn ordinal_exports(image: &Path) {
+/// The ordinals the linker gives the .def file's exports: sym3 is the
+/// NONAME @1, and sym4 and sym5, which name none, take the free 3 and 4 in
+/// the order the file lists them.
+const LINKER_ORDINALS: [(&str, u32); 4] = [("sym1", 2), ("sym2", 5), ("sym4", 3), ("sym5", 4)];
+
+fn ordinal_exports(image: &Path, expected: [(&str, u32); 4]) {
     let (rva, _) = directory(image, 0);
     let table = read_at_rva(image, u64::from(rva), 40);
     let base = Le::get_at::<u32>(&table, 16);
@@ -63,7 +68,7 @@ fn ordinal_exports(image: &Path) {
     assert_eq!(Le::get_at::<u32>(&table, 24), 4);
     let names = read_at_rva(image, u64::from(Le::get_at::<u32>(&table, 32)), 16);
     let ordinals = read_at_rva(image, u64::from(Le::get_at::<u32>(&table, 36)), 8);
-    for (hint, (name, ordinal)) in [("sym1", 2), ("sym2", 5), ("sym4", 3), ("sym5", 4)].into_iter().enumerate() {
+    for (hint, (name, ordinal)) in expected.into_iter().enumerate() {
         let name_rva = Le::get_at::<u32>(&names, hint * 4);
         let bytes = read_at_rva(image, u64::from(name_rva), 5);
         assert_eq!(&bytes[..4], name.as_bytes(), "hint {hint}");
@@ -96,7 +101,7 @@ fn linker_export_and_import_ordinals_and_hints() {
             .args(["--shared", "--out-implib"])
             .arg(&library)
             .args([provider, fixtures("symbols-ordinals-hints.def")]));
-        ordinal_exports(&dll);
+        ordinal_exports(&dll, LINKER_ORDINALS);
         run(target.link("0", &client).arg("--shared").args([consumer, library]));
         ordinal_imports(&client);
     }
@@ -110,16 +115,39 @@ fn dlltool_export_ordinals_and_hints() {
         let Some(as_program) = target.gnu_tool("as") else { continue };
         let (provider, _) = ordinal_objects(&t, target);
         let export_object = t.path("dlltool-exports.obj");
+        let assigned = t.path("dlltool-assigned.def");
         run(Command::new(dlltool)
             .current_dir(t.dir.path())
             .args(["-S", &as_program, "-d"])
             .arg(fixtures("symbols-ordinals-hints.def"))
             .arg("-e")
-            .arg(&export_object));
+            .arg(&export_object)
+            .arg("-z")
+            .arg(&assigned));
+        // dlltool fills unnumbered exports in the order its qsort leaves
+        // them, which compares ordinals only: glibc's keeps the file order,
+        // the Windows CRT's need not. The image carries dlltool's choice.
+        let expected = dlltool_ordinals(&assigned);
+        let free = [expected[2].1, expected[3].1];
+        assert!(free == [3, 4] || free == [4, 3], "{expected:?}");
+        assert_eq!([expected[0], expected[1]], [LINKER_ORDINALS[0], LINKER_ORDINALS[1]]);
         let dll = t.path("symbols-ordinals-hints.dll");
         run(target.link("0", &dll).arg("--shared").args([provider, export_object]));
-        ordinal_exports(&dll);
+        ordinal_exports(&dll, expected);
     }
+}
+
+/// sym1, sym2, sym4 and sym5's ordinals in the .def file dlltool wrote
+/// (`name @ ordinal`).
+fn dlltool_ordinals(def: &Path) -> [(&'static str, u32); 4] {
+    let text = fs::read_to_string(def).unwrap();
+    LINKER_ORDINALS.map(|(name, _)| {
+        let ordinal = text
+            .lines()
+            .find_map(|line| line.trim().strip_prefix(name)?.trim_start().strip_prefix('@'))
+            .unwrap_or_else(|| panic!("{name} in {text}"));
+        (name, ordinal.split_whitespace().next().unwrap().parse().unwrap())
+    })
 }
 
 #[test]
