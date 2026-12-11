@@ -5,6 +5,14 @@ use bald_resolve_extract_chosen::Chosen;
 use bald_resolve_lazy_table::Definition;
 use bald_resolve_lazy_table::{build_lazy_table, raise_definition_state};
 
+/// The crate's eager resolution, from a test root.
+fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link> + Sync>(
+    files: &[T],
+    resolver: MemberResolver<'r, 'link, 'table>,
+) -> ResolvedMembers<'r, 'link, 'table> {
+    bald_test_support_par::par(|par| super::resolve_eagerly(par, files, resolver))
+}
+
 #[test]
 fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
     use crate::symbols::{raise_and_record_definitions, raise_definitions};

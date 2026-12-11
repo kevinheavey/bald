@@ -1,12 +1,12 @@
 //! Archive provider choices and where GNU scan order may choose another.
 pub mod reasons;
 use bald_input_types::{GsymMeta, LazySym};
+use bald_par::Mutex;
 use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_lazy_table::Definition;
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
 use bald_resolve_scan_order::{ScanOrder, Visit};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 /// How a name more than one archive provides got its provider in `Chosen`.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -426,11 +426,7 @@ impl<'tracking> Chosen<'tracking> {
             self.contest();
         } else if order.archive_start(pick) == order.archive_start(referrer) {
             let unless = live[pick].then(|| (entry.entry.key(), referrer));
-            if let Ok(mut unproved) = self.unproved.lock() {
-                unproved.push((pick, unless));
-            } else {
-                self.contest();
-            }
+            self.unproved.with(|unproved| unproved.push((pick, unless)));
         }
     }
 
@@ -478,10 +474,7 @@ impl<'tracking> Chosen<'tracking> {
         }
         let mut noted: Vec<Unproved> =
             std::mem::take(&mut self.redefined).into_iter().map(|member| (member, None)).collect();
-        match self.unproved.get_mut() {
-            Ok(unproved) => noted.append(unproved),
-            Err(_) => self.contest(),
-        }
+        noted.append(self.unproved.get_mut());
         if !noted.is_empty() {
             self.settle_noted((lazy, members), (queue, live), noted);
         }

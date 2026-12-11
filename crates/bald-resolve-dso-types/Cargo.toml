@@ -24,6 +24,7 @@ bald-elf-types.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
 bald-error.workspace = true
+bald-par.workspace = true
 [dev-dependencies]
 bald-input-storage = { path = "../bald-input-storage" }
 [lints]

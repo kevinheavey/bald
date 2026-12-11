@@ -17,6 +17,10 @@ bald-resolve-lazy-table.workspace = true
 hashbrown.workspace = true
 rustc-hash.workspace = true
 bald-elf-types.workspace = true
+bald-par.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

@@ -9,23 +9,25 @@ pub fn collect_lazy_metadata<'link, T: ExtractionInput<'link>>(
 ) -> Vec<(&'link [GsymMeta], usize)> {
     // Counting each member's definitions walks every lazy symbol,
     // so count them in parallel.
-    files
-        .par_iter()
-        .enumerate()
-        .map(|(index, file)| {
-            let ExtractionView::Summary { syms, meta, lazy: true, .. } = file.extraction_view() else {
-                return (&[][..], 0);
-            };
-            debug_assert_eq!(syms.len(), meta.len());
-            // Classify rows as the table build does, or its slots run short.
-            let kind = |row| bald_input_types::LazyKind::of(syms, meta, row);
-            let definition_count = (0..syms.len()).filter(|&row| kind(row).is_some_and(|k| k.is_definition())).count();
-            if let Some(parsed) = pre {
-                parsed.remember_globals(index, meta);
-            }
-            (meta, definition_count)
-        })
-        .collect()
+    bald_par::temp_root(|par| {
+        par.iter(files)
+            .enumerate()
+            .map(|(index, file)| {
+                let ExtractionView::Summary { syms, meta, lazy: true, .. } = file.extraction_view() else {
+                    return (&[][..], 0);
+                };
+                debug_assert_eq!(syms.len(), meta.len());
+                // Classify rows as the table build does, or its slots run short.
+                let kind = |row| bald_input_types::LazyKind::of(syms, meta, row);
+                let definition_count =
+                    (0..syms.len()).filter(|&row| kind(row).is_some_and(|k| k.is_definition())).count();
+                if let Some(parsed) = pre {
+                    parsed.remember_globals(index, meta);
+                }
+                (meta, definition_count)
+            })
+            .collect()
+    })
 }
 
 /// Ambiguous compact providers retain the conservative replay path.

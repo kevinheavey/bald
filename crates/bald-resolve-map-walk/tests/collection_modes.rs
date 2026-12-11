@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 #[test]
 fn serial_and_parallel_common_collection_preserve_full_map_history() {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
-    pool.install(|| {
+    bald_test_support_par::install(&pool, |_| {
         for count in [5, 256] {
             for has_common in [false, true] {
                 for marked in [false, true] {

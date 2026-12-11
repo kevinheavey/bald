@@ -73,36 +73,9 @@ where
         if chosen.lld_order() { Vec::new() } else { take_late_references(queue, causes, want_why, chosen.in_order()) };
     chosen.start_drain(queue.len());
     let mut head = 0usize;
-    settle::<MINIMUM, _, _, _>(
-        lazy,
-        chosen,
-        members,
-        rename,
-        want_why,
-        queue,
-        causes,
-        live,
-        (own_pool, read_definitions),
-        &mut head,
-        &mut on_extract,
-    )?;
-    // Each late reference is decided once everything read before it has
-    // settled, and what it extracts settles before the next one.
-    for (entry, cause) in late {
-        if chosen.needs_restart() {
-            break;
-        }
-        if entry.settled(lazy) && entry.in_group {
-            // What defines the name may come after the group, where GNU
-            // ld's next pass over it extracts the member first.
-            chosen.contest();
-        }
-        if entry.settled(lazy) || live[entry.target()] {
-            continue;
-        }
-        queue.push(entry);
-        causes.extend(cause);
+    bald_par::temp_root(|par| -> Result<()> {
         settle::<MINIMUM, _, _, _>(
+            par,
             lazy,
             chosen,
             members,
@@ -115,7 +88,39 @@ where
             &mut head,
             &mut on_extract,
         )?;
-    }
+        // Each late reference is decided once everything read before it has
+        // settled, and what it extracts settles before the next one.
+        for (entry, cause) in late {
+            if chosen.needs_restart() {
+                break;
+            }
+            if entry.settled(lazy) && entry.in_group {
+                // What defines the name may come after the group, where GNU
+                // ld's next pass over it extracts the member first.
+                chosen.contest();
+            }
+            if entry.settled(lazy) || live[entry.target()] {
+                continue;
+            }
+            queue.push(entry);
+            causes.extend(cause);
+            settle::<MINIMUM, _, _, _>(
+                par,
+                lazy,
+                chosen,
+                members,
+                rename,
+                want_why,
+                queue,
+                causes,
+                live,
+                (own_pool, read_definitions),
+                &mut head,
+                &mut on_extract,
+            )?;
+        }
+        Ok(())
+    })?;
     if !chosen.needs_restart() {
         chosen.settle_unproved((lazy, members), queue, live);
     }
@@ -157,6 +162,7 @@ fn take_late_references<'link, 'table>(
 /// Drain the queue from `head` until nothing more is queued.
 #[expect(clippy::too_many_arguments)]
 fn settle<'a, 'link, 'table, const MINIMUM: usize, M, R, E>(
+    par: &bald_par::Par,
     lazy: &'table LazyTable,
     chosen: &mut Chosen<'link>,
     members: &M,
@@ -192,6 +198,7 @@ where
     }
     if chosen.lld_order() {
         return lld_order::settle(
+            par,
             (lazy, chosen, members, rename),
             (queue, causes, live, head),
             read_definitions,
@@ -218,6 +225,7 @@ where
             continue;
         }
         *head = speculate(
+            par,
             own_pool.get().then(drain_pool).flatten(),
             lazy,
             chosen,
@@ -513,7 +521,7 @@ where
 /// the members the drain extracts, and its workers steal those older tasks
 /// before the drain's own splits; the drain is the critical path.
 fn drain_pool() -> Option<&'static rayon::ThreadPool> {
-    static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+    static POOL: bald_par::Once<Option<rayon::ThreadPool>> = bald_par::Once::new();
     POOL.get_or_init(|| {
         bald_execution::build(
             rayon::ThreadPoolBuilder::new()
@@ -524,15 +532,20 @@ fn drain_pool() -> Option<&'static rayon::ThreadPool> {
     })
     .as_ref()
 }
-fn on_drain_pool<R: Send>(pool: Option<&rayon::ThreadPool>, work: impl FnOnce() -> R + Send) -> R {
+fn on_drain_pool<R: Send>(
+    par: &bald_par::Par,
+    pool: Option<&rayon::ThreadPool>,
+    work: impl FnOnce(&bald_par::Par) -> R + Send,
+) -> R {
     match pool {
-        Some(pool) => pool.install(work),
-        None => work(),
+        Some(pool) => par.install_in(pool, work),
+        None => work(par),
     }
 }
 /// Drain `range` in parallel and return the next queue position.
 #[expect(clippy::too_many_arguments)]
 fn speculate<'a, 'link, 'table, M, R, E>(
+    par: &bald_par::Par,
     pool: Option<&rayon::ThreadPool>,
     lazy: &'table LazyTable,
     chosen: &mut Chosen<'link>,
@@ -557,7 +570,7 @@ where
     let segment = &queue[range];
     let claimed = {
         let live: &[bool] = live;
-        on_drain_pool(pool, || claim_segment(segment, live, (chosen, lazy), members))
+        on_drain_pool(par, pool, |par| claim_segment(par, segment, live, (chosen, lazy), members))
     };
     for &(offset, member) in &claimed {
         live[member] = true;
@@ -569,11 +582,11 @@ where
     }
     let live: &[bool] = live;
     let chosen: &Chosen = chosen;
-    let found = on_drain_pool(pool, || -> Result<Vec<_>> {
+    let found = on_drain_pool(par, pool, |par| -> Result<Vec<_>> {
         // References are found before any claimed member's definitions are
         // raised, so each sees the state at the segment start.
-        let mut found: Vec<_> = claimed
-            .par_iter()
+        let mut found: Vec<_> = par
+            .iter(&claimed)
             .map(|&(_, member)| {
                 let (mut entries, mut causes) = (Vec::new(), Vec::new());
                 if let Some(symbols) = members(member) {
@@ -592,8 +605,8 @@ where
                 Ok((entries, causes))
             })
             .collect::<Result<_>>()?;
-        let raised: Vec<Result<()>> = claimed
-            .par_iter()
+        let raised: Vec<Result<()>> = par
+            .iter(&claimed)
             .map(|&(_, member)| {
                 members(member).map_or(Ok(()), |symbols| {
                     chosen.note_lld_definitions(member, symbols);
@@ -603,7 +616,7 @@ where
             .collect();
         raised.into_iter().collect::<Result<()>>()?;
         let tables = (lazy, chosen, live);
-        drop_defined_earlier(members, tables, &claimed, &mut found, want_why);
+        drop_defined_earlier(par, members, tables, &claimed, &mut found, want_why);
         Ok(found)
     })?;
     bald_parallel_write::append_runs(pool, queue, found.iter().map(|(entries, _)| entries.as_slice()));
@@ -616,6 +629,7 @@ where
 /// read after the provider's archive is queued alone, once everything
 /// before it has settled, and claims nothing once its symbol is defined.
 fn claim_segment<'a, 'link, 'table, M>(
+    par: &bald_par::Par,
     segment: &[QueueEntry<'table>],
     live: &[bool],
     (chosen, lazy): (&mut Chosen, &LazyTable),
@@ -627,8 +641,8 @@ where
     M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>> + Sync,
 {
     let order = lazy.order();
-    let tentative: Vec<(usize, usize)> = segment
-        .par_iter()
+    let tentative: Vec<(usize, usize)> = par
+        .iter(segment)
         .enumerate()
         .with_min_len(1024)
         .filter_map(|(offset, entry)| {
@@ -646,8 +660,8 @@ where
             candidates.len() - 1
         });
     }
-    let names: Vec<Vec<(usize, u8)>> = candidates
-        .par_iter()
+    let names: Vec<Vec<(usize, u8)>> = par
+        .iter(&candidates)
         .with_min_len(64)
         .map(|&member| members(member).map_or_else(Vec::new, |s| Chosen::multi_names(lazy, s).collect()))
         .collect();
@@ -680,6 +694,7 @@ where
 /// reference to a name more than one archive provides is noted, as the
 /// serial drain notes it once defined.
 fn drop_defined_earlier<'a, 'link, 'table, M>(
+    par: &bald_par::Par,
     members: &M,
     (lazy, chosen, live): (&LazyTable, &Chosen, &[bool]),
     claimed: &[(usize, usize)],
@@ -690,8 +705,8 @@ fn drop_defined_earlier<'a, 'link, 'table, M>(
     'table: 'a,
     M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>> + Sync,
 {
-    let risen: FxHashSet<usize> = found
-        .par_iter()
+    let risen: FxHashSet<usize> = par
+        .iter(&*found)
         .flat_map_iter(|(entries, _)| {
             entries
                 .iter()
@@ -702,8 +717,8 @@ fn drop_defined_earlier<'a, 'link, 'table, M>(
     if risen.is_empty() {
         return;
     }
-    let first_definer: FxHashMap<usize, usize> = claimed
-        .par_iter()
+    let first_definer: FxHashMap<usize, usize> = par
+        .iter(claimed)
         .enumerate()
         .fold(FxHashMap::default, |mut first, (position, &(_, member))| {
             let Some((symbols, _, resolved)) = members(member) else {
@@ -730,7 +745,7 @@ fn drop_defined_earlier<'a, 'link, 'table, M>(
             }
             left
         });
-    found.par_iter_mut().enumerate().for_each(|(position, (entries, member_causes))| {
+    par.iter_mut(found).enumerate().for_each(|(position, (entries, member_causes))| {
         let kept = |entry: &QueueEntry<'_>| {
             let kept = (first_definer.get(&entry.entry.key())).is_none_or(|&definer| definer > position);
             if !kept && entry.entry.multi() {

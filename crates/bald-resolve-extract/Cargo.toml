@@ -37,6 +37,7 @@ bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-performance-policy.workspace = true
 bald-resolve-extract-queue.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

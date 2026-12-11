@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 rayon.workspace = true
 rustc-hash.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

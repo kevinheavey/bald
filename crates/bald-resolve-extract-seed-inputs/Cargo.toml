@@ -23,6 +23,7 @@ bald-input-types.workspace = true
 bald-resolve-extract-types.workspace = true
 bald-resolve-lazy-table.workspace = true
 bald-resolve-types.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

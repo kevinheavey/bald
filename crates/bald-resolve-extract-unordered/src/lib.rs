@@ -16,6 +16,7 @@
 
 use anyhow::Result;
 use bald_input_types::{FileId, GsymMeta, LazyKind, LazyRows, LazySym};
+use bald_par::{Mutex, Once, Par};
 use bald_resolve_extract_chosen::{Chosen, MemberSymbols};
 use bald_resolve_extract_queue::{Cause, QueueEntry, ReadDefinition};
 use bald_resolve_extract_types::WhyReferrer;
@@ -47,8 +48,8 @@ fn lower_rank(cell: &AtomicU64, value: u64) {
 /// Run planning work on its own workers: the link pool is busy parsing the
 /// members the plan has proposed, and its workers would take those tasks
 /// first, leaving each relaxation round waiting.
-fn on_plan_pool<T: Send>(work: impl FnOnce() -> T + Send) -> T {
-    static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+fn on_plan_pool<T: Send>(par: &Par, work: impl FnOnce(&Par) -> T + Send) -> T {
+    static POOL: Once<Option<rayon::ThreadPool>> = Once::new();
     let pool = POOL.get_or_init(|| {
         bald_execution::build(
             rayon::ThreadPoolBuilder::new()
@@ -58,19 +59,19 @@ fn on_plan_pool<T: Send>(work: impl FnOnce() -> T + Send) -> T {
         .ok()
     });
     match pool {
-        Some(pool) if rayon::current_num_threads() > 1 => pool.install(work),
-        _ => work(),
+        Some(pool) if rayon::current_num_threads() > 1 => par.install_in(pool, work),
+        _ => work(par),
     }
 }
 
 /// With `BALD_INTERNAL_VERIFY_UNORDERED=1`, the last plan, left for the ordered
 /// drain to settle instead: the live set before it, and the members planned.
-static PLANNED: std::sync::Mutex<Option<(Vec<bool>, Vec<usize>)>> = std::sync::Mutex::new(None);
+static PLANNED: Mutex<Option<(Vec<bool>, Vec<usize>)>> = Mutex::new(None);
 
 /// Compare the ordered drain's result with the last verified plan, if any.
 /// Panics on a difference: the formulation would have loaded other members.
 pub fn check_plan(live: &[bool]) {
-    let Some((before, planned)) = PLANNED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() else {
+    let Some((before, planned)) = PLANNED.with(Option::take) else {
         return;
     };
     let loaded: Vec<usize> = (0..live.len()).filter(|&member| live[member] && !before[member]).collect();
@@ -175,13 +176,12 @@ struct Definers {
 impl Definers {
     /// The table records each name's definers past its listed provider
     /// while it is built; where it stopped, walk every member's definitions.
-    fn new<'a, 'link: 'a, 'table: 'a, M>(lazy: &'table LazyTable, members: &M, end: usize) -> Self
+    fn new<'a, 'link: 'a, 'table: 'a, M>(par: &Par, lazy: &'table LazyTable, members: &M, end: usize) -> Self
     where
         M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>> + Sync,
     {
         let mut unlisted = lazy.unlisted_definers().unwrap_or_else(|| {
-            (0..end)
-                .into_par_iter()
+            par.into_iter(0..end)
                 .with_min_len(64)
                 .flat_map_iter(|member| {
                     let mut found = Vec::new();
@@ -206,12 +206,12 @@ impl Definers {
         });
         // Sorted by shard, then name: each shard's map is built from its own
         // run, in parallel, over one flat member list.
-        unlisted.par_sort_unstable_by_key(|&(key, member)| (key % SHARDS, key, member));
+        par.sort_unstable_by_key(&mut unlisted, |&(key, member)| (key % SHARDS, key, member));
         unlisted.dedup();
         let bounds: Vec<usize> =
             (0..=SHARDS).map(|shard| unlisted.partition_point(|&(key, _)| key % SHARDS < shard)).collect();
-        let shards = (0..SHARDS)
-            .into_par_iter()
+        let shards = par
+            .into_iter(0..SHARDS)
             .map(|shard| {
                 let run = &unlisted[bounds[shard]..bounds[shard + 1]];
                 let mut map: FxHashMap<usize, (u32, u32)> = FxHashMap::default();
@@ -350,6 +350,7 @@ const EXPOSED_DEPTH: usize = 32;
 /// workers parsing while the drain walks, and planning costs more than it
 /// saves (Chrome: 1.4M references, 512k roots, 3% slower).
 fn exposed_drain<'link>(
+    par: &Par,
     summaries: &(dyn Fn(usize) -> Option<LazyRows<'link>> + Sync),
     end: usize,
     roots: usize,
@@ -359,8 +360,8 @@ fn exposed_drain<'link>(
     if symbols < EXPOSED_REFERENCES || symbols < roots.saturating_mul(EXPOSED_DEPTH) {
         return false;
     }
-    let references: usize = (0..end)
-        .into_par_iter()
+    let references: usize = par
+        .into_iter(0..end)
         .with_min_len(256)
         .filter_map(summaries)
         .map(|symbols| symbols.iter().filter(|symbol| matches!(symbol, LazySym::StrongUndef(_))).count())
@@ -393,8 +394,11 @@ where
     // Count the members' references from their summaries: resolving every
     // member to price this gate cost a small link (musl's libc.a) 11%.
     let end = live.len();
-    let exposed = || exposed_drain(summaries, end, queue.len());
-    if !settle(lazy, chosen, members, rename, want_why, (queue, causes), live, plan, on_extract, exposed)? {
+    let exposed = |par: &Par| exposed_drain(par, summaries, end, queue.len());
+    let settled = bald_par::temp_root(|par| {
+        settle(par, lazy, chosen, members, rename, want_why, (queue, causes), live, plan, on_extract, exposed)
+    })?;
+    if !settled {
         return Ok(false);
     }
     chosen.start_drain(queue.len());
@@ -409,6 +413,7 @@ where
 /// prove the result is lld's.
 #[expect(clippy::too_many_arguments, reason = "the drain's state, passed through unchanged")]
 fn settle<'a, 'link, 'table, M, R, E>(
+    par: &Par,
     lazy: &'table LazyTable,
     chosen: &mut Chosen<'link>,
     members: &M,
@@ -418,7 +423,7 @@ fn settle<'a, 'link, 'table, M, R, E>(
     live: &mut [bool],
     (read_definitions, mut early): (&[ReadDefinition<'table>], Option<&mut (dyn FnMut(usize) + '_)>),
     on_extract: &mut E,
-    exposed: impl FnOnce() -> bool,
+    exposed: impl FnOnce(&Par) -> bool,
 ) -> Result<bool>
 where
     'link: 'a,
@@ -439,11 +444,11 @@ where
     let end = live.len();
     // A shared library's reference to an archive name binds by lld's order
     // (a weak first reference extracts nothing): left to the ordered drain.
-    if read_definitions.iter().any(|event| event.reference) || !exposed() {
+    if read_definitions.iter().any(|event| event.reference) || !exposed(par) {
         return Ok(false);
     }
     let events = Events::new(lazy, read_definitions);
-    let definers = on_plan_pool(|| Definers::new(lazy, members, end));
+    let definers = on_plan_pool(par, |par| Definers::new(par, lazy, members, end));
     // When lld takes up the root reference at `position`.
     let taken_up = |position: usize| {
         let entry = &queue[position];
@@ -468,8 +473,8 @@ where
     let met = |entry: EntryRef<'table>, local: bool| {
         if local { entry.regular_state(lazy) } else { entry.definition_state(lazy) }.is_defined()
     };
-    let roots: Vec<(usize, Reference<'table>)> = queue
-        .par_iter()
+    let roots: Vec<(usize, Reference<'table>)> = par
+        .iter(queue)
         .enumerate()
         .filter(|(_, entry)| !entry.upgrade_common)
         .filter_map(|(position, entry)| {
@@ -493,8 +498,7 @@ where
     let time: Vec<AtomicUsize> = (0..end).map(|_| AtomicUsize::new(UNLOADED)).collect();
     let live_before: &[bool] = live;
     // Each member's strong references, resolved on its first walk.
-    let member_refs: Vec<std::sync::OnceLock<Box<[MemberRef<'table>]>>> =
-        (0..end).map(|_| std::sync::OnceLock::new()).collect();
+    let member_refs: Vec<Once<Box<[MemberRef<'table>]>>> = (0..end).map(|_| Once::new()).collect();
     let refs_of = |member: usize| -> &[MemberRef<'table>] {
         member_refs[member].get_or_init(|| {
             let Some((symbols, metadata, resolved)) = members(member) else { return Box::default() };
@@ -529,7 +533,7 @@ where
             Some(false) => None,
         }
     };
-    let mut frontier: Vec<usize> = on_plan_pool(|| roots.par_iter().filter_map(|&(_, r)| propose(r)).collect());
+    let mut frontier: Vec<usize> = on_plan_pool(par, |par| par.iter(&roots).filter_map(|&(_, r)| propose(r)).collect());
     while !frontier.is_empty() {
         frontier.sort_unstable();
         frontier.dedup();
@@ -537,8 +541,8 @@ where
         if let Some(early) = early.as_deref_mut() {
             frontier.iter().for_each(|&member| early(member));
         }
-        frontier = on_plan_pool(|| {
-            (frontier.par_iter())
+        frontier = on_plan_pool(par, |par| {
+            (par.iter(&frontier))
                 .flat_map_iter(|&member| {
                     let mut next = Vec::new();
                     references(member, time[member].load(Relaxed), &mut |r| next.extend(propose(r)));
@@ -555,7 +559,7 @@ where
     // The cause lld would report: the earliest-ranked reference at that time.
     let cause_rank: Vec<AtomicU64> = (0..end).map(|_| AtomicU64::new(u64::MAX)).collect();
     let consistent = AtomicBool::new(true);
-    let ties = std::sync::Mutex::new(Vec::new());
+    let ties = Mutex::new(Vec::new());
     let check = |r: Reference<'table>, rank: u64| match unmet((lazy, &events, &definers), &time, live_before, r) {
         Some(true) => {
             let loaded = time[r.provider].load(Relaxed);
@@ -569,17 +573,17 @@ where
         }
         Some(false) => {}
         // Whether its own order meets it is lld's alone; settled below.
-        None => ties.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((r.provider, r.at)),
+        None => ties.with(|ties| ties.push((r.provider, r.at))),
     };
     // The fixpoint check and the last read point lld reaches walk the same
     // references: each loaded member's, once. The read point counts roots,
     // and each loaded member's references that were unmet when it was walked
     // (pushed, then popped); ambiguous pushes only if they could move it.
-    let (loaded, fixed, (pushed_end, unsure_end)) = on_plan_pool(|| {
-        roots.par_iter().for_each(|&(position, r)| check(r, position as u64));
+    let (loaded, fixed, (pushed_end, unsure_end)) = on_plan_pool(par, |par| {
+        par.iter(&roots).for_each(|&(position, r)| check(r, position as u64));
         let loaded: Vec<usize> =
-            (0..end).into_par_iter().filter(|&member| time[member].load(Relaxed) != UNLOADED).collect();
-        let ends = (loaded.par_iter())
+            par.into_iter(0..end).filter(|&member| time[member].load(Relaxed) != UNLOADED).collect();
+        let ends = (par.iter(&loaded))
             .map(|&member| {
                 let rank = (queue.len() + member) as u64;
                 let walked = time[member].load(Relaxed);
@@ -609,13 +613,13 @@ where
                 (last, unsure)
             })
             .reduce(|| (0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)));
-        let fixed = loaded.par_iter().all(|&member| best[member].load(Relaxed) == time[member].load(Relaxed));
+        let fixed = par.iter(&loaded).all(|&member| best[member].load(Relaxed) == time[member].load(Relaxed));
         (loaded, fixed, ends)
     });
     // A reference lld's own order might find met or unmet decides nothing
     // when its provider loads by then anyway: earlier, or at that very time
     // for a reference that certainly needs it.
-    let ties = ties.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let ties = ties.into_inner();
     let decided = ties.iter().all(|&(provider, at)| {
         let loaded = time[provider].load(Relaxed);
         loaded < at || (loaded == at && best[provider].load(Relaxed) == at)
@@ -632,7 +636,7 @@ where
     }
     if bald_env::verify_unordered() {
         let before: Vec<bool> = live_before.to_vec();
-        *PLANNED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((before, loaded));
+        PLANNED.with(|planned| *planned = Some((before, loaded)));
         return Ok(false);
     }
 
@@ -641,8 +645,8 @@ where
     // maximum atomically, which no order of writers changes.
     let missing = AtomicBool::new(false);
     let contested = AtomicBool::new(false);
-    on_plan_pool(|| {
-        (loaded.par_iter()).for_each(|&member| {
+    on_plan_pool(par, |par| {
+        (par.iter(&loaded)).for_each(|&member| {
             {
                 if let Some((symbols, metadata, resolved)) = members(member) {
                     for (index, entry) in resolved.iter().enumerate().take(symbols.len()) {
@@ -682,7 +686,7 @@ where
     chosen.read_at = now;
 
     let mut order: Vec<(usize, usize)> = loaded.iter().map(|&member| (time[member].load(Relaxed), member)).collect();
-    order.par_sort_unstable();
+    par.sort_unstable(&mut order);
     let symbol_name = |member: usize, index: usize| -> Option<&'link [u8]> {
         let (symbols, _, _) = members(member)?;
         match symbols.get(index)? {

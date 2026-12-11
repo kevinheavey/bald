@@ -20,10 +20,12 @@ bald-resolve-scan-order.workspace = true
 hashbrown.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+bald-par.workspace = true
 
 [dev-dependencies]
 bald-binary-read.workspace = true
 bald-resolve-queries = { path = "../bald-resolve-queries" }
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true
