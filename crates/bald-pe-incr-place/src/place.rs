@@ -202,10 +202,16 @@ pub fn place(
             .into());
         }
     }
-    let old: FxHashMap<&[u8], &SectionState> = detail.sections.iter().map(|s| (s.key.as_slice(), s)).collect();
+    use rayon::prelude::*;
+    let old: FxHashMap<&[u8], &SectionState> = detail.sections.par_iter().map(|s| (s.key.as_slice(), s)).collect();
     // Only definitions something else uses keep their addresses.
     // Pinned definitions by their names' keys.
     let key = bald_pe_incr_state::state::name_key;
+    // Each external definition's name key, hashed once and in parallel: a
+    // Debug object defines tens of thousands (0 for other symbols).
+    let symbol_keys: Vec<u128> = (object.symbols.par_iter())
+        .map(|s| if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL { key(object.symbol_name(s)) } else { 0 })
+        .collect();
     // Keeping a usable public entry avoids dirtying loader-table pages for
     // an ordinary code edit. Data and incompatible entries still move.
     let mut code_roots: FxHashMap<_, _> = detail
@@ -222,7 +228,8 @@ pub fn place(
         let current: rustc_hash::FxHashSet<_> = object
             .symbols
             .iter()
-            .filter_map(|symbol| {
+            .zip(&symbol_keys)
+            .filter_map(|(symbol, &key)| {
                 if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                     return None;
                 }
@@ -230,7 +237,6 @@ pub fn place(
                 if section.characteristics & IMAGE_SCN_CNT_CODE == 0 {
                     return None;
                 }
-                let key = key(object.symbol_name(symbol));
                 let &rva = code_roots.get(&key)?;
                 (symbol.value != 0 || rva.is_multiple_of(align_of_characteristics(section.characteristics)))
                     .then_some(key)
@@ -240,7 +246,7 @@ pub fn place(
     }
     let unused_names: rustc_hash::FxHashSet<u128> = detail
         .pinned
-        .iter()
+        .par_iter()
         .filter(|p| !code_roots.contains_key(&p.key) && state.movable(p.key))
         .map(|p| p.key)
         .collect();
@@ -285,9 +291,8 @@ pub fn place(
             .into());
         }
     }
-    if let Some(name) = (object.symbols.iter()).find_map(|s| {
+    if let Some(name) = (object.symbols.iter().zip(&symbol_keys)).find_map(|(s, &k)| {
         let name = object.symbol_name(s);
-        let k = key(name);
         (s.section_number == 0
             && s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             && (state.local_imports).binary_search(&(k, u32::MAX)).is_ok()
@@ -303,9 +308,8 @@ pub fn place(
         .into());
     }
     if let Some(entry) = state.missing_entry
-        && (object.symbols.iter()).any(|s| {
-            s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0 && key(object.symbol_name(s)) == entry
-        })
+        && (object.symbols.iter().zip(&symbol_keys))
+            .any(|(s, &k)| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0 && k == entry)
     {
         return Err(format!("{} defines the entry point the image lacks", object.name).into());
     }
@@ -385,10 +389,10 @@ pub fn place(
 
     // Each section's pinned definitions: (offset in the section, old address).
     let mut section_pins: FxHashMap<usize, Vec<(u64, u64)>> = FxHashMap::default();
-    for symbol in &object.symbols {
+    for (symbol, k) in object.symbols.iter().zip(&symbol_keys) {
         if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             && symbol.section_number > 0
-            && let Some(pin) = pinned.get(&key(object.symbol_name(symbol)))
+            && let Some(pin) = pinned.get(k)
         {
             section_pins
                 .entry(symbol.section_number as usize - 1)
@@ -647,7 +651,7 @@ pub fn place(
             continue;
         }
         let name = object.symbol_name(symbol);
-        let name_key = key(name);
+        let name_key = symbol_keys[i];
         let si = symbol.section_number as usize - 1;
         let header = &object.sections[si];
         if symbol.value >= header.size_of_raw_data.max(header.virtual_size)
@@ -823,7 +827,7 @@ pub fn place(
                     next.min(end).saturating_sub(rva)
                 }
             };
-            Pinned { key: key(object.symbol_name(&object.symbols[i])), rva: public[i], thunk_room }
+            Pinned { key: symbol_keys[i], rva: public[i], thunk_room }
         })
         .collect();
     new_pinned.extend(kept_pins);
