@@ -352,8 +352,7 @@ impl LayoutPrepopulate {
             // Hand the writer a mapping no longer than the file it sizes.
             let map = bald_output_populate::fit_to_file(&self.control, map);
             let path = self.cleanup_path.as_deref().context("prepopulated output lost its cleanup path")?;
-            let metadata = std::fs::symlink_metadata(&self.working)?;
-            if bald_output_stage::file_identity(&file, &metadata) != Some(self.identity) {
+            if bald_output_stage::entry_identity(&self.working)? != self.identity {
                 bail!("prepared output changed before writing");
             }
             if let Err(error) = output_transaction.track_staged(path, &self.working, &file) {

@@ -182,7 +182,9 @@ impl Staging {
     pub fn take_reserved(&self, working: &Path) -> Option<std::fs::File> {
         let file = self.0.reservation.take(working)?;
         let ours = file.metadata().ok().and_then(|metadata| crate::file_identity(&file, &metadata));
-        let named = std::fs::symlink_metadata(working).ok().and_then(|metadata| crate::file_identity(&file, &metadata));
+        // The name's own identity: on Windows `file_identity` reads the
+        // handle, not the metadata, so path metadata cannot stand in.
+        let named = crate::entry_identity(working).ok();
         (ours.is_some() && named == ours).then_some(file)
     }
 
