@@ -165,10 +165,10 @@ pub fn noting<T>(search: impl FnOnce(&dyn Fn(&Path) -> bool) -> T) -> (T, Vec<Pa
 
 /// Record a memoized search's misses as its probes would have: in the input
 /// cache, and in `-dependency_info`'s missing list when one is kept.
-pub fn replay(cache: CacheRecorder<'_>, missing: Option<&Mutex<Vec<PathBuf>>>, misses: &[PathBuf]) {
+pub fn replay(cache: CacheRecorder<'_>, missing: Option<&bald_par::Mutex<Vec<PathBuf>>>, misses: &[PathBuf]) {
     bald_input_cache_state::note_misses(cache, misses);
     if let Some(missing) = missing {
-        missing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(misses.iter().cloned());
+        missing.with(|missing| missing.extend(misses.iter().cloned()));
     }
 }
 

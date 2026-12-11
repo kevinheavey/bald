@@ -22,7 +22,7 @@ pub fn load<'link>(
     phase: &mut dyn FnMut(&str),
 ) -> Result<LoadedInputs<'link>> {
     if request.options.dependency_info.is_some() {
-        request.options.dependency_misses.lock().unwrap().clear();
+        request.options.dependency_misses.with(Vec::clear);
     }
     let paths = resolve_input_paths(input_context, &request)?;
     let target = macho_target_cputype(request.options.arch, &paths);

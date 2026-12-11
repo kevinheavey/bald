@@ -27,7 +27,7 @@ type Walked = (MachoDylib, Vec<(MachoDylib, bool)>, Vec<PathBuf>, usize);
 pub struct DylibRequest<'a, 'link> {
     pub input_context: &'a InputContext<'link>,
     pub record_paths: bool,
-    pub missing: Option<&'a std::sync::Mutex<Vec<PathBuf>>>,
+    pub missing: Option<&'a bald_par::Mutex<Vec<PathBuf>>>,
     pub overrides: &'a [(String, PathBuf)],
     pub inputs: &'a [(PathBuf, DylibKind, bool, &'link [u8])],
     pub objects: &'a [MachoObject<'link>],
@@ -375,7 +375,7 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
             let exists = |path: &Path| {
                 let found = bald_input_probe::exists(input_context.cache_recorder(), path);
                 if !found && let Some(missing) = missing {
-                    missing.lock().unwrap().push(path.to_owned());
+                    missing.with(|missing| missing.push(path.to_owned()));
                 }
                 found
             };

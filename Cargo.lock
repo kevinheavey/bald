@@ -485,6 +485,7 @@ name = "bald-args-macho"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-par",
  "bald-symbol-pattern",
 ]
 
@@ -9573,6 +9574,7 @@ dependencies = [
  "bald-args-macho",
  "bald-args-spelling",
  "bald-output-io",
+ "bald-par",
 ]
 
 [[package]]
@@ -9705,6 +9707,7 @@ dependencies = [
  "bald-macho-tbd-syntax",
  "bald-macho-types",
  "bald-name-table",
+ "bald-par",
  "bald-performance-policy",
  "bald-rayon",
  "bald-sha256",
@@ -9758,6 +9761,7 @@ dependencies = [
  "bald-macho-read",
  "bald-macho-sign-reuse",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -9803,6 +9807,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-read",
  "bald-macho-types",
+ "bald-par",
 ]
 
 [[package]]
@@ -10990,6 +10995,7 @@ version = "2.0.0"
 dependencies = [
  "bald-input-cache-state",
  "bald-macho-dylib",
+ "bald-par",
  "rustc-hash",
 ]
 

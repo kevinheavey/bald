@@ -53,7 +53,7 @@ pub struct MachoArgs {
     pub compatibility_version: Option<u32>,
     pub current_version: Option<u32>,
     pub dependency_info: Option<PathBuf>,
-    pub dependency_misses: std::sync::Mutex<Vec<PathBuf>>,
+    pub dependency_misses: bald_par::Mutex<Vec<PathBuf>>,
     /// The final universal output name, before the per-slice temporary path.
     pub final_output: Option<String>,
     pub commons: Commons,
@@ -248,7 +248,7 @@ impl Default for MachoArgs {
             compatibility_version: None,
             current_version: None,
             dependency_info: None,
-            dependency_misses: std::sync::Mutex::new(Vec::new()),
+            dependency_misses: bald_par::Mutex::new(Vec::new()),
             final_output: None,
             commons: Commons::IgnoreDylibs,
             sectcreate: Vec::new(),
