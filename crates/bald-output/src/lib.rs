@@ -82,7 +82,7 @@ pub struct WriteRequest<'a, 'link> {
     /// A post-link step rewrites the ELF tail and sets the final length.
     pub tail_follows: bool,
     /// Receives a hashed build ID's state when a post-link step follows.
-    pub retained_build_id: Option<&'a std::sync::OnceLock<bald_output_patch::RetainedBuildId>>,
+    pub retained_build_id: Option<&'a bald_par::Once<bald_output_patch::RetainedBuildId>>,
     /// Nothing rewrites the output after this (no raw `--oformat` image, no
     /// debug post-processing), so the cache may take its digest from the
     /// bytes written here where it needs one.
@@ -505,7 +505,7 @@ struct BuildIdRequest<'a, 'link> {
     tail_chunk: usize,
     /// The chunks that are room a full link leaves as zeros.
     zero_chunks: &'a [usize],
-    retain: Option<&'a std::sync::OnceLock<bald_output_patch::RetainedBuildId>>,
+    retain: Option<&'a bald_par::Once<bald_output_patch::RetainedBuildId>>,
     /// Where the cache needs the finished output's digest (see `digests`).
     digests: Option<&'a OutputDigests>,
     snapshot: bool,

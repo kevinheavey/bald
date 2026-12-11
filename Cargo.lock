@@ -11760,6 +11760,7 @@ dependencies = [
  "bald-output-synthetic",
  "bald-output-tail",
  "bald-output-unmap",
+ "bald-par",
  "bald-parallel-write",
  "bald-pauth-relr",
  "bald-rayon",
