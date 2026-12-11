@@ -3911,9 +3911,10 @@ fn cyclic_type_graphs_patch_like_acyclic_ones() {
     }
 }
 
-/// MinGW patches that keep being refused are spaced out as ELF's are: after
-/// three in a row (every one counts here), the next links rest, writing the
-/// image a `--no-incremental` link does, and the last of them keeps the
+/// MinGW `--gc-sections` patches refused for what the edit may change of
+/// what is live are spaced out as ELF's are, but sooner: the next link is
+/// tried at once, and refused again, the next fifteen rest, writing the
+/// image a `--no-incremental` link does; the link after them keeps the
 /// incremental layout for the next attempt.
 #[test]
 fn refused_gnu_patches_are_spaced_and_resting_links_write_the_plain_layout() {
@@ -3952,13 +3953,13 @@ fn refused_gnu_patches_are_spaced_and_resting_links_write_the_plain_layout() {
     };
     link("--incremental", true);
     // Each edit changes what is live: no patch takes it.
-    for step in 1..4 {
+    for step in 1..3 {
         object(step);
         let log = link("--incremental", true);
         assert!(log.contains("incremental patch declined") && !log.contains("skipped"), "{log}");
         assert!(matches_fresh("--incremental"));
     }
-    for (step, left) in (4..7).zip([3, 2, 1]) {
+    for (step, left) in (3..18).zip((1..16).rev()) {
         object(step);
         let log = link("--incremental", true);
         let unit = if left == 1 { "link" } else { "links" };
@@ -3966,11 +3967,11 @@ fn refused_gnu_patches_are_spaced_and_resting_links_write_the_plain_layout() {
         assert!(!log.contains("pe-relink-probe"), "{log}");
         assert!(!matches_fresh("--incremental") && matches_fresh("--no-incremental"));
     }
-    object(7);
+    object(18);
     let log = link("--incremental", true);
     assert!(!log.contains("resting") && !log.contains("incremental patch declined"), "{log}");
     assert!(matches_fresh("--incremental"));
-    object(8);
+    object(19);
     let log = link("--incremental", true);
     assert!(log.contains("incremental patch declined") && !log.contains("skipped"), "{log}");
     assert!(matches_fresh("--incremental"));

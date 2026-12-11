@@ -393,7 +393,13 @@ fn link_inner(
                                 &changes,
                                 &mut |name| timer.phase(name),
                             );
-                            attempt.ended(patched.is_ok());
+                            // The patch's performance declines are its edit's size.
+                            match &patched {
+                                Err(decline) if decline.kind == bald_relink_reason::Kind::Performance => {
+                                    attempt.foreseen();
+                                }
+                                _ => attempt.ended(patched.is_ok()),
+                            }
                             patched
                         }
                     }
