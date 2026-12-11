@@ -727,7 +727,12 @@ fn finish_parse<'arg>(
     // Without ENTRY, a replacing script looks up `start` without adding an undefined symbol.
     let fallback_entry = (state.script.script_sections.as_ref()).is_some_and(|sc| sc.insert().is_none());
     let entry_listed = state.common.entry.requested() || !state.common.mode.shared() && !fallback_entry;
-    if elf_gnu && entry_listed && !state.common.mode.relocatable() {
+    if elf_gnu
+        && entry_listed
+        && !state.common.mode.relocatable()
+        && !(state.common.entry.explicit()
+            && bald_args_elf_formats::gnu_entry_address(state.common.entry.text()).is_some())
+    {
         let name = state.common.entry.as_bytes().to_vec();
         if !name.is_empty() && !state.elf_dynamic.undefined.iter().any(|known| known.as_bytes() == name) {
             state.elf_dynamic.undefined.push(name.into());

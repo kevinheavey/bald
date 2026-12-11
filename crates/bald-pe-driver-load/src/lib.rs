@@ -753,7 +753,7 @@ pub fn load<'link>(
                 && let Some(directives) = stdcall_fixups.discover(
                     &objects,
                     &imports,
-                    &entry,
+                    if gnu && dll && defaulted_entry { "" } else { &entry },
                     explicit_exports.iter().filter_map(bald_pe_extract_types::explicit_local_export_target),
                     &extraction_cache,
                 )?

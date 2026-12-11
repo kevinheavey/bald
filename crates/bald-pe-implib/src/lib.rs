@@ -111,7 +111,11 @@ pub fn gnu_definition_file(
 
 fn internal_name(symbol: &ExportSymbol, internal: Option<bool>) -> Option<&[u8]> {
     let i386 = internal?;
-    let local = symbol.symbol.as_deref()?;
+    // GNU --output-def retains the spelling before stdcall resolution.
+    let local = symbol
+        .mangled_from()
+        .map(|from| from.as_bytes())
+        .or_else(|| symbol.symbol.as_ref().map(|name| name.as_slice()))?;
     Some(if i386 { local.strip_prefix(b"_").unwrap_or(local) } else { local })
 }
 

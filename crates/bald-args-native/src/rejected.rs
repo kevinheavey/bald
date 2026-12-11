@@ -77,6 +77,27 @@ pub fn format_to_check<'a>(state: &'a ParseState<'_>, pe_gnu: bool) -> Option<&'
 }
 
 pub fn normalize_input_paths(state: &mut ParseState<'_>) {
+    // Resolve explicit SDK inputs before format detection opens them.
+    // Both ordinary paths and -force_load use the same positional input.
+    if !state.macho.syslibroot.is_empty() {
+        use bald_args_common::InputKind;
+        for input in &mut state.input.inputs {
+            let path = match &input.kind {
+                InputKind::File(file) => std::path::Path::new(file.as_ref()),
+                InputKind::NativeFile(file) => file.as_path(),
+                InputKind::ScriptFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => continue,
+            };
+            if path.extension().is_none_or(|ext| ext != "o")
+                && let Ok(relative) = path.strip_prefix("/")
+                && let Some(found) = state.macho.syslibroot.iter().map(|root| root.join(relative)).find(|p| p.exists())
+            {
+                input.kind = match found.into_os_string().into_string() {
+                    Ok(text) => InputKind::File(text.into()),
+                    Err(native) => InputKind::NativeFile(native.into()),
+                };
+            }
+        }
+    }
     // `=` and `$SYSROOT` are ELF sysroot prefixes; ld64 takes the path as written.
     if state.macho.ld64_syntax {
         return;
