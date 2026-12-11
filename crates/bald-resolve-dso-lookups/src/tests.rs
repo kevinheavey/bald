@@ -49,7 +49,10 @@ fn one_and_two_workers_keep_definition_reference_and_needed_slots() {
     let bytes = image();
     let mut dsos: Vec<_> = ["first.so", "second.so", "needed.so"]
         .into_iter()
-        .map(|name| SharedObject::parse(&storage, name.into(), name, &bytes, false).unwrap())
+        .map(|name| {
+            bald_test_support_par::par(|par| SharedObject::parse(par, &storage, name.into(), name, &bytes, false))
+                .unwrap()
+        })
         .collect();
     assert!(dsos.iter().all(|dso| dso.defs.len() == 2));
     for dso in &mut dsos {

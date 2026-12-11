@@ -19,8 +19,16 @@ fn artifacts_write_through_fifos_and_devices() {
     let transaction = bald_output_io::OutputTransaction::default();
     bald_output_io::write_artifact(&fifo, b"rule\n", &transaction).unwrap();
     bald_output_io::write_artifact(Path::new("/dev/null"), b"rule\n", &transaction).unwrap();
-    bald_output_io::write_file(Path::new("/dev/null"), b"image", &transaction, bald_output_io::OutputMode::Regular)
-        .unwrap();
+    bald_test_support_par::par(|par| {
+        bald_output_io::write_file(
+            par,
+            Path::new("/dev/null"),
+            b"image",
+            &transaction,
+            bald_output_io::OutputMode::Regular,
+        )
+    })
+    .unwrap();
     transaction.commit().unwrap();
     // Checked before joining: a reader of a replaced FIFO waits forever.
     assert!(std::fs::symlink_metadata(&fifo).unwrap().file_type().is_fifo());

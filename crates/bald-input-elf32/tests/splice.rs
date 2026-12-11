@@ -108,14 +108,15 @@ fn spliced_images_match_copied_ones() {
     ] {
         let storage = LinkStorage::new();
         let heap = data.clone();
-        let copied = bald_input_elf32::transcode(&storage, what, &heap).unwrap();
+        let copied = bald_test_support_par::par(|par| bald_input_elf32::transcode(par, &storage, what, &heap)).unwrap();
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(&data).unwrap();
         // SAFETY: the test owns the temporary file and never changes it.
         let map = unsafe { memmap2::Mmap::map(&file) }.unwrap();
         bald_input_splice::note_shared_mapping(&map);
         let mapped = storage.retain(map);
-        let spliced = bald_input_elf32::transcode(&storage, what, mapped).unwrap();
+        let spliced =
+            bald_test_support_par::par(|par| bald_input_elf32::transcode(par, &storage, what, mapped)).unwrap();
         let (a, b) = (sections(copied), sections(spliced));
         assert_eq!(a, b, "{what}");
         // The spliced .text sits after a page-aligned prefix, not where the

@@ -21,8 +21,10 @@ fn fresh_retention_reuses_first_read_only_outside_groups() {
                         let storage = LinkStorage::new();
                         let keys = storage.name_hash().keys();
                         let image = library_image(None);
-                        let mut library =
-                            SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true).unwrap();
+                        let mut library = bald_test_support_par::par(|par| {
+                            SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+                        })
+                        .unwrap();
                         library.grouped = grouped;
                         let mut definition = *library.defs[b"hook".as_slice()];
                         definition.version = versioned.then_some(b"V".as_slice());
@@ -84,14 +86,18 @@ fn definitions_only_groups_reuse_actual_first_read_answers() {
                             let storage = LinkStorage::new();
                             let keys = storage.name_hash().keys();
                             let image = library_image(None);
-                            let mut provider =
-                                SharedObject::parse(&storage, "p.so".into(), "p.so", &image, true).unwrap();
+                            let mut provider = bald_test_support_par::par(|par| {
+                                SharedObject::parse(par, &storage, "p.so".into(), "p.so", &image, true)
+                            })
+                            .unwrap();
                             provider.grouped = grouped;
                             let mut definition = *provider.defs[b"hook".as_slice()];
                             definition.version = versioned.then_some(b"V".as_slice());
                             provider.defs.map_mut().insert(b"hook", &definition);
-                            let mut later =
-                                SharedObject::parse(&storage, "later.so".into(), "later.so", &image, false).unwrap();
+                            let mut later = bald_test_support_par::par(|par| {
+                                SharedObject::parse(par, &storage, "later.so".into(), "later.so", &image, false)
+                            })
+                            .unwrap();
                             if suffix == 1 || suffix == 2 {
                                 later.refs.push(bald_dynamic::DsoRef {
                                     variant_cc: false,
@@ -176,8 +182,10 @@ fn default_version_alias_distinguishes_native_ir_and_explicit_version_references
             for explicit in [false, true] {
                 let storage = LinkStorage::new();
                 let image = library_image(None);
-                let mut library =
-                    SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true).unwrap();
+                let mut library = bald_test_support_par::par(|par| {
+                    SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+                })
+                .unwrap();
                 let mut symbol = *library.defs[b"hook".as_slice()];
                 symbol.version = versioned.then_some(b"V".as_slice());
                 let versioned_symbol = symbol;
@@ -214,7 +222,10 @@ fn version_alias_only_defers_unneeded_plugin_archive_shadows() {
             let storage = LinkStorage::new();
             let keys = storage.name_hash().keys();
             let image = library_image(None);
-            let mut library = SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true).unwrap();
+            let mut library = bald_test_support_par::par(|par| {
+                SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+            })
+            .unwrap();
             let mut symbol = *library.defs[b"hook".as_slice()];
             symbol.version = versioned.then_some(b"V".as_slice());
             let versioned_symbol = symbol;
@@ -248,7 +259,10 @@ fn default_alias_policy_preserves_every_native_plugin_position_order() {
     use bald_resolve_demand_state::FirstSeen;
     let storage = LinkStorage::new();
     let image = library_image(None);
-    let library = SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true).unwrap();
+    let library = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+    })
+    .unwrap();
     for versioned in [false, true] {
         let mut symbol = *library.defs[b"hook".as_slice()];
         symbol.version = versioned.then_some(b"V".as_slice());
@@ -276,8 +290,10 @@ fn demand_boundary_distinguishes_native_plugin_and_explicit_aliases() {
                     }
                     let storage = LinkStorage::new();
                     let image = library_image(None);
-                    let mut library =
-                        SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true).unwrap();
+                    let mut library = bald_test_support_par::par(|par| {
+                        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+                    })
+                    .unwrap();
                     let mut symbol = *library.defs[b"hook".as_slice()];
                     symbol.version = versioned.then_some(b"V".as_slice());
                     library.defs.map_mut().insert(name, &symbol);
@@ -315,7 +331,10 @@ fn dependency_history_respects_each_library_first_read_and_default_alias_flags()
     use bald_resolve_demand_state::FirstSeen;
     let storage = LinkStorage::new();
     let image = library_image(None);
-    let library = SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true).unwrap();
+    let library = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+    })
+    .unwrap();
     let mut symbol = *library.defs[b"hook".as_slice()];
     let original = FirstSeen {
         reference: vec![usize::MAX],
@@ -340,7 +359,10 @@ fn weak_arrival_ordering_deduplicates_and_preserves_a_library_already_kept() {
     use bald_resolve_demand_state::FirstSeen;
     let storage = LinkStorage::new();
     let image = library_image(None);
-    let library = SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true).unwrap();
+    let library = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+    })
+    .unwrap();
     let symbol = library.defs[b"hook".as_slice()];
     let mut seen = FirstSeen {
         reference: vec![usize::MAX],
@@ -374,8 +396,10 @@ fn native_weak_referrers_replace_only_prior_ir_demand_before_the_library_read() 
                     let storage = LinkStorage::new();
                     let keys = storage.name_hash().keys();
                     let image = library_image(None);
-                    let mut library =
-                        SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true).unwrap();
+                    let mut library = bald_test_support_par::par(|par| {
+                        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+                    })
+                    .unwrap();
                     library.grouped = grouped;
                     let strong = [LazySym::StrongUndef(b"hook")];
                     let weak = [LazySym::WeakUndef(b"hook")];
@@ -456,8 +480,10 @@ fn rescan_displaces_only_compiler_added_references_inside_generated_inputs() {
                     let storage = LinkStorage::new();
                     let keys = storage.name_hash().keys();
                     let image = library_image(None);
-                    let library =
-                        SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true).unwrap();
+                    let library = bald_test_support_par::par(|par| {
+                        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+                    })
+                    .unwrap();
                     let symbols = [kind];
                     let reference = [LazySym::StrongUndef(b"hook")];
                     let metadata =
@@ -526,12 +552,21 @@ fn shared_referrer_intersection_preserves_sparse_dense_aliases_and_rescans() {
                             let keys = storage.name_hash().keys();
                             let image = library_image(None);
                             let ref_image = library_image(Some(false));
-                            let mut provider =
-                                SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true)
-                                    .unwrap();
-                            let mut referrer =
-                                SharedObject::parse(&storage, "referrer.so".into(), "referrer.so", &ref_image, false)
-                                    .unwrap();
+                            let mut provider = bald_test_support_par::par(|par| {
+                                SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+                            })
+                            .unwrap();
+                            let mut referrer = bald_test_support_par::par(|par| {
+                                SharedObject::parse(
+                                    par,
+                                    &storage,
+                                    "referrer.so".into(),
+                                    "referrer.so",
+                                    &ref_image,
+                                    false,
+                                )
+                            })
+                            .unwrap();
                             let mut symbol = *provider.defs[b"hook".as_slice()];
                             symbol.version = Some(b"V");
                             provider.defs.map_mut().clear();
@@ -613,7 +648,10 @@ fn ir_provider_settles_dependency_only_demand_after_native_weak_replacement() {
         let storage = LinkStorage::new();
         let keys = storage.name_hash().keys();
         let image = library_image(None);
-        let library = SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true).unwrap();
+        let library = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+        })
+        .unwrap();
         let strong = [LazySym::StrongUndef(b"hook")];
         let weak = [LazySym::WeakUndef(b"hook")];
         let definition = [LazySym::StrongDef(b"hook")];
@@ -651,7 +689,10 @@ fn ir_default_version_definitions_answer_plain_demand_before_a_library() {
             let storage = LinkStorage::new();
             let keys = storage.name_hash().keys();
             let image = library_image(None);
-            let library = SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true).unwrap();
+            let library = bald_test_support_par::par(|par| {
+                SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+            })
+            .unwrap();
             let name = if default { b"hook@@V".as_slice() } else { b"hook@V".as_slice() };
             let reference = [LazySym::StrongUndef(b"hook")];
             let definition = [if weak { LazySym::Def(name) } else { LazySym::StrongDef(name) }];
@@ -686,7 +727,10 @@ fn embedded_native_reference_keeps_default_alias_as_native() {
         let storage = LinkStorage::new();
         let keys = storage.name_hash().keys();
         let image = library_image(None);
-        let mut library = SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true).unwrap();
+        let mut library = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+        })
+        .unwrap();
         let mut symbol = *library.defs[b"hook".as_slice()];
         symbol.version = Some(b"V");
         library.defs.map_mut().insert(b"hook", &symbol);

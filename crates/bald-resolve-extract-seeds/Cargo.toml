@@ -24,6 +24,7 @@ bald-resolve-extract-demand.workspace = true
 bald-par.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-resolve-extract-queue.workspace = true
 bald-binary-read.workspace = true
 bald-resolve-demand-state = { path = "../bald-resolve-demand-state" }

@@ -326,7 +326,10 @@ mod tests {
         let mut shared = native.clone();
         Le::put_at(&mut shared, 16, 3u16);
         let storage = LinkStorage::new();
-        let clean = SharedObject::parse(&storage, "lib.so".into(), "lib.so", &shared, true).unwrap();
+        let clean = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &shared, true)
+        })
+        .unwrap();
         for position in 0..3 {
             for reason in 0..4 {
                 let mut dsos = [clean.clone(), clean.clone(), clean.clone()];

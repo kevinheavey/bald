@@ -207,7 +207,7 @@ fn object(
     let transcoded = bald_input_elf32::needs_transcoding(&data);
     let data = if transcoded {
         let storage = bald_input_storage::LinkStorage::new();
-        bald_input_elf32::transcode(&storage, key, &data).ok()?.to_vec().into()
+        bald_par::temp_root(|par| bald_input_elf32::transcode(par, &storage, key, &data)).ok()?.to_vec().into()
     } else {
         data
     };

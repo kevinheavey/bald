@@ -339,7 +339,9 @@ impl<'link> Search<'_, 'link> {
             }
         }
         let data = if bald_input_elf32::needs_transcoding(data) {
-            match bald_input_elf32::transcode(context.storage(), &file.to_string_lossy(), data) {
+            match bald_par::temp_root(|par| {
+                bald_input_elf32::transcode(par, context.storage(), &file.to_string_lossy(), data)
+            }) {
                 Ok(data) => data,
                 Err(_) => return Ok(self.unusable(file)),
             }
@@ -351,14 +353,17 @@ impl<'link> Search<'_, 'link> {
         let (parsed, fresh) = match self.line_copy(file) {
             Some(library) => (Ok(library), false),
             None => (
-                SharedObject::parse_with_policy(
-                    context.storage(),
-                    label.into_owned(),
-                    basename.as_bytes(),
-                    data,
-                    false,
-                    false,
-                ),
+                bald_par::temp_root(|par| {
+                    SharedObject::parse_with_policy(
+                        par,
+                        context.storage(),
+                        label.into_owned(),
+                        basename.as_bytes(),
+                        data,
+                        false,
+                        false,
+                    )
+                }),
                 true,
             ),
         };

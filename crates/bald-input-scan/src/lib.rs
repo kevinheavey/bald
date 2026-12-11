@@ -411,7 +411,8 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     // those tables, converted exactly as a later full parse of the same
     // member sees them. Most members are only ever scanned.
     let native = !elf32::needs_transcoding(data);
-    let data = if !native { elf32::transcode_summary(storage, name, data)? } else { data };
+    let data =
+        if !native { bald_par::temp_root(|par| elf32::transcode_summary(par, storage, name, data))? } else { data };
     if is_bitcode(data) {
         let summary = scan_bitcode_symbols(storage, name_hash_keys, data);
         return Ok(MemberScan {

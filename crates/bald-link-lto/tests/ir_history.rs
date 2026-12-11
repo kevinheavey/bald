@@ -29,8 +29,10 @@ fn post_codegen_selection_keeps_original_ir_barriers_and_independent_helper_dema
                     let storage = LinkStorage::new();
                     let keys = storage.name_hash().keys();
                     let image = library_image();
-                    let mut library =
-                        SharedObject::parse(&storage, "plugin.so".into(), "plugin.so", &image, true).unwrap();
+                    let mut library = bald_test_support_par::par(|par| {
+                        SharedObject::parse(par, &storage, "plugin.so".into(), "plugin.so", &image, true)
+                    })
+                    .unwrap();
                     library.refs.push(DsoRef {
                         symbol_index: 1,
                         name: b"target",

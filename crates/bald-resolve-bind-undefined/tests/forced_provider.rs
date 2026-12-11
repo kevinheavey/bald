@@ -33,7 +33,10 @@ fn weak_library() -> Vec<u8> {
 fn explicit_undefined_strengthens_a_weak_dso_import_but_lld_globs_do_not() {
     let storage = LinkStorage::new();
     let bytes = weak_library();
-    let dsos = [SharedObject::parse(&storage, "weak.so".into(), "weak.so", &bytes, true).unwrap()];
+    let dsos = [bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "weak.so".into(), "weak.so", &bytes, true)
+    })
+    .unwrap()];
     for lld in [false, true] {
         for explicit in [false, true] {
             let mut globals = [Global::undefined(b"f")];

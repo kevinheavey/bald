@@ -196,8 +196,10 @@ pub fn patch(
     let prepared = if maybe_dense {
         None
     } else {
-        bald_output_io::prepare_signed_patch(request.output, Some(&file), request.transaction)
-            .map_err(|error| format!("the output clone cannot be prepared: {error}"))?
+        bald_par::temp_root(|par| {
+            bald_output_io::prepare_signed_patch(par, request.output, Some(&file), request.transaction)
+        })
+        .map_err(|error| format!("the output clone cannot be prepared: {error}"))?
     };
     let mut costed_objects = changed.len();
     // The changed objects' old atoms and the symbol table are read later: have the system fetch them meanwhile.

@@ -87,7 +87,10 @@ fn serial_and_parallel_collectors_preserve_complete_grouped_wrapped_events() {
     let keys = context.keys();
     let image = library_image();
     let storage = Default::default();
-    let dso = SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, true).unwrap();
+    let dso = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
+    })
+    .unwrap();
     assert_eq!((dso.defs.len(), dso.refs.len()), (1, 2));
     let symbols = [
         LazySym::StrongUndef(b"hook"),

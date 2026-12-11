@@ -41,8 +41,14 @@ fn settled_ir_common_keeps_its_strong_provider_without_retaining_an_earlier_weak
         weak_image[symbols + index * 24 + 4] = 0x21;
     }
     let dsos = [
-        SharedObject::parse(&storage, "weak.so".into(), "weak.so", &weak_image, true).unwrap(),
-        SharedObject::parse(&storage, "strong.so".into(), "strong.so", &strong_image, false).unwrap(),
+        bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "weak.so".into(), "weak.so", &weak_image, true)
+        })
+        .unwrap(),
+        bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "strong.so".into(), "strong.so", &strong_image, false)
+        })
+        .unwrap(),
     ];
     for settled_ir in [false, true] {
         resolution.globals[id.index()].undef_type = if settled_ir { IR_COMMON_PROVIDER } else { 0 };
@@ -84,10 +90,16 @@ fn original_ir_common_provider_survives_undefined_codegen_and_both_selection_ord
     weak_image[symbols + 24 + 4] = 0x21;
     let inputs = [
         bald_input_types::RawInput::Dso(Box::new(
-            SharedObject::parse(&storage, "weak.so".into(), "weak.so", &weak_image, true).unwrap(),
+            bald_test_support_par::par(|par| {
+                SharedObject::parse(par, &storage, "weak.so".into(), "weak.so", &weak_image, true)
+            })
+            .unwrap(),
         )),
         bald_input_types::RawInput::Dso(Box::new(
-            SharedObject::parse(&storage, "strong.so".into(), "strong.so", &strong_image, false).unwrap(),
+            bald_test_support_par::par(|par| {
+                SharedObject::parse(par, &storage, "strong.so".into(), "strong.so", &strong_image, false)
+            })
+            .unwrap(),
         )),
     ];
     let claimed = [bald_lto_resolution::ClaimedFile {
@@ -183,7 +195,10 @@ fn original_dynamic_common_binding_cannot_restore_a_late_local_import() {
         for provider_at in [1, 3] {
             let storage = LinkStorage::new();
             let image = shared_image(0x11);
-            let dso = SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, false).unwrap();
+            let dso = bald_test_support_par::par(|par| {
+                SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, false)
+            })
+            .unwrap();
             let mut resolution = resolution(&storage);
             let id = intern_extra(&mut resolution.shards, &mut resolution.globals, storage.name_hash().keys(), b"f3");
             let global = &mut resolution.globals[id.index()];

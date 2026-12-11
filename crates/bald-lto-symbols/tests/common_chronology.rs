@@ -55,7 +55,10 @@ fn original_ir_and_native_bindings_follow_the_library_transition() {
         (LDPK_COMMON, 1, false, 0, 2, Winner::Dynamic, "dynamic"),
         (LDPK_COMMON, 0, false, 2, 1, Winner::Native, "native-weak"),
     ] {
-        let dso = SharedObject::parse(&storage, "lib.so".into(), "lib.so", &data, false).unwrap();
+        let dso = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &data, false)
+        })
+        .unwrap();
         let inputs = [RawInput::Dso(Box::new(dso))];
         let claimed = [claim(kind, ir)];
         let mut native = NativeSymbols::default();
@@ -92,7 +95,10 @@ fn local_and_copy_sensitive_histories_keep_existing_native_policy() {
     let storage = LinkStorage::new();
     for local in [false, true] {
         let data = image(!local);
-        let dso = SharedObject::parse(&storage, "lib.so".into(), "lib.so", &data, false).unwrap();
+        let dso = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &data, false)
+        })
+        .unwrap();
         let inputs = [RawInput::Dso(Box::new(dso))];
         let mut claimed = [claim(LDPK_WEAKDEF, 2)];
         claimed[0].symbols[0].visibility = if local { 2 } else { 0 };
@@ -114,7 +120,10 @@ fn hidden_ir_weak_replaces_common_inheriting_earlier_shared_bss() {
     Le::put_at(&mut data, 288, 4u64);
     Le::put_at(&mut data, 358, 3u16);
     for visibility in [0, 2] {
-        let dso = SharedObject::parse(&storage, "lib.so".into(), "lib.so", &data, false).unwrap();
+        let dso = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &data, false)
+        })
+        .unwrap();
         let inputs = [RawInput::Dso(Box::new(dso))];
         let mut claimed = [claim(LDPK_WEAKDEF, 2)];
         claimed[0].symbols[0].visibility = visibility;
@@ -134,7 +143,9 @@ fn hidden_ir_weak_replaces_common_inheriting_earlier_shared_bss() {
 fn group_rescan_common_uses_its_load_rank_after_a_weak_dso() {
     let storage = LinkStorage::new();
     let data = image(true);
-    let dso = SharedObject::parse(&storage, "lib.so".into(), "lib.so", &data, false).unwrap();
+    let dso =
+        bald_test_support_par::par(|par| SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &data, false))
+            .unwrap();
     let inputs = [RawInput::Dso(Box::new(dso))];
     let mut claimed = [claim(LDPK_COMMON, 0)];
     claimed[0].position.extracted = 1;
@@ -162,7 +173,10 @@ fn direct_ir_common_preserves_earlier_weak_storage_provenance() {
             Le::put_at(&mut data, 358, 3u16);
             data.extend_from_slice(&12u32.to_le_bytes());
         }
-        let dso = SharedObject::parse(&storage, "weak.so".into(), "weak.so", &data, false).unwrap();
+        let dso = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "weak.so".into(), "weak.so", &data, false)
+        })
+        .unwrap();
         let inputs = [RawInput::Dso(Box::new(dso))];
         let claimed = [claim(LDPK_COMMON, 2)];
         let mut native = NativeSymbols::default();
@@ -188,8 +202,14 @@ fn direct_ir_common_ignores_weak_dso_before_a_later_strong_provider() {
     let weak = image(true);
     let strong = image(false);
     for (ir, weak_at, conditional) in [(0, 1, false), (2, 1, false), (0, 1, true), (2, 1, true)] {
-        let weak = SharedObject::parse(&storage, "weak.so".into(), "weak.so", &weak, conditional).unwrap();
-        let strong = SharedObject::parse(&storage, "strong.so".into(), "strong.so", &strong, false).unwrap();
+        let weak = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "weak.so".into(), "weak.so", &weak, conditional)
+        })
+        .unwrap();
+        let strong = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "strong.so".into(), "strong.so", &strong, false)
+        })
+        .unwrap();
         let inputs = [RawInput::Dso(Box::new(weak)), RawInput::Dso(Box::new(strong))];
         let claimed = [claim(LDPK_COMMON, ir)];
         let mut native = NativeSymbols::default();
@@ -206,7 +226,10 @@ fn direct_ir_common_ignores_weak_dso_before_a_later_strong_provider() {
 fn discarded_earlier_dso_does_not_move_a_later_ir_common_to_the_first_ir_position() {
     let storage = LinkStorage::new();
     let data = image(false);
-    let dso = SharedObject::parse(&storage, "early.so".into(), "early.so", &data, true).unwrap();
+    let dso = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "early.so".into(), "early.so", &data, true)
+    })
+    .unwrap();
     let inputs = [RawInput::Dso(Box::new(dso))];
     let claimed = [claim(LDPK_COMMON, 2)];
     let mut native = NativeSymbols::default();
@@ -222,7 +245,10 @@ fn discarded_earlier_dso_does_not_move_a_later_ir_common_to_the_first_ir_positio
 fn explicit_common_reload_winner_survives_original_weak_common_replay() {
     let storage = LinkStorage::new();
     let data = image(false);
-    let dso = SharedObject::parse(&storage, "reload.so".into(), "reload.so", &data, false).unwrap();
+    let dso = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "reload.so".into(), "reload.so", &data, false)
+    })
+    .unwrap();
     let inputs = [RawInput::Dso(Box::new(dso))];
     let claimed = [claim(LDPK_WEAKDEF, 1), claim(LDPK_COMMON, 2)];
     let mut native = NativeSymbols::default();
@@ -255,7 +281,10 @@ fn a_later_weak_definition_cannot_erase_the_preceding_ir_common() {
                     Le::put_at(&mut data, 358, 3u16);
                     data.extend_from_slice(&12u32.to_le_bytes());
                 }
-                let dso = SharedObject::parse(&storage, "weak.so".into(), "weak.so", &data, false).unwrap();
+                let dso = bald_test_support_par::par(|par| {
+                    SharedObject::parse(par, &storage, "weak.so".into(), "weak.so", &data, false)
+                })
+                .unwrap();
                 let inputs = [RawInput::Dso(Box::new(dso))];
                 let (common_at, weak_at) = if common_first { (2, 3) } else { (3, 2) };
                 let mut claimed = vec![claim(LDPK_COMMON, common_at)];
