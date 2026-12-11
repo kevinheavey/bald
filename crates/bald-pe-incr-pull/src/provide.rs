@@ -13,7 +13,14 @@ use crate::defined_keys;
 /// Check the image's stand-in copies (`State::stand_ins`) against the
 /// changed objects, and record the ones `given_up` (`crate::given_up`'s
 /// COMDATs) adds.
-pub fn stand_ins(state: &mut State, objects: &[(usize, CoffObject<'_>)], given_up: &[Pinned]) -> Result<(), String> {
+/// With a `pdb`, a copy standing for another object's must have no debug
+/// records: the PDB keeps them in its owner's module.
+pub fn stand_ins(
+    state: &mut State,
+    objects: &[(usize, CoffObject<'_>)],
+    given_up: &[Pinned],
+    pdb: bool,
+) -> Result<(), String> {
     let defined: Vec<(usize, FxHashSet<u128>)> =
         objects.iter().map(|(index, object)| (*index, defined_keys(object))).collect();
     let owns = |index: usize, key: u128| {
@@ -55,6 +62,9 @@ pub fn stand_ins(state: &mut State, objects: &[(usize, CoffObject<'_>)], given_u
     kept.sort_unstable();
     kept.dedup_by_key(|entry| entry.0);
     state.stand_ins = kept;
+    if pdb && !state.stand_ins.is_empty() && !literals_only(state) {
+        return Err("a shared COMDAT changed debug ownership; rebuild its PDB in full".into());
+    }
     Ok(())
 }
 
