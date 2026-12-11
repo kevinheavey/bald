@@ -753,13 +753,41 @@ medians of 5 rounds, ms; "before" is `8b26d38f12`):
 
 Rust release edits change nearly every codegen unit of the crate (ThinLTO's
 `.llvm.<hash>` names move), so a Mach-O patch replaces most of the program
-and still loses to a full link; a share-of-placed-bytes decline measured as
-a wash, because an incremental full link also costs more (a third larger
-image to write and sign). Dev builds patch in ~22 ms. An edit that changes
-rustc's set of codegen units fails the positional rename proof
+and still loses to a full link. Dev builds patch in ~22 ms. An edit that
+changes rustc's set of codegen units fails the positional rename proof
 (`the cached input manifest is invalid or incompatible`) and links in
 full; MinGW patches with `--gc-sections` decline unless the narrow patch
-applies. Both are open, as is the incremental layout's full-link overhead.
+applies.
+
+Second pass (2026-12-11, same host and harness, medians of 3 rounds, ms;
+"before" is `c7d7ae860d`; `--no-incremental` is after, and gained too: its
+Mach-O dev full links took 58-61 ms before):
+
+| Workload, step | Bald default before | after | `--no-incremental` | LLD |
+|---|---:|---:|---:|---:|
+| Mach-O release, edits | 39.2-39.5 | 34.0-34.8 | 27 | 68-73 |
+| Mach-O release, added function, revert | 50-59 | 34.1-35.0 | 27 | 69-74 |
+| Mach-O dev, edits (patched) | 22.3-23.8 | 21.8-22.5 | 12-48 | 161-169 |
+| Mach-O dev, added function, revert | 86-93 | 58-61 | 47-48 | 167-169 |
+| MinGW release, default (full links) | 34.4-34.9 | 34.4-35.2 | 34-37 | 126-141 |
+| MinGW dev, edits | 67-76 | 65-71 | 57-60 | 184-214 |
+
+A full Mach-O link on Linux writes over the previous output's file; it
+used to empty it to zero bytes, which on ext4 (`auto_da_alloc`) flushes
+the file synchronously when it is closed (10-14 ms for ripgrep's 10.5 MB
+incremental image). It now truncates to one byte, which the header
+overwrites. A Mach-O patch whose changed objects held more than 15% of the
+image's placed code now declines before placement, so release edits link
+in full at once. The rest of the gap to `--no-incremental` is the
+incremental layout itself: a 70% larger image (code slots, reserves) to
+lay out, hash and write, ~7 ms on the release link. MinGW GC patches now
+check the image digest after their per-object proofs, and decline before
+reading anything when codegen units were added or removed; what is left is
+the fast-relink probe (~3.5 ms, which null relinks need), reading the
+changed inputs and the incremental full link's replanning records. Making
+Rust MinGW edits patchable needs a re-placing patch that proves the GNU GC
+live set; Mach-O codegen-unit churn needs the probe and the patch to accept
+added and removed loose objects, as the PE patch does (`churn_args_hash`).
 
 The relink fuzzers double as a latency screen:
 `BALD_RELINK_FUZZ_TIMING=FILE` records each step's cached and cache-disabled
