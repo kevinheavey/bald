@@ -31,8 +31,9 @@ pub struct Plan<'cmd> {
 pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Plan<'cmd> {
     let cache = context.cache_read();
     let mut retry = None;
+    let replaced = unmoved::Replaced::new(cache);
     let (mut verdict, lazy) = match bald_relink_lazy_patch::prepare(cache, args) {
-        None => (prove(cache, args, &mut retry), None),
+        None => (prove(cache, args, &mut retry, &replaced), None),
         Some(Ok(bald_relink_lazy_patch::Proved::Null(plan))) => (FastVerdict::Null(plan), None),
         Some(Ok(bald_relink_lazy_patch::Proved::Patch(patch))) => (FastVerdict::Null(Default::default()), Some(patch)),
         Some(Err(reason)) => (FastVerdict::Full(reason), None),
@@ -148,7 +149,7 @@ pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Pl
         || args.common.map_file.is_some();
     if let FastVerdict::Patch(plan) = &verdict
         && bald_elf_replace_relink::active(cache)
-        && (recorded || !unmoved::holds(cache, plan))
+        && (recorded || !unmoved::holds(&replaced, plan))
     {
         verdict = FastVerdict::Full(FastRelinkMiss::PatchProofFailed);
     }
@@ -195,6 +196,7 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
     cache: input_cache::CacheRead<'link>,
     args: &LinkArgs<'_, 'arg>,
     retry: &mut Option<bald_fast_relink_cache::retry::ReplaceRetry<'r>>,
+    replaced: &unmoved::Replaced<'_>,
 ) -> FastVerdict {
     let verdict = if args.elf.optimization.balanced_order.enabled() {
         cached_null_relink(cache, &args.common.inputs, FastRelinkMiss::OrderingInputsChanged)
@@ -209,7 +211,9 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
         // (`unmoved`): the proof of one is made only of the few bytes such
         // an edit changes, and of more only that nothing changed.
         let routes = args.elf.linking.z_flags.cet.rewrite_endbr && !args.elf.output_kind.is_relocatable();
-        match cached_fast_relink_within::<{ unmoved::MOST }>(cache, &args.common.inputs, routes, retry) {
+        let declined =
+            |check: &bald_fast_relink_plan::input::FileCheck<'_>, data: &[u8]| replaced.declines(check, data);
+        match cached_fast_relink_within::<{ unmoved::MOST }>(cache, &args.common.inputs, routes, retry, &declined) {
             FastVerdict::Full(
                 FastRelinkMiss::InspectionBytePolicy { .. } | FastRelinkMiss::InspectionFilePolicy { .. },
             ) => cached_null_relink(cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed),

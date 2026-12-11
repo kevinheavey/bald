@@ -48,6 +48,23 @@ pub fn fast_relink_within<'arg: 'r, 'link: 'r, 'r>(
     limit: u64,
     retry: Option<&mut Option<ReplaceRetry<'r>>>,
 ) -> FastVerdict {
+    fast_relink_declining(cache, current_direct_inputs, (allow_deferred_routes, limit), retry, &|_, _| false)
+}
+
+/// [`fast_relink_within`] (its `routes` are whether deferred routes are
+/// allowed, and the limit), where a changed input that `declined` (given
+/// its check and its bytes) is one no patch is built of: its proof fails
+/// as a failed patch's does, before its bytes are compared with the image.
+/// A caller that would refuse the patch of that input anyway (an object a
+/// re-placing patch laid out again) saves building it, and a lone such
+/// input leaves `retry` its read for the re-placing patch.
+pub fn fast_relink_declining<'arg: 'r, 'link: 'r, 'r>(
+    cache: CacheRead<'link>,
+    current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
+    (allow_deferred_routes, limit): (bool, u64),
+    retry: Option<&mut Option<ReplaceRetry<'r>>>,
+    declined: &(dyn Fn(&FileCheck<'_>, &[u8]) -> bool + Sync),
+) -> FastVerdict {
     // Sections placed verbatim are checked against the output itself rather
     // than a stored hash. An unreadable output only makes them all count
     // as changed. The view is only taken once some input changed.
@@ -73,6 +90,9 @@ pub fn fast_relink_within<'arg: 'r, 'link: 'r, 'r>(
         sizes_unchanged: false,
     };
     let proved = prove(cache, current_direct_inputs, reads, retry, &|check, data, hash, mtime| {
+        if declined(check, &data) {
+            return Err(FastRelinkMiss::PatchProofFailed);
+        }
         let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
         let output = map_output().as_deref().unwrap_or_default();
         let file = inspect::build_patch_file(loaded, output, check, data, hash, mtime)

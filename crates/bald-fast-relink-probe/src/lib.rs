@@ -1,6 +1,6 @@
 use bald_args_common::{Input, InputKind};
 use bald_fast_relink_cache::{
-    fast_relink, fast_relink_with_routes, fast_relink_within, foreign_relink, null_relink, replace_relink,
+    fast_relink, fast_relink_declining, fast_relink_with_routes, foreign_relink, null_relink, replace_relink,
 };
 use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict, ForeignVerdict};
 use bald_input_cache_state::{CacheRead, CacheRecorder};
@@ -30,14 +30,17 @@ pub fn cached_fast_relink_with_routes(
 }
 
 /// [`cached_fast_relink_with_routes`] for changed inputs of `limit` bytes
-/// at most.
+/// at most, building no patch of an input that `declined`
+/// (`bald_fast_relink_cache::fast_relink_declining`).
 pub fn cached_fast_relink_within<'arg: 'r, 'link: 'r, 'r, const LIMIT: u64>(
     cache: CacheRead<'link>,
     inputs: &[Input<'arg>],
     allow_deferred_routes: bool,
     retry: &mut Option<bald_fast_relink_cache::retry::ReplaceRetry<'r>>,
+    declined: &(dyn Fn(&bald_fast_relink_plan::input::FileCheck<'_>, &[u8]) -> bool + Sync),
 ) -> FastVerdict {
-    fast_relink_within(cache, &|| direct_input_paths(inputs).collect(), allow_deferred_routes, LIMIT, Some(retry))
+    let inputs = || direct_input_paths(inputs).collect();
+    fast_relink_declining(cache, &inputs, (allow_deferred_routes, LIMIT), Some(retry), declined)
 }
 
 /// Prove unchanged inputs without constructing a patch after content drift.
