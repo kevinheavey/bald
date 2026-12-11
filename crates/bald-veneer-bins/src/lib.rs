@@ -192,16 +192,17 @@ impl Bins {
         bases.push(total);
         let size = total.div_ceil(rayon::current_num_threads()).max(1 << 16);
         let chunks = call_chunks(&bases, size);
-        let histograms: Vec<Vec<usize>> = chunks
-            .par_iter()
-            .map(|files| {
-                let mut histogram = vec![0usize; bins];
-                for call in by_file[files.clone()].iter().flatten() {
-                    histogram[bin(call)] += 1;
-                }
-                histogram
-            })
-            .collect();
+        let histograms: Vec<Vec<usize>> = bald_par::temp_root(|par| {
+            par.iter(&chunks)
+                .map(|files| {
+                    let mut histogram = vec![0usize; bins];
+                    for call in by_file[files.clone()].iter().flatten() {
+                        histogram[bin(call)] += 1;
+                    }
+                    histogram
+                })
+                .collect()
+        });
         let mut bounds = Vec::with_capacity(bins + 1);
         let mut cursors = vec![vec![0usize; bins]; histograms.len()];
         let mut at = 0usize;
@@ -216,17 +217,19 @@ impl Bins {
         let kept = at;
         let mut order: Vec<Binned> = Vec::with_capacity(kept);
         let out = bald_parallel_write::SharedInit::new(&mut order.spare_capacity_mut()[..kept]);
-        chunks.par_iter().zip(cursors).for_each(|(files, mut cursor)| {
-            let calls = (by_file[files.clone()].iter().zip(&branch_bases[files.clone()]))
-                .flat_map(|(calls, &base)| calls.iter().map(move |call| (call, base as u32)));
-            for (call, base) in calls {
-                let slot = &mut cursor[bin(call)];
-                let binned = Binned { site: call.site, target: call.target, index: call.index + base };
-                // SAFETY: each chunk owns its cursor ranges, which
-                // partition `order`.
-                unsafe { out.write(*slot, binned) };
-                *slot += 1;
-            }
+        bald_par::temp_root(|par| {
+            par.iter(&chunks).zip(cursors).for_each(|(files, mut cursor)| {
+                let calls = (by_file[files.clone()].iter().zip(&branch_bases[files.clone()]))
+                    .flat_map(|(calls, &base)| calls.iter().map(move |call| (call, base as u32)));
+                for (call, base) in calls {
+                    let slot = &mut cursor[bin(call)];
+                    let binned = Binned { site: call.site, target: call.target, index: call.index + base };
+                    // SAFETY: each chunk owns its cursor ranges, which
+                    // partition `order`.
+                    unsafe { out.write(*slot, binned) };
+                    *slot += 1;
+                }
+            });
         });
         // SAFETY: the cursor ranges cover every slot, each written once.
         unsafe { order.set_len(kept) };

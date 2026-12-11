@@ -3,10 +3,7 @@ use bald_elf_types::Arch;
 
 /// Per-link settings used only when GNU searches a format-bearing input script.
 #[derive(Default)]
-pub struct InputFormatPolicy(
-    std::sync::OnceLock<(Option<String>, Option<bool>)>,
-    std::sync::OnceLock<Box<[(usize, bool)]>>,
-);
+pub struct InputFormatPolicy(bald_par::Once<(Option<String>, Option<bool>)>, bald_par::Once<Box<[(usize, bool)]>>);
 impl InputFormatPolicy {
     pub fn configure_modes(&self, modes: &[(usize, bool)]) {
         if !modes.is_empty() {

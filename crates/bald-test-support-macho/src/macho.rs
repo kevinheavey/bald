@@ -32,7 +32,7 @@ pub fn llvm_tool(name: &str) -> Command {
 }
 
 pub fn have_arm64_clang() -> bool {
-    static ARM64_CLANG: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    static ARM64_CLANG: bald_par::Lazy<bool> = bald_par::Lazy::new(|| {
         // The `-` is the input (empty stdin); it must appear exactly once, or
         // clang refuses `-o` with multiple inputs and every Mach-O test skips.
         let clang = Command::new("clang")
@@ -45,7 +45,7 @@ pub fn have_arm64_clang() -> bool {
 }
 
 pub fn have_tools() -> bool {
-    static MACHO_TOOLS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    static MACHO_TOOLS: bald_par::Lazy<bool> = bald_par::Lazy::new(|| {
         have_arm64_clang()
             && ["llvm-objdump", "llvm-nm", "llvm-dwarfdump"]
                 .iter()

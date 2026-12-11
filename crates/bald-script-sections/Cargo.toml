@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-layout-script-loadaddr.workspace = true
 bald-gnu-default-order.workspace = true
 bald-layout-default-names.workspace = true

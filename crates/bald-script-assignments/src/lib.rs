@@ -1,7 +1,8 @@
 pub mod cli;
+use bald_par::Once;
 use bald_script_expr::{Assign, AssignId};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 pub mod commands;
 pub mod parsed;
@@ -18,7 +19,7 @@ where
 
 fn effective_cached<'a, I>(
     assignments: I,
-    cache: Option<&'a OnceLock<Arc<FxHashSet<AssignId>>>>,
+    cache: Option<&'a Once<Arc<FxHashSet<AssignId>>>>,
 ) -> impl Iterator<Item = &'a Assign>
 where
     I: Iterator<Item = &'a Assign> + Clone,
@@ -39,7 +40,7 @@ struct Effective<'a, I> {
     all: I,
     seen: FxHashSet<&'a [u8]>,
     overlays: Option<Arc<FxHashSet<AssignId>>>,
-    cache: Option<&'a OnceLock<Arc<FxHashSet<AssignId>>>>,
+    cache: Option<&'a Once<Arc<FxHashSet<AssignId>>>>,
 }
 
 impl<'a, I: Iterator<Item = &'a Assign> + Clone> Iterator for Effective<'a, I> {
@@ -63,7 +64,14 @@ impl<'a, I: Iterator<Item = &'a Assign> + Clone> Effective<'a, I> {
             let selected = self.overlays.get_or_insert_with(|| {
                 self.cache.map_or_else(
                     || Arc::new(selection(self.all.clone())),
-                    |cache| Arc::clone(cache.get_or_init(|| Arc::new(selection(self.all.clone())))),
+                    |cache| {
+                        // Built outside the cell: the walk's iterator need not be
+                        // `Send`. Racing callers build the same set; the first wins.
+                        if cache.get().is_none() {
+                            let _ = cache.set(Arc::new(selection(self.all.clone())));
+                        }
+                        Arc::clone(cache.wait())
+                    },
                 )
             });
             return selected.contains(&assignment.id);

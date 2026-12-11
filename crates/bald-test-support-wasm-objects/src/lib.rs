@@ -216,7 +216,7 @@ fn run(command: &mut Command) -> Output {
 
 /// Whether Node runs memory64 and table64 modules (Node 24 or later).
 pub fn node_runs_wasm64() -> bool {
-    static RUNS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    static RUNS: bald_par::Lazy<bool> = bald_par::Lazy::new(|| {
         let version =
             Command::new("node").arg("--version").output().map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
         let major = version.ok().and_then(|v| v.trim().trim_start_matches('v').split('.').next()?.parse::<u32>().ok());

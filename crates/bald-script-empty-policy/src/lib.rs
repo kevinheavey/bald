@@ -4,7 +4,7 @@ use bald_script_sections::{Command, Sections};
 use rustc_hash::FxHashSet;
 
 #[derive(Default)]
-pub struct Retention(std::sync::Arc<std::sync::OnceLock<Vec<bool>>>, std::cell::OnceCell<Vec<bool>>);
+pub struct Retention(std::sync::Arc<bald_par::Once<Vec<bool>>>, std::cell::OnceCell<Vec<bool>>);
 impl Retention {
     /// An activated PROVIDE keeps its otherwise empty LLD output description.
     pub fn with_provided(script: &Sections, provided: &FxHashSet<bald_script_expr::AssignId>) -> Self {

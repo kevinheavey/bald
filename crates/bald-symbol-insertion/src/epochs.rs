@@ -46,6 +46,7 @@ struct Replay<'r, 'a> {
 /// Rank the replay with parallel passes, or `false` (leaving `table`
 /// untouched) when the inputs are outside what it handles.
 pub(super) fn replay<'a>(
+    par: &bald_par::Par,
     table: &mut Table,
     keys: &[u32],
     names: &[Entry],
@@ -55,11 +56,11 @@ pub(super) fn replay<'a>(
     let total = names.len() + member_keys.iter().map(Vec::len).sum::<usize>();
     if total >= (u32::MAX - 1) as usize
         || members.len() >= NONE as usize
-        || !members.par_windows(2).all(|pair| pair[0].0 <= pair[1].0)
+        || !par.windows(members, 2).all(|pair| pair[0].0 <= pair[1].0)
     {
         return false;
     }
-    let Some(epochs) = epochs(names, members) else {
+    let Some(epochs) = epochs(par, names, members) else {
         return false;
     };
     let mut member_epoch = vec![0u32; members.len()];
@@ -67,7 +68,7 @@ pub(super) fn replay<'a>(
         member_epoch[epoch.members.clone()].fill(index as u32);
     }
     let slots = &table.slots;
-    let flags: Vec<AtomicU8> = slots.par_iter().map(|slot| AtomicU8::new(slot.steering & DEMANDED)).collect();
+    let flags: Vec<AtomicU8> = par.iter(slots).map(|slot| AtomicU8::new(slot.steering & DEMANDED)).collect();
     // `Some(true)`: replay it; `Some(false)`: it precedes the definition's epoch.
     let classify = |key: u32, kind: Insertion, epoch: u32, member: bool| -> bool {
         let bit = kind.steering();
@@ -92,7 +93,7 @@ pub(super) fn replay<'a>(
             earliest <= home + 1
         }
     };
-    let name_events: Vec<Vec<u32>> = (epochs.par_iter().enumerate())
+    let name_events: Vec<Vec<u32>> = (par.iter(&epochs).enumerate())
         .map(|(index, epoch)| {
             (epoch.names.clone())
                 .filter(|&at| classify(keys[at], names[at].1, index as u32, false))
@@ -100,7 +101,7 @@ pub(super) fn replay<'a>(
                 .collect()
         })
         .collect();
-    let member_events: Vec<Vec<u32>> = (members.par_iter().zip(member_keys).zip(&member_epoch))
+    let member_events: Vec<Vec<u32>> = (par.iter(members).zip(member_keys).zip(&member_epoch))
         .map(|(((_, file), keys), &epoch)| {
             (file.symbols[file.first_global..].iter().zip(keys).enumerate())
                 .filter(|&(_, (symbol, &key))| {
@@ -162,17 +163,17 @@ pub(super) fn replay<'a>(
             &keys[run.from as usize..run.to as usize]
         })
         .collect();
-    rank(table, &runs, |&key| key);
+    rank(par, table, &runs, |&key| key);
     true
 }
 
 /// The epochs, or `None` when the names' positions are not in order.
-fn epochs(names: &[Entry], members: &[(usize, FileRef<'_>)]) -> Option<Vec<Epoch>> {
+fn epochs(par: &bald_par::Par, names: &[Entry], members: &[(usize, FileRef<'_>)]) -> Option<Vec<Epoch>> {
     // Name groups: one sequential parallel scan, not a search per group,
     // which also proves the positions never decrease.
     let backwards = AtomicBool::new(false);
-    let starts: Vec<usize> = (0..names.len())
-        .into_par_iter()
+    let starts: Vec<usize> = par
+        .into_iter(0..names.len())
         .filter(|&at| {
             if at == 0 {
                 return true;
@@ -251,7 +252,7 @@ impl Replay<'_, '_> {
 
 /// Rank, after any already ranked, each global by its first occurrence in
 /// the runs' concatenation.
-pub(super) fn rank<T: Sync>(table: &mut Table, runs: &[&[T]], key: impl Fn(&T) -> u32 + Sync) {
+pub(super) fn rank<T: Sync>(par: &bald_par::Par, table: &mut Table, runs: &[&[T]], key: impl Fn(&T) -> u32 + Sync) {
     const PIECE: usize = 1 << 14;
     let globals = table.globals;
     // Pieces of at most PIECE keys: (run, range within it, first index).
@@ -267,10 +268,10 @@ pub(super) fn rank<T: Sync>(table: &mut Table, runs: &[&[T]], key: impl Fn(&T) -
     }
     let piece_keys = |(run, range, _): &(usize, Range<usize>, u32)| &runs[*run][range.clone()];
     // 0 marks a global ranked already; occurrences count from 1.
-    let first: Vec<AtomicU32> = (table.slots[..globals].par_iter())
+    let first: Vec<AtomicU32> = (par.iter(&table.slots[..globals]))
         .map(|slot| AtomicU32::new(if slot.rank == NONE { NONE } else { 0 }))
         .collect();
-    pieces.par_iter().for_each(|piece| {
+    par.iter(&pieces).for_each(|piece| {
         for (index, item) in (piece.2..).zip(piece_keys(piece)) {
             let key = key(item);
             // Hot keys recur everywhere: write only an earlier index.
@@ -284,9 +285,8 @@ pub(super) fn rank<T: Sync>(table: &mut Table, runs: &[&[T]], key: impl Fn(&T) -
     // Ranks follow first occurrences in index order: mark each global's
     // first index in a bitmap, then a global's rank counts the marks before
     // its own, read from per-word prefix counts.
-    let words: Vec<AtomicU64> =
-        (0..(offset as usize).div_ceil(64)).into_par_iter().map(|_| AtomicU64::new(0)).collect();
-    first.par_iter().for_each(|first| {
+    let words: Vec<AtomicU64> = par.into_iter(0..(offset as usize).div_ceil(64)).map(|_| AtomicU64::new(0)).collect();
+    par.iter(&first).for_each(|first| {
         let index = first.load(Relaxed);
         if index != NONE && index != 0 {
             words[index as usize / 64].fetch_or(1 << (index % 64), Relaxed);
@@ -299,7 +299,7 @@ pub(super) fn rank<T: Sync>(table: &mut Table, runs: &[&[T]], key: impl Fn(&T) -
         before.push(next);
         next += word.count_ones();
     }
-    (table.slots[..globals].par_iter_mut().zip(first)).for_each(|(slot, first)| {
+    (par.iter_mut(&mut table.slots[..globals]).zip(first)).for_each(|(slot, first)| {
         let index = first.into_inner();
         if index != NONE && index != 0 {
             let (word, bit) = (index as usize / 64, index % 64);

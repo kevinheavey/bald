@@ -6,8 +6,8 @@ use bald_script_sections::{Command, InputSpec, InputSpecId, SecCommand, Sections
 use bald_script_sort_kind::{FileSort, SortKind};
 use bald_script_types::{IncludeLoader, NoCrossRefs, Script};
 
-static COMMENT_END: std::sync::LazyLock<memchr::memmem::Finder<'static>> =
-    std::sync::LazyLock::new(|| memchr::memmem::Finder::new(b"*/"));
+static COMMENT_END: bald_par::Lazy<memchr::memmem::Finder<'static>> =
+    bald_par::Lazy::new(|| memchr::memmem::Finder::new(b"*/"));
 
 // Short comments keep the scalar search and never initialize the SIMD finder.
 #[inline]

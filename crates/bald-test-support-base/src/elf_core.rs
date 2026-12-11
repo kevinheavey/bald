@@ -29,7 +29,7 @@ pub fn elf_x86_64_host() -> bool {
     if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         return false;
     }
-    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static OK: bald_par::Once<bool> = bald_par::Once::new();
     *OK.get_or_init(|| {
         let Ok(d) = tempfile::tempdir() else {
             return false;
