@@ -21372,6 +21372,7 @@ name = "bald-wasm-object"
 version = "5.0.0"
 dependencies = [
  "anyhow",
+ "bald-par",
  "bald-wasm-binary",
  "bald-wasm-const-expr",
  "bald-wasm-types",
@@ -21679,6 +21680,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-load",
  "bald-output-io",
+ "bald-par",
  "bald-reproduce",
  "bald-timing",
  "bald-wasm-archive",

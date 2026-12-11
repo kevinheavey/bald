@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-wasm-const-expr.workspace = true
 bald-wasm-types.workspace = true
 bald-wasm-binary.workspace = true

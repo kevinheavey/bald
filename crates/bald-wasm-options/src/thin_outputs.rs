@@ -6,15 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The public fields name the std lock; `bald-wasm-frontend` and
-/// `bald-wasm-reports` lock them, never across parallel work.
-#[expect(clippy::disallowed_types, reason = "Phase A: unconverted: public fields of ThinOutputs")]
-type StdMutex<T> = std::sync::Mutex<T>;
-
 #[derive(Debug, Default)]
 pub struct ThinOutputs {
-    pub inputs: StdMutex<Vec<PathBuf>>,
-    pub destinations: StdMutex<Vec<PathBuf>>,
+    pub inputs: bald_par::Mutex<Vec<PathBuf>>,
+    pub destinations: bald_par::Mutex<Vec<PathBuf>>,
     pub cache: Option<PathBuf>,
     originals: bald_par::Mutex<Vec<Original>>,
     committed: AtomicBool,
@@ -191,7 +186,7 @@ pub fn check_thin_outputs(opts: &Options, modules: &[Cow<'_, str>], skipped: &[S
         }
         claimed.push(key);
     }
-    let inputs = state.inputs.lock().unwrap();
+    let inputs = state.inputs.with(|inputs| inputs.clone());
     let inputs = inputs.iter().chain(&opts.aux_files).chain(opts.lto_library.iter()).chain(opts.lto_backend.iter());
     check_inputs(&claimed[first_thin..], inputs.clone())?;
     let thin_identities: Vec<_> =
@@ -203,14 +198,17 @@ pub fn check_thin_outputs(opts: &Options, modules: &[Cow<'_, str>], skipped: &[S
             ensure!(!thin_identities.contains(&identity), "output artifact would replace input {}", input.display());
         }
     }
-    let mut destinations = state.destinations.lock().unwrap();
-    let mut new_paths = Vec::new();
-    for (key, path) in claimed.drain(first_thin..).zip(paths) {
-        if !contains_destination(&destinations, &key) {
-            destinations.push(key);
-            new_paths.push(path);
+    let claimed: Vec<_> = claimed.drain(first_thin..).collect();
+    let new_paths = state.destinations.with(|destinations| {
+        let mut new_paths = Vec::new();
+        for (key, path) in claimed.into_iter().zip(paths) {
+            if !contains_destination(destinations, &key) {
+                destinations.push(key);
+                new_paths.push(path);
+            }
         }
-    }
+        new_paths
+    });
     state.protect(new_paths)
 }
 
