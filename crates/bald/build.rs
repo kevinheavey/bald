@@ -39,8 +39,36 @@ fn main() {
     if !static_runtime && probe(&source, &output, &driver, &["-no-pie"]) {
         println!("cargo:rustc-link-arg-bin=bald=-no-pie");
     }
+    // Rust's std asks for -lgcc_s, the shared unwinder, whose load and
+    // symbol binding cost every start ~60 us of CPU before `main` (about 1%
+    // of a short link). GCC's own -static-libgcc links the same unwinder
+    // from libgcc_eh.a instead; rustc offers no switch for it, so a search
+    // directory ahead of the compiler's answers -lgcc_s with that archive.
+    // Panics then unwind through the executable's own copy; plugins that
+    // use libgcc_s still load theirs.
+    if !static_runtime && let Some(directory) = static_unwinder(&driver, &output) {
+        let search = format!("-L{}", directory.display());
+        if probe(&source, &output, &driver, &[&search]) {
+            println!("cargo:rustc-link-arg-bin=bald={search}");
+        }
+    }
     // scripts/link-ordered.sh reads this list when it links the binary.
     println!("cargo:rerun-if-changed=symbol-order/{target}.txt");
+}
+
+/// A directory whose libgcc_s.a is a linker script naming the C compiler's
+/// libgcc_eh.a, or None when the compiler has no such archive.
+fn static_unwinder(driver: &str, output: &Path) -> Option<PathBuf> {
+    let printed = Command::new(driver).arg("-print-file-name=libgcc_eh.a").output().ok()?;
+    let archive = PathBuf::from(String::from_utf8(printed.stdout).ok()?.trim());
+    // The driver echoes the bare name when it has no such file.
+    if !printed.status.success() || !archive.is_absolute() || !archive.is_file() {
+        return None;
+    }
+    let directory = output.join("static-unwinder");
+    fs::create_dir_all(&directory).ok()?;
+    fs::write(directory.join("libgcc_s.a"), format!("INPUT(\"{}\")\n", archive.display())).ok()?;
+    Some(directory)
 }
 
 fn probe(source: &Path, directory: &Path, driver: &str, flags: &[&str]) -> bool {
