@@ -171,7 +171,7 @@ pub fn append(
         bald_par::temp_root(|par| symbols(par, inputs, &mut table));
     }
     if inputs.tail_merge_strings {
-        let (strings, offsets) = bald_coff_tail_merge::merge_strings(&table.strings);
+        let (strings, offsets) = bald_par::temp_root(|par| bald_coff_tail_merge::merge_strings(par, &table.strings));
         let mut symbol = long_names.len();
         for record in table.records.as_chunks_mut::<18>().0 {
             if record[..4] == [0; 4] {
@@ -724,7 +724,7 @@ mod tests {
     #[test]
     fn suffix_strings_keep_each_original_offset() {
         let bytes = b"\0\0\0\0abc_longname1\0c_longname1\0zzzzzzzzzzz\0aaaaaaaaaaaaa\0mainCRTStartup\0";
-        let (strings, offsets) = bald_coff_tail_merge::merge_strings(bytes);
+        let (strings, offsets) = bald_test_support_par::par(|par| bald_coff_tail_merge::merge_strings(par, bytes));
         assert_eq!(strings.len(), 59);
         assert_eq!(&strings[4..16], b"zzzzzzzzzzz\0");
         assert_eq!(offsets[1], offsets[0] + 2);

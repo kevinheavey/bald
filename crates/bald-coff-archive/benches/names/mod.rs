@@ -59,7 +59,7 @@ pub fn run() {
     drop(counts);
     drop(names);
     drop(table);
-    let parsed = Archive::parse(&bytes).unwrap();
+    let parsed = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
     assert_eq!(parsed.names.len(), count + 1);
     for (name, expected) in parsed.names[1..].iter().zip(&expected) {
         assert_eq!(name.as_ref(), expected);
@@ -73,11 +73,11 @@ pub fn run() {
     drop(parsed);
     drop(expected);
     for _ in 0..3 {
-        black_box(Archive::parse(&bytes).unwrap());
+        black_box(bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap());
     }
     let start = Instant::now();
     for _ in 0..iterations {
-        black_box(Archive::parse(black_box(&bytes)).unwrap());
+        black_box(bald_test_support_par::par(|par| Archive::parse(par, black_box(&bytes))).unwrap());
     }
     println!(
         "{{\"case\":\"{case}\",\"iterations\":{iterations},\"ns\":{},\"bytes\":{},\"members\":{count},\"owned\":{owned},\"fingerprint\":{fingerprint}}}",

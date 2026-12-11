@@ -15,10 +15,12 @@ fn definitions_use_short_imports_and_the_last_binding_of_each_symbol() {
         let imports: Vec<_> = archives
             .iter()
             .flat_map(|(_, bytes)| {
-                Archive::parse(bytes).unwrap().members.into_iter().filter_map(|(_, member)| match member {
-                    Member::Import(bytes) => Some(parse_short_import(bytes).unwrap()),
-                    Member::Coff(_) | Member::Thin(_) | Member::Meta => None,
-                })
+                bald_test_support_par::par(|par| Archive::parse(par, bytes)).unwrap().members.into_iter().filter_map(
+                    |(_, member)| match member {
+                        Member::Import(bytes) => Some(parse_short_import(bytes).unwrap()),
+                        Member::Coff(_) | Member::Thin(_) | Member::Meta => None,
+                    },
+                )
             })
             .collect();
         assert_eq!(imports.len(), 2);
@@ -59,10 +61,12 @@ fn identical_bindings_do_not_move_after_a_later_distinct_provider() {
     let imports = providers
         .iter()
         .flat_map(|(_, _, bytes)| {
-            Archive::parse(bytes).unwrap().members.into_iter().filter_map(|(_, member)| match member {
-                Member::Import(bytes) => Some(parse_short_import(bytes).unwrap()),
-                Member::Coff(_) | Member::Thin(_) | Member::Meta => None,
-            })
+            bald_test_support_par::par(|par| Archive::parse(par, bytes)).unwrap().members.into_iter().filter_map(
+                |(_, member)| match member {
+                    Member::Import(bytes) => Some(parse_short_import(bytes).unwrap()),
+                    Member::Coff(_) | Member::Thin(_) | Member::Meta => None,
+                },
+            )
         })
         .collect::<Vec<_>>();
     assert_eq!(imports.len(), 1);
@@ -81,7 +85,7 @@ fn a_name_keeps_its_first_target_within_each_dll() {
     let mut second = first.clone();
     second.ordinal = Some(2);
     let generated = definition_imports(0x8664, &[first, second]).unwrap();
-    let archive = Archive::parse(&generated[0].1).unwrap();
+    let archive = bald_test_support_par::par(|par| Archive::parse(par, &generated[0].1)).unwrap();
     let imports = archive
         .members
         .into_iter()

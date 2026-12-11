@@ -709,9 +709,9 @@ fn prepare_checked(
                 Some(old) => old,
                 None => stream(usize::from(hash))?,
             };
-            types::stream_after(records, hash, before[space], &old)?
+            types::stream_after(par, records, hash, before[space], &old)?
         } else {
-            types::stream(records, hash)?
+            types::stream(par, records, hash)?
         };
         streams.insert(index, data);
         streams.insert(usize::from(hash), hashes);

@@ -148,7 +148,9 @@ mod tests {
         let replacement = String::from("selected");
         for threads in [1, 2, 8] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-            let (names, _) = Names::parallel_inputs(["unselected", provider.as_str(), "referenced"], 3, &pool);
+            let (names, _) = bald_test_support_par::par(|par| {
+                Names::parallel_inputs(par, ["unselected", provider.as_str(), "referenced"], 3, &pool)
+            });
             let mut defs = Definitions::Interned { names, slots: vec![] };
             assert!(!defs.contains_key("unselected"));
             assert!(!defs.contains_key("referenced"));

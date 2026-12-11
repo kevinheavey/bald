@@ -20,6 +20,7 @@ rustc-hash.workspace = true
 bald-par.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

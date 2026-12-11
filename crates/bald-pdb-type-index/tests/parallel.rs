@@ -13,7 +13,7 @@ fn fixture(count: u32) -> (Vec<u8>, Vec<u8>) {
         Le::put_at::<u32>(&mut record, 4, 0x74 + i % 7);
         built.push(&record).unwrap();
     }
-    stream(built, 9).unwrap()
+    bald_test_support_par::par(|par| stream(par, built, 9)).unwrap()
 }
 
 /// Block offsets only speed the walk up: the result is the serial walk's.

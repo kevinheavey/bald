@@ -74,7 +74,7 @@ pub fn expand_whole_archives<'a>(
     let mut whole_imports = Vec::new();
     for ((path, data), mode) in paths.drain(..).zip(datas.drain(..)).zip(modes) {
         if mode.whole && coff_archive::is_archive(data) {
-            let archive = coff_archive::Archive::parse(data)
+            let archive = bald_par::temp_root(|par| coff_archive::Archive::parse(par, data))
                 .with_context(|| format!("cannot read archive {}", path.display()))?;
             let imports = archive.members.iter().any(|(_, member)| matches!(member, coff_archive::Member::Import(_)));
             for ((offset, member), name) in archive.members.iter().zip(&archive.names) {
@@ -203,7 +203,7 @@ pub fn optional_includes(optional: &[&[u8]], globs: &[String], datas: &[&[u8]]) 
     };
     for data in datas {
         if coff_archive::is_archive(data) {
-            for (name, _) in coff_archive::Archive::parse(data)?.index {
+            for (name, _) in bald_par::temp_root(|par| coff_archive::Archive::parse(par, data))?.index {
                 library.insert(name.to_vec());
                 consider(name, &mut matched);
             }

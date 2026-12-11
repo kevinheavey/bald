@@ -105,12 +105,12 @@ mod tests {
     #[test]
     fn parallel_offsets_match_a_serial_walk() {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-        bald_test_support_par::install(&pool, |_| {
+        bald_test_support_par::install(&pool, |par| {
             let mut built = Records::default();
             for i in 0..20_000 {
                 built.push(&record(i)).unwrap();
             }
-            let (stream, hashes) = bald_codeview_types::stream(built, 9).unwrap();
+            let (stream, hashes) = bald_codeview_types::stream(par, built, 9).unwrap();
             let serial = Records::from_stream(stream.clone()).unwrap();
             let parallel = records(stream.clone(), &hashes).unwrap();
             assert_eq!(parallel.offsets, serial.offsets);

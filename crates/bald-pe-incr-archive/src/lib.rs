@@ -157,12 +157,13 @@ fn record_in(
     auto_import: bool,
     linear: bool,
 ) -> bald_pe_write_plan::ArchiveRecord {
+    use bald_par::ParIteratorExt as _;
     use rayon::prelude::*;
     let parsed: Vec<(String, Option<bald_coff_archive::Archive<'_>>)> = par
         .iter(paths)
         .zip(datas)
         .filter(|(_, data)| bald_coff_archive::is_archive(data))
-        .map(|(path, data)| (path.display().to_string(), bald_coff_archive::Archive::parse(data).ok()))
+        .map_par(|par, (path, data)| (path.display().to_string(), bald_coff_archive::Archive::parse(par, data).ok()))
         .collect();
     let (digests, indexes): (Vec<_>, Vec<_>) = par
         .iter(&parsed)
@@ -424,7 +425,7 @@ mod tests {
             }
             at += 60 + size + (size & 1);
         }
-        let archive = bald_coff_archive::Archive::parse(&data).unwrap();
+        let archive = bald_test_support_par::par(|par| bald_coff_archive::Archive::parse(par, &data)).unwrap();
         assert!(!archive.index.is_empty());
         let (digest, selection) = digest_and_selection(&archive);
         assert_eq!(super::digest(&archive), digest);
@@ -500,7 +501,7 @@ mod tests {
             false,
         )
         .unwrap();
-        let parsed = Archive::parse(&data).unwrap();
+        let parsed = bald_test_support_par::par(|par| Archive::parse(par, &data)).unwrap();
         let body = parsed
             .members
             .iter()

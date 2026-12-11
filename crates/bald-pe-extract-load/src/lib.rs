@@ -3,6 +3,7 @@ use anyhow::{Context, Result};
 use bald_coff as coff;
 use bald_coff_archive as coff_archive;
 use bald_input_storage::par_collect_ok;
+use bald_par::ParIteratorExt as _;
 use rayon::prelude::*;
 use std::sync::Arc;
 
@@ -59,7 +60,7 @@ pub fn prepare<'a>(
     let (indexed, repeats): (Vec<_>, Vec<_>) = bald_par::temp_root(|par| {
         par.iter(&datas[*indexed_inputs..])
             .zip(&candidates)
-            .map(|(&data, &candidate)| {
+            .map_par(|par, (&data, &candidate)| {
                 if !coff_archive::is_archive(data) {
                     return (None, None);
                 }
@@ -67,7 +68,7 @@ pub fn prepare<'a>(
                 // comparing megabytes of them.
                 match candidate.filter(|&first| std::ptr::eq(datas[first], data) || datas[first] == data) {
                     Some(first) => (None, Some(first)),
-                    None => (Some(index_archive(data, *rewrite_member)), None),
+                    None => (Some(index_archive(par, data, *rewrite_member)), None),
                 }
             })
             .unzip()
@@ -260,11 +261,11 @@ type Shared<'a> = (Arc<coff_archive::SymbolIndex<'a>>, bool, coff_archive::Membe
 /// `data`'s symbol index, with members read as extraction pulls them in, as
 /// lld reads an archive. Rewritten members (`MemberRewrite`) are walked and
 /// rewritten here, once each.
-fn index_archive<'a>(data: &'a [u8], rewrite: Option<&MemberRewrite<'a>>) -> Result<Indexed<'a>> {
+fn index_archive<'a>(par: &bald_par::Par, data: &'a [u8], rewrite: Option<&MemberRewrite<'a>>) -> Result<Indexed<'a>> {
     let Some(rewrite) = rewrite else {
-        return coff_archive::Archive::parse_index(data);
+        return coff_archive::Archive::parse_index(par, data);
     };
-    let mut archive = coff_archive::Archive::parse(data)?;
+    let mut archive = coff_archive::Archive::parse(par, data)?;
     for (_, member) in &mut archive.members {
         if let coff_archive::Member::Coff(bytes) = member
             && let Some(renamed) = rewrite(bytes)
