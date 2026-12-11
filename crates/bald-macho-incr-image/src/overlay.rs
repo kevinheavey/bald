@@ -26,15 +26,18 @@ pub struct Overlay<'f, 'i> {
 }
 
 impl<'f, 'i> Overlay<'f, 'i> {
-    /// The incremental patch's overlay: mapped on Darwin for large outputs,
-    /// where whole pages are also compared before a fresh inode copies them.
+    /// The incremental patch's overlay: mapped for large outputs, and on
+    /// Darwin whole unmapped pages are also compared before a fresh inode
+    /// copies them. A map serves the many small reads of a patch (names,
+    /// debug-map paths, the symbol and string tables) without a read and a
+    /// buffer each, and lets writes of unchanged bytes load no page: on
+    /// Linux a dev-build patch of ripgrep spent ~3 ms less on one thread.
     pub fn new(file: &'f File, limit: u64) -> Self {
         let file_len = file.metadata().map_or(0, |metadata| metadata.len());
-        // SAFETY: a read-only view of the validated predecessor inode,
-        // retained until this transaction publishes a different inode.
-        let mapped = (cfg!(target_os = "macos") && file_len >= 1 << 20)
-            .then(|| unsafe { memmap2::Mmap::map(file) }.ok())
-            .flatten();
+        // SAFETY: a read-only view of the validated predecessor inode, read
+        // until the patch is written: on Darwin into a clone, a different
+        // inode; elsewhere into this inode in place, after the last read.
+        let mapped = (file_len >= 1 << 20).then(|| unsafe { memmap2::Mmap::map(file) }.ok()).flatten();
         Self::with_map::<{ cfg!(target_os = "macos") }>(file, limit, mapped)
     }
 
