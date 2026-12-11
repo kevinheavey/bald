@@ -10,5 +10,9 @@ fuzz_target!(|data: &[u8]| {
     let data = common::AlignedBytes::new(&data[1..]);
     let storage = bald_input_storage::LinkStorage::new();
     let context = bald_input_load::InputContext::new(&storage, Default::default(), false, false, None);
-    let _ = bald_input_archive::parse_archive(&context, "fuzz.a", data.as_slice(), thin);
+    let _ = if thin {
+        bald_input_archive::parse_archive::<true>(&context, "fuzz.a", data.as_slice())
+    } else {
+        bald_input_archive::parse_archive::<false>(&context, "fuzz.a", data.as_slice())
+    };
 });

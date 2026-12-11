@@ -25,14 +25,14 @@ fn check_round_trip(definition: &bald_pe_definition_types::ModuleDefinition) {
         }
         canonical.push(b'\n');
     }
-    if let Some((reserve, commit)) = definition.stack {
+    if let Some((reserve, commit)) = definition.stack.declared() {
         write!(canonical, "STACKSIZE {reserve}").unwrap();
         if let Some(commit) = commit {
             write!(canonical, ",{commit}").unwrap();
         }
         canonical.push(b'\n');
     }
-    if let Some((reserve, commit)) = definition.heap {
+    if let Some((reserve, commit)) = definition.heap.declared() {
         write!(canonical, "HEAPSIZE {reserve}").unwrap();
         if let Some(commit) = commit {
             write!(canonical, ",{commit}").unwrap();
