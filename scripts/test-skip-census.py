@@ -15,6 +15,7 @@ steps that exist to run tests with their tools installed use it.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -27,7 +28,7 @@ def default_report(profile: str) -> Path:
     return Path(json.loads(metadata)["target_directory"]) / "nextest" / profile / "junit.xml"
 
 
-def skips(report: Path) -> tuple[Counter[str], list[str]]:
+def skips(report: Path, match: re.Pattern[str], allow: re.Pattern[str] | None) -> tuple[Counter[str], list[str]]:
     messages: Counter[str] = Counter()
     tests = []
     for case in ET.parse(report).iter("testcase"):
@@ -37,8 +38,9 @@ def skips(report: Path) -> tuple[Counter[str], list[str]]:
         for stream in ("system-out", "system-err"):
             for element in case.findall(stream):
                 for line in (element.text or "").splitlines():
-                    if "skipping:" in line:
-                        messages["skipping" + line.split("skipping", 1)[1]] += 1
+                    found_at = match.search(line)
+                    if found_at and not (allow and allow.search(line)):
+                        messages[line[found_at.start():]] += 1
                         found = True
         if found:
             tests.append(f"{case.get('classname')} {case.get('name')}")
@@ -51,13 +53,16 @@ def main() -> int:
                         help="JUnit report (default: the NEXTEST_PROFILE profile's in the target directory)")
     parser.add_argument("--not-before", type=float, metavar="EPOCH",
                         help="ignore a report written before this time: an earlier run's")
+    parser.add_argument("--match", type=re.compile, default=re.compile("skipping:"),
+                        help="regular expression for a skip message (default: skipping:)")
+    parser.add_argument("--allow", type=re.compile, help="regular expression for skips that are expected here")
     parser.add_argument("--fail-on-skip", action="store_true", help="fail if any test skip-passed")
     args = parser.parse_args()
     report = args.report or default_report(os.environ.get("NEXTEST_PROFILE") or "default")
     if not report.is_file() or (args.not_before and report.stat().st_mtime < args.not_before):
         print(f"no JUnit report at {report}: the tests did not run", file=sys.stderr)
         return 1
-    messages, tests = skips(report)
+    messages, tests = skips(report, args.match, args.allow)
     print(f"test bodies that skip-passed: {len(tests)}")
     for message, count in messages.most_common():
         print(f"  {count:6} {message}")
