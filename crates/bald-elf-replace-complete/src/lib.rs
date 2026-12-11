@@ -155,7 +155,7 @@ impl<'a> Reach<'a> {
                     let object = &c.object;
                     let mut sorted = roots[at].clone();
                     sorted.sort_unstable();
-                    let live = object.live(sorted, &|i| present(c, i));
+                    let live = bald_elf_replace_live::live(object, sorted, &|i| present(c, i), &|_| true);
                     let mut found = Vec::new();
                     for section in (0..live.len()).filter(|&i| live[i] && self.live[at].get(i) != Some(&true)) {
                         for rela in object.applied_relocations_of(section) {

@@ -418,7 +418,7 @@ fn pr_34362_mingw_default_manifest_yields_to_the_programs() {
                  manifestVersion=\"\"1.0\"\"><!--{marker}--></assembly>\"\nEND\n"
             ),
         );
-        checked(Command::new("x86_64-w64-mingw32-windres").current_dir(t.dir.path()).args([
+        checked(bald_test_support_base::cross::mingw_windres().current_dir(t.dir.path()).args([
             format!("{name}.rc"),
             "-o".into(),
             format!("{name}.o"),

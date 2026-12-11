@@ -220,23 +220,15 @@ pub struct SectionHeader {
 }
 
 impl SectionHeader {
-    pub fn empty_declaration(symbol: &Symbol) -> Self {
-        let name = if let Some(mut offset) = symbol.long_name_offset() {
-            let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-            let mut raw = *b"//AAAAAA";
-            for byte in raw[2..].iter_mut().rev() {
-                *byte = alphabet[offset & 63];
-                offset >>= 6;
-            }
-            raw
-        } else {
-            symbol.name_raw
-        };
-        let characteristics = if symbol.value == 0 {
-            IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE
-        } else {
-            symbol.value
-        };
+    /// The empty section an undefined section symbol declares, as lld-link
+    /// makes it: `name` is the symbol's name cut to the header's eight bytes
+    /// (lld copies it with `strncpy`, so `.mysect$2222` sorts as `.mysect$`),
+    /// `value` its characteristics (none: initialized read-write data).
+    pub fn empty_declaration(full: &[u8], value: u32) -> Self {
+        let mut name = [0; 8];
+        name[..full.len().min(8)].copy_from_slice(&full[..full.len().min(8)]);
+        let characteristics =
+            if value == 0 { IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE } else { value };
         Self { name, characteristics: (characteristics | 0x0030_0000) & !IMAGE_SCN_LNK_NRELOC_OVFL, ..Self::default() }
     }
 }

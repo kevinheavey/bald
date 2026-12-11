@@ -36,6 +36,17 @@ def read_text(path: Path) -> str:
     return data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
 
 
+def probe_large_pages(repo: Path) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            ['cargo', 'run', '--locked', '--quiet', '-p', 'bald-test-support-python',
+             '--example', 'windows_large_pages_probe'],
+            cwd=repo, capture_output=True, text=True, check=True, timeout=300,
+        )
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(error.stderr.strip() or str(error)) from error
+
+
 def arguments(text: str) -> list[str]:
     parse = ctypes.windll.shell32.CommandLineToArgvW
     parse.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_int)]

@@ -355,7 +355,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
     }
     let shoff = len.next_multiple_of(8);
     let total = shoff + shnum * size_of::<Shdr>();
-    let out = storage.with_arena(|arena| arena.alloc(total));
+    let out = storage.with_arena(|arena| arena.alloc_filled(total));
 
     // New copies are laid out monotonically; only aliases point backward.
     let mut copied_end = 0;

@@ -305,8 +305,7 @@ def main():
                           host={'platform': platform.platform(), 'processor': platform.processor(), 'logical_cpus': os.cpu_count()},
                           tool_versions={arm: subprocess.run([str(binary), '--version' if arm == 'lld' else '/version' if arm.startswith('rad') else '--version'], capture_output=True, text=True).stdout.strip() for arm, binary in binaries.items()},
                           power_plan=subprocess.check_output(['powercfg', '/getactivescheme'], text=True).strip())
-            lp = subprocess.run(['powershell', '-NoProfile', '-File', str(repo / 'scripts/test-large-pages-windows.ps1')],
-                                capture_output=True, text=True, check=True)
+            lp = common.probe_large_pages(repo)
             report['large_pages_preflight'] = lp.stdout
             report['large_pages_preflight_stderr'] = lp.stderr
             for name in args.only:

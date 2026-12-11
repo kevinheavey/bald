@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
-use bald_test_support_base::elf_libc::{dynamic_list_probe, glibc_static_available};
+use bald_test_support_base::elf_libc::{bald_as_ld, glibc_static_available};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::{
     dynsym_defines, readelf_ok, run_with_library_path, with_bald, with_bald_in_dir,
@@ -819,6 +819,55 @@ _start:
         "-l search leaked its resolved filesystem path:\n{searched_dynamic}"
     );
     assert_eq!(run(&searched).status.code(), Some(0));
+}
+
+/// Build libdl_probe.so plus a program competing for the same two symbols.
+/// The exit status reports which definition each of the library's own
+/// references reached: 11 both interposed, 33 both bound locally, 13 data
+/// interposed only, 31 function interposed only.
+fn dynamic_list_probe(t: &TestDir, library_flags: &[&str]) -> Option<i32> {
+    let libsrc = t.path("dlprobe.c");
+    std::fs::write(
+        &libsrc,
+        "int data_sym = 3;\n\
+         int func_sym(void) { return 3; }\n\
+         int probe_data(void) { return data_sym; }\n\
+         int probe_func(void) { return func_sym(); }\n",
+    )
+    .unwrap();
+    let so = t.path("libdl_probe.so");
+    let bdir = bald_as_ld(t);
+    output_ok(
+        Command::new("gcc")
+            .arg(format!("-B{}", bdir.display()))
+            .args(["-shared", "-fpic", "-O1", "-o"])
+            .arg(&so)
+            .arg(&libsrc)
+            .args(library_flags.iter().map(|f| format!("-Wl,{f}"))),
+        "gcc -shared",
+    );
+
+    let mainsrc = t.path("dlmain.c");
+    std::fs::write(
+        &mainsrc,
+        "int data_sym = 1;\n\
+         int func_sym(void) { return 1; }\n\
+         extern int probe_data(void);\n\
+         extern int probe_func(void);\n\
+         int main(void) { return probe_data() * 10 + probe_func(); }\n",
+    )
+    .unwrap();
+    let exe = t.path("dlmain.out");
+    let dir = t.dir.path().to_str().unwrap().to_string();
+    output_ok(
+        Command::new("gcc").args(["-O1", "-Wl,--export-dynamic", "-o"]).arg(&exe).arg(&mainsrc).args([
+            "-L",
+            &dir,
+            "-ldl_probe",
+        ]),
+        "gcc",
+    );
+    Command::new(&exe).env("LD_LIBRARY_PATH", &dir).output().unwrap().status.code()
 }
 
 #[test]

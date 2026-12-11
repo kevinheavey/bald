@@ -18,7 +18,7 @@ fn oracle(code: &str, input: Value) -> Option<Value> {
         eprintln!("skipping native CTF oracle: python3 unavailable");
         return None;
     }
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/test-native-ctf.py");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/native_ctf_oracle.py");
     let mut stdin = tempfile::tempfile().unwrap();
     serde_json::to_writer(&mut stdin, &input).unwrap();
     stdin.flush().unwrap();

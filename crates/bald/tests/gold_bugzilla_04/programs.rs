@@ -100,6 +100,9 @@ fn pr_12559_entry_symbol_pulls_archive_member() {
 #[test]
 fn pr_12571_plt_has_eh_frame_fde() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
+    if !bald_test_support_base::i386::toolchain("gcc") {
+        return;
+    }
     let source = "#include <unistd.h>\nint main(void) { return pause() == 12345; }\n";
     f.cc("gcc", "p64.c", source, &["-fcf-protection=none"]);
     f.cc("gcc", "p32.c", source, &["-m32", "-fcf-protection=none"]);

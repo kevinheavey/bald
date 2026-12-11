@@ -737,6 +737,9 @@ fn strip_names() {
 #[test]
 fn time_trace() {
     let Some(t) = Case::new("X86/time-trace.ll", &["FileCheck", "llvm-as"]) else { return };
+    if !t.plugin_knows("time-trace") {
+        return;
+    }
     t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
     t.link(&["-m", "elf_x86_64", "--plugin-opt=time-trace=tmp2.json", "-shared", "tmp.o", "-o", "discarded"]);
     t.check_file("tmp2.json", &[t.source()]);

@@ -29,6 +29,7 @@ Each script's `--help` (or docstring) has its options.
 | --- | --- | --- |
 | Check a library release | `uv run --script scripts/publish-crate.py CRATE` | See [below](#publishing-a-crate). |
 | Validate a change | `scripts/test-all.sh` | `--full` adds differential, fuzz, soak, self-host and corpus runs. |
+| Run the `bald` package's tests fast | `cargo nextest run --release -p bald` | About 2.5 min on 96 CPUs, against over an hour for `cargo test`: nextest runs every test of every binary in one pool. `.config/nextest.toml` bounds Wine tests to 12 at a time (each slot keeps a Wine prefix in `target/tmp/bald-wine`, about 1.2 GB a slot), serializes the scale tests and retries the few that expect a patch on a loaded machine. |
 | Find copied code | `uv run --script scripts/check-duplicates.py` | First run `npm ci --prefix scripts --ignore-scripts --no-audit --no-fund`. Matches are review candidates: test oracles deliberately reimplement behaviour, and sharing code with production would weaken them. Compare `findings.json`, not the native reports (they hold timestamps and absolute paths). |
 | Find fixed and correlated parameters | `dejasu` | Run from the Bald workspace root. See [Fixed parameter audit](#fixed-parameter-audit). |
 | Prepare a Linux cloud agent | `scripts/setup.sh` | Steps run concurrently so the cloud environment cache (which needs setup to finish in about five minutes) applies. `BALD_SETUP_BENCH=1` also builds the reference linkers and benchmark workloads. |
@@ -37,7 +38,9 @@ Each script's `--help` (or docstring) has its options.
 | Build the release linker | `scripts/build-release.sh` | Plain release build; PGO is off (see [pgo/README.md](../pgo/README.md)). |
 | Build a separate LLVM LTO helper | `cargo run --locked -p bald-lto-build -- --install-dir target/release` | Only for packaging or another SDK. |
 | Check linkers installed by Cargo | `BALD_TEST_INSTALLED_LINKERS=/path/to/bin cargo test --locked -p bald-test-support-drivers --test installed_linkers -- --ignored` | Links from a temporary directory. Set `BALD_TEST_INSTALLED_LTO=llvm` for LLVM LTO, or `disabled` for builds without LTO. The default runs GCC LTO. |
-| Check standalone format binaries | `uv run --managed-python --script scripts/test-format-binaries.py target/release` | Build all five binaries first. |
+| Check standalone format binaries | `BALD_TEST_RELEASE_DIR=target/release cargo test --locked -p bald-test-support-python --test standalone_formats -- --ignored` | Build all five binaries first. Requires Clang and tar. Run `cargo test --locked -p bald-test-support-base --test standalone_dependencies -- --ignored` for package dependency isolation. |
+| Check ELF version bytes against GNU and LLD | `cargo test --locked -p bald-test-support-python --test elf_version_bytes byte_version_references -- --ignored` | See [ELF version bytes](#elf-version-bytes) for candidate and retained-link checks. |
+| Compare native CTF links with GNU | `cargo test --locked -p bald --test elf_debug_unwind native_ctf_ -- --nocapture` | See [Native CTF differential tests](#native-ctf-differential-tests) for toolchain and artifact options. |
 | Survey CLI contracts across drivers | `uv run --script scripts/difftest-cli.py target/release --work /tmp/bald-cli-audit` | Collects all findings; the work directory must be new and outside the checkout. See [CLI audit](#cli-audit). |
 | Build a reference linker | `scripts/build-reference-linker.sh wild\|mold` | Plain release build, so neither side uses PGO. |
 | Gate performance | `scripts/perf-gate.sh CONTROL_BINARY` | |
@@ -58,6 +61,7 @@ Each script's `--help` (or docstring) has its options.
 | Qualify a build on one host | `scripts/bench-qualify.sh OUT BALD MOLD INPUTS REFERENCE` | |
 | Diagnose a candidate on large C++ | `scripts/bench-article.py` | |
 | Cross-target ELF screens | `scripts/generate-cross-elf-corpus.py`, `scripts/bench-cross-elf.py` | |
+| Other ELF architectures | `scripts/bench-cross-arch.py prepare --directory D`, then `run --directory D --arms ARMS.json --output R.json` | CMake for i386, ARM, ppc32, ppc64, ppc64le, s390x, LoongArch, m68k, SPARC64 and SH-4, timed in a Debian container (needs Docker); `prepare` fetches the published captures (1.9 GB) unless `--build`, and `pack` stages them for `artifacts.py publish`; see [BENCHMARKS.md](../clanker-docs/BENCHMARKS.md#other-elf-architectures). |
 | Mach-O and PE links on Linux | `scripts/prepare-linux-cross.py WORK`, then `scripts/bench-linux-cross.py WORK/* --result R.json` | Synthetic dylibs/DLLs, ripgrep cross-compiled to arm64 macOS (stub libSystem, no SDK) and MinGW x86-64, seven real macOS links fetched from `captures-macos-arm64` (see [SDK-free Mach-O workloads](#sdk-free-mach-o-workloads)), and MSVC-target SQLite and zstd built against Wine's runtime libraries (no Microsoft files). Each workload is a self-contained directory; replays against the pinned LLD and checks exports/imports, without running the output. |
 | Mach-O and PE edit loops on Linux | `scripts/bench-linux-cross-relink.py WORK --result R.json` | Rebuilds ripgrep from WORK's source through cumulative edits (release and dev) and times each relink with Bald's default, `--incremental`, `--no-incremental` and the reference LLD; see [BENCHMARKS.md](../clanker-docs/BENCHMARKS.md#cross-link-edit-loops-on-linux). |
 | Synthetic benchmark | `scripts/bench.sh` | |
@@ -78,12 +82,12 @@ Each script's `--help` (or docstring) has its options.
 | Fuzz Mach-O and COFF inputs | `scripts/fuzz-link-inputs.py BALD OUT --seconds 600` | Use `-C overflow-checks=on -C debug-assertions=on` to catch silent wraparound. |
 | Check Mach-O relocations | `scripts/verify-macho-relocs.py OUTPUT MAP` | Link with `-map MAP`. |
 | Check PE relocations | `scripts/verify-coff-relocs.py IMAGE MAP [ARCHIVE...]` | Link with `/lldmap:MAP /demangle:no`. |
-| Check relink crash recovery at every cache-write byte prefix | `scripts/test-relink-crash-prefixes.py BALD` | Linux x86-64, dynamically linked Bald, `cc`, and COFF-capable Clang. Compares recovered ELF and PE/PDB outputs with clean links. |
-| Check the ELF mapped-commit threshold and crash recovery | `scripts/test-relink-crash-prefixes.py --mapped target/ci-test/bald` | Build with `cargo build --locked --profile ci-test --no-default-features -p bald -p bald-fast-relink-commit --features bald-fast-relink-commit/mapped-crash-test`. On Linux x86-64 with `cc`, checks the 63-file positional control and every byte prefix of three selected stores in a 64-file mapped commit. |
+| Check relink crash recovery at every cache-write byte prefix | `BALD_TEST_LINKER=/path/to/bald cargo test --locked -p bald-test-support-drivers --test relink_crash_prefixes positional_cache_write_prefixes -- --ignored --nocapture` | Linux x86-64, dynamically linked Bald, `cc`, and COFF-capable Clang. Compares recovered ELF and PE/PDB outputs with clean links. |
+| Check the ELF mapped-commit threshold and crash recovery | `BALD_TEST_LINKER=/path/to/bald cargo test --locked -p bald-test-support-drivers --test relink_crash_prefixes elf_mapped_commit_boundary -- --ignored --nocapture` | Build with `cargo build --locked --profile ci-test --no-default-features -p bald -p bald-fast-relink-commit --features bald-fast-relink-commit/mapped-crash-test`. On Linux x86-64 with `cc`, checks the 63-file positional control and every byte prefix of three selected stores in a 64-file mapped commit. |
 | Check relinks against full links | `cargo test --locked -p bald-test-support-relink --test riscv_relaxation -- --ignored --nocapture`, `cargo test --locked -p bald-test-support-relink --test wasm_relink -- --ignored --nocapture` | Set `BALD_TEST_LINKER` to an absolute Bald path to override Cargo’s build. Set `BALD_RISCV_RELINK_FIRST_SEED`, `BALD_RISCV_RELINK_SEEDS`, and `BALD_RISCV_RELINK_CASES` to select cases. The WebAssembly test uses the corresponding `BALD_WASM_RELINK_*` variables and accepts `BALD_WASM_RELINK_DIRECTORY` to keep outputs. |
 | Check output determinism | `cargo test --release -p bald --test determinism -- --nocapture` | `BALD_DETERMINISM_LONG=1` for the long run, `BALD_DETERMINISM_KEEP=1` keeps case directories. |
 | Fuzz relinks | `BALD_RELINK_FUZZ_STEPS=40 cargo test --profile ci-test -p bald --test elf_relink_fuzz` (also `pe_`, `macho_`, `wasm_relink_fuzz`) | See [Relink fuzzing](#relink-fuzzing). |
-| Incremental fallback coverage | `scripts/test-incremental-fallbacks.py target/ci-test/bald --work /tmp/bald-fallbacks --rounds 2` | |
+| Incremental fallback coverage | `BALD_TEST_LINKER=target/ci-test/bald BALD_TEST_FALLBACK_WORK=/tmp/bald-fallbacks cargo test --locked -p bald-test-support-python --test incremental_fallbacks -- --ignored --nocapture` | See [Incremental fallback matrix](#incremental-fallback-matrix) for case selection and policy checks. |
 | Run a PE program without Windows | `uv run --managed-python --script scripts/pe-emulate.py IMAGE [--relocate]` | Unicorn with a stand-in kernel32/msvcrt. |
 | Fuzz PE `/incremental` by behaviour | `uv run --managed-python --script scripts/fuzz-pe-relink-behavior.py --arch x64\|arm64\|i386` | |
 
@@ -92,6 +96,73 @@ reference failures stay visible but are not Bald findings. Without `--expect`,
 findings fail the run; `--report-only` surveys. Record a gate with
 `--expect FILE --update` using the same test selection and architectures you
 will check with.
+
+## ELF version bytes
+
+These checks require x86-64 Linux with glibc, GNU ld, and Clang. Run the
+reference cases first, or supply a Bald build for the comparison:
+
+```sh
+cargo test --locked -p bald-test-support-python --test elf_version_bytes byte_version_references -- --ignored
+BALD_TEST_LINKER=/path/to/bald \
+  cargo test --locked -p bald-test-support-python --test elf_version_bytes byte_version_candidate -- --ignored
+```
+
+Set `BALD_TEST_VERSION_BYTES_DIR` to keep the generated inputs and outputs.
+The version, version grammar, string, and build-ID repair checks compare
+GNU/LLD reference links with fresh and retained Bald links. They write
+`results.json` under the supplied directory.
+
+```sh
+BALD_TEST_LINKER=/path/to/bald \
+BALD_TEST_VERSION_BUILD_SOURCE=COMMIT_OR_BUILD_LABEL \
+BALD_TEST_VERSION_REPAIRS_DIR=/tmp/bald-version-repairs \
+BALD_TEST_VERSION_KEEP_GOING=1 \
+  cargo test --locked -p bald-test-support-python --test elf_version_bytes version_byte_repairs -- --ignored --nocapture
+```
+
+Set `BALD_TEST_VERSION_FAMILY` to `version`, `grammar`, `strings`, or
+`build-id` to narrow the repair checks. `BALD_TEST_VERSION_REFERENCE_LLD`
+selects a different LLD driver. The repair test stops after the first
+difference by default. With `BALD_TEST_VERSION_KEEP_GOING=1` it records the
+whole matrix and returns a failing status if any row differs.
+
+## Native CTF differential tests
+
+The Linux tests link GCC-generated CTF and graphs constructed through GNU
+libctf, then check their types and bindings against the GNU oracle. They use
+GNU binutils 2.44 and Python 3, with `BALD_REFERENCE_GNU_LD` and
+`BALD_REFERENCE_LIBCTF` available for alternate installations.
+
+```sh
+BALD_TEST_CTF_WORK=/tmp/bald-ctf BALD_TEST_CTF_GRAPH_SEEDS=128 \
+  cargo test --locked -p bald --test elf_debug_unwind native_ctf_ -- --nocapture
+```
+
+The Cargo test uses 16 graph seeds by default. Set
+`BALD_TEST_CTF_GRAPH_START_SEED` to select the first seed and
+`BALD_TEST_CTF_GRAPH_KEEP_GOING=1` to collect findings across the matrix.
+Set `BALD_TEST_LINKER` to test an existing Bald binary.
+`BALD_TEST_CTF_ORACLE_SELF_TEST=1` checks the compiler-generated oracle
+against GNU links. The ignored `prepare_native_ctf_benchmark_inputs` test
+generates the 20- and 100-object benchmark inputs under
+`$BALD_TEST_CTF_WORK/bench`.
+
+## Incremental fallback matrix
+
+The matrix compares cached relinks with scratch links and records the result of
+each edit, revert, repeat, and unchanged control. Use a new directory for
+`BALD_TEST_FALLBACK_WORK`. It receives `metadata.json`, `results.json`,
+`summary.txt`, and the case artifacts.
+
+Set `BALD_TEST_FALLBACK_TARGETS` and `BALD_TEST_FALLBACK_SCENARIOS` to
+comma-separated names to narrow the run. `BALD_TEST_FALLBACK_ROUNDS` repeats
+the selected matrix. Set `BALD_TEST_FALLBACK_POLICY_BOUNDARIES=1` to run the
+paired policy-limit cases, or `BALD_TEST_FALLBACK_REQUIRE_INCREMENTAL=1` to
+require unchanged-image reuse and fail on full-link fallbacks.
+
+The fixtures use Clang, LLVM ar and nm, Node, and Unicorn through managed
+Python. Override tool paths with `CLANG`, `LLVM_AR`, `LLVM_NM`, and `NODE`.
 
 ## Fixed parameter audit
 
@@ -703,6 +774,59 @@ exact contents for that prefix (`artifacts.py key build-gnu-ld.sh --extra
 PREFIX`) before compiling; GNU ld embeds its prefix, so another prefix,
 `BALD_NO_FETCH=1` or a host without uv builds as before. `sources-any`'s `binutils-2.44` holds the upstream release
 and the build script.
+
+### LLVM MultiSource
+
+`bench-llvm-multisource.py` uses LLVM's `llvm-test-suite` at
+`llvmorg-23.1.1`. Prepare once with CMake 3.21 or later, Ninja and native
+Clang. LLD captures each final executable link, including its startup objects
+and resolved libraries. Replay uses the captured arguments and compiled
+objects directly. It runs the upstream lit recipes and output checks with both
+linkers.
+
+Fetch the corpus from the
+[`captures-linux-x64` release](https://github.com/kevinheavey/bald-artifacts/releases/tag/captures-linux-x64).
+The Linux x86-64 bundle contains SQLite, MiniSat, and TSVC. It includes
+compiled workload objects, runtime fixtures and upstream notices. Replay
+checks the host toolchain inputs against the recorded hashes. This capture
+uses Debian 13.6 with glibc `2.41-12+deb13u4` and GCC runtime and development
+libraries `14.2.0-19`.
+
+```sh
+uv run --script scripts/artifacts.py fetch llvm-multisource --platform linux-x64 \
+    --root /tmp/llvm-multisource
+
+uv run --with lit --with psutil --script scripts/bench-llvm-multisource.py run \
+    --corpus /tmp/llvm-multisource --work /tmp/multisource-result \
+    --bald target/release/bald --runs 3
+```
+
+Add `--from /path/to/manifest.json` to `artifacts.py fetch` to unpack a
+local bundle. Keep its `.tar.zst` alongside the manifest.
+
+Omit `--runs` for runtime validation alone. Timing uses paired, order-balanced
+direct links with fresh outputs, Bald's cache disabled and matched thread
+limits (`--threads`, default 1). The report retains every selected workload,
+both lit outcomes and raw link timing samples. Three rounds are a diagnostic.
+Pass repeatable `--test` target paths or quoted globs to narrow a run.
+`--reference` selects an alternate LLD binary.
+
+To capture the full configured suite or use a different host toolchain:
+
+```sh
+git clone --depth 1 --branch llvmorg-23.1.1 \
+    https://github.com/llvm/llvm-test-suite.git /tmp/llvm-test-suite
+uv run --script scripts/bench-llvm-multisource.py prepare \
+    --source /tmp/llvm-test-suite --build /tmp/multisource-build \
+    --corpus /tmp/multisource-local
+```
+
+Use `--test 'MultiSource/Applications/*'` to prepare a subset, or
+`--release-set` to prepare the published selection and its license notices.
+For publication, pack that selection with `artifacts.py pack-tree` using
+`--kind captures --platform linux-x64` and the first 16 hex digits of
+`sha256sum CORPUS/corpus.json` as the key. Then use `artifacts.py publish` to
+upload it and pin its manifest.
 
 ## WebAssembly
 

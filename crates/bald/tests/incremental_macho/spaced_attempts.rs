@@ -43,7 +43,7 @@ fn refused_patches_are_spaced_and_resting_links_write_the_plain_layout() {
     compile_asm(dir, "arm64-apple-macos11", "fill", ".data\n.globl _padding\n_padding:.space 16384\n");
     // Each edit flips the section's attributes, which no patch takes.
     let edit = |step: usize| {
-        let attr = if step % 2 == 0 { "regular,pure_instructions" } else { "regular" };
+        let attr = if step.is_multiple_of(2) { "regular,pure_instructions" } else { "regular" };
         let source = format!(".section __TEXT,__custom,{attr}\n.globl _foo\n_foo:mov w0,#{step};ret\n");
         compile_asm(dir, "arm64-apple-macos11", "edit", &format!("{source}.subsections_via_symbols\n"));
     };

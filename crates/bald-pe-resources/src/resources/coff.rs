@@ -256,9 +256,8 @@ pub(super) fn object<'a>(
             ));
         }
     }
-    if types.is_empty() {
-        return None;
-    }
+    // No resources at all (a .res of only its null header): an empty root
+    // directory, as llvm-cvtres and lld-link's own conversion write.
     let mut resource = Vec::new();
     let root = directory(&mut resource, types.len(), types.keys().filter(|k| matches!(k, Name::String(_))).count())?;
     let mut strings = Vec::new();

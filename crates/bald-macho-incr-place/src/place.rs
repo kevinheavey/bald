@@ -4,7 +4,7 @@ use bald_macho_incr_changed::Changed;
 use bald_macho_incr_live::match_atoms::{
     ClaimInputs, anchor_atoms, claim_old_selves, literal, literal_index, resolve_names, skipped,
 };
-use bald_macho_incr_live::placement::{defines_external, extend_tails, raise_alignment, slot};
+use bald_macho_incr_live::placement::{Gone, defines_external, extend_tails, raise_alignment, slot};
 use bald_macho_incr_live::{atom_keys, atom_symbols, live_atoms};
 use bald_macho_incr_refs::implicit_addresses;
 use bald_macho_incr_state::{AtomState, GlobalState, StateView};
@@ -471,6 +471,7 @@ pub fn prepare(
         state,
         &out_secs,
     );
+    let mut gone = Gone::new(&old_atoms, old.len());
     for (object_index, object) in objects.iter().enumerate() {
         let by_atom = &symbols_by_atom[object_index];
         // Atoms keyed by contents may share a key: each has a list.
@@ -536,20 +537,28 @@ pub fn prepare(
             // pinned literal may hold another object's folded copy: it is
             // reused only unchanged, and else left as it is.
             let is_literal = literal(atom.flags);
-            // Its old self, else the smallest free old slot it fits.
+            // Its old self, else a removed object's atom of its key, else
+            // the smallest free old slot it fits: its object's, else a
+            // removed object's.
             let reuse = claims[atom_index].or_else(|| {
                 if !room || is_literal {
                     return None;
                 }
-                let slots = free.get_mut(&(out as u32))?;
-                let first = slots.partition_point(|&(slot, _)| slot < size);
-                let found = (first..slots.len()).find(|&at| {
-                    let index = slots[at].1;
-                    !taken[object_index][index] && atom.alignment_padding(old_atoms[object_index][index].addr) == 0
-                })?;
-                let (_, index) = slots.remove(found);
-                taken[object_index][index] = true;
-                Some((object_index, index))
+                let fits = |addr: u64| atom.alignment_padding(addr) == 0;
+                let moved = gone.same((out as u32, key, size), &old_atoms, &mut taken, fits);
+                moved
+                    .or_else(|| {
+                        let slots = free.get_mut(&(out as u32))?;
+                        let first = slots.partition_point(|&(slot, _)| slot < size);
+                        let found = (first..slots.len()).find(|&at| {
+                            let index = slots[at].1;
+                            !taken[object_index][index] && fits(old_atoms[object_index][index].addr)
+                        })?;
+                        let (_, index) = slots.remove(found);
+                        taken[object_index][index] = true;
+                        Some((object_index, index))
+                    })
+                    .or_else(|| gone.smallest((out as u32, size), &old_atoms, &mut taken, fits))
             });
             // A new literal shares an identical one the image holds, as the
             // full link merges them.

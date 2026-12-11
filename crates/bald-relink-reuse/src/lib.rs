@@ -35,10 +35,19 @@ fn report_line(arguments: std::fmt::Arguments<'_>) {
 
 /// All derived namespaces share the running binary's identity. Like the main
 /// input cache, fix it for this process; leave failed observations retryable.
+/// Like it too, the binary's build ID where it has one: making or removing
+/// a hard link to the binary (as tests and `perf` do) moves its ctime and
+/// changes none of its code, and keyed by its file every store went stale
+/// then, so patches that need one linked in full.
 fn engine_identity() -> Option<[u8; 16]> {
     static ENGINE: OnceLock<[u8; 16]> = OnceLock::new();
     if let Some(engine) = ENGINE.get() {
         return Some(*engine);
+    }
+    if let Some(built) = bald_running_build_id::hash() {
+        let mut engine = Key::default();
+        engine.word(built);
+        return Some(*ENGINE.get_or_init(|| engine.finish()));
     }
     let executable = std::env::current_exe().ok()?;
     let metadata = std::fs::metadata(executable).ok()?;

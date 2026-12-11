@@ -181,8 +181,6 @@ uv run --managed-python --script scripts/check-ci-pins.py || exit 1
 echo
 
 start_release_section "benchmark and routing harness checks"
-uv run --managed-python --script scripts/test-fuzz-support.py || exit 1
-uv run --managed-python --script scripts/test-incremental-elf-oracle.py || exit 1
 cargo test --locked -p bald-bench || exit 1
 echo
 
@@ -210,9 +208,11 @@ if [ "$release_suite" != prebuilt ]; then
 fi
 
 start_release_section "standalone format binaries"
-format_checks=all
-[ -z "$validation_inputs" ] || format_checks=binaries
-uv run --managed-python --script scripts/test-format-binaries.py --checks "$format_checks" target/release || exit 1
+if [ -z "$validation_inputs" ]; then
+    cargo test --locked -p bald-test-support-base --test standalone_dependencies -- --ignored || exit 1
+fi
+BALD_TEST_RELEASE_DIR="$PWD/target/release" \
+    cargo test --locked -p bald-test-support-python --test standalone_formats -- --ignored || exit 1
 BALD_TEST_RELEASE_DIR="$PWD/target/release" \
     cargo test --locked -p bald-test-support-drivers --test process_heap_policy -- --ignored --nocapture || exit 1
 echo

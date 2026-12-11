@@ -115,3 +115,109 @@ fn lld_map_refreshes_resized_contributions_and_symbols() {
     };
     assert_eq!(symbol("app.map"), symbol("fresh.map"), "the symbol must have its current size\n{stats}");
 }
+
+/// A stale cache may first become visible on the edit after a successful patch.
+/// The unchanged object also contains references that must follow a new strong definition.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn fixed_layout_edits_match_fresh_links_across_a_binding_change() {
+    if !available("gcc") {
+        eprintln!("skipping: gcc not available");
+        return;
+    }
+    let temp = gnu_dir(false);
+    let dir = temp.path();
+    write(
+        dir,
+        "entry.s",
+        r#"
+.text
+.globl _start
+_start:
+    call *slot(%rip)
+    add value(%rip), %eax
+    mov %eax, %edi
+    mov $60, %eax
+    syscall
+.weak target
+target:
+    mov $7, %eax
+    ret
+.data
+slot: .quad target
+"#,
+    );
+    gcc(dir, "0", &["-c", "entry.s", "-o", "entry.o"]);
+    let cache = dir.join("app.cache");
+    let cache = cache.to_str().unwrap();
+    let link = |cache: &str, out: &str| {
+        gcc(
+            dir,
+            cache,
+            &[
+                "-nostdlib",
+                "-no-pie",
+                "-Wl,--stats,--incremental,--no-fork,--build-id=sha1",
+                "entry.o",
+                "edit.o",
+                "-o",
+                out,
+            ],
+        )
+    };
+    // Each variant has a cache-disabled executable as its oracle. Assemble
+    // under the same input name so filenames cannot change the symbol table.
+    let mut variants = Vec::new();
+    for variant in 0..8 {
+        let code = 11 + (variant & 1);
+        let data = 21 + ((variant >> 1) & 1);
+        let strong = variant & 4 != 0;
+        let binding = if strong { ".globl target\n.set target,work" } else { "" };
+        write(
+            dir,
+            "edit.s",
+            &format!(
+                r#"
+.text
+.globl work
+work:
+    lea value(%rip), %rcx
+    mov ${code}, %eax
+    ret
+.data
+.globl value
+value: .long {data}
+.quad work
+{binding}
+"#
+            ),
+        );
+        gcc(dir, "0", &["-c", "edit.s", "-o", "edit.o"]);
+        link("0", "fresh");
+        let status = std::process::Command::new(dir.join("fresh")).status().unwrap();
+        assert_eq!(status.code(), Some((if strong { code } else { 7 }) + data));
+        variants.push((std::fs::read(dir.join("edit.o")).unwrap(), std::fs::read(dir.join("fresh")).unwrap()));
+    }
+
+    // Visit every directed edge with the same live cache, including returns
+    // to an earlier input and edits immediately following a binding change.
+    let mut previous: Option<usize> = None;
+    for from in 0..variants.len() {
+        for to in 0..variants.len() {
+            for current in [from, to] {
+                let (input, cold) = &variants[current];
+                std::fs::write(dir.join("edit.o"), input).unwrap();
+                let stats = link(cache, "app");
+                let patch = previous.is_some_and(|old| old != current && old / 4 == current / 4);
+                assert_eq!(stats.contains("patch-link:"), patch, "{previous:?} -> {current}: {stats}");
+                assert_eq!(
+                    stats.contains("null-link:"),
+                    previous == Some(current),
+                    "{previous:?} -> {current}: {stats}"
+                );
+                assert!(std::fs::read(dir.join("app")).unwrap() == *cold, "{previous:?} -> {current}: {stats}");
+                previous = Some(current);
+            }
+        }
+    }
+}

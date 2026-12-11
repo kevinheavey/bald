@@ -353,30 +353,6 @@ fn lld_value_symbol<'e>(
 fn symbols_named<'e>(expr: &'e Expr, out: &mut Vec<&'e [u8]>, condition: &dyn Fn(&Expr) -> Option<u64>) {
     match expr {
         Expr::Sym(name) => out.push(name),
-        Expr::Neg(a)
-        | Expr::Not(a)
-        | Expr::LogicalNot(a)
-        | Expr::Log2Ceil(a)
-        | Expr::Absolute(a)
-        | Expr::SegmentStart(_, a)
-        | Expr::Assert(a, _)
-        | Expr::DataSegmentEnd(a)
-        | Expr::Align(None, a) => symbols_named(a, out, condition),
-        Expr::Bin(_, a, b)
-        | Expr::Max(a, b)
-        | Expr::Min(a, b)
-        | Expr::Align(Some(a), b)
-        | Expr::DataSegmentAlign(a, b)
-        | Expr::DataSegmentRelroEnd(a, b) => {
-            symbols_named(a, out, condition);
-            symbols_named(b, out, condition);
-        }
-        Expr::Chain(first, rest) => {
-            symbols_named(first, out, condition);
-            for (_, operand) in rest {
-                symbols_named(operand, out, condition);
-            }
-        }
         Expr::Cond(c, a, b) => {
             // The condition chooses a value, but its symbols do not supply
             // that value's ELF type (GNU ld's assign_src follows the arm).
@@ -389,7 +365,12 @@ fn symbols_named<'e>(expr: &'e Expr, out: &mut Vec<&'e [u8]>, condition: &dyn Fn
                 }
             }
         }
-        _ => {}
+        Expr::CommandLine(_) => {}
+        _ => {
+            for child in expr.children() {
+                symbols_named(child, out, condition);
+            }
+        }
     }
 }
 

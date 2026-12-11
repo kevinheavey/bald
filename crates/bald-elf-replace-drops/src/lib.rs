@@ -4,15 +4,20 @@
 //! A patch leaves an unchanged object's sections where they are. Where an
 //! edit takes the last use of one's definition, a full link drops the
 //! section, and whatever only it kept: that shows in the image a loader
-//! reads only if something dropped is thread-local data, or was the last
-//! user of an import. So the sections that would go are followed from the
-//! definition, through the objects that define what they use, as far as a
-//! name that another kept section uses too: there a full link keeps what
-//! the patch keeps.
+//! reads if something dropped is thread-local data, was the last user of
+//! an import, has unwind records (`.eh_frame` and its `.eh_frame_hdr`
+//! table) or holds a place the loader relocates (`.rela.dyn`, `DT_RELR`).
+//! So the sections that would go are followed from the definition, through
+//! the objects that define what they use, as far as a name that another
+//! kept section uses too: there a full link keeps what the patch keeps.
+//! An object with records of the last two kinds is laid out again, which
+//! leaves out what it no longer keeps and the records with it.
 use bald_elf_replace_elf::{Elf, Symbol};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
-use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHN_UNDEF, SHT_CREL, SHT_RELA, SHT_SYMTAB, STB_GLOBAL, STB_LOCAL};
+use bald_elf_types::{
+    PT_LOAD, SHF_ALLOC, SHF_TLS, SHN_UNDEF, SHT_CREL, SHT_NOBITS, SHT_RELA, SHT_SYMTAB, STB_GLOBAL, STB_LOCAL,
+};
 use bald_input_name::{name_bytes_hash, name_confirm};
 use rustc_hash::FxHashSet;
 
@@ -24,7 +29,7 @@ fn lossy(name: &[u8]) -> String {
 }
 
 /// The bytes of the object the cache records as `key`.
-fn object<'link>(shelf: &Shelf<'_, '_, 'link>, key: &str) -> Option<&'link [u8]> {
+pub fn object<'link>(shelf: &Shelf<'_, '_, 'link>, key: &str) -> Option<&'link [u8]> {
     let member = key.strip_suffix(')').and_then(|key| key.rsplit_once('('));
     let path = shelf.others.now(member.map_or(key, |(archive, _)| archive));
     let (_, file) = bald_elf_replace_others::mapped(shelf.others.context, path);
@@ -37,18 +42,23 @@ fn object<'link>(shelf: &Shelf<'_, '_, 'link>, key: &str) -> Option<&'link [u8]>
     }
 }
 
-/// Fail unless a full link's image, without the sections that go once
+/// The objects, by the key the cache records each under, whose sections
+/// that go have records the loader reads, as a full link's image does not,
+/// and the names that go with those sections: laid out again with the
+/// names unused, the objects leave them out. Fail unless a full link's image,
+/// without the sections that go once
 /// nothing uses `names` (what unchanged objects define, which the edit
 /// stops using), is to a loader what the patch's is. `bound` holds the
-/// names the image imports or binds, `skip` and `keys` tell the
-/// changed objects, and `known` the sections known to be kept.
+/// names the image imports or binds, `laid_out_uses` those the sections the patch
+/// lays out refer to, `skip` and `keys` tell the changed objects, and
+/// `known` the sections known to be kept.
 pub fn harmless(
     image: &Image<'_>,
     shelf: &Shelf<'_, '_, '_>,
     names: Vec<Vec<u8>>,
-    bound: &FxHashSet<&[u8]>,
+    (bound, laid_out_uses): (&FxHashSet<&[u8]>, &FxHashSet<&[u8]>),
     (skip, keys, known): (&FxHashSet<usize>, &FxHashSet<&str>, &bald_elf_replace_inputs::live::Kept<'_>),
-) -> Result<(), String> {
+) -> Result<(Vec<String>, Vec<Vec<u8>>), String> {
     // The sections that go with what is followed, by their objects' keys:
     // the objects' other sections still use what they did (`core`'s
     // `panic_fmt` its panic handler, when a `Duration` printed no longer
@@ -58,6 +68,10 @@ pub fn harmless(
         !going.borrow().get(key).is_some_and(|sections| sections.contains(&section)) && known(key, section)
     };
     let (mut pending, mut followed) = (names, FxHashSet::default());
+    // Where the sections that go are loaded, with their object's key, and
+    // the global names they define.
+    let mut loaded: Vec<(u64, u64, String)> = Vec::new();
+    let mut gone: FxHashSet<Vec<u8>> = FxHashSet::default();
     while let Some(name) = pending.pop() {
         let untold = || format!("{} loses its last use, and what a full link drops with it is not told", lossy(&name));
         if !followed.insert(name.clone()) {
@@ -112,9 +126,32 @@ pub fn harmless(
             }
             let held = image.globals(&uses.iter().map(Vec::as_slice).collect());
             uses.retain(|used| bound.contains(used.as_slice()) || held.contains_key(used));
+            let defines =
+                |symbol: &&Symbol| symbol.binding() != STB_LOCAL && sections.contains(&(symbol.shndx as usize));
+            for symbol in symbols.iter().filter(|symbol| symbol.in_section()).filter(defines) {
+                gone.extend(elf.symbol_name(table, *symbol).map(<[u8]>::to_vec));
+            }
+            for &section in &sections {
+                let place = |index: usize| match present {
+                    Some(present) => present.iter().find(|&&(at, _)| at as usize == index).map(|&(_, address)| address),
+                    None => blob.jobs.iter().find(|(job, _)| job.index() == index).and_then(|(_, &(at, _))| {
+                        // A section the link gave room but no bytes has nothing to relocate or unwind.
+                        if at == u64::MAX { Some(u64::MAX) } else { loaded_at(image, at) }
+                    }),
+                };
+                let header = elf.sections[section];
+                if header.size == 0 || header.kind == SHT_NOBITS {
+                    continue;
+                }
+                match place(section).ok_or_else(untold)? {
+                    u64::MAX => {}
+                    address => loaded.push((address, address.saturating_add(header.size), path.to_owned())),
+                }
+            }
             going.borrow_mut().entry(path.to_owned()).or_default().extend(sections.iter().copied());
             let live = shelf.live_users(&uses, (skip, keys, &still)).ok_or_else(untold)?;
-            for used in uses.into_iter().filter(|used| !live.contains(used)) {
+            for used in uses.into_iter().filter(|used| !live.contains(used) && !laid_out_uses.contains(used.as_slice()))
+            {
                 if bound.contains(used.as_slice()) {
                     return Err(format!("{} loses its last use, and {} with it", lossy(&name), lossy(&used)));
                 }
@@ -126,7 +163,49 @@ pub fn harmless(
             return Err(untold());
         }
     }
-    Ok(())
+    let relay = loader_entries(image, loaded)?;
+    let names = if relay.is_empty() { Vec::new() } else { gone.into_iter().collect() };
+    Ok((relay, names))
+}
+
+/// The address the full link loaded the byte at file `offset` at.
+fn loaded_at(image: &Image<'_>, offset: u64) -> Option<u64> {
+    let segment = image.elf.segments.iter().find(|segment| {
+        segment.kind == PT_LOAD && segment.offset <= offset && offset - segment.offset < segment.filesz
+    })?;
+    Some(segment.vaddr + (offset - segment.offset))
+}
+
+/// The objects of sections that go of which the loader reads something:
+/// an unwind record for their code, or a place in them that it relocates.
+/// A full link has neither.
+fn loader_entries(image: &Image<'_>, mut loaded: Vec<(u64, u64, String)>) -> Result<Vec<String>, String> {
+    if loaded.is_empty() {
+        return Ok(Vec::new());
+    }
+    loaded.sort_unstable();
+    let within = |address: u64| {
+        let after = loaded.partition_point(|&(start, _, _)| start <= address);
+        after.checked_sub(1).map(|at| &loaded[at]).filter(|&&(_, end, _)| address < end).map(|(_, _, key)| key)
+    };
+    let mut keys: Vec<String> = Vec::new();
+    let mut note = |key: &String| {
+        if !keys.contains(key) {
+            keys.push(key.clone());
+        }
+    };
+    let places = image.rela_dyn().map(|(_, records)| records).unwrap_or_default().into_iter();
+    let packed = bald_elf_replace_relr::relatives(image, 0).into_iter();
+    places.chain(packed).filter_map(|rela| within(rela.offset)).for_each(&mut note);
+    if let Some(frames) = image.elf.find(b".eh_frame") {
+        let (data, address) = (image.elf.bytes(frames).unwrap_or_default(), image.elf.sections[frames].addr);
+        for fde in &bald_elf_replace_eh::parse(data)?.fdes {
+            let unwinds = bald_elf_replace_eh::range_of(data, fde).is_some_and(|range| range != 0);
+            let at = bald_elf_replace_eh::initial_location(data, fde, address);
+            at.filter(|_| unwinds).and_then(within).into_iter().for_each(&mut note);
+        }
+    }
+    Ok(keys)
 }
 
 /// Whether one of `users`, unchanged objects that name `name` (each by the

@@ -327,7 +327,7 @@ impl<'a> ParsedHeaders<'a> {
                 defined_external_count += 1;
             }
             if sym.storage_class == IMAGE_SYM_CLASS_SECTION && sym.section_number == 0 {
-                add_section_declaration(&mut self.sections, &mut self.relocations, &mut sym)?;
+                declare_section(&mut self.sections, &mut self.relocations, &mut sym, &data[string_table_off..])?;
             }
             symbols[i] = sym;
             // The array was initialized with empty placeholders, so auxiliary
@@ -436,12 +436,14 @@ impl<'a> ParsedHeaders<'a> {
 }
 
 #[cold]
-fn add_section_declaration(
+fn declare_section(
     sections: &mut Vec<SectionHeader>,
     relocations: &mut Vec<RelocationTable<'_>>,
     symbol: &mut Symbol,
+    strings: &[u8],
 ) -> Result<()> {
-    sections.push(SectionHeader::empty_declaration(symbol));
+    let name = symbol.long_name_offset().map_or(&symbol.name_raw[..], |offset| &strings[offset..]);
+    sections.push(SectionHeader::empty_declaration(&name[..symbol.name_len as usize], symbol.value));
     relocations.push(RelocationTable::empty());
     symbol.section_number = i32::try_from(sections.len())?;
     symbol.value = 0;

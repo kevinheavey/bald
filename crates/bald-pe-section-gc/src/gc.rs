@@ -250,7 +250,7 @@ pub fn retain_reachable_reusing<'a>(
                     && let Some(alias) = bald_pe_weak::Alias::at(object, oi, index)?
                 {
                     weak.push(alias);
-                } else if symbol.storage_class == IMAGE_SYM_CLASS_SECTION && symbol.section_number == 0 {
+                } else if declares(object, symbol) {
                     section_names.push(bald_pe_write_plan::canonical(object.symbol_name(symbol)));
                 }
             }
@@ -320,8 +320,8 @@ pub fn retain_reachable_reusing<'a>(
     drop(definition_groups);
     let alternate: FxHashMap<_, _> = bald_coff::alternate_names(objects)?.into_iter().collect();
     let imports: FxHashSet<_> = options.imports.iter().map(|import| import.name.as_bytes()).collect();
-    // A live section-class relocation addresses the group as a whole. Index
-    // selected contributions only when an object declares such a symbol.
+    // A live relocation to an undefined section symbol (`declares`: the parser
+    // gives it an empty section) keeps every selected same-named contribution.
     if !section_groups.is_empty() {
         for (oi, object) in objects.iter().enumerate() {
             for (si, &selected) in kept[oi].iter().enumerate() {
@@ -539,7 +539,7 @@ pub fn retain_reachable_reusing<'a>(
                     *resolved[oi].get(index).context("COFF relocation symbol is outside the symbol table")?;
                 if target == UNSET {
                     let symbol = &objects[oi].symbols[index];
-                    let group = symbol.storage_class == IMAGE_SYM_CLASS_SECTION && symbol.section_number == 0;
+                    let group = declares(&objects[oi], symbol);
                     target = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                         pack(bindings.resolve_at(oi, index, objects[oi].symbol_name(symbol)))
                     } else {
@@ -626,7 +626,7 @@ fn relocation_graph(
                 }
                 continue;
             };
-            if symbol.storage_class == IMAGE_SYM_CLASS_SECTION && symbol.section_number == 0 {
+            if declares(object, symbol) {
                 for &target in bindings.section_targets(object.symbol_name(symbol)) {
                     push_edge(&mut graph.targets, &mut seen, start, target);
                 }
@@ -662,6 +662,10 @@ fn relocation_graph(
 
 // Like ELF's small per-section filter, collisions only retain extra edges.
 // Exact target comparisons prevent distinct object/section pairs being lost.
+fn declares(object: &CoffObject<'_>, symbol: &bald_coff_types::Symbol) -> bool {
+    symbol.storage_class == IMAGE_SYM_CLASS_SECTION && symbol.section_number > object.header.number_of_sections as i32
+}
+
 fn push_edge(edges: &mut Vec<InputSectionRef>, seen: &mut [usize; 256], start: usize, target: InputSectionRef) {
     let slot = (target.object().index().wrapping_mul(31) ^ target.section().index()) & 255;
     let previous = seen[slot];
@@ -702,10 +706,6 @@ impl Bindings<'_, '_> {
         self.resolve(name)
     }
     fn section_targets(&self, name: &[u8]) -> &[InputSectionRef] {
-        // An ordinary definition takes precedence in the final symbol table.
-        if self.definitions.get(name, self.table).is_some() {
-            return &[];
-        }
         self.section_groups.get(bald_pe_write_plan::canonical(name)).map_or(&[], Vec::as_slice)
     }
 

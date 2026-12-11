@@ -352,7 +352,7 @@ pub fn transcode<'link>(storage: &'link LinkStorage, name: &str, data: &[u8]) ->
     }
     let ppc64_object = plan.machine == EM_PPC64 && plan.e_type == ET_REL;
     let grow = if ppc64_object { bald_input_ppc64_opd::growth_bound(&plan.headers, plan.shstrndx, data) } else { 0 };
-    let out = storage.with_arena(|arena| arena.alloc(data.len() + grow));
+    let out = storage.with_arena(|arena| arena.alloc_filled(data.len() + grow));
     out[..data.len()].copy_from_slice(data);
     swap_image(out, &plan);
     if !ppc64_object {

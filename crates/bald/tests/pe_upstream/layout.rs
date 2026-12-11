@@ -164,6 +164,20 @@ fn arm64_default_layout() {
 #[test]
 fn arm64_relocation_matrix() {
     let Some(t) = setup() else { return };
+    // The fixture's `.text - 4` addends need an assembler that writes a
+    // PC-relative fixup with a section-symbol offset (LLVM 18's refuses).
+    let probe = t.path("text-offset-probe.s");
+    fs::write(&probe, ".text\nbl .text - 4\n").unwrap();
+    let assembled = bald_test_support_pe::pe::assembler(ARM64.triple)
+        .arg("-o")
+        .arg(t.path("text-offset-probe.obj"))
+        .arg(&probe)
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if !assembled {
+        eprintln!("skipping: this assembler refuses `bl .text - 4` for ARM64 COFF");
+        return;
+    }
     let image = t.path("arm64-relocs.exe");
     // GNU ARM64 GAS treats both .word and .long as 32-bit here.
     let source = fs::read_to_string(fixtures("aarch64a.s")).unwrap();

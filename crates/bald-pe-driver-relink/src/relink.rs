@@ -60,6 +60,9 @@ pub fn try_selected(
     drop(carry().take());
     result
 }
+/// Why a GNU PE patch with section GC declines but in place: for what the
+/// edit is (rustc's nearly always may), which spaces patches sooner.
+const LIVE_SET: &str = "the patch could change the GNU PE live section set";
 /// Prove all PE side outputs before allowing the shared cache to reuse an image.
 fn attempt(
     context: &InputContext<'_>,
@@ -167,7 +170,9 @@ fn attempt(
                 *retry_selection = miss.kind == bald_relink_reason::Kind::Proof
                     && miss.causes().iter().any(|cause| cause.selection_may_change());
                 // (A retry with the archives' selection ends the attempt.)
-                spaced.filter(|_| !(first && *retry_selection)).into_iter().for_each(|spaced| spaced.ended(false));
+                let foreseen = miss.reason.ends_with(LIVE_SET);
+                (spaced.filter(|_| !(first && *retry_selection)).into_iter())
+                    .for_each(|spaced| if foreseen { spaced.foreseen() } else { spaced.ended(false) });
                 // A retry with the archives' selection patches again.
                 if (performance || miss.kind == bald_relink_reason::Kind::Performance) && !(first && *retry_selection) {
                     bald_input_cache_state::veto_replan(context.cache_read());
@@ -440,7 +445,7 @@ fn patch(
             || churn_matches
                 && current.keys().any(|name| name.ends_with(".rcgu.o") && !old_direct.contains_key(name.as_str())))
     {
-        return Err("the patch could change the GNU PE live section set".into());
+        return Err(LIVE_SET.into());
     }
     let candidates: Vec<_> = {
         use rayon::prelude::*;
@@ -869,7 +874,7 @@ fn replace(
         }
         Ok(patched)
     } else if gc {
-        Err("the patch could change the GNU PE live section set".into())
+        Err(LIVE_SET.into())
     } else {
         let paths = std::cell::OnceCell::new();
         let resolve = |name: &str| {

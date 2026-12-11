@@ -241,7 +241,13 @@ impl Record {
         waited
     }
 
-    pub fn refused(mut self, took: Duration) {
+    pub fn refused(self, took: Duration) {
+        self.refused_as(took, false);
+    }
+
+    /// An attempt was refused after `took`, `foreseen` if for what its
+    /// edit is ([`Attempt::foreseen`]).
+    fn refused_as(mut self, took: Duration, foreseen: bool) {
         if waits() {
             return;
         }
@@ -259,11 +265,23 @@ impl Record {
             // three: the next links are not kept waiting to learn it again.
             let worked = working(took);
             let twice = self.full != 0 && worked >= 4 * COSTLY && worked.as_millis() > 2 * u128::from(self.full);
-            self.refused = self.refused.saturating_add(1).max(if twice { 3 } else { 0 });
+            // One refused for what its edit is is tried once more at once,
+            // and refused again, the links rest: a Rust release build's
+            // every edit rewrites most of the crate's code, and waited 20
+            // links to rest where the third could.
+            let refused = self.refused.saturating_add(1);
+            let confirm = foreseen && refused < RESTED;
+            self.refused = refused.max(if confirm {
+                RESTED - 1
+            } else if twice {
+                3
+            } else {
+                0
+            });
             // Twice as many each time, to 64: a build no patch serves then
             // pays for one attempt in 65 links, and one whose edits become
             // patchable again waits that long at most to find out.
-            self.skip = pause(self.refused);
+            self.skip = if confirm { 0 } else { pause(self.refused) };
             self.write();
         }
     }
@@ -461,6 +479,15 @@ impl Attempt<'_> {
             false => record.refused(self.began.elapsed()),
         }
     }
+
+    /// The attempt was refused for what the edit is, not for where its
+    /// patch ran out: a Mach-O edit that replaces more of the image's code
+    /// than a patch pays for, a MinGW `--gc-sections` edit that may change
+    /// what is live. The build's next edit is likely the same: the next
+    /// link is tried at once, and if it is refused too, the links rest.
+    pub fn foreseen(self) {
+        Record::of(self.cache).refused_as(self.began.elapsed(), true);
+    }
 }
 
 /// A link that may be patched begins: it is measured from here.
@@ -606,6 +633,41 @@ mod tests {
         // One that rests and is patched in place is not counted.
         assert_eq!(of().skips(), Some((5, 0)));
         assert!(of().rests().is_none() && of().skips().is_none());
+    }
+
+    #[test]
+    fn a_refusal_for_what_the_edit_is_is_tried_once_more_then_rests() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("out.bald-cache");
+        let of = || Record::at(Some(&cache));
+        let foreseen = |took| of().refused_as(took, true);
+        // A quick one counts no more than another refusal.
+        foreseen(COSTLY / 2);
+        assert!(of().skips().is_none());
+        // The next link is tried at once...
+        foreseen(COSTLY);
+        assert!(of().skips().is_none() && of().rests().is_none());
+        // ...and refused again, for any reason, the next fifteen rest.
+        of().refused(COSTLY);
+        assert_eq!(of().rests(), Some(15));
+        // One that is patched in between starts over.
+        of().placed(COSTLY);
+        foreseen(COSTLY);
+        of().placed(COSTLY);
+        foreseen(COSTLY);
+        assert!(of().skips().is_none());
+        // After refusals of other kinds, it is spaced as they are.
+        of().placed(COSTLY);
+        (0..3).for_each(|_| of().refused(COSTLY));
+        (0..4).for_each(|_| assert!(of().skips().is_some()));
+        foreseen(COSTLY);
+        assert!(of().skips().is_none());
+        foreseen(COSTLY);
+        assert_eq!(of().rests(), Some(15));
+        // From there, back-off as before.
+        (0..16).for_each(|_| assert!(of().skips().is_some()));
+        foreseen(COSTLY);
+        assert_eq!(of().rests(), Some(31));
     }
 
     #[test]

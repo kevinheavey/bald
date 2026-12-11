@@ -50,41 +50,11 @@ fn collect<'a>(expr: &'a Expr, names: &mut Vec<&'a [u8]>, addressed: &mut FxHash
             names.push(name);
         }
         Expr::SizeOf(name) | Expr::AlignOf(name) => names.push(name),
-        Expr::CommandLine(e)
-        | Expr::Neg(e)
-        | Expr::Not(e)
-        | Expr::LogicalNot(e)
-        | Expr::Absolute(e)
-        | Expr::Log2Ceil(e)
-        | Expr::SegmentStart(_, e)
-        | Expr::Assert(e, _)
-        | Expr::DataSegmentEnd(e) => collect(e, names, addressed),
-        Expr::Bin(_, a, b)
-        | Expr::Max(a, b)
-        | Expr::Min(a, b)
-        | Expr::DataSegmentAlign(a, b)
-        | Expr::DataSegmentRelroEnd(a, b) => {
-            collect(a, names, addressed);
-            collect(b, names, addressed);
-        }
-        Expr::Cond(a, b, c) => {
-            collect(a, names, addressed);
-            collect(b, names, addressed);
-            collect(c, names, addressed);
-        }
-        Expr::Align(a, b) => {
-            if let Some(a) = a {
-                collect(a, names, addressed);
-            }
-            collect(b, names, addressed);
-        }
-        Expr::Chain(a, rest) => {
-            collect(a, names, addressed);
-            for (_, b) in rest {
-                collect(b, names, addressed);
+        _ => {
+            for child in expr.children() {
+                collect(child, names, addressed);
             }
         }
-        _ => {}
     }
 }
 

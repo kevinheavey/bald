@@ -22,6 +22,9 @@
 #                                names, for the cross runs of the Wild and
 #                                mold suites (the AArch64, RISC-V and POWER
 #                                cross GCCs are packaged under those names)
+#   PREFIX/llvm-mingw-*/bin      LLVM-MinGW with the mingw-w64 CRT the
+#                                pe_mingw_crt suite comes from
+#                                (BALD_TEST_MINGW_BIN); Ubuntu 24.04's is 11.0
 #
 # and writes PREFIX/env.sh, which nightly.sh sources. Rerunning skips what is
 # already there.
@@ -63,6 +66,7 @@ for tool in gcc g++ gcc-ar gcc-nm gcc-ranlib; do
 done
 
 "$(dirname "$0")/build-gnu-ld.sh" "$prefix" >/dev/null
+mingw_bin=$("$(dirname "$0")/build-mingw-crt.sh" "$prefix")
 
 cat > "$prefix/env.sh" <<EOF
 # Written by scripts/provision-test-env.sh.
@@ -70,5 +74,6 @@ export BALD_REFERENCE_GNU_LD=$prefix/binutils-$binutils/bin/ld
 export BALD_REFERENCE_LIBCTF=$prefix/binutils-$binutils/lib/libctf.so.0
 export BALD_TEST_LLVM${llvm}_BIN=$prefix/llvm$llvm/bin
 export BALD_TEST_CROSS_BIN=$prefix/cross/bin
+export BALD_TEST_MINGW_BIN=$mingw_bin
 EOF
 echo "provisioned $prefix; source $prefix/env.sh"

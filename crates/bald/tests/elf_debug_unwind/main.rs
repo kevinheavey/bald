@@ -9,6 +9,8 @@ mod ctf_linking_basics;
 mod ctf_nominal_sharing;
 mod ctf_oracle;
 mod ctf_parent_dictionary;
+#[cfg(target_os = "linux")]
+mod ctf_suite;
 mod ctf_tied_prototypes;
 mod ctf_type_merging;
 mod cxx_exceptions_runtime;

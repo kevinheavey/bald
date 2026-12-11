@@ -111,73 +111,87 @@ fn product(choices: usize) -> impl Iterator<Item = Vec<bool>> {
     (0..1usize << choices).map(move |bits| (0..choices).rev().map(|bit| bits >> bit & 1 != 0).collect())
 }
 
+// One test per group key and binding: each links hundreds of orders.
 #[test]
-fn ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners() {
+fn ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners_foo_u() {
+    ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners("foo", "u");
+}
+#[test]
+fn ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners_foo_w() {
+    ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners("foo", "w");
+}
+#[test]
+fn ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners_foo_g() {
+    ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners("foo", "g");
+}
+#[test]
+fn ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners_sig_u() {
+    ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners("sig", "u");
+}
+#[test]
+fn ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners_sig_w() {
+    ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners("sig", "w");
+}
+#[test]
+fn ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners_sig_g() {
+    ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners("sig", "g");
+}
+
+fn ir_comdat_ownership_across_orders_bindings_archives_and_removed_owners(key: &str, kind: &str) {
     let Some(g) = Groups::new() else { return };
-    for key in ["foo", "sig"] {
-        for kind in ["u", "w", "g"] {
-            for choice in product(6) {
-                let [reverse, tail, archived, thin, hidden, lld] = choice[..] else { unreachable!() };
-                g.inputs(key, kind, hidden, thin);
-                let mut objects = if reverse { vec!["native.o", "ir.o"] } else { vec!["ir.o", "native.o"] };
-                let archives: Vec<String> = if archived {
-                    objects
-                        .iter()
-                        .enumerate()
-                        .map(|(index, object)| g.archive(&format!("lib{index}.a"), object))
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                if archived {
-                    objects = archives.iter().map(String::as_str).collect();
+    for choice in product(6) {
+        let [reverse, tail, archived, thin, hidden, lld] = choice[..] else { unreachable!() };
+        g.inputs(key, kind, hidden, thin);
+        let mut objects = if reverse { vec!["native.o", "ir.o"] } else { vec!["ir.o", "native.o"] };
+        let archives: Vec<String> = if archived {
+            objects.iter().enumerate().map(|(index, object)| g.archive(&format!("lib{index}.a"), object)).collect()
+        } else {
+            Vec::new()
+        };
+        if archived {
+            objects = archives.iter().map(String::as_str).collect();
+        }
+        if tail {
+            objects.push("tail.o");
+        }
+        let inputs = [&[g.entry.as_str()][..], &objects].concat();
+        for muldefs in [false, true] {
+            let options: &[&str] = if muldefs { &["--allow-multiple-definition"] } else { &[] };
+            let options = [&MARKERS[..], options].concat();
+            let what = (key, kind, &choice, muldefs);
+            let mut gnu_reference = !lld;
+            let mut results = Vec::new();
+            for reference in [true, false] {
+                let mut result = g.link(lld, &inputs, &options, "out", reference);
+                if reference && lld && kind == "g" && !reverse && !result.status.success() {
+                    // LLD preempts the winning IR before discarding the
+                    // native GLOBAL group; GNU supports this contract.
+                    let stderr = String::from_utf8_lossy(&result.stderr);
+                    assert!(stderr.contains("foo"), "{stderr}");
+                    assert!(stderr.contains("discarded section") || stderr.contains("duplicate symbol"), "{stderr}");
+                    gnu_reference = true;
+                    result = g.link(false, &inputs, &options, "out", true);
                 }
-                if tail {
-                    objects.push("tail.o");
+                let stderr = String::from_utf8_lossy(&result.stderr);
+                assert!(!stderr.contains("panicked"), "{stderr}");
+                let success = result.status.success();
+                if success {
+                    let symbols = Image::read(&g.links.path("out")).symbol_records(false);
+                    assert!(!symbols.contains_key("sig") && !symbols.contains_key("other"), "{what:?}");
                 }
-                let inputs = [&[g.entry.as_str()][..], &objects].concat();
-                for muldefs in [false, true] {
-                    let options: &[&str] = if muldefs { &["--allow-multiple-definition"] } else { &[] };
-                    let options = [&MARKERS[..], options].concat();
-                    let what = (key, kind, &choice, muldefs);
-                    let mut gnu_reference = !lld;
-                    let mut results = Vec::new();
-                    for reference in [true, false] {
-                        let mut result = g.link(lld, &inputs, &options, "out", reference);
-                        if reference && lld && kind == "g" && !reverse && !result.status.success() {
-                            // LLD preempts the winning IR before discarding the
-                            // native GLOBAL group; GNU supports this contract.
-                            let stderr = String::from_utf8_lossy(&result.stderr);
-                            assert!(stderr.contains("foo"), "{stderr}");
-                            assert!(
-                                stderr.contains("discarded section") || stderr.contains("duplicate symbol"),
-                                "{stderr}"
-                            );
-                            gnu_reference = true;
-                            result = g.link(false, &inputs, &options, "out", true);
-                        }
-                        let stderr = String::from_utf8_lossy(&result.stderr);
-                        assert!(!stderr.contains("panicked"), "{stderr}");
-                        let success = result.status.success();
-                        if success {
-                            let symbols = Image::read(&g.links.path("out")).symbol_records(false);
-                            assert!(!symbols.contains_key("sig") && !symbols.contains_key("other"), "{what:?}");
-                        }
-                        results.push((success, success.then(|| g.observe("out"))));
-                    }
-                    // Existing GNU-personality policy: Bald localizes final
-                    // hidden definitions; GNU retains their input binding.
-                    if let [(true, Some(reference)), (true, Some(found))] = &mut results[..]
-                        && gnu_reference
-                        && reference.1 == 2
-                        && (found.1, found.2, found.3) == (2, 1, 0)
-                    {
-                        assert!([1, 2, 10].contains(&reference.3), "{what:?}");
-                        found.3 = reference.3;
-                    }
-                    assert_eq!(results[0], results[1], "{what:?}");
-                }
+                results.push((success, success.then(|| g.observe("out"))));
             }
+            // Existing GNU-personality policy: Bald localizes final
+            // hidden definitions; GNU retains their input binding.
+            if let [(true, Some(reference)), (true, Some(found))] = &mut results[..]
+                && gnu_reference
+                && reference.1 == 2
+                && (found.1, found.2, found.3) == (2, 1, 0)
+            {
+                assert!([1, 2, 10].contains(&reference.3), "{what:?}");
+                found.3 = reference.3;
+            }
+            assert_eq!(results[0], results[1], "{what:?}");
         }
     }
 }

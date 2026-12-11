@@ -9,6 +9,9 @@ fn run_case(name: &str, config: &[&str]) {
         flags.push("legacy_wine");
     }
     let image = t.exe(name, "utilities.rs", &flags, &[]);
+    if config.contains(&"alloc") && t.ucrt() && t.wine_predates((11, 20), "ucrtbase.dll's _aligned_recalloc") {
+        return;
+    }
     if config.contains(&"assertion") {
         if let Some(out) = t.execute(&image, &[]) {
             assert!(out.status.code().is_some_and(|code| code != 0), "{name}: {out:?}");

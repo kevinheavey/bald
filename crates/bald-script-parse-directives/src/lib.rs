@@ -113,6 +113,7 @@ fn phdr_value(expression: &Expr, pages: (Option<u64>, Option<u64>)) -> Result<u6
     )
     .map_err(Into::into)
 }
+#[expect(clippy::wildcard_enum_match_arm)]
 fn phdr_constant(expression: &mut Expr, pages: (Option<u64>, Option<u64>)) -> Result<()> {
     match expression {
         Expr::Dot
@@ -127,14 +128,6 @@ fn phdr_constant(expression: &mut Expr, pages: (Option<u64>, Option<u64>)) -> Re
         | Expr::DataSegmentAlign(_, _)
         | Expr::DataSegmentRelroEnd(_, _)
         | Expr::DataSegmentEnd(_) => *expression = Expr::Sym("nonconstant PHDR type".into()),
-        Expr::CommandLine(a)
-        | Expr::Neg(a)
-        | Expr::Not(a)
-        | Expr::LogicalNot(a)
-        | Expr::Absolute(a)
-        | Expr::Log2Ceil(a)
-        | Expr::SegmentStart(_, a)
-        | Expr::Assert(a, _) => phdr_constant(a, pages)?,
         Expr::Bin(op @ (BinOp::AndAnd | BinOp::OrOr), a, b) => {
             phdr_constant(a, pages)?;
             let x = phdr_value(a, pages)?;
@@ -146,10 +139,6 @@ fn phdr_constant(expression: &mut Expr, pages: (Option<u64>, Option<u64>)) -> Re
                 phdr_value(b, pages)?
             };
             *expression = Expr::Num(bald_script_operators::eval::<false>(*op, x, y)?);
-        }
-        Expr::Bin(_, a, b) | Expr::Max(a, b) | Expr::Min(a, b) | Expr::Align(Some(a), b) => {
-            phdr_constant(a, pages)?;
-            phdr_constant(b, pages)?;
         }
         Expr::Cond(c, a, b) => {
             phdr_constant(c, pages)?;
@@ -170,7 +159,11 @@ fn phdr_constant(expression: &mut Expr, pages: (Option<u64>, Option<u64>)) -> Re
             }
             *expression = Expr::Num(x);
         }
-        Expr::Num(_) | Expr::Sym(_) | Expr::Defined(_) | Expr::Constant(_) => {}
+        _ => {
+            for child in expression.children_mut() {
+                phdr_constant(child, pages)?;
+            }
+        }
     }
     Ok(())
 }

@@ -61,10 +61,11 @@ fn eval_segment(e: &Expr, env: &dyn Env) -> Result<u64, bald_error::Diagnostic> 
         _ => unreachable!("not a DATA_SEGMENT command"),
     })
 }
-impl Expr {
-    #[expect(clippy::wildcard_enum_match_arm)]
-    pub fn children(&self) -> impl Iterator<Item = &Expr> {
-        let (a, b, c): (Option<&Expr>, Option<&Expr>, Option<&Expr>) = match self {
+macro_rules! children {
+    ($expr:expr, $boxed:ident, $optional:ident, $iter:ident) => {{
+        // Clippy skips this expansion, so an `expect` would go unfulfilled.
+        #[allow(clippy::wildcard_enum_match_arm)]
+        let (a, b, c, rest) = match $expr {
             Expr::CommandLine(a)
             | Expr::Neg(a)
             | Expr::Not(a)
@@ -73,22 +74,26 @@ impl Expr {
             | Expr::Log2Ceil(a)
             | Expr::SegmentStart(_, a)
             | Expr::Assert(a, _)
-            | Expr::DataSegmentEnd(a)
-            | Expr::Chain(a, _) => (Some(a), None, None),
+            | Expr::DataSegmentEnd(a) => (Some(a.$boxed()), None, None, [].$iter()),
+            Expr::Chain(a, rest) => (Some(a.$boxed()), None, None, rest.$iter()),
             Expr::Bin(_, a, b)
             | Expr::Max(a, b)
             | Expr::Min(a, b)
             | Expr::DataSegmentAlign(a, b)
-            | Expr::DataSegmentRelroEnd(a, b) => (Some(a), Some(b), None),
-            Expr::Cond(c, a, b) => (Some(c), Some(a), Some(b)),
-            Expr::Align(v, a) => (v.as_deref(), Some(a), None),
-            _ => (None, None, None),
+            | Expr::DataSegmentRelroEnd(a, b) => (Some(a.$boxed()), Some(b.$boxed()), None, [].$iter()),
+            Expr::Cond(c, a, b) => (Some(c.$boxed()), Some(a.$boxed()), Some(b.$boxed()), [].$iter()),
+            Expr::Align(v, a) => (v.$optional(), Some(a.$boxed()), None, [].$iter()),
+            _ => (None, None, None, [].$iter()),
         };
-        let rest: &[(BinOp, Expr)] = match self {
-            Expr::Chain(_, rest) => rest,
-            _ => &[],
-        };
-        a.into_iter().chain(b).chain(c).chain(rest.iter().map(|(_, e)| e))
+        a.into_iter().chain(b).chain(c).chain(rest.map(|(_, e)| e))
+    }};
+}
+impl Expr {
+    pub fn children(&self) -> impl Iterator<Item = &Expr> {
+        children!(self, as_ref, as_deref, iter)
+    }
+    pub fn children_mut(&mut self) -> impl DoubleEndedIterator<Item = &mut Expr> {
+        children!(self, as_mut, as_deref_mut, iter_mut)
     }
     pub fn any<'a>(&'a self, pred: &impl Fn(&'a Expr) -> bool) -> bool {
         pred(self) || self.children().any(|e| e.any(pred))
@@ -97,9 +102,7 @@ impl Expr {
         if let Expr::Addr(name) | Expr::LoadAddr(name) = self {
             out.push(name);
         }
-        for child in self.children() {
-            child.section_address_refs(out);
-        }
+        self.children().for_each(|child| child.section_address_refs(out));
     }
     pub fn reads_headers_size(&self) -> bool {
         self.any(&|e| matches!(e, Expr::SizeOfHeaders))

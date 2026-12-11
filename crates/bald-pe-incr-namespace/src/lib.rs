@@ -122,8 +122,20 @@ pub fn dependencies(
     imported: &(dyn Fn(u128) -> bool + Sync),
     private: &(dyn Fn(&[u8]) -> bool + Sync),
 ) -> [u8; 16] {
+    dependencies_without(object, imported, private, &|_| false)
+}
+
+/// [`dependencies`] without the symbols `skip` names: an edit's additions
+/// that select nothing another way, so that the rest can be compared with
+/// the dependencies recorded before them.
+pub fn dependencies_without(
+    object: &CoffObject<'_>,
+    imported: &(dyn Fn(u128) -> bool + Sync),
+    private: &(dyn Fn(&[u8]) -> bool + Sync),
+    skip: &(dyn Fn(&bald_coff_types::Symbol) -> bool + Sync),
+) -> [u8; 16] {
     let considered = |symbol: &bald_coff_types::Symbol| {
-        if !matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) {
+        if !matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) || skip(symbol) {
             return false;
         }
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
@@ -211,14 +223,37 @@ pub fn dependencies(
     key.finish()
 }
 
+/// Whether a directive is `/DEFAULTLIB:` of one of `archives`.
+pub fn linked_library(name: &[u8], value: Option<&[u8]>, archives: &[(String, [u8; 16])]) -> bool {
+    let Some(value) = value.filter(|_| name.eq_ignore_ascii_case(b"defaultlib")) else { return false };
+    let value = String::from_utf8_lossy(value).trim_matches('"').to_ascii_lowercase();
+    let wanted = if std::path::Path::new(&value).extension().is_some() { value } else { value + ".lib" };
+    archives.iter().any(|(path, _)| {
+        std::path::Path::new(path).file_name().is_some_and(|file| file.to_string_lossy().eq_ignore_ascii_case(&wanted))
+    })
+}
+
 /// Native placement already proves bindings, COMDAT transfer, unwind records
 /// and PDB modules. In a link without a hashed image GUID, changes to that
 /// graph need no frontend replay when input order has no other observable
 /// effects. Ordered data, TLS, directives and call-graph layout stay outside
 /// this proof; their selection must still be recomputed.
 pub fn native_order_independent(object: &CoffObject<'_>) -> bool {
+    order_independent_with(object, &[])
+}
+
+/// [`native_order_independent`] of an archive member a patch pulls in,
+/// admitting too a `/DEFAULTLIB` of one of `archives`, which the link
+/// already searches (every MSVC and clang-cl object asks for its CRT so),
+/// and `/FAILIFMISMATCH`, which only checks (placement admits only pairs
+/// the image agrees on).
+pub fn order_independent_with(object: &CoffObject<'_>, archives: &[(String, [u8; 16])]) -> bool {
     if !bald_coff_types::SyntheticObject::CommandLine.is(&object.name)
-        && object.directives().any(|(name, value)| !name.eq_ignore_ascii_case(b"aligncomm") || value.is_none())
+        && object.directives().any(|(name, value)| {
+            !(name.eq_ignore_ascii_case(b"aligncomm") && value.is_some())
+                && !(!archives.is_empty() && name.eq_ignore_ascii_case(b"failifmismatch"))
+                && !linked_library(name, value, archives)
+        })
     {
         return false;
     }

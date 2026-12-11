@@ -76,8 +76,19 @@ report requires one linker, one build mode, and direct linking. Set
 `BALD_EMSCRIPTEN_LINKER_THREADS` to pass the same linker thread limit to both
 arms of the measurement.
 
-`scripts/test-wasm-sqlite.py --sdk /path/to/emsdk --linker /path/to/bald-wasm
---directory DIR` runs SQLite native, debug and LTO checks.
+The SQLite 3.50.4 acceptance test runs native, debug, full LTO, and ThinLTO
+builds through Bald and the SDK linker. It writes `acceptance.json` in the
+supplied directory.
+
+```sh
+BALD_TEST_EMSDK=/path/to/emsdk BALD_TEST_WASM_LINKERS=/path/to/bald-wasm \
+  BALD_TEST_SQLITE_DIRECTORY=/tmp/sqlite-acceptance \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance sqlite_application -- --ignored --nocapture
+```
+
+Set `BALD_TEST_SQLITE_MODES` to a comma-separated subset of `native`, `debug`,
+`full`, and `thin`. On Linux, `BALD_TEST_SQLITE_INSTRUCTIONS` saves the
+instruction report and `BALD_TEST_SQLITE_SAMPLES` sets the sample count.
 
 ## Dynamic linking
 
@@ -106,15 +117,18 @@ package ([LTO.md](LTO.md#toolchain-packages)):
 ```sh
 BALD_TEST_WASM_PACKAGE=/path/to/new-bald-installation CLANG=/path/to/matching/clang \
   cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
-sudo uv run --managed-python --script scripts/test-wasm-package-isolated.py \
-  --package /path/to/new-bald-installation --clang /path/to/matching/clang
+harness=$(cargo test --locked -p bald-test-support-python --test wasm_package_isolated --no-run --message-format=json |
+  jq -er 'select(.reason == "compiler-artifact" and .target.name == "wasm_package_isolated" and .profile.test and .executable) | .executable')
+sudo env BALD_TEST_WASM_PACKAGE=/path/to/new-bald-installation \
+  CLANG=/path/to/matching/clang NODE="$(command -v node)" "$harness" --ignored --nocapture
 ```
 
-`test-wasm-package-isolated.py` (Linux, root) runs in a fresh filesystem
-with only the package and its declared system libraries, so a missing
-packaged LLVM library fails rather than loading host LLVM. Without
-`--runtime-lib-dir DIR` (an older sysroot) it verifies dependency completeness
-only for the test host's library versions.
+`wasm_package_isolated` (Linux, root) runs in a fresh filesystem with only the
+package and its declared system libraries. Removing a packaged LLVM library
+must fail with the existing output preserved. It uses the host's library
+versions by default. Set `BALD_TEST_WASM_RUNTIME_LIB_DIR` to test a separate
+runtime directory such as an older sysroot, and `BALD_TEST_WASM_ISOLATION_REPORT`
+to save the JSON report.
 
 ## Applications
 
@@ -204,14 +218,16 @@ The test checks the pinned pulldown-cmark CLI in Node and Wasmtime.
 On Linux:
 
 ```sh
-uv run --managed-python --script scripts/test-wasm-malformed.py \
-  --linker target/release/bald-wasm --linker target/release/bald \
-  --reference /tmp/wasm-ld --directory /tmp/wasm-malformed
+BALD_TEST_WASM_LINKERS="$PWD/target/release/bald-wasm:$PWD/target/release/bald" \
+  BALD_TEST_WASM_INVALID_DIR=/tmp/wasm-malformed \
+  cargo test --locked -p bald-test-support-python --test wasm_invalid_inputs -- --ignored --nocapture
 ```
 
 Each failed link must emit a diagnostic and preserve existing output.
 Partial output can leave relocation values unresolved, so overflow is checked
-again at the final link. Reference outcomes do not affect the verdict.
+again at the final link. The pinned LLD reference is the default. Set
+`BALD_TEST_WASM_REFERENCE` to use another wasm-ld binary. Reference outcomes
+are recorded separately in `results.json`.
 
 ## Wine
 

@@ -108,36 +108,12 @@ fn validate_regions(e: &Expr, env: &FillEnv<'_>) -> bald_script_parse_state::Res
                 return Err(format!("memory region not defined: {}", String::from_utf8_lossy(name)).into());
             }
         }
-        Expr::Neg(a)
-        | Expr::Not(a)
-        | Expr::LogicalNot(a)
-        | Expr::Log2Ceil(a)
-        | Expr::Absolute(a)
-        | Expr::DataSegmentEnd(a)
-        | Expr::SegmentStart(_, a)
-        | Expr::Assert(a, _)
-        | Expr::Align(None, a) => validate_regions(a, env)?,
-        Expr::Bin(_, a, b)
-        | Expr::Max(a, b)
-        | Expr::Min(a, b)
-        | Expr::DataSegmentAlign(a, b)
-        | Expr::DataSegmentRelroEnd(a, b)
-        | Expr::Align(Some(a), b) => {
-            validate_regions(a, env)?;
-            validate_regions(b, env)?;
-        }
-        Expr::Cond(c, a, b) => {
-            validate_regions(c, env)?;
-            validate_regions(a, env)?;
-            validate_regions(b, env)?;
-        }
-        Expr::Chain(first, rest) => {
-            validate_regions(first, env)?;
-            for (_, child) in rest {
+        Expr::CommandLine(_) => {}
+        _ => {
+            for child in e.children() {
                 validate_regions(child, env)?;
             }
         }
-        _ => {}
     }
     Ok(())
 }
@@ -168,14 +144,6 @@ fn prepare(e: &mut Expr, env: &FillEnv<'_>) -> bald_script_parse_state::Result<(
             bald_script_expr::eval(a, env).map_err(|error| error.to_string())?;
             *e = Expr::Num(0);
         }
-        Expr::Neg(a)
-        | Expr::Not(a)
-        | Expr::LogicalNot(a)
-        | Expr::Log2Ceil(a)
-        | Expr::Absolute(a)
-        | Expr::DataSegmentEnd(a)
-        | Expr::SegmentStart(_, a)
-        | Expr::Assert(a, _) => prepare(a, env)?,
         Expr::Bin(op @ (BinOp::AndAnd | BinOp::OrOr), a, b) if lld => {
             prepare(a, env)?;
             let value = bald_script_expr::eval(a, env).map_err(|error| error.to_string())?;
@@ -185,27 +153,18 @@ fn prepare(e: &mut Expr, env: &FillEnv<'_>) -> bald_script_parse_state::Result<(
                 prepare(b, env)?;
             }
         }
-        Expr::Bin(_, a, b)
-        | Expr::Max(a, b)
-        | Expr::Min(a, b)
-        | Expr::DataSegmentAlign(a, b)
-        | Expr::DataSegmentRelroEnd(a, b) => {
-            prepare(a, env)?;
-            prepare(b, env)?;
-        }
         Expr::Cond(c, a, b) => {
             prepare(c, env)?;
             let selected = if bald_script_expr::eval(c, env).map_err(|error| error.to_string())? != 0 { a } else { b };
             prepare(selected, env)?;
             *e = *selected.clone();
         }
-        Expr::Chain(first, rest) => {
-            prepare(first, env)?;
-            for (_, child) in rest {
+        Expr::CommandLine(_) => {}
+        _ => {
+            for child in e.children_mut() {
                 prepare(child, env)?;
             }
         }
-        _ => {}
     }
     Ok(())
 }
@@ -326,26 +285,8 @@ fn contains_late_values(e: &Expr) -> bool {
         // GNU TYPE observes final region definitions, including redeclarations
         // and page constants reachable through any ORIGIN/LENGTH dependency.
         Expr::Constant(_) | Expr::Origin(_) | Expr::Length(_) => true,
-        Expr::Neg(a)
-        | Expr::Not(a)
-        | Expr::LogicalNot(a)
-        | Expr::Log2Ceil(a)
-        | Expr::Absolute(a)
-        | Expr::DataSegmentEnd(a)
-        | Expr::SegmentStart(_, a)
-        | Expr::Assert(a, _)
-        | Expr::Align(None, a) => contains_late_values(a),
-        Expr::Bin(_, a, b)
-        | Expr::Max(a, b)
-        | Expr::Min(a, b)
-        | Expr::DataSegmentAlign(a, b)
-        | Expr::DataSegmentRelroEnd(a, b)
-        | Expr::Align(Some(a), b) => contains_late_values(a) || contains_late_values(b),
-        Expr::Cond(c, a, b) => contains_late_values(c) || contains_late_values(a) || contains_late_values(b),
-        Expr::Chain(first, rest) => {
-            contains_late_values(first) || rest.iter().any(|(_, child)| contains_late_values(child))
-        }
-        _ => false,
+        Expr::CommandLine(_) => false,
+        _ => e.children().any(contains_late_values),
     }
 }
 

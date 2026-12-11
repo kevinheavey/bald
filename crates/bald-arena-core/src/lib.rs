@@ -362,6 +362,42 @@ impl AlignArena {
         data
     }
 
+    /// `alloc`, for a buffer its caller fills completely straight away, such
+    /// as a transcoded input image. Arena blocks stay on small pages because
+    /// workers use them only partly (see `bald_memory_advice::arena`), but a
+    /// stream of filled buffers uses whole 2 MiB pages, so in a narrow pool
+    /// (`bald_memory_advice::filled_huge_pages`) they take huge pages from
+    /// the large-buffer budget: from the first page boundary in the buffer
+    /// through the page holding its end, which the worker's next allocations
+    /// continue to fill. The page holding its start was advised by the
+    /// previous filled buffer, if one ended there.
+    #[inline]
+    #[cfg_attr(target_os = "linux", expect(clippy::mut_from_ref, reason = "alloc reserves a fresh disjoint range"))]
+    pub fn alloc_filled<'link>(&self, storage: &'link StorageOwner, len: usize) -> &'link mut [u8] {
+        let data = self.alloc(storage, len);
+        #[cfg(target_os = "linux")]
+        if data.len() >= Self::FILLED_MIN
+            && bald_memory_advice::filled_huge_pages(
+                rayon::current_thread_index().map(|_| rayon::current_num_threads()),
+            )
+        {
+            let start = data.as_mut_ptr() as usize;
+            let block_end = self.end.get() as usize & !(Self::BLOCK - 1);
+            let advised = start.next_multiple_of(Self::BLOCK);
+            let end = (start + data.len()).next_multiple_of(Self::BLOCK).min(block_end);
+            if end > advised {
+                // SAFETY: whole pages of the current retained arena block;
+                // advice neither reads nor writes any allocation's bytes.
+                unsafe { bald_memory_advice::large_heap(advised as *mut libc::c_void, end - advised) };
+            }
+        }
+        data
+    }
+
+    /// Smallest `alloc_filled` buffer worth an advice call.
+    #[cfg(target_os = "linux")]
+    const FILLED_MIN: usize = 256 * 1024;
+
     /// Start a fresh block and serve `len` from it. Any tail left in the old
     /// block is abandoned (at most a probe's worth — see `mmap_input`).
     #[cold]

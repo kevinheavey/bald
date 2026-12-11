@@ -4,7 +4,7 @@
 //! before the reserve: a large table rebuilt a little at a time would not
 //! fit there. It takes a quarter more than it needs, and the rest stays a
 //! gap for the next (a resource directory and its data share one).
-use bald_pe_incr_model::SectionState;
+use bald_pe_incr_model::{OutputState, Pinned, SectionState};
 
 /// A gap's key: one no section's matches.
 pub fn key(rva: u64) -> Vec<u8> {
@@ -19,8 +19,16 @@ pub struct Gaps {
 }
 
 impl Gaps {
-    pub fn new(sections: &[SectionState]) -> Self {
-        let mut gaps: Vec<SectionState> = sections.iter().filter(|s| s.key.starts_with(b"\0cold\0")).cloned().collect();
+    /// The gaps of `sections`, but for those holding an old address of
+    /// `pinned` definitions in `outputs`: a definition there that moves
+    /// leaves a jump in its place.
+    pub fn new(sections: &[SectionState], pinned: &[Pinned], outputs: &[OutputState]) -> Self {
+        let holds_pin = |s: &SectionState| {
+            let start = outputs.get(s.out as usize).map_or(0, |o| o.rva + s.off);
+            pinned.iter().any(|pin| (start..start + s.capacity).contains(&pin.rva))
+        };
+        let mut gaps: Vec<SectionState> =
+            sections.iter().filter(|s| s.key.starts_with(b"\0cold\0") && !holds_pin(s)).cloned().collect();
         gaps.sort_unstable_by_key(|s| s.capacity);
         Gaps { gaps, split: Vec::new() }
     }
@@ -72,10 +80,30 @@ impl Gaps {
 mod tests {
     use super::*;
 
+    /// A gap that holds a pinned definition's old address keeps it free for
+    /// the jump a moved definition leaves there.
+    #[test]
+    fn gaps_holding_a_pin_stay_free() {
+        let gap = SectionState { key: key(0x1000), out: 0, off: 0, len: 0x1000, capacity: 0x1000 };
+        let output = || OutputState {
+            name: b".text".to_vec(),
+            chars: 0,
+            rva: 0x1000,
+            file_off: 0,
+            size: 0x2000,
+            raw: 0x2000,
+            reserve: (0x2000, 0x2000),
+            cursor: 0x2000,
+        };
+        let pin = |rva| Pinned { key: 1, rva, thunk_room: 16 };
+        assert_eq!(Gaps::new(std::slice::from_ref(&gap), &[pin(0x1800)], &[output()]).largest(0), None);
+        assert_eq!(Gaps::new(&[gap], &[pin(0x2800)], &[output()]).largest(0), Some(0x1000));
+    }
+
     #[test]
     fn sections_share_a_gap() {
         let gap = SectionState { key: key(0x1000), out: 2, off: 0, len: 0x1000, capacity: 0x1000 };
-        let mut gaps = Gaps::new(&[gap]);
+        let mut gaps = Gaps::new(&[gap], &[], &[]);
         let (off, capacity, used) = gaps.take((2, 0x1000), 16, 0x100, |_, _| true).unwrap();
         assert_eq!((off, capacity, used), (0, 0x140, key(0x1000)));
         let (off, capacity, used) = gaps.take((2, 0x1000), 16, 0x800, |_, _| true).unwrap();

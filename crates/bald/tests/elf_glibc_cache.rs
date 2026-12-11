@@ -139,7 +139,10 @@ impl Root {
         if probe.as_ref().is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound)
             || probe.as_ref().is_ok_and(|out| {
                 let stderr = String::from_utf8_lossy(&out.stderr);
-                stderr.contains("unshare failed: Operation not permitted") || stderr.contains("cannot change root")
+                // util-linux reports a refused user namespace in its own words:
+                // "unshare failed: ..." or "unshare: write failed /proc/self/uid_map: ...".
+                (stderr.contains("unshare") && stderr.contains("Operation not permitted"))
+                    || stderr.contains("cannot change root")
             })
         {
             eprintln!("skipping loader cache case: unprivileged chroot unavailable");

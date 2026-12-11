@@ -25,6 +25,17 @@ int main(int argc, char **argv) {
 /// where it moves: 9 bytes when the compiler marks it for IBT.
 const FLAGS: &[&str] = &["-O0", "-fPIE", "-fasynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections"];
 
+/// [`FLAGS`] without unwind records: code a patch leaves where it is when
+/// an edit leaves it unused is then nothing the loader reads.
+const NO_UNWIND: &[&str] = &[
+    "-O0",
+    "-fPIE",
+    "-fno-asynchronous-unwind-tables",
+    "-fno-unwind-tables",
+    "-ffunction-sections",
+    "-fdata-sections",
+];
+
 const LINK: &[&str] = &["-pie", "-Wl,--incremental", "-Wl,--gc-sections", "-Wl,--stats", "-Wl,--no-fork"];
 
 fn link(t: &TestDir, inputs: &[std::path::PathBuf], cold: bool) -> (std::path::PathBuf, String) {
@@ -199,7 +210,8 @@ fn ld_so_conf_directory_notes_do_not_disable_structural_replacement() {
     assert_eq!(stdout(&t.path("out"), &[]), "hello 8\n");
 }
 
-/// Each edit's relink must run as a fresh link of the same objects does.
+/// Each edit's relink must run as a fresh link of the same objects does,
+/// with the unwind records and relocated words a full link has.
 #[track_caller]
 fn assert_runs_like_fresh(t: &TestDir, inputs: &[std::path::PathBuf], log: &str, verdict: &str) {
     assert_eq!(route(log), verdict, "{log}");
@@ -208,6 +220,7 @@ fn assert_runs_like_fresh(t: &TestDir, inputs: &[std::path::PathBuf], log: &str,
         assert_eq!(stdout(&t.path("out"), args), stdout(&fresh, args));
     }
     assert_loads_like(&t.path("out"), &fresh);
+    assert_eq!(unwound_and_relocated(&t.path("out")), unwound_and_relocated(&fresh), "unwind ranges, relocated words");
 }
 
 /// A re-placing patch moves the objects it lays out again, and the tables
@@ -1211,7 +1224,8 @@ fn a_binary_crates_codegen_units_come_and_go() {
 
 /// An edit drops the last call to a function of a codegen unit rustc
 /// renamed with the rest of the session's: what a full link drops with it
-/// is read from the unit where it is now.
+/// is read from the unit where it is now. Its unwind records go too: the
+/// unit is laid out again without it.
 #[test]
 fn a_renamed_units_function_loses_its_last_use() {
     if !elf_x86_64_host() {
@@ -4360,14 +4374,71 @@ fn a_collecting_links_imports_follow_the_sections_it_keeps() {
     }
 }
 
+/// The address ranges the unwinder can find in `image`, and the words the
+/// loader adds its base to: their addresses are layout, but code or data a
+/// full link collects takes its own with it (issue #32).
+fn unwound_and_relocated(image: &std::path::Path) -> (usize, usize) {
+    let readelf = |args: &[&str]| {
+        let out = Command::new("readelf").arg("-W").args(args).arg(image).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let frames = readelf(&["--debug-dump=frames"]);
+    let ranges = (frames.lines())
+        .filter_map(|line| line.split_once(" FDE ")?.1.split_once("pc=")?.1.split_once(".."))
+        .filter(|(start, end)| start != end)
+        .count();
+    let relocations = readelf(&["-r"]);
+    let relative = relocations.lines().filter(|line| line.contains("_RELATIVE ")).count();
+    let packed: usize = (relocations.lines())
+        .filter_map(|line| line.split_once("which relocate ")?.1.split_whitespace().next()?.parse::<usize>().ok())
+        .sum();
+    (ranges, relative + packed)
+}
+
+/// An edit takes the last use of an archive member's function and of its
+/// data that points at code: a full link drops both, with the function's
+/// unwind records and the word the loader relocates (issue #32). No model
+/// of the whole link covers it, an empty archive being on the command
+/// line: the member is laid out again without them.
+#[test]
+fn an_edit_that_drops_unwound_code_and_relocated_data_is_laid_out_as_a_full_link_would() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = |uses: &str| {
+        format!(
+            "#include <stdio.h>\nint gone(int), kept(int);\nextern int (*const pointer)(int);\n\
+             int main(int argc, char **argv) {{ printf(\"%d\\n\", kept(argc){uses}); return 0; }}\n"
+        )
+    };
+    let member = t.obj(
+        "member.c",
+        "int gone(int x) { return x * 7; }\nint kept(int x) { return x + 1; }\n\
+         int (*const pointer)(int) = kept;\n",
+        FLAGS,
+    );
+    let archive = t.path("libmember.a");
+    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(member), "pack the archive");
+    let empty = t.path("libempty.a");
+    output_ok(Command::new("ar").arg("rc").arg(&empty), "make an empty archive");
+    let inputs = [t.obj("main.c", &main(" + gone(argc) + pointer(argc)"), FLAGS), archive, empty];
+    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    t.obj("main.c", &main(""), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert!(log.contains("1 added from unchanged inputs"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
 /// A link that collects unused sections keeps a definition for what uses
 /// it. An edit that leaves an unchanged object's definition with no use in
 /// a section the link keeps links in full, where it would drop the
 /// definition and what only that uses (here an import): whether the
 /// changed object is as the full link had it or as an earlier patch placed
 /// it. A definition its own object still uses stays, and the edit is
-/// re-placed; as it is where what a full link would drop uses nothing the
-/// loader sees.
+/// re-placed. Code a full link would drop has unwind records the loader
+/// finds, which a full link drops with it: its object is laid out again
+/// without it, and the image has what a full link's has.
 #[test]
 fn a_definition_an_edit_stops_using_is_collected_as_a_full_link_would() {
     if !elf_x86_64_host() {
@@ -4380,11 +4451,13 @@ fn a_definition_an_edit_stops_using_is_collected_as_a_full_link_would() {
     const DEEP: &str = "#include <unistd.h>\nint deep(void) { return getpgrp() > 0; }\nint other(void) { return 1; }\n";
     const KEPT: &str =
         "#include <unistd.h>\nint deep(void) { return getpgrp() > 0; }\nint other(void) { return deep(); }\n";
-    for (steps, other, verdict) in [
-        (&[CALLS, DROPS][..], DEEP, "full"),
-        (&[CALLS, GROWN, DROPS], DEEP, "full"),
-        (&[CALLS, DROPS], KEPT, "replace"),
-        (&[CALLS, DROPS], "int deep(void) { return 1; }\nint other(void) { return 1; }\n", "replace"),
+    const PLAIN: &str = "int deep(void) { return 1; }\nint other(void) { return 1; }\n";
+    for (steps, other, flags, verdict) in [
+        (&[CALLS, DROPS][..], DEEP, FLAGS, "full"),
+        (&[CALLS, GROWN, DROPS], DEEP, FLAGS, "full"),
+        (&[CALLS, DROPS], KEPT, FLAGS, "replace"),
+        (&[CALLS, DROPS], PLAIN, FLAGS, "replace"),
+        (&[CALLS, DROPS], PLAIN, NO_UNWIND, "replace"),
     ] {
         let mut t = TestDir::new();
         let main = t.obj(
@@ -4392,7 +4465,7 @@ fn a_definition_an_edit_stops_using_is_collected_as_a_full_link_would() {
             "#include <stdio.h>\nint value(int); int other(void);\nint main(void) { printf(\"%d %d\\n\", value(2), other()); return 0; }\n",
             FLAGS,
         );
-        let inputs = [main, t.obj("lib.c", steps[0], FLAGS), t.obj("other.c", other, FLAGS)];
+        let inputs = [main, t.obj("lib.c", steps[0], FLAGS), t.obj("other.c", other, flags)];
         assert_eq!(route(&link(&t, &inputs, false).1), "full");
         for (step, text) in steps.iter().enumerate().skip(1) {
             t.obj("lib.c", text, FLAGS);

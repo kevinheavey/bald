@@ -313,7 +313,8 @@ fn inspect_archive<'input, 'data, const COFF_MACHINE: bool>(
     // A short-import member is unmistakably COFF but is not itself a COFF
     // object. Regular import libraries can consist entirely of these records.
     if !thin
-        && let Ok(archive) = coff_archive::Archive::parse(data)
+        // Before the link forks: no thread pool may start.
+        && let Ok(archive) = coff_archive::Archive::parse_serial(data)
         && let Some(import) = archive.members.iter().find_map(|(_, member)| match member {
             coff_archive::Member::Import(bytes) => Some(*bytes),
             coff_archive::Member::Coff(_) | coff_archive::Member::Thin(_) | coff_archive::Member::Meta => None,

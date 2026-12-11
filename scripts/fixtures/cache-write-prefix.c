@@ -1,4 +1,4 @@
-/* Linux/x86-64 test interposer for test-relink-crash-prefixes.py. The tested
+/* Linux/x86-64 test interposer for the relink_crash_prefixes suite. The tested
  * small, single-writer transactions update the selected cache with pwrite64. */
 #define _GNU_SOURCE
 #include <stdio.h>

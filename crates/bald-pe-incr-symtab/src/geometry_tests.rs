@@ -54,6 +54,7 @@ fn layout(detail: ObjectDetail) -> Layout {
         detail,
         new_names: vec![],
         gone_names: vec![],
+        comdats: (0, 0),
     }
 }
 

@@ -59,7 +59,7 @@ impl Case {
     }
 
     pub(crate) fn command(&self, program: &str, args: &str) -> Command {
-        let mut command = Command::new(program);
+        let mut command = Command::new(binutils_tool(program));
         command.current_dir(self.dir.path()).env("LC_ALL", "C").env("BALD_CACHE", "0");
         command.args(args.split_whitespace().map(|arg| arg.replace("PLUGIN", self.plugin.to_str().unwrap())));
         command
@@ -232,4 +232,16 @@ pub(crate) fn low_fd_limit(command: &mut Command) {
             }
         });
     }
+}
+
+/// The upstream cases expect binutils 2.44's tools: its `nm` reads a mixed
+/// relocatable's `.gnu_object_only` section, which older ones ignore. Use the
+/// reference installation's when it has the tool (`BALD_REFERENCE_GNU_LD`, as
+/// the other GNU-reference tests locate it), else the one on the PATH.
+fn binutils_tool(program: &str) -> std::ffi::OsString {
+    const TOOLS: [&str; 6] = ["nm", "objdump", "ar", "readelf", "objcopy", "strip"];
+    let reference = std::env::var_os("BALD_REFERENCE_GNU_LD")
+        .map_or_else(|| PathBuf::from("/opt/bald-test/binutils-2.44/bin/ld"), PathBuf::from);
+    let candidate = reference.with_file_name(program);
+    if TOOLS.contains(&program) && candidate.is_file() { candidate.into_os_string() } else { program.into() }
 }

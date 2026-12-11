@@ -8,6 +8,7 @@
 //! of those, each section the size it was and its relocations the ones it
 //! had, is still patched where the object is; any other is re-placed.
 use bald_fast_relink_plan::FastPatchPlan;
+use bald_fast_relink_plan::input::FileCheck;
 use bald_input_cache_patch::PatchMode;
 use bald_input_cache_state::CacheRead;
 
@@ -16,8 +17,65 @@ use bald_input_cache_state::CacheRead;
 /// every member, and it is an object or two that an edit of this kind changes.
 pub(crate) const MOST: u64 = 8 << 20;
 
+/// The largest re-placing state [`Replaced::declines`] reads: the re-placing
+/// patch reads a larger one on a thread of its own (`State::fetch_for_image`,
+/// whose bound this is), and reading it here as well, in the foreground,
+/// could cost more than the patch it spares.
+const DECLINES_STATE_BYTES: u64 = 256 << 10;
+
+/// A re-placing state as `State::read_for_image` reads it.
+type Read = Result<Option<bald_elf_replace_state::State>, String>;
+
+/// The objects re-placing patches laid out again, by their stable names:
+/// the state, read once, when first asked.
+pub(crate) struct Replaced<'c> {
+    cache: CacheRead<'c>,
+    /// `None` inside where there is no cache to read one beside.
+    state: std::sync::OnceLock<Option<Read>>,
+    small: std::sync::OnceLock<bool>,
+}
+
+impl<'c> Replaced<'c> {
+    pub(crate) fn new(cache: CacheRead<'c>) -> Self {
+        Self { cache, state: std::sync::OnceLock::new(), small: std::sync::OnceLock::new() }
+    }
+
+    fn small(&self) -> bool {
+        let small = || {
+            let state = self.state().and_then(|state| state.metadata().ok());
+            state.is_some_and(|state| state.len() <= DECLINES_STATE_BYTES)
+        };
+        *self.small.get_or_init(small)
+    }
+
+    fn state(&self) -> Option<std::path::PathBuf> {
+        self.cache.cache_path().map(bald_elf_replace_state::beside)
+    }
+
+    /// Whether the state records the object of the stable name `key`;
+    /// `None` if there is no state.
+    fn records(&self, key: &str) -> Option<bool> {
+        let read = || {
+            let (loaded, state) = self.cache.loaded().zip(self.state())?;
+            let identity = (&loaded.generation, loaded.out_size, loaded.elf_state);
+            Some(bald_elf_replace_state::State::read_for_image(&state, identity.0, identity.1, identity.2))
+        };
+        let state = self.state.get_or_init(read).as_ref()?.as_ref().ok()?.as_ref()?;
+        Some(state.objects.iter().any(|object| object.key == key))
+    }
+
+    /// Whether the changed input `check`, of `data`, is an object one laid
+    /// out again: [`holds`] refuses its patch whatever the patch is, so
+    /// none is built.
+    pub(crate) fn declines(&self, check: &FileCheck<'_>, data: &[u8]) -> bool {
+        data.starts_with(b"\x7fELF")
+            && self.small()
+            && self.records(&bald_elf_replace_old::stable(check.path)) == Some(true)
+    }
+}
+
 /// Whether `plan` writes only what no re-placing patch has moved.
-pub(crate) fn holds(cache: CacheRead<'_>, plan: &FastPatchPlan) -> bool {
+pub(crate) fn holds(replaced: &Replaced<'_>, plan: &FastPatchPlan) -> bool {
     let output = &plan.output;
     let plain = output.metadata.is_none()
         && output.originals.is_empty()
@@ -40,15 +98,5 @@ pub(crate) fn holds(cache: CacheRead<'_>, plan: &FastPatchPlan) -> bool {
         return false;
     }
     // None of the objects is one a patch laid out again, or added to.
-    let Some((loaded, path)) = cache.loaded().zip(cache.cache_path()) else {
-        return false;
-    };
-    let state = bald_elf_replace_state::beside(path);
-    match bald_elf_replace_state::State::read_for_image(&state, &loaded.generation, loaded.out_size, loaded.elf_state) {
-        Ok(Some(state)) => output.files.iter().all(|file| {
-            let key = bald_elf_replace_old::stable(&file.path);
-            state.objects.iter().all(|object| object.key != key)
-        }),
-        Ok(None) | Err(_) => false,
-    }
+    output.files.iter().all(|file| replaced.records(&bald_elf_replace_old::stable(&file.path)) == Some(false))
 }

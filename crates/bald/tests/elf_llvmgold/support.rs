@@ -32,6 +32,17 @@ impl Case {
         Some(Self { dir: TestDir::new(), source: Path::new(FIXTURES).join(source), plugin })
     }
 
+    /// Whether the plugin knows the option `name` (its option names are
+    /// strings in the library). Says why a case skips when it does not.
+    pub(super) fn plugin_knows(&self, name: &str) -> bool {
+        let known = std::fs::read(self.plugin)
+            .is_ok_and(|bytes| bytes.windows(name.len()).any(|window| window == name.as_bytes()));
+        if !known {
+            eprintln!("skipping {}: {} has no {name} option", self.source.display(), self.plugin.display());
+        }
+        known
+    }
+
     pub(super) fn llvm_assertions_enabled(&self) -> bool {
         let enabled = Command::new(llvm_tool(self.plugin, "llvm-config"))
             .arg("--assertion-mode")

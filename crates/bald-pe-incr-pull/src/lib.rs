@@ -30,20 +30,93 @@ pub fn fresh_owner(name: String, digest: [u8; 16]) -> bald_pe_incr_model::Object
 }
 
 /// A proved append receives a fresh physical owner slot; no old slot is reused.
+///
+/// It joins `state.objects` last, though a full link loads it where its
+/// first reference is met: so only one whose place has no effect, with no
+/// ordered data and no COMDAT the image already has (`defined`), whose
+/// first copy would win, and asking only for libraries the link has.
 pub fn append<'d>(
     owners: &mut Vec<bald_pe_incr_model::ObjectState>,
     objects: &mut Vec<(usize, CoffObject<'d>)>,
-    name: String,
-    body: &'d [u8],
+    (name, body): (String, &'d [u8]),
+    archives: &[(String, [u8; 16])],
+    defined: impl Fn(&[u8]) -> bool,
 ) -> Result<(), String> {
     let object = CoffObject::parse(name.clone(), body).map_err(|_| "a member to pull in does not parse")?;
-    if has_directives(&object) {
+    if has_directives(&object) && !bald_pe_incr_namespace::order_independent_with(&object, archives) {
         return Err(format!("{name} would be pulled in with directives"));
+    }
+    if !bald_pe_incr_namespace::order_independent_with(&object, archives) {
+        return Err(format!("{name} would be pulled in with data whose order counts"));
+    }
+    let roles = bald_pe_comdat::comdat_info(&object).map_err(|error| error.to_string())?;
+    if let Some(key) = roles.iter().find_map(|role| match role {
+        Some(bald_pe_comdat::Comdat::Leader { key, .. }) if defined(key) => Some(*key),
+        _ => None,
+    }) {
+        return Err(format!("{name} would be pulled in with a copy of `{}`", String::from_utf8_lossy(key)));
     }
     let digest = bald_pe_write_plan::coff_content_digest(&object);
     owners.push(fresh_owner(name, digest));
+    // Its directives, if any, compared by a later patch of it.
+    if has_directives(&object) {
+        let owner = owners.last_mut().expect("just pushed");
+        owner.has_directives = true;
+        owner.invariants = bald_pe_incr_refs::policy::invariants_digest(&object);
+    }
     objects.push((owners.len() - 1, object));
     Ok(())
+}
+
+/// Pull in the members the changed objects now need, until none is new.
+/// A full link fetches a new member where its first referrer is; one that
+/// refers to a member the image loaded after the earliest changed object
+/// would fetch that member sooner too.
+pub fn pull_all<'a>(
+    state: &mut State,
+    archives: &[(&str, bald_coff_archive::Archive<'a>)],
+    objects: &mut Vec<(usize, CoffObject<'a>)>,
+    given_up: &FxHashMap<u128, Pinned>,
+    inputs: &'a source::Inputs,
+) -> Result<(), String> {
+    let (earliest, linked) = (objects.iter().map(|(index, _)| *index).min().unwrap_or(0), state.objects.len());
+    loop {
+        let pulls = next(state, archives, objects, given_up, inputs)?;
+        if pulls.is_empty() {
+            return Ok(());
+        }
+        for (name, body) in pulls {
+            if moves_member(state, (earliest, linked), body) {
+                return Err(format!("{name} would load a member the image has sooner"));
+            }
+            let (names, added) = (&state.names, &state.added);
+            let defined = |name: &[u8]| {
+                let key = bald_pe_incr_state::state::name_key(name);
+                names.search(key).is_ok() || added.contains(key)
+            };
+            append(&mut state.objects, objects, (name, body), &state.archives, defined)?;
+        }
+    }
+}
+
+/// Whether a member to pull in refers to a name a member the image has
+/// defines, one it loaded at or after `earliest` (of the first `linked`
+/// objects, before this patch's pulls): a full link fetching the new
+/// member there would fetch that one sooner too.
+pub fn moves_member(state: &State, (earliest, linked): (usize, usize), body: &[u8]) -> bool {
+    let Ok(object) = CoffObject::parse(String::new(), body) else { return true };
+    object.symbols.iter().any(|symbol| {
+        symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+            && symbol.section_number == 0
+            && symbol.value == 0
+            && matches!(
+                state.resolve(object.symbol_name(symbol)),
+                Some(bald_pe_incr_model::Resolved::Defined { rva, .. })
+                    if state.owner_of(rva).is_some_and(|o| {
+                        (earliest..linked).contains(&o) && state.objects[o].name.ends_with(')')
+                    })
+            )
+    })
 }
 
 pub mod drop;

@@ -932,14 +932,15 @@ pub(crate) fn diagnostics(output: &Out) -> Vec<String> {
         .collect()
 }
 
-/// The native LTO adapter beside bald, when it is built.
+/// The native LTO adapter (the LLVM resolution worker) for this bald, built
+/// beside it when an LLVM toolchain allows and rebuilt when its stamp is
+/// stale. Not whatever `libbald-lto` an older build left there: one built
+/// for another request ABI fails every bitcode link.
 pub(crate) fn lto_adapter() -> Option<PathBuf> {
-    let path = bald_test_support_base::bald_executable().with_file_name(bald_test_support_lto::HELPER_FILE_NAME);
-    path.is_file().then_some(path)
+    bald_test_support_lto::helper::native_helper(&bald_test_support_base::bald_executable())
 }
 
-/// Whether bald finds the LLVM resolution worker (the native LTO helper),
-/// building it beside bald when an LLVM toolchain allows.
+/// Whether bald finds the native LTO helper.
 pub(crate) fn lto_helper() -> bool {
-    bald_test_support_lto::helper::native_helper(&bald_test_support_base::bald_executable()).is_some()
+    lto_adapter().is_some()
 }
