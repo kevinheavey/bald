@@ -16,7 +16,7 @@ fn covered_writes_leave_all_other_bytes_to_clear() {
 fn reused_output_clears_large_unaligned_gaps_and_preserves_neighbors() {
     for workers in [1, 4] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-        pool.install(|| {
+        bald_test_support_par::install(&pool, |_| {
             let file = tempfile::NamedTempFile::new().unwrap();
             let mut expected = vec![91; 20 << 20];
             std::fs::write(file.path(), &expected).unwrap();

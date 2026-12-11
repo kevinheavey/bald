@@ -14,6 +14,7 @@ bald-execution.workspace = true
 bald-output-digest.workspace = true
 bald-parallel-write.workspace = true
 bytemuck.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -24,16 +24,20 @@ pub fn sort(bytes: &mut [u8], arch: Arch, symbols: &[Sym], lld: bool, combine: b
     // Dynamic records are staged little-endian, even for a big-endian target;
     // their owner swaps the complete table after ordering. Constant widths let
     // LLVM use direct integer loads in the repeatedly evaluated key.
-    match arch.reloc_entry_size() {
-        8 => records::<8, 4, false>(bytes, &order),
-        12 => records::<12, 4, false>(bytes, &order),
-        16 => records::<16, 8, false>(bytes, &order),
-        24 => records::<24, 8, false>(bytes, &order),
+    bald_par::temp_root(|par| match arch.reloc_entry_size() {
+        8 => records::<8, 4, false>(par, bytes, &order),
+        12 => records::<12, 4, false>(par, bytes, &order),
+        16 => records::<16, 8, false>(par, bytes, &order),
+        24 => records::<24, 8, false>(par, bytes, &order),
         _ => unreachable!("ELF relocation record size"),
-    }
+    })
 }
 
-fn records<const N: usize, const WIDTH: usize, const BIG: bool>(bytes: &mut [u8], order: &Order<'_>) {
+fn records<const N: usize, const WIDTH: usize, const BIG: bool>(
+    par: &bald_par::Par,
+    bytes: &mut [u8],
+    order: &Order<'_>,
+) {
     let key = |record: &[u8; N]| {
         let word = |at: usize| {
             if WIDTH == 4 {
@@ -67,7 +71,7 @@ fn records<const N: usize, const WIDTH: usize, const BIG: bool>(bytes: &mut [u8]
     debug_assert!(remainder.is_empty());
     if !(order.lld && order.combine) {
         // The key is the category alone: a stable partition into four.
-        return partition(records, |record| key(record).0);
+        return partition(par, records, |record| key(record).0);
     }
     if !records.is_sorted_by_key(&key) {
         // Each key reads the symbol table: compute it once per record, and
@@ -75,23 +79,23 @@ fn records<const N: usize, const WIDTH: usize, const BIG: bool>(bytes: &mut [u8]
         // as GNU ordering requires. Gathering into a copy keeps the
         // permutation parallel; applying it in place walks cycles serially.
         use rayon::prelude::*;
-        let mut keyed: Vec<_> = records.par_iter().enumerate().map(|(index, record)| (key(record), index)).collect();
-        keyed.par_sort_unstable();
-        let sorted: Vec<[u8; N]> = keyed.par_iter().map(|&(_, index)| records[index]).collect();
-        records.par_iter_mut().zip(sorted).for_each(|(record, sorted)| *record = sorted);
+        let mut keyed: Vec<_> = par.iter(&*records).enumerate().map(|(index, record)| (key(record), index)).collect();
+        par.sort_unstable(&mut keyed);
+        let sorted: Vec<[u8; N]> = par.iter(&keyed).map(|&(_, index)| records[index]).collect();
+        par.iter_mut(records).zip(sorted).for_each(|(record, sorted)| *record = sorted);
     }
 }
 
 /// Stably reorder `records` by `category` (below four), in parallel: each
 /// chunk's records go to its own range of each category's run.
-fn partition<const N: usize>(records: &mut [[u8; N]], category: impl Fn(&[u8; N]) -> u32 + Sync) {
+fn partition<const N: usize>(par: &bald_par::Par, records: &mut [[u8; N]], category: impl Fn(&[u8; N]) -> u32 + Sync) {
     use rayon::prelude::*;
     const CHUNK: usize = 1 << 14;
-    let categories: Vec<u8> = records.par_iter().with_min_len(CHUNK).map(|record| category(record) as u8).collect();
-    if categories.par_windows(2).all(|pair| pair[0] <= pair[1]) {
+    let categories: Vec<u8> = par.iter(&*records).with_min_len(CHUNK).map(|record| category(record) as u8).collect();
+    if par.windows(&categories, 2).all(|pair| pair[0] <= pair[1]) {
         return;
     }
-    let counts: Vec<[usize; 4]> = (categories.par_chunks(CHUNK))
+    let counts: Vec<[usize; 4]> = (par.chunks(&categories, CHUNK))
         .map(|chunk| {
             let mut counts = [0; 4];
             for &category in chunk {
@@ -119,7 +123,7 @@ fn partition<const N: usize>(records: &mut [[u8; N]], category: impl Fn(&[u8; N]
         .collect();
     let mut sorted = bald_parallel_write::UninitVec::<[u8; N]>::new(records.len());
     let writer = sorted.writer();
-    (records.par_chunks(CHUNK).zip(categories.par_chunks(CHUNK)).zip(&starts)).for_each(
+    (par.chunks(records, CHUNK).zip(par.chunks(&categories, CHUNK)).zip(&starts)).for_each(
         |((records, categories), &start)| {
             let mut next = start;
             for (record, &category) in records.iter().zip(categories) {
@@ -133,7 +137,9 @@ fn partition<const N: usize>(records: &mut [[u8; N]], category: impl Fn(&[u8; N]
     );
     // SAFETY: every record was written to exactly one slot.
     let sorted = unsafe { sorted.assume_init() };
-    records.par_chunks_mut(CHUNK).zip(sorted.par_chunks(CHUNK)).for_each(|(out, sorted)| out.copy_from_slice(sorted));
+    par.chunks_mut(records, CHUNK)
+        .zip(par.chunks(&sorted, CHUNK))
+        .for_each(|(out, sorted)| out.copy_from_slice(sorted));
 }
 
 #[cfg(test)]
@@ -155,9 +161,9 @@ mod tests {
             .collect();
         let mut expected = records.clone();
         expected.sort_by_key(|record| record[0]);
-        super::partition(&mut records, |record| u32::from(record[0]));
+        bald_test_support_par::par(|par| super::partition(par, &mut records, |record| u32::from(record[0])));
         assert_eq!(records, expected);
-        super::partition(&mut records, |record| u32::from(record[0]));
+        bald_test_support_par::par(|par| super::partition(par, &mut records, |record| u32::from(record[0])));
         assert_eq!(records, expected);
     }
 
@@ -174,11 +180,13 @@ mod tests {
                     }
                 }
             }
-            if big {
-                records::<16, 8, true>(&mut input, &order);
-            } else {
-                records::<16, 8, false>(&mut input, &order);
-            }
+            bald_test_support_par::par(|par| {
+                if big {
+                    records::<16, 8, true>(par, &mut input, &order);
+                } else {
+                    records::<16, 8, false>(par, &mut input, &order);
+                }
+            });
             assert_eq!(input, expected);
         }
     }

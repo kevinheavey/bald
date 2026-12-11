@@ -107,7 +107,7 @@ fn serial_and_parallel_copies_preserve_every_protected_and_surrounding_byte() {
     assert!(!parallel_windows(&mut unscheduled, &operations));
     assert_eq!(unscheduled, image, "do not create an implicit global pool");
     let mut serial = image.clone();
-    ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| {
+    bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(1).build().unwrap(), |_| {
         assert!(!parallel_windows(&mut serial, &operations));
     });
     assert_eq!(serial, image, "abstaining must not mutate any bytes");
@@ -119,7 +119,7 @@ fn serial_and_parallel_copies_preserve_every_protected_and_surrounding_byte() {
     assert_eq!(serial, expected);
     for threads in [2, 4] {
         let mut actual = image.clone();
-        ThreadPoolBuilder::new().num_threads(threads).build().unwrap().install(|| {
+        bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(threads).build().unwrap(), |_| {
             assert!(parallel_windows(&mut actual, &operations));
         });
         assert_eq!(actual, expected, "workers={threads}");
@@ -134,12 +134,12 @@ fn overlaps_short_outputs_mixed_programs_and_slack_fills_abstain_without_mutatio
     let (duplicate, _) = validate_patch_plan(&image, &plan).unwrap().into_parts();
     operations.extend(duplicate);
     let mut actual = image.clone();
-    assert!(!pool.install(|| parallel_windows(&mut actual, &operations)));
+    assert!(!bald_test_support_par::install(&pool, |_| parallel_windows(&mut actual, &operations)));
     assert_eq!(actual, image);
     drop(operations);
     let (operations, _) = validate_patch_plan(&image, &plan).unwrap().into_parts();
     let mut short = image[..64].to_vec();
-    assert!(!pool.install(|| parallel_windows(&mut short, &operations)));
+    assert!(!bald_test_support_par::install(&pool, |_| parallel_windows(&mut short, &operations)));
     assert_eq!(short, image[..64]);
     drop(operations);
     let extended = plan.files[0].secs[0].size + 1;
@@ -147,12 +147,12 @@ fn overlaps_short_outputs_mixed_programs_and_slack_fills_abstain_without_mutatio
         *zero_to = extended;
     }
     let (operations, _) = validate_patch_plan(&image, &plan).unwrap().into_parts();
-    assert!(!pool.install(|| parallel_windows(&mut actual, &operations)));
+    assert!(!bald_test_support_par::install(&pool, |_| parallel_windows(&mut actual, &operations)));
     assert_eq!(actual, image);
     drop(operations);
     plan.files[0].secs[0].mode = PatchMode::Gaps { copies: Vec::new(), zero_to: 0 };
     let (operations, _) = validate_patch_plan(&image, &plan).unwrap().into_parts();
-    assert!(!pool.install(|| parallel_windows(&mut actual, &operations)));
+    assert!(!bald_test_support_par::install(&pool, |_| parallel_windows(&mut actual, &operations)));
     assert_eq!(actual, image);
 }
 
@@ -199,7 +199,7 @@ fn small_unaligned_gaps_match_the_whole_image_oracle_in_serial_and_parallel() {
                 }
                 assert_eq!(serial, expected, "serial width={width} gap={gap} compact={compact}");
                 let mut parallel = image.clone();
-                assert!(pool.install(|| parallel_windows(&mut parallel, &operations)));
+                assert!(bald_test_support_par::install(&pool, |_| parallel_windows(&mut parallel, &operations)));
                 assert_eq!(parallel, expected, "parallel width={width} gap={gap} compact={compact}");
             }
         }

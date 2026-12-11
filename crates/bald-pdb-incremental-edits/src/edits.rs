@@ -20,6 +20,17 @@ pub fn replace_contributions(
     modules: &[(usize, &[Contribution])],
     moved: Option<(u16, &[(u32, u32)])>,
 ) -> Result<()> {
+    bald_par::temp_root(|par| replace_contributions_in(par, dbi, module_end, contribution_end, modules, moved))
+}
+
+fn replace_contributions_in(
+    par: &bald_par::Par,
+    dbi: &mut Vec<u8>,
+    module_end: usize,
+    contribution_end: usize,
+    modules: &[(usize, &[Contribution])],
+    moved: Option<(u16, &[(u32, u32)])>,
+) -> Result<()> {
     let replaced: FxHashSet<usize> = modules.iter().map(|m| m.0).collect();
     let old = dbi.get(module_end + 4..contribution_end).context("truncated DBI contributions")?;
     ensure!(old.len().is_multiple_of(28), "unsupported DBI contribution version");
@@ -41,7 +52,7 @@ pub fn replace_contributions(
     // moved one added again, and the rest kept, all in order.
     use rayon::prelude::*;
     type Part<'a> = (Vec<&'a [u8; 28]>, Vec<[u8; 28]>);
-    let parts: Vec<Part<'_>> = (old.as_chunks::<28>().0.par_chunks(1 << 14))
+    let parts: Vec<Part<'_>> = (par.chunks(old.as_chunks::<28>().0, 1 << 14))
         .map(|chunk| {
             let (mut kept, mut moved) = (Vec::with_capacity(chunk.len()), Vec::new());
             for e in chunk {
@@ -69,7 +80,7 @@ pub fn replace_contributions(
     // otherwise: merge the new ones in.
     let ends: Vec<_> = parts.iter().filter_map(|(kept, _)| Some((*kept.first()?, *kept.last()?))).collect();
     let mut parts = parts;
-    if !(parts.par_iter().all(|(kept, _)| kept.is_sorted_by_key(|e| key(e)))
+    if !(par.iter(&parts).all(|(kept, _)| kept.is_sorted_by_key(|e| key(e)))
         && ends.windows(2).all(|pair| key(pair[0].1) <= key(pair[1].0)))
     {
         let mut kept: Vec<&[u8; 28]> = parts.iter().flat_map(|(kept, _)| kept.iter().copied()).collect();
@@ -94,7 +105,7 @@ pub fn replace_contributions(
         rest = tail;
     }
     rest.copy_from_slice(added[from..].as_flattened());
-    (slots.into_par_iter().zip(&parts).zip(&taken))
+    (par.into_iter(slots).zip(&parts).zip(&taken))
         .for_each(|((slot, (kept, _)), range)| merge(slot, kept, &added[range.clone()]));
     out.extend_from_slice(&dbi[contribution_end..]);
     *dbi = out;
@@ -141,9 +152,11 @@ pub fn replace_records(
     let values: FxHashSet<&[u8]> = replaced.values().copied().collect();
     ensure!(values.len() == replaced.len(), "type edit changes deduplication");
     let lengths: FxHashSet<usize> = values.iter().map(|v| v.len()).collect();
-    let collides = (0..current.len()).into_par_iter().any(|i| {
-        let record = current.get(i).unwrap();
-        lengths.contains(&record.len()) && !replaced.contains_key(&i) && values.contains(record)
+    let collides = bald_par::temp_root(|par| {
+        par.into_iter(0..current.len()).any(|i| {
+            let record = current.get(i).unwrap();
+            lengths.contains(&record.len()) && !replaced.contains_key(&i) && values.contains(record)
+        })
     });
     ensure!(!collides, "type edit changes deduplication");
     let mut updated =

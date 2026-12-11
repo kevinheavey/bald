@@ -84,8 +84,10 @@ impl ImageEdits {
         layout: &Layout<'link>,
         record: bool,
     ) -> Prepared {
+        #[expect(clippy::disallowed_types, reason = "Phase A: unconverted: see `Prepared::arm_relocation_offsets`")]
+        let arm_relocation_offsets = std::sync::Mutex::new(Vec::new());
         Prepared {
-            arm_relocation_offsets: std::sync::Mutex::new(Vec::new()),
+            arm_relocation_offsets,
             endbr_kept: if self.rewrite_endbr {
                 bald_output_endbr::referenced_in(files, resolution, layout, record)
             } else {
@@ -144,6 +146,11 @@ impl ImageEdits {
 
 /// See `ImageEdits::prepare`.
 pub struct Prepared {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "Phase A: unconverted: a public field (read by `bald-output` and \
+                  `bald_output_synthetic::write_auxiliary_remapped`); locked only around serial stores and reads"
+    )]
     pub arm_relocation_offsets: std::sync::Mutex<bald_arm_exidx::RelocationOffsets>,
     /// The landing pads `-z rewrite-endbr` keeps.
     endbr_kept: bald_output_endbr::References,

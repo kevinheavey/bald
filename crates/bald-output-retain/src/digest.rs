@@ -9,15 +9,15 @@ pub fn retain_recorded(context: &bald_input_load::InputContext<'_>, output: &Pat
             .and_then(|d| d.retained(expected.identity().size))
         && let Some(pool) = context.retention_executor()
     {
-        pool.install(|| {
-            let expected = expected.with_digest(Some(digest));
-            let kept = super::path_beside(cache);
+        let refresh = || {
+            let (expected, kept) = (expected.with_digest(Some(digest)), super::path_beside(cache));
             if !bald_retained_build_id::refresh(output, &kept, expected) {
                 bald_retained_build_id::invalidate(&kept);
                 super::keep::<false>(output, &kept, seal, &[]);
                 bald_retained_build_id::remember(output, &kept, expected);
             }
-        });
+        };
+        bald_par::temp_root(|par| par.install_in(pool, |_| refresh()));
         return;
     }
     #[cfg(not(target_os = "linux"))]

@@ -16,6 +16,7 @@ anyhow.workspace = true
 bald-codeview-types.workspace = true
 bald-pdb-index.workspace = true
 bald-pdb-model.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 
@@ -39,6 +40,7 @@ name = "parse"
 harness = false
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-bumpalloc = { path = "../bald-bumpalloc" }
 
 [[bench]]

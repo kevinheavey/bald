@@ -122,8 +122,8 @@ fn write_batch<'out, 'src, T: Into<RecordCopy<'out, 'src>> + Send>(pieces: Vec<T
     match (serial, compare_reused) {
         (true, true) => pieces.into_iter().for_each(changed),
         (true, false) => pieces.into_iter().for_each(all),
-        (false, true) => pieces.into_par_iter().for_each(changed),
-        (false, false) => pieces.into_par_iter().for_each(all),
+        (false, true) => bald_par::temp_root(|par| par.into_iter(pieces).for_each(changed)),
+        (false, false) => bald_par::temp_root(|par| par.into_iter(pieces).for_each(all)),
     }
 }
 
@@ -182,7 +182,7 @@ mod tests {
         let runs = [&records[..1], &records[1..2], &[], &records[2..173], &records[173..]];
         for workers in [1, 4] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-            pool.install(|| {
+            bald_test_support_par::install(&pool, |_| {
                 let mut out = source.to_vec();
                 out[24] ^= 0xaa;
                 out[48 + 4096] ^= 0x55;

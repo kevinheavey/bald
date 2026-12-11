@@ -1,5 +1,6 @@
 use bald_output_io::{OutputTransaction, write_artifact};
-use std::sync::{Arc, Mutex};
+use bald_par::Mutex;
+use std::sync::Arc;
 
 // Using a transaction after commit or rollback no longer compiles; see the
 // `compile_fail` examples on `OutputTransaction`.
@@ -14,13 +15,13 @@ fn rollback_cancels_and_drops_callbacks() {
     transaction.after_publish(
         move || {
             drop(resource);
-            output_effects.lock().unwrap().push(1);
+            output_effects.with(|v| v.push(1));
         },
         || panic!("an effect that never ran is not retracted"),
     );
     transaction.rollback().unwrap();
     assert!(weak.upgrade().is_none(), "cancellation must release queued resources");
-    assert!(effects.lock().unwrap().is_empty());
+    assert!(effects.with(|v| v.is_empty()));
 }
 
 #[test]
@@ -35,19 +36,19 @@ fn publish_drains_callbacks_once_and_commit_runs_later_ones() {
     let observed = observations.clone();
     let published = output.clone();
     transaction.after_publish(
-        move || observed.lock().unwrap().push(std::fs::read(published).unwrap()),
+        move || observed.with(|v| v.push(std::fs::read(published).unwrap())),
         || panic!("committed effects are not retracted"),
     );
     transaction.publish().unwrap();
     transaction.publish().unwrap();
-    assert_eq!(&*observations.lock().unwrap(), &[b"new generation".to_vec()]);
+    assert_eq!(observations.with(|v| v.clone()), [b"new generation".to_vec()]);
     let observed = observations.clone();
     transaction.after_publish(
-        move || observed.lock().unwrap().push(b"second".to_vec()),
+        move || observed.with(|v| v.push(b"second".to_vec())),
         || panic!("committed effects are not retracted"),
     );
     transaction.commit().unwrap();
-    assert_eq!(observations.lock().unwrap().len(), 2);
+    assert_eq!(observations.with(|v| v.len()), 2);
     assert_eq!(std::fs::read(output).unwrap(), b"new generation");
 }
 
@@ -63,10 +64,10 @@ fn failed_publication_then_rollback_does_not_execute_deferred_effects() {
     std::fs::remove_file(working).unwrap();
     let effects = Arc::new(Mutex::new(0));
     let recorded = effects.clone();
-    transaction.after_publish(move || *recorded.lock().unwrap() += 1, || {});
+    transaction.after_publish(move || recorded.with(|v| *v += 1), || {});
     assert!(transaction.publish().is_err());
     let _ = transaction.rollback();
-    assert_eq!(*effects.lock().unwrap(), 0);
+    assert_eq!(effects.with(|v| *v), 0);
     assert!(!output.exists());
     // A new invocation can publish successfully after the failed invocation.
     let next = OutputTransaction::default();
