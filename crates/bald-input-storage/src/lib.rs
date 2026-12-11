@@ -187,18 +187,16 @@ impl<'link> CompactArena<'link> {
         let (workers, bytes) = compact_arena_size(rayon::current_num_threads(), BLOCK_BYTES)?;
         let (base, drop_heads) = map_compact_arena(storage, bytes, workers)?;
         let arena = Self { base, bytes, block_bytes: BLOCK_BYTES, drop_heads, _storage: storage };
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "Phase A: unconverted: bald-par has no broadcast to the current pool; this seeds each worker's arena"
-        )]
-        rayon::broadcast(|context| {
-            if let Some(block) = arena.block(context.index()) {
-                ALIGN_ARENA.with(|local| {
-                    // SAFETY: each Rayon worker installs its own aligned, zeroed
-                    // block and drop head, both retained by this storage owner.
-                    unsafe { local.install_compact_block(storage, block, &arena.drop_heads[context.index()]) }
-                });
-            }
+        bald_par::temp_root(|par| {
+            par.broadcast_current(|_, context| {
+                if let Some(block) = arena.block(context.index()) {
+                    ALIGN_ARENA.with(|local| {
+                        // SAFETY: each Rayon worker installs its own aligned, zeroed
+                        // block and drop head, both retained by this storage owner.
+                        unsafe { local.install_compact_block(storage, block, &arena.drop_heads[context.index()]) }
+                    });
+                }
+            })
         });
         Some(arena)
     }
