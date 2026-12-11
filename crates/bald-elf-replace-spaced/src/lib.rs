@@ -20,7 +20,9 @@
 //! loss.
 //!
 //! Mach-O and MinGW PE patches are spaced and rest the same way, by the
-//! same record ([`attempt`]).
+//! same record ([`attempt`]). Their refusals for what the edit is (see
+//! [`Attempt::foreseen`]) rest after two, and cost enough at a quarter of
+//! a short link in full.
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -260,7 +262,15 @@ impl Record {
         // never counted, while each link kept 10 ms (and 33 ms of CPU) more
         // than one without the incremental layout: not one rested.
         let kept = Duration::from_millis(self.full.into()) / 6;
-        if took.saturating_add(kept) >= self.costly() || eager() {
+        // A refusal for what the edit is predicts the next edit's: for a
+        // link shorter than four times `QUICK`, a quarter of it is cost
+        // enough. A Rust release edit of ripgrep on an M4 was refused in
+        // 2.7 ms of a 13 ms link, and with the 2.2 ms the link kept fell
+        // short of 5 ms: no link ever rested, and each lost 2.4 ms (14%)
+        // to one without the incremental layout.
+        let quarter = Duration::from_millis(self.full.into()) / 4;
+        let costly = if foreseen && self.full != 0 { self.costly().min(quarter) } else { self.costly() };
+        if took.saturating_add(kept) >= costly || eager() {
             // One that took twice what the link in full does is as good as
             // three: the next links are not kept waiting to learn it again.
             let worked = working(took);
@@ -668,6 +678,33 @@ mod tests {
         (0..16).for_each(|_| assert!(of().skips().is_some()));
         foreseen(COSTLY);
         assert_eq!(of().rests(), Some(31));
+    }
+
+    #[test]
+    fn a_refusal_for_what_the_edit_is_counts_against_a_quarter_of_a_short_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("out.bald-cache");
+        let of = || Record::at(Some(&cache));
+        let foreseen = |took| of().refused_as(took, true);
+        // Of a 13 ms link, which keeps 2.2 ms for nothing, a foreseen
+        // refusal in 1.2 ms is a quarter: two in a row rest.
+        of().linked(Duration::from_millis(13));
+        foreseen(Duration::from_micros(1200));
+        assert!(of().skips().is_none() && of().rests().is_none());
+        foreseen(Duration::from_micros(1200));
+        assert_eq!(of().rests(), Some(15));
+        // Another refusal as quick does not count.
+        let cache = dir.path().join("other.bald-cache");
+        let of = || Record::at(Some(&cache));
+        of().linked(Duration::from_millis(13));
+        (0..4).for_each(|_| of().refused(Duration::from_micros(1200)));
+        assert!(of().skips().is_none());
+        // Nor does a foreseen one under a quarter.
+        let cache = dir.path().join("third.bald-cache");
+        let of = || Record::at(Some(&cache));
+        of().linked(Duration::from_millis(13));
+        (0..4).for_each(|_| of().refused_as(Duration::from_micros(900), true));
+        assert!(of().skips().is_none() && of().rests().is_none());
     }
 
     #[test]
