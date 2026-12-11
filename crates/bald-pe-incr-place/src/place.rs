@@ -144,16 +144,14 @@ fn discards_hold(
     }
     // Where the full link put a name, nothing since moved it: its owner is
     // the full link's unless this patch placed that object again, found by
-    // bisection (`State::owner_of` scans what the patch placed on every
-    // call, slow once per discarded copy).
-    let placed: rustc_hash::FxHashSet<u32> = state.placed_owners.iter().map(|o| o.2).collect();
+    // bisection.
     let full_owner = |rva: u64| {
         let owners = state.owners.get()?;
         let last = owners.partition_point(|o| o.0 <= rva).checked_sub(1)?;
         let first = owners[..last].partition_point(|o| o.0 < owners[last].0);
-        (owners[first..=last].iter()).filter(|o| rva < o.1 && !placed.contains(&o.2)).map(|o| o.2 as usize).min()
+        (owners[first..=last].iter()).filter(|o| rva < o.1 && !state.placed.contains(o.2)).map(|o| o.2 as usize).min()
     };
-    let added = |k: u128| state.added.binary_search_by_key(&k, |row| row.key).is_ok();
+    let added = |k: u128| state.added.contains(k);
     roles.iter().enumerate().all(|(si, role)| {
         let Some(Comdat::Leader { key, selection, .. }) = role else { return true };
         if keep[si] != Some(false) {

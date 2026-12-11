@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-incr-placed.workspace = true
 bald-binary-read.workspace = true
 bald-pe-incr-state-codec.workspace = true
 bald-pe-guid.workspace = true

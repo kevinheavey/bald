@@ -99,3 +99,53 @@ fn read_present(c: &mut Cursor<'_>, count: usize) -> Option<Vec<Binding>> {
     c.take(count * 32)?;
     Some(names)
 }
+
+/// The names patches since the full link defined or retired, by key: the
+/// sorted list a state decodes, and beside it in a tree what the patch
+/// under way adds. A large patch adds thousands, each in logarithmic time,
+/// not by moving the whole list; the two merge once, when encoded.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Added {
+    base: Vec<Binding>,
+    recent: std::collections::BTreeMap<u128, Binding>,
+}
+
+impl Added {
+    /// `base` sorted by key, each key once.
+    pub fn from_sorted(base: Vec<Binding>) -> Self {
+        Self { base, recent: Default::default() }
+    }
+
+    pub fn get(&self, key: u128) -> Option<&Binding> {
+        self.recent
+            .get(&key)
+            .or_else(|| self.base.binary_search_by_key(&key, |row| row.key).ok().map(|at| &self.base[at]))
+    }
+
+    pub fn contains(&self, key: u128) -> bool {
+        self.get(key).is_some()
+    }
+
+    /// Record `binding`, replacing any of its key.
+    pub fn insert(&mut self, binding: Binding) {
+        self.recent.insert(binding.key, binding);
+    }
+
+    /// All, sorted by key.
+    pub fn to_vec(&self) -> Vec<Binding> {
+        let mut out = Vec::with_capacity(self.base.len() + self.recent.len());
+        let mut recent = self.recent.values().peekable();
+        for row in &self.base {
+            while recent.peek().is_some_and(|next| next.key < row.key) {
+                out.extend(recent.next());
+            }
+            if recent.peek().is_some_and(|next| next.key == row.key) {
+                out.extend(recent.next());
+            } else {
+                out.push(*row);
+            }
+        }
+        out.extend(recent);
+        out
+    }
+}

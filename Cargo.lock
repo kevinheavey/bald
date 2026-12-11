@@ -15045,6 +15045,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-incr-placed"
+version = "1.0.0"
+dependencies = [
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-incr-provider-facts"
 version = "1.0.0"
 dependencies = [
@@ -15353,6 +15360,7 @@ dependencies = [
  "bald-pe-incr-model",
  "bald-pe-incr-names",
  "bald-pe-incr-ordered-state",
+ "bald-pe-incr-placed",
  "bald-pe-incr-pseudo-state",
  "bald-pe-incr-refs",
  "bald-pe-incr-roots",

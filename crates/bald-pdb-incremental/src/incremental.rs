@@ -189,7 +189,27 @@ fn prepare_checked(
     if replacing && graphs.iter().any(Option::is_some) {
         // A re-placing patch need not match a full link's bytes: changed
         // graphs append what they no longer share with their old records,
-        // and no existing index moves or changes.
+        // and no existing index moves or changes. One table over the type
+        // streams serves every changed graph: each reuses only records the
+        // changed modules' previous graphs mapped to, and indexing whole
+        // streams once per module made a patch of many modules quadratic.
+        let embedded: Vec<usize> =
+            (0..changes.len()).filter(|&i| graphs[i].is_some() && states[i].server.is_none()).collect();
+        let mut tables = None;
+        if !embedded.is_empty() {
+            let seeds = |space: Space| -> Vec<usize> {
+                (embedded.iter().flat_map(|&i| states[i].map.records.iter()))
+                    .filter(|index| index.space == space && index.value != u32::MAX)
+                    .map(|index| (index.value - FIRST) as usize)
+                    .collect()
+            };
+            let (tpi_seeds, ipi_seeds) = (seeds(Space::Type), seeds(Space::Id));
+            let [tpi, ipi] = std::mem::take(&mut types);
+            tables = Some((
+                bald_codeview_incremental::indexed::<false>(tpi, tpi_seeds)?,
+                bald_codeview_incremental::indexed::<false>(ipi, ipi_seeds)?,
+            ));
+        }
         for (i, change) in changes.iter().enumerate() {
             if graphs[i].is_none() {
                 continue;
@@ -206,11 +226,11 @@ fn prepare_checked(
                 state.map = map;
                 continue;
             }
-            let start = [types[0].len(), types[1].len()];
-            let (map, next) = bald_codeview_incremental::append_graph(change.input.types, types, &state.map)?;
-            types = next;
+            let (tpi, ipi) = tables.as_mut().context("no type table for a changed graph")?;
+            let start = [tpi.records.len(), ipi.records.len()];
+            let map = bald_codeview_incremental::embedded_map(change.input.types, tpi, ipi)?;
             if let Some(uses) = uses.as_mut() {
-                retired.extend(uses.move_types(&state.map, &map, types[0].len())?);
+                retired.extend(uses.move_types(&state.map, &map, tpi.records.len())?);
             }
             state.owned = supersede(state, &map, start);
             old_ids.extend(
@@ -219,11 +239,14 @@ fn prepare_checked(
                     .map(|index| index.value),
             );
             state.map = map;
-            state.total = [types[0].len(), types[1].len()];
+            state.total = [tpi.records.len(), ipi.records.len()];
             (state.before, state.after) = (state.total, state.total);
             state.history = None;
             let digest = type_digest(change.input.types);
             new_states.push((change.module, serialize_state(&digest, state)));
+        }
+        if let Some((tpi, ipi)) = tables {
+            types = [tpi.records, ipi.records];
         }
         // Superseded definitions become forward references, so lookups by
         // name find the appended ones.
@@ -561,9 +584,18 @@ fn prepare_checked(
     }
     let publics: Vec<bald_pdb_model::PublicSymbol<'_>> =
         changes.iter().flat_map(|c| c.publics.iter().cloned()).collect();
-    let retiring = changes.iter().any(|c| c.retired.is_some());
+    // Each public's name is tested by each distinct test once: a patch's
+    // changes usually share one, and testing it per change hashed every
+    // name as many times.
+    let mut retirers: Vec<bald_pdb_globals::globals::Retired<'_>> = Vec::new();
+    for test in changes.iter().filter_map(|c| c.retired) {
+        if !retirers.iter().any(|known| std::ptr::addr_eq(*known, test)) {
+            retirers.push(test);
+        }
+    }
+    let retiring = !retirers.is_empty();
     if !publics.is_empty() || retiring {
-        let retired = |name: &[u8]| changes.iter().any(|c| c.retired.is_some_and(|f| f(name)));
+        let retired = |name: &[u8]| retirers.iter().any(|f| f(name));
         let psi_stream = usize::from(u16_at(&dbi, 16)?);
         let psi = bald_pdb_globals::globals::replace_publics(
             &stream(psi_stream)?,

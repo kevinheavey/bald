@@ -72,20 +72,27 @@ fn link_inner<'link>(
             result?;
             return Ok(false);
         }
-        // The patch declined: the full link needs replayed members' symbols.
-        use rayon::prelude::*;
-        loaded.objects.par_iter_mut().filter(|object| object.is_light()).try_for_each(|object| {
-            let mut full = bald_coff::CoffObject::parse(object.name.clone(), object.data)?;
-            full.origin = object.origin;
-            *object = full;
-            Ok::<_, bald_error_core::Error>(())
-        })?;
     }
     let post_workers = request.worker_route.map(|route| {
         let bytes = loaded.objects.iter().fold(0u64, |total, object| total.saturating_add(object.data.len() as u64));
         route.finish_workers(bytes)
     });
-    let finish = move || bald_pe_driver_finish::finish(input_context, request, loaded, timer);
+    let finish = move || {
+        // A declined patch: the full link needs replayed members' symbols.
+        // Parsed in the full link's pool, not the selection replay's.
+        if request.retry_archive_selection && loaded.objects.iter().any(bald_coff::CoffObject::is_light) {
+            timer.phase("pe-selection-declined");
+            use rayon::prelude::*;
+            loaded.objects.par_iter_mut().filter(|object| object.is_light()).try_for_each(|object| {
+                let mut full = bald_coff::CoffObject::parse(object.name.clone(), object.data)?;
+                full.origin = object.origin;
+                *object = full;
+                Ok::<_, bald_error_core::Error>(())
+            })?;
+            timer.phase("pe-selection-reparse");
+        }
+        bald_pe_driver_finish::finish(input_context, request, loaded, timer)
+    };
     if let Some(workers) = post_workers.filter(|&workers| workers != rayon::current_num_threads()) {
         let pool = bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(workers))
             .map_err(|error| bald_error::categorize(ErrorKind::Environment, error))?;

@@ -957,6 +957,7 @@ bald-pe-incr-ordered-merges = { path = "crates/bald-pe-incr-ordered-merges", ver
 bald-pe-incr-ordered-record = { path = "crates/bald-pe-incr-ordered-record", version = "1.0.0" }
 bald-pe-incr-ordered-state = { path = "crates/bald-pe-incr-ordered-state", version = "1.0.0" }
 bald-pe-incr-pdb = { path = "crates/bald-pe-incr-pdb", version = "1.0.0" }
+bald-pe-incr-placed = { path = "crates/bald-pe-incr-placed", version = "1.0.0" }
 bald-pe-incr-place = { path = "crates/bald-pe-incr-place", version = "1.0.0" }
 bald-pe-incr-provider-facts = { path = "crates/bald-pe-incr-provider-facts", version = "1.0.0" }
 bald-pe-incr-pseudo-live = { path = "crates/bald-pe-incr-pseudo-live", version = "1.0.0" }
