@@ -15,8 +15,7 @@ pub fn key<const CONTENTS: bool>(
     key.bytes(b"pe-section-plan");
     key.bytes(policy);
     key.word(u64::from(CONTENTS));
-    key.bytes(&serde_json::to_vec(kept).unwrap());
-    key.bytes(&serde_json::to_vec(&unique).unwrap());
+    key.word(u64::from(unique.is_some()));
     key.word(objects.len() as u64);
     let mut referenced_names = FxHashSet::default();
     let mut referenced: Vec<Vec<bool>> = objects.iter().map(|object| vec![false; object.symbols.len()]).collect();
@@ -44,7 +43,17 @@ pub fn key<const CONTENTS: bool>(
             }
         }
     }
-    for (oi, object) in objects.iter().enumerate() {
+    // Each object's part is hashed on its own, in parallel: in one pass
+    // the key took 11 ms of a 57 ms MinGW ripgrep debug link, more than
+    // the collection it saves.
+    let object_key = |oi: usize| {
+        let object = &objects[oi];
+        let mut key = Key::default();
+        let mask = |mask: &[bool]| mask.iter().map(|&bit| u8::from(bit)).collect::<Vec<u8>>();
+        key.bytes(&mask(&kept[oi]));
+        if let Some(unique) = unique {
+            key.bytes(&mask(&unique[oi]));
+        }
         key.bytes(object.name.as_bytes());
         key.word(object.header.machine as u64);
         key.word(object.header.characteristics as u64);
@@ -127,7 +136,13 @@ pub fn key<const CONTENTS: bool>(
                 key.bytes(argument);
             }
         }
-    }
+        key.finish()
+    };
+    let parts: Vec<[u8; 16]> = {
+        use rayon::prelude::*;
+        (0..objects.len()).into_par_iter().map(object_key).collect()
+    };
+    key.bytes(parts.as_flattened());
     key.finish()
 }
 pub fn load_masks(session: &Session, key: [u8; 16], objects: &[CoffObject<'_>]) -> Option<Vec<Vec<bool>>> {

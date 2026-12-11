@@ -16163,6 +16163,7 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-icf-candidates",
  "bald-pe-write-types",
+ "bald-rayon",
  "bald-relink-reuse",
  "rustc-hash",
  "serde_json",
