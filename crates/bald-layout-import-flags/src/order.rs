@@ -24,6 +24,7 @@ impl Ranks<'_> {
 /// The ranks of `wanted` (the imports and IFUNC targets an lld link
 /// orders), when there is more than one to order.
 pub fn ranks<'a>(
+    par: &bald_par::Par,
     resolution: &'a Resolution<'_>,
     lld: bool,
     imports: usize,
@@ -36,7 +37,7 @@ pub fn ranks<'a>(
     if !resolution.lld_symbol_ranks.is_empty() {
         return Some(Ranks::Full(&resolution.lld_symbol_ranks));
     }
-    Some(Ranks::Sparse(bald_par::temp_root(|par| first_appearances(par, resolution, wanted))))
+    Some(Ranks::Sparse(first_appearances(par, resolution, wanted)))
 }
 
 /// Each of `wanted`'s first position among all files' listed globals:
@@ -75,10 +76,10 @@ fn first_appearances(
 }
 /// Each global's first appearance in input order: lld's insertion order
 /// without its archive and shared-library insertion points.
-pub fn file_ranks(resolution: &Resolution<'_>) -> Vec<usize> {
+pub fn file_ranks(par: &bald_par::Par, resolution: &Resolution<'_>) -> Vec<usize> {
     let listed: usize = resolution.file_globals.iter().map(|globals| globals.len()).sum();
     if listed >= PARALLEL_RANKS && resolution.file_globals.len() > 1 {
-        return bald_par::temp_root(|par| file_ranks_parallel(par, resolution));
+        return file_ranks_parallel(par, resolution);
     }
     file_ranks_serial(resolution)
 }
@@ -175,6 +176,7 @@ pub fn iplt(iplt: &mut bald_layout_types::IpltTable, ranks: &Ranks<'_>) {
 /// Without lld's insertion ranks, bind imported IFUNCs after every other
 /// import: a resolver that calls back into this output then finds it bound.
 pub fn imported_ifuncs_last(
+    par: &bald_par::Par,
     dsos: &[bald_dynamic::SharedObject],
     resolution: &Resolution<'_>,
     import_order: &mut [GlobalId],
@@ -185,8 +187,7 @@ pub fn imported_ifuncs_last(
         return;
     }
     use rayon::prelude::*;
-    let deferred: Vec<bool> =
-        bald_par::temp_root(|par| par.iter(&*import_order).map(|&id| imported_ifunc(dsos, resolution, id)).collect());
+    let deferred: Vec<bool> = par.iter(&*import_order).map(|&id| imported_ifunc(dsos, resolution, id)).collect();
     if !deferred.contains(&true) {
         return;
     }

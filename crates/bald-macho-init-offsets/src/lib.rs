@@ -28,11 +28,7 @@ struct Section {
 /// Run after atom liveness, before section merging and symbol placement.
 /// Discovery sees temporary call relocations so imported/weak initializers
 /// receive exactly the stubs and GOT slots a call to that function needs.
-pub fn convert(objects: &mut [MachoObject<'_>], live: Option<&LiveSections>, arch: Arch) -> Result<Plan> {
-    bald_par::temp_root(|par| convert_in(par, objects, live, arch))
-}
-
-fn convert_in(
+pub fn convert(
     par: &bald_par::Par,
     objects: &mut [MachoObject<'_>],
     live: Option<&LiveSections>,

@@ -34,5 +34,8 @@ bald-args-diagnostics.workspace = true
 bald-macho-read.workspace = true
 bald-macho-types.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

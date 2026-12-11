@@ -86,21 +86,26 @@ fn exported_weak_definitions_and_strong_dylib_overrides_remain_distinct() {
                         OutputMode::Bundle,
                         OutputMode::StaticExecutable,
                     ] {
-                        let result = collect(&ExportInputs {
-                            objects: &objects,
-                            placements: &placements,
-                            sections: &sections,
-                            globals: &globals,
-                            hidden_weak: &hidden_weak,
-                            object_names: &object_names,
-                            common_symbols: &[],
-                            names: &names,
-                            aliases: &[],
-                            exported: None,
-                            unexported: hidden.then_some(patterns.as_slice()),
-                            dylib_weak_exports: &dylib_weak_exports,
-                            mode,
-                            base: 0,
+                        let result = bald_test_support_par::par(|par| {
+                            collect(
+                                par,
+                                &ExportInputs {
+                                    objects: &objects,
+                                    placements: &placements,
+                                    sections: &sections,
+                                    globals: &globals,
+                                    hidden_weak: &hidden_weak,
+                                    object_names: &object_names,
+                                    common_symbols: &[],
+                                    names: &names,
+                                    aliases: &[],
+                                    exported: None,
+                                    unexported: hidden.then_some(patterns.as_slice()),
+                                    dylib_weak_exports: &dylib_weak_exports,
+                                    mode,
+                                    base: 0,
+                                },
+                            )
                         });
                         let visible = mode.has_dyld() && !hidden;
                         assert_eq!(

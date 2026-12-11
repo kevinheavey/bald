@@ -42,6 +42,7 @@ fn chosen_definitions(
 }
 
 pub fn coalesce_with_aliases(
+    par: &bald_par::Par,
     objects: &[MachoObject],
     names: &NameTable,
     object_names: &ObjectNames,
@@ -76,11 +77,11 @@ pub fn coalesce_with_aliases(
             break;
         }
     }
-    let rows: Vec<Vec<bool>> = bald_par::temp_root(|par| {
+    let rows: Vec<Vec<bool>> = {
         (par.iter(objects).enumerate())
             .map(|(object_index, object)| coalesced_row(object, object_index, &definitions, object_names))
             .collect()
-    });
+    };
     rows.iter().any(|row| row.contains(&false)).then(|| LiveSections::from_rows(&rows))
 }
 
@@ -251,11 +252,7 @@ fn swift_version_name(version: u32) -> String {
 }
 
 /// Losing weak atoms share the selected atom's placement, including local labels.
-pub fn weak_folds(objects: &[MachoObject], names: &NameTable, object_names: &ObjectNames) -> Vec<(AtomId, AtomId)> {
-    bald_par::temp_root(|par| weak_folds_in(par, objects, names, object_names))
-}
-
-fn weak_folds_in(
+pub fn weak_folds(
     par: &Par,
     objects: &[MachoObject],
     names: &NameTable,

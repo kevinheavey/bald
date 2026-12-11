@@ -157,7 +157,8 @@ pub fn plan(
             }
         },
         |_| {
-            let weak_folds = bald_macho_coalesce::weak_folds(objects_view, names, object_names);
+            let weak_folds =
+                bald_par::temp_root(|par| bald_macho_coalesce::weak_folds(par, objects_view, names, object_names));
             let live = match split.unwind_edges {
                 Some(mut edges) => {
                     edges.add_representatives(&weak_folds);
@@ -193,9 +194,9 @@ pub fn plan(
                         opts.aliases,
                     ))
                 }
-                None if !opts.dead_strip => {
-                    bald_macho_coalesce::coalesce_with_aliases(objects_view, names, object_names, opts.aliases)
-                }
+                None if !opts.dead_strip => bald_par::temp_root(|par| {
+                    bald_macho_coalesce::coalesce_with_aliases(par, objects_view, names, object_names, opts.aliases)
+                }),
                 None => None,
             };
             (weak_folds, live)

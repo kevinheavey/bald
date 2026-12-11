@@ -401,7 +401,8 @@ pub fn build_dynamic_shape(
         }
     }
     let got_imports = dynamic.metadata().map(|metadata| metadata.glob_dat.as_slice());
-    let got_relative = count_got_relative_relocations(files, got_imports, &global_flags, &got, pic);
+    let got_relative =
+        bald_par::temp_root(|par| count_got_relative_relocations(par, files, got_imports, &global_flags, &got, pic));
     counts.relative += got_relative;
     if relr.enabled && opts.output.arch.is_aarch64() {
         for &(entry, _) in &got.entries {

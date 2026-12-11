@@ -96,7 +96,7 @@ impl LinkView<'_> {
     }
 }
 
-pub fn build(request: ImageRequest<'_>) -> Result<BuiltImage> {
+pub fn build(par: &bald_par::Par, request: ImageRequest<'_>) -> Result<BuiltImage> {
     let ImageRequest {
         options: ImageOptions { arch, page, init, demangle, sectcreate, stub_size, linkedit_fileoff, flat_ok },
         link: ImageLink { objects, placements, names, globals, import_ordinal },
@@ -124,7 +124,7 @@ pub fn build(request: ImageRequest<'_>) -> Result<BuiltImage> {
     // exceed any smaller "sanity" cap.
     u32::try_from(linkedit_fileoff).map_err(|e| int_context(e, "Mach-O __LINKEDIT offset exceeds u32"))?;
     let mut output = vec![0u8; align_up(linkedit_fileoff, page) as usize];
-    bald_par::temp_root(|par| copy_sections(par, &mut output, objects, &out_secs));
+    copy_sections(par, &mut output, objects, &out_secs);
     for (&(section, relative), (_, _, data)) in synthetic.sectcreate.iter().zip(sectcreate) {
         let section = &out_secs[section.index()];
         if section.zerofill {

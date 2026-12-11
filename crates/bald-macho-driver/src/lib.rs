@@ -613,41 +613,46 @@ fn link_inner(
         }
         fits
     };
-    let parsed_dylibs = parse_dylibs(DylibRequest {
-        input_context,
-        record_paths: macho_args.dependency_info.is_some(),
-        missing: macho_args.dependency_info.as_ref().map(|_| &macho_args.dependency_misses),
-        overrides: &macho_args.dylib_files,
-        inputs: &dylib_paths,
-        objects: &objects,
-        target_cputype,
-        target_subtype,
-        platform: macho_args.platform_version.0,
-        min_os: macho_args.platform_version.1,
-        export_patterns: &macho_args
-            .export_patterns()
-            .filter(|name| name.bytes().any(|byte| b"*?[".contains(&byte)))
-            .cloned()
-            .collect::<Vec<_>>(),
-        library_paths: lib_dirs,
-        framework_paths: &macho_args.framework_dirs,
-        no_default_search: macho_args.no_default_search,
-        syslibroot: &macho_args.syslibroot,
-        executable: (!shared && !macho_args.bundle).then_some(output),
-        runtime_paths: rpaths,
-        flat_namespace: macho_args.flat_namespace,
-        reexports: &reexports,
-        app_extension_safe: macho_args.app_extension_safe,
-        implicit_dylibs: !macho_args.no_implicit_dylibs && !macho_args.flat_namespace,
-        roots: &(undefined.iter().map(String::as_bytes))
-            .chain(lto_strong_references.iter().map(Vec::as_slice))
-            .chain(lto_references.iter().map(|(name, _)| name.as_slice()))
-            .chain((!shared && !macho_args.bundle).then_some(entry.as_bytes()))
-            .chain(macho_args.export_patterns().map(|name| name.as_bytes()))
-            .chain(macho_args.aliases.iter().map(|(real, _)| real.as_bytes()))
-            .chain(bald_macho_driver_ld64::common_roots(macho_args.commons, &objects))
-            .filter(|name| !name.iter().any(|byte| b"*?[".contains(byte)))
-            .collect::<Vec<_>>(),
+    let parsed_dylibs = bald_par::temp_root(|par| {
+        parse_dylibs(
+            par,
+            DylibRequest {
+                input_context,
+                record_paths: macho_args.dependency_info.is_some(),
+                missing: macho_args.dependency_info.as_ref().map(|_| &macho_args.dependency_misses),
+                overrides: &macho_args.dylib_files,
+                inputs: &dylib_paths,
+                objects: &objects,
+                target_cputype,
+                target_subtype,
+                platform: macho_args.platform_version.0,
+                min_os: macho_args.platform_version.1,
+                export_patterns: &macho_args
+                    .export_patterns()
+                    .filter(|name| name.bytes().any(|byte| b"*?[".contains(&byte)))
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                library_paths: lib_dirs,
+                framework_paths: &macho_args.framework_dirs,
+                no_default_search: macho_args.no_default_search,
+                syslibroot: &macho_args.syslibroot,
+                executable: (!shared && !macho_args.bundle).then_some(output),
+                runtime_paths: rpaths,
+                flat_namespace: macho_args.flat_namespace,
+                reexports: &reexports,
+                app_extension_safe: macho_args.app_extension_safe,
+                implicit_dylibs: !macho_args.no_implicit_dylibs && !macho_args.flat_namespace,
+                roots: &(undefined.iter().map(String::as_bytes))
+                    .chain(lto_strong_references.iter().map(Vec::as_slice))
+                    .chain(lto_references.iter().map(|(name, _)| name.as_slice()))
+                    .chain((!shared && !macho_args.bundle).then_some(entry.as_bytes()))
+                    .chain(macho_args.export_patterns().map(|name| name.as_bytes()))
+                    .chain(macho_args.aliases.iter().map(|(real, _)| real.as_bytes()))
+                    .chain(bald_macho_driver_ld64::common_roots(macho_args.commons, &objects))
+                    .filter(|name| !name.iter().any(|byte| b"*?[".contains(byte)))
+                    .collect::<Vec<_>>(),
+            },
+        )
     })?;
     bald_macho_driver_ld64::validate_clients(macho_args, output, &parsed_dylibs.dylibs[..explicit_dylibs])?;
     bald_macho_driver_ld64::warn_dylibs(diagnostics, macho_args, &parsed_dylibs.dylibs);

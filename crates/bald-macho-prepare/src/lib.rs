@@ -226,7 +226,7 @@ fn prepare_in<'link>(
     );
     phase("macho-icf");
     let init_offsets = if opts.init_offsets {
-        bald_macho_init_offsets::convert(&mut objects, live.as_ref(), arch)?
+        bald_par::temp_root(|par| bald_macho_init_offsets::convert(par, &mut objects, live.as_ref(), arch))?
     } else {
         bald_macho_init_offsets::Plan::default()
     };

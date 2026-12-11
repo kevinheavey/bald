@@ -210,6 +210,7 @@ pub struct RequirementInputs<'a, 'link> {
 }
 
 pub fn build_requirements<'link>(
+    par: &bald_par::Par,
     dynstr: &mut Vec<u8>,
     dsos: &[bald_dynamic::SharedObject<'link>],
     resolution: &Resolution<'link>,
@@ -241,7 +242,7 @@ pub fn build_requirements<'link>(
     };
     // Each symbol's provider (a cold DSO table probe) or export version,
     // found once and in parallel.
-    let provided: Vec<Result<(DsoId, &'link [u8]), u16>> = bald_par::temp_root(|par| {
+    let provided: Vec<Result<(DsoId, &'link [u8]), u16>> = {
         par.iter(inputs.dynsyms)
             .map(|&global_index| {
                 let metadata = dynamic_metadata(global_index, resolution, effective);
@@ -254,7 +255,7 @@ pub fn build_requirements<'link>(
                 })
             })
             .collect()
-    });
+    };
     let mut unique_requirements: FxHashSet<(DsoId, &'link [u8])> =
         provided.iter().filter_map(|provided| provided.ok()).collect();
     unique_requirements.extend(alias_versions.iter().flatten().copied());
