@@ -101,8 +101,8 @@ pub fn raise_lowered_threads() {
 
 #[cfg(windows)]
 mod lowered {
+    use bald_par::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::sync::{Mutex, PoisonError};
     use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
@@ -118,13 +118,15 @@ mod lowered {
 
     impl Drop for Registered {
         fn drop(&mut self) {
-            let mut lowered = LOWERED.lock().unwrap_or_else(PoisonError::into_inner);
-            // Absent once `raise` closed it.
-            if let Some(index) = lowered.iter().position(|&(id, _)| id == self.0) {
-                let (_, handle) = lowered.swap_remove(index);
-                // SAFETY: a handle `lower` duplicated and only this list owns.
-                unsafe { CloseHandle(handle as HANDLE) };
-            }
+            let id = self.0;
+            LOWERED.with(|lowered| {
+                // Absent once `raise` closed it.
+                if let Some(index) = lowered.iter().position(|&(entry, _)| entry == id) {
+                    let (_, handle) = lowered.swap_remove(index);
+                    // SAFETY: a handle `lower` duplicated and only this list owns.
+                    unsafe { CloseHandle(handle as HANDLE) };
+                }
+            });
         }
     }
 
@@ -156,36 +158,41 @@ mod lowered {
                 DUPLICATE_SAME_ACCESS,
             )
         } != 0;
+        let handle = handle as usize;
         // Under the lock, so that a concurrent `raise` either sees this
         // thread or runs after its priority was lowered.
-        let mut lowered = LOWERED.lock().unwrap_or_else(PoisonError::into_inner);
-        if RAISED.load(Ordering::Relaxed) {
-            if duplicated {
-                // SAFETY: a handle this function just duplicated.
-                unsafe { CloseHandle(handle) };
+        let registered = LOWERED.with(|lowered| {
+            if RAISED.load(Ordering::Relaxed) {
+                if duplicated {
+                    // SAFETY: a handle this function just duplicated.
+                    unsafe { CloseHandle(handle as HANDLE) };
+                }
+                return None;
             }
-            return;
-        }
-        // SAFETY: the pseudo-handle names this thread.
-        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
-        if duplicated {
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            lowered.push((id, handle as usize));
-            drop(lowered);
+            // SAFETY: the pseudo-handle names this thread.
+            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+            duplicated.then(|| {
+                let id = NEXT.fetch_add(1, Ordering::Relaxed);
+                lowered.push((id, handle));
+                id
+            })
+        });
+        if let Some(id) = registered {
             REGISTERED.set(Some(Registered(id)));
         }
     }
 
     pub(super) fn raise() {
-        let mut lowered = LOWERED.lock().unwrap_or_else(PoisonError::into_inner);
-        RAISED.store(true, Ordering::Relaxed);
-        for (_, handle) in lowered.drain(..) {
-            // SAFETY: handles `lower` duplicated, owned by the list until now.
-            unsafe {
-                SetThreadPriority(handle as HANDLE, THREAD_PRIORITY_NORMAL);
-                CloseHandle(handle as HANDLE);
+        LOWERED.with(|lowered| {
+            RAISED.store(true, Ordering::Relaxed);
+            for (_, handle) in lowered.drain(..) {
+                // SAFETY: handles `lower` duplicated, owned by the list until now.
+                unsafe {
+                    SetThreadPriority(handle as HANDLE, THREAD_PRIORITY_NORMAL);
+                    CloseHandle(handle as HANDLE);
+                }
             }
-        }
+        });
     }
 }
 
@@ -480,7 +487,7 @@ mod priority_tests {
 
     #[test]
     fn raising_restores_lowered_threads_and_keeps_later_ones_normal() {
-        let (lowered, raised) = (std::sync::Barrier::new(2), std::sync::Barrier::new(2));
+        let (lowered, raised) = (bald_par::Barrier::new(2), bald_par::Barrier::new(2));
         std::thread::scope(|scope| {
             let worker = scope.spawn(|| {
                 super::lower_thread_priority();

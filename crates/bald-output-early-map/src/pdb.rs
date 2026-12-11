@@ -19,7 +19,7 @@ pub struct PdbOutput<'a> {
     path: &'a Path,
     transaction: &'a OutputTransaction,
     #[cfg(windows)]
-    early: std::sync::Mutex<Option<Early>>,
+    early: bald_par::Mutex<Option<Early>>,
     /// What the helpers faulted in, once `write` has stopped them.
     faulted: std::sync::atomic::AtomicUsize,
 }
@@ -38,7 +38,7 @@ impl<'a> PdbOutput<'a> {
             path,
             transaction,
             #[cfg(windows)]
-            early: std::sync::Mutex::new(None),
+            early: bald_par::Mutex::new(None),
             faulted: std::sync::atomic::AtomicUsize::new(0),
         }
     }
@@ -72,16 +72,17 @@ impl<'a> PdbOutput<'a> {
                 let reserve = (large_mib as usize) << 19;
                 free_memory().map_or(0, |free| free.saturating_sub(reserve + LARGE_RESERVE))
             };
-            let mut early = self.early.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if early.is_none() && room < EARLY_MIN {
-                return;
-            }
-            if let Early::Mapped(map) = early.get_or_insert_with(|| self.begin()) {
-                // Pages mapped but not yet faulted in will still take from
-                // the free memory `room` counts. A failure only leaves the
-                // rest for `write` to map.
-                let _ = map.grow(lower.min(map.faulted().saturating_add(room)), helpers);
-            }
+            self.early.with(|early| {
+                if early.is_none() && room < EARLY_MIN {
+                    return;
+                }
+                if let Early::Mapped(map) = early.get_or_insert_with(|| self.begin()) {
+                    // Pages mapped but not yet faulted in will still take from
+                    // the free memory `room` counts. A failure only leaves the
+                    // rest for `write` to map.
+                    let _ = map.grow(lower.min(map.faulted().saturating_add(room)), helpers);
+                }
+            });
         }
         #[cfg(not(windows))]
         let _ = lower;
@@ -103,8 +104,11 @@ impl<'a> PdbOutput<'a> {
     /// Bytes faulted in ahead of the writer, for `--stats`.
     pub fn faulted(&self) -> usize {
         #[cfg(windows)]
-        if let Some(Early::Mapped(map)) = &*self.early.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
-            return map.faulted();
+        if let Some(faulted) = self.early.with(|early| match early {
+            Some(Early::Mapped(map)) => Some(map.faulted()),
+            _ => None,
+        }) {
+            return faulted;
         }
         self.faulted.load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -114,7 +118,7 @@ impl<'a> PdbOutput<'a> {
         let context = || format!("cannot create PDB file {}", self.path.display());
         #[cfg(windows)]
         {
-            let early = self.early.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+            let early = self.early.with(Option::take);
             let file = match early {
                 None | Some(Early::Failed) => None,
                 Some(Early::Plain(file)) => Some(file),
