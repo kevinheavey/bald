@@ -1,26 +1,25 @@
-//! Edits a patch refuses, told before the work that would find so: adding
-//! an object's first static constructor or removing its last, or changing
-//! the thread-local template, is known from the changed objects and what
-//! the image had of them.
+//! Early checks for edits to initializer arrays and the thread-local template.
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_types::{SHF_TLS, SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_PREINIT_ARRAY};
 
-pub(crate) fn check(image: &Image<'_>, changed: &[Changed<'_>], shelf: &Shelf<'_, '_, '_>) -> Result<(), String> {
-    let edited = || changed.iter().filter(|c| c.old.present.is_none() && c.old.was.is_none());
-    for c in edited() {
-        arrays(image, c)?;
-    }
-    // A template that changes is laid out again with every object that has
-    // or reads thread-local data: not where that was last found too many.
+fn edited<'a, 'link>(changed: &'a [Changed<'link>]) -> impl Iterator<Item = &'a Changed<'link>> {
+    changed.iter().filter(|c| c.old.present.is_none() && c.old.was.is_none())
+}
+pub(crate) fn check_arrays(image: &Image<'_>, changed: &[Changed<'_>]) -> Result<(), String> {
+    edited(changed).try_for_each(|c| arrays(image, c))
+}
+/// Check the previous link's template backoff once, before planning can
+/// record a new attempt and restart with the template's other users.
+pub fn template(changed: &[Changed<'_>], shelf: &Shelf<'_, '_, '_>) -> Result<(), String> {
     let new = |c: &Changed<'_>| c.old.tls_shape.is_none() && c.old.ranges.is_empty() && c.old.globals.is_empty();
     let reshaped = |c: &Changed<'_>| {
         let has = c.object.elf.sections.iter().any(|section| section.flags & SHF_TLS != 0);
         let shape = bald_elf_replace_tls::shape(&c.object);
         c.old.tls_shape.is_some_and(|had| had != shape) || new(c) && has
     };
-    if edited().any(reshaped) {
+    if edited(changed).any(reshaped) {
         if bald_elf_replace_spaced::Record::of(shelf.context.cache_read().cache_path()).template_waits() {
             return Err("thread-local data changes each thread's block, which was not laid out again last time".into());
         }

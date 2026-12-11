@@ -428,6 +428,7 @@ fn place(
         timer.phase("null-link");
         return Ok(());
     }
+    complete::sooner::template(&changed, &shelf)?;
     let (mut patched, bounds_unused) = 'round: loop {
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
         let mut exported = rustc_hash::FxHashSet::default();
