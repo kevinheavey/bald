@@ -58,6 +58,7 @@ pub struct Tables<'a> {
 }
 impl Tables<'_> {
     fn lookup(&self) -> &Lookup {
+        // rayon-in-once: a std::cell::OnceCell, which no other thread can reach.
         self.lookup.get_or_init(|| {
             Lookup::new(self.tables.par_iter().map(|table| Symbols {
                 symtab: table.symtab,

@@ -1,6 +1,6 @@
 Keep raw logs, profiles, archives and other bulk output out of Git, and do not split archives to fit.
 
-Before committing, run `scripts/check-crate-size.py`, `scripts/check-wildcard-imports.py`, `scripts/check-path-attributes.py`, `scripts/check-env-reads.py`, `scripts/check-pub-use.py`, `scripts/check-git-size.py` and `cargo clippy --release --workspace --all-targets` (it must finish without warnings; it also compiles every test target).
+Before committing, run `scripts/check-crate-size.py`, `scripts/check-wildcard-imports.py`, `scripts/check-path-attributes.py`, `scripts/check-env-reads.py`, `scripts/check-pub-use.py`, `scripts/check-rayon-in-once.py`, `scripts/check-git-size.py` and `cargo clippy --release --workspace --all-targets` (it must finish without warnings; it also compiles every test target).
 
 New workspace members need `[lints] workspace = true`.
 
