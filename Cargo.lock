@@ -1580,7 +1580,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-driver-options"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-args-spelling",
  "bald-driver-options-trie",

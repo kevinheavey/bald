@@ -1120,7 +1120,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-driver-options"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-args-spelling",
  "bald-driver-options-trie",
@@ -1823,6 +1823,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-input-ppc64-opd",
+ "bald-input-splice",
  "bald-input-storage",
  "bytemuck",
  "rustc-hash",
@@ -2078,6 +2079,7 @@ dependencies = [
  "bald-input-be64",
  "bald-input-decompress",
  "bald-input-ppc64-opd",
+ "bald-input-splice",
  "bald-input-storage",
  "bytemuck",
  "rustc-hash",
@@ -2180,6 +2182,7 @@ dependencies = [
  "bald-input-note",
  "bald-input-origin",
  "bald-input-snapshots",
+ "bald-input-splice",
  "bald-input-storage",
  "bald-input-types",
  "bald-memory-advice",
@@ -2446,6 +2449,15 @@ dependencies = [
  "bytemuck",
  "libc",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-input-splice"
+version = "1.0.0"
+dependencies = [
+ "bald-arena-core",
+ "bald-input-storage",
+ "libc",
 ]
 
 [[package]]
