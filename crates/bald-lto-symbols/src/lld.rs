@@ -99,7 +99,7 @@ pub fn preserve<'link>(
                     continue;
                 };
                 let bytes = storage.retain(bytes).as_slice();
-                let parsed = parse_object(storage, object.name, bytes)?;
+                let parsed = bald_par::temp_root(|par| parse_object(par, storage, object.name, bytes))?;
                 bald_input_parse::object_only::preserve_native_payload(parsed, object);
                 let origin = object.origin;
                 *unit = storage.with_arena(|arena| {

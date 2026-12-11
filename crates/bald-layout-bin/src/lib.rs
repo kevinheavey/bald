@@ -327,7 +327,9 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         let pd: PreDedup<'link> = match prescanned {
             Some(pd) => pd,
             None => {
-                let scanned = scan_merge_sections_dispatch(storage, cache.read(), files, &merge_inputs, relocatable)?;
+                let scanned = bald_par::temp_root(|par| {
+                    scan_merge_sections_dispatch(par, storage, cache.read(), files, &merge_inputs, relocatable)
+                })?;
                 record_and_dedup(storage, cache, files, &merge_inputs, scanned, core_options.naming())?
             }
         };

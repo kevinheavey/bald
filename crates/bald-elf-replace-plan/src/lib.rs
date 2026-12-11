@@ -842,7 +842,9 @@ fn lay_out(
             // In the template laid out afresh, or where it was; and if it
             // has no place there, the template is to be laid out afresh.
             let placed = plan.thread_local.get(&(k, i)).copied().filter(|_| plan.template.is_some());
-            let placed = placed.or_else(|| bald_elf_replace_tls::place(object, i, &owned, &pins, image).ok());
+            let placed = placed.or_else(|| {
+                bald_par::temp_root(|par| bald_elf_replace_tls::place(par, object, i, &owned, &pins, image)).ok()
+            });
             plan.retemplate |= placed.is_none();
             address[i] = Some(placed.unwrap_or(0));
             continue;

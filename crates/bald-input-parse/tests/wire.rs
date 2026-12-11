@@ -115,11 +115,15 @@ fn input_form_tables_decode_to_the_widened_records() {
     {
         let data = object(class, msb, machine, rel);
         let lazy = LinkStorage::new();
-        let object = bald_input_parse::parse_object(&lazy, name, mapped(&lazy, &data)).unwrap();
+        let object =
+            bald_test_support_par::par(|par| bald_input_parse::parse_object(par, &lazy, name, mapped(&lazy, &data)))
+                .unwrap();
         assert_eq!(object.lazy_relas.len(), 1, "{name}: the debug table stays in its input form");
         let eager = LinkStorage::new();
         eager.set_relocatable_output(true);
-        let widened = bald_input_parse::parse_object(&eager, name, mapped(&eager, &data)).unwrap();
+        let widened =
+            bald_test_support_par::par(|par| bald_input_parse::parse_object(par, &eager, name, mapped(&eager, &data)))
+                .unwrap();
         assert!(widened.lazy_relas.is_empty(), "{name}: -r output widens every table");
         let rows = |relocations: bald_reloc_records::Relocations<'_>| {
             relocations.iter().map(|r| (r.r_offset, r.r_info, r.r_addend)).collect::<Vec<_>>()

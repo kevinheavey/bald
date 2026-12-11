@@ -358,7 +358,9 @@ pub fn prepare_link_expanded<'link>(
     }
     if let Some(plugins) = &lto {
         // Plugin output is reused only when nothing it depends on changed.
-        bald_elf_lto_relink::record(input_context, args, plugins.0.iter().map(|host| host.path()));
+        bald_par::temp_root(|par| {
+            bald_elf_lto_relink::record(par, input_context, args, plugins.0.iter().map(|host| host.path()))
+        });
     }
     timer.phase("lto");
     let trace_inputs = input_context.trace_inputs();

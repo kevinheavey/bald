@@ -16,6 +16,7 @@ bald-input-types.workspace = true
 bald-layout-bin-attrs.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-binary-write = { path = "../bald-binary-write" }
 bald-input-parse = { path = "../bald-input-parse" }
 bald-input-storage = { path = "../bald-input-storage" }

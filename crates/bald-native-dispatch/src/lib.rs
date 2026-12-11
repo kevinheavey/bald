@@ -36,7 +36,7 @@ impl NativeBackend for Universal {
         let process = invocation.is_one_shot();
         let parsed = if probe {
             bald_wasm_args::parse_detected(argv, process, |paths| {
-                bald_input_format::detect_paths(paths) == Some(InputFormat::Wasm)
+                bald_par::temp_root(|par| bald_input_format::detect_paths(par, paths)) == Some(InputFormat::Wasm)
             })?
         } else {
             bald_wasm_args::parse_link(argv, process)

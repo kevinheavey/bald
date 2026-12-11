@@ -35,6 +35,7 @@ libc.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 anyhow.workspace = true
 bald-elf-archive-patch.workspace = true
 bald-elf-incr-route.workspace = true

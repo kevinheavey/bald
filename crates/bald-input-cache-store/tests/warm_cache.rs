@@ -302,7 +302,12 @@ fn immutable_reads_keep_original_hashes_and_mutable_reads_reject_later_generatio
                 assert_eq!(note.content_hash, expected);
                 assert!(
                     !matches!(
-                        bald_fast_relink_cache::foreign_relink(handles.recorder().read(), &Vec::new, None),
+                        bald_test_support_par::par(|par| bald_fast_relink_cache::foreign_relink(
+                            par,
+                            handles.recorder().read(),
+                            &Vec::new,
+                            None
+                        )),
                         bald_fast_relink_plan::ForeignVerdict::Null(_)
                     ),
                     "later bytes cannot null-link the old output"
@@ -394,7 +399,12 @@ fn private_reads_do_not_inherit_a_digest_from_before_the_read() {
         .unwrap();
     links.link(|handles| {
         assert!(!matches!(
-            bald_fast_relink_cache::foreign_relink(handles.recorder().read(), &Vec::new, None),
+            bald_test_support_par::par(|par| bald_fast_relink_cache::foreign_relink(
+                par,
+                handles.recorder().read(),
+                &Vec::new,
+                None
+            )),
             bald_fast_relink_plan::ForeignVerdict::Null(_)
         ));
     });

@@ -62,8 +62,10 @@ vector_table: .space 16
     assert_eq!(expected, 32, "GNU puts the entire deduplicated string class before the ordinary object");
 
     let storage = LinkStorage::new();
-    let files: Vec<FileRef<'_>> =
-        bytes.iter().map(|bytes| &*parse_object(&storage, "input.o", bytes).unwrap()).collect();
+    let files: Vec<FileRef<'_>> = bytes
+        .iter()
+        .map(|bytes| &*bald_test_support_par::par(|par| parse_object(par, &storage, "input.o", bytes)).unwrap())
+        .collect();
     let mut outsecs = OutSecs::default();
     let output = outsecs.get_sec(b".rodata", SHF_ALLOC, SHT_PROGBITS);
     outsecs.secs[output].flags |= SHF_MERGE;

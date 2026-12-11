@@ -91,7 +91,7 @@ impl PreClass<'_> {
     /// options: every file settled, and the files agree. The pre-pass saw
     /// only COMDAT masks, a subset of any later discard mask, and removing
     /// contributors cannot create a disagreement.
-    pub fn contracts_agree(&self, naming: OrphanNaming) -> bool {
+    pub fn contracts_agree(&self, par: &bald_par::Par, naming: OrphanNaming) -> bool {
         let same = |a: OrphanNaming| {
             (a.lld, a.relocatable, a.keep_text_prefix, a.merge_sections)
                 == (naming.lld, naming.relocatable, naming.keep_text_prefix, naming.merge_sections)
@@ -102,7 +102,7 @@ impl PreClass<'_> {
         let Some(files) = self.per_file.iter().map(|file| file.contracts).collect::<Option<Vec<_>>>() else {
             return false;
         };
-        bald_par::temp_root(|par| bald_elf_section_contracts::agree(par, &files))
+        bald_elf_section_contracts::agree(par, &files)
     }
 }
 
@@ -258,7 +258,9 @@ fn retain_script_name<'script, 'link>(
 
 /// Run the name-heavy classification pre-pass ahead of time (parallel per
 /// file). ICF can require the prescan even below the parallel-binning cutoff.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn classify_all<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     discarded: &[Option<Vec<bool>>],
@@ -271,7 +273,7 @@ pub fn classify_all<'link>(
     if !force && !bald_performance_policy::merge::PRODUCTION.parallel_bin(total_sections) {
         return Ok(None);
     }
-    let per_file = bald_par::temp_root(|par| {
+    let per_file = {
         par_collect_ok(
             par,
             par.iter(files).enumerate().map(|(fi, obj)| {
@@ -279,7 +281,7 @@ pub fn classify_all<'link>(
                 prepass_file(storage, obj, discarded, strip_debug, (script, fragment), naming)
             }),
         )
-    })?;
+    }?;
     Ok(Some(PreClass { per_file, naming }))
 }
 

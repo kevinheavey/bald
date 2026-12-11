@@ -120,7 +120,7 @@ fn materialize_one<'link>(storage: &'link LinkStorage, raw: RawInput<'link>, lld
                     })
                 })))
             } else {
-                let object = parse_object(storage, name, data)?;
+                let object = bald_par::temp_root(|par| parse_object(par, storage, name, data))?;
                 object.origin = object.origin.with_rank(u.rank);
                 Ok(LoadedFile::Eager(with_archive_origin(object, (u.archive_name_len, u.rank))))
             }
@@ -176,9 +176,9 @@ impl<'link> PreParsed<'link> {
             // Parsing may start parallel work, so it runs outside the cell;
             // a racing filler's parse is identical, and the first one stored wins.
             let parsed = match slot.globals.get().copied() {
-                Some(globals) => parse_object_prehashed(storage, name, data, globals),
+                Some(globals) => bald_par::temp_root(|par| parse_object_prehashed(par, storage, name, data, globals)),
                 // Defensive: extraction records metadata before it can spawn.
-                None => parse_object(storage, name, data),
+                None => bald_par::temp_root(|par| parse_object(par, storage, name, data)),
             }
             .map(|object| with_archive_origin(object, origin));
             let _ = slot.object.set(parsed);
@@ -259,8 +259,10 @@ pub fn materialize_pre_indexed<'link>(
                             Some(r) => r,
                             // The scan already produced parser-native metadata, even
                             // when this small archive did not start a parse pipeline.
-                            None => parse_object_prehashed(storage, member.name, member.data, member.meta)
-                                .map(|o| with_archive_origin(o, (member.archive_name_len, member.rank))),
+                            None => bald_par::temp_root(|par| {
+                                parse_object_prehashed(par, storage, member.name, member.data, member.meta)
+                            })
+                            .map(|o| with_archive_origin(o, (member.archive_name_len, member.rank))),
                         },
                         LoadedFile::Dso(_) => unreachable!(),
                     }?;
@@ -316,8 +318,10 @@ pub fn materialize_selected_raw<'link>(
                     RawInput::Object(obj) => Ok(obj),
                     RawInput::Member(member) => match pre.and_then(|p| p.take(i)) {
                         Some(result) => result,
-                        None => parse_object_prehashed(storage, member.name, member.data, member.meta)
-                            .map(|obj| with_archive_origin(obj, (member.archive_name_len, member.rank))),
+                        None => bald_par::temp_root(|par| {
+                            parse_object_prehashed(par, storage, member.name, member.data, member.meta)
+                        })
+                        .map(|obj| with_archive_origin(obj, (member.archive_name_len, member.rank))),
                     },
                     // The driver only selects this path after proving no LTO unit
                     // remains, but keep the failure explicit if that invariant is

@@ -169,7 +169,7 @@ pub(crate) fn eager_unit_at<'link>(
     (archive_name_len, rank): (u32, u32),
     archive_offset: Option<usize>,
 ) -> Result<RawInput<'link>> {
-    Ok(match parse_object_or_lto(storage, recorder, name, data, cache_key)? {
+    Ok(match bald_par::temp_root(|par| parse_object_or_lto(par, storage, recorder, name, data, cache_key))? {
         Some(object) => {
             object.origin = (object.origin).with_archive_name_len(archive_name_len).with_rank(rank);
             RawInput::Object(object)
@@ -209,7 +209,7 @@ pub fn binary_input<'link>(
     let obj = mapped_binary_object(storage, path.as_path(), data)
         .unwrap_or_else(|| binary_object(storage, path.as_path(), data));
     let path = path.name(storage);
-    let object = parse_object(storage, path, obj)?;
+    let object = bald_par::temp_root(|par| parse_object(par, storage, path, obj))?;
     object.origin = object.origin.with_rank(rank);
     object.name_flags = object.name_flags.with_binary_root(!input_context.lld());
     Ok(RawGroup::One(RawInput::Object(object), obj.len() as u64))

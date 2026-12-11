@@ -88,17 +88,17 @@ fn header_evidence(data: &[u8]) -> HeaderEvidence {
 /// Refuses a link whose inputs are `found` for a `target` executable,
 /// naming the first such command-line file (GNU ld PR 30063).
 #[cold]
-pub fn wrong_format(inputs: &[Input<'_>], target: InputFormat, found: InputFormat) -> String {
+pub fn wrong_format(par: &bald_par::Par, inputs: &[Input<'_>], target: InputFormat, found: InputFormat) -> String {
     let path = inputs.iter().find_map(|input| {
         let InputKind::File(path) = &input.kind else { return None };
-        (detect_paths(std::iter::once(Path::new(path.as_ref()))) == Some(found)).then_some(path)
+        (detect_paths(par, std::iter::once(Path::new(path.as_ref()))) == Some(found)).then_some(path)
     });
     let path = path.map_or_else(String::new, |path| format!("{path}: "));
     format!("{path}this executable links {target:?} inputs; detected {found:?}")
 }
 
 /// Detect a backend from paths found during a speculative parse or search.
-pub fn detect_paths<'a>(paths: impl Iterator<Item = &'a Path>) -> Option<InputFormat> {
+pub fn detect_paths<'a>(par: &bald_par::Par, paths: impl Iterator<Item = &'a Path>) -> Option<InputFormat> {
     let mut archives = Vec::new();
     let mut saw_wasm_stub = false;
     for path in paths {
@@ -122,8 +122,8 @@ pub fn detect_paths<'a>(paths: impl Iterator<Item = &'a Path>) -> Option<InputFo
             let context = bald_input_load::InputContext::new(&storage, Default::default(), false, false, None);
             // Inspect large archives through the loader's mapping path so a
             // library-only native link needn't read the full archive to rule out Wasm.
-            let data = bald_par::temp_root(|par| bald_input_load::mmap_input(par, &context, archive)).ok()?;
-            match inspect_archive(&context, archive, data, &mut Metadata::<false>::default()) {
+            let data = bald_input_load::mmap_input(par, &context, archive).ok()?;
+            match inspect_archive(par, &context, archive, data, &mut Metadata::<false>::default()) {
                 Detection::Recognized(format) => Some(format),
                 Detection::Unknown { .. } | Detection::Unreadable(_) | Detection::AmbiguousBitcode { .. } => None,
             }
@@ -134,7 +134,7 @@ pub fn detect_paths<'a>(paths: impl Iterator<Item = &'a Path>) -> Option<InputFo
 /// Probe explicit library search paths when no positional input settled the
 /// format. Honor native search order before giving a library-only link to Wasm.
 #[cold]
-pub fn wasm_library_inputs(inputs: &[Input<'_>], dirs: &[PathBuf]) -> bool {
+pub fn wasm_library_inputs(par: &bald_par::Par, inputs: &[Input<'_>], dirs: &[PathBuf]) -> bool {
     if dirs.is_empty() || inputs.is_empty() {
         return false;
     }
@@ -157,7 +157,7 @@ pub fn wasm_library_inputs(inputs: &[Input<'_>], dirs: &[PathBuf]) -> bool {
             dirs.iter().flat_map(|dir| names.iter().map(move |name| dir.join(name))).find(|path| path.is_file()),
         );
     }
-    detect_paths(paths.iter().map(PathBuf::as_path)) == Some(InputFormat::Wasm)
+    detect_paths(par, paths.iter().map(PathBuf::as_path)) == Some(InputFormat::Wasm)
 }
 
 fn elf_header_arch(data: &[u8]) -> Option<ElfArch> {
@@ -220,6 +220,7 @@ impl<const COFF_MACHINE: bool> Metadata<COFF_MACHINE> {
 /// header read. Local storage keeps the archive bytes alive while the parser's
 /// borrowed member views are inspected.
 fn archive_input_format<'input, const COFF_MACHINE: bool>(
+    par: &bald_par::Par,
     root: Option<&Path>,
     path: &'input Path,
     metadata: &mut Metadata<COFF_MACHINE>,
@@ -245,14 +246,16 @@ fn archive_input_format<'input, const COFF_MACHINE: bool>(
     )
     .with_chroot(root)
     .with_lld(lld);
-    inspect_archive(&input_context, path, data, metadata)
+    inspect_archive(par, &input_context, path, data, metadata)
 }
 
 // Only a link without decisive loose-object evidence gets here. The common
 // path retains just the first archive. Revisit later headers only when that
 // archive cannot choose a backend.
 #[cold]
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn later_archives<'a, const COFF_MACHINE: bool>(
+    par: &bald_par::Par,
     root: Option<&Path>,
     inputs: &'a [Input<'_>],
     definitions: &[PathBuf],
@@ -268,7 +271,7 @@ fn later_archives<'a, const COFF_MACHINE: bool>(
             Err(source) => return Detection::Unreadable(UnreadableInput { path, source }),
         };
         if bytes[..n].starts_with(bald_ar::ARCHIVE_MAGIC) || bytes[..n].starts_with(bald_ar::THIN_MAGIC) {
-            match archive_input_format(root, path, metadata, remap, (lld, index)) {
+            match archive_input_format(par, root, path, metadata, remap, (lld, index)) {
                 Detection::Unknown { .. } => {}
                 candidate @ Detection::AmbiguousBitcode { .. } => {
                     if matches!(weak, Detection::Unknown { .. }) {
@@ -283,6 +286,7 @@ fn later_archives<'a, const COFF_MACHINE: bool>(
 }
 
 fn inspect_archive<'input, 'data, const COFF_MACHINE: bool>(
+    par: &bald_par::Par,
     input_context: &bald_input_load::InputContext<'data>,
     path: &'input Path,
     data: &'data [u8],
@@ -304,8 +308,7 @@ fn inspect_archive<'input, 'data, const COFF_MACHINE: bool>(
         }
         HeaderEvidence::WasmStub | HeaderEvidence::Unknown => false,
     };
-    if bald_par::temp_root(|par| archive::probe_archive(par, input_context, archive_path, path, data, thin, &mut probe))
-        .is_ok()
+    if archive::probe_archive(par, input_context, archive_path, path, data, thin, &mut probe).is_ok()
         && let Some(format) = recognized
     {
         return Detection::Recognized(format);
@@ -341,21 +344,23 @@ pub fn is_module_definition_input(definitions: &[PathBuf], path: &Path) -> bool 
 /// is a scheduling hint; the input parser still validates every full object
 /// and diagnoses unsupported or mixed architectures.
 pub fn detect_with_elf_arch<'input>(
+    par: &bald_par::Par,
     root: Option<&Path>,
     inputs: &'input [Input<'_>],
     pe_definitions: &[PathBuf],
 ) -> (Detection<'input>, Option<ElfArch>) {
-    let (detection, arch, _) = detect_with_elf_metadata(root, inputs, pe_definitions);
+    let (detection, arch, _) = detect_with_elf_metadata(par, root, inputs, pe_definitions);
     (detection, arch)
 }
 
 /// Reuse the dispatch header to identify dense metadata before workers start.
 pub fn detect_with_elf_metadata<'input>(
+    par: &bald_par::Par,
     root: Option<&Path>,
     inputs: &'input [Input<'_>],
     pe_definitions: &[PathBuf],
 ) -> (Detection<'input>, Option<ElfArch>, bool) {
-    detect_with_remap(root, inputs, pe_definitions, None, DetectFlags { lld: false, open_target: true })
+    detect_with_remap(par, root, inputs, pe_definitions, None, DetectFlags { lld: false, open_target: true })
 }
 
 /// How a link's command line constrains detection.
@@ -372,6 +377,7 @@ pub struct DetectFlags {
 
 /// Inspect the same remapped logical path that the ELF loader will open.
 pub fn detect_with_remap<'input>(
+    par: &bald_par::Par,
     root: Option<&Path>,
     inputs: &'input [Input<'_>],
     pe_definitions: &[PathBuf],
@@ -380,13 +386,14 @@ pub fn detect_with_remap<'input>(
 ) -> (Detection<'input>, Option<ElfArch>, bool) {
     let mut metadata = Metadata::<false>::default();
     let defer_unreadable = flags.lld && flags.open_target;
-    let detection = detect_inner(root, inputs, pe_definitions, &mut metadata, remap, flags, defer_unreadable);
+    let detection = detect_inner(par, root, inputs, pe_definitions, &mut metadata, remap, flags, defer_unreadable);
     (detection, metadata.elf_arch, metadata.elf_dense)
 }
 
 /// Read format and machine evidence for an informational CLI request.
 #[cold]
 pub fn probe_output_target<'input>(
+    par: &bald_par::Par,
     root: Option<&Path>,
     inputs: &'input [Input<'_>],
     pe_definitions: &[PathBuf],
@@ -394,12 +401,14 @@ pub fn probe_output_target<'input>(
     flags: DetectFlags,
 ) -> (Detection<'input>, Option<ElfArch>, Option<u16>) {
     let mut metadata = Metadata::<true>::default();
-    let detection = detect_inner(root, inputs, pe_definitions, &mut metadata, remap, flags, false);
+    let detection = detect_inner(par, root, inputs, pe_definitions, &mut metadata, remap, flags, false);
     (detection, metadata.elf_arch, metadata.coff_machine)
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn detect_inner<'input, const COFF_MACHINE: bool>(
+    par: &bald_par::Par,
     root: Option<&Path>,
     inputs: &'input [Input<'_>],
     pe_definitions: &[PathBuf],
@@ -483,12 +492,12 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
         }
     }
     if let Some((position, path)) = first_archive {
-        let mut found = archive_input_format(root, path, metadata, remap, (lld, position));
+        let mut found = archive_input_format(par, root, path, metadata, remap, (lld, position));
         if open_target
             && position + 1 < inputs.len()
             && matches!(found, Detection::Unknown { .. } | Detection::AmbiguousBitcode { .. })
         {
-            found = later_archives(root, inputs, pe_definitions, metadata, remap, lld, (position, found));
+            found = later_archives(par, root, inputs, pe_definitions, metadata, remap, lld, (position, found));
         }
         match found {
             Detection::Unknown { .. } => {
@@ -525,7 +534,7 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
                 return Detection::Recognized(format);
             }
             if header.starts_with(bald_ar::ARCHIVE_MAGIC) || header.starts_with(bald_ar::THIN_MAGIC) {
-                let found = archive_input_format(root, &file.path, metadata, remap, (lld, position));
+                let found = archive_input_format(par, root, &file.path, metadata, remap, (lld, position));
                 if matches!(found, Detection::Recognized(_)) {
                     return found;
                 }

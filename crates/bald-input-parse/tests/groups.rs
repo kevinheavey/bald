@@ -42,12 +42,13 @@ fn object(member: u32) -> Vec<u8> {
 fn group_members_must_name_sections_of_the_object() {
     let (valid, missing) = (object(3), object(4));
     let storage = LinkStorage::new();
-    let parsed = parse_object(&storage, "valid.o", &valid).unwrap();
+    let parsed = bald_test_support_par::par(|par| parse_object(par, &storage, "valid.o", &valid)).unwrap();
     assert_eq!(parsed.comdat_groups.len(), 1);
     assert_eq!(parsed.comdat_groups[0].members[0].index(), 3);
     // Later passes index per-section tables by member: reject it here.
-    let error =
-        parse_object(&storage, "missing.o", &missing).err().expect("a group naming a missing section was accepted");
+    let error = bald_test_support_par::par(|par| parse_object(par, &storage, "missing.o", &missing))
+        .err()
+        .expect("a group naming a missing section was accepted");
     assert!(format!("{error:#}").contains("missing section"), "{error:#}");
 }
 
@@ -57,7 +58,9 @@ fn group_members_must_not_name_the_null_section() {
         let mut bytes = object(0);
         Le::put_at::<u32>(&mut bytes, 320, flags);
         let storage = LinkStorage::new();
-        let error = parse_object(&storage, "null-member.o", &bytes).err().expect("null section group member accepted");
+        let error = bald_test_support_par::par(|par| parse_object(par, &storage, "null-member.o", &bytes))
+            .err()
+            .expect("null section group member accepted");
         assert!(format!("{error:#}").contains("missing section"));
     }
 }

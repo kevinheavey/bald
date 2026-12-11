@@ -195,7 +195,7 @@ pub fn commit(
         }
         if valid
             && let Some(repaired) = repaired
-            && let Some(identity) = patched_identity(c.cache, request.output, None)
+            && let Some(identity) = bald_par::temp_root(|par| patched_identity(par, c.cache, request.output, None))
         {
             let tx = repaired.prepare_pe(
                 manifest.as_ref(),

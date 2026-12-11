@@ -46,10 +46,13 @@ fn post_codegen_selection_keeps_original_ir_barriers_and_independent_helper_dema
                     if !native_strong {
                         generated_bytes[420] = 0x20;
                     }
-                    let generated = parse_object(&storage, "generated.o", &generated_bytes).unwrap();
+                    let generated =
+                        bald_test_support_par::par(|par| parse_object(par, &storage, "generated.o", &generated_bytes))
+                            .unwrap();
                     // A removed IR reference need not leave a corresponding native
                     // symbol. Here the remaining native uses are deliberately strong.
-                    let main = parse_object(&storage, "main.o", &before).unwrap();
+                    let main =
+                        bald_test_support_par::par(|par| parse_object(par, &storage, "main.o", &before)).unwrap();
                     let syms = if helper_needed {
                         vec![LazySym::StrongDef(b"target"), LazySym::StrongDef(b"helper")]
                     } else {

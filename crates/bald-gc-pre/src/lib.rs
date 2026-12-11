@@ -49,7 +49,11 @@ fn group_companions(obj: &ObjectFile<'_>, collectable: &mut [u64]) {
 }
 
 /// Explicit KEEP roots; GNU ordinary metadata also roots allocated targets.
-pub fn script_keep_roots(files: &[FileRef], sc: &bald_script_sections::Sections) -> Vec<InputSectionId> {
+pub fn script_keep_roots(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    sc: &bald_script_sections::Sections,
+) -> Vec<InputSectionId> {
     use bald_script_sections::{Command, Place};
     if !sc.has_keep() {
         return Vec::new();
@@ -66,23 +70,21 @@ pub fn script_keep_roots(files: &[FileRef], sc: &bald_script_sections::Sections)
             Some(Place::Discard) => false,
         }
     };
-    bald_par::temp_root(|par| {
-        par.iter(files)
-            .enumerate()
-            .flat_map_iter(|(fi, obj)| {
-                obj.sections.iter().enumerate().filter_map(move |(si, shdr)| {
-                    ((shdr.sh_flags & SHF_ALLOC != 0
-                        || !sc.lld
-                            && obj.name_flags.gc_metadata()
-                            && obj.sec_class[si].named()
-                            && obj.name_flags.gc_metadata_section(obj.section_name(shdr), shdr.sh_type))
-                        && !(sc.lld && shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
-                        && keeps_section(obj, shdr))
-                    .then_some(InputSectionId::from_usize_unchecked(fi, si))
-                })
+    par.iter(files)
+        .enumerate()
+        .flat_map_iter(|(fi, obj)| {
+            obj.sections.iter().enumerate().filter_map(move |(si, shdr)| {
+                ((shdr.sh_flags & SHF_ALLOC != 0
+                    || !sc.lld
+                        && obj.name_flags.gc_metadata()
+                        && obj.sec_class[si].named()
+                        && obj.name_flags.gc_metadata_section(obj.section_name(shdr), shdr.sh_type))
+                    && !(sc.lld && shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
+                    && keeps_section(obj, shdr))
+                .then_some(InputSectionId::from_usize_unchecked(fi, si))
             })
-            .collect()
-    })
+        })
+        .collect()
 }
 
 /// Resolution-independent gc precomputation, built CONCURRENTLY with
@@ -139,6 +141,7 @@ impl<'link> GcPipeline<'link> {
 
     pub fn fill(
         &self,
+        par: &bald_par::Par,
         storage: &'link LinkStorage,
         cache_session: CacheRecorder<'link>,
         idx: usize,
@@ -148,7 +151,7 @@ impl<'link> GcPipeline<'link> {
         // scan runs in parallel, and must not while others block on the cell.
         let slot = &self.slots[idx];
         if slot.get().is_none() {
-            let _ = slot.set(bald_par::temp_root(|par| file_pre(par, storage, cache_session, obj)).ok());
+            let _ = slot.set(file_pre(par, storage, cache_session, obj).ok());
         }
     }
 }
@@ -453,6 +456,7 @@ fn arena_copy<'link>(arena: &mut LinkArena<'_, 'link>, values: &[u32]) -> &'link
 }
 
 pub fn precompute<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: CacheRecorder<'link>,
     files: &[FileRef<'link>],
@@ -462,11 +466,9 @@ pub fn precompute<'link>(
     // indices), so a file that passed the warm-relink cache's validators
     // serves its whole precompute from the cache mmap; misses compute it and
     // register their tables for the teardown rewrite.
-    bald_par::temp_root(|par| {
-        let per_file: Vec<FilePre<'link>> =
-            par_collect_ok(par, par.iter(files).map_par(|par, obj| file_pre(par, storage, cache_session, obj)))?;
-        assemble(par, files, per_file)
-    })
+    let per_file: Vec<FilePre<'link>> =
+        par_collect_ok(par, par.iter(files).map_par(|par, obj| file_pre(par, storage, cache_session, obj)))?;
+    assemble(par, files, per_file)
 }
 
 /// One input file's precompute: link-lifetime slices only.
@@ -727,6 +729,7 @@ mod capacity_tests {
 /// A slot owns only link-lifetime slices plus small descriptor vectors, so moving a
 /// completed piece never copies relocation or edge storage.
 pub fn precompute_pipelined<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: CacheRecorder<'link>,
     files: &[FileRef<'link>],
@@ -742,17 +745,17 @@ pub fn precompute_pipelined<'link>(
     let slot = |fi: usize| pipeline.slots[file_indices[fi]].get().and_then(Option::as_ref).copied();
     let missing: Vec<usize> = (0..files.len()).filter(|&fi| slot(fi).is_none()).collect();
     if missing.len() == files.len() {
-        return precompute(storage, cache_session, files);
+        return precompute(par, storage, cache_session, files);
     }
-    let computed: Vec<FilePre<'link>> = bald_par::temp_root(|par| {
+    let computed: Vec<FilePre<'link>> = {
         par_collect_ok(par, par.iter(&missing).map_par(|par, &fi| file_pre(par, storage, cache_session, files[fi])))
-    })?;
+    }?;
     let mut computed = missing.iter().copied().zip(computed);
     let per_file = (0..files.len()).map(|fi| match slot(fi) {
         Some(fp) => fp,
         None => computed.next().filter(|&(at, _)| at == fi).map(|(_, fp)| fp).expect("computed in file order"),
     });
-    bald_par::temp_root(|par| assemble(par, files, per_file))
+    assemble(par, files, per_file)
 }
 
 /// Rank of symbol `sym`'s bit within the `referenced` bitmap — its dense

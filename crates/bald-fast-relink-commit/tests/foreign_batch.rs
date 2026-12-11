@@ -80,7 +80,15 @@ fn foreign_batches_seal_all_fields_before_committing_the_output_identity() {
         let handles = CacheHandles::new(Some(&session));
         assert!(handles.commit().read().loaded().is_some());
         std::fs::write(&output, b"new output bytes").unwrap();
-        commit_foreign_state(handles.commit(), &ForeignChanges::new(CacheUpdatePlan::default(), files), &[], state);
+        bald_test_support_par::par(|par| {
+            commit_foreign_state(
+                par,
+                handles.commit(),
+                &ForeignChanges::new(CacheUpdatePlan::default(), files),
+                &[],
+                state,
+            )
+        });
         let next_storage = LinkStorage::new();
         let loaded = load(&next_storage, &cache);
         if invalid {

@@ -64,7 +64,7 @@ pub fn retain_members<'link>(
         if live[index]
             && let RawInput::Member(member) = unit
         {
-            let object = parse_object(storage, member.name, member.data)?;
+            let object = bald_par::temp_root(|par| parse_object(par, storage, member.name, member.data))?;
             let mut origin = object
                 .origin
                 .with_archive_name_len(member.archive_name_len)
@@ -184,7 +184,7 @@ pub fn suppress_native_groups<'link>(
         let bytes = storage.retain(bytes).as_slice();
         *unit = match unit {
             RawInput::Object(original) => {
-                let parsed = parse_object(storage, name, bytes)?;
+                let parsed = bald_par::temp_root(|par| parse_object(par, storage, name, bytes))?;
                 bald_input_parse::object_only::preserve_native_payload(parsed, original);
                 storage.with_arena(|arena| {
                     // SAFETY: all borrowed metadata belongs to link storage.

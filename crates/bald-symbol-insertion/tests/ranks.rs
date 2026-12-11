@@ -113,7 +113,7 @@ fn selected_member_ranks_its_unindexed_reference_before_the_next_input() {
                 file_globals.extend(ids);
                 resolution.file_globals.push(&mut file_globals);
                 let bytes = member();
-                let file = parse_object(&storage, "member.o", &bytes).unwrap();
+                let file = bald_test_support_par::par(|par| parse_object(par, &storage, "member.o", &bytes)).unwrap();
                 let names = [
                     (0, b"foo".as_slice(), Insertion::Lazy, None),
                     (1, b"foo", Insertion::StrongUndef, None),
@@ -147,7 +147,7 @@ fn nested_extraction_inserts_every_parent_name_before_the_child() {
                 let mut globals = ids;
                 resolution.file_globals.push(&mut globals);
                 let bytes = member();
-                let parsed = parse_object(&storage, "member.o", &bytes).unwrap();
+                let parsed = bald_test_support_par::par(|par| parse_object(par, &storage, "member.o", &bytes)).unwrap();
                 let mut parent_symbols = parsed.symbols.to_vec();
                 let mut tail = parent_symbols[1];
                 tail.st_name = 14;
@@ -201,8 +201,10 @@ fn nested_member_follows_all_parent_names_with_serial_and_parallel_replay() {
                 resolution.file_globals.push(&mut ids);
                 let parent_bytes = object_bytes(&[(b"foo", false), (b"external", true), (b"parent_tail", false)]);
                 let child_bytes = object_bytes(&[(b"external", false), (b"child_tail", false)]);
-                let parent = parse_object(&storage, "parent.o", &parent_bytes).unwrap();
-                let child = parse_object(&storage, "child.o", &child_bytes).unwrap();
+                let parent =
+                    bald_test_support_par::par(|par| parse_object(par, &storage, "parent.o", &parent_bytes)).unwrap();
+                let child =
+                    bald_test_support_par::par(|par| parse_object(par, &storage, "child.o", &child_bytes)).unwrap();
                 let names = [
                     (0, b"foo".as_slice(), Insertion::Lazy, None),
                     (0, b"external", Insertion::Lazy, None),
@@ -234,7 +236,7 @@ fn resolved_reference_uses_its_default_version_global() {
         // default-version definition. Its original hash no longer names a row.
         let mut bytes = member();
         Le::put_at(&mut bytes, 422, 0u16);
-        let file = parse_object(&storage, "reference.o", &bytes).unwrap();
+        let file = bald_test_support_par::par(|par| parse_object(par, &storage, "reference.o", &bytes)).unwrap();
         let mut globals = vec![versioned, external];
         resolution.file_globals.push(&mut globals);
         let insertions =
@@ -334,7 +336,7 @@ fn direct_object_keys_match_bulk_with_wrapping_versions_and_partial_metadata() {
                 bytes[392 + 3 * 24 + 4] = 0x20; // Weak definition.
                 Le::put_at::<u16>(&mut bytes, 392 + 4 * 24 + 6, 0xfff2u16);
                 Le::put_at(&mut bytes, 392 + 4 * 24 + 8, 8u64); // COMMON alignment.
-                let file = parse_object(&storage, "keys.o", &bytes).unwrap();
+                let file = bald_test_support_par::par(|par| parse_object(par, &storage, "keys.o", &bytes)).unwrap();
                 if mode == "missing-metadata" {
                     file.gsym_meta = &[];
                 } else if mode == "short-metadata" || mode == "zero-length" {
@@ -388,8 +390,8 @@ fn a_late_member_and_empty_objects_keep_the_original_insertion_order() {
         resolution.file_globals.push(&mut globals);
         let bytes = object_bytes(&[(b"foo", false)]);
         let empty_bytes = object_bytes(&[]);
-        let file = parse_object(&storage, "one.o", &bytes).unwrap();
-        let empty = parse_object(&storage, "empty.o", &empty_bytes).unwrap();
+        let file = bald_test_support_par::par(|par| parse_object(par, &storage, "one.o", &bytes)).unwrap();
+        let empty = bald_test_support_par::par(|par| parse_object(par, &storage, "empty.o", &empty_bytes)).unwrap();
         let member = bald_input_types::MemberUnit {
             grouped: false.into(),
             has_deplibs: false,

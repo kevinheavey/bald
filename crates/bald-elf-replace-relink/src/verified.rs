@@ -92,7 +92,9 @@ fn ledgers_bind_generation_output_and_every_encoded_byte() {
 }
 pub(super) fn save(cache: CacheCommit<'_>, loaded: &Loaded<'_>, members: &[(String, u64)]) {
     let write = || -> Option<()> {
-        let output = bald_fast_relink_commit::patched_identity(cache, cache.output_path()?, None)?;
+        let output = bald_par::temp_root(|par| {
+            bald_fast_relink_commit::patched_identity(par, cache, cache.output_path()?, None)
+        })?;
         let mut data = scope(loaded.generation, output);
         data.extend_from_slice(&State::ledger(loaded.generation, output.identity().size, members).encode());
         data.extend_from_slice(&probe_hash(&data).to_le_bytes());

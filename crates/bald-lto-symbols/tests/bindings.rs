@@ -14,7 +14,8 @@ fn original_strong_ir_binding_strengthens_only_existing_native_weak_uses() {
             let mut bytes = object_bytes(&[(b"optional", true)]);
             bytes[420] = 0x20;
             bytes[421] = 2;
-            let object = parse_object(&storage, "archive.a(member.o)", &bytes).unwrap();
+            let object =
+                bald_test_support_par::par(|par| parse_object(par, &storage, "archive.a(member.o)", &bytes)).unwrap();
             object.origin = object.origin.with_archive_name_len(9).with_rank(19).with_extraction_order(4);
             let original_data = object.data.as_ptr();
             let original_origin = object.origin;
@@ -46,7 +47,9 @@ fn settled_native_definitions_do_not_reopen_lazy_providers_after_codegen() {
                 if common {
                     Le::put_at::<u16>(&mut definition, 422, 0xfff2u16);
                 }
-                let object = parse_object(&storage, "first.a(first.o)", &definition).unwrap();
+                let object =
+                    bald_test_support_par::par(|par| parse_object(par, &storage, "first.a(first.o)", &definition))
+                        .unwrap();
                 let mut native = bald_lto_resolution::NativeSymbols::default();
                 native.lld = true;
                 native
@@ -94,7 +97,8 @@ fn late_member_definition_strength_and_duplicate_policy_survive_codegen() {
                     let storage = LinkStorage::new();
                     let mut bytes = object_bytes(&[(b"target", false)]);
                     bytes[420] = binding << 4;
-                    let object = parse_object(&storage, "member.o", &bytes).unwrap();
+                    let object =
+                        bald_test_support_par::par(|par| parse_object(par, &storage, "member.o", &bytes)).unwrap();
                     let summary = bald_test_support_par::par(|par| {
                         bald_input_scan::scan_member_retained(par, &storage, "a.a(member.o)", &bytes)
                     })
@@ -111,7 +115,9 @@ fn late_member_definition_strength_and_duplicate_policy_survive_codegen() {
                         meta: summary.metadata,
                     };
                     let generated_bytes = object_bytes(&[(b"target", false)]);
-                    let generated = parse_object(&storage, "generated.o", &generated_bytes).unwrap();
+                    let generated =
+                        bald_test_support_par::par(|par| parse_object(par, &storage, "generated.o", &generated_bytes))
+                            .unwrap();
                     let mut raw = [
                         if late { RawInput::Member(&member) } else { RawInput::Object(object) },
                         RawInput::Object(generated),

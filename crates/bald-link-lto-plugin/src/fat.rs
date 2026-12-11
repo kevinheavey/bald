@@ -96,7 +96,7 @@ pub fn selected_native<'link>(
     if native_member(storage, unit)?.is_none() {
         return Ok(RawInput::Lto(unit));
     }
-    let object = bald_input_parse::parse_object(storage, unit.name, unit.data)?;
+    let object = bald_par::temp_root(|par| bald_input_parse::parse_object(par, storage, unit.name, unit.data))?;
     object.origin = object
         .origin
         .with_archive_name_len(unit.archive_name_len)

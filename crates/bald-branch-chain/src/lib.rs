@@ -131,6 +131,7 @@ fn resolve_chains(par: &Par, edges: VeneerRoutes) -> VeneerRoutes {
 }
 
 pub fn optimize<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     resolution: &Resolution,
     layout: &mut bald_layout_types::Layout<'link>,
@@ -138,9 +139,8 @@ pub fn optimize<'link>(
 ) -> Result<()> {
     if enabled {
         let sites = std::mem::take(&mut layout.relocations.jump_sites);
-        layout.relocations.branch_routes = bald_par::temp_root(|par| {
-            collect(par, files, resolution, &RelocationLayout::from_layout(layout, files), &sites)
-        })?;
+        layout.relocations.branch_routes =
+            { collect(par, files, resolution, &RelocationLayout::from_layout(layout, files), &sites) }?;
     }
     retained::rewrite(files, resolution, layout)
 }

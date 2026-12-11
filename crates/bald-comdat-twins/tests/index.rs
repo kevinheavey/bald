@@ -52,7 +52,7 @@ fn lazy_queries_match_eager_twins_for_mixed_groups_and_legacy_sections() {
         let objects: Vec<FileRef<'_>> = data
             .iter()
             .map(|bytes| {
-                let object = parse_object(&storage, "fixture", bytes).unwrap();
+                let object = bald_test_support_par::par(|par| parse_object(par, &storage, "fixture", bytes)).unwrap();
                 if collisions {
                     // Force bucket collisions while retaining distinct signature
                     // lengths. Both groups have wanted, surviving first copies.
@@ -129,8 +129,10 @@ fn gnu_group_symbol_attributes_and_linkonce_names() {
                 bytes.push(fs::read(output).unwrap());
             }
             let storage = LinkStorage::new();
-            let files: Vec<FileRef<'_>> =
-                bytes.iter().map(|data| &*parse_object(&storage, "test", data).unwrap()).collect();
+            let files: Vec<FileRef<'_>> = bytes
+                .iter()
+                .map(|data| &*bald_test_support_par::par(|par| parse_object(par, &storage, "test", data)).unwrap())
+                .collect();
             let section = files[1]
                 .sections
                 .iter()

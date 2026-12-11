@@ -126,7 +126,7 @@ fn relink<'a>(
     let dirty: Vec<_> = (planned.writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
     match &changes.churn {
         Some(churn) => bald_elf_replace_churn::commit(cache, changes, churn, &dirty),
-        None => bald_fast_relink_commit::commit_foreign(cache, changes, &dirty),
+        None => bald_par::temp_root(|par| bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty)),
     }
     // The in-place patch's snapshot describes the image before this one.
     let _ = std::fs::remove_file(bald_wasm_incr_snapshot::path_beside(cache_path));

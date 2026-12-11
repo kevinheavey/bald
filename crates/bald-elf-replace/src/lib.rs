@@ -302,21 +302,24 @@ pub fn patch(
     let old_globals = objects.iter().flat_map(|(_, old)| old.globals.keys().map(Vec::as_slice));
     let retired = old_globals.chain(loads.unexported.iter().map(Vec::as_slice)).collect();
     let (defined, newly) = loads.widen(&symbols.defined, exports)?;
-    let exported = bald_elf_replace_dynsym::rewrite(
-        image,
-        &mut state,
-        &bald_elf_replace_dynsym::Exports {
-            retired,
-            defined: &defined,
-            added: newly.as_deref(),
-            unused: &options.unused,
-            unexported: &loads.unexported,
-            lld: options.lld,
-            numbered: if options.shared.is_some() { &added } else { &[] },
-        },
-        (imports, &options_unimported),
-        &mut writes,
-    )?;
+    let exported = bald_par::temp_root(|par| {
+        bald_elf_replace_dynsym::rewrite(
+            par,
+            image,
+            &mut state,
+            &bald_elf_replace_dynsym::Exports {
+                retired,
+                defined: &defined,
+                added: newly.as_deref(),
+                unused: &options.unused,
+                unexported: &loads.unexported,
+                lld: options.lld,
+                numbered: if options.shared.is_some() { &added } else { &[] },
+            },
+            (imports, &options_unimported),
+            &mut writes,
+        )
+    })?;
     let tables = bald_par::temp_root(|par| {
         tables::rewrite(par, image, &mut state, first, &objects, &plan, &applied, exported.as_ref(), &mut writes)
     })?;

@@ -188,9 +188,8 @@ impl Slots<'_> {
 /// Whether the image exports the thread-local called `name` for any
 /// module to define: at default visibility, by the table the loader finds
 /// a name in. Every access to such a variable is by its name.
-pub fn interposable(image: &Image<'_>, name: &[u8]) -> bool {
-    let symbols =
-        bald_par::temp_root(|par| image.dynsym.and_then(|table| image.elf.symbols(par, table))).unwrap_or_default();
+pub fn interposable(par: &bald_par::Par, image: &Image<'_>, name: &[u8]) -> bool {
+    let symbols = image.dynsym.and_then(|table| image.elf.symbols(par, table)).unwrap_or_default();
     let found = image.exported(name).flatten().and_then(|index| symbols.get(index));
     found.is_some_and(|symbol| symbol.kind() == STT_TLS && symbol.visibility() == 0 && symbol.in_section())
 }
@@ -210,13 +209,13 @@ fn told(machine: Machine) -> (u32, Option<u32>, u32, u64) {
 
 /// The [`Slots`] of an image among those `linked` takes: the ones its
 /// link made, not an earlier patch.
-pub fn slots<'a>(image: &Image<'a>, linked: &dyn Fn(u64) -> bool) -> Slots<'a> {
+pub fn slots<'a>(par: &bald_par::Par, image: &Image<'a>, linked: &dyn Fn(u64) -> bool) -> Slots<'a> {
     let mut slots = Slots::default();
     let (Some(machine), Some(table)) = (image.machine, image.dynsym) else {
         return slots;
     };
     let (module, second, thread_offset, bias) = told(machine);
-    let symbols = bald_par::temp_root(|par| image.elf.symbols(par, table)).unwrap_or_default();
+    let symbols = image.elf.symbols(par, table).unwrap_or_default();
     let named = |sym: u32| symbols.get(sym as usize).and_then(|symbol| image.elf.symbol_name(table, *symbol));
     let thread_local = |symbol: &&Symbol| symbol.kind() == STT_TLS;
     slots.named =
@@ -224,7 +223,7 @@ pub fn slots<'a>(image: &Image<'a>, linked: &dyn Fn(u64) -> bool) -> Slots<'a> {
     let kinds = [module, second.unwrap_or(module), thread_offset];
     // (One a patch made for a variable of the library's own is the image's
     // too, as no other slot of a patch is: see [`Refills`].)
-    let told: Vec<&Rela> = (bald_par::temp_root(|par| image.dynamic_relocations(par)).iter())
+    let told: Vec<&Rela> = (image.dynamic_relocations(par).iter())
         .filter(|rela| kinds.contains(&rela.kind) && (linked(rela.offset) || rela.sym == 0))
         .collect();
     let at: FxHashMap<u64, &Rela> = told.iter().map(|rela| (rela.offset, *rela)).collect();
@@ -379,6 +378,7 @@ pub fn same_template(
 /// `ranges` are where the object was, and `pinned` the section's globals:
 /// each one's value, old address, and the room it had there.
 pub fn place(
+    par: &bald_par::Par,
     object: &Object<'_>,
     i: usize,
     ranges: &[(u64, u64, bool)],
@@ -397,8 +397,7 @@ pub fn place(
             .map(|(k, _)| (k, object.symbol_name(k)))
             .filter(|(_, name)| !name.is_empty())
             .collect();
-        let found =
-            bald_par::temp_root(|par| image.thread_locals(par, &symbols.iter().map(|&(_, name)| name).collect()));
+        let found = image.thread_locals(par, &symbols.iter().map(|&(_, name)| name).collect());
         for (k, name) in symbols {
             if let Some(&at) = found.get(name) {
                 bases.push(at.wrapping_sub(object.symbols[k].value));

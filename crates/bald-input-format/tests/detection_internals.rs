@@ -12,7 +12,7 @@ mod detector {
     /// ordinary object because the same `!<arch>` magic is used by every format;
     /// only an archive-only invocation needs the member fallback.
     fn detect<'input>(inputs: &'input [Input<'_>], pe_definitions: &[PathBuf]) -> Detection<'input> {
-        detect_with_elf_arch(None, inputs, pe_definitions).0
+        bald_test_support_par::par(|par| detect_with_elf_arch(par, None, inputs, pe_definitions)).0
     }
 
     #[test]
@@ -79,7 +79,8 @@ mod detector {
             std::fs::write(&path, data).unwrap();
             let path_arg = path.display().to_string();
             let args = bald_args::parse([path_arg.as_str()].into_iter()).unwrap().continue_value().unwrap();
-            let (detection, arch) = detect_with_elf_arch(None, &args.common.inputs, &[]);
+            let (detection, arch) =
+                bald_test_support_par::par(|par| detect_with_elf_arch(par, None, &args.common.inputs, &[]));
             assert!(matches!(detection, Detection::Recognized(InputFormat::Elf)));
             assert_eq!(arch, Some(ElfArch::Riscv64));
         }
@@ -130,7 +131,9 @@ mod detector {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("only.a");
         std::fs::write(&path, ar_with_member(body)).unwrap();
-        match archive_input_format(None, &path, &mut Metadata::<false>::default(), None, (false, 0)) {
+        match bald_test_support_par::par(|par| {
+            archive_input_format(par, None, &path, &mut Metadata::<false>::default(), None, (false, 0))
+        }) {
             Detection::Recognized(format) => format,
             other => panic!("expected recognized archive, got {other:?}"),
         }
@@ -169,7 +172,7 @@ mod detector {
         std::fs::write(&stub, "#STUB\n").unwrap();
         std::fs::write(&library, ar_with_member(&bald_elf_types::ELF_MAGIC)).unwrap();
         let paths = [stub.as_path(), library.as_path()];
-        assert_eq!(detect_paths(paths.into_iter()), Some(InputFormat::Elf));
+        assert_eq!(bald_test_support_par::par(|par| detect_paths(par, paths.into_iter())), Some(InputFormat::Elf));
         let args =
             bald_args::parse(paths.map(|path| path.to_str().unwrap()).into_iter()).unwrap().continue_value().unwrap();
         assert!(matches!(detect(&args.common.inputs, &[]), Detection::Recognized(InputFormat::Elf)));

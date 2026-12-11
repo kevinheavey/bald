@@ -92,11 +92,14 @@ pub(super) fn object<'a>(
     bytes[names_at..names_at + names.len()].copy_from_slice(&names);
     bytes[symbols_at..section_names_at].copy_from_slice(bytemuck::cast_slice(&symbols));
     bytes[section_names_at..].copy_from_slice(section_names);
-    let file = bald_input_parse::parse_object(
-        storage,
-        storage.retain(path.to_owned()).as_str(),
-        storage.retain(bytes).as_slice(),
-    )?;
+    let file = bald_par::temp_root(|par| {
+        bald_input_parse::parse_object(
+            par,
+            storage,
+            storage.retain(path.to_owned()).as_str(),
+            storage.retain(bytes).as_slice(),
+        )
+    })?;
     file.elf32 = elf32;
     file.big_endian = big_endian;
     if !lld && let Some((machine, elf32, big_endian, flags)) = target {

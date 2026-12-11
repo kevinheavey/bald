@@ -15,7 +15,7 @@ use transaction::Transaction;
 
 /// Accept a null-relink proof, apply its cache bookkeeping, and make the link
 /// observable by bumping the output timestamp.
-pub fn commit_null(cache: CacheCommit<'_>, plan: &CacheUpdatePlan) -> std::io::Result<()> {
+pub fn commit_null(par: &bald_par::Par, cache: CacheCommit<'_>, plan: &CacheUpdatePlan) -> std::io::Result<()> {
     if plan.code_root.is_some() {
         return Err(std::io::Error::other("code state requires a patch commit"));
     }
@@ -23,7 +23,7 @@ pub fn commit_null(cache: CacheCommit<'_>, plan: &CacheUpdatePlan) -> std::io::R
     if let Some(out) = cache.output_path() {
         touch_modified(out)?;
         if let Some(prepared) = prepared {
-            prepared.publish(out, plan.output_restored);
+            prepared.publish(par, out, plan.output_restored);
         }
     }
     if let Some(completion) = cache.fast_completion() {
@@ -33,7 +33,7 @@ pub fn commit_null(cache: CacheCommit<'_>, plan: &CacheUpdatePlan) -> std::io::R
 }
 
 /// Commit cache metadata after the caller successfully patched the output.
-pub fn commit_patch(cache: CacheCommit<'_>, plan: &FastPatchPlan) {
+pub fn commit_patch(par: &bald_par::Par, cache: CacheCommit<'_>, plan: &FastPatchPlan) {
     mark_fast_relink_committed(cache);
     let Some(out) = cache.output_path() else {
         return;
@@ -44,18 +44,24 @@ pub fn commit_patch(cache: CacheCommit<'_>, plan: &FastPatchPlan) {
     settle_output_best_effort(cache);
     // The output identity is the final commit marker. A failed write
     // leaves the cache disowned or naming the old output: a safe miss.
-    tx.seal(out, plan.output.build_id);
+    tx.seal(par, out, plan.output.build_id);
 }
 
 /// Commit cache metadata after a format patched its own output from a
 /// [`ForeignChanges`] proof, rewriting the byte ranges `dirty` of it. The
 /// output identity is written last, so a torn update can only force a later
 /// full link.
-pub fn commit_foreign(cache: CacheCommit<'_>, plan: &ForeignChanges, dirty: &[std::ops::Range<usize>]) {
-    commit_foreign_state(cache, plan, dirty, None);
+pub fn commit_foreign(
+    par: &bald_par::Par,
+    cache: CacheCommit<'_>,
+    plan: &ForeignChanges,
+    dirty: &[std::ops::Range<usize>],
+) {
+    commit_foreign_state(par, cache, plan, dirty, None);
 }
 
 pub fn commit_foreign_state(
+    par: &bald_par::Par,
     cache: CacheCommit<'_>,
     plan: &ForeignChanges,
     dirty: &[std::ops::Range<usize>],
@@ -69,10 +75,10 @@ pub fn commit_foreign_state(
         return;
     };
     if let Some(digests) = output_digests(cache.read()) {
-        bald_par::temp_root(|par| digests.note_patched(par, out, dirty));
+        digests.note_patched(par, out, dirty);
     }
     settle_output_best_effort(cache);
-    tx.seal(out, None);
+    tx.seal(par, out, None);
 }
 
 /// The patched output's identity, with the digest a coarse filesystem's
@@ -80,13 +86,14 @@ pub fn commit_foreign_state(
 /// if it is one, or else the digest noted as it patched, or a hash of the
 /// output.
 pub fn patched_identity(
+    par: &bald_par::Par,
     cache: CacheCommit<'_>,
     out: &std::path::Path,
     build_id: Option<BuildIdDescriptor>,
 ) -> Option<CacheOutputIdentity> {
     let stat = bald_output_stat::stat_output(out)?;
     let build_id_at = build_id.filter(|id| id.len as usize == OUTPUT_DIGEST_LEN).map(|id| id.output_offset);
-    Some(bald_par::temp_root(|par| seal(par, stat.cache_identity(), out, build_id_at, output_digests(cache.read()))))
+    Some(seal(par, stat.cache_identity(), out, build_id_at, output_digests(cache.read())))
 }
 
 /// Write a note's mtime and the stamp beside it.

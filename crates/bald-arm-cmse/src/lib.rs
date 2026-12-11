@@ -326,7 +326,7 @@ pub fn append<'link>(
         eprintln!("bald: warning: entry function `{}' disappeared from secure code", String::from_utf8_lossy(name));
     }
     let object = storage.retain(veneer_object(&plan)).as_slice();
-    files.push(bald_input_parse::parse_object(storage, OBJECT_NAME, object)?);
+    files.push(bald_par::temp_root(|par| bald_input_parse::parse_object(par, storage, OBJECT_NAME, object))?);
     Ok(true)
 }
 

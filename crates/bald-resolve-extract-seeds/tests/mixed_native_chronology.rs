@@ -132,7 +132,7 @@ fn materialized_native_payload_does_not_reopen_a_passed_archive() {
         let storage = LinkStorage::new();
         let keys = storage.name_hash().keys();
         let bytes = reference_image();
-        let reference = parse_object(&storage, "payload.o", &bytes).unwrap();
+        let reference = bald_test_support_par::par(|par| parse_object(par, &storage, "payload.o", &bytes)).unwrap();
         reference.origin = reference.origin.with_rank(if group { 2 } else { 4 });
         if marked {
             let mut metadata = reference.gsym_meta.to_vec();

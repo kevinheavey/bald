@@ -120,7 +120,8 @@ fn verify_sources<const SELECTED: bool>(
             return Err("the selected archive has unsupported GNU properties".into());
         }
         let file =
-            bald_input_parse::parse_object(context.storage(), "<property proof>", data).map_err(|e| e.to_string())?;
+            bald_par::temp_root(|par| bald_input_parse::parse_object(par, context.storage(), "<property proof>", data))
+                .map_err(|e| e.to_string())?;
         for (section, header) in file.sections.iter().enumerate() {
             if file.section_name(header) == b".note.gnu.property" {
                 if header.sh_flags

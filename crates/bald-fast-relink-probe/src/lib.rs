@@ -17,7 +17,7 @@ pub fn direct_input_paths<'view, 'arg: 'view>(inputs: &'view [Input<'arg>]) -> i
 }
 
 pub fn cached_fast_relink(cache: CacheRead<'_>, inputs: &[Input<'_>]) -> FastVerdict {
-    fast_relink(cache, &|| direct_input_paths(inputs).collect())
+    bald_par::temp_root(|par| fast_relink(par, cache, &|| direct_input_paths(inputs).collect()))
 }
 
 /// Stop changed-input inspection on routes the current backend cannot consume.
@@ -26,7 +26,9 @@ pub fn cached_fast_relink_with_routes(
     inputs: &[Input<'_>],
     allow_deferred_routes: bool,
 ) -> FastVerdict {
-    fast_relink_with_routes(cache, &|| direct_input_paths(inputs).collect(), allow_deferred_routes)
+    bald_par::temp_root(|par| {
+        fast_relink_with_routes(par, cache, &|| direct_input_paths(inputs).collect(), allow_deferred_routes)
+    })
 }
 
 /// [`cached_fast_relink_with_routes`] for changed inputs of `limit` bytes
@@ -40,12 +42,14 @@ pub fn cached_fast_relink_within<'arg: 'r, 'link: 'r, 'r, const LIMIT: u64>(
     declined: &(dyn Fn(&bald_fast_relink_plan::input::FileCheck<'_>, &[u8]) -> bool + Sync),
 ) -> FastVerdict {
     let inputs = || direct_input_paths(inputs).collect();
-    fast_relink_declining(cache, &inputs, (allow_deferred_routes, LIMIT), Some(retry), declined)
+    bald_par::temp_root(|par| {
+        fast_relink_declining(par, cache, &inputs, (allow_deferred_routes, LIMIT), Some(retry), declined)
+    })
 }
 
 /// Prove unchanged inputs without constructing a patch after content drift.
 pub fn cached_null_relink(cache: CacheRead<'_>, inputs: &[Input<'_>], changed: FastRelinkMiss) -> FastVerdict {
-    null_relink(cache, &|| direct_input_paths(inputs).collect(), changed)
+    bald_par::temp_root(|par| null_relink(par, cache, &|| direct_input_paths(inputs).collect(), changed))
 }
 
 /// [`cached_fast_relink`] for a backend that patches its own output.
@@ -54,12 +58,12 @@ pub fn cached_foreign_relink(
     inputs: &[Input<'_>],
     fixed_macho_inputs: Option<&dyn bald_fast_relink_plan::ResizeProof>,
 ) -> ForeignVerdict {
-    foreign_relink(cache, &|| direct_input_paths(inputs).collect(), fixed_macho_inputs)
+    bald_par::temp_root(|par| foreign_relink(par, cache, &|| direct_input_paths(inputs).collect(), fixed_macho_inputs))
 }
 
 /// [`cached_foreign_relink`] for the ELF re-placing patch.
 pub fn cached_replace_relink(cache: CacheRead<'_>, inputs: &[Input<'_>]) -> ForeignVerdict {
-    replace_relink(cache, &|| direct_input_paths(inputs).collect())
+    bald_par::temp_root(|par| replace_relink(par, cache, &|| direct_input_paths(inputs).collect()))
 }
 
 /// Whether an ELF link's output depends on its direct inputs' names through

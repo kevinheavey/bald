@@ -209,7 +209,9 @@ pub fn resolve(
                     // makes none: an access with no slot is one the link did
                     // not have.
                     if let (Some(kind), true) = (machine.thread_use(rela.kind), options.shared.is_some()) {
-                        let made = thread_slots.get_or_init(|| bald_elf_replace_tls::slots(image, &linked));
+                        let made = thread_slots.get_or_init(|| {
+                            bald_par::temp_root(|par| bald_elf_replace_tls::slots(par, image, &linked))
+                        });
                         let global = object.symbols[index].binding() != STB_LOCAL;
                         // (The library's own variable is told by where it is
                         // in its block, the image's or the one laid out afresh.)
@@ -374,7 +376,8 @@ pub fn resolve(
             // and none fewer: what it read may be read by nothing else, and a
             // full link then has no such slot (`bald_elf_replace_tls::kept`).
             let kept = |read: &Vec<bald_elf_replace_tls::Used>| {
-                let made = thread_slots.get_or_init(|| bald_elf_replace_tls::slots(image, &linked));
+                let made = thread_slots
+                    .get_or_init(|| bald_par::temp_root(|par| bald_elf_replace_tls::slots(par, image, &linked)));
                 let named = named.get_or_init(|| made.named.iter().map(|name| identity(name)).collect());
                 bald_elf_replace_tls::kept(read, &thread_uses, plan.template.map(|_| named))
             };
@@ -432,7 +435,10 @@ pub fn resolve(
         }
         plan.gnu_call_deltas = deltas;
         if options.shared.is_some() && plan.template.is_some() {
-            plan.thread_own = refills.done(thread_slots.get_or_init(|| bald_elf_replace_tls::slots(image, &linked)));
+            plan.thread_own = refills.done(
+                thread_slots
+                    .get_or_init(|| bald_par::temp_root(|par| bald_elf_replace_tls::slots(par, image, &linked))),
+            );
         }
         Ok(())
     })

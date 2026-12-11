@@ -341,7 +341,7 @@ fn dependent_library_inputs<'link>(
                 } else {
                     member.data
                 };
-                bald_input_parse::parse_object(storage, member.name, data)?
+                bald_par::temp_root(|par| bald_input_parse::parse_object(par, storage, member.name, data))?
             }
             RawInput::Lto(unit) if !unit.lazy || live.is_some_and(|live| live[index]) => {
                 for name in bald_llvm_deplibs::dependent_libraries(unit.data).unwrap_or_default() {

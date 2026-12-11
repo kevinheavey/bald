@@ -24,7 +24,7 @@ pub fn refine_classes(
             }
     };
     let (initial, _) = if candidates.len() >= 65_536 {
-        bald_icf_initial::partition(candidates.len(), hash, equal)
+        bald_par::temp_root(|par| bald_icf_initial::partition(par, candidates.len(), hash, equal))
     } else {
         bald_par::temp_root(|par| bald_icf_partition::partition(par, candidates.len(), hash, equal))
     };

@@ -81,7 +81,7 @@ fn default_export_binding_preserves_visibility_and_symbol_types() {
     for kind in [STT_NOTYPE, STT_FUNC, STT_OBJECT, STT_TLS, STT_GNU_IFUNC] {
         for binding in [STB_GLOBAL, STB_WEAK, STB_GNU_UNIQUE] {
             let bytes = object(EM_AARCH64, binding, kind);
-            let file = parse_object(&storage, "binding.o", &bytes).unwrap();
+            let file = bald_test_support_par::par(|par| parse_object(par, &storage, "binding.o", &bytes)).unwrap();
             for lld in [false, true] {
                 for visibility in [0, 3] {
                     let resolution = resolution(
@@ -116,7 +116,7 @@ fn symbolic_and_dynamic_lists_still_select_their_exceptions() {
     for kind in [STT_FUNC, STT_OBJECT] {
         for binding in [STB_GLOBAL, STB_WEAK] {
             let bytes = object(EM_AARCH64, binding, kind);
-            let file = parse_object(&storage, "symbolic.o", &bytes).unwrap();
+            let file = bald_test_support_par::par(|par| parse_object(par, &storage, "symbolic.o", &bytes)).unwrap();
             let resolution = resolution(keys.keys(), Definition::Section(InputSymbolId::from_usize_unchecked(0, 1)), 0);
             for lld in [false, true] {
                 let base = policy(lld, &excluded);
@@ -170,7 +170,7 @@ fn gnu_backend_tls_keeps_its_symbolic_and_dynamic_list_rules() {
     included.add_str("kept");
     for machine in [EM_AARCH64, EM_PPC64] {
         let bytes = object(machine, STB_GLOBAL, STT_TLS);
-        let file = parse_object(&storage, "tls.o", &bytes).unwrap();
+        let file = bald_test_support_par::par(|par| parse_object(par, &storage, "tls.o", &bytes)).unwrap();
         let resolution = resolution(keys.keys(), Definition::Section(InputSymbolId::from_usize_unchecked(0, 1)), 0);
         let base = policy(false, &excluded);
         assert!(base.preemptible_export::<true>(&[file], &resolution, id));
@@ -270,7 +270,7 @@ fn gnu_arm_ifunc_binding_keeps_function_weak_and_dynamic_list_rules() {
     for binding in [STB_GLOBAL, STB_WEAK] {
         for kind in [STT_FUNC, STT_GNU_IFUNC] {
             let bytes = arm_object(binding, kind);
-            let file = parse_object(&storage, "arm.o", &bytes).unwrap();
+            let file = bald_test_support_par::par(|par| parse_object(par, &storage, "arm.o", &bytes)).unwrap();
             let resolution = resolution(keys.keys(), Definition::Section(InputSymbolId::from_usize_unchecked(0, 1)), 0);
             let base = policy(false, &excluded);
             for has_plt in [false, true] {
@@ -297,7 +297,7 @@ fn gnu_arm_ifunc_binding_keeps_function_weak_and_dynamic_list_rules() {
     }
     // The called-IFUNC exception remains a GNU AArch64 backend rule.
     let bytes = object(EM_AARCH64, STB_GLOBAL, STT_GNU_IFUNC);
-    let file = parse_object(&storage, "aarch64.o", &bytes).unwrap();
+    let file = bald_test_support_par::par(|par| parse_object(par, &storage, "aarch64.o", &bytes)).unwrap();
     let resolution = resolution(keys.keys(), Definition::Section(InputSymbolId::from_usize_unchecked(0, 1)), 0);
     let base = BindingPolicy { bsymbolic: Bsymbolic::Functions, ..policy(false, &excluded) };
     assert!(base.preemptible_export::<true>(&[file], &resolution, id));
@@ -313,7 +313,7 @@ fn gnu_protected_word_binding_is_local_on_every_target() {
     for machine in [bald_elf_types::EM_X86_64, bald_elf_types::EM_PPC64] {
         for kind in [STT_OBJECT, STT_FUNC] {
             let bytes = object(machine, STB_GLOBAL, kind);
-            let file = parse_object(&storage, "protected.o", &bytes).unwrap();
+            let file = bald_test_support_par::par(|par| parse_object(par, &storage, "protected.o", &bytes)).unwrap();
             let resolution = resolution(keys.keys(), Definition::Section(InputSymbolId::from_usize_unchecked(0, 1)), 3);
             assert!(
                 !policy(false, &excluded).preemptible_export::<true>(&[file], &resolution, id),

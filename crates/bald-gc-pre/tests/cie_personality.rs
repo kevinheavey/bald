@@ -72,8 +72,11 @@ fn object() -> Vec<u8> {
 fn each_fde_reaches_only_its_cie_personality_after_its_lsda() {
     let bytes = object();
     let storage = LinkStorage::new();
-    let object = bald_input_parse::parse_object(&storage, "personalities.o", &bytes).unwrap();
-    let graph = precompute(&storage, CacheRecorder::disabled(), &[object]).unwrap();
+    let object =
+        bald_test_support_par::par(|par| bald_input_parse::parse_object(par, &storage, "personalities.o", &bytes))
+            .unwrap();
+    let graph =
+        bald_test_support_par::par(|par| precompute(par, &storage, CacheRecorder::disabled(), &[object])).unwrap();
     let fdes: Vec<_> = bald_gc_pre::FdeRecords::new(graph.fdes[0])
         .map(|(function, deps)| (function.index(), deps.iter().map(|symbol| symbol.index()).collect::<Vec<_>>()))
         .collect();
@@ -98,8 +101,12 @@ fn local_cie_personalities_are_conditional_dependencies_not_pinned_roots() {
         Le::put_at(&mut bytes, symbols + index * 24 + 6, 1u16);
     }
     let storage = LinkStorage::new();
-    let object = bald_input_parse::parse_object(&storage, "local-personalities.o", &bytes).unwrap();
-    let graph = precompute(&storage, CacheRecorder::disabled(), &[object]).unwrap();
+    let object = bald_test_support_par::par(|par| {
+        bald_input_parse::parse_object(par, &storage, "local-personalities.o", &bytes)
+    })
+    .unwrap();
+    let graph =
+        bald_test_support_par::par(|par| precompute(par, &storage, CacheRecorder::disabled(), &[object])).unwrap();
     let fdes: Vec<_> = bald_gc_pre::FdeRecords::new(graph.fdes[0])
         .map(|(function, deps)| (function.index(), deps.iter().map(|symbol| symbol.index()).collect::<Vec<_>>()))
         .collect();
