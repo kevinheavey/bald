@@ -995,6 +995,15 @@ the `<resources>` object out as a changed object's, its `.rsrc` sections
 with a quarter more room (`cold_slot_of`) and sharing their freed gap
 (`bald-pe-incr-gaps`). Blender's bump then fails on a version-string
 literal another object still names.
+Blender's next 40 commits: 8.9 s against 53.7 s, 39 patched (one commit of
+96 objects declined by the policy).
+
+Godot series 9 (all of the above, on main at 020d13dbc9): 12.1 s against
+29.9 s, 31 patched, every patched editor passing the fixture. Step 15 (26
+objects) is now declined by the learned per-input cost (a patch took
+0.99 s against a 0.91 s fallback). Step 7, which patched in series 8,
+refuses "changes discarded COMDAT definitions" since main's
+`discards_hold` changes: not yet looked into.
 
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
