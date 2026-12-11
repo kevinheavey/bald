@@ -12,6 +12,23 @@ use bald_elf_replace_state::{State, beside as state_path};
 use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict, ForeignChanges, ForeignVerdict};
 use bald_input_cache_state::{CacheCommit, CacheRead};
 use bald_input_load::InputContext;
+struct CodeTransformations {
+    forward_branches: bool,
+    cortex_errata: bool,
+    rewrite_landing_pads: bool,
+}
+
+impl CodeTransformations {
+    fn any(&self) -> bool {
+        self.forward_branches || self.cortex_errata || self.rewrite_landing_pads
+    }
+
+    fn restores_pads(&self, machine: u16, lld: bool) -> bool {
+        self.rewrite_landing_pads
+            && (machine == bald_elf_types::EM_X86_64 || lld && machine == bald_elf_types::EM_AARCH64)
+    }
+}
+
 pub struct Attempt<'a> {
     began: std::time::Instant,
     changes: ForeignChanges,
@@ -31,8 +48,7 @@ pub struct Attempt<'a> {
     shared: bool,
     icf: bool,
     /// The link rewrites code by what its bytes are: branches to branches; errata or landing pads.
-    coded: (bool, bool),
-    rewrite_endbr: bool,
+    code: CodeTransformations,
     /// Only those no symbol of which has its address taken (`--icf=safe`).
     icf_safe: bool,
     property_options: bald_elf_replace_properties::Options,
@@ -134,12 +150,11 @@ pub fn prepare<'cmd>(
             || elf.dynamic.version_script.is_some(),
         shared,
         icf: args.common.icf != bald_args_common::IcfArg::None,
-        rewrite_endbr: elf.linking.z_flags.cet.rewrite_endbr,
-        coded: (
-            elf.optimization.branch_to_branch,
-            (elf.optimization.fix_cortex_a53_843419 || elf.optimization.fix_cortex_a53_835769)
-                || elf.linking.z_flags.cet.rewrite_endbr,
-        ),
+        code: CodeTransformations {
+            forward_branches: elf.optimization.branch_to_branch,
+            cortex_errata: elf.optimization.fix_cortex_a53_843419 || elf.optimization.fix_cortex_a53_835769,
+            rewrite_landing_pads: elf.linking.z_flags.cet.rewrite_endbr,
+        },
         icf_safe: args.common.icf == bald_args_common::IcfArg::Safe,
         property_options: bald_elf_replace_properties::Options::of(elf),
         named_order: elf.layout.section_order == bald_args_elf::SectionOrder::SortByName,
@@ -197,7 +212,7 @@ pub fn run(
         .as_ref()
         .ok()
         .and_then(Option::as_ref)
-        .filter(|_| small && !attempt.icf && !attempt.coded.0 && !attempt.coded.1)
+        .filter(|_| small && !attempt.icf && !attempt.code.any())
         .and_then(|s| bald_elf_replace_again::schedule::QuietInput::single(&attempt.changes, s));
     let serial = quiet.is_some();
     let run = || place(attempt, context, cache, output, transaction, (state, quiet), timer);
@@ -256,9 +271,7 @@ fn place(
     // input cleared the image-wide feature bit. Restore them on address
     // takes and keep them on forwarding jumps. GNU ignores this option
     // outside x86-64, while LLD also supports AArch64.
-    parsed.ibt |= attempt.rewrite_endbr
-        && (parsed.elf.header.machine == bald_elf_types::EM_X86_64
-            || attempt.lld && parsed.elf.header.machine == bald_elf_types::EM_AARCH64);
+    parsed.ibt |= attempt.code.restores_pads(parsed.elf.header.machine, attempt.lld);
     let keys = cache.name_hash_keys().ok_or("no cache name keys")?;
     let mut precomputed = precomputed;
     // Only a previous selection on this exact command establishes unique
@@ -355,7 +368,7 @@ fn place(
         return Ok(());
     }
     // A quiet edit of objects laid out before is written where they are, unless the link reads code.
-    let read = attempt.icf || attempt.coded.0 || attempt.coded.1 || attempt.changes.churn.is_some();
+    let read = attempt.icf || attempt.code.any() || attempt.changes.churn.is_some();
     let parallel = attempt.parallel && precomputed.is_none();
     if let Some(quiet) = bald_elf_replace_again::plan(
         &parsed,
@@ -373,9 +386,19 @@ fn place(
         return quiet.apply(state.unwrap_or_default(), output, changes, parallel, timer);
     }
     bald_elf_replace_spaced::waiting()?;
-    bald_elf_replace_old::tried(&inputs, (image.len(), loaded, cache_path), attempt.coded.0, state.as_ref())?;
+    bald_elf_replace_old::tried(
+        &inputs,
+        (image.len(), loaded, cache_path),
+        attempt.code.forward_branches,
+        state.as_ref(),
+    )?;
     let generation = &loaded.generation;
-    let routes = bald_elf_replace_routes::Routes::for_patch(cache_path, generation, empty.routes, attempt.coded.0)?;
+    let routes = bald_elf_replace_routes::Routes::for_patch(
+        cache_path,
+        generation,
+        empty.routes,
+        attempt.code.forward_branches,
+    )?;
     let mut changed = Vec::with_capacity(inputs.len());
     let mut visibility = bald_elf_replace_imports::Visibility::default();
     for input in inputs {

@@ -41,7 +41,21 @@ impl Sources {
         Ok(self.maps.get(path).unwrap())
     }
 
-    pub fn load<D: AsRef<[u8]>>(
+    pub fn replay<'a, D: AsRef<[u8]>>(
+        &mut self,
+        batch: bald_pe_incr_budget::BudgetedReplay<Input>,
+        changed: &BTreeMap<String, D>,
+        resolve: &dyn Fn(&str) -> String,
+        expanded: &mut BTreeMap<String, std::borrow::Cow<'a, [u8]>>,
+    ) -> Result<(), String> {
+        for input in batch.inputs() {
+            let bytes = self.load(&input, changed, resolve)?;
+            expanded.insert(input.name, std::borrow::Cow::Owned(bytes));
+        }
+        Ok(())
+    }
+
+    fn load<D: AsRef<[u8]>>(
         &mut self,
         input: &Input,
         changed: &BTreeMap<String, D>,

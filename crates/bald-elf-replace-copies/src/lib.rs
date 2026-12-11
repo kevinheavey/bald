@@ -140,12 +140,20 @@ pub fn significant<'a>(object: &'a Object<'_>) -> Box<dyn Iterator<Item = &'a [u
     Box::new(indices.into_iter().filter_map(global))
 }
 
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ObjectIndex(pub usize);
+
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LinkOrder(pub usize);
+
 /// Record the groups whose global definitions the image kept from this input.
 pub fn record_groups<'a>(
     object: &Object<'a>,
     globals: &FxHashMap<Vec<u8>, entry::Pinned>,
-    k: usize,
-    kept_groups: &mut FxHashMap<&'a [u8], usize>,
+    k: ObjectIndex,
+    kept_groups: &mut FxHashMap<&'a [u8], ObjectIndex>,
     mut candidate: impl FnMut(&[u8], usize, &Symbol),
 ) {
     if object.groups.is_empty() {
