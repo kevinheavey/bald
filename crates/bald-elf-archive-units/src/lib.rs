@@ -153,8 +153,8 @@ impl<'b> Groups<'b> {
 }
 
 impl<'a, 'b> AllRecordedKeys<'a, 'b> {
-    pub fn new(loaded: &'b Loaded<'a>) -> Self {
-        Self { loaded, groups: bald_par::temp_root(|par| Groups::new(par, loaded.index.keys().copied())) }
+    pub fn new(par: &bald_par::Par, loaded: &'b Loaded<'a>) -> Self {
+        Self { loaded, groups: Groups::new(par, loaded.index.keys().copied()) }
     }
 
     /// All keys beginning with `archive(`, in their original cache order.

@@ -89,7 +89,7 @@ pub fn patch<T>(
     let report = prepare_report(reframed.map.as_deref())?;
     write_staged(&opts.output, file, &writes, output_size)?;
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
-    bald_fast_relink_commit::commit_foreign(cache, changes, &dirty);
+    bald_par::temp_root(|par| bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty));
     snapshot.rename(changes.cache.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]));
     // The snapshot names the output as the commit left it.
     match bald_output_stat::stat_output(&opts.output) {
@@ -179,8 +179,10 @@ fn patch_file(
             }
             // The link named members for its whole life; so does this.
             let name: &'static str = Box::leak(changed.path.clone().into_boxed_str());
-            let members = bald_input_archive::parse_archive_with_unique_names_serial(context, name, changed.data)
-                .map_err(|_| String::from("a changed archive does not parse"))?;
+            let members = bald_par::temp_root(|par| {
+                bald_input_archive::parse_archive_with_unique_names_serial(par, context, name, changed.data)
+            })
+            .map_err(|_| String::from("a changed archive does not parse"))?;
             if members.len() != record.members.len() {
                 return Err("a changed archive gained or lost members".into());
             }

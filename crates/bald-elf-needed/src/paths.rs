@@ -70,25 +70,35 @@ pub(crate) fn native(arch: Arch) -> bool {
 }
 /// Read GNU's indirect-dependency configuration in encounter order. Native
 /// paths stay native through sysroot prefixing and the dependency search.
-pub(crate) fn ld_so_conf(context: &InputContext<'_>, sysroot: &str) -> anyhow::Result<Vec<PathBuf>> {
-    configuration(context, sysroot, &mut |_| {})
+pub(crate) fn ld_so_conf(
+    par: &bald_par::Par,
+    context: &InputContext<'_>,
+    sysroot: &str,
+) -> anyhow::Result<Vec<PathBuf>> {
+    configuration(par, context, sysroot, &mut |_| {})
 }
 /// The files successfully read as dependency-search configuration, including
 /// globbed and nested includes. They are dependencies, never linked objects.
-pub fn configuration_files(context: &InputContext<'_>, sysroot: &str) -> anyhow::Result<Vec<PathBuf>> {
+pub fn configuration_files(
+    par: &bald_par::Par,
+    context: &InputContext<'_>,
+    sysroot: &str,
+) -> anyhow::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
-    configuration(context, sysroot, &mut |path| files.push(path.to_owned()))?;
+    configuration(par, context, sysroot, &mut |path| files.push(path.to_owned()))?;
     Ok(files)
 }
 fn configuration(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     sysroot: &str,
     visit: &mut impl FnMut(&Path),
 ) -> anyhow::Result<Vec<PathBuf>> {
     let mut dirs = Vec::new();
     let mut budget = 65536usize;
-    if !parse_conf(context, Path::new(&format!("{sysroot}/usr/etc/ld.so.conf")), &mut dirs, 0, &mut budget, visit)? {
-        parse_conf(context, Path::new(&format!("{sysroot}/etc/ld.so.conf")), &mut dirs, 0, &mut budget, visit)?;
+    if !parse_conf(par, context, Path::new(&format!("{sysroot}/usr/etc/ld.so.conf")), &mut dirs, 0, &mut budget, visit)?
+    {
+        parse_conf(par, context, Path::new(&format!("{sysroot}/etc/ld.so.conf")), &mut dirs, 0, &mut budget, visit)?;
     }
     Ok(dirs
         .into_iter()
@@ -107,6 +117,7 @@ fn spend(budget: &mut usize) -> anyhow::Result<()> {
     Ok(())
 }
 fn parse_conf(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     filename: &Path,
     dirs: &mut Vec<PathBuf>,
@@ -119,7 +130,7 @@ fn parse_conf(
     }
     spend(budget)?;
     note_native(context, filename);
-    let Ok(data) = mmap_input(context, filename) else {
+    let Ok(data) = mmap_input(par, context, filename) else {
         bald_input_cache_state::note_miss(context.cache_recorder(), filename);
         return Ok(false);
     };
@@ -134,7 +145,7 @@ fn parse_conf(
             && rest.first().is_some_and(u8::is_ascii_whitespace)
         {
             for pattern in rest.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
-                include(context, filename, pattern, dirs, depth + 1, budget, visit)?;
+                include(par, context, filename, pattern, dirs, depth + 1, budget, visit)?;
             }
             continue;
         }
@@ -146,7 +157,9 @@ fn parse_conf(
     }
     Ok(true)
 }
+#[expect(clippy::too_many_arguments, reason = "the include walk's state and the Par its reads run on")]
 fn include(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     filename: &Path,
     pattern: &[u8],
@@ -160,11 +173,11 @@ fn include(
     // (a native, possibly backslashed host path on Windows) is its base.
     let base = if native.has_root() { Path::new("") } else { filename.parent().unwrap_or(Path::new("")) };
     if !native.as_os_str().as_encoded_bytes().iter().any(|b| matches!(b, b'*' | b'?' | b'[' | b'\\')) {
-        parse_conf(context, &base.join(native), dirs, depth, budget, visit)?;
+        parse_conf(par, context, &base.join(native), dirs, depth, budget, visit)?;
         return Ok(());
     }
     for file in expand(context, base, &native, budget)? {
-        parse_conf(context, &file, dirs, depth, budget, visit)?;
+        parse_conf(par, context, &file, dirs, depth, budget, visit)?;
     }
     Ok(())
 }
@@ -334,9 +347,12 @@ mod tests {
         let handles = CacheHandles::new(session.as_ref());
         let context =
             InputContext::new(&storage, handles.recorder(), false, false, None).with_chroot(Some(root.path()));
-        assert_eq!(super::ld_so_conf(&context, "/sys").unwrap(), [Path::new("/sys/beta")]);
         assert_eq!(
-            super::configuration_files(&context, "/sys").unwrap(),
+            bald_test_support_par::par(|par| super::ld_so_conf(par, &context, "/sys")).unwrap(),
+            [Path::new("/sys/beta")]
+        );
+        assert_eq!(
+            bald_test_support_par::par(|par| super::configuration_files(par, &context, "/sys")).unwrap(),
             [Path::new("/sys/etc/ld.so.conf"), Path::new("/sys/etc/conf.b/b.conf")]
         );
         let notes = handles.recorder().read().recorded_inputs();
@@ -345,9 +361,12 @@ mod tests {
             assert!(notes.iter().any(|note| Path::new(&note.path) == Path::new(dir)), "{dir}");
         }
         std::fs::write(root.path().join("sys/etc/conf.a/a.conf"), b"/alpha\n").unwrap();
-        assert_eq!(super::ld_so_conf(&context, "/sys").unwrap(), [Path::new("/sys/alpha"), Path::new("/sys/beta")]);
         assert_eq!(
-            super::configuration_files(&context, "/sys").unwrap(),
+            bald_test_support_par::par(|par| super::ld_so_conf(par, &context, "/sys")).unwrap(),
+            [Path::new("/sys/alpha"), Path::new("/sys/beta")]
+        );
+        assert_eq!(
+            bald_test_support_par::par(|par| super::configuration_files(par, &context, "/sys")).unwrap(),
             [
                 Path::new("/sys/etc/ld.so.conf"),
                 Path::new("/sys/etc/conf.a/a.conf"),
@@ -373,7 +392,7 @@ mod tests {
         let storage = LinkStorage::new();
         let context = InputContext::new(&storage, CacheHandles::new(None).recorder(), false, false, None);
         let prefix = root.path().to_str().unwrap();
-        let dirs = super::ld_so_conf(&context, prefix).unwrap();
+        let dirs = bald_test_support_par::par(|par| super::ld_so_conf(par, &context, prefix)).unwrap();
         assert_eq!(
             dirs,
             [
@@ -402,10 +421,16 @@ mod tests {
         std::fs::write(root.path().join("etc/24.conf"), b"/last\n").unwrap();
         let storage = LinkStorage::new();
         let context = InputContext::new(&storage, CacheHandles::new(None).recorder(), false, false, None);
-        assert_eq!(super::ld_so_conf(&context, root.path().to_str().unwrap()).unwrap(), [root.path().join("last")]);
+        assert_eq!(
+            bald_test_support_par::par(|par| super::ld_so_conf(par, &context, root.path().to_str().unwrap())).unwrap(),
+            [root.path().join("last")]
+        );
         std::fs::write(root.path().join("etc/24.conf"), b"include 0.conf\n").unwrap();
         assert!(
-            super::ld_so_conf(&context, root.path().to_str().unwrap()).unwrap_err().to_string().contains("128 levels")
+            bald_test_support_par::par(|par| super::ld_so_conf(par, &context, root.path().to_str().unwrap()))
+                .unwrap_err()
+                .to_string()
+                .contains("128 levels")
         );
         assert!(super::spend(&mut 0).unwrap_err().to_string().contains("65536 paths"));
     }

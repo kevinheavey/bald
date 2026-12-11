@@ -7,7 +7,7 @@ use bald_macho_tbd_cache::resolved::{Rows, Ticket};
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub(super) fn parse(request: DylibRequest<'_, '_>) -> anyhow::Result<ParsedDylibs> {
+pub(super) fn parse(par: &bald_par::Par, request: DylibRequest<'_, '_>) -> anyhow::Result<ParsedDylibs> {
     // Bound key construction on large links. Binary dylibs and external
     // re-exports must still perform their live search and dependency probes.
     let eligible = request.input_context.cache_read().cache_path().is_some()
@@ -21,7 +21,7 @@ pub(super) fn parse(request: DylibRequest<'_, '_>) -> anyhow::Result<ParsedDylib
         })
         && request.objects.iter().map(|o| o.symbols.len()).sum::<usize>() <= 4096;
     if !eligible {
-        return super::parse_uncached(request, &AtomicBool::new(false));
+        return super::parse_uncached(par, request, &AtomicBool::new(false));
     }
     let context = request.input_context;
     let original = request.inputs;
@@ -96,7 +96,7 @@ pub(super) fn parse(request: DylibRequest<'_, '_>) -> anyhow::Result<ParsedDylib
     let inputs: Vec<_> = original.iter().zip(stable).map(|((p, k, f, _), data)| (p.clone(), *k, *f, data)).collect();
     let request = DylibRequest { inputs: &inputs, ..request };
     let closed = AtomicBool::new(true);
-    let result = super::parse_uncached(request, &closed)?;
+    let result = super::parse_uncached(par, request, &closed)?;
     if closed.load(Ordering::Relaxed)
         && intact()
         && let Some(ticket) = ticket

@@ -14,7 +14,10 @@ fn original_ir_definitions_only_answer_unversioned_shared_uses() {
         ..empty_resolution(hashes.keys(), Vec::new())
     };
     let bytes = consumer();
-    let dso = bald_dynamic::SharedObject::parse(&storage, "libl.so".into(), "libl.so", &bytes, false).unwrap();
+    let dso = bald_test_support_par::par(|par| {
+        bald_dynamic::SharedObject::parse(par, &storage, "libl.so".into(), "libl.so", &bytes, false)
+    })
+    .unwrap();
     let mut dsos = [dso];
 
     let diagnostics = bald_args_diagnostics::Diagnostics::default();

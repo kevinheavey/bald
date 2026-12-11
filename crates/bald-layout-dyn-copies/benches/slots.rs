@@ -53,7 +53,10 @@ fn main() {
     let count: usize = count.parse().unwrap();
     let data = std::fs::read(std::env::var("BALD_COPY_PROVIDER").expect("set provider DSO path")).unwrap();
     let storage = LinkStorage::new_one_shot();
-    let provider = SharedObject::parse(&storage, "provider.so".to_string(), "provider.so", &data, false).unwrap();
+    let provider = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "provider.so".to_string(), "provider.so", &data, false)
+    })
+    .unwrap();
     let dsos = [provider];
     let paired = matches!(shape, "paired" | "nonleading" | "displaced");
     let names: Vec<_> = (0..count)

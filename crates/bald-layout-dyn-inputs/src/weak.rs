@@ -103,15 +103,18 @@ pub fn settle_dropped<'link>(
     } else {
         bald_layout_dyn_select::ImportFlags::default()
     };
-    let selected = bald_layout_dyn_select::select_dynamic_inputs(
-        files,
-        dsos,
-        resolution,
-        options,
-        &flags,
-        &candidates,
-        &resolution.strong_dynamic_references,
-    )?;
+    let selected = bald_par::temp_root(|par| {
+        bald_layout_dyn_select::select_dynamic_inputs(
+            par,
+            files,
+            dsos,
+            resolution,
+            options,
+            &flags,
+            &candidates,
+            &resolution.strong_dynamic_references,
+        )
+    })?;
     for id in candidates {
         if selected.effective_dynamic.get(&id).is_some_and(|metadata| metadata.source.dso().is_none()) {
             let global = &mut resolution.globals[id.index()];

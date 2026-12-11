@@ -72,7 +72,10 @@ fn original_strong_callback_reads_preserve_exportability_without_adding_regular_
             for visibility in [0, 1, 2, 3] {
                 for excluded in [false, true] {
                     for external_provider in [false, true] {
-                        let dso = SharedObject::parse(&storage, "lib.so".into(), "lib.so", &bytes, true).unwrap();
+                        let dso = bald_test_support_par::par(|par| {
+                            SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &bytes, true)
+                        })
+                        .unwrap();
                         let inputs = [RawInput::Dso(Box::new(dso))];
                         let mut read = claim(at, if external_provider { b"provider" } else { b"cb" }, kind, 0, false);
                         read.handle = 0;
@@ -130,8 +133,10 @@ fn a_callback_read_does_not_demand_another_dsos_definition_or_callbacks() {
     let storage = LinkStorage::new();
     let first = library(b"provider", &[b"cb"]);
     let second = library(b"cb", &[b"other"]);
-    let a = SharedObject::parse(&storage, "a.so".into(), "a.so", &first, true).unwrap();
-    let b = SharedObject::parse(&storage, "b.so".into(), "b.so", &second, true).unwrap();
+    let a = bald_test_support_par::par(|par| SharedObject::parse(par, &storage, "a.so".into(), "a.so", &first, true))
+        .unwrap();
+    let b = bald_test_support_par::par(|par| SharedObject::parse(par, &storage, "b.so".into(), "b.so", &second, true))
+        .unwrap();
     let inputs = [RawInput::Dso(Box::new(a)), RawInput::Dso(Box::new(b))];
     let claims = [
         claim(1, b"cb", LDPK_UNDEF, 0, false),

@@ -15,6 +15,7 @@ const NONE: u32 = u32::MAX;
 /// name with no global gets no rank, and it steers the replay only when a
 /// loaded member defines it, so only those names are interned.
 pub fn insertion_ranks<'a>(
+    par: &bald_par::Par,
     resolution: &bald_resolve_types::Resolution<'_>,
     leading: impl Iterator<Item = &'a [u8]>,
     names: &[Name<'a>],
@@ -22,7 +23,7 @@ pub fn insertion_ranks<'a>(
     roots: impl Iterator<Item = &'a [u8]>,
 ) -> Vec<usize> {
     let insertions = Insertions::from_names(names.to_vec());
-    plan(resolution, (None, &[]), leading, &insertions, members, roots).replay(true).finish(resolution)
+    plan(par, resolution, (None, &[]), leading, &insertions, members, roots).replay(par, true).finish(par, resolution)
 }
 /// `insertion_ranks` with its name lookups done: what the serial member
 /// replay needs, which reads no resolution state, so it can run alongside
@@ -44,17 +45,6 @@ pub struct Replayed {
 /// names may resolve otherwise than as written (versioned names, and the
 /// spellings `--wrap` renames: `wrap` lists its names).
 pub fn plan<'m, 'a>(
-    resolution: &bald_resolve_types::Resolution<'_>,
-    inputs: (Option<&[FileRef<'_>]>, &[String]),
-    leading: impl Iterator<Item = &'a [u8]>,
-    insertions: &'m Insertions<'a>,
-    members: &'m [(usize, FileRef<'a>)],
-    roots: impl Iterator<Item = &'a [u8]>,
-) -> RankPlan<'m, 'a> {
-    bald_par::temp_root(|par| plan_in(par, resolution, inputs, leading, insertions, members, roots))
-}
-
-fn plan_in<'m, 'a>(
     par: &bald_par::Par,
     resolution: &bald_resolve_types::Resolution<'_>,
     (files, wrap): (Option<&[FileRef<'_>]>, &[String]),
@@ -324,20 +314,18 @@ impl RankPlan<'_, '_> {
     /// definitions load them. `parallel` replays only the events that steer
     /// member loading serially and ranks with parallel passes; without it,
     /// one thread does everything, which suits running beside other work.
-    pub fn replay(self, parallel: bool) -> Replayed {
+    pub fn replay(self, par: &bald_par::Par, parallel: bool) -> Replayed {
         let RankPlan { mut table, keys, entries, members, member_keys } = self;
         let parallel = parallel && rayon::current_num_threads() > 1;
         let Some(member_keys) = member_keys else {
             if parallel && keys.len() < (u32::MAX - 1) as usize {
-                bald_par::temp_root(|par| epochs::rank(par, &mut table, &[keys.as_slice()], |&key| key));
+                epochs::rank(par, &mut table, &[keys.as_slice()], |&key| key);
             } else {
                 keys.into_iter().for_each(|key| table.rank(key));
             }
             return Replayed { table };
         };
-        if parallel
-            && bald_par::temp_root(|par| epochs::replay(par, &mut table, &keys, &entries, members, &member_keys))
-        {
+        if parallel && epochs::replay(par, &mut table, &keys, &entries, members, &member_keys) {
             return Replayed { table };
         }
         let mut replay =
@@ -375,11 +363,7 @@ impl RankPlan<'_, '_> {
 }
 impl Replayed {
     /// Every global's rank: the replay's, then every remaining global in file order.
-    pub fn finish(self, resolution: &bald_resolve_types::Resolution<'_>) -> Vec<usize> {
-        bald_par::temp_root(|par| self.finish_in(par, resolution))
-    }
-
-    fn finish_in(self, par: &bald_par::Par, resolution: &bald_resolve_types::Resolution<'_>) -> Vec<usize> {
+    pub fn finish(self, par: &bald_par::Par, resolution: &bald_resolve_types::Resolution<'_>) -> Vec<usize> {
         use rayon::prelude::*;
         let mut table = self.table;
         let files: Vec<&[bald_input_types::GlobalId]> = resolution.file_globals.iter().map(|ids| &**ids).collect();

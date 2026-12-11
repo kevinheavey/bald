@@ -149,6 +149,7 @@ fn island_shift(islands: &[(u64, u64)], offset: u64) -> u64 {
 /// atoms after it. An image too small for any branch to fall short gets
 /// none.
 pub fn plan(
+    par: &bald_par::Par,
     objects: &[MachoObject],
     object_names: &ObjectNames,
     out_secs: &mut [OutSec],
@@ -167,15 +168,13 @@ pub fn plan(
         // avoids visiting every placed atom serially.
         let branches: usize = {
             use rayon::prelude::*;
-            bald_par::temp_root(|par| {
-                (par.iter(objects))
-                    .map(|object| {
-                        (object.sections.iter().flat_map(|section| &section.relocs))
-                            .filter(|relocation| relocation.r_type() == ARM64_RELOC_BRANCH26)
-                            .count()
-                    })
-                    .sum()
-            })
+            (par.iter(objects))
+                .map(|object| {
+                    (object.sections.iter().flat_map(|section| &section.relocs))
+                        .filter(|relocation| relocation.r_type() == ARM64_RELOC_BRANCH26)
+                        .count()
+                })
+                .sum()
         };
         if branches as u64 <= remaining {
             return Ok(BranchThunks::default());

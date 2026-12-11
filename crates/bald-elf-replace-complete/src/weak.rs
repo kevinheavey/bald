@@ -21,11 +21,11 @@ pub(crate) fn copies_still_read(
     named: &dyn Fn(&str, &[u8]) -> bool,
 ) -> Result<(), String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
-    for name in image.copied_names()? {
+    for name in bald_par::temp_root(|par| image.copied_names(par))? {
         for c in changed.iter().filter(|c| c.old.present.is_none() && named(&c.key, name)) {
             let reads = (0..c.object.elf.sections.len()).any(|section| {
                 let writable = c.object.elf.sections[section].flags & SHF_WRITE != 0;
-                c.object.applied_relocations_of(section).iter().any(|rela| {
+                bald_par::temp_root(|par| c.object.applied_relocations_of(par, section)).iter().any(|rela| {
                     c.object.symbol_name(rela.sym as usize) == name && machine.reads_directly(rela.kind, !writable)
                 })
             });
@@ -66,7 +66,7 @@ pub(crate) fn shadowed(
             && image.localized_provenance(name) != Some(false)
             && !(symbol.kind() != bald_elf_types::STT_TLS && own(symbol.value))
     };
-    let symbols = image.symbols().ok_or("the image symbols are unreadable")?;
+    let symbols = bald_par::temp_root(|par| image.symbols(par)).ok_or("the image symbols are unreadable")?;
     match par.iter(symbols).find_first(shadow) {
         Some(symbol) => {
             let name = String::from_utf8_lossy(image.elf.symbol_name(table, *symbol).unwrap_or_default());
@@ -88,10 +88,11 @@ pub(crate) fn published(
     unbound: &FxHashSet<&[u8]>,
 ) -> Result<bool, String> {
     let dynamic = image.dynsym.ok_or("the image has no dynamic symbols")?;
-    let imported: FxHashSet<&[u8]> = (image.elf.symbols(dynamic).ok_or("the image's .dynsym is malformed")?.iter())
-        .filter(|symbol| symbol.shndx == u32::from(SHN_UNDEF))
-        .filter_map(|symbol| image.elf.symbol_name(dynamic, *symbol))
-        .collect();
+    let imported: FxHashSet<&[u8]> =
+        (bald_par::temp_root(|par| image.elf.symbols(par, dynamic)).ok_or("the image's .dynsym is malformed")?.iter())
+            .filter(|symbol| symbol.shndx == u32::from(SHN_UNDEF))
+            .filter_map(|symbol| image.elf.symbol_name(dynamic, *symbol))
+            .collect();
     let unresolved = |symbol: &&Symbol| symbol.shndx == u32::from(SHN_UNDEF) && symbol.binding() == STB_WEAK;
     let (mut left, mut bound) = (0, 0);
     for name in symbols.iter().filter(unresolved).filter_map(|symbol| image.elf.symbol_name(table, *symbol)) {
@@ -113,7 +114,7 @@ pub(crate) fn published(
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
     for c in changed.iter().filter(|c| c.old.present.is_none()) {
         for section in 0..c.object.elf.sections.len() {
-            for rela in c.object.applied_relocations_of(section) {
+            for rela in bald_par::temp_root(|par| c.object.applied_relocations_of(par, section)) {
                 if !machine.loader_bound(rela.kind) && unbound.contains(c.object.symbol_name(rela.sym as usize)) {
                     return Err("a weak reference nothing defines needs a full link to bind".into());
                 }

@@ -53,7 +53,9 @@ fn prepare_dense(
     if bald_input_cache_io::output_digest::needed(source) {
         return None;
     }
-    let pending = bald_output_io::prepare_signed_patch(request.output, None, request.transaction).ok()??;
+    let pending =
+        bald_par::temp_root(|par| bald_output_io::prepare_signed_patch(par, request.output, None, request.transaction))
+            .ok()??;
     let ready = pending.finish().ok()??;
     let ranges: Vec<_> = writes.iter().map(|&(at, bytes)| (at as u64, bytes)).collect();
     bald_output_clone::rewrite(ready.file(), source, &ranges, source.metadata().ok()?.len()).ok()?;
@@ -134,7 +136,7 @@ fn commit_prepared(
     request.transaction.publish().map_err(|error| format!("the output cannot be published: {error}"))?;
     bald_input_cache_io::touch_modified(request.output).map_err(|_| String::from("the output cannot be touched"))?;
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at..at + bytes.len()).collect();
-    bald_fast_relink_commit::commit_foreign(request.cache, changes, &dirty);
+    bald_par::temp_root(|par| bald_fast_relink_commit::commit_foreign(par, request.cache, changes, &dirty));
     snapshot.uuid = uuid;
     let output = request.output.to_owned();
     // A copy kept for rustc's deletion of the output must follow the patch,
@@ -150,7 +152,7 @@ fn commit_prepared(
             let _ = std::fs::remove_file(&snapshot_path);
         }
         if let Some(cache) = kept {
-            bald_output_retain::retain(&output, &cache);
+            bald_par::temp_root(|par| bald_output_retain::retain(par, &output, &cache));
         }
     });
     Ok(())

@@ -59,7 +59,7 @@ pub(super) fn dead_references<'link>(
     if !private.iter().any(|&yes| yes) {
         return None;
     }
-    let pre = bald_gc_pre::precompute(storage, cache, &[object]).ok()?;
+    let pre = bald_par::temp_root(|par| bald_gc_pre::precompute(par, storage, cache, &[object])).ok()?;
     let graph = pre.per_file[0];
     let mut live: Vec<_> = private.iter().map(|&candidate| !candidate).collect();
     for section in &pre.pinned {

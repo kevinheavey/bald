@@ -11,6 +11,7 @@ use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHT_NOBITS, STT_FUNC, ST
 use bald_fast_relink_plan::{ChangedInput, ForeignChanges};
 use bald_input_cache_format::Loaded;
 use bald_input_cache_patch::PatchCandidate;
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -233,7 +234,7 @@ pub fn from_cache(
             old.ranges.push((address, size, section.flags & SHF_EXECINSTR != 0));
         }
     }
-    if unchanged.is_none() && image.owns_indirect_resolver(&old.ranges) {
+    if unchanged.is_none() && bald_par::temp_root(|par| image.owns_indirect_resolver(par, &old.ranges)) {
         return Err("an old indirect function needs a full link".into());
     }
     // The full link's symbol table, which the slots index.
@@ -262,7 +263,7 @@ pub fn from_cache(
         let object = match unchanged {
             Some(object) => object,
             None => {
-                parsed = Object::parse(now)?;
+                parsed = bald_par::temp_root(|par| Object::parse(par, now))?;
                 &parsed
             }
         };
@@ -658,7 +659,7 @@ pub fn changed_objects<'a, 'l>(
         }
         let mut found = Vec::new();
         let mut pending = Vec::new();
-        let imports = image.import_names();
+        let imports = bald_par::temp_root(|par| image.import_names(par));
         // The ledger, in key order, is searched (a map of 74,000 took 5 ms); what this link remembered stands over it.
         let remembered: FxHashMap<&str, u64> = remembered.iter().map(|(key, hash)| (key.as_str(), *hash)).collect();
         let ledger = state.map_or(&[][..], |s| s.unchanged.as_slice());
@@ -675,7 +676,7 @@ pub fn changed_objects<'a, 'l>(
         // changed, on every core and not a library at a time.
         let rebuilt: Vec<&[u8]> = (changes.files.iter().filter(|input| input.data.starts_with(b"!<arch>\n")))
             .flat_map(|input| {
-                let (keys, records) = (keys.get_or_init(par, |_| AllRecordedKeys::new(loaded)), &records);
+                let (keys, records) = (keys.get_or_init(par, |par| AllRecordedKeys::new(par, loaded)), &records);
                 let told = move |name: &str| {
                     let now = format!("{}({name})", input.cache_path);
                     records.contains_key(stable(&now).as_str()) || keys.get(&now).is_some()
@@ -712,13 +713,16 @@ pub fn changed_objects<'a, 'l>(
             .collect();
         let all = keys.get();
         let proved: FxHashMap<(usize, usize), bool> = (par.iter(&told))
-            .filter_map(|&(input, name, member)| {
+            .filter_map_par(|par, &(input, name, member)| {
                 let now = format!("{}({name})", input.cache_path);
                 let key = stable(&now);
                 let recorded = all?.get(&now).filter(|_| !records.contains_key(key.as_str()))?;
                 let same = known(key.as_str()) == Some(hash(member));
                 (!same).then(|| {
-                    (extent(member), member_unchanged(loaded, image.elf.data, &candidate(input), &recorded, member))
+                    (
+                        extent(member),
+                        member_unchanged(par, loaded, image.elf.data, &candidate(input), &recorded, member),
+                    )
                 })
             })
             .collect();
@@ -770,7 +774,7 @@ pub fn changed_objects<'a, 'l>(
             if state.is_some_and(|s| s.selected_members.is_some()) {
                 continue;
             }
-            let keys = keys.get_or_init(par, |_| AllRecordedKeys::new(loaded));
+            let keys = keys.get_or_init(par, |par| AllRecordedKeys::new(par, loaded));
             let members = regular_members(bytes).ok_or("a changed archive is malformed")?;
             // rustc gives a crate's items to codegen units as it sees fit: an
             // rlib's members may come and go. A member that went defines
@@ -816,7 +820,7 @@ pub fn changed_objects<'a, 'l>(
             // Which members changed, and where each was: a placed member by its
             // hash, a recorded one by the cache's proof.
             let verdicts: Vec<Verdict<'_>> = (par.iter(&members))
-                .map(|&(name, member)| {
+                .map_par(|par, &(name, member)| {
                     let now = format!("{}({name})", input.cache_path);
                     let key = stable(&now);
                     if let Some(record) = records.get(key.as_str()) {
@@ -835,7 +839,7 @@ pub fn changed_objects<'a, 'l>(
                     if known(key.as_str()) == Some(digest) {
                         return Verdict::Same;
                     }
-                    let proof = || member_unchanged(loaded, image.elf.data, &candidate, &recorded, member);
+                    let proof = || member_unchanged(par, loaded, image.elf.data, &candidate, &recorded, member);
                     if proved.get(&extent(member)).copied().unwrap_or_else(proof) {
                         return Verdict::Unchanged(key, digest);
                     }

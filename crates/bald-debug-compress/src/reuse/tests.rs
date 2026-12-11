@@ -34,12 +34,12 @@ fn cached_shards_match_uncached_streams_across_boundaries_and_levels() {
                 assert!(cache.session.get().unwrap().as_ref().unwrap().warm);
             }
             for level in [0, 1, 6, 9] {
-                let cached = cache.zlib(&data, level);
-                assert_eq!(cached, crate::zlib(&data, level));
+                let cached = bald_test_support_par::par(|par| cache.zlib(par, &data, level));
+                assert_eq!(cached, bald_test_support_par::par(|par| crate::zlib(par, &data, level)));
                 assert_eq!(miniz_oxide::inflate::decompress_to_vec_zlib(&cached).unwrap(), data);
             }
-            let cached = cache.zstd(&data);
-            assert_eq!(cached, crate::zstd(&data));
+            let cached = bald_test_support_par::par(|par| cache.zstd(par, &data));
+            assert_eq!(cached, bald_test_support_par::par(|par| crate::zstd(par, &data)));
         }
     }
 }
@@ -58,9 +58,15 @@ fn edits_growth_shrinkage_and_algorithm_switches_preserve_streams() {
         }
         let cache = open(temp.path());
         for level in [1, 6, 9] {
-            assert_eq!(cache.zlib(&data, level), crate::zlib(&data, level));
+            assert_eq!(
+                bald_test_support_par::par(|par| cache.zlib(par, &data, level)),
+                bald_test_support_par::par(|par| crate::zlib(par, &data, level))
+            );
         }
-        assert_eq!(cache.zstd(&data), crate::zstd(&data));
+        assert_eq!(
+            bald_test_support_par::par(|par| cache.zstd(par, &data)),
+            bald_test_support_par::par(|par| crate::zstd(par, &data))
+        );
     }
 }
 
@@ -81,8 +87,8 @@ fn repeated_edits_keep_only_the_current_compression_payloads() {
             }
         }
         keys.push(Cache::zstd_key(&data[..crate::SHARD]));
-        let stream = cache.zstd(&data);
-        assert_eq!(stream, crate::zstd(&data));
+        let stream = bald_test_support_par::par(|par| cache.zstd(par, &data));
+        assert_eq!(stream, bald_test_support_par::par(|par| crate::zstd(par, &data)));
         drop(cache);
         let bytes = std::fs::metadata(temp.path().join("cache.compression-test-reuse")).unwrap().len();
         // The indexed store may append between compactions. Bound physical
@@ -105,8 +111,14 @@ fn small_sections_do_not_open_a_persistent_store() {
         true,
     );
     let data = payload(4096);
-    assert_eq!(cache.zlib(&data, 6), crate::zlib(&data, 6));
-    assert_eq!(cache.zstd(&data), crate::zstd(&data));
+    assert_eq!(
+        bald_test_support_par::par(|par| cache.zlib(par, &data, 6)),
+        bald_test_support_par::par(|par| crate::zlib(par, &data, 6))
+    );
+    assert_eq!(
+        bald_test_support_par::par(|par| cache.zstd(par, &data)),
+        bald_test_support_par::par(|par| crate::zstd(par, &data))
+    );
     assert!(cache.session.get().is_none());
     drop(cache);
     assert!(!temp.path().join("cache.small-reuse").exists());

@@ -50,7 +50,9 @@ pub fn complete_link(
     if let Some(redirect) = redirect {
         redirect.finish(!args.common.relocatable).with_kind(ErrorKind::Environment)?;
     }
-    bald_input_cache_store::settle_output_before_release(cache_commit, done_fd.is_some());
+    bald_par::temp_root(|par| {
+        bald_input_cache_store::settle_output_before_release(par, cache_commit, done_fd.is_some())
+    });
     let snapshot = if elf
         && bald_output_retain::driven_by_rustc(args.common.inputs.iter().filter_map(|input| {
             match (&input.kind, input.direct) {

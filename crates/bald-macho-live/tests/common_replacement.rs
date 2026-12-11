@@ -55,7 +55,7 @@ fn exported_common_does_not_consume_the_hidden_winners_live_reference() {
                 }];
                 winner.sym_sect = vec![InputSectionId::from_usize_unchecked(0)];
                 let objects = if reversed { [winner, common] } else { [common, winner] };
-                let live = compute(&objects, &[], true);
+                let live = bald_test_support_par::par(|par| compute(par, &objects, &[], true));
                 assert!(live.sections[usize::from(reversed)][0]);
                 assert_eq!(
                     live.sections[usize::from(!reversed)][0],

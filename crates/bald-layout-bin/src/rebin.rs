@@ -57,15 +57,18 @@ impl<'a, 'link> CodeRebin<'a, 'link> {
         mut bin: Bin<'link>,
         writes: &mut MergeWritePlan<'link>,
     ) -> Result<Option<Bin<'link>>> {
-        let class = bald_layout_bin_classify::classify_all(
-            self.storage,
-            self.files,
-            self.discarded,
-            self.options.debug,
-            (self.options.script, self.options.fragment),
-            self.options.naming(),
-            false,
-        )?;
+        let class = bald_par::temp_root(|par| {
+            bald_layout_bin_classify::classify_all(
+                par,
+                self.storage,
+                self.files,
+                self.discarded,
+                self.options.debug,
+                (self.options.script, self.options.fragment),
+                self.options.naming(),
+                false,
+            )
+        })?;
         let mut core = bin_core(
             None,
             self.storage,

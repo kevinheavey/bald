@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-env.workspace = true
 bald-lld-common-owners.workspace = true
 bald-lto-assembly.workspace = true
@@ -50,6 +51,7 @@ tempfile.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-gcc-lto-discovery.workspace = true
 bald-resolve-extract.workspace = true
 bald-binary-read.workspace = true

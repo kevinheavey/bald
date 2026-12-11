@@ -95,7 +95,11 @@ impl<'a> Insertions<'a> {
     }
 }
 
-pub fn names<'a>(storage: &'a bald_input_storage::LinkStorage, raw: &[RawInput<'a>]) -> Insertions<'a> {
+pub fn names<'a>(
+    par: &bald_par::Par,
+    storage: &'a bald_input_storage::LinkStorage,
+    raw: &[RawInput<'a>],
+) -> Insertions<'a> {
     use bald_par::ParIteratorExt;
     use rayon::prelude::*;
     // Only the first member of an indexed archive contributes, with the
@@ -109,34 +113,32 @@ pub fn names<'a>(storage: &'a bald_input_storage::LinkStorage, raw: &[RawInput<'
     }
     let mut archives = FxHashSet::default();
     let mut direct_objects = raw.len() <= NAMES_PER_PART;
-    let sources: Vec<Source<'a>> = bald_par::temp_root(|par| {
-        (raw.iter())
-            .map(|unit| {
-                let member = match unit {
-                    RawInput::Object(_) => return Source::Own,
-                    RawInput::Member(member) => member,
-                    RawInput::Lto(_) | RawInput::Dso(_) => {
-                        direct_objects = false;
-                        return Source::Own;
-                    }
-                };
-                direct_objects = false;
-                let archive = &member.name[..member.archive_name_len as usize];
-                if archive.is_empty() {
+    let sources: Vec<Source<'a>> = (raw.iter())
+        .map(|unit| {
+            let member = match unit {
+                RawInput::Object(_) => return Source::Own,
+                RawInput::Member(member) => member,
+                RawInput::Lto(_) | RawInput::Dso(_) => {
+                    direct_objects = false;
                     return Source::Own;
                 }
-                if archives.contains(archive) {
-                    return Source::Skip;
-                }
-                if storage.has_archive_symbols(par, archive) {
-                    archives.insert(archive);
-                    Source::Index(archive)
-                } else {
-                    Source::Own
-                }
-            })
-            .collect()
-    });
+            };
+            direct_objects = false;
+            let archive = &member.name[..member.archive_name_len as usize];
+            if archive.is_empty() {
+                return Source::Own;
+            }
+            if archives.contains(archive) {
+                return Source::Skip;
+            }
+            if storage.has_archive_symbols(par, archive) {
+                archives.insert(archive);
+                Source::Index(archive)
+            } else {
+                Source::Own
+            }
+        })
+        .collect();
     // Direct objects already carry their lazy name view; small homogeneous
     // input sets need no archive counting or name-materialization passes.
     if direct_objects {
@@ -170,28 +172,26 @@ pub fn names<'a>(storage: &'a bald_input_storage::LinkStorage, raw: &[RawInput<'
         }
     }
     let defines = |s: &LazySym<'_>| matches!(s, LazySym::Def(_) | LazySym::StrongDef(_) | LazySym::Common(_));
-    let counts: Vec<Pending<'a>> = bald_par::temp_root(|par| {
-        (par.iter(raw).zip(&sources).enumerate())
-            .map_par(|par, (position, (unit, source))| match (unit, source) {
-                (_, Source::Skip) | (RawInput::Lto(_), Source::Own) => Pending::Counted(0),
-                (_, Source::Index(archive)) => {
-                    let position = u32::try_from(position).expect("fewer than 2^32 inputs");
-                    Pending::Names(
-                        (storage.archive_symbols(par, archive).into_iter().flatten())
-                            .map(|name| (position, name, Insertion::Lazy, None))
-                            .collect(),
-                    )
-                }
-                (RawInput::Object(_), Source::Own) => Pending::Object,
-                (RawInput::Member(member), Source::Own) => {
-                    Pending::Counted(member.syms.iter().filter(|s| defines(s)).count())
-                }
-                (RawInput::Dso(dso), Source::Own) => {
-                    Pending::Counted(dso.defs.len() + dso.refs.iter().filter(|r| r.kind != DsoRefKind::Needed).count())
-                }
-            })
-            .collect()
-    });
+    let counts: Vec<Pending<'a>> = (par.iter(raw).zip(&sources).enumerate())
+        .map_par(|par, (position, (unit, source))| match (unit, source) {
+            (_, Source::Skip) | (RawInput::Lto(_), Source::Own) => Pending::Counted(0),
+            (_, Source::Index(archive)) => {
+                let position = u32::try_from(position).expect("fewer than 2^32 inputs");
+                Pending::Names(
+                    (storage.archive_symbols(par, archive).into_iter().flatten())
+                        .map(|name| (position, name, Insertion::Lazy, None))
+                        .collect(),
+                )
+            }
+            (RawInput::Object(_), Source::Own) => Pending::Object,
+            (RawInput::Member(member), Source::Own) => {
+                Pending::Counted(member.syms.iter().filter(|s| defines(s)).count())
+            }
+            (RawInput::Dso(dso), Source::Own) => {
+                Pending::Counted(dso.defs.len() + dso.refs.iter().filter(|r| r.kind != DsoRefKind::Needed).count())
+            }
+        })
+        .collect();
     let total: usize = counts.iter().map(Pending::len).sum();
     let mut out: Vec<Name<'a>> = Vec::with_capacity(total);
     let mut rest = &mut out.spare_capacity_mut()[..total];
@@ -219,48 +219,46 @@ pub fn names<'a>(storage: &'a bald_input_storage::LinkStorage, raw: &[RawInput<'
         }
         at += len;
     }
-    bald_par::temp_root(|par| {
-        (par.into_iter(slots).zip(counts).zip(par.iter(raw).zip(sources)).enumerate()).for_each_par(
-            |par, (position, ((slot, count), (unit, source)))| {
-                let position = u32::try_from(position).expect("fewer than 2^32 inputs");
-                let mut written = 0;
-                let mut put = |name: Name<'a>| {
-                    slot[written].write(name);
-                    written += 1;
-                };
-                match (count, unit, source) {
-                    (Pending::Names(names), _, _) => names.into_iter().for_each(&mut put),
-                    (Pending::Counted(_), RawInput::Member(member), Source::Own) => {
-                        let meta = |at: usize| member.meta.get(at).filter(|_| member.meta.len() == member.syms.len());
-                        for (at, s) in member.syms.iter().enumerate() {
-                            if let LazySym::Def(n) | LazySym::StrongDef(n) | LazySym::Common(n) = s {
-                                put((position, *n, Insertion::Lazy, meta(at)));
-                            }
+    (par.into_iter(slots).zip(counts).zip(par.iter(raw).zip(sources)).enumerate()).for_each_par(
+        |par, (position, ((slot, count), (unit, source)))| {
+            let position = u32::try_from(position).expect("fewer than 2^32 inputs");
+            let mut written = 0;
+            let mut put = |name: Name<'a>| {
+                slot[written].write(name);
+                written += 1;
+            };
+            match (count, unit, source) {
+                (Pending::Names(names), _, _) => names.into_iter().for_each(&mut put),
+                (Pending::Counted(_), RawInput::Member(member), Source::Own) => {
+                    let meta = |at: usize| member.meta.get(at).filter(|_| member.meta.len() == member.syms.len());
+                    for (at, s) in member.syms.iter().enumerate() {
+                        if let LazySym::Def(n) | LazySym::StrongDef(n) | LazySym::Common(n) = s {
+                            put((position, *n, Insertion::Lazy, meta(at)));
                         }
                     }
-                    (Pending::Counted(_), RawInput::Dso(dso), Source::Own) => {
-                        let mut symbols: Vec<_> = dso
-                            .defs
-                            .iter(par)
-                            .map(|(&name, symbol)| (dso.definition_index(symbol), name, Insertion::Defined))
-                            .chain(
-                                dso.refs
-                                    .iter()
-                                    .filter(|r| r.kind != DsoRefKind::Needed)
-                                    .map(|r| (r.symbol_index, r.name, kind(true, r.kind == DsoRefKind::Weak))),
-                            )
-                            .collect();
-                        symbols.sort_unstable_by_key(|symbol| symbol.0);
-                        symbols.into_iter().for_each(|(_, name, kind)| put((position, name, kind, None)));
-                    }
-                    (Pending::Object, _, _)
-                    | (Pending::Counted(_), RawInput::Object(_) | RawInput::Lto(_), _)
-                    | (Pending::Counted(_), _, Source::Skip | Source::Index(_)) => {}
                 }
-                assert_eq!(written, slot.len(), "an input's LLD insertion names changed while written");
-            },
-        );
-    });
+                (Pending::Counted(_), RawInput::Dso(dso), Source::Own) => {
+                    let mut symbols: Vec<_> = dso
+                        .defs
+                        .iter(par)
+                        .map(|(&name, symbol)| (dso.definition_index(symbol), name, Insertion::Defined))
+                        .chain(
+                            dso.refs
+                                .iter()
+                                .filter(|r| r.kind != DsoRefKind::Needed)
+                                .map(|r| (r.symbol_index, r.name, kind(true, r.kind == DsoRefKind::Weak))),
+                        )
+                        .collect();
+                    symbols.sort_unstable_by_key(|symbol| symbol.0);
+                    symbols.into_iter().for_each(|(_, name, kind)| put((position, name, kind, None)));
+                }
+                (Pending::Object, _, _)
+                | (Pending::Counted(_), RawInput::Object(_) | RawInput::Lto(_), _)
+                | (Pending::Counted(_), _, Source::Skip | Source::Index(_)) => {}
+            }
+            assert_eq!(written, slot.len(), "an input's LLD insertion names changed while written");
+        },
+    );
     // SAFETY: every slot partitions `out`'s first `total` elements and was
     // fully written, as each assertion above checked.
     unsafe { out.set_len(total) };

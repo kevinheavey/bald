@@ -17,5 +17,8 @@ bald-output-gdb-units.workspace = true
 rustc-hash.workspace = true
 rayon.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

@@ -158,7 +158,7 @@ pub fn load<'link>(
                     );
                 }
                 if !input.binary && is_module_definition_input(&pe_args.definitions, &path) {
-                    let data = mmap_input(input_context, &path)
+                    let data = bald_par::temp_root(|par| mmap_input(par, input_context, &path))
                         .map_err(|e| ctx(e, format!("cannot read module-definition file {}", path.display())))?;
                     let mut next = parse_module_definition(&path.display().to_string(), data, gnu)?;
                     warnings.extend(std::mem::take(&mut next.warnings).into_iter().map(Into::into));
@@ -256,15 +256,15 @@ pub fn load<'link>(
     timer.phase("pe-inputs");
     if input_context.cache_recorder().is_enabled() {
         for path in pe_args.manifest_inputs.iter().chain(&pe_args.stub).chain(&pe_args.section_layout) {
-            mmap_input(input_context, path)?;
+            bald_par::temp_root(|par| mmap_input(par, input_context, path))?;
         }
         // A `/PDBSTREAM` or `/NATVIS` file that cannot be read is skipped with a warning.
         for path in (pe_args.pdb_streams.iter().map(|(_, path)| path)).chain(&pe_args.natvis) {
-            let _ = mmap_input(input_context, path);
+            let _ = bald_par::temp_root(|par| mmap_input(par, input_context, path));
         }
     }
     input_context.note_dependency_inputs(paths.iter().map(|path| path.as_path()));
-    let staged = load_unique_inputs(&paths, |path| mmap_input(input_context, path))?;
+    let staged = load_unique_inputs(&paths, |path| bald_par::temp_root(|par| mmap_input(par, input_context, path)))?;
     pe_args.entry.validate_name().map_err(anyhow::Error::msg)?;
     let mut datas = staged.data;
     if !definition_inputs.is_empty() {
@@ -395,7 +395,7 @@ pub fn load<'link>(
         (&mut archive_origins, &mut scan_groups, &mut default_libraries.whole_bitcode),
         &mut resource_paths,
         |path| {
-            mmap_input(input_context, path)
+            bald_par::temp_root(|par| mmap_input(par, input_context, path))
                 .map_err(|e| ctx(e, format!("cannot read thin archive member {}", path.display())))
         },
     )?;
@@ -635,7 +635,7 @@ pub fn load<'link>(
             (lib_dirs, pe_args.no_default_libraries, true),
             input_context.cache_recorder(),
             (&mut paths, &mut datas, &mut fallbacks.requesters),
-            |path| mmap_input(input_context, path),
+            |path| bald_par::temp_root(|par| mmap_input(par, input_context, path)),
         )?;
     }
     let (mut objects, imports) = loop {
@@ -719,7 +719,7 @@ pub fn load<'link>(
             (lib_dirs, pe_args.no_default_libraries, pe_args.lld_link || request.ld_lld),
             input_context.cache_recorder(),
             (&mut paths, &mut datas, &mut extraction_cache.archive_origins, &mut fallbacks.requesters),
-            |path| mmap_input(input_context, path),
+            |path| bald_par::temp_root(|par| mmap_input(par, input_context, path)),
         )? {
             // lld-link looks for an undefined entry's mangled spelling once every requested library is read.
             if (pe_args.lld_link || request.ld_lld)

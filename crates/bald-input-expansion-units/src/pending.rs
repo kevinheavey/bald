@@ -5,6 +5,7 @@ use bald_input_archive::{Member, index::Index};
 use bald_input_scan::{MemberScan, is_bitcode, scan_member_retained};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, LazySym};
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 pub(super) struct Pending<'a> {
     pub member: Member<'a>,
@@ -22,23 +23,23 @@ pub(super) fn prepare<'a>(
     min_len: usize,
 ) -> Result<Vec<Pending<'a>>> {
     if index.groups().is_none() {
-        anyhow::ensure!(index.validate().is_some(), "malformed GNU archive index");
+        anyhow::ensure!(bald_par::temp_root(|par| index.validate(par)).is_some(), "malformed GNU archive index");
     }
     par.into_iter(members)
         .zip(par.into_iter(spans))
         .with_min_len(min_len)
-        .map(|(member, (offset, _))| {
+        .map_par(|par, (member, (offset, _))| {
             let elf = member.data.starts_with(b"\x7fELF");
             let nonrel = elf
                 && member.data.get(16..18).is_some_and(|kind| {
                     if member.data[5] == bald_elf_types::ELFDATA2MSB { kind != [0, 1] } else { kind != [1, 0] }
                 });
-            let included = !index.is_empty(offset);
+            let included = !bald_par::temp_root(|par| index.is_empty(par, offset));
             let native = included
                 && !nonrel
                 && (elf || is_bitcode(member.data))
                 && !(rlib && member.name.ends_with("(lib.rmeta)"));
-            let scan = if native { Some(scan_member_retained(storage, member.name, member.data)?) } else { None };
+            let scan = if native { Some(scan_member_retained(par, storage, member.name, member.data)?) } else { None };
             Ok(Pending { member, offset, scan, included })
         })
         .collect()
@@ -176,7 +177,7 @@ mod tests {
                 bytes.extend(offset.to_be_bytes());
             }
             bytes.extend(names);
-            let index = Index::parse(&bytes, false).unwrap();
+            let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, false)).unwrap();
             let records =
                 [Pending { member: Member { name: "a(member)", data }, offset: 64, scan: Some(scan), included: true }];
             assert_eq!(certify(&index, &records), accepted, "{names:?}");
@@ -184,7 +185,7 @@ mod tests {
         let unproven = [GsymMeta { len: 0, flags: 0, h: 0, c: 0 }; 3];
         let scan = MemberScan { metadata: &unproven, ..scan };
         let bytes = [1u32.to_be_bytes().as_slice(), 64u32.to_be_bytes().as_slice(), b"right\0"].concat();
-        let index = Index::parse(&bytes, false).unwrap();
+        let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, false)).unwrap();
         assert!(!certify(
             &index,
             &[Pending { member: Member { name: "a(member)", data }, offset: 64, scan: Some(scan), included: true }]
@@ -262,7 +263,8 @@ mod native_tests {
         {
             let data = object(name, info, section);
             let storage = LinkStorage::new();
-            let scan = scan_member_retained(&storage, "native.o", &data).unwrap();
+            let scan =
+                bald_test_support_par::par(|par| scan_member_retained(par, &storage, "native.o", &data)).unwrap();
             let row = scan.metadata[0];
             let before = (row.len, row.flags, row.h, row.c);
             assert_eq!(row.flags & GsymMeta::PLAIN_NATIVE_MEMBER, 0);
@@ -275,7 +277,7 @@ mod native_tests {
             let mut bytes = [1u32.to_be_bytes(), 64u32.to_be_bytes()].concat();
             bytes.extend(name);
             bytes.push(0);
-            let index = Index::parse(&bytes, false).unwrap();
+            let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, false)).unwrap();
             let records = [Pending {
                 member: Member { name: "a(native.o)", data: &data },
                 offset: 64,
@@ -289,7 +291,7 @@ mod native_tests {
             let outside = [LazySym::Def(b"outside")];
             let fake = bald_input_scan::MemberScan { symbols: bald_input_types::LazyRows::Ready(&outside), ..scan };
             let bytes = [1u32.to_be_bytes().as_slice(), 64u32.to_be_bytes().as_slice(), b"outside\0"].concat();
-            let index = Index::parse(&bytes, false).unwrap();
+            let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, false)).unwrap();
             assert!(!certify(
                 &index,
                 &[Pending {

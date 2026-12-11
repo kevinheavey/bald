@@ -339,41 +339,50 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
         )
     };
     let tail_side = || {
-        bald_output_tail::write_tail(
-            bald_output_tail::TailRequest {
-                layout: bald_output_tail::TailLayout {
-                    plt_relocations: layout.dynamic.info.as_ref().filter(|_| layout.target.lld).and_then(|dynamic| {
-                        let plt = dynamic.layout.plt.entries()?;
-                        Some((dynamic.layout.rela_plt_sec?, plt.got))
-                    }),
-                    dynamic_tables: layout
-                        .dynamic
-                        .info
-                        .as_ref()
-                        .filter(|_| layout.target.lld)
-                        .map(|dynamic| (dynamic.layout.dynsym_sec, dynamic.layout.dynstr_sec)),
-                    arch: layout.target.arch,
-                    lld: layout.target.lld,
-                    outsecs: &layout.sections.outsecs,
-                    order: &layout.sections.order,
-                    emit_relocs: &layout.relocations.emit_relocs,
-                    link_order_targets: &layout.sections.link_order_targets,
-                    verneed_count: layout.dynamic.info.as_ref().map_or(0, |dynamic| dynamic.metadata.verneeds.len()),
-                    verdef_count: layout.dynamic.info.as_ref().map_or(0, |dynamic| dynamic.metadata.verdefs.len()),
+        bald_par::temp_root(|par| {
+            bald_output_tail::write_tail(
+                par,
+                bald_output_tail::TailRequest {
+                    layout: bald_output_tail::TailLayout {
+                        plt_relocations: layout.dynamic.info.as_ref().filter(|_| layout.target.lld).and_then(
+                            |dynamic| {
+                                let plt = dynamic.layout.plt.entries()?;
+                                Some((dynamic.layout.rela_plt_sec?, plt.got))
+                            },
+                        ),
+                        dynamic_tables: layout
+                            .dynamic
+                            .info
+                            .as_ref()
+                            .filter(|_| layout.target.lld)
+                            .map(|dynamic| (dynamic.layout.dynsym_sec, dynamic.layout.dynstr_sec)),
+                        arch: layout.target.arch,
+                        lld: layout.target.lld,
+                        outsecs: &layout.sections.outsecs,
+                        order: &layout.sections.order,
+                        emit_relocs: &layout.relocations.emit_relocs,
+                        link_order_targets: &layout.sections.link_order_targets,
+                        verneed_count: layout
+                            .dynamic
+                            .info
+                            .as_ref()
+                            .map_or(0, |dynamic| dynamic.metadata.verneeds.len()),
+                        verdef_count: layout.dynamic.info.as_ref().map_or(0, |dynamic| dynamic.metadata.verdefs.len()),
+                    },
+                    symbols: tail_plan.symbols,
+                    sections: tail_plan.sections,
+                    mode: bald_output_tail::TailMode {
+                        compare_reused,
+                        hash_id,
+                        tail_chunk,
+                        streaming_write: mode.streaming_write(),
+                        giant_write: mode.giant_write(),
+                        prepared_covers_output: mode.prepared_covers_output,
+                    },
                 },
-                symbols: tail_plan.symbols,
-                sections: tail_plan.sections,
-                mode: bald_output_tail::TailMode {
-                    compare_reused,
-                    hash_id,
-                    tail_chunk,
-                    streaming_write: mode.streaming_write(),
-                    giant_write: mode.giant_write(),
-                    prepared_covers_output: mode.prepared_covers_output,
-                },
-            },
-            tail,
-        )
+                tail,
+            )
+        })
     };
     let ((content_res, dyn_eh_res, content_partials), tail_partials) = bald_par::temp_root(|par| {
         bald_join::join(
@@ -665,7 +674,7 @@ fn write_inner(
             .iter()
             .try_fold(global_syms.len(), |count, chunk| count.checked_add(chunk.len()).filter(|&count| count <= 16))
             .is_some();
-    let metadata_job = || symbol_metadata(&layout.symbols.symtab, tiny_metadata);
+    let metadata_job = || bald_par::temp_root(|par| symbol_metadata(par, &layout.symbols.symtab, tiny_metadata));
     let open_job = move || {
         open_and_plan(OpenPlanRequest {
             output_transaction,
@@ -760,13 +769,16 @@ fn write_inner(
             let (held, symbols, names) = if unfolded {
                 Default::default()
             } else {
-                bald_output_build::symbol_metadata::folds(
-                    files,
-                    &layout.symbols.symtab,
-                    &sections.placements,
-                    &sections.outsecs,
-                    &sections.icf_folded,
-                )
+                bald_par::temp_root(|par| {
+                    bald_output_build::symbol_metadata::folds(
+                        par,
+                        files,
+                        &layout.symbols.symtab,
+                        &sections.placements,
+                        &sections.outsecs,
+                        &sections.icf_folded,
+                    )
+                })
             };
             bald_elf_replace_folds::Folds::new(held, symbols, names).write(path, cache.next_generation());
             // And which sections keep a collecting link's tables as they are.

@@ -31,5 +31,6 @@ bald-par.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-input-name = { path = "../bald-input-name" }
 bald-resolve-types = { path = "../bald-resolve-types" }

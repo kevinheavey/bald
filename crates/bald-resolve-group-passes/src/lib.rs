@@ -23,6 +23,7 @@ pub struct GroupPasses<'link> {
 impl<'link> GroupPasses<'link> {
     fn seed<T: ExtractionInput<'link> + Sync, R: Fn(&[u8]) -> Option<&'link [u8]> + Sync>(
         &mut self,
+        par: &bald_par::Par,
         files: &[T],
         order: &ScanOrder,
         roots: &[bald_script_name::Name],
@@ -30,7 +31,7 @@ impl<'link> GroupPasses<'link> {
         rename: &R,
     ) {
         self.flags.extend(roots.iter().map(|root| (Cow::Owned(root.as_bytes().to_vec()), SEEN)));
-        self.eager = bald_resolve_group_growing::eager::collect(files, order, keys, rename);
+        self.eager = bald_resolve_group_growing::eager::collect(par, files, order, keys, rename);
         self.deferred = Some(Deferred::default());
     }
 
@@ -132,7 +133,9 @@ mod tests {
         let mut passes = GroupPasses::default();
         let symbols = [LazySym::StrongUndef(b"need"), LazySym::StrongDef(b"provide")];
         let keys = bald_input_name::NameHashContext::default();
-        let lazy = bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(keys.keys(), &[], &[]);
+        let lazy = bald_test_support_par::par(|par| {
+            bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(par, keys.keys(), &[], &[])
+        });
         for _ in 0..4 {
             passes.extracted(&lazy, Visit::default(), &symbols, &[None, None], &|_| None);
         }

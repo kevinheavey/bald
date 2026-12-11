@@ -100,8 +100,13 @@ fn require_object<'link>(parsed: ObjectParse<'link>) -> Result<&'link mut Object
         ObjectParse::Lto => Err(literal("object parsing unexpectedly stopped at the LTO probe")),
     }
 }
-fn parse_headers<'link>(storage: &'link LinkStorage, name: &str, data: &'link [u8]) -> Result<Headers<'link>> {
-    let data = if elf32::needs_transcoding(data) { elf32::transcode(storage, name, data)? } else { data };
+fn parse_headers<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    name: &str,
+    data: &'link [u8],
+) -> Result<Headers<'link>> {
+    let data = if elf32::needs_transcoding(data) { elf32::transcode(par, storage, name, data)? } else { data };
     bald_input_scan::validate_compact_object(name, data)?;
     let view = match Elf64View::parse(data) {
         Ok(view) => view,
@@ -626,6 +631,7 @@ fn parse_comdat_tables<'link>(
 }
 /// Parse an arena-boxed object in place, avoiding moves of the wide `ObjectFile` through result rewraps.
 fn object_parse_impl<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     name: &'link str,
     data: &'link [u8],
@@ -635,7 +641,7 @@ fn object_parse_impl<'link>(
         anyhow::bail!("error opening thin archive member: No such file or directory");
     }
     let name_hash_keys = storage.name_hash().keys();
-    let headers = parse_headers(storage, name, data)?;
+    let headers = parse_headers(par, storage, name, data)?;
     let Some((headers, mut scan)) = scan_sections(storage, name, headers, options)? else {
         return Ok(ObjectParse::Lto);
     };
@@ -648,19 +654,18 @@ fn object_parse_impl<'link>(
         parse_symbol_tables::<false>(storage, name, headers, &scan, options.prehashed_globals)
     }?;
     reject_slim_lto(storage, name, symbols, scan.has_lto, options.allow_slim_lto)?;
-    let bald_input_relocations::Parsed { relas, alloc_rela_count, lazy: lazy_relas, allocated_ordered } =
-        bald_par::temp_root(|par| {
-            bald_input_relocations::parse_with_mode(
-                par,
-                storage,
-                name,
-                headers.data,
-                headers.sections,
-                (symbols.symbols.len(), scan.symtab.map(|(_, table)| table)),
-                scan.relocation_tables,
-                options.lld,
-            )
-        })?;
+    let bald_input_relocations::Parsed { relas, alloc_rela_count, lazy: lazy_relas, allocated_ordered } = {
+        bald_input_relocations::parse_with_mode(
+            par,
+            storage,
+            name,
+            headers.data,
+            headers.sections,
+            (symbols.symbols.len(), scan.symtab.map(|(_, table)| table)),
+            scan.relocation_tables,
+            options.lld,
+        )
+    }?;
     scan.section_features.note_ordered_relocations(allocated_ordered);
     let decompressed = if scan.has_rewrites {
         bald_input_decompress::sections::parse(
@@ -712,22 +717,25 @@ fn object_parse_impl<'link>(
     let place_hints: &mut [u32] =
         if hinter.is_some() { storage.with_arena(|arena| arena.slice(headers.sections.len(), 0u32)) } else { &mut [] };
     let sizes = storage.with_arena(|arena| arena.slice(headers.sections.len(), 0u16));
-    let classified = bald_input_section_classify::classify(
-        bald_input_section_classify::Inputs {
-            name,
-            sections: headers.sections,
-            shstrtab: headers.shstrtab,
-            lengths: sec_name_lens,
-            e_machine: headers.ehdr.e_machine,
-            lld: options.lld,
-            gc_names: storage.gc_names_enabled(),
-            hinter,
-            relas,
-            lazy_relas,
-        },
-        sec_class,
-        place_hints,
-    )?;
+    let classified = {
+        bald_input_section_classify::classify(
+            par,
+            bald_input_section_classify::Inputs {
+                name,
+                sections: headers.sections,
+                shstrtab: headers.shstrtab,
+                lengths: sec_name_lens,
+                e_machine: headers.ehdr.e_machine,
+                lld: options.lld,
+                gc_names: storage.gc_names_enabled(),
+                hinter,
+                relas,
+                lazy_relas,
+            },
+            sec_class,
+            place_hints,
+        )
+    }?;
     let (mut copied_bytes, merge_bytes) = (classified.copied_bytes, classified.merge_bytes);
     let (may_have_link_order, unknown_alloc_type) = (classified.may_have_link_order, classified.unknown_alloc_type);
     let link_order_sections = classified.link_order_sections;
@@ -818,6 +826,7 @@ fn object_parse_impl<'link>(
 /// input: `None` means the file carries `.gnu.lto_*` sections and stays raw
 /// for the claim pass. One section walk decides both.
 pub fn parse_object_or_lto<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: CacheRecorder<'link>,
     name: &'link str,
@@ -835,7 +844,7 @@ pub fn parse_object_or_lto<'link>(
         cache_key,
         prehashed_globals: None,
     };
-    let parsed = object_parse_impl(storage, name, data, options)
+    let parsed = object_parse_impl(par, storage, name, data, options)
         .map_err(|e| context_error(e, format!("failed to parse {name}")))?;
     Ok(match parsed {
         ObjectParse::Object(object) => Some(object),
@@ -845,13 +854,15 @@ pub fn parse_object_or_lto<'link>(
 /// Borrow object content in place, including 2-aligned archive members;
 /// align only structural tables via `aligned_slice`.
 pub fn parse_object<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     name: &'link str,
     data: &'link [u8],
 ) -> Result<&'link mut ObjectFile<'link>> {
-    parse_non_lto(storage, name, data, None)
+    parse_non_lto(par, storage, name, data, None)
 }
 fn parse_non_lto<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     name: &'link str,
     data: &'link [u8],
@@ -873,7 +884,7 @@ fn parse_non_lto<'link>(
         cache_key: None,
         prehashed_globals,
     };
-    object_parse_impl(storage, name, data, options)
+    object_parse_impl(par, storage, name, data, options)
         .and_then(require_object)
         .map_err(|e| context_error(e, format!("failed to parse {name}")))
 }
@@ -882,6 +893,7 @@ fn parse_non_lto<'link>(
 /// sections for a later final LTO link instead of treating them as machine
 /// code.
 pub fn parse_relocatable_lto_object<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     name: &'link str,
     data: &'link [u8],
@@ -894,15 +906,16 @@ pub fn parse_relocatable_lto_object<'link>(
         cache_key: None,
         prehashed_globals: None,
     };
-    object_parse_impl(storage, name, data, options)
+    object_parse_impl(par, storage, name, data, options)
         .and_then(require_object)
         .map_err(|e| context_error(e, format!("failed to parse relocatable LTO output {name}")))
 }
 pub fn parse_object_prehashed<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     name: &'link str,
     data: &'link [u8],
     globals: &'link [GsymMeta],
 ) -> Result<&'link mut ObjectFile<'link>> {
-    parse_non_lto(storage, name, data, Some(globals))
+    parse_non_lto(par, storage, name, data, Some(globals))
 }

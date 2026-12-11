@@ -70,30 +70,33 @@ fn rebind_missing<'link>(
     resolution.globals[id.index()].rank = bald_resolve_types::RANK_UNDEF;
     resolution.values.set(id, bald_input_types::SymbolValue::ZERO);
     let script_symbols = inputs.options.script.sections.map(|s| s.symbols()).unwrap_or_default();
-    let classification = bald_resolve_bind_undefined::classify::<false>(
-        &mut resolution.globals,
-        &[id],
-        bald_resolve_bind_undefined::Inputs {
-            script_layout: inputs.options.script.sections,
-            explicit_undefined: &|name| args.elf.dynamic.undefined.iter().any(|root| root.as_bytes() == name),
-            script_symbols: &script_symbols,
-            files: inputs.files,
-            discarded: inputs.discarded,
-            dsos: inputs.dsos,
-            // BFD's unavailable optional header symbol is not an unresolved
-            // shared-output import, though a real DSO can still provide it.
-            shared: false,
-            dynamic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie() || !inputs.dsos.is_empty(),
-            pic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie(),
-            relocatable: false,
-            no_undefined: args.elf.linking.no_undefined,
-            unresolved: args.elf.linking.unresolved,
-            undef_action: args.elf.linking.undef_action,
-            symbols: args.elf.linking.z_flags.symbols,
-            phys_start_stop: false,
-            standard_symbols: true,
-        },
-    );
+    let classification = bald_par::temp_root(|par| {
+        bald_resolve_bind_undefined::classify::<false>(
+            par,
+            &mut resolution.globals,
+            &[id],
+            bald_resolve_bind_undefined::Inputs {
+                script_layout: inputs.options.script.sections,
+                explicit_undefined: &|name| args.elf.dynamic.undefined.iter().any(|root| root.as_bytes() == name),
+                script_symbols: &script_symbols,
+                files: inputs.files,
+                discarded: inputs.discarded,
+                dsos: inputs.dsos,
+                // BFD's unavailable optional header symbol is not an unresolved
+                // shared-output import, though a real DSO can still provide it.
+                shared: false,
+                dynamic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie() || !inputs.dsos.is_empty(),
+                pic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie(),
+                relocatable: false,
+                no_undefined: args.elf.linking.no_undefined,
+                unresolved: args.elf.linking.unresolved,
+                undef_action: args.elf.linking.undef_action,
+                symbols: args.elf.linking.z_flags.symbols,
+                phys_start_stop: false,
+                standard_symbols: true,
+            },
+        )
+    });
     resolution.strong_dynamic_references.extend(classification.strong_dynamic_references);
     // Recheck this newly missing optional definition, without repeating warnings
     // already emitted for unrelated unresolved names during initial resolution.

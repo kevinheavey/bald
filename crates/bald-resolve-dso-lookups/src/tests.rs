@@ -49,7 +49,10 @@ fn one_and_two_workers_keep_definition_reference_and_needed_slots() {
     let bytes = image();
     let mut dsos: Vec<_> = ["first.so", "second.so", "needed.so"]
         .into_iter()
-        .map(|name| SharedObject::parse(&storage, name.into(), name, &bytes, false).unwrap())
+        .map(|name| {
+            bald_test_support_par::par(|par| SharedObject::parse(par, &storage, name.into(), name, &bytes, false))
+                .unwrap()
+        })
         .collect();
     assert!(dsos.iter().all(|dso| dso.defs.len() == 2));
     for dso in &mut dsos {
@@ -72,7 +75,7 @@ fn one_and_two_workers_keep_definition_reference_and_needed_slots() {
     };
     for workers in [1, 2] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-        bald_test_support_par::install(&pool, |_par| {
+        bald_test_support_par::install(&pool, |par| {
             for (direct, needed) in [(direct, needed), (&[][..], &[][..])] {
                 let expected_names = export_candidate_names(direct, needed);
                 let expected: Vec<_> = expected_names.iter().map(|name| lookup(name)).collect();
@@ -80,6 +83,7 @@ fn one_and_two_workers_keep_definition_reference_and_needed_slots() {
                     let calls = Mutex::new(Vec::new());
                     let native = |id: GlobalId| mode == 2 || mode == 1 && id.index() == 3;
                     let (found, regular) = collect(
+                        par,
                         direct,
                         needed,
                         (context.keys(), |name: &[u8], confirm: Option<u64>| {

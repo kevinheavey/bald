@@ -13,6 +13,7 @@ use rayon::prelude::*;
 /// a target without SFrame (`relocation` is `None`, as for `-r` and
 /// scripted links), or an error for inputs that cannot be merged safely.
 pub fn merge(
+    par: &bald_par::Par,
     _diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[FileRef],
     placements: &mut [&mut [Placement]],
@@ -22,7 +23,7 @@ pub fn merge(
     let (Some(relocation), Some(&output)) = (relocation, outsecs.by_name.get(&b".sframe"[..])) else {
         return Ok(None);
     };
-    let inputs: Vec<InputSectionId> = bald_par::temp_root(|par| {
+    let inputs: Vec<InputSectionId> = {
         (par.iter(&*placements).enumerate())
             .flat_map_iter(|(file, placements)| {
                 (placements.iter().enumerate())
@@ -30,11 +31,11 @@ pub fn merge(
                     .map(move |(shndx, _)| InputSectionId::from_usize_unchecked(file, shndx))
             })
             .collect()
-    });
+    };
     if inputs.is_empty() {
         return Ok(None);
     }
-    let plan = match bald_sframe::plan(files, placements, &inputs, relocation)? {
+    let plan = match bald_sframe::plan(par, files, placements, &inputs, relocation)? {
         Ok(plan) => plan,
         Err(reason) => {
             anyhow::bail!("cannot merge .sframe: {reason}");

@@ -427,6 +427,7 @@ pub fn apply_section_order(
 }
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
 pub fn apply_link_order(
+    par: &bald_par::Par,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[FileRef],
     deletions: &Deletions,
@@ -436,9 +437,7 @@ pub fn apply_link_order(
     modes: (bool, bool, bool),
     addresses: Option<&[u64]>,
 ) -> Vec<LinkOrderTarget> {
-    bald_par::temp_root(|par| {
-        apply_link_order_in(par, diagnostics, files, deletions, ordered, outsecs, placements, modes, addresses)
-    })
+    apply_link_order_in(par, diagnostics, files, deletions, ordered, outsecs, placements, modes, addresses)
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]

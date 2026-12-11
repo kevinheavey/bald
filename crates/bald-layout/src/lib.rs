@@ -80,7 +80,9 @@ pub fn compute<'link>(
     let kept = KeptBin::default();
     let mut layout = compute_impl(diagnostics, cache, inputs, resolution, pre, (None, &kept)).with_kind(malformed)?;
     let mut far = rustc_hash::FxHashSet::default();
-    while extend_far_targets(files, resolution, &layout, script, relax, &mut far).with_kind(malformed)? {
+    while bald_par::temp_root(|par| extend_far_targets(par, files, resolution, &layout, script, relax, &mut far))
+        .with_kind(malformed)?
+    {
         drop(layout);
         layout =
             compute_impl(diagnostics, cache, inputs, resolution, None, (Some(&far), &kept)).with_kind(malformed)?;
@@ -96,7 +98,7 @@ pub fn compute<'link>(
         .with_kind(malformed)?;
     }
     if branch_to_branch || !layout.relocations.x86_jump_flips.is_empty() {
-        bald_branch_chain::optimize(files, resolution, &mut layout, branch_to_branch)
+        bald_par::temp_root(|par| bald_branch_chain::optimize(par, files, resolution, &mut layout, branch_to_branch))
             .with_kind(ErrorKind::InvalidInput)?;
     }
     if inputs.options.target.arch.is_riscv()
@@ -285,13 +287,16 @@ fn compute_retry<'link>(
                 let plt = bald_veneer_calls::SharedPlt::of(resolution, layout);
                 let entry = plt.map(|plt| move |file, global| plt.entry(&layout.sections.outsecs, file, global));
                 let entry = entry.as_ref().map(|entry| entry as &(dyn Fn(_, _) -> _ + Sync));
-                relax::plan_layout(
-                    (files, resolution),
-                    layout,
-                    (retry.pinned, retry.relax),
-                    entry,
-                    plan.build_inputs.folds,
-                )
+                bald_par::temp_root(|par| {
+                    relax::plan_layout(
+                        par,
+                        (files, resolution),
+                        layout,
+                        (retry.pinned, retry.relax),
+                        entry,
+                        plan.build_inputs.folds,
+                    )
+                })
             },
         );
     }
@@ -306,7 +311,9 @@ fn compute_retry<'link>(
             hints.clone(),
             retained.prepared.take().zip(rebin),
             |layout, resolution| {
-                bald_layout_relax_loongarch64::plan_layout(files, resolution, layout, relax, retry.pinned)
+                bald_par::temp_root(|par| {
+                    bald_layout_relax_loongarch64::plan_layout(par, files, resolution, layout, relax, retry.pinned)
+                })
             },
         );
     }
@@ -317,7 +324,9 @@ fn compute_retry<'link>(
     if let (Some(relr), Some(prepared), 0) = (relr, retained.prepared.as_mut(), hints.relr) {
         let word = retry.arch.word_size();
         prepared.bin.outsecs.secs[relr].size =
-            bald_reloc::relr_words(plan.build_inputs.files, resolution, &layout, word)?.len() as u64 * word;
+            bald_par::temp_root(|par| bald_reloc::relr_words(par, plan.build_inputs.files, resolution, &layout, word))?
+                .len() as u64
+                * word;
         prepared.bin.outsecs.secs[relr].set_generated_alignment(word);
     }
     let mut patches = errata::Patches::default();
@@ -325,12 +334,15 @@ fn compute_retry<'link>(
         thunk_layout(diagnostics, cache, plan, resolution, (layout, long), &mut retained, &patches, hints.clone())?;
     let errata = errata::settled(errata, retry.cortex_a8, layout.target.arm_v7a);
     if !errata.any() {
-        bald_arm_mapping::map_stubs(
-            &mut layout,
-            plan.build_inputs.storage,
-            (files, resolution),
-            !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
-        );
+        bald_par::temp_root(|par| {
+            bald_arm_mapping::map_stubs(
+                par,
+                &mut layout,
+                plan.build_inputs.storage,
+                (files, resolution),
+                !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
+            )
+        });
         return Ok(layout);
     }
     while patches.scan(files, ErrataLayout::of(&layout, resolution), errata)? {
@@ -373,12 +385,15 @@ fn compute_retry<'link>(
     }
     let view = ErrataLayout::of(&layout, resolution);
     layout.relocations.erratum_patches = patches.resolve(files, view, errata.a53_843419_adr)?;
-    bald_arm_mapping::map_stubs(
-        &mut layout,
-        plan.build_inputs.storage,
-        (files, resolution),
-        !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
-    );
+    bald_par::temp_root(|par| {
+        bald_arm_mapping::map_stubs(
+            par,
+            &mut layout,
+            plan.build_inputs.storage,
+            (files, resolution),
+            !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
+        )
+    });
     Ok(layout)
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -994,7 +1009,7 @@ fn finish<'link>(
                 attach_eh_frame(&mut bin.outsecs, &mut shape.eh, header, assign.sections.lld, resolution, None);
         }
     }
-    bald_layout_placement::apply_folds(&mut bin.placements, inputs.folds);
+    bald_par::temp_root(|par| bald_layout_placement::apply_folds(par, &mut bin.placements, inputs.folds));
     deletions.absorb(std::mem::take(&mut bin.arm_exidx_deletions));
     let lazy_locals = assign.lazy_local_values && !deletions.moves_symbols();
     let stripped_debug = assign.stripped_debug.with_masks(inputs.discarded);

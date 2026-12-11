@@ -48,8 +48,10 @@ fn compress(
 ) -> Result<(Vec<u8>, u64, u64)> {
     let stream = match scheme {
         DebugCompress::None => return Ok((bytes, 0, 4)),
-        DebugCompress::Zlib => compression.zlib(&bytes, bald_debug_compress::ZLIB_LEVEL),
-        DebugCompress::Zstd => compression.zstd(&bytes),
+        DebugCompress::Zlib => {
+            bald_par::temp_root(|par| compression.zlib(par, &bytes, bald_debug_compress::ZLIB_LEVEL))
+        }
+        DebugCompress::Zstd => bald_par::temp_root(|par| compression.zstd(par, &bytes)),
     };
     let header = if format.is64 { 24 } else { 12 };
     if stream.len() + header >= bytes.len() {

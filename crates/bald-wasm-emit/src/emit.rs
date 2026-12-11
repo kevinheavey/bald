@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 /// Jobs own disjoint, consecutive output spans, with at most four jobs per
 /// existing worker. No per-function staging buffer or unbounded result queue.
 pub fn code_bodies(
+    par: &bald_par::Par,
     output: &mut Vec<u8>,
     functions: &[Ref],
     end: usize,
@@ -67,8 +68,7 @@ pub fn code_bodies(
     };
     if let Some(pool) = pool {
         // Keep errors in original function order, not worker completion order.
-        let results: Vec<_> =
-            bald_par::temp_root(|par| par.install_in(pool, |par| par.into_iter(spans).map(fill).collect()));
+        let results: Vec<_> = par.install_in(pool, |par| par.into_iter(spans).map(fill).collect());
         for result in results {
             result?;
         }
@@ -675,40 +675,46 @@ mod tests {
             for pool in [None, Some(&pool)] {
                 let mut output = prefix.clone();
                 let in_pool = AtomicBool::new(false);
-                code_bodies(
-                    &mut output,
-                    &functions,
-                    expected.len(),
-                    |(_, i)| Ok(ranges[i].clone()),
-                    |(_, i), output| {
-                        if rayon::current_thread_index().is_some() {
-                            in_pool.store(true, Ordering::Relaxed);
-                        }
-                        output.copy_from_slice(&bodies[i]);
-                        Ok(())
-                    },
-                    pool,
-                )
+                bald_test_support_par::par(|par| {
+                    code_bodies(
+                        par,
+                        &mut output,
+                        &functions,
+                        expected.len(),
+                        |(_, i)| Ok(ranges[i].clone()),
+                        |(_, i), output| {
+                            if rayon::current_thread_index().is_some() {
+                                in_pool.store(true, Ordering::Relaxed);
+                            }
+                            output.copy_from_slice(&bodies[i]);
+                            Ok(())
+                        },
+                        pool,
+                    )
+                })
                 .unwrap();
                 assert_eq!(output, expected);
                 assert_eq!(in_pool.load(Ordering::Relaxed), pool.is_some() && threads > 1);
 
                 let mut output = prefix.clone();
-                let error = code_bodies(
-                    &mut output,
-                    &functions,
-                    expected.len(),
-                    |(_, i)| Ok(ranges[i].clone()),
-                    |(_, i), _| {
-                        if i == 0 {
-                            std::thread::sleep(std::time::Duration::from_millis(1));
-                            anyhow::bail!("first body");
-                        }
-                        anyhow::ensure!(i != bodies.len() - 1, "last body");
-                        Ok(())
-                    },
-                    pool,
-                )
+                let error = bald_test_support_par::par(|par| {
+                    code_bodies(
+                        par,
+                        &mut output,
+                        &functions,
+                        expected.len(),
+                        |(_, i)| Ok(ranges[i].clone()),
+                        |(_, i), _| {
+                            if i == 0 {
+                                std::thread::sleep(std::time::Duration::from_millis(1));
+                                anyhow::bail!("first body");
+                            }
+                            anyhow::ensure!(i != bodies.len() - 1, "last body");
+                            Ok(())
+                        },
+                        pool,
+                    )
+                })
                 .unwrap_err();
                 assert_eq!(error.to_string(), "first body");
             }
@@ -717,9 +723,31 @@ mod tests {
 
     #[test]
     fn planned_code_rejects_inconsistent_ranges() {
-        assert!(code_bodies(&mut vec![], &[], 1, |_| unreachable!(), |_, _| unreachable!(), None).is_err());
+        assert!(
+            bald_test_support_par::par(|par| code_bodies(
+                par,
+                &mut vec![],
+                &[],
+                1,
+                |_| unreachable!(),
+                |_, _| unreachable!(),
+                None
+            ))
+            .is_err()
+        );
         for (end, range) in [(3, 2..4), (3, 2..3), (3, 1..2)] {
-            assert!(code_bodies(&mut vec![], &[(0, 0)], end, |_| Ok(range.clone()), |_, _| Ok(()), None).is_err());
+            assert!(
+                bald_test_support_par::par(|par| code_bodies(
+                    par,
+                    &mut vec![],
+                    &[(0, 0)],
+                    end,
+                    |_| Ok(range.clone()),
+                    |_, _| Ok(()),
+                    None
+                ))
+                .is_err()
+            );
         }
     }
 }

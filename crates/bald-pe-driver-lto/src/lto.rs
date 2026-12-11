@@ -287,7 +287,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             }
             return Ok(bytes);
         }
-        let bytes = mmap_input(self.context, path)?;
+        let bytes = bald_par::temp_root(|par| mmap_input(par, self.context, path))?;
         self.thin_datas.insert(path.to_owned(), bytes);
         Ok(bytes)
     }
@@ -307,7 +307,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         )?
         .context("libLTO was not found on PATH")?;
         if let Some(clang) = found.clang {
-            mmap_input(self.context, &clang)?;
+            bald_par::temp_root(|par| mmap_input(par, self.context, &clang))?;
         }
         if self.context.verbose() {
             eprintln!("bald: using libLTO {}", found.path.display());
@@ -327,9 +327,9 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                     .context("LLVM bitcode requires libLTO; pass --lto-library with the compiler's LTO library")?
             };
             bald_pe_lto_support::profiles(self.context, &mut self.tuning)?;
-            mmap_input(self.context, &library)?;
+            bald_par::temp_root(|par| mmap_input(par, self.context, &library))?;
             let session = Session::open_with_options(&library, &self.backend)?;
-            mmap_input(self.context, session.runtime().image())?;
+            bald_par::temp_root(|par| mmap_input(par, self.context, session.runtime().image()))?;
             self.session = Some(session);
         }
         Ok(self.session.as_ref().unwrap())
@@ -647,7 +647,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         }
         let mut compilation = session.native_link(&modules, options).with_adapter_options(adapter);
         let worker = compilation.adapter(self.worker.as_deref(), self.context.verbose(), |path| {
-            bald_input_probe::record_file_probe(self.context, path)
+            bald_par::temp_root(|par| bald_input_probe::record_file_probe(par, self.context, path))
         })?;
         for object in objects {
             let address = object.data.as_ptr() as usize;

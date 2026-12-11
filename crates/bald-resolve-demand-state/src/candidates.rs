@@ -124,6 +124,7 @@ pub struct Candidates<'link> {
 }
 impl<'link> Candidates<'link> {
     pub fn of(
+        par: &bald_par::Par,
         seen: &FirstSeen,
         (referrers, visible): (&Referrers, &[usize]),
         lookup: impl Fn(&[u8]) -> Option<usize>,
@@ -133,6 +134,7 @@ impl<'link> Candidates<'link> {
     ) -> Self {
         if seen.plugin_reference.is_empty() {
             Self::of_impl::<false>(
+                par,
                 seen,
                 (referrers, visible),
                 &lookup,
@@ -142,6 +144,7 @@ impl<'link> Candidates<'link> {
             )
         } else {
             Self::of_impl::<true>(
+                par,
                 seen,
                 (referrers, visible),
                 &lookup,
@@ -152,6 +155,7 @@ impl<'link> Candidates<'link> {
         }
     }
     fn of_impl<const PLUGIN: bool>(
+        par: &bald_par::Par,
         seen: &FirstSeen,
         (referrers, visible): (&Referrers, &[usize]),
         lookup: &impl Fn(&[u8]) -> Option<usize>,
@@ -204,7 +208,9 @@ impl<'link> Candidates<'link> {
             }
         };
         if !walked {
-            guarded = bald_par::temp_root(|par| dso.defs.iter(par))
+            guarded = dso
+                .defs
+                .iter(par)
                 .zip(slots)
                 .filter(|&((&name, symbol), &slot)| accepts(name, symbol, slot))
                 .map(|((&name, &symbol), &slot)| (name, symbol, slot))

@@ -40,19 +40,8 @@ const MARGIN: i64 = 16 << 20;
 /// small symbol values cannot overflow a signed PC displacement. A spare
 /// symbol-flag bit records large values (including tagged section aliases)
 /// during assignment, so the common case scans bytes rather than relocations.
-pub fn extend_far_targets(
-    files: &[FileRef],
-    resolution: &Resolution,
-    layout: &Layout,
-    script: Option<&bald_script_sections::Sections>,
-    relax: bool,
-    far: &mut FxHashSet<GotTarget>,
-) -> Result<bool> {
-    bald_par::temp_root(|par| extend_far_targets_in(par, files, resolution, layout, script, relax, far))
-}
-
 #[expect(clippy::wildcard_enum_match_arm)]
-fn extend_far_targets_in(
+pub fn extend_far_targets(
     par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,

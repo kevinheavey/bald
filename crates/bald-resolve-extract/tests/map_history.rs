@@ -43,13 +43,13 @@ fn map_history_includes_commons_in_unselected_members() {
     ];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&metadata[..], 2), (&metadata[..1], 1)];
-    let table = build_lazy_table(keys, &files, &lazy_metadata);
+    let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     let entries: Vec<_> = names.iter().map(|name| table.entry_by_name(keys, name)).collect();
     let member_symbols =
         |index: usize| Some((members[index].syms.rows(), members[index].meta, &entries[..members[index].syms.len()]));
     let mut full = bald_resolve_map_walk::MapWalk::default();
     let mut filtered = bald_resolve_map_walk::MapWalk::default();
-    filtered.track_commons(keys, &files, &table, &|_| None);
+    bald_test_support_par::par(|par| filtered.track_commons(par, keys, &files, &table, &|_| None));
     for entry in entries.iter().flatten() {
         raise_definition_state(entry.state(&table), Definition::Weak);
     }

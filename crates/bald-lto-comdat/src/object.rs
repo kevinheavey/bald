@@ -115,7 +115,7 @@ pub fn bytes(keys: &[&[u8]]) -> Result<Vec<u8>> {
 
 pub fn holder<'link>(storage: &'link LinkStorage, keys: &[&[u8]]) -> Result<FileRef<'link>> {
     let data = storage.retain(bytes(keys)?);
-    Ok(parse_object(storage, "<bald IR COMDAT owners>", data.as_slice())?)
+    Ok(bald_par::temp_root(|par| parse_object(par, storage, "<bald IR COMDAT owners>", data.as_slice()))?)
 }
 
 /// Weak undefined records retain visibility when codegen removes the only IR
@@ -137,5 +137,5 @@ pub fn visibility_holder<'link>(storage: &'link LinkStorage, symbols: &[(&[u8], 
         Le::put_at(&mut data, group + 4, 0u32);
     }
     let data = storage.retain(data);
-    Ok(parse_object(storage, "<bald IR visibility>", data.as_slice())?)
+    Ok(bald_par::temp_root(|par| parse_object(par, storage, "<bald IR visibility>", data.as_slice()))?)
 }

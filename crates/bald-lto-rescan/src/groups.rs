@@ -33,7 +33,7 @@ pub fn restore_reads(
         return;
     }
     if scan.is_none() {
-        first_read_libraries(keys, raw, libraries, live, scan);
+        bald_par::temp_root(|par| first_read_libraries(par, keys, raw, libraries, live, scan));
     }
     *scan = scan.as_ref().map(|scan| scan.after_loads(loads));
 }

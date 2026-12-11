@@ -27,5 +27,9 @@ bald-input-cache-format.workspace = true
 bald-input-expansion-group.workspace = true
 bald-input-load.workspace = true
 bald-input-binary-object.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

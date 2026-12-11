@@ -167,7 +167,10 @@ pub fn prepare<'cmd>(
             .map_err(|reason| Some(format!("the relink needs a full link: {reason}")));
     }
     let inspect = || bald_fast_relink_probe::cached_replace_relink(context.cache_read(), &args.common.inputs);
-    match retry.and_then(|retry| retry.inspect(context.cache_read())).unwrap_or_else(inspect) {
+    match retry
+        .and_then(|retry| bald_par::temp_root(|par| retry.inspect(par, context.cache_read())))
+        .unwrap_or_else(inspect)
+    {
         ForeignVerdict::Changed(changes) => Ok(attempt(changes)),
         ForeignVerdict::Full(_) if bald_elf_replace_spaced::looks_for_unchanged() => {
             Err(bald_elf_replace_spaced::waiting().err())
@@ -286,7 +289,8 @@ fn place(
     capacity::check(&parsed, state.as_ref(), &attempt.changes, attempt.gc)?;
     // What identical code folding put where, which the image does not show.
     parsed.folds = if attempt.icf {
-        bald_elf_replace_folds::Folds::read(cache_path, &loaded.generation)?.map(std::sync::Arc::new)
+        bald_par::temp_root(|par| bald_elf_replace_folds::Folds::read(par, cache_path, &loaded.generation))?
+            .map(std::sync::Arc::new)
     } else {
         None
     };
@@ -370,11 +374,11 @@ fn place(
     let mut changed = Vec::with_capacity(inputs.len());
     let mut visibility = bald_elf_replace_imports::Visibility::default();
     for input in inputs {
-        let object = Object::parse_in(input.data, &shelf.copies)?;
+        let object = bald_par::temp_root(|par| Object::parse_in(par, input.data, &shelf.copies))?;
         bald_elf_replace_imports::visibility(loaded, &input.key, &object, keys, &mut visibility);
         changed.push(Changed { key: input.key, rekey: input.rekey, hash: input.hash, object, old: input.old });
     }
-    let provided = shelf.others.script_names()?;
+    let provided = bald_par::temp_root(|par| shelf.others.script_names(par))?;
     for c in &changed {
         for (i, symbol) in c.object.symbols.iter().enumerate() {
             let name = c.object.symbol_name(i);
@@ -632,7 +636,7 @@ fn place(
             && attempt.changes.churn.is_none();
         closure = closure.include(names, ordinary, &attempt.required, &parsed, &mut changed, (&shelf, &tables))?;
     };
-    shelf.others.none_wanted(&patched.unexported)?;
+    bald_par::temp_root(|par| shelf.others.none_wanted(par, &patched.unexported))?;
     bald_elf_replace_needed::unchanged(&parsed, &shelf, &changed)?;
     if !attempt.lld {
         let ctf_inputs: Vec<_> = changed.iter().map(|input| (input.key.as_str(), input.object.elf.data)).collect();
@@ -669,13 +673,15 @@ fn place(
         // SAFETY: the staged output this process alone writes.
         let mut map = unsafe { memmap2::MmapMut::map_mut(&file) }?;
         copies.store_in(&mut map, &mut dirty)?;
-        patched.writes.store_in(&mut map)?;
+        bald_par::temp_root(|par| patched.writes.store_in(par, &mut map))?;
         dirty.extend(patched.writes.bytes.iter().map(|(at, bytes)| *at as usize..*at as usize + bytes.len()));
         if let Some((at, len)) = patched.build_id.filter(|_| loaded.bid_kind != 2) {
             let field = at as usize..at as usize + len;
             map[field.clone()].fill(0);
             let digest = match old_id.as_ref().filter(|_| bald_build_id_ledger::covers(len)) {
-                Some((size, id)) => bald_build_id_ledger::patched(cache_path, &map, (*size, id), field.clone(), &dirty),
+                Some((size, id)) => bald_par::temp_root(|par| {
+                    bald_build_id_ledger::patched(par, cache_path, &map, (*size, id), field.clone(), &dirty)
+                }),
                 None => bald_output_patch::build_id_bytes(&map, len),
             };
             map[field.clone()].copy_from_slice(&digest);

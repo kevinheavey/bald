@@ -80,7 +80,7 @@ fn object() -> Vec<u8> {
 fn only_discarded_real_local_targets_leave_the_dynamic_site_list() {
     let storage = LinkStorage::new();
     let bytes = object();
-    let object = parse_object(&storage, "sites.o", &bytes).unwrap();
+    let object = bald_test_support_par::par(|par| parse_object(par, &storage, "sites.o", &bytes)).unwrap();
     let mut placements = vec![Placement { out_sec: DROPPED, offset: 0 }; object.sections.len()];
     placements[1].out_sec = OutputSectionId::from_u32(0).into();
     placements[3].out_sec = OutputSectionId::from_u32(1).into();
@@ -114,7 +114,7 @@ fn globals_remain_eligible_even_when_their_defining_section_is_dropped() {
     for symbol in 1..9 {
         bytes[SYMBOLS + symbol * 24 + 4] = 0x10;
     }
-    let object = parse_object(&storage, "globals.o", &bytes).unwrap();
+    let object = bald_test_support_par::par(|par| parse_object(par, &storage, "globals.o", &bytes)).unwrap();
     let placements = vec![Placement { out_sec: DROPPED, offset: 0 }; object.sections.len()];
     let original: Vec<_> = (0..8).map(|index| SectionRelocationId::from_usize_unchecked(3, index)).collect();
     let mut sites = original.clone();
@@ -126,7 +126,7 @@ fn globals_remain_eligible_even_when_their_defining_section_is_dropped() {
 fn retained_and_folded_locals_keep_long_site_lists_in_their_original_order() {
     let storage = LinkStorage::new();
     let bytes = object();
-    let object = parse_object(&storage, "many.o", &bytes).unwrap();
+    let object = bald_test_support_par::par(|par| parse_object(par, &storage, "many.o", &bytes)).unwrap();
     let original: Vec<_> = (0..64).map(|index| SectionRelocationId::from_usize_unchecked(3, index % 8)).collect();
     let mut placements =
         vec![Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 0 }; object.sections.len()];
@@ -151,7 +151,7 @@ fn retained_and_folded_locals_keep_long_site_lists_in_their_original_order() {
 fn unused_out_of_range_extended_local_targets_do_not_create_new_failures() {
     let storage = LinkStorage::new();
     let bytes = object();
-    let mut object = parse_object(&storage, "unused.o", &bytes).unwrap().clone();
+    let mut object = bald_test_support_par::par(|par| parse_object(par, &storage, "unused.o", &bytes)).unwrap().clone();
     // The parser rejects this metadata; direct callers still need not inspect
     // an unreferenced local while retaining an entirely global site list.
     let mut extended = object.shndx_ext.to_vec();
@@ -176,7 +176,7 @@ fn deferred_table_errors_still_use_the_existing_path() {
     u64_at(&mut bytes, SHOFF + 4 * 64 + 32, 2);
     bytes[RELAS] = 8;
     bytes[RELAS + 1] = 128;
-    let object = parse_object(&storage, "deferred.o", &bytes).unwrap();
+    let object = bald_test_support_par::par(|par| parse_object(par, &storage, "deferred.o", &bytes)).unwrap();
     assert!(!object.lazy_relas.is_empty());
     let placements = vec![Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 0 }; object.sections.len()];
     let mut sites = vec![SectionRelocationId::from_usize_unchecked(3, 0); 64];

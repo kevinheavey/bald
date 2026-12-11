@@ -8,6 +8,7 @@ pub fn present(sections: &Sections) -> bool {
 }
 
 pub fn decide(
+    par: &bald_par::Par,
     sections: &Sections,
     files: &[FileRef<'_>],
     synthetic: bald_layout_bin_names::SyntheticPolicy,
@@ -17,7 +18,7 @@ pub fn decide(
     if !present(sections) {
         return;
     }
-    let mut met: Vec<(bool, Vec<u32>)> = bald_par::temp_root(|par| {
+    let mut met: Vec<(bool, Vec<u32>)> = {
         par.iter(files)
             .enumerate()
             .flat_map_iter(|(fi, file)| {
@@ -31,8 +32,10 @@ pub fn decide(
                 })
             })
             .collect()
+    };
+    met.extend({
+        bald_layout_common_storage::constrained_inputs(par, sections, files, live.map(|(_, resolution)| resolution))
     });
-    met.extend(bald_layout_common_storage::constrained_inputs(sections, files, live.map(|(_, resolution)| resolution)));
     met.extend(bald_layout_bin_names::synthetic_constraints(sections, synthetic, relocatable));
     if live.is_some() {
         sections.decide_live_constraints(&met);

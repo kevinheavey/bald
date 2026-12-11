@@ -13,10 +13,10 @@ pub const PDB_KEPT: &str = ".pdb-output";
 /// hard link preserves, so a restored copy would still link in full.
 pub fn retain_outputs(output: &Path, pdb: Option<&Path>, cache: &Path) {
     if cfg!(windows) {
-        bald_output_retain::retain(output, cache);
+        bald_par::temp_root(|par| bald_output_retain::retain(par, output, cache));
     }
     if let Some(pdb) = pdb {
-        bald_output_retain::retain_side(pdb, cache, PDB_KEPT);
+        bald_par::temp_root(|par| bald_output_retain::retain_side(par, pdb, cache, PDB_KEPT));
     }
 }
 
@@ -153,7 +153,7 @@ pub fn commit(
         request.output_transaction.publish()?;
         if let Some(digests) = bald_input_cache_state::output_digests(c.cache.read()) {
             let dirty: Vec<_> = (c.writes.iter()).map(|(at, b)| *at..at + b.len()).collect();
-            digests.note_patched(request.output, &dirty);
+            bald_par::temp_root(|par| digests.note_patched(par, request.output, &dirty));
         }
         // No fsync, as full links write without one: the next link proves the
         // outputs by identity and hash. Syncing flushed every page a recent
@@ -195,7 +195,7 @@ pub fn commit(
         }
         if valid
             && let Some(repaired) = repaired
-            && let Some(identity) = patched_identity(c.cache, request.output, None)
+            && let Some(identity) = bald_par::temp_root(|par| patched_identity(par, c.cache, request.output, None))
         {
             let tx = repaired.prepare_pe(
                 manifest.as_ref(),

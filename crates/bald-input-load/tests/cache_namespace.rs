@@ -20,11 +20,11 @@ fn disabled_recording_still_protects_cache_inputs_and_aliases() {
     let context = InputContext::new(&storage, handles.recorder(), false, false, None)
         .with_cache_paths(CachePaths::explicit(&CacheMode::Path(cache_path.clone())));
     for path in [&cache_path, &hard, &sym] {
-        let error = mmap_input(&context, path).unwrap_err();
+        let error = bald_test_support_par::par(|par| mmap_input(par, &context, path)).unwrap_err();
         assert!(bald_cache_path_policy::conflict::is(error.as_ref()));
         assert_eq!(std::fs::read(path).unwrap(), bytes);
     }
     let ordinary = directory.path().join("ordinary.o");
     std::fs::write(&ordinary, b"object").unwrap();
-    assert_eq!(mmap_input(&context, &ordinary).unwrap(), b"object");
+    assert_eq!(bald_test_support_par::par(|par| mmap_input(par, &context, &ordinary)).unwrap(), b"object");
 }

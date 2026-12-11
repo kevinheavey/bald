@@ -80,11 +80,7 @@ fn code_ranges(obj: &FileRef, placements: &[Placement], outsecs: &[OutputSection
 
 /// Turn every input section's code in `out` (the image, indexed by file
 /// offset) little-endian.
-pub fn swap_code(out: &mut [u8], files: &[FileRef], placements: &[&mut [Placement]], outsecs: &[OutputSection]) {
-    bald_par::temp_root(|par| swap_code_in(par, out, files, placements, outsecs));
-}
-
-fn swap_code_in(
+pub fn swap_code(
     par: &Par,
     out: &mut [u8],
     files: &[FileRef],

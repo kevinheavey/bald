@@ -395,6 +395,7 @@ fn sorted_plan(mut dels: Vec<(u32, u32)>, mut rebase: Vec<(u32, u8)>) -> Option<
 /// `plan` against the unrelaxed layout. `pinned`: a script or an address
 /// option fixes where some sections go (see `Drift`).
 pub fn plan_layout<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     layout: &Layout<'link>,
@@ -403,7 +404,7 @@ pub fn plan_layout<'link>(
 ) -> Result<Deletions> {
     let drift = Drift::of(layout, pinned);
     let inputs = RelaxInputs::from_layout(files, resolution, layout, relax, &drift);
-    bald_par::temp_root(|par| plan(par, inputs))
+    plan(par, inputs)
 }
 
 /// Plan every executable section of the link, once, on the unrelaxed layout.

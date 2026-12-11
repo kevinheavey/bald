@@ -82,7 +82,7 @@ fn attempt(
     if cfg!(windows)
         && let (Some(pdb), Some(cache_path)) = (&request.options.pdb, cache.cache_path())
     {
-        bald_output_retain::restore_side(pdb, cache_path, PDB_KEPT);
+        bald_par::temp_root(|par| bald_output_retain::restore_side(par, pdb, cache_path, PDB_KEPT));
     }
     let Some(proof) = Proof::read(cache.read(), request) else {
         if stats {
@@ -274,7 +274,9 @@ fn patch(
     // rustc deletes the image before every link. The shared proof puts the
     // kept copy back, unless the command line changed first.
     if let Some(cache_path) = cache.cache_path() {
-        bald_output_retain::restore(request.output, cache_path, loaded.output().identity());
+        bald_par::temp_root(|par| {
+            bald_output_retain::restore(par, request.output, cache_path, loaded.output().identity())
+        });
     }
     // A PE link's rename hash names direct inputs by their stable names.
     // Failing both, the arguments may differ only in rustc's codegen-unit

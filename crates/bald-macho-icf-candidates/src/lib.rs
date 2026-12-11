@@ -132,15 +132,6 @@ fn shape(obj: &MachoObject, sec: &MachoSection, targets: &[RefinementTarget]) ->
 /// no table marks significant, as ld64.lld does; in one without, what
 /// deduplication folds.
 pub fn build(
-    objects: &[MachoObject],
-    object_names: &ObjectNames,
-    mode: IcfMode,
-    flat_namespace: bool,
-) -> Option<Candidates> {
-    bald_par::temp_root(|par| build_in(par, objects, object_names, mode, flat_namespace))
-}
-
-fn build_in(
     par: &bald_par::Par,
     objects: &[MachoObject],
     object_names: &ObjectNames,

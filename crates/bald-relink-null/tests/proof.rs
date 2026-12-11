@@ -48,7 +48,9 @@ fn recording(change: impl FnOnce(&Path), probe: Option<String>, private: bool) -
     if let Some(probe) = probe {
         note_miss(handles.recorder(), Path::new(&probe));
     }
-    bald_input_cache_store::settle_output_before_release(handles.commit(), false);
+    bald_test_support_par::par(|par| {
+        bald_input_cache_store::settle_output_before_release(par, handles.commit(), false)
+    });
     change(dir.path());
     let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
     let published = bald_relink_null::publish::publish(finalized).is_ok();
@@ -64,9 +66,16 @@ fn proof_kind(f: &Fixture, arguments: u64, null_only: bool) -> Option<FastVerdic
         open_for_output(&storage, &CacheMode::Path(side), &f.dir.path().join("out"), arguments, 1, 0, false).unwrap();
     let handles = CacheHandles::new(Some(&session));
     Some(if null_only {
-        bald_fast_relink_cache::null_relink(handles.commit().read(), &Vec::new, FastRelinkMiss::OrderingInputsChanged)
+        bald_test_support_par::par(|par| {
+            bald_fast_relink_cache::null_relink(
+                par,
+                handles.commit().read(),
+                &Vec::new,
+                FastRelinkMiss::OrderingInputsChanged,
+            )
+        })
     } else {
-        bald_fast_relink_cache::fast_relink(handles.commit().read(), &Vec::new)
+        bald_test_support_par::par(|par| bald_fast_relink_cache::fast_relink(par, handles.commit().read(), &Vec::new))
     })
 }
 #[test]

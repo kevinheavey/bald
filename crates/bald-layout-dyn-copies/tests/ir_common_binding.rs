@@ -12,7 +12,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 fn ir_common_copy_export_binding_preserves_alias_geometry() {
     let storage = LinkStorage::new();
     let data = provider();
-    let dsos = [SharedObject::parse(&storage, "provider.so".into(), "provider.so", &data, false).unwrap()];
+    let dsos = [bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &data, false)
+    })
+    .unwrap()];
     let mut count = 0;
     for lld in [false, true] {
         for marked in [false, true] {

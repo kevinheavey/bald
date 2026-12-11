@@ -19,7 +19,10 @@ fn dense_common_membership_matches_literal_alias_and_absent_name_set() {
     Le::put_at(&mut image, 20, 1u32);
     Le::put_at(&mut image, 52, 64u16);
     Le::put_at(&mut image, 58, 64u16);
-    let library = SharedObject::parse(&storage, "empty.so".into(), "empty.so", &image, false).unwrap();
+    let library = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "empty.so".into(), "empty.so", &image, false)
+    })
+    .unwrap();
     let symbols = [
         LazySym::Common(b"foo@@V"),
         LazySym::Common(b"plain"),
@@ -48,7 +51,7 @@ fn dense_common_membership_matches_literal_alias_and_absent_name_set() {
         meta: &metadata,
     };
     let files = [LoadedFile::Dso(Box::new(library)), LoadedFile::Lazy(&member)];
-    let table = build_lazy_table(keys, &files, &[(&[], 0), (&metadata, 4)]);
+    let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&[], 0), (&metadata, 4)]));
     let actual = potential(keys, &files, &table);
     let expected = [b"foo@@V".as_slice(), b"foo", b"foo@V", b"plain"];
     for name in expected.into_iter().chain([b"weak_neighbor".as_slice(), b"strong_neighbor"]) {

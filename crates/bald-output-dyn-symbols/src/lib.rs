@@ -82,7 +82,9 @@ fn ifunc_resolver(layout: &SymbolLayout<'_, '_>, obj: &ObjectFile, r: InputSymbo
         .map_or(0, |p| layout.outsecs[p.out_sec.output_index()].addr + p.offset + value)
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn write_symbols<'link>(
+    par: &bald_par::Par,
     cache_session: cache::CacheRecorder<'_>,
     out: &mut [u8],
     files: &[FileRef<'link>],
@@ -91,9 +93,7 @@ pub fn write_symbols<'link>(
     dynamic: DynamicSymbols<'_>,
     interp_path: &str,
 ) -> Result<Vec<Sym>> {
-    bald_par::temp_root(|par| {
-        write_symbols_in(par, cache_session, out, files, resolution, layout, dynamic, interp_path)
-    })
+    write_symbols_in(par, cache_session, out, files, resolution, layout, dynamic, interp_path)
 }
 
 #[expect(clippy::too_many_arguments, reason = "write_symbols' arguments and the Par that fills the table")]

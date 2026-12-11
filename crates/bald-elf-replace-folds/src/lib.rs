@@ -177,7 +177,7 @@ impl Folds {
     /// The folds of the full link whose cache has `generation`. A link
     /// that folded nothing left none; `Err` if what is there is another
     /// link's or unreadable.
-    pub fn read(cache: &Path, generation: &[u8; 16]) -> Result<Option<Self>, String> {
+    pub fn read(par: &bald_par::Par, cache: &Path, generation: &[u8; 16]) -> Result<Option<Self>, String> {
         let file = match std::fs::File::open(path(cache)) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -186,9 +186,7 @@ impl Folds {
         // SAFETY: a link replaces the record by renaming a new file over
         // it, so the bytes mapped here stay those of the file opened.
         let bytes = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| "the fold record is unreadable")?;
-        bald_par::temp_root(|par| Self::decode(par, &bytes, generation))
-            .map(Some)
-            .ok_or_else(|| "the fold record is another link's".into())
+        Self::decode(par, &bytes, generation).map(Some).ok_or_else(|| "the fold record is another link's".into())
     }
 }
 
@@ -212,11 +210,11 @@ mod tests {
         assert!(folds.folded(3) && !folds.folded(4));
         let directory = tempfile::tempdir().unwrap();
         let cache = directory.path().join("out.bald-cache");
-        assert_eq!(Folds::read(&cache, &[1; 16]), Ok(None));
+        assert_eq!(bald_test_support_par::par(|par| Folds::read(par, &cache, &[1; 16])), Ok(None));
         folds.write(&cache, [1; 16]);
-        assert_eq!(Folds::read(&cache, &[1; 16]), Ok(Some(folds)));
-        assert!(Folds::read(&cache, &[2; 16]).is_err());
+        assert_eq!(bald_test_support_par::par(|par| Folds::read(par, &cache, &[1; 16])), Ok(Some(folds)));
+        assert!(bald_test_support_par::par(|par| Folds::read(par, &cache, &[2; 16])).is_err());
         Folds::default().write(&cache, [1; 16]);
-        assert_eq!(Folds::read(&cache, &[1; 16]), Ok(None));
+        assert_eq!(bald_test_support_par::par(|par| Folds::read(par, &cache, &[1; 16])), Ok(None));
     }
 }

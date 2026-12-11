@@ -97,11 +97,16 @@ fn requires_storage(script: &Sections, files: &[FileRef], resolution: &Resolutio
 const MAX_COMMON_ALIGN: u64 = 1 << 32;
 
 /// Refuse a COMMON whose alignment exceeds [`MAX_COMMON_ALIGN`].
-pub fn check_alignments(files: &[FileRef], resolution: &Resolution, commons: &[&[Common]]) -> Result<()> {
+pub fn check_alignments(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    resolution: &Resolution,
+    commons: &[&[Common]],
+) -> Result<()> {
     let Some(&(id, _, align)) = commons.iter().flat_map(|list| list.iter()).find(|c| c.2 > MAX_COMMON_ALIGN) else {
         return Ok(());
     };
-    Err(alignment_error(files, &owners(files, resolution), id, resolution.globals[id.index()].name(), align))
+    Err(alignment_error(files, &owners(par, files, resolution), id, resolution.globals[id.index()].name(), align))
 }
 
 #[cold]
@@ -125,31 +130,29 @@ fn alignment_error(
 
 /// Largest declarations own merged COMMON; equal sizes keep the first input.
 /// A later declaration can raise alignment without changing ownership.
-pub fn owners(files: &[FileRef], resolution: &Resolution) -> FxHashMap<GlobalId, InputSymbolId> {
+pub fn owners(par: &bald_par::Par, files: &[FileRef], resolution: &Resolution) -> FxHashMap<GlobalId, InputSymbolId> {
     use rayon::prelude::*;
     // Each file's COMMON definitions, found in parallel; merged in file order
     // so the largest, then the first, still owns each name.
-    let per_file: Vec<Vec<(GlobalId, InputSymbolId, u64)>> = bald_par::temp_root(|par| {
-        (par.iter(files).enumerate())
-            .map(|(file_index, file)| {
-                let mut commons = Vec::new();
-                for (local, &id) in resolution.file_globals[file_index].iter().enumerate() {
-                    let symbol = &file.symbols[file.first_global + local];
-                    if symbol.st_shndx != SHN_COMMON
-                        || !matches!(resolution.globals[id.index()].def, Definition::Common { .. })
-                    {
-                        continue;
-                    }
-                    let at = InputSymbolId::new(
-                        FileId::from_usize_unchecked(file_index),
-                        SymbolId::from_usize_unchecked(file.first_global + local),
-                    );
-                    commons.push((id, at, symbol.st_size));
+    let per_file: Vec<Vec<(GlobalId, InputSymbolId, u64)>> = (par.iter(files).enumerate())
+        .map(|(file_index, file)| {
+            let mut commons = Vec::new();
+            for (local, &id) in resolution.file_globals[file_index].iter().enumerate() {
+                let symbol = &file.symbols[file.first_global + local];
+                if symbol.st_shndx != SHN_COMMON
+                    || !matches!(resolution.globals[id.index()].def, Definition::Common { .. })
+                {
+                    continue;
                 }
-                commons
-            })
-            .collect()
-    });
+                let at = InputSymbolId::new(
+                    FileId::from_usize_unchecked(file_index),
+                    SymbolId::from_usize_unchecked(file.first_global + local),
+                );
+                commons.push((id, at, symbol.st_size));
+            }
+            commons
+        })
+        .collect();
     let mut found = FxHashMap::<GlobalId, (InputSymbolId, u64)>::default();
     for (id, at, size) in per_file.into_iter().flatten() {
         found
@@ -182,6 +185,7 @@ fn script_commons(script: &Sections, resolution: &Resolution) -> Vec<(GlobalId, 
 
 /// Materialize selected COMMON and original storage read by script self assignments.
 fn materialize<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     script: Option<&Sections>,
     files: &mut Vec<FileRef<'link>>,
@@ -199,7 +203,7 @@ fn materialize<'link>(
     for &(id, definition) in &originals {
         resolution.globals[id.index()].def = definition;
     }
-    let result = materialize_owned(storage, script, files, resolution, discarded, sort);
+    let result = materialize_owned(par, storage, script, files, resolution, discarded, sort);
     for (id, _) in originals {
         let original = std::mem::replace(&mut resolution.globals[id.index()].def, Definition::LinkerDefined);
         resolution.original_script_defs.insert(id, original);
@@ -208,6 +212,7 @@ fn materialize<'link>(
 }
 
 fn materialize_owned<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     script: &Sections,
     files: &mut Vec<FileRef<'link>>,
@@ -215,7 +220,7 @@ fn materialize_owned<'link>(
     discarded: &mut Vec<Option<Vec<bool>>>,
     sort: SortCommon,
 ) -> Result<Vec<usize>> {
-    let owners = owners(files, resolution);
+    let owners = owners(par, files, resolution);
     if owners.is_empty() {
         return Ok(Vec::new());
     }
@@ -369,13 +374,18 @@ fn materialize_owned<'link>(
 /// COMMON remains a writable input for ONLY_IF tests even when its symbols
 /// lose to strong definitions. Each input's file selector still applies;
 /// section flag filters see GNU's zero COMMON flags.
-pub fn constrained_inputs(script: &Sections, files: &[FileRef], live: Option<&Resolution>) -> Vec<(bool, Vec<u32>)> {
+pub fn constrained_inputs(
+    par: &bald_par::Par,
+    script: &Sections,
+    files: &[FileRef],
+    live: Option<&Resolution>,
+) -> Vec<(bool, Vec<u32>)> {
     if live.is_some_and(|resolution| !resolution.has_common) {
         return Vec::new();
     }
     let live_files = live.map(|resolution| {
         let mut mask = vec![false; files.len()];
-        for owner in owners(files, resolution).into_values() {
+        for owner in owners(par, files, resolution).into_values() {
             mask[owner.file.index()] = true;
         }
         mask
@@ -404,7 +414,7 @@ pub fn constrained_inputs(script: &Sections, files: &[FileRef], live: Option<&Re
 
 /// Ordinary and thread-local COMMONs, in global-id order. Small namespaces
 /// retain the serial single-pass partition; large ones scan over the pool.
-pub fn definitions(resolution: &Resolution<'_>) -> (Vec<Common>, Vec<Common>) {
+pub fn definitions(par: &bald_par::Par, resolution: &Resolution<'_>) -> (Vec<Common>, Vec<Common>) {
     let mut tls = Vec::new();
     if resolution.globals.len() < 16_384 {
         let ordinary = resolution
@@ -427,22 +437,16 @@ pub fn definitions(resolution: &Resolution<'_>) -> (Vec<Common>, Vec<Common>) {
         return (ordinary, tls);
     }
     use rayon::prelude::*;
-    let all: Vec<(GlobalId, u64, u64, bool)> = bald_par::temp_root(|par| {
-        par.iter(&resolution.globals)
-            .enumerate()
-            .filter_map(|(index, global)| {
-                let Definition::Common { size, align, .. } = global.def else {
-                    return None;
-                };
-                Some((
-                    GlobalId::from_usize_unchecked(index),
-                    size,
-                    align,
-                    global.tls & bald_resolve_types::TLS_COMMON != 0,
-                ))
-            })
-            .collect()
-    });
+    let all: Vec<(GlobalId, u64, u64, bool)> = par
+        .iter(&resolution.globals)
+        .enumerate()
+        .filter_map(|(index, global)| {
+            let Definition::Common { size, align, .. } = global.def else {
+                return None;
+            };
+            Some((GlobalId::from_usize_unchecked(index), size, align, global.tls & bald_resolve_types::TLS_COMMON != 0))
+        })
+        .collect();
     let mut ordinary = Vec::with_capacity(all.len());
     for (global, size, align, is_tls) in all {
         if is_tls { &mut tls } else { &mut ordinary }.push((global, size, align));
@@ -479,6 +483,7 @@ pub fn overflow() -> anyhow::Error {
 
 /// Allocate the default COMMON block; LLD puts it before ordinary BSS inputs.
 pub fn allocate_block(
+    par: &bald_par::Par,
     commons: &[(GlobalId, u64, u64)],
     output: (&mut bald_layout_merge_types::OutputSection, bald_layout_merge_types::OutputSectionId),
     placements: &mut [&mut [bald_layout_placement::Placement]],
@@ -503,7 +508,7 @@ pub fn allocate_block(
             placements.iter_mut().for_each(shift_table);
         } else {
             use rayon::prelude::*;
-            bald_par::temp_root(|par| par.iter_mut(placements).for_each(shift_table));
+            par.iter_mut(placements).for_each(shift_table);
         }
     }
     Ok(())
@@ -511,6 +516,7 @@ pub fn allocate_block(
 
 /// Allocate large commons and any file-selected ordinary COMMON blocks.
 pub fn materialize_all<'a>(
+    par: &bald_par::Par,
     storage: &'a LinkStorage,
     script: Option<&Sections>,
     files: &mut Vec<FileRef<'a>>,
@@ -519,7 +525,7 @@ pub fn materialize_all<'a>(
     sort: SortCommon,
 ) -> Result<Vec<usize>> {
     let mut added = large::materialize(storage, files, resolution, discarded)?;
-    added.extend(materialize(storage, script, files, resolution, discarded, sort)?);
+    added.extend(materialize(par, storage, script, files, resolution, discarded, sort)?);
     Ok(added)
 }
 

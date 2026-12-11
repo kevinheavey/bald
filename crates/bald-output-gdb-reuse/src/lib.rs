@@ -20,9 +20,9 @@ impl Payload<'_> {
     }
     pub fn write(self, output: &mut [u8]) {
         match self {
-            Self::Fresh(index) => index.write(output),
+            Self::Fresh(index) => bald_par::temp_root(|par| index.write(par, output)),
             Self::Record(index, session, key, stats) => {
-                index.write(output);
+                bald_par::temp_root(|par| index.write(par, output));
                 session.record(key, output);
                 session.save();
                 if stats {
@@ -51,7 +51,9 @@ pub fn prepare<'a>(
     reuse: Option<(Arc<Session>, bool)>,
 ) -> anyhow::Result<Option<Payload<'a>>> {
     let Some((session, stats)) = reuse else {
-        return Ok(bald_output_gdb_index::prepare(sections, pubs, hint)?.map(Payload::Fresh));
+        return Ok(
+            bald_par::temp_root(|par| bald_output_gdb_index::prepare(par, sections, pubs, hint))?.map(Payload::Fresh)
+        );
     };
     let mut key = Key::default();
     key.bytes(b"gdb-index");
@@ -89,6 +91,6 @@ pub fn prepare<'a>(
         session.accept_plan(bald_relink_reuse::PlanPhase::DebugIndex, key, bytes.clone());
         return Ok(Some(Payload::Retained(bytes, session, stats)));
     }
-    Ok(bald_output_gdb_index::prepare_reusing(sections, pubs, hint, Some(&session))?
+    Ok(bald_par::temp_root(|par| bald_output_gdb_index::prepare_reusing(par, sections, pubs, hint, Some(&session)))?
         .map(|index| Payload::Record(index, session, key, stats)))
 }

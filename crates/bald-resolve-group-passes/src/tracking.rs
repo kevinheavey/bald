@@ -24,6 +24,7 @@ impl Default for GroupTracking<'_> {
 impl<'link> GroupTracking<'link> {
     pub fn seed<T: ExtractionInput<'link> + Sync, R: Fn(&[u8]) -> Option<&'link [u8]> + Sync>(
         &mut self,
+        par: &bald_par::Par,
         files: &[T],
         lazy: &LazyTable,
         roots: &[bald_script_name::Name],
@@ -40,19 +41,17 @@ impl<'link> GroupTracking<'link> {
         }
         let mut base = GroupPasses::default();
         self.0 = if lazy.is_partitioned() {
-            base.seed(files, lazy.order(), &[], Some(keys), rename);
+            base.seed(par, files, lazy.order(), &[], Some(keys), rename);
             if lazy.filters_definitions() && lazy.name_key_bound() >= 1 << 17 {
-                Mode::Growing(Box::new(GrowingPasses::new(keys, base.eager, roots, lazy)))
+                Mode::Growing(Box::new({ GrowingPasses::new(par, keys, base.eager, roots, lazy) }))
             } else {
-                let names = queries::collect(files, lazy, keys, rename);
-                bald_par::temp_root(|par| {
-                    let mut dense = DensePasses::new(par, keys, names, base.eager, roots);
-                    dense.prepare(par, files, rename);
-                    Mode::Dense(Box::new(dense))
-                })
+                let names = queries::collect(par, files, lazy, keys, rename);
+                let mut dense = DensePasses::new(par, keys, names, base.eager, roots);
+                dense.prepare(par, files, rename);
+                Mode::Dense(Box::new(dense))
             }
         } else {
-            base.seed(files, lazy.order(), roots, None, rename);
+            base.seed(par, files, lazy.order(), roots, None, rename);
             Mode::All(base)
         };
     }

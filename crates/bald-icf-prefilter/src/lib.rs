@@ -44,11 +44,7 @@ fn fingerprint(arch: Arch, bytes: &[u8], relas: &Relocations<'_>, widths: &[usiz
 /// Tiny sections remain on the original path: they are cheap to analyze and
 /// common short instruction sequences are especially likely to repeat.
 /// Return fingerprints in surviving order, or empty when the filter is off.
-pub fn retain(files: &[FileRef<'_>], per_file: &mut [Vec<SectionId>], arch: Arch) -> Vec<u64> {
-    bald_par::temp_root(|par| retain_in(par, files, per_file, arch))
-}
-
-fn retain_in(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<SectionId>], arch: Arch) -> Vec<u64> {
+pub fn retain(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<SectionId>], arch: Arch) -> Vec<u64> {
     let count: usize = per_file.iter().map(Vec::len).sum();
     if count < 65_536 {
         return Vec::new();

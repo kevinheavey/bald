@@ -41,34 +41,43 @@ fn settled_ir_common_keeps_its_strong_provider_without_retaining_an_earlier_weak
         weak_image[symbols + index * 24 + 4] = 0x21;
     }
     let dsos = [
-        SharedObject::parse(&storage, "weak.so".into(), "weak.so", &weak_image, true).unwrap(),
-        SharedObject::parse(&storage, "strong.so".into(), "strong.so", &strong_image, false).unwrap(),
+        bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "weak.so".into(), "weak.so", &weak_image, true)
+        })
+        .unwrap(),
+        bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "strong.so".into(), "strong.so", &strong_image, false)
+        })
+        .unwrap(),
     ];
     for settled_ir in [false, true] {
         resolution.globals[id.index()].undef_type = if settled_ir { IR_COMMON_PROVIDER } else { 0 };
-        let selected = select_needed(
-            &[],
-            &dsos,
-            &resolution,
-            SelectionOptions {
-                script_facts: None,
-                undefined_glob: &[],
-                undefined: &[],
-                gc_sections: false,
-                order: InputOrder { positional: true, file_positions: &[], dso_positions: &[1, 2] },
-                unresolved: UnresolvedPolicy {
-                    shared: true,
-                    no_undefined: false,
-                    unresolved: bald_args_elf::Unresolved::IgnoreAll,
-                    undef_action: bald_args_elf::UndefAction::Fail,
-                    allow_shlib_undefined: true,
+        let selected = bald_test_support_par::par(|par| {
+            select_needed(
+                par,
+                &[],
+                &dsos,
+                &resolution,
+                SelectionOptions {
+                    script_facts: None,
+                    undefined_glob: &[],
+                    undefined: &[],
+                    gc_sections: false,
+                    order: InputOrder { positional: true, file_positions: &[], dso_positions: &[1, 2] },
+                    unresolved: UnresolvedPolicy {
+                        shared: true,
+                        no_undefined: false,
+                        unresolved: bald_args_elf::Unresolved::IgnoreAll,
+                        undef_action: bald_args_elf::UndefAction::Fail,
+                        allow_shlib_undefined: true,
+                    },
+                    lld: false,
                 },
-                lld: false,
-            },
-            &ImportFlags::default(),
-            &[],
-            &[id],
-        )
+                &ImportFlags::default(),
+                &[],
+                &[id],
+            )
+        })
         .unwrap();
         assert_eq!(selected.used_dsos.contains(&DsoId::from_usize_unchecked(0)), !settled_ir);
         assert!(selected.used_dsos.contains(&DsoId::from_usize_unchecked(1)));
@@ -84,10 +93,16 @@ fn original_ir_common_provider_survives_undefined_codegen_and_both_selection_ord
     weak_image[symbols + 24 + 4] = 0x21;
     let inputs = [
         bald_input_types::RawInput::Dso(Box::new(
-            SharedObject::parse(&storage, "weak.so".into(), "weak.so", &weak_image, true).unwrap(),
+            bald_test_support_par::par(|par| {
+                SharedObject::parse(par, &storage, "weak.so".into(), "weak.so", &weak_image, true)
+            })
+            .unwrap(),
         )),
         bald_input_types::RawInput::Dso(Box::new(
-            SharedObject::parse(&storage, "strong.so".into(), "strong.so", &strong_image, false).unwrap(),
+            bald_test_support_par::par(|par| {
+                SharedObject::parse(par, &storage, "strong.so".into(), "strong.so", &strong_image, false)
+            })
+            .unwrap(),
         )),
     ];
     let claimed = [bald_lto_resolution::ClaimedFile {
@@ -131,46 +146,52 @@ fn original_ir_common_provider_survives_undefined_codegen_and_both_selection_ord
             weak: false,
         };
         resolution.globals[id.index()].set_strong_ref(Some(StrongReference::Expression));
-        bald_resolve_dso_commons::bind(
-            &mut resolution,
-            &dsos,
-            &[],
-            &bald_resolve_dso_commons::CommonInputs {
-                common_bindings: &native.common_bindings,
-                file_positions: &[],
-                dso_positions: &[1, 2],
-                discarded: &[],
-            },
-            false,
-        )
+        bald_test_support_par::par(|par| {
+            bald_resolve_dso_commons::bind(
+                par,
+                &mut resolution,
+                &dsos,
+                &[],
+                &bald_resolve_dso_commons::CommonInputs {
+                    common_bindings: &native.common_bindings,
+                    file_positions: &[],
+                    dso_positions: &[1, 2],
+                    discarded: &[],
+                },
+                false,
+            )
+        })
         .unwrap();
         assert!(!resolution.has_common, "there was no generated COMMON storage");
         assert!(
             matches!(resolution.globals[id.index()].def, Definition::Dynamic { source, .. } if source.dso() == Some(DsoId::from_usize_unchecked(1)))
         );
-        let selected = select_needed(
-            &[],
-            &dsos,
-            &resolution,
-            SelectionOptions {
-                script_facts: None,
-                undefined_glob: &[],
-                undefined: &[],
-                gc_sections: false,
-                order: InputOrder { positional, file_positions: &[], dso_positions: &[1, 2] },
-                unresolved: UnresolvedPolicy {
-                    shared: true,
-                    no_undefined: false,
-                    unresolved: bald_args_elf::Unresolved::IgnoreAll,
-                    undef_action: bald_args_elf::UndefAction::Fail,
-                    allow_shlib_undefined: true,
+        let selected = bald_test_support_par::par(|par| {
+            select_needed(
+                par,
+                &[],
+                &dsos,
+                &resolution,
+                SelectionOptions {
+                    script_facts: None,
+                    undefined_glob: &[],
+                    undefined: &[],
+                    gc_sections: false,
+                    order: InputOrder { positional, file_positions: &[], dso_positions: &[1, 2] },
+                    unresolved: UnresolvedPolicy {
+                        shared: true,
+                        no_undefined: false,
+                        unresolved: bald_args_elf::Unresolved::IgnoreAll,
+                        undef_action: bald_args_elf::UndefAction::Fail,
+                        allow_shlib_undefined: true,
+                    },
+                    lld: false,
                 },
-                lld: false,
-            },
-            &ImportFlags::default(),
-            &[],
-            &resolution.strong_dynamic_references,
-        )
+                &ImportFlags::default(),
+                &[],
+                &resolution.strong_dynamic_references,
+            )
+        })
         .unwrap();
         assert!(!selected.used_dsos.contains(&DsoId::from_usize_unchecked(0)), "order.positional={positional}");
         assert!(selected.used_dsos.contains(&DsoId::from_usize_unchecked(1)));
@@ -183,7 +204,10 @@ fn original_dynamic_common_binding_cannot_restore_a_late_local_import() {
         for provider_at in [1, 3] {
             let storage = LinkStorage::new();
             let image = shared_image(0x11);
-            let dso = SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, false).unwrap();
+            let dso = bald_test_support_par::par(|par| {
+                SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, false)
+            })
+            .unwrap();
             let mut resolution = resolution(&storage);
             let id = intern_extra(&mut resolution.shards, &mut resolution.globals, storage.name_hash().keys(), b"f3");
             let global = &mut resolution.globals[id.index()];
@@ -197,18 +221,21 @@ fn original_dynamic_common_binding_cannot_restore_a_late_local_import() {
                 name: b"f3".to_vec(),
                 provider: bald_lto_abi::CommonProvider::Dynamic { library: "provider.so".into() },
             }];
-            bald_resolve_dso_commons::bind(
-                &mut resolution,
-                &[dso],
-                &[],
-                &bald_resolve_dso_commons::CommonInputs {
-                    common_bindings: &bindings,
-                    file_positions: &[],
-                    dso_positions: &[provider_at],
-                    discarded: &[],
-                },
-                false,
-            )
+            bald_test_support_par::par(|par| {
+                bald_resolve_dso_commons::bind(
+                    par,
+                    &mut resolution,
+                    &[dso],
+                    &[],
+                    &bald_resolve_dso_commons::CommonInputs {
+                        common_bindings: &bindings,
+                        file_positions: &[],
+                        dso_positions: &[provider_at],
+                        discarded: &[],
+                    },
+                    false,
+                )
+            })
             .unwrap();
             if visibility == 0 {
                 assert!(matches!(resolution.globals[id.index()].def, Definition::Dynamic { .. }));

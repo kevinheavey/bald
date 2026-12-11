@@ -13,6 +13,7 @@ rust-version.workspace = true
 mapped-crash-test = ["bald-env/mapped-crash-test"]
 
 [dependencies]
+bald-par.workspace = true
 bald-env.workspace = true
 bald-fast-relink-plan.workspace = true
 bald-input-cache-format.workspace = true
@@ -34,6 +35,7 @@ libc.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 anyhow.workspace = true
 bald-elf-archive-patch.workspace = true
 bald-elf-incr-route.workspace = true

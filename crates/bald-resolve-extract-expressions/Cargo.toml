@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-resolve-extract-seed-inputs.workspace = true
 bald-resolve-extract-globs.workspace = true
 bald-resolve-extract-wrap.workspace = true

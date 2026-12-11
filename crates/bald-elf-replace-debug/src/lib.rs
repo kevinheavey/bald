@@ -100,7 +100,7 @@ pub(crate) fn relocate(
     dead_reloc: &[(String, u64)],
 ) -> Result<(), String> {
     let name = object.section_name(index);
-    let relocations = object.relocations_of(index);
+    let relocations = bald_par::temp_root(|par| object.relocations_of(par, index));
     let mut discarded = false;
     let riscv = object.elf.header.machine == EM_RISCV;
     // RISC-V leaves the distance between two labels to the link, as one

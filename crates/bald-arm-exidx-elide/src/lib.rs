@@ -108,6 +108,7 @@ pub fn entries(obj: &FileRef, index: usize, deleted: &[(u32, u32)], code: u64) -
 /// symbol defined in the input reaches, so no symbol moves
 /// ([`Deletions::insert_tail`]). Returns how many entries it deleted.
 pub fn remove(
+    par: &Par,
     files: &[FileRef],
     placements: &mut [&mut [Placement]],
     (outsecs, plans): (&mut [OutputSection], &mut [ScriptSecPlan]),
@@ -118,7 +119,7 @@ pub fn remove(
     if dropped.is_empty() {
         return 0;
     }
-    bald_par::temp_root(|par| remove_in(par, files, placements, (outsecs, plans), table, dropped, deletions))
+    remove_in(par, files, placements, (outsecs, plans), table, dropped, deletions)
 }
 
 fn remove_in(

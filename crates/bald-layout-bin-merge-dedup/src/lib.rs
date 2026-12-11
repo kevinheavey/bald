@@ -118,7 +118,9 @@ impl<'link> Prescanned<'link> {
                 return record_and_dedup(storage, CacheHandles::new(None).recorder(), files, inputs, scanned, naming);
             }
         }
-        let scanned = scan_merge_sections_dispatch(storage, cache.read(), files, inputs, naming.relocatable)?;
+        let scanned = bald_par::temp_root(|par| {
+            scan_merge_sections_dispatch(par, storage, cache.read(), files, inputs, naming.relocatable)
+        })?;
         record_and_dedup(storage, CacheHandles::new(None).recorder(), files, inputs, scanned, naming)
     }
 }
@@ -168,8 +170,9 @@ fn prescan_merge_inputs<'link>(
     if let Some(dedup) = prescan_grouped(storage, cache_session, files, &merge_inputs, pre.naming)? {
         return Ok(Prescanned { merge_inputs, dedup, scans: None });
     }
-    let scanned =
-        scan_merge_sections_dispatch(storage, cache_session.read(), files, &merge_inputs, pre.naming.relocatable)?;
+    let scanned = bald_par::temp_root(|par| {
+        scan_merge_sections_dispatch(par, storage, cache_session.read(), files, &merge_inputs, pre.naming.relocatable)
+    })?;
     let scans = Some(retain_scans(&scanned));
     let dedup = record_and_dedup(storage, cache_session, files, &merge_inputs, scanned, pre.naming)?;
     Ok(Prescanned { merge_inputs, dedup, scans })
@@ -197,15 +200,18 @@ fn prescan_merge_pipelined_inputs<'link>(
     (loaded_indices, pipeline): (&[usize], &MergePipeline<'link>),
     merge_inputs: Vec<InputSectionId>,
 ) -> Result<Prescanned<'link>> {
-    let scanned = scan_merge_sections_dispatch_pipelined(
-        storage,
-        cache_session.read(),
-        files,
-        &merge_inputs,
-        pre.naming.relocatable,
-        loaded_indices,
-        pipeline,
-    )?;
+    let scanned = bald_par::temp_root(|par| {
+        scan_merge_sections_dispatch_pipelined(
+            par,
+            storage,
+            cache_session.read(),
+            files,
+            &merge_inputs,
+            pre.naming.relocatable,
+            loaded_indices,
+            pipeline,
+        )
+    })?;
     let scans = Some(retain_scans(&scanned));
     let dedup = record_and_dedup(storage, cache_session, files, &merge_inputs, scanned, pre.naming)?;
     Ok(Prescanned { merge_inputs, dedup, scans })
@@ -275,7 +281,9 @@ fn prescan_grouped<'link>(
         name_alloc: _,
         representative_bytes,
         sec_ni,
-    } = merge_names(storage, files, merge_inputs, naming, &representatives, &|si| grouped.fragments(si))?;
+    } = bald_par::temp_root(|par| {
+        merge_names(par, storage, files, merge_inputs, naming, &representatives, &|si| grouped.fragments(si))
+    })?;
     let representative_frags: usize = representative_frags_by_name.iter().sum();
     let many_merge_frags = representative_frags >= 65_536;
     let unique_heavy = many_merge_frags && representative_bytes >= representative_frags as u64 * 96;
@@ -594,7 +602,9 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
         name_alloc,
         representative_bytes,
         sec_ni,
-    } = merge_names(storage, files, merge_inputs, naming, &representatives, &|si| scanned[si].0.len())?;
+    } = bald_par::temp_root(|par| {
+        merge_names(par, storage, files, merge_inputs, naming, &representatives, &|si| scanned[si].0.len())
+    })?;
     // The fragment tables don't depend on interning order, so allocate them
     // in parallel; content shards fill them below.
     let mut frag_table_of = Vec::with_capacity(nsec);

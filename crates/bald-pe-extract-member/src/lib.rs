@@ -294,7 +294,9 @@ fn speculative_member<'a>(
         coff_archive::Member::Coff(bytes) => Some((archive.object_name(&paths[key.0], key.1), bytes, None)),
         coff_archive::Member::Thin(_) if thin => {
             let (path, name) = archive.thin_member(&paths[key.0], key.1)?;
-            let (raw, deferred) = context.dependency_ledger().deferring(|| bald_input_load::mmap_input(context, &path));
+            let (raw, deferred) = context
+                .dependency_ledger()
+                .deferring(|| bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, &path)));
             let raw = raw.ok()?;
             Some((name, rewrite.and_then(|rewrite| rewrite(raw)).unwrap_or(raw), Some((path, raw, deferred))))
         }

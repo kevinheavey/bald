@@ -120,6 +120,7 @@ pub fn regular_demand(
 /// Visibility is merged when an input arrives, not retroactively at a DSO.
 /// The usual all-default case needs no additional object-symbol scan.
 pub fn local_positions(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
     positions: &[usize],
@@ -132,22 +133,21 @@ pub fn local_positions(
     }
     // Every file's globals: test visibility before the set, and in parallel
     // (an indexed collect keeps file order).
-    bald_par::temp_root(|par| {
-        par.iter(&resolution.file_globals)
-            .enumerate()
-            .flat_map_iter(|(file, globals)| {
-                let object = files[file];
-                let (local, at) = (&local, positions.get(file).copied().unwrap_or(0));
-                globals.iter().enumerate().filter_map(move |(index, &global)| {
-                    (object.symbols[object.first_global + index].st_other & 3 != 0 && local.contains(&global))
-                        .then_some((at, global))
-                })
+    par.iter(&resolution.file_globals)
+        .enumerate()
+        .flat_map_iter(|(file, globals)| {
+            let object = files[file];
+            let (local, at) = (&local, positions.get(file).copied().unwrap_or(0));
+            globals.iter().enumerate().filter_map(move |(index, &global)| {
+                (object.symbols[object.first_global + index].st_other & 3 != 0 && local.contains(&global))
+                    .then_some((at, global))
             })
-            .collect()
-    })
+        })
+        .collect()
 }
 
 pub fn collect_nonpositional_common<'link>(
+    par: &bald_par::Par,
     dsos: &[SharedObject<'link>],
     resolution: &Resolution<'link>,
     state: &mut bald_layout_dyn_demand::DemandState<'link>,
@@ -163,7 +163,7 @@ pub fn collect_nonpositional_common<'link>(
         }
     }
     for dso in dsos {
-        for (name, symbol) in bald_par::temp_root(|par| dso.defs.iter(par)) {
+        for (name, symbol) in dso.defs.iter(par) {
             if !dso.common_checked
                 && dso.displaces_common(symbol)
                 && resolution

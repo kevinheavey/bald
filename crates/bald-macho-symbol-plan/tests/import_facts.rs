@@ -47,7 +47,9 @@ fn tracked_and_untracked_facts_preserve_strength_across_remapped_names() {
     let uses = [DylibUse::default(), DylibUse { weak: true, ..DylibUse::default() }];
     let expected: FxHashSet<_> = [optional, forced].into_iter().collect();
     for tracked in [false, true] {
-        let facts = import_facts(&objects, &uses, &ordinals, &object_names, tracked.then_some(&names));
+        let facts = bald_test_support_par::par(|par| {
+            import_facts(par, &objects, &uses, &ordinals, &object_names, tracked.then_some(&names))
+        });
         assert_eq!(facts.weak_imports, expected);
         if tracked {
             assert_eq!(facts.resolved_imports, [optional, promoted, required, forced]);
@@ -59,7 +61,7 @@ fn tracked_and_untracked_facts_preserve_strength_across_remapped_names() {
     // Alias remapping recomputes strength through the original weak-only
     // path. It must not create an unfiltered replacement history vector.
     object_names.remap(|name| if name == optional { required } else { name });
-    let facts = import_facts(&objects, &uses, &ordinals, &object_names, None);
+    let facts = bald_test_support_par::par(|par| import_facts(par, &objects, &uses, &ordinals, &object_names, None));
     assert_eq!(facts.weak_imports, [forced].into_iter().collect());
     assert_eq!(facts.resolved_imports.capacity(), 0);
 }

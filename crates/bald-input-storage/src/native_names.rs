@@ -4,7 +4,7 @@ use super::LinkStorage;
 pub type ArchiveSpans<'a> = (&'a [u8], &'a [(u32, u32)]);
 /// Reads a GNU index (`body`, 64-bit when `wide`): its names in order and
 /// the run of bytes they and their NULs fill.
-pub type GnuIndexReader = for<'a> fn(&'a [u8], bool) -> Option<(Vec<&'a [u8]>, &'a [u8])>;
+pub type GnuIndexReader = for<'a> fn(&bald_par::Par, &'a [u8], bool) -> Option<(Vec<&'a [u8]>, &'a [u8])>;
 /// The count marking an index recorded but not yet read.
 const UNREAD: usize = usize::MAX - 1;
 impl LinkStorage {
@@ -82,7 +82,7 @@ impl LinkStorage {
                 std::slice::from_raw_parts(entry[0] as *const u8, entry[1]),
             )
         };
-        let read = read(body, entry[2] != 0).map(|(names, run)| self.index_spans(par, &names, run));
+        let read = read(par, body, entry[2] != 0).map(|(names, run)| self.index_spans(par, &names, run));
         let path = path.to_owned();
         map.with(|map| match read {
             // Another reader may have finished first; both read the same.

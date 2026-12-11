@@ -266,7 +266,9 @@ pub fn finish(input: Finish<'_, '_>) -> Result<Linked> {
             let maps = [(1, names), (7, global_names), (9, data_names)];
             (maps, literal)
         };
-        crate::metadata::names(&mut output, opts, &maps, &literal, archive_pool.as_deref());
+        bald_par::temp_root(|par| {
+            crate::metadata::names(par, &mut output, opts, &maps, &literal, archive_pool.as_deref())
+        });
     }
     timer.phase("wasm-names");
     crate::metadata::append(&mut output, objects, &active, features, opts);

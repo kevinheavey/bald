@@ -8,7 +8,7 @@ use bald_input_types::{GsymMeta, LazySym};
 
 fn error_message(data: &[u8]) -> String {
     let storage = LinkStorage::new();
-    match scan_member_retained(&storage, "bad.o", data) {
+    match bald_test_support_par::par(|par| scan_member_retained(par, &storage, "bad.o", data)) {
         Ok(_) => panic!("malformed object was accepted"),
         Err(error) => error.to_string(),
     }
@@ -73,7 +73,7 @@ fn elf_with_extended_shstrndx() -> Vec<u8> {
 fn accepts_well_formed_empty_global_symbol_table() {
     let storage = LinkStorage::new();
     let data = elf_with_symtab(1, 24, 24);
-    let scan = scan_member_retained(&storage, "valid.o", &data).unwrap();
+    let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "valid.o", &data)).unwrap();
     assert!(scan.symbols.is_empty());
 }
 
@@ -162,7 +162,7 @@ fn extended_section_indices_mark_grouped_definitions() {
     for xindex in [false, true] {
         let storage = LinkStorage::new();
         let data = elf_with_grouped_weak_definition(xindex);
-        let scan = scan_member_retained(&storage, "grouped.o", &data).unwrap();
+        let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "grouped.o", &data)).unwrap();
         assert!(matches!(scan.symbols.rows(), [LazySym::Def(b"w")]));
         assert_ne!(scan.metadata[0].flags & GsymMeta::GROUPED_DEFINITION, 0);
     }
@@ -172,6 +172,6 @@ fn extended_section_indices_mark_grouped_definitions() {
 fn follows_extended_section_name_index_for_lto_detection() {
     let storage = LinkStorage::new();
     let data = elf_with_extended_shstrndx();
-    let scan = scan_member_retained(&storage, "extended.o", &data).unwrap();
+    let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "extended.o", &data)).unwrap();
     assert!(scan.is_lto);
 }

@@ -24,9 +24,9 @@ pub fn refine_classes(
             }
     };
     let (initial, _) = if candidates.len() >= 65_536 {
-        bald_icf_initial::partition(candidates.len(), hash, equal)
+        bald_par::temp_root(|par| bald_icf_initial::partition(par, candidates.len(), hash, equal))
     } else {
-        bald_icf_partition::partition(candidates.len(), hash, equal)
+        bald_par::temp_root(|par| bald_icf_partition::partition(par, candidates.len(), hash, equal))
     };
     let dependencies = |i: usize| {
         candidates[i].iter().flat_map(|c| c.targets.iter()).filter_map(|t| t.candidate().map(|(id, _)| id.index()))
@@ -37,24 +37,27 @@ pub fn refine_classes(
     if !(0..candidates.len()).any(|i| dependencies(i).next().is_some()) {
         return initial;
     }
-    bald_icf_partition::refine_classes(
-        initial,
-        dependencies,
-        |i, classes| {
-            candidates[i].iter().flat_map(|c| c.targets.iter()).fold(classes[i] as u64, |hash, target| {
-                target.candidate().map_or(hash, |(id, _)| h(hash, classes[id.index()] as u64))
-            })
-        },
-        |a, b, classes| match (&candidates[a], &candidates[b]) {
-            (Some(a), Some(b)) => a.targets.iter().zip(&b.targets).all(|(a, b)| {
-                match (a.candidate(), b.candidate()) {
-                    (Some((a, _)), Some((b, _))) => classes[a.index()] == classes[b.index()],
-                    _ => true, // Exact static identity was established by the initial partition.
-                }
-            }),
-            _ => a == b,
-        },
-    )
+    bald_par::temp_root(|par| {
+        bald_icf_partition::refine_classes(
+            par,
+            initial,
+            dependencies,
+            |i, classes| {
+                candidates[i].iter().flat_map(|c| c.targets.iter()).fold(classes[i] as u64, |hash, target| {
+                    target.candidate().map_or(hash, |(id, _)| h(hash, classes[id.index()] as u64))
+                })
+            },
+            |a, b, classes| match (&candidates[a], &candidates[b]) {
+                (Some(a), Some(b)) => a.targets.iter().zip(&b.targets).all(|(a, b)| {
+                    match (a.candidate(), b.candidate()) {
+                        (Some((a, _)), Some((b, _))) => classes[a.index()] == classes[b.index()],
+                        _ => true, // Exact static identity was established by the initial partition.
+                    }
+                }),
+                _ => a == b,
+            },
+        )
+    })
 }
 
 fn streams_equal(

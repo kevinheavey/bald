@@ -23,7 +23,9 @@ fn every_level_round_trips_at_block_and_shard_edges_on_any_thread_count() {
             for random in [false, true] {
                 let data = data(len, random);
                 for (level, header) in [(0, [0x78, 0x01]), (1, [0x78, 0x01]), (6, [0x78, 0x9c]), (9, [0x78, 0xda])] {
-                    let stream = bald_test_support_par::install(&pool, |_| zlib(&data, level));
+                    let stream = bald_test_support_par::install(&pool, |_| {
+                        bald_test_support_par::par(|par| zlib(par, &data, level))
+                    });
                     assert_eq!(stream[..2], header, "level {level}");
                     if level == 0 {
                         // Stored blocks only add framing.
@@ -32,7 +34,7 @@ fn every_level_round_trips_at_block_and_shard_edges_on_any_thread_count() {
                     let decoded = miniz_oxide::inflate::decompress_to_vec_zlib(&stream).unwrap();
                     assert!(decoded == data, "zlib: workers={workers}, len={len}, random={random}, level={level}");
                 }
-                let stream = bald_test_support_par::install(&pool, |_| zstd(&data));
+                let stream = bald_test_support_par::install(&pool, |par| zstd(par, &data));
                 let (mut source, mut decoded) = (&stream[..], Vec::new());
                 while !source.is_empty() {
                     let mut frame = ruzstd::decoding::StreamingDecoder::new(&mut source).unwrap();
@@ -47,9 +49,12 @@ fn every_level_round_trips_at_block_and_shard_edges_on_any_thread_count() {
 #[test]
 fn empty_zlib_streams_are_valid_at_every_level() {
     for level in 0..=255 {
-        let stream = zlib(&[], level);
+        let stream = bald_test_support_par::par(|par| zlib(par, &[], level));
         assert!(miniz_oxide::inflate::decompress_to_vec_zlib(&stream).unwrap().is_empty(), "level {level}");
     }
     // Header, one empty final stored block, and Adler-32 of nothing.
-    assert_eq!(zlib(&[], 0), [0x78, 0x01, 0x01, 0x00, 0x00, 0xff, 0xff, 0x00, 0x00, 0x00, 0x01]);
+    assert_eq!(
+        bald_test_support_par::par(|par| zlib(par, &[], 0)),
+        [0x78, 0x01, 0x01, 0x00, 0x00, 0xff, 0xff, 0x00, 0x00, 0x00, 0x01]
+    );
 }

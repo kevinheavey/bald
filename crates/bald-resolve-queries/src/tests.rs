@@ -37,7 +37,7 @@ fn all_potential_members_roots_commons_and_wraps_are_included() {
         names.iter().map(|n| GsymMeta { c: name_confirm(keys, n), h: 0, len: n.len() as u32, flags: 0 }).collect();
     let files = [Input { syms: &symbols, meta: &metadata, complete: true }];
     let rename = |n: &[u8]| (n == b"wrapped").then_some(b"__wrap_wrapped".as_slice());
-    let q = NameQueries::collect(keys, &files, &["root".into()], &rename);
+    let q = bald_test_support_par::par(|par| NameQueries::collect(par, keys, &files, &["root".into()], &rename));
     assert!(q.has_commons());
     assert!(q.may_contain_common(name_confirm(keys, b"common")));
     for n in [b"latent".as_slice(), b"wrapped", b"common", b"__wrap_wrapped", b"root"] {
@@ -53,7 +53,7 @@ fn opaque_or_inconsistent_summaries_conservatively_retain_every_definition() {
     let keys = context.keys();
     for (complete, syms) in [(false, [].as_slice()), (true, [LazySym::StrongUndef(b"missingmeta")].as_slice())] {
         let files = [Input { syms, meta: &[], complete }];
-        let q = NameQueries::collect(keys, &files, &[], &|_| None);
+        let q = bald_test_support_par::par(|par| NameQueries::collect(par, keys, &files, &[], &|_| None));
         assert!(q.has_commons());
         for n in 0..100 {
             assert!(q.may_contain_common(n));
@@ -78,7 +78,9 @@ fn common_union_includes_latent_members_without_wrapping_their_spelling() {
         bald_test_support_par::install(
             &rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap(),
             |_par| {
-                let q = NameQueries::collect(keys, &files, &[], &|_| Some(b"wrapped"));
+                let q = bald_test_support_par::par(|par| {
+                    NameQueries::collect(par, keys, &files, &[], &|_| Some(b"wrapped"))
+                });
                 assert!(q.has_commons());
                 for n in &names {
                     assert!(q.may_contain_common(name_confirm(keys, n.as_bytes())));
@@ -86,7 +88,9 @@ fn common_union_includes_latent_members_without_wrapping_their_spelling() {
             },
         );
     }
-    let q = NameQueries::collect::<Input<'_>, _>(keys, &[], &["root".into()], &|_| None);
+    let q = bald_test_support_par::par(|par| {
+        NameQueries::collect::<Input<'_>, _>(par, keys, &[], &["root".into()], &|_| None)
+    });
     assert!(!q.has_commons());
     assert!(!q.may_contain_common(name_confirm(keys, b"root")));
 }

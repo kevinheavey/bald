@@ -16,7 +16,9 @@ pub fn scan_file(
 ) -> Result<ScanResult> {
     let pie = context.x86.pie;
     match context.arch {
-        Arch::X86_64 => scan_file_x86_64(&context.inputs.common, context.x86, file_idx, obj, placements),
+        Arch::X86_64 => bald_par::temp_root(|par| {
+            scan_file_x86_64(par, &context.inputs.common, context.x86, file_idx, obj, placements)
+        }),
         Arch::Aarch64 | Arch::Aarch64Be => bald_reloc_scan_aarch64::scan_file_aarch64(
             &context.inputs,
             (pie, context.lld, context.memtag, context.no_dynamic_linker),

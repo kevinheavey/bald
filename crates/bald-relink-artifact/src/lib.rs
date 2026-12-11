@@ -71,7 +71,7 @@ pub fn forget(context: &bald_input_load::InputContext<'_>) {
 }
 
 /// The cached map after the shared cache has proved its output generation.
-pub fn load(cache: CacheRead<'_>) -> Option<Vec<u8>> {
+pub fn load(par: &bald_par::Par, cache: CacheRead<'_>) -> Option<Vec<u8>> {
     cache.loaded()?;
     let path = path(cache.cache_path()?);
     let size = std::fs::metadata(&path).ok()?.len();
@@ -86,7 +86,7 @@ pub fn load(cache: CacheRead<'_>) -> Option<Vec<u8>> {
     if stored != bald_input_fingerprint::probe_hash(bytes.get(16..)?) {
         return None;
     }
-    let digest = output_digest(cache.output_path()?)?;
+    let digest = output_digest(par, cache.output_path()?)?;
     if bytes.get(16..36)? != digest {
         return None;
     }
@@ -104,7 +104,7 @@ static TAKEN: bald_par::Mutex<Option<Taken>> = bald_par::Mutex::new(None);
 /// `load` last hashed it: a relink loads the retained map for its proof and
 /// again for its commit, before it writes, and the commit trusts the same
 /// identity before writing.
-fn output_digest(output: &Path) -> Option<[u8; OUTPUT_DIGEST_LEN]> {
+fn output_digest(par: &bald_par::Par, output: &Path) -> Option<[u8; OUTPUT_DIGEST_LEN]> {
     let (_, before) = bald_input_cache_io::stat_path(output)?;
     let hit = TAKEN.with(|taken| match taken {
         Some((path, identity, digest)) if path == output && *identity == before => Some(*digest),
@@ -113,7 +113,7 @@ fn output_digest(output: &Path) -> Option<[u8; OUTPUT_DIGEST_LEN]> {
     if hit.is_some() {
         return hit;
     }
-    let digest = bald_input_cache_io::output_digest::take(output, None, None)?.bytes();
+    let digest = bald_input_cache_io::output_digest::take(par, output, None, None)?.bytes();
     if bald_input_cache_io::stat_path(output).is_some_and(|(_, after)| after == before) {
         TAKEN.with(|taken| *taken = Some((output.to_owned(), before, digest)));
     }
@@ -121,13 +121,13 @@ fn output_digest(output: &Path) -> Option<[u8; OUTPUT_DIGEST_LEN]> {
 }
 
 /// Record only a published output and published map, never their working files.
-pub fn save(cache: &Path, output: &Path, map: &Path, manifest: u64) {
+pub fn save(par: &bald_par::Par, cache: &Path, output: &Path, map: &Path, manifest: u64) {
     let record = || -> Option<()> {
         if std::fs::metadata(map).ok()?.len() > (64 << 20) - 56 {
             return None;
         }
         let bytes = bald_input_cache_io::read_regular(map).ok()?;
-        save_payload(cache, output, &bytes, manifest)
+        save_payload(par, cache, output, &bytes, manifest)
     };
     if record().is_none() {
         let _ = std::fs::remove_file(path(cache));
@@ -136,13 +136,13 @@ pub fn save(cache: &Path, output: &Path, map: &Path, manifest: u64) {
 
 /// Retain a bounded artifact payload, sealed to image and input generation.
 /// The caller encodes any artifact paths or formats needed for replay.
-pub fn save_payload(cache: &Path, output: &Path, payload: &[u8], manifest: u64) -> Option<()> {
+pub fn save_payload(par: &bald_par::Par, cache: &Path, output: &Path, payload: &[u8], manifest: u64) -> Option<()> {
     let record = || -> Option<()> {
         if payload.len() > (64 << 20) - 56 {
             return None;
         }
         let mut bytes = b"BRLMAPAR".to_vec();
-        let mut sealed = bald_input_cache_io::output_digest::take(output, None, None)?.bytes().to_vec();
+        let mut sealed = bald_input_cache_io::output_digest::take(par, output, None, None)?.bytes().to_vec();
         sealed.extend_from_slice(&manifest.to_le_bytes());
         sealed.extend_from_slice(payload);
         bytes.extend_from_slice(&bald_input_fingerprint::probe_hash(&sealed).to_le_bytes());
@@ -165,7 +165,9 @@ pub fn after_publish(cache: CacheRead<'_>, output: &Path, map: &Path, transactio
         transaction.after_publish(
             move || {
                 if let Some(manifest) = manifest {
-                    save(&cache, &output, &map, manifest);
+                    // The transaction runs this callback, which gets no `Par`, at
+                    // publication: a root until `publish` hands its callbacks one.
+                    bald_par::temp_root(|par| save(par, &cache, &output, &map, manifest));
                 } else {
                     let _ = std::fs::remove_file(path(&cache));
                 }

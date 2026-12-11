@@ -216,7 +216,8 @@ pub fn churned_paths(
     }
     let manifest = InputManifest { files, misses, warnings, rename: Some(rename), null_only: false };
     let (plan, mut files) =
-        bald_fast_relink_cache::foreign_relink_manifest(cache, manifest).map_err(|miss| format!("{miss:?}"))?;
+        bald_par::temp_root(|par| bald_fast_relink_cache::foreign_relink_manifest(par, cache, manifest))
+            .map_err(|miss| format!("{miss:?}"))?;
     for path in &added {
         let source =
             bald_input_cache_manifest::read(path).ok_or_else(|| format!("{path} changed while it was read"))?;
@@ -354,10 +355,10 @@ fn commit_state(
         return;
     };
     if let Some(digests) = bald_input_cache_state::output_digests(cache.read()) {
-        digests.note_patched(out, dirty);
+        bald_par::temp_root(|par| digests.note_patched(par, out, dirty));
     }
     bald_input_cache_store::settle_output_best_effort(cache);
-    tx.seal(out, None);
+    bald_par::temp_root(|par| tx.seal(par, out, None));
 }
 
 pub fn commit_changes_with_state(
@@ -368,6 +369,8 @@ pub fn commit_changes_with_state(
 ) {
     match &changes.churn {
         Some(churn) => commit_state(cache, changes, churn, dirty, revision),
-        None => bald_fast_relink_commit::commit_foreign_state(cache, changes, dirty, revision),
+        None => bald_par::temp_root(|par| {
+            bald_fast_relink_commit::commit_foreign_state(par, cache, changes, dirty, revision)
+        }),
     }
 }

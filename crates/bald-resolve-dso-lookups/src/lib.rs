@@ -6,6 +6,7 @@ use rayon::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub fn collect(
+    par: &bald_par::Par,
     dsos: &[SharedObject<'_>],
     needed: &[SharedObject<'_>],
     // A name, with its cached confirmation hash when it is a definition.
@@ -18,7 +19,7 @@ pub fn collect(
         let mut found = Vec::with_capacity(capacity);
         let mut regular = false;
         for library in dsos.iter().chain(needed) {
-            let confirms = bald_par::temp_root(|par| library.defs.confirms(par, keys));
+            let confirms = library.defs.confirms(par, keys);
             for (at, &name) in library.defs.keys().enumerate() {
                 let confirm = confirms.map(|hashes| hashes[at]);
                 let id = defaults
@@ -37,41 +38,39 @@ pub fn collect(
         (found, regular)
     } else if let Some(defaults) = defaults {
         let regular = AtomicBool::new(false);
-        let found = bald_par::temp_root(|par| {
-            par.iter(dsos)
-                .chain(par.iter(needed))
-                .flat_map_iter(|library| {
-                    library.defs.keys().map(|name| definition(library, name, &lookup, defaults)).chain(
-                        library
-                            .refs
-                            .iter()
-                            .filter(|reference| reference.kind != DsoRefKind::Needed)
-                            .map(|reference| lookup(reference.name, None)),
-                    )
-                })
-                .map(|id| {
-                    if id.is_some_and(&native) {
-                        regular.store(true, Ordering::Relaxed);
-                    }
-                    id
-                })
-                .collect()
-        });
+        let found = par
+            .iter(dsos)
+            .chain(par.iter(needed))
+            .flat_map_iter(|library| {
+                library.defs.keys().map(|name| definition(library, name, &lookup, defaults)).chain(
+                    library
+                        .refs
+                        .iter()
+                        .filter(|reference| reference.kind != DsoRefKind::Needed)
+                        .map(|reference| lookup(reference.name, None)),
+                )
+            })
+            .map(|id| {
+                if id.is_some_and(&native) {
+                    regular.store(true, Ordering::Relaxed);
+                }
+                id
+            })
+            .collect();
         (found, regular.into_inner())
     } else {
         let regular = AtomicBool::new(false);
-        let candidates = bald_dynamic::export_candidates((dsos, needed), keys);
-        let found = bald_par::temp_root(|par| {
-            par.iter(&candidates)
-                .map(|&(name, confirm)| {
-                    let id = lookup(name, confirm);
-                    if id.is_some_and(&native) {
-                        regular.store(true, Ordering::Relaxed);
-                    }
-                    id
-                })
-                .collect()
-        });
+        let candidates = bald_dynamic::export_candidates(par, (dsos, needed), keys);
+        let found = par
+            .iter(&candidates)
+            .map(|&(name, confirm)| {
+                let id = lookup(name, confirm);
+                if id.is_some_and(&native) {
+                    regular.store(true, Ordering::Relaxed);
+                }
+                id
+            })
+            .collect();
         (found, regular.into_inner())
     }
 }

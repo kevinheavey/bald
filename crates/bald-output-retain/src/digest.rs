@@ -1,6 +1,6 @@
 //! Retained snapshots may reuse a digest already computed for a build ID.
 use std::path::Path;
-pub fn retain_recorded(context: &bald_input_load::InputContext<'_>, output: &Path, cache: &Path) {
+pub fn retain_recorded(par: &bald_par::Par, context: &bald_input_load::InputContext<'_>, output: &Path, cache: &Path) {
     let seal = bald_input_cache_state::published_seal(context.cache_read(), output);
     #[cfg(target_os = "linux")]
     if !bald_input_cache_io::output_digest::forked()
@@ -9,18 +9,18 @@ pub fn retain_recorded(context: &bald_input_load::InputContext<'_>, output: &Pat
             .and_then(|d| d.retained(expected.identity().size))
         && let Some(pool) = context.retention_executor()
     {
-        let refresh = || {
+        let refresh = |par: &bald_par::Par| {
             let (expected, kept) = (expected.with_digest(Some(digest)), super::path_beside(cache));
-            if !bald_retained_build_id::refresh(output, &kept, expected) {
+            if !bald_retained_build_id::refresh(par, output, &kept, expected) {
                 bald_retained_build_id::invalidate(&kept);
-                super::keep::<false>(output, &kept, seal, &[]);
+                super::keep::<false>(par, output, &kept, seal, &[]);
                 bald_retained_build_id::remember(output, &kept, expected);
             }
         };
-        bald_par::temp_root(|par| par.install_in(pool, |_| refresh()));
+        par.install_in(pool, |par| refresh(par));
         return;
     }
     #[cfg(not(target_os = "linux"))]
-    let _ = context;
-    super::keep::<false>(output, &super::path_beside(cache), seal, &[]);
+    let _ = (par, context);
+    super::keep::<false>(par, output, &super::path_beside(cache), seal, &[]);
 }

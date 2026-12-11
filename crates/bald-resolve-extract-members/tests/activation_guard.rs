@@ -50,7 +50,7 @@ fn activation_guard_retains_lto_group_and_default_version_collisions() {
     ];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&a[..], 3), (&b[..], 4), (&c[..], 1)];
-    let table = build_lazy_table(keys, &files, &lazy_metadata);
+    let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     let key = table.entry_by_name(keys, b"collision").unwrap().key();
     let mut shadows = DsoShadows::default();
     shadows.conditional(&table, table.entry_by_name(keys, b"unique").unwrap(), 0, true);

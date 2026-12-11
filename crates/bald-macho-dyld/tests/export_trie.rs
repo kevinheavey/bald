@@ -68,7 +68,7 @@ fn shared_prefixes_and_uleb_boundaries_round_trip() {
         exports.push(Export { name, addr, weak, thread_local: false, absolute: false, reexport: None });
     }
     exports.reverse();
-    let blob = encode_exports(exports);
+    let blob = bald_test_support_par::par(|par| encode_exports(par, exports));
     assert_eq!(blob.len() % 8, 0);
     assert!(blob.len() > 16384, "exercise multi-byte child offsets");
     let mut decoded = BTreeMap::new();
@@ -93,7 +93,7 @@ fn kinds_weakness_and_reexports_are_encoded_in_terminals() {
         export(b"_renamed", 3, false, false, false, Some(b"_original")),
         export(b"", 128, false, false, false, None),
     ];
-    let blob = encode_exports(exports);
+    let blob = bald_test_support_par::par(|par| encode_exports(par, exports));
     assert_eq!(blob.len() % 8, 0);
     let mut decoded = BTreeMap::new();
     decode(&blob, 0, Vec::new(), &mut decoded);
@@ -105,5 +105,5 @@ fn kinds_weakness_and_reexports_are_encoded_in_terminals() {
         (b"_renamed".to_vec(), (EXPORT_SYMBOL_FLAGS_REEXPORT, 3, Some(b"_original".to_vec()))),
     ]);
     assert_eq!(decoded, expected);
-    assert!(encode_exports(Vec::new()).is_empty());
+    assert!(bald_test_support_par::par(|par| encode_exports(par, Vec::new())).is_empty());
 }

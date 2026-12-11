@@ -45,9 +45,20 @@ fn main() {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
     bald_test_support_par::install(&pool, |_| {
         let run = |session: &Session| {
-            retained::refine_pe_components(initial.clone(), |i| std::iter::once(targets[i]), hash, equal, Some(session))
+            bald_test_support_par::par(|par| {
+                retained::refine_pe_components(
+                    par,
+                    initial.clone(),
+                    |i| std::iter::once(targets[i]),
+                    hash,
+                    equal,
+                    Some(session),
+                )
+            })
         };
-        let expected = refine_classes(initial.clone(), |i| std::iter::once(targets[i]), hash, equal);
+        let expected = bald_test_support_par::par(|par| {
+            refine_classes(par, initial.clone(), |i| std::iter::once(targets[i]), hash, equal)
+        });
         if warm {
             let session = open();
             assert_eq!(run(&session), expected);

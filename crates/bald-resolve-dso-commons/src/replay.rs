@@ -39,6 +39,7 @@ fn alignment(value: u64) -> u64 {
 }
 
 pub fn bind(
+    par: &bald_par::Par,
     resolution: &mut Resolution<'_>,
     dsos: &[SharedObject<'_>],
     files: &[FileRef<'_>],
@@ -117,29 +118,32 @@ pub fn bind(
             .iter()
             .any(|&(_, _, event)| matches!(event, Event::Provider(provider) if dsos[provider].as_needed))
     }) {
-        Some(bald_layout_dyn_select::select_dynamic_inputs(
-            files,
-            dsos,
-            resolution,
-            SelectionOptions {
-                script_facts: None,
-                undefined_glob: &[],
-                undefined: &[],
-                gc_sections: false,
-                order: InputOrder { positional: true, file_positions, dso_positions },
-                unresolved: UnresolvedPolicy {
-                    undef_action: bald_args_elf::UndefAction::Fail,
-                    shared: true,
-                    no_undefined: false,
-                    unresolved: bald_args_elf::Unresolved::IgnoreAll,
-                    allow_shlib_undefined: true,
+        Some({
+            bald_layout_dyn_select::select_dynamic_inputs(
+                par,
+                files,
+                dsos,
+                resolution,
+                SelectionOptions {
+                    script_facts: None,
+                    undefined_glob: &[],
+                    undefined: &[],
+                    gc_sections: false,
+                    order: InputOrder { positional: true, file_positions, dso_positions },
+                    unresolved: UnresolvedPolicy {
+                        undef_action: bald_args_elf::UndefAction::Fail,
+                        shared: true,
+                        no_undefined: false,
+                        unresolved: bald_args_elf::Unresolved::IgnoreAll,
+                        allow_shlib_undefined: true,
+                    },
+                    lld: false,
                 },
-                lld: false,
-            },
-            &ImportFlags::default(),
-            &[],
-            &resolution.strong_dynamic_references,
-        )?)
+                &ImportFlags::default(),
+                &[],
+                &resolution.strong_dynamic_references,
+            )
+        }?)
     } else {
         None
     };

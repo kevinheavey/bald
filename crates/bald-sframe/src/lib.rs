@@ -184,12 +184,13 @@ struct Input {
 /// input order), keeping the FDEs whose function's section `placements`
 /// keeps. `Ok(Err(reason))` means the inputs cannot be merged.
 pub fn plan(
+    par: &bald_par::Par,
     files: &[FileRef],
     placements: &[&mut [Placement]],
     inputs: &[InputSectionId],
     relocation: u32,
 ) -> Result<std::result::Result<Plan, String>> {
-    let parsed = bald_par::temp_root(|par| {
+    let parsed = {
         par.iter(inputs)
             .map(|&section| -> Result<std::result::Result<Input, String>> {
                 let file = &files[section.file().index()];
@@ -197,7 +198,7 @@ pub fn plan(
                 Ok(input.map_err(|reason| format!("{}: {reason}", file.name)))
             })
             .collect::<Result<Vec<_>>>()
-    })?;
+    }?;
     let mut merged: Option<Plan> = None;
     for (input, section) in parsed.into_iter().zip(inputs) {
         let input = match input {
@@ -404,7 +405,9 @@ fn table<const STRIDE: usize>(
 /// Write `plan`'s table into `out` at `section`, each FDE's function start
 /// resolved through `values` (final symbol values by file and symbol), and
 /// the linker-made code's through `outsecs`.
+#[expect(clippy::too_many_arguments, reason = "the table's inputs and the Par its sort runs on")]
 pub fn write(
+    par: &bald_par::Par,
     out: &mut [u8],
     plan: &Plan,
     section: &OutputSection,
@@ -429,7 +432,7 @@ pub fn write(
         let start = outsecs[fde.section].addr + fde.offset;
         (start, plan.fdes.len() + index)
     }));
-    bald_par::temp_root(|par| par.sort_unstable(&mut starts));
+    par.sort_unstable(&mut starts);
     if plan.version == VERSION_3 {
         write_sorted::<V3_INDEX>(out, plan, section, files, &starts)
     } else {

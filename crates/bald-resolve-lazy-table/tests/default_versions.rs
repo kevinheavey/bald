@@ -31,13 +31,16 @@ fn qualified_archive_names_do_not_alias_default_names_in_lld() {
         };
         let files = [LoadedFile::Lazy(&member)];
         for lld in [false, true] {
-            let table = build_lazy_table_query_for_driver(
-                context.keys(),
-                &files,
-                &[(&meta, count)],
-                None::<fn() -> Option<NameQueries>>,
-                lld,
-            );
+            let table = bald_test_support_par::par(|par| {
+                build_lazy_table_query_for_driver(
+                    par,
+                    context.keys(),
+                    &files,
+                    &[(&meta, count)],
+                    None::<fn() -> Option<NameQueries>>,
+                    lld,
+                )
+            });
             assert!(table.entry_by_name(context.keys(), b"foo").is_some());
             assert_eq!(table.entry_by_name(context.keys(), b"foo@V").is_some(), !lld);
         }

@@ -150,7 +150,9 @@ pub fn link(
         {
             reuse.report_with(opts.archive_order_reuse.as_deref());
         }
-        bald_input_cache_store::settle_output_before_release(cache.commit(), done.is_some());
+        bald_par::temp_root(|par| {
+            bald_input_cache_store::settle_output_before_release(par, cache.commit(), done.is_some())
+        });
         if let Some(fd) = done {
             let _ = bald_subprocess::notify_parent(fd);
         }
@@ -160,7 +162,7 @@ pub fn link(
         // once it is, while this one still finishes, must find the map too.
         let map_manifest = opts.map.as_ref().and_then(|_| bald_relink_artifact::input_manifest(cache.commit().read()));
         if let Some(((cache, map), manifest)) = cache.commit().cache_path().zip(opts.map.as_ref()).zip(map_manifest) {
-            bald_relink_artifact::save(cache, &opts.output, map, manifest);
+            bald_par::temp_root(|par| bald_relink_artifact::save(par, cache, &opts.output, map, manifest));
         }
         crate::relink::finish(&context, cache.commit(), diagnostics.warnings() > 0, opts, argv, dependencies);
         timer.phase("wasm-cache");

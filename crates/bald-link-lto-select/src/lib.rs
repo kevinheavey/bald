@@ -29,14 +29,17 @@ pub fn select_archive_ir<'link>(
     {
         if !trace.is_empty() {
             let ir: Vec<_> = raw.iter().map(|u| matches!(u, RawInput::Lto(_))).collect();
-            bald_elf_reports::symbol_trace::observe(
-                &raw,
-                &vec![true; raw.len()],
-                trace,
-                &roots,
-                Some(&ir),
-                trace_output,
-            );
+            bald_par::temp_root(|par| {
+                bald_elf_reports::symbol_trace::observe(
+                    par,
+                    &raw,
+                    &vec![true; raw.len()],
+                    trace,
+                    &roots,
+                    Some(&ir),
+                    trace_output,
+                )
+            });
         }
         if report.0 {
             *report.2 = Some(Box::new(bald_lto_extraction_history::History::capture(
@@ -75,7 +78,9 @@ pub fn select_archive_ir<'link>(
     }
     if !trace.is_empty() {
         let ir: Vec<_> = raw.iter().map(|u| matches!(u, RawInput::Lto(_))).collect();
-        bald_elf_reports::symbol_trace::observe(&raw, &selection.live, trace, &roots, Some(&ir), trace_output);
+        bald_par::temp_root(|par| {
+            bald_elf_reports::symbol_trace::observe(par, &raw, &selection.live, trace, &roots, Some(&ir), trace_output)
+        });
     }
     let mut extracted = vec![0; raw.len()];
     for (order, &member) in selection.order.iter().enumerate() {

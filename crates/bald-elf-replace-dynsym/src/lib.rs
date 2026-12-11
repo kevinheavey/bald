@@ -133,6 +133,7 @@ fn same_names(
 /// a name more (`imports`, numbered from [`imports::provisional`]) or stops
 /// importing one (`unimported`).
 pub fn rewrite(
+    par: &bald_par::Par,
     image: &Image<'_>,
     state: &mut State,
     exports: &Exports<'_>,
@@ -143,7 +144,7 @@ pub fn rewrite(
         return Ok(None);
     };
     let section = image.elf.sections[table];
-    let symbols = image.elf.symbols(table).ok_or("the image's .dynsym is malformed")?;
+    let symbols = image.elf.symbols(par, table).ok_or("the image's .dynsym is malformed")?;
     let names_at = usize::try_from(section.link).map_err(|_| "bad .dynsym")?;
     let names = image.elf.bytes(names_at).ok_or("the image's .dynstr is malformed")?;
     let defined: FxHashMap<&[u8], Symbol> = exports.defined.iter().map(|(name, s)| (name.as_slice(), *s)).collect();

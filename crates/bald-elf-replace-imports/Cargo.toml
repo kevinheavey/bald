@@ -28,5 +28,8 @@ bald-elf-replace-reach.workspace = true
 bald-elf-replace-resolve.workspace = true
 rustc-hash.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

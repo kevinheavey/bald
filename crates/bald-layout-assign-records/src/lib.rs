@@ -549,6 +549,7 @@ pub fn localize_excluded_records(records: &mut GlobalRecords<'_>, resolution: &R
 
 /// GNU localizes hidden definitions requested for dynamic export individually.
 pub fn localize_export_records(
+    par: &bald_par::Par,
     records: &mut GlobalRecords<'_>,
     files: &[bald_input_types::FileRef<'_>],
     resolution: &Resolution<'_>,
@@ -562,9 +563,7 @@ pub fn localize_export_records(
         // LLD symbol tables make hidden/internal records local by visibility
         // alone; only GNU hidden-call nomination reads their binding first.
         let hidden_local = lld && !hidden_calls;
-        bald_par::temp_root(|par| {
-            localize_script_records(par, records, files, resolution, script, (cached_classes_current, hidden_local))
-        });
+        localize_script_records(par, records, files, resolution, script, (cached_classes_current, hidden_local))
     }
     if !lld
         && dynamic

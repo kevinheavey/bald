@@ -34,8 +34,9 @@ pub fn load_objects(
         if !archives.contains_key(archive) {
             let data = map(archive)?;
             let path: &'static str = Box::leak(archive.to_owned().into_boxed_str());
-            let members = bald_input_archive::parse_archive::<false>(context, path, data)
-                .map_err(|_| format!("{archive} does not parse"))?;
+            let members =
+                bald_par::temp_root(|par| bald_input_archive::parse_archive::<false>(par, context, path, data))
+                    .map_err(|_| format!("{archive} does not parse"))?;
             // Each member's bytes, as a slice of the mapping, which lives on.
             let by_name = (members.iter())
                 .filter_map(|member| {

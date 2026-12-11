@@ -775,6 +775,7 @@ fn merge_input_bytes(files: &[FileRef], merge_inputs: &[InputSectionId]) -> u64 
 }
 
 pub fn scan_merge_sections_dispatch<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: CacheRead<'link>,
     files: &[FileRef<'link>],
@@ -787,34 +788,34 @@ pub fn scan_merge_sections_dispatch<'link>(
     // The shard regime decides merge order. Extracted archive members keep
     // the large regime archive pipelining scans them in, so a link lays out
     // the same whether or not its scans came from the pipeline.
-    bald_par::temp_root(|par| {
-        if policy.large_shards(bytes) || has_extracted_member(files, merge_inputs) {
-            scan_merge_sections::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
-                par,
-                storage,
-                cache_session,
-                files,
-                merge_inputs,
-                relocatable,
-                policy.second_hash_for_merge(bytes),
-            )
-            .map(ScannedSectionsAny::Large)
-        } else {
-            scan_merge_sections::<SMALL_MERGE_SHARDS, SMALL_MERGE_OFFSETS>(
-                par,
-                storage,
-                cache_session,
-                files,
-                merge_inputs,
-                relocatable,
-                false,
-            )
-            .map(ScannedSectionsAny::Small)
-        }
-    })
+    if policy.large_shards(bytes) || has_extracted_member(files, merge_inputs) {
+        scan_merge_sections::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
+            par,
+            storage,
+            cache_session,
+            files,
+            merge_inputs,
+            relocatable,
+            policy.second_hash_for_merge(bytes),
+        )
+        .map(ScannedSectionsAny::Large)
+    } else {
+        scan_merge_sections::<SMALL_MERGE_SHARDS, SMALL_MERGE_OFFSETS>(
+            par,
+            storage,
+            cache_session,
+            files,
+            merge_inputs,
+            relocatable,
+            false,
+        )
+        .map(ScannedSectionsAny::Small)
+    }
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn scan_merge_sections_dispatch_pipelined<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: CacheRead<'link>,
     files: &[FileRef<'link>],
@@ -828,25 +829,23 @@ pub fn scan_merge_sections_dispatch_pipelined<'link>(
     // then describe discarded speculative work; take the ordinary route,
     // which picks the regime as a link without pipelining does.
     if !has_extracted_member(files, merge_inputs) {
-        return scan_merge_sections_dispatch(storage, cache_session, files, merge_inputs, relocatable);
+        return scan_merge_sections_dispatch(par, storage, cache_session, files, merge_inputs, relocatable);
     }
     // Pipeline availability follows the current archive population. Its filled
     // slots do not: retained selection bypasses speculative parsing, and an
     // ordered replay can discard a member that was already scanned. Keep the
     // shard regime independent of either history so merge order and suffix
     // folding match a scratch link without rescanning populated slots.
-    bald_par::temp_root(|par| {
-        scan_merge_sections_large_pipelined(
-            par,
-            storage,
-            cache_session,
-            files,
-            merge_inputs,
-            relocatable,
-            loaded_indices,
-            pipeline,
-        )
-    })
+    scan_merge_sections_large_pipelined(
+        par,
+        storage,
+        cache_session,
+        files,
+        merge_inputs,
+        relocatable,
+        loaded_indices,
+        pipeline,
+    )
     .map(ScannedSectionsAny::Large)
 }
 

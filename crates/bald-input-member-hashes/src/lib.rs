@@ -82,14 +82,16 @@ pub fn save(cache: &Path, scope: &[u8], members: &[(&str, u64)]) {
 /// whose members all hash alike is kept once, with that hash, and one whose
 /// members differ is dropped. Told and sorted on the link's pool: 75,000
 /// keys took one thread 40 ms.
-pub fn load_agreed(cache: &Path, scope: &[u8], tell: impl Fn(&str) -> String + Sync) -> Vec<(String, u64)> {
+pub fn load_agreed(
+    par: &bald_par::Par,
+    cache: &Path,
+    scope: &[u8],
+    tell: impl Fn(&str) -> String + Sync,
+) -> Vec<(String, u64)> {
     use rayon::prelude::ParallelIterator as _;
     let noted = load(cache, scope);
-    let noted: Vec<(String, u64)> = bald_par::temp_root(|par| {
-        let mut noted: Vec<(String, u64)> = par.into_iter(noted).map(|(key, hash)| (tell(&key), hash)).collect();
-        par.sort_unstable(&mut noted);
-        noted
-    });
+    let mut noted: Vec<(String, u64)> = par.into_iter(noted).map(|(key, hash)| (tell(&key), hash)).collect();
+    par.sort_unstable(&mut noted);
     let mut kept: Vec<(String, u64)> = Vec::with_capacity(noted.len());
     let mut differs = false;
     for (key, hash) in noted {
@@ -147,6 +149,6 @@ fn members_told_alike_are_kept_only_where_their_hashes_agree() {
     save(&cache, b"scope", &members);
     let tell = |key: &str| key.split('#').next().unwrap_or(key).to_string();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
-    let agreed = bald_test_support_par::install(&pool, |_| load_agreed(&cache, b"scope", tell));
+    let agreed = bald_test_support_par::install(&pool, |par| load_agreed(par, &cache, b"scope", tell));
     assert_eq!(agreed, [("a.o".to_string(), 1), ("b".to_string(), 3), ("d.o".to_string(), 9)]);
 }

@@ -205,7 +205,8 @@ impl<'view, 'link> BoundarySearch<'view, 'link> {
         let count = self.ends.partition_point(|&end| end < limit);
         let input_end = count.checked_sub(1).map(|i| self.ends[i]);
         if !self.enabled {
-            return self.layout.boundary_below(self.output, limit, self.end).max(input_end);
+            return bald_par::temp_root(|par| self.layout.boundary_below(par, self.output, limit, self.end))
+                .max(input_end);
         }
         let output = self.output;
         // A `OnceCell` (one thread, no waiting): building it in parallel
@@ -287,7 +288,10 @@ mod tests {
                         u64::MAX,
                     ] {
                         let reachable = limit.min(end.next_multiple_of(4).saturating_add(1));
-                        assert_eq!(search.below(limit), layout.boundary_below(output, reachable, end));
+                        assert_eq!(
+                            search.below(limit),
+                            bald_test_support_par::par(|par| layout.boundary_below(par, output, reachable, end))
+                        );
                     }
                     assert!(search.chunks.get().is_some());
                 }
@@ -332,7 +336,15 @@ mod tests {
                 let search = BoundarySearch::new(layout, output, 1 << 30, 1 << 27);
                 for limit in [0, 1, 2, (1 << 25) - 1, 1 << 25, (1 << 25) + 1, 1 << 29, (2 << 30) - 1, 2 << 30, u64::MAX]
                 {
-                    assert_eq!(search.below(limit), layout.boundary_below(output, limit.min((1 << 30) + 1), 1 << 30));
+                    assert_eq!(
+                        search.below(limit),
+                        bald_test_support_par::par(|par| layout.boundary_below(
+                            par,
+                            output,
+                            limit.min((1 << 30) + 1),
+                            1 << 30
+                        ))
+                    );
                 }
                 assert!(search.chunks.get().is_some());
             });
@@ -351,12 +363,21 @@ mod tests {
         let huge = BoundarySearch::new(layout, output, 2 << 30, 1 << 27);
         assert!(large.chunks.get().is_none());
         for limit in [0, 1, 2, 3, 4, 1 << 25, (1 << 25) + 1, 1 << 27, (1 << 30) + 1] {
-            assert_eq!(large.below(limit), layout.boundary_below(output, limit, 1 << 30));
-            assert_eq!(small.below(limit), layout.boundary_below(output, limit.min(5), 2));
+            assert_eq!(
+                large.below(limit),
+                bald_test_support_par::par(|par| layout.boundary_below(par, output, limit, 1 << 30))
+            );
+            assert_eq!(
+                small.below(limit),
+                bald_test_support_par::par(|par| layout.boundary_below(par, output, limit.min(5), 2))
+            );
         }
         assert!(large.chunks.get().is_some());
         assert!(small.chunks.get().is_none());
-        assert_eq!(huge.below(u64::MAX), layout.boundary_below(output, u64::MAX, 2 << 30));
+        assert_eq!(
+            huge.below(u64::MAX),
+            bald_test_support_par::par(|par| layout.boundary_below(par, output, u64::MAX, 2 << 30))
+        );
         assert!(huge.chunks.get().is_none());
     }
 

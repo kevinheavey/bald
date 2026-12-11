@@ -32,7 +32,7 @@ pub fn load<'link>(
         .bundle_loader
         .as_ref()
         .map(|path| {
-            let data = bald_input_load::mmap_input(input_context, path)
+            let data = bald_par::temp_root(|par| bald_input_load::mmap_input(par, input_context, path))
                 .with_context(|| format!("cannot read -bundle_loader {}", path.display()))?;
             bald_macho_dylib::parse_loader_bytes(&path.display().to_string(), data, target.0, target.1)
                 .map_err(bald_error_core::Error::into_anyhow)
@@ -186,19 +186,22 @@ pub fn load<'link>(
                 || (first.get().and_then(|first: &FxHashMap<&[u8], usize>| first.get(name)))
                     .is_some_and(|&dylib| before.is_some_and(|n| dylib < n))
         };
-        extract_archive_members_cached(
-            input_context.cache_read(),
-            objects,
-            state.archive_members,
-            request.why_load,
-            request.options.demangle,
-            &roots,
-            (
-                (preceding.is_some() || !loader_names.is_empty())
-                    .then_some(bald_macho_driver_archive::Shadow { prepare: &prepare, shadowed: &shadowed }),
-                state.input_order.as_deref(),
-            ),
-        )?;
+        bald_par::temp_root(|par| {
+            extract_archive_members_cached(
+                par,
+                input_context.cache_read(),
+                objects,
+                state.archive_members,
+                request.why_load,
+                request.options.demangle,
+                &roots,
+                (
+                    (preceding.is_some() || !loader_names.is_empty())
+                        .then_some(bald_macho_driver_archive::Shadow { prepare: &prepare, shadowed: &shadowed }),
+                    state.input_order.as_deref(),
+                ),
+            )
+        })?;
     }
     phase("extract");
     drop_foreign_objects(&mut state.objects, arch, target_cputype, &mut foreign_objects);
@@ -328,33 +331,36 @@ fn parse_preceding_dylibs<'link>(
             .chain(extra_roots.iter().copied())
     });
     let options = request.options;
-    let parsed = bald_macho_driver_dylibs::parse_exports(
-        bald_macho_driver_dylibs::DylibRequest {
-            input_context,
-            record_paths: false,
-            missing: request.options.dependency_info.as_ref().map(|_| &request.options.dependency_misses),
-            overrides: &options.dylib_files,
-            inputs,
-            objects: &[],
-            target_cputype,
-            target_subtype: macho_target_cputype(options.arch, &[]).1.or(first_subtype),
-            platform: options.platform_version.0,
-            min_os: options.platform_version.1,
-            export_patterns: &[],
-            library_paths: request.lib_dirs,
-            framework_paths: &options.framework_dirs,
-            no_default_search: options.no_default_search,
-            syslibroot: &options.syslibroot,
-            executable: None,
-            runtime_paths: &[],
-            flat_namespace: options.flat_namespace,
-            reexports: request.reexports,
-            app_extension_safe: options.app_extension_safe,
-            implicit_dylibs: !options.no_implicit_dylibs && !options.flat_namespace,
-            roots: &[],
-        },
-        needed,
-    )?;
+    let parsed = bald_par::temp_root(|par| {
+        bald_macho_driver_dylibs::parse_exports(
+            par,
+            bald_macho_driver_dylibs::DylibRequest {
+                input_context,
+                record_paths: false,
+                missing: request.options.dependency_info.as_ref().map(|_| &request.options.dependency_misses),
+                overrides: &options.dylib_files,
+                inputs,
+                objects: &[],
+                target_cputype,
+                target_subtype: macho_target_cputype(options.arch, &[]).1.or(first_subtype),
+                platform: options.platform_version.0,
+                min_os: options.platform_version.1,
+                export_patterns: &[],
+                library_paths: request.lib_dirs,
+                framework_paths: &options.framework_dirs,
+                no_default_search: options.no_default_search,
+                syslibroot: &options.syslibroot,
+                executable: None,
+                runtime_paths: &[],
+                flat_namespace: options.flat_namespace,
+                reexports: request.reexports,
+                app_extension_safe: options.app_extension_safe,
+                implicit_dylibs: !options.no_implicit_dylibs && !options.flat_namespace,
+                roots: &[],
+            },
+            needed,
+        )
+    })?;
     Ok((parsed, inputs.len()))
 }
 
@@ -541,7 +547,7 @@ fn load_resolved_input<'link>(
     (objc_load, arch_errors_fatal): (bool, bool),
     diagnostics: &bald_args_diagnostics::Diagnostics,
 ) -> Result<LoadedInput<'link>> {
-    let data = mmap_input_meta(input_context, path)?.0;
+    let data = bald_par::temp_root(|par| mmap_input_meta(par, input_context, path))?.0;
     let name = bald_input_file_name::of_path(path);
     // ld64 and ld64.lld skip, warning, an input with no code for the target
     // (unless -arch_errors_fatal); its definitions are then missing.
@@ -586,7 +592,9 @@ fn load_resolved_input<'link>(
     }
     if data.starts_with(bald_ar::ARCHIVE_MAGIC) || data.starts_with(bald_ar::THIN_MAGIC) {
         let ArchiveLoad::First { whole } = archive else { return Ok(LoadedInput::Archive(Vec::new())) };
-        return load_archive(input_context, path, data, whole, objc_load, Some(target_cputype), diagnostics);
+        return bald_par::temp_root(|par| {
+            load_archive(par, input_context, path, data, whole, objc_load, Some(target_cputype), diagnostics)
+        });
     }
 
     Ok(LoadedInput::Object(

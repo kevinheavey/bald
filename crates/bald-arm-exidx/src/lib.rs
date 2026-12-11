@@ -391,7 +391,15 @@ pub fn reserve(
             // appends its sentinel.
             kept -= u64::from(!lld && table == exidx && cantunwind_last);
             let copied = copied
-                - bald_arm_exidx_elide::remove(files, placements, (outsecs, plans), table, dropped, &mut deletions);
+                - bald_arm_exidx_elide::remove(
+                    par,
+                    files,
+                    placements,
+                    (outsecs, plans),
+                    table,
+                    dropped,
+                    &mut deletions,
+                );
             grow(files, plans, outsecs, table, (kept.max(copied) - copied) * 8);
         }
         deletions

@@ -20,9 +20,9 @@ pub fn collect(
         bald_join::join(
             par,
             serial,
-            |_| {
+            |par| {
                 if unwind {
-                    bald_eh_frame::collect_with_policy(diagnostics, files, resolution, placements, policy)
+                    bald_eh_frame::collect_with_policy(par, diagnostics, files, resolution, placements, policy)
                 } else {
                     Ok(Default::default())
                 }

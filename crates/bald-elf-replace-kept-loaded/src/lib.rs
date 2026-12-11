@@ -31,6 +31,7 @@ pub type Now<'n> = (&'n FxHashMap<&'n str, Vec<Key>>, &'n dyn Fn(&str) -> Option
 /// recorded input loaded when asked (`lazy`) that a full link may no
 /// longer load: none that stays loaded asks for one of its names.
 pub fn dropped(
+    par: &bald_par::Par,
     recorded: &[(&[u8], &EntryView<'_>)],
     dropped: &FxHashSet<Key>,
     lazy: &(dyn Fn(&[u8]) -> bool + Sync),
@@ -43,9 +44,7 @@ pub fn dropped(
     let drops = |entry: &EntryView<'_>| {
         entry.meta.iter().any(|m| m.flags & DEFINES != 0 && dropped.contains(&(m.len, m.h, m.c)))
     };
-    if dropped.is_empty()
-        || !bald_par::temp_root(|par| par.iter(recorded).any(|&(path, entry)| drops(entry) && lazy(path)))
-    {
+    if dropped.is_empty() || !par.iter(recorded).any(|&(path, entry)| drops(entry) && lazy(path)) {
         return Ok(());
     }
     let inputs: Vec<Input<'_>> = (recorded.iter())

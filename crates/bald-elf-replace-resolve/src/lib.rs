@@ -53,7 +53,7 @@ pub fn resolve(
         // of them or would be: defined protected by its object, or seen so.
         let mut guarded: FxHashSet<&[u8]> = (image.dynsym.into_iter())
             .flat_map(|table| {
-                image.elf.symbols(table).unwrap_or_default().into_iter().map(move |symbol| (table, symbol))
+                image.elf.symbols(par, table).unwrap_or_default().into_iter().map(move |symbol| (table, symbol))
             })
             .filter(|(_, symbol)| symbol.shndx != u32::from(SHN_UNDEF) && symbol.visibility() == 3)
             .filter_map(|(table, symbol)| image.elf.symbol_name(table, symbol))
@@ -112,7 +112,7 @@ pub fn resolve(
         let exported = if options.lld || !machine.exported_thread_slots() {
             FxHashMap::default()
         } else {
-            exported_thread_locals(image, objects, machine)
+            exported_thread_locals(par, image, objects, machine)
         };
         // The protected exports whose addresses the image's link had the loader
         // give, in the slots and words that hold them: a GNU link of a shared
@@ -131,7 +131,7 @@ pub fn resolve(
                 bald_elf_replace_elf::string(strings, symbol.name).filter(|_| protected).map(identity)
             };
             let kinds = machine.kinds();
-            let bound = (image.dynamic_relocations().iter())
+            let bound = (bald_par::temp_root(|par| image.dynamic_relocations(par)).iter())
                 .filter(|rela| [kinds.symbolic, kinds.glob_dat].contains(&rela.kind));
             let given: FxHashSet<(u32, u64, u64)> = bound.filter_map(given).collect();
             loader_given = !given.is_empty();
@@ -156,7 +156,7 @@ pub fn resolve(
             let laid = &plan.objects[k];
             let mut used: Vec<(usize, Vec<bald_elf_replace_elf::Rela>)> = (0..object.elf.sections.len())
                 .filter(|&i| laid.live[i])
-                .map(|i| (i, object.applied_relocations_of(i)))
+                .map(|i| (i, object.applied_relocations_of(par, i)))
                 .collect();
             if let (Some(eh), Some(section)) = (&laid.eh, laid.eh_section) {
                 used.push((section, eh.relocations.clone()));
@@ -209,7 +209,9 @@ pub fn resolve(
                     // makes none: an access with no slot is one the link did
                     // not have.
                     if let (Some(kind), true) = (machine.thread_use(rela.kind), options.shared.is_some()) {
-                        let made = thread_slots.get_or_init(|| bald_elf_replace_tls::slots(image, &linked));
+                        let made = thread_slots.get_or_init(|| {
+                            bald_par::temp_root(|par| bald_elf_replace_tls::slots(par, image, &linked))
+                        });
                         let global = object.symbols[index].binding() != STB_LOCAL;
                         // (The library's own variable is told by where it is
                         // in its block, the image's or the one laid out afresh.)
@@ -374,7 +376,8 @@ pub fn resolve(
             // and none fewer: what it read may be read by nothing else, and a
             // full link then has no such slot (`bald_elf_replace_tls::kept`).
             let kept = |read: &Vec<bald_elf_replace_tls::Used>| {
-                let made = thread_slots.get_or_init(|| bald_elf_replace_tls::slots(image, &linked));
+                let made = thread_slots
+                    .get_or_init(|| bald_par::temp_root(|par| bald_elf_replace_tls::slots(par, image, &linked)));
                 let named = named.get_or_init(|| made.named.iter().map(|name| identity(name)).collect());
                 bald_elf_replace_tls::kept(read, &thread_uses, plan.template.map(|_| named))
             };
@@ -415,7 +418,9 @@ pub fn resolve(
             if turned.iter().any(|(source, _)| !called.contains_key(source)) {
                 let wanted: FxHashSet<(u32, u64, u64)> = turned.iter().map(|&(source, _)| source).collect();
                 let table = image.symtab.ok_or("the image has no symbol table")?;
-                for symbol in image.symbols().ok_or("the image's symbols are malformed")? {
+                for symbol in
+                    bald_par::temp_root(|par| image.symbols(par)).ok_or("the image's symbols are malformed")?
+                {
                     let name = image.elf.symbol_name(table, *symbol).unwrap_or_default();
                     if symbol.in_section() && wanted.contains(&identity(name)) {
                         named.entry(identity(name)).or_insert_with(|| name.to_vec());
@@ -430,7 +435,10 @@ pub fn resolve(
         }
         plan.gnu_call_deltas = deltas;
         if options.shared.is_some() && plan.template.is_some() {
-            plan.thread_own = refills.done(thread_slots.get_or_init(|| bald_elf_replace_tls::slots(image, &linked)));
+            plan.thread_own = refills.done(
+                thread_slots
+                    .get_or_init(|| bald_par::temp_root(|par| bald_elf_replace_tls::slots(par, image, &linked))),
+            );
         }
         Ok(())
     })
@@ -439,12 +447,13 @@ pub fn resolve(
 /// exports: each one's dynamic symbol, and the slot the image reads its
 /// offset from, if it has one.
 fn exported_thread_locals(
+    par: &bald_par::Par,
     image: &Image<'_>,
     objects: &[(&Object<'_>, &Old)],
     machine: Machine,
 ) -> FxHashMap<Vec<u8>, (u32, Option<u64>)> {
     let mut found = FxHashMap::default();
-    let Some(symbols) = image.dynsym.and_then(|table| Some((table, image.elf.symbols(table)?))) else {
+    let Some(symbols) = image.dynsym.and_then(|table| Some((table, image.elf.symbols(par, table)?))) else {
         return found;
     };
     // The names the objects reach thread-locally: an export of one of
@@ -452,7 +461,7 @@ fn exported_thread_locals(
     let mut named: rustc_hash::FxHashSet<&[u8]> = rustc_hash::FxHashSet::default();
     for (object, _) in objects {
         for i in 0..object.elf.sections.len() {
-            for rela in object.relocations_of(i) {
+            for rela in object.relocations_of(par, i) {
                 if machine.initial_exec(rela.kind) || machine.general_dynamic(rela.kind) {
                     named.insert(object.symbol_name(rela.sym as usize));
                 }
@@ -469,7 +478,10 @@ fn exported_thread_locals(
             }
         }
     }
-    for rela in image.dynamic_relocations().iter().filter(|r| r.kind == machine.kinds().thread_offset) {
+    for rela in bald_par::temp_root(|par| image.dynamic_relocations(par))
+        .iter()
+        .filter(|r| r.kind == machine.kinds().thread_offset)
+    {
         if let Some(entry) = by_index.get(&rela.sym).and_then(|name| found.get_mut(name)) {
             entry.1 = Some(rela.offset);
         }
@@ -487,7 +499,7 @@ fn slots_held(par: &bald_par::Par, image: &Image<'_>, room: u64) -> Vec<(u64, u6
     };
     let end = if room == 0 { table.addr + table.size } else { room.min(table.addr + table.size) };
     let within = |at: u64| table.addr <= at && at < end;
-    let relocated = image.dynamic_relocations().iter().filter(|rela| within(rela.offset));
+    let relocated = bald_par::temp_root(|par| image.dynamic_relocations(par)).iter().filter(|rela| within(rela.offset));
     if image.elf.header.kind == bald_elf_types::ET_DYN {
         let relative = image.machine.unwrap_or(bald_elf_replace_arch::Machine::X86_64).kinds().relative;
         // Those a link packs are in a table of their own, with each value in its slot.

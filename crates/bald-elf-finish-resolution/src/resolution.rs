@@ -135,7 +135,9 @@ pub fn run<'link>(
             bald_layout_bin_names::bind_linker_file(sections, first.origin.source(first.name));
         }
         if !late_constraints {
-            bald_elf_script_constraints::decide(sections, files, resolve.synthetic, resolve.relocatable, None);
+            bald_par::temp_root(|par| {
+                bald_elf_script_constraints::decide(par, sections, files, resolve.synthetic, resolve.relocatable, None)
+            });
         }
     }
     let overlap_gc = gc.enabled
@@ -267,12 +269,14 @@ pub fn run<'link>(
             )?;
         }
         bald_resolve_dso_types::apply_common_provides(&mut result, &script_symbols, resolve.symbols.ld_lld);
-        if resolve.symbols.ld_lld && !resolve.wrap.is_empty() {
-            resolve_types::redirect_wrapped_definitions(files, &mut result, resolve.wrap);
-        }
-        if !resolve.wrap.is_empty() && !resolve.relocatable {
-            result.debug_unwraps = resolve_types::debug_unwraps(files, &result, resolve.wrap);
-        }
+        bald_par::temp_root(|par| {
+            if resolve.symbols.ld_lld && !resolve.wrap.is_empty() {
+                resolve_types::redirect_wrapped_definitions(par, files, &mut result, resolve.wrap);
+            }
+            if !resolve.wrap.is_empty() && !resolve.relocatable {
+                result.debug_unwraps = resolve_types::debug_unwraps(par, files, &result, resolve.wrap);
+            }
+        });
         if late_constraints {
             bald_script_rejected::install_potential(rejected, &mut result);
         } else {
@@ -291,21 +295,24 @@ pub fn run<'link>(
             par,
             rayon::current_num_threads() == 1,
             |par| -> anyhow::Result<ResolveArm<'link>> {
-                let mut mid = bald_resolve_shards::resolve_mid(
-                    input_context.storage(),
-                    files,
-                    symbol_discarded.as_deref().unwrap_or(&discarded),
-                    phase1,
-                    bald_resolve_shards::ResolvePolicy {
-                        relocatable: resolve.relocatable,
-                        allow_multiple_def: resolve.allow_multiple_definitions,
-                        duplicate_warnings: resolve.noinhibit_exec.then_some(diag),
-                        lld_duplicates: resolve.lld_duplicates,
-                        demangle: diag.demangles(),
-                        def_sections: overlap_gc
-                            && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
-                    },
-                );
+                let mut mid = bald_par::temp_root(|par| {
+                    bald_resolve_shards::resolve_mid(
+                        par,
+                        input_context.storage(),
+                        files,
+                        symbol_discarded.as_deref().unwrap_or(&discarded),
+                        phase1,
+                        bald_resolve_shards::ResolvePolicy {
+                            relocatable: resolve.relocatable,
+                            allow_multiple_def: resolve.allow_multiple_definitions,
+                            duplicate_warnings: resolve.noinhibit_exec.then_some(diag),
+                            lld_duplicates: resolve.lld_duplicates,
+                            demangle: diag.demangles(),
+                            def_sections: overlap_gc
+                                && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
+                        },
+                    )
+                });
                 match gc_work {
                     GcWork::Ready(gc_pre)
                         if overlap_gc
@@ -341,28 +348,31 @@ pub fn run<'link>(
                 if !pre_layout.enabled || late_constraints {
                     return Ok(None);
                 }
-                let Some(pre) = bald_layout_bin_classify::classify_all(
-                    input_context.storage(),
-                    files,
-                    &discarded,
-                    pre_layout.strip_debug,
-                    (pre_layout.script, bin_options.fragment),
-                    bald_layout_bin_names::OrphanNaming::of(
-                        pre_layout.keep_text_section_prefix,
-                        pre_layout.script,
-                        resolve.symbols.ld_lld,
+                let Some(pre) = bald_par::temp_root(|par| {
+                    bald_layout_bin_classify::classify_all(
+                        par,
+                        input_context.storage(),
+                        files,
+                        &discarded,
+                        pre_layout.strip_debug,
+                        (pre_layout.script, bin_options.fragment),
+                        bald_layout_bin_names::OrphanNaming::of(
+                            pre_layout.keep_text_section_prefix,
+                            pre_layout.script,
+                            resolve.symbols.ld_lld,
+                        )
+                        .with_shared(resolve.shared)
+                        .with_relocatable(resolve.relocatable)
+                        .with_merge_sections(bin_options.mode.merge_sections()),
+                        pre_layout.icf
+                            && files.iter().any(|file| {
+                                file.sections.iter().any(|s| {
+                                    s.sh_flags & (bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC)
+                                        == bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC
+                                })
+                            }),
                     )
-                    .with_shared(resolve.shared)
-                    .with_relocatable(resolve.relocatable)
-                    .with_merge_sections(bin_options.mode.merge_sections()),
-                    pre_layout.icf
-                        && files.iter().any(|file| {
-                            file.sections.iter().any(|s| {
-                                s.sh_flags & (bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC)
-                                    == bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC
-                            })
-                        }),
-                )?
+                })?
                 else {
                     return Ok(None);
                 };
@@ -480,7 +490,7 @@ pub fn run<'link>(
         bald_script_rejected::prepare_common(&mut resolution);
     }
     let common_owners = (gc.print_collected_sections && gc.enabled && resolution.has_common)
-        .then(|| bald_layout_common_storage::owners(files, &resolution));
+        .then(|| bald_par::temp_root(|par| bald_layout_common_storage::owners(par, files, &resolution)));
     if gc.enabled && resolution.has_common {
         bald_elf_common_policy::collect(
             files,
@@ -499,13 +509,16 @@ pub fn run<'link>(
         )?;
     }
     if late_constraints && let Some(script) = resolve.script {
-        bald_elf_script_constraints::decide(
-            script,
-            files,
-            resolve.synthetic,
-            resolve.relocatable,
-            Some((&discarded, &resolution)),
-        );
+        bald_par::temp_root(|par| {
+            bald_elf_script_constraints::decide(
+                par,
+                script,
+                files,
+                resolve.synthetic,
+                resolve.relocatable,
+                Some((&discarded, &resolution)),
+            )
+        });
         bald_script_rejected::retain_actual(script, &mut resolution);
         bald_script_rejected::restore_late(&mut resolution, dsos, resolve.shared && !resolve.relocatable);
         bald_gc_start_stop::unbracket_script(

@@ -43,6 +43,7 @@ bald-par.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-input-name.workspace = true
 bald-resolve-types.workspace = true
 bald-binary-read.workspace = true

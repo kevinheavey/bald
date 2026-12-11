@@ -110,9 +110,11 @@ fn eager_mixed_native_references_keep_the_original_archive_frontier() {
             files.swap(0, 1);
             lazy_metadata.swap(0, 1);
         }
-        let table = build_lazy_table(keys, &files, &lazy_metadata);
+        let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
         let rename = |name: &[u8]| (wrapped && name == b"original").then_some(b"hook".as_slice());
-        let seeds = collect_eager_seeds(keys, &files, &table, &rename, wrapped, false, (None, &Names::default()));
+        let seeds = bald_test_support_par::par(|par| {
+            collect_eager_seeds(par, keys, &files, &table, &rename, wrapped, false, (None, &Names::default()))
+        });
         let queue = &seeds[usize::from(!forward)].queue;
         assert_eq!(queue.len(), 1);
         assert_eq!(queue[0].blocked, plugin && !forward && !grouped && !rescan);
@@ -132,7 +134,7 @@ fn materialized_native_payload_does_not_reopen_a_passed_archive() {
         let storage = LinkStorage::new();
         let keys = storage.name_hash().keys();
         let bytes = reference_image();
-        let reference = parse_object(&storage, "payload.o", &bytes).unwrap();
+        let reference = bald_test_support_par::par(|par| parse_object(par, &storage, "payload.o", &bytes)).unwrap();
         reference.origin = reference.origin.with_rank(if group { 2 } else { 4 });
         if marked {
             let mut metadata = reference.gsym_meta.to_vec();
@@ -158,11 +160,13 @@ fn materialized_native_payload_does_not_reopen_a_passed_archive() {
             files.swap(0, 1);
             metadata.swap(0, 1);
         }
-        let mut table = build_lazy_table(keys, &files, &metadata);
+        let mut table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &metadata));
         if lld {
             table.choose_as_lld();
         }
-        let seeds = collect_eager_seeds(keys, &files, &table, &|_| None, false, false, (None, &Names::default()));
+        let seeds = bald_test_support_par::par(|par| {
+            collect_eager_seeds(par, keys, &files, &table, &|_| None, false, false, (None, &Names::default()))
+        });
         let queue = &seeds[usize::from(!forward)].queue;
         assert_eq!(queue.len(), 1);
         assert_eq!(queue[0].blocked, marked && !lld && !forward && !group);

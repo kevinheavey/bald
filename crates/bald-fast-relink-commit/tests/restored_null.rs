@@ -46,7 +46,10 @@ fn restored_null_commits_the_new_file_identity() {
     std::fs::File::options().write(true).open(&output).unwrap().set_modified(md.modified().unwrap()).unwrap();
     let restored = stat_path(&output).unwrap().1;
     assert_ne!(restored.inode, original.inode);
-    commit_null(handles.commit(), &CacheUpdatePlan { output_restored: true, ..Default::default() }).unwrap();
+    bald_test_support_par::par(|par| {
+        commit_null(par, handles.commit(), &CacheUpdatePlan { output_restored: true, ..Default::default() })
+    })
+    .unwrap();
     let next_storage = LinkStorage::new();
     let loaded = load(&next_storage, &cache).unwrap();
     let now = bald_output_stat::stat_output(&output).unwrap();

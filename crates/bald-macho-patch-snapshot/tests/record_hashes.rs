@@ -68,7 +68,8 @@ fn snapshots_hash_derived_and_folded_bytes_and_retain_incremental_member_digests
                     data: &bytes,
                     members: archive.then(|| vec![(name, bytes.as_slice())]),
                 }];
-                let snapshot = record([1; 16], [2; 16], vec![Some(0)], &files, &mut source);
+                let snapshot =
+                    bald_test_support_par::par(|par| record(par, [1; 16], [2; 16], vec![Some(0)], &files, &mut source));
                 let member = &snapshot.files[0].members[0];
                 assert_eq!(member.content != 0, archive && (incremental || folded));
                 let MemberKind::Linked(object) = &member.kind else {

@@ -59,12 +59,16 @@ fn file_not_found(error: &std::io::Error) -> bool {
 
 /// Record both present candidates and failed probes during tool discovery.
 /// Rejected tools are dependencies too: replacing one may make it compatible.
-pub fn record_file_probe(context: &bald_input_load::InputContext<'_>, path: &Path) -> anyhow::Result<()> {
+pub fn record_file_probe(
+    par: &bald_par::Par,
+    context: &bald_input_load::InputContext<'_>,
+    path: &Path,
+) -> anyhow::Result<()> {
     // A full link may change only its compiler, leaving parsed-object records
     // unchanged. Refresh the ledger rather than retaining the old tool proof.
     bald_input_cache_state::mark_cache_stale(context.cache_recorder());
     if plain_is_file(path) {
-        bald_input_load::mmap_input(context, path)?;
+        bald_input_load::mmap_input(par, context, path)?;
     } else {
         bald_input_cache_state::note_miss(context.cache_recorder(), path);
     }

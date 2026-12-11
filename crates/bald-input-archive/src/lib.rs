@@ -10,6 +10,7 @@ mod insertion;
 pub mod lto;
 use anyhow::{Context, Result, anyhow};
 use bald_error::implementation::message as msg;
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use std::borrow::Cow;
 use std::path::Path;
@@ -34,17 +35,19 @@ pub struct ExpandedArchive<'link> {
 }
 
 pub fn parse_archive<'link, const THIN: bool>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     archive_path: &'link str,
     data: &'link [u8],
 ) -> Result<Vec<Member<'link>>> {
-    parse_archive_impl::<false, true>(context, archive_path, data, THIN, (true, None), (false, false), (None, 0))
+    parse_archive_impl::<false, true>(par, context, archive_path, data, THIN, (true, None), (false, false), (None, 0))
         .map(|archive| archive.members)
 }
 
 /// Visit members until the detector recognizes one. This is serial so it
 /// can run before the linker forks, and skips LTO identity registration.
 pub fn probe_archive<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     archive_path: &'link str,
     source_path: &Path,
@@ -53,6 +56,7 @@ pub fn probe_archive<'link>(
     probe: &mut dyn FnMut(&[u8]) -> bool,
 ) -> Result<()> {
     parse_archive_impl::<false, false>(
+        par,
         context,
         archive_path,
         data,
@@ -67,19 +71,22 @@ pub fn probe_archive<'link>(
 /// Expand an archive with its original filesystem path. The display name is
 /// diagnostic only and must never determine where thin members are opened.
 pub fn parse_archive_at_path<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     name: &'link str,
     path: &Path,
     data: &'link [u8],
     thin: bool,
 ) -> Result<Vec<Member<'link>>> {
-    parse_archive_impl::<false, true>(context, name, data, thin, (true, None), (false, false), (Some(path), 0))
+    parse_archive_impl::<false, true>(par, context, name, data, thin, (true, None), (false, false), (Some(path), 0))
         .map(|archive| archive.members)
 }
 
 /// Expand an archive opened through a native script path. The textual name
 /// is diagnostic only; thin members resolve against the original native path.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn parse_archive_at_path_with_stats<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     name: &'link str,
     path: &Path,
@@ -89,6 +96,7 @@ pub fn parse_archive_at_path_with_stats<'link>(
     gnu_index: bool,
 ) -> Result<ExpandedArchive<'link>> {
     parse_archive_impl::<false, true>(
+        par,
         context,
         name,
         data,
@@ -102,29 +110,32 @@ pub fn parse_archive_at_path_with_stats<'link>(
 /// Include the member-header offset in each name. LLVM module identifiers and
 /// Wasm input-order lookups must distinguish members with identical basenames.
 pub fn parse_archive_with_unique_names<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     archive_path: &'link str,
     data: &'link [u8],
     thin: bool,
 ) -> Result<Vec<Member<'link>>> {
-    parse_archive_impl::<true, true>(context, archive_path, data, thin, (true, None), (false, false), (None, 0))
+    parse_archive_impl::<true, true>(par, context, archive_path, data, thin, (true, None), (false, false), (None, 0))
         .map(|archive| archive.members)
 }
 
 /// Expand a small archive without initializing Rayon's global pool. Callers
 /// that have not yet found enough work for a local pool can defer that startup.
 pub fn parse_archive_with_unique_names_serial<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     archive_path: &'link str,
     data: &'link [u8],
 ) -> Result<Vec<Member<'link>>> {
-    parse_archive_impl::<true, true>(context, archive_path, data, false, (false, None), (false, false), (None, 0))
+    parse_archive_impl::<true, true>(par, context, archive_path, data, false, (false, None), (false, false), (None, 0))
         .map(|archive| archive.members)
 }
 
 /// Unique member identities with the opened native archive path kept separate
 /// from its retained text label, including for thin-member resolution.
 pub fn parse_archive_with_unique_names_at_path<'link, const ALLOW_PARALLEL: bool>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     archive_name: &'link str,
     path: &Path,
@@ -132,6 +143,7 @@ pub fn parse_archive_with_unique_names_at_path<'link, const ALLOW_PARALLEL: bool
     thin: bool,
 ) -> Result<Vec<Member<'link>>> {
     parse_archive_impl::<true, true>(
+        par,
         context,
         archive_name,
         data,
@@ -145,7 +157,9 @@ pub fn parse_archive_with_unique_names_at_path<'link, const ALLOW_PARALLEL: bool
 
 type MemberProbe<'a> = &'a mut dyn FnMut(&[u8]) -> bool;
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bool>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     archive_name: &'link str,
     data: &'link [u8],
@@ -264,7 +278,7 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bo
     let archive_bytes = source_path.map_or(archive_name.as_bytes(), |path| path.as_os_str().as_encoded_bytes());
     let native_archive = source_path.is_some_and(|path| path.to_str().is_none());
     let report_thin = thin && joined_thin_names && !context.lld() && context.report_names();
-    let one = |&(pos, size): &(usize, usize)| -> Result<Member<'link>> {
+    let one = |par: &bald_par::Par, &(pos, size): &(usize, usize)| -> Result<Member<'link>> {
         let hdr = &data[pos..pos + 60];
         let body_start = pos.checked_add(60).ok_or_else(|| msg(format!("{archive_name}: member offset overflow")))?;
         // BSD long names ("#1/<len>", written by macOS `ar`): the name is the
@@ -294,8 +308,8 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bo
             // files that can change independently of the archive's header.
             let member_path = archive_parent.join(bald_script_text::native_path(raw_name).map_err(|e| anyhow!(e))?);
             let opened = match nested_origin(&hdr[..16]) {
-                Some(origin) => nested_member(context, &member_path, origin, archive_name, position),
-                None => bald_input_load::mmap_archive_member(context, &member_path, Some(size), position)
+                Some(origin) => nested_member(par, context, &member_path, origin, archive_name, position),
+                None => { bald_input_load::mmap_archive_member(par, context, &member_path, Some(size), position) }
                     .map(|(data, _)| data),
             };
             let data = match opened {
@@ -351,7 +365,7 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bo
     if !LTO_IDENTIFIERS {
         let probe = probe.expect("format detection provides a member probe");
         for span in &spans {
-            if probe(one(span)?.data) {
+            if probe(one(par, span)?.data) {
                 break;
             }
         }
@@ -365,15 +379,12 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bo
     } else {
         ArchiveParseRoute::Serial
     };
-    // Phase B: the public `parse_archive*` functions take the caller's `Par`.
     let members: Vec<Member<'link>> = match route {
-        ArchiveParseRoute::ParallelCoarse => bald_par::temp_root(|par| {
-            bald_input_storage::par_collect_ok(par, par.iter(&spans).with_min_len(8).map(one))
-        })?,
-        ArchiveParseRoute::Parallel => {
-            bald_par::temp_root(|par| bald_input_storage::par_collect_ok(par, par.iter(&spans).map(one)))?
+        ArchiveParseRoute::ParallelCoarse => {
+            { bald_input_storage::par_collect_ok(par, par.iter(&spans).with_min_len(8).map_par(one)) }?
         }
-        ArchiveParseRoute::Serial => spans.iter().map(one).collect::<Result<_>>()?,
+        ArchiveParseRoute::Parallel => bald_input_storage::par_collect_ok(par, par.iter(&spans).map_par(one))?,
+        ArchiveParseRoute::Serial => spans.iter().map(|span| one(par, span)).collect::<Result<_>>()?,
     };
     let member_bytes = if thin {
         members.iter().fold(0u64, |bytes, member| bytes.saturating_add(member.data.len() as u64))
@@ -393,13 +404,14 @@ fn nested_origin(field: &[u8]) -> Option<usize> {
 }
 
 fn nested_member<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     path: &Path,
     origin: usize,
     archive_name: &str,
     position: usize,
 ) -> Result<&'link [u8]> {
-    let nested = bald_input_load::mmap_archive_member(context, path, None, position)
+    let nested = bald_input_load::mmap_archive_member(par, context, path, None, position)
         .with_context(|| format!("{archive_name}: thin archive member"))?
         .0;
     if !nested.starts_with(ARCHIVE_MAGIC) {

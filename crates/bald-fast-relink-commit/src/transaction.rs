@@ -123,8 +123,8 @@ impl ReadyToSeal<'_> {
     /// marker that makes every field before it count. False if the output
     /// cannot be stated or the marker did not land; either leaves a cache
     /// the next link rejects.
-    pub fn seal(self, out: &std::path::Path, build_id: Option<BuildIdDescriptor>) -> bool {
-        match crate::patched_identity(self.0.cache, out, build_id) {
+    pub fn seal(self, par: &bald_par::Par, out: &std::path::Path, build_id: Option<BuildIdDescriptor>) -> bool {
+        match crate::patched_identity(par, self.0.cache, out, build_id) {
             Some(identity) => self.seal_identity(identity),
             None => false,
         }

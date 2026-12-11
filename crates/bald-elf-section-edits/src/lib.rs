@@ -53,7 +53,8 @@ pub fn discard_common(
             need_owners = false;
         }
     }
-    let owners = need_owners.then(|| bald_layout_common_storage::owners(files, resolution));
+    let owners =
+        need_owners.then(|| bald_par::temp_root(|par| bald_layout_common_storage::owners(par, files, resolution)));
     let mut changed = false;
     if let Some(owners) = owners {
         for (id, owner) in owners {

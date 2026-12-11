@@ -55,7 +55,7 @@ fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
     ];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&a[..], 4), (&b[..], 1), (&c[..], 2)];
-    let table = build_lazy_table(keys, &files, &lazy_metadata);
+    let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     let shadows = DsoShadows::default();
     let resolved = resolve_eagerly(
         &files,
@@ -73,7 +73,7 @@ fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
         || resolved.member(0).iter().map(|entry| entry.map(|entry| entry.regular_state(&table))).collect::<Vec<_>>();
     raise_definitions(&table, symbols).unwrap();
     let expected_states = states();
-    table.reset_states();
+    bald_test_support_par::par(|par| table.reset_states(par));
     let mut recorded = Vec::new();
     raise_and_record_definitions(&table, symbols, |entry, _| recorded.push((entry.key(), entry.dup()))).unwrap();
     assert_eq!(states(), expected_states);
@@ -84,13 +84,13 @@ fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
     // into the same walk, including strong/weak duplicates and COMMON.
     let reference = QueueEntry::new::<false>(&table, table.entry_by_name(keys, b"many").unwrap());
     for member in [0, 2] {
-        table.reset_states();
+        bald_test_support_par::par(|par| table.reset_states(par));
         let mut original = Chosen::in_scan_order(&table, files.len());
         let mut fused = Chosen::in_scan_order(&table, files.len());
         original.claim_names(&table, &reference, member, Chosen::multi_names(&table, symbols));
         raise_definitions(&table, symbols).unwrap();
         let original_states = states();
-        table.reset_states();
+        bald_test_support_par::par(|par| table.reset_states(par));
         let claim = fused.ordered_claim(&table, &reference, member);
         raise_and_record_definitions(&table, symbols, |entry, state| {
             if entry.multi() || (entry.dup() && state == Definition::Weak) {
@@ -158,7 +158,7 @@ fn on_demand_member_resolution_matches_eager_across_state_reset() {
     ];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&first_meta[..], 1), (&second_meta[..], 2)];
-    let table = build_lazy_table(keys, &files, &lazy_metadata);
+    let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     let rename = |name: &[u8]| (name == b"wrapped").then_some(&b"__wrap_wrapped"[..]);
     let shadows = DsoShadows::default();
     let resolver = || MemberResolver {
@@ -195,7 +195,7 @@ fn on_demand_member_resolution_matches_eager_across_state_reset() {
     for index in 0..files.len() {
         assert_eq!(keys_of(while_defined.member(index)), keys_of(eager.member(index)));
     }
-    table.reset_states();
+    bald_test_support_par::par(|par| table.reset_states(par));
     for resolved in [&eager, &on_demand, &while_defined] {
         assert_eq!(keys_of(resolved.member(0)), first);
         for entry in resolved.member(1).iter().flatten() {
@@ -250,7 +250,7 @@ fn shared_shadows_filter_member_references_in_both_resolution_routes() {
     ];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&definitions[..], 3), (&references[..], 1)];
-    let table = build_lazy_table(keys, &files, &lazy_metadata);
+    let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     let mut shadows = DsoShadows::default();
     for name in [b"alpha".as_slice(), b"__wrap_wrapped"] {
         shadows.first.insert(table.entry_by_name(keys, name).unwrap().key(), 0);
@@ -315,7 +315,7 @@ fn fused_walk_settles_a_forward_wrapped_self_reference() {
     ];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&metadata[1..], 1), (&metadata[..], 1)];
-    let mut lazy = build_lazy_table(keys, &files, &lazy_metadata);
+    let mut lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     lazy.choose_as_lld();
     let rename = |name: &[u8]| (name == names[0]).then_some(names[1]);
     let shadows = DsoShadows::default();
@@ -387,13 +387,16 @@ fn gnu_definition_walk_skips_only_proven_unused_names() {
     };
     let files = [LoadedFile::Lazy(&member)];
     let lazy_metadata = [(metadata.as_slice(), 16_386)];
-    let lazy = build_lazy_table_query_for_driver(
-        keys,
-        &files,
-        &lazy_metadata,
-        Some(|| Some(NameQueries::collect(keys, &files, &[], &|_| None))),
-        false,
-    );
+    let lazy = bald_test_support_par::par(|par| {
+        build_lazy_table_query_for_driver(
+            par,
+            keys,
+            &files,
+            &lazy_metadata,
+            Some(|| Some(bald_test_support_par::par(|par| NameQueries::collect(par, keys, &files, &[], &|_| None)))),
+            false,
+        )
+    });
     assert!(lazy.filters_definitions());
     let shadows = DsoShadows::default();
     let resolved = resolve_eagerly(
@@ -414,7 +417,7 @@ fn gnu_definition_walk_skips_only_proven_unused_names() {
     let common = lazy.entry_by_name(keys, b"common").unwrap();
     assert_eq!(live.regular_state(&lazy), Definition::Real);
     assert_eq!(common.regular_state(&lazy), Definition::Common);
-    lazy.reset_states();
+    bald_test_support_par::par(|par| lazy.reset_states(par));
     raise_and_record_definitions(&lazy, symbols, |_, _| {}).unwrap();
     assert_eq!(live.regular_state(&lazy), Definition::Real);
     assert_eq!(common.regular_state(&lazy), Definition::Common);
@@ -485,7 +488,7 @@ fn gnu_plugin_references_respect_the_original_archive_scan() {
             .enumerate()
             .map(|(index, _)| (members[index].meta, usize::from(index == owner)))
             .collect::<Vec<_>>();
-        let mut table = build_lazy_table(keys, &files, &metadata);
+        let mut table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &metadata));
         if lld {
             table.choose_as_lld();
         }

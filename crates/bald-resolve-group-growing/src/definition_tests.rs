@@ -48,27 +48,32 @@ fn raised_lazy_states_replace_flags_except_for_common_queries_across_replay() {
             })
             .collect();
         let files = [Input { symbols: &symbols, metadata: &metadata }];
-        let lazy = build_lazy_table_query_for_driver(
-            keys,
-            &files,
-            &[(metadata.as_slice(), 16_385)],
-            Some(|| Some(NameQueries::collect(keys, &files, &[], &|_| None))),
-            false,
-        );
+        let lazy = bald_test_support_par::par(|par| {
+            build_lazy_table_query_for_driver(
+                par,
+                keys,
+                &files,
+                &[(metadata.as_slice(), 16_385)],
+                Some(|| {
+                    Some(bald_test_support_par::par(|par| NameQueries::collect(par, keys, &files, &[], &|_| None)))
+                }),
+                false,
+            )
+        });
         assert!(lazy.filters_definitions());
         assert_eq!(lazy.has_common_queries(), common);
         let entries: Vec<_> = symbols.iter().map(|s| lazy.entry_by_name(keys, names(s))).collect();
         let visit = Visit::default();
         let next = Visit::from_sweep_key(1u128 << 64).0;
         for _ in 0..2 {
-            lazy.reset_states();
+            bald_test_support_par::par(|par| lazy.reset_states(par));
             // Match the actual ordered caller: raise definitions before notifying
             // the tracker, and create a new tracker when replay resets states.
             for entry in entries[..16_385].iter().flatten() {
                 raise_definition_state(entry.state(&lazy), bald_resolve_lazy_table::Definition::Real);
             }
             let eager = vec![(visit, EagerName::hashed(keys, b"eager_only"), Event::StrongDefinition)];
-            let mut tracker = GrowingPasses::new(keys, eager, &[], &lazy);
+            let mut tracker = bald_test_support_par::par(|par| GrowingPasses::new(par, keys, eager, &[], &lazy));
             assert!(tracker.allows(visit));
             tracker.extracted(&lazy, visit, &symbols[..16_385], &metadata[..16_385], &entries[..16_385], &|_| None);
             assert!(!tracker.allows(next));

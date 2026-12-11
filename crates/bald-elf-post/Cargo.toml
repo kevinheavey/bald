@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-output-unmap.workspace = true
 bald-arm-cmse.workspace = true
 bald-input-types.workspace = true

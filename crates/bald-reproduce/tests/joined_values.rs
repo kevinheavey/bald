@@ -21,24 +21,27 @@ fn response_mode(dir: &Path, read: &[&str], argv: &[&str], elf: bool, pe: bool) 
     let reads: Vec<PathBuf> = read.iter().map(PathBuf::from).collect();
     let previous = std::env::current_dir().unwrap();
     std::env::set_current_dir(dir).unwrap();
-    let written = bald_reproduce::write(
-        &tar,
-        Path::new("out"),
-        &reads,
-        std::iter::empty(),
-        argv,
-        "test",
-        "bald @response.txt\n",
-        &transaction,
-        None,
-        elf,
-        bald_reproduce::ResponseSyntax::Linker {
-            driver: if pe { bald_driver_options::Driver::Coff } else { bald_driver_options::Driver::Native },
-            coff_output: pe,
-        },
-        &[],
-        |file, error| panic!("{}: {error}", file.display()),
-    );
+    let written = bald_test_support_par::par(|par| {
+        bald_reproduce::write(
+            par,
+            &tar,
+            Path::new("out"),
+            &reads,
+            std::iter::empty(),
+            argv,
+            "test",
+            "bald @response.txt\n",
+            &transaction,
+            None,
+            elf,
+            bald_reproduce::ResponseSyntax::Linker {
+                driver: if pe { bald_driver_options::Driver::Coff } else { bald_driver_options::Driver::Native },
+                coff_output: pe,
+            },
+            &[],
+            |file, error| panic!("{}: {error}", file.display()),
+        )
+    });
     std::env::set_current_dir(previous).unwrap();
     written.unwrap();
     transaction.commit().unwrap();

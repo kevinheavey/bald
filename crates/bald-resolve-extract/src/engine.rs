@@ -60,13 +60,16 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
                     roots.expressions,
                     &mut selection.live,
                     |libraries, live| {
-                        bald_resolve_extract_demand::as_needed_libraries_demanded(
-                            storage.name_hash().keys(),
-                            files,
-                            libraries,
-                            live,
-                            &mut None,
-                        )
+                        bald_par::temp_root(|par| {
+                            bald_resolve_extract_demand::as_needed_libraries_demanded(
+                                par,
+                                storage.name_hash().keys(),
+                                files,
+                                libraries,
+                                live,
+                                &mut None,
+                            )
+                        })
                     },
                 );
                 selection.live
@@ -107,12 +110,14 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     let lazy_metadata = collect_lazy_metadata(files, pre);
     let filter_queries = ld_lld || (definitions.is_empty() && forced.is_empty() && lto.count == 0);
     let mut lazy = build_lazy_table_query_for_driver(
+        par,
         name_hash_keys,
         files,
         &lazy_metadata,
         filter_queries.then_some({
             || {
                 bald_resolve_queries::NameQueries::collect_if_worthwhile(
+                    par,
                     name_hash_keys,
                     files,
                     query_undefined,
@@ -129,18 +134,30 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     expressions::configure_table(&mut lazy, ld_lld, skip_backward, skip_backward_from_dsos, keep_commons);
     // The final selection's table and rows stay with the link (`bald_resolve_name_keys`).
     let lazy = bald_resolve_name_keys::keep(storage, lazy, !provisional);
-    let mut scan =
-        DemandScan::for_candidates(name_hash_keys, files, &lazy, &wrap_rename, lto.library_rescan.is_some(), values);
+    let mut scan = bald_par::temp_root(|par| {
+        DemandScan::for_candidates(
+            par,
+            name_hash_keys,
+            files,
+            &lazy,
+            &wrap_rename,
+            lto.library_rescan.is_some(),
+            values,
+        )
+    });
     let common_names = bald_resolve_extract_shadows::common_names::potential(name_hash_keys, files, &lazy);
-    let mut file_seeds = collect_eager_seeds(
-        name_hash_keys,
-        files,
-        &lazy,
-        &rename,
-        !wrap_rename.is_empty(),
-        why.is_some(),
-        (scan.as_ref(), &common_names),
-    );
+    let mut file_seeds = bald_par::temp_root(|par| {
+        collect_eager_seeds(
+            par,
+            name_hash_keys,
+            files,
+            &lazy,
+            &rename,
+            !wrap_rename.is_empty(),
+            why.is_some(),
+            (scan.as_ref(), &common_names),
+        )
+    });
     let (ordinary_reads, late_reads) = bald_resolve_extract_types::expressions::split_reads(expressions);
     let reads = bald_resolve_script_opening::Reads::new(files, &ordinary_reads, ld_lld);
     let expression_names = if expressions.is_some() {
@@ -427,17 +444,22 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
         }
         if !selected.load_at.is_empty() {
-            activation::eager(name_hash_keys, files, &file_seeds, &selected.live, &mut activation_scan);
+            bald_par::temp_root(|par| {
+                activation::eager(par, name_hash_keys, files, &file_seeds, &selected.live, &mut activation_scan)
+            });
             activation_scan = activation_scan.as_ref().map(|scan| scan.after_loads(&selected.load_at));
         }
-        while activation::update(
-            name_hash_keys,
-            files,
-            &file_seeds,
-            &selected.live,
-            (&mut active, &mut activated, &mut activation_scan),
-            (!group_libraries.passes.is_empty()).then_some(group_libraries.passes.as_slice()),
-        ) {
+        while bald_par::temp_root(|par| {
+            activation::update(
+                par,
+                name_hash_keys,
+                files,
+                &file_seeds,
+                &selected.live,
+                (&mut active, &mut activated, &mut activation_scan),
+                (!group_libraries.passes.is_empty()).then_some(group_libraries.passes.as_slice()),
+            )
+        }) {
             if !newly_shadowed(
                 par,
                 files,
@@ -689,17 +711,20 @@ where
         };
         if !chosen.needs_restart()
             && !released
-            && expressions::globs::stage(
-                storage,
-                name_hash_keys,
-                files,
-                &mut globs,
-                &mut scripts,
-                (&worklist.live, &worklist.order, chosen.lld_frontiers.as_deref()),
-                (lazy, &mut worklist.queue, &mut worklist.causes),
-                wrap,
-                want_why,
-            )
+            && bald_par::temp_root(|par| {
+                expressions::globs::stage(
+                    par,
+                    storage,
+                    name_hash_keys,
+                    files,
+                    &mut globs,
+                    &mut scripts,
+                    (&worklist.live, &worklist.order, chosen.lld_frontiers.as_deref()),
+                    (lazy, &mut worklist.queue, &mut worklist.causes),
+                    wrap,
+                    want_why,
+                )
+            })
         {
             continue;
         }
@@ -732,10 +757,10 @@ where
             continue;
         }
         if !chosen.needs_restart() && !released && !wrap.is_empty() {
-            let mut roots = real_roots.wrappers(undefined, files, &worklist.live, wrap, |name| {
+            let mut roots = real_roots.wrappers(par, undefined, files, &worklist.live, wrap, |name| {
                 lazy.entry_by_name(name_hash_keys, name).is_some()
             });
-            roots.extend(real_roots.demand(files, &worklist.live, wrap));
+            roots.extend(real_roots.demand(par, files, &worklist.live, wrap));
             if let Some(late_reads) = late_reads.take() {
                 roots.extend(bald_resolve_extract_wrap::unresolved_roots(files, &worklist.live, late_reads));
             }

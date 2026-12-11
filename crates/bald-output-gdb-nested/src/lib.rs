@@ -59,7 +59,7 @@ const MAX_DEPTH: usize = 64;
 /// Nested names for every GCC C++ compilation unit that has any, in unit
 /// order.
 #[expect(clippy::wildcard_enum_match_arm)]
-pub fn discover(sections: &DebugSections<'_>, strings: &Strings<'_>) -> Result<Vec<Contribution>> {
+pub fn discover(par: &bald_par::Par, sections: &DebugSections<'_>, strings: &Strings<'_>) -> Result<Vec<Contribution>> {
     if sections.info.is_empty() {
         return Ok(Vec::new());
     }
@@ -81,14 +81,13 @@ pub fn discover(sections: &DebugSections<'_>, strings: &Strings<'_>) -> Result<V
         Ok(EndianSlice::new(bytes, endian))
     })?;
     let units = units::<false>(sections.info, sections.endian)?;
-    // Phase B: `discover` takes the caller's `Par`.
-    Ok(bald_par::temp_root(|par| {
+    Ok({
         par.iter(&units)
             .with_max_len(1)
             .filter(|unit| unit.type_signature.is_none())
             .filter_map(|unit| unit_names(&dwarf, unit, sections.endian).ok().flatten())
             .collect()
-    }))
+    })
 }
 
 /// What a DIE is to this walk.

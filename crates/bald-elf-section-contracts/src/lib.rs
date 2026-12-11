@@ -26,7 +26,9 @@ pub fn tls_mismatch(name: &[u8]) -> anyhow::Error {
 }
 
 /// LLD's section-type contracts. Both frontends check TLS flags during packing.
+#[expect(clippy::too_many_arguments, reason = "the contracts' inputs and the Par their scan runs on")]
 pub fn validate_lld(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     discarded: &[Option<Vec<bool>>],
     script: Option<&Sections>,
@@ -35,94 +37,91 @@ pub fn validate_lld(
     merge_sections: bool,
     diagnostics: Option<&bald_args_diagnostics::Diagnostics>,
 ) -> Result<()> {
-    bald_par::temp_root(|par| {
-        // Plain PROGBITS/NOBITS contributors are mutually compatible. Keep
-        // ordinary links out of the indexed validation path entirely.
-        use rayon::prelude::*;
-        if !par.iter(files).any(|file| {
-            file.sections.iter().any(|section| {
-                section.sh_flags & (SHF_TLS | bald_elf_types::SHF_MERGE | bald_elf_types::SHF_LINK_ORDER) != 0
-                    || section.sh_type >= 0x6000_0000 && !bald_layout_bin_names::name_irrelevant_type(section.sh_type)
-            })
-        }) {
-            return Ok(());
-        }
-        if compatible(par, files, discarded, script, relocatable, keep_text_prefix, merge_sections) {
-            return Ok(());
-        }
-        let mut seen = FxHashMap::default();
-        for (fi, file) in files.iter().enumerate() {
-            for (si, section) in file.sections.iter().enumerate() {
-                if discarded[fi].as_ref().is_some_and(|mask| mask[si])
-                    || bald_layout_bin_names::name_irrelevant_type(section.sh_type)
-                {
-                    continue;
+    // Plain PROGBITS/NOBITS contributors are mutually compatible. Keep
+    // ordinary links out of the indexed validation path entirely.
+    use rayon::prelude::*;
+    if !par.iter(files).any(|file| {
+        file.sections.iter().any(|section| {
+            section.sh_flags & (SHF_TLS | bald_elf_types::SHF_MERGE | bald_elf_types::SHF_LINK_ORDER) != 0
+                || section.sh_type >= 0x6000_0000 && !bald_layout_bin_names::name_irrelevant_type(section.sh_type)
+        })
+    }) {
+        return Ok(());
+    }
+    if compatible(par, files, discarded, script, relocatable, keep_text_prefix, merge_sections) {
+        return Ok(());
+    }
+    let mut seen = FxHashMap::default();
+    for (fi, file) in files.iter().enumerate() {
+        for (si, section) in file.sections.iter().enumerate() {
+            if discarded[fi].as_ref().is_some_and(|mask| mask[si])
+                || bald_layout_bin_names::name_irrelevant_type(section.sh_type)
+            {
+                continue;
+            }
+            let name = file.section_name(section);
+            // A partial link passes a writable SHF_MERGE section on, as GNU
+            // ld does (LLD #211500).
+            if merge_sections
+                && !relocatable
+                && section.sh_size != 0
+                && section.sh_entsize != 0
+                && section.sh_flags & (bald_elf_types::SHF_MERGE | bald_elf_types::SHF_WRITE)
+                    == bald_elf_types::SHF_MERGE | bald_elf_types::SHF_WRITE
+            {
+                bail!(
+                    "{}: ({}): writable SHF_MERGE section is not supported",
+                    file.name,
+                    String::from_utf8_lossy(name)
+                );
+            }
+            if !relocatable
+                && section.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0
+                && let Some(target) = file.sections.get(section.sh_link as usize)
+                && (merge_sections
+                    && target.sh_size != 0
+                    && target.sh_entsize != 0
+                    && target.sh_flags & bald_elf_types::SHF_MERGE != 0
+                    || bald_layout_bin_names::is_eh_frame_section(file.section_name(target)))
+            {
+                bail!(
+                    "a section {} with SHF_LINK_ORDER should not refer a non-regular section: {}:({})",
+                    String::from_utf8_lossy(name),
+                    file.name,
+                    String::from_utf8_lossy(file.section_name(target))
+                );
+            }
+            let place = script.and_then(|script| script.place(file.origin.source(file.name), name, section.sh_flags));
+            let name = match place {
+                Some(Place::Discard) => continue,
+                Some(Place::Into { name, .. }) => name,
+                None if !relocatable => {
+                    bald_layout_bin_names::orphan_output_name(file.name, name, keep_text_prefix, true)
                 }
-                let name = file.section_name(section);
-                // A partial link passes a writable SHF_MERGE section on, as GNU
-                // ld does (LLD #211500).
-                if merge_sections
-                    && !relocatable
-                    && section.sh_size != 0
-                    && section.sh_entsize != 0
-                    && section.sh_flags & (bald_elf_types::SHF_MERGE | bald_elf_types::SHF_WRITE)
-                        == bald_elf_types::SHF_MERGE | bald_elf_types::SHF_WRITE
-                {
-                    bail!(
-                        "{}: ({}): writable SHF_MERGE section is not supported",
-                        file.name,
-                        String::from_utf8_lossy(name)
-                    );
+                None => name,
+            };
+            if let Some(&(flags, kind)) = seen.get(name) {
+                if (flags ^ section.sh_flags) & SHF_TLS != 0 {
+                    bail!("{}: incompatible section flags for {}", file.name, String::from_utf8_lossy(name));
                 }
-                if !relocatable
-                    && section.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0
-                    && let Some(target) = file.sections.get(section.sh_link as usize)
-                    && (merge_sections
-                        && target.sh_size != 0
-                        && target.sh_entsize != 0
-                        && target.sh_flags & bald_elf_types::SHF_MERGE != 0
-                        || bald_layout_bin_names::is_eh_frame_section(file.section_name(target)))
-                {
-                    bail!(
-                        "a section {} with SHF_LINK_ORDER should not refer a non-regular section: {}:({})",
-                        String::from_utf8_lossy(name),
-                        file.name,
-                        String::from_utf8_lossy(file.section_name(target))
-                    );
-                }
-                let place =
-                    script.and_then(|script| script.place(file.origin.source(file.name), name, section.sh_flags));
-                let name = match place {
-                    Some(Place::Discard) => continue,
-                    Some(Place::Into { name, .. }) => name,
-                    None if !relocatable => {
-                        bald_layout_bin_names::orphan_output_name(file.name, name, keep_text_prefix, true)
+                if !types_compatible(kind, section.sh_type) {
+                    if !diagnostics.is_none_or(bald_args_diagnostics::Diagnostics::recovering_errors) {
+                        bail!("{}: section type mismatch for {}", file.name, String::from_utf8_lossy(name));
                     }
-                    None => name,
-                };
-                if let Some(&(flags, kind)) = seen.get(name) {
-                    if (flags ^ section.sh_flags) & SHF_TLS != 0 {
-                        bail!("{}: incompatible section flags for {}", file.name, String::from_utf8_lossy(name));
+                    if let Some(diagnostics) = diagnostics {
+                        diagnostics.warn(format_args!(
+                            "{}: section type mismatch for {}",
+                            file.name,
+                            String::from_utf8_lossy(name)
+                        ));
                     }
-                    if !types_compatible(kind, section.sh_type) {
-                        if !diagnostics.is_none_or(bald_args_diagnostics::Diagnostics::recovering_errors) {
-                            bail!("{}: section type mismatch for {}", file.name, String::from_utf8_lossy(name));
-                        }
-                        if let Some(diagnostics) = diagnostics {
-                            diagnostics.warn(format_args!(
-                                "{}: section type mismatch for {}",
-                                file.name,
-                                String::from_utf8_lossy(name)
-                            ));
-                        }
-                    }
-                } else {
-                    seen.insert(name, (section.sh_flags, section.sh_type));
                 }
+            } else {
+                seen.insert(name, (section.sh_flags, section.sh_type));
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Each output name's (TLS flag, type class): every contributor must agree.
@@ -265,18 +264,16 @@ impl<'a> FileContracts<'a> {
 
 /// Whether every file's pairs agree across files: then `validate_lld` over
 /// the same sections, or any subset of them, rejects nothing.
-pub fn agree(files: &[&[NameKind<'_>]]) -> bool {
+pub fn agree(par: &bald_par::Par, files: &[&[NameKind<'_>]]) -> bool {
     use rayon::prelude::*;
-    bald_par::temp_root(|par| {
-        par.iter(files)
-            .try_fold(OutputKinds::default, |mut names, file| {
-                file.iter().all(|&(name, kind)| add(&mut names, name, kind)).then_some(names)
-            })
-            .try_reduce(OutputKinds::default, |mut left, right| {
-                right.into_iter().all(|(name, kind)| add(&mut left, name, kind)).then_some(left)
-            })
-            .is_some()
-    })
+    par.iter(files)
+        .try_fold(OutputKinds::default, |mut names, file| {
+            file.iter().all(|&(name, kind)| add(&mut names, name, kind)).then_some(names)
+        })
+        .try_reduce(OutputKinds::default, |mut left, right| {
+            right.into_iter().all(|(name, kind)| add(&mut left, name, kind)).then_some(left)
+        })
+        .is_some()
 }
 
 /// Whether `validate_lld` finds nothing to reject, decided in parallel.

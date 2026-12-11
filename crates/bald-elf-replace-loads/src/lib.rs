@@ -55,12 +55,13 @@ pub fn stands<'a>(
     let dsos = match memo.dsos.get() {
         Some(dsos) => dsos,
         None => {
-            let exported = image.dynsym.and_then(|table| Some((table, image.elf.symbols(table)?)));
+            let exported =
+                bald_par::temp_root(|par| image.dynsym.and_then(|table| Some((table, image.elf.symbols(par, table)?))));
             let names = exported.into_iter().flat_map(|(table, symbols)| {
                 symbols.into_iter().filter_map(move |s| Some(image.elf.symbol_name(table, s)?.to_vec()))
             });
             let names: FxHashSet<Vec<u8>> = names.chain([name.to_vec()]).collect();
-            let _ = memo.dsos.set(shelf.others.dsos(&names)?);
+            let _ = memo.dsos.set(bald_par::temp_root(|par| shelf.others.dsos(par, &names))?);
             memo.dsos.get().ok_or("the shared libraries are not told")?
         }
     };
@@ -94,7 +95,7 @@ pub fn stands<'a>(
             }
             continue;
         }
-        let object = Object::parse(data)?;
+        let object = bald_par::temp_root(|par| Object::parse(par, data))?;
         let present: rustc_hash::FxHashMap<usize, u64> = match placed(&key) {
             Some(_) if let Some(added) = added => added.iter().map(|&(index, at)| (index as usize, at)).collect(),
             Some(_) if let Some(laid) = laid => laid.iter().map(|&(index, at)| (index as usize, at)).collect(),
@@ -103,7 +104,7 @@ pub fn stands<'a>(
         };
         let global = |symbol: &bald_elf_replace_elf::Symbol| symbol.binding() != STB_LOCAL;
         let names: FxHashSet<Vec<u8>> = (present.keys())
-            .flat_map(|&section| object.relocations_of(section))
+            .flat_map(|&section| bald_par::temp_root(|par| object.relocations_of(par, section)))
             .filter(|rela| machine.exports_loaded(rela.kind))
             .filter(|rela| object.symbols.get(rela.sym as usize).is_some_and(global))
             .map(|rela| object.symbol_name(rela.sym as usize).to_vec())

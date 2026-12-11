@@ -490,8 +490,9 @@ fn resolve_input<'arg: 'link, 'link>(
                     remapped: true,
                 });
             }
-            let resolved =
-                libraries.find(input_context, &name, input.link_static || (static_mode && input_context.lld()))?;
+            let resolved = bald_par::temp_root(|par| {
+                libraries.find(par, input_context, &name, input.link_static || (static_mode && input_context.lld()))
+            })?;
             searched_library(input_context.storage(), &name, resolved, input_context.lld())
         }
         InputKind::ScriptFile(file) => (retain_file_path(input_context.storage(), file.path.clone()), None),
@@ -552,7 +553,7 @@ fn expand_input_script<'link>(
             .chain(parsed_dirs.borrow().iter().map(|dir| dir.join(name)))
             .find_map(|candidate| probe(context.input, candidate).ok())
             .unwrap_or_else(|| PathBuf::from(name));
-        let text = mmap_input(context.input, &found)
+        let text = bald_par::temp_root(|par| mmap_input(par, context.input, &found))
             .map(|data| data.to_vec())
             .with_context(|| format!("cannot read INCLUDEd script {}", found.display()))
             .with_kind(ErrorKind::Environment)?;
@@ -755,11 +756,14 @@ fn expand_input_script<'link>(
                 continue;
             }
             let lib = mapped.as_os_str();
-            let found = (context.libraries).find_native(
-                context.input,
-                lib,
-                link_static || (context.static_mode && context.input.lld()),
-            )?;
+            let found = bald_par::temp_root(|par| {
+                (context.libraries).find_native(
+                    par,
+                    context.input,
+                    lib,
+                    link_static || (context.static_mode && context.input.lld()),
+                )
+            })?;
             let (path, identity) = searched_library(storage, &lib.to_string_lossy(), found, context.input.lld());
             (path, identity)
         } else {
@@ -908,7 +912,9 @@ fn expand_path<'link>(
     }
     let load = if input.remapped || gnu_remap { bald_input_load::mmap_resolved_input } else { mmap_input_meta_mode };
     let len = context.stat_len.filter(|&(stat, _)| depth == 0 && mapped.as_os_str() == stat).map(|(_, len)| len);
-    let (data, time) = load(context.input, &mapped, (context.prefer_known_len, len), named, context.remap_position)?;
+    let (data, time) = bald_par::temp_root(|par| {
+        load(par, context.input, &mapped, (context.prefer_known_len, len), named, context.remap_position)
+    })?;
     let file_path = path;
     let path = path.name(context.input.storage());
     if file_path.native() {
@@ -927,18 +933,21 @@ fn expand_path<'link>(
             (rank, grouped),
             (file_path.as_path(), context.remap_position),
         ),
-        Kind::SharedObject => expand_shared_object(
-            context.input,
-            (path, file_path.native().then_some(file_path.as_path())),
-            Some(dso_name.map(str::as_bytes).unwrap_or_else(|| file_path.as_path().as_os_str().as_encoded_bytes())),
-            (as_needed, copy_needed),
-            data,
-            context.static_mode || link_static,
-            (rank, input.grouped),
-        ),
+        Kind::SharedObject => bald_par::temp_root(|par| {
+            expand_shared_object(
+                par,
+                context.input,
+                (path, file_path.native().then_some(file_path.as_path())),
+                Some(dso_name.map(str::as_bytes).unwrap_or_else(|| file_path.as_path().as_os_str().as_encoded_bytes())),
+                (as_needed, copy_needed),
+                data,
+                context.static_mode || link_static,
+                (rank, input.grouped),
+            )
+        }),
         Kind::Bitcode => {
             let storage = context.input.storage();
-            let scan = scan_member_retained(storage, path, data)?;
+            let scan = bald_par::temp_root(|par| scan_member_retained(par, storage, path, data))?;
             Ok(RawGroup::One(lto_unit::<false>(storage, path, data, scan, (0, rank)), data.len() as u64))
         }
         Kind::Unknown => {

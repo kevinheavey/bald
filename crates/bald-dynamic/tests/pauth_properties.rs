@@ -48,15 +48,39 @@ fn note(short: bool) -> Vec<u8> {
 fn aarch64_dso_loader_properties_are_checked_without_section_headers() {
     let storage = LinkStorage::new();
     let good = image(&note(false), false);
-    SharedObject::parse(&storage, "valid.so".into(), "valid.so", &good, false).unwrap();
+    bald_test_support_par::par(|par| SharedObject::parse(par, &storage, "valid.so".into(), "valid.so", &good, false))
+        .unwrap();
     for bad in [image(&note(true), false), image(&note(false), true)] {
-        let error = SharedObject::parse(&storage, "bad.so".into(), "bad.so", &bad, true).err().unwrap();
+        let error =
+            bald_test_support_par::par(|par| SharedObject::parse(par, &storage, "bad.so".into(), "bad.so", &bad, true))
+                .err()
+                .unwrap();
         assert!(error.to_string().to_ascii_lowercase().contains("pauth"), "{error}");
     }
     let mut outside = good.clone();
     Le::put_at::<u64>(&mut outside, 64 + 8, u64::MAX);
-    assert!(SharedObject::parse(&storage, "outside.so".into(), "outside.so", &outside, true).is_err());
+    assert!(
+        bald_test_support_par::par(|par| SharedObject::parse(
+            par,
+            &storage,
+            "outside.so".into(),
+            "outside.so",
+            &outside,
+            true
+        ))
+        .is_err()
+    );
     let mut truncated = good;
     truncated.pop();
-    assert!(SharedObject::parse(&storage, "short.so".into(), "short.so", &truncated, false).is_err());
+    assert!(
+        bald_test_support_par::par(|par| SharedObject::parse(
+            par,
+            &storage,
+            "short.so".into(),
+            "short.so",
+            &truncated,
+            false
+        ))
+        .is_err()
+    );
 }

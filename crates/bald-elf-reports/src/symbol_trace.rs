@@ -34,15 +34,17 @@ impl Drop for Deferred {
     }
 }
 pub fn report<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     units: &[T],
     live: &[bool],
     requested: &[String],
     roots: &bald_resolve_extract_types::Roots<'_>,
     ir: Option<&[bool]>,
 ) {
-    visit(units, live, requested, roots, ir, |line| eprintln!("{line}"));
+    visit(par, units, live, requested, roots, ir, |line| eprintln!("{line}"));
 }
 pub fn observe<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     units: &[T],
     live: &[bool],
     requested: &[String],
@@ -52,14 +54,15 @@ pub fn observe<'link, T: ExtractionInput<'link>>(
 ) {
     if let Some(pending) = pending {
         let mut lines = Vec::new();
-        visit(units, live, requested, roots, ir, |line| lines.push(line.to_string()));
+        visit(par, units, live, requested, roots, ir, |line| lines.push(line.to_string()));
         pending.set(lines);
     } else {
-        report(units, live, requested, roots, ir);
+        report(par, units, live, requested, roots, ir);
     }
 }
 
 fn visit<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     units: &[T],
     live: &[bool],
     requested: &[String],
@@ -71,7 +74,7 @@ fn visit<'link, T: ExtractionInput<'link>>(
         return;
     }
     if roots.ld_lld {
-        return chronology::visit(units, live, requested, roots, ir, output);
+        return chronology::visit(par, units, live, requested, roots, ir, output);
     }
     let names: HashSet<&[u8]> = requested.iter().map(|name| name.as_bytes()).collect();
     let mut emit = |file: &str, name: &'link [u8], what: &str| {
@@ -108,8 +111,7 @@ fn visit<'link, T: ExtractionInput<'link>>(
                 // DsoSym records occupy a single arena slice in dynsym order.
                 // Sort just requested keys, deduplicating repeated -y options;
                 // no extra index or traversal is added to ordinary DSO links.
-                let mut matches: Vec<_> =
-                    bald_par::temp_root(|par| dso.defs.iter(par)).filter(|(name, _)| names.contains(**name)).collect();
+                let mut matches: Vec<_> = dso.defs.iter(par).filter(|(name, _)| names.contains(**name)).collect();
                 matches.sort_unstable_by_key(|(name, symbol)| (**symbol as *const _ as usize, **name));
                 for (&symbol, _) in matches {
                     emit(&dso.name, symbol, "definition of");

@@ -52,7 +52,7 @@ fn serial_and_parallel_common_collection_preserve_full_map_history() {
                     if has_common {
                         counts[count - 1] = (metadata.as_slice(), 1);
                     }
-                    let lazy = build_lazy_table(keys, &files, &counts);
+                    let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &counts));
                     let entry = lazy.entry_by_name(keys, b"shared").unwrap();
                     entry.state(&lazy).store(Definition::Real as u8, Ordering::Relaxed);
                     let entries = [Some(entry)];
@@ -61,7 +61,7 @@ fn serial_and_parallel_common_collection_preserve_full_map_history() {
                         Some((member.syms.rows(), member.meta, entries.as_slice()))
                     };
                     let mut tracked = MapWalk::default();
-                    tracked.track_commons(keys, &files, &lazy, &|_| None);
+                    bald_test_support_par::par(|par| tracked.track_commons(par, keys, &files, &lazy, &|_| None));
                     let mut complete = MapWalk::default();
                     for target in 0..count {
                         let step = (lazy.order().read(target), 0, target);

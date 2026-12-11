@@ -13,6 +13,7 @@ impl Object<'_> {
     /// patch puts a section, `image` the image's bytes at an address.
     pub fn still_folded<'i>(
         &self,
+        par: &bald_par::Par,
         index: usize,
         (new, old): (&[u8], &[u8]),
         placed: &dyn Fn(usize) -> Option<u64>,
@@ -26,7 +27,7 @@ impl Object<'_> {
         }
         let read = |field: &[u8]| field.iter().rev().fold(0u64, |value, &byte| value << 8 | u64::from(byte));
         let mut same = new.to_vec();
-        for rela in self.applied_relocations_of(index) {
+        for rela in self.applied_relocations_of(par, index) {
             let width = match rela.kind {
                 R_X86_64_64 => 8,
                 R_X86_64_PC32 | R_X86_64_32 | R_X86_64_32S => 4,

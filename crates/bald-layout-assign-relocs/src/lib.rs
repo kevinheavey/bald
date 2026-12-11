@@ -61,7 +61,7 @@ pub struct EmitRelocOutput<'link> {
     pub section_syms: Option<Vec<(Sym, &'link [u8])>>,
 }
 
-pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutput<'link>> {
+pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutput<'link>> {
     let EmitRelocInputs {
         storage: _,
         files,
@@ -171,7 +171,7 @@ pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutpu
         emit_reloc_secs.iter().enumerate().map(|(slot, plan)| (plan.target, slot)).collect();
     let slots_per_file = emit_reloc_secs.len();
     let mut per_file: Vec<Vec<Rela>> = (0..files.len() * slots_per_file).map(|_| Vec::new()).collect();
-    bald_par::temp_root(|par| {
+    {
         par.chunks_mut(&mut per_file, slots_per_file).zip(par.iter(files).enumerate()).try_for_each(
             |(buckets, (fi, obj))| -> Result<()> {
                 let got2 = if obj.e_machine == bald_elf_types::EM_PPC {
@@ -612,7 +612,7 @@ pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutpu
                 Ok(())
             },
         )
-    })?;
+    }?;
 
     // Concatenate each bucket in command-line order, which is the order ld
     // emits them in.

@@ -26,7 +26,7 @@ pub fn extract<'link>(storage: &'link LinkStorage, raw: &mut [RawInput<'link>]) 
             continue;
         };
         ensure!(is_bitcode(data), "{name}: .llvm.lto is not LLVM bitcode");
-        let scan = scan_member_retained(storage, name, data)?;
+        let scan = bald_par::temp_root(|par| scan_member_retained(par, storage, name, data))?;
         // SAFETY: the link arena owns both the payload and every borrowed table.
         *unit = RawInput::Lto(storage.with_arena(|arena| unsafe {
             arena.boxed_borrowed(LtoUnit {
@@ -58,7 +58,7 @@ pub fn native_member<'link>(storage: &'link LinkStorage, unit: &LtoUnit<'link>) 
     if is_bitcode(unit.data) {
         return Ok(None);
     }
-    let scan = bald_input_scan::scan_elf_member(storage, unit.name, unit.data)?;
+    let scan = bald_par::temp_root(|par| bald_input_scan::scan_elf_member(par, storage, unit.name, unit.data))?;
     if scan.symbols.iter().any(|symbol| {
         matches!(
             symbol,
@@ -96,7 +96,7 @@ pub fn selected_native<'link>(
     if native_member(storage, unit)?.is_none() {
         return Ok(RawInput::Lto(unit));
     }
-    let object = bald_input_parse::parse_object(storage, unit.name, unit.data)?;
+    let object = bald_par::temp_root(|par| bald_input_parse::parse_object(par, storage, unit.name, unit.data))?;
     object.origin = object
         .origin
         .with_archive_name_len(unit.archive_name_len)

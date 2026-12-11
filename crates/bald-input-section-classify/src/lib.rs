@@ -60,19 +60,24 @@ pub struct Summary {
 /// Classify every section into `classes` and, with a hinter, its placement
 /// hint into `hints` (empty otherwise). The first invalid section in order
 /// is the error.
-pub fn classify(inputs: Inputs<'_>, classes: &mut [SectionClass], hints: &mut [u32]) -> Result<Summary> {
+pub fn classify(
+    par: &bald_par::Par,
+    inputs: Inputs<'_>,
+    classes: &mut [SectionClass],
+    hints: &mut [u32],
+) -> Result<Summary> {
     let Some(per) = chunk_len(classes.len()) else {
         return classify_range(inputs, 0, classes, hints);
     };
     let mut hint_chunks = hints.chunks_mut(per);
     let jobs: Vec<_> =
         classes.chunks_mut(per).map(|classes| (classes, hint_chunks.next().unwrap_or(&mut []))).collect();
-    let parts: Vec<Result<Summary>> = bald_par::temp_root(|par| {
+    let parts: Vec<Result<Summary>> = {
         par.into_iter(jobs)
             .enumerate()
             .map(|(chunk, (classes, hints))| classify_range(inputs, chunk * per, classes, hints))
             .collect()
-    });
+    };
     let mut summary = Summary::default();
     for part in parts {
         let part = part?;

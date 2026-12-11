@@ -14,7 +14,11 @@ fn noise(len: usize) -> Vec<u8> {
 #[test]
 fn literal_references_preserve_real_codec_outputs() {
     let data = noise((1 << 20) - 13);
-    for encoded in [crate::zlib(&data, 0), crate::zlib(&data, 6), crate::zstd(&data)] {
+    for encoded in [
+        bald_test_support_par::par(|par| crate::zlib(par, &data, 0)),
+        bald_test_support_par::par(|par| crate::zlib(par, &data, 6)),
+        bald_test_support_par::par(|par| crate::zstd(par, &data)),
+    ] {
         let stored = pack(&data, &encoded).unwrap();
         assert!(stored.len() < data.len() / 8, "{} bytes retained", stored.len());
         assert_eq!(unpack(&data, &stored, 1).unwrap(), encoded);
@@ -25,7 +29,7 @@ fn partially_matching_outputs_and_small_tails_preserve_every_byte() {
     for len in [0, 1, 15, 16, 1023, 1024, 4095, 4096, 65535, 65536, 65537] {
         let data = noise(len);
         for level in [0, 1, 6, 9] {
-            let encoded = crate::zlib(&data, level);
+            let encoded = bald_test_support_par::par(|par| crate::zlib(par, &data, level));
             if let Some(stored) = pack(&data, &encoded) {
                 assert_eq!(unpack(&data, &stored, 1).unwrap(), encoded);
             }

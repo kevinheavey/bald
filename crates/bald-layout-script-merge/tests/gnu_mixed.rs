@@ -62,8 +62,10 @@ vector_table: .space 16
     assert_eq!(expected, 32, "GNU puts the entire deduplicated string class before the ordinary object");
 
     let storage = LinkStorage::new();
-    let files: Vec<FileRef<'_>> =
-        bytes.iter().map(|bytes| &*parse_object(&storage, "input.o", bytes).unwrap()).collect();
+    let files: Vec<FileRef<'_>> = bytes
+        .iter()
+        .map(|bytes| &*bald_test_support_par::par(|par| parse_object(par, &storage, "input.o", bytes)).unwrap())
+        .collect();
     let mut outsecs = OutSecs::default();
     let output = outsecs.get_sec(b".rodata", SHF_ALLOC, SHT_PROGBITS);
     outsecs.secs[output].flags |= SHF_MERGE;
@@ -103,15 +105,18 @@ vector_table: .space 16
     .unwrap();
     let mut placements: Vec<_> = tables.iter_mut().map(Vec::as_mut_slice).collect();
     let mut plans = Vec::new();
-    let blocks = plan(
-        &storage,
-        &files,
-        &mut outsecs.secs,
-        &mut plans,
-        &mut placements,
-        0,
-        Policy { script: Some(&script), ordered_orphans: true, tails: true },
-    )
+    let blocks = bald_test_support_par::par(|par| {
+        plan(
+            par,
+            &storage,
+            &files,
+            &mut outsecs.secs,
+            &mut plans,
+            &mut placements,
+            0,
+            Policy { script: Some(&script), ordered_orphans: true, tails: true },
+        )
+    })
     .unwrap();
     assert_eq!(plans.len(), 1);
     let replayed = replay_script_section(&plans[0], 0, &[], &mut placements, None).unwrap();

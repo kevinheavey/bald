@@ -147,18 +147,22 @@ fn diagnose_undefined<'link>(
         candidate[index.index()] =
             if reference.is_none() && global.lost_copy == bald_resolve_types::LostCopy::Weak { 2 } else { 1 };
     }
-    let (referenced, discarded_references, locations) =
-        bald_undefined_references::collect(bald_undefined_references::Inputs {
-            files: inputs.files,
-            file_globals,
-            globals,
-            discarded: inputs.discarded,
-            candidate: &candidate,
-            script: inputs.script,
-            ld_lld: inputs.ld_lld,
-            need_dead: candidates.iter().any(|&(_, _, visibility)| visibility != 0),
-            debug: inputs.debug,
-        });
+    let (referenced, discarded_references, locations) = bald_par::temp_root(|par| {
+        bald_undefined_references::collect(
+            par,
+            bald_undefined_references::Inputs {
+                files: inputs.files,
+                file_globals,
+                globals,
+                discarded: inputs.discarded,
+                candidate: &candidate,
+                script: inputs.script,
+                ld_lld: inputs.ld_lld,
+                need_dead: candidates.iter().any(|&(_, _, visibility)| visibility != 0),
+                debug: inputs.debug,
+            },
+        )
+    });
     let mut warnings = Vec::new();
     let mut reports = Vec::new();
     let mut gnu_pending = Vec::new();
@@ -381,7 +385,17 @@ pub fn resolve_finish<'link>(
     let mut values = bald_resolve_types::GlobalValues::default();
     let merged_len = globals.len();
     if lld_duplicates && !wrap.is_empty() {
-        bald_resolve_wrap_metadata::apply(files, wrap, &file_globals, &mut shards, name_hash_keys, &mut globals);
+        bald_par::temp_root(|par| {
+            bald_resolve_wrap_metadata::apply(
+                par,
+                files,
+                wrap,
+                &file_globals,
+                &mut shards,
+                name_hash_keys,
+                &mut globals,
+            )
+        });
     }
     let default_bounds = gnu_bounds.then(|| {
         bald_resolve_defsym::default_bounds(
@@ -528,7 +542,7 @@ pub fn resolve_finish<'link>(
                 referenced_standard.push(name);
             }
         });
-        let markers = section_names::dso_markers(files, dso_names);
+        let markers = bald_par::temp_root(|par| section_names::dso_markers(par, files, dso_names));
         for name in standard.copied().chain(referenced_standard).chain(markers).collect::<Vec<_>>() {
             storage.with_arena(|arena| {
                 intern_extra(&mut shards, &mut globals, name_hash_keys, arena.aligned_copy(name));
@@ -549,45 +563,51 @@ pub fn resolve_finish<'link>(
     undefined.extend((merged_len..globals.len()).map(GlobalId::from_usize_unchecked));
     // `-r` preserves spellings for the final link, as GNU ld does.
     let dynamic_defaults = if may_version && !relocatable {
-        bald_resolve_symver::fold_versions(
-            (&mut globals, &mut values),
-            &mut file_globals,
-            bald_resolve_symver::SymverInputs {
-                storage,
-                lazy_definitions: lazy_default_versions,
-                excluded_libraries,
-                excluded_lto,
-                dsos,
-                needed,
-                duplicate_warnings: noinhibit_exec.then_some(diagnostics),
-                files,
-                shards: &mut shards,
-                name_hash_keys,
-                version_script,
-                allow_multiple_definitions,
-                lld_duplicates,
-                defsym_aliases,
-                defsyms,
-                tls_candidates: &mut tls_candidates,
-                positional_history: &mut positional_history,
-            },
-            &mut errors,
-        )
+        bald_par::temp_root(|par| {
+            bald_resolve_symver::fold_versions(
+                par,
+                (&mut globals, &mut values),
+                &mut file_globals,
+                bald_resolve_symver::SymverInputs {
+                    storage,
+                    lazy_definitions: lazy_default_versions,
+                    excluded_libraries,
+                    excluded_lto,
+                    dsos,
+                    needed,
+                    duplicate_warnings: noinhibit_exec.then_some(diagnostics),
+                    files,
+                    shards: &mut shards,
+                    name_hash_keys,
+                    version_script,
+                    allow_multiple_definitions,
+                    lld_duplicates,
+                    defsym_aliases,
+                    defsyms,
+                    tls_candidates: &mut tls_candidates,
+                    positional_history: &mut positional_history,
+                },
+                &mut errors,
+            )
+        })
     } else {
         bald_resolve_symver::dynamic_defaults::Pending::default()
     };
     // Elect definitions and diagnose versioned duplicates with their input
     // binding before transferring __real_ reference binding to the result.
     if symbols.ld_lld && !wrap.is_empty() {
-        bald_resolve_wrap_metadata::transfer(
-            files,
-            dsos.iter().flat_map(|dso| &dso.refs).map(|r| (r.name, r.kind == bald_dynamic::DsoRefKind::Strong)),
-            wrap,
-            literal_roots.iter().map(|name| name.as_bytes()),
-            &shards,
-            name_hash_keys,
-            &mut globals,
-        );
+        bald_par::temp_root(|par| {
+            bald_resolve_wrap_metadata::transfer(
+                par,
+                files,
+                dsos.iter().flat_map(|dso| &dso.refs).map(|r| (r.name, r.kind == bald_dynamic::DsoRefKind::Strong)),
+                wrap,
+                literal_roots.iter().map(|name| name.as_bytes()),
+                &shards,
+                name_hash_keys,
+                &mut globals,
+            )
+        });
     }
     // Explicit LLD aliases retain input visibility, not the automatic anchor's
     // provisional hidden visibility assigned during undefined classification.
@@ -602,28 +622,31 @@ pub fn resolve_finish<'link>(
         start_stop_renamed,
         tls_candidates: dynamic_tls_candidates,
         mut absolute_defined,
-    } = bald_resolve_bind_undefined::classify::<true>(
-        &mut globals,
-        &undefined,
-        bald_resolve_bind_undefined::Inputs {
-            script_layout,
-            script_symbols,
-            explicit_undefined: &|name| explicit_undefined.iter().any(|root| root.as_bytes() == name),
-            files,
-            discarded,
-            dsos,
-            shared,
-            dynamic,
-            pic,
-            relocatable,
-            no_undefined,
-            unresolved,
-            undef_action,
-            symbols,
-            phys_start_stop,
-            standard_symbols,
-        },
-    );
+    } = bald_par::temp_root(|par| {
+        bald_resolve_bind_undefined::classify::<true>(
+            par,
+            &mut globals,
+            &undefined,
+            bald_resolve_bind_undefined::Inputs {
+                script_layout,
+                script_symbols,
+                explicit_undefined: &|name| explicit_undefined.iter().any(|root| root.as_bytes() == name),
+                files,
+                discarded,
+                dsos,
+                shared,
+                dynamic,
+                pic,
+                relocatable,
+                no_undefined,
+                unresolved,
+                undef_action,
+                symbols,
+                phys_start_stop,
+                standard_symbols,
+            },
+        )
+    });
     if let Some((index, visibility)) = header_alias_visibility {
         globals[index.index()].visibility = visibility;
     }
@@ -645,15 +668,20 @@ pub fn resolve_finish<'link>(
         bounds.restore(&mut globals, &mut linker_aliases);
     }
     tls_candidates.extend(dynamic_tls_candidates);
-    dynamic_defaults.apply(bald_resolve_symver::dynamic_defaults::BoundInputs {
-        globals: (&mut globals, &mut values),
-        file_globals: &mut file_globals,
-        files,
-        dsos,
-        shards: &mut shards,
-        name_hash_keys,
-        tls_candidates: &mut tls_candidates,
-        dynamic_references: &mut strong_dynamic_references,
+    bald_par::temp_root(|par| {
+        dynamic_defaults.apply(
+            par,
+            bald_resolve_symver::dynamic_defaults::BoundInputs {
+                globals: (&mut globals, &mut values),
+                file_globals: &mut file_globals,
+                files,
+                dsos,
+                shards: &mut shards,
+                name_hash_keys,
+                tls_candidates: &mut tls_candidates,
+                dynamic_references: &mut strong_dynamic_references,
+            },
+        )
     });
     if !tls_candidates.is_empty() {
         bald_resolve_tls::diagnose_tls_mismatches(

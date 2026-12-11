@@ -2,7 +2,7 @@
 use bald_dynamic::{DsoRef, DsoRefKind, SharedObject};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{GsymMeta, LazySym, ObjectFile};
-use bald_par::Par;
+use bald_par::{Par, ParIteratorExt};
 use bald_resolve_demand_preparation as preparation;
 use bald_resolve_demand_state::candidates::{Candidates, Referrers};
 use bald_resolve_demand_state::catalog::Names;
@@ -18,6 +18,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
 /// Whether ascending `libraries` are needed given the inputs `live` now.
 pub fn as_needed_libraries_demanded<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     name_hash_keys: &NameHashKeys,
     files: &[T],
     libraries: &[usize],
@@ -25,23 +26,25 @@ pub fn as_needed_libraries_demanded<'link, T: ExtractionInput<'link>>(
     cache: &mut Option<DemandScan>,
 ) -> Vec<bool> {
     let mut demand = Demand::new(name_hash_keys, files, live, cache, true);
-    bald_par::temp_root(|par| demand.evaluate(par, libraries, Some(cache)));
+    demand.evaluate(par, libraries, Some(cache));
     if let Some(scan) = cache {
         scan.kept = demand.known.iter().filter(|&(_, &kept)| kept).map(|(&library, _)| library).collect();
     }
     libraries.iter().map(|library| demand.known.get(library).copied().unwrap_or(true)).collect()
 }
 pub fn as_needed_libraries_demanded_at_read<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     library: usize,
     live: &[bool],
     cache: &mut Option<DemandScan>,
 ) -> bool {
-    at_read_with_kept(keys, files, library, live, cache, &[])
+    at_read_with_kept(par, keys, files, library, live, cache, &[])
 }
 /// Query a batch at its original first read, expanding missing catalog names once.
 pub fn first_read_libraries<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     libraries: &[usize],
@@ -49,11 +52,12 @@ pub fn first_read_libraries<'link, T: ExtractionInput<'link>>(
     cache: &mut Option<DemandScan>,
 ) -> Vec<bool> {
     let mut demand = Demand::new(keys, files, live, cache, false);
-    bald_par::temp_root(|par| demand.evaluate(par, libraries, Some(cache)));
+    demand.evaluate(par, libraries, Some(cache));
     libraries.iter().map(|library| demand.known.get(library).copied().unwrap_or(false)).collect()
 }
 /// Reuse prior first-read proofs in a live input set without COMMON symbols. Publish them only on explicit queries; hidden, current and future inputs are ignored.
 pub fn at_read_with_kept<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     library: usize,
@@ -63,11 +67,12 @@ pub fn at_read_with_kept<'link, T: ExtractionInput<'link>>(
 ) -> bool {
     let mut demand = Demand::new(keys, files, live, cache, false);
     demand.prior_kept = (!kept.is_empty()).then_some((library, kept));
-    bald_par::temp_root(|par| demand.evaluate(par, &[library], Some(cache)));
+    demand.evaluate(par, &[library], Some(cache));
     demand.known.get(&library).copied().unwrap_or(false)
 }
 /// Reconsider one conditional DSO at a specific chronological group visit.
 pub fn at_group_read<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     library: usize,
@@ -81,7 +86,7 @@ pub fn at_group_read<'link, T: ExtractionInput<'link>>(
             demand.known.insert(index, true);
         }
     }
-    bald_par::temp_root(|par| demand.evaluate(par, &[library], Some(cache)));
+    demand.evaluate(par, &[library], Some(cache));
     demand.known.get(&library).copied().unwrap_or(false)
 }
 #[derive(Clone)]
@@ -92,19 +97,24 @@ struct Interest {
     hits: Arc<HitCache<(usize, DemandKind)>>,
 }
 impl Interest {
-    fn new(keys: &NameHashKeys, dsos: &[&SharedObject<'_>], weak: bool) -> (Self, Vec<Vec<usize>>) {
+    fn new(
+        par: &bald_par::Par,
+        keys: &NameHashKeys,
+        dsos: &[&SharedObject<'_>],
+        weak: bool,
+    ) -> (Self, Vec<Vec<usize>>) {
         let total: usize = dsos.iter().map(|dso| dso.defs.len()).sum();
         let largest = dsos.iter().map(|dso| dso.defs.len()).max().unwrap_or(0);
         let parallel = preparation::selected(total, largest);
         let mut names = Names::new(total, largest, weak);
         let by_library = if parallel {
-            preparation::hashes(keys, dsos)
+            preparation::hashes(par, keys, dsos)
                 .into_iter()
                 .map(|hashes| hashes.into_iter().map(|(hash, len)| names.insert(hash, len)).collect())
                 .collect()
         } else {
             dsos.iter()
-                .map(|dso| match bald_par::temp_root(|par| dso.defs.confirms(par, keys)) {
+                .map(|dso| match dso.defs.confirms(par, keys) {
                     Some(confirms) => dso
                         .defs
                         .keys()
@@ -148,13 +158,14 @@ impl DemandCatalog {
     /// Only modeled GNU rescans need an initial retention query; symbol facts stay cached.
     pub fn initial_retention<'link, T: ExtractionInput<'link>>(
         self,
+        par: &bald_par::Par,
         keys: &NameHashKeys,
         files: &[T],
         live: &[bool],
     ) -> Self {
         let libraries = self.scan.libraries.clone();
         let mut scan = Some(self.scan);
-        as_needed_libraries_demanded(keys, files, &libraries, live, &mut scan);
+        as_needed_libraries_demanded(par, keys, files, &libraries, live, &mut scan);
         Self { scan: scan.unwrap() }
     }
     /// Reindex unchanged DSOs after removing regular inputs; reject removals or reordered libraries.
@@ -185,12 +196,17 @@ impl DemandCatalog {
 }
 impl DemandScan {
     /// Configure original wrapped IR references before recording first-read facts.
-    pub fn with_renames(cache: &mut Option<Self>, keys: &NameHashKeys, renames: &bald_resolve_types::WrapRenames<'_>) {
+    pub fn with_renames(
+        par: &bald_par::Par,
+        cache: &mut Option<Self>,
+        keys: &NameHashKeys,
+        renames: &bald_resolve_types::WrapRenames<'_>,
+    ) {
         if renames.is_empty() {
             return;
         }
         let scan = cache.get_or_insert_with(|| {
-            let (interest, slots) = Interest::new(keys, &[], true);
+            let (interest, slots) = Interest::new(par, keys, &[], true);
             Self::empty(interest, Arc::new(slots), Arc::new(Vec::new()), 0)
         });
         scan.interest.renames = renames
@@ -242,6 +258,7 @@ impl DemandScan {
     }
     #[cold]
     pub fn for_group_libraries<'link, T: ExtractionInput<'link>>(
+        par: &bald_par::Par,
         keys: &NameHashKeys,
         files: &[T],
         live: &[bool],
@@ -250,9 +267,7 @@ impl DemandScan {
         let demand = Demand::new(keys, files, live, &None, false);
         let libraries: Vec<_> =
             demand.shared.iter().filter_map(|&i| demand.dso(i).filter(|d| d.as_needed).map(|dso| (i, dso))).collect();
-        let scan = cache.get_or_insert_with(|| {
-            bald_par::temp_root(|par| Self::new(par, &demand, Vec::new(), &[], FxHashMap::default(), None))
-        });
+        let scan = cache.get_or_insert_with(|| Self::new(par, &demand, Vec::new(), &[], FxHashMap::default(), None));
         let total = libraries.iter().map(|(_, dso)| dso.defs.len()).sum::<usize>();
         let largest = libraries.iter().map(|(_, dso)| dso.defs.len()).max().unwrap_or(0);
         let bits = (total * 16).next_power_of_two().max(64);
@@ -267,7 +282,7 @@ impl DemandScan {
         // Hash new libraries' names in parallel; slots still follow library and key order.
         let reused: Vec<bool> = libraries.iter().map(|&(library, _)| old.next_if_eq(&library).is_some()).collect();
         let fresh: Vec<_> = libraries.iter().zip(&reused).filter(|pair| !*pair.1).map(|(pair, _)| pair.1).collect();
-        let mut hashed = preparation::hashes(keys, &fresh).into_iter();
+        let mut hashed = preparation::hashes(par, keys, &fresh).into_iter();
         scan.slots = Arc::new(
             reused
                 .iter()
@@ -291,6 +306,7 @@ impl DemandScan {
     /// library no such query can keep.
     pub fn focus_on<'link, T: ExtractionInput<'link>>(
         &mut self,
+        par: &bald_par::Par,
         keys: &NameHashKeys,
         files: &[T],
         live: &[bool],
@@ -305,7 +321,7 @@ impl DemandScan {
         let demand = Demand::new(keys, files, live, &probe, false);
         let Some(probe) = probe.as_mut() else { return never };
         probe.prepare_group_query(live);
-        bald_par::temp_root(|par| probe.update(par, &demand));
+        probe.update(par, &demand);
         if !probe.seen.plugin_reference.is_empty() {
             return never;
         }
@@ -410,7 +426,7 @@ impl DemandScan {
         renames: FxHashMap<(u64, usize), (u64, usize)>,
         plugin_rescan: Option<Arc<PluginRescan>>,
     ) -> Self {
-        let (mut interest, slots) = Interest::new(demand.name_hash_keys, dsos, demand.track_weak);
+        let (mut interest, slots) = Interest::new(par, demand.name_hash_keys, dsos, demand.track_weak);
         interest.renames = renames;
         let limit = group_limit(demand.files, libraries.last().copied().unwrap_or(0))
             .max(plugin_rescan.as_ref().map_or(0, |policy| policy.boundary));
@@ -467,6 +483,7 @@ impl DemandScan {
         }
     }
     pub fn for_candidates<'link, T: ExtractionInput<'link>>(
+        par: &bald_par::Par,
         name_hash_keys: &NameHashKeys,
         files: &[T],
         lazy: &LazyTable,
@@ -535,7 +552,7 @@ impl DemandScan {
             None if plugin_libraries => 0,
             None => return None,
         };
-        let (mut interest, slots) = Interest::new(name_hash_keys, &dsos, track_weak);
+        let (mut interest, slots) = Interest::new(par, name_hash_keys, &dsos, track_weak);
         interest.renames = renames
             .iter()
             .map(|(from, to)| {
@@ -782,7 +799,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         let files = self.files;
         let candidates: Vec<Option<Candidates<'link>>> = {
             (par.iter(&asked).zip(&dsos).zip(&boundaries))
-                .map(|((&library, dso), &boundary)| {
+                .map_par(|par, ((&library, dso), &boundary)| {
                     let position = scan.position(library)?;
                     let slots = &scan.slots[position];
                     let focus = scan.focus.as_ref().map(|focus| &focus[position][..]);
@@ -793,6 +810,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                         .filter(|policy| library >= policy.inputs.start)
                         .map_or(original, |policy| original.max(policy.boundary));
                     Some(Candidates::of(
+                        par,
                         &scan.seen,
                         (&referrers, &self.shared),
                         |name| scan.interest.names.find(name_confirm(keys, name), name.len()),

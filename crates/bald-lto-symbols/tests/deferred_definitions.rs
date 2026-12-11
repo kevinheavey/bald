@@ -87,14 +87,20 @@ fn needed_default_version_provider_settles_only_the_pending_plain_alias() {
     let versioned = image(true);
     let plain = image(false);
     for later_versioned in [false, true] {
-        let pending = SharedObject::parse(&storage, "pending.so".into(), "pending.so", &versioned, true).unwrap();
-        let later = SharedObject::parse(
-            &storage,
-            "needed.so".into(),
-            "needed.so",
-            if later_versioned { &versioned } else { &plain },
-            false,
-        )
+        let pending = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "pending.so".into(), "pending.so", &versioned, true)
+        })
+        .unwrap();
+        let later = bald_test_support_par::par(|par| {
+            SharedObject::parse(
+                par,
+                &storage,
+                "needed.so".into(),
+                "needed.so",
+                if later_versioned { &versioned } else { &plain },
+                false,
+            )
+        })
         .unwrap();
         let mut inputs = [RawInput::Dso(Box::new(pending)), RawInput::Dso(Box::new(later))];
         preserve_at(&mut inputs, &[b"f"], Some((&[1, 2], None, &[claim(LDPK_UNDEF)])));
@@ -117,10 +123,15 @@ fn section_backed_pending_default_alias_requires_the_later_providers_exact_versi
     for late_retained in [false, true] {
         for kind in [LDPK_UNDEF, LDPK_WEAKUNDEF] {
             for (later_image, same_version) in [(&same_image, true), (&different_image, false), (&plain_image, false)] {
-                let first =
-                    SharedObject::parse(&storage, "first.so".into(), "first.so", &first_image, !late_retained).unwrap();
+                let first = bald_test_support_par::par(|par| {
+                    SharedObject::parse(par, &storage, "first.so".into(), "first.so", &first_image, !late_retained)
+                })
+                .unwrap();
                 assert!(!first.defs[b"f".as_slice()].is_absolute());
-                let later = SharedObject::parse(&storage, "later.so".into(), "later.so", later_image, false).unwrap();
+                let later = bald_test_support_par::par(|par| {
+                    SharedObject::parse(par, &storage, "later.so".into(), "later.so", later_image, false)
+                })
+                .unwrap();
                 let mut inputs = [RawInput::Dso(Box::new(first)), RawInput::Dso(Box::new(later))];
                 let claims = [claim(kind)];
                 let references = if kind == LDPK_UNDEF { vec![b"f".as_slice()] } else { Vec::new() };
@@ -147,8 +158,10 @@ fn pending_dso_preserves_ir_visibility_without_forcing_regular_definitions() {
         for kind in [LDPK_DEF, LDPK_WEAKDEF, LDPK_UNDEF] {
             for visibility in [0, 1, 2, 3] {
                 for regular_reference in [false, true] {
-                    let library =
-                        SharedObject::parse(&storage, "lib.so".into(), "lib.so", &versioned, deferred).unwrap();
+                    let library = bald_test_support_par::par(|par| {
+                        SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &versioned, deferred)
+                    })
+                    .unwrap();
                     let inputs = [RawInput::Dso(Box::new(library))];
                     let mut native = NativeSymbols::default();
                     if regular_reference {
@@ -195,7 +208,10 @@ fn pending_dso_preserves_ir_visibility_without_forcing_regular_definitions() {
             }
         }
     }
-    let library = SharedObject::parse(&storage, "lib.so".into(), "lib.so", &versioned, true).unwrap();
+    let library = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &versioned, true)
+    })
+    .unwrap();
     let mut hidden = claim(LDPK_UNDEF);
     hidden.symbols[0].visibility = 2;
     let mut native = NativeSymbols::default();
@@ -209,7 +225,10 @@ fn unneeded_section_provider_does_not_publish_an_ir_weak_definition_as_dynamic()
     let storage = LinkStorage::new();
     let image = section_image(b"VER");
     for conditional in [false, true] {
-        let dso = SharedObject::parse(&storage, "lib.so".into(), "lib.so", &image, conditional).unwrap();
+        let dso = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &image, conditional)
+        })
+        .unwrap();
         let inputs = [RawInput::Dso(Box::new(dso))];
         let claims = [claim(LDPK_WEAKDEF)];
         let mut native = NativeSymbols::default();
@@ -227,7 +246,10 @@ fn first_ir_insertion_keeps_libraries_eligible_for_later_ir_references() {
     let storage = LinkStorage::new();
     let plain = image(false);
     for early_ir in [false, true] {
-        let library = SharedObject::parse(&storage, "lib.so".into(), "lib.so", &plain, true).unwrap();
+        let library = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &plain, true)
+        })
+        .unwrap();
         let mut inputs = [RawInput::Dso(Box::new(library))];
         let mut late = claim(LDPK_UNDEF);
         late.position = Place::at(3);
@@ -251,21 +273,27 @@ fn unrelated_ir_does_not_reopen_a_native_uses_settled_default_version_alias() {
     for first_versioned in [false, true] {
         for later_versioned in [false, true] {
             for original_ir in [false, true] {
-                let first = SharedObject::parse(
-                    &storage,
-                    "first.so".into(),
-                    "first.so",
-                    if first_versioned { &versioned } else { &plain },
-                    true,
-                )
+                let first = bald_test_support_par::par(|par| {
+                    SharedObject::parse(
+                        par,
+                        &storage,
+                        "first.so".into(),
+                        "first.so",
+                        if first_versioned { &versioned } else { &plain },
+                        true,
+                    )
+                })
                 .unwrap();
-                let later = SharedObject::parse(
-                    &storage,
-                    "later.so".into(),
-                    "later.so",
-                    if later_versioned { &versioned } else { &plain },
-                    false,
-                )
+                let later = bald_test_support_par::par(|par| {
+                    SharedObject::parse(
+                        par,
+                        &storage,
+                        "later.so".into(),
+                        "later.so",
+                        if later_versioned { &versioned } else { &plain },
+                        false,
+                    )
+                })
                 .unwrap();
                 let mut inputs = [RawInput::Dso(Box::new(first)), RawInput::Dso(Box::new(later))];
                 let mut file = claim(if original_ir { LDPK_UNDEF } else { LDPK_DEF });
@@ -299,7 +327,10 @@ fn discarded_libraries_before_ir_cannot_answer_later_native_only_names() {
     let storage = LinkStorage::new();
     let plain = image(false);
     for (conditional, same_group) in [(true, false), (true, true), (false, false)] {
-        let library = SharedObject::parse(&storage, "lib.so".into(), "lib.so", &plain, conditional).unwrap();
+        let library = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &plain, conditional)
+        })
+        .unwrap();
         let mut inputs = [RawInput::Dso(Box::new(library))];
         let mut unrelated = claim(LDPK_DEF);
         unrelated.position = Place::at(2);
@@ -317,9 +348,14 @@ fn late_retention_and_weak_ir_do_not_restore_displaced_default_aliases() {
     let versioned = image(true);
     for late_retained in [false, true] {
         for kind in [LDPK_UNDEF, LDPK_WEAKUNDEF] {
-            let first =
-                SharedObject::parse(&storage, "first.so".into(), "first.so", &versioned, !late_retained).unwrap();
-            let later = SharedObject::parse(&storage, "later.so".into(), "later.so", &versioned, false).unwrap();
+            let first = bald_test_support_par::par(|par| {
+                SharedObject::parse(par, &storage, "first.so".into(), "first.so", &versioned, !late_retained)
+            })
+            .unwrap();
+            let later = bald_test_support_par::par(|par| {
+                SharedObject::parse(par, &storage, "later.so".into(), "later.so", &versioned, false)
+            })
+            .unwrap();
             let mut inputs = [RawInput::Dso(Box::new(first)), RawInput::Dso(Box::new(later))];
             let claims = [claim(kind)];
             let references = if kind == LDPK_UNDEF { vec![b"f".as_slice()] } else { Vec::new() };

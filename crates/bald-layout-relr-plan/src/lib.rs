@@ -42,7 +42,9 @@ impl<'a, 'link> Planner<'a, 'link> {
     ) -> Result<u64> {
         let full = |resolution: &mut Resolution<'link>| -> Result<u64> {
             let layout = plan_in_full(resolution)?;
-            Ok(bald_reloc::relr_words(files, resolution, &layout, self.word)?.len() as u64 * self.word)
+            Ok(bald_par::temp_root(|par| bald_reloc::relr_words(par, files, resolution, &layout, self.word))?.len()
+                as u64
+                * self.word)
         };
         let Some(size) = self.placed_size((files, folds), sections, resolution, prepared)? else {
             return full(resolution);
@@ -60,7 +62,7 @@ impl<'a, 'link> Planner<'a, 'link> {
         prepared: &Prepared<'link>,
     ) -> Result<Option<u64>> {
         let Prepared { mut bin, shape, .. } = prepared.duplicate(self.storage);
-        bald_layout_placement::apply_folds(&mut bin.placements, folds);
+        bald_par::temp_root(|par| bald_layout_placement::apply_folds(par, &mut bin.placements, folds));
         let folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
         let reuse =
             bald_relink_reuse::Session::open_derived(self.cache.read(), bald_relink_reuse::ReuseStore::ElfLayout);
@@ -100,6 +102,9 @@ impl<'a, 'link> Planner<'a, 'link> {
             memtag: None,
             deletions: &deletions,
         };
-        Ok(Some(bald_reloc::relr_words_of(files, resolution, layout_view)?.len() as u64 * self.word))
+        Ok(Some(
+            bald_par::temp_root(|par| bald_reloc::relr_words_of(par, files, resolution, layout_view))?.len() as u64
+                * self.word,
+        ))
     }
 }

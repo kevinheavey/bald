@@ -78,7 +78,7 @@ pub fn prepare_link_expanded<'link>(
     // types. Capture their views now, materializing names only if used
     // (clanker-docs/output-order-policy.md); other links retain input order.
     let mut lld_symbol_names = if linking.ld_lld && ranks_observable {
-        bald_symbol_insertion_names::deferred::capture(input_context.storage(), &raw)
+        bald_par::temp_root(|par| bald_symbol_insertion_names::deferred::capture(par, input_context.storage(), &raw))
     } else {
         Default::default()
     };
@@ -109,7 +109,7 @@ pub fn prepare_link_expanded<'link>(
             input_types::RawInput::Object(_) | input_types::RawInput::Member(_) => {}
         }
     }
-    let mut needed = bald_elf_needed::load(input_context, args, &line)?;
+    let mut needed = bald_par::temp_root(|par| bald_elf_needed::load(par, input_context, args, &line))?;
     drop(line);
     if !needed.line.is_empty() {
         bald_elf_extraction_dependencies::annotate(&mut raw, &needed);
@@ -282,7 +282,7 @@ pub fn prepare_link_expanded<'link>(
                             | input_types::RawInput::Member(_) => None,
                         })
                         .collect();
-                    needed = bald_elf_needed::load(input_context, args, &line)?;
+                    needed = bald_par::temp_root(|par| bald_elf_needed::load(par, input_context, args, &line))?;
                     drop(line);
                     if !needed.line.is_empty() {
                         bald_elf_extraction_dependencies::annotate(&mut raw, &needed);
@@ -358,7 +358,9 @@ pub fn prepare_link_expanded<'link>(
     }
     if let Some(plugins) = &lto {
         // Plugin output is reused only when nothing it depends on changed.
-        bald_elf_lto_relink::record(input_context, args, plugins.0.iter().map(|host| host.path()));
+        bald_par::temp_root(|par| {
+            bald_elf_lto_relink::record(par, input_context, args, plugins.0.iter().map(|host| host.path()))
+        });
     }
     timer.phase("lto");
     let trace_inputs = input_context.trace_inputs();
@@ -708,13 +710,16 @@ fn copy_needed<'link>(
             },
         )?
         .unwrap_or_else(|| vec![true; raw.len()]);
-        let demanded = bald_resolve_extract_demand::as_needed_libraries_demanded(
-            input_context.storage().name_hash().keys(),
-            &raw,
-            &libraries,
-            &live,
-            &mut None,
-        );
+        let demanded = bald_par::temp_root(|par| {
+            bald_resolve_extract_demand::as_needed_libraries_demanded(
+                par,
+                input_context.storage().name_hash().keys(),
+                &raw,
+                &libraries,
+                &live,
+                &mut None,
+            )
+        });
         let mut dso_index = 0;
         for (input, unit) in raw.iter().enumerate() {
             if matches!(unit, input_types::RawInput::Dso(_)) {
@@ -725,7 +730,7 @@ fn copy_needed<'link>(
             }
         }
     }
-    let copied = bald_elf_needed::copied(input_context, args, &line, &kept)?;
+    let copied = bald_par::temp_root(|par| bald_elf_needed::copied(par, input_context, args, &line, &kept))?;
     drop(line);
     raw.extend((copied.into_iter()).map(|library| input_types::RawInput::Dso(Box::new(library))));
     Ok(raw)

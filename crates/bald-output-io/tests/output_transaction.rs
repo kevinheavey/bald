@@ -50,7 +50,8 @@ fn dropping_an_open_transaction_rolls_back() {
     let output = directory.path("dropped");
     {
         let transaction = OutputTransaction::default();
-        write_file(&output, b"partial", &transaction, OutputMode::Regular).unwrap();
+        bald_test_support_par::par(|par| write_file(par, &output, b"partial", &transaction, OutputMode::Regular))
+            .unwrap();
     }
     assert!(!output.exists());
 }
@@ -61,7 +62,7 @@ fn rollback_never_removes_a_replacement_inode() {
     let output = directory.path("output");
     let detached = directory.path("detached");
     let transaction = OutputTransaction::default();
-    write_file(&output, b"partial", &transaction, OutputMode::Regular).unwrap();
+    bald_test_support_par::par(|par| write_file(par, &output, b"partial", &transaction, OutputMode::Regular)).unwrap();
     transaction.publish().unwrap();
     fs::rename(&output, &detached).unwrap();
     fs::write(&output, b"someone else's file").unwrap();
@@ -77,7 +78,7 @@ fn commit_keeps_the_finished_output() {
     let directory = TestDirectory::new();
     let output = directory.path("output");
     let transaction = OutputTransaction::default();
-    write_file(&output, b"finished", &transaction, OutputMode::Regular).unwrap();
+    bald_test_support_par::par(|par| write_file(par, &output, b"finished", &transaction, OutputMode::Regular)).unwrap();
 
     assert!(transaction.commit().unwrap().take_superseded().is_empty());
     assert_eq!(fs::read(output).unwrap(), b"finished");
@@ -124,7 +125,8 @@ fn replace_existing(output: &Path, mode: u32, replacement: &[u8]) -> OutputTrans
     fs::write(output, b"previous").unwrap();
     fs::set_permissions(output, fs::Permissions::from_mode(mode)).unwrap();
     let transaction = OutputTransaction::default();
-    write_file(output, replacement, &transaction, OutputMode::Executable).unwrap();
+    bald_test_support_par::par(|par| write_file(par, output, replacement, &transaction, OutputMode::Executable))
+        .unwrap();
     transaction
 }
 
@@ -183,7 +185,8 @@ fn regular_file_reuse_and_hardlink_replacement() {
 
     std::fs::hard_link(&path, &peer).unwrap();
     let transaction = OutputTransaction::default();
-    write_file(&path, b"replacement", &transaction, OutputMode::Regular).unwrap();
+    bald_test_support_par::par(|par| write_file(par, &path, b"replacement", &transaction, OutputMode::Regular))
+        .unwrap();
     transaction.publish().unwrap();
     assert_eq!(std::fs::read(&peer).unwrap(), b"original");
     assert_eq!(std::fs::read(&path).unwrap(), b"replacement");
@@ -215,7 +218,8 @@ fn symlinks_and_nonexecutable_modes_are_replaced() {
     std::fs::write(&peer, b"original").unwrap();
     symlink(&peer, &path).unwrap();
     let transaction = OutputTransaction::default();
-    write_file(&path, b"replacement", &transaction, OutputMode::Regular).unwrap();
+    bald_test_support_par::par(|par| write_file(par, &path, b"replacement", &transaction, OutputMode::Regular))
+        .unwrap();
     transaction.publish().unwrap();
     assert!(!std::fs::symlink_metadata(&path).unwrap().is_symlink());
     assert_eq!(std::fs::read(&peer).unwrap(), b"original");
@@ -245,7 +249,8 @@ fn an_unwritable_directory_falls_back_to_writing_in_place() {
     std::fs::write(&path, b"original").unwrap();
     std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
     let transaction = OutputTransaction::default();
-    let written = write_file(&path, b"replacement", &transaction, OutputMode::Regular);
+    let written =
+        bald_test_support_par::par(|par| write_file(par, &path, b"replacement", &transaction, OutputMode::Regular));
     let committed = written.and_then(|()| Ok(transaction.commit()?));
     std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
     committed.unwrap();
@@ -313,7 +318,10 @@ fn rollback_does_not_restore_a_replaced_backup() {
     let output = dir.path("backup-owner");
     std::fs::write(&output, b"predecessor").unwrap();
     let transaction = OutputTransaction::default();
-    bald_output_io::write_fresh_file::<false>(&output, b"candidate", &transaction).unwrap();
+    bald_test_support_par::par(|par| {
+        bald_output_io::write_fresh_file::<false>(par, &output, b"candidate", &transaction)
+    })
+    .unwrap();
     transaction.publish().unwrap();
     let backup = std::fs::read_dir(output.parent().unwrap())
         .unwrap()
@@ -337,7 +345,8 @@ fn rollback_preserves_a_symlink_to_the_owned_inode() {
     let output = dir.path("output");
     let owned = dir.path("owned");
     let transaction = OutputTransaction::default();
-    write_file(&output, b"candidate", &transaction, OutputMode::Regular).unwrap();
+    bald_test_support_par::par(|par| write_file(par, &output, b"candidate", &transaction, OutputMode::Regular))
+        .unwrap();
     transaction.publish().unwrap();
     fs::rename(&output, &owned).unwrap();
     std::os::unix::fs::symlink(&owned, &output).unwrap();

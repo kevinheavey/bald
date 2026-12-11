@@ -21,6 +21,7 @@ struct Part {
 }
 const WHOLE: Part = Part { base: 0, first: 0, end: usize::MAX };
 pub fn apply_relocations<'link>(
+    par: &bald_par::Par,
     job: &Job,
     dst: &mut [u8],
     obj: &ObjectFile<'link>,
@@ -44,7 +45,7 @@ pub fn apply_relocations<'link>(
         _ => None,
     };
     let layout = unwrapped.as_ref().unwrap_or(layout);
-    apply_section(job, dst, obj, resolution, layout, src)?;
+    apply_section(par, job, dst, obj, resolution, layout, src)?;
     match layout.unapplied {
         Some(unapplied) if !unapplied.apply_relative || layout.arch != bald_elf_types::Arch::X86_64 => {
             bald_output_apply_routing::unapplied::clear_dynamic_places(job, dst, obj, resolution, layout, unapplied)
@@ -53,6 +54,7 @@ pub fn apply_relocations<'link>(
     }
 }
 fn apply_section<'link>(
+    par: &bald_par::Par,
     job: &Job,
     dst: &mut [u8],
     obj: &ObjectFile<'link>,
@@ -163,8 +165,7 @@ fn apply_section<'link>(
             apply_arch!(X86)
         }
     } else if let Some(parts) = split_parts(job, dst.len(), obj, layout) {
-        // Phase B: `apply_relocations` takes the caller's `Par`.
-        bald_par::temp_root(|par| apply_x86_64_parts(par, job, dst, obj, resolution, layout, src, &parts))
+        apply_x86_64_parts(par, job, dst, obj, resolution, layout, src, &parts)
     } else if layout.many_merge_frags
         && obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_ALLOC == 0
     {

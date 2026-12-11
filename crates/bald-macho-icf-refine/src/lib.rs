@@ -4,26 +4,29 @@ use bald_macho_input::MachoObject;
 use bald_macho_icf_types::equality::equivalent;
 use bald_macho_icf_types::{Candidates, RefinementTarget, hash};
 
-pub fn fold(objects: &[MachoObject], candidates: Candidates) -> Folds {
+pub fn fold(par: &bald_par::Par, objects: &[MachoObject], candidates: Candidates) -> Folds {
     let Candidates { atoms, prepared, unwind } = candidates;
     let mut folds = Folds::default();
     let has_plain = unwind.iter().any(|object| !object.plain.is_empty());
     let coarse = vec![0; atoms.len()];
-    let (initial, _) = bald_icf_partition::partition(
-        atoms.len(),
-        |i| prepared[i].0,
-        |a, b| {
-            a == b
-                || equivalent(
-                    objects,
-                    &coarse,
-                    &unwind,
-                    has_plain,
-                    (atoms[a], atoms[b]),
-                    (&prepared[a].1, &prepared[b].1),
-                )
-        },
-    );
+    let (initial, _) = {
+        bald_icf_partition::partition(
+            par,
+            atoms.len(),
+            |i| prepared[i].0,
+            |a, b| {
+                a == b
+                    || equivalent(
+                        objects,
+                        &coarse,
+                        &unwind,
+                        has_plain,
+                        (atoms[a], atoms[b]),
+                        (&prepared[a].1, &prepared[b].1),
+                    )
+            },
+        )
+    };
     // The exact initial partition is final when every dependency has a
     // static identity. Exception type-info imports commonly take this path.
     let dynamic = prepared
@@ -33,6 +36,7 @@ pub fn fold(objects: &[MachoObject], candidates: Candidates) -> Folds {
         initial
     } else {
         bald_icf_partition::refine_classes(
+            par,
             initial,
             |i| {
                 prepared[i].1.iter().filter_map(|t| match t {

@@ -13,11 +13,7 @@ use bald_resolve_types::{NSHARDS, same_name};
 /// COMDAT group deduplication: for each GRP_COMDAT signature, the first file
 /// in link order owns the group; other files' members are discarded. Runs
 /// after archive extraction: only live files can own a group.
-pub fn dedup_comdats<'link>(storage: &'link LinkStorage, files: &[FileRef<'link>], lld: bool) -> Result<Discards> {
-    bald_par::temp_root(|par| dedup_comdats_in(par, storage, files, lld))
-}
-
-fn dedup_comdats_in<'link>(
+pub fn dedup_comdats<'link>(
     par: &Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],

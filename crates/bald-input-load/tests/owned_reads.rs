@@ -17,7 +17,7 @@ fn private_reads_certify_immutable_generations_on_linux_and_darwin() {
         let session = open_for_output(&storage, &mode, &dir.path().join("out"), 1, 2, 0, false);
         let handles = CacheHandles::new(session.as_ref());
         let context = InputContext::new(&storage, handles.recorder(), false, false, None);
-        let (data, _) = mmap_input_meta(&context, &input).unwrap();
+        let (data, _) = bald_test_support_par::par(|par| mmap_input_meta(par, &context, &input)).unwrap();
         let notes = context.cache_read().recorded_inputs();
         assert_eq!(notes.len(), 1);
         let note = &notes[0];

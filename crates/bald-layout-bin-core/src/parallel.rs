@@ -210,8 +210,9 @@ pub(super) fn bin<'link>(
                 |_| fold(),
                 |_| {
                     let scanned = match pipeline {
-                        Some(MergePreparation::Pipeline { loaded_indices, scans }) => {
+                        Some(MergePreparation::Pipeline { loaded_indices, scans }) => bald_par::temp_root(|par| {
                             scan_merge_sections_dispatch_pipelined(
+                                par,
                                 storage,
                                 cache.read(),
                                 files,
@@ -220,14 +221,17 @@ pub(super) fn bin<'link>(
                                 loaded_indices,
                                 scans,
                             )
-                        }
-                        _ => scan_merge_sections_dispatch(
-                            storage,
-                            cache.read(),
-                            files,
-                            &merge_inputs,
-                            opts.mode.relocatable(),
-                        ),
+                        }),
+                        _ => bald_par::temp_root(|par| {
+                            scan_merge_sections_dispatch(
+                                par,
+                                storage,
+                                cache.read(),
+                                files,
+                                &merge_inputs,
+                                opts.mode.relocatable(),
+                            )
+                        }),
                     };
                     record_and_dedup(storage, cache, files, &merge_inputs, scanned?, opts.naming())
                 },
