@@ -415,6 +415,27 @@ advice past it. Wild spends its first 20+ ms on one CPU; Bald is wide from
 `bald_layout_version_checks::expected_definitions` cut that pass from 1.7%
 to 0.25% of user cycles.
 
+For a relink it is a lever: the pricing runs before the relink cache can
+answer, serially below 512 inputs, and it was 1.2 ms of a 9 ms
+Firedancer test relink (380 inputs) and 2.4 ms of an 11 ms
+firedancer-dev one (680). Spreading it over threads of 64 inputs did
+not pay on the EPYC: each new thread's first allocation faulted a huge
+page in (clear_page_erms), and the stats contended. Since 2026-12-11 the
+total is kept beside the relink cache (`bald-priced-inputs`), for the
+same inputs and cache file, and a relink prices nothing.
+
+## ELF re-placing relinks (EPYC 9454P, 2026-12-11)
+
+Measured on Firedancer edits (`fdrep.py`-style loops alternating two
+compiled versions of one object). What did not pay: starting the state
+staging on Rayon instead of its own thread (paired 1.002), and not
+advising the heap's huge pages for relinks (no difference in 6 pairs).
+A full re-place's write phase is mostly the build ID's 1 MiB chunks
+digested again (12-19 per patch: the object's contributions land in
+every debug section, each in its own chunk) and unmapping the image
+(zapping the pages the digest read), which must finish before the build
+is released (a writable mapping makes `exec` fail with ETXTBSY).
+
 ## LLD-order extraction drain on Chrome release (i9, 2026-12-10)
 
 The longest serial stretch of a Chrome release link (no ICF) is the
