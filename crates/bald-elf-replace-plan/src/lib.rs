@@ -354,6 +354,8 @@ pub fn plan(
             owner.entry(name.as_slice()).or_insert(k);
         }
     }
+    // What nothing uses any more keeps no address, as in a full link.
+    pinned.retain(|name, _| !options.unused.contains(name));
     for name in options.promotions {
         let original = owner.get_mut(name.as_slice()).ok_or("missing original weak definition")?;
         if !pinned.get(name).is_some_and(|p| p.weak && !p.shared) || !defines[*original].contains(name.as_slice()) {

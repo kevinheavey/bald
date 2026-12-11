@@ -3740,6 +3740,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-relay"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace",
+ "bald-elf-replace-drops",
+ "bald-elf-replace-image",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-moves",
+ "bald-elf-replace-state",
+ "bald-input-cache-format",
+]
+
+[[package]]
 name = "bald-elf-replace-relink"
 version = "1.0.0"
 dependencies = [
@@ -3774,6 +3787,7 @@ dependencies = [
  "bald-elf-replace-properties",
  "bald-elf-replace-reach",
  "bald-elf-replace-refused",
+ "bald-elf-replace-relay",
  "bald-elf-replace-replan",
  "bald-elf-replace-resolve",
  "bald-elf-replace-room",

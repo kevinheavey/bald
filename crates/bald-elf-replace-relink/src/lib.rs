@@ -410,9 +410,9 @@ fn place(
     let named = changed.len();
     let mut closure = bald_elf_replace_moves::Closure::default();
     let mut template = None;
-    // The imports no section the patch keeps turned out to use: those it
-    // would add, and those of earlier patches.
+    // The imports no section the patch keeps turned out to use: those it would add, and earlier patches'.
     let settled = std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new()));
+    let relaid = std::cell::RefCell::new(bald_elf_replace_relay::Relaid::default());
     let roots = ordinary.then_some(&attempt.required);
     let mut gc = complete::gc::Collection::read(&parsed, &shelf, &changed, roots, attempt.default_hooks, demand)?;
     if let complete::gc::Collection::Archive(s) = &gc
@@ -474,6 +474,7 @@ fn place(
         let removable = state.as_ref().map_or(&[][..], |s| &s.imports);
         let complete::Bindings { bounds_unused, imports, unimported } =
             complete::transitions(&parsed, &changed, (&shelf, &tables), &wanted, attempt.localizes, &gc)?;
+        unused.extend(relaid.borrow().unused.iter().cloned());
         unused.retain(|name| !attempt.required.contains(name));
         if let Some(policy) = attempt.exports.as_ref().filter(|_| changed.len() > named) {
             exported.extend(policy.added(&parsed, &changed[named..])?);
@@ -547,7 +548,8 @@ fn place(
                     bald_elf_replace_imports::kept::settle(&parsed, &changed, &shelf, (&kept, reach.as_ref()), names)?;
                 let mut settled = settled.borrow_mut();
                 settled.2 = found.used;
-                if found.dead.is_empty() && found.lost.is_empty() {
+                relaid.borrow_mut().note(found.relay);
+                if found.dead.is_empty() && found.lost.is_empty() && !relaid.borrow().pending() {
                     return Ok(());
                 }
                 settled.0.extend(found.dead);
@@ -596,6 +598,11 @@ fn place(
                 }
                 Err(Refused::Reason(reason)) => return Err(reason),
                 Err(Refused::GnuProperties) => return Err(bald_elf_replace_notes::GNU_PROPERTIES.into()),
+                // An unchanged object keeps what a full link drops: laid out again, it keeps only what it uses.
+                Err(Refused::Retry) if relaid.borrow().pending() => {
+                    relaid.borrow_mut().adopt((loaded, &parsed, state.as_ref()), &mut changed, &shelf)?;
+                    continue 'round;
+                }
                 // Only the imports a kept section uses change: the same objects are planned again.
                 Err(Refused::Retry) => continue 'plan,
                 Err(Refused::Moves(request)) => request,

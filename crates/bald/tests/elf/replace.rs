@@ -25,10 +25,8 @@ int main(int argc, char **argv) {
 /// where it moves: 9 bytes when the compiler marks it for IBT.
 const FLAGS: &[&str] = &["-O0", "-fPIE", "-fasynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections"];
 
-/// [`FLAGS`] without unwind records. A patch takes an edit that leaves an
-/// unchanged object's function unused for a full link when the function
-/// has unwind records the loader would find, which a full link drops: a
-/// test of something else gives the function none.
+/// [`FLAGS`] without unwind records: code a patch leaves where it is when
+/// an edit leaves it unused is then nothing the loader reads.
 const NO_UNWIND: &[&str] = &[
     "-O0",
     "-fPIE",
@@ -328,7 +326,7 @@ fn a_quiet_edit_of_an_object_a_patch_moved_is_written_where_it_is() {
     let inputs = [
         t.obj("main.c", MAIN, FLAGS),
         t.obj("value.c", &value("one", "x * 5", "alpha"), FLAGS),
-        t.obj("helpers.c", helpers, NO_UNWIND),
+        t.obj("helpers.c", helpers, FLAGS),
         t.obj("greet.c", "const char *greet(void) { return \"hello\"; }\n", FLAGS),
     ];
     let (_, log) = link(&t, &inputs, false);
@@ -1224,8 +1222,8 @@ fn a_binary_crates_codegen_units_come_and_go() {
 
 /// An edit drops the last call to a function of a codegen unit rustc
 /// renamed with the rest of the session's: what a full link drops with it
-/// is read from the unit where it is now. Its unwind records would go
-/// too, so the edit links in full.
+/// is read from the unit where it is now. Its unwind records go too: the
+/// unit is laid out again without it.
 #[test]
 fn a_renamed_units_function_loses_its_last_use() {
     if !elf_x86_64_host() {
@@ -1247,8 +1245,9 @@ fn a_renamed_units_function_loses_its_last_use() {
     );
     let (_, log) = link(&t, &inputs, false);
     assert!(!log.contains("is not told"), "{log}");
-    assert!(log.contains("helper loses its last use, and unwind records with it"), "{log}");
-    assert_runs_like_fresh(&t, &inputs, &log, "full");
+    let (out, log) = (t.path("out"), log);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    assert_eq!(unwound_and_relocated(&out), unwound_and_relocated(&link(&t, &inputs, true).0));
 }
 
 /// A provider reached in one pass can call back into another dropped section
@@ -1266,7 +1265,7 @@ fn newly_reached_providers_form_a_transitive_closure() {
          int keep(int x) { return x + 1; }\n\
          int first(int x) { return second(x) + 3; }\n\
          int third(int x) { return fourth(x) + 5; }\n",
-        NO_UNWIND,
+        FLAGS,
     );
     let second = t.obj("second.c", "int third(int); int second(int x) { return third(x) * 7; }\n", FLAGS);
     let fourth = t.obj("fourth.c", "int fourth(int x) { return x - 2; }\n", FLAGS);
@@ -1453,7 +1452,7 @@ fn a_member_still_demanded_stays_selected() {
     }
     let mut t = TestDir::new();
     let main = t.obj("main.c", MAIN, FLAGS);
-    let member = t.obj("m.c", "int first(int x) { return x + 11; }\nint second(int x) { return x * 13; }\n", NO_UNWIND);
+    let member = t.obj("m.c", "int first(int x) { return x + 11; }\nint second(int x) { return x * 13; }\n", FLAGS);
     let archive = t.path("libm1.a");
     output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(member), "pack the archive");
     // An unselected competitor in another input must not move ahead of the
@@ -1502,7 +1501,7 @@ fn a_member_with_an_earlier_copy_of_another_name_stays_selected() {
     let member = t.obj(
         "m.c",
         "int first(int x) { return x + 11; }\nint second(int x) { return x * 13; }\nint third(int x) { return x - 3; }\n",
-        NO_UNWIND,
+        FLAGS,
     );
     let archive = t.path("libm.a");
     output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(member), "pack the archive");
@@ -1821,7 +1820,7 @@ fn a_name_two_archives_define_is_the_first_archives_on_the_command_line() {
         )
     };
     let archive = |t: &mut TestDir, name: &str, source: &str| {
-        let member = t.obj(&format!("{name}.c"), source, NO_UNWIND);
+        let member = t.obj(&format!("{name}.c"), source, FLAGS);
         let archive = t.path(&format!("lib{name}.a"));
         output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(member), "pack");
         archive
@@ -1861,7 +1860,7 @@ fn each_dialects_choice_between_two_archives_survives_an_edit() {
         );
         let archive = |t: &mut TestDir, name: &str, add: i32| {
             let source = format!("int both(int x) {{ return x + {add}; }}\nint gone(int x) {{ return x * {add}; }}\n");
-            let member = t.obj(&format!("{name}.c"), &source, NO_UNWIND);
+            let member = t.obj(&format!("{name}.c"), &source, FLAGS);
             let archive = t.path(&format!("lib{name}.a"));
             output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(member), "pack");
             archive
@@ -4400,9 +4399,9 @@ fn unwound_and_relocated(image: &std::path::Path) -> (usize, usize) {
 /// data that points at code: a full link drops both, with the function's
 /// unwind records and the word the loader relocates (issue #32). No model
 /// of the whole link covers it, an empty archive being on the command
-/// line, and the patch would leave them; it links in full instead.
+/// line: the member is laid out again without them.
 #[test]
-fn an_edit_that_drops_unwound_code_and_relocated_data_links_as_a_full_link_would() {
+fn an_edit_that_drops_unwound_code_and_relocated_data_is_laid_out_as_a_full_link_would() {
     if !elf_x86_64_host() {
         return;
     }
@@ -4427,8 +4426,8 @@ fn an_edit_that_drops_unwound_code_and_relocated_data_links_as_a_full_link_would
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     t.obj("main.c", &main(""), FLAGS);
     let (out, log) = link(&t, &inputs, false);
-    assert!(log.contains("loses its last use"), "{log}");
-    assert_runs_like_fresh(&t, &inputs, &log, "full");
+    assert!(log.contains("1 added from unchanged inputs"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
     assert_eq!(unwound_and_relocated(&out), unwound_and_relocated(&link(&t, &inputs, true).0));
 }
 
@@ -4439,8 +4438,8 @@ fn an_edit_that_drops_unwound_code_and_relocated_data_links_as_a_full_link_would
 /// changed object is as the full link had it or as an earlier patch placed
 /// it. A definition its own object still uses stays, and the edit is
 /// re-placed. Code a full link would drop has unwind records the loader
-/// finds, which a full link drops with it: that links in full too, and an
-/// edit that drops code without them is re-placed.
+/// finds, which a full link drops with it: its object is laid out again
+/// without it, and the image has what a full link's has.
 #[test]
 fn a_definition_an_edit_stops_using_is_collected_as_a_full_link_would() {
     if !elf_x86_64_host() {
@@ -4458,7 +4457,7 @@ fn a_definition_an_edit_stops_using_is_collected_as_a_full_link_would() {
         (&[CALLS, DROPS][..], DEEP, FLAGS, "full"),
         (&[CALLS, GROWN, DROPS], DEEP, FLAGS, "full"),
         (&[CALLS, DROPS], KEPT, FLAGS, "replace"),
-        (&[CALLS, DROPS], PLAIN, FLAGS, "full"),
+        (&[CALLS, DROPS], PLAIN, FLAGS, "replace"),
         (&[CALLS, DROPS], PLAIN, NO_UNWIND, "replace"),
     ] {
         let mut t = TestDir::new();
@@ -4474,6 +4473,7 @@ fn a_definition_an_edit_stops_using_is_collected_as_a_full_link_would() {
             let (_, log) = link(&t, &inputs, false);
             let last = step + 1 == steps.len();
             assert_runs_like_fresh(&t, &inputs, &log, if last { verdict } else { "replace" });
+            assert_eq!(unwound_and_relocated(&t.path("out")), unwound_and_relocated(&link(&t, &inputs, true).0));
         }
     }
 }
@@ -5885,7 +5885,7 @@ fn a_collected_function_coming_into_use_imports_what_it_calls() {
         "h.c",
         "#include <pwd.h>\n#include <stddef.h>\nint used(int x) { return x + 1; }\n\
          int lookup(int x) { return getpwnam(\"root\") != NULL ? x * 2 : x; }\n",
-        NO_UNWIND,
+        FLAGS,
     );
     let archive = t.path("libhelp.a");
     output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(helper), "pack helper");
