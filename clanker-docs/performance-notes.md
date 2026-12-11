@@ -936,7 +936,21 @@ Layout fell from 0.44 s to 0.31-0.35 s and the patch to 1.37-1.44 s,
 against 1.45 s for the full link from the same inputs. Hashing each
 external's name once, in parallel (placement hashed some in three passes,
 and one pass hashed every symbol, statics too), brought layout to 0.26 s
-and the patch to 1.30-1.33 s against 1.46 s. To repeat it
+and the patch to 1.30-1.33 s against 1.46 s.
+
+Commit 113's type append (0.2 s on one thread) merged each changed module's
+whole graph: a full link records no module maps, so the first patch after
+it reuses nothing in the type streams (1.3 million records for ten clangSema
+objects, deduplicated only among themselves). With nothing to reuse, that
+merge is the full link's from nothing with every new index shifted past
+the streams' records, so `bald-pdb-incremental-fresh` runs the full link's
+parallel merger and shifts its output: 0.06 s, the PDB and image byte for
+byte as before. A later patch, whose modules have maps, first looks up in
+parallel which records the tables hold already
+(`bald_codeview_incremental::known`) and merges only the rest in module
+order: 0.26 s to 0.13 s for a second patch of the same ten objects, again
+byte for byte. The patch takes 1.17-1.21 s against 1.46 s for the full
+link. To repeat it
 without recompiling, stash the five libraries commit 113 changes
 (clangSema, clangBasic and the three holding the revision string) at both
 commits and swap them around a full link; a copied output directory does

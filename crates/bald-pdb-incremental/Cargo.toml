@@ -22,6 +22,7 @@ bald-codeview-reindex.workspace = true
 bald-codeview-incremental.workspace = true
 bald-codeview-types.workspace = true
 bald-pdb-model.workspace = true
+bald-pdb-incremental-fresh.workspace = true
 bald-pdb-sections.workspace = true
 bald-pdb-incremental-edits.workspace = true
 bald-pdb-incremental-state.workspace = true

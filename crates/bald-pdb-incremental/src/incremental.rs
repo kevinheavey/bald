@@ -210,6 +210,38 @@ fn prepare_checked(
                 bald_codeview_incremental::indexed::<false>(ipi, ipi_seeds)?,
             ));
         }
+        // Graphs with nothing to reuse merge at once (`bald_pdb_incremental_fresh`); otherwise
+        // what each shares with the tables as they are is found in
+        // parallel, and merging the rest stays in module order.
+        let mut fresh: Vec<Option<bald_pdb_incremental_fresh::Merged>> = (0..changes.len()).map(|_| None).collect();
+        let mut fresh_end = [0; 2];
+        if let Some((tpi, ipi)) = tables.as_mut() {
+            fresh_end = [tpi.records.len(), ipi.records.len()];
+            let graphs: Vec<&[u8]> = embedded.iter().map(|&i| changes[i].input.types).collect();
+            if let Some(merged) = bald_pdb_incremental_fresh::merge(&graphs, tpi, ipi)? {
+                for (&i, merged) in embedded.iter().zip(merged) {
+                    fresh[i] = Some(merged);
+                }
+            }
+        }
+        let mut prepared: Vec<Option<_>> = match &tables {
+            Some(_) if fresh.iter().any(Option::is_some) => Vec::new(),
+            Some((tpi, ipi)) => {
+                use rayon::prelude::*;
+                (0..changes.len())
+                    .into_par_iter()
+                    .map(|i| {
+                        if !embedded.contains(&i) {
+                            return Ok(None);
+                        }
+                        let graph = bald_codeview_incremental::known::parse(changes[i].input.types)?;
+                        let known = bald_codeview_incremental::known::known(&graph, tpi, ipi)?;
+                        Ok(Some((graph, known)))
+                    })
+                    .collect::<Result<_>>()?
+            }
+            None => Vec::new(),
+        };
         for (i, change) in changes.iter().enumerate() {
             if graphs[i].is_none() {
                 continue;
@@ -227,10 +259,17 @@ fn prepare_checked(
                 continue;
             }
             let (tpi, ipi) = tables.as_mut().context("no type table for a changed graph")?;
-            let start = [tpi.records.len(), ipi.records.len()];
-            let map = bald_codeview_incremental::embedded_map(change.input.types, tpi, ipi)?;
+            let (map, start, end) = match fresh[i].take() {
+                Some((map, end)) => (map, std::mem::replace(&mut fresh_end, end), end),
+                None => {
+                    let start = [tpi.records.len(), ipi.records.len()];
+                    let (graph, known) = prepared.get_mut(i).and_then(Option::take).context("no parsed type graph")?;
+                    let map = bald_codeview_incremental::embedded_map_known(&graph, &known, tpi, ipi)?;
+                    (map, start, [tpi.records.len(), ipi.records.len()])
+                }
+            };
             if let Some(uses) = uses.as_mut() {
-                retired.extend(uses.move_types(&state.map, &map, tpi.records.len())?);
+                retired.extend(uses.move_types(&state.map, &map, end[0])?);
             }
             state.owned = supersede(state, &map, start);
             old_ids.extend(
@@ -239,7 +278,7 @@ fn prepare_checked(
                     .map(|index| index.value),
             );
             state.map = map;
-            state.total = [tpi.records.len(), ipi.records.len()];
+            state.total = end;
             (state.before, state.after) = (state.total, state.total);
             state.history = None;
             let digest = type_digest(change.input.types);

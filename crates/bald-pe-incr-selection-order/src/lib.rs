@@ -483,7 +483,8 @@ fn work_out_skipping(
             return false;
         }
         // Copies other objects hold do not make it select anything.
-        if inert(state, key) {
+        let at = state.names.search(key);
+        if inert(state, key, at) {
             return true;
         }
         // Other objects that refer to it now: patches' references, and the
@@ -493,7 +494,7 @@ fn work_out_skipping(
         if state.referenced[start..].iter().take_while(|r| r.0 == key).any(|r| r.1 as usize != oi) {
             return false;
         }
-        let Ok(at) = state.names.search(key) else {
+        let Ok(at) = at else {
             return true;
         };
         if state.names.owner(at) != Some(oi as u32) {
@@ -514,15 +515,14 @@ fn work_out_skipping(
     };
     namespace::dependencies_without(object, &imported, &private, skip)
 }
-/// Whether no reference may fetch a member for the name: the full link
-/// found nothing referring to it undefined nor rooting it (`State::any_comdats`'
+/// Whether no reference fetches a member for the name (at `at` in `State::names`):
+/// the full link found none refer to it undefined nor root it (`State::any_comdats`'
 /// second plane), nor does an object a patch laid out since. The patch's new
-/// references change their objects' dependencies, or fetch nothing
-/// (`without_additions`).
-pub fn inert(state: &State<'_>, key: u128) -> bool {
+/// ones change their objects' dependencies, or fetch nothing (`without_additions`).
+fn inert(state: &State<'_>, key: u128, at: Result<usize, usize>) -> bool {
     let words = state.names.len().div_ceil(64);
     state.any_comdats.len() == 2 * words
-        && state.names.search(key).is_ok_and(|at| state.any_comdats[words + at / 64] >> (at % 64) & 1 == 1)
+        && at.is_ok_and(|at| state.any_comdats[words + at / 64] >> (at % 64) & 1 == 1)
         && state.undefined.get(state.undefined.partition_point(|r| r.0 < key)).is_none_or(|r| r.0 != key)
 }
 /// Validate only dirty namespaces. Shared Pending preserves COMMON source facts.
