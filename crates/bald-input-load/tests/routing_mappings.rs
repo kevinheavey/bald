@@ -51,7 +51,7 @@ fn a_preopened_named_output_is_still_rejected() {
     let context = InputContext::new(&storage, handles.recorder(), false, false, None)
         .with_opened(inputs)
         .with_output(OutputFile::existing(&path));
-    let error = mmap_input_meta_mode(&context, &path, true, true, 0).err().unwrap();
+    let error = mmap_input_meta_mode(&context, &path, (true, None), true, 0).err().unwrap();
     assert!(error.to_string().contains("output file"), "{error:#}");
 }
 

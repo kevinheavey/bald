@@ -4812,6 +4812,7 @@ dependencies = [
  "bald-input-dedup",
  "bald-input-expansion-group",
  "bald-input-expansion-units",
+ "bald-input-io",
  "bald-input-libsearch",
  "bald-input-load",
  "bald-input-name",

@@ -538,25 +538,25 @@ pub struct InputTime {
 pub fn mmap_input_meta<'link>(context: &InputContext<'link>, path: &Path) -> Result<(&'link [u8], InputTime)> {
     mmap_input_meta_impl::<true>(context, path, false, None, false, 0)
 }
-/// `named`: the command line names `path`, which must not be the existing output file (see `bald_special_output::OutputFile`).
+/// `named`: the command line names `path`, which must not be the existing output file (see `bald_special_output::OutputFile`); `len`: its length if a stat of `path` found it a regular file.
 pub fn mmap_input_meta_mode<'link>(
     context: &InputContext<'link>,
     path: &Path,
-    prefer_known_len: bool,
+    (prefer_known_len, len): (bool, Option<usize>),
     named: bool,
     position: usize,
 ) -> Result<(&'link [u8], InputTime)> {
-    mmap_input_meta_impl::<true>(context, path, prefer_known_len, None, named, position)
+    mmap_input_meta_impl::<true>(context, path, prefer_known_len, len, named, position)
 }
 /// Load an input whose GNU statement name was already remapped before search.
 pub fn mmap_resolved_input<'link>(
     context: &InputContext<'link>,
     path: &Path,
-    prefer_known_len: bool,
+    (prefer_known_len, len): (bool, Option<usize>),
     named: bool,
     position: usize,
 ) -> Result<(&'link [u8], InputTime)> {
-    mmap_input_meta_impl::<false>(context, path, prefer_known_len, None, named, position)
+    mmap_input_meta_impl::<false>(context, path, prefer_known_len, len, named, position)
 }
 /// Archive members retain their archive-owned paths under both GNU and LLVM remap rules.
 pub fn mmap_archive_member<'link>(
@@ -576,6 +576,7 @@ fn mmap_input_meta_impl<'link, const REMAP: bool>(
     position: usize,
 ) -> Result<(&'link [u8], InputTime)> {
     let mapped = if REMAP { remapped(context, path, position) } else { Cow::Borrowed(path) };
+    let size_hint = size_hint.filter(|_| matches!(mapped, Cow::Borrowed(_))); // the length of `path`, not its remapping
     let path = &*mapped;
     if let Some(paths) = &context.cache_paths {
         paths.check(&context.resolve(path))?;
@@ -679,7 +680,6 @@ fn remapped<'a>(context: &InputContext<'_>, path: &'a Path, position: usize) -> 
         None => Cow::Borrowed(path),
     }
 }
-
 /// Unrecorded tool-selection peek; input loading reports any error suppressed here.
 pub fn peek_input<R>(context: &InputContext<'_>, path: &Path, look: impl FnOnce(&[u8]) -> R) -> Option<R> {
     let remapped = context.remap.as_ref().and_then(|remap| remap(path, 0));
@@ -698,7 +698,7 @@ pub fn mmap_input_at<'link>(context: &InputContext<'link>, path: &Path, position
         || context.cache_paths.is_some()
         || !context.opened.is_empty()
     {
-        return mmap_input_meta_mode(context, path, false, true, position).map(|(data, _)| data);
+        return mmap_input_meta_mode(context, path, (false, None), true, position).map(|(data, _)| data);
     }
     let path = &*remapped(context, path, position);
     let open = bald_input_io::open_input(&context.resolve(path));
@@ -827,7 +827,7 @@ fn mmap_opened_hinted<'link>(
                 .filter(|&hint| hint <= context.read_cutoff)
                 .map_or(policy.optimistic_read_bytes(), |hint| hint.max(policy.optimistic_read_bytes()));
             let buf = arena.alloc(probe + 1);
-            let n = read_full(file, buf)?;
+            let n = bald_input_io::read_expecting(file, buf, size_hint)?;
             if n <= probe {
                 // SAFETY: a complete latest allocation; read_full wrote only n bytes.
                 let buf = unsafe { arena.shrink_last(buf, n, n) };

@@ -42,15 +42,48 @@ thread_local! {
 
 /// Open `path` read-only with `O_CLOEXEC` and `flags`, as `open(2)` would.
 pub fn open(path: &Path, flags: libc::c_int) -> io::Result<File> {
+    let Some((descriptor, name)) = remembered(path) else {
+        return plain(path, flags);
+    };
+    // SAFETY: a NUL-terminated name; the descriptor stays open in this
+    // thread's slot, which only this thread replaces.
+    let fd = unsafe { libc::openat(descriptor, name.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC | flags) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a descriptor this call just opened and owns.
+    Ok(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
+}
+
+/// The length of the regular file `path` names, following links, as
+/// `stat(2)` finds it: `None` for other kinds of file.
+pub fn regular_file_len(path: &Path) -> io::Result<Option<u64>> {
+    let Some((descriptor, name)) = remembered(path) else {
+        return std::fs::metadata(path).map(|metadata| metadata.is_file().then_some(metadata.len()));
+    };
+    let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: a NUL-terminated name, a live descriptor (see `open`) and a
+    // buffer for one `stat`.
+    if unsafe { libc::fstatat(descriptor, name.as_ptr(), stat.as_mut_ptr(), 0) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fstatat succeeded and filled the buffer.
+    let stat = unsafe { stat.assume_init() };
+    Ok((stat.st_mode & libc::S_IFMT == libc::S_IFREG).then_some(stat.st_size as u64))
+}
+
+/// This thread's descriptor for `path`'s directory and its name there,
+/// when the input before was from the same directory.
+fn remembered(path: &Path) -> Option<(libc::c_int, std::ffi::CString)> {
     let bytes = path.as_os_str().as_bytes();
     let name = match bytes.iter().rposition(|&byte| byte == b'/') {
         // A trailing slash, or a final `.`/`..`, means more than a name in
         // the directory; one without a directory part walks one component.
         Some(slash) if slash + 1 < bytes.len() && slash > 0 => &bytes[slash + 1..],
-        _ => return plain(path, flags),
+        _ => return None,
     };
     if name == b"." || name == b".." {
-        return plain(path, flags);
+        return None;
     }
     let directory = Path::new(std::ffi::OsStr::from_bytes(&bytes[..bytes.len() - name.len() - 1]));
     let link = LINK.load(Ordering::Relaxed);
@@ -69,20 +102,7 @@ pub fn open(path: &Path, flags: libc::c_int) -> io::Result<File> {
             }
         }
     });
-    let Some(descriptor) = descriptor else {
-        return plain(path, flags);
-    };
-    let Ok(name) = std::ffi::CString::new(name) else {
-        return plain(path, flags);
-    };
-    // SAFETY: a NUL-terminated name; the descriptor stays open in this
-    // thread's slot, which only this thread replaces.
-    let fd = unsafe { libc::openat(descriptor, name.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC | flags) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: a descriptor this call just opened and owns.
-    Ok(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
+    Some((descriptor?, std::ffi::CString::new(name).ok()?))
 }
 
 fn open_directory(directory: &Path) -> Option<OwnedFd> {
@@ -121,6 +141,11 @@ mod tests {
             assert_eq!(read(&sub.join(format!("f{index}"))), index.to_string());
         }
         assert_eq!(read(&root.join("sub/../f0")), "top");
+        for _ in 0..2 {
+            assert_eq!(super::regular_file_len(&sub.join("f3")).unwrap(), Some(1));
+            assert_eq!(super::regular_file_len(&root.join("sub")).unwrap(), None, "a directory");
+            assert!(super::regular_file_len(&sub.join("missing")).is_err());
+        }
         assert_eq!(read(&sub.join("./f2")), "2");
         // A trailing slash asks for a directory.
         let mut slash = sub.join("f1").into_os_string();
