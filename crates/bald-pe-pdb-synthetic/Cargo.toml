@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bstr.workspace = true
 bald-coff.workspace = true
 bald-coff-archive.workspace = true

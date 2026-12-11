@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-code-addresses.workspace = true
 bald-cache-codec.workspace = true
 bald-pe-write-plan.workspace = true

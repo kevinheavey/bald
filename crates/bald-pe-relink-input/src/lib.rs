@@ -50,9 +50,12 @@ fn read_whole(file: &std::fs::File, size: u64) -> Option<Vec<u8>> {
     use rayon::prelude::*;
     let mut data = vec![0u8; usize::try_from(size).ok()?];
     let reads = bald_parallel_reads::ParallelReads::new(file);
-    (data.par_chunks_mut(1 << 20).enumerate())
-        .try_for_each(|(k, chunk)| reads.read_exact_at(chunk, (k << 20) as u64))
-        .ok()?;
+    bald_par::temp_root(|par| {
+        par.chunks_mut(&mut data, 1 << 20)
+            .enumerate()
+            .try_for_each(|(k, chunk)| reads.read_exact_at(chunk, (k << 20) as u64))
+    })
+    .ok()?;
     Some(data)
 }
 

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 rayon.workspace = true
 twox-hash.workspace = true
 
@@ -22,3 +23,6 @@ harness = false
 [[bench]]
 name = "digest_of"
 harness = false
+
+[dev-dependencies]
+bald-test-support-par.workspace = true

@@ -64,7 +64,7 @@ pub fn selection(
         (0..n).map(first).collect::<Result<_, _>>()?
     } else {
         use rayon::prelude::*;
-        (0..n).into_par_iter().map(first).collect::<Result<_, _>>()?
+        bald_par::temp_root(|par| par.into_iter(0..n).map(first).collect::<Result<_, _>>())?
     };
     for _ in 0..n {
         let mut progress = false;

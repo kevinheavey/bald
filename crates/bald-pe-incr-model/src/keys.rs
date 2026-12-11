@@ -105,7 +105,7 @@ pub fn section_keys(object: &CoffObject<'_>, comdats: &[Option<Comdat<'_>>]) -> 
     let mut keys: Vec<_> = if numbers.len() < 1024 {
         numbers.iter().enumerate().map(key).collect()
     } else {
-        numbers.par_iter().enumerate().map(key).collect()
+        bald_par::temp_root(|par| par.iter(&numbers).enumerate().map(key).collect())
     };
     if !associative {
         return keys;

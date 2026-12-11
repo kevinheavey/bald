@@ -15,10 +15,12 @@ bald-coff-archive.workspace = true
 bald-pe-incr-state.workspace = true
 bald-pe-write-plan.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 rustc-hash.workspace = true
 twox-hash.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-pe-implib = { path = "../bald-pe-implib" }
 bald-pe-incremental.workspace = true
 bald-pe-write-types = { path = "../bald-pe-write-types" }

@@ -27,14 +27,24 @@ pub fn record(
     hot: &[bool],
     registries: &[Vec<u8>],
 ) -> (Runs, Proof<'static>) {
+    bald_par::temp_root(|par| record_in(par, objects, prepared, hot, registries))
+}
+
+fn record_in(
+    par: &bald_par::Par,
+    objects: &[CoffObject<'_>],
+    prepared: &Prepared<'_>,
+    hot: &[bool],
+    registries: &[Vec<u8>],
+) -> (Runs, Proof<'static>) {
     if registries.is_empty()
         && !prepared.out_index.contains_key(b".tls".as_slice())
         && !prepared.out_index.contains_key(b".CRT".as_slice())
     {
-        return (ordinary::runs(objects, prepared, hot), Proof::default());
+        return (ordinary::runs(par, objects, prepared, hot), Proof::default());
     }
-    let mut captured = objects
-        .par_iter()
+    let mut captured = par
+        .iter(objects)
         .enumerate()
         .fold(Capture::default, |mut capture, (oi, object)| {
             let placements = &prepared.placements[oi];
@@ -148,7 +158,7 @@ pub fn record(
             }
             a
         });
-    captured.runs.par_sort_unstable_by_key(|row| (row.0, row.1));
+    par.sort_unstable_by_key(&mut captured.runs, |row| (row.0, row.1));
     captured.owners.sort_unstable_by_key(|owner| owner.id);
     let mut runs = vec![Vec::new(); objects.len()];
     let mut i = 0;

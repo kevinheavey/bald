@@ -71,11 +71,12 @@ fn record_managed(
         .map(|map| map.into_iter().map(|(name, value)| (name_key(name), value)).collect::<BTreeMap<_, _>>());
     // Each object's facts are its own: scan them in parallel, then record
     // them in object order.
-    let scans = objects
-        .par_iter()
-        .enumerate()
-        .map(|(owner, object)| scan(object, u32::try_from(owner).ok()?, states, managed))
-        .collect::<Option<Vec<_>>>()?;
+    let scans = bald_par::temp_root(|par| {
+        par.iter(objects)
+            .enumerate()
+            .map(|(owner, object)| scan(object, u32::try_from(owner).ok()?, states, managed))
+            .collect::<Option<Vec<_>>>()
+    })?;
     let mut alignment_owners = BTreeMap::<u128, Vec<Aligner>>::new();
     let mut owners = Vec::new();
     for (owner, scan) in (0u32..).zip(scans) {

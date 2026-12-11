@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-relink-reason.workspace = true
 bald-pe-incr-pull.workspace = true
 bald-pe-incr-live-users.workspace = true

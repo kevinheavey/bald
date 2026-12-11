@@ -55,8 +55,9 @@ pub fn index_libraries(
     lookup: impl Fn(&[u8]) -> Option<usize> + Sync,
 ) {
     let missing: Vec<usize> = archives.keys().copied().filter(|slot| !indexes.contains_key(slot)).collect();
-    let built: Vec<_> =
-        (missing.into_par_iter()).map(|slot| (slot, library_index(&archives[&slot], slot, i386, &lookup))).collect();
+    let built: Vec<_> = bald_par::temp_root(|par| {
+        par.into_iter(missing).map(|slot| (slot, library_index(&archives[&slot], slot, i386, &lookup))).collect()
+    });
     indexes.extend(built);
 }
 

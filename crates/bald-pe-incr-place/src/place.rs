@@ -131,6 +131,18 @@ pub fn place(
     unwinds: Unwinds<'_>,
     image: ImageBytes<'_>,
 ) -> Result<Layout, crate::refusal::Refusal> {
+    bald_par::temp_root(|par| place_in(par, state, oi, object, invariants, unwinds, image))
+}
+
+fn place_in(
+    par: &bald_par::Par,
+    state: &mut State,
+    oi: usize,
+    object: &CoffObject<'_>,
+    invariants: Option<u64>,
+    unwinds: Unwinds<'_>,
+    image: ImageBytes<'_>,
+) -> Result<Layout, crate::refusal::Refusal> {
     if object.header.machine != state.machine {
         return Err(format!("{} changes COFF machine", object.name).into());
     }
@@ -144,7 +156,7 @@ pub fn place(
             Some(Comdat::Leader { key, .. }) => bald_pe_incr_state::state::name_key(key),
             _ => 0,
         };
-        if roles.len() < 1024 { roles.iter().map(key).collect() } else { roles.par_iter().map(key).collect() }
+        if roles.len() < 1024 { roles.iter().map(key).collect() } else { par.iter(&roles).map(key).collect() }
     };
     if roles.iter().any(|role| matches!(role, Some(Comdat::Leader { autortfm: true, .. }))) {
         return Err(format!("{} has an AutoRTFM COMDAT that requires selection", object.name).into());
@@ -202,13 +214,14 @@ pub fn place(
         }
     }
     use rayon::prelude::*;
-    let old: FxHashMap<&[u8], &SectionState> = detail.sections.par_iter().map(|s| (s.key.as_slice(), s)).collect();
+    let old: FxHashMap<&[u8], &SectionState> = par.iter(&detail.sections).map(|s| (s.key.as_slice(), s)).collect();
     // Only definitions something else uses keep their addresses.
     // Pinned definitions by their names' keys.
     let key = bald_pe_incr_state::state::name_key;
     // Each external definition's name key, hashed once and in parallel: a
     // Debug object defines tens of thousands (0 for other symbols).
-    let symbol_keys: Vec<u128> = (object.symbols.par_iter())
+    let symbol_keys: Vec<u128> = par
+        .iter(&object.symbols)
         .map(|s| if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL { key(object.symbol_name(s)) } else { 0 })
         .collect();
     // Keeping a usable public entry avoids dirtying loader-table pages for
@@ -243,9 +256,8 @@ pub fn place(
             .collect();
         code_roots.retain(|key, _| current.contains(key));
     }
-    let unused_names: rustc_hash::FxHashSet<u128> = detail
-        .pinned
-        .par_iter()
+    let unused_names: rustc_hash::FxHashSet<u128> = par
+        .iter(&detail.pinned)
         .filter(|p| !code_roots.contains_key(&p.key) && state.movable(p.key))
         .map(|p| p.key)
         .collect();

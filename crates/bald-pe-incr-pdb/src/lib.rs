@@ -261,7 +261,7 @@ pub fn update(
     let replacing = bald_pdb_incremental::incremental::Replacing {
         uses: pdb_input.uses,
         linker,
-        moved: pdata::moved(state, headers, image, &numbers),
+        moved: bald_par::temp_root(|par| pdata::moved(par, state, headers, image, &numbers)),
         servers: pdb_input.servers.to_vec(),
     };
     let section_names: Vec<_> = if sections.is_some() {

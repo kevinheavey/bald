@@ -127,11 +127,19 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
             }
             return Self { shards: vec![shard], ids: None };
         }
+        bald_par::temp_root(|par| Self::build_in(par, groups, merge, key))
+    }
+    fn build_in<T: Sync>(
+        par: &bald_par::Par,
+        groups: &[Vec<T>],
+        merge: impl Fn(&mut V, V) + Sync,
+        key: impl Fn(&T) -> (&'a [u8], u64, u32, V) + Sync,
+    ) -> Self {
         let shards = SHARDS;
         // Coarse indexed batches limit temporary allocations, and retain object
         // and symbol order within each shard without a global sort or lock.
-        let batches: Vec<_> = groups
-            .par_chunks(64)
+        let batches: Vec<_> = par
+            .chunks(groups, 64)
             .map(|batch| {
                 // Start near the expected per-shard size instead of growing
                 // every bucket from zero. Skewed hashes still grow normally.
@@ -146,8 +154,8 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
                 buckets
             })
             .collect();
-        let shards = (0..shards)
-            .into_par_iter()
+        let shards = par
+            .into_iter(0..shards)
             .map(|index| {
                 let capacity: usize = batches.iter().map(|batch| batch[index].len()).sum();
                 let mut shard = Shard::with_capacity(capacity);
@@ -168,19 +176,19 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
     /// Reuse partitioning and cached name hashes when a later stage changes
     /// definition values. Each input key is already unique within its shard.
     pub fn filter_map<T: Copy + Send + Sync>(self, map: impl Fn(V) -> Option<T> + Sync) -> NameMap<'a, T> {
-        let shards = self
-            .shards
-            .into_par_iter()
-            .map(|source| {
-                let mut shard = Shard::with_capacity(source.table.len());
-                for entry in source.live() {
-                    if let Some(value) = map(entry.value) {
-                        shard.push(Entry { hash: entry.hash, name: entry.name, value, live: true, id: entry.id });
+        let shards = bald_par::temp_root(|par| {
+            par.into_iter(self.shards)
+                .map(|source| {
+                    let mut shard = Shard::with_capacity(source.table.len());
+                    for entry in source.live() {
+                        if let Some(value) = map(entry.value) {
+                            shard.push(Entry { hash: entry.hash, name: entry.name, value, live: true, id: entry.id });
+                        }
                     }
-                }
-                shard
-            })
-            .collect();
+                    shard
+                })
+                .collect()
+        });
         NameMap { shards, ids: None }
     }
 
@@ -240,10 +248,18 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
             }
         }
     }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Phase A: unconverted: returns a parallel iterator; takes a Par in Phase B"
+    )]
     pub fn par_values(&self) -> impl ParallelIterator<Item = &V> {
         self.shards.par_iter().flat_map_iter(|shard| shard.live().map(|entry| &entry.value))
     }
     /// Every name with its value, in no particular order.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Phase A: unconverted: returns a parallel iterator; takes a Par in Phase B"
+    )]
     pub fn par_iter(&self) -> impl ParallelIterator<Item = (&'a [u8], &V)> {
         self.shards.par_iter().flat_map_iter(|shard| shard.live().map(|entry| (entry.name, &entry.value)))
     }
@@ -357,7 +373,7 @@ mod tests {
         };
         for workers in [1, 4] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-            pool.install(|| {
+            bald_test_support_par::install(&pool, |_par| {
                 for count in [0, 3, groups.len()] {
                     let groups = &groups[..count];
                     let mut reference = rustc_hash::FxHashMap::default();
