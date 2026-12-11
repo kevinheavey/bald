@@ -76,8 +76,8 @@ jobs:
       matrix:
         shard: >-
           ${{ fromJSON(inputs.shard == 'all' &&
-              '["x86-64","arm-32","arm-64","riscv","powerpc-be","powerpc-le","loongarch","s390x","sparc","m68k-sh4"]' ||
-              inputs.shard == 'arm' && '["arm-32","arm-64"]' ||
+              '["x86-64","arm-32","arm-64","arm-be","riscv","powerpc-be","powerpc-le","loongarch","s390x","sparc","m68k-sh4"]' ||
+              inputs.shard == 'arm' && '["arm-32","arm-64","arm-be"]' ||
               inputs.shard == 'powerpc' && '["powerpc-be","powerpc-le"]' ||
               format('[{0}]', toJSON(inputs.shard))) }}
     runs-on: ubuntu-24.04
@@ -106,8 +106,9 @@ jobs:
           case "$GRID_SHARD" in
             x86) arches=x86_64,i386; triples='x86-64-linux-gnu i686-linux-gnu' ;;
             x86-64) arches=x86_64; triples='x86-64-linux-gnu' ;;
-            arm-32) arches=arm,armeb; triples='arm-linux-gnueabihf' ;;
-            arm-64) arches=aarch64,aarch64_be; triples='aarch64-linux-gnu' ;;
+            arm-32) arches=arm; triples='arm-linux-gnueabihf' ;;
+            arm-64) arches=aarch64; triples='aarch64-linux-gnu' ;;
+            arm-be) arches=aarch64_be,armeb; triples='aarch64-linux-gnu arm-linux-gnueabihf' ;;
             riscv) arches=riscv64,riscv32; triples='riscv64-linux-gnu' ;;
             powerpc-be) arches=ppc32,ppc64; triples='powerpc-linux-gnu powerpc64-linux-gnu' ;;
             powerpc-le) arches=ppc64le; triples='powerpc64le-linux-gnu' ;;
@@ -137,7 +138,7 @@ jobs:
             packages+=(qemu-user-static)
           fi
           case "$GRID_SHARD" in
-            arm-64) packages+=(gcc-aarch64-linux-gnu) ;;
+            arm-64|arm-be) packages+=(gcc-aarch64-linux-gnu) ;;
             riscv) packages+=(gcc-riscv64-linux-gnu) ;;
           esac
           echo "packages=${packages[*]}" >> "$GITHUB_OUTPUT"
@@ -168,10 +169,10 @@ jobs:
           RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid
         run: |
           export RELOC_GRID_LLD="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld"
-          # Big-endian ppc64 needs the ppc64le observations for triage.
-          # The family report gates these cells once both workers have finished.
+          # The big-endian cases borrow triage from their little-endian twins.
+          # Gate them in the family report once both sets of results exist.
           flags=(--fail-on-untriaged)
-          if [[ "$GRID_SHARD" == powerpc-be ]]; then flags=(); fi
+          if [[ "$GRID_SHARD" == *-be ]]; then flags=(); fi
           scripts/reloc-grid/run.sh --arch "$GRID_ARCHES" "${flags[@]}"
       - name: Preserve grid report
         if: always()
