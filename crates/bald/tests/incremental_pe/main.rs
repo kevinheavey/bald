@@ -12,6 +12,7 @@ mod dropped_uses;
 mod fixed_section_members;
 mod guard_stride;
 mod import_guid;
+mod index_moves;
 mod interior_addresses;
 mod kept_comdat_children;
 mod lld_link_bss_gains_initializer;

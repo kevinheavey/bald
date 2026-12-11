@@ -1,5 +1,6 @@
 //! Which recorded objects changed: loose inputs by name, and the members of
 //! rebuilt archives that still select what they did.
+mod moves;
 use bald_pe_incr_archive::Selection;
 use bald_pe_incr_state::state::State;
 use std::collections::BTreeMap;
@@ -31,7 +32,9 @@ pub type ArchiveUpdate = (usize, [u8; 16], Option<Selection>);
 
 /// Changed objects by index in `state.objects`, with their new bytes.
 pub type Found<'d> = Vec<(usize, &'d [u8])>;
-pub type Expanded<'d> = (Found<'d>, Vec<ArchiveUpdate>, Vec<usize>, bool);
+/// The last: names index changes moved between linked members
+/// (`moves::explain`), which no member the patch pulls in may refer to.
+pub type Expanded<'d> = (Found<'d>, Vec<ArchiveUpdate>, Vec<usize>, bool, Vec<u128>);
 
 /// Recorded objects shown unchanged, as (index in `state.objects`, address
 /// and length of the bytes compared). A first attempt that declines hands
@@ -65,8 +68,9 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
     let mut bytes: BTreeMap<String, &'d [u8]> = BTreeMap::new();
     let mut rebuilt = Vec::new();
     let mut present = rustc_hash::FxHashSet::default();
-    // Rebuilt archives whose index changed: the members the changes name.
-    let mut reindexed: Vec<(&str, rustc_hash::FxHashSet<u64>)> = Vec::new();
+    // Rebuilt archives whose index changed: the members the changes name,
+    // and the recorded and new index.
+    let mut reindexed: Vec<(&str, rustc_hash::FxHashSet<u64>, &bald_pe_incr_archive::Members, Selection)> = Vec::new();
     let mut updates = Vec::new();
     let mut unindexed = Vec::new();
     for (at, (path, digest)) in state.archives.iter().enumerate() {
@@ -99,7 +103,7 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
                     if !preserves_imports(state, at, &archive, &members) {
                         return Err(format!("{path} changes a retained import provider").into());
                     }
-                    reindexed.push((path.as_str(), members));
+                    reindexed.push((path.as_str(), members, index, selection.clone()));
                     updates.push((at, new_digest.unwrap_or([0; 16]), Some(selection)));
                 }
                 // No member was hot: name the changed ones so the full link
@@ -196,7 +200,10 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
     // An index change is only the changed members' own symbols coming and
     // going; placement then refuses any that another object defines or
     // still uses.
-    for (path, members) in &reindexed {
+    let mut changes = None;
+    let mut moved = Vec::new();
+    for (path, members, old, (_, new)) in &mut reindexed {
+        let path: &str = path;
         let changed_members: rustc_hash::FxHashSet<u64> = found
             .iter()
             .filter_map(|(index, _)| {
@@ -205,13 +212,28 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
                 Some(bald_pe_incr_archive::member_key(member))
             })
             .collect();
+        // Unchanged members the index moved inert names to or from.
+        if selected.is_none() && !members.is_subset(&changed_members) {
+            let unpatched: rustc_hash::FxHashSet<u64> = members.difference(&changed_members).copied().collect();
+            let archive = changed.get(path).and_then(|data| bald_coff_archive::Archive::parse(data.as_ref()).ok());
+            let changes = changes.get_or_insert_with(|| moves::Changed::new(&found));
+            let old = (bald_pe_incr_archive::selection::split(old)).map_or(&[][..], |(_, members)| members);
+            let new = (bald_pe_incr_archive::selection::split(new)).map_or(&[][..], |(_, members)| members);
+            if let (Some(archive), Some(changes)) = (archive, changes.as_ref())
+                && let Some((explained, names)) =
+                    moves::explain(state, (path, &archive), (old, new), &unpatched, changes)
+            {
+                members.retain(|key| !explained.contains(key));
+                moved.extend(names);
+            }
+        }
         if selected.is_none()
             && !members.is_subset(&changed_members)
             && !unlinked_changes_select_alike(state, path, changed, &found, members, &changed_members)
         {
             // Name the members, as far as the new archive has them.
             let names: Vec<String> = changed
-                .get(*path)
+                .get(path)
                 .and_then(|data| bald_coff_archive::Archive::parse(data.as_ref()).ok())
                 .map(|archive| {
                     archive
@@ -248,7 +270,7 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
     if !bald_pe_incr_pull::source::external_paths(state, &unknown) {
         return Err(format!("{} is not an object or archive of the last link", unknown[0]).into());
     }
-    Ok((found, updates, gone, selected.is_some()))
+    Ok((found, updates, gone, selected.is_some(), moved))
 }
 
 /// Whether a changed input `path` may be a compiler PDB (`/Zi`) objects

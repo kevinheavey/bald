@@ -11,9 +11,18 @@ pub fn member_key(name: &str) -> u64 {
     twox_hash::XxHash3_128::oneshot(name.as_bytes()) as u64
 }
 
+/// A name's share of its member's index digest, the wrapping sum of its
+/// names' shares: a patch works out which names a member gained or lost
+/// by adding and taking away shares (`bald_pe_incr_expand`).
+pub fn name_share(name: &[u8]) -> u64 {
+    twox_hash::XxHash3_128::oneshot_with_seed(0x6d65_6d62_6572, name) as u64
+}
+
 /// An archive's opaque imports/bitcode digest and a versioned index containing
 /// duplicate-provider order followed by per-member defined-name digests.
 pub type Selection = ([u8; 16], Vec<(u64, u64)>);
+/// A recorded index's (member key, digest) rows.
+pub type Members = [(u64, u64)];
 
 /// An archive's digest (`bald_pe_incremental::incremental::archive_digest_of`)
 /// and its selection, in one walk of its index, hashing as it goes. The
@@ -38,8 +47,7 @@ fn prove<const SELECT: bool>(archive: &bald_coff_archive::Archive<'_>) -> (Optio
     let has_objects = archive.members.iter().any(|(_, member)| matches!(member, Member::Coff(_)));
     let mut digest = (!(archive.index.is_empty() && has_objects)).then(XxHash3_128::new);
     let thin = archive.members.iter().any(|(_, member)| matches!(member, Member::Thin(_)));
-    let mut by_member: Option<Vec<Option<XxHash3_128>>> =
-        SELECT.then(|| (0..archive.members.len()).map(|_| None).collect());
+    let mut by_member: Option<Vec<Option<u64>>> = SELECT.then(|| (0..archive.members.len()).map(|_| None).collect());
     let length = |len: usize| (len as u64).to_le_bytes();
     let mut rest = XxHash3_128::new();
     let mut order = XxHash3_128::new();
@@ -91,9 +99,8 @@ fn prove<const SELECT: bool>(archive: &bald_coff_archive::Archive<'_>) -> (Optio
             by_member = None;
         }
         if let Some(by_member) = &mut by_member {
-            let names = by_member[at].get_or_insert_with(XxHash3_128::new);
-            names.write(symbol);
-            names.write(&[0]);
+            let names = by_member[at].get_or_insert(0);
+            *names = names.wrapping_add(name_share(symbol));
         }
     }
     // What a link reads of members it has no object for: import records
@@ -121,7 +128,7 @@ fn prove<const SELECT: bool>(archive: &bald_coff_archive::Archive<'_>) -> (Optio
         let mut members: Vec<(u64, u64)> = by_member
             .iter()
             .enumerate()
-            .filter_map(|(at, names)| Some((member_key(&archive.names[at]), names.as_ref()?.finish_128() as u64)))
+            .filter_map(|(at, names)| Some((member_key(&archive.names[at]), (*names)?)))
             .collect();
         selection::prepend_order(&mut members, order.finish_128(), thin);
         (rest.finish_128().to_le_bytes(), members)
@@ -347,7 +354,7 @@ mod tests {
             rest.extend_from_slice(&(body.len() as u64).to_le_bytes());
             rest.extend_from_slice(body);
         }
-        // Each member's names, in index order, hashed together.
+        // Each member's names' shares, summed.
         let mut entries: Vec<(usize, &[u8])> = Vec::with_capacity(archive.index.len());
         for &(symbol, offset) in &archive.index {
             let at = archive.members.binary_search_by_key(&offset, |(offset, _)| *offset).ok()?;
@@ -360,12 +367,8 @@ mod tests {
         let mut members: Vec<(u64, u64)> = entries
             .chunk_by(|a, b| a.0 == b.0)
             .map(|group| {
-                let mut names = Vec::new();
-                for (_, name) in group {
-                    names.extend_from_slice(name);
-                    names.push(0);
-                }
-                (member_key(&archive.names[group[0].0]), twox_hash::XxHash3_128::oneshot(&names) as u64)
+                let sum = group.iter().fold(0u64, |sum, (_, name)| sum.wrapping_add(super::name_share(name)));
+                (member_key(&archive.names[group[0].0]), sum)
             })
             .collect();
         super::selection::prepend_order(

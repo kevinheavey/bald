@@ -48,7 +48,10 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         })
         .collect();
     // Bound each name's external users in `refs`; roots count as many.
-    let refs = referenced(inputs);
+    let (refs, undefined) = referenced(inputs);
+    // A name nothing refers to undefined, nor roots: no reference fetches
+    // an archive member for it, so its definitions select nothing.
+    let inert = |name: &[u8]| undefined.binary_search(&fx(name)).is_err();
     let used_by = |name: &[u8], member: bool| -> Users {
         let hash = fx(name);
         let start = refs.partition_point(|r| r.0 < hash);
@@ -71,7 +74,8 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
     };
     let member =
         |def: &Def| (def.source_object()).is_some_and(|o| inputs.objects.get(o).is_some_and(|o| o.name.ends_with(')')));
-    type Named = (u128, Resolved, Users, Option<u32>, bool);
+    // The last field's bits: 1 an ANY COMDAT leader, 2 inert.
+    type Named = (u128, Resolved, Users, Option<u32>, u8);
     // Whether a definition is the kept leader of an ANY COMDAT (the first
     // copy in input order wins unless another copy selects by size).
     let any_leader = |name: &[u8], def: &Def| {
@@ -110,21 +114,21 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
                         .then(|| u32::try_from(oi).ok())
                         .flatten()
                 }),
-                any_leader(name, def),
+                u8::from(any_leader(name, def)) | u8::from(inert(name)) << 1,
             )
         });
     names.extend(
         inputs
             .absolutes
             .iter()
-            .map(|(name, &value)| (name_key(name), inputs.absolute(name, value), used(name), None, false)),
+            .map(|(name, &value)| (name_key(name), inputs.absolute(name, value), used(name), None, 0)),
     );
     names.extend(inputs.import_slots.iter().map(|(name, &rva)| {
         let name = [b"__imp_".as_slice(), name.as_slice()].concat();
-        (name_key(name.as_slice()), Resolved::Address(rva), used_by(name.as_slice(), true), None, false)
+        (name_key(name.as_slice()), Resolved::Address(rva), used_by(name.as_slice(), true), None, 0)
     }));
     names.extend(inputs.import_thunks.iter().map(|(name, &rva)| {
-        (name_key(name.as_slice()), Resolved::Address(rva), used_by(name.as_slice(), true), None, false)
+        (name_key(name.as_slice()), Resolved::Address(rva), used_by(name.as_slice(), true), None, 0)
     }));
     let direct_names = names.len();
     // Follow the full resolver's definition/absolute/import precedence.
@@ -150,7 +154,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
             let mut name = if is_image_base(from) { from } else { to };
             for _ in 0..=p.coff_weak_by_source.len() + p.alternate_by_source.len() {
                 if let Some(resolved) = direct(name) {
-                    names.push((name_key(from), resolved, used_by(from, true), None, false));
+                    names.push((name_key(from), resolved, used_by(from, true), None, 0));
                     break;
                 }
                 match p.coff_weak_by_source.get(name).or_else(|| p.alternate_by_source.get(name)) {
@@ -188,7 +192,9 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
     order.par_sort_unstable();
     order.dedup_by_key(|entry| entry.0);
     let mut used = vec![0u64; order.len().div_ceil(64)];
-    let mut any_comdats = vec![0u64; order.len().div_ceil(64)];
+    // Two planes (`State::any_comdats`): ANY COMDAT leaders, then inert names.
+    let words = order.len().div_ceil(64);
+    let mut any_comdats = vec![0u64; 2 * words];
     let mut referencers = Vec::new();
     let mut referencer_objects = Vec::new();
     let mut overflow = Vec::new();
@@ -197,8 +203,11 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         if count != 0 {
             used[at / 64] |= 1 << (at % 64);
         }
-        if names[index].4 {
+        if names[index].4 & 1 != 0 {
             any_comdats[at / 64] |= 1 << (at % 64);
+        }
+        if names[index].4 & 2 != 0 {
+            any_comdats[words + at / 64] |= 1 << (at % 64);
         }
         if count == MANY {
             let start = start as usize;
@@ -328,12 +337,17 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         &observed.into_inner().unwrap(),
     );
     if weak.is_none()
-        && let Some(order) =
-            bald_pe_incr_selection_order::record(inputs, &objects, &mut names, &|name: &[u8], oi: u32| {
+        && let Some(order) = bald_pe_incr_selection_order::record(
+            inputs,
+            &objects,
+            &mut names,
+            &|name: &[u8], oi: u32| {
                 let hash = fx(name);
                 let start = refs.partition_point(|r| r.0 < hash);
                 refs[start..].iter().take_while(|r| r.0 == hash).all(|r| r.1 == oi)
-            })
+            },
+            &inert,
+        )
     {
         roots.roots.get_or_insert_with(Box::default).selection_order = Some(order);
     }
@@ -412,6 +426,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         owners: Default::default(),
         placed: Default::default(),
         referenced: Vec::new(),
+        undefined: Vec::new(),
         archives: inputs.archives.to_vec(),
         indexes: inputs.indexes.to_vec(),
         updated_indexes: Vec::new(),
@@ -446,24 +461,30 @@ const MANY: u32 = u32::MAX;
 /// (hash (`fx`) of a name something refers to, referring object), sorted;
 /// roots (entry point, exports, forced symbols, aliases) refer as object
 /// `u32::MAX`. A collision only makes a name look more used.
-fn referenced(inputs: &Inputs<'_, '_>) -> Vec<(u64, u32)> {
+/// Each name's users, by hash: (name, object), or `u32::MAX` for a root.
+/// And, sorted, the names something refers to undefined, or roots.
+fn referenced(inputs: &Inputs<'_, '_>) -> (Vec<(u64, u32)>, Vec<u64>) {
     let p = inputs.prepared;
-    let mut keys: Vec<(u64, u32)> = inputs
+    let per_object: Vec<_> = inputs
         .objects
         .par_iter()
         .enumerate()
-        .flat_map_iter(|(oi, object)| {
-            let mut keys: Vec<(u64, u32)> = object
-                .symbols
-                .iter()
-                .filter(|s| bald_pe_incr_refs::policy::refers(object, s))
-                .map(|s| (fx(object.symbol_name(s)), oi as u32))
-                .collect();
+        .map(|(oi, object)| {
+            let (mut keys, mut undefined) = (Vec::new(), Vec::new());
+            for s in object.symbols.iter().filter(|s| bald_pe_incr_refs::policy::refers(object, s)) {
+                let hash = fx(object.symbol_name(s));
+                keys.push((hash, oi as u32));
+                if s.section_number == 0 {
+                    undefined.push(hash);
+                }
+            }
             keys.sort_unstable();
             keys.dedup();
-            keys
+            (keys, undefined)
         })
         .collect();
+    let mut undefined: Vec<u64> = per_object.iter().flat_map(|(_, undefined)| undefined.iter().copied()).collect();
+    let mut keys: Vec<(u64, u32)> = per_object.into_iter().flat_map(|(keys, _)| keys).collect();
     let roots = p
         .forced_symbols
         .iter()
@@ -484,7 +505,10 @@ fn referenced(inputs: &Inputs<'_, '_>) -> Vec<(u64, u32)> {
     }));
     keys.par_sort_unstable();
     keys.dedup();
-    keys
+    undefined.extend(keys.iter().filter(|key| key.1 == u32::MAX).map(|key| key.0));
+    undefined.par_sort_unstable();
+    undefined.dedup();
+    (keys, undefined)
 }
 /// (object, name key), sorted, for each weak alias an object gives a name
 /// the link resolved to another object, an archive member, all the same.

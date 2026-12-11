@@ -13,6 +13,8 @@ use bald_pe_incr_state_codec::{
 /// `State::referenced`'s key for the entry that marks an object patches
 /// laid out.
 pub const PATCHED: u128 = 0;
+/// The bit marking a stored `State::undefined` entry's object.
+const UNDEFINED: u32 = 1 << 31;
 
 /// A 128-bit hash of a symbol name: names are not stored, only looked up.
 pub fn name_key(name: &[u8]) -> u128 {
@@ -22,42 +24,26 @@ pub fn name_key(name: &[u8]) -> u128 {
 /// An archive member with export directives (`State::exporters`).
 pub type Exporter = (u32, Vec<u128>, Option<Vec<u32>>);
 
-/// Section keys a patch built, by object index and the object's bytes.
+/// What a patch worked out about an object, by object index and bytes:
+/// section keys (placement asks three times per changed object, of tens of
+/// thousands of sections in Debug ones) and selection dependencies.
 #[derive(Default)]
-pub struct SectionKeys(std::sync::Mutex<rustc_hash::FxHashMap<(usize, usize, usize), Keys>>);
+pub struct Memo<T>(std::sync::Mutex<rustc_hash::FxHashMap<(usize, usize, usize), T>>);
+pub type SectionKeys = Memo<Keys>;
+pub type SelectionDependencies = Memo<[u8; 16]>;
 type Keys = std::sync::Arc<Vec<Vec<u8>>>;
 
-impl SectionKeys {
-    /// Object `oi`'s section keys, whose bytes are `data`: `build` makes
-    /// them the first time. Placement asks three times per changed object,
-    /// and a Debug object has tens of thousands of sections.
-    pub fn get(&self, oi: usize, data: &[u8], build: impl FnOnce() -> Vec<Vec<u8>>) -> Keys {
+impl<T: Clone> Memo<T> {
+    /// Object `oi`'s value, whose bytes are `data`: `work` works it out
+    /// the first time.
+    pub fn get<U: Into<T>>(&self, oi: usize, data: &[u8], work: impl FnOnce() -> U) -> T {
         let key = (oi, data.as_ptr() as usize, data.len());
         let lock = || self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(keys) = lock().get(&key) {
-            return keys.clone();
+        if let Some(value) = lock().get(&key) {
+            return value.clone();
         }
-        let keys = std::sync::Arc::new(build());
-        lock().entry(key).or_insert(keys).clone()
-    }
-}
-
-/// Objects' selection dependencies a patch worked out, by object index and
-/// the object's bytes.
-#[derive(Default)]
-pub struct SelectionDependencies(std::sync::Mutex<rustc_hash::FxHashMap<(usize, usize, usize), [u8; 16]>>);
-
-impl SelectionDependencies {
-    /// Object `oi`'s dependencies, whose bytes are `data`: `work` works them
-    /// out the first time.
-    pub fn get(&self, oi: usize, data: &[u8], work: impl FnOnce() -> [u8; 16]) -> [u8; 16] {
-        let key = (oi, data.as_ptr() as usize, data.len());
-        let lock = || self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(&dependencies) = lock().get(&key) {
-            return dependencies;
-        }
-        let dependencies = work();
-        *lock().entry(key).or_insert(dependencies)
+        let value = work().into();
+        lock().entry(key).or_insert(value).clone()
     }
 }
 
@@ -98,13 +84,16 @@ pub struct State<'a> {
     /// Bit `i` set when `names[i]` is used other than by its definer: an
     /// object refers to it, or it is an entry point, export or alias.
     pub used: Vec<u64>,
-    /// Bit `i` set when `names[i]`'s kept definition is a COMDAT leader
-    /// selected by `IMAGE_COMDAT_SELECT_ANY`.
+    /// Bit `i` set when `names[i]` is kept as an ANY COMDAT leader; then, a
+    /// plane as long, when nothing refers to it undefined nor roots it.
     pub any_comdats: Vec<u64>,
     /// Sorted: the names each object patches laid out refers to now, and a
     /// `PATCHED` entry for each such object. What these objects refer to
     /// is here, not in `referencers` or `exporters`.
     pub referenced: Vec<(u128, u32)>,
+    /// Sorted: of `referenced`, the names those objects refer to undefined
+    /// (not as a COMDAT copy), stored there with the object's top bit set.
+    pub undefined: Vec<(u128, u32)>,
     /// For names (`names[i]`) up to sixteen objects, or any number for an
     /// archive member's name or an import, refer to: (i, where its objects start). Names
     /// more objects or the entry point, an export or an alias use are not
@@ -313,15 +302,23 @@ impl<'proof> State<'proof> {
         }
     }
 
-    /// Record the names the patch's objects (`in_patch`) refer to, in
-    /// place of what they referred to before.
-    pub fn refer(&mut self, refs: impl IntoIterator<Item = (u128, u32)>) {
+    /// Record the names the patch's objects (`in_patch`) refer to, and
+    /// whether undefined, in place of what they referred to before.
+    pub fn refer(&mut self, refs: impl IntoIterator<Item = (u128, u32, bool)>) {
         let objects = &self.in_patch;
         (self.referenced).retain(|r| !objects.contains(&(r.1 as usize)));
+        (self.undefined).retain(|r| !objects.contains(&(r.1 as usize)));
         (self.referenced).extend(objects.iter().map(|&o| (PATCHED, o as u32)));
-        self.referenced.extend(refs);
-        self.referenced.sort_unstable();
-        self.referenced.dedup();
+        for (key, object, undefined) in refs {
+            self.referenced.push((key, object));
+            if undefined {
+                self.undefined.push((key, object));
+            }
+        }
+        for list in [&mut self.referenced, &mut self.undefined] {
+            list.sort_unstable();
+            list.dedup();
+        }
     }
 
     /// Whether the full link resolved the name to a weak external's
@@ -591,8 +588,9 @@ impl<'proof> State<'proof> {
         put(out, self.dependent_load_flags.map_or(0, |flags| usize::from(flags.get()) + 1));
         put(out, usize::from(self.exports_all));
         put_names(out, &self.added.to_vec());
-        put(out, self.referenced.len());
-        for (key, object) in &self.referenced {
+        put(out, self.referenced.len() + self.undefined.len());
+        let undefined = self.undefined.iter().map(|&(key, object)| (key, object | UNDEFINED));
+        for (key, object) in self.referenced.iter().copied().chain(undefined) {
             out.extend_from_slice(&key.to_le_bytes());
             out.extend_from_slice(&object.to_le_bytes());
         }
@@ -812,9 +810,11 @@ impl<'proof> State<'proof> {
         };
         let exports_all = c.num()? != 0;
         let added = Added::from_sorted(read_names(&mut c)?);
-        let mut referenced = Vec::new();
+        let (mut referenced, mut undefined) = (Vec::new(), Vec::new());
         for _ in 0..c.count(20)? {
-            referenced.push((u128::from_le_bytes(c.array::<16>()?), u32::from_le_bytes(c.array::<4>()?)));
+            let (key, object) = (u128::from_le_bytes(c.array::<16>()?), u32::from_le_bytes(c.array::<4>()?));
+            let list = if object & UNDEFINED != 0 { &mut undefined } else { &mut referenced };
+            list.push((key, object & !UNDEFINED));
         }
         let count = c.count(24)?;
         let mut archives = Vec::with_capacity(count);
@@ -964,6 +964,7 @@ impl<'proof> State<'proof> {
             used,
             any_comdats,
             referenced,
+            undefined,
             referencers,
             referencer_objects,
             in_patch: Default::default(),
