@@ -656,6 +656,56 @@ impl Condvar {
     }
 }
 
+/// One holder at a time, of a turn that may span parallel work: a process's
+/// LTO plugin session, LLVM's global set-up. Waiting for a turn blocks;
+/// holding one is not a blocking section, so its holder may start parallel
+/// work (unlike a [`Mutex`], whose closure cannot).
+///
+/// That is safe only while no task of the holder's parallel work can wait for
+/// the same turnstile on a thread that holds part of that work: a worker that
+/// waits for a turn after taking one of the holder's own jobs would wait for
+/// ever. Each user must say why that cannot happen (typically: the turnstile
+/// orders whole links, and each link runs its parallel work on its own pool,
+/// whose workers never run another pool's jobs).
+pub struct Turnstile {
+    busy: Mutex<bool>,
+    freed: Condvar,
+}
+
+impl Turnstile {
+    pub const fn new() -> Self {
+        Turnstile { busy: Mutex::new(false), freed: Condvar::new() }
+    }
+
+    /// Wait for the turn, and hold it until the `Turn` drops.
+    pub fn enter(&self) -> Turn<'_> {
+        self.freed.wait_while(&self.busy, |busy| *busy, |busy| *busy = true);
+        Turn(self)
+    }
+}
+
+impl Default for Turnstile {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A [`Turnstile`]'s turn, given back when dropped (unwinding too).
+pub struct Turn<'a>(&'a Turnstile);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.0.busy.with(|busy| *busy = false);
+        self.0.freed.notify_one();
+    }
+}
+
+impl std::fmt::Debug for Turn<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Turn")
+    }
+}
+
 /// A `std::sync::Barrier`.
 #[derive(Debug)]
 pub struct Barrier(std::sync::Barrier);

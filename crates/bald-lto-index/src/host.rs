@@ -4,7 +4,7 @@ use crate::remote::Remote;
 use anyhow::Result;
 use bald_lto::{GeneratedInputs, LtoPlugin};
 use bald_lto_abi::PluginSym;
-use std::{ffi::c_int, rc::Rc, sync::MutexGuard};
+use std::{ffi::c_int, rc::Rc};
 
 enum Kind<'a> {
     Local(Box<LtoPlugin<'a>>),
@@ -30,7 +30,7 @@ impl<'a> Host<'a> {
         output: &str,
         kind: c_int,
         wrap: &[String],
-        session: Rc<MutexGuard<'static, ()>>,
+        session: Rc<bald_par::Turn<'static>>,
     ) -> Result<Self> {
         #[cfg(unix)]
         {

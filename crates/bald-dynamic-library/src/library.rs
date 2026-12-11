@@ -230,7 +230,12 @@ pub fn image_path(address: *const c_void) -> Result<std::path::PathBuf> {
 
 /// Serialize plugin globals across links. Plugins in one link share this token
 /// until every backend and cleanup hook has finished.
-pub fn plugin_session() -> std::rc::Rc<std::sync::MutexGuard<'static, ()>> {
-    static SESSION: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    std::rc::Rc::new(SESSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+///
+/// The turn spans the link's parallel LTO work. Only another link's session
+/// waits for it, and each link runs its parallel work on its own pool, whose
+/// workers never run another pool's jobs: none of the holder's work can be
+/// waiting behind it (see `bald_par::Turnstile`).
+pub fn plugin_session() -> std::rc::Rc<bald_par::Turn<'static>> {
+    static SESSION: bald_par::Turnstile = bald_par::Turnstile::new();
+    std::rc::Rc::new(SESSION.enter())
 }

@@ -481,7 +481,7 @@ pub struct LtoPlugin<'link> {
     /// those pointers to their real Rust owner without changing their layout.
     _input_lifetime: std::marker::PhantomData<&'link [u8]>,
     /// This link's turn with the plugin; released after teardown.
-    _session: std::rc::Rc<std::sync::MutexGuard<'static, ()>>,
+    _session: std::rc::Rc<bald_par::Turn<'static>>,
 }
 
 impl<'link> LtoPlugin<'link> {
@@ -519,7 +519,7 @@ impl<'link> LtoPlugin<'link> {
         output_type: c_int,
         input_fd_policy: InputFdPolicy,
         wrap: &[String],
-        session: Option<std::rc::Rc<std::sync::MutexGuard<'static, ()>>>,
+        session: Option<std::rc::Rc<bald_par::Turn<'static>>>,
     ) -> Result<LtoPlugin<'link>> {
         if !ENABLED {
             bail!("this Bald was built without LTO support; reinstall with the default `lto` feature");
@@ -653,7 +653,7 @@ impl<'link> LtoPlugin<'link> {
         _output_type: c_int,
         input_fd_policy: InputFdPolicy,
         _wrap: &[String],
-        _session: Option<std::rc::Rc<std::sync::MutexGuard<'static, ()>>>,
+        _session: Option<std::rc::Rc<bald_par::Turn<'static>>>,
     ) -> Result<LtoPlugin<'link>> {
         let _ = input_fd_policy;
         bail!("GNU LTO plugin {path} is unavailable on Windows")

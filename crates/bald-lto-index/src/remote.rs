@@ -11,7 +11,6 @@ use std::{
     io::{BufRead, BufReader, BufWriter, Write},
     os::fd::AsFd,
     rc::Rc,
-    sync::MutexGuard,
 };
 
 pub const WORKER: &str = "--bald-lto-session-worker";
@@ -31,7 +30,7 @@ pub struct Remote {
     pub preserve: bool,
     pub section_policy: bool,
     offers: usize,
-    _session: Rc<MutexGuard<'static, ()>>,
+    _session: Rc<bald_par::Turn<'static>>,
 }
 impl Remote {
     pub fn load(
@@ -40,7 +39,7 @@ impl Remote {
         output: &str,
         kind: c_int,
         wrap: &[String],
-        session: Rc<MutexGuard<'static, ()>>,
+        session: Rc<bald_par::Turn<'static>>,
     ) -> Result<Self> {
         // A private socket on stdin leaves plugin stdout/stderr untouched.
         let (child, input) = bald_lto_process::spawn(WORKER)?;

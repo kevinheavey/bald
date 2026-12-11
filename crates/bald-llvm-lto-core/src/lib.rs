@@ -129,7 +129,7 @@ impl Drop for MetadataContext {
 }
 
 pub struct Module<'session> {
-    _operation: std::sync::MutexGuard<'static, ()>,
+    _operation: bald_par::Turn<'static>,
     raw: LtoModule,
     context: Option<MetadataContext>,
     lib: &'session Lib,
