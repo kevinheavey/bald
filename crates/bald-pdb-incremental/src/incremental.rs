@@ -363,6 +363,8 @@ fn prepare_checked(
     let mut global_rewritten = reindexed.is_some();
     let globals_hash_stream = u16_at(&dbi, 12)? as usize;
     let mut globals_hash: Option<bald_pdb_globals::globals::GlobalsHash> = None;
+    // Whether a patch changed the hash, which is then written again.
+    let mut hash_changed = false;
     // Whether the full link found every global and public name ASCII, and
     // no patch since added one that is not (`bald_pdb_uses`).
     let names_ascii = uses.as_ref().is_some_and(Uses::names_ascii);
@@ -400,7 +402,16 @@ fn prepare_checked(
             Err(error) => Err(error),
         });
     }
-    let good = crate::index::patch_procedure_references(&mut global, &jobs)?;
+    // Each reference is found by its name in the globals hash.
+    let good = if jobs.is_empty() {
+        Vec::new()
+    } else {
+        let hash = match &mut globals_hash {
+            Some(hash) => hash,
+            None => globals_hash.insert(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?),
+        };
+        bald_pdb_globals::globals::patch_procedure_references(&mut global, &jobs, hash)
+    };
     for (index, (change, built)) in updates.iter_mut().enumerate() {
         let (module, at, module_stream, old_size, old_module) = &prior[index];
         let (module, at, old_size, old_module) = (*module, *at, *old_size, old_module.as_ref());
@@ -418,6 +429,7 @@ fn prepare_checked(
                 if globals_hash.is_none() {
                     globals_hash = Some(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?);
                 }
+                hash_changed = true;
                 phase("pe-patch-globals-parse");
                 bald_pdb_globals::globals::replace_procedures(
                     old_module,
@@ -447,6 +459,7 @@ fn prepare_checked(
                 if globals_hash.is_none() {
                     globals_hash = Some(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?);
                 }
+                hash_changed = true;
                 let previous: Vec<u32> = old_module
                     .get(old_lines_end + 4..)
                     .unwrap_or_default()
@@ -542,7 +555,7 @@ fn prepare_checked(
     }
     phase("pe-patch-global-references");
     let gsi_ascii = globals_hash.as_ref().map_or(names_ascii, |hash| hash.names_ascii());
-    if let Some(hash) = globals_hash {
+    if let Some(hash) = globals_hash.filter(|_| hash_changed) {
         streams.insert(globals_hash_stream, hash.encode()?);
         phase("pe-patch-globals-hash");
     }

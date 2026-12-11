@@ -567,20 +567,6 @@ pub fn carry_global_references(
     Ok(old_module[old_lines_end..].to_vec())
 }
 
-pub fn patch_procedures(
-    old: &[u8],
-    old_size: u32,
-    new: &[u8],
-    new_size: u32,
-    module: usize,
-    global: &mut [u8],
-) -> Result<()> {
-    let patches = procedure_patches(old, old_size, new, new_size)?;
-    let patched = patch_procedure_references(global, &[(module, patches)])?;
-    ensure!(patched[0], "missing or ambiguous procedure reference");
-    Ok(())
-}
-
 /// A module's procedures as the global records refer to them: each old
 /// offset in the module's stream, its new offset, name and kind. Refused
 /// when the module's global records change other than by where its
@@ -608,51 +594,6 @@ pub fn procedure_patches<'a>(old: &'a [u8], old_size: u32, new: &[u8], new_size:
         }
     }
     Ok(patches)
-}
-
-/// Point the procedure references (S_PROCREF, S_LPROCREF) of each module
-/// of `modules` at its procedures' new offsets, in one pass over the global
-/// records: a Debug clang.exe's are hundreds of MiB, and a commit changes
-/// several modules. A module whose references do not match its patches
-/// exactly, one each, is left as it was and reported false.
-pub fn patch_procedure_references(global: &mut [u8], modules: &[(usize, ProcedurePatches<'_>)]) -> Result<Vec<bool>> {
-    let index: rustc_hash::FxHashMap<usize, usize> =
-        modules.iter().enumerate().map(|(i, (module, _))| (module + 1, i)).collect();
-    let mut good = vec![true; modules.len()];
-    let mut seen: Vec<rustc_hash::FxHashSet<u32>> = vec![Default::default(); modules.len()];
-    let mut writes: Vec<Vec<(usize, u32)>> = vec![Vec::new(); modules.len()];
-    let mut at = 0;
-    while at < global.len() {
-        let len = usize::from(u16_at(global, at)?) + 2;
-        ensure!(len >= 4 && at + len <= global.len(), "truncated global record");
-        let kind = u16_at(global, at + 2)?;
-        if matches!(kind, 0x1125 | 0x1127)
-            && let Some(&i) = index.get(&usize::from(u16_at(global, at + 12)?))
-            && good[i]
-        {
-            let old = u32_at(global, at + 8)?;
-            let matched = modules[i].1.get(&old).filter(|&&(_, name, procedure)| {
-                // S_PROCREF holds the name truncated as `record_name` does.
-                let name = record_name(name);
-                kind == if procedure == 0x110f { 0x1127 } else { 0x1125 }
-                    && global.get(at + 14..at + 14 + name.len()) == Some(name)
-            });
-            match matched {
-                Some(&(new, _, _)) if seen[i].insert(old) => writes[i].push((at + 8, new)),
-                _ => good[i] = false,
-            }
-        }
-        at += len;
-    }
-    for (i, (_, patches)) in modules.iter().enumerate() {
-        good[i] &= seen[i].len() == patches.len();
-        if good[i] {
-            for &(at, new) in &writes[i] {
-                Le::put_at::<u32>(global, at, new);
-            }
-        }
-    }
-    Ok(good)
 }
 
 #[cfg(test)]
@@ -763,50 +704,6 @@ mod tests {
         assert_eq!(indexes.module_refs, [vec![offsets[0], offsets[1]], vec![offsets[3], offsets[0]]]);
         let mixed = [udt.as_slice(), &proc].concat();
         assert!(scope_free_records(&mixed).is_err(), "procedure records must stay in module streams");
-    }
-
-    #[test]
-    fn procedure_references_match_truncated_long_names() {
-        let long = vec![b'p'; MAX_RECORD_NAME + 100];
-        let proc = fixture_record::<0x1110>(35, &long);
-        let end = fixture_record::<0x0006>(0, b"");
-        let stream = [4u32.to_le_bytes().as_slice(), &proc, &end].concat();
-        let size = stream.len() as u32;
-        let mut global = fixture_record::<0x1125>(10, record_name(&long));
-        Le::put_at(&mut global, 8, 4u32);
-        Le::put_at(&mut global, 12, 1u16);
-        patch_procedures(&stream, size, &stream, size, 0, &mut global).unwrap();
-    }
-
-    #[test]
-    fn one_pass_patches_each_module_or_leaves_it() {
-        let end = fixture_record::<0x0006>(0, b"");
-        // A record no global names moves the procedure in the new stream.
-        let filler = fixture_record::<0x1101>(4, b"object");
-        let module = |name: &[u8], moved: bool| {
-            let proc = fixture_record::<0x1110>(35, name);
-            let filler = if moved { filler.as_slice() } else { &[] };
-            [4u32.to_le_bytes().as_slice(), filler, &proc, &end].concat()
-        };
-        let reference = |name: &[u8], module: u16| {
-            let mut record = fixture_record::<0x1125>(10, name);
-            Le::put_at(&mut record, 8, 4u32);
-            Le::put_at(&mut record, 12, module);
-            record
-        };
-        let (old_a, new_a, old_b, new_b) =
-            (module(b"a", false), module(b"a", true), module(b"b", false), module(b"b", true));
-        let size = |s: &[u8]| s.len() as u32;
-        let patches = [
-            (0, procedure_patches(&old_a, size(&old_a), &new_a, size(&new_a)).unwrap()),
-            (1, procedure_patches(&old_b, size(&old_b), &new_b, size(&new_b)).unwrap()),
-        ];
-        // Module 1's reference names another procedure: it stays as it was.
-        let first = reference(b"a", 1);
-        let mut global = [first.as_slice(), &reference(b"c", 2)].concat();
-        assert_eq!(patch_procedure_references(&mut global, &patches).unwrap(), [true, false]);
-        assert_eq!(u32_at(&global, 8).unwrap(), 4 + filler.len() as u32);
-        assert_eq!(u32_at(&global, first.len() + 8).unwrap(), 4);
     }
 
     #[test]
