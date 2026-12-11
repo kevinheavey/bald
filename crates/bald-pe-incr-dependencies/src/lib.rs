@@ -56,18 +56,33 @@ pub fn users(bytes: &[u8], name: u32, object_count: usize) -> Option<Users> {
         objects.push(object);
         true
     })?;
-    rooted.map(|rooted| Users { rooted, objects })
+    let UserTraversal::Complete { rooted } = rooted else { return None };
+    Some(Users { rooted, objects })
 }
 
-/// Whether `name`'s users are rooted, if `each` holds for every one of them
-/// (`Some(None)` at the first it does not, before decoding the rest: a
-/// widely used name has thousands); `None` if they cannot be read.
+#[derive(Debug, PartialEq, Eq)]
+pub enum UserTraversal {
+    Complete { rooted: bool },
+    Stopped,
+}
+
+impl UserTraversal {
+    pub fn accepts(self, root_covered: impl FnOnce() -> bool) -> bool {
+        match self {
+            Self::Stopped => false,
+            Self::Complete { rooted } => !rooted || root_covered(),
+        }
+    }
+}
+
+/// Stop at the first rejected user without decoding the rest. Only a
+/// complete walk certifies root status. Missing or invalid data returns None.
 pub fn each_user(
     bytes: &[u8],
     name: u32,
     object_count: usize,
     mut each: impl FnMut(u32) -> bool,
-) -> Option<Option<bool>> {
+) -> Option<UserTraversal> {
     if bytes.get(..8)? != MAGIC {
         return None;
     }
@@ -117,11 +132,11 @@ pub fn each_user(
             return None;
         }
         if !each(object) {
-            return Some(None);
+            return Some(UserTraversal::Stopped);
         }
         previous = object;
     }
-    rest.is_empty().then_some(Some(rooted))
+    rest.is_empty().then_some(UserTraversal::Complete { rooted })
 }
 
 fn put(out: &mut Vec<u8>, mut value: u32) {
@@ -145,4 +160,12 @@ fn num(rest: &mut &[u8]) -> Option<u32> {
         }
     }
     None
+}
+
+#[test]
+fn traversal_distinguishes_a_rejected_user_from_bad_bytes() {
+    let bytes = encode(vec![(2, true, vec![1, 3])]);
+    assert_eq!(each_user(&bytes, 2, 4, |_| false), Some(UserTraversal::Stopped));
+    assert_eq!(each_user(&bytes, 2, 4, |_| true), Some(UserTraversal::Complete { rooted: true }));
+    assert_eq!(each_user(&bytes, 2, 3, |_| true), None);
 }
