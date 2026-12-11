@@ -166,7 +166,17 @@ impl NativeBackend for Backend {
             );
         }
         let workers = request.worker_route.map(|route| route.bootstrap_workers);
-        let run = || bald_pe_driver::link(input_context, cache_commit, request, timer);
+        // What the full link took, for patches to be measured against.
+        let incremental = request.incremental;
+        let started = std::time::Instant::now();
+        let run = || {
+            let linked = bald_pe_driver::link(input_context, cache_commit, request, timer);
+            if incremental && linked.is_ok() {
+                let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+                bald_pe_incr_files::note_full_link(input_context.cache_read(), micros);
+            }
+            linked
+        };
         if execution.defer_pool {
             let one_shot = input_context.storage().is_one_shot();
             let requested = workers.or(args.common.threads);

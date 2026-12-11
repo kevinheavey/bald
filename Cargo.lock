@@ -14051,7 +14051,6 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-output-retain",
- "bald-parallel-reads",
  "bald-pe-driver-relink-commit",
  "bald-pe-driver-types",
  "bald-pe-incr",
@@ -14066,6 +14065,7 @@ dependencies = [
  "bald-pe-incr-weak-state",
  "bald-pe-incremental",
  "bald-pe-relink-artifact",
+ "bald-pe-relink-input",
  "bald-pe-relink-warnings",
  "bald-pe-warning",
  "bald-rayon",
@@ -14318,6 +14318,7 @@ dependencies = [
  "bald-pe-driver",
  "bald-pe-driver-relink",
  "bald-pe-driver-types",
+ "bald-pe-incr-files",
  "bald-pe-input-policy",
  "bald-pe-write-plan",
  "bald-pool",
@@ -15846,6 +15847,19 @@ dependencies = [
  "memmap2",
  "tempfile",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-pe-relink-input"
+version = "1.0.0"
+dependencies = [
+ "bald-input-cache-io",
+ "bald-input-cache-manifest",
+ "bald-input-fingerprint",
+ "bald-input-name",
+ "bald-parallel-reads",
+ "bald-rayon",
+ "memmap2",
 ]
 
 [[package]]
