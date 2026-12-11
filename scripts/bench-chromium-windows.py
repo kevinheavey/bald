@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 
 import bench_stats
 from script_support import save_json as save, sha256_file as sha256
-from windows_app_common import arguments as windows_arguments, read_text
+from windows_app_common import arguments as windows_arguments, probe_large_pages, read_text
 
 
 def replace_once(text: str, old: str, new: str) -> str:
@@ -484,11 +484,7 @@ def run(args) -> None:
     if args.rad_large_pages:
         # A listed privilege, or even AdjustTokenPrivileges returning true,
         # does not establish that a native large-page allocation succeeds.
-        probe = args.repo / "scripts" / "test-large-pages-windows.ps1"
-        large_page_preflight = json.loads(subprocess.check_output(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(probe)],
-            text=True, timeout=60,
-        ))
+        large_page_preflight = json.loads(probe_large_pages(args.repo).stdout)
         if not large_page_preflight.get("allocation_verified"):
             raise RuntimeError("Native large-page allocation was not verified")
 

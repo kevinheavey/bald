@@ -118,11 +118,12 @@ jobs:
             $install = Start-Process -FilePath $sdk -ArgumentList '/features', 'OptionId.WindowsDesktopDebuggers', '/quiet', '/norestart' -Wait -PassThru
             if ($install.ExitCode -ne 0) { throw "Windows SDK debugger installation failed: $($install.ExitCode)" }
           }
-          $root = Join-Path $env:RUNNER_TEMP 'pdb-validation'
-          .\scripts\test-pdb-windows.ps1 -OutputDirectory "$root\plain"
-          .\scripts\test-pdb-windows.ps1 -Icf -OutputDirectory "$root\icf"
-          .\scripts\test-pdb-windows.ps1 -GcSections -Icf -OutputDirectory "$root\gc-icf"
-          .\scripts\test-pdb-windows.ps1 -TypeServer -GcSections -Icf -OutputDirectory "$root\type-server"
+          . .\scripts\windows-env.ps1 -Quiet
+          $env:BALD_TEST_CDB = $cdb
+          $env:BALD_TEST_LINKER = Join-Path $PWD 'target\release\bald.exe'
+          $env:BALD_TEST_PDB_DIRECTORY = Join-Path $env:RUNNER_TEMP 'pdb-validation'
+          cargo test --locked -p bald-test-support-drivers --test pdb_debugger windows_pdb_debugger_validation -- --ignored --nocapture
+          exit $LASTEXITCODE
       - name: Workspace tests
         # Every other crate's unit and integration tests, as the Linux and
         # macOS workspace jobs run them; the linker's own run below.

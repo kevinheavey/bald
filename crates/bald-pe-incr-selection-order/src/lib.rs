@@ -254,7 +254,7 @@ fn dirty_owners(
     let independent = objects
         .iter()
         .filter(|(oi, _)| semantic(&state.objects[*oi].name))
-        .all(|(_, object)| namespace::native_order_independent(object));
+        .all(|(_, object)| namespace::order_independent_with(object, &state.archives));
     Ok((retired, independent))
 }
 /// Native append paths prove new CGU/member bytes and bindings. Only new
@@ -377,7 +377,7 @@ pub fn stale(
         return false;
     };
     let owners: Vec<_> = objects.iter().filter(|(oi, _)| semantic(&state.objects[*oi].name)).collect();
-    if owners.iter().all(|(_, object)| namespace::native_order_independent(object)) {
+    if owners.iter().all(|(_, object)| namespace::order_independent_with(object, &state.archives)) {
         return false;
     }
     let session = matches!(active, Active::Tree(_))
@@ -411,6 +411,7 @@ fn imports(state: &State<'_>, key: u128) -> bool {
 /// dependencies its owner row `recorded` holds.
 fn same_dependencies(state: &State<'_>, oi: usize, object: &CoffObject<'_>, recorded: &[u8], guid_order: bool) -> bool {
     dependencies(state, oi, object, guid_order) == recorded
+        || without_additions(state, oi, object, guid_order) == recorded
 }
 /// `namespace::dependencies` as a patch sees them: import references, and
 /// definitions of names the object owns and alone uses, as the full link
@@ -419,6 +420,44 @@ fn dependencies(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_orde
     state.selection_dependencies.get(oi, object.data, || work_out(state, oi, object, guid_order))
 }
 fn work_out(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: bool) -> [u8; 16] {
+    work_out_skipping(state, oi, object, guid_order, &|_| false)
+}
+/// The dependencies `oi` had before an edit that only added references
+/// which select as they did: to a name the image lacks, which `pull` takes
+/// from a member whose place in load order has no effect
+/// (`pull::append`), or to one a loose object or a member loaded before it
+/// defines. A new reference to a member loaded after it would load that
+/// member sooner, ahead of others whose COMDAT copies and initializers it
+/// then precedes; it, and any reference or definition that went, stay.
+fn without_additions(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: bool) -> [u8; 16] {
+    let member = |o: usize| state.objects.get(o).is_some_and(|o| o.name.ends_with(')'));
+    let added = |symbol: &bald_coff_types::Symbol| {
+        if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+            || symbol.section_number != 0
+            || symbol.value != 0
+        {
+            return false;
+        }
+        let key = name_key(object.symbol_name(symbol));
+        match state.resolve_key(key) {
+            // A name the image lacks: no reference to it came before.
+            None => true,
+            Some(Resolved::Defined { rva, .. }) => {
+                bald_pe_incr_live_users::uses(state, key, oi as u32) == Some(false)
+                    && state.owner_of(rva).is_some_and(|o| o < oi || !member(o))
+            }
+            Some(_) => false,
+        }
+    };
+    work_out_skipping(state, oi, object, guid_order, &added)
+}
+fn work_out_skipping(
+    state: &State<'_>,
+    oi: usize,
+    object: &CoffObject<'_>,
+    guid_order: bool,
+    skip: &(dyn Fn(&bald_coff_types::Symbol) -> bool + Sync),
+) -> [u8; 16] {
     // A reference the walk meets defined: an import offer (`imports`), or a
     // name an archive member fetched before this one defines. Members load
     // in image order, as the full link recorded it (`require_physical_order`);
@@ -475,7 +514,7 @@ fn work_out(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: b
         (state.referencer_objects.get(from..to))
             .is_some_and(|users| users.iter().all(|&user| user as usize == oi || patched(user)))
     };
-    namespace::dependencies(object, &imported, &private)
+    namespace::dependencies_without(object, &imported, &private, skip)
 }
 /// Validate only dirty namespaces. Shared Pending preserves COMMON source facts.
 #[inline(always)]
@@ -519,7 +558,9 @@ fn owner_witness(
     has_strong: impl FnMut(&u128) -> bool,
 ) -> Result<([u8; 48], bool), Decline> {
     let dependencies = dependencies(state, oi, object, guid_order);
-    if previous.is_some_and(|p| p[32..] != dependencies) && !selection_current {
+    if previous.is_some_and(|p| p[32..] != dependencies && p[32..] != without_additions(state, oi, object, guid_order))
+        && !selection_current
+    {
         return Err(Decline::because(Cause::ArchiveSelectionChanged, "archive selection dependencies changed"));
     }
     let mut guard = [0; 16];

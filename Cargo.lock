@@ -15273,9 +15273,11 @@ dependencies = [
  "bald-coff-types",
  "bald-input-cache-manifest",
  "bald-input-storage",
+ "bald-pe-comdat",
  "bald-pe-incr-archive",
  "bald-pe-incr-live-users",
  "bald-pe-incr-model",
+ "bald-pe-incr-namespace",
  "bald-pe-incr-refs",
  "bald-pe-incr-state",
  "bald-pe-write-plan",
@@ -15459,6 +15461,7 @@ dependencies = [
  "bald-env",
  "bald-input-cache-state",
  "bald-input-storage",
+ "bald-pe-incr-live-users",
  "bald-pe-incr-model",
  "bald-pe-incr-names",
  "bald-pe-incr-namespace",
@@ -19427,6 +19430,7 @@ dependencies = [
  "libc",
  "serde_json",
  "tempfile",
+ "windows-sys",
 ]
 
 [[package]]

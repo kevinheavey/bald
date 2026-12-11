@@ -273,7 +273,9 @@ fn once<'d, D: AsRef<[u8]>>(
             // unchanged; the patch only reads it.
             unsafe { memmap2::Mmap::map(&file) }.ok()
         }));
-        let reads: Vec<(&str, &[u8])> = (state.archives.iter().zip(&maps))
+        // Their own paths: `pull_all` adds to `state`.
+        let paths: Vec<(String, [u8; 16])> = state.archives.clone();
+        let reads: Vec<(&str, &[u8])> = (paths.iter().zip(&maps))
             .filter_map(|((path, _), map)| {
                 let data: &[u8] = match changed.get(path) {
                     Some(data) => data.as_ref(),
@@ -291,15 +293,7 @@ fn once<'d, D: AsRef<[u8]>>(
         if let Some(reason) = pull::shadowed(&state, &archives, &new_references) {
             return Err(Miss::proof(reason, cold));
         }
-        loop {
-            let pulls = pull::next(&state, &archives, &objects, &given_up, &inputs)?;
-            if pulls.is_empty() {
-                break;
-            }
-            for (name, body) in pulls {
-                pull::append(&mut state.objects, &mut objects, name, body)?;
-            }
-        }
+        pull::pull_all(&mut state, &archives, &mut objects, &given_up, &inputs)?;
         phase("pe-replace-pull");
     }
     if let Some(reason) =
