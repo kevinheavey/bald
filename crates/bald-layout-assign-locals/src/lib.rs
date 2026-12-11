@@ -51,11 +51,7 @@ pub struct FileSymbolContext<'a, 'link, 'retain> {
     /// (`bald_layout_local_value`); debug builds still assign and compare.
     pub lazy_locals: bool,
     /// GNU: the outputs left out of the image, filled on first use.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "Phase A: unconverted: a public field its builders fill as std's OnceLock; its initializer is serial"
-    )]
-    pub removed: std::sync::OnceLock<Vec<bool>>,
+    pub removed: bald_par::Once<Vec<bool>>,
     pub stripped_debug: StrippedDebug<'a>,
 }
 
