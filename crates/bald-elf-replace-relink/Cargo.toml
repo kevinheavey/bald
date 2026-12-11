@@ -22,6 +22,7 @@ bald-elf-replace-zeroed.workspace = true
 bald-elf-replace-needed.workspace = true
 bald-elf-replace-first.workspace = true
 bald-elf-replace-room.workspace = true
+bald-elf-replace-routes.workspace = true
 bald-input-member-hashes.workspace = true
 bald-elf-replace-properties.workspace = true
 bald-elf-replace-complete.workspace = true

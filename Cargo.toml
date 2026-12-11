@@ -269,6 +269,7 @@ bald-elf-replace-imports = { path = "crates/bald-elf-replace-imports", version =
 bald-elf-replace-index = { path = "crates/bald-elf-replace-index", version = "1.1.0" }
 bald-elf-replace-inputs = { path = "crates/bald-elf-replace-inputs", version = "1.0.0" }
 bald-elf-replace-kept = { path = "crates/bald-elf-replace-kept", version = "1.1.0" }
+bald-elf-replace-routes = { path = "crates/bald-elf-replace-routes", version = "1.0.0" }
 bald-elf-replace-kept-loaded = { path = "crates/bald-elf-replace-kept-loaded", version = "1.0.0" }
 bald-elf-replace-live = { path = "crates/bald-elf-replace-live", version = "1.0.0" }
 bald-elf-replace-loads = { path = "crates/bald-elf-replace-loads", version = "1.0.0" }
@@ -293,7 +294,7 @@ bald-elf-replace-reloc-riscv64 = { path = "crates/bald-elf-replace-reloc-riscv64
 bald-elf-replace-relr = { path = "crates/bald-elf-replace-relr", version = "5.0.0" }
 bald-elf-replace-resolve = { path = "crates/bald-elf-replace-resolve", version = "4.0.0" }
 bald-elf-replace-riscv = { path = "crates/bald-elf-replace-riscv", version = "4.0.0" }
-bald-elf-replace-room = { path = "crates/bald-elf-replace-room", version = "1.1.0" }
+bald-elf-replace-room = { path = "crates/bald-elf-replace-room", version = "2.0.0" }
 bald-elf-replace-settle = { path = "crates/bald-elf-replace-settle", version = "1.0.0" }
 bald-elf-replace-spaced = { path = "crates/bald-elf-replace-spaced", version = "2.0.0" }
 bald-elf-replace-spans = { path = "crates/bald-elf-replace-spans", version = "1.2.0" }

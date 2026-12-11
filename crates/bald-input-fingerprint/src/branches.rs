@@ -2,12 +2,16 @@
 use bald_elf_abi::Rela;
 use bald_elf_types::{Arch, R_AARCH64_JUMP26, R_X86_64_PC32, R_X86_64_PLT32, SHF_EXECINSTR, SHF_WRITE};
 
+/// Each jump is told by where it is, its type and addend, and its target:
+/// a named symbol by its name and binding, for another object's symbol
+/// can take a jump's symbol index from the one it had (`return g(x)`
+/// edited to `return k(x)`); a local one by its section and value.
+/// `symbols` is the object's `.symtab` and its string table.
 pub fn extend(
     mut hash: u64,
     arch: Arch,
     section: usize,
-    flags: u64,
-    bytes: &[u8],
+    (flags, bytes, symbols): (u64, &[u8], (&[u8], &[u8])),
     relocations: impl Iterator<Item = Rela>,
 ) -> u64 {
     if !matches!(arch, Arch::X86_64 | Arch::Aarch64) || flags & (SHF_EXECINSTR | SHF_WRITE) != SHF_EXECINSTR {
@@ -32,9 +36,25 @@ pub fn extend(
                     relocation.r_addend as u64,
                 ]),
             );
+            hash = target_identity(hash, symbols, relocation.sym() as usize);
         }
     }
     hash
+}
+
+fn target_identity(hash: u64, (symtab, strings): (&[u8], &[u8]), index: usize) -> u64 {
+    let Some(entry) = index.checked_mul(24).and_then(|at| symtab.get(at..at.checked_add(24)?)) else {
+        return super::mix_bytes(hash, &[0xff]);
+    };
+    let name = u32::from_le_bytes(entry[0..4].try_into().unwrap()) as usize;
+    let name = strings.get(name..).map_or(&[][..], |tail| tail.split(|&byte| byte == 0).next().unwrap_or(tail));
+    let hash = super::mix_bytes(super::mix_bytes(hash, name), &entry[4..5]);
+    if entry[4] >> 4 == bald_elf_types::STB_LOCAL {
+        // Section index and value.
+        super::mix_bytes(super::mix_bytes(hash, &entry[6..8]), &entry[8..16])
+    } else {
+        hash
+    }
 }
 
 /// Mirror has_jump_target's small-entry gate, including unrelocated jumps.

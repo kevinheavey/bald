@@ -42,6 +42,9 @@ pub struct Room {
 pub struct EmptyTables {
     pub kept: bool,
     pub zeroed: bool,
+    /// The link sent no branch on to another's destination
+    /// (`bald_elf_replace_routes`).
+    pub routes: bool,
 }
 
 fn path(cache: &Path) -> PathBuf {
@@ -70,7 +73,8 @@ pub fn write_with_tables(cache: &Path, generation: [u8; 16], room: Room, empty: 
             | u8::from(pairs[1].is_some()) << 1
             | u8::from(pairs[2].is_some()) << 2
             | u8::from(empty.kept) << 3
-            | u8::from(empty.zeroed) << 4,
+            | u8::from(empty.zeroed) << 4
+            | u8::from(empty.routes) << 5,
     );
     for (first, second) in pairs.map(Option::unwrap_or_default) {
         record.extend_from_slice(&first.to_le_bytes());
@@ -95,7 +99,8 @@ pub fn read_with_tables(cache: &Path, generation: &[u8; 16]) -> (Room, EmptyTabl
         let pair = |bit: u8, at: usize| Some((record[24] & bit != 0).then_some((word(at)?, word(at + 8)?)));
         let (relocations, packed) = pair(4, 57)?.unwrap_or_default();
         let some = |capacity: u64| Some(capacity).filter(|&capacity| capacity != 0);
-        let empty = EmptyTables { kept: record[24] & 8 != 0, zeroed: record[24] & 16 != 0 };
+        let empty =
+            EmptyTables { kept: record[24] & 8 != 0, zeroed: record[24] & 16 != 0, routes: record[24] & 32 != 0 };
         Some((
             Room {
                 protected: pair(1, 25)?,
@@ -147,8 +152,8 @@ fn only_the_complete_generation_certifies_empty_placement_tables() {
     let cache = directory.path().join("out.cache");
     let room = Room { unwind: Some((10, 12)), ..Room::default() };
     for kept in [false, true] {
-        for zeroed in [false, true] {
-            let empty = EmptyTables { kept, zeroed };
+        for (zeroed, routes) in [(false, false), (true, false), (false, true), (true, true)] {
+            let empty = EmptyTables { kept, zeroed, routes };
             write_with_tables(&cache, [3; 16], room, empty);
             assert_eq!(read_with_tables(&cache, &[3; 16]), (room, empty));
             assert_eq!(read_with_tables(&cache, &[4; 16]), Default::default());
