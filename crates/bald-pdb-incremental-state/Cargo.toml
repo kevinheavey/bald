@@ -15,6 +15,7 @@ bald-cache-codec.workspace = true
 bald-codeview-incremental.workspace = true
 bald-codeview-types.workspace = true
 bald-pdb-model.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

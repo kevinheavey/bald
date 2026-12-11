@@ -15,10 +15,12 @@ bald-pdb-model.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true
 bald-parallel-write.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

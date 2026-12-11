@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-relink-reuse.workspace = true
 bald-input-cache-state.workspace = true
 anyhow.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 bald-debug-compress.workspace = true
 bald-elf-types.workspace = true

@@ -3,6 +3,7 @@
 use crate::types::{cstring_end, numeric_end, record_iter, u16_at, u32_at};
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_par::ParIteratorExt;
 use bald_parallel_write::SharedMut;
 use bald_pdb_model::scope::{ScopeEdge, scope_edge};
 use bald_pdb_model::{Module, PublicSymbol, hash_string_v1, push32};
@@ -88,9 +89,9 @@ fn compare_hash_records((ha, a, aa): &(u32, &Entry<'_>, bool), (hb, b, ba): &(u3
     ha.cmp(hb).then_with(|| compare(a.name, b.name, *aa && *ba)).then(a.offset.cmp(&b.offset))
 }
 
-fn sort_hash_records(order: &mut [(u32, &Entry<'_>, bool)]) {
+fn sort_hash_records(par: &bald_par::Par, order: &mut [(u32, &Entry<'_>, bool)]) {
     if order.len() < 16_384 || rayon::current_num_threads() != 1 {
-        order.par_sort_unstable_by(compare_hash_records);
+        par.sort_unstable_by(order, compare_hash_records);
         return;
     }
     // Preserve the comparison sort's linear behavior on monotonic input.
@@ -127,9 +128,9 @@ fn sort_hash_records(order: &mut [(u32, &Entry<'_>, bool)]) {
         }
     }
     let large = order.len() / 8;
-    order.par_chunk_by_mut(|a, b| a.0 == b.0).for_each(|bucket| {
+    par.chunk_by_mut(order, |a, b| a.0 == b.0).for_each_par(|par, bucket| {
         if bucket.len() > large {
-            bucket.par_sort_unstable_by(compare_hash_records);
+            par.sort_unstable_by(bucket, compare_hash_records);
         } else {
             bucket.sort_unstable_by(compare_hash_records);
         }
@@ -139,9 +140,9 @@ fn sort_hash_records(order: &mut [(u32, &Entry<'_>, bool)]) {
 /// `order` sorted by `compare_hash_records`: scattered to its buckets in
 /// parallel, then each bucket sorted (a comparison sort of millions of
 /// records took Chromium's globals 50 ms, much of it serial).
-fn bucket_sort<'e>(order: &[(u32, &'e Entry<'e>, bool)]) -> Vec<(u32, &'e Entry<'e>, bool)> {
+fn bucket_sort<'e>(par: &bald_par::Par, order: &[(u32, &'e Entry<'e>, bool)]) -> Vec<(u32, &'e Entry<'e>, bool)> {
     let chunk = order.len().div_ceil(4 * rayon::current_num_threads()).max(1 << 14);
-    let counts: Vec<Vec<usize>> = (order.par_chunks(chunk))
+    let counts: Vec<Vec<usize>> = (par.chunks(order, chunk))
         .map(|part| {
             let mut counts = vec![0; 4096];
             part.iter().for_each(|&(bucket, _, _)| counts[bucket as usize] += 1);
@@ -158,7 +159,7 @@ fn bucket_sort<'e>(order: &[(u32, &'e Entry<'e>, bool)]) -> Vec<(u32, &'e Entry<
     }
     let mut sorted = order.to_vec();
     let shared = SharedMut::new(&mut sorted);
-    order.par_chunks(chunk).zip(starts).for_each(|(part, mut next)| {
+    par.chunks(order, chunk).zip(starts).for_each(|(part, mut next)| {
         for &record in part {
             let at = &mut next[record.0 as usize];
             // SAFETY: the prefix sums give each part's records of a bucket
@@ -167,7 +168,7 @@ fn bucket_sort<'e>(order: &[(u32, &'e Entry<'e>, bool)]) -> Vec<(u32, &'e Entry<
             *at += 1;
         }
     });
-    sorted.par_chunk_by_mut(|a, b| a.0 == b.0).for_each(|bucket| bucket.sort_unstable_by(compare_hash_records));
+    par.chunk_by_mut(&mut sorted, |a, b| a.0 == b.0).for_each(|bucket| bucket.sort_unstable_by(compare_hash_records));
     sorted
 }
 
@@ -177,11 +178,15 @@ pub fn hash_stream(entries: &[Entry<'_>]) -> Result<Vec<u8>> {
 
 /// [`hash_stream`], and whether every entry's name is ASCII.
 pub fn hash_stream_ascii(entries: &[Entry<'_>]) -> Result<(Vec<u8>, bool)> {
-    let mut order: Vec<_> = entries.par_iter().map(|e| (hash_string_v1(e.name) % 4096, e, e.name.is_ascii())).collect();
+    bald_par::temp_root(|par| hash_stream_ascii_in(par, entries))
+}
+
+fn hash_stream_ascii_in(par: &bald_par::Par, entries: &[Entry<'_>]) -> Result<(Vec<u8>, bool)> {
+    let mut order: Vec<_> = par.iter(entries).map(|e| (hash_string_v1(e.name) % 4096, e, e.name.is_ascii())).collect();
     if order.len() >= 1 << 16 && rayon::current_num_threads() > 1 {
-        order = bucket_sort(&order);
+        order = bucket_sort(par, &order);
     } else {
-        sort_hash_records(&mut order);
+        sort_hash_records(par, &mut order);
     }
     let mut bitmap = [0u32; 129]; // 4096 buckets and the reserved free-chain bit
     let mut buckets = Vec::new();
@@ -195,7 +200,7 @@ pub fn hash_stream_ascii(entries: &[Entry<'_>]) -> Result<(Vec<u8>, bool)> {
     let mut out = Vec::with_capacity(capacity);
     out.resize(16 + order.len() * 8, 0);
     // Each record's slot is fixed: filled in parallel.
-    (out[16..].par_chunks_mut(8).zip(&order)).try_for_each(|(slot, (_, entry, _))| -> Result<()> {
+    (par.chunks_mut(&mut out[16..], 8).zip(&order)).try_for_each(|(slot, (_, entry, _))| -> Result<()> {
         let offset = entry.offset.checked_add(1).context("PDB symbol offset overflow")?;
         slot.copy_from_slice(&(u64::from(offset) | (1u64 << 32)).to_le_bytes());
         Ok(())
@@ -208,7 +213,7 @@ pub fn hash_stream_ascii(entries: &[Entry<'_>]) -> Result<(Vec<u8>, bool)> {
             previous = Some(*bucket);
         }
     }
-    let ascii = order.par_iter().all(|&(_, _, ascii)| ascii);
+    let ascii = par.iter(&order).all(|&(_, _, ascii)| ascii);
     Ok((finish_hash_stream(out, bitmap, buckets)?, ascii))
 }
 
@@ -293,10 +298,14 @@ pub fn scope_free_records(records: &[u8]) -> Result<Vec<GlobalRecord<'_>>> {
 /// tables neither index by (low bits) nor tag slots with (top seven), and
 /// visits each shard's candidates in input order.
 pub fn first_occurrences(candidates: &[(u64, &[u8])]) -> Vec<u32> {
+    bald_par::temp_root(|par| first_occurrences_in(par, candidates))
+}
+
+fn first_occurrences_in(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Vec<u32> {
     const SHARDS: usize = 64;
     let shard = |hash: u64| (hash >> 40) as usize % SHARDS;
     let chunk = candidates.len().div_ceil(4 * rayon::current_num_threads()).max(1 << 14);
-    let buckets: Vec<Vec<Vec<u32>>> = (candidates.par_chunks(chunk).enumerate())
+    let buckets: Vec<Vec<Vec<u32>>> = (par.chunks(candidates, chunk).enumerate())
         .map(|(at, part)| {
             let mut buckets = vec![Vec::new(); SHARDS];
             for (i, &(hash, _)) in part.iter().enumerate() {
@@ -307,7 +316,7 @@ pub fn first_occurrences(candidates: &[(u64, &[u8])]) -> Vec<u32> {
         .collect();
     let mut first = vec![0u32; candidates.len()];
     let shared = SharedMut::new(&mut first);
-    (0..SHARDS).into_par_iter().for_each(|index| {
+    par.into_iter(0..SHARDS).for_each(|index| {
         let mut seen: HashTable<u32> = HashTable::new();
         for &i in buckets.iter().flat_map(|part| &part[index]) {
             let (hash, bytes) = candidates[i as usize];
@@ -323,6 +332,18 @@ pub fn first_occurrences(candidates: &[(u64, &[u8])]) -> Vec<u32> {
 }
 
 pub fn build(
+    modules: &[Module<'_>],
+    linker_publics: &[PublicSymbol<'_>],
+    streams: &[Vec<u8>],
+    sizes: &[u32],
+    module_globals: &[Vec<u8>],
+    phase: &mut dyn FnMut(&str),
+) -> Result<Streams> {
+    bald_par::temp_root(|par| build_in(par, modules, linker_publics, streams, sizes, module_globals, phase))
+}
+
+fn build_in(
+    par: &bald_par::Par,
     modules: &[Module<'_>],
     linker_publics: &[PublicSymbol<'_>],
     streams: &[Vec<u8>],
@@ -350,10 +371,10 @@ pub fn build(
     phase("pe-pdb-public-plan");
     // Parse module scopes in parallel. Global type/constant deduplication and
     // final offsets are assigned in module order below.
-    let selected: Vec<Result<_>> = streams
-        .par_iter()
-        .zip(sizes.par_iter())
-        .zip(module_globals.par_iter())
+    let selected: Vec<Result<_>> = par
+        .iter(streams)
+        .zip(par.iter(sizes))
+        .zip(par.iter(module_globals))
         .map(|((stream, &size), globals)| Ok((global_records(stream, size)?, scope_free_records(globals)?)))
         .collect();
     phase("pe-pdb-global-scan");
@@ -362,12 +383,12 @@ pub fn build(
     // its offset. Found in parallel; offsets follow in module order.
     let dedup = |entry: &&GlobalRecord<'_>| matches!(entry.kind, 0x1107 | 0x1108);
     // Gathered in parallel, in module order: millions for a large link.
-    let candidates: Vec<(u64, &[u8])> = (selected.par_iter())
+    let candidates: Vec<(u64, &[u8])> = (par.iter(&selected))
         .flat_map_iter(|(selected, scope_free)| {
             scope_free.iter().chain(selected.iter().filter(dedup)).map(|entry| (entry.hash, entry.record))
         })
         .collect();
-    let first = first_occurrences(&candidates);
+    let first = first_occurrences_in(par, &candidates);
     drop(candidates);
     // Lay the records out in module order: each module's candidates, bytes
     // and records are counted in parallel, prefix sums place the modules,
@@ -376,13 +397,13 @@ pub fn build(
     let candidates_of = |(selected, scope_free): &(Vec<GlobalRecord<'_>>, Vec<GlobalRecord<'_>>)| {
         scope_free.len() + selected.iter().filter(dedup).count()
     };
-    let mut candidate_bases: Vec<usize> = selected.par_iter().map(candidates_of).collect();
+    let mut candidate_bases: Vec<usize> = par.iter(&selected).map(candidates_of).collect();
     let mut next = 0;
     for base in &mut candidate_bases {
         (*base, next) = (next, next + *base);
     }
     let is_first = |at: usize| first[at] as usize == at;
-    let sizes: Vec<Result<usize>> = (selected.par_iter().zip(&candidate_bases).enumerate())
+    let sizes: Vec<Result<usize>> = (par.iter(&selected).zip(&candidate_bases).enumerate())
         .map(|(module, ((selected, scope_free), &base))| {
             let mut at = base;
             let mut bytes = 0usize;
@@ -419,7 +440,7 @@ pub fn build(
     let mut offsets = vec![0u32; first.len()];
     let shared_offsets = SharedMut::new(&mut offsets);
     type Laid<'r> = (Vec<(GlobalRecord<'r>, usize, usize)>, Vec<Entry<'r>>, usize);
-    let laid: Vec<Result<Laid<'_>>> = (selected.into_par_iter().zip(&candidate_bases).zip(&bases).enumerate())
+    let laid: Vec<Result<Laid<'_>>> = (par.into_iter(selected).zip(&candidate_bases).zip(&bases).enumerate())
         .map(|(module, (((selected, scope_free), &base), &start))| {
             let mut plan = Vec::new();
             let mut globals = Vec::new();
@@ -474,14 +495,14 @@ pub fn build(
     }
     // A file-scope record names its first occurrence, which may be another
     // module's: read once every module has placed its own.
-    let module_refs: Vec<Vec<u32>> = (candidate_bases.par_iter().zip(&scope_free_counts))
+    let module_refs: Vec<Vec<u32>> = (par.iter(&candidate_bases).zip(&scope_free_counts))
         .map(|(&base, &count)| (base..base + count).map(|at| offsets[first[at] as usize]).collect())
         .collect();
     // Offsets are final, so populate one allocation in parallel rather than
     // growing (and faulting in) the large globals stream on one thread.
     let mut records = vec![0; total_size];
     let shared = SharedMut::new(&mut records);
-    public_plan.par_iter().for_each(|(p, at, size)| {
+    par.iter(&public_plan).for_each(|(p, at, size)| {
         // SAFETY: the checked prefix sum above gives each record an exclusive
         // range, including its NUL and alignment padding in the zeroed output.
         let out = unsafe { shared.range(*at..*at + *size) };
@@ -493,7 +514,7 @@ pub fn build(
         let name = record_name(p.name);
         out[14..14 + name.len()].copy_from_slice(name);
     });
-    plans.par_iter().enumerate().for_each(|(module, plan)| {
+    par.iter(&plans).enumerate().for_each(|(module, plan)| {
         for (entry, offset, size) in plan {
             // SAFETY: the checked prefix sum assigns every record one disjoint
             // range within the allocation, after the public-record prefix.
@@ -512,7 +533,7 @@ pub fn build(
         }
     });
     phase("pe-pdb-global-records");
-    let (hash, publics_ascii) = hash_stream_ascii(&public_entries)?;
+    let (hash, publics_ascii) = hash_stream_ascii_in(par, &public_entries)?;
     phase("pe-pdb-public-index");
     let mut psi = vec![0; 28];
     Le::put_at::<u32>(&mut psi, 0, u32::try_from(hash.len())?);
@@ -522,13 +543,13 @@ pub fn build(
         u32::try_from(address_map.len().checked_mul(4).context("PDB address map overflow")?)?,
     );
     psi.extend(hash);
-    address_map.par_sort_unstable();
+    par.sort_unstable(&mut address_map);
     let start = psi.len();
     psi.resize(start + address_map.len() * 4, 0);
-    (psi[start..].par_chunks_mut(4).zip(&address_map))
+    (par.chunks_mut(&mut psi[start..], 4).zip(&address_map))
         .for_each(|(slot, &(_, _, _, offset))| slot.copy_from_slice(&offset.to_le_bytes()));
     phase("pe-pdb-address-index");
-    let (globals, globals_ascii) = hash_stream_ascii(&globals)?;
+    let (globals, globals_ascii) = hash_stream_ascii_in(par, &globals)?;
     phase("pe-pdb-global-index");
     Ok(Streams {
         records,
@@ -619,7 +640,7 @@ mod tests {
         fn key<'a>(records: &[(u32, &Entry<'a>, bool)]) -> Vec<(&'a [u8], u32)> {
             records.iter().map(|(_, e, _)| (e.name, e.offset)).collect()
         }
-        assert_eq!(key(&bucket_sort(&order)), key(&expected));
+        assert_eq!(key(&bald_test_support_par::par(|par| bucket_sort(par, &order))), key(&expected));
     }
     fn fixture_record<const KIND: u16>(prefix: usize, name: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();

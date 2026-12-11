@@ -38,7 +38,7 @@ fn reference(entries: &[Entry<'_>]) -> Vec<u8> {
 fn bucket_partition_preserves_exact_gsi_bytes() {
     for threads in [1, 4] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-        pool.install(|| {
+        bald_test_support_par::install(&pool, |_| {
             for count in [0, 1, 32, 16_383, 16_384, 16_385, 65_536] {
                 for shape in 0..4 {
                     let names: Vec<Vec<u8>> = (0..count)

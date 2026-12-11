@@ -1,8 +1,9 @@
 //! Failure injection around publication: between sibling renames, after
 //! deferred records ran, and across success/failure/success generations.
 use bald_output_io::{OutputTransaction, write_artifact};
+use bald_par::Mutex;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 type Log = Arc<Mutex<Vec<String>>>;
 
@@ -19,11 +20,11 @@ fn record_sidecar(transaction: &OutputTransaction, log: &Log, name: &str, sideca
     transaction.after_publish(
         move || {
             std::fs::write(&sidecar, b"proof").unwrap();
-            ran.lock().unwrap().push(record_name);
+            ran.with(|v| v.push(record_name));
         },
         move || {
             std::fs::remove_file(&retract_path).unwrap();
-            retracted.lock().unwrap().push(retract_name);
+            retracted.with(|v| v.push(retract_name));
         },
     );
 }
@@ -51,7 +52,7 @@ fn rollback_after_publication_retracts_records_then_restores_sentinels() {
     assert_eq!(std::fs::read(&image).unwrap(), b"image 2");
     assert!(directory.path().join("proof-b").exists());
     transaction.rollback().unwrap();
-    assert_eq!(*log.lock().unwrap(), ["record a", "record b", "retract b", "retract a"]);
+    assert_eq!(log.with(|v| v.clone()), ["record a", "record b", "retract b", "retract a"]);
     assert_eq!(std::fs::read(&image).unwrap(), b"image sentinel");
     assert_eq!(std::fs::read(&map).unwrap(), b"map sentinel");
     assert_eq!(names(directory.path()), ["image", "map"]);
@@ -67,7 +68,7 @@ fn rollback_after_publication_retracts_records_then_restores_sentinels() {
     assert_eq!(std::fs::read(&image).unwrap(), b"image 3");
     assert_eq!(std::fs::read(&map).unwrap(), b"map 3");
     assert_eq!(names(directory.path()), ["image", "map", "proof-c"]);
-    assert_eq!(log.lock().unwrap().last().unwrap(), "record c");
+    assert_eq!(log.with(|v| v.last().unwrap().clone()), "record c");
 }
 
 #[test]
@@ -85,11 +86,11 @@ fn failure_between_sibling_renames_runs_no_record_and_restores_both() {
     std::fs::remove_file(transaction.resolve(&map)).unwrap();
     assert!(transaction.publish().is_err());
     assert_eq!(std::fs::read(&image).unwrap(), b"image 2");
-    assert!(log.lock().unwrap().is_empty());
+    assert!(log.with(|v| v.is_empty()));
     // Commit cannot certify the half-published generation.
     let Err(failure) = transaction.commit() else { panic!("commit published a torn generation") };
     failure.transaction.rollback().unwrap();
-    assert!(log.lock().unwrap().is_empty());
+    assert!(log.with(|v| v.is_empty()));
     assert_eq!(std::fs::read(&image).unwrap(), b"image sentinel");
     assert_eq!(std::fs::read(&map).unwrap(), b"map sentinel");
     assert_eq!(names(directory.path()), ["image", "map"]);
@@ -107,7 +108,7 @@ fn dropping_a_published_open_transaction_retracts_its_records() {
         record_sidecar(&transaction, &log, "a", directory.path().join("proof"));
         transaction.publish().unwrap();
     }
-    assert_eq!(*log.lock().unwrap(), ["record a", "retract a"]);
+    assert_eq!(log.with(|v| v.clone()), ["record a", "retract a"]);
     assert_eq!(std::fs::read(&image).unwrap(), b"image sentinel");
     assert_eq!(names(directory.path()), ["image"]);
 }
@@ -123,6 +124,6 @@ fn records_registered_after_a_publish_run_at_commit_and_are_never_retracted() {
     transaction.publish().unwrap();
     record_sidecar(&transaction, &log, "b", directory.path().join("proof-b"));
     transaction.commit().unwrap();
-    assert_eq!(*log.lock().unwrap(), ["record a", "record b"]);
+    assert_eq!(log.with(|v| v.clone()), ["record a", "record b"]);
     assert_eq!(names(directory.path()), ["image", "proof-a", "proof-b"]);
 }

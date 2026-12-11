@@ -73,6 +73,6 @@ pub fn parallel_windows(output: &mut [u8], operations: &[ValidatedPatchOperation
         remaining = tail;
         previous = range.end;
     }
-    pieces.into_par_iter().for_each(|(out, patch)| copy_window(out, patch));
+    bald_par::temp_root(|par| par.into_iter(pieces).for_each(|(out, patch)| copy_window(out, patch)));
     true
 }

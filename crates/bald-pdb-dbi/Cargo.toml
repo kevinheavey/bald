@@ -16,6 +16,7 @@ bald-pdb-index.workspace = true
 bald-pdb-linker.workspace = true
 bald-pdb-model.workspace = true
 anyhow.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

@@ -7,6 +7,7 @@ use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
 fn chains_with_owners<T: AsRef<[u32]>>(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     layout: &Layout<'_>,
     parents: &GcParents,
@@ -23,8 +24,8 @@ fn chains_with_owners<T: AsRef<[u32]>>(
         Some((placement.out_sec.output_section()?.index(), placement.offset))
     };
     let index = |file: usize, section: usize| parents.base[file] + section as u32;
-    let members: Vec<u32> = (0..files.len().min(parents.base.len().saturating_sub(1)))
-        .into_par_iter()
+    let members: Vec<u32> = par
+        .into_iter(0..files.len().min(parents.base.len().saturating_sub(1)))
         .flat_map_iter(|file| {
             let member = move |&section: &usize| placed(file, section).is_some_and(|(out, _)| tables[out]);
             (0..files[file].sections.len()).filter(member).map(move |section| index(file, section))
@@ -112,8 +113,19 @@ pub fn record_placements(
     cache: &std::path::Path,
     generation: [u8; 16],
 ) {
+    bald_par::temp_root(|par| record_placements_in(par, files, layout, parents, cache, generation));
+}
+
+fn record_placements_in(
+    par: &bald_par::Par,
+    files: &[FileRef<'_>],
+    layout: &Layout<'_>,
+    parents: Option<&GcParents>,
+    cache: &std::path::Path,
+    generation: [u8; 16],
+) {
     let owners = owners(files, layout);
-    let kept = parents.and_then(|p| chains_with_owners(files, layout, p, || &owners));
+    let kept = parents.and_then(|p| chains_with_owners(par, files, layout, p, || &owners));
     let kept_empty = kept.as_ref() == Some(&Kept::default());
     if !kept_empty {
         Kept::write(kept.as_ref(), cache, generation);
@@ -121,7 +133,7 @@ pub fn record_placements(
     if let Some(parents) = parents {
         write_reach(&owners, parents, cache, generation);
     }
-    let placed = zeroed_placements(files, layout, &owners);
+    let placed = zeroed_placements(par, files, layout, &owners);
     if !placed.is_empty() {
         bald_elf_replace_zeroed::write(cache, generation, &placed);
     }
@@ -166,6 +178,7 @@ fn available_room(layout: &Layout<'_>) -> bald_elf_replace_room::Room {
 }
 
 fn zeroed_placements(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     layout: &Layout<'_>,
     owners: &[u32],
@@ -189,5 +202,5 @@ fn zeroed_placements(
         let headers = headers.map(|(section, header)| (section, section as u32 | tag(header.sh_flags)));
         headers.filter_map(placed).collect::<Vec<_>>()
     };
-    files.par_iter().enumerate().flat_map_iter(of).collect()
+    par.iter(files).enumerate().flat_map_iter(of).collect()
 }

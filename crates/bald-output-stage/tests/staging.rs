@@ -49,7 +49,7 @@ fn barrier_claims_survive_aliases_failed_claimants_and_clones() {
     let directory = tempfile::tempdir().unwrap();
     let alias = directory.path().join("alias");
     std::os::unix::fs::symlink(directory.path(), &alias).unwrap();
-    let barrier = std::sync::Barrier::new(8);
+    let barrier = bald_par::Barrier::new(8);
     std::thread::scope(|scope| {
         let handles: Vec<_> = (0..8)
             .map(|i| {

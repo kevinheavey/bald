@@ -16,30 +16,32 @@ pub fn populate_writes<const MINIMUM: usize>(
     }
     let mut ranges: Vec<_> = ranges.collect();
     ranges.sort_unstable_by_key(|r| r.start);
-    let mut next = 0;
-    while next < ranges.len() {
-        let start = ranges[next].start;
-        let mut end = ranges[next].end;
-        next += 1;
-        while next < ranges.len() && ranges[next].start <= end {
-            end = end.max(ranges[next].end);
+    bald_par::temp_root(|par| {
+        let mut next = 0;
+        while next < ranges.len() {
+            let start = ranges[next].start;
+            let mut end = ranges[next].end;
             next += 1;
+            while next < ranges.len() && ranges[next].start <= end {
+                end = end.max(ranges[next].end);
+                next += 1;
+            }
+            if end - start >= MINIMUM {
+                populate_run(par, map, start..end);
+            }
         }
-        if end - start >= MINIMUM {
-            populate_run(map, start..end);
-        }
-    }
+    });
 }
 
 #[cfg(target_os = "linux")]
-fn populate_run(map: &memmap2::MmapMut, range: Range<usize>) {
+fn populate_run(par: &bald_par::Par, map: &memmap2::MmapMut, range: Range<usize>) {
     use rayon::prelude::*;
     if range.len() >= 4 << 20 && rayon::current_thread_index().is_some() && rayon::current_num_threads() > 1 {
         // Advice retains all existing bytes. Split only the proved run and
         // join before the writer borrows the mapping mutably. Mmap aligns
         // advice to the host's page size; boundary pages may be visited twice.
         let chunk = range.len().div_ceil(rayon::current_num_threads()).max(1 << 20).next_multiple_of(64 << 10);
-        (0..range.len().div_ceil(chunk)).into_par_iter().for_each(|i| {
+        par.into_iter(0..range.len().div_ceil(chunk)).for_each(|i| {
             let start = range.start + i * chunk;
             let len = chunk.min(range.end - start);
             let _ = map.advise_range(memmap2::Advice::PopulateWrite, start, len);
@@ -104,7 +106,7 @@ fn copy_writes(map: &mut [u8], writes: &[(usize, Vec<u8>)]) {
         rest = tail;
         base = at + bytes.len();
     }
-    slices.into_par_iter().for_each(|(slice, bytes)| slice.copy_from_slice(bytes));
+    bald_par::temp_root(|par| par.into_iter(slices).for_each(|(slice, bytes)| slice.copy_from_slice(bytes)));
 }
 
 /// Write each `(offset, bytes)` of `writes` into `file` in order, a later

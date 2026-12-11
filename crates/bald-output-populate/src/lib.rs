@@ -1,8 +1,9 @@
 pub mod preparation;
 
+use bald_par::{Condvar, Mutex};
 use memmap2::MmapMut;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
 
 /// Reservations at least this large may grow past their estimate.
 pub const GROWABLE_MIN: usize = 2 << 30;
@@ -34,7 +35,7 @@ pub struct Control {
     /// See [`Self::reserve_first`]; zero when there is none.
     reserve: AtomicUsize,
     failed: AtomicBool,
-    grow: Option<std::sync::Mutex<std::fs::File>>,
+    grow: Option<Mutex<std::fs::File>>,
     /// The file offset the mapping starts at; [`Self::extend`] sizes the
     /// file past it.
     base: u64,
@@ -67,7 +68,7 @@ impl Control {
     /// [`Self::growable`] for a mapping that starts `base` bytes into its
     /// file: `file_len` and every size are then counted from `base`.
     pub fn growable_at(base: u64, limit: usize, file_len: usize, file: std::fs::File) -> Self {
-        Self { end: AtomicUsize::new(file_len), grow: Some(std::sync::Mutex::new(file)), base, ..Self::new(limit) }
+        Self { end: AtomicUsize::new(file_len), grow: Some(Mutex::new(file)), base, ..Self::new(limit) }
     }
 
     /// The bytes the file backs, if the mapping can grow past them.
@@ -93,25 +94,31 @@ impl Control {
         let Some(file) = &self.grow else {
             return;
         };
-        let file = file.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let end = self.end.load(Ordering::Acquire);
-        let bytes = self.requested.load(Ordering::Acquire);
-        if bytes <= end || self.stopped() {
-            return;
-        }
-        if file.set_len(self.base + bytes as u64).is_err() {
-            // Stop asking; preparation keeps the range it has.
-            self.requested.store(end, Ordering::Release);
-            return;
-        }
-        #[cfg(target_os = "linux")]
-        // SAFETY: a plain allocation request on an owned file descriptor.
-        unsafe {
-            use std::os::fd::AsRawFd;
-            libc::fallocate(file.as_raw_fd(), 0, (self.base + end as u64) as libc::off_t, (bytes - end) as libc::off_t);
-        }
-        self.end.store(bytes, Ordering::Release);
-        self.notify_progress();
+        file.with(|file| {
+            let end = self.end.load(Ordering::Acquire);
+            let bytes = self.requested.load(Ordering::Acquire);
+            if bytes <= end || self.stopped() {
+                return;
+            }
+            if file.set_len(self.base + bytes as u64).is_err() {
+                // Stop asking; preparation keeps the range it has.
+                self.requested.store(end, Ordering::Release);
+                return;
+            }
+            #[cfg(target_os = "linux")]
+            // SAFETY: a plain allocation request on an owned file descriptor.
+            unsafe {
+                use std::os::fd::AsRawFd;
+                libc::fallocate(
+                    file.as_raw_fd(),
+                    0,
+                    (self.base + end as u64) as libc::off_t,
+                    (bytes - end) as libc::off_t,
+                );
+            }
+            self.end.store(bytes, Ordering::Release);
+            self.notify_progress();
+        });
     }
 
     /// Reserve the file's first `bytes` before preparing any page, on the
@@ -178,32 +185,29 @@ impl Control {
     }
 
     fn wait_for_start(&self) {
-        let guard = self.progress.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _guard = self
-            .progress
-            .1
-            .wait_while(guard, |_| self.deferred_start.load(Ordering::Acquire) && !self.stopped())
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.progress.1.wait_while(
+            &self.progress.0,
+            |_| self.deferred_start.load(Ordering::Acquire) && !self.stopped(),
+            |_| (),
+        );
     }
 
     fn notify_progress(&self) {
-        let _guard = self.progress.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.progress.1.notify_all();
+        self.progress.0.with(|_| self.progress.1.notify_all());
     }
 
     fn wait_for_progress(&self, off: usize, reused: bool) {
-        let guard = self.progress.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _guard = self
-            .progress
-            .1
-            .wait_while(guard, |_| {
+        self.progress.1.wait_while(
+            &self.progress.0,
+            |_| {
                 let end = self.end.load(Ordering::Acquire);
                 let hold = if reused { usize::MAX } else { self.fast_hold.load(Ordering::Acquire) };
                 !self.stopped()
                     && off >= self.limit.load(Ordering::Acquire).min(end).min(hold)
                     && !(off >= end && self.requested.load(Ordering::Acquire) > end)
-            })
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+            },
+            |_| (),
+        );
     }
 }
 
