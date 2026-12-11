@@ -1119,3 +1119,25 @@ teardown as load (ad67069612; x16 back to back 131.6 -> 81.5 ms), no fresh
 output preparation before GC for reservations up to 256 MiB (10dba8c746, x16
 -3.5 ms), one-pass selection without growing lists (25f3afad2e, -1.2 ms), and
 `Global` without its address (d95fdf248b, Zed -7.3 ms).
+
+## Small inputs and arena faults on the EPYC (2026-12-11)
+
+`w1` (2,000 objects of 1.5 KB in one directory) at one thread: Bald took
+31 ms against Mold's 28; three quarters of its time is in the kernel
+(SRSO mitigations make each syscall about 1 us). Mold opens, `statx`es,
+reads and closes each file; Bald opens, reads a 4 KiB probe, reads again
+to see end of file, and closes. Opening from the directory's descriptor
+(`bald_input_io::dir_open`) took kernel instructions from 53 M to 44 M.
+A short read is not taken as end of file: FUSE and 9p (WSL's drives) may
+return one mid-file, and `fstat` instead of the second read costs the same.
+
+Bald faults 3,300 pages there against Mold's 700-1,700 (where Mold saves
+them was not investigated). Not kept:
+
+| Candidate | Observation |
+|---|---|
+| `MADV_POPULATE_WRITE` on every small-page arena block | w1 faults 3,572 -> 1,590, but wall time 1.10-1.33x and rgd, rg, w6 1.14-1.35x: unused tails are zeroed and populate holds `mmap_lock` |
+| Arena huge pages on x86-64 (`ARENA_HUGE_PAGES`) | w1, rgd, w6 0.99-1.03; mold-debug 0.95 at 4 threads, 1.02 at 24 |
+
+Mold debug's output is written at ext4's page-dirtying rate (625 MB, about
+200 ms at 24 threads); the write phase is most of the link at any width.
