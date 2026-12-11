@@ -213,6 +213,32 @@ parallel work, or calls one that does, takes `par: &Par`.
   changed; its version is bumped when the migration lands.
 - Behaviour and performance stay the same.
 
+### Phase B: answers from wave 1
+
+- When a caller in another crate calls inside a loop, a wrapping `temp_root`
+  may sit in the loop: it is a thread-local check, and that crate's wave
+  removes it. Prefer wrapping the whole loop when that is no larger a
+  region. Widen an existing `temp_root` in the caller to cover a new call
+  rather than adding a second beside it.
+- A function with a deliberately serial twin (`parse_serial`, for links
+  that have not forked yet) keeps the twin; a shared helper may take
+  `Option<&Par>`, `None` being the serial walk.
+- A wrapper now also covers a serial path that Phase A left outside its
+  `temp_root` (`bald_join` with `serial == true`). That is expected: in
+  the end every caller has a `par`, and a serial path inside a lock still
+  fails the check, which is the point.
+- A `&dyn Fn` or `impl Fn` callback with no `Send` bound may capture `par`;
+  only `Send` callbacks need a `&Par` parameter.
+- `for_each_par`, `try_for_each_par` and the other `*_par` adapters need
+  `use bald_par::ParIteratorExt`.
+- `fuzz/` is outside the workspace: its targets use
+  `bald_test_support_par::par` like tests.
+- Crates over the 1,000-line limit: report them, do not split them.
+- `cfg(windows)` and `cfg(target_os = "macos")` code is not linted on
+  Linux. The coordinator checks each wave with
+  `cargo clippy --target x86_64-pc-windows-gnu` and
+  `--target aarch64-apple-darwin`; convert such code by reading it.
+
 ## Rules (Phase A)
 
 - Do not change any public signature, and do not edit crates outside your
