@@ -47,7 +47,7 @@ pub fn large_folios(_file: &std::fs::File) -> bool {
 
 #[cfg(target_os = "linux")]
 fn kernel_has_ext4_large_folios() -> bool {
-    static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static KNOWN: bald_par::Once<bool> = bald_par::Once::new();
     *KNOWN.get_or_init(|| {
         let mut name = std::mem::MaybeUninit::<libc::utsname>::uninit();
         // SAFETY: uname fills the struct on success; it is read only then.

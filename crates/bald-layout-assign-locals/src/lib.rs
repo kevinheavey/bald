@@ -1,6 +1,7 @@
 use bald_got_types::GotTarget;
 use std::mem::MaybeUninit;
 
+use bald_par::{Par, ParIteratorExt};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
@@ -50,6 +51,10 @@ pub struct FileSymbolContext<'a, 'link, 'retain> {
     /// (`bald_layout_local_value`); debug builds still assign and compare.
     pub lazy_locals: bool,
     /// GNU: the outputs left out of the image, filled on first use.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "Phase A: unconverted: a public field its builders fill as std's OnceLock; its initializer is serial"
+    )]
     pub removed: std::sync::OnceLock<Vec<bool>>,
     pub stripped_debug: StrippedDebug<'a>,
 }
@@ -136,12 +141,13 @@ fn relaxing_machine(machine: u16) -> bool {
 const SPLIT_LOCALS: usize = 1 << 15;
 
 pub fn build_file_symbols<'link>(context: &FileSymbolContext<'_, 'link, '_>) -> Vec<FileSymbols<'link>> {
-    let mut result =
+    let mut result = bald_par::temp_root(|par| {
         if context.prep.arch == bald_elf_types::Arch::X86_64 && !context.layout.synthetic.got.no_relaxable_addresses {
-            build_file_symbols_with_wide::<true>(context)
+            build_file_symbols_with_wide::<true>(par, context)
         } else {
-            build_file_symbols_with_wide::<false>(context)
-        };
+            build_file_symbols_with_wide::<false>(par, context)
+        }
+    });
     if context.prep.merge_section_globals.load(std::sync::atomic::Ordering::Relaxed) {
         global_merge_sections(context, &mut result);
     }
@@ -188,6 +194,7 @@ fn global_merge_sections<'link>(context: &FileSymbolContext<'_, 'link, '_>, resu
 }
 
 fn build_file_symbols_with_wide<'link, const WIDE: bool>(
+    par: &Par,
     context: &FileSymbolContext<'_, 'link, '_>,
 ) -> Vec<FileSymbols<'link>> {
     // RISC-V and LoongArch relaxation repeats assignment between serial
@@ -199,16 +206,14 @@ fn build_file_symbols_with_wide<'link, const WIDE: bool>(
     } else {
         1
     };
-    context
-        .files
-        .par_iter()
+    par.iter(context.files)
         .with_min_len(files_per_task)
         .enumerate()
-        .map(|(file_index, object)| {
+        .map_par(|par, (file_index, object)| {
             if relaxing_machine(object.e_machine) && !context.deletions.is_empty() {
-                build_object_symbols::<true, WIDE>(context, file_index, object)
+                build_object_symbols::<true, WIDE>(par, context, file_index, object)
             } else {
-                build_object_symbols::<false, WIDE>(context, file_index, object)
+                build_object_symbols::<false, WIDE>(par, context, file_index, object)
             }
         })
         .collect()
@@ -499,19 +504,21 @@ const LOCAL_AHEAD: usize = 16;
 // Select the existing per-object IFUNC fact before the local-symbol walk.
 #[inline]
 fn build_object_symbols<'a, 'link, const CURSOR: bool, const WIDE: bool>(
+    par: &Par,
     context: &FileSymbolContext<'a, 'link, '_>,
     file_index: usize,
     object: FileRef<'link>,
 ) -> FileSymbols<'link> {
     if object.symbol_features.has_ifunc() {
-        build_object_symbols_inner::<CURSOR, true, WIDE>(context, file_index, object)
+        build_object_symbols_inner::<CURSOR, true, WIDE>(par, context, file_index, object)
     } else {
-        build_object_symbols_inner::<CURSOR, false, WIDE>(context, file_index, object)
+        build_object_symbols_inner::<CURSOR, false, WIDE>(par, context, file_index, object)
     }
 }
 
 #[inline]
 fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bool>(
+    par: &Par,
     context: &FileSymbolContext<'a, 'link, '_>,
     file_index: usize,
     object: FileRef<'link>,
@@ -664,9 +671,9 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
     } else if split {
         // Ranges of locals in parallel, each collecting its own records;
         // the records then concatenate in symbol order.
-        let parts: Vec<Vec<(Sym, &'link [u8], u32)>> = values[..local_capacity]
-            .par_chunks_mut(SPLIT_LOCALS)
-            .zip(symbol_flags[..local_capacity].par_chunks_mut(SPLIT_LOCALS))
+        let parts: Vec<Vec<(Sym, &'link [u8], u32)>> = par
+            .chunks_mut(&mut values[..local_capacity], SPLIT_LOCALS)
+            .zip(par.chunks_mut(&mut symbol_flags[..local_capacity], SPLIT_LOCALS))
             .enumerate()
             .map(|(part, (values, symbol_flags))| {
                 let first = part * SPLIT_LOCALS;

@@ -425,9 +425,26 @@ pub fn apply_section_order(
         }
     }
 }
-#[expect(clippy::wildcard_enum_match_arm)]
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
 pub fn apply_link_order(
+    diagnostics: &bald_args_diagnostics::Diagnostics,
+    files: &[FileRef],
+    deletions: &Deletions,
+    ordered: (&[InputSectionId], &mut [ScriptSecPlan]),
+    outsecs: &mut [OutputSection],
+    placements: &mut [&mut [Placement]],
+    modes: (bool, bool, bool),
+    addresses: Option<&[u64]>,
+) -> Vec<LinkOrderTarget> {
+    bald_par::temp_root(|par| {
+        apply_link_order_in(par, diagnostics, files, deletions, ordered, outsecs, placements, modes, addresses)
+    })
+}
+
+#[expect(clippy::wildcard_enum_match_arm)]
+#[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs and the Par they run with")]
+fn apply_link_order_in(
+    par: &bald_par::Par,
     _diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[FileRef],
     deletions: &Deletions,
@@ -439,11 +456,11 @@ pub fn apply_link_order(
 ) -> Vec<LinkOrderTarget> {
     let mut link_order_targets: Vec<LinkOrderTarget> = Vec::new();
     if !link_order_inputs.is_empty() {
-        let outputs: Vec<Option<OutputSectionId>> = link_order_inputs
-            .par_iter()
+        let outputs: Vec<Option<OutputSectionId>> = par
+            .iter(link_order_inputs)
             .map(|section| placements[section.file().index()][section.section().index()].out_sec.output_section())
             .collect();
-        let mut outs: Vec<OutputSectionId> = (outputs.par_iter())
+        let mut outs: Vec<OutputSectionId> = (par.iter(&outputs))
             .fold(Vec::new, |mut outs, output| {
                 if let Some(output) = *output
                     && !outs.contains(&output)
@@ -465,7 +482,7 @@ pub fn apply_link_order(
         let mut by_out: FxHashMap<OutputSectionId, Vec<InputSectionId>> = if outs.len() <= 8 {
             (outs.iter())
                 .map(|&out| {
-                    let inputs = (link_order_inputs.par_iter().zip(&outputs))
+                    let inputs = (par.iter(link_order_inputs).zip(&outputs))
                         .filter(|(_, output)| **output == Some(out))
                         .map(|(&section, _)| section)
                         .collect();
@@ -485,8 +502,8 @@ pub fn apply_link_order(
         for (i, out) in outs.iter().enumerate() {
             slot[out.index()] = i as u32;
         }
-        let counts = placements
-            .par_iter()
+        let counts = par
+            .iter(&*placements)
             .map(|file| {
                 let mut counts = vec![0usize; outs.len()];
                 for p in file.iter() {
@@ -564,8 +581,8 @@ pub fn apply_link_order(
                     continue;
                 }
             }
-            let mut keyed: Vec<_> = contribs
-                .par_iter()
+            let mut keyed: Vec<_> = par
+                .iter(&contribs)
                 .map(|&section| {
                     let target = target_of(section);
                     (target.is_none(), target.unwrap_or((OutputSectionId::from_u32(0), 0)), section)
@@ -579,7 +596,7 @@ pub fn apply_link_order(
             if mixed && !exidx && addresses.is_none() {
                 link_order_targets.push(LinkOrderTarget { section: out_idx, target: out_idx });
             }
-            keyed.par_sort_unstable_by_key(|&(unlinked, target, section)| {
+            par.sort_unstable_by_key(&mut keyed, |&(unlinked, target, section)| {
                 (
                     if lld { unlinked } else { !unlinked },
                     addresses.map_or_else(
@@ -620,8 +637,8 @@ pub fn apply_link_order(
                 }
             }
             let output_name = &outsecs[out_idx].name;
-            let geometry: Vec<(u64, u64)> = keyed
-                .par_iter()
+            let geometry: Vec<(u64, u64)> = par
+                .iter(&keyed)
                 .map(|&(_, _, section)| {
                     let file = &files[section.file().index()];
                     let (size, align) = file.section_geometry(section.section().index());
@@ -643,8 +660,8 @@ pub fn apply_link_order(
                 size += sec_size;
             }
             // Store the offsets file by file in parallel.
-            offsets.par_sort_unstable_by_key(|&(section, _)| (section.file().index(), section.section().index()));
-            placements.par_iter_mut().enumerate().for_each(|(file, rows)| {
+            par.sort_unstable_by_key(&mut offsets, |&(section, _)| (section.file().index(), section.section().index()));
+            par.iter_mut(&mut *placements).enumerate().for_each(|(file, rows)| {
                 let start = offsets.partition_point(|(section, _)| section.file().index() < file);
                 let end = start + offsets[start..].partition_point(|(section, _)| section.file().index() == file);
                 for &(section, offset) in &offsets[start..end] {

@@ -77,7 +77,7 @@ impl LinkStorage {
     /// `None` for an index that does not read, as if never noted. The map
     /// is not locked while reading: the reader runs Rayon tasks, and a
     /// thread waiting on them may run one that asks for an index too.
-    fn archive_entry(&self, path: &str) -> Option<[usize; 4]> {
+    fn archive_entry(&self, par: &bald_par::Par, path: &str) -> Option<[usize; 4]> {
         let map = self.parse.archive_symbols.get()?;
         let entry = *map.lock().unwrap().get(path)?;
         if entry[3] != UNREAD {
@@ -92,7 +92,7 @@ impl LinkStorage {
                 std::slice::from_raw_parts(entry[0] as *const u8, entry[1]),
             )
         };
-        let read = read(body, entry[2] != 0).map(|(names, run)| self.index_spans(&names, run));
+        let read = read(body, entry[2] != 0).map(|(names, run)| self.index_spans(par, &names, run));
         let mut map = map.lock().unwrap();
         match read {
             // Another reader may have finished first; both read the same.
@@ -107,7 +107,7 @@ impl LinkStorage {
         }
     }
     /// `names`, which with their NULs fill `run` exactly, as spans of `run`.
-    fn index_spans(&self, names: &[&[u8]], run: &[u8]) -> [usize; 5] {
+    fn index_spans(&self, par: &bald_par::Par, names: &[&[u8]], run: &[u8]) -> [usize; 5] {
         use rayon::prelude::*;
         let base = run.as_ptr() as usize;
         let Ok(len) = u32::try_from(run.len()) else {
@@ -115,7 +115,7 @@ impl LinkStorage {
         };
         debug_assert_eq!(names.iter().map(|name| name.len() + 1).sum::<usize>(), run.len());
         self.with_arena(|arena| {
-            let spans: Vec<(u32, u32)> = (names.par_iter().with_min_len(4096))
+            let spans: Vec<(u32, u32)> = (par.iter(names).with_min_len(4096))
                 .filter(|name| !name.is_empty())
                 .map(|name| ((name.as_ptr() as usize - base) as u32, name.len() as u32))
                 .collect();
@@ -126,7 +126,7 @@ impl LinkStorage {
     /// The copy of an archive's index and its non-empty names' spans in it,
     /// when they were recorded.
     pub fn archive_symbol_spans<'a>(&'a self, path: &str) -> Option<ArchiveSpans<'a>> {
-        let [address, len, spans, count] = self.archive_entry(path)?;
+        let [address, len, spans, count] = bald_par::temp_root(|par| self.archive_entry(par, path))?;
         if count == usize::MAX || len == 0 {
             return None;
         }
@@ -141,10 +141,10 @@ impl LinkStorage {
         }
     }
     pub fn has_archive_symbols(&self, path: &str) -> bool {
-        self.archive_entry(path).is_some()
+        bald_par::temp_root(|par| self.archive_entry(par, path)).is_some()
     }
     pub fn archive_symbols<'a>(&'a self, path: &str) -> Option<Vec<&'a [u8]>> {
-        let [address, len, spans, count] = self.archive_entry(path)?;
+        let [address, len, spans, count] = bald_par::temp_root(|par| self.archive_entry(par, path))?;
         if len == 0 {
             return Some(Vec::new());
         }

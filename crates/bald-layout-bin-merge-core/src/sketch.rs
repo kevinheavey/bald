@@ -1,8 +1,8 @@
 //! Distinct-fragment sketches filled while the merge scan hashes each
 //! fragment, so the giant-link dedup can size its tables without a second
 //! pass over every fragment record.
+use bald_par::{Mutex, Once};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Mutex, OnceLock};
 
 use crate::{LARGE_MERGE_SHARDS, shard_of};
 use bald_cardinality::Cardinality;
@@ -14,7 +14,7 @@ const REGISTERS: usize = 512;
 pub type NameEstimates<'link> = Vec<(&'link [u8], Vec<Cardinality>)>;
 
 pub struct ScanSketches<'link> {
-    names: [OnceLock<&'link [u8]>; NAMES],
+    names: [Once<&'link [u8]>; NAMES],
     adding: Mutex<()>,
     /// `NAMES * LARGE_MERGE_SHARDS` HyperLogLog register sets. Registers
     /// saturate after a few hundred inserts, so nearly every insert is a
@@ -39,20 +39,21 @@ impl<'link> ScanSketches<'link> {
     /// sketches are incomplete and dedup estimates with its own pass.
     pub fn slot(&self, name: &'link [u8]) -> Option<usize> {
         let find =
-            || self.names.iter().map_while(OnceLock::get).position(|&known| std::ptr::eq(known, name) || known == name);
+            || self.names.iter().map_while(Once::get).position(|&known| std::ptr::eq(known, name) || known == name);
         if let Some(slot) = find() {
             return Some(slot);
         }
-        let _adding = self.adding.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(slot) = find() {
-            return Some(slot);
-        }
-        let Some(slot) = self.names.iter().position(|n| n.get().is_none()) else {
-            self.mark_incomplete();
-            return None;
-        };
-        let _ = self.names[slot].set(name);
-        Some(slot)
+        self.adding.with(|_| {
+            if let Some(slot) = find() {
+                return Some(slot);
+            }
+            let Some(slot) = self.names.iter().position(|n| n.get().is_none()) else {
+                self.mark_incomplete();
+                return None;
+            };
+            let _ = self.names[slot].set(name);
+            Some(slot)
+        })
     }
 
     #[inline]
@@ -90,7 +91,7 @@ impl<'link> ScanSketches<'link> {
         Some(
             self.names
                 .iter()
-                .map_while(OnceLock::get)
+                .map_while(Once::get)
                 .zip(sets.chunks(LARGE_MERGE_SHARDS))
                 .map(|(&name, shards)| (name, shards.to_vec()))
                 .collect(),

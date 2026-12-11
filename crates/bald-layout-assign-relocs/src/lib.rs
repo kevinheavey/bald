@@ -171,362 +171,335 @@ pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutpu
         emit_reloc_secs.iter().enumerate().map(|(slot, plan)| (plan.target, slot)).collect();
     let slots_per_file = emit_reloc_secs.len();
     let mut per_file: Vec<Vec<Rela>> = (0..files.len() * slots_per_file).map(|_| Vec::new()).collect();
-    per_file.par_chunks_mut(slots_per_file).zip(files.par_iter().enumerate()).try_for_each(
-        |(buckets, (fi, obj))| -> Result<()> {
-            let got2 = if obj.e_machine == bald_elf_types::EM_PPC {
-                obj.sections
-                    .iter()
-                    .position(|section| obj.section_name(section) == b".got2")
-                    .and_then(|index| placements[fi].get(index))
-                    .map_or(0, |p| p.offset as i64)
-            } else {
-                0
-            };
-            for (shndx, p) in placements[fi].iter().enumerate() {
-                let rebuilt = p.out_sec == bald_layout_placement::EH_FRAME_SEC;
-                let Some(output_section) = p.out_sec.output_section().or(if rebuilt { eh.0 } else { None }) else {
-                    continue;
+    bald_par::temp_root(|par| {
+        par.chunks_mut(&mut per_file, slots_per_file).zip(par.iter(files).enumerate()).try_for_each(
+            |(buckets, (fi, obj))| -> Result<()> {
+                let got2 = if obj.e_machine == bald_elf_types::EM_PPC {
+                    obj.sections
+                        .iter()
+                        .position(|section| obj.section_name(section) == b".got2")
+                        .and_then(|index| placements[fi].get(index))
+                        .map_or(0, |p| p.offset as i64)
+                } else {
+                    0
                 };
-                let Some(&slot) = slot_of.get(&output_section) else {
-                    continue;
-                };
-                if icf_folded.contains(&InputSectionId::from_usize_unchecked(fi, shndx)) {
-                    continue;
-                }
-                let sec_addr = outsecs[output_section].addr;
-                let unallocated = obj.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0;
-                // Relaxation moved this section's bytes about: a surviving
-                // record points at where its instruction ended up, and a
-                // record whose instruction is gone is dropped.
-                let sec_dels = deletions.section(InputSectionId::from_usize_unchecked(fi, shndx));
-                let legacy =
-                    bald_layout_placement::legacy::Array::for_section(obj, shndx, &outsecs[output_section], lld)?;
-                let relas = obj.relas_for(shndx)?;
-                let mut relative_fields = None;
-                let mut lui_pairs = None;
-                let mut ppc64_tls = ppc64_tls::Records::default();
-                for (relocation_index, rela) in relas.iter().enumerate() {
-                    if sec_dels.is_some_and(|sd| !sd.emits_record(rela.r_offset)) {
+                for (shndx, p) in placements[fi].iter().enumerate() {
+                    let rebuilt = p.out_sec == bald_layout_placement::EH_FRAME_SEC;
+                    let Some(output_section) = p.out_sec.output_section().or(if rebuilt { eh.0 } else { None }) else {
+                        continue;
+                    };
+                    let Some(&slot) = slot_of.get(&output_section) else {
+                        continue;
+                    };
+                    if icf_folded.contains(&InputSectionId::from_usize_unchecked(fi, shndx)) {
                         continue;
                     }
-                    let mapped = if rebuilt {
-                        let Some(mapped) =
-                            eh.1.relocation_offset(InputSectionId::from_usize_unchecked(fi, shndx), rela.r_offset)
-                        else {
+                    let sec_addr = outsecs[output_section].addr;
+                    let unallocated = obj.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0;
+                    // Relaxation moved this section's bytes about: a surviving
+                    // record points at where its instruction ended up, and a
+                    // record whose instruction is gone is dropped.
+                    let sec_dels = deletions.section(InputSectionId::from_usize_unchecked(fi, shndx));
+                    let legacy =
+                        bald_layout_placement::legacy::Array::for_section(obj, shndx, &outsecs[output_section], lld)?;
+                    let relas = obj.relas_for(shndx)?;
+                    let mut relative_fields = None;
+                    let mut lui_pairs = None;
+                    let mut ppc64_tls = ppc64_tls::Records::default();
+                    for (relocation_index, rela) in relas.iter().enumerate() {
+                        if sec_dels.is_some_and(|sd| !sd.emits_record(rela.r_offset)) {
                             continue;
+                        }
+                        let mapped = if rebuilt {
+                            let Some(mapped) =
+                                eh.1.relocation_offset(InputSectionId::from_usize_unchecked(fi, shndx), rela.r_offset)
+                            else {
+                                continue;
+                            };
+                            mapped
+                        } else {
+                            rela.r_offset
                         };
-                        mapped
-                    } else {
-                        rela.r_offset
-                    };
-                    let r_offset = match sec_dels {
-                        Some(sd) => sd.remap(rela.r_offset),
-                        None => mapped,
-                    };
-                    let mut r_offset = legacy.as_ref().map_or(r_offset, |array| array.offset(r_offset));
-                    // A call whose `jalr` relaxation removed is a `jal` now.
-                    let mut rtype = match rela.rtype() {
-                        R_RISCV_CALL | R_RISCV_CALL_PLT
-                            if sec_dels.is_some_and(|sd| sd.deleted_at(rela.r_offset + 2)) =>
-                        {
-                            R_RISCV_RVC_JUMP
-                        }
+                        let r_offset = match sec_dels {
+                            Some(sd) => sd.remap(rela.r_offset),
+                            None => mapped,
+                        };
+                        let mut r_offset = legacy.as_ref().map_or(r_offset, |array| array.offset(r_offset));
+                        // A call whose `jalr` relaxation removed is a `jal` now.
+                        let mut rtype = match rela.rtype() {
+                            R_RISCV_CALL | R_RISCV_CALL_PLT
+                                if sec_dels.is_some_and(|sd| sd.deleted_at(rela.r_offset + 2)) =>
+                            {
+                                R_RISCV_RVC_JUMP
+                            }
 
-                        R_RISCV_CALL | R_RISCV_CALL_PLT
-                            if sec_dels.is_some_and(|sd| sd.deleted_at(rela.r_offset + 4)) =>
-                        {
-                            R_RISCV_JAL
+                            R_RISCV_CALL | R_RISCV_CALL_PLT
+                                if sec_dels.is_some_and(|sd| sd.deleted_at(rela.r_offset + 4)) =>
+                            {
+                                R_RISCV_JAL
+                            }
+                            t => t,
+                        };
+                        let rela = if !lld && !pic && obj.e_machine == bald_elf_types::EM_RISCV && !obj.elf32 {
+                            let values = (values[fi], symbol_flags[fi], sec_dels, sec_addr + p.offset);
+                            bald_riscv_emit_relocs::record(
+                                obj,
+                                (shndx, relas),
+                                rela,
+                                values,
+                                &mut lui_pairs,
+                                &mut rtype,
+                            )
+                        } else {
+                            rela
+                        };
+                        let si = SymbolId::from_u32(rela.sym()).index();
+                        // Non-alloc (debug) relocations are exempt from parse-time
+                        // symbol validation; check here.
+                        if si >= obj.symbols.len() {
+                            anyhow::bail!("{}: relocation references bad symbol index {si}", obj.name);
                         }
-                        t => t,
-                    };
-                    let rela = if !lld && !pic && obj.e_machine == bald_elf_types::EM_RISCV && !obj.elf32 {
-                        let values = (values[fi], symbol_flags[fi], sec_dels, sec_addr + p.offset);
-                        bald_riscv_emit_relocs::record(obj, (shndx, relas), rela, values, &mut lui_pairs, &mut rtype)
-                    } else {
-                        rela
-                    };
-                    let si = SymbolId::from_u32(rela.sym()).index();
-                    // Non-alloc (debug) relocations are exempt from parse-time
-                    // symbol validation; check here.
-                    if si >= obj.symbols.len() {
-                        anyhow::bail!("{}: relocation references bad symbol index {si}", obj.name);
-                    }
-                    // A non-allocated section's reference to a discarded
-                    // section is cleared, and its record made NONE, as ld
-                    // does; a global counts once nothing else defined it.
-                    let discarded_common = unallocated && si >= obj.first_global && {
-                        let gidx = resolution.file_globals[fi][si - obj.first_global];
-                        matches!(
-                            resolution.globals[gidx.index()].def,
-                            bald_resolve_types::Definition::DiscardedCommon { .. }
-                        )
-                    };
-                    let discarded = discarded_common
-                        || (unallocated
-                            && si != 0
-                            && obj
-                                .sym_real_section(si)
-                                .and_then(|t| placements[fi].get(t.index()))
-                                .is_some_and(|tp| tp.out_sec == DROPPED)
-                            && (si < obj.first_global || {
-                                let gidx = resolution.file_globals[fi][si - obj.first_global];
-                                resolution.globals[gidx.index()].value(resolution.values.get(gidx)) == Some(0)
-                            }));
-                    if discarded
-                        || rebuilt
-                            && pic
+                        // A non-allocated section's reference to a discarded
+                        // section is cleared, and its record made NONE, as ld
+                        // does; a global counts once nothing else defined it.
+                        let discarded_common = unallocated && si >= obj.first_global && {
+                            let gidx = resolution.file_globals[fi][si - obj.first_global];
+                            matches!(
+                                resolution.globals[gidx.index()].def,
+                                bald_resolve_types::Definition::DiscardedCommon { .. }
+                            )
+                        };
+                        let discarded = discarded_common
+                            || (unallocated
+                                && si != 0
+                                && obj
+                                    .sym_real_section(si)
+                                    .and_then(|t| placements[fi].get(t.index()))
+                                    .is_some_and(|tp| tp.out_sec == DROPPED)
+                                && (si < obj.first_global || {
+                                    let gidx = resolution.file_globals[fi][si - obj.first_global];
+                                    resolution.globals[gidx.index()].value(resolution.values.get(gidx)) == Some(0)
+                                }));
+                        if discarded
+                            || rebuilt
+                                && pic
+                                && !lld
+                                && Arch::from_header(obj.e_machine, obj.elf32, obj.big_endian, obj.e_flags)
+                                    .and_then(|arch| bald_output_eh_reloc::kind::<true>(arch, rtype, lld))
+                                    .is_some_and(|kind| kind.absolute())
+                                && bald_eh_frame_policy::converted_field(
+                                    obj,
+                                    shndx,
+                                    rela,
+                                    resolution,
+                                    resolution.file_globals[fi],
+                                    &mut relative_fields,
+                                )?
+                        {
+                            buckets[slot].push(Rela {
+                                r_offset: sec_addr + p.offset + r_offset,
+                                r_info: 0,
+                                r_addend: 0,
+                            });
+                            continue;
+                        }
+                        // An executable's traditional TLS rewrite consumes its call.
+                        if obj.e_machine == bald_elf_types::EM_AARCH64
+                            && !shared
+                            && matches!(rtype, bald_elf_types::R_AARCH64_CALL26 | bald_elf_types::R_AARCH64_JUMP26)
+                            && tls_calls::consumed(obj, relas.get(relocation_index.wrapping_sub(1)), rela)
+                        {
+                            buckets[slot].push(Rela {
+                                r_offset: sec_addr + p.offset + r_offset,
+                                r_info: 0,
+                                r_addend: 0,
+                            });
+                            continue;
+                        }
+                        if obj.e_machine == bald_elf_types::EM_PPC64 && !lld && !shared {
+                            let bound = si.checked_sub(obj.first_global).is_some_and(|at| {
+                                global_flags[resolution.file_globals[fi][at].index()] & bald_reloc_scan::GF_INTERPOSABLE
+                                    != 0
+                            });
+                            if let Some(rewritten) =
+                                ppc64_tls.rewrite(obj, relas, relocation_index, bound, obj.section_bytes(shndx)?)
+                            {
+                                rtype = rewritten.kind;
+                                r_offset = r_offset.wrapping_add(rewritten.offset.wrapping_sub(rela.r_offset));
+                                if rewritten.consumed || rewritten.module {
+                                    buckets[slot].push(Rela {
+                                        r_offset: sec_addr + p.offset + r_offset,
+                                        r_info: u64::from(rtype),
+                                        r_addend: if rewritten.module {
+                                            tp_addr.wrapping_add(0x1000) as i64
+                                        } else {
+                                            0
+                                        },
+                                    });
+                                    continue;
+                                }
+                            }
+                        }
+                        let mut addend = rela.r_addend;
+                        let mut relaxed_ifunc = None;
+                        // GNU's non-PIC ELFv2 global entry takes `.TOC.` itself
+                        // (`lis r2,.TOC.@ha`), and its records say so.
+                        if obj.e_machine == bald_elf_types::EM_PPC64
                             && !lld
-                            && Arch::from_header(obj.e_machine, obj.elf32, obj.big_endian, obj.e_flags)
-                                .and_then(|arch| bald_output_eh_reloc::kind::<true>(arch, rtype, lld))
-                                .is_some_and(|kind| kind.absolute())
-                            && bald_eh_frame_policy::converted_field(
+                            && !pic
+                            && !shared
+                            && obj.e_flags & 3 != 1
+                            && matches!(rtype, bald_elf_ppc64::R_PPC64_REL16_HA | bald_elf_ppc64::R_PPC64_REL16_LO)
+                        {
+                            let toc =
+                                |at: u32| obj.symbols.get(at as usize).is_some_and(|t| obj.sym_name(t) == b".TOC.");
+                            let bytes = obj.section_bytes(shndx)?;
+                            let rewritten = if obj.big_endian {
+                                bald_ppc64_toc_setup::rewritten::<bald_elf_ppc64::V2Be>(
+                                    bytes,
+                                    *relas,
+                                    relocation_index,
+                                    toc,
+                                )
+                            } else {
+                                bald_ppc64_toc_setup::rewritten::<bald_elf_ppc64::V2>(
+                                    bytes,
+                                    *relas,
+                                    relocation_index,
+                                    toc,
+                                )
+                            };
+                            if rewritten {
+                                rtype = if rtype == bald_elf_ppc64::R_PPC64_REL16_HA {
+                                    bald_elf_ppc64::R_PPC64_ADDR16_HA
+                                } else {
+                                    bald_elf_ppc64::R_PPC64_ADDR16_LO
+                                };
+                                addend = 0;
+                            }
+                        }
+                        if obj.e_machine == bald_elf_types::EM_386
+                            && !lld
+                            && !unallocated
+                            && rtype == bald_elf_types::R_386_GOT32X
+                        {
+                            let global = si
+                                .checked_sub(obj.first_global)
+                                .map(|at| global_flags[resolution.file_globals[fi][at].index()]);
+                            (rtype, r_offset, addend) = i386::retained(
                                 obj,
                                 shndx,
-                                rela,
-                                resolution,
-                                resolution.file_globals[fi],
-                                &mut relative_fields,
-                            )?
-                    {
-                        buckets[slot].push(Rela { r_offset: sec_addr + p.offset + r_offset, r_info: 0, r_addend: 0 });
-                        continue;
-                    }
-                    // An executable's traditional TLS rewrite consumes its call.
-                    if obj.e_machine == bald_elf_types::EM_AARCH64
-                        && !shared
-                        && matches!(rtype, bald_elf_types::R_AARCH64_CALL26 | bald_elf_types::R_AARCH64_JUMP26)
-                        && tls_calls::consumed(obj, relas.get(relocation_index.wrapping_sub(1)), rela)
-                    {
-                        buckets[slot].push(Rela { r_offset: sec_addr + p.offset + r_offset, r_info: 0, r_addend: 0 });
-                        continue;
-                    }
-                    if obj.e_machine == bald_elf_types::EM_PPC64 && !lld && !shared {
-                        let bound = si.checked_sub(obj.first_global).is_some_and(|at| {
-                            global_flags[resolution.file_globals[fi][at].index()] & bald_reloc_scan::GF_INTERPOSABLE
-                                != 0
-                        });
-                        if let Some(rewritten) =
-                            ppc64_tls.rewrite(obj, relas, relocation_index, bound, obj.section_bytes(shndx)?)
-                        {
-                            rtype = rewritten.kind;
-                            r_offset = r_offset.wrapping_add(rewritten.offset.wrapping_sub(rela.r_offset));
-                            if rewritten.consumed || rewritten.module {
-                                buckets[slot].push(Rela {
-                                    r_offset: sec_addr + p.offset + r_offset,
-                                    r_info: u64::from(rtype),
-                                    r_addend: if rewritten.module { tp_addr.wrapping_add(0x1000) as i64 } else { 0 },
-                                });
-                                continue;
-                            }
+                                si,
+                                &rela,
+                                (rtype, r_offset, addend),
+                                (pic, call_nop_suffix),
+                                global,
+                            )?;
                         }
-                    }
-                    let mut addend = rela.r_addend;
-                    let mut relaxed_ifunc = None;
-                    // GNU's non-PIC ELFv2 global entry takes `.TOC.` itself
-                    // (`lis r2,.TOC.@ha`), and its records say so.
-                    if obj.e_machine == bald_elf_types::EM_PPC64
-                        && !lld
-                        && !pic
-                        && !shared
-                        && obj.e_flags & 3 != 1
-                        && matches!(rtype, bald_elf_ppc64::R_PPC64_REL16_HA | bald_elf_ppc64::R_PPC64_REL16_LO)
-                    {
-                        let toc = |at: u32| obj.symbols.get(at as usize).is_some_and(|t| obj.sym_name(t) == b".TOC.");
-                        let bytes = obj.section_bytes(shndx)?;
-                        let rewritten = if obj.big_endian {
-                            bald_ppc64_toc_setup::rewritten::<bald_elf_ppc64::V2Be>(
-                                bytes,
-                                *relas,
-                                relocation_index,
-                                toc,
-                            )
-                        } else {
-                            bald_ppc64_toc_setup::rewritten::<bald_elf_ppc64::V2>(bytes, *relas, relocation_index, toc)
-                        };
-                        if rewritten {
-                            rtype = if rtype == bald_elf_ppc64::R_PPC64_REL16_HA {
-                                bald_elf_ppc64::R_PPC64_ADDR16_HA
-                            } else {
-                                bald_elf_ppc64::R_PPC64_ADDR16_LO
-                            };
-                            addend = 0;
-                        }
-                    }
-                    if obj.e_machine == bald_elf_types::EM_386
-                        && !lld
-                        && !unallocated
-                        && rtype == bald_elf_types::R_386_GOT32X
-                    {
-                        let global = si
-                            .checked_sub(obj.first_global)
-                            .map(|at| global_flags[resolution.file_globals[fi][at].index()]);
-                        (rtype, r_offset, addend) = i386::retained(
-                            obj,
-                            shndx,
-                            si,
-                            &rela,
-                            (rtype, r_offset, addend),
-                            (pic, call_nop_suffix),
-                            global,
-                        )?;
-                    }
-                    // GNU ld and ld.lld alike name the relaxed instruction's
-                    // relocation (LLD #162610).
-                    if obj.e_machine == EM_X86_64 && x86_relax {
-                        use bald_reloc_scan::{absolute_global, gotpcrel_relaxable};
-                        let global = si
-                            .checked_sub(obj.first_global)
-                            .map(|index| global_flags[resolution.file_globals[fi][index].index()]);
-                        if gotpcrel_relaxable(global, &obj.symbols[si], pic, true) {
-                            let kind = classify_gotpcrel_for(
-                                rtype,
-                                obj.section_bytes(shndx)?,
-                                rela.r_offset,
-                                addend,
-                                obj.sections[shndx].sh_flags & SHF_EXECINSTR != 0,
-                                lld,
-                            );
-                            if kind != GotUse::Slot {
-                                let absolute = global.map_or_else(|| obj.symbols[si].is_abs(), absolute_global);
-                                let target = if si < obj.first_global {
-                                    bald_got_types::GotTarget::Local(
-                                        FileId::from_usize_unchecked(fi),
-                                        SymbolId::from_usize_unchecked(si),
-                                    )
-                                } else {
-                                    bald_got_types::GotTarget::global(
-                                        resolution.file_globals[fi][si - obj.first_global],
-                                    )
-                                };
-                                let stub = iplt.1.and_then(|section| {
-                                    iplt.0
-                                        .slots
-                                        .get(&target)
-                                        .map(|slot| (section, slot.byte_offset(bald_layout_types::IPLT_ENTRY_SIZE)))
-                                });
-                                let symbol = stub.map_or_else(
-                                    || values[fi][si].get(symbol_flags[fi][si]).unwrap_or(0),
-                                    |(section, offset)| outsecs[section].addr + offset,
-                                ) as i64;
-                                match gotpcrel_reach::<0>(
-                                    kind,
-                                    pic,
-                                    absolute || !lld,
-                                    (symbol, addend, (sec_addr + p.offset + r_offset) as i64),
-                                ) {
-                                    GotReach::PcRelative => {
-                                        rtype = R_X86_64_PC32;
-                                        relaxed_ifunc = stub;
-                                        if kind == GotUse::RelaxJumpToDirect
-                                            || kind == GotUse::RelaxCallToDirect && call_nop_suffix
-                                        {
-                                            r_offset -= 1;
-                                        }
-                                    }
-                                    GotReach::Immediate => {
-                                        rtype = if matches!(
-                                            kind,
-                                            GotUse::RelaxMov32ToLea | GotUse::RelaxAlu32ToImmediate
-                                        ) {
-                                            bald_elf_types::R_X86_64_32
-                                        } else {
-                                            bald_elf_types::R_X86_64_32S
-                                        };
-                                        addend = 0;
-                                    }
-                                    GotReach::Slot => {}
-                                }
-                            }
-                        }
-                    }
-                    if obj.e_machine == bald_elf_types::EM_AARCH64 && lld && x86_relax && si != 0 {
-                        let value = values[fi][si]
-                            .get(symbol_flags[fi][si])
-                            .filter(|&value| value != 0 || !obj.symbols[si].is_undef());
-                        let place = (sec_addr + p.offset + r_offset) as i64;
-                        let bytes = obj.section_bytes(shndx)?;
-                        match aarch64::relaxed_type(relas, relocation_index, bytes, value.map(|v| v as i64), place) {
-                            Some(bald_elf_types::R_AARCH64_NONE) => {
-                                buckets[slot].push(Rela { r_offset: place as u64, r_info: 0, r_addend: 0 });
-                                continue;
-                            }
-                            Some(relaxed) => rtype = relaxed,
-                            None => {}
-                        }
-                    }
-                    let (sym, extra) = if si == 0 {
-                        (0, 0)
-                    } else if si < obj.first_global {
-                        let local = &obj.symbols[si];
-                        let size = bald_reloc::size_site(Arch::from_machine(obj.e_machine).unwrap(), rtype);
-                        let target = obj.sym_real_section(si).and_then(|t| placements[fi].get(t.index()));
-                        // Where a reference into a merged section ended up:
-                        // the fragment map answers it, and the record names
-                        // the output section plus that offset.
-                        let merged = |in_off: i64| -> Option<(u32, i64)> {
-                            let tp = target?;
-                            let fm = &merge[tp.merge_map().index()];
-                            let addr = fm.map_addr(outsecs, in_off.max(0) as u64).ok()?;
-                            Some((section_sym[fm.outsec.index()], addr as i64 - outsecs[fm.outsec].addr as i64))
-                        };
-                        let in_merge = target.is_some_and(|tp| tp.out_sec == MERGE_SEC);
-                        let plain = target.filter(|tp| tp.out_sec.output_section().is_some());
-                        if local.sym_type() == STT_SECTION && size {
-                            (
-                                0,
-                                bald_reloc::symbol_size(
-                                    files,
-                                    obj,
-                                    resolution,
-                                    InputSymbolId::from_usize_unchecked(fi, si),
-                                    Some(deletions),
-                                ) as i64,
-                            )
-                        } else if !lld
-                            && target.is_some_and(|tp| tp.out_sec == bald_layout_placement::EH_FRAME_SEC)
-                            && let Some(section) = eh.0
-                        {
-                            // Value assignment already translated the label,
-                            // including empty inputs and deduplicated records.
-                            // Retain the applied S+A arithmetic in the record.
-                            (
-                                section_sym[section.index()],
-                                values[fi][si].resolved_value().wrapping_sub(outsecs[section].addr) as i64,
-                            )
-                        } else if local.sym_type() == STT_SECTION {
-                            if in_merge {
-                                // A section symbol's addend is the offset into
-                                // the section, so the mapping consumes it.
-                                match merged((local.st_value as i64).wrapping_add(rela.r_addend)) {
-                                    Some((sym, off)) => (sym, off.wrapping_sub(rela.r_addend)),
-                                    None => (0, 0),
-                                }
-                            } else {
-                                match plain {
-                                    Some(tp) => {
-                                        let input = InputSectionId::new(
+                        // GNU ld and ld.lld alike name the relaxed instruction's
+                        // relocation (LLD #162610).
+                        if obj.e_machine == EM_X86_64 && x86_relax {
+                            use bald_reloc_scan::{absolute_global, gotpcrel_relaxable};
+                            let global = si
+                                .checked_sub(obj.first_global)
+                                .map(|index| global_flags[resolution.file_globals[fi][index].index()]);
+                            if gotpcrel_relaxable(global, &obj.symbols[si], pic, true) {
+                                let kind = classify_gotpcrel_for(
+                                    rtype,
+                                    obj.section_bytes(shndx)?,
+                                    rela.r_offset,
+                                    addend,
+                                    obj.sections[shndx].sh_flags & SHF_EXECINSTR != 0,
+                                    lld,
+                                );
+                                if kind != GotUse::Slot {
+                                    let absolute = global.map_or_else(|| obj.symbols[si].is_abs(), absolute_global);
+                                    let target = if si < obj.first_global {
+                                        bald_got_types::GotTarget::Local(
                                             FileId::from_usize_unchecked(fi),
-                                            obj.sym_real_section(si).unwrap(),
-                                        );
-                                        let bias = x86_branch_bias(obj, shndx, &rela)?;
-                                        let addend = deletions.remap_addend(input, local.st_value, rela.r_addend, bias);
-                                        (
-                                            section_sym[tp.out_sec.output_index()],
-                                            (tp.offset as i64)
-                                                .wrapping_add(deletions.remap(input, local.st_value) as i64)
-                                                .wrapping_add(addend)
-                                                .wrapping_sub(rela.r_addend),
+                                            SymbolId::from_usize_unchecked(si),
                                         )
+                                    } else {
+                                        bald_got_types::GotTarget::global(
+                                            resolution.file_globals[fi][si - obj.first_global],
+                                        )
+                                    };
+                                    let stub = iplt.1.and_then(|section| {
+                                        iplt.0
+                                            .slots
+                                            .get(&target)
+                                            .map(|slot| (section, slot.byte_offset(bald_layout_types::IPLT_ENTRY_SIZE)))
+                                    });
+                                    let symbol = stub.map_or_else(
+                                        || values[fi][si].get(symbol_flags[fi][si]).unwrap_or(0),
+                                        |(section, offset)| outsecs[section].addr + offset,
+                                    ) as i64;
+                                    match gotpcrel_reach::<0>(
+                                        kind,
+                                        pic,
+                                        absolute || !lld,
+                                        (symbol, addend, (sec_addr + p.offset + r_offset) as i64),
+                                    ) {
+                                        GotReach::PcRelative => {
+                                            rtype = R_X86_64_PC32;
+                                            relaxed_ifunc = stub;
+                                            if kind == GotUse::RelaxJumpToDirect
+                                                || kind == GotUse::RelaxCallToDirect && call_nop_suffix
+                                            {
+                                                r_offset -= 1;
+                                            }
+                                        }
+                                        GotReach::Immediate => {
+                                            rtype = if matches!(
+                                                kind,
+                                                GotUse::RelaxMov32ToLea | GotUse::RelaxAlu32ToImmediate
+                                            ) {
+                                                bald_elf_types::R_X86_64_32
+                                            } else {
+                                                bald_elf_types::R_X86_64_32S
+                                            };
+                                            addend = 0;
+                                        }
+                                        GotReach::Slot => {}
                                     }
-                                    None => (0, 0),
                                 }
                             }
-                        } else {
-                            // A local that survived into the symbol table keeps
-                            // its name; otherwise describe it by section/offset.
-                            match local_idxs.get(fi).and_then(|idxs| idxs.binary_search(&(si as u32)).ok()) {
-                                Some(pos) => (local_base[fi] + pos as u32, 0),
-                                None if size => (
+                        }
+                        if obj.e_machine == bald_elf_types::EM_AARCH64 && lld && x86_relax && si != 0 {
+                            let value = values[fi][si]
+                                .get(symbol_flags[fi][si])
+                                .filter(|&value| value != 0 || !obj.symbols[si].is_undef());
+                            let place = (sec_addr + p.offset + r_offset) as i64;
+                            let bytes = obj.section_bytes(shndx)?;
+                            match aarch64::relaxed_type(relas, relocation_index, bytes, value.map(|v| v as i64), place)
+                            {
+                                Some(bald_elf_types::R_AARCH64_NONE) => {
+                                    buckets[slot].push(Rela { r_offset: place as u64, r_info: 0, r_addend: 0 });
+                                    continue;
+                                }
+                                Some(relaxed) => rtype = relaxed,
+                                None => {}
+                            }
+                        }
+                        let (sym, extra) = if si == 0 {
+                            (0, 0)
+                        } else if si < obj.first_global {
+                            let local = &obj.symbols[si];
+                            let size = bald_reloc::size_site(Arch::from_machine(obj.e_machine).unwrap(), rtype);
+                            let target = obj.sym_real_section(si).and_then(|t| placements[fi].get(t.index()));
+                            // Where a reference into a merged section ended up:
+                            // the fragment map answers it, and the record names
+                            // the output section plus that offset.
+                            let merged = |in_off: i64| -> Option<(u32, i64)> {
+                                let tp = target?;
+                                let fm = &merge[tp.merge_map().index()];
+                                let addr = fm.map_addr(outsecs, in_off.max(0) as u64).ok()?;
+                                Some((section_sym[fm.outsec.index()], addr as i64 - outsecs[fm.outsec].addr as i64))
+                            };
+                            let in_merge = target.is_some_and(|tp| tp.out_sec == MERGE_SEC);
+                            let plain = target.filter(|tp| tp.out_sec.output_section().is_some());
+                            if local.sym_type() == STT_SECTION && size {
+                                (
                                     0,
                                     bald_reloc::symbol_size(
                                         files,
@@ -535,52 +508,111 @@ pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutpu
                                         InputSymbolId::from_usize_unchecked(fi, si),
                                         Some(deletions),
                                     ) as i64,
-                                ),
-                                None if in_merge => merged(local.st_value as i64).unwrap_or((0, 0)),
-                                None => match plain {
-                                    Some(tp) => (
-                                        section_sym[tp.out_sec.output_index()],
-                                        (tp.offset
-                                            + deletions.remap(
-                                                InputSectionId::from_usize_unchecked(fi, obj.sym_shndx(si) as usize),
-                                                local.st_value,
-                                            )) as i64,
-                                    ),
-                                    None => (0, 0),
-                                },
-                            }
-                        }
-                    } else {
-                        let gidx = resolution.file_globals[fi][si - obj.first_global];
-                        (global_sym[gidx.index()], 0)
-                    };
-                    let (sym, extra) = relaxed_ifunc
-                        .map_or((sym, extra), |(section, offset)| (section_sym[section.index()], offset as i64));
-                    buckets[slot].push(Rela {
-                        r_offset: sec_addr + p.offset + r_offset,
-                        r_info: ((sym as u64) << 32) | rtype as u64,
-                        // SH-4 keeps addends in the relocated word; its
-                        // records say 0, as mold writes them.
-                        r_addend: if obj.e_machine == Arch::Sh4.e_machine() {
-                            0
-                        } else {
-                            addend.wrapping_add(extra).wrapping_add(
-                                if obj.e_machine == bald_elf_types::EM_PPC
-                                    && rtype == bald_elf_ppc32::R_PPC_PLTREL24
-                                    && addend != 0
-                                {
-                                    got2
+                                )
+                            } else if !lld
+                                && target.is_some_and(|tp| tp.out_sec == bald_layout_placement::EH_FRAME_SEC)
+                                && let Some(section) = eh.0
+                            {
+                                // Value assignment already translated the label,
+                                // including empty inputs and deduplicated records.
+                                // Retain the applied S+A arithmetic in the record.
+                                (
+                                    section_sym[section.index()],
+                                    values[fi][si].resolved_value().wrapping_sub(outsecs[section].addr) as i64,
+                                )
+                            } else if local.sym_type() == STT_SECTION {
+                                if in_merge {
+                                    // A section symbol's addend is the offset into
+                                    // the section, so the mapping consumes it.
+                                    match merged((local.st_value as i64).wrapping_add(rela.r_addend)) {
+                                        Some((sym, off)) => (sym, off.wrapping_sub(rela.r_addend)),
+                                        None => (0, 0),
+                                    }
                                 } else {
-                                    0
-                                },
-                            )
-                        },
-                    });
+                                    match plain {
+                                        Some(tp) => {
+                                            let input = InputSectionId::new(
+                                                FileId::from_usize_unchecked(fi),
+                                                obj.sym_real_section(si).unwrap(),
+                                            );
+                                            let bias = x86_branch_bias(obj, shndx, &rela)?;
+                                            let addend =
+                                                deletions.remap_addend(input, local.st_value, rela.r_addend, bias);
+                                            (
+                                                section_sym[tp.out_sec.output_index()],
+                                                (tp.offset as i64)
+                                                    .wrapping_add(deletions.remap(input, local.st_value) as i64)
+                                                    .wrapping_add(addend)
+                                                    .wrapping_sub(rela.r_addend),
+                                            )
+                                        }
+                                        None => (0, 0),
+                                    }
+                                }
+                            } else {
+                                // A local that survived into the symbol table keeps
+                                // its name; otherwise describe it by section/offset.
+                                match local_idxs.get(fi).and_then(|idxs| idxs.binary_search(&(si as u32)).ok()) {
+                                    Some(pos) => (local_base[fi] + pos as u32, 0),
+                                    None if size => (
+                                        0,
+                                        bald_reloc::symbol_size(
+                                            files,
+                                            obj,
+                                            resolution,
+                                            InputSymbolId::from_usize_unchecked(fi, si),
+                                            Some(deletions),
+                                        ) as i64,
+                                    ),
+                                    None if in_merge => merged(local.st_value as i64).unwrap_or((0, 0)),
+                                    None => match plain {
+                                        Some(tp) => (
+                                            section_sym[tp.out_sec.output_index()],
+                                            (tp.offset
+                                                + deletions.remap(
+                                                    InputSectionId::from_usize_unchecked(
+                                                        fi,
+                                                        obj.sym_shndx(si) as usize,
+                                                    ),
+                                                    local.st_value,
+                                                )) as i64,
+                                        ),
+                                        None => (0, 0),
+                                    },
+                                }
+                            }
+                        } else {
+                            let gidx = resolution.file_globals[fi][si - obj.first_global];
+                            (global_sym[gidx.index()], 0)
+                        };
+                        let (sym, extra) = relaxed_ifunc
+                            .map_or((sym, extra), |(section, offset)| (section_sym[section.index()], offset as i64));
+                        buckets[slot].push(Rela {
+                            r_offset: sec_addr + p.offset + r_offset,
+                            r_info: ((sym as u64) << 32) | rtype as u64,
+                            // SH-4 keeps addends in the relocated word; its
+                            // records say 0, as mold writes them.
+                            r_addend: if obj.e_machine == Arch::Sh4.e_machine() {
+                                0
+                            } else {
+                                addend.wrapping_add(extra).wrapping_add(
+                                    if obj.e_machine == bald_elf_types::EM_PPC
+                                        && rtype == bald_elf_ppc32::R_PPC_PLTREL24
+                                        && addend != 0
+                                    {
+                                        got2
+                                    } else {
+                                        0
+                                    },
+                                )
+                            },
+                        });
+                    }
                 }
-            }
-            Ok(())
-        },
-    )?;
+                Ok(())
+            },
+        )
+    })?;
 
     // Concatenate each bucket in command-line order, which is the order ld
     // emits them in.

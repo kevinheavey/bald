@@ -8,5 +8,9 @@ use bald_resolve_types::Resolution;
 /// The globals in table order, or empty for numbering order.
 #[inline]
 pub fn indices(resolution: &Resolution<'_>) -> Vec<usize> {
-    if resolution.lld_symbol_ranks.is_empty() { Vec::new() } else { crate::ranked_mentions(resolution) }
+    if resolution.lld_symbol_ranks.is_empty() {
+        Vec::new()
+    } else {
+        bald_par::temp_root(|par| crate::ranked_mentions(par, resolution))
+    }
 }

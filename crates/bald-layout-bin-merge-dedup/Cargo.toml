@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-layout-bin-merge-grouped.workspace = true
 bald-layout-bin-merge-names.workspace = true
 bald-cardinality.workspace = true

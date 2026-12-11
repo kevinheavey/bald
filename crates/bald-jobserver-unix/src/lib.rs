@@ -11,11 +11,12 @@
 //! `SIGUSR1`, as Cargo's own jobserver client does.
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
+use bald_par::Mutex;
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 pub struct Slots {
@@ -105,13 +106,13 @@ impl Slots {
 
     /// Most tokens held at once.
     pub fn held(&self) -> usize {
-        self.shared.lock().peak
+        self.shared.state.with(|state| state.peak)
     }
 }
 
 impl Drop for Slots {
     fn drop(&mut self) {
-        self.shared.lock().stopped = true;
+        self.shared.state.with(|state| state.stopped = true);
         self.shared.signal();
         if let Some(helper) = self.helper.take() {
             #[cfg(target_os = "macos")]
@@ -121,38 +122,35 @@ impl Drop for Slots {
             let _ = helper.join();
         }
         self.shared.gate.open();
-        let tokens = std::mem::take(&mut self.shared.lock().tokens);
+        let tokens = self.shared.state.with(|state| std::mem::take(&mut state.tokens));
         self.shared.give_back(&tokens);
     }
 }
 
 impl Shared {
-    fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
     /// Read as many tokens as waiting workers want, without blocking.
     fn take_available(&self) {
-        let mut state = self.lock();
-        if state.stopped {
-            return;
-        }
-        let mut reader = &self.reader;
-        let mut taken = 0;
-        while taken < self.gate.wanted() {
-            let mut token = [0];
-            match reader.read(&mut token) {
-                Ok(1) => {
-                    state.tokens.push(token[0]);
-                    taken += 1;
-                    // A free token lowers `wanted` for the next read.
-                    self.gate.add_tokens(1);
-                }
-                Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                _ => break,
+        self.state.with(|state| {
+            if state.stopped {
+                return;
             }
-        }
-        state.peak = state.peak.max(state.tokens.len());
+            let mut reader = &self.reader;
+            let mut taken = 0;
+            while taken < self.gate.wanted() {
+                let mut token = [0];
+                match reader.read(&mut token) {
+                    Ok(1) => {
+                        state.tokens.push(token[0]);
+                        taken += 1;
+                        // A free token lowers `wanted` for the next read.
+                        self.gate.add_tokens(1);
+                    }
+                    Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                    _ => break,
+                }
+            }
+            state.peak = state.peak.max(state.tokens.len());
+        });
     }
 
     /// The helper's reads from a blocking description: one token at a time
@@ -160,15 +158,15 @@ impl Shared {
     /// lock, so shutdown can stop a read that lost its token to another
     /// process. Interrupted reads end the round.
     fn take_queued(&self) {
-        while self.gate.wanted() > 0 && self.queued() > 0 && !self.lock().stopped {
+        while self.gate.wanted() > 0 && self.queued() > 0 && !self.state.with(|state| state.stopped) {
             let mut token = [0];
             if !matches!((&self.reader).read(&mut token), Ok(1)) {
                 return;
             }
-            let mut state = self.lock();
-            state.tokens.push(token[0]);
-            state.peak = state.peak.max(state.tokens.len());
-            drop(state);
+            self.state.with(|state| {
+                state.tokens.push(token[0]);
+                state.peak = state.peak.max(state.tokens.len());
+            });
             self.gate.add_tokens(1);
         }
     }
@@ -183,17 +181,20 @@ impl Shared {
 
     /// Return tokens that stayed unleased; how long until the next check.
     fn return_idle(&self) -> Option<Duration> {
-        let mut state = self.lock();
-        match self.gate.take_idle(IDLE_RETURN) {
+        let idle = self.state.with(|state| match self.gate.take_idle(IDLE_RETURN) {
             Ok(count) => {
                 let at = state.tokens.len() - count;
-                let tokens = state.tokens.split_off(at);
-                drop(state);
+                Ok(state.tokens.split_off(at))
+            }
+            // Leased tokens can come free while the helper sleeps.
+            Err(wait) => Err((!state.tokens.is_empty()).then(|| wait.unwrap_or(IDLE_RETURN))),
+        });
+        match idle {
+            Ok(tokens) => {
                 self.give_back(&tokens);
                 Some(IDLE_RETURN)
             }
-            // Leased tokens can come free while the helper sleeps.
-            Err(wait) => (!state.tokens.is_empty()).then(|| wait.unwrap_or(IDLE_RETURN)),
+            Err(next) => next,
         }
     }
 
@@ -216,7 +217,7 @@ impl Shared {
 
     fn run(&self) {
         loop {
-            if self.lock().stopped {
+            if self.state.with(|state| state.stopped) {
                 return;
             }
             // Workers cannot read a blocking description: take the tokens
@@ -318,8 +319,8 @@ impl Wake {
 /// Stopping a helper blocked reading the build's own pipe (macOS).
 #[cfg(target_os = "macos")]
 mod interrupt {
+    use bald_par::Once;
     use std::os::unix::thread::JoinHandleExt;
-    use std::sync::OnceLock;
     use std::time::Duration;
 
     extern "C" fn interrupted(_: libc::c_int) {}
@@ -327,7 +328,7 @@ mod interrupt {
     /// A no-op `SIGUSR1` handler without `SA_RESTART`, so a blocked read
     /// returns `EINTR`. False when the process already handles `SIGUSR1`.
     pub(super) fn install() -> bool {
-        static INSTALLED: OnceLock<bool> = OnceLock::new();
+        static INSTALLED: Once<bool> = Once::new();
         *INSTALLED.get_or_init(|| {
             // SAFETY: sigaction reads and writes live, zero-initialized
             // structures; the handler does nothing.
@@ -497,6 +498,12 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
+    /// Jobs started on a test's own pool, as a link starts them.
+    #[expect(clippy::disallowed_methods, reason = "a root: a test's own gated pool")]
+    fn spawn_on(pool: &rayon::ThreadPool, f: impl FnOnce(&bald_par::Par) + Send + 'static) {
+        bald_par::Par::spawn_on(pool, f);
+    }
+
     fn eventually(check: impl Fn() -> bool) {
         let start = Instant::now();
         while !check() {
@@ -537,10 +544,10 @@ mod tests {
             let gate = slots.shared.gate.clone();
             let pool = rayon::ThreadPoolBuilder::new().num_threads(4).worker_gate(Some(gate.clone())).build().unwrap();
             let (running, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
-            pool.install(|| {
-                rayon::scope(|scope| {
+            bald_test_support_par::install(&pool, |par| {
+                par.scope(|_, scope| {
                     for _ in 0..64 {
-                        scope.spawn(|_| {
+                        scope.spawn(|_, _| {
                             let now = running.fetch_add(1, Ordering::SeqCst) + 1;
                             peak.fetch_max(now, Ordering::SeqCst);
                             std::thread::sleep(Duration::from_millis(2));
@@ -595,8 +602,8 @@ mod tests {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(2).worker_gate(Some(gate)).build().unwrap();
         let (sender, receiver) = std::sync::mpsc::channel();
         // Worker 1 waits for a token that never comes.
-        pool.spawn(move || sender.send(()).unwrap());
-        pool.spawn(|| std::thread::sleep(Duration::from_millis(200)));
+        spawn_on(&pool, move |_| sender.send(()).unwrap());
+        spawn_on(&pool, |_| std::thread::sleep(Duration::from_millis(200)));
         std::thread::sleep(Duration::from_millis(20));
         let start = Instant::now();
         drop(slots);

@@ -375,7 +375,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             order,
             placements,
             placement_candidates,
-            debug_twins: std::sync::OnceLock::new(),
+            debug_twins: Default::default(),
             icf_folded,
             merge,
             merge_inputs,
