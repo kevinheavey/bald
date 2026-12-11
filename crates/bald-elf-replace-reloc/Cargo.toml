@@ -19,3 +19,10 @@ bald-elf-replace-elf.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-elf-replace-elf.workspace = true
+bald-elf-replace-spans.workspace = true
+bald-input-types.workspace = true
+bald-resolve-binding.workspace = true
+bald-resolve-types.workspace = true

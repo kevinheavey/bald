@@ -52,3 +52,5 @@ workspace = true
 
 [dev-dependencies]
 bald-output-section-bits = { path = "../bald-output-section-bits" }
+bald-output-patch.workspace = true
+bald-layout-section-init.workspace = true
