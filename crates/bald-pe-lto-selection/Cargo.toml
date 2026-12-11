@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-pe-warning.workspace = true
 anyhow.workspace = true
+bald-par.workspace = true
 rustc-hash.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true

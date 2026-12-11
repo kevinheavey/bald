@@ -106,6 +106,9 @@ fn partial_public_address_map_requires_safe_fallback() {
     psi.extend(hash);
     psi.push(0);
     let mut records = vec![];
-    assert!(replace_publics(&psi, &mut records, &[], Some(&|_| false), &mut false).is_err());
+    assert!(
+        bald_test_support_par::par(|par| replace_publics(par, &psi, &mut records, &[], Some(&|_| false), &mut false))
+            .is_err()
+    );
     assert!(records.is_empty());
 }

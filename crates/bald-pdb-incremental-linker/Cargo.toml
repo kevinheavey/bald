@@ -18,6 +18,7 @@ bald-pdb-linker.workspace = true
 bald-pdb-model.workspace = true
 bald-pdb-dbi.workspace = true
 bald-pdb-msf.workspace = true
+bald-par.workspace = true
 bald-pdb-sections.workspace = true
 rustc-hash.workspace = true
 

@@ -14,6 +14,7 @@ bald-codeview-incremental.workspace = true
 bald-codeview-types.workspace = true
 bald-pdb-incremental-state.workspace = true
 bald-pdb-msf.workspace = true
+bald-par.workspace = true
 bald-pdb-type-server.workspace = true
 bald-pdb-uses.workspace = true
 rustc-hash.workspace = true

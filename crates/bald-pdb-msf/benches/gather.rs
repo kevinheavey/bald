@@ -53,13 +53,13 @@ fn main() {
             scatter(&mut file, block);
         }
         let reader = Reader::new(&file).unwrap();
-        let result = reader.stream(0).unwrap().unwrap();
+        let result = reader.stream(par, 0).unwrap().unwrap();
         assert_eq!(result, streams[0]);
         let fingerprint = result.iter().fold(0u64, |h, &b| h.wrapping_mul(0x100000001b3).wrapping_add(u64::from(b)));
         drop(result);
         let start = Instant::now();
         for _ in 0..iterations {
-            black_box(reader.stream(black_box(0)).unwrap().unwrap());
+            black_box(reader.stream(par, black_box(0)).unwrap().unwrap());
         }
         println!(
             "case={case} iterations={iterations} ns={} bytes={size} fingerprint={fingerprint}",

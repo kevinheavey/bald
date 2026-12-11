@@ -142,11 +142,13 @@ impl Selection {
         }
         let force = self.force_multiple.then_some(&mut self.duplicates);
         let mut warnings = Vec::new();
-        let kept = if self.gnu_ld {
-            bald_pe_comdat::select_comdats_gnu(&objects, &roles, force, &mut warnings)?
-        } else {
-            select_comdats(&objects, &roles, self.mingw, force)?
-        };
+        let kept = bald_par::temp_root(|par| {
+            if self.gnu_ld {
+                bald_pe_comdat::select_comdats_gnu(par, &objects, &roles, force, &mut warnings)
+            } else {
+                select_comdats(par, &objects, &roles, self.mingw, force)
+            }
+        })?;
         self.duplicates.extend(warnings);
         self.native.clear();
         for (i, object) in native.iter().enumerate() {

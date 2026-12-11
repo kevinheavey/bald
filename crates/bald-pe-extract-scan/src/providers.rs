@@ -85,15 +85,14 @@ impl Providers {
     }
     /// `cached`'s auto-import aliases when built from as many `__imp_` names.
     pub fn cached_aliases<'c>(
+        par: &bald_par::Par,
         cached: &'c mut Option<(usize, Vec<(usize, usize)>)>,
         names: &mut ArchiveNames<'_>,
         archives: &FxHashMap<usize, CachedArchive<'_>>,
     ) -> &'c [(usize, usize)] {
         let count = names.import_names().len();
         if cached.as_ref().is_none_or(|(built, _)| *built != count) {
-            let aliases = bald_par::temp_root(|par| {
-                bald_pe_extract_types::auto_import::aliases_paired(par, names, &pairs(names, archives))
-            });
+            let aliases = bald_pe_extract_types::auto_import::aliases_paired(par, names, &pairs(names, archives));
             *cached = Some((names.import_names().len(), aliases));
         }
         &cached.as_ref().expect("just built").1

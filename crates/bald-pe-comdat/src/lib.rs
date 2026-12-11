@@ -423,34 +423,27 @@ fn merge_comdat(
 /// `force_multiple` (`/FORCE:MULTIPLE`), a duplicate that selection rejects
 /// leaves the first copy in place and is reported there, as lld-link does.
 pub fn select_comdats(
+    par: &Par,
     objects: &[CoffObject],
     info: &[Vec<Option<Comdat>>],
     mingw: bool,
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
 ) -> Result<Vec<Vec<bool>>> {
-    bald_par::temp_root(|par| select_comdats_policy(par, objects, info, mingw, force_multiple, None, None))
+    select_comdats_policy(par, objects, info, mingw, force_multiple, None, None)
 }
 /// GNU ld keeps the first copy and warns on size/content mismatches.
 pub fn select_comdats_gnu(
+    par: &Par,
     objects: &[CoffObject],
     info: &[Vec<Option<Comdat>>],
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
     warnings: &mut Vec<bald_pe_warning::Warning>,
 ) -> Result<Vec<Vec<bool>>> {
-    bald_par::temp_root(|par| select_comdats_policy(par, objects, info, true, force_multiple, Some(warnings), None))
+    select_comdats_policy(par, objects, info, true, force_multiple, Some(warnings), None)
 }
 /// LLD preserves local identities of contributions that won when read and
 /// were displaced later. Their external definitions still bind the final winner.
 pub fn select_with_displaced<'a>(
-    objects: &[CoffObject<'a>],
-    info: &mut [Vec<Option<Comdat<'a>>>],
-    mingw: bool,
-    force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
-) -> Result<(Vec<Vec<bool>>, Vec<InputSectionRef>)> {
-    bald_par::temp_root(|par| select_with_displaced_in(par, objects, info, mingw, force_multiple))
-}
-
-fn select_with_displaced_in<'a>(
     par: &Par,
     objects: &[CoffObject<'a>],
     info: &mut [Vec<Option<Comdat<'a>>>],
@@ -763,15 +756,17 @@ mod comdat_key_tests {
 
     #[test]
     fn gnu_newest_keeps_first() {
-        let bytes = [object_bytes(b"newest", 7, &[1]), object_bytes(b"newest", 7, &[2, 3])];
-        let objects: Vec<_> = bytes.iter().map(|b| CoffObject::parse("newest", b).unwrap()).collect();
-        let roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
-        let mut warnings = Vec::new();
-        let kept = select_comdats_gnu(&objects, &roles, None, &mut warnings).unwrap();
-        assert!(kept[0][0]);
-        assert!(!kept[1][0]);
-        assert!(warnings.is_empty());
-        assert!(select_comdats(&objects, &roles, false, None).is_err());
+        bald_test_support_par::par(|par| {
+            let bytes = [object_bytes(b"newest", 7, &[1]), object_bytes(b"newest", 7, &[2, 3])];
+            let objects: Vec<_> = bytes.iter().map(|b| CoffObject::parse("newest", b).unwrap()).collect();
+            let roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
+            let mut warnings = Vec::new();
+            let kept = select_comdats_gnu(par, &objects, &roles, None, &mut warnings).unwrap();
+            assert!(kept[0][0]);
+            assert!(!kept[1][0]);
+            assert!(warnings.is_empty());
+            assert!(select_comdats(par, &objects, &roles, false, None).is_err());
+        })
     }
 
     #[test]
@@ -790,70 +785,78 @@ mod comdat_key_tests {
 
     #[test]
     fn nonadjacent_symbol_zero_and_section_keys_stay_object_local() {
-        let bytes = [
-            object_bytes(b"first", IMAGE_COMDAT_SELECT_ANY, &[]),
-            object_bytes(b"a_long_external_leader", IMAGE_COMDAT_SELECT_ANY, &[]),
-            object_bytes(b"first", IMAGE_COMDAT_SELECT_ANY, &[]),
-        ];
-        let objects: Vec<_> = bytes
-            .iter()
-            .enumerate()
-            .map(|(i, bytes)| CoffObject::parse(format!("object-{i}"), bytes).unwrap())
-            .collect();
-        let roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
-        for (i, expected) in [b"first".as_slice(), b"a_long_external_leader", b"first"].iter().enumerate() {
-            let Some(Comdat::Leader { key, .. }) = roles[i][0] else { panic!("missing symbol leader") };
-            assert_eq!(key, *expected);
-            let Some(Comdat::Leader { key, .. }) = roles[i][1] else { panic!("missing section leader") };
-            assert_eq!(key, b".pdata$x");
-        }
-        assert_eq!(
-            select_comdats(&objects, &roles, false, None).unwrap(),
-            [vec![true, true], vec![true, false], vec![false, false]]
-        );
+        bald_test_support_par::par(|par| {
+            let bytes = [
+                object_bytes(b"first", IMAGE_COMDAT_SELECT_ANY, &[]),
+                object_bytes(b"a_long_external_leader", IMAGE_COMDAT_SELECT_ANY, &[]),
+                object_bytes(b"first", IMAGE_COMDAT_SELECT_ANY, &[]),
+            ];
+            let objects: Vec<_> = bytes
+                .iter()
+                .enumerate()
+                .map(|(i, bytes)| CoffObject::parse(format!("object-{i}"), bytes).unwrap())
+                .collect();
+            let roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
+            for (i, expected) in [b"first".as_slice(), b"a_long_external_leader", b"first"].iter().enumerate() {
+                let Some(Comdat::Leader { key, .. }) = roles[i][0] else { panic!("missing symbol leader") };
+                assert_eq!(key, *expected);
+                let Some(Comdat::Leader { key, .. }) = roles[i][1] else { panic!("missing section leader") };
+                assert_eq!(key, b".pdata$x");
+            }
+            assert_eq!(
+                select_comdats(par, &objects, &roles, false, None).unwrap(),
+                [vec![true, true], vec![true, false], vec![false, false]]
+            );
+        })
     }
 
     #[test]
     fn any_duplicates_still_allow_later_largest_promotion() {
-        let any = IMAGE_COMDAT_SELECT_ANY;
-        let largest = IMAGE_COMDAT_SELECT_LARGEST;
-        for (cases, winner) in [
-            (vec![(any, 7), (any, 9), (largest, 8)], 2),
-            (vec![(any, 4), (largest, 1), (any, 3)], 0),
-            (vec![(any, 1), (largest, 2), (any, 3)], 2),
-            (vec![(largest, 4), (any, 2), (any, 3)], 0),
-        ] {
-            let bytes: Vec<_> =
-                cases.iter().map(|&(selection, size)| object_bytes(b"mixed", selection, &vec![0x90; size])).collect();
-            let objects: Vec<_> = bytes
-                .iter()
-                .enumerate()
-                .map(|(i, bytes)| CoffObject::parse(format!("mixed-{i}"), bytes).unwrap())
-                .collect();
-            let roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
-            let kept = select_comdats(&objects, &roles, false, None).unwrap();
-            assert_eq!(kept.iter().position(|sections| sections[0]), Some(winner));
-            assert_eq!(kept.iter().filter(|sections| sections[0]).count(), 1);
-        }
+        bald_test_support_par::par(|par| {
+            let any = IMAGE_COMDAT_SELECT_ANY;
+            let largest = IMAGE_COMDAT_SELECT_LARGEST;
+            for (cases, winner) in [
+                (vec![(any, 7), (any, 9), (largest, 8)], 2),
+                (vec![(any, 4), (largest, 1), (any, 3)], 0),
+                (vec![(any, 1), (largest, 2), (any, 3)], 2),
+                (vec![(largest, 4), (any, 2), (any, 3)], 0),
+            ] {
+                let bytes: Vec<_> = cases
+                    .iter()
+                    .map(|&(selection, size)| object_bytes(b"mixed", selection, &vec![0x90; size]))
+                    .collect();
+                let objects: Vec<_> = bytes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, bytes)| CoffObject::parse(format!("mixed-{i}"), bytes).unwrap())
+                    .collect();
+                let roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
+                let kept = select_comdats(par, &objects, &roles, false, None).unwrap();
+                assert_eq!(kept.iter().position(|sections| sections[0]), Some(winner));
+                assert_eq!(kept.iter().filter(|sections| sections[0]).count(), 1);
+            }
+        })
     }
 
     #[test]
     fn mingw_merges_any_with_same_size_and_lld_link_refuses_it() {
-        let any = IMAGE_COMDAT_SELECT_ANY;
-        let same = IMAGE_COMDAT_SELECT_SAME_SIZE;
-        for cases in [[same, any, same], [any, same, same]] {
-            let bytes: Vec<_> =
-                cases.iter().map(|&selection| object_bytes(b"typeinfo", selection, &[0x90; 4])).collect();
-            let objects: Vec<_> = bytes
-                .iter()
-                .enumerate()
-                .map(|(i, bytes)| CoffObject::parse(format!("ti-{i}"), bytes).unwrap())
-                .collect();
-            let roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
-            let kept = select_comdats(&objects, &roles, true, None).unwrap();
-            assert_eq!(kept.iter().position(|sections| sections[0]), Some(0));
-            let error = select_comdats(&objects, &roles, false, None).unwrap_err();
-            assert!(error.to_string().contains("conflicting COMDAT selection"));
-        }
+        bald_test_support_par::par(|par| {
+            let any = IMAGE_COMDAT_SELECT_ANY;
+            let same = IMAGE_COMDAT_SELECT_SAME_SIZE;
+            for cases in [[same, any, same], [any, same, same]] {
+                let bytes: Vec<_> =
+                    cases.iter().map(|&selection| object_bytes(b"typeinfo", selection, &[0x90; 4])).collect();
+                let objects: Vec<_> = bytes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, bytes)| CoffObject::parse(format!("ti-{i}"), bytes).unwrap())
+                    .collect();
+                let roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
+                let kept = select_comdats(par, &objects, &roles, true, None).unwrap();
+                assert_eq!(kept.iter().position(|sections| sections[0]), Some(0));
+                let error = select_comdats(par, &objects, &roles, false, None).unwrap_err();
+                assert!(error.to_string().contains("conflicting COMDAT selection"));
+            }
+        })
     }
 }

@@ -50,7 +50,8 @@ pub fn load(
         return Ok(None);
     }
     let index = named_stream(info, servers::STREAM.as_bytes())?.context("the PDB has no compiler PDB maps")?;
-    let stream = reader.stream(index)?.context("the PDB's compiler PDB maps are missing")?;
+    let stream =
+        bald_par::temp_root(|par| reader.stream(par, index))?.context("the PDB's compiler PDB maps are missing")?;
     let directory = servers::parse(&stream).context("the PDB's compiler PDB maps are unreadable")?;
     let mut loaded = Vec::new();
     let mut types_grow = false;

@@ -49,17 +49,19 @@ fn object(probe: bool, selection: u8) -> Vec<u8> {
 
 #[test]
 fn alias_probes_share_the_native_group_but_ordinary_weak_fallbacks_do_not() {
-    for selection in [1, 6] {
-        let native = object(false, 6);
-        let probe = object(true, selection);
-        let objects = [CoffObject::parse("native", &native).unwrap(), CoffObject::parse("probe", &probe).unwrap()];
-        let roles = lto_roles(&objects, &[1]).unwrap();
-        let Some(Comdat::Leader { key, .. }) = roles[1][0] else { panic!("probe leader") };
-        if selection == 6 {
-            assert_eq!(key, b"public_vftable");
-            assert_eq!(select_comdats(&objects, &roles, false, None).unwrap(), [vec![true], vec![false]]);
-        } else {
-            assert_eq!(key, b".weak.public_vftable.default.function");
+    bald_test_support_par::par(|par| {
+        for selection in [1, 6] {
+            let native = object(false, 6);
+            let probe = object(true, selection);
+            let objects = [CoffObject::parse("native", &native).unwrap(), CoffObject::parse("probe", &probe).unwrap()];
+            let roles = lto_roles(&objects, &[1]).unwrap();
+            let Some(Comdat::Leader { key, .. }) = roles[1][0] else { panic!("probe leader") };
+            if selection == 6 {
+                assert_eq!(key, b"public_vftable");
+                assert_eq!(select_comdats(par, &objects, &roles, false, None).unwrap(), [vec![true], vec![false]]);
+            } else {
+                assert_eq!(key, b".weak.public_vftable.default.function");
+            }
         }
-    }
+    })
 }

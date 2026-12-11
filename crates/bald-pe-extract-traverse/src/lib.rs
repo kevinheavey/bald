@@ -215,7 +215,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         .transpose()?;
     if let Some(gnu) = &mut gnu {
         if exports.auto_import {
-            let aliases = gnu::Providers::cached_aliases(import_aliases, names, archives);
+            let aliases =
+                bald_par::temp_root(|par| gnu::Providers::cached_aliases(par, import_aliases, names, archives));
             gnu.auto_imports(aliases, ar_index);
         }
         gnu.restore_events(gnu_member_events);
@@ -356,7 +357,11 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         };
         let queue_inputs = (!exports.gnu).then(|| {
             let known = &*names;
-            bald_pe_library_index::index_libraries(archives, library_indexes, exports.i386, |name| known.lookup(name));
+            bald_par::temp_root(|par| {
+                bald_pe_library_index::index_libraries(par, archives, library_indexes, exports.i386, |name| {
+                    known.lookup(name)
+                })
+            });
             // lld-link roots the delay-load helper with the entry point, after
             // reading the inputs, not with the command line's /INCLUDEs.
             let helper = names.lookup(if exports.i386 { b"___delayLoadHelper2@8" } else { b"__delayLoadHelper2" });

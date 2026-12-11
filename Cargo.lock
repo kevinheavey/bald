@@ -13933,6 +13933,7 @@ dependencies = [
  "bald-pdb-linker",
  "bald-pdb-model",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -13996,6 +13997,7 @@ dependencies = [
  "bald-pdb-model",
  "bald-pdb-sections",
  "bald-rayon",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
  "rustc-hash",
  "twox-hash",
@@ -14023,6 +14025,7 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-par",
  "bald-pdb-dbi",
  "bald-pdb-incremental-edits",
  "bald-pdb-linker",
@@ -14041,6 +14044,7 @@ dependencies = [
  "anyhow",
  "bald-codeview-incremental",
  "bald-codeview-types",
+ "bald-par",
  "bald-pdb-incremental-state",
  "bald-pdb-msf",
  "bald-pdb-type-server",
@@ -14222,6 +14226,7 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-par",
  "bald-pdb-msf",
  "memmap2",
  "rustc-hash",
@@ -14346,6 +14351,7 @@ dependencies = [
  "bald-pe-warning",
  "bald-pe-write-types",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -16483,6 +16489,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-llvm-lto-bridge",
+ "bald-par",
  "bald-pe-comdat",
  "bald-pe-lto-policy",
  "bald-pe-lto-support",

@@ -76,7 +76,7 @@ fn link_types(t: &P, debug: &str, objects: &[&Path]) -> Vec<u8> {
 }
 
 fn tpi_records(pdb: &[u8]) -> Vec<Vec<u8>> {
-    let tpi = Reader::new(pdb).unwrap().stream(2).unwrap().unwrap();
+    let tpi = bald_test_support_par::par(|par| Reader::new(pdb).unwrap().stream(par, 2)).unwrap().unwrap();
     let header_size = Le::get_at::<u32>(&tpi, 4) as usize;
     let first = Le::get_at::<u32>(&tpi, 8);
     let end = Le::get_at::<u32>(&tpi, 12);
@@ -318,7 +318,7 @@ fn gen_rrt() {
 
     let server = link_types(&t, "/debug:full", &[&user, &provider]);
     assert_eq!(tpi_records(&server), [pointer(T_VOID), pointer(FIRST_TYPE)]);
-    let info = Reader::new(&server).unwrap().stream(1).unwrap().unwrap();
+    let info = bald_test_support_par::par(|par| Reader::new(&server).unwrap().stream(par, 1)).unwrap().unwrap();
     let mut reference = info[12..28].to_vec();
     reference.extend_from_slice(&info[8..12]);
     reference.extend_from_slice(b"types.pdb\0");

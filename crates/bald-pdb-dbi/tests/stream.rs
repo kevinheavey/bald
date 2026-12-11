@@ -138,7 +138,7 @@ fn full_dbi_stream_preserves_module_alignment_headers_and_substreams() {
             };
             for machine in [0x14c, 0x8664] {
                 assert_eq!(
-                    dbi_stream(machine, &modules, &extra).unwrap(),
+                    bald_test_support_par::par(|par| dbi_stream(par, machine, &modules, &extra)).unwrap(),
                     expected(machine, &modules, &extra),
                     "count={count} padding={padding}"
                 );
@@ -185,7 +185,7 @@ fn source_names_preserve_first_offsets_and_saturate_the_unique_count() {
         new_fpo: None,
         old_fpo: None,
     };
-    let actual = dbi_stream(0x8664, &modules, &extra).unwrap();
+    let actual = bald_test_support_par::par(|par| dbi_stream(par, 0x8664, &modules, &extra)).unwrap();
     assert_eq!(actual, expected(0x8664, &modules, &extra));
     let modules_size = Le::get_at::<u32>(&actual, 24) as usize;
     assert_eq!(&actual[64 + modules_size + 2..64 + modules_size + 4], &[0xff, 0xff]);

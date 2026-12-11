@@ -49,15 +49,15 @@ pub fn library_index(
 
 /// Index, in parallel, every library in `archives` not yet in `indexes`.
 pub fn index_libraries(
+    par: &bald_par::Par,
     archives: &rustc_hash::FxHashMap<usize, bald_pe_extract_types::CachedArchive<'_>>,
     indexes: &mut rustc_hash::FxHashMap<usize, LibraryIndex>,
     i386: bool,
     lookup: impl Fn(&[u8]) -> Option<usize> + Sync,
 ) {
     let missing: Vec<usize> = archives.keys().copied().filter(|slot| !indexes.contains_key(slot)).collect();
-    let built: Vec<_> = bald_par::temp_root(|par| {
-        par.into_iter(missing).map(|slot| (slot, library_index(&archives[&slot], slot, i386, &lookup))).collect()
-    });
+    let built: Vec<_> =
+        par.into_iter(missing).map(|slot| (slot, library_index(&archives[&slot], slot, i386, &lookup))).collect();
     indexes.extend(built);
 }
 

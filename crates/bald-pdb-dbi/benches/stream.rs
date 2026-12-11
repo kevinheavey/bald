@@ -57,14 +57,16 @@ fn main() {
         new_fpo: Some(17),
         old_fpo: Some(18),
     };
-    let output = dbi_stream(0x8664, &modules, &extra).unwrap();
-    let fingerprint = output.iter().fold(0u64, |h, &b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
-    for _ in 0..3 {
-        black_box(dbi_stream(0x8664, &modules, &extra).unwrap());
-    }
-    let start = Instant::now();
-    for _ in 0..iterations {
-        black_box(dbi_stream(0x8664, black_box(&modules), &extra).unwrap());
-    }
-    println!("case={case} iterations={iterations} fingerprint={fingerprint} ns={}", start.elapsed().as_nanos());
+    bald_test_support_par::par(|par| {
+        let output = dbi_stream(par, 0x8664, &modules, &extra).unwrap();
+        let fingerprint = output.iter().fold(0u64, |h, &b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
+        for _ in 0..3 {
+            black_box(dbi_stream(par, 0x8664, &modules, &extra).unwrap());
+        }
+        let start = Instant::now();
+        for _ in 0..iterations {
+            black_box(dbi_stream(par, 0x8664, black_box(&modules), &extra).unwrap());
+        }
+        println!("case={case} iterations={iterations} fingerprint={fingerprint} ns={}", start.elapsed().as_nanos());
+    });
 }
