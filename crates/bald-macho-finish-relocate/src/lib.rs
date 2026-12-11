@@ -137,7 +137,9 @@ pub fn relocate(input: RelocateInput<'_>) -> Result<()> {
             .collect();
         let rebased_slots: FxHashSet<u64> =
             (rebased_got.iter().copied()).filter(|address| !weak_slots.contains(address)).collect();
-        apply_optimization_hints_arm64(output, sections, placements, objects, &rebased_slots, parallel);
+        bald_par::temp_root(|par| {
+            apply_optimization_hints_arm64(par, output, sections, placements, objects, &rebased_slots, parallel)
+        });
     }
     rewrite_tls_descriptor_offsets(output, sections)
 }
@@ -323,19 +325,22 @@ pub fn write_unwind(input: UnwindInput<'_>) -> Result<()> {
         })
         .transpose()?
         .unwrap_or_default();
-    bald_macho_unwind_write::write_unwind_info(
-        output,
-        &bald_macho_unwind_write::UnwindInfoInputs {
-            arch,
-            unwind_sec: unwind_section,
-            out_secs: sections,
-            placements,
-            objects,
-            imports,
-            object_names,
-            personality_indices,
-            fde_offsets: &fde_offsets,
-            base,
-        },
-    )
+    bald_par::temp_root(|par| {
+        bald_macho_unwind_write::write_unwind_info(
+            par,
+            output,
+            &bald_macho_unwind_write::UnwindInfoInputs {
+                arch,
+                unwind_sec: unwind_section,
+                out_secs: sections,
+                placements,
+                objects,
+                imports,
+                object_names,
+                personality_indices,
+                fde_offsets: &fde_offsets,
+                base,
+            },
+        )
+    })
 }

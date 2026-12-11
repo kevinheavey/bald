@@ -674,7 +674,7 @@ fn write_inner(
             .iter()
             .try_fold(global_syms.len(), |count, chunk| count.checked_add(chunk.len()).filter(|&count| count <= 16))
             .is_some();
-    let metadata_job = || symbol_metadata(&layout.symbols.symtab, tiny_metadata);
+    let metadata_job = || bald_par::temp_root(|par| symbol_metadata(par, &layout.symbols.symtab, tiny_metadata));
     let open_job = move || {
         open_and_plan(OpenPlanRequest {
             output_transaction,
@@ -769,13 +769,16 @@ fn write_inner(
             let (held, symbols, names) = if unfolded {
                 Default::default()
             } else {
-                bald_output_build::symbol_metadata::folds(
-                    files,
-                    &layout.symbols.symtab,
-                    &sections.placements,
-                    &sections.outsecs,
-                    &sections.icf_folded,
-                )
+                bald_par::temp_root(|par| {
+                    bald_output_build::symbol_metadata::folds(
+                        par,
+                        files,
+                        &layout.symbols.symtab,
+                        &sections.placements,
+                        &sections.outsecs,
+                        &sections.icf_folded,
+                    )
+                })
             };
             bald_elf_replace_folds::Folds::new(held, symbols, names).write(path, cache.next_generation());
             // And which sections keep a collecting link's tables as they are.

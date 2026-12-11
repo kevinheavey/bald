@@ -116,7 +116,9 @@ fn snapshot<'link>(
         .iter()
         .map(|position| Some(positions.get(inputs.get((*position)?)?.to_str()?).copied()))
         .collect::<Option<Vec<_>>>()?;
-    Some(record(uuid, context.cache_recorder().next_generation(), direct_files, &files, source))
+    Some(bald_par::temp_root(|par| {
+        record(par, uuid, context.cache_recorder().next_generation(), direct_files, &files, source)
+    }))
 }
 
 /// Parse original loose-object or archive bytes without reopening the path.

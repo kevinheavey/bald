@@ -33,7 +33,9 @@ impl<'link> Context<'_, 'link> {
     ) -> Result<()> {
         let index = job.section.section().index();
         copy(destination, relaxed);
-        bald_output_apply::apply_relocations(job, destination, object, self.resolution, &self.layout, source)?;
+        bald_par::temp_root(|par| {
+            bald_output_apply::apply_relocations(par, job, destination, object, self.resolution, &self.layout, source)
+        })?;
         if INSPECT && self.layout.report_errors.is_some() && self.layout.lld {
             bald_output_apply_inspection::restore_fields(
                 destination,

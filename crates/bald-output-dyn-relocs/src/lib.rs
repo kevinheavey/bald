@@ -50,26 +50,28 @@ pub fn write_iplt(out: &mut [u8], layout: RelocationLayout<'_, '_>, dynamic: Rel
 }
 
 pub fn write_dynamic<'link>(
+    par: &bald_par::Par,
     out: &mut [u8],
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     layout: RelocationLayout<'_, 'link>,
     dynamic: RelocationInfo<'_>,
 ) -> Result<()> {
-    bald_par::temp_root(|par| write_dynamic_impl::<false>(par, out, files, resolution, layout, dynamic))
+    write_dynamic_impl::<false>(par, out, files, resolution, layout, dynamic)
 }
 
 /// A GNU script claim emits only its source inputs, without global GOT,
 /// copy, TLS-descriptor or resolver-table records owned by the default pool.
 #[cold]
 pub fn write_dynamic_inputs<'link>(
+    par: &bald_par::Par,
     out: &mut [u8],
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     layout: RelocationLayout<'_, 'link>,
     dynamic: RelocationInfo<'_>,
 ) -> Result<()> {
-    bald_par::temp_root(|par| write_dynamic_impl::<true>(par, out, files, resolution, layout, dynamic))
+    write_dynamic_impl::<true>(par, out, files, resolution, layout, dynamic)
 }
 
 fn write_dynamic_impl<'link, const INPUT_ONLY: bool>(
@@ -589,6 +591,7 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
 /// parallel; 32-bit REL records also store addends into section bytes and
 /// keep the serial writer.
 fn put_relocation_runs<C: Capture>(
+    par: &bald_par::Par,
     out: &mut [u8],
     layout: RelocationLayout<'_, '_>,
     runs: &[FileRelocations<C>],
@@ -601,7 +604,7 @@ fn put_relocation_runs<C: Capture>(
         return Ok(());
     }
     const _: () = assert!(core::mem::size_of::<Rela>() == RelaRun::STRIDE);
-    *offset = bald_par::temp_root(|par| {
+    *offset = {
         bald_output_record_copy::write_runs(
             par,
             out,
@@ -609,7 +612,7 @@ fn put_relocation_runs<C: Capture>(
             runs.iter().map(|run| run.relative.as_slice()),
             layout.compare_reused && !layout.arch.big_endian(),
         )
-    })
+    }
     .internal_context("internal error: relative relocations overrun .rela.dyn")?;
     Ok(())
 }
@@ -668,7 +671,7 @@ fn write_pie_relative<C: Capture, const INPUT_ONLY: bool>(
         bail!("internal error: loader records without a RELA section");
     }
     let start = *relative_offset;
-    put_relocation_runs(out, layout, &runs, relative_offset)?;
+    put_relocation_runs(par, out, layout, &runs, relative_offset)?;
     if C::ENABLED
         && let Some((session, generation, cache)) = layout.cet
     {

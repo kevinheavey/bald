@@ -8,6 +8,7 @@
 //! ld and lld write them.
 
 use anyhow::{Context, Result, bail};
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 
 use bald_elf_types::{SHF_ALLOC, SHF_COMPRESSED, SHN_XINDEX, SHT_NOBITS, SHT_PROGBITS};
@@ -78,6 +79,7 @@ const SHDR32: [usize; 7] = [0, 4, 8, 16, 20, 24, 32];
 /// as for executables). Returns the rewritten image, or `None` when no
 /// section changed.
 pub fn cached(
+    par: &bald_par::Par,
     image: &[u8],
     scheme: &Scheme<'_>,
     cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
@@ -89,10 +91,11 @@ pub fn cached(
         bald_relink_reuse::ReuseStore::ElfPartialCompression,
         cache.2,
     );
-    compress_impl(image, scheme, &compression, lld)
+    compress_impl(par, image, scheme, &compression, lld)
 }
 
 fn compress_impl(
+    par: &bald_par::Par,
     image: &[u8],
     scheme: &Scheme<'_>,
     compression: &bald_debug_compress::reuse::Cache<'_>,
@@ -150,10 +153,10 @@ fn compress_impl(
         return Ok(None);
     }
     // Each section's replacement bytes, compressed in parallel.
-    let compressed: Vec<Option<Vec<u8>>> = bald_par::temp_root(|par| {
+    let compressed: Vec<Option<Vec<u8>>> = {
         par.iter(&sections)
             .enumerate()
-            .map(|(index, section)| -> Result<Option<Vec<u8>>> {
+            .map_par(|par, (index, section)| -> Result<Option<Vec<u8>>> {
                 if !eligible(index, section) {
                     return Ok(None);
                 }
@@ -162,9 +165,9 @@ fn compress_impl(
                 };
                 let data = contents(section)?;
                 let stream = if ch_type == bald_elf_types::ELFCOMPRESS_ZSTD {
-                    bald_par::temp_root(|par| compression.zstd(par, data))
+                    compression.zstd(par, data)
                 } else {
-                    bald_par::temp_root(|par| compression.zlib(par, data, bald_debug_compress::ZLIB_LEVEL))
+                    compression.zlib(par, data, bald_debug_compress::ZLIB_LEVEL)
                 };
                 // Elf64_Chdr: type, reserved, size, alignment; Elf32_Chdr has
                 // no reserved word.
@@ -177,7 +180,7 @@ fn compress_impl(
                 Ok(((blob.len() as u64) < section.size).then_some(blob))
             })
             .collect::<Result<_>>()
-    })?;
+    }?;
     if compressed.iter().all(Option::is_none) {
         return Ok(None);
     }
@@ -268,10 +271,14 @@ mod tests {
                     format.write(&mut image, at + fields[4], format.word(), size);
                     let scheme = |_: &[u8]| -> Option<u32> { panic!("ineligible section reached scheme") };
                     let cache = (CacheHandles::new(None).commit().read(), false, false);
-                    assert!(cached(&image, &scheme, cache, false).unwrap().is_none());
+                    assert!(
+                        bald_test_support_par::par(|par| cached(par, &image, &scheme, cache, false)).unwrap().is_none()
+                    );
                     image.pop();
                     assert_eq!(
-                        cached(&image, &scheme, cache, false).unwrap_err().to_string(),
+                        bald_test_support_par::par(|par| cached(par, &image, &scheme, cache, false))
+                            .unwrap_err()
+                            .to_string(),
                         "section-name table is out of range"
                     );
                 }

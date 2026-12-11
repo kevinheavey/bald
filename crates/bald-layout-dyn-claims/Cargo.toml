@@ -9,6 +9,7 @@ repository.workspace = true
 description.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-elf-arch-dynamic.workspace = true
 bald-aarch64-memtag.workspace = true

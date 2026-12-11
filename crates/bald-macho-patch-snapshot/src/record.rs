@@ -82,6 +82,7 @@ pub struct InputFile<'a> {
 
 /// The snapshot of a link whose output has `uuid`.
 pub fn record(
+    par: &bald_par::Par,
     uuid: [u8; 16],
     generation: [u8; 16],
     direct_files: Vec<Option<usize>>,
@@ -118,7 +119,7 @@ pub fn record(
             kind,
         }
     };
-    let files = bald_par::temp_root(|par| {
+    let files = {
         (par.iter(files))
             .map_par(|par, file| match &file.members {
                 None => FileRecord {
@@ -135,7 +136,7 @@ pub fn record(
                 },
             })
             .collect()
-    });
+    };
     let unsigned_hashes = std::mem::take(&mut linked.unsigned_hashes);
     Snapshot { uuid, generation, unsigned_hashes, direct_files, files, debug_map: Default::default() }
 }

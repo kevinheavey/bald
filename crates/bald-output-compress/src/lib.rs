@@ -95,13 +95,16 @@ pub fn compress_sections<'link>(
     for &index in &candidates {
         wanted[index] = true;
     }
-    let Ok((all_jobs, spans)) = build_jobs::<false>(
-        storage,
-        cache::CacheRecorder::disabled(),
-        files,
-        JobLayout { only: Some(&wanted), ..layout.jobs },
-        false,
-    ) else {
+    let Ok((all_jobs, spans)) = bald_par::temp_root(|par| {
+        build_jobs::<false>(
+            par,
+            storage,
+            cache::CacheRecorder::disabled(),
+            files,
+            JobLayout { only: Some(&wanted), ..layout.jobs },
+            false,
+        )
+    }) else {
         return Ok(Vec::new());
     };
     // Index the spans by output section so each candidate can find its jobs.
@@ -222,7 +225,7 @@ fn assemble<'link>(
             return None;
         }
         copy_bytes(dst, &relaxed);
-        apply_relocations(job, dst, obj, resolution, &layout.relocation, src).ok()
+        bald_par::temp_root(|par| apply_relocations(par, job, dst, obj, resolution, &layout.relocation, src)).ok()
     };
     // A large section's jobs, in order and apart, relocate on several workers.
     let apart = places.windows(2).all(|pair| pair[0].end <= pair[1].start);

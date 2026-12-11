@@ -57,13 +57,14 @@ impl<'a, 'link> JobLayout<'a, 'link> {
 /// within each group — the flat list the write phase consumes, plus one
 /// [`JobSpan`] per non-empty group in ascending output-offset order.
 pub fn build_jobs<'link, const RECORD: bool>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: cache::CacheRecorder<'_>,
     files: &[FileRef<'link>],
     layout: JobLayout<'_, 'link>,
     in_place_cursors: bool,
 ) -> Result<(Vec<Job>, Vec<JobSpan>)> {
-    bald_par::temp_root(|par| build_jobs_in::<RECORD>(par, storage, cache_session, files, layout, in_place_cursors))
+    build_jobs_in::<RECORD>(par, storage, cache_session, files, layout, in_place_cursors)
 }
 
 fn build_jobs_in<'link, const RECORD: bool>(

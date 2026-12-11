@@ -10,8 +10,8 @@ use std::collections::hash_map::Entry;
 /// `split_atoms` cuts at NUL boundaries. A symbol inside a string still
 /// denotes a byte of that whole fragment, rather than a separate suffix.
 /// Folding is independent of code ICF: S_CSTRING_LITERALS permits sharing.
-pub fn fold_literals(objects: &[MachoObject<'_>]) -> Folds {
-    bald_par::temp_root(|par| fold_impl::<false>(par, objects, true, None, None))
+pub fn fold_literals(par: &bald_par::Par, objects: &[MachoObject<'_>]) -> Folds {
+    fold_impl::<false>(par, objects, true, None, None)
 }
 
 /// Output literal namespace used by ld64's default and explicit separate mode.
@@ -24,18 +24,17 @@ pub fn literal_names<'a>(segment: &'a str, section: &'a str, separate: bool) -> 
 /// With `candidates`, per object, only those atoms may fold: the others
 /// are known to have bytes no other atom has.
 pub fn fold_literals_routed<'a>(
+    par: &bald_par::Par,
     objects: &'a [MachoObject<'_>],
     separate: bool,
     routing: &'a bald_macho_section_renames::Routing<'_>,
     candidates: Option<&[Vec<u32>]>,
 ) -> Folds {
-    bald_par::temp_root(|par| {
-        if routing.active() {
-            fold_impl::<true>(par, objects, separate, Some(routing), candidates)
-        } else {
-            fold_impl::<false>(par, objects, separate, None, candidates)
-        }
-    })
+    if routing.active() {
+        fold_impl::<true>(par, objects, separate, Some(routing), candidates)
+    } else {
+        fold_impl::<false>(par, objects, separate, None, candidates)
+    }
 }
 
 fn fold_impl<'a, const ROUTED: bool>(

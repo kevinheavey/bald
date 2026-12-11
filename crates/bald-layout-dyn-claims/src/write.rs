@@ -58,13 +58,16 @@ pub fn emit<'link>(
             groups,
         )?;
     } else {
-        bald_output_dyn_relocs::write_dynamic(
-            out,
-            files,
-            resolution,
-            RelocationLayout { abs64_sites: &sites, auth_data_sites: auth.as_ref(), ..layout },
-            dynamic,
-        )?;
+        bald_par::temp_root(|par| {
+            bald_output_dyn_relocs::write_dynamic(
+                par,
+                out,
+                files,
+                resolution,
+                RelocationLayout { abs64_sites: &sites, auth_data_sites: auth.as_ref(), ..layout },
+                dynamic,
+            )
+        })?;
     }
     let mut shadow = layout.outsecs.to_vec();
     shadow[groups.pool].offset = FileOffset::new(0);
@@ -93,19 +96,22 @@ pub fn emit<'link>(
         let bytes = group.count * layout.arch.reloc_entry_size();
         shadow[groups.pool].size = bytes;
         let mut scratch = vec![0; usize::try_from(bytes)?];
-        bald_output_dyn_relocs::write_dynamic_inputs(
-            &mut scratch,
-            files,
-            resolution,
-            RelocationLayout {
-                outsecs: &shadow,
-                abs64_sites: &sites,
-                auth_data_sites: auth.as_ref(),
-                cet: None,
-                ..layout
-            },
-            RelocationInfo { rela_dyn_sec: Some(groups.pool), relacount: group.relative, ..dynamic },
-        )?;
+        bald_par::temp_root(|par| {
+            bald_output_dyn_relocs::write_dynamic_inputs(
+                par,
+                &mut scratch,
+                files,
+                resolution,
+                RelocationLayout {
+                    outsecs: &shadow,
+                    abs64_sites: &sites,
+                    auth_data_sites: auth.as_ref(),
+                    cet: None,
+                    ..layout
+                },
+                RelocationInfo { rela_dyn_sec: Some(groups.pool), relacount: group.relative, ..dynamic },
+            )
+        })?;
         let at = usize::try_from(layout.outsecs[id].offset.get())?;
         out.get_mut(at..at + scratch.len())
             .ok_or_else(|| anyhow::anyhow!("claimed dynamic relocations exceed output"))?

@@ -91,19 +91,17 @@ pub struct UnwindInfoInputs<'a> {
 
 /// Build and write the `__unwind_info` section from every object's
 /// `__compact_unwind` records.
-pub fn write_unwind_info(out: &mut [u8], inputs: &UnwindInfoInputs<'_>) -> Result<()> {
+pub fn write_unwind_info(par: &bald_par::Par, out: &mut [u8], inputs: &UnwindInfoInputs<'_>) -> Result<()> {
     let &UnwindInfoInputs { unwind_sec, out_secs, objects, .. } = inputs;
     use bald_macho_unwind::encode;
     let personalities = personalities(inputs)?;
-    let (entries, end_off) = bald_par::temp_root(|par| -> Result<_> {
-        // Each object's records resolve independently; concatenating them in
-        // object order keeps the stable sort and first-wins dedup below exact.
-        let per_object =
-            par.iter(objects).enumerate().map(|(oi, _)| object_entries(inputs, oi)).collect::<Result<Vec<_>>>()?;
-        let end_off = per_object.iter().map(|(_, end)| *end).max().unwrap_or(0);
-        let entries: Vec<UnwindEntry> = per_object.into_iter().flat_map(|(entries, _)| entries).collect();
-        Ok(complete_entries(par, inputs, entries, end_off))
-    })?;
+    // Each object's records resolve independently; concatenating them in
+    // object order keeps the stable sort and first-wins dedup below exact.
+    let per_object =
+        par.iter(objects).enumerate().map(|(oi, _)| object_entries(inputs, oi)).collect::<Result<Vec<_>>>()?;
+    let end_off = per_object.iter().map(|(_, end)| *end).max().unwrap_or(0);
+    let entries: Vec<UnwindEntry> = per_object.into_iter().flat_map(|(entries, _)| entries).collect();
+    let (entries, end_off) = complete_entries(par, inputs, entries, end_off);
     let blob = encode(&entries, &personalities, end_off)?;
     let section = out_secs.get(unwind_sec.index()).context("Mach-O unwind output-section index is out of range")?;
     let off =
@@ -191,6 +189,7 @@ fn complete_entries(
 /// an image's own entries, is already complete, sorted and one per address:
 /// only `added` is completed and sorted, then merged in.
 pub fn complete_added(
+    par: &bald_par::Par,
     inputs: &UnwindInfoInputs<'_>,
     kept: Vec<UnwindEntry>,
     mut added: Vec<UnwindEntry>,
@@ -204,7 +203,7 @@ pub fn complete_added(
     add_dwarf_entries(inputs, &mut added, &mut end_off, |func_off| {
         covered.binary_search(&func_off).is_ok() || kept_covers(func_off)
     });
-    let entries = bald_par::temp_root(|par| merge(par, kept, added));
+    let entries = merge(par, kept, added);
     finish(entries, end_off)
 }
 

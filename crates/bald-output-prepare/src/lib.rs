@@ -107,7 +107,9 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
     };
     let reused = output.as_ref().is_ok_and(|output| output.reused);
     let (mut jobs, spans) = if reused || ordered_chunk_bytes.is_some() {
-        build_jobs::<true>(storage, cache, files, job_layout, streaming_write && !giant_write)?
+        bald_par::temp_root(|par| {
+            build_jobs::<true>(par, storage, cache, files, job_layout, streaming_write && !giant_write)
+        })?
     } else {
         (Vec::new(), Vec::new())
     };

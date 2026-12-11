@@ -42,11 +42,7 @@ pub struct ResolveInputs<'a, 'n> {
     pub max_default_common_align: u8,
 }
 
-pub fn resolve(input: ResolveInputs<'_, '_>) -> Result<Plan> {
-    bald_par::temp_root(|par| resolve_in(par, input))
-}
-
-fn resolve_in(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan> {
+pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan> {
     let ResolveInputs {
         aliases,
         exported,
@@ -67,7 +63,7 @@ fn resolve_in(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan>
     let (globals, ImportFacts { weak_imports, mut resolved_imports }) = par.join(
         |par| defined_symbols(par, objects, object_names, demangle),
         |par| {
-            import_facts_in(
+            import_facts(
                 par,
                 objects,
                 dylib_uses,
@@ -109,7 +105,7 @@ fn resolve_in(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan>
     // Resolution happens before GC. A common that later dies still
     // satisfied its original references without using a dylib export.
     resolved_imports =
-        keep_imports_in(par, resolved_imports, |name| !globals.contains_key(name) && !commons.contains_key(name));
+        keep_imports(par, resolved_imports, |name| !globals.contains_key(name) && !commons.contains_key(name));
     if let Some(live) = live {
         commons.retain(|name, _| live.name_is_referenced(name.index()));
         // Only an absolute definition is dropped, so only names that had
@@ -316,11 +312,7 @@ fn common_symbols(
 
 /// `names` without those `keep` rejects, in order. Each name is checked
 /// on its own, so large reference histories are filtered in parallel.
-pub fn keep_imports(names: Vec<NameId>, keep: impl Fn(&NameId) -> bool + Sync + Send) -> Vec<NameId> {
-    bald_par::temp_root(|par| keep_imports_in(par, names, keep))
-}
-
-fn keep_imports_in(
+pub fn keep_imports(
     par: &bald_par::Par,
     names: Vec<NameId>,
     keep: impl Fn(&NameId) -> bool + Sync + Send,
@@ -335,17 +327,6 @@ pub struct ImportFacts {
 }
 
 pub fn import_facts(
-    objects: &[MachoObject],
-    dylib_uses: &[bald_macho_core::DylibUse],
-    import_ordinal: &FxHashMap<NameId, DylibOrdinal>,
-    object_names: &ObjectNames,
-    // The link's names, when the resolved-import history is wanted.
-    track_resolved: Option<&NameTable>,
-) -> ImportFacts {
-    bald_par::temp_root(|par| import_facts_in(par, objects, dylib_uses, import_ordinal, object_names, track_resolved))
-}
-
-fn import_facts_in(
     par: &bald_par::Par,
     objects: &[MachoObject],
     dylib_uses: &[bald_macho_core::DylibUse],

@@ -830,7 +830,11 @@ pub fn write<'link>(
         output.report();
     }
     if let Some(image) = compress
-        .map(|scheme| bald_output_rel_compress::cached(&output, scheme, compression_cache, options.lld))
+        .map(|scheme| {
+            bald_par::temp_root(|par| {
+                bald_output_rel_compress::cached(par, &output, scheme, compression_cache, options.lld)
+            })
+        })
         .transpose()?
         .flatten()
     {

@@ -11,6 +11,7 @@ use rayon::prelude::*;
 /// Check ordered, disjoint output bounds and optional source lengths after deletions.
 /// Without sources, the writer must check each job before copying it.
 pub fn validate_jobs(
+    par: &bald_par::Par,
     jobs: &[Job],
     sources: Option<(&[FileRef<'_>], &bald_layout_placement::Deletions)>,
     output_len: usize,
@@ -25,29 +26,26 @@ pub fn validate_jobs(
     let Some((files, deletions)) = sources else {
         return Ok(());
     };
-    // Phase B: `validate_jobs` takes the caller's `Par`.
-    bald_par::temp_root(|par| {
-        par.iter(jobs).enumerate().try_for_each(|(index, job)| -> Result<()> {
-            prefetch_job_source::<false>(files, jobs, index);
-            let object = files.get(job.section.file().index()).with_internal_context(|| {
-                format!("internal error: copy job references missing input file {}", job.section.file().index())
-            })?;
-            let section_index = job.section.section().index();
-            let source = object.section_bytes(section_index)?;
-            let source_size = u64::try_from(source.len()).map_err(|e| int_context(e, "input section is too large"))?;
-            let copied_size = source_size
-                .checked_sub(deletions.total(job.section))
-                .internal_context("internal error: relaxed bytes exceed input section size")?;
-            let copied_size =
-                usize::try_from(copied_size).map_err(|e| int_context(e, "copy-job size exceeds address space"))?;
-            if copied_size != job.output.len() {
-                return Err(bald_error::internal(format!(
-                    "internal error: copy job size {} does not match input section size {copied_size}",
-                    job.output.len()
-                )));
-            }
-            Ok(())
-        })
+    par.iter(jobs).enumerate().try_for_each(|(index, job)| -> Result<()> {
+        prefetch_job_source::<false>(files, jobs, index);
+        let object = files.get(job.section.file().index()).with_internal_context(|| {
+            format!("internal error: copy job references missing input file {}", job.section.file().index())
+        })?;
+        let section_index = job.section.section().index();
+        let source = object.section_bytes(section_index)?;
+        let source_size = u64::try_from(source.len()).map_err(|e| int_context(e, "input section is too large"))?;
+        let copied_size = source_size
+            .checked_sub(deletions.total(job.section))
+            .internal_context("internal error: relaxed bytes exceed input section size")?;
+        let copied_size =
+            usize::try_from(copied_size).map_err(|e| int_context(e, "copy-job size exceeds address space"))?;
+        if copied_size != job.output.len() {
+            return Err(bald_error::internal(format!(
+                "internal error: copy job size {} does not match input section size {copied_size}",
+                job.output.len()
+            )));
+        }
+        Ok(())
     })
 }
 

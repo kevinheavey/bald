@@ -11,16 +11,6 @@ use bald_parallel_write::SharedMut;
 use rayon::prelude::*;
 
 pub fn write_discovered(
-    output: SharedMut<'_, u8>,
-    files: &[FileRef],
-    merge_inputs: &[InputSectionId],
-    merge: &[FragMap<'_>],
-    outsecs: &[OutputSection],
-) -> Result<()> {
-    bald_par::temp_root(|par| write_discovered_in(par, output, files, merge_inputs, merge, outsecs))
-}
-
-fn write_discovered_in(
     par: &Par,
     output: SharedMut<'_, u8>,
     files: &[FileRef],
