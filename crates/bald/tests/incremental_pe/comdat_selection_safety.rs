@@ -290,7 +290,9 @@ fn private_data_proofs_clear_when_the_shared_section_stops_using_them() {
             target.object(&t, "edited.s", &source(7, to));
             let output = link(&t, &inputs, false, "pointer,DATA");
             assert_ok(&output);
-            assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+            // Given up, the pointer is alternate's, which names alternate's
+            // own `local`, not `stable` as the image's copy does: a full link.
+            assert_eq!(stderr(&output).contains("pe-replace:"), to.is_some(), "{}", stderr(&output));
             assert_eq!(pointer_value(&target, &image(&t, false)), 42);
         }
         assert_ok(&link(&t, &inputs, true, "pointer,DATA"));

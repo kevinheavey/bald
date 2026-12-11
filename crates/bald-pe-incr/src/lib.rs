@@ -251,7 +251,7 @@ fn once<'d, D: AsRef<[u8]>>(
     let (mut given_up, mut comdats) = pull::given_up(&state, &objects);
     let (cold_comdats, cold_plain) = pull::split_comdats(&state, cold_given_up);
     comdats.extend(cold_comdats);
-    if let Err(reason) = pull::provide::stand_ins(&mut state, &objects, &comdats, pdb.is_some()) {
+    if let Err(reason) = pull::provide::stand_ins(&mut state, output, &objects, &comdats, pdb.is_some()) {
         return Err(Miss::proof(reason, cold));
     }
     given_up.extend(cold_plain.into_iter().map(|pin| (pin.key, pin)));

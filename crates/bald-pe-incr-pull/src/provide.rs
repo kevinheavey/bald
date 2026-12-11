@@ -13,10 +13,15 @@ use crate::defined_keys;
 /// Check the image's stand-in copies (`State::stand_ins`) against the
 /// changed objects, and record the ones `given_up` (`crate::given_up`'s
 /// COMDATs) adds.
+/// A copy that comes to stand for an object's it did not stand for before
+/// must be that object's copy, byte for byte once relocated: a COMDAT's
+/// copies can differ (one inlines what its own object defined), and a full
+/// link lays out the provider's.
 /// With a `pdb`, a copy standing for another object's must have no debug
 /// records: the PDB keeps them in its owner's module.
 pub fn stand_ins(
     state: &mut State,
+    output: &[u8],
     objects: &[(usize, CoffObject<'_>)],
     given_up: &[Pinned],
     pdb: bool,
@@ -62,6 +67,13 @@ pub fn stand_ins(
     }
     kept.sort_unstable();
     kept.dedup_by_key(|entry| entry.0);
+    for &(key, provider) in &kept {
+        if state.stand_ins.binary_search(&(key, provider)).is_err()
+            && find(state, &[provider as usize], |object| same_copy(state, output, object, key)).is_none()
+        {
+            return Err("a COMDAT copy the image keeps differs from the copy of the object it would stand for".into());
+        }
+    }
     state.stand_ins = kept;
     if pdb && !state.stand_ins.is_empty() && !literals_only(state) {
         return Err("a shared COMDAT changed debug ownership; rebuild its PDB in full".into());
@@ -121,6 +133,78 @@ pub fn literals_only(state: &State) -> bool {
         };
         find(state, &[provider as usize], literal).is_some()
     })
+}
+
+/// Whether the image's copy of `key` is `object`'s copy of it, relocated
+/// where the image has it: the same bytes, and each relocation field
+/// naming what the object's names resolve to. A relocation to anything
+/// but a name or the copy itself cannot be told, and counts as different.
+fn same_copy(state: &State, output: &[u8], object: &CoffObject<'_>, key: u128) -> bool {
+    use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
+    use bald_pe_incr_model::Resolved;
+    let Some(symbol) = object.symbols.iter().find(|symbol| {
+        symbol.section_number > 0
+            && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+            && bald_pe_incr_state::state::name_key(object.symbol_name(symbol)) == key
+    }) else {
+        return false;
+    };
+    let si = symbol.section_number as usize - 1;
+    let Some(header) = object.sections.get(si) else { return false };
+    let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else { return false };
+    let Some(start) = rva.checked_sub(u64::from(symbol.value)) else { return false };
+    let size = u64::from(header.size_of_raw_data);
+    // The image's copy: the section the old owner laid out there, as long.
+    let slot = state.owner_of(start).and_then(|owner| {
+        let detail = state.objects[owner].detail.as_ref()?;
+        state.slot_of(detail, start).filter(|s| state.outputs[s.out as usize].rva + s.off == start)
+    });
+    if slot.is_none_or(|slot| slot.len != size) {
+        return false;
+    }
+    if header.characteristics & bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
+        return true;
+    }
+    let Some(at) = state.file_offset(start, size) else { return false };
+    let Some(image) = output.get(at..at + size as usize) else { return false };
+    let mut bytes = object.section_data(header).to_vec();
+    if bytes.len() as u64 != size {
+        return false;
+    }
+    let mut bases = Vec::new();
+    for r in object.relocs(si) {
+        let Some(target) = object.symbols.get(r.symbol.index()) else { return false };
+        let (absolute, target_rva) = if target.section_number as usize == si + 1 {
+            (false, start + u64::from(target.value))
+        } else if matches!(target.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) {
+            match state.resolve(object.symbol_name(target)) {
+                Some(Resolved::Defined { rva, .. } | Resolved::Address(rva)) => (false, rva),
+                Some(Resolved::Absolute(value)) => (true, value),
+                Some(Resolved::Gone) | None => return false,
+            }
+        } else {
+            return false;
+        };
+        // i386's SECTION and SECREL share AMD64's numbers.
+        if bald_pe_write_reloc::section_relative(state.machine, r.rtype) {
+            return false;
+        }
+        let input = bald_pe_write_reloc::RelocInput {
+            target_absolute: absolute,
+            machine: state.machine,
+            field: r.virtual_address as usize,
+            rtype: r.rtype,
+            target_rva,
+            target_section_offset: None,
+            target_section_number: None,
+            site_rva: start + u64::from(r.virtual_address),
+            image_base: state.image_base,
+        };
+        if bald_pe_write_reloc::apply_reloc(&mut bytes, input, &mut bases).is_err() {
+            return false;
+        }
+    }
+    bytes == image
 }
 
 /// The first of the objects that defines `key`, each archive read once. An
