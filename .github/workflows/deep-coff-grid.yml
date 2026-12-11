@@ -102,9 +102,14 @@ jobs:
           # AMD64 and i386 outputs run under Wine; ARM64 cells are structural.
           i386: ${{ matrix.part != 'arm64' }}
           rust: 'false'
-          packages: >-
-            clang llvm binutils-mingw-w64-x86-64 binutils-mingw-w64-i686
-            ${{ matrix.part != 'arm64' && 'wine wine64 wine32:i386' || '' }}
+      - name: Install the grid's tools
+        run: |
+          # Fetch the Wine dependency tree directly from the pinned snapshot.
+          packages=(clang llvm binutils-mingw-w64-x86-64 binutils-mingw-w64-i686)
+          if [[ "$GRID_ARCH" != arm64 ]]; then
+            packages+=(wine wine64 wine32:i386)
+          fi
+          apt-get install -y "${packages[@]}"
       - name: Initialize the Wine prefix
         if: matrix.part != 'arm64'
         run: |
