@@ -8906,6 +8906,7 @@ dependencies = [
  "bald-lto-index",
  "bald-lto-rescan",
  "bald-lto-runtime-symbols",
+ "bald-par",
  "bald-resolve-extract",
  "bald-resolve-extract-demand",
  "bald-resolve-extract-types",
@@ -9108,6 +9109,7 @@ dependencies = [
  "bald-execution",
  "bald-llvm-lto-types",
  "bald-lto-built",
+ "bald-par",
  "bald-sha256",
 ]
 
@@ -9206,6 +9208,7 @@ dependencies = [
  "bald-lto-plugin-messages",
  "bald-lto-section-metadata",
  "bald-memory-advice",
+ "bald-par",
  "libc",
  "tempfile",
 ]
@@ -9338,6 +9341,7 @@ dependencies = [
  "bald-lto-control",
  "bald-lto-process",
  "bald-lto-session-wire",
+ "bald-par",
  "tempfile",
 ]
 

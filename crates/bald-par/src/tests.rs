@@ -109,3 +109,22 @@ fn map_par_keeps_an_indexed_iterator_indexed() {
     });
     assert_eq!(sums, [3, 3, 0]);
 }
+
+#[test]
+fn a_turnstile_admits_one_holder_at_a_time() {
+    static GATE: Turnstile = Turnstile::new();
+    let inside = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                for _ in 0..100 {
+                    let _turn = GATE.enter();
+                    assert_eq!(inside.fetch_add(1, Ordering::SeqCst), 0);
+                    // Holding a turn is no blocking section: parallel work may start.
+                    assert_eq!(Par::enter(|par| par.into_iter(0..10u32).sum::<u32>()), 45);
+                    inside.fetch_sub(1, Ordering::SeqCst);
+                }
+            });
+        }
+    });
+}

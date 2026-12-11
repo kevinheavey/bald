@@ -88,7 +88,7 @@ fn load_plugin<'link>(
     raw: &[RawInput<'link>],
     config: PluginOptions<'_>,
     wrap: &[String],
-    session: std::rc::Rc<std::sync::MutexGuard<'static, ()>>,
+    session: std::rc::Rc<bald_par::Turn<'static>>,
 ) -> Result<Option<PluginSetup<'link>>> {
     // GNU -r without an explicit plugin preserves GCC IR, including slim
     // objects. Final links and LLVM bitcode still need their default plugin.

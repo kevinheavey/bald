@@ -5,17 +5,19 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::{CStr, CString, c_char},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard},
+    sync::Mutex,
 };
 
-static OPERATIONS: Mutex<()> = Mutex::new(());
+static OPERATIONS: bald_par::Turnstile = bald_par::Turnstile::new();
 static OPTIONS: Mutex<BTreeMap<usize, Vec<CString>>> = Mutex::new(BTreeMap::new());
 static PINNED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 /// Serialize entry into LLVM's process-global initialization/configuration.
-/// LLVM's own parallel code-generation tasks remain enabled within a link.
-pub fn operation() -> Result<MutexGuard<'static, ()>> {
-    OPERATIONS.lock().map_err(|_| anyhow::anyhow!("LLVM operation lock poisoned"))
+/// LLVM's own parallel code-generation tasks remain enabled within a link:
+/// they run on LLVM's threads, not on a Rayon pool, and only another link's
+/// LTO waits for the turn (see `bald_par::Turnstile`).
+pub fn operation() -> Result<bald_par::Turn<'static>> {
+    Ok(OPERATIONS.enter())
 }
 
 /// LLVM command-line registries retain addresses in loaded libraries. Keep one

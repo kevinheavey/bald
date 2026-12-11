@@ -13,6 +13,7 @@ default = []
 lto = []
 
 [dependencies]
+bald-par.workspace = true
 bald-lto-control.workspace = true
 bald-lto-plugin-messages.workspace = true
 bald-lto-section-metadata.workspace = true
