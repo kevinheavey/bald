@@ -726,6 +726,41 @@ newly patchable cases, warm benefit, profile); there is no blanket allowance.
 `scripts/incremental_perf_policy.py REPORT.json` classifies such ratios (exit
 0 pass, 1 regression, 2 cold setup review).
 
+### Cross-link edit loops on Linux
+
+`scripts/bench-linux-cross-relink.py WORK --result R.json` times Mach-O and
+MinGW relinks after source edits. WORK is a `scripts/prepare-linux-cross.py`
+directory; the script rebuilds ripgrep from its source with Cargo (release,
+the full-link workload's profile, and dev) through cumulative edits of
+`crates/core/main.rs` and records each build's link as an edit workload
+(`<workload>-edits`, `<workload>-dev-edits`; `--edits DIR` puts them
+elsewhere). Each step renames the rewritten objects into place and relinks
+the same output; the arms are Bald's default, `--incremental`,
+`--no-incremental` (all with the cache on) and the reference LLD, and each
+Bald sample keeps its `--stats` outcome (patched, or in full and why).
+
+First results (2026-12-11, EPYC 9454P, 24 pinned CPUs of a busy host,
+medians of 5 rounds, ms; "before" is `8b26d38f12`):
+
+| Workload, step | Bald default before | after | `--no-incremental` | LLD |
+|---|---:|---:|---:|---:|
+| Mach-O release, edits (patched) | 62.6-63.4 | 41.7-42.9 | 34-36 | 72-74 |
+| Mach-O release, added function (declined: `__const` full) | 72-73 | 65-67 | 35-38 | 75 |
+| Mach-O dev, edits (patched) | 20.8-21.6 | 22.5 | 11-69 | 157-174 |
+| Mach-O dev, added function (CGU set changed) | 88-90 | 81-93 | 65-69 | 167-170 |
+| MinGW release (`-O1`: full links), `--incremental` | 77-81 | 55-61 | 41-44 | 127-142 |
+| MinGW dev, edits (declined: `--gc-sections`) | 115-141 | 71-80 | 59-60 | 201-219 |
+
+Rust release edits change nearly every codegen unit of the crate (ThinLTO's
+`.llvm.<hash>` names move), so a Mach-O patch replaces most of the program
+and still loses to a full link; a share-of-placed-bytes decline measured as
+a wash, because an incremental full link also costs more (a third larger
+image to write and sign). Dev builds patch in ~22 ms. An edit that changes
+rustc's set of codegen units fails the positional rename proof
+(`the cached input manifest is invalid or incompatible`) and links in
+full; MinGW patches with `--gc-sections` decline unless the narrow patch
+applies. Both are open, as is the incremental layout's full-link overhead.
+
 The relink fuzzers double as a latency screen:
 `BALD_RELINK_FUZZ_TIMING=FILE` records each step's cached and cache-disabled
 link, and `scripts/relink-fuzz-timing.py FILE` reports per-verdict ratios

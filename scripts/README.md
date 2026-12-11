@@ -59,6 +59,7 @@ Each script's `--help` (or docstring) has its options.
 | Diagnose a candidate on large C++ | `scripts/bench-article.py` | |
 | Cross-target ELF screens | `scripts/generate-cross-elf-corpus.py`, `scripts/bench-cross-elf.py` | |
 | Mach-O and PE links on Linux | `scripts/prepare-linux-cross.py WORK`, then `scripts/bench-linux-cross.py WORK/* --result R.json` | Synthetic dylibs/DLLs, ripgrep cross-compiled to arm64 macOS (stub libSystem, no SDK) and MinGW x86-64, seven real macOS links fetched from `captures-macos-arm64` (see [SDK-free Mach-O workloads](#sdk-free-mach-o-workloads)), and MSVC-target SQLite and zstd built against Wine's runtime libraries (no Microsoft files). Each workload is a self-contained directory; replays against the pinned LLD and checks exports/imports, without running the output. |
+| Mach-O and PE edit loops on Linux | `scripts/bench-linux-cross-relink.py WORK --result R.json` | Rebuilds ripgrep from WORK's source through cumulative edits (release and dev) and times each relink with Bald's default, `--incremental`, `--no-incremental` and the reference LLD; see [BENCHMARKS.md](../clanker-docs/BENCHMARKS.md#cross-link-edit-loops-on-linux). |
 | Synthetic benchmark | `scripts/bench.sh` | |
 | Section-ordering effects | `scripts/bench-section-ordering.py` | |
 | Real linked programs | `scripts/corpus-check.sh` | |
