@@ -53,7 +53,9 @@ fn prepare_dense(
     if bald_input_cache_io::output_digest::needed(source) {
         return None;
     }
-    let pending = bald_output_io::prepare_signed_patch(request.output, None, request.transaction).ok()??;
+    let pending =
+        bald_par::temp_root(|par| bald_output_io::prepare_signed_patch(par, request.output, None, request.transaction))
+            .ok()??;
     let ready = pending.finish().ok()??;
     let ranges: Vec<_> = writes.iter().map(|&(at, bytes)| (at as u64, bytes)).collect();
     bald_output_clone::rewrite(ready.file(), source, &ranges, source.metadata().ok()?.len()).ok()?;

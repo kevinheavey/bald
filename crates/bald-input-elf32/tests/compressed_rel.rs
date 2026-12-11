@@ -21,7 +21,7 @@ fn rel_addends(name: &str, source: &str, compressions: &[&str]) {
         // Widen every table, as `-r` output does: a link keeps an uncompressed
         // debug section's REL in its input form, decoded when applied.
         storage.set_relocatable_output(true);
-        let output = transcode(&storage, "input.o", &input).unwrap();
+        let output = bald_test_support_par::par(|par| transcode(par, &storage, "input.o", &input)).unwrap();
         let header: Ehdr = bytemuck::pod_read_unaligned(&output[..64]);
         let mut addends = Vec::new();
         for i in 0..header.e_shnum as usize {

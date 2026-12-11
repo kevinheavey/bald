@@ -52,7 +52,10 @@ fn lld_weak_then_lazy_then_dso_uses_original_input_rank_after_repacking() {
     Le::put_at(&mut image, 20, 1u32);
     Le::put_at(&mut image, 52, 64u16);
     Le::put_at(&mut image, 58, 64u16);
-    let mut library = SharedObject::parse(&storage, "library.so".into(), "library.so", &image, false).unwrap();
+    let mut library = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "library.so".into(), "library.so", &image, false)
+    })
+    .unwrap();
     library.refs.push(DsoRef {
         symbol_index: 0,
         name: b"hook",
@@ -89,7 +92,10 @@ fn definition_only_dso_uses_input_boundary_and_real_references_keep_dynsym_order
         let storage = LinkStorage::new();
         let keys = storage.name_hash().keys();
         let image = library_image(reference_first);
-        let mut library = SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, false).unwrap();
+        let mut library = bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, false)
+        })
+        .unwrap();
         // DT_NEEDED by itself adds a later input, not an intra-dynsym observer.
         library.needed.push(b"dependency.so");
         assert!(library.defs.contains_key(b"hook".as_slice()));
@@ -136,7 +142,10 @@ fn original_ir_history_blocks_only_named_lazy_demands_and_shared_strength() {
     let storage = LinkStorage::new();
     let keys = storage.name_hash().keys();
     let image = library_image(None);
-    let mut library = SharedObject::parse(&storage, "plugin.so".into(), "plugin.so", &image, false).unwrap();
+    let mut library = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "plugin.so".into(), "plugin.so", &image, false)
+    })
+    .unwrap();
     library.refs.push(DsoRef {
         symbol_index: 1,
         name: b"target",
@@ -286,8 +295,14 @@ fn needed_reload_reopens_only_the_named_dso_and_preserves_its_runtime_definition
     let storage = LinkStorage::new();
     let keys = storage.name_hash().keys();
     let image = library_image(None);
-    let first = SharedObject::parse(&storage, "first.so".into(), "first.so", &image, false).unwrap();
-    let duplicate = SharedObject::parse(&storage, "duplicate.so".into(), "duplicate.so", &image, false).unwrap();
+    let first = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "first.so".into(), "first.so", &image, false)
+    })
+    .unwrap();
+    let duplicate = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "duplicate.so".into(), "duplicate.so", &image, false)
+    })
+    .unwrap();
     let symbols = [LazySym::StrongDef(b"hook")];
     let metadata = [GsymMeta { h: name_hash(b"hook"), c: name_confirm(keys, b"hook"), len: 4, flags: 0 }];
     let files = [

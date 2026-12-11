@@ -60,8 +60,8 @@ pub fn collect(
         (found, regular.into_inner())
     } else {
         let regular = AtomicBool::new(false);
-        let candidates = bald_dynamic::export_candidates((dsos, needed), keys);
         let found = bald_par::temp_root(|par| {
+            let candidates = bald_dynamic::export_candidates(par, (dsos, needed), keys);
             par.iter(&candidates)
                 .map(|&(name, confirm)| {
                     let id = lookup(name, confirm);

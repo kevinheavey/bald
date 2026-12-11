@@ -22,7 +22,9 @@ fn large_exact_libraries() -> Vec<PathBuf> {
             let storage = LinkStorage::new();
             let Ok(data) = std::fs::read(&path) else { continue };
             let data: &[u8] = storage.retain(data);
-            let Ok(dso) = SharedObject::parse_with_policy(&storage, name.into(), b"", data, false, true) else {
+            let Ok(dso) = bald_test_support_par::par(|par| {
+                SharedObject::parse_with_policy(par, &storage, name.into(), b"", data, false, true)
+            }) else {
                 continue;
             };
             if let Some(keys) = dso.defs.key_slice().map(<[_]>::len).filter(|&keys| keys > 8192) {
@@ -52,7 +54,10 @@ fn concurrent_walks_of_one_library_finish() {
                     let storage = LinkStorage::new();
                     let data: &[u8] = storage.retain(std::fs::read(path).unwrap());
                     let name = path.display().to_string();
-                    let dso = SharedObject::parse_with_policy(&storage, name, b"", data, false, true).unwrap();
+                    let dso = bald_test_support_par::par(|par| {
+                        SharedObject::parse_with_policy(par, &storage, name, b"", data, false, true)
+                    })
+                    .unwrap();
                     let walk = |par: &bald_par::Par| dso.defs.iter(par).count();
                     // One walk fills on every worker while more walks of the
                     // same library keep arriving in the pool's queue: a

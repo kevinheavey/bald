@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, bail};
 use bald_error::implementation::{io_context as io_lit, io_context_message as io_msg};
 use bald_output_stage::staging::Staging;
+use bald_par::Par;
 #[cfg(any(windows, target_os = "linux"))]
 use memmap2::MmapMut;
 use std::fs::OpenOptions;
@@ -442,22 +443,30 @@ pub enum OutputMode {
 /// buffered `write_all` fills the page cache under the inode lock, on one thread (24 ms of a 38 MB
 /// image; 16 ms mapped). macOS keeps one serial `write_all`: parallel `pwrite` was slower, and a
 /// writable output mmap was byte-correct but macOS refused to execute the signed vnode.
-pub fn write_file(path: &Path, bytes: &[u8], transaction: &OutputTransaction, mode: OutputMode) -> Result<()> {
-    write_file_mode::<true>(path, bytes, transaction, mode)
+pub fn write_file(
+    par: &Par,
+    path: &Path,
+    bytes: &[u8],
+    transaction: &OutputTransaction,
+    mode: OutputMode,
+) -> Result<()> {
+    write_file_mode::<true>(par, path, bytes, transaction, mode)
 }
 /// Write independently of any previous inode, which may still back an input
 /// mapping. Required when image output overlaps readers in PDB generation.
 /// The transaction restores the predecessor if either parallel job fails.
 pub fn write_fresh_file<const EXECUTABLE: bool>(
+    par: &Par,
     path: &Path,
     bytes: &[u8],
     transaction: &OutputTransaction,
 ) -> Result<()> {
     let mode = if EXECUTABLE { OutputMode::Executable } else { OutputMode::Regular };
-    write_file_mode::<false>(path, bytes, transaction, mode)
+    write_file_mode::<false>(par, path, bytes, transaction, mode)
 }
 
 fn write_file_mode<const REUSE: bool>(
+    par: &Par,
     path: &Path,
     bytes: &[u8],
     transaction: &OutputTransaction,
@@ -467,6 +476,8 @@ fn write_file_mode<const REUSE: bool>(
         return file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())));
     }
     let (mut file, _) = open_output_mode(path, transaction, mode, REUSE)?;
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let _ = par;
     #[cfg(windows)]
     if bytes.len() >= 64 * 1024 * 1024
         && bald_output_windows_map::image_mapping_supported()
@@ -477,11 +488,9 @@ fn write_file_mode<const REUSE: bool>(
         // SAFETY: a transaction-owned output file, sized before mapping, with
         // no concurrent writers. Rayon splits the mapping into disjoint ranges.
         let mut map = unsafe { MmapMut::map_mut(&file) }?;
-        bald_par::temp_root(|par| {
-            par.chunks_mut(&mut map, 1024 * 1024)
-                .zip(par.chunks(bytes, 1024 * 1024))
-                .for_each(|(output, input)| output.copy_from_slice(input));
-        });
+        par.chunks_mut(&mut map, 1024 * 1024)
+            .zip(par.chunks(bytes, 1024 * 1024))
+            .for_each(|(output, input)| output.copy_from_slice(input));
         bald_output_unmap::flush_after_release(&map);
         transaction.state.with(|state| state.mappings.push(Box::new(map)));
         return Ok(());
@@ -497,11 +506,9 @@ fn write_file_mode<const REUSE: bool>(
         // no concurrent writers. Rayon splits the mapping into disjoint ranges.
         let mut map = unsafe { MmapMut::map_mut(&file) }
             .map_err(|error| io_msg(error, format!("cannot mmap output file {}", path.display())))?;
-        bald_par::temp_root(|par| {
-            par.chunks_mut(&mut map, 1024 * 1024)
-                .zip(par.chunks(bytes, 1024 * 1024))
-                .for_each(|(output, input)| output.copy_from_slice(input));
-        });
+        par.chunks_mut(&mut map, 1024 * 1024)
+            .zip(par.chunks(bytes, 1024 * 1024))
+            .for_each(|(output, input)| output.copy_from_slice(input));
         transaction.state.with(|state| state.mappings.push(Box::new(map)));
         if mode == OutputMode::Executable {
             use std::os::unix::fs::PermissionsExt;
@@ -632,6 +639,7 @@ pub fn clone_artifact<const EXECUTABLE: bool>(
 /// Prepare a private copy, or a fresh inode with no source, during proof.
 /// Dropping a pending clone on a declined proof removes it and leaves the output.
 pub fn prepare_signed_patch(
+    par: &Par,
     path: &Path,
     source: Option<&std::fs::File>,
     transaction: &OutputTransaction,
@@ -644,11 +652,11 @@ pub fn prepare_signed_patch(
         };
         transaction.staging.clear_leftovers(path, &working);
         let staging = transaction.staging.clone();
-        Ok(Some(bald_par::temp_root(|par| bald_output_clone::Pending::start(par, source, working, staging))?))
+        Ok(Some(bald_output_clone::Pending::start(par, source, working, staging)?))
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (path, source, transaction);
+        let _ = (par, path, source, transaction);
         Ok(None)
     }
 }

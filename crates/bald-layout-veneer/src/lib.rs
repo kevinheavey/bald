@@ -387,7 +387,7 @@ fn plan_spaced(
     let mut groups = Vec::new();
     let mut unwind = Vec::new();
     let mut sections = Vec::new();
-    let bins = bald_veneer_bins::Bins::new(&by_file, &bases, &outputs, layout.outsecs);
+    let bins = bald_veneer_bins::Bins::new(par, &by_file, &bases, &outputs, layout.outsecs);
     let (inputs_ends, indices) = bald_veneer_boundaries::inputs_ends(layout, files, &outputs);
     for ((output, inputs_end), index) in outputs.into_iter().zip(inputs_ends).zip(indices) {
         let osec = &layout.outsecs[output];

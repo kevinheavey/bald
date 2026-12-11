@@ -337,7 +337,7 @@ fn dependent_library_inputs<'link>(
             RawInput::Object(obj) if obj.has_deplibs => *obj,
             RawInput::Member(member) if member.has_deplibs && live.is_some_and(|live| live[index]) => {
                 let data = if bald_input_elf32::needs_transcoding(member.data) {
-                    bald_input_elf32::transcode(storage, member.name, member.data)?
+                    bald_par::temp_root(|par| bald_input_elf32::transcode(par, storage, member.name, member.data))?
                 } else {
                     member.data
                 };

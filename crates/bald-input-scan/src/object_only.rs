@@ -9,7 +9,11 @@ use bald_input_types::LazyRows;
 /// Read only when the existing section scan found the native container.
 /// A full transcode preserves payload bytes for ELF32/big-endian inputs.
 pub fn payloads<'link>(storage: &'link LinkStorage, name: &str, data: &'link [u8]) -> Result<Vec<&'link [u8]>> {
-    let data = if elf32::needs_transcoding(data) { elf32::transcode(storage, name, data)? } else { data };
+    let data = if elf32::needs_transcoding(data) {
+        bald_par::temp_root(|par| elf32::transcode(par, storage, name, data))?
+    } else {
+        data
+    };
     let view = checked_elf64_view(name, data)?;
     let mut payloads = Vec::new();
     // A linker script can rename an older metadata section while retaining

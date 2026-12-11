@@ -48,7 +48,10 @@ fn globals_before_dynsym_sh_info_are_not_definitions() {
     let bytes = library(2);
     for lld in [false, true] {
         let storage = LinkStorage::new();
-        let dso = SharedObject::parse_with_policy(&storage, "lib.so".into(), b"lib.so", &bytes, false, lld).unwrap();
+        let dso = bald_test_support_par::par(|par| {
+            SharedObject::parse_with_policy(par, &storage, "lib.so".into(), b"lib.so", &bytes, false, lld)
+        })
+        .unwrap();
         assert!(dso.defs.contains_key(b"fb".as_slice()), "lld={lld}: fb follows sh_info and is exported");
         assert!(
             !dso.defs.contains_key(b"fa".as_slice()),
@@ -62,7 +65,16 @@ fn lld_refuses_dynsym_sh_info_zero() {
     let bytes = library(0);
     let storage = LinkStorage::new();
     assert!(
-        SharedObject::parse_with_policy(&storage, "lib.so".into(), b"lib.so", &bytes, false, true).is_err(),
+        bald_test_support_par::par(|par| SharedObject::parse_with_policy(
+            par,
+            &storage,
+            "lib.so".into(),
+            b"lib.so",
+            &bytes,
+            false,
+            true
+        ))
+        .is_err(),
         "LLD 23 refuses .dynsym sh_info 0 (invalid sh_info in symbol table)"
     );
 }
@@ -95,14 +107,20 @@ fn library_with_soname(soname: u64) -> Vec<u8> {
 fn gnu_empty_soname_falls_back_to_the_file_name() {
     let bytes = library_with_soname(0);
     let storage = LinkStorage::new();
-    let gnu =
-        SharedObject::parse_with_policy(&storage, "./libse.so".into(), b"./libse.so", &bytes, false, false).unwrap();
+    let gnu = bald_test_support_par::par(|par| {
+        SharedObject::parse_with_policy(par, &storage, "./libse.so".into(), b"./libse.so", &bytes, false, false)
+    })
+    .unwrap();
     assert_eq!(gnu.soname, b"./libse.so", "GNU ld uses the file name for an empty DT_SONAME");
-    let lld =
-        SharedObject::parse_with_policy(&storage, "./libse.so".into(), b"./libse.so", &bytes, false, true).unwrap();
+    let lld = bald_test_support_par::par(|par| {
+        SharedObject::parse_with_policy(par, &storage, "./libse.so".into(), b"./libse.so", &bytes, false, true)
+    })
+    .unwrap();
     assert_eq!(lld.soname, b"", "LLD 23 keeps the empty DT_SONAME");
     let named = library_with_soname(1);
-    let gnu =
-        SharedObject::parse_with_policy(&storage, "./libse.so".into(), b"./libse.so", &named, false, false).unwrap();
+    let gnu = bald_test_support_par::par(|par| {
+        SharedObject::parse_with_policy(par, &storage, "./libse.so".into(), b"./libse.so", &named, false, false)
+    })
+    .unwrap();
     assert_eq!(gnu.soname, b"fa");
 }

@@ -12,6 +12,7 @@ use bald_elf_types::{
 };
 use bald_error::implementation::{integer_context_message, message as msg, missing, missing_message};
 use bald_input_storage::LinkStorage;
+use bald_par::Par;
 use rustc_hash::FxHashMap;
 #[cold]
 fn unsupported_machine(name: &str, machine: u16) -> anyhow::Error {
@@ -189,12 +190,13 @@ pub fn export_candidate_names<'link>(dsos: &[SharedObject<'link>], needed: &[Sha
 }
 /// [`export_candidate_names`], each definition with its cached `name_confirm` under `keys`.
 pub fn export_candidates<'link>(
+    par: &Par,
     (dsos, needed): (&[SharedObject<'link>], &[SharedObject<'link>]),
     keys: &bald_input_name::NameHashKeys,
 ) -> Vec<(&'link [u8], Option<u64>)> {
     let mut names = Vec::with_capacity((dsos.iter().chain(needed)).map(|dso| dso.defs.len() + dso.refs.len()).sum());
     for dso in dsos.iter().chain(needed) {
-        let confirms = bald_par::temp_root(|par| dso.defs.confirms(par, keys));
+        let confirms = dso.defs.confirms(par, keys);
         names.extend(dso.defs.keys().enumerate().map(|(at, &name)| (name, confirms.map(|hashes| hashes[at]))));
         let refs = dso.refs.iter().filter(|reference| reference.kind != DsoRefKind::Needed);
         names.extend(refs.map(|reference| (reference.name, None)));
@@ -276,17 +278,19 @@ fn cast_slice<'link, T: bytemuck::Pod>(data: &'link [u8], off: u64, count: usize
 }
 impl<'link> SharedObject<'link> {
     pub fn parse(
+        par: &Par,
         storage: &'link LinkStorage,
         name: String,
         fallback_soname: &str,
         data: &'link [u8],
         as_needed: bool,
     ) -> Result<Self> {
-        Self::parse_with_policy(storage, name, fallback_soname.as_bytes(), data, as_needed, false)
+        Self::parse_with_policy(par, storage, name, fallback_soname.as_bytes(), data, as_needed, false)
     }
     /// A native path's fallback DT_NEEDED identity is an ELF byte string.
     /// Defined version index zero is GNU's unversioned spelling; LLD rejects it.
     pub fn parse_with_policy(
+        par: &Par,
         storage: &'link LinkStorage,
         name: String,
         fallback_soname: &[u8],
@@ -503,7 +507,7 @@ impl<'link> SharedObject<'link> {
                         use rayon::prelude::*;
                         let runs: Vec<std::ops::Range<usize>> =
                             (1..count).step_by(RUN).map(|start| start..(start + RUN).min(count)).collect();
-                        bald_par::temp_root(|par| par.into_iter(runs).map(scan).collect())
+                        par.into_iter(runs).map(scan).collect()
                     } else {
                         vec![scan(1..count)]
                     };
@@ -532,9 +536,7 @@ impl<'link> SharedObject<'link> {
                         arena.copy_slice(&ranges)
                     });
                     let hashed = lookup.hashed();
-                    defs = bald_par::temp_root(|par| {
-                        Definitions::lazy(par, storage, lookup, entries, sections, relro, any, keys)
-                    });
+                    defs = Definitions::lazy(par, storage, lookup, entries, sections, relro, any, keys);
                     // Without a covering table, and where a variant-PCS flag
                     // must be read off the map's own records, build it now.
                     if !hashed || variant {

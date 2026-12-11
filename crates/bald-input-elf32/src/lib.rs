@@ -42,6 +42,7 @@ use bald_elf_types::{
 };
 use bald_input_be64::{Partial, Section, keeps};
 use bald_input_storage::LinkStorage;
+use bald_par::Par;
 
 /// Whether these bytes are an ELF file the parser cannot read as it stands:
 /// a 32-bit one, or a big-endian one. One byte compare each on the path
@@ -55,11 +56,11 @@ pub fn needs_transcoding(data: &[u8]) -> bool {
 
 /// Transcode a file `needs_transcoding` accepted into the little-endian
 /// ELFCLASS64 image the parser reads.
-pub fn transcode<'link>(storage: &'link LinkStorage, name: &str, data: &'link [u8]) -> Result<&'link [u8]> {
+pub fn transcode<'link>(par: &Par, storage: &'link LinkStorage, name: &str, data: &'link [u8]) -> Result<&'link [u8]> {
     if data.get(4) == Some(&ELFCLASS32) {
-        widen::<false>(storage, name, data)
+        widen::<false>(par, storage, name, data)
     } else if data.get(5) == Some(&ELFDATA2MSB) {
-        bald_par::temp_root(|par| bald_input_be64::transcode(par, storage, name, data))
+        bald_input_be64::transcode(par, storage, name, data)
     } else {
         bald_input_ppc64_opd::normalize_native(storage, name, data)
     }
@@ -67,11 +68,16 @@ pub fn transcode<'link>(storage: &'link LinkStorage, name: &str, data: &'link [u
 
 /// `transcode`, for scanning an archive member's symbols: the image holds
 /// only the tables the scan reads (see `bald_input_be64::summary`).
-pub fn transcode_summary<'link>(storage: &'link LinkStorage, name: &str, data: &'link [u8]) -> Result<&'link [u8]> {
+pub fn transcode_summary<'link>(
+    par: &Par,
+    storage: &'link LinkStorage,
+    name: &str,
+    data: &'link [u8],
+) -> Result<&'link [u8]> {
     if data.get(4) == Some(&ELFCLASS32) {
-        widen::<true>(storage, name, data)
+        widen::<true>(par, storage, name, data)
     } else if data.get(5) == Some(&ELFDATA2MSB) {
-        bald_par::temp_root(|par| bald_input_be64::summary(par, storage, name, data))
+        bald_input_be64::summary(par, storage, name, data)
     } else {
         bald_input_ppc64_opd::normalize_native(storage, name, data)
     }
@@ -102,6 +108,7 @@ fn inflate<const BE: bool>(raw: &[u8]) -> Option<Vec<u8>> {
 /// Widen a 32-bit ELF file into the 64-bit one bald reads, whole or
 /// (`summary`) for an archive member's symbol scan.
 fn widen<'link, const SUMMARY: bool>(
+    par: &Par,
     storage: &'link LinkStorage,
     name: &str,
     data: &'link [u8],
@@ -109,9 +116,9 @@ fn widen<'link, const SUMMARY: bool>(
     // One instantiation per byte order: the little-endian targets' widening
     // does not test the order per field.
     if data.len() > 5 && data[5] == ELFDATA2MSB {
-        widen_in::<true, false>(storage, name, data, SUMMARY, true)
+        widen_in::<true, false>(par, storage, name, data, SUMMARY, true)
     } else {
-        widen_in::<false, false>(storage, name, data, SUMMARY, true)
+        widen_in::<false, false>(par, storage, name, data, SUMMARY, true)
     }
 }
 
@@ -119,6 +126,7 @@ fn widen<'link, const SUMMARY: bool>(
 /// order and written little-endian like every other table the parser reads;
 /// its section contents keep the target's order (see `bald_input_be64`).
 fn widen_in<'link, const BE: bool, const DEDUP: bool>(
+    par: &Par,
     storage: &'link LinkStorage,
     name: &str,
     data: &'link [u8],
@@ -369,7 +377,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
             if DEDUP {
                 bail!("{name}: overlapping sections amplify the ELF32 image");
             }
-            return widen_in::<BE, true>(storage, name, data, summary, allow_splice);
+            return widen_in::<BE, true>(par, storage, name, data, summary, allow_splice);
         };
         len = next;
     }
@@ -379,14 +387,14 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
         if DEDUP {
             bail!("{name}: overlapping sections amplify the ELF32 image");
         }
-        return widen_in::<BE, true>(storage, name, data, summary, allow_splice);
+        return widen_in::<BE, true>(par, storage, name, data, summary, allow_splice);
     }
     let shoff = len.next_multiple_of(8);
     let total = shoff + shnum * size_of::<Shdr>();
     let mut image = None;
     if spliced.contains(&true) {
         let Some(reserved) = bald_input_splice::splice(storage, total, data) else {
-            return widen_in::<BE, DEDUP>(storage, name, data, summary, false);
+            return widen_in::<BE, DEDUP>(par, storage, name, data, summary, false);
         };
         for (i, h) in headers.iter().enumerate() {
             if spliced[i] {
@@ -483,7 +491,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
             sh_type => {
                 dst.copy_from_slice(raw);
                 if BE {
-                    bald_par::temp_root(|par| swap_verbatim_table(par, dst, sh_type, h[2]));
+                    swap_verbatim_table(par, dst, sh_type, h[2]);
                 }
             }
         }
@@ -602,7 +610,7 @@ fn verbatim<const BE: bool>(h: &[u32; 10]) -> bool {
 /// The tables a 32-bit file carries at the width they have in a 64-bit one,
 /// which widening copies as they are: in a big-endian file their words
 /// still need turning around.
-fn swap_verbatim_table(par: &bald_par::Par, bytes: &mut [u8], sh_type: u32, flags: u32) {
+fn swap_verbatim_table(par: &Par, bytes: &mut [u8], sh_type: u32, flags: u32) {
     match sh_type {
         SHT_GROUP | SHT_SYMTAB_SHNDX | SHT_HASH => swap_words(par, bytes, 4),
         SHT_GNU_VERSYM => swap_words(par, bytes, 2),
@@ -640,7 +648,8 @@ mod tests {
         // e_shnum == 0 selects section zero's sh_size as the real count.
         Le::put_at::<u32>(&mut data, 52 + 20, u32::MAX);
         let storage = LinkStorage::new();
-        let error = widen::<false>(&storage, "huge.o", &data).unwrap_err().to_string();
+        let error =
+            bald_test_support_par::par(|par| widen::<false>(par, &storage, "huge.o", &data)).unwrap_err().to_string();
         assert!(error.contains("section header table"), "{error}");
     }
 
@@ -710,7 +719,7 @@ mod tests {
             // section's in its input form (tests/wire in bald-input-parse).
             storage.set_relocatable_output(true);
             let image = if class32 {
-                widen::<false>(&storage, "be.o", &data).unwrap()
+                bald_test_support_par::par(|par| widen::<false>(par, &storage, "be.o", &data)).unwrap()
             } else {
                 bald_test_support_par::par(|par| bald_input_be64::transcode(par, &storage, "be.o", &data)).unwrap()
             };
@@ -742,7 +751,7 @@ mod tests {
         Le::put_at::<u32>(&mut data, 52 + 32, 1u32 << 20);
 
         let storage = LinkStorage::new();
-        let widened = widen::<false>(&storage, "aligned.o", &data).unwrap();
+        let widened = bald_test_support_par::par(|par| widen::<false>(par, &storage, "aligned.o", &data)).unwrap();
         assert!(widened.len() < 1024, "widened to {} bytes", widened.len());
         let shoff = Le::get_at::<u64>(widened, 40) as usize;
         let align = Le::get_at::<u64>(widened, shoff + 48);

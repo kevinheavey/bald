@@ -39,8 +39,14 @@ fn invalid_headers_are_rejected_for_each_class_and_endianness() {
             let mut data = object(class, be);
             corrupt(&mut data[..]);
             let storage = LinkStorage::new();
-            assert!(transcode(&storage, "bad.o", &data).is_err(), "{what} class={class} be={be}");
-            assert!(transcode_summary(&storage, "bad.o", &data).is_err(), "{what} class={class} be={be}");
+            assert!(
+                bald_test_support_par::par(|par| transcode(par, &storage, "bad.o", &data)).is_err(),
+                "{what} class={class} be={be}"
+            );
+            assert!(
+                bald_test_support_par::par(|par| transcode_summary(par, &storage, "bad.o", &data)).is_err(),
+                "{what} class={class} be={be}"
+            );
         }
     }
 }
@@ -50,7 +56,7 @@ fn valid_endian_headers() {
     for (class, be) in [(1, false), (1, true), (2, true)] {
         let data = object(class, be);
         let storage = LinkStorage::new();
-        assert!(transcode(&storage, "valid.o", &data).is_ok());
-        assert!(transcode_summary(&storage, "valid.o", &data).is_ok());
+        assert!(bald_test_support_par::par(|par| transcode(par, &storage, "valid.o", &data)).is_ok());
+        assert!(bald_test_support_par::par(|par| transcode_summary(par, &storage, "valid.o", &data)).is_ok());
     }
 }

@@ -31,6 +31,7 @@ rustc-hash.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-input-storage = { path = "../bald-input-storage" }
 bald-lto-symbols = { path = "../bald-lto-symbols" }
 bald-lto-abi = { path = "../bald-lto-abi" }

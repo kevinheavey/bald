@@ -44,7 +44,8 @@ fn aliased_elf32() -> Vec<u8> {
 fn aliased_sections_do_not_multiply_the_widened_image() {
     let data = aliased_elf32();
     let storage = LinkStorage::new();
-    let image = bald_input_elf32::transcode(&storage, "aliased.o", &data).unwrap();
+    let image =
+        bald_test_support_par::par(|par| bald_input_elf32::transcode(par, &storage, "aliased.o", &data)).unwrap();
     assert!(
         image.len() <= 4 * data.len(),
         "a {}-byte ELF32 object widened to a {}-byte image",
@@ -62,7 +63,8 @@ fn aliased_symbol_tables_are_widened_once() {
     }
     Le::put_at::<u32>(&mut data, 56, 0x12345678u32); // first st_value
     let storage = LinkStorage::new();
-    let image = bald_input_elf32::transcode(&storage, "aliased.o", &data).unwrap();
+    let image =
+        bald_test_support_par::par(|par| bald_input_elf32::transcode(par, &storage, "aliased.o", &data)).unwrap();
     let shoff = Le::get_at::<u64>(image, 40) as usize;
     let first = Le::get_at::<u64>(image, shoff + 64 + 24);
     for i in 1..=ALIASES {
@@ -84,6 +86,7 @@ fn distinct_overlapping_sections_cannot_amplify_storage() {
         Le::put_at(&mut data, at + 20, (BLOB - ALIASES) as u32);
     }
     let storage = LinkStorage::new();
-    let error = bald_input_elf32::transcode(&storage, "overlap.o", &data).unwrap_err();
+    let error =
+        bald_test_support_par::par(|par| bald_input_elf32::transcode(par, &storage, "overlap.o", &data)).unwrap_err();
     assert!(error.to_string().contains("overlapping sections"));
 }

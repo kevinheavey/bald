@@ -19,15 +19,18 @@ pub fn expand_shared_object<'link>(
     if static_mode {
         bail!("attempted static link of dynamic object `{path}`");
     }
-    let data = if elf32::needs_transcoding(data) { elf32::transcode(storage, path, data)? } else { data };
-    let mut dso = bald_dynamic::SharedObject::parse_with_policy(
-        storage,
-        path.to_string(),
-        dso_name.unwrap_or(path.as_bytes()),
-        data,
-        as_needed,
-        context.lld(),
-    )?;
+    let mut dso = bald_par::temp_root(|par| {
+        let data = if elf32::needs_transcoding(data) { elf32::transcode(par, storage, path, data)? } else { data };
+        bald_dynamic::SharedObject::parse_with_policy(
+            par,
+            storage,
+            path.to_string(),
+            dso_name.unwrap_or(path.as_bytes()),
+            data,
+            as_needed,
+            context.lld(),
+        )
+    })?;
     if !context.lld() && !dso.has_section_headers() {
         bail!("{path}: file in wrong format (no section headers)");
     }

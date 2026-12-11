@@ -18,7 +18,7 @@ pub(super) fn object<'a>(
     let elf32 = original.get(4) == Some(&1) || original.get(EI_WIDENED_ELF32) == Some(&1);
     let big_endian = original.get(5) == Some(&2) || original.get(EI_TRANSCODED_MSB) == Some(&2);
     let data = if bald_input_elf32::needs_transcoding(original) {
-        bald_input_elf32::transcode(storage, path, original)?
+        bald_par::temp_root(|par| bald_input_elf32::transcode(par, storage, path, original))?
     } else {
         original
     };

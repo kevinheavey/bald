@@ -25,7 +25,9 @@ fn final_common_fallback_respects_visibility_and_the_original_lto_library_read()
     let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, b"f3");
     resolution.globals[id.index()].def = Definition::Common { size: 8, align: 8 };
     let image = shared_image(0x11);
-    let mut library = SharedObject::parse(&storage, "lib.so".into(), "lib.so", &image, true).unwrap();
+    let mut library =
+        bald_test_support_par::par(|par| SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &image, true))
+            .unwrap();
     for checked in [false, true] {
         for visibility in [0, 1, 2, 3] {
             library.common_checked = checked;

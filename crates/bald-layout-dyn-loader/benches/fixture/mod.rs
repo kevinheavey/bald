@@ -135,7 +135,10 @@ impl Fixture {
             .iter()
             .zip(&self.references)
             .map(|(name, references)| {
-                let mut dso = SharedObject::parse(storage, "fixture.so".into(), "fixture.so", header, false).unwrap();
+                let mut dso = bald_test_support_par::par(|par| {
+                    SharedObject::parse(par, storage, "fixture.so".into(), "fixture.so", header, false)
+                })
+                .unwrap();
                 dso.soname.clone_from(name);
                 dso.refs = references
                     .iter()

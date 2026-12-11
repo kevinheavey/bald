@@ -35,7 +35,7 @@ fn mapped_artifacts_are_readable_and_rollback_preserves_hardlink_peer() {
     transaction.rollback().unwrap();
     assert_eq!(std::fs::read(&output).unwrap(), b"previous pdb");
     let transaction = OutputTransaction::default();
-    write_file(&output, &bytes, &transaction, OutputMode::Regular).unwrap();
+    bald_test_support_par::par(|par| write_file(par, &output, &bytes, &transaction, OutputMode::Regular)).unwrap();
     transaction.publish().unwrap();
     assert_eq!(std::fs::read(&output).unwrap(), bytes);
     assert_eq!(std::fs::read(&peer).unwrap(), b"previous pdb");
@@ -56,12 +56,12 @@ fn mapped_artifacts_are_readable_and_rollback_preserves_hardlink_peer() {
     // stale tails, including when both versions take the mapped path.
     std::fs::remove_file(&output).unwrap();
     let transaction = OutputTransaction::default();
-    write_file(&output, &bytes, &transaction, OutputMode::Regular).unwrap();
+    bald_test_support_par::par(|par| write_file(par, &output, &bytes, &transaction, OutputMode::Regular)).unwrap();
     transaction.commit().unwrap();
     bytes.truncate(bytes.len() - 113);
     bytes.fill(0xa7);
     let transaction = OutputTransaction::default();
-    write_file(&output, &bytes, &transaction, OutputMode::Regular).unwrap();
+    bald_test_support_par::par(|par| write_file(par, &output, &bytes, &transaction, OutputMode::Regular)).unwrap();
     transaction.commit().unwrap();
     assert_eq!(std::fs::read(&output).unwrap(), bytes);
     std::fs::remove_dir_all(directory).unwrap();

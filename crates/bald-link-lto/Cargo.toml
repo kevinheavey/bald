@@ -50,6 +50,7 @@ tempfile.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-gcc-lto-discovery.workspace = true
 bald-resolve-extract.workspace = true
 bald-binary-read.workspace = true

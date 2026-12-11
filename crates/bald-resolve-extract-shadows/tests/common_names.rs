@@ -19,7 +19,10 @@ fn dense_common_membership_matches_literal_alias_and_absent_name_set() {
     Le::put_at(&mut image, 20, 1u32);
     Le::put_at(&mut image, 52, 64u16);
     Le::put_at(&mut image, 58, 64u16);
-    let library = SharedObject::parse(&storage, "empty.so".into(), "empty.so", &image, false).unwrap();
+    let library = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "empty.so".into(), "empty.so", &image, false)
+    })
+    .unwrap();
     let symbols = [
         LazySym::Common(b"foo@@V"),
         LazySym::Common(b"plain"),

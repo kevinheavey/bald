@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-script-types.workspace = true
 bald-args-native.workspace = true
 bald-binary-read.workspace = true
@@ -46,4 +47,5 @@ rustc-hash.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-test-support-resolution = { path = "../bald-test-support-resolution" }

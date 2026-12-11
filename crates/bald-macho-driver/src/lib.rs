@@ -506,7 +506,7 @@ fn link_inner(
         return Ok(());
     }
     if let Some(bitcode) = lto_emitted {
-        write_file(output, bitcode, output_transaction, OutputMode::Regular)?;
+        bald_par::temp_root(|par| write_file(par, output, bitcode, output_transaction, OutputMode::Regular))?;
         return Ok(());
     }
     for warning in foreign_objects {
@@ -589,7 +589,7 @@ fn link_inner(
             (force_common, macho_args.max_default_common_align.unwrap_or(15)),
             reuse.as_deref(),
         )?;
-        write_file(output, &image, output_transaction, OutputMode::Regular)?;
+        bald_par::temp_root(|par| write_file(par, output, &image, output_transaction, OutputMode::Regular))?;
         bald_macho_dependency_info::write(macho_args, &paths, output_name, output_transaction)?;
         if let Some(reuse) = reuse {
             reuse.save();
@@ -998,6 +998,6 @@ fn write_signed(
         *patch = hashes;
     }
     image.extend_from_slice(&linkedit);
-    write_file(path, &image, transaction, OutputMode::Executable)?;
+    bald_par::temp_root(|par| write_file(par, path, &image, transaction, OutputMode::Executable))?;
     Ok(uuid)
 }

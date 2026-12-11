@@ -47,7 +47,9 @@ fn needed_dso_answers_later_reference_without_backward_archive_member() {
         })
         .collect();
     let image = shared_image(0x12);
-    let mut dso = SharedObject::parse(&storage, "libd.so".into(), "libd.so", &image, true).unwrap();
+    let mut dso =
+        bald_test_support_par::par(|par| SharedObject::parse(par, &storage, "libd.so".into(), "libd.so", &image, true))
+            .unwrap();
     dso.rank = 3;
     let raw = [
         RawInput::Lto(&units[0]),
