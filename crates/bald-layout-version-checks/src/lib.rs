@@ -78,7 +78,10 @@ use expected::Expected;
 /// Only `defaults`, the lazy definitions that may spell `@@`, are searched
 /// for aliases. Versioned wins over Plain, so the order of the scan does not
 /// matter.
-fn expected_definitions((lazy, defaults): (&[&[u8]], &[&[u8]]), expected: &Expected<'_>) {
+///
+/// On every core when `parallel`, which a caller inside a parallel region
+/// must not ask for while holding a lock others wait on (see `check`).
+fn expected_definitions((lazy, defaults): (&[&[u8]], &[&[u8]]), expected: &Expected<'_>, parallel: bool) {
     use rayon::prelude::*;
     use std::sync::atomic::Ordering;
     let longest = expected.keys().map(|name| name.len()).max().unwrap_or(0);
@@ -94,14 +97,21 @@ fn expected_definitions((lazy, defaults): (&[&[u8]], &[&[u8]]), expected: &Expec
             slot.fetch_max(kind() as u8, Ordering::Relaxed);
         }
     };
-    lazy.par_iter().with_min_len(1024).for_each(|&candidate| {
+    let lazy_one = |&candidate: &&[u8]| {
         note(candidate, &|| if candidate.contains(&b'@') { LazyDefinition::Versioned } else { LazyDefinition::Plain });
-    });
-    defaults.par_iter().with_min_len(1024).for_each(|&candidate| {
+    };
+    let default_one = |&candidate: &&[u8]| {
         if let Some(base) = default_version_base(candidate) {
             note(base, &|| LazyDefinition::Versioned);
         }
-    });
+    };
+    if parallel {
+        lazy.par_iter().with_min_len(1024).for_each(lazy_one);
+        defaults.par_iter().with_min_len(1024).for_each(default_one);
+    } else {
+        lazy.iter().for_each(lazy_one);
+        defaults.iter().for_each(default_one);
+    }
 }
 
 fn lazy_definition(index: &[(u64, &[u8])], name: &[u8], hash: u64) -> LazyDefinition {
@@ -244,18 +254,57 @@ pub fn check(
     } else {
         Expected::default()
     };
+    // The two tables below are built on first use, under a OnceLock, and
+    // may be first used inside the parallel verdict loop. Built there in
+    // parallel they could hang the link: a worker waiting for its share of
+    // the build runs other queued verdicts, and one that reads the same
+    // table waits on the lock that worker holds. So while that loop runs
+    // (`in_loop`) they are built on one thread, and the setup before it
+    // builds `answers`, which the loop reads, on every core.
+    let in_loop = std::sync::atomic::AtomicBool::new(false);
+    let parallel = || !in_loop.load(std::sync::atomic::Ordering::Relaxed);
     let answers = std::sync::OnceLock::new();
     let answer = |name: &[u8]| {
         answers.get_or_init(|| {
-            expected_definitions((&resolution.lazy_definitions, &resolution.lazy_default_versions), &expected)
+            let lazy = (&resolution.lazy_definitions[..], &resolution.lazy_default_versions[..]);
+            expected_definitions(lazy, &expected, parallel())
         });
         expected.get(name).map_or(LazyDefinition::Absent, |slot| {
             LazyDefinition::from_code(slot.load(std::sync::atomic::Ordering::Relaxed))
         })
     };
     // Few other names are ever looked up, so the lazy definitions (and their
-    // unversioned bases) are only indexed, in parallel, on the first lookup.
+    // unversioned bases) are only indexed when one is (see `answers`).
     let lazy = std::sync::OnceLock::new();
+    let build_index = |parallel: bool| {
+        use rayon::prelude::*;
+        use std::hash::BuildHasher as _;
+        let hash = |name: &[u8]| rustc_hash::FxBuildHasher.hash_one(name);
+        // Sorted by hash, not by bytes: integer comparisons sort millions of
+        // names cheaply, and a lookup compares bytes only on a hash match.
+        let mut names: Vec<(u64, &[u8])>;
+        if parallel {
+            // An indexed collect writes in place; the few versioned bases join after.
+            names = resolution.lazy_definitions.par_iter().map(|&name| (hash(name), name)).collect();
+            let bases: Vec<(u64, &[u8])> = resolution
+                .lazy_definitions
+                .par_iter()
+                .filter_map(|&name| default_version_base(name).map(|b| (hash(b), name)))
+                .collect();
+            names.extend(bases);
+            names.par_sort_unstable_by_key(|&(hash, _)| hash);
+        } else {
+            names = resolution.lazy_definitions.iter().map(|&name| (hash(name), name)).collect();
+            names.extend(
+                resolution
+                    .lazy_definitions
+                    .iter()
+                    .filter_map(|&name| default_version_base(name).map(|b| (hash(b), name))),
+            );
+            names.sort_unstable_by_key(|&(hash, _)| hash);
+        }
+        names
+    };
     let lazy_definition = |name: &[u8]| {
         if script.lld
             && resolution
@@ -267,23 +316,9 @@ pub fn check(
         if expected.contains_key(name) {
             return answer(name);
         }
-        use rayon::prelude::*;
         use std::hash::BuildHasher as _;
-        let hash = |name: &[u8]| rustc_hash::FxBuildHasher.hash_one(name);
-        // Sorted by hash, not by bytes: integer comparisons sort millions of
-        // names cheaply, and a lookup compares bytes only on a hash match.
-        let index: &Vec<(u64, &[u8])> = lazy.get_or_init(|| {
-            // An indexed collect writes in place; the few versioned bases join after.
-            let mut names: Vec<(u64, &[u8])> =
-                resolution.lazy_definitions.par_iter().map(|&name| (hash(name), name)).collect();
-            let bases: Vec<(u64, &[u8])> = (resolution.lazy_definitions.par_iter())
-                .filter_map(|&name| default_version_base(name).map(|base| (hash(base), name)))
-                .collect();
-            names.extend(bases);
-            names.par_sort_unstable_by_key(|&(hash, _)| hash);
-            names
-        });
-        lazy_definition(index, name, hash(name))
+        let index: &Vec<(u64, &[u8])> = lazy.get_or_init(|| build_index(parallel()));
+        lazy_definition(index, name, rustc_hash::FxBuildHasher.hash_one(name))
     };
     let has = |name: &[u8]| {
         resolution.lookup(name).is_some_and(|g| defined(g.def))
@@ -342,6 +377,7 @@ pub fn check(
             answer(b"");
         }
     }
+    in_loop.store(true, std::sync::atomic::Ordering::Relaxed);
     let verdicts: Vec<Verdict> = {
         use rayon::prelude::*;
         exact
@@ -379,6 +415,7 @@ pub fn check(
             })
             .collect()
     };
+    in_loop.store(false, std::sync::atomic::Ordering::Relaxed);
     for (&(name, version, _), verdict) in exact.iter().zip(verdicts) {
         match verdict {
             Verdict::Defined => {}

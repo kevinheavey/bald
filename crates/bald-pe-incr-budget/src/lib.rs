@@ -13,5 +13,8 @@ pub fn replay(cache: bald_input_cache_state::CacheRead<'_>, inputs: usize) -> Re
     {
         return Ok(());
     }
-    Err(Decline::new(Kind::Performance, format!("a full link is predicted faster than a patch replaying {inputs} inputs")))
+    Err(Decline::new(
+        Kind::Performance,
+        format!("a full link is predicted faster than a patch replaying {inputs} inputs"),
+    ))
 }

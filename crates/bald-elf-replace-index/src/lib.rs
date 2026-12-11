@@ -59,6 +59,7 @@ impl Lookup {
 
     /// Globals named by `hash`, in table and symbol order.
     pub fn named(&self, hash: u64) -> impl Iterator<Item = (usize, Global)> + '_ {
+        // rayon-in-once: a std::cell::OnceCell, which no other thread can reach.
         let index = self.index.get_or_init(|| {
             // Each table's entries written to their place on every core: gathered on one
             // thread, the millions of a Rust link's archive members took 20 ms.

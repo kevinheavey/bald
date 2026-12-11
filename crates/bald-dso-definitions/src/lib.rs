@@ -495,15 +495,20 @@ impl<'link> Definitions<'link> {
     /// that hash every definition. None while another link's keys hold it.
     #[track_caller]
     pub fn confirms(&self, keys: &bald_input_name::NameHashKeys) -> Option<&[u64]> {
-        let cached = self.confirms.get_or_init(|| {
+        // Hashed outside the OnceLock, as `Source::fill` fills: a worker
+        // waiting there for its share of the hashing could be handed another
+        // task asking for these confirms, which would wait on it forever.
+        // Overlapping askers hash the same keys and keep the first answer.
+        if self.confirms.get().is_none() {
             let hash = |name: &&[u8]| bald_input_name::name_confirm(keys, name);
             let hashes = match self.key_slice() {
                 Some(names) if names.len() >= 1024 => names.par_iter().with_min_len(256).map(hash).collect(),
                 Some(names) => names.iter().map(hash).collect(),
                 None => self.keys().map(hash).collect(),
             };
-            Confirms { keys: keys_identity(keys), hashes }
-        });
+            let _ = self.confirms.set(Confirms { keys: keys_identity(keys), hashes });
+        }
+        let cached = self.confirms.get().expect("set above");
         (cached.keys == keys_identity(keys)).then_some(&cached.hashes[..])
     }
 

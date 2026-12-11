@@ -37,8 +37,8 @@ the reports as artifacts. A run of ARM64 cells alone starts no Wine.
 
 Requirements: `llvm-mc`, `llvm-dlltool` and `clang` (LLVM 18 here) for the
 MSVC triples, the MinGW binutils (`x86_64-w64-mingw32-ld`,
-`i686-w64-mingw32-ld`), the pinned `rust-lld`, and `wine` with both the
-64- and 32-bit loaders (`wine64`, `wine32:i386`) and an initialized prefix.
+`i686-w64-mingw32-ld`), and the pinned `rust-lld`. The AMD64 grid uses
+`wine64` and an initialized Wine prefix. The i386 grid also needs `wine32:i386`.
 The grid starts a persistent `wineserver -p` and boots the prefix once
 before the first run, so runs do not race on prefix start-up (and Wine's
 services never hold the harness's pipes); output is read from a file, not
