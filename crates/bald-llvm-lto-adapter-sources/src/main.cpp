@@ -121,6 +121,7 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
   config.SampleProfile = request.sample_profile.str();
   config.CSIRProfile = request.cs_profile.str();
   config.RunCSIRInstr = request.has(wire::CSProfileGenerate);
+  config.PGOWarnMismatch = !request.has(wire::NoPGOWarnMismatch);
   config.AlwaysEmitRegularLTOObj = !request.native_object.empty();
   config.Options.FunctionSections = true;
   config.Options.DataSections = true;

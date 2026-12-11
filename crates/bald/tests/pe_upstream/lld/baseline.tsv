@@ -443,7 +443,7 @@ COFF/pdbstream.test	pass	-
 COFF/pdbstripped.test	ignored	FileCheck pipeline differs at step 5 (expected success, got exit status: 2)
 COFF/pending-comdat.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 7
 COFF/pgo-pubs.s	ignored	FileCheck step 4: CHECK-NOT at fixture line 14
-COFF/pgo-warn-mismatch.ll	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 13
+COFF/pgo-warn-mismatch.ll	pass	-
 COFF/precomp-ghash.test	pass	-
 COFF/precomp-link-samename.test	ignored	FileCheck pipeline differs at step 2 (expected success, got exit status: 2)
 COFF/precomp-link.test	ignored	FileCheck SUMMARY expects LLD PDB counters

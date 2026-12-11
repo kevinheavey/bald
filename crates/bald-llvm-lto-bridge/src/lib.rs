@@ -141,6 +141,7 @@ impl Compiler {
 }
 #[derive(Default)]
 struct Output {
+    suppress_pgo_mismatch: bool,
     objects: Vec<Vec<u8>>,
     tasks: BTreeMap<u32, Vec<u8>>,
     files: Vec<native::File<'static>>,
@@ -162,7 +163,22 @@ unsafe extern "C" fn emit(context: *mut c_void, kind: u32, data: *const c_char, 
             output.indexed.insert(bytes.to_vec());
         }
         3..=6 => {
-            let _ = std::io::stderr().lock().write_all(&[bytes, b"\n"].concat());
+            // ABI-compatible helpers built before the per-link setting can
+            // still emit the profile hash-mismatch diagnostic.
+            if kind == 4
+                && output.suppress_pgo_mismatch
+                && bytes
+                    .windows(b"function control flow change detected (hash mismatch)".len())
+                    .any(|message| message == b"function control flow change detected (hash mismatch)")
+            {
+                return;
+            }
+            let mut stderr = std::io::stderr().lock();
+            if kind == 4 {
+                let _ = stderr.write_all(b"warning: ");
+            }
+            let _ = stderr.write_all(bytes);
+            let _ = stderr.write_all(b"\n");
             if kind == 3 {
                 output.error.extend_from_slice(bytes);
             }

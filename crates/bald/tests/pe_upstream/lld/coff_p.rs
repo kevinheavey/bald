@@ -1956,7 +1956,6 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 13"]
     test_pgo_warn_mismatch_ll,
     "COFF/pgo-warn-mismatch.ll",
     &["x86"],

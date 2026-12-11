@@ -286,11 +286,20 @@ pub fn handle(
             bald_args_pe_compat::cache_policy(policy)?;
             pe.lto_tuning.cache_policy = Some(policy.to_owned());
         }
-        "lto-pgo-warn-mismatch" if value_lower.as_deref() == Some("no") => {}
+        "lto-pgo-warn-mismatch" => {
+            let disabled = value_lower.as_deref() == Some("no");
+            if !disabled {
+                no_value()?;
+            }
+            let options = &mut state.common.llvm_options;
+            options.retain(|option| option != "-no-pgo-warn-mismatch");
+            if disabled {
+                options.push("-no-pgo-warn-mismatch".into());
+            }
+        }
         // The default-library stream reads both from the command-line directives.
         "inferasanlibs" if value_lower.as_deref() == Some("no") => pe.directives.push("/inferasanlibs:no".into()),
         "fat-lto-objects" => pe.fat_lto_objects = flag()?,
-        "lto-pgo-warn-mismatch" => no_value()?,
         "defarm64native" => {
             required()?;
         }

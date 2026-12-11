@@ -72,11 +72,10 @@ impl Runtime {
     }
     pub(crate) fn configure(&self, library: &DynamicLibrary, path: &Path, args: &[String]) -> Result<()> {
         let _operation = operation()?;
-        // Optimization level and scheduling are supplied in the per-link LTO
-        // request. They must not mutate LLVM's process-global option parser.
+        // Per-link LTO settings must not mutate LLVM's global option parser.
         let values = args
             .iter()
-            .filter(|s| !matches!(s.as_str(), "-O0" | "-O1" | "-O2" | "-O3"))
+            .filter(|s| !matches!(s.as_str(), "-O0" | "-O1" | "-O2" | "-O3" | "-no-pgo-warn-mismatch"))
             .map(|s| {
                 if s.starts_with("-O") || s.starts_with("--O") {
                     return Err(bald_error::invalid_invocation(format!(

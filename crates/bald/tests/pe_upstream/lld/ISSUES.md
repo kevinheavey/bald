@@ -39,11 +39,13 @@ The initial audit of 329 ignored LLVM LLD cases identified **19 confirmed Bald i
 
 ## Verification
 
+The PE repairs cover all 19 findings. Fifteen original fixtures are enabled, including the `manifest_tool` case. Seven focused tests verify section bytes, bare ASan flags, PDB stream replay, PCH recovery, timestamp bounds, and ThinLTO identities and indexes. The corresponding original fixtures still check LLD-specific diagnostics or output formatting. [Current baseline](baseline.tsv) · [Focused regressions](repairs.rs)
+
 The audit used Bald [6dea93c3f6](https://github.com/kevinheavey/bald/commit/6dea93c3f6), the LLVM LLD 23.1.1 fixtures, and LLVM tools and reference LLD 23.1.8 on Linux. The strict run preserved the upstream checks. On a targeted rerun, all 22 confirmed fixtures failed against Bald and passed against reference LLD. A scratch run recorded failing FileCheck comparisons and continued through later commands while their required exit statuses held. Targeted probes then compared PE headers, relocation targets, disassembly, PDB records, and reproduction archive contents. The matching LLVM helper and libLTO were selected explicitly for the LTO checks that needed them.
 
 The register assigns each fixture one assessment for the strongest substantiated finding. For example, the ordinary ARM64 branch in arm64-dynamicbase.s reaches the expected rejection, and the ARM64EC and ARM64X branches are gated by missing target support. The 24 unresolved cases retain the question that the current evidence leaves open.
 
-With the LLVM tools and Bald's LLVM helper configured as described in the [suite README](../README.md#llvm-lld), this command reproduces the weak-entry assertion in the original Rust suite.
+This command runs the weak-entry regression with the LLVM tools and Bald's LLVM helper configured. [Toolchain setup](../README.md#llvm-lld)
 
 ```sh
 BALD_REQUIRE_PE_LLD=1 cargo test --profile ci-test --locked -p bald \
@@ -51,3 +53,14 @@ BALD_REQUIRE_PE_LLD=1 cargo test --profile ci-test --locked -p bald \
 ```
 
 Use llvm-readobj --file-headers to inspect the entry RVA in a retained output.
+
+## Link timings
+
+Linux cross-link measurements used `ci-test` binaries, four workers, warm input files, `--no-fork`, and Bald's link cache disabled. Each row compares the pre-fix binary with the repairs integrated on [5fa831b048](https://github.com/kevinheavey/bald/commit/5fa831b048), using 100 before/after pairs in randomized order. The larger workloads use Clang-generated x64 COFF objects with chained calls and CodeView debug information. The paired change uses the median of the after/before ratios.
+
+| Workload | Before wall median | After wall median | Paired wall change (95% interval) | Paired CPU change |
+| --- | ---: | ---: | ---: | ---: |
+| One object | 5.325 ms | 4.635 ms | −9.35% (−11.99% to −7.68%) | −7.72% |
+| 1,501 objects | 20.188 ms | 18.976 ms | −6.35% (−8.48% to −0.85%) | −2.80% |
+| 1,500 selected archive members | 22.788 ms | 21.992 ms | −2.47% (−5.16% to −0.38%) | −1.72% |
+| 1,501 objects with PDB output | 39.300 ms | 37.847 ms | −5.40% (−8.09% to −2.66%) | −1.86% |
