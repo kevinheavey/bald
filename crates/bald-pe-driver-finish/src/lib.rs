@@ -530,11 +530,12 @@ pub fn finish<'link>(
     {
         warnings.push(format!("/order: missing symbol: {name} [LNK4037]").into());
     }
-    // Very large images regressed with overlapped writes, so they keep the
-    // late-write path. Without a PDB, the image is written while the next
-    // patch's state is recorded.
+    // Very large images regressed with overlapped writes, so they keep the late-write path. Without a PDB,
+    // the image is written while the next patch's state is recorded, unless a forked link records it later:
+    // alone, the one writer took 59 ms of a MinGW image the late parallel write writes in 8.
     const MAX_PARALLEL_IMAGE_BYTES: usize = 256 * 1024 * 1024;
-    let overlap_image = request.can_overlap_output_writes(opts.incremental_record, rayon::current_num_threads());
+    let alongside = opts.incremental_record && !bald_input_cache_io::output_digest::forked();
+    let overlap_image = request.can_overlap_output_writes(alongside, rayon::current_num_threads());
     let write_image = |image: &[u8]| bald_output_io::write_fresh_file::<true>(output, image, output_transaction);
     // Keep the tracked file even if mapping succeeds. A linker script can discard
     // the mapped layout and produce the final image on the heap on its next pass.
