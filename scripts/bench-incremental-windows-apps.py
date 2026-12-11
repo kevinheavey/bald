@@ -68,6 +68,9 @@ APPS = {
             'scene/main/node.cpp', 'core/object/object.cpp', 'scene/gui/control.cpp', 'editor/editor_node.cpp',
             'core/string/ustring.cpp', 'scene/2d/node_2d.cpp',
         ],
+        # The capture's GDScript fixture (scripts/probe-windows-app.py), run
+        # headless: it loads a scene, does some math and parses JSON.
+        'validate': (['--headless', '--path', '{fixtures}', '--script', '{fixtures}/check.gd'], 'BALD_GODOT_OK:42'),
     },
 }
 ARMS = ['bald-incremental', 'bald-full']
@@ -165,6 +168,9 @@ def main():
     parser.add_argument('--trace-step', type=int, nargs='+', default=[],
                         help="Record this step's incremental link's CPU stacks (scripts/windows-cpu-stacks.md) "
                              'in the evidence directory')
+    parser.add_argument('--validate', action='store_true',
+                        help="Run each incremental link's output on the app's fixture (Godot only)")
+    parser.add_argument('--fixtures', type=Path, default=Path(r'D:ald-workloadsixtures'))
     parser.add_argument('--jobs', type=int, default=os.cpu_count())
     parser.add_argument('--evidence', type=Path,
                         default=Path(os.environ.get('USERPROFILE', '.')) / 'bald-results/incremental-apps')
@@ -303,6 +309,17 @@ def main():
                 (out_dir / f'link-{step}.log').write_text(process.stdout + process.stderr, encoding='utf-8')
                 sample = {'seconds': seconds, 'exit_code': process.returncode,
                           'worker_seconds': replay.wait_for_workers(bald), 'outcome': replay.outcome(process.stderr)}
+                if args.validate and arm == 'bald-incremental' and app.get('validate') and not process.returncode:
+                    arguments, expected = app['validate']
+                    arguments = [value.replace('{fixtures}', str(args.fixtures)) for value in arguments]
+                    try:
+                        ran = subprocess.run([str(executable), *arguments], capture_output=True, text=True,
+                                             errors='replace', timeout=300)
+                        sample['valid'] = expected in ran.stdout + ran.stderr
+                    except subprocess.TimeoutExpired:
+                        sample['valid'] = False
+                    if not sample['valid']:
+                        sample['outcome'] += ' INVALID OUTPUT'
                 record['links'][arm] = sample
                 changed = len(record.get('changed_inputs', []))
                 print(f'step {step} {arm}: {seconds:.3f}s {sample["outcome"]} '
