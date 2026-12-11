@@ -32,8 +32,8 @@ fn main() {
         hashes.clear();
     }
     let pool = ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    let (ns, fingerprint) = bald_test_support_par::install(&pool, |_| {
-        let output = records(bytes.clone(), &hashes).unwrap();
+    let (ns, fingerprint) = bald_test_support_par::install(&pool, |par| {
+        let output = records(par, bytes.clone(), &hashes).unwrap();
         let fingerprint = output
             .offsets
             .iter()
@@ -42,7 +42,7 @@ fn main() {
         for _ in 0..iterations {
             let input = bytes.clone();
             let start = Instant::now();
-            let output = records(black_box(input), black_box(&hashes)).unwrap();
+            let output = records(par, black_box(input), black_box(&hashes)).unwrap();
             elapsed += start.elapsed();
             black_box(output);
         }

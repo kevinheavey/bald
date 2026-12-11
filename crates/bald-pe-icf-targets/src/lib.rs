@@ -50,7 +50,7 @@ fn resolve_in<'a>(
         if id == u32::MAX { Target::Section(input, value) } else { Target::Candidate(id, value) }
     };
     let mut definitions = if let Some(shared) = shared_definitions {
-        let definitions = shared.into_icf(kept, |definition| match definition {
+        let definitions = shared.into_icf(par, kept, |definition| match definition {
             gc::Definition::Section(input, value) => section_target(input, value),
             gc::Definition::Absolute(value) => Target::Absolute(value),
             gc::Definition::Common | gc::Definition::Alternatives(_) => {
@@ -92,7 +92,7 @@ fn resolve_in<'a>(
                     .collect()
             })
             .collect();
-        let definitions = bald_pe_names::names::NameMap::from_groups(&definition_groups, |old, new| {
+        let definitions = bald_pe_names::names::NameMap::from_groups(par, &definition_groups, |old, new| {
             if matches!(old, Target::Absolute(_)) && !matches!(new, Target::Absolute(_)) {
                 *old = new;
             }

@@ -12,6 +12,7 @@ use bald_pdb_type_merge::types;
 use bald_pdb_type_server::type_server;
 
 use anyhow::{Context, Result, bail, ensure};
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
@@ -136,15 +137,17 @@ impl Incremental<'_> {
     pub fn states(&self) -> Vec<Vec<u8>> {
         let maps =
             bald_pdb_incremental_state::state::Maps { maps: &self.maps, servers: &self.servers, lens: self.lens };
-        bald_pdb_incremental_state::state::record_modules(&self.modules, maps)
+        bald_par::temp_root(|par| bald_pdb_incremental_state::state::record_modules(par, &self.modules, maps))
     }
 
     /// The use-count tables: what re-placing patches retire by, for every
     /// incremental link, even one that records no module's type map
     /// (precompiled types, or no object recorded in detail).
     pub fn uses(&self) -> [Vec<u8>; 2] {
-        let types = bald_pdb_uses::uses::count_types(&self.maps, self.lens[0]);
-        bald_pdb_uses::uses::encode(self.guid, &types, &self.module_refs, self.names_ascii)
+        bald_par::temp_root(|par| {
+            let types = bald_pdb_uses::uses::count_types(par, &self.maps, self.lens[0]);
+            bald_pdb_uses::uses::encode(par, self.guid, &types, &self.module_refs, self.names_ascii)
+        })
     }
 }
 
@@ -232,8 +235,9 @@ fn write_pdb_in<'a>(
         module.drop_debug_info();
     }
     // What module states record of modules goes as their streams are built.
-    let recorded =
-        options.incremental_inputs.map(|inputs| bald_pdb_incremental_state::state::recorded_modules(modules, inputs));
+    let recorded = options
+        .incremental_inputs
+        .map(|inputs| bald_pdb_incremental_state::state::recorded_modules(par, modules, inputs));
     let lens = [merged.types.len(), merged.ids.len()];
     phase("pe-pdb-types");
     // Every stream's bytes take pages of their own, so their sum bounds the file.
@@ -252,12 +256,14 @@ fn write_pdb_in<'a>(
     // every one, as a patch may first edit any module naming one. Encoded
     // beside the module streams, which read the same maps.
     let (server_maps, built): (_, Vec<Result<ModuleStream>>) = par.join(
-        |_| options.incremental_inputs.and_then(|_| bald_pdb_incremental_state::servers::encode(&merged, |_| true)),
+        |par| {
+            options.incremental_inputs.and_then(|_| bald_pdb_incremental_state::servers::encode(par, &merged, |_| true))
+        },
         |par| {
             par.iter_mut(&mut *modules)
                 .enumerate()
-                .map(|(i, module)| {
-                    let stream = build_module_stream_keyed(module, &name_ids, &merged.maps[i], &merged.ids)
+                .map_par(|par, (i, module)| {
+                    let stream = build_module_stream_keyed(par, module, &name_ids, &merged.maps[i], &merged.ids)
                         .with_context(|| format!("{}: writing PDB module", module.name));
                     module.release_stream_inputs();
                     stream
@@ -303,7 +309,7 @@ fn write_pdb_in<'a>(
     let synthetic_streams =
         import_modules.iter().flat_map(|module| [None, Some(module)]).chain(linker.as_ref().map(Some)).map(|module| {
             match module {
-                Some(module) => build_module_stream_keyed(module, &name_ids, &no_types, &merged.ids),
+                Some(module) => build_module_stream_keyed(par, module, &name_ids, &no_types, &merged.ids),
                 None => placeholder(),
             }
         });
@@ -331,7 +337,7 @@ fn write_pdb_in<'a>(
     let stream_count = module_streams.len() - import_modules.len();
     let hash_index = u16::try_from(7 + stream_count).map_err(|e| int_context(e, "too many PDB module streams"))?;
     let id_hash_index = hash_index.checked_add(1).context("too many PDB module streams")?;
-    let indexes = index::build(modules, options.publics, &module_streams, &sym_sizes, &module_globals, phase)?;
+    let indexes = index::build(par, modules, options.publics, &module_streams, &sym_sizes, &module_globals, phase)?;
     drop(module_globals);
     // Each module stream's global references, appended in parallel.
     let reference_bytes = par
@@ -367,7 +373,8 @@ fn write_pdb_in<'a>(
                 .map(|c| Contribution { module: linker_index, ..*c }),
         )
         .collect();
-    let (section_contributions, order) = sections::contributions(&all_contributions, &section_headers, module_count)?;
+    let (section_contributions, order) =
+        sections::contributions(par, &all_contributions, &section_headers, module_count)?;
     drop(all_contributions);
     let section_map = sections::map(&section_headers)?;
     let (type_stream, type_hashes) = bald_codeview_types::stream(par, merged.types, hash_index)?;
@@ -505,7 +512,7 @@ fn write_pdb_in<'a>(
     streams[1] = info_stream(guid, &named)?;
     phase("pe-pdb-streams");
     let page_size = options.page_size.map(|size| size as usize);
-    bald_pdb_msf_write::write::write_msf(&streams, page_size, writer)?;
+    bald_pdb_msf_write::write::write_msf(par, &streams, page_size, writer)?;
     phase("pe-pdb-msf");
     if let (Some(writer), Some(dbi)) = (stripped_writer, stripped_dbi) {
         let global = usize::from(global_index);
@@ -585,7 +592,7 @@ fn build_names_with_extra(par: &bald_par::Par, modules: &[Module<'_>], extra: &[
         })
         .collect();
     candidates.extend(extra.iter().map(hashed));
-    let first = index::first_occurrences(&candidates);
+    let first = index::first_occurrences(par, &candidates);
     let mut ids = NameIds::default();
     let mut buffer = vec![0u8];
     for (at, &(_, source)) in candidates.iter().enumerate() {
@@ -618,14 +625,17 @@ pub fn fuzz_decoders(data: &[u8]) {
     let _ = type_server::Dependency::parse(data);
 
     let module = Module { name: "fuzz.obj".to_owned(), codeview_symbols: vec![data.to_vec()], ..Module::default() };
-    let _ = symbols::append(
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &module,
-        &FxHashMap::<&str, u32>::default(),
-        &bald_codeview_types::Map::default(),
-        &bald_codeview_types::Records::default(),
-    );
+    let _ = bald_par::temp_root(|par| {
+        symbols::append(
+            par,
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &module,
+            &FxHashMap::<&str, u32>::default(),
+            &bald_codeview_types::Map::default(),
+            &bald_codeview_types::Records::default(),
+        )
+    });
 
     fn exercise_msf(bytes: &[u8]) {
         let Ok(reader) = msf::Reader::new(bytes) else {
@@ -741,7 +751,7 @@ mod tests {
         for (i, page) in stream.chunks_mut(BLOCK).enumerate() {
             Le::put_at(page, 0, i as u32);
         }
-        let pdb = build_msf(&[stream.clone()]).unwrap();
+        let pdb = bald_test_support_par::par(|par| build_msf(par, &[stream.clone()])).unwrap();
         let read = |at| Le::get_at::<u32>(&pdb, at) as usize;
         let count = read(40);
         let directory_size = read(44);

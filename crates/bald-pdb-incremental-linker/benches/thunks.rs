@@ -58,7 +58,7 @@ fn main() {
             .collect(),
         ..LinkerEdits::default()
     };
-    let image = build_msf(&[]).unwrap();
+    let image = bald_test_support_par::par(|par| build_msf(par, &[])).unwrap();
     let reader = Reader::new(&image).unwrap();
     let run = || {
         let mut dbi = dbi.clone();

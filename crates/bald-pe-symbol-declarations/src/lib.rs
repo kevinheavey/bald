@@ -104,13 +104,13 @@ pub fn collect<'a>(
         })
         .collect();
     // With the link's name table, the names are indexed by ID.
-    let defined = match names {
-        Some(names) => NameMap::from_groups_with_ids(&groups, names, |_, _| {}),
+    let defined = bald_par::temp_root(|par| match names {
+        Some(names) => NameMap::from_groups_with_ids(par, &groups, names, |_, _| {}),
         None => {
             let groups: Vec<Vec<_>> =
                 groups.iter().map(|group| group.iter().map(|&(n, _, v)| (n, v)).collect()).collect();
-            NameMap::from_groups(&groups, |_, _| {})
+            NameMap::from_groups(par, &groups, |_, _| {})
         }
-    };
+    });
     Definitions { defined, ctor, dtor, absolutes, header_refs, kinds }
 }

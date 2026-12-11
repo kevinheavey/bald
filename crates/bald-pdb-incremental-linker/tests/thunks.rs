@@ -24,7 +24,7 @@ fn thunk(i: usize) -> ImportThunk {
 /// case; the rest group the same way into new modules, in first-seen order.
 #[test]
 fn thunks_join_existing_modules_or_group_into_new_ones_by_ascii_case() {
-    let image = build_msf(&[]).unwrap();
+    let image = bald_test_support_par::par(|par| build_msf(par, &[])).unwrap();
     let reader = Reader::new(&image).unwrap();
     for objects in [0, 128] {
         let mut dbi = vec![0; 64];
@@ -89,7 +89,7 @@ fn thunks_join_existing_modules_or_group_into_new_ones_by_ascii_case() {
 
 #[test]
 fn no_thunks_change_nothing() {
-    let image = build_msf(&[]).unwrap();
+    let image = bald_test_support_par::par(|par| build_msf(par, &[])).unwrap();
     let reader = Reader::new(&image).unwrap();
     let mut dbi = vec![0; 64];
     let mut streams = BTreeMap::new();

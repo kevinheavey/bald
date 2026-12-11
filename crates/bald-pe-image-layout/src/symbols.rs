@@ -101,7 +101,7 @@ fn resolve_with_synthetics_in<'a>(
                         .collect()
                 })
                 .collect();
-            NameMap::from_groups_with_ids(&groups, table, |_, _| {})
+            NameMap::from_groups_with_ids(par, &groups, table, |_, _| {})
         }
         None => {
             let groups: Vec<Vec<_>> = par
@@ -118,7 +118,7 @@ fn resolve_with_synthetics_in<'a>(
                         .collect()
                 })
                 .collect();
-            NameMap::from_groups(&groups, |_, _| {})
+            NameMap::from_groups(par, &groups, |_, _| {})
         }
     };
     // Each name's first input definition, as `definitions` holds it, by name

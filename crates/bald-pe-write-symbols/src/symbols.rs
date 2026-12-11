@@ -81,7 +81,7 @@ pub fn plan<'a>(
     let mut directive_aliases = bald_coff::alternate_names(objects)?;
     let mut choices = bald_pe_weak::Selection::for_link(gnu_ld, prefer_nonzero_weak, msvc_weak);
     if kinds.weak {
-        choices.add_objects::<true>(objects, prefer_nonzero_weak, Some(imports))?;
+        bald_par::temp_root(|par| choices.add_objects::<true>(par, objects, prefer_nonzero_weak, Some(imports)))?;
     }
     // GNU/MinGW runtime lists need sentinels even when empty; i386 uses decorated 4-byte lists.
     let i386 = objects.iter().any(|object| object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386);
@@ -419,7 +419,9 @@ pub fn check_duplicate_weak(
     if symbols.weak_aliases.is_empty() {
         return Ok(Vec::new());
     }
-    let duplicates = bald_pe_weak::duplicates::definitions(objects, msvc_weak, |oi, si| !placements[oi][si].dropped);
+    let duplicates = bald_par::temp_root(|par| {
+        bald_pe_weak::duplicates::definitions(par, objects, msvc_weak, |oi, si| !placements[oi][si].dropped)
+    });
     if let Some(first) = duplicates.first().filter(|_| !warn) {
         anyhow::bail!("{first}");
     }

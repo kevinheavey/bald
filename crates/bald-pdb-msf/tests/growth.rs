@@ -10,7 +10,7 @@ use support::word;
 fn growth_preserves_absent_empty_and_unchanged_streams_when_adding_gaps() {
     for block in [512, 4096, 32768] {
         let initial = vec![vec![7; block + 19], vec![], vec![]];
-        let mut file = build_msf_with_block_size(&initial, block).unwrap();
+        let mut file = bald_test_support_par::par(|par| build_msf_with_block_size(par, &initial, block)).unwrap();
         let map = word(&file, 52) * block;
         let directory = word(&file, map) * block;
         // Stream 1 becomes absent, stream 2 remains present but empty. Neither

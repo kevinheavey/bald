@@ -15,7 +15,8 @@ fn main() {
     let retained = if shape == "append" { 0 } else { count };
     let counts = vec![1u16; if types { retained } else { 0 }];
     let old_globals: Vec<_> = (0..if globals { retained } else { 0 }).map(|i| 8 + i as u32 * 8).collect();
-    let [type_file, global_file] = encode([7; 16], &counts, &[old_globals], false);
+    let [type_file, global_file] =
+        bald_test_support_par::par(|par| encode(par, [7; 16], &counts, &[old_globals], false));
     let mut uses = Uses::decode(&type_file, &global_file, &[7; 16]).unwrap();
     let step = match shape {
         "dense" | "append" | "unchanged" => 1,
@@ -42,7 +43,7 @@ fn main() {
     let output = uses.writes([9; 16]);
     let final_counts = vec![1u16; if types { count } else { 0 }];
     let final_globals = (0..if globals { count } else { 0 }).map(|i| 8 + i as u32 * 8).collect();
-    let expected = encode([9; 16], &final_counts, &[final_globals], false);
+    let expected = bald_test_support_par::par(|par| encode(par, [9; 16], &final_counts, &[final_globals], false));
     assert_eq!(apply(&type_file, &output[0]), expected[0]);
     assert_eq!(apply(&global_file, &output[1]), expected[1]);
     drop(expected);

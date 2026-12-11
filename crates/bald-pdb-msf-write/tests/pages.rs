@@ -97,7 +97,7 @@ fn complete_images_read_back_across_reserved_pages_and_multiple_free_page_maps()
         let input = [vec![0xa5; size], vec![0x3c; block_size - 1], Vec::new(), vec![0x7f; block_size + 1]];
         let mut images = [1, 4].map(|workers| {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-            bald_test_support_par::install(&pool, |_| build_msf_with_block_size(&input, block_size).unwrap())
+            bald_test_support_par::install(&pool, |par| build_msf_with_block_size(par, &input, block_size).unwrap())
         });
         assert!(images[0] == images[1], "block_size={block_size}: output depends on the thread count");
         let pdb = std::mem::take(&mut images[0]);

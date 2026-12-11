@@ -91,7 +91,9 @@ impl Providers {
     ) -> &'c [(usize, usize)] {
         let count = names.import_names().len();
         if cached.as_ref().is_none_or(|(built, _)| *built != count) {
-            let aliases = bald_pe_extract_types::auto_import::aliases_paired(names, &pairs(names, archives));
+            let aliases = bald_par::temp_root(|par| {
+                bald_pe_extract_types::auto_import::aliases_paired(par, names, &pairs(names, archives))
+            });
             *cached = Some((names.import_names().len(), aliases));
         }
         &cached.as_ref().expect("just built").1

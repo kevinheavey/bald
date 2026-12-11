@@ -9,7 +9,7 @@ fn full_width_maximum_and_forced_missing_have_distinct_status() {
         objects: &[],
         absolutes: &absolutes,
         unresolved: &unresolved,
-        definitions: &NameMap::from_groups(&[], |_, _| {}),
+        definitions: &bald_test_support_par::par(|par| NameMap::from_groups(par, &[], |_, _| {})),
         alternate_names: &FxHashMap::default(),
         coff_weak: &FxHashMap::default(),
         local_rvas: &[],

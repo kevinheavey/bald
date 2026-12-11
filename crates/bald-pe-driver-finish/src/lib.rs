@@ -93,7 +93,9 @@ pub fn finish<'link>(
         !ld_lld || module_definition.as_ref().is_none_or(|definition| definition.excluded_symbols.is_empty()),
         "unknown module-definition directive EXCLUDE_SYMBOLS"
     );
-    directives::validate(&objects, !pe_args.lld_link && !ld_lld, pe_args.native_msvc, diagnostics)?;
+    bald_par::temp_root(|par| {
+        directives::validate(par, &objects, !pe_args.lld_link && !ld_lld, pe_args.native_msvc, diagnostics)
+    })?;
     let mut excluded_symbols = pe_args.excluded_symbols.clone();
     // Read only by the automatic exports of a DLL or --export-all-symbols: rustc's objects list thousands each.
     if dll || pe_args.export_all_symbols {
