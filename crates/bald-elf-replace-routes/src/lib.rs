@@ -78,6 +78,22 @@ impl Routes {
         }
         Self::decode(&std::fs::read(path(cache)).ok()?, generation)
     }
+
+    /// What a patch of that link must respect: the destinations if it sent
+    /// branches on (`coded`), a patch leaving their code or a jump to
+    /// where it moves; an error when they are unknown.
+    pub fn for_patch(
+        cache: &Path,
+        generation: &[u8; 16],
+        known_empty: bool,
+        coded: bool,
+    ) -> Result<Option<Self>, &'static str> {
+        if !coded {
+            return Ok(None);
+        }
+        let routes = Self::read_with_empty(cache, generation, known_empty);
+        Ok(Some(routes.ok_or("the link sent branches on to destinations its record does not tell")?))
+    }
 }
 
 #[cfg(test)]

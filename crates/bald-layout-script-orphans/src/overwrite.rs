@@ -377,12 +377,14 @@ fn rank(section: &OutputSection, arch: bald_elf_types::Arch, script: &Sections, 
                     section.sh_type,
                     bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY | bald_elf_types::SHT_PREINIT_ARRAY
                 )
+                // LLD places PPC32 .got2 with ordinary data. Ranking it before
+                // .data can move it ahead of the script's page alignment.
+                || !script.lld && name == b".got2"
                 || z.now && name == b".got.plt"
                 || matches!(
                     name,
                     b".dynamic"
                         | b".got"
-                        | b".got2"
                         | b".toc"
                         | b".ctors"
                         | b".dtors"

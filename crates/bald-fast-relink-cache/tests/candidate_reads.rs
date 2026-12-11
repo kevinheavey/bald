@@ -1,5 +1,9 @@
 //! Stable candidate storage keeps the source's observed generation.
-use bald_input_name::note_time;
+use bald_input_generation_note::path_note;
+
+fn note_time(path: &std::path::Path) -> bald_input_name::NoteTime {
+    path_note(path, &std::fs::metadata(path).unwrap())
+}
 use bald_input_patch_bytes::InputBytes;
 #[test]
 fn candidate_reads_prove_their_times() {
@@ -13,7 +17,7 @@ fn candidate_reads_prove_their_times() {
         let bytes = vec![b'A'; size];
         std::fs::write(&path, &bytes).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(60));
-        let read_time = note_time(&std::fs::metadata(&path).unwrap());
+        let read_time = note_time(&path);
         for map in [false, true] {
             let (data, time) = InputBytes::read(name, None, 8 << 20, map).unwrap();
             assert_eq!(&*data, &bytes, "map={map}, size={size}");
@@ -25,10 +29,10 @@ fn candidate_reads_prove_their_times() {
         }
     }
     let before = bald_input_cache_io::stat_id(&std::fs::metadata(&path).unwrap());
-    let time = note_time(&std::fs::metadata(&path).unwrap());
+    let time = note_time(&path);
     std::thread::sleep(std::time::Duration::from_millis(10));
     std::fs::write(&path, b"BBBBB").unwrap();
-    assert_ne!(note_time(&std::fs::metadata(&path).unwrap()), time);
+    assert_ne!(note_time(&path), time);
     for map in [false, true] {
         assert!(InputBytes::read(name, Some(before), 8 << 20, map).is_none());
     }

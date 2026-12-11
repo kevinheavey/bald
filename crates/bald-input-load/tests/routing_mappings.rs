@@ -57,14 +57,13 @@ fn a_preopened_named_output_is_still_rejected() {
 
 #[test]
 fn input_only_routing_mapping_freezes_racy_generations_before_consumption() {
-    use bald_input_name::note_time;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("input.o");
     fs::write(&path, [3; 64]).unwrap();
     let storage = LinkStorage::new();
     let mut inputs = Inputs::new(None);
     let (file, metadata) = inputs.inspect(&path).unwrap();
-    let time = note_time(&metadata);
+    let time = bald_input_generation_note::file_note(&file, &metadata);
     inputs.header(&path, &file, metadata, &storage).unwrap();
     let session =
         open_for_output(&storage, &CacheMode::Path(dir.path().join("cache")), &dir.path().join("out"), 1, 1, 0, true)

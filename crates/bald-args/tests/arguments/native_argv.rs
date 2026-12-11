@@ -46,10 +46,9 @@ fn native_option_operands_reject_before_linking() {
 /// GNU ld and ld.lld search a non-UTF-8 `-L` directory, joined or not.
 #[test]
 fn library_directories_preserve_native_filename_bytes() {
-    for argv in [
-        vec!["-L".into(), OsString::from_vec(b"raw\xff".to_vec())],
-        vec![OsString::from_vec(b"-Lraw\xff".to_vec())],
-    ] {
+    for argv in
+        [vec!["-L".into(), OsString::from_vec(b"raw\xff".to_vec())], vec![OsString::from_vec(b"-Lraw\xff".to_vec())]]
+    {
         for program in ["ld.bfd", "ld.lld"] {
             let mut argv = argv.clone();
             argv.push("entry.o".into());

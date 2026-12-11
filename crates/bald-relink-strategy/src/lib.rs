@@ -636,7 +636,7 @@ fn broad_edit<'a>(
         let (file, meta) = opened.inspect(path).ok()?;
         let size = meta.len();
         total = total.checked_add(size)?;
-        let time = bald_input_name::note_time(&meta);
+        let time = bald_input_generation_note::file_note(&file, &meta);
         let record = inputs::Record::new(note.path, size, time);
         let before = previous.and_then(|records| records.get(index));
         if before.is_some_and(|before| !before.matches_path(record)) {

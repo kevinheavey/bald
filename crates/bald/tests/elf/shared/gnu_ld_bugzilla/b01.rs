@@ -316,11 +316,12 @@ fn pr_247_gcc_except_table_reference_to_discarded_linkonce_is_accepted() {
     assert_eq!(u64::from_le_bytes(table[12..20].try_into().unwrap()), f + 6, "{table:x?}");
 }
 
-/// The PR ld/247 link in LLD mode: refused, as ld.lld refuses it, with the
-/// error naming the mode that links it (GCC 14's LoongArch exception tables
-/// need GNU mode the same way).
+/// The PR ld/247 link in LLD mode, which ld.lld refuses: the second copy's
+/// table records belong to the losing copy and no kept FDE reads them, so
+/// LLD mode links it as GNU ld does, writing zero there (GCC 14's LoongArch
+/// exception tables need this).
 #[test]
-fn pr_247_lld_mode_refusal_names_gnu_mode() {
+fn pr_247_lld_mode_links_dead_except_table_records() {
     if !elf_x86_64_host() {
         return;
     }
@@ -335,10 +336,15 @@ fn pr_247_lld_mode_refusal_names_gnu_mode() {
     let b = gas(&t, "as", &[], "b.s", comdat);
     let m = gas(&t, "as", &[], "m.s", "\t.text\n\t.globl _start\n_start:\tcall f\n\tret\n");
     let lld = bald_as(t.dir.path(), "ld.lld");
-    let out = link_with(Command::new(&lld), &[], &[&a, &b, &m], &t.path("except"));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success(), "{stderr}");
-    assert!(stderr.contains("discarded section") && stderr.contains("--flavor ld.bfd"), "{stderr}");
+    let exe = t.path("except");
+    let out = link_with(Command::new(&lld), &[], &[&a, &b, &m], &exe);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let f = b01_symbol(&readelf_stdout(&["-sW"], &exe), "f");
+    let (_, offset) = b01_section(&readelf_stdout(&["-SW"], &exe), ".gcc_except_table");
+    let bytes = std::fs::read(&exe).unwrap();
+    let words: Vec<u64> =
+        bytes[offset..offset + 32].chunks(8).map(|w| u64::from_le_bytes(w.try_into().unwrap())).collect();
+    assert_eq!(words, [f + 5, f + 6, 0, 0], "{words:x?}");
     assert_success(&ld(&[], &[&a, &b, &m], &t.path("gnu")));
 }
 

@@ -18,13 +18,14 @@ pub fn tool(context: &InputContext<'_>, path: &Path) -> bool {
     let metadata = std::fs::metadata(context.resolve(path)).ok().filter(std::fs::Metadata::is_file);
     match (metadata, path.to_str()) {
         (Some(metadata), Some(name)) => {
+            let (time, racy) = bald_input_generation_note::path_note_racy(&context.resolve(path), &metadata);
             bald_input_cache_state::note_input_with_size(
                 cache,
                 name,
                 bald_input_note::Bytes::Unproven(&[]),
                 metadata.len(),
-                bald_input_name::note_time(&metadata),
-                bald_input_name::changed_recently(&metadata),
+                time,
+                racy,
                 Some(bald_input_fingerprint::UNKNOWN_CONTENT_HASH),
             );
             exclude(context, name);

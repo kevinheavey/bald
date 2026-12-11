@@ -35,8 +35,19 @@ fn two_stage_plan(
     requested_threads: Option<usize>,
     workers: bald_env::WorkerConfig,
     automatic_route: Option<AutomaticRoute>,
+    transcoded: bool,
 ) -> Option<TwoStagePlan> {
     let automatic = pool::allows_automatic_route(workers, requested_threads);
+    let wide = automatic_route.filter(|_| automatic && transcoded).and_then(|_| pool::transcoded_hybrid_start());
+    if let Some(cores) = wide {
+        return Some(TwoStagePlan {
+            bootstrap_workers: cores,
+            post_workers: cores,
+            precreate_post: true,
+            late_post: None,
+            write_workers: None,
+        });
+    }
     automatic_route.map(|plan| {
         let fresh = automatic.then(|| pool::fresh_output_widths(plan.post_workers)).flatten();
         TwoStagePlan {
@@ -120,7 +131,7 @@ fn link_inner<'arg: 'link, 'link>(
     // edit-and-relink work retains its established ordering. Missing caches
     // and first warm checks also retain that ordering.
     if let Some(estimate) = input_estimate
-        && let Some(plan) = two_stage_plan(args.common.threads, runtime.workers, automatic_route)
+        && let Some(plan) = two_stage_plan(args.common.threads, runtime.workers, automatic_route, transcoded(args))
     {
         let defer_bootstrap = automatic_route.is_some()
             && pool::allows_automatic_route(runtime.workers, args.common.threads)
@@ -188,7 +199,7 @@ fn link_inner<'arg: 'link, 'link>(
     } else {
         automatic_route
     };
-    if let Some(plan) = two_stage_plan(args.common.threads, runtime.workers, automatic_route) {
+    if let Some(plan) = two_stage_plan(args.common.threads, runtime.workers, automatic_route, transcoded(args)) {
         return link_full_two_stage(
             input_context,
             diagnostics,
@@ -660,6 +671,11 @@ fn append_implied_inputs<'link>(
 /// The post-expansion pool for a large link of a 32-bit or big-endian
 /// target on a hybrid host (`pool::transcoded_hybrid_workers`).
 fn transcoded_workers(runtime: &LinkRuntime<'_>, args: &LinkArgs<'_, '_>, object_bytes: u64) -> Option<usize> {
-    let transcoded = args.elf.optimization.emulation.is_some_and(|arch| arch.is_32bit() || arch.big_endian());
-    pool::transcoded_hybrid_workers(runtime.workers, args.common.threads, object_bytes, transcoded)
+    pool::transcoded_hybrid_workers(runtime.workers, args.common.threads, object_bytes, transcoded(args))
+}
+
+/// Whether the target's inputs are 32-bit or big-endian, transcoded into
+/// 64-bit little-endian images.
+fn transcoded(args: &LinkArgs<'_, '_>) -> bool {
+    args.elf.optimization.emulation.is_some_and(|arch| arch.is_32bit() || arch.big_endian())
 }

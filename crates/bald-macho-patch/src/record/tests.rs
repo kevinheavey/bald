@@ -42,7 +42,7 @@ fn stable_snapshots_keep_linked_bytes_when_the_original_path_is_rewritten() {
             input.to_str().unwrap(),
             Bytes::new(&original, stable),
             original.len() as u64,
-            bald_input_name::note_time(&metadata),
+            bald_input_generation_note::path_note(&input, &metadata),
             false,
             None,
         );

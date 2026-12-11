@@ -1162,6 +1162,12 @@ reserve doubles). Looked into:
   literals (`pull::provide::literals_only`) now keeps them, in a cold
   object's freed gap (`keys::keeps_copy`). The bump `67807e18..d3cfa9fd`
   patches in 0.49 s, and the patched Blender reports its new version.
+  A copy that comes to stand for another object's must also be that
+  object's copy, relocated where the image has it
+  (`bald_pe_incr_same_copy`): a COMDAT's copies can differ (one inlined
+  what its own object defined, or names its own private data), and a full
+  link lays out the provider's. A literal passes at the cost of reading
+  its provider once.
 
 ### O3DE commit series (MultiplayerSample launcher, profile, 2026-12-11)
 
@@ -1192,6 +1198,13 @@ declined by the policy (over 4 GiB of changed inputs).
   the selection retry).
 - In an image whose `.CRT` is not merged into `.rdata` (MSVC's CRT merges
   it), reflowing the table cannot grow `.CRT`: not taken on.
+
+Again with all of the above (main at 93cdbb7d36): the 15 linking steps
+after the base take 28.6 s against 41.1 s of full links, 7 patched
+(0.25-0.54 s, both mimalloc updates among them). The losers: three
+commits whose CRT tables change replay 713-750 objects and decline after
+3.7-4.4 s (the selection retry and the first attempt), and an AzFramework
+member a full link may select differently (3.9 s), against 2.7 s.
 
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 

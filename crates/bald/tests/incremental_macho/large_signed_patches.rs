@@ -193,6 +193,11 @@ fn native_copy_hashes_are_persisted_and_null_relinks_keep_their_proof() {
             } else {
                 object
             };
+            // The copy-time digest is for a racy read. Where a file's note
+            // is its write generation (APFS), no read is racy.
+            if !bald_input_generation_note::path_note_racy(&input, &std::fs::metadata(&input).unwrap()).1 {
+                return;
+            }
             let original = std::fs::read(&input).unwrap();
             let link = |cache: &std::ffi::OsStr| {
                 let mut command = bald_test_support_macho::macho::link_command();

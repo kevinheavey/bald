@@ -1,7 +1,7 @@
 //! A precise source generation can reuse SDK rows without hashing payloads.
 use bald_cache_codec::write_u64;
 use bald_input_load::InputContext;
-use bald_input_name::{MetadataIdentity, change_time_ns, metadata_identity, note_time, timestamp_tick};
+use bald_input_name::{MetadataIdentity, change_time_ns, metadata_identity, timestamp_tick};
 use std::fs::File;
 use std::path::Path;
 use std::time::Duration;
@@ -24,7 +24,8 @@ impl Stamp {
         if !metadata.is_file() || change == 0 || !timestamp_tick(Duration::from_nanos(change)).is_zero() {
             return None;
         }
-        Some((Self { identity: metadata_identity(&metadata), change }, note_time(&metadata), file))
+        let time = bald_input_generation_note::file_note(&file, &metadata);
+        Some((Self { identity: metadata_identity(&metadata), change }, time, file))
     }
 
     pub(super) fn capture(context: &InputContext<'_>, path: &Path, data: &[u8]) -> Option<Self> {
