@@ -77,8 +77,8 @@ fn pe_benchmark_removes_all_old_outputs_and_reuses_cached_workload() {
     let root = temporary.path();
     let compiler = root.join("clang.exe");
     fs::write(&compiler, b"fake compiler").unwrap();
-    let outputs = ["image.exe", "image.exe.bald-cache", "image.pdb", "image.exe.bald-cache.d/image.exe.bald-cache"];
-    fs::create_dir(root.join("image.exe.bald-cache.d")).unwrap();
+    let outputs = ["image.exe", "image.exe.bald-cache", "image.pdb", ".image.exe.bald-cache.d/image.exe.bald-cache"];
+    fs::create_dir(root.join(".image.exe.bald-cache.d")).unwrap();
     for name in outputs {
         fs::write(root.join(name), b"output").unwrap();
     }
@@ -104,7 +104,7 @@ result = [initial, list(map(str, paths)), meta, len(calls), list(map(str, cached
         ),
         json!([root, compiler]),
     );
-    for name in outputs.into_iter().chain(["image.exe.bald-cache.d"]) {
+    for name in outputs.into_iter().chain([".image.exe.bald-cache.d"]) {
         assert!(!root.join(name).exists(), "{name}");
     }
     assert_eq!(result[0], 3);

@@ -353,8 +353,12 @@ output are separate controls. Use `--cache=0` when you need a link to run
 without reusing saved state. With caching enabled, an unchanged ELF, Mach-O,
 or Wasm link can reuse the previous output even with `--no-incremental`.
 
-An output `out` keeps its cache in `out.bald-cache.d/` beside it, unless
-`--cache=PATH` or `BALD_CACHE` names another file. For Cargo outputs in
+An output `out` keeps its cache in `.out.bald-cache.d/` beside it, unless
+`--cache=PATH` or `BALD_CACHE` names another file. The leading dot keeps it
+out of a build's `out.*`: Chromium's `reorder-imports.py` copies every
+`chrome.exe.*` beside it and could not copy a directory. A link of an output
+whose cache was in `out.bald-cache.d/` (before 2026-12-12) removes that
+directory and links in full once. For Cargo outputs in
 `build/<package>/<unit-hash>/out/`, the cache directory lives one level above
 `out/` so it survives Cargo recreating that directory.
 
