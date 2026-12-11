@@ -116,7 +116,7 @@ fn dense_prepared_member_actions_preserve_the_transition() {
     let next = lazy.order().next_visit(1, first);
     let entry = lazy.entry_by_name(keys, b"hook").unwrap();
     let mut tracker = GroupTracking::default();
-    tracker.seed(&files, &lazy, &[], keys, &|_| None);
+    bald_test_support_par::par(|par| tracker.seed(par, &files, &lazy, &[], keys, &|_| None));
     assert!(tracker.allows(first));
     assert!(!tracker.allows(next));
     raise_definition_state(entry.state(&lazy), Definition::Real);

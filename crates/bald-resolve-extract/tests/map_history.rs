@@ -49,7 +49,7 @@ fn map_history_includes_commons_in_unselected_members() {
         |index: usize| Some((members[index].syms.rows(), members[index].meta, &entries[..members[index].syms.len()]));
     let mut full = bald_resolve_map_walk::MapWalk::default();
     let mut filtered = bald_resolve_map_walk::MapWalk::default();
-    filtered.track_commons(keys, &files, &table, &|_| None);
+    bald_test_support_par::par(|par| filtered.track_commons(par, keys, &files, &table, &|_| None));
     for entry in entries.iter().flatten() {
         raise_definition_state(entry.state(&table), Definition::Weak);
     }

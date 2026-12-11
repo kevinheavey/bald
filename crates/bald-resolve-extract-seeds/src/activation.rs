@@ -4,6 +4,7 @@ use bald_resolve_extract_demand::{DemandScan, as_needed_libraries_demanded};
 use bald_resolve_extract_seed_inputs::FileSeed;
 use bald_resolve_extract_types::ExtractionInput;
 pub fn eager<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     seeds: &[FileSeed<'link, '_>],
@@ -19,9 +20,7 @@ pub fn eager<'link, T: ExtractionInput<'link>>(
         return Vec::new();
     }
     let mut active = vec![false; files.len()];
-    for (index, needed) in libraries
-        .iter()
-        .zip(bald_par::temp_root(|par| as_needed_libraries_demanded(par, keys, files, &libraries, live, scan)))
+    for (index, needed) in libraries.iter().zip(as_needed_libraries_demanded(par, keys, files, &libraries, live, scan))
     {
         active[*index] = needed;
     }
@@ -29,6 +28,7 @@ pub fn eager<'link, T: ExtractionInput<'link>>(
 }
 /// Grow activation monotonically after a member exposes a new strong demand.
 pub fn update<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     seeds: &[FileSeed<'link, '_>],
@@ -36,18 +36,15 @@ pub fn update<'link, T: ExtractionInput<'link>>(
     (active, shadows, scan): (&mut [bool], &mut bald_resolve_extract_shadows::DsoShadows, &mut Option<DemandScan>),
     group_passes: Option<&[Option<u32>]>,
 ) -> bool {
-    let next = eager(keys, files, seeds, live, scan);
+    let next = eager(par, keys, files, seeds, live, scan);
     let Some(input) = next.iter().zip(active.iter()).position(|(&new, &old)| new && !old) else {
         return false;
     };
     let at_read = group_passes.map_or_else(
         || {
-            !files[input].grouped()
-                || bald_par::temp_root(|par| {
-                    bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(
-                        par, keys, files, input, live, scan,
-                    )
-                })
+            !files[input].grouped() || {
+                bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(par, keys, files, input, live, scan)
+            }
         },
         |passes| !files[input].grouped() || passes[input] == Some(0),
     );

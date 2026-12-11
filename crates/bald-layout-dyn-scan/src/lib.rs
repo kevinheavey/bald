@@ -726,9 +726,13 @@ pub fn scan_pre(
         };
     let mut per_file_got: Vec<ScanResult> = bald_par::temp_root(scan)?;
     if !lld && opts.arch == Arch::X86 {
-        bald_reloc_scan_i386::tls_models::merge(&scan_context, placements, &mut per_file_got)?;
+        bald_par::temp_root(|par| {
+            bald_reloc_scan_i386::tls_models::merge(par, &scan_context, placements, &mut per_file_got)
+        })?;
     } else if !lld && opts.arch.is_aarch64() && opts.prepare.shared {
-        bald_reloc_scan_aarch64::tls_models::merge(&scan_context, placements, &mut per_file_got)?;
+        bald_par::temp_root(|par| {
+            bald_reloc_scan_aarch64::tls_models::merge(par, &scan_context, placements, &mut per_file_got)
+        })?;
     } else if !lld && opts.arch == Arch::X86_64 && opts.prepare.shared {
         bald_par::temp_root(|par| {
             bald_reloc_scan_x86_64::tls_models::merge(par, &scan_context, placements, &mut per_file_got)

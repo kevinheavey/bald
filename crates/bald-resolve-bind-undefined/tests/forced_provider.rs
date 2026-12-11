@@ -42,28 +42,31 @@ fn explicit_undefined_strengthens_a_weak_dso_import_but_lld_globs_do_not() {
             let mut globals = [Global::undefined(b"f")];
             globals[0].set_strong_ref(Some(StrongReference::Forced));
             let symbols = SymbolPolicy { ld_lld: lld, ..SymbolPolicy::default() };
-            classify::<true>(
-                &mut globals,
-                &[GlobalId::from_usize_unchecked(0)],
-                Inputs {
-                    script_layout: None,
-                    explicit_undefined: &|name| explicit && name == b"f",
-                    script_symbols: &[],
-                    files: &[],
-                    discarded: &[],
-                    dsos: &dsos,
-                    shared: false,
-                    dynamic: true,
-                    pic: true,
-                    relocatable: false,
-                    no_undefined: false,
-                    unresolved: Unresolved::ReportAll,
-                    undef_action: UndefAction::Fail,
-                    symbols,
-                    phys_start_stop: false,
-                    standard_symbols: true,
-                },
-            );
+            bald_test_support_par::par(|par| {
+                classify::<true>(
+                    par,
+                    &mut globals,
+                    &[GlobalId::from_usize_unchecked(0)],
+                    Inputs {
+                        script_layout: None,
+                        explicit_undefined: &|name| explicit && name == b"f",
+                        script_symbols: &[],
+                        files: &[],
+                        discarded: &[],
+                        dsos: &dsos,
+                        shared: false,
+                        dynamic: true,
+                        pic: true,
+                        relocatable: false,
+                        no_undefined: false,
+                        unresolved: Unresolved::ReportAll,
+                        undef_action: UndefAction::Fail,
+                        symbols,
+                        phys_start_stop: false,
+                        standard_symbols: true,
+                    },
+                )
+            });
             assert!(matches!(globals[0].def, Definition::Dynamic { weak, .. } if weak == (lld && !explicit)));
         }
     }

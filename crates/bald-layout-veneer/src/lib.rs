@@ -365,7 +365,7 @@ fn plan_spaced(
     let stride = match (layout.ppc32.as_ref(), layout.arm) {
         (Some(_), _) => bald_elf_ppc32::THUNK_SIZE,
         (None, Some(arm)) => arm.style.slot(),
-        (None, None) if layout.wide_aarch64(&by_file) => 32,
+        (None, None) if bald_par::temp_root(|par| layout.wide_aarch64(par, &by_file)) => 32,
         (None, None) => VENEER_SIZE,
     };
     // A far target without a landing pad gets one up front.

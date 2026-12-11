@@ -130,18 +130,21 @@ pub fn finish_with_warnings(
     common_bindings: &[bald_lto_abi::CommonBinding],
 ) -> anyhow::Result<()> {
     if resolution.has_common || !common_bindings.is_empty() {
-        bald_resolve_dso_commons::bind(
-            resolution,
-            libraries.0,
-            files,
-            &bald_resolve_dso_commons::CommonInputs {
-                common_bindings,
-                file_positions: positions.0,
-                dso_positions: positions.1,
-                discarded,
-            },
-            lld,
-        )?;
+        bald_par::temp_root(|par| {
+            bald_resolve_dso_commons::bind(
+                par,
+                resolution,
+                libraries.0,
+                files,
+                &bald_resolve_dso_commons::CommonInputs {
+                    common_bindings,
+                    file_positions: positions.0,
+                    dso_positions: positions.1,
+                    discarded,
+                },
+                lld,
+            )
+        })?;
     }
     if lld {
         return Ok(());

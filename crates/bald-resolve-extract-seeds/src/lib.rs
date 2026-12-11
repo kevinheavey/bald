@@ -9,6 +9,7 @@ use bald_dynamic::{DsoRef, DsoRefKind};
 use bald_elf_types::STB_WEAK;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{GsymMeta, LazySym};
+use bald_par::ParIteratorExt;
 use bald_resolve_extract_demand::DemandScan;
 use bald_resolve_extract_seed_inputs::{
     DefinitionSeed, FileSeed, collect_dso_definitions, collect_object_seed, collect_summary_seed, dso_reference,
@@ -21,7 +22,9 @@ use bald_resolve_lazy_table::{EntryRef, LazyTable};
 use bald_resolve_types::name_confirm;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn collect_eager_seeds<'link, 'table, T, R>(
+    par: &bald_par::Par,
     name_hash_keys: &NameHashKeys,
     files: &[T],
     lazy: &'table LazyTable,
@@ -37,41 +40,37 @@ where
     let lld = lazy.order().is_lld();
     let track_weak = !lld || files.iter().any(|file| matches!(file.extraction_view(), ExtractionView::Dso(_)));
     let shared_weak = bald_par::Mutex::new(FxHashMap::default());
-    let mut seeds: Vec<_> = bald_par::temp_root(|par| {
+    let mut seeds: Vec<_> = {
         par.iter(files)
             .enumerate()
-            .map(|(file_index, file)| {
+            .map_par(|par, (file_index, file)| {
                 let mut seed = FileSeed { track_weak, ..Default::default() };
                 match file.extraction_view() {
                     ExtractionView::Object(object) => {
                         if object.e_machine == bald_elf_types::EM_SPARCV9 {
-                            bald_par::temp_root(|par| {
-                                collect_object_seed::<true, _>(
-                                    par,
-                                    name_hash_keys,
-                                    file_index,
-                                    object,
-                                    lazy,
-                                    rename,
-                                    has_wrap,
-                                    want_why,
-                                    &mut seed,
-                                )
-                            });
+                            collect_object_seed::<true, _>(
+                                par,
+                                name_hash_keys,
+                                file_index,
+                                object,
+                                lazy,
+                                rename,
+                                has_wrap,
+                                want_why,
+                                &mut seed,
+                            )
                         } else {
-                            bald_par::temp_root(|par| {
-                                collect_object_seed::<false, _>(
-                                    par,
-                                    name_hash_keys,
-                                    file_index,
-                                    object,
-                                    lazy,
-                                    rename,
-                                    has_wrap,
-                                    want_why,
-                                    &mut seed,
-                                )
-                            });
+                            collect_object_seed::<false, _>(
+                                par,
+                                name_hash_keys,
+                                file_index,
+                                object,
+                                lazy,
+                                rename,
+                                has_wrap,
+                                want_why,
+                                &mut seed,
+                            )
                         }
                         if !lld
                             && object.gsym_meta.first().is_some_and(|m| m.flags & GsymMeta::NATIVE_PLUGIN_OBJECT != 0)
@@ -111,9 +110,7 @@ where
                     ExtractionView::Dso(dso) => {
                         seed.dso = true;
                         seed.as_needed = dso.as_needed;
-                        bald_par::temp_root(|par| {
-                            collect_dso_definitions(par, name_hash_keys, dso, file_index, lazy, lld, commons, &mut seed)
-                        });
+                        collect_dso_definitions(par, name_hash_keys, dso, file_index, lazy, lld, commons, &mut seed);
                         // GNU extracts for strong unversioned DSO references;
                         // LLD also records weak and exact qualified references.
                         let references = dso.refs.iter().filter(|reference| {
@@ -195,7 +192,7 @@ where
                 seed
             })
             .collect()
-    });
+    };
     if lld && track_weak {
         let weak: rustc_hash::FxHashSet<_> =
             seeds.iter().flat_map(|seed| seed.weak_undefined.iter().map(|entry| entry.key())).collect();

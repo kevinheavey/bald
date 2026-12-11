@@ -78,7 +78,7 @@ fn common_history_keeps_all_provider_members_and_skips_unrelated_archives() {
             let original_members =
                 |index: usize| Some((members[index].syms.rows(), members[index].meta, resolved[index].as_slice()));
             let mut tracked = MapWalk::default();
-            tracked.track_commons(keys, &files, &lazy, &|_| None);
+            bald_test_support_par::par(|par| tracked.track_commons(par, keys, &files, &lazy, &|_| None));
             let mut original = MapWalk::default();
             for sweep in 0..2 {
                 for target in 0..files.len() {

@@ -97,6 +97,7 @@ impl MapWalk {
     /// after the map has already passed that name's strong definition.
     pub fn track_commons<'link, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<&'link [u8]>>(
         &mut self,
+        par: &bald_par::Par,
         keys: &NameHashKeys,
         files: &[T],
         lazy: &LazyTable,
@@ -148,24 +149,22 @@ impl MapWalk {
             }
             sets
         } else {
-            bald_par::temp_root(|par| {
-                par.iter(files)
-                    .fold(
-                        || (FxHashSet::default(), FxHashSet::default()),
-                        |mut sets, file| {
-                            collect(&mut sets, file);
-                            sets
-                        },
-                    )
-                    .reduce(
-                        || (FxHashSet::default(), FxHashSet::default()),
-                        |(mut names, mut archives), (other_names, other_archives)| {
-                            names.extend(other_names);
-                            archives.extend(other_archives);
-                            (names, archives)
-                        },
-                    )
-            })
+            par.iter(files)
+                .fold(
+                    || (FxHashSet::default(), FxHashSet::default()),
+                    |mut sets, file| {
+                        collect(&mut sets, file);
+                        sets
+                    },
+                )
+                .reduce(
+                    || (FxHashSet::default(), FxHashSet::default()),
+                    |(mut names, mut archives), (other_names, other_archives)| {
+                        names.extend(other_names);
+                        archives.extend(other_archives);
+                        (names, archives)
+                    },
+                )
         };
         self.references.collect_members(keys, files, lazy, &commons, rename);
         self.commons = Some(commons);
@@ -174,6 +173,7 @@ impl MapWalk {
 
     pub fn track_weak<'a, 'link, 'table: 'a, T: ExtractionInput<'link>>(
         &mut self,
+        par: &bald_par::Par,
         keys: &NameHashKeys,
         files: &[T],
         lazy: &LazyTable,
@@ -183,7 +183,7 @@ impl MapWalk {
             self.references.seed(lazy, commons, sources);
             if self.references.has_history() {
                 self.skipped.reserve(self.references.tracked_names());
-                self.revisit.collect(keys, files, lazy, &self.references);
+                self.revisit.collect(par, keys, files, lazy, &self.references);
             }
         }
     }

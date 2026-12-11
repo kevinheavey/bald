@@ -62,14 +62,15 @@ impl<T> Pending<T> {
         });
         true
     }
-    pub fn remove(&mut self, index: &usize) -> Option<T> {
+    pub fn remove(&mut self, par: &bald_par::Par, index: &usize) -> Option<T> {
         self.entries.remove(index).map(|receiver| {
             if self.limit <= 4 {
                 // A two-worker process uses its caller as one pool worker.
                 // Help queued parses while waiting instead of idling half the
                 // pool. Outside a worker, or once only running jobs remain,
                 // the channel can wait without spinning.
-                let helped = bald_par::temp_root(|par| {
+                // `return` leaves this closure, not `remove`.
+                let helped = (|| {
                     loop {
                         match receiver.try_recv() {
                             Ok(value) => return Some(value),
@@ -82,7 +83,7 @@ impl<T> Pending<T> {
                             return None;
                         }
                     }
-                });
+                })();
                 if let Some(value) = helped {
                     return value;
                 }
@@ -95,13 +96,12 @@ impl<T> Pending<T> {
 /// Runs `operation` in a FIFO scope of `pool`, if there is one, handing it
 /// the pool and the scope together.
 pub fn scoped<'scope, R>(
+    par: &bald_par::Par,
     pool: Option<&rayon::ThreadPool>,
     operation: impl FnOnce(Option<(&rayon::ThreadPool, &bald_par::ScopeFifo<'scope>)>) -> R,
 ) -> R {
     match pool {
-        Some(pool) => {
-            bald_par::temp_root(|par| par.in_place_scope_fifo_in(pool, |_, scope| operation(Some((pool, scope)))))
-        }
+        Some(pool) => par.in_place_scope_fifo_in(pool, |_, scope| operation(Some((pool, scope)))),
         None => operation(None),
     }
 }
@@ -114,38 +114,42 @@ mod tests {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
         let gate = Arc::new(bald_par::Barrier::new(3));
         let mut pending = Pending::new(2);
-        scoped(Some(&pool), |scope| {
-            let scope = scope.unwrap().1;
-            let first_gate = gate.clone();
-            assert!(pending.insert(scope, 10, move || {
-                first_gate.wait();
-                Ok(10)
-            }));
-            let second_gate = gate.clone();
-            assert!(pending.insert(scope, 20, move || {
-                second_gate.wait();
-                Err("second")
-            }));
-            assert!(!pending.insert(scope, 30, || Ok(30)));
-            assert!(!pending.insert(scope, 10, || Ok(999)));
-            assert_eq!(pending.len(), 2);
-            gate.wait();
-            assert_eq!(pending.remove(&20), Some(Err("second")));
-            assert_eq!(pending.remove(&10), Some(Ok(10)));
-            assert_eq!(pending.remove(&10), None);
+        bald_test_support_par::par(|par| {
+            scoped(par, Some(&pool), |scope| {
+                let scope = scope.unwrap().1;
+                let first_gate = gate.clone();
+                assert!(pending.insert(scope, 10, move || {
+                    first_gate.wait();
+                    Ok(10)
+                }));
+                let second_gate = gate.clone();
+                assert!(pending.insert(scope, 20, move || {
+                    second_gate.wait();
+                    Err("second")
+                }));
+                assert!(!pending.insert(scope, 30, || Ok(30)));
+                assert!(!pending.insert(scope, 10, || Ok(999)));
+                assert_eq!(pending.len(), 2);
+                gate.wait();
+                assert_eq!(bald_test_support_par::par(|par| pending.remove(par, &20)), Some(Err("second")));
+                assert_eq!(bald_test_support_par::par(|par| pending.remove(par, &10)), Some(Ok(10)));
+                assert_eq!(bald_test_support_par::par(|par| pending.remove(par, &10)), None);
+            })
         });
         assert_eq!(pending.available(), 2);
         // A completed speculative error can be discarded without reporting it.
-        scoped(Some(&pool), |scope| {
-            assert!(pending.insert(scope.unwrap().1, 40, || Err("unselected")));
+        bald_test_support_par::par(|par| {
+            scoped(par, Some(&pool), |scope| {
+                assert!(pending.insert(scope.unwrap().1, 40, || Err("unselected")));
+            })
         });
         assert_eq!(pending.available(), 2);
         drop(pending);
         assert_eq!(
-            scoped(None, |scope| {
+            bald_test_support_par::par(|par| scoped(par, None, |scope| {
                 assert!(scope.is_none());
                 42
-            }),
+            })),
             42
         );
     }
@@ -155,11 +159,13 @@ mod tests {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
         bald_test_support_par::install(&pool, |_| {
             let mut pending = Pending::new(2);
-            scoped(Some(&pool), |scope| {
-                assert!(pending.insert(scope.unwrap().1, 0, || 10));
-                assert!(pending.insert(scope.unwrap().1, 1, || 20));
-                assert_eq!(pending.remove(&1), Some(20));
-                assert_eq!(pending.remove(&0), Some(10));
+            bald_test_support_par::par(|par| {
+                scoped(par, Some(&pool), |scope| {
+                    assert!(pending.insert(scope.unwrap().1, 0, || 10));
+                    assert!(pending.insert(scope.unwrap().1, 1, || 20));
+                    assert_eq!(bald_test_support_par::par(|par| pending.remove(par, &1)), Some(20));
+                    assert_eq!(bald_test_support_par::par(|par| pending.remove(par, &0)), Some(10));
+                })
             });
             assert_eq!(pending.available(), 2);
         });
@@ -170,9 +176,11 @@ mod tests {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
         let mut pending = Pending::<()>::new(2);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            scoped(Some(&pool), |scope| {
-                assert!(pending.insert(scope.unwrap().1, 0, || panic!("worker failure")));
-                pending.remove(&0);
+            bald_test_support_par::par(|par| {
+                scoped(par, Some(&pool), |scope| {
+                    assert!(pending.insert(scope.unwrap().1, 0, || panic!("worker failure")));
+                    bald_test_support_par::par(|par| pending.remove(par, &0));
+                })
             });
         }));
         assert!(result.is_err());

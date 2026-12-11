@@ -2671,6 +2671,7 @@ dependencies = [
  "bald-layout-bin-names",
  "bald-layout-bin-types",
  "bald-layout-types",
+ "bald-par",
  "bald-resolve-bind-undefined",
  "bald-resolve-run",
  "bald-resolve-types",
@@ -20861,6 +20862,7 @@ dependencies = [
  "bald-input-storage",
  "bald-llvm-lto",
  "bald-llvm-wasm-metadata",
+ "bald-par",
  "bald-pool",
  "bald-timing",
  "bald-wasm-archive",
@@ -20904,6 +20906,7 @@ dependencies = [
  "bald-env",
  "bald-input-storage",
  "bald-llvm-lto",
+ "bald-par",
  "bald-timing",
  "bald-wasm-archive",
  "bald-wasm-archive-index",
@@ -21063,6 +21066,7 @@ dependencies = [
  "bald-par",
  "bald-ragged-table",
  "bald-rayon",
+ "bald-test-support-par",
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-const-expr",
@@ -21233,6 +21237,7 @@ name = "bald-wasm-gc-walk"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-par",
  "bald-wasm-gc-types",
  "bald-wasm-instructions",
  "bald-wasm-object",
@@ -21290,6 +21295,7 @@ name = "bald-wasm-image-code"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-par",
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-emit",
@@ -21911,6 +21917,7 @@ version = "1.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "bald-wasm-binary",
  "bald-wasm-definitions",
  "bald-wasm-object",

@@ -43,6 +43,7 @@ impl<'link, 'table> Scripts<'link, 'table> {
 
 #[expect(clippy::too_many_arguments)]
 pub fn stage<'link, 'table, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     keys: &NameHashKeys,
     files: &[T],
@@ -56,7 +57,7 @@ pub fn stage<'link, 'table, T: ExtractionInput<'link>>(
     let Some(patterns) = pending.take() else {
         return false;
     };
-    let names = bald_par::temp_root(|par| {
+    let names = {
         bald_resolve_extract_globs::expand_inputs_at_read(
             par,
             true,
@@ -65,7 +66,7 @@ pub fn stage<'link, 'table, T: ExtractionInput<'link>>(
             files,
             Some((live, order, frontiers.unwrap_or(&[]))),
         )
-    });
+    };
     let wrapped =
         if wrap.is_empty() { Vec::new() } else { bald_resolve_extract_wrap::option_roots(files, &names, wrap) };
     let names = if wrapped.is_empty() { &names } else { &wrapped };

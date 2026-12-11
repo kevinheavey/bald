@@ -36,7 +36,7 @@ fn weak_definitions_and_references_do_not_invent_new_group_demand() {
         assert!(lazy.order().grouped(1));
         let mut tracker = GroupTracking::default();
         let rename = |_: &[u8]| -> Option<&[u8]> { None };
-        tracker.seed(&files, &lazy, &[], keys.keys(), &rename);
+        bald_test_support_par::par(|par| tracker.seed(par, &files, &lazy, &[], keys.keys(), &rename));
         assert!(tracker.active());
         let visit = lazy.order().read(1);
         assert!(tracker.allows(visit));

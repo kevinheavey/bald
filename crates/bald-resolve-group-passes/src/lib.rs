@@ -23,6 +23,7 @@ pub struct GroupPasses<'link> {
 impl<'link> GroupPasses<'link> {
     fn seed<T: ExtractionInput<'link> + Sync, R: Fn(&[u8]) -> Option<&'link [u8]> + Sync>(
         &mut self,
+        par: &bald_par::Par,
         files: &[T],
         order: &ScanOrder,
         roots: &[bald_script_name::Name],
@@ -30,8 +31,7 @@ impl<'link> GroupPasses<'link> {
         rename: &R,
     ) {
         self.flags.extend(roots.iter().map(|root| (Cow::Owned(root.as_bytes().to_vec()), SEEN)));
-        self.eager =
-            bald_par::temp_root(|par| bald_resolve_group_growing::eager::collect(par, files, order, keys, rename));
+        self.eager = bald_resolve_group_growing::eager::collect(par, files, order, keys, rename);
         self.deferred = Some(Deferred::default());
     }
 

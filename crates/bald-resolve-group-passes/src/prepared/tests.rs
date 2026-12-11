@@ -38,9 +38,9 @@ fn seeded_wrapped_references_keep_group_rescans_with_short_metadata() {
         let files = [Eager(&symbols, &metadata[..length]), Eager(&[], &[])];
         let order = ScanOrder::new(&files);
         let mut original = GroupPasses::default();
-        original.seed(&files, &order, &[], None, &rename);
+        bald_test_support_par::par(|par| original.seed(par, &files, &order, &[], None, &rename));
         let mut cached = GroupPasses::default();
-        cached.seed(&files, &order, &[], Some(keys), &rename);
+        bald_test_support_par::par(|par| cached.seed(par, &files, &order, &[], Some(keys), &rename));
         let mut names = bald_resolve_group_queries::QueryNames::new();
         for name in [b"__wrap_foo".as_slice(), b"provider"] {
             let hash = bald_input_name::name_confirm(keys, name);

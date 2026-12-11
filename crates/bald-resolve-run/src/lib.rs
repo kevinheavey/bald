@@ -147,18 +147,22 @@ fn diagnose_undefined<'link>(
         candidate[index.index()] =
             if reference.is_none() && global.lost_copy == bald_resolve_types::LostCopy::Weak { 2 } else { 1 };
     }
-    let (referenced, discarded_references, locations) =
-        bald_undefined_references::collect(bald_undefined_references::Inputs {
-            files: inputs.files,
-            file_globals,
-            globals,
-            discarded: inputs.discarded,
-            candidate: &candidate,
-            script: inputs.script,
-            ld_lld: inputs.ld_lld,
-            need_dead: candidates.iter().any(|&(_, _, visibility)| visibility != 0),
-            debug: inputs.debug,
-        });
+    let (referenced, discarded_references, locations) = bald_par::temp_root(|par| {
+        bald_undefined_references::collect(
+            par,
+            bald_undefined_references::Inputs {
+                files: inputs.files,
+                file_globals,
+                globals,
+                discarded: inputs.discarded,
+                candidate: &candidate,
+                script: inputs.script,
+                ld_lld: inputs.ld_lld,
+                need_dead: candidates.iter().any(|&(_, _, visibility)| visibility != 0),
+                debug: inputs.debug,
+            },
+        )
+    });
     let mut warnings = Vec::new();
     let mut reports = Vec::new();
     let mut gnu_pending = Vec::new();
@@ -618,28 +622,31 @@ pub fn resolve_finish<'link>(
         start_stop_renamed,
         tls_candidates: dynamic_tls_candidates,
         mut absolute_defined,
-    } = bald_resolve_bind_undefined::classify::<true>(
-        &mut globals,
-        &undefined,
-        bald_resolve_bind_undefined::Inputs {
-            script_layout,
-            script_symbols,
-            explicit_undefined: &|name| explicit_undefined.iter().any(|root| root.as_bytes() == name),
-            files,
-            discarded,
-            dsos,
-            shared,
-            dynamic,
-            pic,
-            relocatable,
-            no_undefined,
-            unresolved,
-            undef_action,
-            symbols,
-            phys_start_stop,
-            standard_symbols,
-        },
-    );
+    } = bald_par::temp_root(|par| {
+        bald_resolve_bind_undefined::classify::<true>(
+            par,
+            &mut globals,
+            &undefined,
+            bald_resolve_bind_undefined::Inputs {
+                script_layout,
+                script_symbols,
+                explicit_undefined: &|name| explicit_undefined.iter().any(|root| root.as_bytes() == name),
+                files,
+                discarded,
+                dsos,
+                shared,
+                dynamic,
+                pic,
+                relocatable,
+                no_undefined,
+                unresolved,
+                undef_action,
+                symbols,
+                phys_start_stop,
+                standard_symbols,
+            },
+        )
+    });
     if let Some((index, visibility)) = header_alias_visibility {
         globals[index.index()].visibility = visibility;
     }
