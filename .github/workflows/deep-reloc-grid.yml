@@ -55,7 +55,9 @@ jobs:
         with:
           packages: clang llvm llvm-dev
       - name: Build the debug linker
-        run: cargo build --locked -p bald
+        # Each cell launches bald twice. Fix the test binary's load address so
+        # the ELF loader can reuse its pointer tables across those processes.
+        run: cargo rustc --locked -p bald --bin bald -- -C link-arg=-no-pie
       - name: Archive the debug linker
         run: tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/reloc-grid-bald.tar.zst" -C target/debug bald
       - uses: actions/upload-artifact@v7
@@ -158,7 +160,7 @@ jobs:
           packages: ${{ steps.grid.outputs.packages }}
       - name: Build the debug linker
         if: needs.build-linker.result == 'skipped'
-        run: cargo build --locked -p bald
+        run: cargo rustc --locked -p bald --bin bald -- -C link-arg=-no-pie
       - uses: actions/download-artifact@v8
         if: needs.build-linker.result == 'success'
         with:

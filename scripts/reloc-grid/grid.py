@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -61,6 +62,8 @@ class Ctx:
     """Per-architecture linkers and shared inputs."""
 
     def __init__(self, arch):
+        self.assemblies = {}
+        self.assembly_locks = {}
         self.arch = config.ARCHES[arch]
         self.mod = cells_module(arch)
         self.common = os.path.join(config.WORK, arch, "common")
@@ -226,18 +229,39 @@ class Ctx:
             diagnostic = trap[0]
         return f"RUN:EXIT{rc}:{diagnostic[:80]}"
 
+    def assemble_input(self, src, d):
+        with open(os.path.join(d, "t.s"), "w") as f:
+            f.write(src)
+        which = getattr(self.mod, "assembler", lambda _: None)(src)
+        if which == "llvm-mc":
+            return sh(self.arch.llvm_mc() + ["t.s", "-o", "t.o"], d)
+        return self.asm("t.s", "t.o", d, which)
+
+    def cell_input(self, src, d, keep):
+        # Kept cases can be replayed with their original assembler invocation.
+        if keep:
+            return self.assemble_input(src, d)
+        # Output variants often have identical source. Share the raw object
+        # within this architecture, before any cell-specific relocation fixups.
+        obj = os.path.join(d, "t.o")
+        with self.assembly_locks.setdefault(src, threading.Lock()):
+            if src not in self.assemblies:
+                result = self.assemble_input(src, d)
+                if not result[0]:
+                    with open(obj, "rb") as f:
+                        self.assemblies[src] = f.read()
+                return result
+            data = self.assemblies[src]
+        with open(obj, "wb") as f:
+            f.write(data)
+        return 0, "", ""
+
     def do_cell(self, cell, keep=False):
         d = os.path.join(self.work, cell["id"])
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
         src, expected = self.mod.cell_source(cell)
-        with open(os.path.join(d, "t.s"), "w") as f:
-            f.write(src)
-        which = getattr(self.mod, "assembler", lambda _: None)(src)
-        if which == "llvm-mc":
-            rc, _, e = sh(self.arch.llvm_mc() + ["t.s", "-o", "t.o"], d)
-        else:
-            rc, _, e = self.asm("t.s", "t.o", d, which)
+        rc, _, e = self.cell_input(src, d, keep)
         expected = options.adjust_expected(cell, expected, self.mod)
         rec = dict(cell)
         rec["expected"] = None if expected is None else "%016x" % expected
