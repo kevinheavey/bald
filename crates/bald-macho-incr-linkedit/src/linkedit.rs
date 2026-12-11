@@ -55,8 +55,10 @@ fn resolved(name: &str, prefix: Option<&str>) -> Vec<u8> {
     name
 }
 
-/// The NUL-terminated string at file offset `at`.
-fn string_at(file: &File, overlay: &mut Overlay<'_, '_>, limit: u64, at: u64) -> Option<Vec<u8>> {
+/// The NUL-terminated string at file offset `at`. `old` holds the old
+/// file's bytes from `old.0` on, read once: without a map, each name read
+/// from the file was a separate read (16,000 of them for one relink).
+fn string_at(file: &File, overlay: &mut Overlay<'_, '_>, old: (u64, &[u8]), limit: u64, at: u64) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut offset = at;
     loop {
@@ -64,11 +66,13 @@ fn string_at(file: &File, overlay: &mut Overlay<'_, '_>, limit: u64, at: u64) ->
         if len == 0 {
             return Some(out);
         }
+        let held = (offset.checked_sub(old.0))
+            .and_then(|from| old.1.get(usize::try_from(from).ok()?..usize::try_from(from + len).ok()?));
         // Peeked, so that reading a name loads no page into the overlay.
-        let chunk = if offset + len <= overlay.limit() {
-            overlay.peek(offset, len as usize)?
-        } else {
-            OutputImage::read_at(file, offset, len as usize)?
+        let chunk = match held {
+            Some(bytes) if overlay.untouched(offset, len as usize) => bytes.to_vec(),
+            _ if offset + len <= overlay.limit() => overlay.peek(offset, len as usize)?,
+            _ => OutputImage::read_at(file, offset, len as usize)?,
         };
         if let Some(end) = chunk.iter().position(|&byte| byte == 0) {
             out.extend_from_slice(&chunk[..end]);
@@ -160,8 +164,15 @@ pub fn rebuild(
     };
     let dysymtab = image.dysymtab;
     let (nlocal, ndef) = (dysymtab.nlocal as usize, dysymtab.ndef as usize);
+    // A map serves names directly; else read the old string table once.
+    let old_strings = match map {
+        Some(_) => Vec::new(),
+        None => OutputImage::read_at(file, u64::from(symtab.stroff), symtab.strsize as usize)
+            .ok_or("the string table cannot be read")?,
+    };
     let string = |overlay: &mut Overlay<'_, '_>, strx: u32| -> Option<Vec<u8>> {
-        string_at(file, overlay, string_end, u64::from(symtab.stroff) + u64::from(strx))
+        let old = (u64::from(symtab.stroff), old_strings.as_slice());
+        string_at(file, overlay, old, string_end, u64::from(symtab.stroff) + u64::from(strx))
     };
 
     let dropped: FxHashSet<Vec<u8>> = (mini.old.iter().chain(&mini.removed))
