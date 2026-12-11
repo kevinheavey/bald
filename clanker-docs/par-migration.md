@@ -148,6 +148,15 @@ private helper that returned a guard takes a closure instead.
   `#[expect(clippy::disallowed_types, reason = "Phase A: unconverted: ...")]`,
   which covers every use.
 
+- Another crate's public std `OnceLock` field, while that crate is not
+  converted yet: build it with `Default::default()` rather than naming the
+  banned type (it becomes a `bald_par::Once`, also `Default`, later).
+- A lock held across parallel work on a value it guards: keep the value in
+  an `Arc`, clone the `Arc` under the lock, and work outside it.
+- `rayon::broadcast` (to the current pool) is `par.broadcast_current(..)`.
+- The guide's rule wins over AGENTS.md's pre-commit list here: check your
+  crates with `cargo clippy --no-deps -p <crate>`, never the workspace.
+
 ## Rules
 
 - Do not change any public signature, and do not edit crates outside your

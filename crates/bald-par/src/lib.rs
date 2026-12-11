@@ -275,6 +275,12 @@ impl Par {
         rayon::in_place_scope_fifo(|scope| f(self, ScopeFifo::wrap(scope)))
     }
 
+    /// `f` on every worker of the current pool (`rayon::broadcast`).
+    #[inline]
+    pub fn broadcast_current<R: Send>(&self, f: impl Fn(&Par, rayon::BroadcastContext<'_>) -> R + Sync) -> Vec<R> {
+        rayon::broadcast(|context| f(&Par::new(), context))
+    }
+
     /// `rayon::spawn`: `f` some time later, on some worker.
     #[inline]
     pub fn spawn(&self, f: impl FnOnce(&Par) + Send + 'static) {
