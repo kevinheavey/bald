@@ -56,7 +56,7 @@ fn gnu_resource_section_is_the_last_mapped_section() {
     let rc = t.path("app.rc");
     std::fs::write(&rc, "1 RCDATA { \"abc\" }\n").unwrap();
     let resource = t.path("app.o");
-    run(Command::new("x86_64-w64-mingw32-windres").arg(&rc).arg("-o").arg(&resource));
+    run(bald_test_support_base::cross::mingw_windres().arg(&rc).arg("-o").arg(&resource));
     let mut linkers: Vec<(&str, Command)> = vec![("bald", bald_command(&t, "x86_64-w64-mingw32-ld"))];
     if Path::new(GNU_LD).exists() {
         linkers.insert(0, ("gnu", Command::new(GNU_LD)));

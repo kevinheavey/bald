@@ -342,3 +342,15 @@ pub fn sysroot_path(original: &str) -> PathBuf {
         },
     )
 }
+
+/// `x86_64-w64-mingw32-windres`. Its default preprocessor is MinGW's own
+/// `x86_64-w64-mingw32-gcc -E`; where that compiler is not installed, the
+/// host's C preprocessor reads the scripts instead: the fixtures' resource
+/// scripts use no MinGW headers.
+pub fn mingw_windres() -> Command {
+    let mut command = Command::new("x86_64-w64-mingw32-windres");
+    if !available("x86_64-w64-mingw32-gcc") && available("cpp") {
+        command.args(["--preprocessor=cpp", "--preprocessor-arg=-DRC_INVOKED"]);
+    }
+    command
+}

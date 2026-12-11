@@ -45,6 +45,9 @@ fn pr_21444_sparc_pie_local_tls_general_dynamic() {
 #[test]
 fn pr_21453_safe_icf_folds_functions_called_through_got() {
     let Some(f) = Fixture::native(&["clang"]) else { return };
+    if !bald_test_support_base::i386::toolchain("clang") {
+        return;
+    }
     let flags = ["-m32", "-fPIE", "-fno-plt", "-ffunction-sections", "-O1"];
     f.cc(
         "clang",
@@ -116,6 +119,9 @@ fn pr_21503_ppc64_plt_call_stub_has_a_symbol() {
 #[test]
 fn pr_21712_i386_pie_got32_data_word() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
+    if !bald_test_support_base::i386::toolchain("gcc") {
+        return;
+    }
     f.write("lib.c", "int qt_version_tag = 5;\n");
     f.driver_link_ok("gcc", &["-m32", "-fPIC", "-shared", "lib.c", "-o", "libq.so"]);
     f.cc(

@@ -65,7 +65,7 @@ fn pr_16807_pe_merged_resources_are_aligned_and_intact() {
         let source = t.path(&format!("{name}.rc"));
         std::fs::write(&source, rc).unwrap();
         let object = t.path(&format!("{name}.res.o"));
-        checked(Command::new("x86_64-w64-mingw32-windres").arg(&source).args(["-O", "coff", "-o"]).arg(&object));
+        checked(bald_test_support_base::cross::mingw_windres().arg(&source).args(["-O", "coff", "-o"]).arg(&object));
         resources.push(object);
     }
     let exe = t.path("x.exe");

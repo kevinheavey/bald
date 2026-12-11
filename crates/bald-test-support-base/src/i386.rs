@@ -32,3 +32,34 @@ pub fn run(image: &Path) -> io::Result<Output> {
 pub fn loader() -> PathBuf {
     std::env::var_os("BALD_TEST_I386_LOADER").map_or_else(|| PathBuf::from("/lib/ld-linux.so.2"), PathBuf::from)
 }
+
+/// Whether `compiler -m32` builds and links a trivial program with the host's
+/// own linker: the 32-bit C library, startup files and libgcc (and, for a C++
+/// driver, libstdc++) are installed. Says "skipping:" when not; probed once
+/// per compiler.
+pub fn toolchain(compiler: &str) -> bool {
+    static PROBED: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
+    let mut probed = PROBED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let ok = match probed.iter().find(|(name, _)| name == compiler) {
+        Some(&(_, ok)) => ok,
+        None => {
+            let ok = tempfile::tempdir().is_ok_and(|dir| {
+                let source = dir.path().join("probe.c");
+                std::fs::write(&source, "int main(void) { return 0; }\n").is_ok()
+                    && Command::new(compiler)
+                        .args(["-m32", "-x", "c"])
+                        .arg(&source)
+                        .args(["-x", "none", "-o"])
+                        .arg(dir.path().join("probe"))
+                        .output()
+                        .is_ok_and(|output| output.status.success())
+            });
+            probed.push((compiler.to_owned(), ok));
+            ok
+        }
+    };
+    if !ok {
+        eprintln!("skipping: {compiler} -m32 cannot build and link a program (no 32-bit runtime libraries)");
+    }
+    ok
+}
