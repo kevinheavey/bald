@@ -50,8 +50,9 @@ where
         }
         out
     };
-    let groups: Vec<ArmedFdeGroup> =
-        pre.fde_groups.par_iter().map(|&group| arm_group(group.file(), pre.group_fdes(group))).collect();
+    let groups: Vec<ArmedFdeGroup> = bald_par::temp_root(|par| {
+        par.iter(&pre.fde_groups).map(|&group| arm_group(group.file(), pre.group_fdes(group))).collect()
+    });
     ArmedFdes { groups }
 }
 
@@ -66,7 +67,9 @@ pub fn append_link_order_edges(files: &[FileRef], out: &mut Vec<ArmedFdeGroup>) 
             out.push(group);
         }
     } else {
-        out.par_extend(files.par_iter().enumerate().filter_map(|(file, &object)| link_order_group(file, object)));
+        bald_par::temp_root(|par| {
+            par.extend(out, par.iter(files).enumerate().filter_map(|(file, &object)| link_order_group(file, object)));
+        });
     }
 }
 

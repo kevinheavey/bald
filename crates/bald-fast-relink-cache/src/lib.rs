@@ -68,7 +68,7 @@ pub fn fast_relink_declining<'arg: 'r, 'link: 'r, 'r>(
     // Sections placed verbatim are checked against the output itself rather
     // than a stored hash. An unreadable output only makes them all count
     // as changed. The view is only taken once some input changed.
-    let output = std::sync::OnceLock::new();
+    let output = bald_par::Once::new();
     let map_output = || {
         output.get_or_init(|| {
             let file = cache.output_path().and_then(|path| std::fs::File::open(path).ok());
@@ -89,20 +89,22 @@ pub fn fast_relink_declining<'arg: 'r, 'link: 'r, 'r>(
         rebuilt_most: usize::MAX,
         sizes_unchanged: false,
     };
-    let proved = prove(cache, current_direct_inputs, reads, retry, &|check, data, hash, mtime| {
-        if declined(check, &data) {
-            return Err(FastRelinkMiss::PatchProofFailed);
-        }
-        let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
-        let output = map_output().as_deref().unwrap_or_default();
-        let file = inspect::build_patch_file(loaded, output, check, data, hash, mtime)
-            .ok_or(FastRelinkMiss::PatchProofFailed)?;
-        if !allow_deferred_routes && !file.route_changes.is_empty() {
-            // An unhandled numeric route declines the byte patch, not a CET
-            // state proof. Structural re-placement can prove it independently.
-            return Err(FastRelinkMiss::PatchProofFailed);
-        }
-        Ok(file)
+    let proved = bald_par::temp_root(|par| {
+        prove(par, cache, current_direct_inputs, reads, retry, &|check, data, hash, mtime| {
+            if declined(check, &data) {
+                return Err(FastRelinkMiss::PatchProofFailed);
+            }
+            let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
+            let output = map_output().as_deref().unwrap_or_default();
+            let file = inspect::build_patch_file(loaded, output, check, data, hash, mtime)
+                .ok_or(FastRelinkMiss::PatchProofFailed)?;
+            if !allow_deferred_routes && !file.route_changes.is_empty() {
+                // An unhandled numeric route declines the byte patch, not a CET
+                // state proof. Structural re-placement can prove it independently.
+                return Err(FastRelinkMiss::PatchProofFailed);
+            }
+            Ok(file)
+        })
     });
     let (cache_plan, patch_files) = match proved {
         Ok(proved) => proved,
@@ -154,7 +156,10 @@ pub fn null_relink<'arg>(
         rebuilt_most: usize::MAX,
         sizes_unchanged: false,
     };
-    match prove::<std::convert::Infallible>(cache, current_direct_inputs, reads, None, &|_, _, _, _| Err(changed)) {
+    let proved = bald_par::temp_root(|par| {
+        prove::<std::convert::Infallible>(par, cache, current_direct_inputs, reads, None, &|_, _, _, _| Err(changed))
+    });
+    match proved {
         Ok((plan, _)) => FastVerdict::Null(plan),
         Err(reason) => FastVerdict::Full(reason),
     }
@@ -168,7 +173,9 @@ pub fn foreign_relink<'arg>(
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     fixed_macho_inputs: Option<&dyn bald_fast_relink_plan::ResizeProof>,
 ) -> ForeignVerdict {
-    foreign_relink_within(cache, current_direct_inputs, foreign_reads(cache, fixed_macho_inputs))
+    bald_par::temp_root(|par| {
+        foreign_relink_within(par, cache, current_direct_inputs, foreign_reads(cache, fixed_macho_inputs))
+    })
 }
 
 /// [`foreign_relink`] for the ELF re-placing patch, which is worth hashing
@@ -177,7 +184,7 @@ pub fn replace_relink<'arg>(
     cache: CacheRead<'_>,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
 ) -> ForeignVerdict {
-    foreign_relink_within(cache, current_direct_inputs, replace_reads(cache))
+    bald_par::temp_root(|par| foreign_relink_within(par, cache, current_direct_inputs, replace_reads(cache)))
 }
 
 fn replace_reads(cache: CacheRead<'_>) -> inspect::Reads<'_> {
@@ -194,11 +201,12 @@ fn replace_reads(cache: CacheRead<'_>) -> inspect::Reads<'_> {
 }
 
 fn foreign_relink_within<'arg>(
+    par: &bald_par::Par,
     cache: CacheRead<'_>,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     reads: inspect::Reads<'_>,
 ) -> ForeignVerdict {
-    match prove(cache, current_direct_inputs, reads, None, &foreign_input) {
+    match prove(par, cache, current_direct_inputs, reads, None, &foreign_input) {
         Err(miss) => ForeignVerdict::Full(miss),
         Ok((cache, files)) if files.is_empty() => ForeignVerdict::Null(cache),
         Ok((cache, files)) => ForeignVerdict::Changed(ForeignChanges::new(cache, files)),
@@ -214,7 +222,7 @@ pub fn foreign_relink_manifest(
 ) -> Result<(CacheUpdatePlan, Vec<ChangedInput>), FastRelinkMiss> {
     let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
     // Only the ELF re-placing patch proves a manifest of its own.
-    prove_inputs(cache, loaded, manifest, replace_reads(cache), None, &foreign_input)
+    bald_par::temp_root(|par| prove_inputs(par, cache, loaded, manifest, replace_reads(cache), None, &foreign_input))
 }
 
 /// The objects a re-placing patch lays out sooner than a full link writes
@@ -274,6 +282,7 @@ fn foreign_input(
 /// The proof both verdicts share: the cache bookkeeping, and what `build`
 /// made of each changed input.
 fn prove<'arg: 'r, 'link: 'r, 'r, P: Send>(
+    par: &bald_par::Par,
     cache: CacheRead<'link>,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     reads: inspect::Reads,
@@ -304,11 +313,12 @@ fn prove<'arg: 'r, 'link: 'r, 'r, P: Send>(
     let manifest =
         manifest::decode(loaded, cache.chroot(), args_hash, rename_args_hash, rename_args_match, current_direct_inputs)
             .ok_or(FastRelinkMiss::ManifestRejected)?;
-    prove_inputs(cache, loaded, manifest, reads, retry, build)
+    prove_inputs(par, cache, loaded, manifest, reads, retry, build)
 }
 
 /// The output and input proofs, for the cached link's inputs `manifest`.
 fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
+    par: &bald_par::Par,
     cache: CacheRead<'link>,
     loaded: &'link Loaded<'link>,
     manifest: InputManifest<'data>,
@@ -346,6 +356,7 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
         return Err(FastRelinkMiss::OutputChanged);
     }
     let candidates = stat_sweep::sweep(
+        par,
         &manifest,
         reads.fixed_macho_inputs.is_some_and(|p| p.fixed_objects()),
         (reads.requires_patch_entry && !loaded.incremental).then_some(loaded),

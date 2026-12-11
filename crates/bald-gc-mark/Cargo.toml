@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-gc-unwind.workspace = true
 bald-section-class.workspace = true
 bald-script-gc-roots.workspace = true

@@ -43,7 +43,7 @@ fn main() {
     let read = CacheHandles::new(Some(&cache)).commit().read();
     let open = || Session::open_proven(read, bald_relink_reuse::ReuseStore::Scratch("retained-bench")).unwrap();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    pool.install(|| {
+    bald_test_support_par::install(&pool, |_| {
         let run = |session: &Session| {
             retained::refine_pe_components(initial.clone(), |i| std::iter::once(targets[i]), hash, equal, Some(session))
         };

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-input-load.workspace = true
 bald-elf-ctf.workspace = true
 bald-section-class.workspace = true

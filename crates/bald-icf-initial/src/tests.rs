@@ -23,7 +23,7 @@ fn parallel_verification_and_collision_fallback_choose_earliest_members() {
             let mut oracle = BTreeMap::new();
             let expected: Vec<_> =
                 keys.iter().enumerate().map(|(i, &key)| *oracle.entry((hash(i), key)).or_insert(i as u32)).collect();
-            let actual = pool.install(|| partition(n, hash, |a, b| keys[a] == keys[b]));
+            let actual = bald_test_support_par::install(&pool, |_| partition(n, hash, |a, b| keys[a] == keys[b]));
             assert_eq!(actual.0, expected, "threads={threads} kind={kind}");
             assert_eq!(actual.1, oracle.len());
         }
@@ -41,7 +41,7 @@ fn opaque_records_remain_singletons_even_when_their_hashes_collide() {
         expected.push(representative);
     }
     let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-    let actual = pool.install(|| partition(n, |_| 0, equal));
+    let actual = bald_test_support_par::install(&pool, |_| partition(n, |_| 0, equal));
     assert_eq!(actual.0, expected);
     assert_eq!(actual.1, firsts.len() + (0..n).filter(|i| i.is_multiple_of(43)).count());
 }
@@ -61,7 +61,7 @@ fn numeric_batches_cover_thresholds_and_partial_tails_once_in_input_order() {
                     (i as u64 % 257).wrapping_mul(0x9e37_79b9_7f4a_7c15)
                 };
                 let equal = |a: usize, b: usize| a % 257 == b % 257;
-                let actual = pool.install(|| {
+                let actual = bald_test_support_par::install(&pool, |_| {
                     if initial { partition(n, hash, equal) } else { bald_icf_partition::partition(n, hash, equal) }
                 });
                 assert_eq!(actual.0, expected, "threads={threads} n={n} initial={initial}");

@@ -9,10 +9,14 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-icf-partition.workspace = true
 bald-parallel-write.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

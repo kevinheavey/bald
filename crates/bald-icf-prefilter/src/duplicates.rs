@@ -33,9 +33,9 @@ impl Counters {
     }
 }
 
-pub(super) fn repeated(hashes: &[u64]) -> Vec<bool> {
-    let batches: Vec<_> = hashes
-        .par_chunks(16_384)
+pub(super) fn repeated(par: &bald_par::Par, hashes: &[u64]) -> Vec<bool> {
+    let batches: Vec<_> = par
+        .chunks(hashes, 16_384)
         .map(|chunk| {
             let mut shards: [Vec<u64>; SHARDS] = std::array::from_fn(|_| Vec::new());
             for &hash in chunk {
@@ -46,8 +46,8 @@ pub(super) fn repeated(hashes: &[u64]) -> Vec<bool> {
             shards
         })
         .collect();
-    let counts: Vec<_> = (0..SHARDS)
-        .into_par_iter()
+    let counts: Vec<_> = par
+        .into_iter(0..SHARDS)
         .map(|shard| {
             let capacity = batches.iter().map(|batch| batch[shard].len()).sum();
             let mut counts = Counters::new(capacity)?;
@@ -59,8 +59,7 @@ pub(super) fn repeated(hashes: &[u64]) -> Vec<bool> {
             Some(counts)
         })
         .collect();
-    hashes
-        .par_iter()
+    par.iter(hashes)
         .map(|&hash| {
             // Counter collisions can only keep extra candidates. Full record
             // equality and refinement, never this filter, decide whether to fold.
@@ -78,7 +77,7 @@ mod tests {
         let mut hashes: Vec<_> = (1u64..40_000).map(|i| i.wrapping_mul(0x9e3779b97f4a7c15)).collect();
         let duplicates = hashes.iter().step_by(19).copied().collect::<Vec<_>>();
         hashes.extend_from_slice(&duplicates);
-        let keep = repeated(&hashes);
+        let keep = bald_test_support_par::par(|par| repeated(par, &hashes));
         for (offset, &hash) in duplicates.iter().enumerate() {
             assert!(keep[offset * 19]);
             assert!(keep[hashes.len() - duplicates.len() + offset]);

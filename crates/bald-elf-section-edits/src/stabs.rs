@@ -5,8 +5,10 @@ use bald_resolve_types::Resolution;
 
 pub fn needed(files: &[FileRef<'_>], discarded: &[Option<Vec<bool>>]) -> bool {
     use rayon::prelude::*;
-    (files.par_iter().zip(discarded))
-        .any(|(file, mask)| mask.as_ref().is_some_and(|mask| mask.iter().any(|&gone| gone) && has_stab(file)))
+    bald_par::temp_root(|par| {
+        (par.iter(files).zip(discarded))
+            .any(|(file, mask)| mask.as_ref().is_some_and(|mask| mask.iter().any(|&gone| gone) && has_stab(file)))
+    })
 }
 
 /// Whether `file` has a `.stab` section. Measured name lengths spare

@@ -1,9 +1,10 @@
 //! GNU retains debug sections reached from the debug information it keeps.
 use crate::{Live, definition_section};
 use bald_input_types::{FileRef, InputSectionId};
-use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 
 pub(super) fn sweep(
+    par: &bald_par::Par,
     pre: &bald_gc_pre::GcPre,
     live: &Live,
     files: &[FileRef<'_>],
@@ -18,7 +19,7 @@ pub(super) fn sweep(
     let reached = Live::new(files);
     // Every file's kept debug sections start the walk; finding them reads
     // every section name (Firefox debug: millions), so do it per file in parallel.
-    let mut work: Vec<InputSectionId> = (files.par_iter().enumerate())
+    let mut work: Vec<InputSectionId> = (par.iter(files).enumerate())
         .flat_map_iter(|(file, object)| {
             let (pending, reached, discarded) = (&pending, &reached, &*discarded);
             object.sections.iter().enumerate().filter_map(move |(section, header)| {
@@ -41,7 +42,7 @@ pub(super) fn sweep(
     // reaches only its own file. A file without candidates in which every
     // non-allocated section a local symbol names is already reached or
     // discarded can mark nothing: leave its sections out of the walk.
-    let local_only = !resolution.globals.par_iter().any(|global| {
+    let local_only = !par.iter(&resolution.globals).any(|global| {
         definition_section(files, global.def)
             .is_some_and(|t| !files[t.file().index()].sec_class[t.section().index()].alloc())
     });
@@ -50,7 +51,7 @@ pub(super) fn sweep(
         for section in &candidates {
             open[section.file().index()] = true;
         }
-        let open: Vec<bool> = (files.par_iter().enumerate().zip(open))
+        let open: Vec<bool> = (par.iter(files).enumerate().zip(open))
             .map(|((file, object), open)| {
                 open || (0..object.first_global).any(|symbol| {
                     object.sym_real_section(symbol).is_some_and(|section| {
@@ -68,8 +69,8 @@ pub(super) fn sweep(
     // the frontier in parallel.
     let (reached, discarded_view): (&Live, &[Option<Vec<bool>>]) = (&reached, discarded);
     while !work.is_empty() {
-        work = work
-            .par_iter()
+        work = par
+            .iter(&work)
             .flat_map_iter(|&source| {
                 let object = &files[source.file().index()];
                 let relocations = object.relas_for(source.section().index()).ok();

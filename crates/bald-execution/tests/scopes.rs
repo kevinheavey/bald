@@ -1,12 +1,14 @@
 use bald_execution::{Scope, build, embedded, install, limit, maximum};
+use bald_par::{Condvar, Mutex};
+use bald_test_support_par::{broadcast, install as install_on};
 use rayon::prelude::*;
 use std::num::NonZeroUsize;
-use std::sync::{Arc, Barrier};
+use std::sync::Arc;
 
 #[test]
 fn workers_inherit_their_call_budget_and_nested_pools_restore_the_host() {
     let host = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
-    host.install(|| {
+    install_on(&host, |_| {
         let before = rayon::current_thread_index();
         {
             let _scope = Scope::enter(NonZeroUsize::new(2)).unwrap();
@@ -14,8 +16,8 @@ fn workers_inherit_their_call_budget_and_nested_pools_restore_the_host() {
                 assert!(embedded());
                 let pool = build(rayon::ThreadPoolBuilder::new().num_threads(16)).unwrap();
                 assert_eq!(pool.current_num_threads(), 2);
-                pool.install(|| {
-                    (0..100).into_par_iter().for_each(|_| {
+                install_on(&pool, |par| {
+                    par.into_iter(0..100).for_each(|_| {
                         assert_eq!(limit(99), 2);
                         assert_eq!(rayon::current_num_threads(), 2);
                     })
@@ -31,15 +33,19 @@ fn workers_inherit_their_call_budget_and_nested_pools_restore_the_host() {
 
 #[test]
 fn concurrent_scopes_have_independent_limits() {
-    let ready = Arc::new(Barrier::new(2));
+    // Both scopes are entered before either builds its pool.
+    let ready = Arc::new((Mutex::new(0usize), Condvar::new()));
     std::thread::scope(|threads| {
         for count in [1, 4] {
             let ready = ready.clone();
             threads.spawn(move || {
                 let _scope = Scope::enter(NonZeroUsize::new(count)).unwrap();
-                ready.wait();
+                let (arrived, all_arrived) = &*ready;
+                arrived.with(|arrived| *arrived += 1);
+                all_arrived.notify_all();
+                all_arrived.wait_while(arrived, |arrived| *arrived < 2, |_| ());
                 let pool = build(rayon::ThreadPoolBuilder::new().num_threads(12)).unwrap();
-                pool.broadcast(|_| assert_eq!(maximum().unwrap().get(), count));
+                broadcast(&pool, |_, _| assert_eq!(maximum().unwrap().get(), count));
                 assert_eq!(pool.current_num_threads(), count);
             });
         }
