@@ -429,28 +429,15 @@ impl OrderedCommands {
 
 /// Keep the selected layout's declarations and policies, replacing only its
 /// command program with the complete argument-order history.
-pub fn finish(elf: &mut ElfArgs, ordered: Option<OrderedCommands>) {
-    let Some(mut ordered) = ordered else {
-        return;
-    };
-    elf.dynamic.defsyms.clear();
-    elf.dynamic.defsym_aliases.clear();
-    let synthetic = elf.script.script_sections.is_none();
-    let sections = elf.script.script_sections.get_or_insert_with(|| {
-        elf.script.defsyms_only = true;
-        let mut sections = Sections::from_parsed(
-            Vec::new(),
-            Vec::new(),
-            vec![bald_script_decls::Insert { start: 0, after: true, section: Default::default(), end: 0 }],
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-        );
-        sections.default_precedes = !elf.linking.ld_lld;
-        sections.default_bounds_provided = elf.output_kind.is_shared();
-        std::sync::Arc::new(sections)
-    });
-    let sections = std::sync::Arc::make_mut(sections);
+pub fn finish(
+    sections: &mut Sections,
+    dynamic: &mut bald_args_elf::DynamicArgs,
+    order: &bald_args_elf::SectionOrder,
+    mut ordered: OrderedCommands,
+    synthetic: bool,
+) {
+    dynamic.defsyms.clear();
+    dynamic.defsym_aliases.clear();
     for insert in &mut sections.inserts {
         let empty = insert.start == insert.end;
         if !synthetic
@@ -469,12 +456,12 @@ pub fn finish(elf: &mut ElfArgs, ordered: Option<OrderedCommands>) {
             insert.end = end;
         }
     }
-    if !elf.linking.ld_lld
+    if !sections.lld
         && let Some(insert) = sections.inserts.first_mut()
     {
         insert.start = 0;
     }
-    if !elf.linking.ld_lld && sections.default_precedes && sections.inserts.iter().all(|i| i.section.is_empty()) {
+    if !sections.lld && sections.default_precedes && sections.inserts.iter().all(|i| i.section.is_empty()) {
         ordered.cli_defined.move_commands_first(&mut ordered.commands);
     }
     let mut next = 0;
@@ -513,25 +500,17 @@ pub fn finish(elf: &mut ElfArgs, ordered: Option<OrderedCommands>) {
     if let Some(positions) = ordered.positions {
         sections.cli_defined.set_positions(positions);
     }
-    sections.lld = elf.linking.ld_lld;
-    elf.dynamic
+    dynamic
         .defsyms
         .extend(ordered.gnu_bounds.into_iter().filter(|(name, _)| sections.default_overrides(name.as_bytes())));
-    if elf.linking.ld_lld {
-        bald_script_wrap::roots::original_reads(
-            Some(sections),
-            &[],
-            &elf.dynamic.wrap,
-            &mut elf.dynamic.wrap_script_reads,
-        );
+    if sections.lld {
+        bald_script_wrap::roots::original_reads(Some(sections), &[], &dynamic.wrap, &mut dynamic.wrap_script_reads);
         // The commands were rebuilt from the options' text: under LLD an
         // assignment to a wrapped name defines its wrapper, as before ordering.
-        bald_script_wrap::rename_assignments(Some(sections), &mut [], &elf.dynamic.wrap);
+        bald_script_wrap::rename_assignments(Some(sections), &mut [], &dynamic.wrap);
     }
-    bald_script_wrap::rename_references(Some(sections), &mut [], &elf.dynamic.wrap);
-    if let order @ (bald_args_elf::SectionOrder::SortByName | bald_args_elf::SectionOrder::SortByAlignment) =
-        &elf.layout.section_order
-    {
+    bald_script_wrap::rename_references(Some(sections), &mut [], &dynamic.wrap);
+    if let order @ (bald_args_elf::SectionOrder::SortByName | bald_args_elf::SectionOrder::SortByAlignment) = order {
         bald_script_sort_section::apply(sections, *order == bald_args_elf::SectionOrder::SortByAlignment);
     }
 }

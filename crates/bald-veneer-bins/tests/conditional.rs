@@ -1,5 +1,5 @@
 use bald_layout_merge_types::OutputSectionId;
-use bald_veneer_bins::{Call, FileWalk, Origin};
+use bald_veneer_bins::{BranchReach, Call, FileWalk, Origin};
 
 #[test]
 fn ppc64_conditional_reach_does_not_shorten_ordinary_branches() {
@@ -11,8 +11,11 @@ fn ppc64_conditional_reach_does_not_shorten_ordinary_branches() {
         origin,
     };
     for (distance, reachable) in [(32764, true), (32768, false), (-32768, true), (-32772, false)] {
-        assert_eq!(call(distance, Origin::UNKNOWN_PPC64_SHORT).in_reach(1 << 25), reachable);
-        assert!(call(distance, Origin::UNKNOWN).in_reach(1 << 25));
+        assert_eq!(
+            call(distance, Origin::UNKNOWN_PPC64_SHORT).in_reach(BranchReach::for_target(1 << 25, false)),
+            reachable
+        );
+        assert!(call(distance, Origin::UNKNOWN).in_reach(BranchReach::for_target(1 << 25, false)));
     }
     assert!(!call(4096, Origin::UNKNOWN_PPC64_SHORT).short_at_risk(false));
     assert!(call(30000, Origin::UNKNOWN_PPC64_SHORT).short_at_risk(false));
@@ -29,24 +32,24 @@ fn near_filter_keeps_indices_and_retains_calls_at_risk() {
         target: 0x100000 + distance,
         origin,
     };
-    walk.observe(call(4096, Origin::UNKNOWN_PPC64_SHORT), 1 << 25, 1 << 24, true);
+    walk.observe(call(4096, Origin::UNKNOWN_PPC64_SHORT), BranchReach::for_target(1 << 25, false), 1 << 24, true);
     assert_eq!(walk.count, 1);
     assert!(walk.far.is_empty());
-    walk.observe(call(32764, Origin::UNKNOWN_PPC64_SHORT), 1 << 25, 1 << 24, true);
+    walk.observe(call(32764, Origin::UNKNOWN_PPC64_SHORT), BranchReach::for_target(1 << 25, false), 1 << 24, true);
     assert_eq!(walk.far[0].index, 1);
     assert!(walk.short);
     assert!(!walk.out_of_range);
-    walk.observe(call(65536, Origin::UNKNOWN_PPC64_SHORT), 1 << 25, 1 << 24, true);
+    walk.observe(call(65536, Origin::UNKNOWN_PPC64_SHORT), BranchReach::for_target(1 << 25, false), 1 << 24, true);
     assert_eq!(walk.far[1].index, 2);
     assert!(walk.out_of_range);
-    walk.observe(call(100000, Origin::UNKNOWN), 1 << 25, 1 << 24, true);
+    walk.observe(call(100000, Origin::UNKNOWN), BranchReach::for_target(1 << 25, false), 1 << 24, true);
     assert_eq!(walk.count, 4);
     assert_eq!(walk.far.len(), 2);
     // Retry must retain even a near conditional call, including Thumb's
     // two-byte alignment and synthetic ranges used by shared-planner tests.
-    walk.observe(call(2, Origin::UNKNOWN_SHORT), 416, 0, false);
+    walk.observe(call(2, Origin::UNKNOWN_SHORT), BranchReach::for_target(416, false), 0, false);
     assert_eq!(walk.far[2].index, 4);
-    walk.observe(call(500, Origin::UNKNOWN_SHORT), 416, 0, true);
+    walk.observe(call(500, Origin::UNKNOWN_SHORT), BranchReach::for_target(416, false), 0, true);
     assert_eq!(walk.far[3].index, 5);
 }
 
@@ -66,7 +69,7 @@ fn aarch64_plt32_reach_uses_signed_bytes_without_shortening_branches() {
             target: (1u64 << 33).wrapping_add_signed(distance),
             origin: Origin::UNKNOWN_AARCH64_PLT32,
         };
-        assert_eq!(call.in_reach(1 << 27), reachable, "distance {distance}");
-        assert!(!Call { origin: Origin::UNKNOWN, ..call }.in_reach(1 << 27));
+        assert_eq!(call.in_reach(BranchReach::for_target(1 << 27, false)), reachable, "distance {distance}");
+        assert!(!Call { origin: Origin::UNKNOWN, ..call }.in_reach(BranchReach::for_target(1 << 27, false)));
     }
 }
