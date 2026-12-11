@@ -146,3 +146,6 @@ fn matches_relaxed_output(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+mod proofs;
