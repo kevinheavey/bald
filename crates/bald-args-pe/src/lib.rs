@@ -286,6 +286,7 @@ impl PeArgs {
             "4099" => 2,
             "4217" => 16,
             "importeddllmain" => 32,
+            code if code.eq_ignore_ascii_case("longsections") => 64,
             _ => 0,
         };
     }
@@ -305,6 +306,10 @@ impl PeArgs {
     #[inline]
     pub fn ignore_missing_debug(&self) -> bool {
         self.warning_flags & 2 != 0
+    }
+    #[inline]
+    pub fn warn_long_sections(&self) -> bool {
+        self.lld_link && !self.lld_mingw && !self.debug_dwarf_given && self.warning_flags & 64 == 0
     }
     #[inline]
     pub fn note_section_alignment(&mut self) {

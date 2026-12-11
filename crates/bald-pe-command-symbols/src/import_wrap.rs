@@ -4,7 +4,7 @@ use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_coff_types::symbol_encoding::{append_strings, write_name};
-use bald_coff_types::{IMAGE_FILE_MACHINE_I386, IMAGE_SYM_CLASS_EXTERNAL};
+use bald_coff_types::{IMAGE_FILE_MACHINE_I386, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use rustc_hash::FxHashSet;
 
 /// LLD wraps the import address symbol as well as the direct function name.
@@ -35,8 +35,10 @@ pub fn objects<'a>(
                 .symbols
                 .iter()
                 .filter(|symbol| {
-                    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                        && (symbol.section_number != 0 || symbol.value != 0)
+                    (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                        && (symbol.section_number != 0 || symbol.value != 0))
+                        || (symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
+                            && object.symbol_name(symbol).starts_with(b"__imp_"))
                 })
                 .map(|symbol| object.symbol_name(symbol))
         })

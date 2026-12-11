@@ -80,12 +80,22 @@ impl<'a> Selection<'a> {
     /// from another weak alias, or an `/ALTERNATENAME` (whose pair is
     /// dropped), unless a real definition supplants them.
     pub fn stop_anti_chains(&mut self, alternates: &mut Vec<(&[u8], &[u8])>, resolved: impl Fn(&[u8]) -> bool) {
+        self.stop_anti_chains_and_report(alternates, resolved, |_, _| {});
+    }
+
+    pub fn stop_anti_chains_and_report(
+        &mut self,
+        alternates: &mut Vec<(&[u8], &[u8])>,
+        resolved: impl Fn(&[u8]) -> bool,
+        mut blocked: impl FnMut(&'a [u8], &'a [u8]),
+    ) {
         if self.anti.is_empty() {
             return;
         }
         alternates.retain(|&(_, to)| !self.anti.contains_key(to) || resolved(to));
         for (&name, target) in &mut self.names {
             if self.anti.contains_key(*target) && !resolved(target) {
+                blocked(name, *target);
                 *target = name;
             }
         }

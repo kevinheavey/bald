@@ -32,6 +32,7 @@ pub fn empty_prepared() -> Prepared<'static> {
         directive_aliases: Default::default(),
         alternate_by_source: Default::default(),
         weak_aliases: Default::default(),
+        blocked_anti_aliases: Default::default(),
         local_weak: Default::default(),
         coff_weak_by_source: Default::default(),
         one_hop_alternates: Default::default(),

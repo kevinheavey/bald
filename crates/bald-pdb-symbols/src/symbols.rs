@@ -21,23 +21,27 @@ fn references<const AT: usize>(bytes: &mut [u8], map: &Map, count: usize, space:
     Ok(())
 }
 
+fn procedure_type(id: u32, map: &Map, ids: &types::Records) -> Option<u32> {
+    let id = map.remap(id, Space::Id).ok()?;
+    if id < FIRST {
+        return Some(id);
+    }
+    let record = ids.get((id - FIRST) as usize)?;
+    match u16_at(record, 2).ok()? {
+        0x1601 | 0x1602 => u32_at(record, 8).ok(),
+        _ => None,
+    }
+}
+
 fn remap(bytes: &mut [u8], map: &Map, ids: &types::Records) -> Result<()> {
     use Space::{Id, Type};
     let kind = u16_at(bytes, 2)?;
     match kind {
         0x1146 | 0x1147 | 0x1156 => {
-            references::<28>(bytes, map, 1, Id)?;
             let id = u32_at(bytes, 28)?;
-            if id >= FIRST {
-                let record = ids
-                    .get((id - FIRST) as usize)
-                    .context("invalid procedure item ID")?;
-                ensure!(
-                    matches!(u16_at(record, 2)?, 0x1601 | 0x1602),
-                    "procedure item is not LF_FUNC_ID/LF_MFUNC_ID"
-                );
-                Le::put_at::<u32>(bytes, 28, u32_at(record, 8)?);
-            }
+            // Preserve the procedure and its scope when its item cannot be
+            // translated to a function type. 0x0007 is T_NOTTRANS.
+            Le::put_at::<u32>(bytes, 28, procedure_type(id, map, ids).unwrap_or(0x0007));
             Le::put_at::<u16>(
                 bytes,
                 2,

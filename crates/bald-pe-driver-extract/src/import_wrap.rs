@@ -90,8 +90,11 @@ impl Roots {
             for object in objects {
                 for symbol in &object.symbols {
                     if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
-                        bare_seen |= symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
-                            && object.symbol_name(symbol) == target.as_bytes();
+                        if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+                            let spelling = object.symbol_name(symbol);
+                            bare_seen |= spelling == target.as_bytes();
+                            defined |= spelling == slot.as_bytes();
+                        }
                         continue;
                     }
                     let spelling = object.symbol_name(symbol);

@@ -17,6 +17,7 @@ pub struct SymbolPlan<'a> {
     pub directive_aliases: Vec<(&'a [u8], &'a [u8])>,
     pub alternate_by_source: FxHashMap<&'a [u8], &'a [u8]>,
     pub weak_aliases: Vec<(&'a [u8], &'a [u8])>,
+    pub blocked_anti_aliases: Vec<(&'a [u8], &'a [u8])>,
     pub local_weak: Vec<bald_pe_weak::Alias<'a>>,
     pub coff_weak_by_source: FxHashMap<&'a [u8], &'a [u8]>,
     pub ctor_list_out: Option<OutputSectionId>,
@@ -124,6 +125,7 @@ pub fn plan<'a>(
     } else {
         Default::default()
     };
+    let mut blocked_anti_aliases = Vec::new();
     if !gnu_ld {
         let imported = std::cell::OnceCell::new();
         // A data import defines only its `__imp_` name.
@@ -139,12 +141,16 @@ pub fn plan<'a>(
                 .flatten()
                 .collect::<FxHashSet<Vec<u8>>>()
         };
-        choices.stop_anti_chains(&mut directive_aliases, |name| {
-            defined.contains_key(name)
-                || absolute_names.contains(name)
-                || name == b"__ImageBase"
-                || imported.get_or_init(imported_names).contains(name)
-        });
+        choices.stop_anti_chains_and_report(
+            &mut directive_aliases,
+            |name| {
+                defined.contains_key(name)
+                    || absolute_names.contains(name)
+                    || name == b"__ImageBase"
+                    || imported.get_or_init(imported_names).contains(name)
+            },
+            |name, target| blocked_anti_aliases.push((name, target)),
+        );
         // An import library defines its names, so no alias of one applies.
         if !directive_aliases.is_empty() && !imports.is_empty() {
             let imported = imported.get_or_init(imported_names);
@@ -176,6 +182,7 @@ pub fn plan<'a>(
         directive_aliases,
         alternate_by_source,
         weak_aliases,
+        blocked_anti_aliases,
         local_weak,
         coff_weak_by_source,
         ctor_list_out,

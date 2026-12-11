@@ -1,7 +1,7 @@
 use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_archive::{IMPORT_TYPE_CODE, ShortImport};
-use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_resolve_target::{DiscardedLocal, RelocTargetContext, resolve_name, resolve_target};
 use bald_pe_write_prepare::Prepared;
@@ -240,6 +240,32 @@ fn unresolved<'a>(
             for name in names {
                 if seen.insert(name) {
                     missing.push((name, object_index));
+                }
+            }
+        }
+        if !prepared.blocked_anti_aliases.is_empty() {
+            // The weak record itself is a reference in lld-link. A strong
+            // definition still breaks the chain if /OPT:REF collected it.
+            let mut blocked: FxHashSet<_> = (prepared.blocked_anti_aliases.iter())
+                .filter_map(|&(name, target)| {
+                    (!seen.contains(name)
+                        && !collected_names.contains(target)
+                        && !collected_names.contains(name)
+                        && resolve_name(name, &context, || None).is_err())
+                    .then_some(name)
+                })
+                .collect();
+            for (object_index, object) in objects.iter().enumerate() {
+                if blocked.is_empty() {
+                    break;
+                }
+                for symbol in &object.symbols {
+                    if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+                        let name = object.symbol_name(symbol);
+                        if blocked.remove(name) {
+                            missing.push((name, object_index));
+                        }
+                    }
                 }
             }
         }
