@@ -16,12 +16,13 @@ use bald_dso_gnu_hash::Lookup;
 use bald_elf_abi::{Shdr, Sym};
 use bald_elf_types::{STB_WEAK, STT_COMMON, STT_FUNC, STT_GNU_IFUNC, STT_OBJECT, VER_NDX_GLOBAL, VERSYM_HIDDEN};
 use bald_input_storage::LinkStorage;
-use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
+use bald_par::Once;
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Copy)]
 pub struct DsoSym<'link> {
@@ -212,8 +213,7 @@ impl<'link> KeyListBuilder<'link> {
                 }
             };
             if runs.len() > 1 {
-                use rayon::iter::IntoParallelIterator;
-                runs.par_iter().zip(slots.into_par_iter()).for_each(fill);
+                bald_par::temp_root(|par| par.iter(&runs).zip(par.into_iter(slots)).for_each(fill));
             } else {
                 runs.iter().zip(slots).for_each(fill);
             }
@@ -240,11 +240,11 @@ struct Source<'link> {
     /// Whether any record would enter the map.
     any: bool,
     /// Whether the library is exact (see the crate docs).
-    exact: OnceLock<bool>,
+    exact: Once<bool>,
     /// Set once every record a walk can yield has been filled.
     filled: bald_par::RaceOnce<()>,
     /// The key list, its lifetime erased as for `Definitions::map`.
-    list: OnceLock<KeyList<'static>>,
+    list: Once<KeyList<'static>>,
 }
 
 impl<'link> Source<'link> {
@@ -267,7 +267,7 @@ impl<'link> Source<'link> {
         if self.filled.get().is_some() {
             return;
         }
-        bald_par::Par::enter(|par| {
+        bald_par::temp_root(|par| {
             self.filled.get_or_init(par, |par| {
                 let symbols = &self.list().symbols;
                 if symbols.len() >= 4096 {
@@ -352,10 +352,10 @@ impl<'link> Source<'link> {
 
 #[derive(Clone)]
 pub struct Definitions<'link> {
-    /// The eager map, its lifetime erased: `OnceLock` is invariant, and a
+    /// The eager map, its lifetime erased: `Once` is invariant, and a
     /// `SharedObject` must stay covariant in 'link. [`Definitions::cell`] and
     /// [`Definitions::cell_mut`] restore it.
-    map: OnceLock<Map<'static>>,
+    map: Once<Map<'static>>,
     source: Option<Arc<Source<'link>>>,
     /// An edit changed the map: an exact library's walks filter through it.
     edited: bool,
@@ -434,7 +434,7 @@ impl<'link> Definitions<'link> {
     pub fn eager(map: Map<'link>) -> Self {
         // SAFETY: only the lifetime changes; see `cell`.
         let map = unsafe { std::mem::transmute::<Map<'link>, Map<'static>>(map) };
-        Definitions { map: OnceLock::from(map), source: None, edited: false, confirms: bald_par::RaceOnce::new() }
+        Definitions { map: Once::from(map), source: None, edited: false, confirms: bald_par::RaceOnce::new() }
     }
 
     /// Definitions answered from `lookup`, with `records` (one per dynsym entry,
@@ -468,12 +468,12 @@ impl<'link> Definitions<'link> {
             relro,
             storage,
             any,
-            exact: OnceLock::new(),
+            exact: Once::new(),
             filled: bald_par::RaceOnce::new(),
-            list: OnceLock::from(list),
+            list: Once::from(list),
         };
         Definitions {
-            map: OnceLock::new(),
+            map: Once::new(),
             source: Some(Arc::new(source)),
             edited: false,
             confirms: bald_par::RaceOnce::new(),
@@ -484,14 +484,14 @@ impl<'link> Definitions<'link> {
     /// shrink through a shared reference or by moving the value: what a
     /// shorter-lived view reads, it reads at its own lifetime, and only an
     /// owned or `&mut` value (whose 'link cannot shrink) inserts.
-    fn cell(&self) -> &OnceLock<Map<'link>> {
+    fn cell(&self) -> &Once<Map<'link>> {
         // SAFETY: identical layout; lifetimes are erased at run time.
-        unsafe { &*std::ptr::from_ref(&self.map).cast::<OnceLock<Map<'link>>>() }
+        unsafe { &*std::ptr::from_ref(&self.map).cast::<Once<Map<'link>>>() }
     }
 
-    fn cell_mut(&mut self) -> &mut OnceLock<Map<'link>> {
+    fn cell_mut(&mut self) -> &mut Once<Map<'link>> {
         // SAFETY: as for `cell`; `&mut self` pins 'link.
-        unsafe { &mut *std::ptr::from_mut(&mut self.map).cast::<OnceLock<Map<'link>>>() }
+        unsafe { &mut *std::ptr::from_mut(&mut self.map).cast::<Once<Map<'link>>>() }
     }
 
     /// Each key's `bald_input_name::name_confirm` under `keys`, in
@@ -503,7 +503,7 @@ impl<'link> Definitions<'link> {
         // first answer.
         let cached = match self.confirms.get() {
             Some(cached) => cached,
-            None => bald_par::Par::enter(|par| {
+            None => bald_par::temp_root(|par| {
                 self.confirms.get_or_init(par, |par| {
                     let hash = |name: &&[u8]| bald_input_name::name_confirm(keys, name);
                     let hashes = match self.key_slice() {
@@ -711,16 +711,18 @@ impl<'link> Definitions<'link> {
             Some(source) => {
                 source.fill();
                 let list = source.list();
-                rayon::iter::Either::Left(
-                    list.keys
-                        .par_iter()
-                        .zip(list.symbols.par_iter())
-                        .map(|(key, &symbol)| (key, source.record(symbol as usize))),
-                )
+                bald_par::temp_root(|par| {
+                    rayon::iter::Either::Left(
+                        par.iter(&list.keys)
+                            .zip(par.iter(&list.symbols))
+                            .map(|(key, &symbol)| (key, source.record(symbol as usize))),
+                    )
+                })
             }
-            None => rayon::iter::Either::Right(rayon::iter::IntoParallelIterator::into_par_iter(
-                self.iter().collect::<Vec<_>>(),
-            )),
+            None => {
+                let all = self.iter().collect::<Vec<_>>();
+                bald_par::temp_root(|par| rayon::iter::Either::Right(par.into_iter(all)))
+            }
         }
     }
 }

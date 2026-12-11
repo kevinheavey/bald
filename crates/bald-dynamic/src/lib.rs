@@ -503,7 +503,7 @@ impl<'link> SharedObject<'link> {
                         use rayon::prelude::*;
                         let runs: Vec<std::ops::Range<usize>> =
                             (1..count).step_by(RUN).map(|start| start..(start + RUN).min(count)).collect();
-                        runs.into_par_iter().map(scan).collect()
+                        bald_par::temp_root(|par| par.into_iter(runs).map(scan).collect())
                     } else {
                         vec![scan(1..count)]
                     };

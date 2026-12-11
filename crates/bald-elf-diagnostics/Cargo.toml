@@ -35,6 +35,7 @@ bald-output-io.workspace = true
 bald-elf-cross-refs.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

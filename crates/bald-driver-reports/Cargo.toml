@@ -29,6 +29,7 @@ bald-output-io.workspace = true
 bald-reproduce.workspace = true
 bald-timing.workspace = true
 rustc-hash.workspace = true
+bald-par.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 bald-execution.workspace = true

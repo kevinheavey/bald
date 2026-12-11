@@ -33,6 +33,10 @@ pub const ZLIB_LEVEL: u8 = 1;
 
 /// A zlib stream (RFC 1950) of `data` at deflate `level`.
 pub fn zlib(data: &[u8], level: u8) -> Vec<u8> {
+    bald_par::temp_root(|par| zlib_in(par, data, level))
+}
+
+fn zlib_in(par: &bald_par::Par, data: &[u8], level: u8) -> Vec<u8> {
     if level == 0 && data.len() <= SHARD {
         // One final stored shard needs neither worker dispatch nor a second buffer.
         let mut out = Vec::with_capacity(stored::finished_size(data.len()) + 6);
@@ -43,8 +47,8 @@ pub fn zlib(data: &[u8], level: u8) -> Vec<u8> {
     }
     let shards: Vec<&[u8]> = data.chunks(SHARD).collect();
     let last = shards.len().saturating_sub(1);
-    let pieces: Vec<(Vec<u8>, u32)> = shards
-        .par_iter()
+    let pieces: Vec<(Vec<u8>, u32)> = par
+        .iter(&shards)
         .enumerate()
         .map(|(i, shard)| (raw_deflate(shard, level, i == last), adler2::adler32_slice(shard)))
         .collect();
@@ -64,6 +68,10 @@ pub fn zlib(data: &[u8], level: u8) -> Vec<u8> {
 
 /// A zstd stream of `data`: one frame per shard, at ruzstd's fastest level.
 pub fn zstd(data: &[u8]) -> Vec<u8> {
+    bald_par::temp_root(|par| zstd_in(par, data))
+}
+
+fn zstd_in(par: &bald_par::Par, data: &[u8]) -> Vec<u8> {
     // A single frame already owns the final stream. Return its allocation
     // directly instead of scheduling shards and copying it through concat.
     if data.len() <= SHARD {
@@ -72,7 +80,7 @@ pub fn zstd(data: &[u8]) -> Vec<u8> {
         frame.shrink_to_fit();
         return frame;
     }
-    let frames: Vec<Vec<u8>> = data.par_chunks(SHARD).map(compress_frame).collect();
+    let frames: Vec<Vec<u8>> = par.chunks(data, SHARD).map(compress_frame).collect();
     frames.concat()
 }
 

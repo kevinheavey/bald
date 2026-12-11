@@ -1,15 +1,15 @@
 use bald_dso_definitions::DsoSym;
 use bald_dynamic::SharedObject;
 use bald_elf_types::STT_OBJECT;
+use bald_par::Once;
 use rustc_hash::FxHashMap;
-use std::sync::OnceLock;
 
 type Alias<'link> = (&'link [u8], &'link DsoSym<'link>);
 type Index<'link> = FxHashMap<(u16, u64), Alias<'link>>;
 
 #[derive(Default)]
 pub struct StrongAliases<'link> {
-    libraries: OnceLock<Box<[OnceLock<Index<'link>>]>>,
+    libraries: Once<Box<[Once<Index<'link>>]>>,
 }
 
 impl<'link> StrongAliases<'link> {
@@ -20,8 +20,15 @@ impl<'link> StrongAliases<'link> {
             return None;
         }
         let source = dsos.get(provider)?;
-        let libraries = self.libraries.get_or_init(|| (0..dsos.len()).map(|_| OnceLock::new()).collect());
-        let index = libraries.get(provider)?.get_or_init(|| {
+        let count = dsos.len();
+        let libraries = self.libraries.get_or_init(|| (0..count).map(|_| Once::new()).collect());
+        let cell = libraries.get(provider)?;
+        if cell.get().is_none() {
+            // A walk first fills the library's records, in parallel: here,
+            // since the cell's initializer (which others wait on) cannot.
+            let _ = source.defs.iter();
+        }
+        let index = cell.get_or_init(|| {
             let mut index = Index::default();
             for (&name, &candidate) in &source.defs {
                 let lookup_key = candidate.version.is_some_and(|version| {

@@ -2,7 +2,6 @@
 //! bytes, as lld-link's string table builder lays them out.
 
 use bstr::ByteSlice as _;
-use rayon::prelude::*;
 use std::cmp::Ordering;
 
 /// The table `bytes` (a 4-byte size, then NUL-terminated names) with each
@@ -23,11 +22,13 @@ pub fn merge_strings(bytes: &[u8]) -> (Vec<u8>, Vec<u32>) {
         names.push((u64::from_le_bytes(suffix), at as u32, name.len() as u32, names.len() as u32));
         at += name.len() + 1;
     }
-    names.par_sort_unstable_by(|a, b| {
-        b.0.cmp(&a.0).then_with(|| {
-            let a = &bytes[a.1 as usize..a.1 as usize + (a.2 as usize).saturating_sub(8)];
-            let b = &bytes[b.1 as usize..b.1 as usize + (b.2 as usize).saturating_sub(8)];
-            reversed_cmp(b, a)
+    bald_par::temp_root(|par| {
+        par.sort_unstable_by(&mut names, |a, b| {
+            b.0.cmp(&a.0).then_with(|| {
+                let a = &bytes[a.1 as usize..a.1 as usize + (a.2 as usize).saturating_sub(8)];
+                let b = &bytes[b.1 as usize..b.1 as usize + (b.2 as usize).saturating_sub(8)];
+                reversed_cmp(b, a)
+            })
         })
     });
     let mut strings = Vec::with_capacity(bytes.len());

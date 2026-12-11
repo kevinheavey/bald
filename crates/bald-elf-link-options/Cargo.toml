@@ -43,6 +43,7 @@ bald-elf-sh4.workspace = true
 bald-input-types.workspace = true
 bald-layout-options.workspace = true
 bald-symbol-pattern.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

@@ -277,7 +277,7 @@ mod linux {
         (set == 0).then_some(cores)
     }
 
-    static BEFORE: std::sync::OnceLock<libc::cpu_set_t> = std::sync::OnceLock::new();
+    static BEFORE: bald_par::Once<libc::cpu_set_t> = bald_par::Once::new();
     pub(super) static CONFINED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     pub(super) fn unconfine() -> bool {

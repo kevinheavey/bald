@@ -1,7 +1,7 @@
 use bald_input_types::{FileId, FileRef, InputSectionId, SectionId};
 use hashbrown::HashTable;
 use rustc_hash::FxHashMap;
-use std::sync::OnceLock;
+use bald_par::Once;
 
 type Map = FxHashMap<InputSectionId, InputSectionId>;
 // The outer index already identifies the source file.
@@ -21,9 +21,9 @@ pub struct TwinIndex<'link> {
     files: Vec<FileRef<'link>>,
     kept: HashTable<KeptGroup<'link>>,
     dropped: Vec<Box<[bool]>>,
-    maps: Vec<OnceLock<FileMap>>,
-    legacy: OnceLock<Map>,
-    symbol_names: Vec<OnceLock<SymbolNames<'link>>>,
+    maps: Vec<Once<FileMap>>,
+    legacy: Once<Map>,
+    symbol_names: Vec<Once<SymbolNames<'link>>>,
     has_linkonce: bool,
     lld: bool,
 }
@@ -72,9 +72,9 @@ impl<'link> TwinIndex<'link> {
             files: files.to_vec(),
             kept,
             dropped: discarded,
-            maps: (0..files.len()).map(|_| OnceLock::new()).collect(),
-            legacy: OnceLock::new(),
-            symbol_names: (0..files.len()).map(|_| OnceLock::new()).collect(),
+            maps: (0..files.len()).map(|_| Once::new()).collect(),
+            legacy: Once::new(),
+            symbol_names: (0..files.len()).map(|_| Once::new()).collect(),
             has_linkonce: files.iter().any(|object| object.section_features.has_linkonce()),
             lld,
         }
@@ -180,7 +180,7 @@ impl<'link> TwinIndex<'link> {
 
     /// Entries materialized so far; reporting never triggers another scan.
     pub fn len(&self) -> usize {
-        let normal: usize = self.maps.iter().filter_map(OnceLock::get).map(FileMap::len).sum();
+        let normal: usize = self.maps.iter().filter_map(Once::get).map(FileMap::len).sum();
         normal
             + self.legacy.get().map_or(0, |legacy| {
                 legacy

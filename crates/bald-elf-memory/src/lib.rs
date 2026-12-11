@@ -412,13 +412,14 @@ pub fn unmerged_image_lower_bound(files: &[FileRef], live: u64, full_symtab: boo
 }
 
 pub fn live_file_section_bytes(files: &[FileRef], discarded: &[Option<Vec<bool>>]) -> u64 {
-    live_file_section_bytes_known(files, discarded, None)
+    bald_par::temp_root(|par| live_file_section_bytes_known(par, files, discarded, None))
 }
 
 /// `live_file_section_bytes`, taking a file's dropped copied bytes from
 /// `dropped` where known (COMDAT dedup sums its losing groups' parse-time
 /// totals) instead of reading each discarded header.
 fn live_file_section_bytes_known(
+    par: &bald_par::Par,
     files: &[FileRef],
     discarded: &[Option<Vec<bool>>],
     dropped: Option<&[Option<u64>]>,
@@ -426,8 +427,7 @@ fn live_file_section_bytes_known(
     // Parsing totalled each file's copied sections, so only discarded
     // sections' headers are read here.
     let ahead_on = bald_parallel_write::prefetch_ahead();
-    files
-        .par_iter()
+    par.iter(files)
         .enumerate()
         .map(|(fi, obj)| {
             let Some(mask) = discarded[fi].as_deref() else {
@@ -474,23 +474,24 @@ fn header_dropped_bytes(obj: &FileRef, mask: &[bool], ahead_on: bool) -> u64 {
 /// or compression shrinks sections, the output holds at least this many.
 /// Like `live_file_section_bytes`, only discarded sections' headers are read.
 pub fn live_unmerged_section_bytes(files: &[FileRef], discarded: &[Option<Vec<bool>>]) -> u64 {
-    files
-        .par_iter()
-        .enumerate()
-        .map(|(fi, obj)| {
-            let unmerged = obj.copied_bytes - obj.merge_bytes;
-            let Some(mask) = discarded[fi].as_deref() else {
-                return unmerged;
-            };
-            let dropped: u64 = (mask.iter().enumerate())
-                .filter(|&(si, &gone)| gone && obj.sec_class.get(si).is_some_and(|c| c.copied()))
-                .map(|(si, _)| &obj.sections[si])
-                .filter(|shdr| shdr.sh_flags & bald_elf_types::SHF_MERGE == 0)
-                .map(|shdr| shdr.sh_size)
-                .sum();
-            unmerged.saturating_sub(dropped)
-        })
-        .sum()
+    bald_par::temp_root(|par| {
+        par.iter(files)
+            .enumerate()
+            .map(|(fi, obj)| {
+                let unmerged = obj.copied_bytes - obj.merge_bytes;
+                let Some(mask) = discarded[fi].as_deref() else {
+                    return unmerged;
+                };
+                let dropped: u64 = (mask.iter().enumerate())
+                    .filter(|&(si, &gone)| gone && obj.sec_class.get(si).is_some_and(|c| c.copied()))
+                    .map(|(si, _)| &obj.sections[si])
+                    .filter(|shdr| shdr.sh_flags & bald_elf_types::SHF_MERGE == 0)
+                    .map(|shdr| shdr.sh_size)
+                    .sum();
+                unmerged.saturating_sub(dropped)
+            })
+            .sum()
+    })
 }
 
 /// A lower bound of the image's section data after GC, before layout: the
@@ -521,17 +522,18 @@ pub fn symbol_tail_lower_bound(
         return 0;
     }
     // Sixteen bytes, an ELF32 entry, bounds both classes.
-    globals
-        .par_iter()
-        .filter_map(|global| {
-            let bald_resolve_types::Definition::Section(at) = global.def else { return None };
-            let file = files.get(at.file.index())?;
-            let live = file.sym_real_section(at.sym.index()).is_none_or(|section| {
-                discarded.get(at.file.index()).and_then(Option::as_deref).is_none_or(|mask| !mask[section.index()])
-            });
-            live.then(|| 16 + global.name().len() + 1)
-        })
-        .sum()
+    bald_par::temp_root(|par| {
+        par.iter(globals)
+            .filter_map(|global| {
+                let bald_resolve_types::Definition::Section(at) = global.def else { return None };
+                let file = files.get(at.file.index())?;
+                let live = file.sym_real_section(at.sym.index()).is_none_or(|section| {
+                    discarded.get(at.file.index()).and_then(Option::as_deref).is_none_or(|mask| !mask[section.index()])
+                });
+                live.then(|| 16 + global.name().len() + 1)
+            })
+            .sum()
+    })
 }
 
 /// Live copied bytes, less GNU pubnames when `--gdb-index` omits them.
@@ -543,31 +545,32 @@ pub fn live_output_bytes(
     dropped: Option<&[Option<u64>]>,
 ) -> u64 {
     let pubnames = omit_pubnames.then(|| live_gnu_pubnames_bytes(files, discarded));
-    live_file_section_bytes_known(files, discarded, dropped) - pubnames.unwrap_or(0)
+    bald_par::temp_root(|par| live_file_section_bytes_known(par, files, discarded, dropped)) - pubnames.unwrap_or(0)
 }
 
 /// Copied bytes of live `.debug_gnu_pubnames`/`.debug_gnu_pubtypes`, which
 /// an in-place `--gdb-index` reads from the inputs instead of copying.
 pub fn live_gnu_pubnames_bytes(files: &[FileRef], discarded: &[Option<Vec<bool>>]) -> u64 {
-    files
-        .par_iter()
-        .enumerate()
-        .map(|(fi, obj)| {
-            let mask = discarded[fi].as_deref();
-            // Both names are 19 bytes: the measured name length rules out
-            // nearly every section without reading its header or name.
-            const NAME_LEN: usize = b".debug_gnu_pubnames".len();
-            (obj.sections.iter().enumerate())
-                .filter(|&(si, shdr)| {
-                    obj.sec_class.get(si).is_some_and(|c| c.copied())
-                        && obj.sec_name_lens.get(si).and_then(|len| len.get()).is_none_or(|len| len == NAME_LEN)
-                        && !mask.is_some_and(|mask| mask.get(si).copied().unwrap_or(false))
-                        && bald_layout_bin_names::is_gnu_pubnames_section(obj.section_name(shdr))
-                })
-                .map(|(_, shdr)| shdr.sh_size)
-                .sum::<u64>()
-        })
-        .sum()
+    bald_par::temp_root(|par| {
+        par.iter(files)
+            .enumerate()
+            .map(|(fi, obj)| {
+                let mask = discarded[fi].as_deref();
+                // Both names are 19 bytes: the measured name length rules out
+                // nearly every section without reading its header or name.
+                const NAME_LEN: usize = b".debug_gnu_pubnames".len();
+                (obj.sections.iter().enumerate())
+                    .filter(|&(si, shdr)| {
+                        obj.sec_class.get(si).is_some_and(|c| c.copied())
+                            && obj.sec_name_lens.get(si).and_then(|len| len.get()).is_none_or(|len| len == NAME_LEN)
+                            && !mask.is_some_and(|mask| mask.get(si).copied().unwrap_or(false))
+                            && bald_layout_bin_names::is_gnu_pubnames_section(obj.section_name(shdr))
+                    })
+                    .map(|(_, shdr)| shdr.sh_size)
+                    .sum::<u64>()
+            })
+            .sum()
+    })
 }
 
 pub fn build_route_pool(workers: usize, empty_checks: bool) -> anyhow::Result<rayon::ThreadPool> {

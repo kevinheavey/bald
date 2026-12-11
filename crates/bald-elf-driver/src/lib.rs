@@ -99,6 +99,7 @@ pub fn link<'arg: 'link, 'link>(
     result
 }
 
+#[expect(clippy::disallowed_methods, reason = "a root: a link installs the pool it builds for itself")]
 fn link_inner<'arg: 'link, 'link>(
     input_context: &InputContext<'link>,
     diagnostics: &Diagnostics,
@@ -252,7 +253,7 @@ fn link_inner<'arg: 'link, 'link>(
         };
         let compact_wide_arena =
             compact_wide_arena(args.common.inputs.len(), input_estimate, executor.current_num_threads());
-        return input_context.retain_executor(executor).install(|| {
+        return bald_par::Par::install(input_context.retain_executor(executor), |_| {
             link_full_scoped(
                 input_context,
                 diagnostics,
@@ -283,6 +284,7 @@ struct FullLinkExecution<'a> {
     compact_wide_arena: bool,
 }
 
+#[expect(clippy::disallowed_methods, reason = "a root: an outside caller's link enters the global pool here")]
 fn link_full_scoped<'arg: 'link, 'link>(
     input_context: &InputContext<'link>,
     diagnostics: &Diagnostics,
@@ -295,7 +297,7 @@ fn link_full_scoped<'arg: 'link, 'link>(
     // The outer scope spawns no jobs; only outside callers need it to enter
     // a worker context before the link's own nested parallel operations.
     let mut run = || link_full(input_context, diagnostics, output_transaction, configuration, execution, timer);
-    if rayon::current_thread_index().is_some() { run() } else { rayon::scope(|_| run()) }
+    if rayon::current_thread_index().is_some() { run() } else { bald_par::Par::enter(|par| par.scope(|_, _| run())) }
 }
 
 #[inline]
@@ -360,6 +362,7 @@ fn apply_expanded_scripts<'view, 'arg>(
     Ok(scripted)
 }
 
+#[expect(clippy::disallowed_methods, reason = "a root: a link installs the post-expansion pool it builds")]
 fn link_full<'arg: 'link, 'link>(
     input_context: &InputContext<'link>,
     diagnostics: &Diagnostics,
@@ -423,7 +426,7 @@ fn link_full<'arg: 'link, 'link>(
         })
     }) {
         let pool = input_context.retain_executor(build_route_pool(post_workers, runtime.riscv64)?);
-        pool.install(|| {
+        bald_par::Par::install(pool, |_| {
             let prepared = prepare_link_expanded(
                 input_context,
                 diagnostics,
@@ -490,6 +493,7 @@ fn configure_parse(input_context: &InputContext<'_>, args: &LinkArgs<'_, '_>, in
     input_context.storage().set_relocatable_output(args.elf.output_kind.is_relocatable());
 }
 
+#[expect(clippy::disallowed_methods, reason = "a root: a two-stage link installs the pools it builds for each stage")]
 fn link_full_two_stage<'arg: 'link, 'link>(
     input_context: &InputContext<'link>,
     diagnostics: &Diagnostics,
@@ -512,7 +516,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
         let Some(post_pool) = precreated_post_pool.as_ref() else {
             anyhow::bail!("deferred bootstrap requires a precreated post pool")
         };
-        let verdict = post_pool.install(|| cached_elf_relink(input_context, args));
+        let verdict = bald_par::Par::install(post_pool, |_| cached_elf_relink(input_context, args));
         if let Some(result) = complete_fast_relink(
             input_context,
             cache_commit,
@@ -538,7 +542,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     // Keep bootstrap construction out of the expansion sample.
     timer.phase("bootstrap-pool");
     if matches!(fast_relink_check, FastRelinkCheck::BootstrapPool) {
-        let verdict = bootstrap_pool.install(|| cached_elf_relink(input_context, args));
+        let verdict = bald_par::Par::install(&bootstrap_pool, |_| cached_elf_relink(input_context, args));
         if let Some(result) = complete_fast_relink(
             input_context,
             cache_commit,
@@ -566,7 +570,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     configure_parse(input_context, args, input_estimate);
     let deferred = defer_layout_prepopulate(args.common.inputs.len());
     let mut layout_prepopulate = if deferred { None } else { start_preparation()? };
-    let (_compact_arena, expanded) = bootstrap_pool.install(|| {
+    let (_compact_arena, expanded) = bald_par::Par::install(&bootstrap_pool, |_| {
         let compact_arena = compact_wide_arena
             .then(|| bald_input_storage::CompactArena::install_current_pool(input_context.storage()))
             .flatten();
@@ -635,7 +639,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     };
     timer.phase("route-pool");
     let post_pool = input_context.retain_executor(post_pool);
-    post_pool.install(|| {
+    bald_par::Par::install(post_pool, |_| {
         let mut prepared = prepare_link_expanded(
             input_context,
             diagnostics,
