@@ -26,10 +26,15 @@ pub fn atom_symbols(object: &MachoObject) -> Vec<Vec<usize>> {
 }
 
 /// An atom's key: the first of its `symbols` naming its start, else its
-/// section and contents, else (zerofill) its rank among that section's
-/// atoms.
+/// section and contents, else (zerofill, or a section no link places) its
+/// rank among that section's atoms.
 pub fn atom_key(object: &MachoObject, atom: usize, rank: usize, symbols: &[usize]) -> u64 {
     let section = &object.sections[atom];
+    // A link never places these (DWARF is most of an object with debug
+    // information), so no old atom can match them: skip hashing their bytes.
+    if match_atoms::skipped(section) {
+        return key(format!("#{},{}#{rank}", section.segname, section.sectname).as_bytes());
+    }
     // The assembler's temporary labels (`ltmp3`, `Lfunc_end2`) are
     // renumbered by any edit before them, so they name nothing.
     let named = (symbols.iter()).map(|&index| &object.symbols[index]).find(|symbol| {
