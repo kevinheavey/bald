@@ -89,41 +89,16 @@ fn eval_phase(expression: &Expr, phase: &Phase<'_>) -> bald_error_core::Result<u
 #[expect(clippy::wildcard_enum_match_arm)]
 fn explicit_align(expression: &mut Expr) {
     match expression {
-        Expr::Align(value, alignment) => {
-            match value {
-                Some(value) => explicit_align(value),
-                None => *value = Some(Box::new(Expr::Num(0))),
-            }
+        Expr::Align(value @ None, alignment) => {
+            *value = Some(Box::new(Expr::Num(0)));
             explicit_align(alignment);
         }
-        Expr::Neg(value)
-        | Expr::Not(value)
-        | Expr::LogicalNot(value)
-        | Expr::Absolute(value)
-        | Expr::Log2Ceil(value)
-        | Expr::SegmentStart(_, value)
-        | Expr::Assert(value, _)
-        | Expr::DataSegmentEnd(value) => explicit_align(value),
-        Expr::Bin(_, left, right)
-        | Expr::Max(left, right)
-        | Expr::Min(left, right)
-        | Expr::DataSegmentAlign(left, right)
-        | Expr::DataSegmentRelroEnd(left, right) => {
-            explicit_align(left);
-            explicit_align(right);
-        }
-        Expr::Cond(condition, yes, no) => {
-            explicit_align(condition);
-            explicit_align(yes);
-            explicit_align(no);
-        }
-        Expr::Chain(first, rest) => {
-            explicit_align(first);
-            for (_, expression) in rest {
-                explicit_align(expression);
+        Expr::CommandLine(_) => {}
+        _ => {
+            for child in expression.children_mut() {
+                explicit_align(child);
             }
         }
-        _ => {}
     }
 }
 

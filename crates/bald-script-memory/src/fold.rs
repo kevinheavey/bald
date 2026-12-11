@@ -23,44 +23,15 @@ pub(super) fn evaluate(expression: &Expr, env: &dyn Env, symbol: bool, cursor: u
 fn fold(expression: &mut Expr, dot: bool, implicit_align: Option<u64>) {
     match expression {
         Expr::Dot if dot => *expression = Expr::Num(0),
-        Expr::Bin(_, left, right)
-        | Expr::Max(left, right)
-        | Expr::Min(left, right)
-        | Expr::DataSegmentAlign(left, right)
-        | Expr::DataSegmentRelroEnd(left, right) => {
-            fold(left, dot, implicit_align);
-            fold(right, dot, implicit_align);
-        }
-        Expr::Chain(first, rest) => {
-            fold(first, dot, implicit_align);
-            for (_, expression) in rest {
-                fold(expression, dot, implicit_align);
-            }
-        }
-        Expr::Neg(value)
-        | Expr::Not(value)
-        | Expr::LogicalNot(value)
-        | Expr::Absolute(value)
-        | Expr::Log2Ceil(value)
-        | Expr::SegmentStart(_, value)
-        | Expr::Assert(value, _)
-        | Expr::DataSegmentEnd(value) => fold(value, dot, implicit_align),
-        Expr::Cond(condition, yes, no) => {
-            fold(condition, dot, implicit_align);
-            fold(yes, dot, implicit_align);
-            fold(no, dot, implicit_align);
-        }
-        Expr::Align(value, alignment) => {
-            if let Some(cursor) = implicit_align
-                && value.is_none()
-            {
-                *value = Some(Box::new(Expr::Num(cursor)));
-            }
-            if let Some(value) = value {
-                fold(value, dot, implicit_align);
-            }
+        Expr::Align(value @ None, alignment) => {
+            *value = implicit_align.map(|cursor| Box::new(Expr::Num(cursor)));
             fold(alignment, dot, implicit_align);
         }
-        _ => {}
+        Expr::CommandLine(_) => {}
+        _ => {
+            for child in expression.children_mut() {
+                fold(child, dot, implicit_align);
+            }
+        }
     }
 }
