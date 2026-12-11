@@ -1,0 +1,17 @@
+[package]
+name = "bald-wasm-replace-old"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-wasm-replace-image.workspace = true
+bald-wasm-replace-state.workspace = true
+hashbrown.workspace = true
+
+[lints]
+workspace = true

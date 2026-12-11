@@ -16,90 +16,15 @@ pub mod pull;
 
 use bald_wasm_object::object::{Object, Reloc};
 use bald_wasm_replace_image::Image;
+use bald_wasm_replace_old::Old;
 use bald_wasm_replace_state::State;
-use hashbrown::{HashMap, HashSet};
+use hashbrown::HashMap;
 
 /// What the patch writes: (file offset, bytes), and the output's new size.
 pub struct Plan {
     pub writes: Vec<(u64, Vec<u8>)>,
     pub size: u64,
     pub state: State,
-}
-
-/// Where the inputs a patch replaces had their functions and data, and the
-/// names the whole link defines.
-struct Old<'s> {
-    /// Global functions by name: the first live definition, for references.
-    /// Definitions of one name are one item (rustc's generics in a unit and
-    /// an upstream rlib alike), so any is the one a call means.
-    functions: HashMap<&'s str, Option<(u32, usize)>>,
-    data: HashMap<&'s str, Option<(u64, usize)>>,
-    /// The replaced inputs' own global definitions, which their successors'
-    /// take the places of.
-    owned: HashMap<&'s str, u32>,
-    owned_data: HashMap<&'s str, u64>,
-    /// Local functions of the replaced inputs, by name.
-    locals: HashMap<&'s str, Option<u32>>,
-    /// Read-only constants of the replaced inputs, by their bytes.
-    constants: HashMap<&'s [u8], u64>,
-    /// The replaced inputs' named data, which successors may keep the places of.
-    room: bald_wasm_replace_image::DataRoom,
-    replaced: HashSet<usize>,
-}
-
-impl<'s> Old<'s> {
-    fn of(state: &'s State, replaced: &HashSet<&str>, image: &Image<'s>) -> Self {
-        let mut old = Old {
-            functions: HashMap::new(),
-            data: HashMap::new(),
-            owned: HashMap::new(),
-            owned_data: HashMap::new(),
-            locals: HashMap::new(),
-            constants: HashMap::new(),
-            room: Default::default(),
-            replaced: HashSet::new(),
-        };
-        let mut room = Vec::new();
-        for (o, object) in state.objects.iter().enumerate() {
-            let replacing = replaced.contains(object.name.as_str());
-            if replacing {
-                old.replaced.insert(o);
-            }
-            for f in &object.functions {
-                if !f.local {
-                    bald_wasm_replace_image::keep_first(
-                        &mut old.functions,
-                        &old.replaced,
-                        f.name.as_str(),
-                        (f.body, o),
-                    );
-                    if replacing {
-                        old.owned.entry(f.name.as_str()).or_insert(f.body);
-                    }
-                } else if replacing {
-                    bald_wasm_replace_image::unique(&mut old.locals, f.name.as_str(), f.body);
-                }
-            }
-            for d in &object.data {
-                if replacing {
-                    room.push((d.address, d.size));
-                }
-                if !d.local {
-                    bald_wasm_replace_image::keep_first(&mut old.data, &old.replaced, d.name.as_str(), (d.address, o));
-                    if replacing {
-                        old.owned_data.entry(d.name.as_str()).or_insert(d.address);
-                    }
-                } else if replacing && d.read_only {
-                    let len = usize::try_from(d.size).unwrap_or(usize::MAX);
-                    if let Some(bytes) = image.data(d.address, len).filter(|_| len > 0) {
-                        old.constants.entry(bytes).or_insert(d.address);
-                    }
-                }
-            }
-        }
-        old.room = bald_wasm_replace_image::DataRoom::new(room);
-        old
-    }
 }
 
 /// One input the patch places: its functions' body ordinals and its data
@@ -121,10 +46,12 @@ struct Resolver<'i, 'a> {
     image: &'i Image<'a>,
     old: &'i Old<'a>,
     types: HashMap<(usize, u32), u32>,
-    /// What the placed inputs define globally, once placed: these win over
-    /// the old definitions, which are theirs if anyone's.
-    functions: HashMap<String, u32>,
-    data: HashMap<String, u64>,
+    /// What the placed inputs define globally, once placed, each with
+    /// whether a strong definition: these win over the old definitions,
+    /// which are theirs if anyone's, but a weak one over none an
+    /// unchanged input has ([`bind`]).
+    functions: HashMap<String, (u32, bool)>,
+    data: HashMap<String, (u64, bool)>,
     /// Types and table entries the patch adds, in order.
     new_types: Vec<Vec<u8>>,
     new_table: Vec<u32>,
@@ -142,6 +69,28 @@ impl Resolver<'_, '_> {
     }
 }
 
+/// Record a placed input's definition of `name`: the first, or a strong
+/// one over a weak one, as the link binds the name.
+fn bind<T>(map: &mut HashMap<String, (T, bool)>, name: &str, value: T, strong: bool) {
+    match map.get_mut(name) {
+        Some(had) if strong && !had.1 => *had = (value, true),
+        Some(_) => {}
+        None => {
+            map.insert(name.to_owned(), (value, strong));
+        }
+    }
+}
+
+/// Where a global name binds: a placed strong definition, else an
+/// unchanged input's, else a placed weak one. `None` for a name the link
+/// does not define.
+fn binding<T: Copy>(placed: Option<(T, bool)>, kept: impl FnOnce() -> Option<T>) -> Option<T> {
+    match placed {
+        Some((at, true)) => Some(at),
+        _ => kept().or(placed.map(|(at, _)| at)),
+    }
+}
+
 impl Resolver<'_, '_> {
     /// The output value of relocation `r` in `placing`, or why there is none.
     fn value(&mut self, oi: usize, placing: &Placing<'_>, r: &Reloc) -> Result<u64, String> {
@@ -150,19 +99,20 @@ impl Resolver<'_, '_> {
         let symbol = || object.symbols.get(r.index()).ok_or_else(|| String::from("a relocation names no symbol"));
         let function = |s: &bald_wasm_object::object::Symbol<'_>| -> Result<u32, String> {
             let index = s.index as usize;
-            if s.undefined() {
-                if let Some(import) = object.imports.get(index)
-                    && let Some(&at) = self.image.imports.get(&(import.module, import.name))
-                {
-                    return Ok(at);
-                }
-                if let Some(&body) = self.functions.get(s.name) {
+            // A weak definition is the link's only if no other wins over it;
+            // a definition wins over an import.
+            if s.undefined() || (s.weak() && !s.local()) {
+                let kept = || bald_wasm_replace_image::kept(&self.old.functions, &self.old.replaced, s.name);
+                if let Some(body) = binding(self.functions.get(s.name).copied(), kept) {
                     return Ok(imports + body);
                 }
-                return match bald_wasm_replace_image::kept(&self.old.functions, &self.old.replaced, s.name) {
-                    Some(body) => Ok(imports + body),
-                    None => Err(format!("{} is not a function the link has", s.name)),
-                };
+            }
+            if s.undefined() {
+                return match object.imports.get(index) {
+                    Some(import) => self.image.imports.get(&(import.module, import.name)).copied(),
+                    None => None,
+                }
+                .ok_or_else(|| format!("{} is not a function the link has", s.name));
             }
             let ci = index.checked_sub(object.imports.len()).ok_or("an import is defined")?;
             placing
@@ -174,12 +124,14 @@ impl Resolver<'_, '_> {
                 .ok_or_else(|| format!("{} has no place yet", s.name))
         };
         let address = |s: &bald_wasm_object::object::Symbol<'_>| -> Result<u64, String> {
-            if s.undefined() {
-                if let Some(&address) = self.data.get(s.name) {
+            if s.undefined() || (s.weak() && !s.local()) {
+                let kept = || bald_wasm_replace_image::kept(&self.old.data, &self.old.replaced, s.name);
+                if let Some(address) = binding(self.data.get(s.name).copied(), kept) {
                     return Ok(address);
                 }
-                return bald_wasm_replace_image::kept(&self.old.data, &self.old.replaced, s.name)
-                    .ok_or_else(|| format!("{} is not data the link has", s.name));
+            }
+            if s.undefined() {
+                return Err(format!("{} is not data the link has", s.name));
             }
             let base = placing.segments.get(s.index as usize).copied().flatten();
             base.map(|b| b + s.offset).ok_or_else(|| format!("{} has no address yet", s.name))
