@@ -76,9 +76,9 @@ jobs:
       matrix:
         shard: >-
           ${{ fromJSON(inputs.shard == 'all' &&
-              '["x86","arm-32","arm-64","riscv","powerpc-32","powerpc-64","loongarch","s390x","sparc","m68k-sh4"]' ||
+              '["x86","arm-32","arm-64","riscv","powerpc-be","powerpc-le","loongarch","s390x","sparc","m68k-sh4"]' ||
               inputs.shard == 'arm' && '["arm-32","arm-64"]' ||
-              inputs.shard == 'powerpc' && '["powerpc-32","powerpc-64"]' ||
+              inputs.shard == 'powerpc' && '["powerpc-be","powerpc-le"]' ||
               format('[{0}]', toJSON(inputs.shard))) }}
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
@@ -107,8 +107,8 @@ jobs:
             arm-32) arches=arm,armeb; triples='arm-linux-gnueabihf' ;;
             arm-64) arches=aarch64,aarch64_be; triples='aarch64-linux-gnu' ;;
             riscv) arches=riscv64,riscv32; triples='riscv64-linux-gnu' ;;
-            powerpc-32) arches=ppc32; triples='powerpc-linux-gnu' ;;
-            powerpc-64) arches=ppc64le,ppc64; triples='powerpc64le-linux-gnu powerpc64-linux-gnu' ;;
+            powerpc-be) arches=ppc32,ppc64; triples='powerpc-linux-gnu powerpc64-linux-gnu' ;;
+            powerpc-le) arches=ppc64le; triples='powerpc64le-linux-gnu' ;;
             loongarch) arches=loongarch64; triples='loongarch64-linux-gnu' ;;
             s390x) arches=s390x; triples='s390x-linux-gnu' ;;
             sparc) arches=sparc64; triples='sparc64-linux-gnu' ;;
@@ -155,16 +155,21 @@ jobs:
         run: scripts/reloc-grid/fetch-binutils.sh
       - name: Relocation grid
         env:
+          GRID_SHARD: ${{ matrix.shard }}
           RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid
         run: |
           export RELOC_GRID_LLD="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld"
-          scripts/reloc-grid/run.sh --arch "$GRID_ARCHES" --fail-on-untriaged
+          # Big-endian ppc64 needs the ppc64le observations for triage.
+          # The family report gates these cells once both workers have finished.
+          flags=(--fail-on-untriaged)
+          if [[ "$GRID_SHARD" == powerpc-be ]]; then flags=(); fi
+          scripts/reloc-grid/run.sh --arch "$GRID_ARCHES" "${flags[@]}"
       - name: Preserve grid report
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: reloc-grid-${{ matrix.shard }}
-          retention-days: ${{ (endsWith(matrix.shard, '-32') || endsWith(matrix.shard, '-64')) && 1 || 0 }}
+          retention-days: ${{ (startsWith(matrix.shard, 'arm-') || startsWith(matrix.shard, 'powerpc-')) && 1 || 0 }}
           # Pass one directory so the runner translates the whole path into the container.
           path: ${{ runner.temp }}/reloc-grid/results/
           if-no-files-found: error
