@@ -69,7 +69,7 @@ pub fn read<'a>(
             continue;
         }
         let Ok(object) = bald_par::temp_root(|par| Object::parse(par, data)) else { return Ok(None) };
-        if !ordinary::<false>(&object) {
+        if !bald_par::temp_root(|par| ordinary::<false>(par, &object)) {
             return Ok(None);
         }
         files.push((key.to_owned(), object));

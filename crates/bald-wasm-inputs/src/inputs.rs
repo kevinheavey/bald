@@ -103,10 +103,15 @@ mod archive_pool_tests {
         );
         let pool = rayon::ThreadPoolBuilder::new().num_threads(8).build().unwrap();
         let parallel = bald_test_support_par::install(&pool, |_| {
-            bald_input_archive::parse_archive_with_unique_names(&context, "members.a", &bytes, false)
+            bald_test_support_par::par(|par| {
+                bald_input_archive::parse_archive_with_unique_names(par, &context, "members.a", &bytes, false)
+            })
         })
         .unwrap();
-        let serial = bald_input_archive::parse_archive_with_unique_names_serial(&context, "members.a", &bytes).unwrap();
+        let serial = bald_test_support_par::par(|par| {
+            bald_input_archive::parse_archive_with_unique_names_serial(par, &context, "members.a", &bytes)
+        })
+        .unwrap();
         assert_eq!(serial.len(), 80);
         for (index, (serial, parallel)) in serial.iter().zip(&parallel).enumerate() {
             assert_eq!(serial.name, parallel.name);
@@ -115,15 +120,19 @@ mod archive_pool_tests {
             assert!(serial.name.contains(&format!("at {}:", offsets[index])));
         }
         let parallel = bald_test_support_par::install(&pool, |_| {
-            bald_input_archive::parse_archive_with_unique_names(&context, "members.a", &damaged, false)
+            bald_test_support_par::par(|par| {
+                bald_input_archive::parse_archive_with_unique_names(par, &context, "members.a", &damaged, false)
+            })
         })
         .err()
         .unwrap()
         .to_string();
-        let serial = bald_input_archive::parse_archive_with_unique_names_serial(&context, "members.a", &damaged)
-            .err()
-            .unwrap()
-            .to_string();
+        let serial = bald_test_support_par::par(|par| {
+            bald_input_archive::parse_archive_with_unique_names_serial(par, &context, "members.a", &damaged)
+        })
+        .err()
+        .unwrap()
+        .to_string();
         assert_eq!(serial, parallel);
         assert!(serial.contains(&format!("offset {}", offsets[1])));
     }

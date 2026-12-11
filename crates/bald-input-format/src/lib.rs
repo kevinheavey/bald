@@ -304,7 +304,8 @@ fn inspect_archive<'input, 'data, const COFF_MACHINE: bool>(
         }
         HeaderEvidence::WasmStub | HeaderEvidence::Unknown => false,
     };
-    if archive::probe_archive(input_context, archive_path, path, data, thin, &mut probe).is_ok()
+    if bald_par::temp_root(|par| archive::probe_archive(par, input_context, archive_path, path, data, thin, &mut probe))
+        .is_ok()
         && let Some(format) = recognized
     {
         return Detection::Recognized(format);

@@ -9,7 +9,7 @@ use bald_elf_types::{
 /// The supported sections have ordinary script placement, and each nonempty
 /// one is checked separately for a name witnessing its previous presence.
 /// Unwind records may refer back to code only through FDE initial locations.
-pub fn ordinary<const PROPERTIES: bool>(object: &Object<'_>) -> bool {
+pub fn ordinary<const PROPERTIES: bool>(par: &bald_par::Par, object: &Object<'_>) -> bool {
     if object.elf.header.machine != EM_X86_64 || !object.groups.is_empty() {
         return false;
     }
@@ -25,7 +25,7 @@ pub fn ordinary<const PROPERTIES: bool>(object: &Object<'_>) -> bool {
             && name == b".note.gnu.property"
             && section.kind == SHT_NOTE
             && section.flags == SHF_ALLOC
-            && bald_par::temp_root(|par| object.relocations_of(par, index)).is_empty()
+            && object.relocations_of(par, index).is_empty()
         {
             if std::mem::replace(&mut seen_property, true) {
                 return false;
@@ -38,7 +38,7 @@ pub fn ordinary<const PROPERTIES: bool>(object: &Object<'_>) -> bool {
             }
             let frames = object.elf.bytes(index).and_then(|bytes| bald_elf_replace_eh::parse(bytes).ok());
             let Some(frames) = frames else { return false };
-            let relocs = bald_par::temp_root(|par| object.relocations_of(par, index));
+            let relocs = object.relocations_of(par, index);
             if relocs.len() != frames.fdes.len()
                 || !frames.fdes.iter().zip(relocs).all(|(fde, rela)| {
                     fde.lsda.is_none()
@@ -179,6 +179,7 @@ pub fn symbols<'a>(object: &Object<'a>) -> Option<Symbols<'a>> {
 /// An unadopted section's relocation fields stay in the image. Prove no
 /// newly published global would change such a field in this object.
 pub fn check_new_definitions(
+    par: &bald_par::Par,
     object: &Object<'_>,
     live: &[bool],
     names: &rustc_hash::FxHashSet<Vec<u8>>,
@@ -192,13 +193,12 @@ pub fn check_new_definitions(
     // Debug data can carry relocations outside the allocated section graph.
     // Conservatively inspect those as well as every live contribution.
     for (section, _) in live.iter().enumerate().filter(|(i, reached)| **reached || !object.allocated(*i)) {
-        bald_par::temp_root(|par| {
-            object.visit_relocations(par, section, |row| {
+        object
+            .visit_relocations(par, section, |row| {
                 let index = row.sym as usize;
                 (!mentioned(index, object.symbols.get(index)?)).then_some(())
             })
-        })
-        .ok_or("a new definition may rebind an unchanged live relocation")?;
+            .ok_or("a new definition may rebind an unchanged live relocation")?;
     }
     Ok(())
 }

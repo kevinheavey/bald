@@ -97,7 +97,8 @@ pub fn unchanged(image: &Image<'_>, shelf: &Shelf<'_, '_, '_>, changed: &[Change
     // passes the others over.
     let kind = |data: &[u8]| Some((data.get(4..6)?.to_vec(), data.get(18..20)?.to_vec()));
     let ours = kind(image.elf.data);
-    let libraries = shelf.others.all()?.iter().filter_map(|(path, data)| Some((path, (*data)?)));
+    let libraries =
+        bald_par::temp_root(|par| shelf.others.all(par))?.iter().filter_map(|(path, data)| Some((path, (*data)?)));
     for (path, data) in libraries.filter(|(_, data)| data.get(16..18) == Some(&[3, 0]) && kind(data) == ours) {
         let unreadable = || format!("{path} has dynamic symbols a patch cannot read");
         let elf = Elf::parse(data).ok_or_else(unreadable)?;

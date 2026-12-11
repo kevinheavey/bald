@@ -247,7 +247,7 @@ pub fn transitions<'s>(
                     .into(),
             );
         }
-        if shelf.others.lazy_defines(&names)? {
+        if bald_par::temp_root(|par| shelf.others.lazy_defines(par, &names))? {
             return Err("a new reference has an unloaded provider that needs command-line resolution".into());
         }
         Ok(())

@@ -490,8 +490,9 @@ fn resolve_input<'arg: 'link, 'link>(
                     remapped: true,
                 });
             }
-            let resolved =
-                libraries.find(input_context, &name, input.link_static || (static_mode && input_context.lld()))?;
+            let resolved = bald_par::temp_root(|par| {
+                libraries.find(par, input_context, &name, input.link_static || (static_mode && input_context.lld()))
+            })?;
             searched_library(input_context.storage(), &name, resolved, input_context.lld())
         }
         InputKind::ScriptFile(file) => (retain_file_path(input_context.storage(), file.path.clone()), None),
@@ -755,11 +756,14 @@ fn expand_input_script<'link>(
                 continue;
             }
             let lib = mapped.as_os_str();
-            let found = (context.libraries).find_native(
-                context.input,
-                lib,
-                link_static || (context.static_mode && context.input.lld()),
-            )?;
+            let found = bald_par::temp_root(|par| {
+                (context.libraries).find_native(
+                    par,
+                    context.input,
+                    lib,
+                    link_static || (context.static_mode && context.input.lld()),
+                )
+            })?;
             let (path, identity) = searched_library(storage, &lib.to_string_lossy(), found, context.input.lld());
             (path, identity)
         } else {
@@ -929,15 +933,18 @@ fn expand_path<'link>(
             (rank, grouped),
             (file_path.as_path(), context.remap_position),
         ),
-        Kind::SharedObject => expand_shared_object(
-            context.input,
-            (path, file_path.native().then_some(file_path.as_path())),
-            Some(dso_name.map(str::as_bytes).unwrap_or_else(|| file_path.as_path().as_os_str().as_encoded_bytes())),
-            (as_needed, copy_needed),
-            data,
-            context.static_mode || link_static,
-            (rank, input.grouped),
-        ),
+        Kind::SharedObject => bald_par::temp_root(|par| {
+            expand_shared_object(
+                par,
+                context.input,
+                (path, file_path.native().then_some(file_path.as_path())),
+                Some(dso_name.map(str::as_bytes).unwrap_or_else(|| file_path.as_path().as_os_str().as_encoded_bytes())),
+                (as_needed, copy_needed),
+                data,
+                context.static_mode || link_static,
+                (rank, input.grouped),
+            )
+        }),
         Kind::Bitcode => {
             let storage = context.input.storage();
             let scan = bald_par::temp_root(|par| scan_member_retained(par, storage, path, data))?;

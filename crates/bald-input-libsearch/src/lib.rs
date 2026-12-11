@@ -275,6 +275,7 @@ impl<'a> LibrarySearch<'a> {
     /// says so when it does not, and searches on.
     fn compatible(
         &self,
+        par: &bald_par::Par,
         input_context: &InputContext<'_>,
         path: &Path,
         name: &str,
@@ -304,7 +305,7 @@ impl<'a> LibrarySearch<'a> {
         if input_context.cache_recorder().captures_inputs() {
             cache::mark_cache_stale(input_context.cache_recorder());
             for dependency in std::iter::once(path).chain(dependencies.iter().map(PathBuf::as_path)) {
-                if bald_par::temp_root(|par| bald_input_load::mmap_input(par, input_context, dependency)).is_err() {
+                if bald_input_load::mmap_input(par, input_context, dependency).is_err() {
                     cache::note_miss(input_context.cache_recorder(), dependency);
                 }
             }
@@ -312,7 +313,13 @@ impl<'a> LibrarySearch<'a> {
         false
     }
 
-    fn probe_compatible(&self, context: &InputContext<'_>, path: PathBuf, name: &str) -> Result<PathBuf, PathBuf> {
+    fn probe_compatible(
+        &self,
+        par: &bald_par::Par,
+        context: &InputContext<'_>,
+        path: PathBuf,
+        name: &str,
+    ) -> Result<PathBuf, PathBuf> {
         if !skips_incompatible(context) || self.target.is_none() {
             return probe(context, path);
         }
@@ -334,13 +341,14 @@ impl<'a> LibrarySearch<'a> {
                 None
             }
         };
-        if self.compatible(context, &path, name, file) { Ok(path) } else { Err(path) }
+        if self.compatible(par, context, &path, name, file) { Ok(path) } else { Err(path) }
     }
 
     /// Probe `dirs[index]/file`, skipping the stat when the directory listing
     /// proves the name absent. Unlistable directories are probed directly.
     fn candidate(
         &self,
+        par: &bald_par::Par,
         input_context: &InputContext<'_>,
         index: usize,
         file: &OsStr,
@@ -370,27 +378,39 @@ impl<'a> LibrarySearch<'a> {
                 return Err(path);
             }
         }
-        self.probe_compatible(input_context, path, name)
+        self.probe_compatible(par, input_context, path, name)
     }
 
     /// Resolve `-l<name>` in GNU order: per directory, `lib<name>.so` then
     /// `lib<name>.a` (only the archive under `-static`); `-l:file` searches
     /// for the literal file name.
-    pub fn find(&self, input_context: &InputContext<'_>, name: &str, static_mode: bool) -> Result<PathBuf> {
-        self.find_here(input_context, name, static_mode).or_else(|error| {
+    pub fn find(
+        &self,
+        par: &bald_par::Par,
+        input_context: &InputContext<'_>,
+        name: &str,
+        static_mode: bool,
+    ) -> Result<PathBuf> {
+        self.find_here(par, input_context, name, static_mode).or_else(|error| {
             self.defaults(input_context)
-                .map_or_else(|| Err(error), |search| search.find_here(input_context, name, static_mode))
+                .map_or_else(|| Err(error), |search| search.find_here(par, input_context, name, static_mode))
         })
     }
-    pub fn find_native(&self, context: &InputContext<'_>, name: &OsStr, static_mode: bool) -> Result<PathBuf> {
+    pub fn find_native(
+        &self,
+        par: &bald_par::Par,
+        context: &InputContext<'_>,
+        name: &OsStr,
+        static_mode: bool,
+    ) -> Result<PathBuf> {
         if let Some(name) = name.to_str() {
-            return self.find(context, name, static_mode);
+            return self.find(par, context, name, static_mode);
         }
         let display_name = name.to_string_lossy();
         let find_here = |search: &Self| {
             let mut absent = Vec::new();
             let found = bald_input_selection::find_native(0..search.dirs.len(), name, static_mode, |index, file| {
-                search.candidate(context, index, file, &display_name, &mut absent).ok()
+                search.candidate(par, context, index, file, &display_name, &mut absent).ok()
             });
             cache::note_misses(context.cache_recorder(), &absent);
             found
@@ -399,24 +419,31 @@ impl<'a> LibrarySearch<'a> {
             .or_else(|| self.defaults(context).and_then(find_here))
             .ok_or_else(|| missing_library(context, &display_name))
     }
-    fn find_here(&self, input_context: &InputContext<'_>, name: &str, static_mode: bool) -> Result<PathBuf> {
+    fn find_here(
+        &self,
+        par: &bald_par::Par,
+        input_context: &InputContext<'_>,
+        name: &str,
+        static_mode: bool,
+    ) -> Result<PathBuf> {
         // Names a directory's listing proves absent are noted together
         // once the search ends.
         let mut absent = Vec::new();
-        let found = self.search(input_context, name, static_mode, &mut absent);
+        let found = self.search(par, input_context, name, static_mode, &mut absent);
         cache::note_misses(input_context.cache_recorder(), &absent);
         found
     }
 
     fn search(
         &self,
+        par: &bald_par::Par,
         input_context: &InputContext<'_>,
         name: &str,
         static_mode: bool,
         absent: &mut Vec<PathBuf>,
     ) -> Result<PathBuf> {
         bald_input_selection::find(0..self.dirs.len(), name, static_mode, |index, file| {
-            self.candidate(input_context, index, OsStr::new(file), name, absent).ok()
+            self.candidate(par, input_context, index, OsStr::new(file), name, absent).ok()
         })
         .ok_or_else(|| missing_library(input_context, name))
     }
@@ -536,7 +563,7 @@ mod tests {
             .with_default_library_dirs(true, Some(bald_elf_types::Arch::X86_64));
         let dirs = [directory.path().to_path_buf()];
         let search = LibrarySearch::new(&dirs);
-        assert!(search.find(&context, "local", true).is_ok());
+        assert!(bald_test_support_par::par(|par| search.find(par, &context, "local", true)).is_ok());
         assert!(search.defaults.get().is_none());
         assert_eq!(search.all_dirs(&context).next(), Some(&dirs[0]));
         assert!(search.defaults.get().is_none());
@@ -622,7 +649,7 @@ mod tests {
                 for name in ["a", "b", "c", ":sub/libc.a", ":exact.o", "d", "missing", ":nope"] {
                     for static_mode in [false, true] {
                         assert_eq!(
-                            search.find(&context, name, static_mode).ok(),
+                            bald_test_support_par::par(|par| search.find(par, &context, name, static_mode)).ok(),
                             probed(&dirs, name, static_mode),
                             "-l{name} static={static_mode} target={target:?}"
                         );

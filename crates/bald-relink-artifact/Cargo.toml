@@ -26,6 +26,7 @@ bald-output-io.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 tempfile.workspace = true
 bald-env = { path = "../bald-env" }
 bald-input-storage = { path = "../bald-input-storage" }

@@ -14,9 +14,9 @@ pub struct Index<'a> {
 }
 impl<'a> Index<'a> {
     /// Public callers retain eager malformed-name rejection.
-    pub fn parse(data: &'a [u8], wide: bool) -> Option<Self> {
+    pub fn parse(par: &bald_par::Par, data: &'a [u8], wide: bool) -> Option<Self> {
         let index = Self::deferred(data, wide)?;
-        index.validate()?;
+        index.validate(par)?;
         Some(index)
     }
     /// Archive expansion must certify every row or call validate before publish.
@@ -55,43 +55,41 @@ impl<'a> Index<'a> {
     pub fn bytes(&self) -> &'a [u8] {
         self.bytes
     }
-    pub fn is_empty(&self, offset: usize) -> bool {
+    pub fn is_empty(&self, par: &bald_par::Par, offset: usize) -> bool {
         if self.monotonic {
             return self.runs.binary_search_by_key(&offset, |(offset, _)| *offset).is_err();
         }
-        self.table().is_none_or(|members| !members.contains_key(&offset))
+        self.table(par).is_none_or(|members| !members.contains_key(&offset))
     }
-    fn table(&self) -> Option<&Members<'a>> {
+    fn table(&self, par: &bald_par::Par) -> Option<&Members<'a>> {
         if let Some(members) = self.names.get() {
             return members.as_ref();
         }
         // Phase B: the public readers take the caller's `Par`.
-        bald_par::temp_root(|par| {
-            self.names
-                .get_or_init(par, |par| {
-                    let (names, _) = super::insertion::gnu_in(par, self.data, self.wide)?;
-                    let mut members: Members<'a> = FxHashMap::default();
-                    for (offset, rows) in &self.runs {
-                        members.entry(*offset).or_default().extend_from_slice(&names[rows.clone()]);
-                    }
-                    Some(members)
-                })
-                .as_ref()
-        })
+        self.names
+            .get_or_init(par, |par| {
+                let (names, _) = super::insertion::gnu(par, self.data, self.wide)?;
+                let mut members: Members<'a> = FxHashMap::default();
+                for (offset, rows) in &self.runs {
+                    members.entry(*offset).or_default().extend_from_slice(&names[rows.clone()]);
+                }
+                Some(members)
+            })
+            .as_ref()
     }
-    pub fn validate(&self) -> Option<()> {
-        self.table().map(|_| ())
+    pub fn validate(&self, par: &bald_par::Par) -> Option<()> {
+        self.table(par).map(|_| ())
     }
-    pub fn names(&self, offset: usize) -> &[&'a [u8]] {
-        self.table().and_then(|members| members.get(&offset)).map_or(&[], Vec::as_slice)
+    pub fn names(&self, par: &bald_par::Par, offset: usize) -> &[&'a [u8]] {
+        self.table(par).and_then(|members| members.get(&offset)).map_or(&[], Vec::as_slice)
     }
     /// Compatibility accessor; ordinary expansion never materializes names.
-    pub fn raw_names(&self, offset: usize) -> Option<(&'a [u8], usize)> {
+    pub fn raw_names(&self, par: &bald_par::Par, offset: usize) -> Option<(&'a [u8], usize)> {
         let runs = self.groups()?;
         if runs.binary_search_by_key(&offset, |(offset, _)| *offset).is_err() {
             return Some((&[], 0));
         }
-        let names = self.names(offset);
+        let names = self.names(par, offset);
         let first = names.first()?;
         let last = names.last()?;
         let start = first.as_ptr() as usize - self.data.as_ptr() as usize;
@@ -115,10 +113,10 @@ mod tests {
                 }
             }
             data.extend(b"unterminated");
-            assert!(Index::parse(&data, wide).is_none());
+            assert!(bald_test_support_par::par(|par| Index::parse(par, &data, wide)).is_none());
             let pending = Index::deferred(&data, wide).unwrap();
-            assert!(!pending.is_empty(64));
-            assert!(pending.validate().is_none());
+            assert!(!bald_test_support_par::par(|par| pending.is_empty(par, 64)));
+            assert!(bald_test_support_par::par(|par| pending.validate(par)).is_none());
         }
     }
 }

@@ -19,8 +19,10 @@ fn record(root: &Path, data: &'static [u8]) -> u64 {
         bald_input_cache_state::mark_cache_stale(handles.recorder());
         note_input::<false>(handles.recorder(), "input.o", data, NoteTime { mtime_ns: 10, stamp: 1 });
         let manifest = bald_relink_artifact::input_manifest(handles.recorder().read()).unwrap();
-        persist_best_effort(finish_recording(handles.commit(), Vec::new()).unwrap(), true);
-        finalize_output_best_effort(handles.commit());
+        bald_test_support_par::par(|par| {
+            persist_best_effort(par, finish_recording(handles.commit(), Vec::new()).unwrap(), true)
+        });
+        bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
         manifest
     })
 }

@@ -373,14 +373,17 @@ impl<'link> Strategy<'link> {
                         && !bald_input_cache_state::fast_relink_committed(cache.read())
                         && let Some(output) = cache.output_path()
                     {
-                        let _ = bald_input_cache_store::output_identity(cache, output);
+                        let _ = bald_par::temp_root(|par| bald_input_cache_store::output_identity(par, cache, output));
                     }
                     std::thread::scope(|scope| {
                         let copying = beside.map(|job| scope.spawn(job));
-                        bald_input_cache_store::persist_best_effort(
-                            finalized.with_dependency_order(dependencies),
-                            foreground,
-                        );
+                        bald_par::temp_root(|par| {
+                            bald_input_cache_store::persist_best_effort(
+                                par,
+                                finalized.with_dependency_order(dependencies),
+                                foreground,
+                            )
+                        });
                         copying.into_iter().for_each(|copy| drop(copy.join()));
                     });
                 }
@@ -391,7 +394,7 @@ impl<'link> Strategy<'link> {
                 Err(error)
             }
         };
-        bald_input_cache_store::finalize_output_best_effort(cache);
+        bald_par::temp_root(|par| bald_input_cache_store::finalize_output_best_effort(par, cache));
         if self.first
             && let (Some(path), Some(output)) = (self.cache.cache_path(), self.cache.output_path())
         {

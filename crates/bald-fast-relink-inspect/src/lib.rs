@@ -181,17 +181,6 @@ fn inspection_bytes_of<'a, 'c: 'a, 'l: 'c>(candidates: impl Iterator<Item = &'a 
 }
 
 pub fn inspect<P: Send>(
-    loaded: &Loaded<'_>,
-    candidates: &[Candidate<'_, '_>],
-    file_count: usize,
-    positional_rename: bool,
-    limit: Reads<'_>,
-    build: &Build<'_, P>,
-) -> Result<Inspection<P>, FastRelinkMiss> {
-    bald_par::temp_root(|par| inspect_in(par, loaded, candidates, file_count, positional_rename, limit, build))
-}
-
-fn inspect_in<P: Send>(
     par: &bald_par::Par,
     loaded: &Loaded<'_>,
     candidates: &[Candidate<'_, '_>],
@@ -546,6 +535,7 @@ fn cache_repair(loaded: &Loaded<'_>, candidate: &FileCheck<'_>, verified_time: O
 }
 
 pub fn build_patch_file(
+    par: &bald_par::Par,
     loaded: &Loaded<'_>,
     output: &[u8],
     candidate: &FileCheck<'_>,
@@ -553,28 +543,26 @@ pub fn build_patch_file(
     new_content_hash: u64,
     verified_time: Option<NoteTime>,
 ) -> Option<PatchFile> {
-    bald_par::temp_root(|par| {
-        bald_elf_archive_patch::build(
-            par,
-            loaded,
-            output,
-            &bald_input_cache_patch::PatchCandidate {
-                cache_path: candidate.cache_path,
-                path: candidate.path,
-                renamed: candidate.renamed,
-                size: candidate.size,
-                mtime_ns: candidate.mtime_ns,
-                chash: candidate.chash,
-                size_field_off: candidate.size_field_off,
-                mtime_field_off: candidate.mtime_field_off,
-                chash_field_off: candidate.chash_field_off,
-                path_field_off: candidate.path_field_off,
-            },
-            data,
-            new_content_hash,
-            verified_time,
-        )
-    })
+    bald_elf_archive_patch::build(
+        par,
+        loaded,
+        output,
+        &bald_input_cache_patch::PatchCandidate {
+            cache_path: candidate.cache_path,
+            path: candidate.path,
+            renamed: candidate.renamed,
+            size: candidate.size,
+            mtime_ns: candidate.mtime_ns,
+            chash: candidate.chash,
+            size_field_off: candidate.size_field_off,
+            mtime_field_off: candidate.mtime_field_off,
+            chash_field_off: candidate.chash_field_off,
+            path_field_off: candidate.path_field_off,
+        },
+        data,
+        new_content_hash,
+        verified_time,
+    )
 }
 
 #[cfg(test)]

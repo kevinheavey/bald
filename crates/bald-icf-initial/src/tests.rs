@@ -62,7 +62,11 @@ fn numeric_batches_cover_thresholds_and_partial_tails_once_in_input_order() {
                 };
                 let equal = |a: usize, b: usize| a % 257 == b % 257;
                 let actual = bald_test_support_par::install(&pool, |_| {
-                    if initial { partition(n, hash, equal) } else { bald_icf_partition::partition(n, hash, equal) }
+                    if initial {
+                        partition(n, hash, equal)
+                    } else {
+                        bald_test_support_par::par(|par| bald_icf_partition::partition(par, n, hash, equal))
+                    }
                 });
                 assert_eq!(actual.0, expected, "threads={threads} n={n} initial={initial}");
                 assert_eq!(actual.1, firsts.len());

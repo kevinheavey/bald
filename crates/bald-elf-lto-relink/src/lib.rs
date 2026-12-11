@@ -87,7 +87,7 @@ fn recorded<'a>(
         runtime(context, Path::new(plugin), &data, |name| name.windows(4).any(|w| w == b"LLVM"))?;
         for path in reads.into_iter().flatten() {
             // Profiles are inputs: an unchanged rewrite keeps the output.
-            bald_input_probe::record_file_probe(context, Path::new(path)).ok()?;
+            bald_par::temp_root(|par| bald_input_probe::record_file_probe(par, context, Path::new(path))).ok()?;
         }
         if args.elf.linking.plugin.is_none() && bald_env::llvm_plugin().ok()?.is_none() {
             discovery(context)?;

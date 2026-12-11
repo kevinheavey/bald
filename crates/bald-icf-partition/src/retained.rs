@@ -11,6 +11,7 @@ fn root(parents: &mut [usize], mut node: usize) -> usize {
     node
 }
 pub fn refine_pe_components<D: Iterator<Item = usize>>(
+    par: &bald_par::Par,
     initial: Vec<u32>,
     dependencies: impl Fn(usize) -> D + Sync,
     hash: impl Fn(usize, &[u32]) -> u64 + Sync,
@@ -18,7 +19,7 @@ pub fn refine_pe_components<D: Iterator<Item = usize>>(
     session: Option<&Session>,
 ) -> Vec<u32> {
     let Some(session) = session else {
-        return crate::refine_classes(initial, dependencies, hash, equal);
+        return crate::refine_classes(par, initial, dependencies, hash, equal);
     };
     let phase = PlanPhase::PeIcfComponents;
     let n = initial.len();
@@ -51,7 +52,7 @@ pub fn refine_pe_components<D: Iterator<Item = usize>>(
         }
     }
     let (signatures, _) =
-        crate::partition(n, |i| hash(i, &initial), |a, b| initial[a] == initial[b] && equal(a, b, &initial));
+        crate::partition(par, n, |i| hash(i, &initial), |a, b| initial[a] == initial[b] && equal(a, b, &initial));
     let mut proof_groups = Vec::new();
     let mut work = initial.clone();
     let mut reused = 0;
@@ -85,7 +86,7 @@ pub fn refine_pe_components<D: Iterator<Item = usize>>(
         }
         proof_groups.push((members, key, saved));
     }
-    let mut result = crate::refine_classes(work, |i| edges[i].iter().copied(), hash, equal);
+    let mut result = crate::refine_classes(par, work, |i| edges[i].iter().copied(), hash, equal);
     for (members, key, saved) in proof_groups {
         if let Some(classes) = saved {
             for (i, &c) in classes.iter().enumerate() {

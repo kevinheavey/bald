@@ -23,29 +23,32 @@ fn reference(initial: &[u32], dependencies: &[Vec<usize>]) -> Vec<u32> {
 fn run(initial: &[u32], dependencies: &[Vec<usize>], workers: usize, collide: bool) -> Vec<u32> {
     let calls: Vec<AtomicUsize> = (0..initial.len()).map(|_| AtomicUsize::new(0)).collect();
     bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
-        refine_classes(
-            initial.to_vec(),
-            |node| {
-                let mut targets = dependencies[node].clone();
-                // The API requires the dependency multiset, not iterator order.
-                if !calls[node].fetch_add(1, Ordering::Relaxed).is_multiple_of(2) {
-                    targets.reverse();
-                }
-                targets.into_iter()
-            },
-            |node, classes| {
-                if collide {
-                    return 0;
-                }
-                dependencies[node].iter().fold(classes[node] as u64, |hash, &to| {
-                    hash.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(classes[to] as u64)
-                })
-            },
-            |a, b, classes| {
-                dependencies[a].len() == dependencies[b].len()
-                    && dependencies[a].iter().zip(&dependencies[b]).all(|(&a, &b)| classes[a] == classes[b])
-            },
-        )
+        bald_test_support_par::par(|par| {
+            refine_classes(
+                par,
+                initial.to_vec(),
+                |node| {
+                    let mut targets = dependencies[node].clone();
+                    // The API requires the dependency multiset, not iterator order.
+                    if !calls[node].fetch_add(1, Ordering::Relaxed).is_multiple_of(2) {
+                        targets.reverse();
+                    }
+                    targets.into_iter()
+                },
+                |node, classes| {
+                    if collide {
+                        return 0;
+                    }
+                    dependencies[node].iter().fold(classes[node] as u64, |hash, &to| {
+                        hash.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(classes[to] as u64)
+                    })
+                },
+                |a, b, classes| {
+                    dependencies[a].len() == dependencies[b].len()
+                        && dependencies[a].iter().zip(&dependencies[b]).all(|(&a, &b)| classes[a] == classes[b])
+                },
+            )
+        })
     })
 }
 

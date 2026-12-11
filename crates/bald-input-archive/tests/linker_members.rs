@@ -38,16 +38,27 @@ fn first_linker_member_owns_the_gnu_index() {
         member(&mut malformed, "/", &index);
         let storage = LinkStorage::new();
         let context = InputContext::new(&storage, Default::default(), false, false, None);
-        let expanded =
-            parse_archive_at_path_with_stats(&context, "input.a", Path::new("input.a"), &archive, false, 0, true)
-                .unwrap();
+        let expanded = bald_test_support_par::par(|par| {
+            parse_archive_at_path_with_stats(par, &context, "input.a", Path::new("input.a"), &archive, false, 0, true)
+        })
+        .unwrap();
         assert_eq!(expanded.members.len(), 1);
-        assert_eq!(expanded.index.unwrap().names(offset), [b"payload".as_slice()]);
+        let index = expanded.index.unwrap();
+        assert_eq!(bald_test_support_par::par(|par| index.names(par, offset)), [b"payload".as_slice()]);
 
         // A later member cannot mask malformed syntax in the first index.
         assert!(
-            parse_archive_at_path_with_stats(&context, "bad.a", Path::new("bad.a"), &malformed, false, 0, true,)
-                .is_err()
+            bald_test_support_par::par(|par| parse_archive_at_path_with_stats(
+                par,
+                &context,
+                "bad.a",
+                Path::new("bad.a"),
+                &malformed,
+                false,
+                0,
+                true,
+            ))
+            .is_err()
         );
     }
 }

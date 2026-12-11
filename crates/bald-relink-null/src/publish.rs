@@ -17,7 +17,8 @@ pub fn publish(finalized: FinalizedCache<'_>) -> Result<()> {
         return Err(reject());
     }
     let out = cache.output_path().ok_or_else(reject)?;
-    let output = bald_input_cache_store::output_identity(cache, out).ok_or_else(reject)?;
+    let output =
+        bald_par::temp_root(|par| bald_input_cache_store::output_identity(par, cache, out)).ok_or_else(reject)?;
     if output.digest().is_none() || output.identity().size > 64 << 20 {
         return Err(reject());
     }

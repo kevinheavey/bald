@@ -13,15 +13,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 /// dependency points to a node whose class changed. Whole affected classes are
 /// rescheduled: visiting only individual affected nodes could split equals.
 pub fn refine_classes<D: Iterator<Item = usize>>(
-    classes: Vec<u32>,
-    dependencies: impl Fn(usize) -> D + Sync,
-    hash: impl Fn(usize, &[u32]) -> u64 + Sync,
-    equal: impl Fn(usize, usize, &[u32]) -> bool + Sync,
-) -> Vec<u32> {
-    bald_par::temp_root(|par| refine_classes_in(par, classes, dependencies, hash, equal))
-}
-
-fn refine_classes_in<D: Iterator<Item = usize>>(
     par: &bald_par::Par,
     mut classes: Vec<u32>,
     dependencies: impl Fn(usize) -> D + Sync,
@@ -37,7 +28,7 @@ fn refine_classes_in<D: Iterator<Item = usize>>(
     // First refine without a dependency graph. Many initial classes become
     // singletons immediately; they need neither reverse edges nor membership
     // lists. A stable first pass needs no graph at all.
-    let (next, _) = partition_in(
+    let (next, _) = partition(
         par,
         active.len(),
         |i| hash(active[i], &classes),
@@ -120,7 +111,7 @@ fn refine_classes_in<D: Iterator<Item = usize>>(
     let mut active = Vec::new();
     graph.schedule(par, &first_changed, &classes, (&heads, &next_member), &mut scheduled, &mut active);
     while !active.is_empty() {
-        let (next, _) = partition_in(
+        let (next, _) = partition(
             par,
             active.len(),
             |i| hash(active[i], &classes),
@@ -293,11 +284,7 @@ pub const SHARDS: usize = 256;
 /// Hashes nodes `0..n` in parallel batches, each splitting its `(hash,
 /// node)` pairs by the hash's top byte into [`SHARDS`] shards. Batches are in
 /// node order, as are the nodes within each batch's shards.
-pub fn hash_shards(n: usize, hash: &(impl Fn(usize) -> u64 + Sync)) -> Vec<[Vec<(u64, u32)>; SHARDS]> {
-    bald_par::temp_root(|par| hash_shards_in(par, n, hash))
-}
-
-fn hash_shards_in(
+pub fn hash_shards(
     par: &bald_par::Par,
     n: usize,
     hash: &(impl Fn(usize) -> u64 + Sync),
@@ -324,14 +311,6 @@ fn hash_shards_in(
 /// node ID, making output deterministic.
 // Intrusive collision lists keep the common one-class-per-hash case allocation-free.
 pub fn partition(
-    n: usize,
-    hash: impl Fn(usize) -> u64 + Sync,
-    equal: impl Fn(usize, usize) -> bool + Sync,
-) -> (Vec<u32>, usize) {
-    bald_par::temp_root(|par| partition_in(par, n, hash, equal))
-}
-
-fn partition_in(
     par: &bald_par::Par,
     n: usize,
     hash: impl Fn(usize) -> u64 + Sync,
@@ -341,7 +320,7 @@ fn partition_in(
     if n < 16384 || rayon::current_num_threads() == 1 {
         return partition_serial(par, n, hash, equal);
     }
-    let batches = hash_shards_in(par, n, &hash);
+    let batches = hash_shards(par, n, &hash);
     let mut classes = vec![0u32; n];
     let writer = SharedMut::new(&mut classes);
     let count = par
@@ -419,7 +398,9 @@ mod tests {
         equal: impl Fn(usize, usize, &[u32]) -> bool + Sync,
     ) -> Vec<u32> {
         loop {
-            let (next, _) = partition(classes.len(), |i| hash(i, &classes), |a, b| equal(a, b, &classes));
+            let (next, _) = bald_test_support_par::par(|par| {
+                partition(par, classes.len(), |i| hash(i, &classes), |a, b| equal(a, b, &classes))
+            });
             if next == classes {
                 return classes;
             }
@@ -434,7 +415,8 @@ mod tests {
         let equal = |a: usize, b: usize| a % 127 == b % 127;
         let expected = bald_test_support_par::par(|par| partition_serial(par, n, hash, equal));
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-        let actual = bald_test_support_par::install(&pool, |_| partition(n, hash, equal));
+        let actual =
+            bald_test_support_par::install(&pool, |_| bald_test_support_par::par(|par| partition(par, n, hash, equal)));
         assert_eq!(actual, expected);
         assert_eq!(actual.1, 127);
     }
@@ -444,7 +426,8 @@ mod tests {
         for seed in 0..32usize {
             let n = 256;
             let targets: Vec<_> = (0..n).map(|i| (i * 37 + seed * 11) % n).collect();
-            let (initial, _) = partition(n, |i| (i % 7) as u64, |a, b| a % 7 == b % 7);
+            let (initial, _) =
+                bald_test_support_par::par(|par| partition(par, n, |i| (i % 7) as u64, |a, b| a % 7 == b % 7));
             // Deliberately force every hash to collide. Exact refinement must
             // still propagate changes through the graph and keep earliest IDs.
             let equal = |a: usize, b: usize, classes: &[u32]| {
@@ -452,13 +435,23 @@ mod tests {
             };
             let mut reference = initial.clone();
             loop {
-                let (next, _) = partition(n, |_| 0, |a, b| equal(a, b, &reference));
+                let (next, _) =
+                    bald_test_support_par::par(|par| partition(par, n, |_| 0, |a, b| equal(a, b, &reference)));
                 if next == reference {
                     break;
                 }
                 reference = next;
             }
-            assert_eq!(refine_classes(initial, |i| std::iter::once(targets[i]), |_, _| 0, equal), reference);
+            assert_eq!(
+                bald_test_support_par::par(|par| refine_classes(
+                    par,
+                    initial,
+                    |i| std::iter::once(targets[i]),
+                    |_, _| 0,
+                    equal
+                )),
+                reference
+            );
         }
     }
 
@@ -467,13 +460,23 @@ mod tests {
         // Large enough for parallel hashing and parallel scheduling.
         let n = 50_000;
         let targets: Vec<_> = (0..n).map(|i| (i * 7919 + 13) % n).collect();
-        let (initial, _) = partition(n, |i| (i % 5) as u64, |a, b| a % 5 == b % 5);
+        let (initial, _) =
+            bald_test_support_par::par(|par| partition(par, n, |i| (i % 5) as u64, |a, b| a % 5 == b % 5));
         let equal = |a: usize, b: usize, classes: &[u32]| {
             classes[a] == classes[b] && classes[targets[a]] == classes[targets[b]]
         };
         let hash = |i: usize, classes: &[u32]| u64::from(classes[i]) << 32 | u64::from(classes[targets[i]]);
         let reference = reference_fixpoint(initial.clone(), hash, equal);
-        assert_eq!(refine_classes(initial, |i| std::iter::once(targets[i]), hash, equal), reference);
+        assert_eq!(
+            bald_test_support_par::par(|par| refine_classes(
+                par,
+                initial,
+                |i| std::iter::once(targets[i]),
+                hash,
+                equal
+            )),
+            reference
+        );
     }
 
     #[test]
@@ -495,22 +498,25 @@ mod tests {
         let mut full_visits = 0;
         loop {
             full_visits += n;
-            let (next, _) = partition(n, |_| 0, |a, b| equal(a, b, &reference));
+            let (next, _) = bald_test_support_par::par(|par| partition(par, n, |_| 0, |a, b| equal(a, b, &reference)));
             if next == reference {
                 break;
             }
             reference = next;
         }
         let visits = AtomicUsize::new(0);
-        let actual = refine_classes(
-            initial,
-            |i| dependencies[i].iter().copied(),
-            |_, _| {
-                visits.fetch_add(1, Ordering::Relaxed);
-                0
-            },
-            equal,
-        );
+        let actual = bald_test_support_par::par(|par| {
+            refine_classes(
+                par,
+                initial,
+                |i| dependencies[i].iter().copied(),
+                |_, _| {
+                    visits.fetch_add(1, Ordering::Relaxed);
+                    0
+                },
+                equal,
+            )
+        });
         assert_eq!(actual, reference);
         assert!(visits.load(Ordering::Relaxed) * 10 < full_visits);
     }
@@ -531,7 +537,16 @@ mod tests {
                 };
                 let equal = |a: usize, b: usize, classes: &[u32]| signature(a, classes) == signature(b, classes);
                 let reference = reference_fixpoint(initial.clone(), hash, equal);
-                assert_eq!(refine_classes(initial, |i| std::iter::once(targets[i]), hash, equal), reference);
+                assert_eq!(
+                    bald_test_support_par::par(|par| refine_classes(
+                        par,
+                        initial,
+                        |i| std::iter::once(targets[i]),
+                        hash,
+                        equal
+                    )),
+                    reference
+                );
             });
         }
     }
@@ -541,12 +556,13 @@ mod tests {
         for unique in [false, true] {
             let expected: Vec<_> = (0..17).map(|i| if unique { i } else { 0 }).collect();
             assert_eq!(
-                refine_classes(
+                bald_test_support_par::par(|par| refine_classes(
+                    par,
                     vec![0; 17],
                     |_| -> std::iter::Empty<usize> { panic!("unnecessary dependency graph") },
                     |i, _| if unique { i as u64 } else { 0 },
                     |a, b, _| !unique || a == b,
-                ),
+                )),
                 expected
             );
         }
@@ -555,7 +571,7 @@ mod tests {
     #[test]
     fn hash_collisions_do_not_fold_unequal_sections() {
         for n in [6, 16384] {
-            let (classes, count) = partition(n, |_| 0, |a, b| a % 3 == b % 3);
+            let (classes, count) = bald_test_support_par::par(|par| partition(par, n, |_| 0, |a, b| a % 3 == b % 3));
             assert_eq!(classes, (0..n).map(|i| (i % 3) as u32).collect::<Vec<_>>());
             assert_eq!(count, 3);
         }

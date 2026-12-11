@@ -716,22 +716,25 @@ fn object_parse_impl<'link>(
     let place_hints: &mut [u32] =
         if hinter.is_some() { storage.with_arena(|arena| arena.slice(headers.sections.len(), 0u32)) } else { &mut [] };
     let sizes = storage.with_arena(|arena| arena.slice(headers.sections.len(), 0u16));
-    let classified = bald_input_section_classify::classify(
-        bald_input_section_classify::Inputs {
-            name,
-            sections: headers.sections,
-            shstrtab: headers.shstrtab,
-            lengths: sec_name_lens,
-            e_machine: headers.ehdr.e_machine,
-            lld: options.lld,
-            gc_names: storage.gc_names_enabled(),
-            hinter,
-            relas,
-            lazy_relas,
-        },
-        sec_class,
-        place_hints,
-    )?;
+    let classified = bald_par::temp_root(|par| {
+        bald_input_section_classify::classify(
+            par,
+            bald_input_section_classify::Inputs {
+                name,
+                sections: headers.sections,
+                shstrtab: headers.shstrtab,
+                lengths: sec_name_lens,
+                e_machine: headers.ehdr.e_machine,
+                lld: options.lld,
+                gc_names: storage.gc_names_enabled(),
+                hinter,
+                relas,
+                lazy_relas,
+            },
+            sec_class,
+            place_hints,
+        )
+    })?;
     let (mut copied_bytes, merge_bytes) = (classified.copied_bytes, classified.merge_bytes);
     let (may_have_link_order, unknown_alloc_type) = (classified.may_have_link_order, classified.unknown_alloc_type);
     let link_order_sections = classified.link_order_sections;

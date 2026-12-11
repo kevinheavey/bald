@@ -2913,6 +2913,7 @@ dependencies = [
  "bald-llvm-locate",
  "bald-lto-cache-dir",
  "bald-lto-control",
+ "bald-par",
  "bald-toolchain-proof",
 ]
 
@@ -5035,6 +5036,7 @@ dependencies = [
  "bald-icf-types",
  "bald-icf-unwind",
  "bald-input-types",
+ "bald-par",
  "bald-reloc-records",
 ]
 
@@ -5435,6 +5437,7 @@ dependencies = [
  "bald-output-stage",
  "bald-output-stat",
  "bald-par",
+ "bald-test-support-par",
  "bytemuck",
  "memmap2",
  "tempfile",
@@ -5684,6 +5687,7 @@ dependencies = [
  "bald-script-parse",
  "bald-script-targets",
  "bald-script-types",
+ "bald-test-support-par",
  "memchr",
  "rustc-hash",
  "tempfile",
@@ -9167,6 +9171,7 @@ dependencies = [
  "bald-native-types",
  "bald-output-io",
  "bald-output-retain",
+ "bald-par",
  "bald-special-output",
  "bald-subprocess",
  "bald-timing",
@@ -10433,6 +10438,7 @@ dependencies = [
  "bald-macho-atoms",
  "bald-macho-icf-types",
  "bald-macho-input",
+ "bald-par",
 ]
 
 [[package]]
@@ -17695,6 +17701,7 @@ dependencies = [
  "bald-input-storage",
  "bald-output-io",
  "bald-par",
+ "bald-test-support-par",
  "tempfile",
 ]
 
@@ -17788,7 +17795,9 @@ dependencies = [
  "bald-input-note",
  "bald-input-storage",
  "bald-output-stat",
+ "bald-par",
  "bald-relink-lazy-layout",
+ "bald-test-support-par",
  "tempfile",
 ]
 
@@ -17866,6 +17875,7 @@ dependencies = [
  "bald-input-storage",
  "bald-output-renamed",
  "bald-output-retain",
+ "bald-par",
  "bald-relink-cost",
  "bald-relink-null",
  "bald-timing",
@@ -21367,6 +21377,7 @@ dependencies = [
  "bald-output-retain",
  "bald-output-stage",
  "bald-output-stat",
+ "bald-par",
  "bald-relink-reason",
  "bald-wasm-binary",
  "bald-wasm-incr-fingerprint",
