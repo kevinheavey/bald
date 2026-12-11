@@ -374,7 +374,8 @@ fn link_full<'arg: 'link, 'link>(
         || prepopulate_full_link(input_context, args, output_transaction, runtime, input_estimate, workers);
     let deferred = defer_layout_prepopulate(args.common.inputs.len());
     let mut layout_prepopulate = if deferred { None } else { start_preparation()? };
-    let mut expanded = expand_inputs(input_context, args, input_estimate.prefer_known_len)?;
+    let sizes = |index| runtime.primed_sizes.and_then(|primed| primed.priced(&args.common.inputs, index));
+    let mut expanded = expand_inputs(input_context, args, input_estimate.prefer_known_len, &sizes)?;
     if deferred {
         layout_prepopulate = start_preparation()?;
     }
@@ -556,7 +557,8 @@ fn link_full_two_stage<'arg: 'link, 'link>(
         let compact_arena = compact_wide_arena
             .then(|| bald_input_storage::CompactArena::install_current_pool(input_context.storage()))
             .flatten();
-        let expanded = expand_inputs(input_context, args, input_estimate.prefer_known_len);
+        let sizes = |index| runtime.primed_sizes.and_then(|primed| primed.priced(&args.common.inputs, index));
+        let expanded = expand_inputs(input_context, args, input_estimate.prefer_known_len, &sizes);
         (compact_arena, expanded)
     });
     let mut expanded = expanded?;

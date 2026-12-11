@@ -44,6 +44,13 @@ impl PrimedSizes {
         (Self { start: inputs.as_ptr() as usize, bytes }, total)
     }
 
+    /// The size kept for `inputs[index]`, if these sizes were primed for
+    /// `inputs` and priced that one; never stats.
+    pub fn priced(&self, inputs: &[Input], index: usize) -> Option<u64> {
+        (self.start == inputs.as_ptr() as usize)
+            .then(|| self.bytes.get(index).copied().filter(|&bytes| bytes != UNPRICED))?
+    }
+
     /// The size of `inputs[index]`, priced and kept on first use. `inputs`
     /// must be the slice these sizes were primed for.
     fn get_or_price(&mut self, inputs: &[Input], index: usize) -> u64 {
@@ -65,17 +72,18 @@ const UNPRICED: u64 = u64::MAX;
 /// `input_size_estimate` calls on the same slice need no stat. Short command
 /// lines keep direct pricing: `None`.
 pub fn prime_input_sizes(inputs: &[Input]) -> Option<PrimedSizes> {
+    const MIN_INPUTS: usize = 256;
     let mut primed = None;
-    prime_remaining_sizes(inputs, &mut primed);
+    if inputs.len() >= MIN_INPUTS {
+        prime_remaining_sizes(inputs, &mut primed);
+    }
     primed
 }
 
-/// [`prime_input_sizes`], keeping the sizes `primed` already holds for
-/// `inputs` instead of pricing them again: a Firedancer test's sampled
-/// estimate had priced 100 of its 370 inputs. Short command lines keep
-/// direct pricing: `primed` is left as it is.
+/// Price every input not yet priced, keeping the sizes `primed` already
+/// holds for `inputs`: a Firedancer test's sampled estimate had priced 100
+/// of its 370 inputs. Long command lines are priced in parallel.
 pub fn prime_remaining_sizes(inputs: &[Input], primed: &mut Option<PrimedSizes>) {
-    const MIN_INPUTS: usize = 256;
     // A thread costs more than hundreds of cached stats to create and tear
     // down, so give each at least this many inputs. Chrome-sized command
     // lines still use every worker; a few hundred inputs are priced here.
@@ -85,9 +93,6 @@ pub fn prime_remaining_sizes(inputs: &[Input], primed: &mut Option<PrimedSizes>)
     // link's worker budget reads the machine's runnable tasks.)
     const INPUTS_PER_WORKER: usize = 512;
     const MAX_WORKERS: usize = 64;
-    if inputs.len() < MIN_INPUTS {
-        return;
-    }
     let start = inputs.as_ptr() as usize;
     let mut bytes = primed.take().filter(|primed| primed.start == start).map_or_else(Vec::new, |primed| primed.bytes);
     bytes.resize(inputs.len(), UNPRICED);
@@ -404,15 +409,19 @@ mod tests {
         assert_eq!(primed.bytes.len(), inputs.len());
         assert_eq!(primed.bytes[1], 7);
         assert!(primed.bytes.iter().enumerate().all(|(index, &bytes)| index == 1 || bytes == NOMINAL));
+        assert_eq!(primed.priced(&inputs, 1), Some(7));
+        assert_eq!(primed.priced(&inputs, inputs.len()), None);
+        assert_eq!(primed.priced(&inputs[1..], 0), None);
         // A sample of another slice is not taken for this one's.
         let (other, _) = super::PrimedSizes::prefix::<4, { u64::MAX }>(&inputs[1..]);
         let mut primed = Some(other);
         super::prime_remaining_sizes(&inputs, &mut primed);
         assert_eq!(primed.unwrap().start, inputs.as_ptr() as usize);
-        // Short command lines stay unprimed.
+        // Short command lines are priced too, but not by prime_input_sizes.
         let mut primed = None;
         super::prime_remaining_sizes(&inputs[..8], &mut primed);
-        assert!(primed.is_none());
+        assert_eq!(primed.unwrap().bytes, [NOMINAL; 8]);
+        assert!(super::prime_input_sizes(&inputs[..8]).is_none());
     }
 
     #[test]
