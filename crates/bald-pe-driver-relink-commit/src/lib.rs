@@ -153,7 +153,7 @@ pub fn commit(
         request.output_transaction.publish()?;
         if let Some(digests) = bald_input_cache_state::output_digests(c.cache.read()) {
             let dirty: Vec<_> = (c.writes.iter()).map(|(at, b)| *at..at + b.len()).collect();
-            digests.note_patched(request.output, &dirty);
+            bald_par::temp_root(|par| digests.note_patched(par, request.output, &dirty));
         }
         // No fsync, as full links write without one: the next link proves the
         // outputs by identity and hash. Syncing flushed every page a recent

@@ -61,10 +61,11 @@ fn main() {
     let bytes = fixture(f[0], f[1], f[2], f[3]);
     let storage = LinkStorage::new();
     let run = || {
-        let scan = scan_member_retained(&storage, "gcc.o", black_box(&bytes)).unwrap();
+        let scan =
+            bald_test_support_par::par(|par| scan_member_retained(par, &storage, "gcc.o", black_box(&bytes))).unwrap();
         black_box((scan.symbols, scan.metadata));
     };
-    let scan = scan_member_retained(&storage, "gcc.o", &bytes).unwrap();
+    let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "gcc.o", &bytes)).unwrap();
     assert!(scan.summary_known);
     assert_eq!(scan.is_lto, f[0] != 0);
     let count = scan.symbols.len();

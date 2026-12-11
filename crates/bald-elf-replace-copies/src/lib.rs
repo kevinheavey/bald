@@ -74,7 +74,8 @@ pub fn strong_owner<'a: 'o, 'o>(
                 return Err("a competing symbol cannot be placed in full with default visibility".into());
             }
             for &table in object.relocations.iter().flatten() {
-                let relas = object.elf.relas(table).ok_or("cannot read references to the promoted function")?;
+                let relas = bald_par::temp_root(|par| object.elf.relas(par, table))
+                    .ok_or("cannot read references to the promoted function")?;
                 if relas.iter().any(|r| {
                     r.sym as usize == i
                         && !matches!(

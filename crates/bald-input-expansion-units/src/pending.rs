@@ -5,6 +5,7 @@ use bald_input_archive::{Member, index::Index};
 use bald_input_scan::{MemberScan, is_bitcode, scan_member_retained};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, LazySym};
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 pub(super) struct Pending<'a> {
     pub member: Member<'a>,
@@ -27,7 +28,7 @@ pub(super) fn prepare<'a>(
     par.into_iter(members)
         .zip(par.into_iter(spans))
         .with_min_len(min_len)
-        .map(|(member, (offset, _))| {
+        .map_par(|par, (member, (offset, _))| {
             let elf = member.data.starts_with(b"\x7fELF");
             let nonrel = elf
                 && member.data.get(16..18).is_some_and(|kind| {
@@ -38,7 +39,7 @@ pub(super) fn prepare<'a>(
                 && !nonrel
                 && (elf || is_bitcode(member.data))
                 && !(rlib && member.name.ends_with("(lib.rmeta)"));
-            let scan = if native { Some(scan_member_retained(storage, member.name, member.data)?) } else { None };
+            let scan = if native { Some(scan_member_retained(par, storage, member.name, member.data)?) } else { None };
             Ok(Pending { member, offset, scan, included })
         })
         .collect()
@@ -262,7 +263,8 @@ mod native_tests {
         {
             let data = object(name, info, section);
             let storage = LinkStorage::new();
-            let scan = scan_member_retained(&storage, "native.o", &data).unwrap();
+            let scan =
+                bald_test_support_par::par(|par| scan_member_retained(par, &storage, "native.o", &data)).unwrap();
             let row = scan.metadata[0];
             let before = (row.len, row.flags, row.h, row.c);
             assert_eq!(row.flags & GsymMeta::PLAIN_NATIVE_MEMBER, 0);

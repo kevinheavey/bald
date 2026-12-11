@@ -53,7 +53,7 @@ pub fn resolve(
         // of them or would be: defined protected by its object, or seen so.
         let mut guarded: FxHashSet<&[u8]> = (image.dynsym.into_iter())
             .flat_map(|table| {
-                image.elf.symbols(table).unwrap_or_default().into_iter().map(move |symbol| (table, symbol))
+                image.elf.symbols(par, table).unwrap_or_default().into_iter().map(move |symbol| (table, symbol))
             })
             .filter(|(_, symbol)| symbol.shndx != u32::from(SHN_UNDEF) && symbol.visibility() == 3)
             .filter_map(|(table, symbol)| image.elf.symbol_name(table, symbol))
@@ -112,7 +112,7 @@ pub fn resolve(
         let exported = if options.lld || !machine.exported_thread_slots() {
             FxHashMap::default()
         } else {
-            exported_thread_locals(image, objects, machine)
+            exported_thread_locals(par, image, objects, machine)
         };
         // The protected exports whose addresses the image's link had the loader
         // give, in the slots and words that hold them: a GNU link of a shared
@@ -439,12 +439,13 @@ pub fn resolve(
 /// exports: each one's dynamic symbol, and the slot the image reads its
 /// offset from, if it has one.
 fn exported_thread_locals(
+    par: &bald_par::Par,
     image: &Image<'_>,
     objects: &[(&Object<'_>, &Old)],
     machine: Machine,
 ) -> FxHashMap<Vec<u8>, (u32, Option<u64>)> {
     let mut found = FxHashMap::default();
-    let Some(symbols) = image.dynsym.and_then(|table| Some((table, image.elf.symbols(table)?))) else {
+    let Some(symbols) = image.dynsym.and_then(|table| Some((table, image.elf.symbols(par, table)?))) else {
         return found;
     };
     // The names the objects reach thread-locally: an export of one of

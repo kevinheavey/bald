@@ -53,7 +53,10 @@ fn settled_native_definitions_do_not_reopen_lazy_providers_after_codegen() {
                     .record_object(object, bald_lto_comdat::Place { index: 2, extracted: 1 }, &mut |_| false)
                     .unwrap();
                 let payload = object_bytes(&[(b"target", false), (b"other", false)]);
-                let summary = bald_input_scan::scan_member_retained(&storage, "later.a(later.o)", &payload).unwrap();
+                let summary = bald_test_support_par::par(|par| {
+                    bald_input_scan::scan_member_retained(par, &storage, "later.a(later.o)", &payload)
+                })
+                .unwrap();
                 let member = bald_input_types::MemberUnit {
                     grouped: false.into(),
                     has_deplibs: false,
@@ -92,7 +95,10 @@ fn late_member_definition_strength_and_duplicate_policy_survive_codegen() {
                     let mut bytes = object_bytes(&[(b"target", false)]);
                     bytes[420] = binding << 4;
                     let object = parse_object(&storage, "member.o", &bytes).unwrap();
-                    let summary = bald_input_scan::scan_member_retained(&storage, "a.a(member.o)", &bytes).unwrap();
+                    let summary = bald_test_support_par::par(|par| {
+                        bald_input_scan::scan_member_retained(par, &storage, "a.a(member.o)", &bytes)
+                    })
+                    .unwrap();
                     let member = bald_input_types::MemberUnit {
                         grouped: false.into(),
                         has_deplibs: false,
@@ -145,7 +151,10 @@ fn settled_shared_definitions_do_not_reopen_lazy_providers_after_codegen() {
             native.dynamic.insert(b"api");
         }
         let payload = object_bytes(&[(b"api", false), (b"new_backend_call", false)]);
-        let summary = bald_input_scan::scan_member_retained(&storage, "fallback.a(member.o)", &payload).unwrap();
+        let summary = bald_test_support_par::par(|par| {
+            bald_input_scan::scan_member_retained(par, &storage, "fallback.a(member.o)", &payload)
+        })
+        .unwrap();
         let member = bald_input_types::MemberUnit {
             grouped: false.into(),
             has_deplibs: false,
@@ -181,7 +190,10 @@ fn late_weak_definition_survives_an_internalized_ir_winner() {
         let storage = LinkStorage::new();
         let mut bytes = object_bytes(&[(b"target", false)]);
         bytes[420] = 2 << 4;
-        let summary = bald_input_scan::scan_member_retained(&storage, "a.a(member.o)", &bytes).unwrap();
+        let summary = bald_test_support_par::par(|par| {
+            bald_input_scan::scan_member_retained(par, &storage, "a.a(member.o)", &bytes)
+        })
+        .unwrap();
         let member = bald_input_types::MemberUnit {
             grouped: false.into(),
             has_deplibs: false,

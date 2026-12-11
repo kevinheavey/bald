@@ -976,7 +976,7 @@ fn write_signed(
         .with_context(|| format!("cannot write {}", path.display()))?;
     // The file is the image, then its link-edit data, all final now.
     if let Some(digests) = digests.filter(|_| base == image.len()) {
-        digests.note_written(path, &[&image, &linkedit]);
+        bald_par::temp_root(|par| digests.note_written(par, path, &[&image, &linkedit]));
     }
     file.set_permissions(std::fs::Permissions::from_mode(bald_output_stage::output_mode(true)))
         .with_context(|| format!("cannot set permissions on {}", path.display()))?;

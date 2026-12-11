@@ -41,7 +41,7 @@ pub fn settle_output_before_release(cache: CacheCommit<'_>, releasing: bool) {
     };
     if mtime_moves_at_writeback_at(out) {
         if releasing && let Some(digests) = output_digests(cache.read()) {
-            digests.release(take(out, build_id_at(cache), Some(digests)));
+            digests.release(bald_par::temp_root(|par| take(par, out, build_id_at(cache), Some(digests))));
         }
     } else if touch_modified(out).is_ok()
         && let Some(stat) = bald_output_stat::stat_output(out)
@@ -59,9 +59,9 @@ pub fn settle_output_before_release(cache: CacheCommit<'_>, releasing: bool) {
 /// taken at an earlier release if it holds.
 fn sealed(cache: CacheCommit<'_>, out: &Path, identity: CacheOutputIdentity) -> CacheOutputIdentity {
     let digests = output_digests(cache.read());
-    match digests.and_then(|digests| digests.released()) {
+    bald_par::temp_root(|par| match digests.and_then(|digests| digests.released()) {
         Some(released) => {
-            let confirmed = confirm(identity, out, released);
+            let confirmed = confirm(par, identity, out, released);
             if digests.is_some_and(bald_input_cache_io::output_digest::OutputDigests::required)
                 && confirmed.identity().size == identity.identity().size
             {
@@ -70,8 +70,8 @@ fn sealed(cache: CacheCommit<'_>, out: &Path, identity: CacheOutputIdentity) -> 
                 confirmed
             }
         }
-        None => seal(identity, out, build_id_at(cache), digests),
-    }
+        None => seal(par, identity, out, build_id_at(cache), digests),
+    })
 }
 
 /// Where this link wrote a content-hash build ID of the digest's length.

@@ -44,28 +44,28 @@ fn only_coarse_times_need_a_digest() {
     assert!(identity_at(&path, 1_700_000_001_120_000_000).coarse());
     assert!(!identity_at(&path, FINE).coarse());
     // Fine times are sealed with no digest, read nothing, and pass.
-    let fine = seal(identity_at(&path, FINE), &path, None, None);
+    let fine = bald_test_support_par::par(|par| seal(par, identity_at(&path, FINE), &path, None, None));
     assert_eq!(fine.digest(), None);
     std::fs::remove_file(&path).unwrap();
-    assert!(matches(fine, &path, None), "a fine record costs no read");
+    assert!(bald_test_support_par::par(|par| matches(par, fine, &path, None)), "a fine record costs no read");
 }
 
 #[test]
 fn a_coarse_record_proves_only_the_bytes_it_digested() {
     let path = scratch("coarse", &vec![7u8; (1 << 20) + 333]);
-    let recorded = seal(identity_at(&path, COARSE), &path, None, None);
+    let recorded = bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, None, None));
     assert!(recorded.digest().is_some());
-    assert!(matches(recorded, &path, None));
+    assert!(bald_test_support_par::par(|par| matches(par, recorded, &path, None)));
     // Rewritten at the same size within the tick: the times would match.
     rewrite_last_byte(&path);
-    assert!(!matches(recorded, &path, None));
+    assert!(!bald_test_support_par::par(|par| matches(par, recorded, &path, None)));
     // No digest (an unsealed record, a failed read) proves nothing.
-    assert!(!matches(identity_at(&path, COARSE), &path, None));
+    assert!(!bald_test_support_par::par(|par| matches(par, identity_at(&path, COARSE), &path, None)));
     // Nor does a missing output.
-    let resealed = seal(identity_at(&path, COARSE), &path, None, None);
-    assert!(matches(resealed, &path, None));
+    let resealed = bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, None, None));
+    assert!(bald_test_support_par::par(|par| matches(par, resealed, &path, None)));
     std::fs::remove_file(&path).unwrap();
-    assert!(!matches(resealed, &path, None));
+    assert!(!bald_test_support_par::par(|par| matches(par, resealed, &path, None)));
 }
 
 #[test]
@@ -75,15 +75,17 @@ fn a_content_hash_build_id_is_the_digest() {
     let at = 4096;
     let (bytes, id) = build_id_image(at, 251);
     let path = scratch("build-id", &bytes);
-    let recorded = seal(identity_at(&path, COARSE), &path, Some(at as u64), None);
+    let recorded =
+        bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, Some(at as u64), None));
     let digest = recorded.digest().unwrap();
     assert_eq!((digest.build_id_at(), digest.bytes()), (Some(at as u64), id));
-    assert!(matches(recorded, &path, None));
+    assert!(bald_test_support_par::par(|par| matches(par, recorded, &path, None)));
     // An edit elsewhere leaves the ID as it was, and no longer its digest.
     rewrite_last_byte(&path);
-    assert!(!matches(recorded, &path, None));
+    assert!(!bald_test_support_par::par(|par| matches(par, recorded, &path, None)));
     // A build ID past the end is no digest at all.
-    let past = seal(identity_at(&path, COARSE), &path, Some(bytes.len() as u64), None);
+    let past =
+        bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, Some(bytes.len() as u64), None));
     assert_eq!(past.digest(), None);
     std::fs::remove_file(&path).unwrap();
 }
@@ -93,16 +95,20 @@ fn editing_only_the_build_id_invalidates_output_reuse() {
     for at in [4096, bald_output_digest::DIGEST_CHUNK - 7] {
         let (bytes, _) = build_id_image(at, 251);
         let path = scratch("edited-build-id", &bytes);
-        let recorded = seal(identity_at(&path, COARSE), &path, Some(at as u64), None);
-        let released = take(&path, Some(at as u64), None);
-        assert!(matches(recorded, &path, None));
+        let recorded =
+            bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, Some(at as u64), None));
+        let released = bald_test_support_par::par(|par| take(par, &path, Some(at as u64), None));
+        assert!(bald_test_support_par::par(|par| matches(par, recorded, &path, None)));
         for offset in [0, OUTPUT_DIGEST_LEN - 1] {
             let mut edited = bytes.clone();
             edited[at + offset] ^= 1;
             std::fs::write(&path, edited).unwrap();
-            assert!(!matches(recorded, &path, None));
+            assert!(!bald_test_support_par::par(|par| matches(par, recorded, &path, None)));
             for time in [FINE, COARSE] {
-                assert_eq!(confirm(identity_at(&path, time), &path, released), identity_at(&path, time).disowned());
+                assert_eq!(
+                    bald_test_support_par::par(|par| confirm(par, identity_at(&path, time), &path, released)),
+                    identity_at(&path, time).disowned()
+                );
             }
         }
         std::fs::remove_file(path).unwrap();
@@ -112,25 +118,25 @@ fn editing_only_the_build_id_invalidates_output_reuse() {
 #[test]
 fn teardown_records_a_released_output_only_if_it_still_holds() {
     let path = scratch("released", &vec![5u8; (1 << 20) + 77]);
-    let released = take(&path, None, None);
+    let released = bald_test_support_par::par(|par| take(par, &path, None, None));
     assert!(released.is_some());
     // Untouched: fine times record no digest; coarse ones the released one,
     // with no second pass needed to prove the next link.
-    let fine = confirm(identity_at(&path, FINE), &path, released);
+    let fine = bald_test_support_par::par(|par| confirm(par, identity_at(&path, FINE), &path, released));
     assert_eq!(fine, identity_at(&path, FINE));
-    let coarse = confirm(identity_at(&path, COARSE), &path, released);
+    let coarse = bald_test_support_par::par(|par| confirm(par, identity_at(&path, COARSE), &path, released));
     assert_eq!(coarse.digest(), released);
-    assert!(matches(coarse, &path, None));
+    assert!(bald_test_support_par::par(|par| matches(par, coarse, &path, None)));
     // Rewritten after release: whatever the times, an identity no output has.
     rewrite_last_byte(&path);
     for time in [FINE, COARSE] {
-        let disowned = confirm(identity_at(&path, time), &path, released);
+        let disowned = bald_test_support_par::par(|par| confirm(par, identity_at(&path, time), &path, released));
         assert_eq!(disowned, identity_at(&path, time).disowned());
         assert_eq!(disowned.identity().size, u64::MAX);
         assert_eq!(disowned.digest(), None);
     }
     // No digest taken at release proves nothing either.
-    let untaken = confirm(identity_at(&path, FINE), &path, None);
+    let untaken = bald_test_support_par::par(|par| confirm(par, identity_at(&path, FINE), &path, None));
     assert_eq!(untaken.identity().size, u64::MAX);
     std::fs::remove_file(&path).unwrap();
 }
@@ -141,13 +147,13 @@ fn a_released_build_id_is_checked_against_the_whole_output() {
     let (bytes, id) = build_id_image(at, 241);
     let path = scratch("released-build-id", &bytes);
     // Twenty bytes read at release.
-    let released = take(&path, Some(at as u64), None);
+    let released = bald_test_support_par::par(|par| take(par, &path, Some(at as u64), None));
     assert_eq!(released.map(|digest| (digest.build_id_at(), digest.bytes())), Some((Some(at as u64), id)));
-    let coarse = confirm(identity_at(&path, COARSE), &path, released);
+    let coarse = bald_test_support_par::par(|par| confirm(par, identity_at(&path, COARSE), &path, released));
     assert_eq!(coarse.digest(), released);
     // An edit that leaves the build ID alone still disowns the output.
     rewrite_last_byte(&path);
-    let edited = confirm(identity_at(&path, FINE), &path, released);
+    let edited = bald_test_support_par::par(|par| confirm(par, identity_at(&path, FINE), &path, released));
     assert_eq!(edited.identity().size, u64::MAX);
     std::fs::remove_file(&path).unwrap();
 }
@@ -162,27 +168,30 @@ fn a_written_digest_is_recorded_without_reading_the_output() {
         bytes.len() as u64,
         bald_test_support_par::par(|par| bald_output_digest::digest_parts(par, &parts)),
     );
-    let read_back = seal(identity_at(&path, COARSE), &path, None, None);
-    let noted = seal(identity_at(&path, COARSE), &path, None, Some(&digests));
+    let read_back = bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, None, None));
+    let noted = bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, None, Some(&digests)));
     assert_eq!(noted, read_back);
-    assert!(matches(noted, &path, None));
-    assert_eq!(take(&path, None, Some(&digests)), take(&path, None, None));
+    assert!(bald_test_support_par::par(|par| matches(par, noted, &path, None)));
+    assert_eq!(
+        bald_test_support_par::par(|par| take(par, &path, None, Some(&digests))),
+        bald_test_support_par::par(|par| take(par, &path, None, None))
+    );
     // Same size, other bytes: only a read would see them.
     rewrite_last_byte(&path);
-    let unread = seal(identity_at(&path, COARSE), &path, None, Some(&digests));
+    let unread = bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, None, Some(&digests)));
     assert_eq!(unread, read_back);
-    assert_eq!(take(&path, None, Some(&digests)), read_back.digest());
-    assert!(!matches(unread, &path, None));
+    assert_eq!(bald_test_support_par::par(|par| take(par, &path, None, Some(&digests))), read_back.digest());
+    assert!(!bald_test_support_par::par(|par| matches(par, unread, &path, None)));
     // A note for another size is not this output's: the file is hashed.
     let other = OutputDigests::default();
     other.record_written(bytes.len() as u64 + 1, [9; OUTPUT_DIGEST_LEN]);
-    let hashed = seal(identity_at(&path, COARSE), &path, None, Some(&other));
-    assert!(matches(hashed, &path, None));
+    let hashed = bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, None, Some(&other)));
+    assert!(bald_test_support_par::par(|par| matches(par, hashed, &path, None)));
     // A 20-byte build ID still stands for the output, and fine times record
     // nothing.
-    let id = seal(identity_at(&path, COARSE), &path, Some(64), Some(&digests));
+    let id = bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, Some(64), Some(&digests)));
     assert_eq!(id.digest().unwrap().build_id_at(), Some(64));
-    let fine = seal(identity_at(&path, FINE), &path, None, Some(&digests));
+    let fine = bald_test_support_par::par(|par| seal(par, identity_at(&path, FINE), &path, None, Some(&digests)));
     assert_eq!(fine.digest(), None);
     std::fs::remove_file(&path).unwrap();
 }
@@ -192,9 +201,10 @@ fn a_patched_digest_rereads_only_the_patched_chunks() {
     let chunk = bald_output_digest::DIGEST_CHUNK;
     let mut bytes: Vec<u8> = (0..4 * chunk + 9).map(|i| (i % 249) as u8).collect();
     let path = scratch("patched", &bytes);
-    let read_back = |path: &Path| seal(identity_at(path, COARSE), path, None, None);
+    let read_back =
+        |path: &Path| bald_test_support_par::par(|par| seal(par, identity_at(path, COARSE), path, None, None));
     let digests = OutputDigests::default();
-    assert!(matches(read_back(&path), &path, Some(&digests)));
+    assert!(bald_test_support_par::par(|par| matches(par, read_back(&path), &path, Some(&digests))));
     let patch = |bytes: &mut Vec<u8>, at: usize, len: usize| {
         bytes[at..at + len].iter_mut().for_each(|b| *b ^= 0x5a);
         let file = std::fs::File::options().write(true).open(&path).unwrap();
@@ -202,35 +212,39 @@ fn a_patched_digest_rereads_only_the_patched_chunks() {
     };
     patch(&mut bytes, chunk + 10, 30);
     patch(&mut bytes, 3 * chunk - 2, 4);
-    digests.note_patched(&path, &[chunk + 10..chunk + 40, 3 * chunk - 2..3 * chunk + 2]);
-    let noted = seal(identity_at(&path, COARSE), &path, None, Some(&digests));
+    bald_test_support_par::par(|par| {
+        digests.note_patched(par, &path, &[chunk + 10..chunk + 40, 3 * chunk - 2..3 * chunk + 2])
+    });
+    let noted = bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, None, Some(&digests)));
     assert_eq!(noted, read_back(&path));
-    assert!(matches(noted, &path, None));
+    assert!(bald_test_support_par::par(|par| matches(par, noted, &path, None)));
 
     // An edit the patch did not report is not read: the digest misses it,
     // and the next proof fails safe, to a full link.
     let digests = OutputDigests::default();
-    assert!(matches(noted, &path, Some(&digests)));
+    assert!(bald_test_support_par::par(|par| matches(par, noted, &path, Some(&digests))));
     patch(&mut bytes, 10, 1);
     patch(&mut bytes, 2 * chunk, 1);
-    digests.note_patched(&path, &[2 * chunk..2 * chunk + 1, 2 * chunk + 5..2 * chunk + 6]);
-    let stale = seal(identity_at(&path, COARSE), &path, None, Some(&digests));
+    bald_test_support_par::par(|par| {
+        digests.note_patched(par, &path, &[2 * chunk..2 * chunk + 1, 2 * chunk + 5..2 * chunk + 6])
+    });
+    let stale = bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, None, Some(&digests)));
     assert_ne!(stale, read_back(&path));
-    assert!(!matches(stale, &path, None));
+    assert!(!bald_test_support_par::par(|par| matches(par, stale, &path, None)));
 
     // A patch that resizes the output rehashes from where the sizes part.
     let digests = OutputDigests::default();
-    assert!(matches(read_back(&path), &path, Some(&digests)));
+    assert!(bald_test_support_par::par(|par| matches(par, read_back(&path), &path, Some(&digests))));
     bytes.truncate(2 * chunk + 7);
     std::fs::write(&path, &bytes).unwrap();
-    digests.note_patched(&path, &[]);
-    let resized = seal(identity_at(&path, COARSE), &path, None, Some(&digests));
+    bald_test_support_par::par(|par| digests.note_patched(par, &path, &[]));
+    let resized = bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, None, Some(&digests)));
     assert_eq!(resized, read_back(&path));
 
     // Without a proof's chunks (fine times) a patch notes nothing.
     let unproved = OutputDigests::default();
-    unproved.note_patched(&path, &[0..1, 5..6]);
-    let hashed = seal(identity_at(&path, COARSE), &path, None, Some(&unproved));
+    bald_test_support_par::par(|par| unproved.note_patched(par, &path, &[0..1, 5..6]));
+    let hashed = bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, None, Some(&unproved)));
     assert_eq!(hashed, read_back(&path));
     std::fs::remove_file(&path).unwrap();
 }
@@ -252,7 +266,8 @@ fn reading_the_output_proves_what_mapping_it_did() {
         }
         let path = scratch(&format!("read-{len}"), &bytes);
         for build_id_at in [None, build_id.map(|at| at as u64)] {
-            let recorded = seal(identity_at(&path, COARSE), &path, build_id_at, None);
+            let recorded =
+                bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, build_id_at, None));
             let mapped = |path: &Path| {
                 let digest = recorded.digest().unwrap();
                 let zeroed = digest.build_id_at().map_or(0..0, |at| at as usize..at as usize + OUTPUT_DIGEST_LEN);
@@ -262,12 +277,12 @@ fn reading_the_output_proves_what_mapping_it_did() {
                         == digest.bytes()
             };
             assert!(mapped(&path));
-            assert_eq!(matches(recorded, &path, None), mapped(&path));
+            assert_eq!(bald_test_support_par::par(|par| matches(par, recorded, &path, None)), mapped(&path));
             if len > 0 {
                 let mut edited = bytes.clone();
                 edited[len - 1] ^= 1;
                 std::fs::write(&path, &edited).unwrap();
-                assert_eq!(matches(recorded, &path, None), mapped(&path));
+                assert_eq!(bald_test_support_par::par(|par| matches(par, recorded, &path, None)), mapped(&path));
                 std::fs::write(&path, &bytes).unwrap();
             }
         }
@@ -288,11 +303,14 @@ fn explicit_content_seals_use_written_bytes_even_on_fine_timestamp_hosts() {
     let path = scratch("required-fine", b"original output");
     let digests = OutputDigests::default();
     digests.require();
-    digests.note_written(&path, &[b"original output"]);
-    let record = seal(identity_at(&path, FINE), &path, None, Some(&digests));
+    bald_test_support_par::par(|par| digests.note_written(par, &path, &[b"original output"]));
+    let record = bald_test_support_par::par(|par| seal(par, identity_at(&path, FINE), &path, None, Some(&digests)));
     assert!(record.digest().is_some());
     // The content seal was taken from the produced bytes, not a later rewrite.
     rewrite_last_byte(&path);
-    assert_eq!(record.digest(), seal(identity_at(&path, FINE), &path, None, Some(&digests)).digest());
+    assert_eq!(
+        record.digest(),
+        bald_test_support_par::par(|par| seal(par, identity_at(&path, FINE), &path, None, Some(&digests))).digest()
+    );
     std::fs::remove_file(path).unwrap();
 }

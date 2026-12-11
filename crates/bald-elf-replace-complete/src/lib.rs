@@ -582,7 +582,8 @@ pub fn transitions<'s>(
     if let Some(table) = image.symtab.filter(|_| !unbound.is_empty() && image.dynsym.is_some()) {
         // Nor is it a name the image has in any form (a hidden definition
         // is a local there).
-        let symbols = image.elf.symbols(table).ok_or("the image symbols are unreadable")?;
+        let symbols =
+            bald_par::temp_root(|par| image.elf.symbols(par, table)).ok_or("the image symbols are unreadable")?;
         let elf = &image.elf;
         let has =
             |symbol: &bald_elf_replace_elf::Symbol| elf.symbol_name(table, *symbol).filter(|n| unbound.contains(n));

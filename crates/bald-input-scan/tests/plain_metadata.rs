@@ -69,7 +69,7 @@ fn object(name: &[u8], info: u8, shndx: u16, section: &[u8], kind: u32, flags: u
 fn plain_certificate_is_an_independent_first_row_bit() {
     let bytes = object(b"f", 0x12, 1, b".text", 1, 6);
     let storage = LinkStorage::new();
-    let scan = scan_member_retained(&storage, "plain.o", &bytes).unwrap();
+    let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "plain.o", &bytes)).unwrap();
     assert!(matches!(scan.symbols.rows(), [LazySym::StrongDef(b"f")]));
     assert_eq!(
         scan.metadata[0].flags,
@@ -98,7 +98,7 @@ fn only_the_first_of_multiple_global_rows_carries_the_certificate() {
     Le::put_at(&mut bytes, symtab_header + 32, 72u64);
     Le::put_at(&mut bytes, names_header + 24, (names + 24) as u64);
     let storage = LinkStorage::new();
-    let scan = scan_member_retained(&storage, "two.o", &bytes).unwrap();
+    let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "two.o", &bytes)).unwrap();
     assert_eq!(scan.metadata.len(), 2);
     assert_ne!(scan.metadata[0].flags & GsymMeta::PLAIN_NATIVE_MEMBER, 0);
     assert_eq!(scan.metadata[1].flags, strong_definition(GsymMeta::NON_DATA_DEFINITION | NATIVE_SECTION_DEFINITION));
@@ -109,7 +109,7 @@ fn llvm_fat_exclusion_uses_exact_section_names() {
     for section in [b".llvm.lto.extra".as_slice(), b".llvmbc.extra"] {
         let bytes = object(b"f", 0x12, 1, section, 1, 6);
         let storage = LinkStorage::new();
-        let scan = scan_member_retained(&storage, "ordinary.o", &bytes).unwrap();
+        let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "ordinary.o", &bytes)).unwrap();
         assert_ne!(scan.metadata[0].flags & GsymMeta::PLAIN_NATIVE_MEMBER, 0);
     }
 }
@@ -134,7 +134,8 @@ fn uncertain_symbol_and_container_facts_never_set_the_marker() {
     ] {
         let bytes = object(name, info, shndx, section, kind, flags);
         let storage = LinkStorage::new();
-        let scan = scan_member_retained(&storage, "uncertain.o", &bytes).unwrap();
+        let scan =
+            bald_test_support_par::par(|par| scan_member_retained(par, &storage, "uncertain.o", &bytes)).unwrap();
         assert_eq!(scan.metadata[0].flags & GsymMeta::PLAIN_NATIVE_MEMBER, 0, "{name:?} {info:x} {section:?}");
         if name == b"f@@V" {
             assert_ne!(scan.metadata[0].flags & GsymMeta::DEFAULT_VERSION, 0);
@@ -239,10 +240,13 @@ fn indexed_native_walk_preserves_complete_rows_and_metadata() {
         for (info, section) in [(0x12, 1), (0x22, 1), (0x11, 0xfff2), (0x12, 0)] {
             let bytes = object(&name, info, section, b".text", 1, 6);
             let storage = LinkStorage::new();
-            let plain = scan_member_retained(&storage, "plain.o", &bytes).unwrap();
+            let plain =
+                bald_test_support_par::par(|par| scan_member_retained(par, &storage, "plain.o", &bytes)).unwrap();
             let names = if section == 0 { vec![] } else { vec![name.as_slice()] };
-            let (indexed, matches) =
-                bald_input_scan::scan_indexed_member(&storage, "indexed.o", &bytes, &names).unwrap();
+            let (indexed, matches) = bald_test_support_par::par(|par| {
+                bald_input_scan::scan_indexed_member(par, &storage, "indexed.o", &bytes, &names)
+            })
+            .unwrap();
             assert!(matches);
             assert_eq!(indexed.symbols.len(), plain.symbols.len());
             assert_eq!(indexed.symbols[0].name(), plain.symbols[0].name());
@@ -251,13 +255,17 @@ fn indexed_native_walk_preserves_complete_rows_and_metadata() {
                 for at in 0..name.len() {
                     let mut wrong = name.clone();
                     wrong[at] ^= 1;
-                    let (_, matches) =
-                        bald_input_scan::scan_indexed_member(&storage, "changed.o", &bytes, &[&wrong]).unwrap();
+                    let (_, matches) = bald_test_support_par::par(|par| {
+                        bald_input_scan::scan_indexed_member(par, &storage, "changed.o", &bytes, &[&wrong])
+                    })
+                    .unwrap();
                     assert!(!matches, "length {length}, byte {at}");
                 }
                 for wrong in [b"different".as_slice(), b"f\0suffix"] {
-                    let (indexed, matches) =
-                        bald_input_scan::scan_indexed_member(&storage, "stale.o", &bytes, &[wrong]).unwrap();
+                    let (indexed, matches) = bald_test_support_par::par(|par| {
+                        bald_input_scan::scan_indexed_member(par, &storage, "stale.o", &bytes, &[wrong])
+                    })
+                    .unwrap();
                     assert!(!matches);
                     assert_eq!(indexed.symbols[0].name(), plain.symbols[0].name());
                 }
@@ -278,8 +286,10 @@ fn raw_index_requires_exact_count_terminators_and_exhaustion() {
         (b"", 1, false),
         (b"g\0", 1, false),
     ] {
-        let (scan, matched) =
-            bald_input_scan::scan_raw_indexed_member(&storage, "raw.o", &bytes, names, count).unwrap();
+        let (scan, matched) = bald_test_support_par::par(|par| {
+            bald_input_scan::scan_raw_indexed_member(par, &storage, "raw.o", &bytes, names, count)
+        })
+        .unwrap();
         assert_eq!(matched, expected, "{names:?} count {count}");
         assert!(matches!(scan.symbols.rows(), [LazySym::StrongDef(b"f")]));
         assert_ne!(scan.metadata[0].flags & GsymMeta::PLAIN_NATIVE_MEMBER, 0);

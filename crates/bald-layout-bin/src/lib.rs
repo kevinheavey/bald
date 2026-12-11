@@ -483,14 +483,17 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
     } else {
         hosted::set_aside(&mut outsecs, !opts.lld)
     };
-    let mut gnu_properties = bald_gnu_properties::merge(
-        diagnostics,
-        files,
-        &property_inputs,
-        opts.just_symbols,
-        opts.cet,
-        bald_gnu_properties::Target::new(opts.x86, opts.aarch64, opts.lld),
-    )?;
+    let mut gnu_properties = bald_par::temp_root(|par| {
+        bald_gnu_properties::merge(
+            par,
+            diagnostics,
+            files,
+            &property_inputs,
+            opts.just_symbols,
+            opts.cet,
+            bald_gnu_properties::Target::new(opts.x86, opts.aarch64, opts.lld),
+        )
+    })?;
     if !opts.lld
         && let Some(seal) = opts.memory_seal
     {

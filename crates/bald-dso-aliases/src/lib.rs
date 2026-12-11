@@ -1,7 +1,7 @@
 use bald_dso_definitions::DsoSym;
 use bald_dynamic::SharedObject;
 use bald_elf_types::STT_OBJECT;
-use bald_par::Once;
+use bald_par::{Once, Par};
 use rustc_hash::FxHashMap;
 
 type Alias<'link> = (&'link [u8], &'link DsoSym<'link>);
@@ -15,7 +15,13 @@ pub struct StrongAliases<'link> {
 impl<'link> StrongAliases<'link> {
     /// Equal values in different sections are not aliases. Strong names of
     /// larger size, then later dynsym position, take GNU's weakdef precedence.
-    pub fn find(&self, dsos: &[SharedObject<'link>], provider: usize, symbol: &DsoSym<'link>) -> Option<Alias<'link>> {
+    pub fn find(
+        &self,
+        par: &Par,
+        dsos: &[SharedObject<'link>],
+        provider: usize,
+        symbol: &DsoSym<'link>,
+    ) -> Option<Alias<'link>> {
         if !symbol.weak || symbol.sym_type != STT_OBJECT || symbol.is_absolute() || symbol.is_common() {
             return None;
         }
@@ -26,9 +32,7 @@ impl<'link> StrongAliases<'link> {
         if cell.get().is_none() {
             // A walk first fills the library's records, in parallel: here,
             // since the cell's initializer (which others wait on) cannot.
-            bald_par::temp_root(|par| {
-                let _ = source.defs.iter(par);
-            });
+            let _ = source.defs.iter(par);
         }
         let index = cell.get_or_init(|| {
             let mut index = Index::default();

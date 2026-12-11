@@ -3357,6 +3357,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-input-name",
+ "bald-par",
  "memmap2",
  "rustc-hash",
 ]
@@ -3399,6 +3400,7 @@ dependencies = [
  "bald-elf-replace-object",
  "bald-elf-types",
  "bald-input-types",
+ "bald-par",
  "bald-resolve-binding",
  "bald-resolve-types",
  "rustc-hash",
@@ -3475,6 +3477,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-cache-fingerprint",
  "bald-input-name",
+ "bald-par",
  "rustc-hash",
 ]
 
@@ -3484,6 +3487,7 @@ version = "1.0.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-types",
+ "bald-par",
  "rustc-hash",
 ]
 
@@ -3496,6 +3500,7 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-state",
  "bald-elf-types",
+ "bald-par",
  "rustc-hash",
 ]
 
@@ -3578,6 +3583,7 @@ dependencies = [
  "bald-elf-types",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "memchr",
  "rustc-hash",
 ]
@@ -3693,6 +3699,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-name",
  "bald-layout-bin-attrs",
+ "bald-par",
  "rustc-hash",
 ]
 
@@ -3777,6 +3784,7 @@ dependencies = [
  "bald-elf-types",
  "bald-par",
  "bald-riscv-encoding",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -3900,6 +3908,7 @@ dependencies = [
  "bald-input-script",
  "bald-input-types",
  "bald-layout-bin-attrs",
+ "bald-par",
 ]
 
 [[package]]
@@ -4107,6 +4116,7 @@ dependencies = [
  "bald-elf-replace-object",
  "bald-elf-replace-plan",
  "bald-elf-types",
+ "bald-par",
  "rustc-hash",
 ]
 
@@ -4195,6 +4205,7 @@ dependencies = [
  "bald-elf-replace-reloc",
  "bald-elf-types",
  "bald-input-fingerprint",
+ "bald-par",
  "rustc-hash",
 ]
 
@@ -4504,6 +4515,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-output-io",
  "bald-output-patch",
+ "bald-par",
  "bald-timing",
 ]
 
@@ -4563,6 +4575,7 @@ dependencies = [
  "bald-output-patch-validate",
  "bald-output-patch-windows",
  "bald-output-stat",
+ "bald-par",
  "bald-performance-policy",
  "libc",
  "memmap2",
@@ -5533,6 +5546,7 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -5812,6 +5826,7 @@ dependencies = [
  "bald-reloc-records",
  "bald-section-class",
  "bald-test-support-elf-images",
+ "bald-test-support-par",
  "bytemuck",
  "memmap2",
  "tempfile",
@@ -5967,6 +5982,7 @@ dependencies = [
  "bald-llvm-irsymtab",
  "bald-par",
  "bald-parallel-write",
+ "bald-test-support-par",
  "bytemuck",
  "memchr",
 ]
@@ -8115,6 +8131,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-retain",
  "bald-layout-types",
+ "bald-par",
  "bald-relink-reuse",
  "bald-reloc",
  "bald-resolve-types",
@@ -9676,6 +9693,7 @@ dependencies = [
  "bald-lto-initial-bindings",
  "bald-lto-resolution",
  "bald-lto-wrap",
+ "bald-par",
  "bald-resolve-extract-types",
  "bald-resolve-types",
  "bald-script-sections",
@@ -17556,6 +17574,7 @@ dependencies = [
  "bald-input-scan",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bytemuck",
 ]
 
@@ -18079,6 +18098,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-placement",
  "bald-layout-types",
+ "bald-par",
  "bald-reloc-records",
  "bald-reloc-scan",
  "bald-reloc-scan-loop",
@@ -21779,6 +21799,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-error",
  "bald-input-cache-io",
+ "bald-par",
  "bald-special-output",
  "bald-wasm-options",
  "bald-wasm-output",

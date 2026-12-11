@@ -67,7 +67,8 @@ fn native_summary_and_materialization_preserve_distinct_ownership() {
     let storage = LinkStorage::new();
     let native = object("native_part", false, None);
     let outer = object("fat_fallback", true, Some(&native));
-    let scan = scan_member_retained(&storage, "lib.a(combined.o)", &outer).unwrap();
+    let scan =
+        bald_test_support_par::par(|par| scan_member_retained(par, &storage, "lib.a(combined.o)", &outer)).unwrap();
     assert!(scan.is_lto && scan.summary_known && scan.has_object_only);
     assert_eq!(scan.symbols.len(), 2);
     assert!(matches!(scan.symbols[0], LazySym::StrongDef(b"ir_part")));
@@ -94,12 +95,12 @@ fn malformed_and_recursive_native_payloads_are_rejected() {
     let storage = LinkStorage::new();
     let nested = object("bad", true, None);
     let outer = object("fallback", true, Some(&nested));
-    assert!(scan_member_retained(&storage, "nested.o", &outer).is_err());
+    assert!(bald_test_support_par::par(|par| scan_member_retained(par, &storage, "nested.o", &outer)).is_err());
     assert!(object_only::load(&storage, "nested.o", &outer, (0, 0)).is_err());
     let native = object("native", false, None);
     let mut outer = object("fallback", true, Some(&native));
     put64(&mut outer, 64 + 6 * 64 + 24, u64::MAX);
-    assert!(scan_member_retained(&storage, "truncated.o", &outer).is_err());
+    assert!(bald_test_support_par::par(|par| scan_member_retained(par, &storage, "truncated.o", &outer)).is_err());
     assert!(object_only::load(&storage, "truncated.o", &outer, (0, 0)).is_err());
 }
 
@@ -116,7 +117,8 @@ fn native_subset_excludes_fat_fallback_and_keeps_native_order() {
     assert_eq!(subset[0].name, "native.o");
     assert!(object_only::native_inputs(&storage, &[&*first], &[0], &[9]).unwrap().is_none());
     assert!(object_only::native_inputs(&storage, &[&*ir], &[0], &[0]).unwrap().is_none());
-    let plain = scan_member_retained(&storage, "native.o", &native_bytes).unwrap();
+    let plain =
+        bald_test_support_par::par(|par| scan_member_retained(par, &storage, "native.o", &native_bytes)).unwrap();
     assert!(!plain.has_object_only);
 }
 
@@ -142,7 +144,7 @@ fn renamed_native_metadata_is_not_a_second_plugin_input() {
     let old_name = b".gnu_object_only\0";
     let offset = renamed.windows(old_name.len()).position(|row| row == old_name).unwrap();
     renamed[offset..offset + old_name.len()].copy_from_slice(b".renamed_payload\0");
-    let summary = scan_member_retained(&storage, "renamed.o", &renamed).unwrap();
+    let summary = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "renamed.o", &renamed)).unwrap();
     assert!(summary.is_lto && !summary.has_object_only);
     assert_eq!(summary.symbols.len(), 1);
     assert!(matches!(summary.symbols[0], LazySym::StrongDef(b"ir_part")));

@@ -292,7 +292,9 @@ impl Visibility {
         // defines the name default, a full link may export it default: the
         // loader sees which.
         if let Some(table) = image.dynsym.filter(|_| !self.gone.is_empty() || !self.plain.is_empty()) {
-            for symbol in image.elf.symbols(table).ok_or("the image's .dynsym is malformed")? {
+            for symbol in
+                bald_par::temp_root(|par| image.elf.symbols(par, table)).ok_or("the image's .dynsym is malformed")?
+            {
                 let Some(name) = image.elf.symbol_name(table, symbol).filter(|_| symbol.visibility() != 0) else {
                     continue;
                 };
@@ -480,7 +482,11 @@ fn named_still(
         };
         let names = bald_elf_replace_elf::Elf::parse(data).and_then(|elf| {
             let table = elf.find(b".dynsym")?;
-            Some(elf.symbols(table)?.into_iter().any(|symbol| elf.symbol_name(table, symbol).is_none_or(wanted)))
+            Some(
+                bald_par::temp_root(|par| elf.symbols(par, table))?
+                    .into_iter()
+                    .any(|symbol| elf.symbol_name(table, symbol).is_none_or(wanted)),
+            )
         });
         if names.unwrap_or(true) {
             return Ok(true);

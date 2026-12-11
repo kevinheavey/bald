@@ -28,11 +28,11 @@ pub fn load<'link>(
     data: &'link [u8],
     (archive_name_len, rank): (u32, u32),
 ) -> Result<Vec<FileRef<'link>>> {
-    let payloads = bald_input_scan::object_only::payloads(storage, name, data)?;
+    let payloads = bald_par::temp_root(|par| bald_input_scan::object_only::payloads(par, storage, name, data))?;
     let mut objects = Vec::with_capacity(payloads.len());
     for (index, payload) in payloads.into_iter().enumerate() {
         let name = storage.retain(format!("{name}(.gnu_object_only.{index})")).as_str();
-        let scan = bald_input_scan::scan_elf_member(storage, name, payload)?;
+        let scan = bald_par::temp_root(|par| bald_input_scan::scan_elf_member(par, storage, name, payload))?;
         ensure!(!scan.is_lto && !scan.has_object_only, "{name}: expected a native relocatable payload");
         let object = super::parse_object_prehashed(storage, name, payload, scan.metadata)?;
         mark_native_payload(object);

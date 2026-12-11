@@ -175,7 +175,7 @@ fn rela_dyn(
     let unimported = |sym: u32| exports.is_some_and(|e| e.unimported.contains(&sym));
     // A template laid out afresh lays out every object that reads a
     // thread-local: a slot for an exported one that none reads now goes.
-    let symbols = image.dynsym.and_then(|table| image.elf.symbols(table)).unwrap_or_default();
+    let symbols = image.dynsym.and_then(|table| image.elf.symbols(par, table)).unwrap_or_default();
     let kinds = image.machine.ok_or("the image's machine is not re-placed")?.kinds();
     let unread = |r: &Rela| {
         plan.template.is_some()

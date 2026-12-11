@@ -352,7 +352,7 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
     // Coarse timestamps leave an in-place rewrite within their tick
     // invisible to the identity: there the recorded digest decides.
     let digests = output_digests(cache);
-    if !bald_input_cache_io::output_digest::matches_cached(loaded, output, digests) {
+    if !bald_input_cache_io::output_digest::matches_cached(par, loaded, output, digests) {
         return Err(FastRelinkMiss::OutputChanged);
     }
     let candidates = stat_sweep::sweep(

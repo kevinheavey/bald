@@ -35,17 +35,6 @@ use bald_layout_records::GnuProperty;
 /// `-z pac-plt` sets PAC under ld.lld only, as each does. An AArch64 object's feature bits may come from its build attributes
 /// instead of a note. `lld` picks ld.lld's reports over GNU ld's.
 pub fn merge(
-    diagnostics: &bald_args_diagnostics::Diagnostics,
-    files: &[FileRef<'_>],
-    property_inputs: &[InputSectionId],
-    just_symbols: &[String],
-    cet: CetOptions,
-    target: Target,
-) -> Result<Vec<GnuProperty>> {
-    bald_par::temp_root(|par| merge_in(par, diagnostics, files, property_inputs, just_symbols, cet, target))
-}
-
-fn merge_in(
     par: &Par,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[FileRef<'_>],

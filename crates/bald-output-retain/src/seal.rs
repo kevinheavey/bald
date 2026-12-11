@@ -81,7 +81,9 @@ pub(super) fn verifies(
     expected.is_some_and(|seal| {
         metadata_identity(before) == seal.identity()
             && seal.digest().is_some_and(|digest| {
-                bald_input_cache_io::output_digest::matches_file(destination, before.len(), digest)
+                bald_par::temp_root(|par| {
+                    bald_input_cache_io::output_digest::matches_file(par, destination, before.len(), digest)
+                })
             })
     })
 }

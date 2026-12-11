@@ -88,14 +88,14 @@ fn padding_a_link_trims_goes_and_what_follows_it_moves_up() {
     let mut kept = code[..8].to_vec();
     kept.extend_from_slice(&code[14..]);
     assert_eq!(elf.bytes(1).unwrap(), kept);
-    let moved = elf.relas(2).unwrap();
+    let moved = bald_test_support_par::par(|par| elf.relas(par, 2)).unwrap();
     let none = |offset| Rela { offset, sym: 0, kind: R_RISCV_NONE, addend: 0 };
     assert_eq!(moved, [none(2), none(8), Rela { offset: 8, sym: 4, kind: R_RISCV_BRANCH, addend: 0 }]);
     // A section symbol's addend names a place, which moved; a global's is
     // arithmetic on its address.
-    let pointers = elf.relas(4).unwrap();
+    let pointers = bald_test_support_par::par(|par| elf.relas(par, 4)).unwrap();
     assert_eq!((pointers[0].addend, pointers[1].addend), (8, 14));
-    let symbols = elf.symbols(5).unwrap();
+    let symbols = bald_test_support_par::par(|par| elf.symbols(par, 5)).unwrap();
     assert_eq!((symbols[3].value, symbols[3].size), (8, 4));
     assert_eq!((symbols[4].value, symbols[4].size), (0, 12));
     // The object a patch lays out is the copy, known by the file's bytes.
@@ -115,7 +115,7 @@ fn the_part_of_a_padding_that_stays_is_written_as_whole_instructions() {
     let copy = trimmed(&data).unwrap().expect("padding to trim");
     let elf = Elf::parse(&copy).unwrap();
     assert_eq!(elf.bytes(1).unwrap(), [0x93, 0x05, 0x10, 0x00, 0x13, 0x00, 0x00, 0x00, 0x82, 0x80]);
-    assert_eq!(elf.symbols(5).unwrap()[3].value, 8);
+    assert_eq!(bald_test_support_par::par(|par| elf.symbols(par, 5)).unwrap()[3].value, 8);
 }
 
 #[test]

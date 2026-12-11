@@ -311,14 +311,17 @@ fn report_requested_symbol_uses(
     let kept =
         closure(dsos, |index| !dsos[index].as_needed || retained.contains(dsos[index].soname.as_slice()), needed);
     let libraries = kept.libraries(dsos, needed);
-    let output = bald_elf_cross_reference::render(
-        files,
-        &libraries,
-        options.trace,
-        options.cross_reference,
-        lld,
-        options.demangle,
-    );
+    let output = bald_par::temp_root(|par| {
+        bald_elf_cross_reference::render(
+            par,
+            files,
+            &libraries,
+            options.trace,
+            options.cross_reference,
+            lld,
+            options.demangle,
+        )
+    });
     for dso in dsos {
         for name in options.trace {
             if dso.defs.contains_key(name.as_bytes()) {
