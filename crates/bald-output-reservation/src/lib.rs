@@ -58,6 +58,13 @@ impl Reservation {
         *held = Some(Held { working, len, allocation });
     }
 
+    /// Give up the reservation of `working`, if held: another preparation is
+    /// about to replace that working file, and the reserved file goes with it.
+    pub fn release(&self, working: &Path) {
+        let held = self.lock().take_if(|held| held.working == working);
+        discard(held);
+    }
+
     /// The reserved working file `working`, once its allocation is done; none
     /// if there is none or the allocation failed.
     pub fn take(&self, working: &Path) -> Option<std::fs::File> {

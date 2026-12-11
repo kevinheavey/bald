@@ -106,8 +106,12 @@ impl Staging {
     /// Before writing `path` at `working`, a name from `working_path`: put
     /// back a previous output that an earlier holder of the name, killed
     /// outright, had moved aside, if its place is empty, and remove that
-    /// holder's working file. No live link in this process holds the name.
+    /// holder's working file. No live link in this process holds the name,
+    /// but this link's own reservation of it (see `reservation`) is released:
+    /// a reserved file left open while its name was replaced would take the
+    /// output's writes and never be published.
     pub fn clear_leftovers(&self, path: &Path, working: &Path) {
+        self.reservation().release(working);
         crate::clear_leftovers_of(path, working);
     }
 
