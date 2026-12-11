@@ -65,7 +65,7 @@ pub struct Image<'a> {
     /// Lazily test whether a checked GNU PIE proof has old call sources.
     pub has_gnu_hidden_calls: Option<&'a (dyn Fn() -> bool + Sync)>,
     /// What `localized` said of each name asked about.
-    asked: std::sync::Mutex<FxHashMap<Vec<u8>, Option<Symbol>>>,
+    asked: bald_par::Mutex<FxHashMap<Vec<u8>, Option<Symbol>>>,
     /// What the table said of each name `globals` looked for: a patch asks
     /// of the same names over and over, and each look reads a million entries.
     looked: std::sync::Mutex<FxHashMap<Vec<u8>, Option<Option<Symbol>>>>,
@@ -184,7 +184,7 @@ impl<'a> Image<'a> {
             routes: None,
             properties: bald_elf_replace_notes::Verified::Unchecked,
             has_gnu_hidden_calls: None,
-            asked: std::sync::Mutex::default(),
+            asked: bald_par::Mutex::new(FxHashMap::default()),
             looked: std::sync::Mutex::default(),
         })
     }
@@ -260,7 +260,7 @@ impl<'a> Image<'a> {
     /// A previous `globals` query's proof of regular-global provenance for a local name.
     /// `None` leaves unqueried names conservative; false excludes a regular-global origin.
     pub fn localized_provenance(&self, name: &[u8]) -> Option<bool> {
-        self.asked.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(name).map(Option::is_some)
+        bald_par::Seq::enter(|seq| self.asked.lock(seq).get(name).map(Option::is_some))
     }
     /// The globals of sections the link folded, which its `.symtab` leaves
     /// out: each is where the section its own was folded into is.
@@ -297,18 +297,17 @@ impl<'a> Image<'a> {
         let (Some(resolve), Some(table), Some(symbols)) = (&self.localized, self.symtab, self.symbols()) else {
             return;
         };
-        // Not held while names resolve or imports are read, on every core: a
-        // worker waiting there may take another query, which would wait on
-        // it forever. Overlapping queries record the same answers.
-        let asked = || self.asked.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Locked only to pick names and record answers: resolving and reading
+        // the imports may run on every core. Overlapping queries record the
+        // same answers.
         // A name the image imports is no definition of its own.
         let imported = made(&self.imported, || self.import_names());
-        let fresh: Vec<&[u8]> = {
-            let asked = asked();
+        let fresh: Vec<&[u8]> = bald_par::Seq::enter(|seq| {
+            let asked = self.asked.lock(seq);
             (names.iter().copied())
                 .filter(|name| !found.contains_key(*name) && !asked.contains_key(*name) && !imported.contains(name))
                 .collect()
-        };
+        });
         let mut answers: Vec<(Vec<u8>, Option<Symbol>)> = fresh.iter().map(|name| (name.to_vec(), None)).collect();
         if !fresh.is_empty() {
             let mut places: FxHashMap<u64, Vec<Vec<u8>>> = FxHashMap::default();
@@ -327,19 +326,21 @@ impl<'a> Image<'a> {
                 }
             }
         }
-        let mut asked = asked();
-        // In order: a name's placeholder, then its definitions, the last winning.
-        for (name, symbol) in answers {
-            match symbol {
-                Some(_) => _ = asked.insert(name, symbol),
-                None => _ = asked.entry(name).or_insert(None),
+        bald_par::Seq::enter(|seq| {
+            let mut asked = self.asked.lock(seq);
+            // In order: a name's placeholder, then its definitions, the last winning.
+            for (name, symbol) in answers {
+                match symbol {
+                    Some(_) => _ = asked.insert(name, symbol),
+                    None => _ = asked.entry(name).or_insert(None),
+                }
             }
-        }
-        for name in names {
-            if let Some(symbol) = asked.get(*name).copied().flatten().filter(|_| !found.contains_key(*name)) {
-                found.insert(name.to_vec(), Some(symbol));
+            for name in names {
+                if let Some(symbol) = asked.get(*name).copied().flatten().filter(|_| !found.contains_key(*name)) {
+                    found.insert(name.to_vec(), Some(symbol));
+                }
             }
-        }
+        });
     }
 
     /// Every symbol `globals` answers from, with its name.
