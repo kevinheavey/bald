@@ -4,7 +4,6 @@ use bald_input_fingerprint::probe_hash;
 use bald_input_name::{changed_recently, note_time};
 use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 pub mod mapping;
 mod pool;
@@ -20,7 +19,7 @@ const MIN_BYTES: usize = 256 << 10;
 struct Entry {
     bytes: std::ops::Range<usize>,
     digest: u64,
-    hash: OnceLock<u64>,
+    hash: bald_par::Once<u64>,
 }
 pub struct Snapshots<'a> {
     words: Vec<u64>,

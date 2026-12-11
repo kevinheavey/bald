@@ -13,6 +13,7 @@ bald-arena-core.workspace = true
 bald-input-storage.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+bald-par.workspace = true
 libc.workspace = true
 
 [lints]

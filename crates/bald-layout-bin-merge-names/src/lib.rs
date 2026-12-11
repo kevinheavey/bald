@@ -83,6 +83,18 @@ pub fn merge_names<'link>(
     representatives: &[MergeInputId],
     frags_of: &(dyn Fn(usize) -> usize + Sync),
 ) -> Result<MergeNames<'link>> {
+    bald_par::temp_root(|par| merge_names_in(par, storage, files, merge_inputs, naming, representatives, frags_of))
+}
+
+fn merge_names_in<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    files: &[FileRef<'link>],
+    merge_inputs: &[InputSectionId],
+    naming: OrphanNaming,
+    representatives: &[MergeInputId],
+    frags_of: &(dyn Fn(usize) -> usize + Sync),
+) -> Result<MergeNames<'link>> {
     let nsec = merge_inputs.len();
     // Each section's header, name and bytes are cold: read them in parallel
     // Each chunk interns
@@ -92,10 +104,10 @@ pub fn merge_names<'link>(
     let mut sec_align = vec![0u64; nsec];
     let mut merge_data: Vec<&'link [u8]> = vec![&[]; nsec];
     let mut sec_local = vec![0u32; nsec];
-    let chunk_names: Vec<Vec<NameStats<'link>>> = sec_align
-        .par_chunks_mut(NAME_CHUNK)
-        .zip(merge_data.par_chunks_mut(NAME_CHUNK))
-        .zip(sec_local.par_chunks_mut(NAME_CHUNK))
+    let chunk_names: Vec<Vec<NameStats<'link>>> = par
+        .chunks_mut(&mut sec_align, NAME_CHUNK)
+        .zip(par.chunks_mut(&mut merge_data, NAME_CHUNK))
+        .zip(par.chunks_mut(&mut sec_local, NAME_CHUNK))
         .enumerate()
         .map(|(chunk, ((aligns, data), locals))| {
             let mut stats: Vec<NameStats<'link>> = Vec::new();
@@ -204,7 +216,7 @@ pub fn merge_names<'link>(
         })
         .collect();
     let sec_ni: Vec<MergeNameId> =
-        sec_local.par_iter().enumerate().map(|(si, &local)| remap[si / NAME_CHUNK][local as usize]).collect();
+        par.iter(&sec_local).enumerate().map(|(si, &local)| remap[si / NAME_CHUNK][local as usize]).collect();
     Ok(MergeNames {
         sec_align,
         merge_data,

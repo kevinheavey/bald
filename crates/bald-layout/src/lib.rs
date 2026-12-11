@@ -32,7 +32,7 @@ pub struct LayoutInputs<'a, 'opts, 'link> {
     pub options: &'a Options<'opts>,
     pub folds: &'a [SectionFold],
 }
-type KeptBin<'link> = std::sync::Mutex<Option<bald_layout_bin_types::Bin<'link>>>;
+type KeptBin<'link> = bald_par::Mutex<Option<std::sync::Arc<bald_layout_bin_types::Bin<'link>>>>;
 #[derive(Clone, Copy)]
 struct BuildInputs<'a, 'link> {
     kept_bin: Option<&'a KeptBin<'link>>,
@@ -676,8 +676,8 @@ fn prepare_base<'link>(
     let serial = rayon::current_num_threads() == 1;
     // A far-target relayout bins exactly as the first layout did.
     let reuse = |kept: &KeptBin<'link>| {
-        let kept = kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        kept.as_ref().map(|bin| {
+        let kept = kept.with(|kept| kept.clone());
+        kept.map(|bin| {
             let mut copy = bin.duplicate(storage);
             copy.merge_writes = bin.merge_writes.par_clone();
             copy
@@ -782,7 +782,8 @@ fn prepare_base<'link>(
     {
         let mut copy = bin.duplicate(storage);
         copy.merge_writes = bin.merge_writes.par_clone();
-        *kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(copy);
+        let copy = std::sync::Arc::new(copy);
+        kept.with(|kept| *kept = Some(copy));
     }
     prepare_shape(diagnostics, inputs, options, resolution, deletions, hints, (bin, scan_res?), dynamic_options)
 }

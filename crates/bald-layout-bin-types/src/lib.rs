@@ -124,10 +124,16 @@ impl<'link> Bin<'link> {
     /// whichever duplicate becomes final.
     pub fn duplicate(&self, storage: &'link bald_input_storage::LinkStorage) -> Self {
         use rayon::prelude::*;
-        let (placements, merge) = rayon::join(
-            || self.placements.par_iter().map(|table| storage.with_arena(|arena| arena.copy_slice(table))).collect(),
-            || self.merge.par_iter().map(|map| map.duplicate(storage)).collect(),
-        );
+        let (placements, merge) = bald_par::temp_root(|par| {
+            par.join(
+                |par| {
+                    par.iter(&self.placements)
+                        .map(|table| storage.with_arena(|arena| arena.copy_slice(table)))
+                        .collect()
+                },
+                |par| par.iter(&self.merge).map(|map| map.duplicate(storage)).collect(),
+            )
+        });
         Self {
             outsecs: self.outsecs.clone(),
             placements,
@@ -186,20 +192,23 @@ impl<'link> Bin<'link> {
                 mine.align = section.align;
             }
         }
-        self.placements.par_iter_mut().zip(&core.placements).all(|(mine, theirs)| {
-            mine.len() == theirs.len()
-                && mine.iter_mut().zip(theirs.iter()).all(|(mine, theirs)| {
-                    let Some(output) = theirs.out_sec.output_section() else {
-                        return true;
-                    };
-                    if mine.out_sec != theirs.out_sec {
-                        return false;
-                    }
-                    if code[output.index()] {
-                        mine.offset = theirs.offset;
-                    }
-                    true
-                })
+        let placements = &mut self.placements;
+        bald_par::temp_root(|par| {
+            par.iter_mut(placements).zip(&core.placements).all(|(mine, theirs)| {
+                mine.len() == theirs.len()
+                    && mine.iter_mut().zip(theirs.iter()).all(|(mine, theirs)| {
+                        let Some(output) = theirs.out_sec.output_section() else {
+                            return true;
+                        };
+                        if mine.out_sec != theirs.out_sec {
+                            return false;
+                        }
+                        if code[output.index()] {
+                            mine.offset = theirs.offset;
+                        }
+                        true
+                    })
+            })
         })
     }
 

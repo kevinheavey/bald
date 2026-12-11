@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-arithmetic.workspace = true
 bald-layout-user-placement.workspace = true
 bald-layout-insert-contract.workspace = true

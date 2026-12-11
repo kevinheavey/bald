@@ -1,8 +1,9 @@
 //! Jobserver client for Windows builds, whose jobserver is a named semaphore
 //! (`--jobserver-auth=NAME`): GNU make for Windows and Cargo's `jobserver`
 //! crate, which hands it to rustc and so to the linker. A token is one count.
+use bald_par::Mutex;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{HANDLE, WAIT_FAILED, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Threading::{
@@ -94,47 +95,44 @@ impl Slots {
 
     /// Most tokens held at once.
     pub(super) fn held(&self) -> usize {
-        self.shared.lock().peak
+        self.shared.state.with(|state| state.peak)
     }
 }
 
 impl Drop for Slots {
     fn drop(&mut self) {
-        self.shared.lock().stopped = true;
+        self.shared.state.with(|state| state.stopped = true);
         self.shared.signal();
         if let Some(helper) = self.helper.take() {
             let _ = helper.join();
         }
         self.shared.gate.open();
-        let tokens = std::mem::take(&mut self.shared.lock().tokens);
+        let tokens = self.shared.state.with(|state| std::mem::take(&mut state.tokens));
         self.shared.give_back(tokens);
     }
 }
 
 impl Shared {
-    fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
     fn semaphore(&self) -> HANDLE {
         self.semaphore.as_raw_handle()
     }
 
     /// Take as many tokens as waiting workers want, without waiting.
     fn take_available(&self) {
-        let mut state = self.lock();
-        if state.stopped {
-            return;
-        }
-        let mut taken = 0;
-        // SAFETY: a live semaphore handle; a zero timeout never blocks.
-        while taken < self.gate.wanted() && unsafe { WaitForSingleObject(self.semaphore(), 0) } == WAIT_OBJECT_0 {
-            state.tokens += 1;
-            taken += 1;
-            // A free token lowers `wanted` for the next take.
-            self.gate.add_tokens(1);
-        }
-        state.peak = state.peak.max(state.tokens);
+        self.state.with(|state| {
+            if state.stopped {
+                return;
+            }
+            let mut taken = 0;
+            // SAFETY: a live semaphore handle; a zero timeout never blocks.
+            while taken < self.gate.wanted() && unsafe { WaitForSingleObject(self.semaphore(), 0) } == WAIT_OBJECT_0 {
+                state.tokens += 1;
+                taken += 1;
+                // A free token lowers `wanted` for the next take.
+                self.gate.add_tokens(1);
+            }
+            state.peak = state.peak.max(state.tokens);
+        });
     }
 
     /// Tokens free in the semaphore now, read without taking them
@@ -165,16 +163,20 @@ impl Shared {
 
     /// Return tokens that stayed unleased; how long until the next check.
     fn return_idle(&self) -> Option<Duration> {
-        let mut state = self.lock();
-        match self.gate.take_idle(IDLE_RETURN) {
+        let idle = self.state.with(|state| match self.gate.take_idle(IDLE_RETURN) {
             Ok(count) => {
                 state.tokens -= count;
-                drop(state);
+                Ok(count)
+            }
+            // Leased tokens can come free while the helper waits.
+            Err(wait) => Err((state.tokens != 0).then(|| wait.unwrap_or(IDLE_RETURN))),
+        });
+        match idle {
+            Ok(count) => {
                 self.give_back(count);
                 Some(IDLE_RETURN)
             }
-            // Leased tokens can come free while the helper waits.
-            Err(wait) => (state.tokens != 0).then(|| wait.unwrap_or(IDLE_RETURN)),
+            Err(next) => next,
         }
     }
 
@@ -192,7 +194,7 @@ impl Shared {
 
     fn run(&self) {
         loop {
-            if self.lock().stopped {
+            if self.state.with(|state| state.stopped) {
                 return;
             }
             let timeout = self.return_idle();
@@ -247,10 +249,10 @@ mod tests {
         let gate = slots.shared.gate.clone();
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).worker_gate(Some(gate)).build().unwrap();
         let (running, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
-        pool.install(|| {
-            rayon::scope(|scope| {
+        bald_test_support_par::install(&pool, |par| {
+            par.scope(|_, scope| {
                 for _ in 0..64 {
-                    scope.spawn(|_| {
+                    scope.spawn(|_, _| {
                         let now = running.fetch_add(1, Ordering::SeqCst) + 1;
                         peak.fetch_max(now, Ordering::SeqCst);
                         std::thread::sleep(Duration::from_millis(2));
@@ -263,7 +265,7 @@ mod tests {
         assert!(peak.into_inner() <= 3);
         assert_eq!(slots.held(), 2);
         // Idle tokens go back to the build.
-        eventually(|| slots.shared.lock().tokens == 0);
+        eventually(|| slots.shared.state.with(|state| state.tokens) == 0);
         // The helper releases the counts after dropping its lock.
         eventually(|| slots.shared.queued() == 2);
         // SAFETY: zero-timeout waits on the live semaphore.

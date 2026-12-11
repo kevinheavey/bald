@@ -126,9 +126,13 @@ impl<'link> Prescanned<'link> {
 /// Preserve file/section order in both ordinary and pipelined prescans.
 /// `discarded`, when given, drops the merge sections GC swept since the
 /// classification.
-fn collect_merge_inputs(pre: &PreClass, discarded: Option<&[Option<Vec<bool>>]>) -> Vec<InputSectionId> {
+fn collect_merge_inputs(
+    par: &bald_par::Par,
+    pre: &PreClass,
+    discarded: Option<&[Option<Vec<bool>>]>,
+) -> Vec<InputSectionId> {
     // Per file in parallel, then in order.
-    let per_file: Vec<Vec<InputSectionId>> = (pre.per_file.par_iter().enumerate())
+    let per_file: Vec<Vec<InputSectionId>> = (par.iter(&pre.per_file).enumerate())
         .map(|(fi, pfile)| {
             let mask = discarded.and_then(|discarded| discarded[fi].as_deref());
             (pfile.active.iter())
@@ -150,7 +154,8 @@ pub fn prescan_merge<'link>(
     files: &[FileRef<'link>],
     pre: &PreClass,
 ) -> Result<Prescanned<'link>> {
-    prescan_merge_inputs(storage, cache_session, files, pre, collect_merge_inputs(pre, None))
+    let merge_inputs = bald_par::temp_root(|par| collect_merge_inputs(par, pre, None));
+    prescan_merge_inputs(storage, cache_session, files, pre, merge_inputs)
 }
 
 fn prescan_merge_inputs<'link>(
@@ -180,7 +185,7 @@ pub fn prescan_merge_pipelined<'link>(
     loaded_indices: &[usize],
     pipeline: &MergePipeline<'link>,
 ) -> Result<Prescanned<'link>> {
-    let merge_inputs = collect_merge_inputs(pre, None);
+    let merge_inputs = bald_par::temp_root(|par| collect_merge_inputs(par, pre, None));
     prescan_merge_pipelined_inputs(storage, cache_session, files, pre, (loaded_indices, pipeline), merge_inputs)
 }
 
@@ -216,7 +221,7 @@ pub fn prescan_merge_with<'link>(
     pipeline: Option<(&[usize], &MergePipeline<'link>)>,
     discarded: &[Option<Vec<bool>>],
 ) -> Result<Prescanned<'link>> {
-    let merge_inputs = collect_merge_inputs(pre, Some(discarded));
+    let merge_inputs = bald_par::temp_root(|par| collect_merge_inputs(par, pre, Some(discarded)));
     match pipeline {
         Some(pipeline) => prescan_merge_pipelined_inputs(storage, cache_session, files, pre, pipeline, merge_inputs),
         None => prescan_merge_inputs(storage, cache_session, files, pre, merge_inputs),
@@ -354,10 +359,11 @@ pub fn record_and_dedup<'link>(
     scanned: ScannedSectionsAny<'link>,
     naming: OrphanNaming,
 ) -> Result<PreDedup<'link>> {
-    match scanned {
+    bald_par::temp_root(|par| match scanned {
         ScannedSectionsAny::Small(scanned) => {
             let scans = record_and_strip(cache_session, files, merge_inputs, scanned);
             Ok(PreDedup::Small(dedup_frags::<SMALL_MERGE_SHARDS, SMALL_MERGE_OFFSETS>(
+                par,
                 storage,
                 files,
                 merge_inputs,
@@ -368,6 +374,7 @@ pub fn record_and_dedup<'link>(
         ScannedSectionsAny::Large(scanned) => {
             let scans = record_and_strip(cache_session, files, merge_inputs, scanned);
             Ok(PreDedup::Large(dedup_frags::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
+                par,
                 storage,
                 files,
                 merge_inputs,
@@ -375,7 +382,7 @@ pub fn record_and_dedup<'link>(
                 naming,
             )?))
         }
-    }
+    })
 }
 
 /// Everything about SHF_MERGE dedup that depends only on section CONTENT:
@@ -567,6 +574,7 @@ impl PreDedup<'_> {
 /// offsets in first-occurrence order, so ownership and layout are
 /// functions of the input alone, not of scheduling.
 fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     merge_inputs: &[InputSectionId],
@@ -659,8 +667,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
     let mut direct_tables: Vec<&'link mut [std::mem::MaybeUninit<MergeFrag>]> = if long_compare {
         Vec::new()
     } else {
-        frag_table_sections
-            .par_iter()
+        par.iter(&frag_table_sections)
             .map(|&si| {
                 // The shard writers below scatter by content hash. Prefault
                 // the destination sequentially without filling values that
@@ -673,8 +680,8 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
     // construction.
     let table_writers: Vec<SharedInit<'_, MergeFrag>> =
         direct_tables.iter_mut().map(|slots| SharedInit::new(slots)).collect();
-    let shards: Vec<ShardDedup<'link>> = (0..SHARDS)
-        .into_par_iter()
+    let shards: Vec<ShardDedup<'link>> = par
+        .into_iter(0..SHARDS)
         .map(|sh| {
             // Deduplication is independent per canonical output name. Keeping
             // that partition as separate dictionaries removes both the name
@@ -808,8 +815,8 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
     // strings above all) are expanded only once their shard bases are known,
     // so that one pass both orders and rebases them.
     let deferred: Vec<bool> = frag_table_sections.iter().map(|&si| !name_alloc[sec_ni[si.index()].index()]).collect();
-    let frag_tables: Vec<&'link mut [MergeFrag]> = frag_table_sections
-        .par_iter()
+    let frag_tables: Vec<&'link mut [MergeFrag]> = par
+        .iter(&frag_table_sections)
         .enumerate()
         .map(|(table, &si)| {
             if deferred[table] {

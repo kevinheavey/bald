@@ -10,9 +10,13 @@ rust-version.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 bald-env.workspace = true
+bald-par.workspace = true
 bald-execution.workspace = true
 libc.workspace = true
 rayon.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true
