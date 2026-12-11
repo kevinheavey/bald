@@ -91,6 +91,16 @@ pub fn check(
     if (layout.lld || !ignored)
         && let Err(error) = crate::discarded_target(obj, section, symbol, offset, recovered)
     {
+        // ld.lld refuses these references, so LLD mode does too, but GNU ld
+        // drops them from these sections (GCC 14's LoongArch exception
+        // tables need that); say which mode links them.
+        let error = if layout.lld && ignored {
+            bald_error::implementation::message(format!(
+                "{error}\n>>> GNU ld accepts this; start with --flavor ld.bfd or run as ld.bfd to link as it does"
+            ))
+        } else {
+            error
+        };
         if layout.lld && layout.noinhibit_exec {
             eprintln!("bald: warning: {error}");
         } else {

@@ -316,6 +316,32 @@ fn pr_247_gcc_except_table_reference_to_discarded_linkonce_is_accepted() {
     assert_eq!(u64::from_le_bytes(table[12..20].try_into().unwrap()), f + 6, "{table:x?}");
 }
 
+/// The PR ld/247 link in LLD mode: refused, as ld.lld refuses it, with the
+/// error naming the mode that links it (GCC 14's LoongArch exception tables
+/// need GNU mode the same way).
+#[test]
+fn pr_247_lld_mode_refusal_names_gnu_mode() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    // An inline function's code in a COMDAT group, its exception table
+    // outside the group: the second copy's table points into a discarded
+    // section, as in GCC 14's LoongArch output.
+    let comdat = "\t.section .text.f,\"axG\",@progbits,f,comdat\n\t.weak f\n\t.type f,@function\n\
+                  f:\tmovl $7, %eax\n.L1:\tret\n.L2:\n\
+                  \t.section .gcc_except_table,\"a\",@progbits\n\t.quad .L1\n\t.quad .L2\n";
+    let a = gas(&t, "as", &[], "a.s", comdat);
+    let b = gas(&t, "as", &[], "b.s", comdat);
+    let m = gas(&t, "as", &[], "m.s", "\t.text\n\t.globl _start\n_start:\tcall f\n\tret\n");
+    let lld = bald_as(t.dir.path(), "ld.lld");
+    let out = link_with(Command::new(&lld), &[], &[&a, &b, &m], &t.path("except"));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("discarded section") && stderr.contains("--flavor ld.bfd"), "{stderr}");
+    assert_success(&ld(&[], &[&a, &b, &m], &t.path("gnu")));
+}
+
 /// PR ld/251: `ld -r` wrote zero section indices into a group whose
 /// members include relocation sections.
 /// Checks the relocatable output's group lists the code, data and both
