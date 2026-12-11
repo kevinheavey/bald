@@ -1103,6 +1103,7 @@ bald-resolve-defsym = { path = "crates/bald-resolve-defsym", version = "5.0.0" }
 bald-resolve-demand-preparation = { path = "crates/bald-resolve-demand-preparation", version = "2.0.0" }
 bald-resolve-demand-state = { path = "crates/bald-resolve-demand-state", version = "2.0.0" }
 bald-resolve-dso-commons = { path = "crates/bald-resolve-dso-commons", version = "3.0.0" }
+bald-resolve-dso-lookups = { path = "crates/bald-resolve-dso-lookups", version = "1.0.0" }
 bald-resolve-dso-types = { path = "crates/bald-resolve-dso-types", version = "3.0.0" }
 bald-resolve-extract = { path = "crates/bald-resolve-extract", version = "1.0.0" }
 bald-resolve-extract-chosen = { path = "crates/bald-resolve-extract-chosen", version = "2.0.0" }

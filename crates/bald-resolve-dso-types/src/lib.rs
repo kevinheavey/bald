@@ -1,11 +1,12 @@
 //! GNU read-time type compatibility, shared by export nomination and diagnostics.
+use bald_dso_definitions::DsoSym;
 use bald_dynamic::SharedObject;
 use bald_elf_types::{STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT, STT_TLS};
 use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_types::{Definition, RANK_COMMON, RANK_STRONG, RANK_WEAK, Resolution, merge_visibility};
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 mod history;
-mod lookups;
 mod versions;
 
 #[derive(Clone, Copy)]
@@ -13,6 +14,10 @@ enum Event {
     Regular { kind: u8, rank: u8, visibility: u8, file: usize },
     Shared { library: usize, slot: usize },
 }
+/// A candidate's index and one of its events.
+type TargetedEvent = (usize, (usize, usize, Event));
+/// Libraries with fewer definitions are judged on one thread.
+const PARALLEL_DEFINITIONS: usize = 4096;
 struct Candidate<'a> {
     name: &'a [u8],
     global: Option<GlobalId>,
@@ -177,11 +182,11 @@ fn allocate_shared_commons(resolution: &mut Resolution<'_>, dsos: &[SharedObject
 /// Materialize the already shared export-lookup cache once. Only genuine
 /// type/weak-history collisions replay regular definitions; compatible links
 /// neither build an event map nor walk every regular symbol again.
-fn apply(
+fn apply<'a>(
     resolution: &mut Resolution<'_>,
     files: &[FileRef<'_>],
     discarded: &[Option<Vec<bool>>],
-    (dsos, needed): (&[SharedObject<'_>], &[SharedObject<'_>]),
+    (dsos, needed): (&[SharedObject<'a>], &[SharedObject<'a>]),
     (file_positions, dso_positions, arrivals): (&[usize], &[usize], Option<&[u32]>),
     shared: bool,
     warning: Option<&dyn Fn(&str)>,
@@ -220,7 +225,7 @@ fn apply(
     let (mut cache, regular) = if shared {
         (Vec::new(), diagnostic_replay)
     } else {
-        lookups::collect(
+        bald_resolve_dso_lookups::collect(
             dsos,
             needed,
             (resolution.name_hash_keys, |name: &[u8], confirm: Option<u64>| match confirm {
@@ -244,44 +249,66 @@ fn apply(
         return Ok(());
     }
     let history = if shared { FxHashMap::default() } else { history::collect(resolution, files, &cache) };
-    let mut candidates = Vec::new();
-    let mut names = FxHashMap::default();
+    // Each definition is judged on its own; only the first of a name, in
+    // library order, becomes a candidate. Large libraries (libLLVM exports
+    // tens of thousands of names) are judged in parallel, in order.
+    let judge = |offset: usize, ordinal: usize, name: &'a [u8], symbol: &DsoSym<'_>| {
+        let tls_collision = symbol.sym_type == STT_TLS
+            && libraries.iter().any(|other| other.definition(name).is_some_and(|other| other.sym_type != STT_TLS));
+        let global = if shared {
+            (diagnostic_replay || tls_collision || native_tls || symbol.sym_type == STT_TLS)
+                .then(|| resolution.lookup_idx(name))
+                .flatten()
+        } else {
+            cache[offset + ordinal]
+        };
+        let native_tls_collision = global.is_some_and(|id| {
+            let global = &resolution.globals[id.index()];
+            matches!(global.def, Definition::Section(_))
+                && (shared && global.tls & bald_resolve_types::TLS_REFERENCE != 0
+                    || kind(files, resolution, id).is_some_and(|kind| (kind == STT_TLS) != (symbol.sym_type == STT_TLS)))
+        });
+        let collision = regular
+            && global.is_some_and(|id| {
+                kind(files, resolution, id).is_some_and(|kind| {
+                    if symbol.version.is_some() {
+                        version_type_conflict(kind, symbol.sym_type)
+                    } else {
+                        conflict(kind, symbol.sym_type)
+                    }
+                }) || history.get(&id).is_some_and(|&kinds| history::requires_replay(kinds, symbol.sym_type))
+            });
+        (collision || tls_collision || native_tls_collision).then_some((name, global))
+    };
+    let mut offsets = Vec::with_capacity(libraries.len());
     let mut offset = 0;
     for library in &libraries {
-        for (ordinal, (&name, symbol)) in library.defs.iter().enumerate() {
-            let tls_collision = symbol.sym_type == STT_TLS
-                && libraries.iter().any(|other| other.definition(name).is_some_and(|other| other.sym_type != STT_TLS));
-            let global = if shared {
-                (diagnostic_replay || tls_collision || native_tls || symbol.sym_type == STT_TLS)
-                    .then(|| resolution.lookup_idx(name))
-                    .flatten()
-            } else {
-                cache[offset + ordinal]
-            };
-            let native_tls_collision = global.is_some_and(|id| {
-                let global = &resolution.globals[id.index()];
-                matches!(global.def, Definition::Section(_))
-                    && (shared && global.tls & bald_resolve_types::TLS_REFERENCE != 0
-                        || kind(files, resolution, id)
-                            .is_some_and(|kind| (kind == STT_TLS) != (symbol.sym_type == STT_TLS)))
-            });
-            let collision = regular
-                && global.is_some_and(|id| {
-                    kind(files, resolution, id).is_some_and(|kind| {
-                        if symbol.version.is_some() {
-                            version_type_conflict(kind, symbol.sym_type)
-                        } else {
-                            conflict(kind, symbol.sym_type)
-                        }
-                    }) || history.get(&id).is_some_and(|&kinds| history::requires_replay(kinds, symbol.sym_type))
-                });
-            if (collision || tls_collision || native_tls_collision) && !names.contains_key(name) {
-                names.insert(name, candidates.len());
-                candidates.push(Candidate { name, global, events: Vec::new() });
-            }
-        }
+        offsets.push(offset);
         offset +=
             library.defs.len() + library.refs.iter().filter(|r| r.kind != bald_dynamic::DsoRefKind::Needed).count();
+    }
+    let flagged: Vec<Vec<(&[u8], Option<GlobalId>)>> = libraries
+        .par_iter()
+        .zip(&offsets)
+        .map(|(&library, &offset)| {
+            if library.defs.len() < PARALLEL_DEFINITIONS {
+                return (library.defs.iter().enumerate())
+                    .filter_map(|(ordinal, (&name, symbol))| judge(offset, ordinal, name, symbol))
+                    .collect();
+            }
+            let defs: Vec<_> = library.defs.iter().collect();
+            (defs.par_iter().with_min_len(PARALLEL_DEFINITIONS / 4).enumerate())
+                .filter_map(|(ordinal, &(&name, symbol))| judge(offset, ordinal, name, symbol))
+                .collect()
+        })
+        .collect();
+    let mut candidates = Vec::new();
+    let mut names = FxHashMap::default();
+    for (name, global) in flagged.into_iter().flatten() {
+        if !names.contains_key(name) {
+            names.insert(name, candidates.len());
+            candidates.push(Candidate { name, global, events: Vec::new() });
+        }
     }
     if candidates.is_empty() {
         if !shared {
@@ -326,62 +353,71 @@ fn apply(
             by_global.entry(global).or_default().push(index);
         }
     }
+    // Both walks below only look names up; they run per file and per library
+    // in parallel and append in the serial order, which the stable event
+    // sort below relies on.
     if !by_global.is_empty() {
-        for (file, object) in files.iter().enumerate() {
-            let at = position(file_positions.get(file).copied().unwrap_or(file), arrivals);
-            for (local, id) in resolution.file_globals[file].iter().enumerate() {
-                let Some(targets) = by_global.get(id) else {
-                    continue;
-                };
-                let index = object.first_global + local;
-                let symbol = &object.symbols[index];
-                if symbol.is_undef()
-                    || object.sym_real_section(index).is_some_and(|s| {
-                        object.sections[s.index()].sh_flags & bald_elf_types::SHF_EXCLUDE != 0
-                            || discarded.get(file).and_then(|m| m.as_deref()).is_some_and(|m| m[s.index()])
-                    })
-                {
-                    continue;
+        let regular: Vec<Vec<TargetedEvent>> = (files.par_iter().enumerate())
+            .map(|(file, object)| {
+                let mut found = Vec::new();
+                let at = position(file_positions.get(file).copied().unwrap_or(file), arrivals);
+                for (local, id) in resolution.file_globals[file].iter().enumerate() {
+                    let Some(targets) = by_global.get(id) else {
+                        continue;
+                    };
+                    let index = object.first_global + local;
+                    let symbol = &object.symbols[index];
+                    if symbol.is_undef()
+                        || object.sym_real_section(index).is_some_and(|s| {
+                            object.sections[s.index()].sh_flags & bald_elf_types::SHF_EXCLUDE != 0
+                                || discarded.get(file).and_then(|m| m.as_deref()).is_some_and(|m| m[s.index()])
+                        })
+                    {
+                        continue;
+                    }
+                    let rank = if symbol.is_common() {
+                        RANK_COMMON
+                    } else if symbol.binding() == STB_WEAK {
+                        RANK_WEAK
+                    } else {
+                        RANK_STRONG
+                    };
+                    let kind = if symbol.is_common() && symbol.sym_type() != STT_TLS {
+                        STT_OBJECT
+                    } else {
+                        symbol.sym_type()
+                    };
+                    let event = Event::Regular { kind, rank, visibility: symbol.st_other & 3, file };
+                    found.extend(targets.iter().map(|&target| (target, (at, index, event))));
                 }
-                let rank = if symbol.is_common() {
-                    RANK_COMMON
-                } else if symbol.binding() == STB_WEAK {
-                    RANK_WEAK
-                } else {
-                    RANK_STRONG
-                };
-                for &target in targets {
-                    candidates[target].events.push((
-                        at,
-                        index,
-                        Event::Regular {
-                            kind: if symbol.is_common() && symbol.sym_type() != STT_TLS {
-                                STT_OBJECT
-                            } else {
-                                symbol.sym_type()
-                            },
-                            rank,
-                            visibility: symbol.st_other & 3,
-                            file,
-                        },
-                    ));
-                }
-            }
+                found
+            })
+            .collect();
+        for (target, event) in regular.into_iter().flatten() {
+            candidates[target].events.push(event);
         }
     }
-    offset = 0;
-    for (library, object) in libraries.iter().enumerate() {
+    let shared_events: Vec<Vec<(usize, usize)>> = (libraries.par_iter().zip(&offsets))
+        .map(|(object, &offset)| {
+            let slot = |(ordinal, name): (usize, &&[u8])| names.get(*name).map(|&target| (target, offset + ordinal));
+            if object.defs.len() < PARALLEL_DEFINITIONS {
+                return object.defs.keys().enumerate().filter_map(slot).collect();
+            }
+            let keys: Vec<_> = object.defs.keys().collect();
+            (keys.par_iter().with_min_len(PARALLEL_DEFINITIONS / 4).enumerate())
+                .filter_map(|(ordinal, name)| slot((ordinal, *name)))
+                .collect()
+        })
+        .collect();
+    for (library, found) in shared_events.into_iter().enumerate() {
         let at = if library < dsos.len() {
             position(dso_positions.get(library).copied().unwrap_or(usize::MAX), arrivals)
         } else {
             usize::MAX
         };
-        for (ordinal, &name) in object.defs.keys().enumerate() {
-            if let Some(&target) = names.get(name) {
-                candidates[target].events.push((at, 0, Event::Shared { library, slot: offset + ordinal }));
-            }
+        for (target, slot) in found {
+            candidates[target].events.push((at, 0, Event::Shared { library, slot }));
         }
-        offset += object.defs.len() + object.refs.iter().filter(|r| r.kind != bald_dynamic::DsoRefKind::Needed).count();
     }
     candidates.sort_by(|a, b| a.name.cmp(b.name));
     let mut common_references = None;

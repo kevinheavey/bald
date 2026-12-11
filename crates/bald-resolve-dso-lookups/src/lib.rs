@@ -5,7 +5,7 @@ use bald_input_types::GlobalId;
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub(super) fn collect(
+pub fn collect(
     dsos: &[SharedObject<'_>],
     needed: &[SharedObject<'_>],
     // A name, with its cached confirmation hash when it is a definition.
