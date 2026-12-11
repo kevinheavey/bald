@@ -58,18 +58,19 @@ fn shard(hash: u64) -> usize {
     (hash >> 59) as usize
 }
 impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
-    pub fn from_groups(groups: &[Vec<(&'a [u8], V)>], merge: impl Fn(&mut V, V) + Sync) -> Self {
-        Self::build(groups, merge, hash)
+    pub fn from_groups(par: &bald_par::Par, groups: &[Vec<(&'a [u8], V)>], merge: impl Fn(&mut V, V) + Sync) -> Self {
+        Self::build(par, groups, merge, hash)
     }
     /// `from_groups` for definitions whose names `names`, the link's name
     /// table, may hold, each with its ID there where known: such a name is
     /// hashed by the table, and the map finds its entry by ID (`get_at`).
     pub fn from_groups_with_ids(
+        par: &bald_par::Par,
         groups: &[Vec<IdItem<'a, V>>],
         names: &'a (dyn bald_coff::SymbolNames + 'a),
         merge: impl Fn(&mut V, V) + Sync,
     ) -> Self {
-        let mut map = Self::build_with(groups, merge, |&(name, id, value)| {
+        let mut map = Self::build_with(par, groups, merge, |&(name, id, value)| {
             let id = id.map(|id| id as usize).or_else(|| names.lookup(name));
             let hash = id.and_then(|id| names.hash(id)).unwrap_or_else(|| hash(name));
             (name, hash, id.map_or(NONE, |id| id as u32), value)
@@ -102,13 +103,15 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
         }
     }
     fn build(
+        par: &bald_par::Par,
         groups: &[Vec<(&'a [u8], V)>],
         merge: impl Fn(&mut V, V) + Sync,
         hash: impl Fn(&[u8]) -> u64 + Sync,
     ) -> Self {
-        Self::build_with(groups, merge, |&(name, value)| (name, hash(name), NONE, value))
+        Self::build_with(par, groups, merge, |&(name, value)| (name, hash(name), NONE, value))
     }
     fn build_with<T: Sync>(
+        par: &bald_par::Par,
         groups: &[Vec<T>],
         merge: impl Fn(&mut V, V) + Sync,
         key: impl Fn(&T) -> (&'a [u8], u64, u32, V) + Sync,
@@ -127,7 +130,7 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
             }
             return Self { shards: vec![shard], ids: None };
         }
-        bald_par::temp_root(|par| Self::build_in(par, groups, merge, key))
+        Self::build_in(par, groups, merge, key)
     }
     fn build_in<T: Sync>(
         par: &bald_par::Par,
@@ -175,20 +178,23 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
 
     /// Reuse partitioning and cached name hashes when a later stage changes
     /// definition values. Each input key is already unique within its shard.
-    pub fn filter_map<T: Copy + Send + Sync>(self, map: impl Fn(V) -> Option<T> + Sync) -> NameMap<'a, T> {
-        let shards = bald_par::temp_root(|par| {
-            par.into_iter(self.shards)
-                .map(|source| {
-                    let mut shard = Shard::with_capacity(source.table.len());
-                    for entry in source.live() {
-                        if let Some(value) = map(entry.value) {
-                            shard.push(Entry { hash: entry.hash, name: entry.name, value, live: true, id: entry.id });
-                        }
+    pub fn filter_map<T: Copy + Send + Sync>(
+        self,
+        par: &bald_par::Par,
+        map: impl Fn(V) -> Option<T> + Sync,
+    ) -> NameMap<'a, T> {
+        let shards = par
+            .into_iter(self.shards)
+            .map(|source| {
+                let mut shard = Shard::with_capacity(source.table.len());
+                for entry in source.live() {
+                    if let Some(value) = map(entry.value) {
+                        shard.push(Entry { hash: entry.hash, name: entry.name, value, live: true, id: entry.id });
                     }
-                    shard
-                })
-                .collect()
-        });
+                }
+                shard
+            })
+            .collect();
         NameMap { shards, ids: None }
     }
 
@@ -277,8 +283,10 @@ mod tests {
         for count in [0usize, 17, 17000] {
             let names: Vec<_> = (0..count).map(|i| format!("remapped-{i}").into_bytes()).collect();
             let groups = vec![names.iter().enumerate().map(|(i, name)| (name.as_slice(), i)).collect()];
-            let original = NameMap::from_groups(&groups, |_, _| {});
-            let mut mapped = original.filter_map(|value| (value % 2 == 0).then_some(value as u64 * 3));
+            let mut mapped = bald_test_support_par::par(|par| {
+                let original = NameMap::from_groups(par, &groups, |_, _| {});
+                original.filter_map(par, |value| (value % 2 == 0).then_some(value as u64 * 3))
+            });
             for (i, name) in names.iter().enumerate() {
                 assert_eq!(mapped.get(name).copied(), (i % 2 == 0).then_some(i as u64 * 3));
             }
@@ -313,7 +321,7 @@ mod tests {
             (0..20).map(|i| (known[i].as_slice(), (i % 3 == 0).then_some(i as u32), i)).collect::<Vec<_>>(),
             vec![(known[5].as_slice(), Some(5), 99), (extra.as_slice(), None, 7)],
         ];
-        let mut map = NameMap::from_groups_with_ids(&groups, &table, |_, _| {});
+        let mut map = bald_test_support_par::par(|par| NameMap::from_groups_with_ids(par, &groups, &table, |_, _| {}));
         let agree = |map: &NameMap<'_, usize>| {
             for (id, name) in known.iter().enumerate() {
                 assert_eq!(map.get_at(Some(id), name), map.get(name), "{id}");
@@ -334,7 +342,7 @@ mod tests {
     #[test]
     fn late_synthetic_names_grow_tables_and_obey_replacement_policy() {
         let names: Vec<_> = (0..10000).map(|i| format!("late-{i}").into_bytes()).collect();
-        let mut map = NameMap::from_groups(&[], |_: &mut usize, _| {});
+        let mut map = bald_test_support_par::par(|par| NameMap::from_groups(par, &[], |_: &mut usize, _| {}));
         assert!(map.is_empty());
         for (i, name) in names.iter().enumerate() {
             map.insert_if_absent(name, i);
@@ -365,7 +373,7 @@ mod tests {
         };
         for workers in [1, 4] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-            bald_test_support_par::install(&pool, |_par| {
+            bald_test_support_par::install(&pool, |par| {
                 for count in [0, 3, groups.len()] {
                     let groups = &groups[..count];
                     let mut reference = rustc_hash::FxHashMap::default();
@@ -375,7 +383,7 @@ mod tests {
                         }
                     }
                     for collide in [false, true] {
-                        let map = NameMap::build(groups, merge, |name| if collide { 0 } else { hash(name) });
+                        let map = NameMap::build(par, groups, merge, |name| if collide { 0 } else { hash(name) });
                         for (name, expected) in &reference {
                             assert_eq!(map.get_hashed(name, if collide { 0 } else { hash(name) }), Some(expected));
                         }

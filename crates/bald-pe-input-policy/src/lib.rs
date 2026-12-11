@@ -25,7 +25,7 @@ pub struct Aliases {
     pub duplicates: Vec<(usize, usize)>,
     pub contents: rustc_hash::FxHashMap<usize, usize>,
 }
-pub fn identity_aliases(paths: &[PathBuf], data: &[&[u8]]) -> Aliases {
+pub fn identity_aliases(par: &bald_par::Par, paths: &[PathBuf], data: &[&[u8]]) -> Aliases {
     if paths.len() < 2 {
         return Aliases::default();
     }
@@ -35,19 +35,18 @@ pub fn identity_aliases(paths: &[PathBuf], data: &[&[u8]]) -> Aliases {
     let mut aliases = Aliases::default();
     // Reading each mapped input's tail faults its last page in: so sample
     // them in parallel.
-    let tails: Vec<[u8; 16]> = bald_par::temp_root(|par| {
-        par.iter(data)
-            .map(|bytes| {
-                let mut sample = [0; 16];
-                if bytes.len() >= 16 {
-                    sample.copy_from_slice(&bytes[bytes.len() - 16..]);
-                } else {
-                    sample[..bytes.len()].copy_from_slice(bytes);
-                }
-                sample
-            })
-            .collect()
-    });
+    let tails: Vec<[u8; 16]> = par
+        .iter(data)
+        .map(|bytes| {
+            let mut sample = [0; 16];
+            if bytes.len() >= 16 {
+                sample.copy_from_slice(&bytes[bytes.len() - 16..]);
+            } else {
+                sample[..bytes.len()].copy_from_slice(bytes);
+            }
+            sample
+        })
+        .collect();
     for (i, (bytes, &sample)) in data.iter().zip(&tails).enumerate() {
         let bucket = samples.entry((bytes.len(), sample)).or_insert(buckets::Bucket::One(i));
         if let Some(candidate) = buckets::find(bucket, i, data, &mut next) {

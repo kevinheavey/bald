@@ -47,18 +47,20 @@ pub fn run() {
     }
     let globals = counts.len();
     drop(counts);
-    let output = encode([7; 16], &types, &references, false);
+    let output = bald_test_support_par::par(|par| encode(par, [7; 16], &types, &references, false));
     assert_eq!(output, expected);
     let bytes = output.iter().map(Vec::len).sum::<usize>();
     let fingerprint = output.iter().flatten().fold(0u64, |h, &b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
     drop(output);
     drop(expected);
     for _ in 0..3 {
-        black_box(encode([7; 16], &types, &references, false));
+        black_box(bald_test_support_par::par(|par| encode(par, [7; 16], &types, &references, false)));
     }
     let start = Instant::now();
     for _ in 0..iterations {
-        black_box(encode(black_box([7; 16]), black_box(&types), black_box(&references), false));
+        black_box(bald_test_support_par::par(|par| {
+            encode(par, black_box([7; 16]), black_box(&types), black_box(&references), false)
+        }));
     }
     println!(
         "{{\"case\":\"{case}\",\"iterations\":{iterations},\"ns\":{},\"bytes\":{bytes},\"globals\":{globals},\"fingerprint\":{fingerprint}}}",

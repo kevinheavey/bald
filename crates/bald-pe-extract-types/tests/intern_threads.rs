@@ -15,12 +15,12 @@ fn one_worker_interns_as_the_batch_path_does() {
         .collect();
     let run = |threads: usize| {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-        bald_test_support_par::install(&pool, |_| {
+        bald_test_support_par::install(&pool, |par| {
             let mut table = ArchiveNames::default();
             for i in 0..300 {
                 table.intern(format!("seed{i}").as_bytes());
             }
-            let ids = table.intern_all(names.iter().map(|name| Cow::Borrowed(name.as_slice())).collect());
+            let ids = table.intern_all(par, names.iter().map(|name| Cow::Borrowed(name.as_slice())).collect());
             let order: Vec<(usize, Vec<u8>)> = table.iter().map(|(id, name)| (id, name.to_vec())).collect();
             let imports: Vec<(usize, Vec<u8>)> = table.import_names().map(|(id, name)| (id, name.to_vec())).collect();
             (ids, order, table.hashes(), imports, table.symbol_count())

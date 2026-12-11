@@ -47,7 +47,7 @@ fn object(security: bool, bad_relocation: bool) -> Vec<u8> {
 
 fn plan(bytes: &[u8], gc: bool, safe_seh: bool) -> anyhow::Result<(u64, usize, usize, usize)> {
     let objects = [CoffObject::parse("native.obj", bytes)?];
-    let defined = NameMap::from_groups(&[], |_, _| {});
+    let defined = bald_test_support_par::par(|par| NameMap::from_groups(par, &[], |_, _| {}));
     let mut sections = SectionPlan {
         script_outputs: Vec::new(),
         contribution_order: Vec::new(),

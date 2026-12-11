@@ -42,7 +42,7 @@ pub(super) fn write(
 ) -> Result<()> {
     let info = info_stream(guid, &[("/names".into(), 6)])?;
     let (empty_types, _) = bald_codeview_types::stream(par, Default::default(), u16::MAX)?;
-    let globals = bald_pdb_index::index::hash_stream(&[])?;
+    let globals = bald_pdb_index::index::hash_stream(par, &[])?;
 
     // The full /names table also holds source paths and private names. Copy
     // only names referenced by FPO programs, then translate their offsets.
@@ -87,7 +87,7 @@ pub(super) fn write(
     ];
     streams.extend(new_fpo.as_deref());
     streams.extend(public.old_fpo);
-    bald_pdb_msf_write::write::write_msf(&streams, page_size, writer)
+    bald_pdb_msf_write::write::write_msf(par, &streams, page_size, writer)
 }
 
 #[cfg(test)]

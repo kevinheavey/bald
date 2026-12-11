@@ -144,6 +144,7 @@ pub(crate) fn has_object_name(module: &Module<'_>) -> bool {
 /// once for the whole PDB, as LLD and MSVC do, rather than in every module
 /// that includes the same headers.
 pub fn append(
+    par: &bald_par::Par,
     out: &mut Vec<u8>,
     globals: &mut Vec<u8>,
     module: &Module<'_>,
@@ -151,11 +152,12 @@ pub fn append(
     map: &Map,
     ids: &types::Records,
 ) -> Result<()> {
-    append_keyed(out, globals, module, names, map, ids)
+    append_keyed(par, out, globals, module, names, map, ids)
 }
 
 /// [`append`] with names keyed by any string type.
 pub fn append_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
+    par: &bald_par::Par,
     out: &mut Vec<u8>,
     globals: &mut Vec<u8>,
     module: &Module<'_>,
@@ -196,25 +198,24 @@ pub fn append_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
         }
     }
     bounds.push(chunks.len());
-    let pieces = bald_par::temp_root(|par| {
-        par.windows(&bounds, 2)
-            .map(|run| {
-                let (first, last) = (run[0], run[1]);
-                let from = patches.partition_point(|&(chunk, _, _)| chunk < first);
-                let to = patches.partition_point(|&(chunk, _, _)| chunk < last);
-                let mut piece = Piece::default();
-                context.append(
-                    &mut piece.out,
-                    &mut piece.globals,
-                    Some(&mut piece.openers),
-                    first,
-                    &chunks[first..last],
-                    &patches[from..to],
-                )?;
-                Ok(piece)
-            })
-            .collect::<Vec<Result<Piece>>>()
-    });
+    let pieces = par
+        .windows(&bounds, 2)
+        .map(|run| {
+            let (first, last) = (run[0], run[1]);
+            let from = patches.partition_point(|&(chunk, _, _)| chunk < first);
+            let to = patches.partition_point(|&(chunk, _, _)| chunk < last);
+            let mut piece = Piece::default();
+            context.append(
+                &mut piece.out,
+                &mut piece.globals,
+                Some(&mut piece.openers),
+                first,
+                &chunks[first..last],
+                &patches[from..to],
+            )?;
+            Ok(piece)
+        })
+        .collect::<Vec<Result<Piece>>>();
     let (out_bytes, global_bytes) = pieces.iter().flatten().fold((0usize, 0usize), |(o, g), piece| {
         (o.saturating_add(piece.out.len()), g.saturating_add(piece.globals.len()))
     });
@@ -403,8 +404,8 @@ mod tests {
             .unwrap();
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
         let mut parallel = (vec![4, 0, 0, 0], Vec::new());
-        bald_test_support_par::install(&pool, |_| {
-            append_keyed(&mut parallel.0, &mut parallel.1, &module, &names, &map, &ids)
+        bald_test_support_par::install(&pool, |par| {
+            append_keyed(par, &mut parallel.0, &mut parallel.1, &module, &names, &map, &ids)
         })
         .unwrap();
         assert_eq!(parallel, serial);
@@ -501,14 +502,17 @@ mod tests {
         input.extend(record(0x0006, 4));
         let mut module = Module { name: "scope.obj".into(), codeview_symbols: vec![input], ..Module::default() };
         let mut output = vec![0; 32]; // existing signature and symbol records
-        append(
-            &mut output,
-            &mut Vec::new(),
-            &module,
-            &FxHashMap::<&str, u32>::default(),
-            &Map::default(),
-            &types::Records::default(),
-        )
+        bald_test_support_par::par(|par| {
+            append(
+                par,
+                &mut output,
+                &mut Vec::new(),
+                &module,
+                &FxHashMap::<&str, u32>::default(),
+                &Map::default(),
+                &types::Records::default(),
+            )
+        })
         .unwrap();
         assert_eq!(&output[32..44], &record(0x1101, 12)[..]);
         assert_eq!(u32_at(&output, 44 + 4).unwrap(), 0);
@@ -522,14 +526,17 @@ mod tests {
         separated.extend(record(0x0006, 4));
         module.codeview_symbols.push(separated);
         let mut output = Vec::new();
-        append(
-            &mut output,
-            &mut Vec::new(),
-            &module,
-            &FxHashMap::<&str, u32>::default(),
-            &Map::default(),
-            &types::Records::default(),
-        )
+        bald_test_support_par::par(|par| {
+            append(
+                par,
+                &mut output,
+                &mut Vec::new(),
+                &module,
+                &FxHashMap::<&str, u32>::default(),
+                &Map::default(),
+                &types::Records::default(),
+            )
+        })
         .unwrap();
         let at = 12 + 44 + 24 + 8;
         assert_eq!(u32_at(&output, at + 8).unwrap() as usize, at + 80);
@@ -538,26 +545,28 @@ mod tests {
         module.codeview_symbols.pop();
         module.codeview_symbols[0].truncate(12 + 44 + 24);
         assert!(
-            append(
+            bald_test_support_par::par(|par| append(
+                par,
                 &mut vec![],
                 &mut vec![],
                 &module,
                 &FxHashMap::<&str, u32>::default(),
                 &Map::default(),
                 &types::Records::default()
-            )
+            ))
             .is_err()
         );
         module.codeview_symbols[0] = record(0x0006, 4);
         assert!(
-            append(
+            bald_test_support_par::par(|par| append(
+                par,
                 &mut vec![],
                 &mut vec![],
                 &module,
                 &FxHashMap::<&str, u32>::default(),
                 &Map::default(),
                 &types::Records::default()
-            )
+            ))
             .is_err()
         );
     }

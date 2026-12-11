@@ -56,7 +56,7 @@ fn main() {
             _ => unreachable!(),
         }
     }
-    let definitions = NameMap::from_groups(&groups, |_, _| {});
+    let definitions = bald_test_support_par::par(|par| NameMap::from_groups(par, &groups, |_, _| {}));
     let sections = [OutSec {
         name: b".text".to_vec(),
         chars: 0x60000020,

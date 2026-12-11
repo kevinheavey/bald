@@ -689,6 +689,7 @@ mod globals_hash_tests {
             }
             let encode = |entries: &[(String, u32)]| {
                 hash_stream(
+                    par,
                     &entries
                         .iter()
                         .map(|(name, offset)| Entry { name: name.as_bytes(), offset: *offset })
@@ -726,7 +727,7 @@ mod globals_hash_tests {
                 global.extend(procref(name, 1));
                 entries.push(Entry { name: name.as_bytes(), offset });
             }
-            let mut hash = GlobalsHash::parse(&hash_stream(&entries).unwrap()).unwrap();
+            let mut hash = GlobalsHash::parse(&hash_stream(par, &entries).unwrap()).unwrap();
             let mut added = Vec::new();
             // Repeated names at distinct offsets exercise the record-offset tie.
             for name in names.iter().skip(4096).chain(names.iter().take(128)) {
@@ -736,7 +737,7 @@ mod globals_hash_tests {
                 entries.push(Entry { name: name.as_bytes(), offset });
             }
             hash.insert_all(par, &added, &global).unwrap();
-            assert_eq!(hash.encode().unwrap(), hash_stream(&entries).unwrap());
+            assert_eq!(hash.encode().unwrap(), hash_stream(par, &entries).unwrap());
         });
     }
 
@@ -774,7 +775,7 @@ mod globals_hash_tests {
                         added.push((name.as_bytes(), offset));
                     }
                     let entries: Vec<_> = added.iter().map(|&(name, offset)| Entry { name, offset }).collect();
-                    let expected = hash_stream(&entries).unwrap();
+                    let expected = hash_stream(par, &entries).unwrap();
                     let mut elapsed = 0;
                     for _ in 0..iterations {
                         let mut hash = GlobalsHash { buckets: vec![Vec::new(); GSI_BUCKETS], names_ascii: false };
@@ -814,8 +815,8 @@ mod globals_hash_tests {
                 Entry { name: name.as_bytes(), offset: *offset }
             }
             let (old, new) = all.split_at(600);
-            let before = hash_stream(&old.iter().map(entry).collect::<Vec<_>>()).unwrap();
-            let expected = hash_stream(&all.iter().map(entry).collect::<Vec<_>>()).unwrap();
+            let before = hash_stream(par, &old.iter().map(entry).collect::<Vec<_>>()).unwrap();
+            let expected = hash_stream(par, &all.iter().map(entry).collect::<Vec<_>>()).unwrap();
             let added: Vec<(&[u8], u32)> = new.iter().map(|(name, offset)| (name.as_bytes(), *offset)).collect();
             for trusted in [true, false] {
                 let mut hash = GlobalsHash::parse(&before).unwrap();
@@ -864,7 +865,7 @@ mod globals_hash_tests {
             hash.trust_ascii(true);
             hash.insert_all(par, &[("alphaλ".as_bytes(), offset)], &global).unwrap();
             assert!(!hash.names_ascii());
-            assert_eq!(hash.encode().unwrap(), hash_stream(&all.iter().map(entry).collect::<Vec<_>>()).unwrap());
+            assert_eq!(hash.encode().unwrap(), hash_stream(par, &all.iter().map(entry).collect::<Vec<_>>()).unwrap());
         });
     }
 
@@ -884,7 +885,7 @@ mod globals_hash_tests {
     fn publics_stream(entries: &[(String, u32)], global: &[u8]) -> Vec<u8> {
         let list: Vec<Entry<'_>> =
             entries.iter().map(|(name, offset)| Entry { name: name.as_bytes(), offset: *offset }).collect();
-        let hash = hash_stream(&list).unwrap();
+        let hash = bald_test_support_par::par(|par| hash_stream(par, &list)).unwrap();
         let mut map: Vec<u32> = entries.iter().map(|e| e.1).collect();
         map.sort_by_key(|&offset| {
             let record = record_at(global, offset).unwrap();
@@ -937,13 +938,14 @@ mod globals_hash_tests {
         gdata[14..16].copy_from_slice(b"v\0");
         let global = [gdata.clone(), gdata.clone()].concat();
         let entries = [(b"v".as_slice(), 0u32), (b"v".as_slice(), 16)].map(|(name, offset)| Entry { name, offset });
-        let mut hash = GlobalsHash::parse(&hash_stream(&entries).unwrap()).unwrap();
+        let mut hash =
+            GlobalsHash::parse(&bald_test_support_par::par(|par| hash_stream(par, &entries)).unwrap()).unwrap();
         let old = [4u32.to_le_bytes().as_slice(), &gdata].concat();
         let new = 4u32.to_le_bytes().to_vec();
         let mut patched = global.clone();
         replace_procedures(&old, old.len() as u32, &new, 4, 0, &mut patched, &mut hash).unwrap();
         assert_eq!(patched, global);
         let kept = [Entry { name: b"v", offset: 16 }];
-        assert_eq!(hash.encode().unwrap(), hash_stream(&kept).unwrap());
+        assert_eq!(hash.encode().unwrap(), bald_test_support_par::par(|par| hash_stream(par, &kept)).unwrap());
     }
 }

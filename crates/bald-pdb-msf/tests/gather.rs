@@ -19,11 +19,11 @@ fn page_fields(bytes: &[u8], block: usize, size: usize) -> Vec<usize> {
 fn gathering_preserves_page_order_aliases_and_partial_tails() {
     for threads in [1, 4] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-        bald_test_support_par::install(&pool, |_| {
+        bald_test_support_par::install(&pool, |par| {
             for block in [512, 4096, 32768] {
                 for size in [0, block - 1, block, block + 1, (4 << 20) - 1, 4 << 20, (4 << 20) + 37] {
                     let data: Vec<_> = (0..size).map(|i| (i * 73 + i / 251 + i / block) as u8).collect();
-                    let original = build_msf_with_block_size(std::slice::from_ref(&data), block).unwrap();
+                    let original = build_msf_with_block_size(par, std::slice::from_ref(&data), block).unwrap();
                     let fields = page_fields(&original, block, size);
                     for shape in ["sequential", "reversed", "shuffled", "aliased"] {
                         let mut file = original.clone();

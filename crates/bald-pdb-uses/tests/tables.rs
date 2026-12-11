@@ -80,7 +80,7 @@ fn encoded_tables_count_types_and_shared_unsorted_global_offsets() {
                     *globals.entry(offset).or_insert(0) += 1;
                 }
                 let guid = std::array::from_fn(|i| i as u8 * 17);
-                let actual = encode(guid, &types, &references, false);
+                let actual = bald_test_support_par::par(|par| encode(par, guid, &types, &references, false));
                 let context = format!("count={count}, modules={modules}, shape={shape}");
                 assert_eq!(actual[0], type_file(guid, &types), "{context}");
                 assert_eq!(actual[1], global_file(guid, &globals), "{context}");
@@ -91,7 +91,10 @@ fn encoded_tables_count_types_and_shared_unsorted_global_offsets() {
             }
         }
     }
-    assert_eq!(encode([0; 16], &[], &[], false), [type_file([0; 16], &[]), global_file([0; 16], &BTreeMap::new())]);
+    assert_eq!(
+        bald_test_support_par::par(|par| encode(par, [0; 16], &[], &[], false)),
+        [type_file([0; 16], &[]), global_file([0; 16], &BTreeMap::new())]
+    );
 }
 
 #[test]
@@ -100,7 +103,9 @@ fn moved_counts_write_back_to_complete_tables() {
         let counts: Vec<_> = (0..len).map(|i| if i % 11 == 0 { u16::MAX } else { 1 + (i % 3) as u16 }).collect();
         let globals: Vec<_> = (0..len).map(|i| 8 + i as u32 * 16).collect();
         let repeated: Vec<_> = globals.iter().step_by(3).copied().collect();
-        let [types, global_bytes] = encode([7; 16], &counts, &[globals.clone(), repeated.clone()], false);
+        let [types, global_bytes] = bald_test_support_par::par(|par| {
+            encode(par, [7; 16], &counts, &[globals.clone(), repeated.clone()], false)
+        });
         let mut global_counts = BTreeMap::new();
         for &offset in globals.iter().chain(&repeated) {
             *global_counts.entry(offset).or_insert(0u32) += 1;
@@ -148,7 +153,7 @@ fn moved_counts_write_back_to_complete_tables() {
 fn high_offset_and_count_bits_keep_their_little_endian_layout() {
     let counts = [0, 0x8000, u16::MAX];
     let globals = vec![0, 0x8000_0000, u32::MAX];
-    let [types, mut globals] = encode([7; 16], &counts, &[globals], false);
+    let [types, mut globals] = bald_test_support_par::par(|par| encode(par, [7; 16], &counts, &[globals], false));
     for (i, count) in [1u32, 0x8000_0000, u32::MAX].iter().enumerate() {
         globals[36 + i * 8..40 + i * 8].copy_from_slice(&count.to_le_bytes());
     }
@@ -198,7 +203,7 @@ fn mixed_type_id_and_sentinel_maps_count_through_repeated_moves() {
             let old = Map::embedded(records);
             let new = Map::embedded(new_records);
             let empty = Map::embedded(vec![]);
-            let [types, globals] = encode([7; 16], &counts, &[], false);
+            let [types, globals] = bald_test_support_par::par(|par| encode(par, [7; 16], &counts, &[], false));
             let mut uses = Uses::decode(&types, &globals, &[7; 16]).unwrap();
             let mut expected = counts.clone();
             for (old, new) in [(&old, &new), (&new, &empty), (&empty, &new)] {
@@ -223,7 +228,7 @@ fn invalid_moves_report_errors_and_keep_partial_updates() {
         (vec![1, 1], vec![], vec![], 1, "the TPI stream shrank", vec![1, 1]),
         (vec![1, 1], vec![2], vec![], 2, "a type use is out of range", vec![1, 1]),
     ] {
-        let [types, globals] = encode([7; 16], &counts, &[], false);
+        let [types, globals] = bald_test_support_par::par(|par| encode(par, [7; 16], &counts, &[], false));
         let mut uses = Uses::decode(&types, &globals, &[7; 16]).unwrap();
         let error = uses.move_types(&map(old), &map(new), len).unwrap_err().to_string();
         assert_eq!(error, message);
@@ -243,10 +248,10 @@ fn shared_maps_count_once_per_module() {
     let copies = |maps: &[Map]| {
         let copied: Vec<Map> =
             maps.iter().map(|m| Map { records: m.records.to_vec().into(), id_start: m.id_start }).collect();
-        count_types(&copied, 5)
+        bald_test_support_par::par(|par| count_types(par, &copied, 5))
     };
-    assert_eq!(count_types(&maps, 5), [2, 5, 1, 2, 0]);
-    assert_eq!(count_types(&maps, 5), copies(&maps));
+    assert_eq!(bald_test_support_par::par(|par| count_types(par, &maps, 5)), [2, 5, 1, 2, 0]);
+    assert_eq!(bald_test_support_par::par(|par| count_types(par, &maps, 5)), copies(&maps));
     maps.extend(std::iter::repeat_n(server, 70_000));
-    assert_eq!(count_types(&maps, 5), [u16::MAX, u16::MAX, 1, u16::MAX, 0]);
+    assert_eq!(bald_test_support_par::par(|par| count_types(par, &maps, 5)), [u16::MAX, u16::MAX, 1, u16::MAX, 0]);
 }

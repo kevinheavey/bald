@@ -32,11 +32,16 @@ fn main() {
             .collect();
         let entries: Vec<_> =
             names.iter().enumerate().map(|(i, name)| Entry { name, offset: (i * 8) as u32 }).collect();
-        let expected = hash_stream(&entries).unwrap();
+        let expected = bald_test_support_par::par(|par| hash_stream(par, &entries)).unwrap();
         let index = GlobalsHash::parse(&expected).unwrap();
         assert_eq!(index.encode().unwrap(), expected);
-        let run =
-            || if parts[1] == "encode" { index.encode().unwrap() } else { hash_stream(black_box(&entries)).unwrap() };
+        let run = || {
+            if parts[1] == "encode" {
+                index.encode().unwrap()
+            } else {
+                bald_test_support_par::par(|par| hash_stream(par, black_box(&entries))).unwrap()
+            }
+        };
         assert_eq!(run(), expected);
         let fingerprint = expected.iter().fold(0u64, |h, &b| h.wrapping_mul(0x100000001b3).wrapping_add(u64::from(b)));
         black_box(run());

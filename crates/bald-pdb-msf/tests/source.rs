@@ -9,7 +9,7 @@ fn file_reads_and_hashed_pages_match_the_map() {
     // A stream past the 4 MiB the parallel gather starts at, with varied bytes.
     let large: Vec<u8> = (0..(5 << 20) + 1234u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
     let streams = vec![vec![1; 100], vec![2; 3000], large.clone(), vec![4; 9000]];
-    let bytes = build_msf_with_block_size(&streams, 4096).unwrap();
+    let bytes = bald_test_support_par::par(|par| build_msf_with_block_size(par, &streams, 4096)).unwrap();
     let path = std::env::temp_dir().join(format!("bald-msf-source-{}.pdb", std::process::id()));
     std::fs::write(&path, &bytes).unwrap();
     let file = std::fs::File::open(&path).unwrap();

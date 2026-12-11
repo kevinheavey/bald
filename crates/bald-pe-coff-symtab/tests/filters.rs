@@ -151,7 +151,7 @@ fn build(
             }
         }
     }
-    let definitions = NameMap::from_groups(&groups, |_, _| {});
+    let definitions = bald_test_support_par::par(|par| NameMap::from_groups(par, &groups, |_, _| {}));
     let retain: Vec<_> = names
         .iter()
         .enumerate()

@@ -564,7 +564,7 @@ fn select_comdats_policy(
     let force = force_multiple.is_some();
     let displaced_inputs = bald_par::Mutex::new(Vec::new());
     let preferences = bald_par::Mutex::new(Vec::new());
-    let mut winners = names::NameMap::from_groups(&groups, |previous, mut candidate| {
+    let mut winners = names::NameMap::from_groups(par, &groups, |previous, mut candidate| {
         if gnu.is_some()
             && previous.selection != IMAGE_COMDAT_SELECT_NODUPLICATES
             && candidate.selection != IMAGE_COMDAT_SELECT_NODUPLICATES

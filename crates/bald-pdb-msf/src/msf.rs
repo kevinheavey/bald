@@ -120,25 +120,21 @@ impl<'a> Reader<'a> {
         grow: bool,
         kept: &Kept,
     ) -> Result<WriteBack> {
-        let in_place = bald_par::temp_root(|par| -> Result<Option<WriteBack>> {
+        bald_par::temp_root(|par| -> Result<WriteBack> {
             if let Some(patch) = self.patch_streams_kept(par, &updates, requested, kept)? {
-                return Ok(Some(WriteBack { writes: patch.writes, len: self.bytes.len(), how: Rewrite::Pages }));
+                return Ok(WriteBack { writes: patch.writes, len: self.bytes.len(), how: Rewrite::Pages });
             }
             if grow && let Some((patch, len)) = self.grow_streams_kept(par, &updates, requested, kept)? {
-                return Ok(Some(WriteBack { writes: patch.writes, len, how: Rewrite::Grow }));
+                return Ok(WriteBack { writes: patch.writes, len, how: Rewrite::Grow });
             }
-            Ok(None)
-        })?;
-        if let Some(write_back) = in_place {
-            return Ok(write_back);
-        }
-        let all = self.replace_streams(updates)?;
-        let mut output = Vec::new();
-        write_msf(&all, requested.map(|n| n as usize), &mut |size, populate| {
-            output.resize(size, 0);
-            populate(&mut output)
-        })?;
-        Ok(WriteBack { len: output.len(), writes: vec![(0, output)], how: Rewrite::Repack })
+            let all = self.replace_streams(updates)?;
+            let mut output = Vec::new();
+            write_msf(par, &all, requested.map(|n| n as usize), &mut |size, populate| {
+                output.resize(size, 0);
+                populate(&mut output)
+            })?;
+            Ok(WriteBack { len: output.len(), writes: vec![(0, output)], how: Rewrite::Repack })
+        })
     }
 
     fn replace_streams(&self, mut updates: std::collections::BTreeMap<usize, Vec<u8>>) -> Result<Vec<Vec<u8>>> {
@@ -684,7 +680,9 @@ mod tests {
     #[test]
     fn grown_streams_read_back_and_keep_the_others() {
         let streams: Vec<Vec<u8>> = (0..6u8).map(|i| vec![i; 3000 + usize::from(i) * 700]).collect();
-        let mut file = bald_pdb_msf_write::write::build_msf_with_block_size(&streams, 512).unwrap();
+        let mut file =
+            bald_test_support_par::par(|par| bald_pdb_msf_write::write::build_msf_with_block_size(par, &streams, 512))
+                .unwrap();
         for round in 0..3u8 {
             let reader = super::Reader::new(&file).unwrap();
             let mut updates = std::collections::BTreeMap::new();
@@ -712,7 +710,7 @@ mod tests {
     #[test]
     fn growth_switches_the_header_last() {
         let streams: Vec<Vec<u8>> = (0..6u8).map(|i| vec![i; 3000]).collect();
-        let file = build_msf_with_block_size(&streams, 512).unwrap();
+        let file = bald_test_support_par::par(|par| build_msf_with_block_size(par, &streams, 512)).unwrap();
         let reader = Reader::new(&file).unwrap();
         let updates = std::collections::BTreeMap::from([(2usize, vec![9; 20_000])]);
         let (patch, len) = reader.grow_streams(&updates, None).unwrap().unwrap();
@@ -739,7 +737,7 @@ mod tests {
         // Stream 0 spans more pages than one free-page-map page covers.
         let mut streams: Vec<Vec<u8>> = (0..40u8).map(|i| vec![i; 900]).collect();
         streams[0] = vec![5; 512 * 4200];
-        let mut file = build_msf_with_block_size(&streams, 512).unwrap();
+        let mut file = bald_test_support_par::par(|par| build_msf_with_block_size(par, &streams, 512)).unwrap();
         let mut lens = Vec::new();
         for round in 0..30usize {
             let reader = Reader::new(&file).unwrap();
@@ -783,7 +781,7 @@ mod tests {
             // At 512 bytes the second updated size field is on a later
             // directory page, so directory addressing is tested too.
             let mut streams = vec![vec![7; block + 19]; 140];
-            let mut pdb = build_msf_with_block_size(&streams, block).unwrap();
+            let mut pdb = bald_test_support_par::par(|par| build_msf_with_block_size(par, &streams, block)).unwrap();
             for len in [block + 300, block + 1, block + 19] {
                 let updates = std::collections::BTreeMap::from([(0, vec![3; len]), (139, vec![5; len])]);
                 let reader = Reader::new(&pdb).unwrap();
@@ -795,7 +793,10 @@ mod tests {
                 for (i, data) in updates {
                     streams[i] = data;
                 }
-                assert_eq!(pdb, build_msf_with_block_size(&streams, block).unwrap());
+                assert_eq!(
+                    pdb,
+                    bald_test_support_par::par(|par| build_msf_with_block_size(par, &streams, block)).unwrap()
+                );
             }
             let update = std::collections::BTreeMap::from([(0, vec![0; block * 3])]);
             assert!(Reader::new(&pdb).unwrap().patch_streams(&update, Some(block as u32)).unwrap().is_none());
@@ -815,7 +816,7 @@ mod tests {
     fn contiguous_page_writes_batch_without_crossing_free_page_maps() {
         for block in [512, 4096] {
             let before = vec![vec![7; block * (block + 5)]];
-            let mut pdb = build_msf_with_block_size(&before, block).unwrap();
+            let mut pdb = bald_test_support_par::par(|par| build_msf_with_block_size(par, &before, block)).unwrap();
             let after = vec![vec![9; before[0].len()]];
             let updates = std::collections::BTreeMap::from([(0, after[0].clone())]);
             let reader = Reader::new(&pdb).unwrap();
@@ -826,7 +827,7 @@ mod tests {
             for (at, bytes) in patch.writes {
                 pdb[at..at + bytes.len()].copy_from_slice(&bytes);
             }
-            assert_eq!(pdb, build_msf_with_block_size(&after, block).unwrap());
+            assert_eq!(pdb, bald_test_support_par::par(|par| build_msf_with_block_size(par, &after, block)).unwrap());
         }
     }
 
@@ -834,7 +835,9 @@ mod tests {
     fn patch_ranges_cross_pages_and_reject_aliases() {
         for block in [512, 4096, 32768] {
             let payload: Vec<_> = (0..block * 3).map(|i| i as u8).collect();
-            let mut pdb = build_msf_with_block_size(&[vec![], payload.clone()], block).unwrap();
+            let mut pdb =
+                bald_test_support_par::par(|par| build_msf_with_block_size(par, &[vec![], payload.clone()], block))
+                    .unwrap();
             let reader = Reader::new(&pdb).unwrap();
             assert!(reader.unaliased().is_some());
             let ranges = reader.ranges_from_end(1, payload.len() - block + 7, block + 19).unwrap();
@@ -861,25 +864,32 @@ mod tests {
             (0..64 * 1024 * 1024 + 8197).map(|i| (i as u8).wrapping_mul(37)).collect(),
         ];
         let serial =
-            bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap(), |_| {
-                build_msf_with_block_size(&streams, 4096).unwrap()
+            bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap(), |par| {
+                build_msf_with_block_size(par, &streams, 4096).unwrap()
             });
         let parallel =
-            bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap(), |_| {
-                build_msf_with_block_size(&streams, 4096).unwrap()
+            bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap(), |par| {
+                build_msf_with_block_size(par, &streams, 4096).unwrap()
             });
         assert_eq!(serial, parallel);
         let reader = Reader::new(&parallel).unwrap();
         for (i, stream) in streams.iter().enumerate() {
             assert_eq!(reader.stream(i).unwrap().unwrap(), *stream);
         }
-        assert!(write_msf(&streams, Some(4096), &mut |_, populate| { populate(&mut []) }).is_err());
+        assert!(
+            bald_test_support_par::par(|par| write_msf(par, &streams, Some(4096), &mut |_, populate| {
+                populate(&mut [])
+            }))
+            .is_err()
+        );
     }
 
     #[test]
     fn growing_adds_streams_past_the_last() {
         let streams: Vec<Vec<u8>> = (0..3u8).map(|i| vec![i + 1; 700 * usize::from(i + 1)]).collect();
-        let file = bald_pdb_msf_write::write::build_msf_with_block_size(&streams, 512).unwrap();
+        let file =
+            bald_test_support_par::par(|par| bald_pdb_msf_write::write::build_msf_with_block_size(par, &streams, 512))
+                .unwrap();
         let reader = super::Reader::new(&file).unwrap();
         let mut updates = std::collections::BTreeMap::new();
         updates.insert(4usize, vec![9; 1500]);

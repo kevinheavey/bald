@@ -17,23 +17,22 @@ pub fn names(module: &Module<'_>) -> Vec<u8> {
     }
     out
 }
-pub fn record(modules: &[Module<'_>], merged: &types::Merged, inputs: &FxHashSet<String>) -> Vec<Vec<u8>> {
+pub fn record(
+    par: &bald_par::Par,
+    modules: &[Module<'_>],
+    merged: &types::Merged,
+    inputs: &FxHashSet<String>,
+) -> Vec<Vec<u8>> {
     let maps = Maps { maps: &merged.maps, servers: &merged.servers, lens: [merged.types.len(), merged.ids.len()] };
-    bald_par::temp_root(|par| {
-        let recorded = recorded_modules_in(par, modules, inputs);
-        record_modules_in(par, &recorded, maps)
-    })
+    let recorded = recorded_modules(par, modules, inputs);
+    record_modules(par, &recorded, maps)
 }
 
 /// What a module's state records of it, for each module of `inputs`: its
 /// type bytes and `names`. The rest of a module goes as its stream is built.
 pub type Recorded<'a> = Option<(&'a [u8], Vec<u8>)>;
 
-pub fn recorded_modules<'a>(modules: &[Module<'a>], inputs: &FxHashSet<String>) -> Vec<Recorded<'a>> {
-    bald_par::temp_root(|par| recorded_modules_in(par, modules, inputs))
-}
-
-fn recorded_modules_in<'a>(
+pub fn recorded_modules<'a>(
     par: &bald_par::Par,
     modules: &[Module<'a>],
     inputs: &FxHashSet<String>,
@@ -51,11 +50,7 @@ pub struct Maps<'m> {
 }
 
 /// Each module's state (empty if it has none), for `recorded_modules`.
-pub fn record_modules(modules: &[Recorded<'_>], maps: Maps<'_>) -> Vec<Vec<u8>> {
-    bald_par::temp_root(|par| record_modules_in(par, modules, maps))
-}
-
-fn record_modules_in(
+pub fn record_modules(
     par: &bald_par::Par,
     modules: &[Recorded<'_>],
     Maps { maps: all, servers, lens }: Maps<'_>,

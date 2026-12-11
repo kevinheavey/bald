@@ -38,7 +38,7 @@ fn section_secrel_and_image_relative_fields_share_effective_target_coordinates()
     for (machine, kinds) in [(0x8664, [0xb, 0xa, 3]), (0x14c, [0xb, 0xa, 7]), (0xaa64, [8, 0xd, 2])] {
         let bytes = fixture(machine, kinds);
         let object = CoffObject::parse("debug.obj", &bytes).unwrap();
-        let definitions = NameMap::<Def>::from_groups(&[], |_, _| {});
+        let definitions = bald_test_support_par::par(|par| NameMap::<Def>::from_groups(par, &[], |_, _| {}));
         let outputs = [OutSec {
             name: b".merged".to_vec(),
             chars: 0x40000040,

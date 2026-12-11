@@ -348,8 +348,10 @@ pub fn load<'link>(
         let machine = (pe_args.machine)
             .or_else(|| object_datas.iter().find_map(|data| library_data_machine(data)))
             .unwrap_or(bald_coff_types::IMAGE_FILE_MACHINE_AMD64);
-        bald_pe_dll_import::deferred::definitions(&mut dlls, &import_definitions, &order, machine, |bytes| {
-            input_context.storage().retain(bytes).as_slice()
+        bald_par::temp_root(|par| {
+            bald_pe_dll_import::deferred::definitions(par, &mut dlls, &import_definitions, &order, machine, |bytes| {
+                input_context.storage().retain(bytes).as_slice()
+            })
         })?;
     }
     if gnu {

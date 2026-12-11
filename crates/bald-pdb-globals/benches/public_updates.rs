@@ -30,7 +30,7 @@ fn main() {
             function: i % 2 == 0,
         })
         .collect();
-    let hash = hash_stream(&[]).unwrap();
+    let hash = bald_test_support_par::par(|par| hash_stream(par, &[])).unwrap();
     let mut psi = vec![0; 28];
     Le::put_at(&mut psi, 0, hash.len() as u32);
     psi.extend(hash);

@@ -22,6 +22,7 @@ bald-pdb-sections.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-pdb-msf-write = { path = "../bald-pdb-msf-write" }
 
 [lints]

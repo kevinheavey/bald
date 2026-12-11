@@ -7,8 +7,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 fn absolute_alias_chains_keep_definition_strength_and_coff_precedence() {
     let out = bald_pe_write_plan::Placement::default().out;
     let section = Def::synthetic(0x1000, out);
-    let mut definitions =
-        NameMap::from_groups(&[vec![(b"section".as_slice(), section), (b"strong_section", section)]], |_, _| {});
+    let mut definitions = bald_test_support_par::par(|par| {
+        NameMap::from_groups(par, &[vec![(b"section".as_slice(), section), (b"strong_section", section)]], |_, _| {})
+    });
     let mut absolutes: FxHashMap<&[u8], u64> =
         [(b"constant".as_slice(), 42), (b"strong_absolute", 7)].into_iter().collect();
     let weak = [
@@ -41,7 +42,9 @@ fn replacing_an_input_definition_invalidates_cached_pdb_publics() {
         local_import_publics: Vec::new(),
         alias_publics: Vec::new(),
         absolutes: FxHashMap::default(),
-        definitions: NameMap::from_groups(&[vec![(b"input".as_slice(), Def::from_input(1, out, 0, 1))]], |_, _| {}),
+        definitions: bald_test_support_par::par(|par| {
+            NameMap::from_groups(par, &[vec![(b"input".as_slice(), Def::from_input(1, out, 0, 1))]], |_, _| {})
+        }),
         local_rvas: vec![],
         public_sources: Some(vec![vec![1]]),
         warnings: Vec::new(),

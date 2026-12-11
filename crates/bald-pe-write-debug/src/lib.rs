@@ -591,15 +591,18 @@ mod tests {
         let objects = [CoffObject::parse("first", &bytes).unwrap(), CoffObject::parse("second", &bytes).unwrap()];
         let placements = vec![vec![Placement::default()]; 2];
         let out = placements[0][0].out;
-        let defs = NameMap::from_groups(
-            &[vec![
-                (b"dup".as_slice(), Def::from_input(100, out, 1, 0)),
-                (b"keep".as_slice(), Def::from_input(101, out, 0, 1)),
-                (b"alias".as_slice(), Def::from_input(101, out, 0, 1)),
-                (b"synthetic".as_slice(), Def::synthetic(100, out)),
-            ]],
-            |_, _| {},
-        );
+        let defs = bald_test_support_par::par(|par| {
+            NameMap::from_groups(
+                par,
+                &[vec![
+                    (b"dup".as_slice(), Def::from_input(100, out, 1, 0)),
+                    (b"keep".as_slice(), Def::from_input(101, out, 0, 1)),
+                    (b"alias".as_slice(), Def::from_input(101, out, 0, 1)),
+                    (b"synthetic".as_slice(), Def::synthetic(100, out)),
+                ]],
+                |_, _| {},
+            )
+        });
         let rvas = vec![vec![100, 101, 102, NO_RVA]; 2];
         let outputs = [OutSec {
             name: b".text".to_vec(),

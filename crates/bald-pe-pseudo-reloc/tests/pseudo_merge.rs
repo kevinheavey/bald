@@ -100,7 +100,7 @@ fn runtime_table_and_snapshot_follow_individually_repacked_native_contributions(
         let symbols = Symbols {
             absolutes: Default::default(),
             unresolved: Default::default(),
-            definitions: NameMap::from_groups(&[], |_, _| {}),
+            definitions: bald_test_support_par::par(|par| NameMap::from_groups(par, &[], |_, _| {})),
             local_rvas: vec![],
             public_sources: None,
             local_import_publics: vec![],

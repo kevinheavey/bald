@@ -78,13 +78,10 @@ impl<'a> ArchiveNames<'a> {
         self.shards.iter().flat_map(|shard| shard.iter().map(|&id| (id as usize, &*self.names[id as usize])))
     }
     /// [`Self::iter`], one shard at a time across threads.
-    pub fn par_iter(&self) -> impl rayon::iter::ParallelIterator<Item = (usize, &[u8])> {
+    pub fn par_iter(&self, par: &bald_par::Par) -> impl rayon::iter::ParallelIterator<Item = (usize, &[u8])> {
         use rayon::iter::ParallelIterator as _;
         let names = &self.names;
-        bald_par::temp_root(|par| {
-            par.iter(&self.shards)
-                .flat_map_iter(move |shard| shard.iter().map(|&id| (id as usize, &*names[id as usize])))
-        })
+        par.iter(&self.shards).flat_map_iter(move |shard| shard.iter().map(|&id| (id as usize, &*names[id as usize])))
     }
     /// Import slot spellings, recorded as new names are inserted.
     pub fn import_names(&self) -> impl ExactSizeIterator<Item = (usize, &Cow<'a, [u8]>)> {
@@ -145,7 +142,7 @@ impl<'a> ArchiveNames<'a> {
 
     /// Intern `names` in order: the result, and every ID assigned, equals
     /// interning each name serially.
-    pub fn intern_all(&mut self, names: Vec<Cow<'a, [u8]>>) -> Vec<usize> {
+    pub fn intern_all(&mut self, par: &bald_par::Par, names: Vec<Cow<'a, [u8]>>) -> Vec<usize> {
         let fits = (self.count.checked_add(names.len())).is_some_and(|end| end < PENDING_ID as usize);
         if names.len() < PARALLEL_MIN || !fits {
             return names.into_iter().map(|name| self.intern_cow(name)).collect();
@@ -160,7 +157,7 @@ impl<'a> ArchiveNames<'a> {
             }
             return names.into_iter().zip(hashes).map(|(name, hash)| self.intern_hashed(name, hash)).collect();
         }
-        bald_par::temp_root(|par| self.intern_all_parallel(par, names))
+        self.intern_all_parallel(par, names)
     }
 
     /// [`Self::intern_all`] of a large batch, across threads.
@@ -276,7 +273,9 @@ mod tests {
         for name in &serial {
             names.intern(name);
         }
-        names.intern_all(batch.iter().map(|name| std::borrow::Cow::Borrowed(name.as_slice())).collect());
+        bald_test_support_par::par(|par| {
+            names.intern_all(par, batch.iter().map(|name| std::borrow::Cow::Borrowed(name.as_slice())).collect())
+        });
         for (id, name) in names.iter() {
             assert_eq!(names.hash_of(id), Some(ArchiveNames::hash(name)), "{id}");
         }
@@ -301,14 +300,14 @@ mod tests {
                 })
             })
             .collect();
-        names.intern_all(batch);
+        bald_test_support_par::par(|par| names.intern_all(par, batch));
         let slots = names.import_names().map(|(id, name)| (id, name.to_vec())).collect::<Vec<_>>();
         assert_eq!(slots.len(), 2);
         for (id, name) in &slots {
             assert_eq!(names.lookup(name), Some(*id));
             assert_eq!(id & PENDING_ID as usize, 0, "a pending batch ID cannot escape");
         }
-        let aliases = crate::auto_import::aliases(&mut names);
+        let aliases = bald_test_support_par::par(|par| crate::auto_import::aliases(par, &mut names));
         for (slot, name) in slots {
             let public = names.lookup(&name[6..]).expect("bare names are interned before lazy references");
             assert!(aliases.contains(&(public, slot)));
@@ -326,7 +325,7 @@ mod tests {
         let batch: Vec<Vec<u8>> = (500..60_000).map(name).collect();
         let expected: Vec<usize> = batch.iter().map(|n| serial.intern(n)).collect();
         let owned = batch.into_iter().map(Cow::Owned).collect();
-        assert_eq!(batched.intern_all(owned), expected);
+        assert_eq!(bald_test_support_par::par(|par| batched.intern_all(par, owned)), expected);
         assert_eq!(batched.symbol_count(), serial.symbol_count());
         for i in 0..70_000 {
             assert_eq!(batched.intern_owned(name(i)), serial.intern_owned(name(i)));
