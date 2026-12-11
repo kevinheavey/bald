@@ -106,15 +106,18 @@ package ([LTO.md](LTO.md#toolchain-packages)):
 ```sh
 BALD_TEST_WASM_PACKAGE=/path/to/new-bald-installation CLANG=/path/to/matching/clang \
   cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
-sudo uv run --managed-python --script scripts/test-wasm-package-isolated.py \
-  --package /path/to/new-bald-installation --clang /path/to/matching/clang
+harness=$(cargo test --locked -p bald-test-support-python --test wasm_package_isolated --no-run --message-format=json |
+  jq -er 'select(.reason == "compiler-artifact" and .target.name == "wasm_package_isolated" and .profile.test and .executable) | .executable')
+sudo env BALD_TEST_WASM_PACKAGE=/path/to/new-bald-installation \
+  CLANG=/path/to/matching/clang NODE="$(command -v node)" "$harness" --ignored --nocapture
 ```
 
-`test-wasm-package-isolated.py` (Linux, root) runs in a fresh filesystem
-with only the package and its declared system libraries, so a missing
-packaged LLVM library fails rather than loading host LLVM. Without
-`--runtime-lib-dir DIR` (an older sysroot) it verifies dependency completeness
-only for the test host's library versions.
+`wasm_package_isolated` (Linux, root) runs in a fresh filesystem with only the
+package and its declared system libraries. Removing a packaged LLVM library
+must fail with the existing output preserved. It uses the host's library
+versions by default. Set `BALD_TEST_WASM_RUNTIME_LIB_DIR` to test a separate
+runtime directory such as an older sysroot, and `BALD_TEST_WASM_ISOLATION_REPORT`
+to save the JSON report.
 
 ## Applications
 

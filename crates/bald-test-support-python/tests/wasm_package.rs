@@ -4,58 +4,16 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::time::Duration;
+use std::process::Command;
 
-use bald_sha256::sha256;
-use bald_test_support_drivers::output_with_timeout;
 use serde_json::{Value, json};
 
-const BACKEND: &str = "lib/bald/wasm-lto";
-const SOURCE: &str = "int helper(int x) { return x*2; } int unused(void) { return 99; }";
-const CALLER: &str = "extern int helper(int); int result(void) { return helper(21); }";
-const CHECK: &str = r#"
-const fs = require('fs');
-const e = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports;
-if (e.result() !== 42) process.exit(1);
-"#;
-const PREVIOUS: &[u8] = b"previous output";
+mod wasm_package_common;
 
-fn run(command: &mut Command) -> Output {
-    let (output, timed_out) = output_with_timeout(command, Duration::from_secs(120));
-    assert!(!timed_out, "{command:?} timed out");
-    output
-}
-
-fn checked(command: &mut Command) -> Output {
-    let output = run(command);
-    assert!(output.status.success(), "{command:?}: {}\n{}", output.status, String::from_utf8_lossy(&output.stderr));
-    output
-}
-
-fn bin(name: &str) -> String {
-    format!("{name}{}", std::env::consts::EXE_SUFFIX)
-}
+use wasm_package_common::{BACKEND, CALLER, CHECK, PREVIOUS, SOURCE, bin, checked, checked_manifest, load, run, tool};
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-fn tool(var: &str, fallback: &str) -> PathBuf {
-    let name = std::env::var_os(var).unwrap_or_else(|| fallback.into());
-    let path = Path::new(&name);
-    if path.components().count() > 1 {
-        return std::path::absolute(path).unwrap();
-    }
-    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .flat_map(|directory| {
-            let mut suffixed = OsString::from(&name);
-            suffixed.push(std::env::consts::EXE_SUFFIX);
-            [directory.join(&name), directory.join(suffixed)]
-        })
-        .find(|file| file.is_file())
-        .and_then(|path| std::path::absolute(path).ok())
-        .unwrap_or_else(|| panic!("could not locate {name:?} (set {var})"))
 }
 
 fn flag(prefix: &str, path: &Path) -> OsString {
@@ -75,10 +33,6 @@ fn copy_tree(from: &Path, to: &Path) {
             fs::copy(next.path(), target).unwrap();
         }
     }
-}
-
-fn load(path: &Path) -> Value {
-    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
 fn save(path: &Path, json: &Value) {
@@ -101,12 +55,7 @@ struct Package {
 
 impl Package {
     fn install(source: &Path) -> Self {
-        let metadata = load(&source.join("package.json"));
-        for (name, digest) in metadata["sha256"].as_object().unwrap() {
-            let actual: String =
-                sha256(&fs::read(source.join(name)).unwrap()).iter().map(|byte| format!("{byte:02x}")).collect();
-            assert_eq!(digest, &actual, "{name}");
-        }
+        checked_manifest(source);
         let root = tempfile::Builder::new().prefix("bald-package-test-").tempdir().unwrap();
         let original = root.path().join("original");
         let relocated = root.path().join("relocated toolchain");

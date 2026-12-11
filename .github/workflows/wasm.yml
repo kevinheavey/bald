@@ -80,7 +80,12 @@ jobs:
             cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
       - name: WebAssembly LTO without host LLVM
         run: |
-          sudo "$(uv python find --managed-python)" scripts/test-wasm-package-isolated.py --package "$RUNNER_TEMP/bald-wasm-package" --report "$RUNNER_TEMP/isolated-lto.json"
+          set -o pipefail
+          harness=$(cargo test --locked -p bald-test-support-python --test wasm_package_isolated --no-run --message-format=json |
+            jq -er 'select(.reason == "compiler-artifact" and .target.name == "wasm_package_isolated" and .profile.test and .executable) | .executable')
+          sudo env BALD_TEST_WASM_PACKAGE="$RUNNER_TEMP/bald-wasm-package" \
+            BALD_TEST_WASM_ISOLATION_REPORT="$RUNNER_TEMP/isolated-lto.json" NODE="$(command -v node)" \
+            "$harness" --ignored --nocapture
       - name: Real C and Rust WebAssembly toolchains
         run: |
           rustup target add wasm32-wasip1 wasm32-unknown-unknown
@@ -190,10 +195,15 @@ jobs:
             --linker "$RUNNER_TEMP/wasm-package/bin/bald-wasm" --directory "$RUNNER_TEMP/sqlite-acceptance"
       - name: Relocation and isolation
         run: |
+          set -o pipefail
           BALD_TEST_WASM_PACKAGE="$RUNNER_TEMP/wasm-package" CLANG="$RUNNER_TEMP/emsdk/upstream/bin/clang" \
             cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
-          sudo "$(uv python find --managed-python)" scripts/test-wasm-package-isolated.py --package "$RUNNER_TEMP/wasm-package" \
-            --clang "$RUNNER_TEMP/emsdk/upstream/bin/clang" --report "$RUNNER_TEMP/wasm-isolated.json"
+          harness=$(cargo test --locked -p bald-test-support-python --test wasm_package_isolated --no-run --message-format=json |
+            jq -er 'select(.reason == "compiler-artifact" and .target.name == "wasm_package_isolated" and .profile.test and .executable) | .executable')
+          sudo env BALD_TEST_WASM_PACKAGE="$RUNNER_TEMP/wasm-package" \
+            BALD_TEST_WASM_ISOLATION_REPORT="$RUNNER_TEMP/wasm-isolated.json" \
+            CLANG="$RUNNER_TEMP/emsdk/upstream/bin/clang" NODE="$(command -v node)" \
+            "$harness" --ignored --nocapture
       - name: Upload acceptance evidence
         if: always()
         uses: actions/upload-artifact@v7
