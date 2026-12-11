@@ -584,6 +584,10 @@ fn tst_dlmopen4_pic() {
 
 #[test]
 fn tst_dlmopen4_nonpic() {
+    // glibc 2.41 behaviour: a GNU ld 2.44 link fails it alike on glibc 2.39.
+    if !bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41) {
+        return;
+    }
     namespace_debug("nonpic");
 }
 

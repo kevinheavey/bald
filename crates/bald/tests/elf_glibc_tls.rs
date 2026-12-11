@@ -1056,6 +1056,10 @@ int main(void) {
 
 #[test]
 fn tst_recursive_tls() {
+    // glibc 2.41 behaviour: a GNU ld 2.44 link fails it alike on glibc 2.39.
+    if !bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41) {
+        return;
+    }
     let mut t = TestDir::new();
     for index in 0..16 {
         tls_slot(&mut t, &format!("dynamic{index}.so"), 1024, "global-dynamic", "-mtls-dialect=gnu");

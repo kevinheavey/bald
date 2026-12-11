@@ -95,7 +95,7 @@ impl<'a> Selection<'a> {
         alternates.retain(|&(_, to)| !self.anti.contains_key(to) || resolved(to));
         for (&name, target) in &mut self.names {
             if self.anti.contains_key(*target) && !resolved(target) {
-                blocked(name, *target);
+                blocked(name, target);
                 *target = name;
             }
         }

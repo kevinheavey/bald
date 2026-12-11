@@ -199,6 +199,10 @@ fn nolink_libc(explicit_loader_dependency: bool) {
 
 #[test]
 fn tst_nolink_libc_1() {
+    // glibc 2.41 behaviour: a GNU ld 2.44 link fails it alike on glibc 2.39.
+    if !bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41) {
+        return;
+    }
     nolink_libc(true);
 }
 

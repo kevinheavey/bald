@@ -3,7 +3,7 @@
 use crate::support::{ARM64, I386, Target, X64, directory, fixtures, setup};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_pdb_msf::msf::Reader;
-use bald_test_support_pe::pe::{P, has, pe_has_section, read_at_rva, run};
+use bald_test_support_pe::pe::{P, has, pe_has_section, read_at_rva, readobj, run};
 use std::fs;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -406,6 +406,16 @@ fn pdb7_gnu_ipi_type_bytes() {
 
 fn pdb8(strict: bool) {
     let Some(t) = setup() else { return };
+    // `.secrel32 .data` names the section's own symbol; LLVM 18's assembler
+    // also writes an undefined external `.data` for it, which every linker
+    // (LLD and GNU ld included) then reports as undefined.
+    let probe = X64.assemble(&t, "pdb-syms1b.s");
+    if readobj(&["--symbols"], &probe).split("Symbol {").any(|symbol| {
+        symbol.contains("Name: .data\n") && symbol.contains("Section: IMAGE_SYM_UNDEFINED")
+    }) {
+        eprintln!("skipping: this assembler leaves `.secrel32 .data` an undefined `.data`; a newer llvm-mc is needed");
+        return;
+    }
     for target in [X64, I386, ARM64] {
         let (_, bytes) = link(&t, target, "pdb-syms1", "0", &["pdb-syms1a.s", "pdb-syms1b.s"], &[], false);
         let pdb = Reader::new(&bytes).unwrap();

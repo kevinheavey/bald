@@ -113,7 +113,12 @@ pub fn discover<'a>(
                             && s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                             && demanded.contains(o.symbol_name(s))
                     });
-                let droppable = o.is_droppable_section(si) && !o.is_kept_dwarf(si);
+                // lld-link replaces the generated `.reloc`'s input chunks with
+                // the base relocations, so an input `.reloc` contribution has
+                // no address: relocations to it are errors, not a second
+                // `.reloc` section. GNU ld's script keeps `*(.reloc)`.
+                let droppable =
+                    o.is_droppable_section(si) && !o.is_kept_dwarf(si) || !gnu_ld && o.section_name_at(si) == b".reloc";
                 if droppable || import_stub || !comdat_kept[oi][si] {
                     pl[si].dropped = true;
                     pl[si].collected = !droppable && selected.is_some_and(|s| s[oi][si]);

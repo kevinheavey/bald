@@ -585,7 +585,9 @@ fn macho_lld_lto_options_reach_the_helper() {
     let cache_flag = ["-cache_path_lto", cache.to_str().unwrap()];
     let entries = || {
         let mut count = 0;
-        for namespace in std::fs::read_dir(&cache).unwrap().flatten() {
+        // Pruning leaves LLVM's `llvmcache.timestamp` in the root beside the
+        // namespaces (as in pe::lto's policy test).
+        for namespace in std::fs::read_dir(&cache).unwrap().flatten().filter(|entry| entry.path().is_dir()) {
             for entry in std::fs::read_dir(namespace.path()).unwrap().flatten() {
                 let name = entry.file_name();
                 let name = name.to_string_lossy();

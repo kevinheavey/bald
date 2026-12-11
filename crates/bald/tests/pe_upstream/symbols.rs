@@ -72,13 +72,15 @@ fn ordinal_exports(image: &Path) {
     }
 }
 
-fn ordinal_imports(image: &Path) {
+fn imported(image: &Path) -> Vec<String> {
     let dump = readobj(&["--coff-imports"], image);
     let names: Vec<_> = dump.lines().filter_map(|line| line.trim().strip_prefix("Name: ")).collect();
     assert_eq!(names, ["symbols-ordinals-hints.dll"], "{dump}");
-    let imports: Vec<_> =
-        dump.lines().filter_map(|line| line.trim_start().strip_prefix("Symbol: ")).map(str::trim).collect();
-    assert_eq!(imports, ["sym1 (0)", "sym2 (1)", "(1)", "sym4 (2)", "sym5 (3)"], "{dump}");
+    dump.lines().filter_map(|line| line.trim_start().strip_prefix("Symbol: ")).map(|s| s.trim().to_owned()).collect()
+}
+
+fn ordinal_imports(image: &Path) {
+    assert_eq!(imported(image), ["sym1 (0)", "sym2 (1)", "(1)", "sym4 (2)", "sym5 (3)"]);
 }
 
 #[test]
@@ -135,8 +137,20 @@ fn dlltool_import_ordinals_and_hints() {
             .arg("-l")
             .arg(&library));
         let client = t.path("dlltool-client.dll");
-        run(target.link("0", &client).arg("--shared").args([consumer, library]));
-        ordinal_imports(&client);
+        run(target.link("0", &client).arg("--shared").args([&consumer, &library]));
+        // A linker copies the hints dlltool stored: name-table positions
+        // from binutils 2.42's dlltool, the ordinals from older ones. Where
+        // the target's GNU ld is installed, match it on the same library.
+        let ld = bald_test_support_pe::pe::mingw_tool(target.triple.split('-').next().unwrap(), "ld");
+        if bald_test_support_pe::pe::has(&ld) {
+            let reference = t.path("dlltool-client-gnu.dll");
+            run(Command::new(&ld).args(["-m", target.emulation, "--shared", "-e", "0", "-o"]).arg(&reference).args([
+                &consumer, &library,
+            ]));
+            assert_eq!(imported(&client), imported(&reference), "hints differ from GNU ld's");
+        } else {
+            ordinal_imports(&client);
+        }
     }
 }
 
@@ -264,7 +278,12 @@ fn cfi_duplicate_comdat_register_rules() {
         let frames = run(Command::new("llvm-dwarfdump").arg("--debug-frame").arg(image));
         assert_eq!(frames.lines().filter(|line| line.trim_end().ends_with(" CIE")).count(), 1, "{frames}");
         assert_eq!(frames.lines().filter(|line| line.contains(" FDE cie=")).count(), 1, "{frames}");
-        assert_eq!(frames.matches("DW_CFA_advance_loc: 4 to ").count(), 2, "{frames}");
+        // llvm-dwarfdump from 19 adds the address the advance reaches ("... to 0x...").
+        let advances = frames.lines().filter(|line| {
+            let line = line.trim();
+            line == "DW_CFA_advance_loc: 4" || line.starts_with("DW_CFA_advance_loc: 4 to ")
+        });
+        assert_eq!(advances.count(), 2, "{frames}");
         for rule in [
             format!("Data alignment factor: -{alignment}"),
             format!("Return address column: {return_reg}"),
