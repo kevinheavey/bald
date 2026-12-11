@@ -1219,6 +1219,16 @@ them was not investigated). Not kept:
 Mold debug's output is written at ext4's page-dirtying rate (625 MB, about
 200 ms at 24 threads); the write phase is most of the link at any width.
 
+Later that night ("Read a stat'd input's length once"): at more than one thread the largest-first
+schedule stats every input, so w1 made five calls per file against Mold's
+four. The stat now resolves from the remembered directory and its length
+ends the input's read (BALD_CACHE=0 --threads=4 0.93, default 0.98). With
+the input cache on, the opened file is still `fstat`ed for its identity:
+a path stat before the open cannot stand in for it. Of Bald's 3,250 faults
+on w1 (Mold 1,740), 550 are before expansion, about 770 the inputs' bytes,
+1,050 in resolution; 9% of a one-thread link's cycles were the memory
+cgroup's LRU lock taken by those faults while other links ran.
+
 ## Process start and teardown of short links (EPYC, 2026-12-11)
 
 A Firedancer unit-test link (`test_aes`, 242 inputs, ~10 ms) reached
