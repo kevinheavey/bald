@@ -1,0 +1,104 @@
+# Migrating to `bald-par` (parallel work and blocking, kept apart)
+
+Why: a Rayon worker that waits inside `join` runs other queued jobs. If it
+waits while holding something others block on (an initializing `OnceLock`, a
+`Mutex`), a job that blocks on the same thing never returns: the link hangs
+at 0% CPU. `crates/bald-par` makes that fail to compile: parallel work needs
+a `Par`, and blocking takes only `Send` closures, which cannot capture one.
+`clippy.toml` bans Rayon's entry points and the `std::sync` locks.
+
+## Phase A: convert a crate's insides, keep its public API
+
+Every public item keeps its signature (types and functions other crates
+use). Inside, everything converts:
+
+### Parallel iterators and fork/join
+
+| Was | Now |
+|---|---|
+| `x.par_iter()` | `par.iter(&x)` (`par.iter(x)` when `x` is already a reference or slice) |
+| `x.par_iter_mut()` | `par.iter_mut(&mut x)` |
+| `x.into_par_iter()` / `(0..n).into_par_iter()` | `par.into_iter(x)` / `par.into_iter(0..n)` |
+| `x.par_chunks(n)` / `_mut` / `_exact` / `_exact_mut` | `par.chunks(&x, n)` / `par.chunks_mut(&mut x, n)` / ... |
+| `x.par_windows(n)`, `x.par_chunk_by_mut(f)` | `par.windows(&x, n)`, `par.chunk_by_mut(&mut x, f)` |
+| `x.par_sort_unstable_by_key(k)` (and the other sorts) | `par.sort_unstable_by_key(&mut x, k)` |
+| `v.par_extend(items)` | `par.extend(&mut v, items)` |
+| `iter.par_bridge()` | `par.bridge(iter)` |
+| `rayon::join(a, b)` | `par.join(\|par\| a(..), \|par\| b(..))` |
+| `rayon::scope(\|s\| s.spawn(\|s\| ..))` | `par.scope(\|par, s\| s.spawn(\|par, s\| ..))` (also `in_place_scope`, `scope_fifo`) |
+| `rayon::spawn(f)` | `par.spawn(\|par\| f())` |
+| `pool.install(f)` inside parallel work | `par.install_in(&pool, \|par\| f())` |
+
+Everything after the entry point stays: `.with_min_len(..)`, `.zip(..)`,
+`.map(..)`, `.fold(..)`, `.reduce(..)`, `.collect()`. Keep `rayon::prelude::*`
+(or the specific `rayon::iter` traits) imported for those adapters, and keep
+the crate's `rayon` dependency for them. Keep every `with_min_len`, chunk
+size and threshold exactly: behaviour and performance must not change.
+
+A closure Rayon runs on another worker cannot capture `par` (it is not
+`Send`/`Sync`; the compiler says "`*const ()` cannot be shared between
+threads safely"). When such a closure starts parallel work of its own, use
+the `bald_par::ParIteratorExt` adapters, which pass it a fresh one:
+`.map_par(|par, item| ..)`, `.filter_map_par`, `.flat_map_iter_par`,
+`.for_each_par`, `.try_for_each_par`, `.for_each_init_par`. `join` and
+`scope` closures already receive one.
+
+### Where `par` comes from
+
+- A private function that starts parallel work, or calls one that does,
+  takes `par: &Par` as a parameter; pass it down from its callers in the
+  crate.
+- A public function that needs one and does not receive one gets a
+  temporary root, around the smallest region that needs it:
+  `bald_par::temp_root(|par| ..)`. Phase B turns each into a `par: &Par`
+  parameter, so keep them few and at the public boundary, and never put one
+  in a loop body or a parallel closure (thread `par` there instead).
+- A real root is where a link, a pool or a test starts parallel work: a
+  binary's `main`, the code that builds and installs a link's thread pool,
+  a pool's own start-up. There: `Par::install(&pool, |par| ..)`,
+  `Par::enter(|par| ..)` or `Par::broadcast`, under
+  `#[expect(clippy::disallowed_methods, reason = "a root: <where and why>")]`.
+  If unsure whether a site is a real root, use `temp_root` and say so in the
+  report.
+- Tests (unit `#[cfg(test)]` modules and `tests/`) start roots with
+  `bald_test_support_par::{par, install, broadcast}`; add
+  `bald-test-support-par.workspace = true` under `[dev-dependencies]`.
+
+### Locks
+
+| Was | Now |
+|---|---|
+| `std::sync::OnceLock<T>` | `bald_par::Once<T>` (same `new`, `get`, `set`, `get_or_init`, `get_mut`, `take`, `into_inner`, `wait`, `From`, `Default`, `Clone`, `Debug`) |
+| `std::sync::LazyLock<T>` | `bald_par::Lazy<T>` (`Lazy::new(..)`, deref, `Lazy::force`) |
+| `std::sync::Once` / `call_once` | `bald_par::Once<()>` / `get_or_init(\|\| ..)` |
+| `std::sync::Mutex<T>` | `bald_par::Mutex<T>`: `m.with(\|value\| ..)` returns the closure's result; `try_with`, `get_mut`, `into_inner`; poisoning is taken over, so drop `.unwrap()` / `unwrap_or_else(PoisonError::into_inner)` |
+| `Condvar::wait_while(guard, cond)` | `bald_par::Condvar::wait_while(&mutex, cond, \|value\| ..)` |
+
+`Once::get_or_init`'s initializer and `Mutex::with`'s closure must be
+`Send`. That is the point: they cannot capture `par`, so they cannot start
+parallel work. When one does today:
+
+- an initializer that builds in parallel and runs outside any parallel
+  region: build the value first (with `par`), then `cell.set(value)`; or
+- an initializer that may race, whose work is idempotent or cheap: use
+  `bald_par::RaceOnce` (`get_or_init(par, |par| ..)` never waits); or
+- report it if neither fits.
+
+A closure that captures something not `Send` (an `Rc`, a `RefCell`
+borrow, a raw pointer) needs restructuring: copy out what it needs first,
+or move the non-`Send` work outside the lock. Code that held a
+`MutexGuard` across several statements moves them into the closure; a
+private helper that returned a guard takes a closure instead.
+
+## Rules
+
+- Do not change any public signature, and do not edit crates outside your
+  batch. A public item that exposes a `std::sync` lock or a Rayon type, or a
+  change that only another crate's edit could compile, goes in the report.
+- `Par::enter`, `Par::install`, `Par::broadcast` only at real roots, each
+  with the `#[expect]`; everything else threads `par` or uses `temp_root`.
+- Add `bald-par.workspace = true` to the crate's `[dependencies]`.
+- Behaviour and performance stay the same. Rustfmt (`cargo fmt -p ..`).
+- Done when `cargo clippy -p <crate> --all-targets` reports nothing for the
+  crate (no `disallowed_methods`/`disallowed_types`, no other lint) and its
+  unit tests pass.
