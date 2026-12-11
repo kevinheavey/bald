@@ -127,7 +127,7 @@ pub struct DynamicOptions<'a> {
     pub undefined_glob: &'a [String],
     /// `-u`, EXTERN and `--require-defined` names: references of their own.
     pub undefined: &'a [bald_script_name::Name],
-    pub required_providers: Option<&'a std::sync::Mutex<Vec<bald_input_types::DsoId>>>,
+    pub required_providers: Option<&'a bald_par::Mutex<Vec<bald_input_types::DsoId>>>,
     pub interp: &'a str,
     /// `-dynamic-linker` named `interp` (see `DynamicOutputOptions`).
     pub interp_given: bool,

@@ -5,13 +5,12 @@ use std::fmt::Write;
 
 use bald_dynamic::SharedObject;
 use bald_input_types::DsoId;
-use std::sync::Mutex;
 
 /// Defer the entire list when one name depends on a retained DSO or the final
 /// ELF headers. This preserves diagnostic order even across a layout retry.
 pub struct RequiredSymbols<'a> {
     pub names: &'a [String],
-    providers: Option<Mutex<Vec<DsoId>>>,
+    providers: Option<bald_par::Mutex<Vec<DsoId>>>,
     automatic_header: bool,
 }
 
@@ -21,14 +20,18 @@ impl<'a> RequiredSymbols<'a> {
         let header = names.iter().any(|name| name == "__ehdr_start");
         let late = !elf.output_kind.is_relocatable()
             && (header || names.iter().any(|name| dsos.iter().any(|dso| dso.defs.contains_key(name.as_bytes()))));
-        Self { names, providers: late.then(Mutex::default), automatic_header: header && !explicit_header(elf) }
+        Self {
+            names,
+            providers: late.then(bald_par::Mutex::default),
+            automatic_header: header && !explicit_header(elf),
+        }
     }
 
     pub fn early(&self) -> &[String] {
         if self.providers.is_none() { self.names } else { &[] }
     }
 
-    pub fn providers(&self) -> Option<&Mutex<Vec<DsoId>>> {
+    pub fn providers(&self) -> Option<&bald_par::Mutex<Vec<DsoId>>> {
         self.providers.as_ref()
     }
 
@@ -39,7 +42,7 @@ impl<'a> RequiredSymbols<'a> {
         diag: &Diagnostics,
     ) -> Result<(), String> {
         if let Some(providers) = &self.providers {
-            let used = providers.lock().unwrap();
+            let used = providers.with(|used| used.clone());
             check(
                 self.names,
                 resolution,
