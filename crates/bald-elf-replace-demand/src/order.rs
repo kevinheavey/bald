@@ -20,6 +20,7 @@ use bald_elf_types::{ET_REL, SHF_ALLOC, SHN_UNDEF, SHT_FINI_ARRAY, SHT_INIT_ARRA
 use bald_input_cache_format::Loaded;
 use bald_input_name::{NameHashKeys, name_bytes_hash, name_confirm};
 use bald_input_types::GsymMeta;
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -124,7 +125,14 @@ pub fn unchanged(
             |k: &str| state?.objects.iter().find(|o| o.key == k).map(|o| crate::strong_requests(o).map(key).collect());
         let imported = || image.import_names().into_iter().map(key).collect();
         let paths: Vec<(&[u8], _)> = recorded.iter().map(|&(&path, entry)| (path, entry)).collect();
-        bald_elf_replace_kept_loaded::dropped(&paths, &dropped, &asked_for, (&current, &patched, &stable), imported)?;
+        bald_elf_replace_kept_loaded::dropped(
+            par,
+            &paths,
+            &dropped,
+            &asked_for,
+            (&current, &patched, &stable),
+            imported,
+        )?;
         // An object a patch has placed is recorded as it was: what it defines
         // now is in the patches' own record, which does not say where. One the
         // command line names outright is loaded whatever asks for it.
@@ -219,7 +227,7 @@ pub fn unchanged(
         // `None` unless it defines one of the names: then whether it has such
         // a section, and the names it could give the image to export.
         type Loose = Option<(bool, Vec<Vec<u8>>)>;
-        let loose = |(_, data): &(String, Option<&[u8]>)| -> Result<Loose, String> {
+        let loose = |par: &bald_par::Par, (_, data): &(String, Option<&[u8]>)| -> Result<Loose, String> {
             let relocatable = |data: &&[u8]| {
                 data.get(16..18) == Some(&ET_REL.to_le_bytes()[..]) && data.get(18..20) == Some(&machine[..])
             };
@@ -232,7 +240,7 @@ pub fn unchanged(
             let Some(table) = elf.sections.iter().position(|section| section.kind == bald_elf_types::SHT_SYMTAB) else {
                 return Ok(None);
             };
-            let symbols = elf.symbols(table).ok_or("an input a link loads when asked has unreadable symbols")?;
+            let symbols = elf.symbols(par, table).ok_or("an input a link loads when asked has unreadable symbols")?;
             let placed = |(i, section): (usize, &bald_elf_replace_elf::Section)| {
                 by_place(elf.section_name(i).unwrap_or_default(), section)
             };
@@ -254,7 +262,8 @@ pub fn unchanged(
         };
         let named = |name: &[u8]| lengths.contains(&(name.len() as u32)) && differing.contains(&key(name));
         let unloaded = shelf.others.loose_defining(&named)?;
-        for (placed, names) in par.iter(&unloaded).map(loose).collect::<Result<Vec<_>, String>>()?.into_iter().flatten()
+        for (placed, names) in
+            par.iter(&unloaded).map_par(loose).collect::<Result<Vec<_>, String>>()?.into_iter().flatten()
         {
             if placed {
                 return Err(ORDERED.into());

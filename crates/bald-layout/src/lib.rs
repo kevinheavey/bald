@@ -994,7 +994,7 @@ fn finish<'link>(
                 attach_eh_frame(&mut bin.outsecs, &mut shape.eh, header, assign.sections.lld, resolution, None);
         }
     }
-    bald_layout_placement::apply_folds(&mut bin.placements, inputs.folds);
+    bald_par::temp_root(|par| bald_layout_placement::apply_folds(par, &mut bin.placements, inputs.folds));
     deletions.absorb(std::mem::take(&mut bin.arm_exidx_deletions));
     let lazy_locals = assign.lazy_local_values && !deletions.moves_symbols();
     let stripped_debug = assign.stripped_debug.with_masks(inputs.discarded);

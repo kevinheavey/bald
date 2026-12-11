@@ -88,10 +88,11 @@ pub(crate) fn published(
     unbound: &FxHashSet<&[u8]>,
 ) -> Result<bool, String> {
     let dynamic = image.dynsym.ok_or("the image has no dynamic symbols")?;
-    let imported: FxHashSet<&[u8]> = (image.elf.symbols(dynamic).ok_or("the image's .dynsym is malformed")?.iter())
-        .filter(|symbol| symbol.shndx == u32::from(SHN_UNDEF))
-        .filter_map(|symbol| image.elf.symbol_name(dynamic, *symbol))
-        .collect();
+    let imported: FxHashSet<&[u8]> =
+        (bald_par::temp_root(|par| image.elf.symbols(par, dynamic)).ok_or("the image's .dynsym is malformed")?.iter())
+            .filter(|symbol| symbol.shndx == u32::from(SHN_UNDEF))
+            .filter_map(|symbol| image.elf.symbol_name(dynamic, *symbol))
+            .collect();
     let unresolved = |symbol: &&Symbol| symbol.shndx == u32::from(SHN_UNDEF) && symbol.binding() == STB_WEAK;
     let (mut left, mut bound) = (0, 0);
     for name in symbols.iter().filter(unresolved).filter_map(|symbol| image.elf.symbol_name(table, *symbol)) {

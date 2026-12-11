@@ -55,7 +55,8 @@ pub fn stands<'a>(
     let dsos = match memo.dsos.get() {
         Some(dsos) => dsos,
         None => {
-            let exported = image.dynsym.and_then(|table| Some((table, image.elf.symbols(table)?)));
+            let exported =
+                bald_par::temp_root(|par| image.dynsym.and_then(|table| Some((table, image.elf.symbols(par, table)?))));
             let names = exported.into_iter().flat_map(|(table, symbols)| {
                 symbols.into_iter().filter_map(move |s| Some(image.elf.symbol_name(table, s)?.to_vec()))
             });

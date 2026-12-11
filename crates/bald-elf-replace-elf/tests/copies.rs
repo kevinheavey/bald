@@ -105,7 +105,7 @@ fn forward_copy_past_the_old_chunk_boundary_then_byte_write() {
     expected[chunk..chunk + 3].copy_from_slice(b"ELF");
     let mut dirty = Vec::new();
     writes.prepare_copies(&file, file.len() as u64).unwrap().store_in(&mut file, &mut dirty).unwrap();
-    writes.store_in(&mut file).unwrap();
+    bald_test_support_par::par(|par| writes.store_in(par, &mut file)).unwrap();
     assert_eq!(dirty.len(), 1);
     assert_eq!(dirty[0], 7..file.len());
     assert!(file == expected);

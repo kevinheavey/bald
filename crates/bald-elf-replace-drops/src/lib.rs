@@ -99,7 +99,7 @@ pub fn harmless(
             let data = object(shelf, path).ok_or_else(untold)?;
             let elf = Elf::parse(data).ok_or_else(untold)?;
             let table = elf.sections.iter().position(|section| section.kind == SHT_SYMTAB).ok_or_else(untold)?;
-            let symbols = elf.symbols(table).ok_or_else(untold)?;
+            let symbols = bald_par::temp_root(|par| elf.symbols(par, table)).ok_or_else(untold)?;
             let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch).ok_or_else(untold)?;
             let kept = |section: usize| match present {
                 Some(present) => present.iter().any(|&(index, _)| index as usize == section),
@@ -233,10 +233,12 @@ pub fn refers(shelf: &Shelf<'_, '_, '_>, users: &[(String, &[u8])], name: &[u8])
         let elf = Elf::parse(data)?;
         let table = elf.sections.iter().position(|section| section.kind == SHT_SYMTAB)?;
         let named = |symbol: &Symbol| symbol.binding() != STB_LOCAL && elf.symbol_name(table, *symbol) == Some(name);
-        let index = elf.symbols(table)?.iter().position(named)? as u32;
+        let index = bald_par::temp_root(|par| elf.symbols(par, table))?.iter().position(named)? as u32;
         let tables = (0..elf.sections.len()).filter(|&i| matches!(elf.sections[i].kind, SHT_RELA | SHT_CREL));
         let mut placed = tables.filter(|&i| kept(elf.sections[i].info as usize));
-        Some(placed.any(|i| elf.relas(i).unwrap_or_default().iter().any(|rela| rela.sym == index)))
+        bald_par::temp_root(|par| {
+            Some(placed.any(|i| elf.relas(par, i).unwrap_or_default().iter().any(|rela| rela.sym == index)))
+        })
     };
     users.iter().take(4 * MOST).any(|user| refers(user) == Some(true))
 }
@@ -245,7 +247,7 @@ pub fn refers(shelf: &Shelf<'_, '_, '_>, users: &[(String, &[u8])], name: &[u8])
 fn relocations(elf: &Elf<'_>, sections: &[usize]) -> Vec<u32> {
     let tables = (0..elf.sections.len()).filter(|&i| matches!(elf.sections[i].kind, SHT_RELA | SHT_CREL));
     let of = tables.filter(|&i| sections.contains(&(elf.sections[i].info as usize)));
-    of.flat_map(|i| elf.relas(i).unwrap_or_default()).map(|rela| rela.sym).collect()
+    bald_par::temp_root(|par| of.flat_map(|i| elf.relas(par, i).unwrap_or_default()).map(|rela| rela.sym).collect())
 }
 
 /// The loaded sections of an object the link placed (`kept`) that are
@@ -280,7 +282,7 @@ impl Facts {
     pub fn of(shelf: &Shelf<'_, '_, '_>, key: &str) -> Option<Self> {
         let elf = bald_elf_replace_elf::Elf::parse(object(shelf, key)?)?;
         let table = elf.sections.iter().position(|section| section.kind == bald_elf_types::SHT_SYMTAB)?;
-        let symbols = elf.symbols(table)?;
+        let symbols = bald_par::temp_root(|par| elf.symbols(par, table))?;
         let mut defines: rustc_hash::FxHashMap<usize, Vec<Vec<u8>>> = rustc_hash::FxHashMap::default();
         for symbol in symbols.iter().filter(|symbol| symbol.binding() == STB_GLOBAL && symbol.in_section()) {
             defines.entry(symbol.shndx as usize).or_default().push(elf.symbol_name(table, *symbol)?.to_vec());
@@ -294,7 +296,7 @@ impl Facts {
         });
         for i in relocations {
             let from = elf.sections[i].info as usize;
-            for rela in elf.relas(i)? {
+            for rela in bald_par::temp_root(|par| elf.relas(par, i))? {
                 let to = symbols.get(rela.sym as usize).filter(|symbol| symbol.in_section()).map(|s| s.shndx as usize);
                 if let Some(to) = to.filter(|&to| to != from) {
                     referred.entry(to).or_default().push(from);

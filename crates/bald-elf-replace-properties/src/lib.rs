@@ -132,14 +132,17 @@ fn verify_sources<const SELECTED: bool>(
         }
         files.push(file);
     }
-    let mut merged = bald_gnu_properties::merge(
-        &bald_args_diagnostics::Diagnostics::default(),
-        &files,
-        &inputs,
-        &options.donors,
-        options.cet,
-        bald_gnu_properties::Target::new(true, false, lld),
-    )
+    let mut merged = bald_par::temp_root(|par| {
+        bald_gnu_properties::merge(
+            par,
+            &bald_args_diagnostics::Diagnostics::default(),
+            &files,
+            &inputs,
+            &options.donors,
+            options.cet,
+            bald_gnu_properties::Target::new(true, false, lld),
+        )
+    })
     .map_err(|e| e.to_string())?;
     if !lld {
         if let Some(seal) = options.seal {

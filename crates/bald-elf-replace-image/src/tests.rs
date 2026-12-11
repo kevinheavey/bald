@@ -118,7 +118,7 @@ fn repeated_queries_keep_hidden_duplicate_tls_and_extended_symbols() {
     assert_eq!(globals[b"tls".as_slice()].unwrap().value, 0x1007);
     assert_eq!(globals[b"extended".as_slice()].unwrap().shndx, 70_001);
     let decoded = image.symbols().unwrap();
-    assert_eq!(decoded, image.elf.symbols(image.symtab.unwrap()).unwrap());
+    assert_eq!(decoded, bald_test_support_par::par(|par| image.elf.symbols(par, image.symtab.unwrap())).unwrap());
     assert_eq!(image.thread_locals(&names), [(b"tls".to_vec(), 0x1007)].into_iter().collect());
     assert_eq!(image.globals(&names), globals);
     assert_eq!(decoded.as_ptr(), image.symbols().unwrap().as_ptr());

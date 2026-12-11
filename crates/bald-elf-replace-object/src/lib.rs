@@ -115,7 +115,8 @@ impl<'a> Object<'a> {
         let symtab = (0..elf.sections.len())
             .find(|&i| elf.sections[i].kind == SHT_SYMTAB)
             .ok_or("a changed object has no symbol table")?;
-        let symbols = elf.symbols(symtab).ok_or("a changed object's symbols are malformed")?;
+        let symbols =
+            bald_par::temp_root(|par| elf.symbols(par, symtab)).ok_or("a changed object's symbols are malformed")?;
         for (index, symbol) in symbols.iter().enumerate() {
             if symbol.shndx < 0xff00 && symbol.shndx as usize >= elf.sections.len() {
                 return Err(format!(
@@ -134,7 +135,9 @@ impl<'a> Object<'a> {
                 SHT_RELA | bald_elf_types::SHT_CREL => {
                     // A compact table may leave its addends in the section.
                     let explicit = || elf.bytes(i).and_then(|table| bald_elf_crel::has_addends(table).ok());
-                    if section.kind != SHT_RELA && (explicit() != Some(true) || elf.relas(i).is_none()) {
+                    if section.kind != SHT_RELA
+                        && (explicit() != Some(true) || bald_par::temp_root(|par| elf.relas(par, i)).is_none())
+                    {
                         return Err("a changed object has relocations without addends".into());
                     }
                     let target = usize::try_from(section.info).map_err(|_| "bad relocation target")?;
@@ -202,14 +205,19 @@ impl<'a> Object<'a> {
             }
             return Rela::visit(self.elf.bytes(table)?, visit);
         }
-        for row in self.elf.relas(table)? {
+        for row in bald_par::temp_root(|par| self.elf.relas(par, table))? {
             visit(row)?;
         }
         Some(())
     }
 
     pub fn relocations_of(&self, index: usize) -> Vec<Rela> {
-        self.relocations.get(index).copied().flatten().and_then(|table| self.elf.relas(table)).unwrap_or_default()
+        self.relocations
+            .get(index)
+            .copied()
+            .flatten()
+            .and_then(|table| bald_par::temp_root(|par| self.elf.relas(par, table)))
+            .unwrap_or_default()
     }
 
     /// The relocations against section `index` a patch applies: all but

@@ -190,7 +190,7 @@ impl<'a> Image<'a> {
     /// `symbols`. The table is read outside the cell, on every core: two
     /// asking at once may both read it, and one is kept.
     fn symbols_in(&self, par: &Par) -> Option<&[Symbol]> {
-        self.symbols.get_or_init(par, |_| self.elf.symbols(self.symtab?)).as_deref()
+        self.symbols.get_or_init(par, |par| self.elf.symbols(par, self.symtab?)).as_deref()
     }
     /// The global definitions of `names`: each name's `.symtab` entry that
     /// was global in its object. A hidden global is local in the output, but
@@ -399,7 +399,7 @@ impl<'a> Image<'a> {
         let Some(table) = self.dynsym else {
             return FxHashSet::default();
         };
-        let symbols = self.elf.symbols(table).unwrap_or_default();
+        let symbols = self.elf.symbols(par, table).unwrap_or_default();
         (symbols.iter().skip(1))
             .filter(|symbol| symbol.shndx == u32::from(SHN_UNDEF))
             .filter_map(|symbol| self.elf.symbol_name(table, *symbol))
@@ -414,7 +414,7 @@ impl<'a> Image<'a> {
         let Some(table) = self.dynsym else {
             return Vec::new();
         };
-        let symbols = self.elf.symbols(table).unwrap_or_default();
+        let symbols = bald_par::temp_root(|par| self.elf.symbols(par, table)).unwrap_or_default();
         // Each once, by its place in the table: the bindings are tens of
         // thousands.
         let mut seen = vec![false; symbols.len()];
@@ -632,7 +632,7 @@ impl<'a> Image<'a> {
         let Some(table) = self.dynsym else {
             return FxHashSet::default();
         };
-        (self.elf.symbols(table).unwrap_or_default().into_iter())
+        (bald_par::temp_root(|par| self.elf.symbols(par, table)).unwrap_or_default().into_iter())
             .filter(|symbol| symbol.shndx != u32::from(SHN_UNDEF))
             .filter_map(|symbol| self.elf.symbol_name(table, symbol))
             .filter(|name| names.contains(name))

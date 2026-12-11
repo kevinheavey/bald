@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-lto-initial-bindings.workspace = true
 bald-lto-common-order.workspace = true
 bald-script-sections.workspace = true

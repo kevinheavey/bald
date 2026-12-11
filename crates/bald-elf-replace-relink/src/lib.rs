@@ -669,7 +669,7 @@ fn place(
         // SAFETY: the staged output this process alone writes.
         let mut map = unsafe { memmap2::MmapMut::map_mut(&file) }?;
         copies.store_in(&mut map, &mut dirty)?;
-        patched.writes.store_in(&mut map)?;
+        bald_par::temp_root(|par| patched.writes.store_in(par, &mut map))?;
         dirty.extend(patched.writes.bytes.iter().map(|(at, bytes)| *at as usize..*at as usize + bytes.len()));
         if let Some((at, len)) = patched.build_id.filter(|_| loaded.bid_kind != 2) {
             let field = at as usize..at as usize + len;

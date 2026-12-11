@@ -63,7 +63,7 @@ fn lazy_indexed_unit_at<'link>(
     archive_offset: Option<usize>,
     indexed: Option<(&bald_input_archive::index::Index<'link>, usize)>,
 ) -> Result<RawInput<'link>> {
-    let scan = scan_member_retained(storage, name, data)?;
+    let scan = bald_par::temp_root(|par| scan_member_retained(par, storage, name, data))?;
     Ok(lazy_scanned_unit_at(storage, name, data, (archive_name_len, rank), archive_offset, (indexed, scan)))
 }
 fn lazy_scanned_unit_at<'link>(
@@ -175,7 +175,7 @@ pub(crate) fn eager_unit_at<'link>(
             RawInput::Object(object)
         }
         None => {
-            let scan = scan_member_retained(storage, name, data)?;
+            let scan = bald_par::temp_root(|par| scan_member_retained(par, storage, name, data))?;
             if let Some(offset) = archive_offset
                 && bald_input_archive::lto::parts(name, archive_name_len as usize).is_none()
             {

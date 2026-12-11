@@ -938,7 +938,7 @@ fn expand_path<'link>(
         ),
         Kind::Bitcode => {
             let storage = context.input.storage();
-            let scan = scan_member_retained(storage, path, data)?;
+            let scan = bald_par::temp_root(|par| scan_member_retained(par, storage, path, data))?;
             Ok(RawGroup::One(lto_unit::<false>(storage, path, data, scan, (0, rank)), data.len() as u64))
         }
         Kind::Unknown => {

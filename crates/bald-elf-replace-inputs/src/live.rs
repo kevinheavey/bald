@@ -4,6 +4,7 @@ use bald_elf_replace_elf::{Elf, SYMBOL_SIZE, Symbol, string};
 use bald_elf_replace_old::stable;
 use bald_elf_types::{ET_REL, SHF_ALLOC, SHN_UNDEF, SHT_CREL, SHT_RELA, STB_LOCAL};
 use bald_input_name::{name_bytes_hash, name_confirm};
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -53,7 +54,7 @@ impl<'t> Tables<'t> {
         // And what each live section names of them, or an object that records
         // no sections uses. Whether a section is kept is asked after.
         type Told<'t> = (Vec<&'t [u8]>, Vec<(usize, Vec<&'t [u8]>)>);
-        let told = |table: &&crate::Table<'t>| -> Option<Told<'t>> {
+        let told = |par: &bald_par::Par, table: &&crate::Table<'t>| -> Option<Told<'t>> {
             let symbols = named(table)?;
             if symbols.is_empty() {
                 return Some(Default::default());
@@ -81,12 +82,13 @@ impl<'t> Tables<'t> {
                 if live.contains(&target) && loaded {
                     let named =
                         |sym: u32| symbols.get(&sym).filter(|(_, own)| *own != Some(target)).map(|&(name, _)| name);
-                    sections.push((target, elf.relas(i)?.into_iter().filter_map(|rela| named(rela.sym)).collect()));
+                    sections
+                        .push((target, elf.relas(par, i)?.into_iter().filter_map(|rela| named(rela.sym)).collect()));
                 }
             }
             Some((Vec::new(), sections))
         };
-        let told: Vec<_> = bald_par::temp_root(|par| par.iter(&tables).map(told).collect());
+        let told: Vec<_> = bald_par::temp_root(|par| par.iter(&tables).map_par(told).collect());
         for (table, told) in tables.into_iter().zip(told) {
             let (whole, sections) = told?;
             used.extend(whole.into_iter().map(<[u8]>::to_vec));

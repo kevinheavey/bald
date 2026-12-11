@@ -69,7 +69,7 @@ pub fn commit_foreign_state(
         return;
     };
     if let Some(digests) = output_digests(cache.read()) {
-        digests.note_patched(out, dirty);
+        bald_par::temp_root(|par| digests.note_patched(par, out, dirty));
     }
     settle_output_best_effort(cache);
     tx.seal(out, None);
@@ -86,7 +86,7 @@ pub fn patched_identity(
 ) -> Option<CacheOutputIdentity> {
     let stat = bald_output_stat::stat_output(out)?;
     let build_id_at = build_id.filter(|id| id.len as usize == OUTPUT_DIGEST_LEN).map(|id| id.output_offset);
-    Some(seal(stat.cache_identity(), out, build_id_at, output_digests(cache.read())))
+    Some(bald_par::temp_root(|par| seal(par, stat.cache_identity(), out, build_id_at, output_digests(cache.read()))))
 }
 
 /// Write a note's mtime and the stamp beside it.

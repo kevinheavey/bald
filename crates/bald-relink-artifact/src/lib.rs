@@ -113,7 +113,7 @@ fn output_digest(output: &Path) -> Option<[u8; OUTPUT_DIGEST_LEN]> {
     if hit.is_some() {
         return hit;
     }
-    let digest = bald_input_cache_io::output_digest::take(output, None, None)?.bytes();
+    let digest = bald_par::temp_root(|par| bald_input_cache_io::output_digest::take(par, output, None, None))?.bytes();
     if bald_input_cache_io::stat_path(output).is_some_and(|(_, after)| after == before) {
         TAKEN.with(|taken| *taken = Some((output.to_owned(), before, digest)));
     }
@@ -142,7 +142,9 @@ pub fn save_payload(cache: &Path, output: &Path, payload: &[u8], manifest: u64) 
             return None;
         }
         let mut bytes = b"BRLMAPAR".to_vec();
-        let mut sealed = bald_input_cache_io::output_digest::take(output, None, None)?.bytes().to_vec();
+        let mut sealed = bald_par::temp_root(|par| bald_input_cache_io::output_digest::take(par, output, None, None))?
+            .bytes()
+            .to_vec();
         sealed.extend_from_slice(&manifest.to_le_bytes());
         sealed.extend_from_slice(payload);
         bytes.extend_from_slice(&bald_input_fingerprint::probe_hash(&sealed).to_le_bytes());

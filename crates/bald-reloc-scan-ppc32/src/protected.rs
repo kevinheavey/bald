@@ -17,29 +17,35 @@ pub fn imported(flags: u8) -> bool {
 /// protected data imports whose address-forming pair can load a GOT slot.
 pub fn mark(dsos: &[SharedObject<'_>], resolution: &Resolution<'_>, flags: &mut [u8]) {
     let aliases = bald_dso_aliases::StrongAliases::default();
-    for (global, flag) in resolution.globals.iter().zip(flags) {
-        if let Definition::Dynamic { source, sym_type: STT_OBJECT, .. } = global.def
-            && let Some(provider) = source.dso()
-            && let Some(dso) = dsos.get(provider.index())
-            && dso.definition(global.name()).is_some_and(|symbol| {
-                symbol.protected
-                    || symbol.weak
-                        && aliases.find(dsos, provider.index(), symbol).is_some_and(|(_, strong)| strong.protected)
-            })
-        {
-            *flag |= GF_DYNAMIC | GF_RELAXABLE;
+    bald_par::temp_root(|par| {
+        for (global, flag) in resolution.globals.iter().zip(flags) {
+            if let Definition::Dynamic { source, sym_type: STT_OBJECT, .. } = global.def
+                && let Some(provider) = source.dso()
+                && let Some(dso) = dsos.get(provider.index())
+                && dso.definition(global.name()).is_some_and(|symbol| {
+                    symbol.protected
+                        || symbol.weak
+                            && aliases
+                                .find(par, dsos, provider.index(), symbol)
+                                .is_some_and(|(_, strong)| strong.protected)
+                })
+            {
+                *flag |= GF_DYNAMIC | GF_RELAXABLE;
+            }
         }
-    }
+    });
 }
 
 pub fn needed(dsos: &[SharedObject<'_>], resolution: &Resolution<'_>) -> bool {
     let aliases = bald_dso_aliases::StrongAliases::default();
     !dsos.is_empty()
-        && resolution.globals.iter().any(|global| {
+        && bald_par::temp_root(|par| {
+            resolution.globals.iter().any(|global| {
             matches!(global.def, Definition::Dynamic { source, sym_type: STT_OBJECT, .. }
             if source.dso().is_some_and(|provider| dsos.get(provider.index())
                 .and_then(|dso| dso.definition(global.name())).is_some_and(|symbol| symbol.protected
-                    || symbol.weak && aliases.find(dsos, provider.index(), symbol).is_some_and(|(_, strong)| strong.protected))))
+                    || symbol.weak && aliases.find(par, dsos, provider.index(), symbol).is_some_and(|(_, strong)| strong.protected))))
+        })
         })
 }
 

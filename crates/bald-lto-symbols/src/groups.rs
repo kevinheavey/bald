@@ -96,7 +96,9 @@ fn visit<'link, const GROUPS: bool>(
                     && let Ok(object) = parse_object(storage, unit.name, unit.data)
                 {
                     emit(Candidate::Object(object, position))?;
-                } else if let Ok(symbols) = scan_lazy_symbols(storage, unit.name, unit.data) {
+                } else if let Ok(symbols) =
+                    bald_par::temp_root(|par| scan_lazy_symbols(par, storage, unit.name, unit.data))
+                {
                     emit(Candidate::Summary(symbols, unit.name, position, loaded))?;
                 }
             }
@@ -205,7 +207,8 @@ pub fn preserve<'link, 'keys>(
                 selection.ir_signature(storage.name_hash().keys(), name)
             }) {
                 let bytes = storage.retain(bytes).as_slice();
-                let summary = bald_input_scan::scan_member_retained(storage, member.name, bytes)?;
+                let summary =
+                    bald_par::temp_root(|par| bald_input_scan::scan_member_retained(par, storage, member.name, bytes))?;
                 let (syms, meta) = crate::retained_catalog(storage, member, summary.symbols, summary.metadata);
                 *unit = storage.with_arena(|arena| {
                     // SAFETY: all symbol views and bytes belong to link storage.

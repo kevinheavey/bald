@@ -21,7 +21,7 @@ pub fn scan(data: &[u8], names: &FxHashSet<Vec<u8>>) -> Result<Option<Facts>, St
         return Ok(None);
     };
     let table = elf.sections.iter().position(|s| s.kind == SHT_DYNSYM).ok_or("a DSO has no dynamic symbols")?;
-    let symbols = elf.symbols(table).ok_or("a DSO's dynamic symbols are unreadable")?;
+    let symbols = bald_par::temp_root(|par| elf.symbols(par, table)).ok_or("a DSO's dynamic symbols are unreadable")?;
     let versions =
         elf.find(b".gnu.version").map(|i| elf.bytes(i).ok_or("a DSO's symbol versions are unreadable")).transpose()?;
     let mut definitions = FxHashMap::default();

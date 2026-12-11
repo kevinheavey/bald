@@ -412,7 +412,7 @@ fn protected_symbol<'d, 'link>(
     let (name, symbol) = if symbol.protected {
         (global.name(), symbol)
     } else if !policy.lld && !policy.shared && symbol.weak && symbol.sym_type == STT_OBJECT {
-        weak_aliases.find(dsos, provider.index(), symbol)?
+        bald_par::temp_root(|par| weak_aliases.find(par, dsos, provider.index(), symbol))?
     } else {
         return None;
     };

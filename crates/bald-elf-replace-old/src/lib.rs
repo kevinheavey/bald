@@ -675,7 +675,7 @@ pub fn changed_objects<'a, 'l>(
         // changed, on every core and not a library at a time.
         let rebuilt: Vec<&[u8]> = (changes.files.iter().filter(|input| input.data.starts_with(b"!<arch>\n")))
             .flat_map(|input| {
-                let (keys, records) = (keys.get_or_init(par, |_| AllRecordedKeys::new(loaded)), &records);
+                let (keys, records) = (keys.get_or_init(par, |par| AllRecordedKeys::new(par, loaded)), &records);
                 let told = move |name: &str| {
                     let now = format!("{}({name})", input.cache_path);
                     records.contains_key(stable(&now).as_str()) || keys.get(&now).is_some()
@@ -770,7 +770,7 @@ pub fn changed_objects<'a, 'l>(
             if state.is_some_and(|s| s.selected_members.is_some()) {
                 continue;
             }
-            let keys = keys.get_or_init(par, |_| AllRecordedKeys::new(loaded));
+            let keys = keys.get_or_init(par, |par| AllRecordedKeys::new(par, loaded));
             let members = regular_members(bytes).ok_or("a changed archive is malformed")?;
             // rustc gives a crate's items to codegen units as it sees fit: an
             // rlib's members may come and go. A member that went defines

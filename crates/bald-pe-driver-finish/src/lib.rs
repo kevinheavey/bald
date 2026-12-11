@@ -798,7 +798,7 @@ pub fn finish<'link>(
         })?;
     }
     if let Some(digests) = bald_input_cache_state::output_digests(input_context.cache_read()) {
-        digests.note_written(output, &[&linked.image]);
+        bald_par::temp_root(|par| digests.note_written(par, output, &[&linked.image]));
     }
     let recorded = bald_pe_write_plan::Recorded {
         incremental: linked.incremental,

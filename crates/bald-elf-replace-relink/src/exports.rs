@@ -106,7 +106,9 @@ impl Policy {
         // A name the image holds as a local was hidden by another object's
         // view of it, which a full link would merge into this one's.
         let hidden = image.symtab.filter(|_| !new.is_empty()).and_then(|table| {
-            let locals = image.elf.symbols(table)?.into_iter().filter(|symbol| symbol.binding() == STB_LOCAL);
+            let locals = bald_par::temp_root(|par| image.elf.symbols(par, table))?
+                .into_iter()
+                .filter(|symbol| symbol.binding() == STB_LOCAL);
             locals.filter_map(|symbol| image.elf.symbol_name(table, symbol)).find(|name| new.iter().any(|n| n == name))
         });
         if let Some(name) = hidden {

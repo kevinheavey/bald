@@ -2,6 +2,7 @@ use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::{Shelf, Tables};
 use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -272,7 +273,7 @@ fn unselected_defines(
         let (_, data) = shelf.others.mapped(shelf.others.now(path));
         let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
         let members = bald_elf_archive_patch::regular_members(data).ok_or("an archive is malformed")?;
-        let defines = |&(name, member): &(&str, &[u8])| {
+        let defines = |par: &bald_par::Par, &(name, member): &(&str, &[u8])| {
             if selected.contains(&stable(&format!("{path}({name})"))) {
                 return false;
             }
@@ -290,9 +291,9 @@ fn unselected_defines(
                     && symbol.shndx != u32::from(SHN_UNDEF)
                     && elf.symbol_name(table, symbol).is_none_or(|name| names.contains(name))
             };
-            elf.symbols(table).is_none_or(|symbols| symbols.into_iter().any(defined))
+            elf.symbols(par, table).is_none_or(|symbols| symbols.into_iter().any(defined))
         };
-        if par.iter(&members).any(defines) {
+        if par.iter(&members).map_par(defines).any(|defines| defines) {
             return Ok(true);
         }
     }

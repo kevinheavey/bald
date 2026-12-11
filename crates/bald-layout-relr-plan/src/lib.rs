@@ -60,7 +60,7 @@ impl<'a, 'link> Planner<'a, 'link> {
         prepared: &Prepared<'link>,
     ) -> Result<Option<u64>> {
         let Prepared { mut bin, shape, .. } = prepared.duplicate(self.storage);
-        bald_layout_placement::apply_folds(&mut bin.placements, folds);
+        bald_par::temp_root(|par| bald_layout_placement::apply_folds(par, &mut bin.placements, folds));
         let folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
         let reuse =
             bald_relink_reuse::Session::open_derived(self.cache.read(), bald_relink_reuse::ReuseStore::ElfLayout);

@@ -76,7 +76,7 @@ pub fn complete_fast_relink_mode(
             match patched {
                 Ok(dirty) => {
                     if let Some(digests) = bald_input_cache_state::output_digests(cache.read()) {
-                        digests.note_patched(output_path, &dirty);
+                        bald_par::temp_root(|par| digests.note_patched(par, output_path, &dirty));
                     }
                     replay(&plan.cache.warnings);
                     commit::commit_patch(cache, &plan);

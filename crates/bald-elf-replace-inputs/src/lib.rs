@@ -252,7 +252,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     /// Every unchanged object of `maps` the link has or could select; any unreadable input.
     fn objects(&self, par: &Par, maps: &[Mapped<'link>]) -> (Vec<Member<'_>>, Option<String>) {
         let placed: FxHashSet<&str> = (self.state.iter().flat_map(|s| &s.objects)).map(|o| o.key.as_str()).collect();
-        let keys = self.recorded.get_or_init(par, |_| AllRecordedKeys::new(self.loaded));
+        let keys = self.recorded.get_or_init(par, |par| AllRecordedKeys::new(par, self.loaded));
         let inputs: Vec<_> = (maps.iter().map(|(path, map)| (path.as_str(), *map)))
             .chain((self.changes.files.iter()).map(|f| (f.cache_path.as_str(), Some(f.data))))
             .enumerate()

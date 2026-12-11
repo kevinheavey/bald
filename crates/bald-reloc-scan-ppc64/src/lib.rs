@@ -39,6 +39,7 @@ use bald_elf_types::{SHF_WRITE, STT_FUNC, STT_GNU_IFUNC};
 use bald_input_types::{FileId, FileRef, ObjectFile, SectionRelocationId};
 use bald_layout_placement::Placement;
 use bald_layout_types::ImportKind;
+use bald_par::ParIteratorExt;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{
     GF_DYNAMIC, GF_RELAXABLE, GF_UNDEFINED_WEAK, NarrowField, ScanInputs, ScanResult, check_narrow_field, pic_error,
@@ -370,7 +371,7 @@ pub fn record_attributes(
     use rayon::prelude::*;
     let aliases = bald_dso_aliases::StrongAliases::default();
     bald_par::temp_root(|par| {
-        par.iter_mut(flags).zip(&resolution.globals).for_each(|(flag, global)| {
+        par.iter_mut(flags).zip(&resolution.globals).for_each_par(|par, (flag, global)| {
             if let Definition::Section(r) = global.def {
                 *flag |= files[r.file.index()].symbols[r.sym.index()].st_other & STO_PPC64_LOCAL_MASK;
             } else if gnu_nopie
@@ -380,7 +381,7 @@ pub fn record_attributes(
                         symbol.protected
                             || symbol.weak
                                 && aliases
-                                    .find(dsos, provider.index(), symbol)
+                                    .find(par, dsos, provider.index(), symbol)
                                     .is_some_and(|(_, strong)| strong.protected)
                     })
                 })

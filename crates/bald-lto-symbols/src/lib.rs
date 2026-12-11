@@ -64,7 +64,7 @@ pub fn apply_bindings<'link>(
                 })
             }
             RawInput::Member(original) => {
-                let summary = scan_member_retained(storage, name, data)?;
+                let summary = bald_par::temp_root(|par| scan_member_retained(par, storage, name, data))?;
                 let (symbols, metadata) = retained_catalog(storage, original, summary.symbols, summary.metadata);
                 storage.with_arena(|arena| {
                     // SAFETY: member bytes and summary belong to link storage.

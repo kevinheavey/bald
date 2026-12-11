@@ -354,7 +354,7 @@ fn commit_state(
         return;
     };
     if let Some(digests) = bald_input_cache_state::output_digests(cache.read()) {
-        digests.note_patched(out, dirty);
+        bald_par::temp_root(|par| digests.note_patched(par, out, dirty));
     }
     bald_input_cache_store::settle_output_best_effort(cache);
     tx.seal(out, None);

@@ -14,25 +14,25 @@ impl<'a> Image<'a> {
     /// The dynamic relocations of kind `copy`, in their order. A
     /// position-independent image has millions of others, which are not
     /// decoded for this.
-    fn copy_relocations(&self, copy: u32) -> Vec<Rela> {
+    fn copy_relocations(&self, par: &Par, copy: u32) -> Vec<Rela> {
         let dynsym = self.dynsym.map(|i| i as u32);
         let dynamic = |section: &bald_elf_replace_elf::Section| {
             section.kind == SHT_RELA && section.flags & SHF_ALLOC != 0 && Some(section.link) == dynsym
         };
         let tables = self.elf.sections.iter().enumerate().filter(|(_, section)| dynamic(section));
-        tables.flat_map(|(i, _)| self.elf.relas_of(i, copy)).collect()
+        tables.flat_map(|(i, _)| self.elf.relas_of(par, i, copy)).collect()
     }
     pub(super) fn copy_definitions(&self, par: &Par) -> Result<&[Definition<'a>], String> {
         // Read outside the cell: the relocations may be read on every core.
         self.copied
-            .get_or_init(par, |_| {
+            .get_or_init(par, |par| {
                 let copy = self.machine.unwrap_or(bald_elf_replace_arch::Machine::X86_64).kinds().copy;
-                let relocations = self.copy_relocations(copy);
+                let relocations = self.copy_relocations(par, copy);
                 if relocations.is_empty() {
                     return Ok(Vec::new());
                 }
                 let table = self.dynsym.ok_or("COPY relocations have no dynamic symbols")?;
-                let symbols = self.elf.symbols(table).ok_or("unreadable COPY symbols")?;
+                let symbols = self.elf.symbols(par, table).ok_or("unreadable COPY symbols")?;
                 let mut definitions = Vec::new();
                 let mut names = FxHashSet::default();
                 for r in &relocations {

@@ -11,7 +11,7 @@ use support::{put16, put32, put64};
 fn scanned_native_globals_are_reused() {
     let storage = LinkStorage::new();
     let bytes = lto_opts_object(false);
-    let scan = scan_elf_member(&storage, "native.o", &bytes).unwrap();
+    let scan = bald_test_support_par::par(|par| scan_elf_member(par, &storage, "native.o", &bytes)).unwrap();
     assert!(!scan.is_lto);
     assert_eq!(scan.metadata.len(), 1);
     let parsed = parse_object_prehashed(&storage, "native.o", &bytes, scan.metadata).unwrap();
@@ -22,7 +22,7 @@ fn scanned_native_globals_are_reused() {
 fn prehashed_globals_do_not_hide_slim_lto() {
     let storage = LinkStorage::new();
     let bytes = lto_opts_object(true);
-    let scan = scan_elf_member(&storage, "slim.o", &bytes).unwrap();
+    let scan = bald_test_support_par::par(|par| scan_elf_member(par, &storage, "slim.o", &bytes)).unwrap();
     assert!(scan.is_lto);
     for result in
         [parse_object(&storage, "slim.o", &bytes), parse_object_prehashed(&storage, "slim.o", &bytes, scan.metadata)]
@@ -52,7 +52,7 @@ fn empty_symbol_string_tables_preserve_unnamed_symbols() {
             put32(&mut bytes, symbols_at + 24, name_offset);
             let storage = LinkStorage::new();
             let parsed = parse_object(&storage, "empty.o", &bytes);
-            let scan = scan_elf_member(&storage, "empty.o", &bytes);
+            let scan = bald_test_support_par::par(|par| scan_elf_member(par, &storage, "empty.o", &bytes));
             if name_offset == 0 {
                 let parsed = parsed.unwrap();
                 assert_eq!(parsed.symbols.len(), 2);
@@ -77,7 +77,7 @@ fn identifier_prefix_summary_includes_lazy_metadata_names() {
         let mut bytes = lto_opts_object(false);
         bytes[384 + offset] = prefix; // Rename a STRTAB or SYMTAB without changing its type.
         let storage = LinkStorage::new();
-        let scanned = scan_elf_member(&storage, "prefix.o", &bytes).unwrap();
+        let scanned = bald_test_support_par::par(|par| scan_elf_member(par, &storage, "prefix.o", &bytes)).unwrap();
         for parsed in [
             parse_object(&storage, "prefix.o", &bytes).unwrap(),
             parse_object_prehashed(&storage, "prefix.o", &bytes, scanned.metadata).unwrap(),
@@ -94,7 +94,7 @@ fn relocatable_lto_permission_is_scoped_to_one_link() {
     let partial = LinkStorage::new();
     assert!(parse_object(&partial, "slim.o", &bytes).is_err());
     partial.allow_relocatable_lto();
-    let scan = scan_elf_member(&partial, "slim.o", &bytes).unwrap();
+    let scan = bald_test_support_par::par(|par| scan_elf_member(par, &partial, "slim.o", &bytes)).unwrap();
     assert!(parse_object(&partial, "slim.o", &bytes).is_ok());
     assert!(parse_object_prehashed(&partial, "slim.o", &bytes, scan.metadata).is_ok());
     let executable = LinkStorage::new();

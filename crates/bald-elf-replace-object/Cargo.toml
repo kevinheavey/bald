@@ -17,5 +17,8 @@ bald-riscv-encoding.workspace = true
 bald-elf-crel.workspace = true
 bald-elf-replace-elf.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true
