@@ -98,15 +98,25 @@ pub fn collect<'a>(
         jobs.push((output, base, group));
         base += group.len() as u32;
     }
-    pool.install(|| {
-        jobs.into_par_iter()
-            .flat_map_iter(|(output, base, group)| {
-                let oi = group[0].0;
-                let mut literal = Vec::new();
-                collect_object(output, base, NameSource::new(&objects[oi]), &ids[oi], group, demangle, &mut literal);
-                literal
-            })
-            .collect()
+    bald_par::temp_root(|par| {
+        par.install_in(pool, |par| {
+            par.into_iter(jobs)
+                .flat_map_iter(|(output, base, group)| {
+                    let oi = group[0].0;
+                    let mut literal = Vec::new();
+                    collect_object(
+                        output,
+                        base,
+                        NameSource::new(&objects[oi]),
+                        &ids[oi],
+                        group,
+                        demangle,
+                        &mut literal,
+                    );
+                    literal
+                })
+                .collect()
+        })
     })
 }
 

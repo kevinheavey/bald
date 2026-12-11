@@ -20232,6 +20232,7 @@ dependencies = [
  "bald-demangle",
  "bald-error",
  "bald-error-core",
+ "bald-par",
  "bald-script-bytes",
  "bald-symbol-pattern",
  "bald-version-collating",
@@ -20251,6 +20252,7 @@ name = "bald-version-script-exact"
 version = "2.0.0"
 dependencies = [
  "bald-execution",
+ "bald-par",
  "bald-symbol-pattern",
  "bald-version-script-lex",
  "hashbrown 0.15.5",
@@ -20284,6 +20286,7 @@ version = "1.0.0"
 name = "bald-version-wildcards"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "bald-symbol-pattern",
 ]
 
@@ -20323,7 +20326,9 @@ dependencies = [
  "anyhow",
  "bald-input-archive",
  "bald-llvm-wasm-metadata",
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "bald-wasm-binary",
  "bald-wasm-sections",
  "hashbrown 0.15.5",
@@ -20549,6 +20554,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
+ "bald-par",
  "bald-ragged-table",
  "bald-rayon",
  "bald-wasm-binary",
@@ -20618,6 +20624,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-retain",
  "bald-output-stage",
+ "bald-par",
  "bald-rayon",
  "bald-relink-args",
  "bald-relink-artifact",
@@ -20666,6 +20673,7 @@ dependencies = [
 name = "bald-wasm-function-names"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "bald-ragged-table",
  "bald-rayon",
  "bald-wasm-binary",
@@ -20744,6 +20752,7 @@ name = "bald-wasm-image"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-par",
  "bald-rayon",
  "bald-wasm-binary",
  "bald-wasm-compress",
@@ -21006,9 +21015,11 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-load",
  "bald-input-storage",
+ "bald-par",
  "bald-pool",
  "bald-process-lifetime",
  "bald-rayon",
+ "bald-test-support-par",
  "bald-wasm-archive",
  "bald-wasm-object",
  "bald-wasm-options",
@@ -21054,6 +21065,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-storage",
  "bald-llvm-lto",
+ "bald-par",
  "bald-pool",
  "bald-wasm-archive",
  "bald-wasm-dso",
@@ -21154,6 +21166,7 @@ dependencies = [
  "bald-env",
  "bald-input-cache-state",
  "bald-input-storage",
+ "bald-par",
  "bald-rayon",
  "bald-relink-reuse",
  "bald-test-support-reuse-session",
@@ -21170,6 +21183,7 @@ name = "bald-wasm-names"
 version = "1.1.0"
 dependencies = [
  "bald-name-table",
+ "bald-par",
  "bald-rayon",
  "hashbrown 0.15.5",
 ]
@@ -21200,6 +21214,7 @@ dependencies = [
  "bald-lto-assembly",
  "bald-output-io",
  "bald-output-stage",
+ "bald-par",
  "bald-relink-reuse",
  "bald-special-output",
  "bald-wasm-binary",
@@ -21379,6 +21394,7 @@ dependencies = [
 name = "bald-wasm-reachability"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "bald-rayon",
  "bald-wasm-binary",
  "bald-wasm-definitions",
@@ -21448,6 +21464,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-name",
  "bald-output-retain",
+ "bald-par",
  "bald-wasm-incr",
  "bald-wasm-incr-snapshot",
  "bald-wasm-options",
@@ -21561,8 +21578,10 @@ dependencies = [
  "bald-error",
  "bald-input-archive",
  "bald-input-storage",
+ "bald-par",
  "bald-pool",
  "bald-rayon",
+ "bald-test-support-par",
  "bald-wasm-binary",
  "bald-wasm-definition-cache",
  "bald-wasm-definitions",
@@ -21677,6 +21696,7 @@ dependencies = [
 name = "bald-wasm-values"
 version = "3.0.0"
 dependencies = [
+ "bald-par",
  "bald-ragged-table",
  "bald-rayon",
  "bald-wasm-binary",
@@ -21744,6 +21764,7 @@ dependencies = [
 name = "bald-x86-features"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "cc",
 ]
 

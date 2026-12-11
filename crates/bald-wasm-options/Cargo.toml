@@ -28,6 +28,7 @@ bald-input-file-name.workspace = true
 bald-relink-reuse.workspace = true
 bald-llvm-lto-adapter.workspace = true
 bald-wasm-binary.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

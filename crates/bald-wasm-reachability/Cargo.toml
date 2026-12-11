@@ -15,6 +15,7 @@ bald-wasm-object.workspace = true
 bald-wasm-definitions.workspace = true
 bald-wasm-binary.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 
 [dev-dependencies]
 bald-wasm-parse.workspace = true

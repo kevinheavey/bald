@@ -201,8 +201,12 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
                 );
             }
             let archive_name = storage.retain(bald_input_file_name::of_path(path).into_owned());
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "a root: the link's archive pool, built just above, starts its archive parse here"
+            )]
             let members = if let Some(pool) = archive_pool.as_ref() {
-                pool.install(|| {
+                bald_par::Par::install(pool, |_| {
                     bald_input_archive::parse_archive_with_unique_names_at_path::<true>(
                         context,
                         archive_name,

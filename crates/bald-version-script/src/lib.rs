@@ -167,7 +167,7 @@ pub struct VersionScript {
 }
 /// Shared classifications: 0 unknown, 1 hidden, 2 base, 3 + node.
 #[derive(Debug, Default)]
-struct GlobalMemo(std::sync::OnceLock<(usize, MemoSlots)>);
+struct GlobalMemo(bald_par::Once<(usize, MemoSlots)>);
 use std::sync::atomic::AtomicU32;
 impl Clone for GlobalMemo {
     fn clone(&self) -> Self {

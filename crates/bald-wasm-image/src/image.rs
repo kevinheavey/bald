@@ -736,9 +736,11 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
         patcher.patch(oi, &custom.chunk, Some(bald_wasm_patch::tombstone(&custom.name)), &code_offsets)
     };
     let patched: Vec<Result<Vec<u8>>> = match archive_pool.as_deref() {
-        Some(pool) => pool.install(|| {
-            use rayon::prelude::*;
-            patches.par_iter().map(patch).collect()
+        Some(pool) => bald_par::temp_root(|par| {
+            par.install_in(pool, |par| {
+                use rayon::prelude::*;
+                par.iter(&patches).map(patch).collect()
+            })
         }),
         None => patches.iter().map(patch).collect(),
     };
@@ -844,7 +846,9 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
         };
         // Hashing every object's metadata is a pass over its bytes.
         match archive_pool.as_deref() {
-            Some(pool) => pool.install(|| linked.par_iter().map(|&oi| placed(oi)).collect()),
+            Some(pool) => {
+                bald_par::temp_root(|par| par.install_in(pool, |par| par.iter(&linked).map(|&oi| placed(oi)).collect()))
+            }
             None => linked.iter().map(|&oi| placed(oi)).collect::<Vec<_>>(),
         }
     });

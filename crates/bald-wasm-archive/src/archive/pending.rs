@@ -105,7 +105,7 @@ mod tests {
     #[test]
     fn queue_bounds_live_work_and_keeps_selected_results_and_errors() {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
-        let gate = Arc::new(std::sync::Barrier::new(3));
+        let gate = Arc::new(bald_par::Barrier::new(3));
         let mut pending = Pending::new(2);
         scoped(Some(&pool), |scope| {
             let scope = scope.unwrap().1;
@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn waiting_caller_executes_jobs_without_another_worker() {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
-        pool.install(|| {
+        bald_test_support_par::install(&pool, |_| {
             let mut pending = Pending::new(2);
             scoped(Some(&pool), |scope| {
                 assert!(pending.insert(scope.unwrap().1, 0, || 10));
