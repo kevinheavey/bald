@@ -28,7 +28,8 @@ pub fn gpsize(value: &str) -> Result<()> {
 /// matches.
 pub fn parse_compress_rule(diagnostics: &Diagnostics, text: &str) -> Result<(String, DebugCompress)> {
     let (glob, scheme) = text
-        .rsplit_once('=')
+        .split_once('=')
+        .filter(|(_, scheme)| !scheme.is_empty() && !scheme.contains('='))
         .ok_or_else(|| missing_msg(format!("--compress-sections={text}: expected <glob>=<scheme>")))?;
     // lld takes a `:level` suffix; bald compresses at one level, chosen so
     // the stream is deterministic, and says so rather than pretending to
@@ -37,8 +38,9 @@ pub fn parse_compress_rule(diagnostics: &Diagnostics, text: &str) -> Result<(Str
         Some((s, l)) => (s, Some(l)),
         None => (scheme, None),
     };
-    if let Some(l) = level {
-        if l.parse::<u32>().is_err() {
+    if let Some(l) = level.filter(|l| !l.is_empty()) {
+        // LLVM's getAsInteger: decimal digits only, and an empty level is the default.
+        if l.starts_with('+') || l.parse::<u32>().is_err() {
             return Err(msg(format!(
                 "--compress-sections: expected a non-negative integer compression level, but got '{l}'"
             )));
@@ -356,7 +358,6 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         // GC roots, or dynamic-symbol policy. None is safe to consume as a
         // compatibility no-op.
         "execute-only" => ignored(kw),
-        "norelro-nonalloc" => return Err(msg(format!("-z {kw} is not implemented"))),
         // lld's dynamic relocation format: bald writes the target's own,
         // which the link checks this against once the target is known.
         "rel" => z.flags.dynamic_rela = Some(false),
@@ -368,7 +369,8 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         s if s.starts_with("dead-reloc-in-nonalloc=") => {
             let rule = &s["dead-reloc-in-nonalloc=".len()..];
             let (glob, value) = rule
-                .rsplit_once('=')
+                .split_once('=')
+                .filter(|(glob, value)| !glob.is_empty() && !value.is_empty())
                 .ok_or_else(|| literal("-z dead-reloc-in-nonalloc: expected <section_glob>=<value>"))?;
             let value = bald_args_spelling::numbers::llvm_unsigned(value, 0).ok_or_else(|| {
                 msg(format!("-z dead-reloc-in-nonalloc: expected a non-negative integer, but got '{value}'"))
@@ -706,7 +708,7 @@ const DEFSYM_NAME_BYTES: [u8; 256] = {
     let mut index = 0;
     while index < 256 {
         let byte = index as u8;
-        table[index] = if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-') {
+        table[index] = if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$') {
             3
         } else if matches!(byte, b'/' | b'~' | b'\\') {
             1
@@ -731,9 +733,7 @@ fn parse_defsym_for(s: &str, lld: bool, diagnostics: Option<&Diagnostics>) -> Re
         if !name.is_empty()
             && !val.is_empty()
             && name.bytes().all(|b| DEFSYM_NAME_BYTES[b as usize] & if lld { 2 } else { 1 } != 0)
-            && !name.starts_with('-')
             && (lld || !name.as_bytes()[0].is_ascii_digit())
-            && !name.ends_with('-')
         {
             return Ok((name.to_owned(), defsym_rhs(val, lld)));
         }

@@ -14,6 +14,7 @@ mod backlog_519_options;
 mod bald_driver_extensions;
 mod cargo_incremental_default;
 mod cataloged_options;
+mod cli_audit_gnu;
 mod compact_script_pages;
 mod correctness_1557_1559;
 mod correctness_1649;

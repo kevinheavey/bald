@@ -29,7 +29,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.elf_link.push_plugin_option(s["-plugin-opt=".len()..].to_string(), state.common.mode.lld());
         }
         s if s.starts_with("--hash-style=") || s.starts_with("-hash-style=") => {
-            state.elf_layout.hash_style = parse_hash_style(s.rsplit_once('=').unwrap().1)?;
+            state.elf_layout.hash_style = parse_hash_style(s.split_once('=').unwrap().1)?;
         }
         s if s.starts_with("--sysroot=") => state.elf_link.sysroot = Some(PathBuf::from(&s["--sysroot=".len()..])),
         s if s.starts_with("-dynamic-linker=") => {

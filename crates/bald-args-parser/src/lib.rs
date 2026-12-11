@@ -276,7 +276,7 @@ pub fn parse_options<'arg>(
                 bald_args_spelling::gnu_abbreviation_target(
                     original_arg,
                     std::iter::empty(),
-                    state.optimization.emulation.is_some_and(|arch| arch.is_riscv()),
+                    bald_args_gnu_defaults::abbreviation_options(state.optimization.emulation),
                 )
             })
             .map_err(|error| spelling_error(error, original_arg, source, &mut state.input.native_argv))?
@@ -397,7 +397,7 @@ pub fn parse_options<'arg>(
                 && let Some(expanded) = bald_args_spelling::gnu_abbreviation_target(
                     original_arg,
                     std::iter::empty(),
-                    state.optimization.emulation.is_some_and(|arch| arch.is_riscv()),
+                    bald_args_gnu_defaults::abbreviation_options(state.optimization.emulation),
                 )
                 .map_err(|error| spelling_error(error, original_arg, source, &mut state.input.native_argv))?
             {

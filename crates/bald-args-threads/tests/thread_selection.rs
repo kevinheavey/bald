@@ -1,6 +1,6 @@
 #![cfg(kani)]
 
-use bald_args_spelling::threads::{Grammar, Threads};
+use bald_args_threads::{Grammar, Threads};
 
 #[kani::proof]
 #[kani::unwind(16)]

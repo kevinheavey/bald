@@ -188,7 +188,7 @@ pub struct CommonState {
     pub cache: Option<String>,
     pub fork: bool,
     pub quick_exit: bool,
-    pub threads: bald_args_spelling::threads::Threads,
+    pub threads: bald_args_threads::Threads,
     pub icf: IcfRequest,
     pub llvm_options: Vec<String>,
     pub fatal_warnings: bool,

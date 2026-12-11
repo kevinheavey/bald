@@ -16,12 +16,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     match arg {
         "--no-pic-executable" => state.common.mode.clear_pie(),
         "--thread-count" => {
-            state.common.threads = bald_args_spelling::threads::Threads::count(
+            state.common.threads = bald_args_threads::Threads::count(
                 parse_u64(next(arg)?).map_err(|e| anyhow::anyhow!("--thread-count: {e}"))? as usize,
             );
         }
         s if s.starts_with("--thread-count=") => {
-            state.common.threads = bald_args_spelling::threads::Threads::count(
+            state.common.threads = bald_args_threads::Threads::count(
                 parse_u64(&s["--thread-count=".len()..]).map_err(|e| anyhow::anyhow!("--thread-count: {e}"))? as usize,
             );
         }

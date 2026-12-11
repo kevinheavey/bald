@@ -73,11 +73,10 @@ pub fn handle<'a>(
         return Ok(true);
     }
     if let Some(level) = arg.strip_prefix("--lto-O").or_else(|| arg.strip_prefix("-lto-O")) {
-        let level = if level.is_empty() {
-            bald_args_values::required_value(argv, arg)?
-        } else {
-            if state.common.mode.lld() { level } else { level.strip_prefix('=').unwrap_or(level) }
-        };
+        // Joined only, as the drivers' option tables have it: a following
+        // word stays an input. `--lto-O=N` is a GNU-mode extension.
+        let lld = state.common.mode.lld() || state.macho.ld64_syntax;
+        let level = if lld { level } else { level.strip_prefix('=').unwrap_or(level) };
         let level = bald_args_spelling::numbers::llvm_unsigned(level, 10).filter(|n| *n <= 3);
         ensure!(level.is_some(), "{arg}: LTO optimization level must be 0, 1, 2 or 3");
         let level = level.unwrap();
@@ -91,7 +90,6 @@ pub fn handle<'a>(
     if let Some(level) = arg.strip_prefix("--lto-CGO")
         && state.macho.ld64_syntax
     {
-        let level = level.strip_prefix('=').unwrap_or(level);
         ensure!(matches!(level, "0" | "1" | "2" | "3"), "invalid codegen optimization level for LTO: {level}");
         state.macho.lto_cgo = level.parse().ok();
         return Ok(true);

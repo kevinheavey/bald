@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-input-format.workspace = true
 bald-error.workspace = true
 bald-args-spelling.workspace = true
+bald-args-threads.workspace = true
 bald-driver-options.workspace = true
 bald-args-common.workspace = true
 bald-symbol-pattern.workspace = true

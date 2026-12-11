@@ -65,6 +65,7 @@ fn gnu_long_option_prefixes_keep_their_grammar_in_the_emulation_scan() {
 // Include both GNU option tables and all their prefixes, including ambiguous ones.
 #[test]
 fn joined_selectors_skip_only_empty_gnu_abbreviation_results() {
+    use bald_args_spelling::EmulationOptions::{Arm, Other, Riscv, Unknown};
     for line in include_str!("../../bald-args-spelling/src/gnu-options.txt").lines() {
         let Some((name, _)) = line.split_once(' ') else { continue };
         if !name.starts_with('m') {
@@ -73,9 +74,9 @@ fn joined_selectors_skip_only_empty_gnu_abbreviation_results() {
         for end in 1..=name.len() {
             let spelling = format!("-{}", &name[..end]);
             if bald_args_spelling::scan::joined_emulation(&spelling).is_some() {
-                for riscv in [false, true] {
+                for emulation in [Unknown, Riscv, Arm, Other] {
                     assert_eq!(
-                        bald_args_spelling::gnu_abbreviation_target(&spelling, std::iter::empty(), riscv),
+                        bald_args_spelling::gnu_abbreviation_target(&spelling, std::iter::empty(), emulation),
                         Ok(None),
                         "{spelling}"
                     );
