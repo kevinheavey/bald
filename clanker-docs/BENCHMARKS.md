@@ -591,6 +591,68 @@ On the M4 (2026-10-13), across static, PIE and shared synthetic x86-64 and
 AArch64 links, Mold/Bald is 2.45–2.84 and LLD/Bald 2.13–2.81
 (`scripts/bench-cross-elf.py`; screening only).
 
+### Other ELF architectures
+
+`scripts/bench-cross-arch.py` links CMake 3.31.10 for i386, ARM (hard
+float), ppc32, ppc64 (ELFv1, big-endian), ppc64le, s390x, LoongArch, m68k,
+SPARC64 and SH-4. It builds a release (`-O2`, about 6 MB output) and a debug
+(`-O0 -g`, about 300 MB from 1.27 GB of archive members) variant with Debian
+trixie's GCC 14 cross compilers. It then replays each final link with the
+linker arguments of GCC's driver, inside the same container. Every output
+must run `cmake --version` under QEMU before timing. The table shows 15
+order-balanced rounds per row, warm inputs, fresh outputs, default fork mode
+and `BALD_CACHE=0`. Ratios are another linker's time over Bald's (geometric
+mean of paired ratios, 95% interval; above 1 means Bald is faster). Host:
+i9 (8P+16E cores, 32 threads), ext4, 2026-12-11. Bald `a7cae29b80`, Mold
+3.0.0 and Wild `6a9928141e`, all plain release builds; Debian's LLD 22.1.8.
+
+| Workload | Bald, all threads | Mold | LLD | Bald, 4 threads | Mold | LLD |
+|---|---:|---:|---:|---:|---:|---:|
+| i386 release | 23 ms | 2.02 [1.96, 2.08] | 2.32 [2.18, 2.47] | 32 ms | 0.95 [0.91, 1.00] | 2.03 [1.97, 2.09] |
+| i386 debug | 230 ms | 1.05 [0.95, 1.17] | 1.54 [1.50, 1.58] | 349 ms | 0.97 [0.96, 0.99] | 1.57 [1.55, 1.59] |
+| ARM release | 32 ms | 1.66 [1.59, 1.72] | 2.21 [2.13, 2.29] | 42 ms | 0.93 [0.89, 0.97] | 1.83 [1.77, 1.89] |
+| ARM debug | 291 ms | 0.83 [0.79, 0.88] | 1.45 [1.44, 1.47] | 443 ms | 0.90 [0.87, 0.93] | 1.43 [1.40, 1.47] |
+| ppc32 release | 25 ms | 1.88 [1.78, 1.98] | 4.52 [4.40, 4.63] | 34 ms | 1.01 [0.96, 1.06] | 3.40 [3.30, 3.50] |
+| ppc32 debug | 215 ms | 0.91 [0.88, 0.94] | 1.83 [1.81, 1.85] | 325 ms | 1.06 [1.05, 1.06] | 1.85 [1.83, 1.87] |
+| ppc64le release | 22 ms | 2.23 [2.14, 2.32] | 3.82 [3.62, 4.03] | 32 ms | 1.17 [1.11, 1.24] | 2.79 [2.68, 2.90] |
+| ppc64le debug | 184 ms | 1.07 [1.05, 1.09] | 2.23 [2.18, 2.28] | 304 ms | 1.16 [1.15, 1.18] | 2.08 [2.04, 2.11] |
+| s390x release | 25 ms | 1.80 [1.74, 1.86] | 2.22 [2.11, 2.33] | 33 ms | 0.93 [0.87, 0.99] | 1.86 [1.80, 1.93] |
+| s390x debug | 242 ms | 0.81 [0.79, 0.84] | 1.45 [1.42, 1.48] | 364 ms | 0.93 [0.92, 0.95] | 1.53 [1.51, 1.55] |
+| m68k release | 23 ms | 2.24 [2.16, 2.32] | | 30 ms | 1.09 [1.04, 1.13] | |
+| m68k debug | 219 ms | 0.91 [0.86, 0.96] | | 337 ms | 0.99 [0.98, 1.00] | |
+| SPARC64 release | 26 ms | 1.89 [1.81, 1.97] | | 35 ms | 1.00 [0.96, 1.05] | |
+| SPARC64 debug | 240 ms | 0.84 [0.80, 0.89] | | 358 ms | 0.96 [0.95, 0.97] | |
+| SH-4 release | 24 ms | 2.02 [1.96, 2.07] | | 31 ms | 1.03 [0.98, 1.10] | |
+| SH-4 debug | 227 ms | 0.93 [0.87, 1.00] | | 336 ms | 1.02 [1.01, 1.04] | |
+
+LLD has no m68k or SH-4 emulation and rejects GCC's SPARC `-relax`. Two
+targets need Bald's GNU ld behaviour (`--flavor ld.bfd`):
+
+- **ppc64 (ELFv1).** Bald's default LLD mode refuses ELFv1, as LLD does,
+  and Mold 3.0.0 fails ("bad relocation in .opd"). With `ld.bfd`, Bald
+  takes 53 ms (release) and 462 ms (debug) at all threads.
+- **LoongArch.** GCC 14's `.gcc_except_table` refers to labels in discarded
+  COMDAT sections, which LLD and Bald's LLD mode reject. With `ld.bfd`, Bald
+  takes 43 ms and 342 ms; Mold/Bald is 1.85 and 1.72. Wild, which accepts
+  them, is faster: Wild/Bald is 0.58 and 0.63 at all threads, 0.98 and 0.91
+  at four.
+
+GNU ld 2.44, measured once on the same inputs, took 8-20x Bald's time.
+Bald's `ld.bfd` behaviour costs 1.05-1.7x its default on the same links,
+not yet investigated.
+
+Bald reads only little-endian 64-bit ELF, so it transcodes every 32-bit
+or big-endian input, contents included, into an arena copy. On a debug link
+that is about 1.5 GB of fresh memory, and its page faults were most of the
+gap to Mold. `a7cae29b80` backs those copies with huge pages when the pool
+has at most eight workers. At four threads the debug links took 15-18% less
+time than with `8d341d6d64`, and release links up to 9% less. At 16-32
+workers the advice made them 3-8% slower, because one worker zeroes each
+2 MiB page while the others wait, so wide pools keep small pages. At full
+width Mold still takes 7-19% less time on the other debug links than Bald
+(i386 and ppc64le aside); the remaining cost is copying section contents at
+all.
+
 ### WebAssembly and many-core
 
 On 2026-12-03, Bald ran the 49-workload scorecard on an AMD EPYC 9454P
