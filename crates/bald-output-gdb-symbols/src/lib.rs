@@ -274,74 +274,77 @@ pub fn collect<'a, U: Units<'a> + ?Sized>(
         })?;
         return Ok(grouper.symbols.into_iter().map(|(_, n, v)| (n, v)).collect());
     }
-    let wave = rayon::current_num_threads().saturating_mul(8).max(8);
-    // Larger local tables collapse more duplicates on large links, but must
-    // leave enough batches for the workers on smaller inputs.
-    let chunk = (weight / wave).clamp(MIN_CHUNK, MAX_CHUNK);
-    // Contiguous unit runs of roughly equal occurrence counts.
-    let mut batches = Vec::new();
-    let (mut start, mut size) = (0, 0);
-    for unit in 0..count {
-        size += units.weight(unit);
-        if size >= chunk || unit + 1 == count {
-            batches.push((start..unit + 1, size));
-            start = unit + 1;
-            size = 0;
-        }
-    }
-    // Keep only a few batches per worker alive. Materializing every batch
-    // retained hundreds of MiB and evicted the names before the shard pass.
-    // Waves preserve batch order and the global first-occurrence ordinals.
-    let mut groupers: Vec<_> = (0..SHARDS).map(|_| Grouper::new(weight / SHARDS / (EXPECTED_SHARE * 4))).collect();
-    // Retain the payload buffers across waves. Dropping and reallocating
-    // them stranded medium buffers in worker-local allocator lists and
-    // repeatedly zeroed pages that the next batch immediately overwrote.
-    let mut buckets: Vec<_> = (0..wave).map(|_| (Batch::empty(), 0usize)).collect();
-    let mut total = 0usize;
-    for ranges in batches.chunks(wave) {
-        let active = &mut buckets[..ranges.len()];
-        active.par_iter_mut().zip(ranges.par_iter()).try_for_each(
-            |((batch, seen), (range, weight))| -> Result<()> {
-                // Sized from the weight estimate: growing these tables copied
-                // them repeatedly (1% of a libmergedlo debug link).
-                let mut occurrences = Vec::with_capacity(*weight + *weight / 4);
-                let count = entries(units, range.clone(), cus, types, keys, |hash, mut entry| {
-                    // Keep partition bits apart from the table's hash bits.
-                    entry.shard = ((hash >> 56) as usize % SHARDS) as u8;
-                    occurrences.push(entry);
-                })?;
-                batch.refill(occurrences);
-                *seen = count as usize;
-                Ok(())
-            },
-        )?;
-        let mut bases = Vec::with_capacity(active.len());
-        for (_, count) in active.iter() {
-            bases.push(total);
-            total += count;
-        }
-        groupers.par_iter_mut().enumerate().for_each(|(shard, grouper)| {
-            for ((batch, _), &base) in active.iter().zip(&bases) {
-                let end = batch.shards[shard + 1];
-                for index in batch.shards[shard]..end {
-                    if index + 8 < end {
-                        prefetch_read(batch.entries[index + 8].name);
-                    }
-                    grouper.add(base, batch.entries[index], batch.values(index));
-                }
+    // Phase B: `collect` takes the caller's `Par`.
+    bald_par::temp_root(|par| -> Result<_> {
+        let wave = rayon::current_num_threads().saturating_mul(8).max(8);
+        // Larger local tables collapse more duplicates on large links, but must
+        // leave enough batches for the workers on smaller inputs.
+        let chunk = (weight / wave).clamp(MIN_CHUNK, MAX_CHUNK);
+        // Contiguous unit runs of roughly equal occurrence counts.
+        let mut batches = Vec::new();
+        let (mut start, mut size) = (0, 0);
+        for unit in 0..count {
+            size += units.weight(unit);
+            if size >= chunk || unit + 1 == count {
+                batches.push((start..unit + 1, size));
+                start = unit + 1;
+                size = 0;
             }
-        });
-        // An oversized DWARF unit must not enlarge a slot's retained
-        // buffers for every later wave. Normal batches fit this bound even
-        // when short names make the byte-based occurrence estimate low.
-        active.par_iter_mut().for_each(|(batch, _)| batch.trim(8 * chunk));
-    }
-    buckets.into_par_iter().for_each(drop);
-    let grouped = groupers.into_iter().map(|grouper| grouper.symbols).collect();
-    // Both first-name order and each name's CU order survive the shards.
-    // SAFETY: each name's ordinal is its first occurrence's index below
-    // `total`, and a name is grouped in exactly one shard.
-    Ok(unsafe { in_ordinal_order(grouped, total, |symbol| symbol.0, |(_, name, values)| (name, values)) })
+        }
+        // Keep only a few batches per worker alive. Materializing every batch
+        // retained hundreds of MiB and evicted the names before the shard pass.
+        // Waves preserve batch order and the global first-occurrence ordinals.
+        let mut groupers: Vec<_> = (0..SHARDS).map(|_| Grouper::new(weight / SHARDS / (EXPECTED_SHARE * 4))).collect();
+        // Retain the payload buffers across waves. Dropping and reallocating
+        // them stranded medium buffers in worker-local allocator lists and
+        // repeatedly zeroed pages that the next batch immediately overwrote.
+        let mut buckets: Vec<_> = (0..wave).map(|_| (Batch::empty(), 0usize)).collect();
+        let mut total = 0usize;
+        for ranges in batches.chunks(wave) {
+            let active = &mut buckets[..ranges.len()];
+            par.iter_mut(active).zip(par.iter(ranges)).try_for_each(
+                |((batch, seen), (range, weight))| -> Result<()> {
+                    // Sized from the weight estimate: growing these tables copied
+                    // them repeatedly (1% of a libmergedlo debug link).
+                    let mut occurrences = Vec::with_capacity(*weight + *weight / 4);
+                    let count = entries(units, range.clone(), cus, types, keys, |hash, mut entry| {
+                        // Keep partition bits apart from the table's hash bits.
+                        entry.shard = ((hash >> 56) as usize % SHARDS) as u8;
+                        occurrences.push(entry);
+                    })?;
+                    batch.refill(occurrences);
+                    *seen = count as usize;
+                    Ok(())
+                },
+            )?;
+            let mut bases = Vec::with_capacity(active.len());
+            for (_, count) in active.iter() {
+                bases.push(total);
+                total += count;
+            }
+            par.iter_mut(&mut groupers).enumerate().for_each(|(shard, grouper)| {
+                for ((batch, _), &base) in active.iter().zip(&bases) {
+                    let end = batch.shards[shard + 1];
+                    for index in batch.shards[shard]..end {
+                        if index + 8 < end {
+                            prefetch_read(batch.entries[index + 8].name);
+                        }
+                        grouper.add(base, batch.entries[index], batch.values(index));
+                    }
+                }
+            });
+            // An oversized DWARF unit must not enlarge a slot's retained
+            // buffers for every later wave. Normal batches fit this bound even
+            // when short names make the byte-based occurrence estimate low.
+            par.iter_mut(active).for_each(|(batch, _)| batch.trim(8 * chunk));
+        }
+        par.into_iter(buckets).for_each(drop);
+        let grouped = groupers.into_iter().map(|grouper| grouper.symbols).collect();
+        // Both first-name order and each name's CU order survive the shards.
+        // SAFETY: each name's ordinal is its first occurrence's index below
+        // `total`, and a name is grouped in exactly one shard.
+        Ok(unsafe { in_ordinal_order(grouped, total, |symbol| symbol.0, |(_, name, values)| (name, values)) })
+    })
 }
 
 #[cfg(test)]

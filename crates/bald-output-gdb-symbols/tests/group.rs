@@ -14,7 +14,7 @@ fn oversized_units_keep_first_name_and_value_order_at_the_cursor_cutoff() {
         let types = FxHashMap::default();
         for threads in [1, 4] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-            let actual = pool.install(|| collect(units.as_slice(), &cus, &types)).unwrap();
+            let actual = bald_test_support_par::install(&pool, |_| collect(units.as_slice(), &cus, &types)).unwrap();
             assert_eq!(actual.len(), keys);
             for (i, (name, values)) in actual.iter().enumerate() {
                 let packed = |j: usize| ((j % 4) as u32) << 24 | (j % 127) as u32;

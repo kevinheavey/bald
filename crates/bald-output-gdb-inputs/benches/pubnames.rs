@@ -77,7 +77,7 @@ fn main() {
     let values = [SymbolValue::ZERO];
     let values = [&values[..]];
     let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
-    pool.install(|| {
+    bald_test_support_par::install(&pool, |_| {
         let result = collect(&files, &[], &values, &[&[0]], Arch::X86_64).unwrap();
         assert_eq!(result.names.len(), units);
         assert!(result.types.is_empty());

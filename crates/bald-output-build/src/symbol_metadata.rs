@@ -1,4 +1,5 @@
 use bald_layout_types::SymtabPlan;
+use bald_par::Par;
 use rayon::prelude::*;
 
 pub struct SymbolMetadata {
@@ -11,20 +12,23 @@ pub struct SymbolMetadata {
 pub fn symbol_metadata(symtab: &SymtabPlan<'_>, serial: bool) -> SymbolMetadata {
     let n_locals = symtab.local_chunks.iter().map(|chunk| chunk.len()).sum();
     let local_size = |chunk: &bald_layout_types::SymChunk<'_>| chunk.iter().map(|(_, name)| name.len() + 1).sum();
-    let local_bytes = if serial {
-        symtab.local_chunks.iter().map(local_size).collect()
-    } else {
-        symtab.local_chunks.par_iter().map(local_size).collect()
-    };
-    // Two chunks per worker hide name-length and page-fault skew on
-    // export-heavy DSOs; ordinary links retain the 16-way floor.
-    let chunks = (rayon::current_num_threads() * 2).clamp(16, 64);
-    let global_chunk = (symtab.global_syms.len() / chunks).max(1024);
-    let global_bytes = symtab
-        .global_syms
-        .par_chunks(global_chunk)
-        .map(|chunk| chunk.iter().map(|(_, name)| name.len() + 1).sum())
-        .collect();
+    // Phase B: `symbol_metadata` takes the caller's `Par`.
+    let (local_bytes, global_chunk, global_bytes) = bald_par::temp_root(|par| {
+        let local_bytes = if serial {
+            symtab.local_chunks.iter().map(local_size).collect()
+        } else {
+            par.iter(&symtab.local_chunks).map(local_size).collect()
+        };
+        // Two chunks per worker hide name-length and page-fault skew on
+        // export-heavy DSOs; ordinary links retain the 16-way floor.
+        let chunks = (rayon::current_num_threads() * 2).clamp(16, 64);
+        let global_chunk = (symtab.global_syms.len() / chunks).max(1024);
+        let global_bytes = par
+            .chunks(&symtab.global_syms, global_chunk)
+            .map(|chunk| chunk.iter().map(|(_, name)| name.len() + 1).sum())
+            .collect();
+        (local_bytes, global_chunk, global_bytes)
+    });
     SymbolMetadata { n_locals, local_bytes, global_chunk, global_bytes }
 }
 
@@ -102,6 +106,17 @@ pub fn folds<'link>(
     outsecs: &[bald_layout_merge_types::OutputSection],
     folded: &bald_folded_sections::FoldedSections,
 ) -> (Vec<(u64, u64)>, Vec<u32>, Vec<bald_elf_replace_folds::Named>) {
+    bald_par::temp_root(|par| folds_in(par, files, symtab, placements, outsecs, folded))
+}
+
+fn folds_in<'link>(
+    par: &Par,
+    files: &[bald_input_types::FileRef<'link>],
+    symtab: &SymtabPlan<'link>,
+    placements: &[&mut [bald_layout_placement::Placement]],
+    outsecs: &[bald_layout_merge_types::OutputSection],
+    folded: &bald_folded_sections::FoldedSections,
+) -> (Vec<(u64, u64)>, Vec<u32>, Vec<bald_elf_replace_folds::Named>) {
     use bald_input_types::InputSectionId;
     let is_folded = |file: usize, section: usize| {
         section < files[file].sections.len() && folded.contains(&InputSectionId::from_usize_unchecked(file, section))
@@ -116,7 +131,7 @@ pub fn folds<'link>(
             Some(((output.offset + placement.offset).get(), object.section_geometry(section).0))
         })
     };
-    let held: Vec<(u64, u64)> = files.par_iter().enumerate().flat_map_iter(held_in).collect();
+    let held: Vec<(u64, u64)> = par.iter(files).enumerate().flat_map_iter(held_in).collect();
     let defined_in_fold = |file: usize, symbol: usize| {
         files[file].symbols.get(symbol).is_some_and(|symbol| is_folded(file, usize::from(symbol.st_shndx)))
     };
@@ -155,9 +170,9 @@ pub fn folds<'link>(
         }
         (symbols, names)
     };
-    let (symbols, names): (Vec<Vec<u32>>, Vec<Vec<_>>) = files.par_iter().enumerate().map(per_file).unzip();
+    let (symbols, names): (Vec<Vec<u32>>, Vec<Vec<_>>) = par.iter(files).enumerate().map(per_file).unzip();
     let (mut symbols, mut names) = (symbols.concat(), names.concat());
-    names.par_sort_unstable();
+    par.sort_unstable(&mut names);
     // Entries past the files' (`--emit-relocs` adds section symbols) are
     // no input's.
     let entry: u32 = 1 + local_chunks.iter().map(|chunk| chunk.len() as u32).sum::<u32>();
@@ -167,6 +182,6 @@ pub fn folds<'link>(
     let global = |(k, origin): (usize, &Option<bald_input_types::InputSymbolId>)| {
         origin.as_ref().is_some_and(folded).then_some(entry + k as u32)
     };
-    symbols.par_extend(global_origins.par_iter().enumerate().filter_map(global));
+    par.extend(&mut symbols, par.iter(global_origins).enumerate().filter_map(global));
     (held, symbols, names)
 }

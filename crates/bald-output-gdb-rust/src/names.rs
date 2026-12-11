@@ -182,7 +182,7 @@ fn finish(output: &mut Vec<u8>, endian: Endian) {
     output[4..12].copy_from_slice(&encoded);
 }
 
-pub(super) fn encode(nodes: &Forest<'_>, missing: &[Unit], endian: Endian) -> Result<Discovery> {
+pub(super) fn encode(par: &bald_par::Par, nodes: &Forest<'_>, missing: &[Unit], endian: Endian) -> Result<Discovery> {
     let units: FxHashMap<_, _> = missing.iter().enumerate().map(|(index, unit)| (unit.offset, index)).collect();
     // Units encode independently, each resolving with its own cache. A
     // colder cache only lengthens origin chains, so a unit that completes
@@ -190,7 +190,7 @@ pub(super) fn encode(nodes: &Forest<'_>, missing: &[Unit], endian: Endian) -> Re
     // reruns the serial pass, which reports exactly as before.
     if nodes.batches.len() == missing.len() {
         use rayon::prelude::*;
-        let parallel: Option<Vec<Contribution>> = (missing.par_iter().enumerate())
+        let parallel: Option<Vec<Contribution>> = (par.iter(missing).enumerate())
             .map(|(index, unit)| encode_unit(nodes, &units, (index, unit), endian))
             .collect();
         if let Some(contributions) = parallel {

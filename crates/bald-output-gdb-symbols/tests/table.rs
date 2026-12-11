@@ -60,7 +60,7 @@ fn check(count: usize, shape: usize) {
     }
     for threads in [1, 4] {
         let executor = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-        executor.install(|| {
+        bald_test_support_par::install(&executor, |_| {
             let mut symbols: Vec<_> = names
                 .iter()
                 .zip(&vectors)

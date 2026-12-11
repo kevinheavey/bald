@@ -1,4 +1,5 @@
 use bald_address_domains::FileOffset;
+use bald_par::Par;
 use rayon::prelude::*;
 
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR};
@@ -35,6 +36,10 @@ pub struct CodeFillLayout<'view, 'link> {
 /// no-ops, and under `--filler` the gaps between sections with its byte. A
 /// reused output already has the first: its copy jobs rewrite that padding.
 pub fn write_code_fill(out: &mut [u8], files: &[FileRef], layout: CodeFillLayout<'_, '_>, reused: bool) {
+    bald_par::temp_root(|par| write_code_fill_in(par, out, files, layout, reused));
+}
+
+fn write_code_fill_in(par: &Par, out: &mut [u8], files: &[FileRef], layout: CodeFillLayout<'_, '_>, reused: bool) {
     if let Some(byte) = layout.image.filler {
         write_filler(out, &layout, byte);
     }
@@ -76,9 +81,8 @@ pub fn write_code_fill(out: &mut [u8], files: &[FileRef], layout: CodeFillLayout
     // rare out-of-order section walks its files again. Keeping all of them
     // cost ~360 MiB of fresh pages on a Chrome debug link.
     let keep_found = layout.image.slots && matches!(layout.arch, Arch::X86_64 | Arch::X86);
-    let per_file: Vec<FileFill> = layout
-        .placements
-        .par_iter()
+    let per_file: Vec<FileFill> = par
+        .iter(layout.placements)
         .enumerate()
         .map(|(fi, file)| {
             let mut fill = FileFill::default();
@@ -130,11 +134,11 @@ pub fn write_code_fill(out: &mut [u8], files: &[FileRef], layout: CodeFillLayout
         let mut pieces: Vec<(FileOffset, u64, OutputSectionId)> = if rayon::current_num_threads() == 1 {
             (layout.placements.iter().enumerate()).flat_map(|(fi, file)| jumbled_pieces(fi, file)).collect()
         } else {
-            let pieces = layout.placements.par_iter().enumerate().map(|(fi, file)| jumbled_pieces(fi, file)).collect();
+            let pieces = par.iter(layout.placements).enumerate().map(|(fi, file)| jumbled_pieces(fi, file)).collect();
             bald_parallel_write::par_flatten(pieces)
         };
         bald_bucket_sort::sort_by_position(&mut pieces, |&(at, _, _)| at.get());
-        jumbled_fills = jumbled_gaps(&pieces, layout.outsecs);
+        jumbled_fills = jumbled_gaps(par, &pieces, layout.outsecs);
     }
     let mut veneer_spans: Vec<(usize, usize)> = stub_spans(layout.stubs).collect();
     // A linker-made section a script pattern put inside an executable one
@@ -264,9 +268,9 @@ pub fn write_code_fill(out: &mut [u8], files: &[FileRef], layout: CodeFillLayout
         }
         fill(at, end);
     };
-    rayon::join(
-        || fills.par_iter().chain(jumbled_fills.par_iter().flatten()).for_each(fill_gap),
-        || local_gaps.par_iter().for_each(|gap| fill_gap(gap)),
+    par.join(
+        |par| par.iter(&fills).chain(par.iter(&jumbled_fills).flatten()).for_each(fill_gap),
+        |par| par.iter(&local_gaps).for_each(|gap| fill_gap(gap)),
     );
 }
 
@@ -275,6 +279,7 @@ pub fn write_code_fill(out: &mut [u8], files: &[FileRef], layout: CodeFillLayout
 /// Chrome orders a million functions, so chunks of the pieces find their
 /// gaps in parallel, each starting from where the pieces before it end.
 fn jumbled_gaps(
+    par: &Par,
     pieces: &[(FileOffset, u64, OutputSectionId)],
     outsecs: &[OutputSection],
 ) -> Vec<Vec<(OutputSectionId, u64, u64)>> {
@@ -288,8 +293,8 @@ fn jumbled_gaps(
     // file ranges, so a chunk whose last section continues the one before
     // it holds no other.
     let reach = |s: OutputSectionId, at: FileOffset, size: u64| at - outsecs[s].offset + size;
-    let summaries: Vec<(OutputSectionId, u64)> = chunks
-        .par_iter()
+    let summaries: Vec<(OutputSectionId, u64)> = par
+        .iter(&chunks)
         .map(|chunk| {
             let last = chunk[chunk.len() - 1].2;
             let end = chunk
@@ -315,8 +320,8 @@ fn jumbled_gaps(
         let size = outsecs[section].size;
         (size > at).then_some((section, at, size - at))
     };
-    let mut gaps: Vec<Vec<_>> = chunks
-        .par_iter()
+    let mut gaps: Vec<Vec<_>> = par
+        .iter(&chunks)
         .zip(starts)
         .map(|(chunk, mut current)| {
             let mut gaps = Vec::new();
@@ -542,7 +547,7 @@ mod tests {
         }
         for threads in [1, 2, 8] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-            let gaps = pool.install(|| jumbled_gaps(&pieces, &outsecs));
+            let gaps = bald_test_support_par::install(&pool, |par| jumbled_gaps(par, &pieces, &outsecs));
             let mut filled: Vec<Vec<bool>> = outsecs.iter().map(|section| vec![false; section.size as usize]).collect();
             for &(section, offset, length) in gaps.iter().flatten() {
                 for byte in &mut filled[section.index()][offset as usize..(offset + length) as usize] {
@@ -553,7 +558,9 @@ mod tests {
             for (filled, occupied) in filled.iter().zip(&occupied) {
                 assert!(filled.iter().zip(occupied).all(|(filled, occupied)| *filled != *occupied));
             }
-            assert!(pool.install(|| jumbled_gaps(&[], &outsecs)).iter().all(Vec::is_empty));
+            assert!(
+                bald_test_support_par::install(&pool, |par| jumbled_gaps(par, &[], &outsecs)).iter().all(Vec::is_empty)
+            );
         }
     }
 
@@ -578,7 +585,7 @@ mod tests {
         }
         pieces.sort_unstable();
         let mut expected = serial(&pieces, &outsecs);
-        let mut actual: Vec<_> = jumbled_gaps(&pieces, &outsecs).concat();
+        let mut actual: Vec<_> = bald_test_support_par::par(|par| jumbled_gaps(par, &pieces, &outsecs)).concat();
         expected.sort_unstable_by_key(|&(s, at, len)| (s.index(), at, len));
         actual.sort_unstable_by_key(|&(s, at, len)| (s.index(), at, len));
         assert!(!expected.is_empty());

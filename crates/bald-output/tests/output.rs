@@ -10,7 +10,7 @@ fn streaming_writer_respects_the_selected_pool_budget() {
     let plan = bald_layout_merge_types::MergeWritePlan::default();
     for workers in [1, 4, 16] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-        pool.install(|| {
+        bald_test_support_par::install(&pool, |_| {
             assert_eq!(bald_output::streaming_write_workers(2 << 30, &plan, true), Some(workers));
             assert_eq!(bald_output::streaming_write_workers(2 << 30, &plan, false), None);
         });

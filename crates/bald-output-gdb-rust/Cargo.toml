@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-error.workspace = true
 anyhow.workspace = true
 gimli.workspace = true
@@ -18,6 +19,7 @@ rustc-hash.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-output-gdb-symbols = { path = "../bald-output-gdb-symbols" }
 
 [lints]

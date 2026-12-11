@@ -22,6 +22,7 @@ use bald_error::implementation::{integer_context as int_context, integer_context
 use bald_output_gdb_inputs::InputPubs;
 use bald_output_gdb_symbols::table;
 use bald_output_gdb_units::{DebugSections, Unit, units};
+use bald_par::Par;
 use rayon::prelude::*;
 pub mod coverage;
 
@@ -153,21 +154,24 @@ impl Index<'_> {
             address_parts.push((part, batch));
             remaining = rest;
         }
-        rayon::join(
-            || {
-                address_parts.into_par_iter().for_each(|(part, batch)| {
-                    for (entry, (low, high, cu)) in part.as_chunks_mut::<20>().0.iter_mut().zip(batch) {
-                        Le::put_at::<u64>(entry, 0, *low);
-                        Le::put_at::<u64>(entry, 8, *high);
-                        entry[16..].copy_from_slice(&cu.to_le_bytes());
-                    }
-                })
-            },
-            || table::write(&plan, &symbols, table_out, pool_out),
-        );
-        // Long CU vectors live on the heap; freeing a few million of them on
-        // the returning thread took 5 ms of libmergedlo debug's serial tail.
-        symbols.into_par_iter().with_min_len(4096).for_each(drop);
+        // Phase B: `write` takes the caller's `Par`.
+        bald_par::temp_root(|par| {
+            par.join(
+                |par| {
+                    par.into_iter(address_parts).for_each(|(part, batch)| {
+                        for (entry, (low, high, cu)) in part.as_chunks_mut::<20>().0.iter_mut().zip(batch) {
+                            Le::put_at::<u64>(entry, 0, *low);
+                            Le::put_at::<u64>(entry, 8, *high);
+                            entry[16..].copy_from_slice(&cu.to_le_bytes());
+                        }
+                    })
+                },
+                |_| table::write(&plan, &symbols, table_out, pool_out),
+            );
+            // Long CU vectors live on the heap; freeing a few million of them on
+            // the returning thread took 5 ms of libmergedlo debug's serial tail.
+            par.into_iter(symbols).with_min_len(4096).for_each(drop);
+        });
     }
 }
 
@@ -189,13 +193,21 @@ pub fn prepare_reusing<'a>(
     size_hint: &(dyn Fn(usize) + Sync),
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<Option<Index<'a>>> {
+    bald_par::temp_root(|par| prepare_in(par, sections, input_pubs, size_hint, reuse))
+}
+
+fn prepare_in<'a>(
+    par: &Par,
+    sections: &DebugSections<'a>,
+    input_pubs: Option<&InputPubs<'a>>,
+    size_hint: &(dyn Fn(usize) + Sync),
+    reuse: Option<&bald_relink_reuse::Session>,
+) -> Result<Option<Index<'a>>> {
     if sections.info.is_empty() {
         return Ok(None);
     }
-    let (info_units, type_units) = rayon::join(
-        || units::<false>(sections.info, sections.endian),
-        || units::<true>(sections.types, sections.endian),
-    );
+    let (info_units, type_units) = par
+        .join(|_| units::<false>(sections.info, sections.endian), |_| units::<true>(sections.types, sections.endian));
     let info_units = info_units?;
     let type_units = type_units?;
 
@@ -242,9 +254,9 @@ pub fn prepare_reusing<'a>(
     // Unit range decoding and the symbol table are independent. Range work is
     // parallel per compilation unit; indexed collect and the final flatten
     // preserve the exact CU order used by the serialized table.
-    let (address_batches, symbols) = rayon::join(
-        || {
-            cus.par_iter()
+    let (address_batches, symbols) = par.join(
+        |par| {
+            par.iter(&cus)
                 .enumerate()
                 .map(|(i, unit)| -> Result<Vec<(u64, u64, u32)>> {
                     let merged = bald_output_gdb_units::reuse::ranges(sections, unit, reuse)?;
@@ -254,7 +266,7 @@ pub fn prepare_reusing<'a>(
                 })
                 .collect::<Result<Vec<_>>>()
         },
-        || {
+        |par| {
             let pubs: Vec<PubUnit<'_>> = if let Some(input) = input_pubs {
                 input.names.iter().chain(&input.types).map(|unit| (unit.bytes, Some(unit.unit_offset))).collect()
             } else {
@@ -271,7 +283,7 @@ pub fn prepare_reusing<'a>(
                 &type_index,
             )?;
             // Names and slots are now fixed; the CU vectors still shrink.
-            let names: usize = symbols.par_iter().map(|(name, _)| name.len() + 1).sum();
+            let names: usize = par.iter(&symbols).map(|(name, _)| name.len() + 1).sum();
             size_hint(names + table::table_size(symbols.len())? * 8);
             let plan = table::plan(&mut symbols)?;
             anyhow::Ok((symbols, plan))

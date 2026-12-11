@@ -12,6 +12,7 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Deletions;
 use bald_layout_placement::Placement;
 use bald_output_apply_types::{Job, JobSpan, OutputRange};
+use bald_par::Par;
 use bald_parallel_write::UninitVec;
 use rayon::prelude::*;
 /// Compressed contents and the output section that owns them.
@@ -62,14 +63,25 @@ pub fn build_jobs<'link, const RECORD: bool>(
     layout: JobLayout<'_, 'link>,
     in_place_cursors: bool,
 ) -> Result<(Vec<Job>, Vec<JobSpan>)> {
+    bald_par::temp_root(|par| build_jobs_in::<RECORD>(par, storage, cache_session, files, layout, in_place_cursors))
+}
+
+fn build_jobs_in<'link, const RECORD: bool>(
+    par: &Par,
+    storage: &'link LinkStorage,
+    cache_session: cache::CacheRecorder<'_>,
+    files: &[FileRef<'link>],
+    layout: JobLayout<'_, 'link>,
+    in_place_cursors: bool,
+) -> Result<(Vec<Job>, Vec<JobSpan>)> {
     let nsec = layout.outsecs.len();
     let starts_len = check_job_tables(files, layout)?;
     let record = RECORD && cache_session.is_enabled();
     // With split DWARF/orphan sections the file-by-output matrix can require
     // hundreds of gigabytes while almost every entry is zero.
     if nsec > 256 && starts_len > 1 << 20 {
-        let validated = validate_job_inputs(files, layout)?;
-        return Ok(build_sparse_jobs(cache_session, files, layout, validated, record));
+        let validated = validate_job_inputs(par, files, layout)?;
+        return Ok(build_sparse_jobs(par, cache_session, files, layout, validated, record));
     }
     #[repr(transparent)]
     #[derive(Clone, Copy)]
@@ -198,7 +210,7 @@ pub fn build_jobs<'link, const RECORD: bool>(
     let staged: Result<Vec<_>> = if rayon::current_num_threads() == 1 {
         files.iter().enumerate().map(stage).collect()
     } else {
-        files.par_iter().enumerate().map(stage).collect()
+        par.iter(files).enumerate().map(stage).collect()
     };
     let (per_file, placements): (Vec<_>, Vec<_>) = staged?.into_iter().unzip();
     if record {
@@ -209,8 +221,8 @@ pub fn build_jobs<'link, const RECORD: bool>(
     // slot within each group.
     // Chunks of files sum their counts in parallel.
     let files_per_chunk = per_file.len().div_ceil(rayon::current_num_threads() * 2).max(256);
-    let chunk_totals: Vec<Vec<u32>> = per_file
-        .par_chunks(files_per_chunk)
+    let chunk_totals: Vec<Vec<u32>> = par
+        .chunks(&per_file, files_per_chunk)
         .map(|chunk| {
             let mut totals = vec![0u32; nsec];
             for (_, counts) in chunk {
@@ -254,9 +266,8 @@ pub fn build_jobs<'link, const RECORD: bool>(
             start
         })
         .collect();
-    starts[..per_file.len() * nsec]
-        .par_chunks_mut((files_per_chunk * nsec).max(1))
-        .zip(per_file.par_chunks(files_per_chunk))
+    par.chunks_mut(&mut starts[..per_file.len() * nsec], (files_per_chunk * nsec).max(1))
+        .zip(par.chunks(&per_file, files_per_chunk))
         .zip(chunk_bases)
         .for_each(|((rows, chunk), mut base)| {
             for (row, (_, counts)) in rows.chunks_mut(nsec.max(1)).zip(chunk) {
@@ -301,7 +312,7 @@ pub fn build_jobs<'link, const RECORD: bool>(
     };
     if in_place_cursors {
         let starts_view = bald_parallel_write::SharedMut::new(&mut starts);
-        per_file.par_iter().enumerate().for_each(|(f, (list, _))| {
+        par.iter(&per_file).enumerate().for_each(|(f, (list, _))| {
             // Reuse the prefix table as this file's mutable cursors rather
             // than allocate a copy of its row per object.
             // SAFETY: each file owns one distinct `nsec`-element row.
@@ -309,7 +320,7 @@ pub fn build_jobs<'link, const RECORD: bool>(
             scatter(f, list, cur);
         });
     } else {
-        per_file.par_iter().enumerate().for_each(|(f, (list, _))| {
+        par.iter(&per_file).enumerate().for_each(|(f, (list, _))| {
             scatter(f, list, &mut starts[f * nsec..(f + 1) * nsec].to_vec());
         });
     }
@@ -321,14 +332,15 @@ pub fn build_jobs<'link, const RECORD: bool>(
 
 /// Keep one record per real contribution when a dense prefix matrix is wasteful.
 fn build_sparse_jobs(
+    par: &Par,
     cache_session: cache::CacheRecorder<'_>,
     files: &[FileRef<'_>],
     layout: JobLayout<'_, '_>,
     validated: ValidatedJobInputs,
     record: bool,
 ) -> (Vec<Job>, Vec<JobSpan>) {
-    let per_file: Vec<Vec<(OutputSectionId, Job)>> = files
-        .par_iter()
+    let per_file: Vec<Vec<(OutputSectionId, Job)>> = par
+        .iter(files)
         .enumerate()
         .map(|(fi, object)| {
             let mut jobs = Vec::new();
@@ -391,7 +403,7 @@ fn build_sparse_jobs(
     }
     // Stable order inside a section is input-file order then input-section order,
     // exactly as in the dense prefix/scatter path.
-    grouped.par_sort_unstable_by_key(|(output, job)| {
+    par.sort_unstable_by_key(&mut grouped, |(output, job)| {
         (layout.outsecs[*output].offset, output.index(), job.section.file().index(), job.section.section().index())
     });
     let mut spans = Vec::new();
@@ -483,9 +495,9 @@ fn check_job(
 }
 
 /// `check_job_tables` and `check_job` for every job, before building any.
-fn validate_job_inputs(files: &[FileRef<'_>], layout: JobLayout<'_, '_>) -> Result<ValidatedJobInputs> {
+fn validate_job_inputs(par: &Par, files: &[FileRef<'_>], layout: JobLayout<'_, '_>) -> Result<ValidatedJobInputs> {
     check_job_tables(files, layout)?;
-    files.par_iter().enumerate().try_for_each(|(file_index, object)| -> Result<()> {
+    par.iter(files).enumerate().try_for_each(|(file_index, object)| -> Result<()> {
         let placements = &*layout.placements[file_index];
         for (section_index, (section, placement)) in object.sections.iter().zip(placements).enumerate() {
             let Some(output_id) = placement.out_sec.output_section() else {

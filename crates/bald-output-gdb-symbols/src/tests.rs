@@ -52,7 +52,10 @@ fn parallel_grouping_preserves_names_units_flags_and_stale_entries() {
     let expected = serial(&units, &cus, &types);
     for threads in [1, 4] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-        assert_eq!(pool.install(|| collect(units.as_slice(), &cus, &types)).unwrap(), expected);
+        assert_eq!(
+            bald_test_support_par::install(&pool, |_| collect(units.as_slice(), &cus, &types)).unwrap(),
+            expected
+        );
     }
 }
 

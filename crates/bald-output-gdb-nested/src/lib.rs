@@ -81,12 +81,14 @@ pub fn discover(sections: &DebugSections<'_>, strings: &Strings<'_>) -> Result<V
         Ok(EndianSlice::new(bytes, endian))
     })?;
     let units = units::<false>(sections.info, sections.endian)?;
-    Ok(units
-        .par_iter()
-        .with_max_len(1)
-        .filter(|unit| unit.type_signature.is_none())
-        .filter_map(|unit| unit_names(&dwarf, unit, sections.endian).ok().flatten())
-        .collect())
+    // Phase B: `discover` takes the caller's `Par`.
+    Ok(bald_par::temp_root(|par| {
+        par.iter(&units)
+            .with_max_len(1)
+            .filter(|unit| unit.type_signature.is_none())
+            .filter_map(|unit| unit_names(&dwarf, unit, sections.endian).ok().flatten())
+            .collect()
+    }))
 }
 
 /// What a DIE is to this walk.

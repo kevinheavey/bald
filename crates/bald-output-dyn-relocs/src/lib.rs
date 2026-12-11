@@ -10,6 +10,7 @@ use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId,
 use bald_layout_placement::{MERGE_SEC, legacy};
 use bald_layout_types::GlobalSet;
 use bald_output_dyn_records::context::{RelocationInfo, RelocationLayout};
+use bald_par::Par;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 
@@ -55,7 +56,7 @@ pub fn write_dynamic<'link>(
     layout: RelocationLayout<'_, 'link>,
     dynamic: RelocationInfo<'_>,
 ) -> Result<()> {
-    write_dynamic_impl::<false>(out, files, resolution, layout, dynamic)
+    bald_par::temp_root(|par| write_dynamic_impl::<false>(par, out, files, resolution, layout, dynamic))
 }
 
 /// A GNU script claim emits only its source inputs, without global GOT,
@@ -68,10 +69,11 @@ pub fn write_dynamic_inputs<'link>(
     layout: RelocationLayout<'_, 'link>,
     dynamic: RelocationInfo<'_>,
 ) -> Result<()> {
-    write_dynamic_impl::<true>(out, files, resolution, layout, dynamic)
+    bald_par::temp_root(|par| write_dynamic_impl::<true>(par, out, files, resolution, layout, dynamic))
 }
 
 fn write_dynamic_impl<'link, const INPUT_ONLY: bool>(
+    par: &Par,
     out: &mut [u8],
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
@@ -82,7 +84,7 @@ fn write_dynamic_impl<'link, const INPUT_ONLY: bool>(
         // Only enabled CET needs a walk when RELR leaves no RELA section.
         if layout.cet.is_some() && layout.pie && dynamic.relr_dyn_sec.is_some() {
             let mut unused = 0;
-            write_pie_relative::<Track, INPUT_ONLY>(out, files, resolution, layout, dynamic, &mut unused)?;
+            write_pie_relative::<Track, INPUT_ONLY>(par, out, files, resolution, layout, dynamic, &mut unused)?;
         }
         return Ok(());
     };
@@ -125,12 +127,20 @@ fn write_dynamic_impl<'link, const INPUT_ONLY: bool>(
     }
     let (symbolic, irelative, tp_words) = if layout.pie {
         if layout.cet.is_some() {
-            write_pie_relative::<Track, INPUT_ONLY>(out, files, resolution, layout, dynamic, &mut relative_offset)?
+            write_pie_relative::<Track, INPUT_ONLY>(par, out, files, resolution, layout, dynamic, &mut relative_offset)?
         } else {
-            write_pie_relative::<Ignore, INPUT_ONLY>(out, files, resolution, layout, dynamic, &mut relative_offset)?
+            write_pie_relative::<Ignore, INPUT_ONLY>(
+                par,
+                out,
+                files,
+                resolution,
+                layout,
+                dynamic,
+                &mut relative_offset,
+            )?
         }
     } else {
-        let symbolic = collect_non_pie_symbolic(files, resolution, layout, dynamic)?;
+        let symbolic = collect_non_pie_symbolic(par, files, resolution, layout, dynamic)?;
         (symbolic, Vec::new(), Vec::new())
     };
     let prefix = (rela_dyn.offset.get(), dynamic.relacount, stride);
@@ -602,6 +612,7 @@ fn put_relocation_runs<C: Capture>(
 }
 
 fn write_pie_relative<C: Capture, const INPUT_ONLY: bool>(
+    par: &Par,
     out: &mut [u8],
     files: &[FileRef],
     resolution: &Resolution,
@@ -612,8 +623,8 @@ fn write_pie_relative<C: Capture, const INPUT_ONLY: bool>(
     let relr_active = dynamic.relr_dyn_sec.is_some();
     let empty = bald_aarch64_memtag::relocations::Tags::default();
     let tags = dynamic.memtag.filter(|_| relr_active).unwrap_or(&empty);
-    let mut runs = files
-        .par_iter()
+    let mut runs = par
+        .iter(files)
         .enumerate()
         .map(|(file_index, object)| {
             if tags.is_empty() {
@@ -801,13 +812,14 @@ fn non_pie_file_symbolic(
 }
 
 fn collect_non_pie_symbolic(
+    par: &Par,
     files: &[FileRef],
     resolution: &Resolution,
     layout: RelocationLayout<'_, '_>,
     dynamic: RelocationInfo<'_>,
 ) -> Result<Vec<Symbolic>> {
-    let runs = files
-        .par_iter()
+    let runs = par
+        .iter(files)
         .enumerate()
         .map(|(file_index, object)| non_pie_file_symbolic(file_index, object, resolution, layout, dynamic))
         .collect::<Vec<_>>()

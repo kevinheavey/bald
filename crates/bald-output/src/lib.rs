@@ -161,6 +161,13 @@ struct ParallelWriteResult {
     rooms: Vec<(u64, u64)>,
 }
 
+/// A chunk's digest, taken early; `bald_output_content::EarlyDigest` names the type.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Phase A: unconverted: bald_output_content::EarlyDigest's public field names std::sync::Mutex"
+)]
+type EarlyPartial = std::sync::Mutex<Option<DigestPartial>>;
+
 fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWriteResult> {
     let ParallelWriteRequest {
         out,
@@ -217,11 +224,8 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
         digests.record_unwritten(rooms.clone());
     }
     let zero_chunks = bald_output_digest::whole_chunks(&rooms, boundary_chunk);
-    let early_partials: Vec<std::sync::Mutex<Option<DigestPartial>>> = if early_digest_discard {
-        (0..boundary_chunk).map(|_| std::sync::Mutex::new(None)).collect()
-    } else {
-        Vec::new()
-    };
+    let early_partials: Vec<EarlyPartial> =
+        if early_digest_discard { (0..boundary_chunk).map(|_| EarlyPartial::new(None)).collect() } else { Vec::new() };
 
     let content_view = bald_parallel_write::SharedMut::new(content);
     let dyn_side = || -> Result<bald_output_plt::RelAddends> {
@@ -445,32 +449,34 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
             }
             let partials = (hash_id && content_res.is_ok() && dyn_eh_res.is_ok()).then(|| {
                 if early_digest_discard {
-                    (0..boundary_chunk)
-                        .into_par_iter()
-                        .map(|chunk| {
-                            early_partials[chunk]
-                                .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                .take()
-                                .unwrap_or_else(|| {
-                                    if zero_chunks.binary_search(&chunk).is_ok() {
-                                        return bald_output_digest::digest_zero_chunk(chunk);
-                                    }
-                                    let start = chunk * DIGEST_CHUNK;
-                                    let bytes = &content[start..start + DIGEST_CHUNK];
-                                    let partial = digest_chunk_partial(chunk, bytes);
-                                    #[cfg(target_os = "linux")]
-                                    unsafe {
-                                        libc::madvise(
-                                            bytes.as_ptr() as *mut libc::c_void,
-                                            bytes.len(),
-                                            libc::MADV_DONTNEED,
-                                        );
-                                    }
-                                    partial
-                                })
-                        })
-                        .collect()
+                    // Phase B: this arm of `bald_join::join` gets no `Par`.
+                    bald_par::temp_root(|par| {
+                        par.into_iter(0..boundary_chunk)
+                            .map(|chunk| {
+                                early_partials[chunk]
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                    .take()
+                                    .unwrap_or_else(|| {
+                                        if zero_chunks.binary_search(&chunk).is_ok() {
+                                            return bald_output_digest::digest_zero_chunk(chunk);
+                                        }
+                                        let start = chunk * DIGEST_CHUNK;
+                                        let bytes = &content[start..start + DIGEST_CHUNK];
+                                        let partial = digest_chunk_partial(chunk, bytes);
+                                        #[cfg(target_os = "linux")]
+                                        unsafe {
+                                            libc::madvise(
+                                                bytes.as_ptr() as *mut libc::c_void,
+                                                bytes.len(),
+                                                libc::MADV_DONTNEED,
+                                            );
+                                        }
+                                        partial
+                                    })
+                            })
+                            .collect()
+                    })
                 } else {
                     // SAFETY: joined content writers; prefix owns complete shared-file pages.
                     unsafe { digest_mapped_prefix(content, boundary_chunk, compare_reused, &zero_chunks) }
@@ -841,58 +847,60 @@ fn write_inner(
     })?;
     let out: &mut [u8] = &mut map[..total_size as usize];
 
-    let written = rayon::in_place_scope(|scope| {
-        scope.spawn(|_| record());
-        write_parallel(ParallelWriteRequest {
-            out,
-            inputs: ParallelWriteInputs {
-                report_errors,
-                reuse,
-                cache,
-                files,
-                resolution,
-                layout,
-                interp_path,
-                image_edits,
-                apply_dynamic_relocs,
-            },
-            content: ContentWritePlan { jobs: &jobs, spans: &spans, job_gaps: &job_gaps, debug_blobs },
-            tail: TailWritePlan {
-                symbols: bald_output_tail::SymbolTablePlan {
-                    local_chunks: &layout.symbols.symtab.local_chunks,
-                    global_syms: &layout.symbols.symtab.global_syms,
-                    local_meta: &local_meta,
-                    global_meta: &global_meta,
-                    gchunk,
-                    strip,
-                    symtab_off,
-                    symtab_size,
-                    strtab_off,
-                    strtab_size,
-                    first_global,
+    let written = bald_par::temp_root(|par| {
+        par.in_place_scope(|_, scope| {
+            scope.spawn(|_, _| record());
+            write_parallel(ParallelWriteRequest {
+                out,
+                inputs: ParallelWriteInputs {
+                    report_errors,
+                    reuse,
+                    cache,
+                    files,
+                    resolution,
+                    layout,
+                    interp_path,
+                    image_edits,
+                    apply_dynamic_relocs,
                 },
-                sections: bald_output_tail::SectionHeaderPlan {
-                    shstrtab_off,
-                    shoff,
-                    no_shdrs,
-                    shstrtab: &shstrtab,
-                    name_offsets: &name_offsets,
-                    symtab_name,
-                    strtab_name,
-                    symtab_shndx: shndx,
-                    shstrtab_name,
+                content: ContentWritePlan { jobs: &jobs, spans: &spans, job_gaps: &job_gaps, debug_blobs },
+                tail: TailWritePlan {
+                    symbols: bald_output_tail::SymbolTablePlan {
+                        local_chunks: &layout.symbols.symtab.local_chunks,
+                        global_syms: &layout.symbols.symtab.global_syms,
+                        local_meta: &local_meta,
+                        global_meta: &global_meta,
+                        gchunk,
+                        strip,
+                        symtab_off,
+                        symtab_size,
+                        strtab_off,
+                        strtab_size,
+                        first_global,
+                    },
+                    sections: bald_output_tail::SectionHeaderPlan {
+                        shstrtab_off,
+                        shoff,
+                        no_shdrs,
+                        shstrtab: &shstrtab,
+                        name_offsets: &name_offsets,
+                        symtab_name,
+                        strtab_name,
+                        symtab_shndx: shndx,
+                        shstrtab_name,
+                    },
+                    shnum,
                 },
-                shnum,
-            },
-            mode: ParallelWriteMode {
-                compare_reused,
-                preserved_unwind,
-                reused,
-                prepared_covers_output,
-                retained_merge_bytes,
-                streaming: route,
-            },
-            population,
+                mode: ParallelWriteMode {
+                    compare_reused,
+                    preserved_unwind,
+                    reused,
+                    prepared_covers_output,
+                    retained_merge_bytes,
+                    streaming: route,
+                },
+                population,
+            })
         })
     });
     let ParallelWriteResult {

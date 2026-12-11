@@ -31,7 +31,7 @@ fn main() {
         })
         .collect();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    pool.install(|| {
+    bald_test_support_par::install(&pool, |_| {
         let p = plan(&mut symbols).unwrap();
         let mut table = vec![0; p.table_size() * 8];
         let mut bytes = vec![0; p.pool_size()];

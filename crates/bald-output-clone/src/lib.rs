@@ -126,20 +126,23 @@ impl Pending {
     ) -> io::Result<Self> {
         let source = source.map(File::try_clone).transpose()?;
         let (send, receive) = std::sync::mpsc::sync_channel(1);
-        rayon::spawn(move || {
-            let result = match source {
-                Some(source) => copy::<true>(&source, &path),
-                None => fresh_executable(&path).map(Some),
-            }
-            .map(|ready| {
-                ready.map(|mut ready| {
-                    // Keep the working name claimed until this copy is adopted or
-                    // deleted, even when the original transaction drops first.
-                    ready._staging = Some(staging);
-                    ready
-                })
+        // Phase B: `start` takes the caller's `Par`.
+        bald_par::temp_root(|par| {
+            par.spawn(move |_| {
+                let result = match source {
+                    Some(source) => copy::<true>(&source, &path),
+                    None => fresh_executable(&path).map(Some),
+                }
+                .map(|ready| {
+                    ready.map(|mut ready| {
+                        // Keep the working name claimed until this copy is adopted or
+                        // deleted, even when the original transaction drops first.
+                        ready._staging = Some(staging);
+                        ready
+                    })
+                });
+                let _ = send.send(result);
             });
-            let _ = send.send(result);
         });
         Ok(Self(Some(receive)))
     }

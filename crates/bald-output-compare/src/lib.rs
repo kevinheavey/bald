@@ -3,10 +3,14 @@ use anyhow::Result;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR};
 use bald_input_types::FileRef;
 use bald_output_apply_types::{Job, JobGap, JobSpan, RelocationLayout, prefetch_job_source};
+use bald_par::ParIteratorExt;
 use bald_parallel_write::SharedMut;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
-use std::sync::Mutex;
+
+/// The first copy error; [`run`]'s public signature names the type.
+#[expect(clippy::disallowed_types, reason = "Phase A: unconverted: run's public signature names std::sync::Mutex")]
+type ErrorSlot = std::sync::Mutex<Option<anyhow::Error>>;
 
 pub struct Context<'a, 'link> {
     pub files: &'a [FileRef<'link>],
@@ -111,7 +115,7 @@ pub unsafe fn run<F>(
     context: &Context<'_, '_>,
     plan: (&[Job], &[JobSpan], &[JobGap]),
     output: SharedMut<'_, u8>,
-    error: &Mutex<Option<anyhow::Error>>,
+    error: &ErrorSlot,
     fallback: F,
 ) where
     F: Fn(&Job, (JobGap, Option<(Arch, bool)>)) + Sync,
@@ -131,40 +135,43 @@ pub unsafe fn run<F>(
         scratch::LIMIT
     };
 
-    spans.par_iter().for_each(|span| {
-        let section = &context.layout.outsecs[span.output_section];
-        let traps = bald_elf_code_fill::traps(context.layout.lld, &section.name);
-        let code = (section.flags & SHF_EXECINSTR != 0).then_some((context.layout.arch, traps));
-        let limit = if section.flags & SHF_ALLOC == 0 { metadata_limit } else { scratch::LIMIT };
+    // Phase B: `run` takes the caller's `Par`.
+    bald_par::temp_root(|par| {
+        par.iter(spans).for_each_par(|par, span| {
+            let section = &context.layout.outsecs[span.output_section];
+            let traps = bald_elf_code_fill::traps(context.layout.lld, &section.name);
+            let code = (section.flags & SHF_EXECINSTR != 0).then_some((context.layout.arch, traps));
+            let limit = if section.flags & SHF_ALLOC == 0 { metadata_limit } else { scratch::LIMIT };
 
-        let range = span.range();
-        let jobs = &all_jobs[range.clone()];
-        jobs.par_iter().enumerate().for_each(|(index, job)| {
-            prefetch_job_source::<true>(context.files, jobs, index);
-            let gap = gaps[range.start + index];
-            let start = job.output.start();
-            let end = job.output.end();
-            let result = (|| -> Result<bool> {
-                // SAFETY: caller proved disjoint in-bounds ownership and lengths.
-                if !context.render(job, unsafe { output.range(start..end) }, limit)? {
-                    return Ok(false);
-                }
-                // SAFETY: each validated gap belongs exclusively to this job.
-                unsafe {
-                    if gap.leading() > 0 {
-                        fill(output.range(start - gap.leading()..start), code, start - gap.leading())?;
+            let range = span.range();
+            let jobs = &all_jobs[range.clone()];
+            par.iter(jobs).enumerate().for_each(|(index, job)| {
+                prefetch_job_source::<true>(context.files, jobs, index);
+                let gap = gaps[range.start + index];
+                let start = job.output.start();
+                let end = job.output.end();
+                let result = (|| -> Result<bool> {
+                    // SAFETY: caller proved disjoint in-bounds ownership and lengths.
+                    if !context.render(job, unsafe { output.range(start..end) }, limit)? {
+                        return Ok(false);
                     }
-                    if gap.trailing() > 0 {
-                        fill(output.range(end..end + gap.trailing()), code, end)?;
+                    // SAFETY: each validated gap belongs exclusively to this job.
+                    unsafe {
+                        if gap.leading() > 0 {
+                            fill(output.range(start - gap.leading()..start), code, start - gap.leading())?;
+                        }
+                        if gap.trailing() > 0 {
+                            fill(output.range(end..end + gap.trailing()), code, end)?;
+                        }
                     }
+                    Ok(true)
+                })();
+                match result {
+                    Ok(true) => {}
+                    Ok(false) => fallback(job, (gap, code)),
+                    Err(value) => *error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(value),
                 }
-                Ok(true)
-            })();
-            match result {
-                Ok(true) => {}
-                Ok(false) => fallback(job, (gap, code)),
-                Err(value) => *error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(value),
-            }
+            });
         });
     });
 }

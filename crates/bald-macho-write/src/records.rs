@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use bald_par::Par;
 use rayon::prelude::*;
 
 use bald_macho_core::{Def, is_temporary_name};
@@ -17,13 +18,12 @@ use rustc_hash::FxHashMap;
 use bald_macho_symtab_events::{Event, Name, symbol};
 
 pub(crate) fn per_object<'data, S: Send>(
+    par: &Par,
     input: &View<'_, 'data>,
     init: impl Fn() -> S + Sync + Send,
     events: impl Fn(&mut S, ObjectId, &'data MachoObject<'data>) -> Result<Vec<Event<'data>>> + Sync + Send,
 ) -> Result<Vec<Vec<Event<'data>>>> {
-    input
-        .objects
-        .par_iter()
+    par.iter(input.objects)
         .enumerate()
         .map_init(init, |state, (index, object)| events(state, ObjectId::from_usize_unchecked(index), object))
         .collect()

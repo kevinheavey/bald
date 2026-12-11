@@ -24,6 +24,7 @@ use bald_layout_types::DynStringOffset;
 use bald_layout_types::GlobalSet;
 use bald_layout_types::IpltTable;
 use bald_layout_types::PltSlotId;
+use bald_par::Par;
 use bald_resolve_types::{Definition, Resolution, ScriptSection};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -82,6 +83,22 @@ fn ifunc_resolver(layout: &SymbolLayout<'_, '_>, obj: &ObjectFile, r: InputSymbo
 }
 
 pub fn write_symbols<'link>(
+    cache_session: cache::CacheRecorder<'_>,
+    out: &mut [u8],
+    files: &[FileRef<'link>],
+    resolution: &Resolution<'link>,
+    layout: SymbolLayout<'_, 'link>,
+    dynamic: DynamicSymbols<'_>,
+    interp_path: &str,
+) -> Result<Vec<Sym>> {
+    bald_par::temp_root(|par| {
+        write_symbols_in(par, cache_session, out, files, resolution, layout, dynamic, interp_path)
+    })
+}
+
+#[expect(clippy::too_many_arguments, reason = "write_symbols' arguments and the Par that fills the table")]
+fn write_symbols_in<'link>(
+    par: &Par,
     cache_session: cache::CacheRecorder<'_>,
     out: &mut [u8],
     files: &[FileRef<'link>],
@@ -560,8 +577,8 @@ pub fn write_symbols<'link>(
     // .dynsym: null entry, then imports. Canonical-PLT functions are UNDEF
     // with st_value = their PLT entry; COPY symbols are defined at the copy.
     let mut dynsyms: Vec<Sym> = vec![bytemuck::Zeroable::zeroed(); total];
-    let runs: Vec<Vec<(InputSymbolId, DynamicSymbolId)>> = dynsyms[1..ordinary]
-        .par_chunks_mut(RUN)
+    let runs: Vec<Vec<(InputSymbolId, DynamicSymbolId)>> = par
+        .chunks_mut(&mut dynsyms[1..ordinary], RUN)
         .enumerate()
         .map(|(run, chunk)| -> Result<_> {
             let start = 1 + run * RUN;
@@ -626,10 +643,10 @@ pub fn write_symbols<'link>(
         out[range].copy_from_slice(interp_path.as_bytes());
     }
     if !output_ranges.dynstr.is_empty() {
-        par_copy(&mut out[output_ranges.dynstr], dynamic.dynstr);
+        par_copy(par, &mut out[output_ranges.dynstr], dynamic.dynstr);
     }
     if !output_ranges.dynsym.is_empty() {
-        par_copy(&mut out[output_ranges.dynsym.clone()], bytes);
+        par_copy(par, &mut out[output_ranges.dynsym.clone()], bytes);
     }
     if recording && !output_ranges.dynsym.is_empty() {
         cache::record_dynsym_base(cache_session, output_ranges.dynsym_offset);
@@ -643,10 +660,10 @@ pub fn write_symbols<'link>(
 }
 
 /// Copy a multi-MiB table (half a million exports' names) on every thread.
-fn par_copy(destination: &mut [u8], source: &[u8]) {
+fn par_copy(par: &Par, destination: &mut [u8], source: &[u8]) {
     const CHUNK: usize = 1 << 20;
     assert_eq!(destination.len(), source.len());
-    (destination.par_chunks_mut(CHUNK)).zip(source.par_chunks(CHUNK)).for_each(|(to, from)| to.copy_from_slice(from));
+    (par.chunks_mut(destination, CHUNK)).zip(par.chunks(source, CHUNK)).for_each(|(to, from)| to.copy_from_slice(from));
 }
 
 /// A DSO-side alias of a copy-relocated symbol, exported at the copy.

@@ -6,6 +6,7 @@ use bald_error::implementation::integer_context as int_context;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::{FragMap, MergeFrag, OutputSection};
 use bald_output_bytes::copy_bytes;
+use bald_par::{Par, ParIteratorExt};
 use bald_parallel_write::SharedMut;
 use rayon::prelude::*;
 
@@ -16,7 +17,18 @@ pub fn write_discovered(
     merge: &[FragMap<'_>],
     outsecs: &[OutputSection],
 ) -> Result<()> {
-    let validated = validate_discovered(output.len(), files, merge_inputs, merge, outsecs)?;
+    bald_par::temp_root(|par| write_discovered_in(par, output, files, merge_inputs, merge, outsecs))
+}
+
+fn write_discovered_in(
+    par: &Par,
+    output: SharedMut<'_, u8>,
+    files: &[FileRef],
+    merge_inputs: &[InputSectionId],
+    merge: &[FragMap<'_>],
+    outsecs: &[OutputSection],
+) -> Result<()> {
+    let validated = validate_discovered(par, output.len(), files, merge_inputs, merge, outsecs)?;
     let inputs: Vec<(&InputSectionId, &FragMap)> = merge_inputs
         .iter()
         .zip(merge.iter())
@@ -29,7 +41,7 @@ pub fn write_discovered(
     let fragment_count = inputs.iter().map(|(_, fragments)| fragments.fragments().len()).sum::<usize>();
     let write_chunk = bald_performance_policy::merge::PRODUCTION.discovered_write_chunk(fragment_count);
     let write_input =
-        |(section, fragments): &(&InputSectionId, &FragMap), chunk_fragments: Option<usize>| -> Result<()> {
+        |par: &Par, (section, fragments): &(&InputSectionId, &FragMap), chunk_fragments: Option<usize>| -> Result<()> {
             let output_section = &outsecs[fragments.outsec];
             let data = files[section.file().index()].section_bytes(section.section().index())?;
             let write_fragments = |items: &[MergeFrag]| {
@@ -49,20 +61,21 @@ pub fn write_discovered(
             if let Some(chunk_fragments) = chunk_fragments
                 && fragments.fragments().len() > chunk_fragments * 2
             {
-                fragments.fragments().par_chunks(chunk_fragments).for_each(write_fragments);
+                par.chunks(fragments.fragments(), chunk_fragments).for_each(write_fragments);
             } else {
                 write_fragments(fragments.fragments());
             }
             Ok(())
         };
     if write_chunk.is_none() {
-        inputs.iter().try_for_each(|input| write_input(input, None))
+        inputs.iter().try_for_each(|input| write_input(par, input, None))
     } else {
-        inputs.par_iter().try_for_each(|input| write_input(input, write_chunk))
+        par.iter(&inputs).try_for_each_par(|par, input| write_input(par, input, write_chunk))
     }
 }
 
 fn validate_discovered(
+    par: &Par,
     output_len: usize,
     files: &[FileRef<'_>],
     merge_inputs: &[InputSectionId],
@@ -73,7 +86,7 @@ fn validate_discovered(
         return Err(bald_error::internal("internal error: merge inputs and fragment maps differ in length"));
     }
     let output_len = u64::try_from(output_len).map_err(|e| int_context(e, "output image exceeds 64-bit offsets"))?;
-    merge_inputs.par_iter().zip(merge.par_iter()).try_for_each(|(&section, fragments)| -> Result<()> {
+    par.iter(merge_inputs).zip(par.iter(merge)).try_for_each(|(&section, fragments)| -> Result<()> {
         let section_index = fragments.outsec.index();
         let output_section = outsecs.get(section_index).with_internal_context(|| {
             format!("internal error: merge fragments reference missing output section {section_index}")

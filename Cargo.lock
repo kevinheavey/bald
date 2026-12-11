@@ -11539,7 +11539,9 @@ dependencies = [
  "bald-macho-reloc-target",
  "bald-macho-types",
  "bald-macho-unwind",
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -11575,6 +11577,7 @@ dependencies = [
  "bald-macho-types",
  "bald-macho-write-inputs",
  "bald-name-table",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -11604,6 +11607,7 @@ dependencies = [
 name = "bald-memory-advice"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "libc",
 ]
 
@@ -11760,6 +11764,7 @@ dependencies = [
  "bald-output-stage",
  "bald-output-superseded",
  "bald-output-unmap",
+ "bald-par",
  "bald-performance-policy",
  "bald-pool",
  "bald-priced-inputs",
@@ -11801,6 +11806,7 @@ name = "bald-npm-build"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bald-par",
  "semver",
  "serde",
  "serde_json",
@@ -11881,6 +11887,7 @@ dependencies = [
  "bald-reloc",
  "bald-resolve-types",
  "bald-retained-build-id",
+ "bald-test-support-par",
  "libc",
 ]
 
@@ -11916,6 +11923,7 @@ dependencies = [
  "bald-output-apply-x86-64",
  "bald-output-apply-x86-64-errors",
  "bald-output-debug-relocs",
+ "bald-par",
  "bald-rayon",
  "bald-reloc-recovery",
  "bald-resolve-types",
@@ -12045,6 +12053,7 @@ dependencies = [
  "bald-layout-types",
  "bald-output-compare",
  "bald-output-eh-reloc",
+ "bald-par",
  "bald-plt-unwind",
  "bald-rayon",
  "bald-reloc",
@@ -12406,6 +12415,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-types",
  "bald-output-apply-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
 ]
@@ -12425,6 +12435,7 @@ dependencies = [
  "bald-atomic-write",
  "bald-output-patch-write",
  "bald-output-stage",
+ "bald-par",
  "bald-rayon",
  "libc",
  "memmap2",
@@ -12447,8 +12458,10 @@ dependencies = [
  "bald-layout-types",
  "bald-output-section-bits",
  "bald-output-synthetic",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -12467,6 +12480,7 @@ dependencies = [
  "bald-output-apply-types",
  "bald-output-bytes",
  "bald-output-compare-policy",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
@@ -12503,6 +12517,7 @@ dependencies = [
  "bald-output-apply-types",
  "bald-output-build",
  "bald-output-bytes",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-relink-reuse",
@@ -12539,6 +12554,7 @@ dependencies = [
  "bald-output-digest",
  "bald-output-policy",
  "bald-output-synthetic",
+ "bald-par",
  "bald-parallel-write",
  "bald-pool-topology",
  "bald-rayon",
@@ -12569,6 +12585,7 @@ dependencies = [
  "bald-output-bytes",
  "bald-output-digest",
  "bald-output-policy",
+ "bald-par",
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
@@ -12629,7 +12646,9 @@ dependencies = [
 name = "bald-output-digest"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "bald-x86-features",
 ]
 
@@ -12732,6 +12751,7 @@ dependencies = [
  "bald-layout-types",
  "bald-output-dyn-records",
  "bald-output-record-copy",
+ "bald-par",
  "bald-parallel-write",
  "bald-pauth-data",
  "bald-rayon",
@@ -12759,6 +12779,7 @@ dependencies = [
  "bald-layout-segments",
  "bald-layout-symbol-range",
  "bald-layout-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-rejected",
@@ -12843,6 +12864,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-types",
+ "bald-par",
  "bald-rayon",
  "bald-relink-reuse",
  "bald-reloc-scan",
@@ -12878,6 +12900,7 @@ dependencies = [
  "bald-output-gdb-pub-reuse",
  "bald-output-gdb-symbols",
  "bald-output-gdb-units",
+ "bald-par",
  "bald-rayon",
  "bald-relink-reuse",
  "rustc-hash",
@@ -12897,8 +12920,10 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-bin-names",
+ "bald-par",
  "bald-rayon",
  "bald-reloc-records",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -12908,6 +12933,7 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-output-gdb-units",
+ "bald-par",
  "bald-rayon",
  "gimli",
  "rustc-hash",
@@ -12943,7 +12969,9 @@ dependencies = [
  "bald-error",
  "bald-output-gdb-symbols",
  "bald-output-gdb-units",
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "gimli",
  "rustc-hash",
 ]
@@ -12959,8 +12987,10 @@ dependencies = [
  "bald-input-name",
  "bald-output-gdb-cu-vector",
  "bald-output-gdb-hash",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]

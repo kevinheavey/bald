@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 libc.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

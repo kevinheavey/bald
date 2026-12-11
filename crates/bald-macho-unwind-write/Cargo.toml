@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-error.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
@@ -21,6 +22,9 @@ bald-macho-input.workspace = true
 bald-macho-names.workspace = true
 bald-macho-reloc-target.workspace = true
 bald-macho-unwind.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

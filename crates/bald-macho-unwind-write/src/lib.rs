@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, bail};
 use bald_binary_read::{read_u32_le, read_u64_le};
 use bald_error::implementation::integer_context as int_context;
+use bald_par::Par;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -94,13 +95,15 @@ pub fn write_unwind_info(out: &mut [u8], inputs: &UnwindInfoInputs<'_>) -> Resul
     let &UnwindInfoInputs { unwind_sec, out_secs, objects, .. } = inputs;
     use bald_macho_unwind::encode;
     let personalities = personalities(inputs)?;
-    // Each object's records resolve independently; concatenating them in
-    // object order keeps the stable sort and first-wins dedup below exact.
-    let per_object =
-        objects.par_iter().enumerate().map(|(oi, _)| object_entries(inputs, oi)).collect::<Result<Vec<_>>>()?;
-    let end_off = per_object.iter().map(|(_, end)| *end).max().unwrap_or(0);
-    let entries: Vec<UnwindEntry> = per_object.into_iter().flat_map(|(entries, _)| entries).collect();
-    let (entries, end_off) = complete_entries(inputs, entries, end_off);
+    let (entries, end_off) = bald_par::temp_root(|par| -> Result<_> {
+        // Each object's records resolve independently; concatenating them in
+        // object order keeps the stable sort and first-wins dedup below exact.
+        let per_object =
+            par.iter(objects).enumerate().map(|(oi, _)| object_entries(inputs, oi)).collect::<Result<Vec<_>>>()?;
+        let end_off = per_object.iter().map(|(_, end)| *end).max().unwrap_or(0);
+        let entries: Vec<UnwindEntry> = per_object.into_iter().flat_map(|(entries, _)| entries).collect();
+        Ok(complete_entries(par, inputs, entries, end_off))
+    })?;
     let blob = encode(&entries, &personalities, end_off)?;
     let section = out_secs.get(unwind_sec.index()).context("Mach-O unwind output-section index is out of range")?;
     let off =
@@ -125,7 +128,7 @@ fn entry_key(entry: &UnwindEntry) -> u64 {
     (u64::from(entry.func_off) << 1) | u64::from(is_empty(entry))
 }
 
-fn sort_entries(entries: &mut Vec<UnwindEntry>) {
+fn sort_entries(par: &Par, entries: &mut Vec<UnwindEntry>) {
     // ICF can leave thousands of records for just a few addresses. Remove
     // repeated keys before sorting, keeping exactly the first entry for each
     // key, as the stable sort would. Sample first so ordinary lists pay only
@@ -141,7 +144,7 @@ fn sort_entries(entries: &mut Vec<UnwindEntry>) {
         }
     }
     // Stable, so the first entry for each key still leads its run.
-    entries.par_sort_by_key(entry_key);
+    par.sort_by_key(entries, entry_key);
 }
 
 /// Every function's entry, sorted and one per address, from `entries` (the
@@ -155,6 +158,7 @@ fn sort_entries(entries: &mut Vec<UnwindEntry>) {
 /// an encoding-0 entry, which the next function's own entry overrides where
 /// they meet.
 fn complete_entries(
+    par: &Par,
     inputs: &UnwindInfoInputs<'_>,
     mut entries: Vec<UnwindEntry>,
     mut end_off: u32,
@@ -163,7 +167,7 @@ fn complete_entries(
     // Folded functions share an address and each kept its own record; the
     // encoder needs strictly increasing offsets, and equivalent code has
     // equivalent unwind, so keep the first.
-    sort_entries(&mut entries);
+    sort_entries(par, &mut entries);
     if !inputs.fde_offsets.is_empty() {
         let mut remaining = entries.as_slice();
         let mut added = Vec::new();
@@ -177,7 +181,7 @@ fn complete_entries(
             false
         });
         if !added.is_empty() {
-            entries = merge(entries, added);
+            entries = merge(par, entries, added);
         }
     }
     finish(entries, end_off)
@@ -200,13 +204,14 @@ pub fn complete_added(
     add_dwarf_entries(inputs, &mut added, &mut end_off, |func_off| {
         covered.binary_search(&func_off).is_ok() || kept_covers(func_off)
     });
-    finish(merge(kept, added), end_off)
+    let entries = bald_par::temp_root(|par| merge(par, kept, added));
+    finish(entries, end_off)
 }
 
 /// `kept`, sorted, and `added`, in the order a stable sort of the two
 /// would leave them: a kept entry before an added one of the same key.
-fn merge(kept: Vec<UnwindEntry>, mut added: Vec<UnwindEntry>) -> Vec<UnwindEntry> {
-    sort_entries(&mut added);
+fn merge(par: &Par, kept: Vec<UnwindEntry>, mut added: Vec<UnwindEntry>) -> Vec<UnwindEntry> {
+    sort_entries(par, &mut added);
     let mut entries = Vec::with_capacity(kept.len() + added.len());
     let mut added = added.into_iter().peekable();
     for entry in kept {
@@ -405,6 +410,7 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
 mod ordering_tests {
     use super::{dwarf_offset_hint, finish, is_empty, merge, sort_entries};
     use bald_macho_unwind::UnwindEntry;
+    use bald_test_support_par::par;
 
     #[test]
     fn dwarf_offsets_past_the_compact_unwind_limit_use_the_section_start() {
@@ -431,7 +437,7 @@ mod ordering_tests {
                 expected.sort_by_key(|entry| (entry.func_off, is_empty(entry)));
                 expected.dedup_by_key(|entry| entry.func_off);
                 let mut actual = make();
-                sort_entries(&mut actual);
+                par(|par| sort_entries(par, &mut actual));
                 actual.dedup_by_key(|entry| entry.func_off);
                 let values = |entries: Vec<UnwindEntry>| {
                     entries
@@ -461,17 +467,21 @@ mod ordering_tests {
             };
             // A complete table: sorted, one entry per address.
             let mut kept: Vec<UnwindEntry> = (0..200).map(|i| entry(next() % 400, i)).collect();
-            sort_entries(&mut kept);
+            par(|par| sort_entries(par, &mut kept));
             kept.dedup_by_key(|entry| entry.func_off);
             let added: Vec<UnwindEntry> = (0..next() % 40).map(|i| entry(next() % 420, 1000 + i)).collect();
             let end = 380 + next() % 60;
             let copy = |entry: &UnwindEntry| UnwindEntry { ..*entry };
             let mut all: Vec<UnwindEntry> = kept.iter().chain(&added).map(copy).collect();
-            sort_entries(&mut all);
+            par(|par| sort_entries(par, &mut all));
             let values = |entries: Vec<UnwindEntry>| {
                 entries.into_iter().map(|entry| (entry.func_off, entry.encoding, entry.lsda_off)).collect::<Vec<_>>()
             };
-            assert_eq!(values(finish(merge(kept, added), end).0), values(finish(all, end).0), "seed {seed}");
+            assert_eq!(
+                values(finish(par(|par| merge(par, kept, added)), end).0),
+                values(finish(all, end).0),
+                "seed {seed}"
+            );
         }
     }
 }

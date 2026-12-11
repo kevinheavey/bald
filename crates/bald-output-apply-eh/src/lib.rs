@@ -15,6 +15,7 @@ use bald_layout_script_types::{EhFrames, Frag, FragKind};
 use bald_layout_types::Layout;
 use bald_output_compare::scratch::clear_gap;
 use bald_output_eh_reloc::{EhReloc, RvKind, kind as eh_reloc_kind};
+use bald_par::Par;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::GF_DYNAMIC;
 use bald_resolve_types::Resolution;
@@ -596,22 +597,24 @@ pub fn fde_ranges<'link>(
     } else {
         vec![&layout.eh.frags[..]]
     };
-    let written = runs
-        .into_par_iter()
-        .map(|frags| -> Result<WrittenRun> {
-            let largest = (frags.iter())
-                .filter(|frag| matches!(frag.kind, FragKind::Fde { .. }))
-                .map(|frag| layout.eh.output_len(frag) as usize)
-                .max()
-                .unwrap_or(0);
-            let mut scratch = vec![0; largest];
-            if layout.arch.big_endian() {
-                write_run::<true, false, true, true>(&context, frags, 0, &mut scratch)
-            } else {
-                write_run::<false, false, true, true>(&context, frags, 0, &mut scratch)
-            }
-        })
-        .collect::<Result<Vec<_>>>()?;
+    // Phase B: `fde_ranges` takes the caller's `Par`.
+    let written = bald_par::temp_root(|par| {
+        par.into_iter(runs)
+            .map(|frags| -> Result<WrittenRun> {
+                let largest = (frags.iter())
+                    .filter(|frag| matches!(frag.kind, FragKind::Fde { .. }))
+                    .map(|frag| layout.eh.output_len(frag) as usize)
+                    .max()
+                    .unwrap_or(0);
+                let mut scratch = vec![0; largest];
+                if layout.arch.big_endian() {
+                    write_run::<true, false, true, true>(&context, frags, 0, &mut scratch)
+                } else {
+                    write_run::<false, false, true, true>(&context, frags, 0, &mut scratch)
+                }
+            })
+            .collect::<Result<Vec<_>>>()
+    })?;
     for run in written {
         for (index, (pc, record)) in run.fdes.into_iter().enumerate() {
             visit(pc, record, run.ranges.get(index).copied().unwrap_or(0))?;
@@ -629,6 +632,17 @@ pub fn fde_ranges<'link>(
     Ok(())
 }
 pub fn write_eh_frame<'link>(
+    cache_session: cache::CacheRecorder<'_>,
+    preserve: bool,
+    out: &mut [u8],
+    files: &[FileRef<'link>],
+    layout: EhLayout<'_, 'link>,
+) -> Result<()> {
+    bald_par::temp_root(|par| write_eh_frame_in(par, cache_session, preserve, out, files, layout))
+}
+
+fn write_eh_frame_in<'link>(
+    par: &Par,
     cache_session: cache::CacheRecorder<'_>,
     preserve: bool,
     out: &mut [u8],
@@ -705,8 +719,8 @@ pub fn write_eh_frame<'link>(
         runs.push((frags, 0, eh_out));
     }
     let context = FragContext { files, layout: &layout, osec, recording };
-    let results = runs
-        .into_par_iter()
+    let results = par
+        .into_iter(runs)
         .map(|(chunk, base, run)| -> Result<WrittenRun> {
             let render = |bytes: &mut [u8]| match (layout.arch.big_endian(), compare_runs) {
                 (true, true) => write_mapped::<true, true>(&context, chunk, base, bytes),
@@ -799,9 +813,9 @@ pub fn write_eh_frame<'link>(
     Le::put_at::<u32>(header, 4, eh_pointer);
     Le::put_at::<u32>(header, 8, fde_count);
     if modulo32 {
-        write_header_entries::<true>(&mut header[12..], &fde_table, hdr.addr, big)?;
+        write_header_entries::<true>(par, &mut header[12..], &fde_table, hdr.addr, big)?;
     } else {
-        write_header_entries::<false>(&mut header[12..], &fde_table, hdr.addr, big)?;
+        write_header_entries::<false>(par, &mut header[12..], &fde_table, hdr.addr, big)?;
     }
     if big {
         bald_elf_byteorder::swap_words(&mut header[4..12], 4);
@@ -816,12 +830,13 @@ fn header_offset32<const MODULO32: bool>(offset: u64) -> Option<u32> {
 // Select wrapping once per table; ordinary 64-bit entries keep the same
 // signed-range checks without a target-policy branch inside their loop.
 fn write_header_entries<const MODULO32: bool>(
+    par: &Par,
     entries: &mut [u8],
     fde_table: &[(u64, u64)],
     header_addr: u64,
     big: bool,
 ) -> Result<()> {
-    entries.par_chunks_mut(8 * 4096).zip(fde_table.par_chunks(4096)).try_for_each(|(entries, table)| -> Result<()> {
+    par.chunks_mut(entries, 8 * 4096).zip(par.chunks(fde_table, 4096)).try_for_each(|(entries, table)| -> Result<()> {
         for (i, (pc, fde)) in table.iter().enumerate() {
             let pc = header_offset32::<MODULO32>(pc.wrapping_sub(header_addr)).ok_or_else(|| {
                 // An FDE's own encoding gives its address: an object's.
