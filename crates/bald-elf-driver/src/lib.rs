@@ -392,22 +392,24 @@ fn link_full<'arg: 'link, 'link>(
     let args = scripted.as_ref().unwrap_or(args);
     let mut raw = expanded.units;
     append_implied_inputs(input_context, args, &mut raw)?;
-    if let Some(post_workers) = pool::expanded_refinement_workers(
-        runtime.workers,
-        args.common.threads,
-        workers,
-        args.common.inputs.len(),
-        raw.len(),
-        expanded.object_bytes,
-    )
-    .or_else(|| {
-        pool::large_expansion_workers(
+    if let Some(post_workers) = transcoded_workers(&runtime, args, expanded.object_bytes).or_else(|| {
+        pool::expanded_refinement_workers(
             runtime.workers,
             args.common.threads,
             workers,
+            args.common.inputs.len(),
+            raw.len(),
             expanded.object_bytes,
-            args.elf.layout.gc_sections,
         )
+        .or_else(|| {
+            pool::large_expansion_workers(
+                runtime.workers,
+                args.common.threads,
+                workers,
+                expanded.object_bytes,
+                args.elf.layout.gc_sections,
+            )
+        })
     }) {
         let pool = input_context.retain_executor(build_route_pool(post_workers, runtime.riscv64)?);
         pool.install(|| {
@@ -597,14 +599,15 @@ fn link_full_two_stage<'arg: 'link, 'link>(
         drop(speculative_pool);
         (
             build_route_pool(
-                pool::large_expansion_workers(
-                    runtime.workers,
-                    args.common.threads,
-                    late.workers,
-                    expanded.object_bytes,
-                    args.elf.layout.gc_sections,
-                )
-                .unwrap_or(late.workers),
+                transcoded_workers(&runtime, args, expanded.object_bytes)
+                    .or(pool::large_expansion_workers(
+                        runtime.workers,
+                        args.common.threads,
+                        late.workers,
+                        expanded.object_bytes,
+                        args.elf.layout.gc_sections,
+                    ))
+                    .unwrap_or(late.workers),
                 runtime.riscv64,
             )?,
             true,
@@ -652,4 +655,11 @@ fn append_implied_inputs<'link>(
         bald_ppc64_save_restore::append_member(input_context.storage(), raw)?;
     }
     Ok(())
+}
+
+/// The post-expansion pool for a large link of a 32-bit or big-endian
+/// target on a hybrid host (`pool::transcoded_hybrid_workers`).
+fn transcoded_workers(runtime: &LinkRuntime<'_>, args: &LinkArgs<'_, '_>, object_bytes: u64) -> Option<usize> {
+    let transcoded = args.elf.optimization.emulation.is_some_and(|arch| arch.is_32bit() || arch.big_endian());
+    pool::transcoded_hybrid_workers(runtime.workers, args.common.threads, object_bytes, transcoded)
 }

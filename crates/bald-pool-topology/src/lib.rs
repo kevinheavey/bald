@@ -134,6 +134,26 @@ impl TopologySnapshot {
         }
     }
 
+    /// On a hybrid host whose automatic placement kept the link on its
+    /// performance cores, let the pools created from now on run on every CPU
+    /// the process started with, one worker per core. Returns that worker
+    /// count; `None` elsewhere, and when nothing was narrowed.
+    pub fn reopen_efficiency_cores() -> Option<usize> {
+        #[cfg(target_os = "linux")]
+        if !bald_execution::embedded() && performance_cpu_mask().is_some() {
+            let mut mask = CpuMask::empty();
+            for &cpu in INHERITED.get()?.as_ref()? {
+                mask.insert(cpu);
+            }
+            if mask.count() <= CpuMask::current()?.count() || !mask.set_current() {
+                return None;
+            }
+            EFFICIENCY_CORES_WELCOME.store(true, std::sync::atomic::Ordering::Relaxed);
+            return Some(current_topology().physical_cores());
+        }
+        None
+    }
+
     /// Run the whole link on one last-level-cache domain (see [`bald_cache_domain::largest`]) while the host
     /// is otherwise idle: on a Ryzen 9 7950X3D, its 96 MB-cache CCD with SMT linked rustc's driver 7% faster,
     /// mid-sized Rust and C++ links 7-12%, small ones 3-13%. A busy host keeps both dies for the links running
@@ -250,33 +270,13 @@ pub fn usable_cpus() -> usize {
 }
 
 #[cfg(target_os = "macos")]
-fn macos_performance_cores() -> Option<usize> {
-    fn sysctl_usize(name: &[u8]) -> Option<usize> {
-        let mut out: u32 = 0;
-        let mut len = std::mem::size_of::<u32>();
-        // SAFETY: `name` is NUL-terminated, and the out buffer matches the
-        // length handed to the kernel.
-        let rc = unsafe {
-            libc::sysctlbyname(
-                name.as_ptr() as *const libc::c_char,
-                &mut out as *mut u32 as *mut libc::c_void,
-                &mut len,
-                std::ptr::null_mut(),
-                0,
-            )
-        };
-        (rc == 0 && out > 0).then_some(out as usize)
-    }
-
-    match sysctl_usize(b"hw.nperflevels\0") {
-        Some(n) if n > 1 => sysctl_usize(b"hw.perflevel0.physicalcpu\0"),
-        _ => None,
-    }
-}
-
-#[cfg(target_os = "macos")]
 fn current_topology() -> TopologySnapshot {
-    TopologySnapshot::new(available_parallelism(), 1, macos_performance_cores(), PerformancePlacement::NotAttempted)
+    TopologySnapshot::new(
+        available_parallelism(),
+        1,
+        bald_macos_perflevels::performance_cores(),
+        PerformancePlacement::NotAttempted,
+    )
 }
 
 #[cfg(target_os = "macos")]
