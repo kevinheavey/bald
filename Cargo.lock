@@ -3237,7 +3237,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-copies"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-object",
@@ -3261,7 +3261,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-debug"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-dwarf-read",
@@ -3611,7 +3611,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-old"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-elf-archive-patch",
  "bald-elf-archive-units",
@@ -3661,7 +3661,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-own"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-object",
@@ -3671,7 +3671,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-plan"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-elf-replace-copies",
  "bald-elf-replace-eh",
@@ -3729,7 +3729,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-reach"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-eh",
@@ -3877,7 +3877,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-replan"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-plan",
@@ -3885,7 +3885,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-resolve"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-elf-replace-arch",
  "bald-elf-replace-elf",
@@ -3906,7 +3906,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-riscv"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-elf-replace-arch",
  "bald-elf-replace-elf",
@@ -3963,7 +3963,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-symtab"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-elf-replace-dynsym",
  "bald-elf-replace-elf",
@@ -3980,7 +3980,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-tls"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-elf-replace-arch",
  "bald-elf-replace-elf",
@@ -3994,7 +3994,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-unwind"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-elf-replace-eh",
  "bald-elf-replace-elf",
