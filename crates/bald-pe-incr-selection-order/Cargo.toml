@@ -8,6 +8,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-incr-live-users.workspace = true
 bald-coff-types.workspace = true
 bald-pe-incr-namespace.workspace = true
 bald-pe-incr-names.workspace = true

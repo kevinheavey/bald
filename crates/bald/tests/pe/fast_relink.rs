@@ -691,15 +691,16 @@ fn a_selection_change_replays_unchanged_members_recorded_facts() {
     let peer = t.cc(
         "peer.c",
         "#pragma comment(linker, \"/alternatename:peer_fallback=peer\")
-int other(void);int peer(void){return 39;}",
+int other(void);int peer(void){return 39;}int peer2(void){return 0;}",
     );
     let other = t.cc("other.c", "__declspec(selectany) int shared = 1;int other(void){return shared;}");
     let unused = t.cc("unused.c", "int unused(void){return 1;}");
     let archive = t.llvm_ar("peer.lib", &[&peer, &other, &unused]);
-    // The directive makes the entry object's edits order-dependent: a new
-    // reference makes a patch work out the selection again.
+    // The directive pulls `peer.obj` in after the entry object: a new
+    // reference to `peer2`, which it defines, would load it sooner, so the
+    // patch works out the selection again.
     let compile = |body: &str| {
-        let src = format!("#pragma comment(linker, \"/include:peer\")\nint peer(void);int other(void);{body}");
+        let src = format!("#pragma comment(linker, \"/include:peer\")\nint peer(void);int peer2(void);int other(void);{body}");
         t.cc_flags(X64, "entry(member).c", &src, &["-g", "-gcodeview"])
     };
     let object = compile("int entry(void){return peer()+3;}");
@@ -721,7 +722,7 @@ int other(void);int peer(void){return 39;}",
     assert_exit(&t, 42);
     // `other` is now referenced: the archives' selection is worked out
     // again, from `peer.obj`'s recorded facts.
-    let object = compile("int entry(void){return peer()+other()+2;}");
+    let object = compile("int entry(void){return peer()+other()+peer2()+2;}");
     let out = checked(&object);
     assert!(stderr(&out).contains("pe-selection-replayed:"), "{}", stderr(&out));
     assert_exit(&t, 42);
@@ -736,7 +737,7 @@ int other(void);int peer(void){return 39;}",
     // first attempt read, and the linked members it showed unchanged.
     let unused = t.cc("unused.c", "int unused(void){return 2;}");
     t.llvm_ar("peer.lib", &[&peer, &other, &unused]);
-    let object = compile("int entry(void){return peer()+other()+2;}");
+    let object = compile("int entry(void){return peer()+other()+peer2()+2;}");
     let out = checked(&object);
     assert!(stderr(&out).contains("pe-relink-carried:"), "{}", stderr(&out));
     assert_exit(&t, 42);
@@ -1808,6 +1809,55 @@ fn re_placing_refreshes_load_config_size_in_headers() {
         assert_eq!(config_bytes, read_at_rva(&fresh, u64::from(fresh_rva), fresh_size as usize));
         assert_exit(&t, value as i32);
     }
+}
+
+/// An edit that newly calls an archive member the image lacks pulls it in,
+/// when the member asks only for libraries the link has (MSVC objects'
+/// `/DEFAULTLIB:libcmt.lib`) and its place in load order has no effect;
+/// one asking for a library the link lacks links in full.
+#[test]
+fn a_member_newly_called_is_pulled_in() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let helper = t.cc("helper.s", ".text\n.globl helper\nhelper: movl $2,%eax\nretq\n");
+    let helper = t.llvm_ar("helper.lib", &[&helper]).to_str().unwrap().to_owned();
+    let spare = t.cc("spare.s", ".text\n.globl spare\nspare: retq\n");
+    t.llvm_ar("spare.lib", &[&spare]);
+    let member = |name: &str, library: &str| {
+        t.cc(
+            &format!("{name}.s"),
+            &format!(
+                ".text\n.globl {name}\n{name}: movl $42,%eax\nretq\n\
+                 .section .drectve,\"yn\"\n.ascii \" /DEFAULTLIB:{library}\"\n"
+            ),
+        )
+    };
+    let (linked, other) = (member("linked", "helper.lib"), member("other", "spare.lib"));
+    // A member already linked (`user`, as mbedtls's) starts to call another.
+    let user = |call: &str| {
+        let user = t.cc(
+            "user.s",
+            &format!(
+                ".text\n.globl user\nuser: subq $40,%rsp\n{call}addq $40,%rsp\nretq\n\
+                 .section .drectve,\"yn\"\n.ascii \" /DEFAULTLIB:helper.lib\"\n"
+            ),
+        );
+        t.llvm_ar("members.lib", &[&user, &linked, &other]).to_str().unwrap().to_owned()
+    };
+    let archive = user("movl $2,%eax\n");
+    let o = t.cc("entry.s", ".text\n.globl entry\nentry: subq $40,%rsp\ncall helper\ncall user\naddq $40,%rsp\nretq\n");
+    let libpath = format!("/libpath:{}", t.path("").display());
+    let args = [archive.as_str(), helper.as_str(), libpath.as_str()];
+    link_replacing(&t, &o, &args);
+    assert_exit(&t, 2);
+    user("call linked\n");
+    assert_patched(&link_replacing(&t, &o, &args), "a newly called member asking for a linked library");
+    assert_exit(&t, 42);
+    user("call linked\ncall other\n");
+    assert_full(&link_replacing(&t, &o, &args), "a newly called member asking for a library the link lacks");
+    assert_exit(&t, 42);
 }
 
 /// A large table no external name pins (a `static` array: Godot's
