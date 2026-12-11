@@ -742,3 +742,39 @@ fn lazy_data_patch_keeps_every_supported_rela_field_and_copies_its_raw_gaps() {
     fresh_equal(dir);
     assert!(link(dir, false, &[]).contains("null-link"));
 }
+
+/// An output a build only touched is the one the cache recorded, rewritten
+/// with its time: one full link records it again, and later links of the
+/// same inputs reuse the cache instead of linking from scratch each time.
+/// The links here are a build's defaults: no `--incremental`, and the cache
+/// beside the output from the first link on.
+#[test]
+fn a_touched_output_costs_one_full_link_not_every_later_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    compile_asm(
+        dir,
+        "x86_64-linux-gnu",
+        "entry",
+        ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    std::fs::write(dir.join("inputs.rsp"), "").unwrap();
+    let default = |dir: &Path| {
+        let incremental = link_command(dir, false);
+        let arguments = incremental.get_args().filter(|a| *a != "--incremental");
+        checked(
+            Command::new(incremental.get_program())
+                .current_dir(dir)
+                .env_remove("BALD_CACHE")
+                .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+                .args(arguments),
+        )
+    };
+    let before: Vec<String> = (0..3).map(|_| default(dir)).collect();
+    assert!(before[2].contains("null-link"), "{before:#?}");
+    let out = std::fs::File::options().write(true).open(dir.join("out")).unwrap();
+    out.set_modified(std::time::SystemTime::now()).unwrap();
+    drop(out);
+    let logs: Vec<String> = (0..4).map(|_| default(dir)).collect();
+    assert!(!logs[3].contains("cold execution"), "{logs:#?}");
+}
