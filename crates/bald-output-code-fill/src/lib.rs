@@ -135,7 +135,7 @@ fn write_code_fill_in(par: &Par, out: &mut [u8], files: &[FileRef], layout: Code
             (layout.placements.iter().enumerate()).flat_map(|(fi, file)| jumbled_pieces(fi, file)).collect()
         } else {
             let pieces = par.iter(layout.placements).enumerate().map(|(fi, file)| jumbled_pieces(fi, file)).collect();
-            bald_parallel_write::par_flatten(pieces)
+            bald_parallel_write::par_flatten(par, pieces)
         };
         bald_bucket_sort::sort_by_position(par, &mut pieces, |&(at, _, _)| at.get());
         jumbled_fills = jumbled_gaps(par, &pieces, layout.outsecs);

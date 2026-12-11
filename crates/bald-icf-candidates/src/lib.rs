@@ -333,6 +333,7 @@ fn collect_candidates_in<'link>(
         }
     });
     let order = bald_parallel_write::par_flatten(
+        par,
         par.into_iter(per_file)
             .enumerate()
             .map(|(fi, secs)| {

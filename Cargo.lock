@@ -1241,6 +1241,7 @@ dependencies = [
  "bald-reloc",
  "bald-reloc-records",
  "bald-resolve-types",
+ "bald-test-support-par",
  "bald-veneer-routes",
  "rustc-hash",
 ]
@@ -5246,6 +5247,7 @@ dependencies = [
  "bald-par",
  "bald-parallel-reads",
  "bald-relink-args",
+ "bald-test-support-par",
  "libc",
  "tempfile",
 ]
@@ -11188,6 +11190,7 @@ dependencies = [
  "bald-rayon",
  "bald-rustc-unit-name",
  "bald-sha256",
+ "bald-test-support-par",
  "memmap2",
  "rustc-hash",
  "tempfile",
@@ -11448,6 +11451,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-sha256",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -11463,6 +11467,7 @@ dependencies = [
  "bald-output-stat",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "memmap2",
  "tempfile",
 ]
@@ -13272,6 +13277,7 @@ version = "2.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "libc",
  "memmap2",
  "tempfile",
@@ -13656,6 +13662,7 @@ dependencies = [
  "bald-output-stat",
  "bald-par",
  "bald-retained-build-id",
+ "bald-test-support-par",
  "libc",
  "memmap2",
  "tempfile",
@@ -14774,6 +14781,7 @@ dependencies = [
  "bald-output-patch-write",
  "bald-output-retain",
  "bald-output-side",
+ "bald-par",
  "bald-pdb-uses",
  "bald-pe-driver-types",
  "bald-pe-incr-source-state",
@@ -19116,6 +19124,8 @@ dependencies = [
  "bald-input-cache-format",
  "bald-input-name",
  "bald-output-digest",
+ "bald-par",
+ "bald-test-support-par",
  "libc",
  "tempfile",
 ]

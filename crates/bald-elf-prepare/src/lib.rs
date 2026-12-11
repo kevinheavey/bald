@@ -430,10 +430,11 @@ pub fn prepare_link_expanded<'link>(
         // Every member's lazy definitions, in input order, gathered and joined
         // in parallel.
         let unit = |unit| lazy_unit_symbols(unit).into_iter().flatten().filter_map(lazy_definition).filter(wanted);
-        let runs: Vec<Vec<&[u8]>> = bald_par::temp_root(|par| {
-            par.chunks(&raw, 256).map(|units| units.iter().flat_map(unit).collect()).collect()
+        bald_par::temp_root(|par| {
+            let runs: Vec<Vec<&[u8]>> =
+                par.chunks(&raw, 256).map(|units| units.iter().flat_map(unit).collect()).collect();
+            bald_parallel_write::append_runs(par, None, &mut lazy_definitions, runs.iter().map(Vec::as_slice));
         });
-        bald_parallel_write::append_runs(None, &mut lazy_definitions, runs.iter().map(Vec::as_slice));
     }
     let members_end = lazy_definitions.len();
     lazy_definitions.extend(lazy_ir_definitions);

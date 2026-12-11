@@ -278,13 +278,14 @@ pub fn queue_file_seeds<'link, 'table>(
         }
         return;
     }
-    let kept: Vec<(Vec<QueueEntry<'table>>, Vec<Cause<'link>>)> = bald_par::temp_root(|par| {
-        par.iter(file_seeds).enumerate().map(|(file_index, file)| filter(file_index, file)).collect()
+    bald_par::temp_root(|par| {
+        let kept: Vec<(Vec<QueueEntry<'table>>, Vec<Cause<'link>>)> =
+            par.iter(file_seeds).enumerate().map(|(file_index, file)| filter(file_index, file)).collect();
+        let (entries, file_causes): (Vec<_>, Vec<_>) = kept.into_iter().unzip();
+        // In place: extending from a flattened copy moves it all serially.
+        bald_parallel_write::append_runs(par, None, queue, entries.iter().map(Vec::as_slice));
+        bald_parallel_write::append_runs(par, None, causes, file_causes.iter().map(Vec::as_slice));
     });
-    let (entries, file_causes): (Vec<_>, Vec<_>) = kept.into_iter().unzip();
-    // In place: extending from a flattened copy moves it all serially.
-    bald_parallel_write::append_runs(None, queue, entries.iter().map(Vec::as_slice));
-    bald_parallel_write::append_runs(None, causes, file_causes.iter().map(Vec::as_slice));
 }
 
 /// Whether a seed reference still needs a provider once every definition is

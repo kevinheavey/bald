@@ -27,6 +27,7 @@ bald-timing.workspace = true
 bald-error.workspace = true
 bald-output-io.workspace = true
 bald-output-patch-write.workspace = true
+bald-par.workspace = true
 bald-fast-relink-commit.workspace = true
 bald-pe-relink-warnings.workspace = true
 anyhow.workspace = true

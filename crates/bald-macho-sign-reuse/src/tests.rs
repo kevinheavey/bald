@@ -24,7 +24,7 @@ fn predecessor() -> (tempfile::NamedTempFile, Vec<u8>) {
     let count = limit.div_ceil(PAGE);
     let size = bald_macho_sign::signature_size("reuse-test", count).unwrap();
     Le::put_at(&mut image, 44, size as u32);
-    let hashes = bald_macho_sign::page_hashes(&image);
+    let hashes = bald_test_support_par::par(|par| bald_macho_sign::page_hashes(par, &image));
     let signature =
         bald_macho_sign::build_with_hashes("reuse-test", image.len(), limit as u64, 0, PAGE as u64, true, &hashes)
             .unwrap();
@@ -45,10 +45,16 @@ fn unchanged_pages_and_partial_extents_match_full_signing() {
         let mut tail = image[PAGE..limit].to_vec();
         tail.resize(length - PAGE, 37);
         tail[PAGE + 17] ^= 1;
-        assert_eq!(reuse.page_hashes(&tail, PAGE), bald_macho_sign::page_hashes(&tail));
+        assert_eq!(
+            reuse.page_hashes(&tail, PAGE),
+            bald_test_support_par::par(|par| bald_macho_sign::page_hashes(par, &tail))
+        );
     }
     assert!(reuse.reused() > 0);
-    assert_eq!(reuse.page_hashes(&image[3..limit], 3), bald_macho_sign::page_hashes(&image[3..limit]));
+    assert_eq!(
+        reuse.page_hashes(&image[3..limit], 3),
+        bald_test_support_par::par(|par| bald_macho_sign::page_hashes(par, &image[3..limit]))
+    );
 }
 #[cfg(unix)]
 #[test]
@@ -68,7 +74,10 @@ fn later_source_edits_cannot_supply_cached_hashes() {
     }
     let mut tail = image[PAGE..16 * PAGE + 31].to_vec();
     tail[0] = 99;
-    assert_eq!(reuse.page_hashes(&tail, PAGE), bald_macho_sign::page_hashes(&tail));
+    assert_eq!(
+        reuse.page_hashes(&tail, PAGE),
+        bald_test_support_par::par(|par| bald_macho_sign::page_hashes(par, &tail))
+    );
     assert_eq!(reuse.reused(), 0);
     assert!(Reuse::from_file(file.reopen().unwrap(), identity).is_none());
 }

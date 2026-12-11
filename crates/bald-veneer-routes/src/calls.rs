@@ -149,14 +149,14 @@ impl CallRoutes {
 
     /// Prefer bounded ranked rows only for cache-heavy aligned calls on a
     /// fully occupied compact homogeneous pool with a known shared cache.
-    pub fn from_parts<P: AsRef<[(u64, u64)]> + Sync>(parts: &[P]) -> Self {
+    pub fn from_parts<P: AsRef<[(u64, u64)]> + Sync>(par: &bald_par::Par, parts: &[P]) -> Self {
         #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
         if policy::preferred(parts)
-            && let Some(dense) = bald_par::temp_root(|par| dense::DenseRoutes::from_parts(par, parts))
+            && let Some(dense) = dense::DenseRoutes::from_parts(par, parts)
         {
             return Self::from_dense(dense);
         }
-        Self { routes: Routes::Maps(VeneerRoutes::from_parts(parts)) }
+        Self { routes: Routes::Maps(VeneerRoutes::from_parts(par, parts)) }
     }
 
     #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
@@ -231,14 +231,14 @@ impl CallRoutes {
 
     #[cfg(test)]
     /// Replace values, drop omitted sites and discard aliased side routes.
-    fn filter_map(&self, f: impl Fn(u64, u64) -> Option<u64> + Sync) -> Self {
+    fn filter_map(&self, par: &bald_par::Par, f: impl Fn(u64, u64) -> Option<u64> + Sync) -> Self {
         let maps = match &self.routes {
-            Routes::Maps(maps) => maps.filter_map(f),
+            Routes::Maps(maps) => maps.filter_map(par, f),
             #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
             Routes::Dense(ranked) => {
                 let pairs: Vec<_> =
                     ranked.dense.iter().filter_map(|(site, value)| f(site, value).map(|value| (site, value))).collect();
-                VeneerRoutes::from_pairs(&pairs)
+                VeneerRoutes::from_pairs(par, &pairs)
             }
         };
         Self { routes: Routes::Maps(maps) }
@@ -270,7 +270,9 @@ mod tests {
         use super::Backend;
         let mut pairs: Vec<_> = (0..70_000u64).map(|site| (site * 4, site)).collect();
         pairs[0].1 = ALIASED;
-        let maps = CallRoutes { routes: super::Routes::Maps(crate::VeneerRoutes::from_pairs(&pairs)) };
+        let maps = bald_test_support_par::par(|par| CallRoutes {
+            routes: super::Routes::Maps(crate::VeneerRoutes::from_pairs(par, &pairs)),
+        });
         let ranked = CallRoutes::from_dense(
             bald_test_support_par::par(|par| super::dense::DenseRoutes::from_parts(par, &[&pairs])).unwrap(),
         );
@@ -309,7 +311,7 @@ mod tests {
                 assert_eq!(routes.get_at(0x40_0000, || 99), Some(123));
                 assert_eq!(routes.get_at(0x40_0000, || 100), None);
                 let filtered =
-                    routes.filter_map(|_, target| (target != ALIASED && target & 1 == 0).then_some(target ^ 0x55));
+                    routes.filter_map(par, |_, target| (target != ALIASED && target & 1 == 0).then_some(target ^ 0x55));
                 let expected: std::collections::HashMap<_, _> = expected
                     .iter()
                     .filter_map(|(&site, &target)| {
@@ -328,7 +330,7 @@ mod tests {
             (0..70_000u64).map(|i| (i * 4 + u64::from(i == 3), i)).collect(),
         ] {
             assert!(bald_test_support_par::par(|par| super::dense::DenseRoutes::from_parts(par, &[&pairs])).is_none());
-            let routes = CallRoutes::from_parts(&[&pairs]);
+            let routes = bald_test_support_par::par(|par| CallRoutes::from_parts(par, &[&pairs]));
             assert!(matches!(&routes.routes, super::Routes::Maps(_)));
             let expected: std::collections::HashMap<_, _> = pairs.into_iter().collect();
             assert_eq!(routes.iter().collect::<std::collections::HashMap<_, _>>(), expected);

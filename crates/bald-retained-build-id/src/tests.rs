@@ -13,7 +13,7 @@ fn fixture() -> Option<(tempfile::TempDir, CacheOutputIdentity)> {
     let at = bald_output_digest::DIGEST_CHUNK - 10;
     let mut bytes = vec![49; MIN_SIZE as usize];
     bytes[at..at + 20].fill(0);
-    let digest = bald_output_digest::build_id_digest(&bytes);
+    let digest = bald_test_support_par::par(|par| bald_output_digest::build_id_digest(par, &bytes));
     bytes[at..at + 20].copy_from_slice(&digest);
     std::fs::write(&output, &bytes).unwrap();
     if !supported(&File::open(&output).unwrap()) {

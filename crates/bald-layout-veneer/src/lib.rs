@@ -491,7 +491,7 @@ fn plan_spaced(
                         (needed, keys)
                     })
                     .unzip();
-                let keys = merge_keys(keys);
+                let keys = merge_keys(par, keys);
                 let count = match layout.ppc64 {
                     Some(_) => {
                         let group = osec.addr + group_position + preceding_shift(&section, group_position, stride);
@@ -820,7 +820,7 @@ fn route_in(
     let groups: Vec<RoutedGroup> = par
         .into_iter(by_group)
         .zip(&plan.groups)
-        .map(|(parts, &island)| RoutedGroup { island, targets: first_use_targets(&parts), parts })
+        .map_par(|par, (parts, &island)| RoutedGroup { island, targets: first_use_targets(par, &parts), parts })
         .collect();
     let mut counts: Vec<Vec<usize>> =
         plan.islands.sections.iter().map(|section| vec![0; section.positions.len()]).collect();
@@ -855,16 +855,28 @@ pub fn finalize(
     route: &Route,
     range: i64,
 ) -> anyhow::Result<()> {
+    bald_par::temp_root(|par| finalize_in(par, outsecs, placements, veneers, veneer_route, islands, route, range))
+}
+#[expect(clippy::too_many_arguments, reason = "finalize's inputs and the Par its routes are built on")]
+fn finalize_in(
+    par: &bald_par::Par,
+    outsecs: &[OutputSection],
+    placements: &[&mut [bald_layout_placement::Placement]],
+    veneers: &mut Vec<Veneer>,
+    veneer_route: &mut CallRoutes,
+    islands: &Islands,
+    route: &Route,
+    range: i64,
+) -> anyhow::Result<()> {
     let range = range.min(islands.range);
     if !veneer_route.is_empty() {
         return Err(bald_error::internal("aarch64 veneer redirects were finalized twice"));
     }
     let pads = islands.pad_addresses(outsecs);
-    let groups = bald_par::temp_root(|par| {
-        par.iter(&route.groups)
-            .map_par(|par, group| group_routes(par, outsecs, placements, islands, group, range, &pads, route.ppc64))
-            .collect::<Vec<_>>()
-    });
+    let groups = par
+        .iter(&route.groups)
+        .map_par(|par, group| group_routes(par, outsecs, placements, islands, group, range, &pads, route.ppc64))
+        .collect::<Vec<_>>();
     let mut redirects = Vec::with_capacity(groups.len());
     let mut aliased = Vec::new();
     for (group, routed) in groups.into_iter().zip(&route.groups) {
@@ -891,7 +903,7 @@ pub fn finalize(
     }
     pad_stubs.sort_unstable_by_key(|pad| pad.address);
     veneers.extend(pad_stubs);
-    *veneer_route = CallRoutes::from_parts(&redirects).with_aliased(aliased);
+    *veneer_route = CallRoutes::from_parts(par, &redirects).with_aliased(aliased);
     Ok(())
 }
 /// A group's targets take slots in order of their first branch; a veneer to
