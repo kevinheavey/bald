@@ -56,6 +56,14 @@ pub fn shared(key: &[u8]) -> bool {
     key.len() == 19 && key[0] == 0 && key[1] == b'c' && key[2] <= 1
 }
 
+/// Whether a slot keeps a COMDAT copy its object gave up: a shared one, or,
+/// for a copy of `name` that stands for another object's (`stand_ins`),
+/// the gap a cold object's detail freed where it lies.
+pub fn keeps_copy(key: &[u8], stand_ins: &[(u128, u32)], name: u128) -> bool {
+    let stand_in = || stand_ins.binary_search_by_key(&name, |entry| entry.0).is_ok();
+    shared(key) || stand_in() && key.starts_with(b"\0cold\0")
+}
+
 fn compact(key: &mut Vec<u8>, name: &[u8]) {
     for kind in *b"cu" {
         if key.windows(3).any(|w| w[0] == 0 && w[1] == kind && w[2] <= 1) {

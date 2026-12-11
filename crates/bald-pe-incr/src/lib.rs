@@ -239,7 +239,7 @@ fn once<'d, D: AsRef<[u8]>>(
                 cold::detail(&state, *index, object, names).map_err(|reason| Miss::proof(reason, cold.clone()))?;
             retired.extend(rebuilt.gone.iter().copied());
             state.add_all(rebuilt.gone.into_iter().map(|key| (key, Resolved::Gone)).collect());
-            cold_given_up.extend(rebuilt.given_up);
+            cold_given_up.extend(rebuilt.given_up.into_iter().map(|pin| (*index, pin)));
             state.objects[*index].detail = Some(rebuilt.detail);
             state.objects[*index].ranges.clear();
         }
@@ -249,14 +249,18 @@ fn once<'d, D: AsRef<[u8]>>(
     }
     // Members a full link would add now: the changed objects' new needs, and
     // names they gave up that something else still uses.
-    let (mut given_up, comdats) = pull::given_up(&state, &objects);
-    if pdb.is_some() && (!comdats.is_empty() || !state.stand_ins.is_empty()) {
-        return Err("a shared COMDAT changed debug ownership; rebuild its PDB in full".into());
-    }
+    let (mut given_up, mut comdats) = pull::given_up(&state, &objects);
+    let (cold_comdats, cold_plain) = pull::split_comdats(&state, cold_given_up);
+    comdats.extend(cold_comdats);
     if let Err(reason) = pull::provide::stand_ins(&mut state, &objects, &comdats) {
         return Err(Miss::proof(reason, cold));
     }
-    given_up.extend(cold_given_up.into_iter().map(|pin| (pin.key, pin)));
+    // The PDB keeps each copy's debug records in its owner's module: one
+    // standing for another object's moves them, unless it has none.
+    if pdb.is_some() && !state.stand_ins.is_empty() && !pull::provide::literals_only(&state) {
+        return Err("a shared COMDAT changed debug ownership; rebuild its PDB in full".into());
+    }
+    given_up.extend(cold_plain.into_iter().map(|pin| (pin.key, pin)));
     let new_references = pull::new_references(&state, &objects);
     // A selection the frontend proved (`selection_proven`) is the full
     // link's, member for member: it pulls nothing new, and no library's

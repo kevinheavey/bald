@@ -1862,6 +1862,45 @@ fn a_member_newly_called_is_pulled_in() {
     assert_exit(&t, 42);
 }
 
+/// A version bump renames a string literal (`??_C@`) in the object whose
+/// copy the image kept; another object still uses its own copy of the old
+/// one. The old copy stays, standing for that object's: CodeView describes
+/// no literal, so no debug record changes hands. A function's copy would.
+#[test]
+fn a_string_literal_another_object_keeps_using_patches() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let comdat = |name: &str, kind: &str, body: &str| {
+        format!(".section {kind},discard,\"{name}\"\n.globl \"{name}\"\n\"{name}\":\n{body}\n")
+    };
+    let literal = |text: &str| comdat(&format!("??_C@_05{text}@"), ".rdata,\"dr\"", &format!(".asciz \"{text}\""));
+    let function = |name: &str| comdat(name, ".text,\"xr\"", "movl $7,%eax\nretq");
+    let first = |text: &str, f: &str| {
+        t.cc("first.s", &format!(".text\n.globl first\nfirst: retq\n{}{}", literal(text), function(f)))
+    };
+    let o = first("hello", "shared_fn");
+    let user = t.cc(
+        "user.s",
+        &format!(
+            ".text\n.globl entry\nentry: subq $40,%rsp\ncall first\ncall shared_fn\nleaq \"??_C@_05hello@\"(%rip),%rax\n\
+             movzbl (%rax),%eax\naddq $40,%rsp\nretq\n{}{}",
+            literal("hello"),
+            function("shared_fn")
+        ),
+    );
+    let user = user.to_str().unwrap().to_owned();
+    link_replacing(&t, &o, &[&user]);
+    assert_exit(&t, 104);
+    first("world", "shared_fn");
+    assert_patched(&link_replacing(&t, &o, &[&user]), "a renamed literal another object uses");
+    assert_exit(&t, 104);
+    first("world", "other_fn");
+    assert_full(&link_replacing(&t, &o, &[&user]), "a function another object uses");
+    assert_exit(&t, 104);
+}
+
 /// A large table no external name pins (a `static` array: Godot's
 /// translations) grows into the room the full link left past it, in place:
 /// no reserve holds it.
