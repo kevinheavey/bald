@@ -1,6 +1,6 @@
 [package]
 name = "bald-driver-options"
-version = "3.0.0"
+version = "3.1.0"
 include.workspace = true
 license.workspace = true
 repository.workspace = true
