@@ -25,11 +25,11 @@ use rayon::prelude::*;
 /// still spreads over several workers.
 const SHARD: usize = 256 << 10;
 
-/// The zlib level a link compresses at: ld.lld's `Z_BEST_SPEED`, or GNU ld's
-/// zlib default.
-pub fn zlib_level(lld: bool) -> u8 {
-    if lld { 1 } else { 6 }
-}
+/// The zlib level every link compresses at: `Z_BEST_SPEED`, as in ld.lld and
+/// Mold. GNU ld uses zlib's default level 6, which on Rust's
+/// librustc_driver.so took four times as long for 0.2% smaller output; the
+/// level is no part of what the output means, so GNU mode does not copy it.
+pub const ZLIB_LEVEL: u8 = 1;
 
 /// A zlib stream (RFC 1950) of `data` at deflate `level`.
 pub fn zlib(data: &[u8], level: u8) -> Vec<u8> {
