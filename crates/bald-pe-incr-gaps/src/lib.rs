@@ -47,7 +47,8 @@ impl Gaps {
         let capacity = (size + size / 4).next_multiple_of(16).min(end - start);
         if start + capacity < end {
             let len = end - start - capacity;
-            let rest = SectionState { key: key(start + capacity), out, off: start + capacity - rva, len, capacity: len };
+            let rest =
+                SectionState { key: key(start + capacity), out, off: start + capacity - rva, len, capacity: len };
             let at = self.gaps.partition_point(|gap| gap.capacity < rest.capacity);
             self.gaps.insert(at, rest.clone());
             self.split.push(rest);

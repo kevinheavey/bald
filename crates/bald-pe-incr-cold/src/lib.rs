@@ -230,7 +230,8 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>, names: &NameInd
     // The names the test below can keep: those the object owns, by record,
     // boundary or ordered group, and those in its runs. In order.
     let mut candidates: Vec<usize> = names.by_owner.get(&(oi as u32)).cloned().unwrap_or_default();
-    let named = boundary_keys.iter().chain(ordered_owners.iter().filter(|&(_, &owner)| owner == oi).map(|(key, _)| key));
+    let named =
+        boundary_keys.iter().chain(ordered_owners.iter().filter(|&(_, &owner)| owner == oi).map(|(key, _)| key));
     candidates.extend(named.filter_map(|&key| state.names.search(key).ok()));
     for &(_, start, end) in &runs {
         let from = names.by_rva.partition_point(|&(rva, _)| rva < start);

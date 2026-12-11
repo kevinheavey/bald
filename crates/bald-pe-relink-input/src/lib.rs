@@ -93,7 +93,8 @@ pub fn rebuild_resources(
     if found != resources {
         return Err("the changed .res inputs are not the full link's".into());
     }
-    let views: Vec<(std::path::PathBuf, &[u8])> = files.iter().map(|(path, bytes)| (path.clone(), &bytes[..])).collect();
+    let views: Vec<(std::path::PathBuf, &[u8])> =
+        files.iter().map(|(path, bytes)| (path.clone(), &bytes[..])).collect();
     let mut warnings = Vec::new();
     let object = bald_pe_resources::resources::build_inputs(
         &views,

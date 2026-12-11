@@ -3,8 +3,8 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::{Cursor, write_blob as blob, write_usize as put};
-use bald_pe_incr_model::{FIXED_RUN, ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
 use bald_pe_incr_container::STATE_MAGIC as MAGIC;
+use bald_pe_incr_model::{FIXED_RUN, ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
 use bald_pe_incr_names::dynamic::{Added, Binding, put_names, read_names};
 use bald_pe_incr_state_codec::{
     put_binding_root, put_importable, put_indexes, read_binding_root, read_importable, read_indexes,
@@ -304,9 +304,7 @@ impl<'proof> State<'proof> {
     /// Whether anything but its definer may use the name: conservatively
     /// true for names patches defined.
     fn is_used(&self, key: u128) -> bool {
-        if self.referenced.binary_search_by_key(&key, |r| r.0).is_ok()
-            || self.added.contains(key)
-        {
+        if self.referenced.binary_search_by_key(&key, |r| r.0).is_ok() || self.added.contains(key) {
             return true;
         }
         match self.names.search(key) {
@@ -329,8 +327,7 @@ impl<'proof> State<'proof> {
     /// Whether the full link resolved the name to a weak external's
     /// default, which a member GNU ld pulls would override.
     pub fn weak_default(&self, key: u128) -> bool {
-        self.weak_defaults.binary_search(&key).is_ok()
-            && self.added.get(key).is_none_or(|row| row.is_weak())
+        self.weak_defaults.binary_search(&key).is_ok() && self.added.get(key).is_none_or(|row| row.is_weak())
     }
 
     /// Whether a patch laid the object out since the full link: what it
@@ -382,8 +379,10 @@ impl<'proof> State<'proof> {
                 let end = self.referencers.get(i + 1).map_or(self.referencer_objects.len(), |next| next.1 as usize);
                 self.referencer_objects[start..end].iter().all(retired)
             }
-            Err(_) => bald_pe_incr_dependencies::users(&self.overflow_users, at, self.objects.len())
-                .is_some_and(|users| (!users.rooted || self.root_covered(key)) && users.objects.iter().all(retired)),
+            Err(_) => {
+                (bald_pe_incr_dependencies::each_user(&self.overflow_users, at, self.objects.len(), |o| retired(&o)))
+                    .is_some_and(|rooted| rooted.is_some_and(|rooted| !rooted || self.root_covered(key)))
+            }
         }
     }
 

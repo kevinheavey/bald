@@ -497,7 +497,12 @@ fn patch(
     if changed.is_empty() && removed.is_empty() {
         return Err("no input's contents changed".into());
     }
-    bald_pe_relink_input::rebuild_resources(&mut changed, context.cache_read(), context.cache_recorder(), request.options)?;
+    bald_pe_relink_input::rebuild_resources(
+        &mut changed,
+        context.cache_read(),
+        context.cache_recorder(),
+        request.options,
+    )?;
     // A patch of many changed inputs (a commit that changed a common
     // header) can take longer than the full link it stands in for: decline
     // it before reading the patch state. Not where links are compared

@@ -174,11 +174,9 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
             {
                 return Some(Err(format!("{} requires LTO code generation", object.name)));
             }
+            // Its digest, of these same bytes, differs: it changed. (Hashing
+            // them again after parsing doubled this pass.)
             match bald_coff::CoffObject::parse(object.name.clone(), data) {
-                Ok(parsed) if bald_pe_write_plan::coff_content_digest(&parsed) == object.digest => {
-                    proved.insert(index, data);
-                    None
-                }
                 Ok(_) => Some(Ok((index, data))),
                 Err(_) => Some(Err(format!("{} no longer parses as a COFF object", object.name))),
             }

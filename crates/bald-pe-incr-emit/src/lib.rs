@@ -53,6 +53,7 @@ fn file_offset(state: &State, rva: u64) -> Option<usize> {
         .find_map(|o| (rva >= o.rva && rva < o.rva + o.size).then(|| (o.file_off + rva - o.rva) as usize))
 }
 
+#[derive(Clone, Copy)]
 struct Target {
     absolute: bool,
     rva: u64,
@@ -162,14 +163,28 @@ fn relocate(
     layouts: &[Layout],
     si: usize,
     rva: u64,
-    emitted: &mut Emitted,
+    (emitted, named): (&mut Emitted, &mut [Option<Target>]),
 ) -> Result<Vec<u8>, String> {
     let header = &object.sections[si];
     let mut bytes = object.section_data(header).to_vec();
     let name = object.section_name_at(si);
     let unwind = bald_pe_incr_refs::unwind(name);
     for r in object.relocs(si) {
-        let mut target = resolve(state, object, layout, r.symbol.index(), unwind)?;
+        // A name another object defines is looked up once per object, not
+        // once per relocation: a call site each.
+        let index = r.symbol.index();
+        let mut target = match named.get(index).copied().flatten() {
+            Some(target) => target,
+            None => {
+                let target = resolve(state, object, layout, index, unwind)?;
+                if object.symbols[index].section_number <= 0
+                    && let Some(slot) = named.get_mut(index)
+                {
+                    *slot = Some(target);
+                }
+                target
+            }
+        };
         // i386 gas names the section for same-object function addresses.
         // Preserve the public entry even when its body moved behind a thunk.
         if state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386
@@ -356,6 +371,7 @@ pub fn emit(
         }
     }
     let mut emitted = Emitted::default();
+    let mut named = vec![None; object.symbols.len()];
     for p in &layout.placed {
         let o = &state.outputs[p.out as usize];
         if object.sections[p.section].characteristics & bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
@@ -369,13 +385,14 @@ pub fn emit(
             }
             continue;
         }
-        let mut bytes = relocate(state, numbers, object, layout, layouts, p.section, o.rva + p.off, &mut emitted)?;
+        let mut bytes =
+            relocate(state, numbers, object, layout, layouts, p.section, o.rva + p.off, (&mut emitted, &mut named))?;
         pad(&mut bytes, p.capacity as usize, p.off, p.code, state.arm64());
         image.write((o.file_off + p.off) as usize, &bytes)?;
     }
     for &si in &layout.pdata {
         let bases = emitted.bases.len();
-        let bytes = relocate(state, numbers, object, layout, layouts, si, 0, &mut emitted)?;
+        let bytes = relocate(state, numbers, object, layout, layouts, si, 0, (&mut emitted, &mut named))?;
         // Its final RVA follows sorting; discard placeholder base-relocation sites.
         emitted.bases.truncate(bases);
         emitted.pdata.extend(bytes);

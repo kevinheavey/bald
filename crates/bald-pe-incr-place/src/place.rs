@@ -580,9 +580,8 @@ pub fn place(
                 && let Some((off, capacity, key)) =
                     gaps.take((out, state.outputs[out as usize].rva), align, size, |start, capacity| {
                         section_pins.get(&si).is_none_or(|pins| {
-                            pins.iter().all(|&(value, rva)| {
-                                rva == start + value || !(start..start + capacity).contains(&rva)
-                            })
+                            pins.iter()
+                                .all(|&(value, rva)| rva == start + value || !(start..start + capacity).contains(&rva))
                         })
                     }) =>
             {
