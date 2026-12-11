@@ -87,7 +87,7 @@ pub fn integrate_generated<'link>(
     };
     let generated: Vec<RawInput<'link>> =
         if bald_performance_policy::lto::PRODUCTION.parse_generated_in_parallel(objects.len()) {
-            objects.par_iter().enumerate().map(parse_generated).collect::<Result<_>>()?
+            bald_par::temp_root(|par| par.iter(&objects).enumerate().map(parse_generated).collect::<Result<_>>())?
         } else {
             objects.iter().enumerate().map(parse_generated).collect::<Result<_>>()?
         };

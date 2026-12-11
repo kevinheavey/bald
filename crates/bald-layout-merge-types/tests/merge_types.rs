@@ -100,7 +100,7 @@ fn parallel_fragment_index_matches_serial() {
     let lookups = |compact: bool, threads: usize| -> Vec<Option<u64>> {
         let storage = LinkStorage::new();
         let frags = storage.retain(frags.clone()).as_slice();
-        rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap().install(|| {
+        bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap(), |_| {
             let map = FragMap::new(&storage, OutputSectionId::from_u32(0), frags, compact);
             (0..end + 8).step_by(3).map(|at| map.map_offset(at).ok()).collect()
         })
@@ -186,7 +186,7 @@ fn concurrent_lazy_publication_matches_eager_maps_in_both_representations() {
         let lazy = unsafe { storage.retain_borrowed(lazy) };
         let map = FragMap::lazy(&storage, OutputSectionId::from_u32(0), lazy, compact, true);
         let eager = FragMap::new(&storage, OutputSectionId::from_u32(0), frags, compact);
-        let barrier = std::sync::Barrier::new(8);
+        let barrier = bald_par::Barrier::new(8);
         std::thread::scope(|scope| {
             for _ in 0..8 {
                 let (map, eager, barrier) = (&map, &eager, &barrier);

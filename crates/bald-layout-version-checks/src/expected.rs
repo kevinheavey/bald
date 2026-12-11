@@ -29,10 +29,10 @@ pub(crate) struct Expected<'a> {
 }
 
 impl<'a> Expected<'a> {
-    pub(crate) fn new(names: Vec<Cow<'a, [u8]>>, initial: u8) -> Self {
-        let hashes: Vec<u64> = names.par_iter().map(|name| hash(name)).collect();
-        let shards = (0..1usize << SHARD_BITS)
-            .into_par_iter()
+    pub(crate) fn new(par: &bald_par::Par, names: Vec<Cow<'a, [u8]>>, initial: u8) -> Self {
+        let hashes: Vec<u64> = par.iter(&names).map(|name| hash(name)).collect();
+        let shards = par
+            .into_iter(0..1usize << SHARD_BITS)
             .map(|which| {
                 let mut table = HashTable::new();
                 for (index, &key) in hashes.iter().enumerate().filter(|&(_, &key)| shard(key) == which) {

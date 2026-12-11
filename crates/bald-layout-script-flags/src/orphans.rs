@@ -3,13 +3,13 @@ use bald_elf_types::{SHF_ALLOC, SHT_NOBITS};
 use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::OutSecs;
+use bald_par::Once;
 use bald_script_sections::{Command, Place, SecCommand, Sections};
 use rustc_hash::FxHashMap;
-use std::sync::OnceLock;
 
 struct Description {
     command: usize,
-    class: OnceLock<Option<(bool, bool, u32)>>,
+    class: Once<Option<(bool, bool, u32)>>,
 }
 
 struct Ordinary<'a> {
@@ -22,7 +22,7 @@ pub struct Classes<'a, 'link> {
     files: &'a [FileRef<'link>],
     discarded: &'a [Option<Vec<bool>>],
     names: FxHashMap<&'a [u8], Vec<Description>>,
-    ordinary: OnceLock<Ordinary<'a>>,
+    ordinary: Once<Ordinary<'a>>,
 }
 impl<'a, 'link> Classes<'a, 'link> {
     pub fn new(script: &'a Sections, files: &'a [FileRef<'link>], discarded: &'a [Option<Vec<bool>>]) -> Self {
@@ -43,7 +43,7 @@ impl<'a, 'link> Classes<'a, 'link> {
                     && !script.dropped(command)
                     && let Some(descriptions) = names.get_mut(o.name.as_bytes())
                 {
-                    descriptions.push(Description { command, class: OnceLock::new() });
+                    descriptions.push(Description { command, class: Once::new() });
                 }
             }
         }
@@ -118,7 +118,7 @@ impl<'a, 'link> Classes<'a, 'link> {
                     && !self.script.dropped(command)
                 {
                     let previous = names.insert(output.name.as_bytes(), descriptions.len());
-                    descriptions.push((Description { command, class: OnceLock::new() }, previous));
+                    descriptions.push((Description { command, class: Once::new() }, previous));
                 }
             }
             Ordinary { names, descriptions }

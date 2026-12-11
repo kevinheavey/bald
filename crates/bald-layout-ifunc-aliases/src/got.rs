@@ -74,11 +74,20 @@ const PARALLEL_DEMANDS: usize = 1 << 18;
 /// Each global's slot goes to its first demand in file order, as the serial
 /// merge would place it. Returns false, changing nothing, otherwise.
 pub fn merge_all_global_addresses(got: &mut GotTable, tables: &[&[GotEntry]], flags: &[u8]) -> bool {
-    use rayon::prelude::*;
-    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
     if tables.iter().map(|table| table.len()).sum::<usize>() < PARALLEL_DEMANDS || tables.len() >= 1 << 31 {
         return false;
     }
+    bald_par::temp_root(|par| merge_all_global_addresses_in(par, got, tables, flags))
+}
+
+fn merge_all_global_addresses_in(
+    par: &bald_par::Par,
+    got: &mut GotTable,
+    tables: &[&[GotEntry]],
+    flags: &[u8],
+) -> bool {
+    use rayon::prelude::*;
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
     let word = got.word;
     let Some((slots, entries, size)) = got.dense_global_parts() else { return false };
     let globals = slots.len();
@@ -86,7 +95,7 @@ pub fn merge_all_global_addresses(got: &mut GotTable, tables: &[&[GotEntry]], fl
         matches!(entry, GotEntry::Addr(GotTarget::Global(global))
             if global.index() < globals && flags[global.index()] & bald_reloc_scan::GF_IFUNC == 0)
     };
-    if !tables.par_iter().all(|table| table.len() < 1 << 32 && table.iter().all(plain)) {
+    if !par.iter(tables).all(|table| table.len() < 1 << 32 && table.iter().all(plain)) {
         return false;
     }
     let global = |entry: &GotEntry| {
@@ -95,9 +104,9 @@ pub fn merge_all_global_addresses(got: &mut GotTable, tables: &[&[GotEntry]], fl
     };
     // Each unset global's first demand, as (file, position); then its slot.
     let point = |file: usize, position: usize| ((file as u64) << 32) | position as u64;
-    let first: Vec<AtomicU64> = slots.par_iter().map(|&slot| AtomicU64::new(slot)).collect();
-    let taken: Vec<bool> = slots.par_iter().map(|&slot| slot != bald_got_types::NO_ADDRESS).collect();
-    tables.par_iter().enumerate().for_each(|(file, table)| {
+    let first: Vec<AtomicU64> = par.iter(&*slots).map(|&slot| AtomicU64::new(slot)).collect();
+    let taken: Vec<bool> = par.iter(&*slots).map(|&slot| slot != bald_got_types::NO_ADDRESS).collect();
+    par.iter(tables).enumerate().for_each(|(file, table)| {
         for (position, entry) in table.iter().enumerate() {
             let index = global(entry);
             let here = point(file, position);
@@ -110,7 +119,7 @@ pub fn merge_all_global_addresses(got: &mut GotTable, tables: &[&[GotEntry]], fl
         let index = global(entry);
         !taken[index] && first[index].load(Relaxed) == point(file, position)
     };
-    let counts: Vec<usize> = (tables.par_iter().enumerate())
+    let counts: Vec<usize> = (par.iter(tables).enumerate())
         .map(|(file, table)| table.iter().enumerate().filter(|&(position, entry)| owns(file, position, entry)).count())
         .collect();
     let base = entries.len();
@@ -128,7 +137,7 @@ pub fn merge_all_global_addresses(got: &mut GotTable, tables: &[&[GotEntry]], fl
         rest = tail;
     }
     // Every file fills its own entries; `owns` still reads `first` here.
-    parts.into_par_iter().zip(tables.par_iter().enumerate()).for_each(|((part, mut offset), (file, table))| {
+    par.into_iter(parts).zip(par.iter(tables).enumerate()).for_each(|((part, mut offset), (file, table))| {
         let mut out = part.iter_mut();
         for (position, entry) in table.iter().enumerate() {
             if owns(file, position, entry) {
@@ -138,8 +147,8 @@ pub fn merge_all_global_addresses(got: &mut GotTable, tables: &[&[GotEntry]], fl
         }
     });
     // Then each new slot's offset replaces its global's first demand.
-    entries[base..].par_iter().for_each(|(entry, offset)| first[global(entry)].store(*offset, Relaxed));
-    slots.par_iter_mut().zip(first.par_iter()).for_each(|(slot, value)| *slot = value.load(Relaxed));
+    par.iter(&entries[base..]).for_each(|(entry, offset)| first[global(entry)].store(*offset, Relaxed));
+    par.iter_mut(&mut *slots).zip(par.iter(&first)).for_each(|(slot, value)| *slot = value.load(Relaxed));
     *size = start + total as u64 * word;
     true
 }

@@ -362,14 +362,14 @@ pub fn plan_layout<'link>(
     pinned: bool,
 ) -> Result<Deletions> {
     let drift = Drift::of(layout, pinned);
-    plan(RelaxInputs::from_layout(files, resolution, layout, relax, &drift))
+    let inputs = RelaxInputs::from_layout(files, resolution, layout, relax, &drift);
+    bald_par::temp_root(|par| plan(par, inputs))
 }
 
 /// Plan every executable section of the link, once, on the unrelaxed layout.
-fn plan(inputs: RelaxInputs<'_, '_>) -> Result<Deletions> {
-    let per_file: Vec<Result<Vec<(InputSectionId, SectionDels)>>> = inputs
-        .files
-        .par_iter()
+fn plan(par: &bald_par::Par, inputs: RelaxInputs<'_, '_>) -> Result<Deletions> {
+    let per_file: Vec<Result<Vec<(InputSectionId, SectionDels)>>> = par
+        .iter(inputs.files)
         .enumerate()
         .map(|(fi, obj)| {
             let file = FileId::from_usize_unchecked(fi);

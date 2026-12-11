@@ -5,12 +5,11 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::{CStr, CString, c_char},
     path::{Path, PathBuf},
-    sync::Mutex,
 };
 
 static OPERATIONS: bald_par::Turnstile = bald_par::Turnstile::new();
-static OPTIONS: Mutex<BTreeMap<usize, Vec<CString>>> = Mutex::new(BTreeMap::new());
-static PINNED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static OPTIONS: bald_par::Mutex<BTreeMap<usize, Vec<CString>>> = bald_par::Mutex::new(BTreeMap::new());
+static PINNED: bald_par::Mutex<BTreeSet<PathBuf>> = bald_par::Mutex::new(BTreeSet::new());
 
 /// Serialize entry into LLVM's process-global initialization/configuration.
 /// LLVM's own parallel code-generation tasks remain enabled within a link:
@@ -24,13 +23,14 @@ pub fn operation() -> Result<bald_par::Turn<'static>> {
 /// loader reference for the process lifetime, including after a Session drops.
 pub fn keep_loaded(path: &Path) -> Result<()> {
     let path = path.canonicalize()?;
-    let mut pinned = PINNED.lock().map_err(|_| anyhow::anyhow!("LLVM library registry poisoned"))?;
-    if !pinned.contains(&path) {
-        // A Unix handle is never closed; this pins the Windows module.
-        let _pinned = std::mem::ManuallyDrop::new(DynamicLibrary::open(&path)?);
-        pinned.insert(path);
-    }
-    Ok(())
+    PINNED.with(|pinned| {
+        if !pinned.contains(&path) {
+            // A Unix handle is never closed; this pins the Windows module.
+            let _pinned = std::mem::ManuallyDrop::new(DynamicLibrary::open(&path)?);
+            pinned.insert(path);
+        }
+        Ok(())
+    })
 }
 
 pub struct Runtime {
@@ -92,23 +92,30 @@ impl Runtime {
                 "LLVM backend command-line options require LinkOptions::with_isolated_linker; their parser may terminate its process",
             ));
         }
-        let mut options = OPTIONS.lock().map_err(|_| anyhow::anyhow!("LLVM option registry poisoned"))?;
-        if let Some(previous) = options.get(&self.identity) {
-            ensure!(
-                previous == &values,
-                "LLVM backend options differ from the options already configured in this process; use the same backend options for sessions sharing a runtime"
-            );
-            return Ok(());
-        }
-        keep_loaded(path).context("retaining configured LLVM runtime")?;
-        if !values.is_empty() {
-            type Set = unsafe extern "C" fn(*const *const c_char, i32);
-            let set = bald_dynamic_library::symbol!(library, "lto_set_debug_options", Set);
-            let pointers: Vec<_> = values.iter().map(|v| v.as_ptr()).collect();
-            unsafe { set(pointers.as_ptr(), pointers.len().try_into()?) };
-        }
-        options.insert(self.identity, values);
-        Ok(())
+        // Looked up before taking the lock: the library handle stays on this thread.
+        type Set = unsafe extern "C" fn(*const *const c_char, i32);
+        let set = if values.is_empty() {
+            None
+        } else {
+            Some(bald_dynamic_library::symbol!(library, "lto_set_debug_options", Set))
+        };
+        let identity = self.identity;
+        OPTIONS.with(|options| {
+            if let Some(previous) = options.get(&identity) {
+                ensure!(
+                    previous == &values,
+                    "LLVM backend options differ from the options already configured in this process; use the same backend options for sessions sharing a runtime"
+                );
+                return Ok(());
+            }
+            keep_loaded(path).context("retaining configured LLVM runtime")?;
+            if let Some(set) = set {
+                let pointers: Vec<_> = values.iter().map(|v| v.as_ptr()).collect();
+                unsafe { set(pointers.as_ptr(), pointers.len().try_into()?) };
+            }
+            options.insert(identity, values);
+            Ok(())
+        })
     }
 }
 

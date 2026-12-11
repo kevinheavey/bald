@@ -11,10 +11,9 @@ use std::{
         unix::{net::UnixStream, process::ExitStatusExt},
     },
     process::{Child, Command, ExitStatus, Stdio},
-    sync::Mutex,
 };
 
-static EARLY: Mutex<Option<(Process, File)>> = Mutex::new(None);
+static EARLY: bald_par::Mutex<Option<(Process, File)>> = bald_par::Mutex::new(None);
 enum Kind {
     Fork(libc::pid_t),
     Exec(Child),
@@ -68,7 +67,7 @@ fn channel() -> io::Result<(File, File)> {
 pub struct Prepared;
 impl Drop for Prepared {
     fn drop(&mut self) {
-        if let Some((mut child, io)) = EARLY.lock().unwrap().take() {
+        if let Some((mut child, io)) = EARLY.with(Option::take) {
             let _ = child.kill();
             drop(io);
             let _ = child.wait();
@@ -108,12 +107,13 @@ pub unsafe fn prepare(worker: fn(File) -> Result<()>) -> Option<Prepared> {
         std::process::exit(code);
     }
     drop(child);
-    *EARLY.lock().unwrap() = Some((Process(Some(Kind::Fork(pid))), parent));
+    let early = (Process(Some(Kind::Fork(pid))), parent);
+    EARLY.with(|slot| *slot = Some(early));
     Some(Prepared)
 }
 
 pub fn spawn(argument: &str) -> Result<(Process, File)> {
-    if let Some(early) = EARLY.lock().unwrap().take() {
+    if let Some(early) = EARLY.with(Option::take) {
         return Ok(early);
     }
     let (parent, worker) = channel()?;

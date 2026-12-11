@@ -9,6 +9,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-error-core.workspace = true
 bald-layout-bin-types.workspace = true
 bald-layout-bin-script.workspace = true

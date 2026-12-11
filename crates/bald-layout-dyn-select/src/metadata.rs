@@ -2,7 +2,9 @@ use crate::EffectiveDynamic;
 use bald_input_types::{DsoId, FileRef, GlobalId};
 use bald_resolve_types::{Definition, DynamicSource, Global, Resolution};
 use rustc_hash::FxHashMap;
+#[expect(clippy::too_many_arguments, reason = "the import tables and the Par the judging runs on")]
 pub(super) fn effective_dynamic(
+    par: &bald_par::Par,
     files: &[FileRef],
     dsos: &[bald_dynamic::SharedObject],
     resolution: &Resolution,
@@ -17,7 +19,7 @@ pub(super) fn effective_dynamic(
     let mut first = rustc_hash::FxHashSet::default();
     let imports: Vec<GlobalId> =
         import_order.iter().chain(naked_dynamic_imports).copied().filter(|&global| first.insert(global)).collect();
-    let judged: Vec<Option<EffectiveDynamic>> = (imports.par_iter())
+    let judged: Vec<Option<EffectiveDynamic>> = (par.iter(&imports))
         .with_min_len(256)
         .map(|&global_index| {
             let global = &resolution.globals[global_index.index()];

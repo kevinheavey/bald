@@ -175,15 +175,19 @@ pub fn select_dynamic_inputs<'link>(
         }
         loader_scope.retained_dsos.sort_by_key(|id| ranks[id.index()]);
     }
-    let effective_dynamic = metadata::effective_dynamic(
-        files,
-        dsos,
-        resolution,
-        import_order,
-        naked_dynamic_imports,
-        &loader_scope.retained_dsos,
-        options,
-    );
+    let effective_dynamic = bald_par::temp_root(|par| {
+        let retained = &loader_scope.retained_dsos;
+        metadata::effective_dynamic(
+            par,
+            files,
+            dsos,
+            resolution,
+            import_order,
+            naked_dynamic_imports,
+            retained,
+            options,
+        )
+    });
     Ok(DynamicSelection {
         archive_order,
         used_dsos,
