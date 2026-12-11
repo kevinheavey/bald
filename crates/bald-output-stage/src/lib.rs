@@ -1,13 +1,11 @@
-//! Outputs are written under a working name beside their final path and
-//! renamed into place once complete, so the final path only ever names a
-//! whole file: the previous output, the new one, or (when the previous
-//! output's storage was reused for the new one) nothing. A link killed
-//! outright, even by SIGKILL, cannot leave a torn file there.
+//! Outputs are written under a working name beside their final path and renamed into place once
+//! complete, so the final path only ever names a whole file: the previous output, the new one, or
+//! (when the previous output's storage was reused for the new one) nothing. A link killed outright,
+//! even by SIGKILL, cannot leave a torn file there.
 //!
-//! Publishing never renames over an existing file. On ext4 that forces the
-//! new file's data to disk inside the rename (`auto_da_alloc`): measured at
-//! 0.01-2.9 s per link. A swap (`RENAME_EXCHANGE`, `RENAME_SWAP`) or moving
-//! the old file aside first costs microseconds.
+//! Publishing never renames over an existing file. On ext4 that forces the new file's data to disk
+//! inside the rename (`auto_da_alloc`): measured at 0.01-2.9 s per link. A swap (`RENAME_EXCHANGE`,
+//! `RENAME_SWAP`) or moving the old file aside first costs microseconds.
 
 pub mod cleanup;
 pub mod staging;
@@ -15,13 +13,11 @@ pub mod staging;
 use bald_output_rename::rename;
 use std::path::{Path, PathBuf};
 
-/// The working file of `path` for the link process `pid`, or for the first
-/// of several links of `path` in one process: `.<name>.bald-<pid>` beside
-/// it, so links racing on one output each write their own, and the fork
-/// parent can name its child's without scanning the directory. A link and
-/// its parent both killed outright leave it behind, as mold leaves its
-/// `.<name>.<pid>`. `None` for a path without a file name. See
-/// `staging::Staging::working_path`.
+/// The working file of `path` for the link process `pid`, or for the first of several links of
+/// `path` in one process: `.<name>.bald-<pid>` beside it, so links racing on one output each write
+/// their own, and the fork parent can name its child's without scanning the directory. A link and its
+/// parent both killed outright leave it behind, as mold leaves its `.<name>.<pid>`. `None` for a path
+/// without a file name. See `staging::Staging::working_path`.
 pub fn working_path_of(path: &Path, pid: u32) -> Option<PathBuf> {
     suffixed(path, &format!(".bald-{pid}"))
 }
