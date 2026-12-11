@@ -155,6 +155,7 @@ pub fn remove(
     removed.reserve(tails.len());
     // (offset, bytes removed before its end) per shrunk input, by offset.
     let mut cuts = Vec::with_capacity(tails.len());
+    deletions.reserve_tails(tails.len());
     for (section, start, size) in tails {
         removed.insert(section, u64::from(size));
         deletions.insert_tail(section, start, size);
