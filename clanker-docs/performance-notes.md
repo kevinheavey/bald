@@ -880,8 +880,9 @@ then found, in order of payoff:
 - An earlier object newly instantiating a COMDAT a later one provides
   (inline functions, string literals) is alike, not a change of winner,
   when its copy relocated at the image's copy equals the bytes there
-  (`bald_pe_incr_select::same_copy`, AMD64): two of three such commits
-  now patch.
+  (`bald_pe_incr_select::same_copy`, AMD64). References to names the
+  object itself defines elsewhere resolve where the image has them: all
+  three such commits now patch.
 
 With these, 167 of 179 commits patch, 0.29 s median; all 179 links take
 80.3 s against 247.5 s plain (3.1x), every output passing its checks, every
@@ -889,6 +890,11 @@ With these, 167 of 179 commits patch, 0.29 s median; all 179 links take
 bumps and one header edit the performance policy refuses, two reselections,
 one copy unlike the image's, and one function a cold-recorded member gave
 up: its debug records would have to move to the surviving copy's module.
+
+After that run, commit 113 (ten rebuilt clangSema objects) patches too,
+but in 2.0 s, slower than a full link: 0.5 s placing them (selection,
+discarded-copy checks and name lookups, on one thread) and 0.2 s merging
+their CodeView types, one module after another.
 
 The first patch after each full link still retries selection: llvm-lib's
 archive map names one member per symbol, the last that defines it, so an
