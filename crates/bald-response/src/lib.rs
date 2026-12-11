@@ -6,7 +6,8 @@ use bald_response_bytes::{nul_len, response_whitespace, windows_response_whitesp
 
 /// Enough nesting for generated build-system response trees while keeping a
 /// self-reference or mutual cycle far from exhausting the process stack.
-const MAX_RESPONSE_DEPTH: usize = 64;
+// libiberty expands up to 2000 response files; LLVM stops only at a cycle.
+const MAX_RESPONSE_DEPTH: usize = 2000;
 
 /// Options whose values commonly contain a literal `@` path. Expansion still
 /// tries readable response files before leaving an unreadable spelling alone.
@@ -396,7 +397,31 @@ impl Arguments {
 
     /// Response expansion precedes option interpretation, including values and
     /// tokens after `--`. Unreadable `@` spellings remain ordinary arguments.
-    fn expand_all(&mut self, mut spans: Vec<Span>, response_depth: usize) -> Result<()> {
+    /// An explicit stack keeps a 2000-deep chain off the call stack.
+    fn expand_all(&mut self, spans: Vec<Span>, response_depth: usize) -> Result<()> {
+        let spans = self.escape_nested(spans, response_depth);
+        // No response token: reuse the owned argument array.
+        if self.expanded.is_empty() && !spans.iter().any(|&span| self.text(span).starts_with('@')) {
+            self.expanded = spans;
+            return Ok(());
+        }
+        let mut stack = vec![(spans, 0, response_depth)];
+        while let Some((spans, start, depth)) = stack.pop() {
+            // Copy ordinary runs together, with one capacity check per run.
+            let rest = &spans[start..];
+            let Some(index) = rest.iter().position(|&span| self.text(span).starts_with('@')) else {
+                self.expanded.extend_from_slice(rest);
+                continue;
+            };
+            self.expanded.extend_from_slice(&rest[..index]);
+            let child = self.expand_response(rest[index], depth)?;
+            stack.push((spans, start + index + 1, depth));
+            stack.extend(child.map(|(spans, depth)| (spans, 0, depth)));
+        }
+        Ok(())
+    }
+
+    fn escape_nested(&mut self, mut spans: Vec<Span>, response_depth: usize) -> Vec<Span> {
         if self.native_argv && response_depth != 0 {
             for span in &mut spans {
                 if let Some(text) = bald_native_argv::escape_response(self.text(*span)) {
@@ -404,24 +429,12 @@ impl Arguments {
                 }
             }
         }
-        // Copy ordinary runs together, with one capacity check and allocation
-        // per run rather than repeated token-array growth on long commands.
-        let mut remaining = spans.as_slice();
-        while let Some(index) = remaining.iter().position(|&span| self.text(span).starts_with('@')) {
-            self.expanded.extend_from_slice(&remaining[..index]);
-            self.expand_response(remaining[index], response_depth)?;
-            remaining = &remaining[index + 1..];
-        }
-        // No response token was consumed, so reuse the owned argument array.
-        if remaining.len() == spans.len() && self.expanded.is_empty() {
-            self.expanded = spans;
-        } else {
-            self.expanded.extend_from_slice(remaining);
-        }
-        Ok(())
+        spans
     }
 
-    fn expand_response(&mut self, argument: Span, response_depth: usize) -> Result<()> {
+    /// Read one `@file`: the words it holds, at the next depth, or `None`
+    /// when the word stays a literal.
+    fn expand_response(&mut self, argument: Span, response_depth: usize) -> Result<Option<(Vec<Span>, usize)>> {
         // libiberty's expandargv leaves an `@file` it cannot open as a plain
         // argument, which ld then reports as a missing input.
         let word = self.text(argument);
@@ -442,7 +455,7 @@ impl Arguments {
             }
             Err(_) => {
                 self.expanded.push(literal);
-                return Ok(());
+                return Ok(None);
             }
         };
         if response_depth >= MAX_RESPONSE_DEPTH {
@@ -454,7 +467,7 @@ impl Arguments {
             {
                 bald_response_bytes::Content::Text(data, truncated) => (data, truncated),
                 bald_response_bytes::Content::Native(bytes) => {
-                    return self.expand_native_response(&bytes, response_depth);
+                    return self.expand_native_response(&bytes, response_depth).map(Some);
                 }
             };
         let buffer = self.buffers.len();
@@ -474,7 +487,7 @@ impl Arguments {
                 self.quoting = Quoting::Windows;
                 anyhow::ensure!(!truncated, "non-UTF-8 argument in response file");
                 self.gnu_response = false;
-                return self.expand_all(spans, response_depth + 1);
+                return Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth + 1)));
             }
             self.decoded.truncate(decoded);
         }
@@ -483,10 +496,11 @@ impl Arguments {
         } else {
             self.tokenize_response(buffer)?
         };
-        self.expand_all(spans, response_depth + 1)
+        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth + 1)))
     }
 
-    fn expand_native_response(&mut self, bytes: &[u8], depth: usize) -> Result<()> {
+    /// Native-transport words have already passed its literal escaping.
+    fn expand_native_response(&mut self, bytes: &[u8], depth: usize) -> Result<(Vec<Span>, usize)> {
         if self.quoting == Quoting::Undecided {
             self.quoting = Quoting::Posix;
             let tokens = bald_response_bytes::tokens(bytes, true, self.gnu_response)?;
@@ -515,16 +529,7 @@ impl Arguments {
             self.expanded.insert(0, header);
             self.native_argv = true;
         }
-        let spans = self.push_joined(&tokens);
-        // These tokens have already passed transport's literal escaping.
-        for span in spans {
-            if self.text(span).starts_with('@') {
-                self.expand_response(span, depth + 1)?;
-            } else {
-                self.expanded.push(span);
-            }
-        }
-        Ok(())
+        Ok((self.push_joined(&tokens), depth + 1))
     }
 
     fn tokenize_response(&mut self, buffer: usize) -> Result<Vec<Span>> {

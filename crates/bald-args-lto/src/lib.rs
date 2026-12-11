@@ -72,7 +72,10 @@ pub fn handle<'a>(
         state.elf_link.plugin_opts.push(option.to_owned());
         return Ok(true);
     }
-    if let Some(level) = arg.strip_prefix("--lto-O").or_else(|| arg.strip_prefix("-lto-O")) {
+    // ld64.lld spells it with two dashes only: `-lto-O2` is `-l to-O2`.
+    if let Some(level) =
+        arg.strip_prefix("--lto-O").or_else(|| arg.strip_prefix("-lto-O").filter(|_| !state.macho.ld64_syntax))
+    {
         // Joined only, as the drivers' option tables have it: a following
         // word stays an input. `--lto-O=N` is a GNU-mode extension.
         let lld = state.common.mode.lld() || state.macho.ld64_syntax;

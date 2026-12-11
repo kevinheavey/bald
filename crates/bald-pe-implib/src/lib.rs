@@ -96,6 +96,10 @@ pub fn gnu_definition_file(
     if internal.is_none() {
         return definition_file(name, exports, None);
     }
+    // GNU ld writes nothing, not even EXPORTS, for no name and no export.
+    if name.is_none() && exports.is_empty() {
+        return Vec::new();
+    }
     let header = name.map(|name| {
         let mut line = b"\"".to_vec();
         line.extend_from_slice(name);

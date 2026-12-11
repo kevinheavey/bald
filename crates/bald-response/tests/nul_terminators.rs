@@ -174,7 +174,8 @@ fn main() {
     let leaf = dir.join("depth-0.rsp");
     std::fs::write(&leaf, "-rpath @loader_path/no-such-bald-response-depth-test").unwrap();
     let mut previous = leaf.clone();
-    for depth in 1..64 {
+    // Nesting as deep as libiberty allows, 2000 files, then one more.
+    for depth in 1..2000 {
         let next = dir.join(format!("depth-{depth}.rsp"));
         std::fs::write(&next, format!("@{}", named(&previous))).unwrap();
         previous = next;

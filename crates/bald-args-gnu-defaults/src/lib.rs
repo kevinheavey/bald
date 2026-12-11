@@ -28,6 +28,8 @@ pub fn abbreviation_options(emulation: Option<Arch>) -> bald_args_spelling::Emul
         bald_args_spelling::EmulationOptions::Riscv
     } else if arch.is_arm() || arch.is_aarch64() {
         bald_args_spelling::EmulationOptions::Arm
+    } else if matches!(arch, Arch::X86 | Arch::X86_64) {
+        bald_args_spelling::EmulationOptions::X86
     } else {
         bald_args_spelling::EmulationOptions::Other
     }

@@ -235,7 +235,10 @@ pub fn validate(driver: Driver, arg: &str) -> Option<Matched> {
         // GNU parsing remains governed by its own long/short tables. Prevent
         // a foreign exact spelling from falling through to the Mach-O table.
         let foreign = accepted & 6 != 0 || matched(Driver::Coff, arg).is_some();
+        // GNU reads `-wx` as the cluster -w -x, not lld-link's /WX.
+        let cluster = arg.len() > 2 && arg.bytes().skip(1).all(|c| b"dEgiMnNqrsStvVwxX()".contains(&c));
         if foreign
+            && !cluster
             && !bald_args_spelling::known_gnu_long_option(arg)
             && bald_args_spelling::gnu_abbreviation(arg).ok().flatten().is_none()
         {

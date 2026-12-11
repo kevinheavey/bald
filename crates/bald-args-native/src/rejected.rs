@@ -77,6 +77,10 @@ pub fn format_to_check<'a>(state: &'a ParseState<'_>, pe_gnu: bool) -> Option<&'
 }
 
 pub fn normalize_input_paths(state: &mut ParseState<'_>) {
+    // `=` and `$SYSROOT` are ELF sysroot prefixes; ld64 takes the path as written.
+    if state.macho.ld64_syntax {
+        return;
+    }
     bald_args_script::expand_sysroot_inputs(
         &mut state.input.inputs,
         state.elf_link.sysroot.as_deref(),
