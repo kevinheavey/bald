@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-incremental-slots.workspace = true
 bald-address-domains.workspace = true
 bald-output-section-bits.workspace = true
@@ -24,6 +25,9 @@ bald-layout-script-types.workspace = true
 bald-bucket-sort.workspace = true
 bald-parallel-write.workspace = true
 bald-output-synthetic.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

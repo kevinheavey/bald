@@ -1,3 +1,4 @@
+use bald_par::Par;
 use rayon::prelude::*;
 
 /// A build-id needs stable, well-distributed change detection, not password
@@ -185,7 +186,7 @@ pub fn whole_chunks(ranges: &[(u64, u64)], limit: usize) -> Vec<usize> {
 pub fn digest_partials(data: &[u8], from: usize, to: usize) -> Vec<DigestPartial> {
     let lo = (from * DIGEST_CHUNK).min(data.len());
     let hi = (to * DIGEST_CHUNK).min(data.len());
-    digest_partials_from(&data[lo..hi], from)
+    bald_par::temp_root(|par| digest_partials_from(par, &data[lo..hi], from))
 }
 
 /// Every chunk's partial, those of `zeros` (ascending; the file holds zeros
@@ -199,11 +200,11 @@ pub fn digest_partials_but(data: &[u8], zeros: &[usize]) -> Vec<DigestPartial> {
             digest_chunk_partial(k, chunk)
         }
     };
-    data.par_chunks(DIGEST_CHUNK).enumerate().map(partial).collect()
+    bald_par::temp_root(|par| par.chunks(data, DIGEST_CHUNK).enumerate().map(partial).collect())
 }
 
-fn digest_partials_from(data: &[u8], first_chunk: usize) -> Vec<DigestPartial> {
-    data.par_chunks(DIGEST_CHUNK).enumerate().map(|(k, chunk)| digest_chunk_partial(first_chunk + k, chunk)).collect()
+fn digest_partials_from(par: &Par, data: &[u8], first_chunk: usize) -> Vec<DigestPartial> {
+    par.chunks(data, DIGEST_CHUNK).enumerate().map(|(k, chunk)| digest_chunk_partial(first_chunk + k, chunk)).collect()
 }
 
 #[inline]
@@ -247,12 +248,12 @@ pub fn build_id_digest(data: &[u8]) -> [u8; DIGEST_LEN] {
 /// [`build_id_digest`] of `data` with the bytes in `zeroed` read as zero:
 /// what a content-hash build ID stored there was computed as.
 pub fn digest_zeroing(data: &[u8], zeroed: std::ops::Range<usize>) -> [u8; DIGEST_LEN] {
-    digest_finish(&partials_zeroing(data, zeroed), data.len())
+    digest_finish(&bald_par::temp_root(|par| partials_zeroing(par, data, zeroed)), data.len())
 }
 
 /// The chunk partials behind [`digest_zeroing`].
-fn partials_zeroing(data: &[u8], zeroed: std::ops::Range<usize>) -> Vec<DigestPartial> {
-    (data.par_chunks(DIGEST_CHUNK).enumerate())
+fn partials_zeroing(par: &Par, data: &[u8], zeroed: std::ops::Range<usize>) -> Vec<DigestPartial> {
+    (par.chunks(data, DIGEST_CHUNK).enumerate())
         .map(|(k, chunk)| {
             let start = k * DIGEST_CHUNK;
             let end = start + chunk.len();
@@ -286,18 +287,18 @@ pub fn partials_reading(
     read_at: impl Fn(&mut [u8], u64) -> bool + Sync,
 ) -> Option<Vec<DigestPartial>> {
     let chunks: Vec<usize> = (0..len.div_ceil(DIGEST_CHUNK)).collect();
-    read_partials(len, &zeroed, &chunks, &read_at)
+    bald_par::temp_root(|par| read_partials(par, len, &zeroed, &chunks, &read_at))
 }
 
 /// The partials of `chunks` of `len` bytes that `read_at` reads.
 fn read_partials(
+    par: &Par,
     len: usize,
     zeroed: &std::ops::Range<usize>,
     chunks: &[usize],
     read_at: &(impl Fn(&mut [u8], u64) -> bool + Sync),
 ) -> Option<Vec<DigestPartial>> {
-    chunks
-        .par_iter()
+    par.iter(chunks)
         .map_init(Vec::new, |buffer, &k| {
             let start = k * DIGEST_CHUNK;
             let end = len.min(start + DIGEST_CHUNK);
@@ -316,25 +317,27 @@ fn read_partials(
 /// copied.
 pub fn digest_parts(parts: &[&[u8]]) -> [u8; DIGEST_LEN] {
     let len: usize = parts.iter().map(|part| part.len()).sum();
-    let partials: Vec<DigestPartial> = (0..len.div_ceil(DIGEST_CHUNK))
-        .into_par_iter()
-        .map(|k| {
-            let (start, end) = (k * DIGEST_CHUNK, len.min((k + 1) * DIGEST_CHUNK));
-            let mut owned = Vec::new();
-            let mut at = 0;
-            for part in parts {
-                let (from, to) = (start.max(at), end.min(at + part.len()));
-                if from < to {
-                    if to - from == end - start {
-                        return digest_chunk_partial(k, &part[from - at..to - at]);
+    // Phase B: `digest_parts` takes the caller's `Par`.
+    let partials: Vec<DigestPartial> = bald_par::temp_root(|par| {
+        par.into_iter(0..len.div_ceil(DIGEST_CHUNK))
+            .map(|k| {
+                let (start, end) = (k * DIGEST_CHUNK, len.min((k + 1) * DIGEST_CHUNK));
+                let mut owned = Vec::new();
+                let mut at = 0;
+                for part in parts {
+                    let (from, to) = (start.max(at), end.min(at + part.len()));
+                    if from < to {
+                        if to - from == end - start {
+                            return digest_chunk_partial(k, &part[from - at..to - at]);
+                        }
+                        owned.extend_from_slice(&part[from - at..to - at]);
                     }
-                    owned.extend_from_slice(&part[from - at..to - at]);
+                    at += part.len();
                 }
-                at += part.len();
-            }
-            digest_chunk_partial(k, &owned)
-        })
-        .collect();
+                digest_chunk_partial(k, &owned)
+            })
+            .collect()
+    });
     digest_finish(&partials, len)
 }
 
@@ -376,7 +379,7 @@ pub fn digest_updating(
         .collect();
     chunks.sort_unstable();
     chunks.dedup();
-    let fresh = read_partials(len, &(0..0), &chunks, &read_at)?;
+    let fresh = bald_par::temp_root(|par| read_partials(par, len, &(0..0), &chunks, &read_at))?;
     partials.resize(count, [[0; 16]; DIGEST_LANES]);
     for (k, partial) in chunks.into_iter().zip(fresh) {
         partials[k] = partial;
@@ -425,7 +428,9 @@ mod digest_tests {
         let mut spliced = digest_partials(&data, 0, 1);
         spliced.extend(digest_partials(&data[..split], 1, boundary));
         spliced.extend(digest_partials(&data, boundary, tail_chunk));
-        spliced.extend(digest_partials_from(&data[tail_chunk * DIGEST_CHUNK..], tail_chunk));
+        spliced.extend(bald_test_support_par::par(|par| {
+            digest_partials_from(par, &data[tail_chunk * DIGEST_CHUNK..], tail_chunk)
+        }));
         let all = digest_partials(&data, 0, data.len().div_ceil(DIGEST_CHUNK));
         assert_eq!(spliced, all);
         assert_eq!(digest_finish(&spliced, data.len()), build_id_digest(&data));
@@ -487,7 +492,7 @@ mod digest_tests {
         let mut data = sample(DIGEST_CHUNK * 2 + 9, 1);
         let at = DIGEST_CHUNK - 4..DIGEST_CHUNK + 12;
         data[at.clone()].fill(0);
-        let mut partials = partials_zeroing(&data, 0..0);
+        let mut partials = bald_test_support_par::par(|par| partials_zeroing(par, &data, 0..0));
         data[at.clone()].fill(0xa5);
         assert_eq!(digest_rewritten(&mut partials, &data, at), build_id_digest(&data));
     }
@@ -513,16 +518,16 @@ mod digest_tests {
                 buffer.copy_from_slice(&new[at..at + buffer.len()]);
                 true
             };
-            let mut partials = partials_zeroing(&old, 0..0);
+            let mut partials = bald_test_support_par::par(|par| partials_zeroing(par, &old, 0..0));
             let digest = digest_updating(&mut partials, old.len(), len, &dirty, read_at);
             assert_eq!(digest, Some(build_id_digest(&new)));
-            assert_eq!(partials, partials_zeroing(&new, 0..0));
+            assert_eq!(partials, bald_test_support_par::par(|par| partials_zeroing(par, &new, 0..0)));
             let unchanged = old.len().min(len) / DIGEST_CHUNK;
             let at_most = dirty.len() * 2 + len.div_ceil(DIGEST_CHUNK) - unchanged.min(len.div_ceil(DIGEST_CHUNK));
             assert!(reads.into_inner() <= at_most.min(len.div_ceil(DIGEST_CHUNK)));
         }
         // Partials of some other length prove nothing.
-        let mut partials = partials_zeroing(&old, 0..0);
+        let mut partials = bald_test_support_par::par(|par| partials_zeroing(par, &old, 0..0));
         assert_eq!(digest_updating(&mut partials, old.len() + DIGEST_CHUNK, old.len(), &[], |_, _| true), None);
     }
 }

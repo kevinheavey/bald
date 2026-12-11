@@ -7,6 +7,7 @@
 use anyhow::{Context, Result, bail};
 use bald_binary_read::endian::Endian;
 use bald_output_gdb_units::{DebugSections, Unit};
+use bald_par::Par;
 use gimli::{Dwarf, EndianSlice, RunTimeEndian};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -57,8 +58,12 @@ struct Node<'a> {
 type Read<'a> = EndianSlice<'a, RunTimeEndian>;
 
 /// Decline unless every requested unit can be indexed completely.
-#[expect(clippy::wildcard_enum_match_arm)]
 pub fn discover(sections: &DebugSections<'_>, strings: &Strings<'_>, missing: &[Unit]) -> Result<Discovery> {
+    bald_par::temp_root(|par| discover_in(par, sections, strings, missing))
+}
+
+#[expect(clippy::wildcard_enum_match_arm)]
+fn discover_in(par: &Par, sections: &DebugSections<'_>, strings: &Strings<'_>, missing: &[Unit]) -> Result<Discovery> {
     let endian = match sections.endian {
         Endian::Little => RunTimeEndian::Little,
         Endian::Big => RunTimeEndian::Big,
@@ -79,7 +84,7 @@ pub fn discover(sections: &DebugSections<'_>, strings: &Strings<'_>, missing: &[
     // Indexed collection preserves CU order and chooses the first unsupported
     // unit deterministically. Local parent indices are rebased only after the
     // independent parsers join; absolute origin offsets never change.
-    let parsed: Vec<_> = missing.par_iter().with_max_len(1).map(|unit| units::decode(&dwarf, unit)).collect();
+    let parsed: Vec<_> = par.iter(missing).with_max_len(1).map(|unit| units::decode(&dwarf, unit)).collect();
     let mut batches = Vec::with_capacity(parsed.len());
     for batch in parsed {
         match batch? {
@@ -87,7 +92,7 @@ pub fn discover(sections: &DebugSections<'_>, strings: &Strings<'_>, missing: &[
             units::Parsed::Unsupported(reason) => return Ok(Discovery::Unsupported(reason)),
         }
     }
-    names::encode(&Forest::new(batches)?, missing, sections.endian)
+    names::encode(par, &Forest::new(par, batches)?, missing, sections.endian)
 }
 
 /// Every unit's DIEs in CU order, addressed by global index without
@@ -103,7 +108,7 @@ struct Forest<'a> {
 }
 
 impl<'a> Forest<'a> {
-    fn new(mut batches: Vec<Vec<Node<'a>>>) -> Result<Self> {
+    fn new(par: &Par, mut batches: Vec<Vec<Node<'a>>>) -> Result<Self> {
         let mut starts = Vec::with_capacity(batches.len());
         let mut count = 0usize;
         for batch in &batches {
@@ -111,7 +116,7 @@ impl<'a> Forest<'a> {
             count = count.checked_add(batch.len()).context("Rust DIE count overflows usize")?;
         }
         // Local parent indices are rebased now that every unit has parsed.
-        (batches.par_iter_mut().zip(&starts)).for_each(|(batch, &base)| {
+        (par.iter_mut(&mut batches).zip(&starts)).for_each(|(batch, &base)| {
             for node in batch {
                 node.parent = node.parent.map(|parent| base + parent);
             }
@@ -119,7 +124,7 @@ impl<'a> Forest<'a> {
         let firsts: Vec<(u64, usize)> = (batches.iter().enumerate())
             .filter_map(|(index, batch)| batch.first().map(|node| (node.offset, index)))
             .collect();
-        let increasing = batches.par_iter().all(|batch| batch.windows(2).all(|pair| pair[0].offset < pair[1].offset))
+        let increasing = par.iter(&batches).all(|batch| batch.windows(2).all(|pair| pair[0].offset < pair[1].offset))
             && firsts.windows(2).all(|pair| batches[pair[0].1].last().is_some_and(|last| last.offset < pair[1].0));
         let mut forest = Self { batches, starts, firsts, map: None };
         if !increasing {

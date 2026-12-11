@@ -2,14 +2,15 @@
 use super::{EndbrLayout, References, address_offset, code_offset_min, global_offset, placed};
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, STT_SECTION};
 use bald_input_types::FileRef;
+use bald_par::Par;
 use rayon::prelude::*;
 
-pub(super) fn referenced(layout: EndbrLayout<'_, '_>) -> References {
+pub(super) fn referenced(par: &Par, layout: EndbrLayout<'_, '_>) -> References {
     let mut kept: Vec<usize> =
-        layout.files.par_iter().enumerate().flat_map_iter(|(file, object)| heads(layout, file, object)).collect();
+        par.iter(layout.files).enumerate().flat_map_iter(|(file, object)| heads(layout, file, object)).collect();
     kept.extend(layout.keep_globals.iter().filter_map(|&g| global_offset(layout, g)));
     kept.extend(layout.keep_addresses.iter().filter_map(|&a| address_offset(layout.outsecs, a)));
-    kept.par_sort_unstable();
+    par.sort_unstable(&mut kept);
     kept.dedup();
     References { kept, ..References::default() }
 }

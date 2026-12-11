@@ -11,6 +11,7 @@
 mod plain;
 mod record;
 use anyhow::{Result, bail};
+use bald_par::Par;
 use rayon::prelude::*;
 
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, STB_LOCAL, STT_FUNC, STT_SECTION};
@@ -49,12 +50,12 @@ pub struct References {
     hard: Vec<usize>,
     owners: Vec<Vec<bald_elf_incr_endbr_codec::Reference>>,
 }
-fn referenced(layout: EndbrLayout<'_, '_>, record: bool) -> References {
+fn referenced(par: &Par, layout: EndbrLayout<'_, '_>, record: bool) -> References {
     if !record {
-        return plain::referenced(layout);
+        return plain::referenced(par, layout);
     }
     let owners: Vec<_> =
-        layout.files.par_iter().enumerate().map(|(file, object)| referenced_heads(layout, file, object)).collect();
+        par.iter(layout.files).enumerate().map(|(file, object)| referenced_heads(layout, file, object)).collect();
     let mut hard = Vec::new();
     for &global in layout.keep_globals {
         if let Some(offset) = global_offset(layout, global) {
@@ -66,7 +67,7 @@ fn referenced(layout: EndbrLayout<'_, '_>, record: bool) -> References {
             hard.push(offset);
         }
     }
-    hard.par_sort_unstable();
+    par.sort_unstable(&mut hard);
     hard.dedup();
     let mut kept: Vec<usize> = owners
         .iter()
@@ -75,7 +76,7 @@ fn referenced(layout: EndbrLayout<'_, '_>, record: bool) -> References {
         .flat_map(|r| r.targets.iter().map(|&offset| offset as usize))
         .chain(hard.iter().copied())
         .collect();
-    kept.par_sort_unstable();
+    par.sort_unstable(&mut kept);
     kept.dedup();
     References { kept, hard, owners }
 }
@@ -84,6 +85,7 @@ fn referenced(layout: EndbrLayout<'_, '_>, record: bool) -> References {
 /// `kept` is what `referenced` found.
 #[expect(clippy::wildcard_enum_match_arm)]
 fn rewrite(
+    par: &Par,
     out: &mut [u8],
     layout: EndbrLayout<'_, '_>,
     references: &References,
@@ -101,9 +103,8 @@ fn rewrite(
     let record = reuse.is_some();
     let potential = record && layout.incremental && bald_input_cache_state::incremental_enabled(cache.read());
     let unique = record.then(|| unique_bindings(layout));
-    let rows: Vec<_> = layout
-        .files
-        .par_iter()
+    let rows: Vec<_> = par
+        .iter(layout.files)
         .enumerate()
         .map(|(file, object)| {
             let mut found = Vec::new();
@@ -354,10 +355,10 @@ pub fn referenced_in<'link>(
             // A BTI pad's target carries its tag in the low bits.
             .map(|veneer| veneer.target & !3),
     );
-    referenced(
-        EndbrLayout { keep_globals: &keep_globals, keep_addresses: &keep_addresses, ..view(files, resolution, layout) },
-        record,
-    )
+    let layout =
+        EndbrLayout { keep_globals: &keep_globals, keep_addresses: &keep_addresses, ..view(files, resolution, layout) };
+    // Phase B: `referenced_in` takes the caller's `Par`.
+    bald_par::temp_root(|par| referenced(par, layout, record))
 }
 
 /// Run the pass over a finished link's image, keeping `kept`.
@@ -370,7 +371,7 @@ pub fn rewrite_image<'link>(
     cache: bald_input_cache_state::CacheRecorder<'_>,
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<()> {
-    rewrite(out, view(files, resolution, layout), references, cache, reuse)
+    bald_par::temp_root(|par| rewrite(par, out, view(files, resolution, layout), references, cache, reuse))
 }
 
 fn view<'a, 'link>(

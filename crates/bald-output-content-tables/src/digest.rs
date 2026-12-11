@@ -1,6 +1,11 @@
-use std::sync::Mutex;
-
 use bald_output_digest::{DIGEST_CHUNK, DigestPartial, digest_chunk_partial};
+
+/// A chunk's early digest; the public functions below name the type.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Phase A: unconverted: hash_and_discard_chunks and hash_missing_chunks name std::sync::Mutex publicly"
+)]
+type Partial = std::sync::Mutex<Option<DigestPartial>>;
 
 /// Which build-ID chunks a writer may digest as soon as its own bytes land.
 /// A chunk qualifies only when one writer owns all of it: a byte some other
@@ -71,7 +76,7 @@ pub fn hash_and_discard_chunks(
     out_base: usize,
     (first_chunk, end_chunk): (usize, usize),
     (chunks, merge): (&EarlyChunks, bool),
-    partials: &[Mutex<Option<DigestPartial>>],
+    partials: &[Partial],
 ) {
     let mut run = None;
     for chunk in first_chunk..=end_chunk {
@@ -93,7 +98,7 @@ pub fn hash_missing_chunks(
     first_chunk: usize,
     end_chunk: usize,
     chunks: &EarlyChunks,
-    partials: &[Mutex<Option<DigestPartial>>],
+    partials: &[Partial],
 ) {
     for (chunk, partial_lock) in
         partials.iter().enumerate().take(end_chunk).skip(first_chunk).filter(|&(chunk, _)| chunks.allows(chunk, false))

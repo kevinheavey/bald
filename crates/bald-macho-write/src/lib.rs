@@ -1,7 +1,8 @@
 use anyhow::{Context, Result};
 use bald_error::implementation::integer_context as int_context;
 use bald_macho_write_inputs::{SymtabInputs, View};
-use rayon::iter::{ParallelBridge, ParallelIterator};
+use bald_par::{Once, Par};
+use rayon::iter::ParallelIterator;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_macho_commands::out_sec_number;
@@ -38,10 +39,11 @@ pub fn build_symtab(input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
         .unwrap_or(0);
     let header_is_local = header_name != b"__mh_execute_header" || !is_exported(input, header_name);
 
-    let gather_later = || -> Result<_> {
+    let gather_later = |par: &Par| -> Result<_> {
         let locals = (!input.discard_locals)
             .then(|| {
                 records::per_object(
+                    par,
                     input,
                     || (),
                     |(), object_id, object| records::local_symbols(input, object_id, object),
@@ -49,6 +51,7 @@ pub fn build_symtab(input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
             })
             .transpose()?;
         let defined = records::per_object(
+            par,
             input,
             || (),
             |(), object_id, object| records::defined_symbols(input, object_id, object),
@@ -61,52 +64,54 @@ pub fn build_symtab(input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
     // one waits, so it gathers everything first; so does a link admitted to
     // one worker by its build's job slots, whose gated workers would wait
     // for the gate's stall check (50 ms) before gathering.
-    let (debug_map, later) = if !input.debug_map {
-        (Ok(()), gather_later())
-    } else if rayon::current_num_threads() < 2 || bald_execution::parallelism() < 2 {
-        let common_owners = input.common_syms.iter().map(|s| (s.name, s.object)).collect();
-        let events = records::per_object(input, bald_macho_debug::OsoPathResolver::default, |paths, id, object| {
-            records::debug_map(input, &common_owners, paths, id, object)
-        })?;
-        (builder.write_debug_map(input, events), gather_later())
-    } else {
-        let common_owners = input.common_syms.iter().map(|s| (s.name, s.object)).collect();
-        let slots: Vec<std::sync::OnceLock<Result<Vec<Event<'_>>>>> =
-            input.objects.iter().map(|_| std::sync::OnceLock::new()).collect();
-        let later = std::sync::OnceLock::new();
-        let (ready, gathered) = std::sync::mpsc::channel();
-        let placed = rayon::in_place_scope(|scope| {
-            let (slots, later, common_owners) = (&slots, &later, &common_owners);
-            scope.spawn(move |_| {
-                let gather_debug = move || {
-                    // Objects are taken in order, so they finish about in
-                    // the order they are placed.
-                    (0..slots.len()).par_bridge().for_each_init(
-                        || (bald_macho_debug::OsoPathResolver::default(), ready.clone()),
-                        |(paths, ready), index| {
-                            let object = &input.objects[index];
-                            let id = ObjectId::from_usize_unchecked(index);
-                            let _ = slots[index].set(records::debug_map(input, common_owners, paths, id, object));
-                            let _ = ready.send(());
-                        },
-                    );
-                };
-                let _ = later.set(rayon::join(gather_debug, gather_later).1);
+    let (debug_map, later) = bald_par::temp_root(|par| -> Result<_> {
+        Ok(if !input.debug_map {
+            (Ok(()), gather_later(par))
+        } else if rayon::current_num_threads() < 2 || bald_execution::parallelism() < 2 {
+            let common_owners = input.common_syms.iter().map(|s| (s.name, s.object)).collect();
+            let events =
+                records::per_object(par, input, bald_macho_debug::OsoPathResolver::default, |paths, id, object| {
+                    records::debug_map(input, &common_owners, paths, id, object)
+                })?;
+            (builder.write_debug_map(input, events), gather_later(par))
+        } else {
+            let common_owners = input.common_syms.iter().map(|s| (s.name, s.object)).collect();
+            let slots: Vec<Once<Result<Vec<Event<'_>>>>> = input.objects.iter().map(|_| Once::new()).collect();
+            let later = Once::new();
+            let (ready, gathered) = std::sync::mpsc::channel();
+            let placed = par.in_place_scope(|_, scope| {
+                let (slots, later, common_owners) = (&slots, &later, &common_owners);
+                scope.spawn(move |par, _| {
+                    let gather_debug = move |par: &Par| {
+                        // Objects are taken in order, so they finish about in
+                        // the order they are placed.
+                        par.bridge(0..slots.len()).for_each_init(
+                            || (bald_macho_debug::OsoPathResolver::default(), ready.clone()),
+                            |(paths, ready), index| {
+                                let object = &input.objects[index];
+                                let id = ObjectId::from_usize_unchecked(index);
+                                let _ = slots[index].set(records::debug_map(input, common_owners, paths, id, object));
+                                let _ = ready.send(());
+                            },
+                        );
+                    };
+                    let _ = later.set(par.join(gather_debug, gather_later).1);
+                });
+                builder.write_debug_map_streamed(input, slots, &gathered)
             });
-            builder.write_debug_map_streamed(input, slots, &gathered)
-        });
-        let placed = placed.and_then(|placed| {
-            placed.map_err(|failed| {
-                slots
-                    .into_iter()
-                    .nth(failed)
-                    .and_then(|slot| slot.into_inner())
-                    .and_then(Result::err)
-                    .unwrap_or_else(|| anyhow::anyhow!("Mach-O debug-map gathering stopped before object {failed}"))
-            })
-        });
-        (placed, later.into_inner().context("Mach-O symbol gathering did not finish")?)
-    };
+            let placed = placed.and_then(|placed| {
+                placed.map_err(|failed| {
+                    slots
+                        .into_iter()
+                        .nth(failed)
+                        .and_then(|slot| slot.into_inner())
+                        .and_then(Result::err)
+                        .unwrap_or_else(|| anyhow::anyhow!("Mach-O debug-map gathering stopped before object {failed}"))
+                })
+            });
+            (placed, later.into_inner().context("Mach-O symbol gathering did not finish")?)
+        })
+    })?;
     debug_map?;
     let (local_events, defined_events) = later?;
     if let Some(events) = local_events {
@@ -223,7 +228,7 @@ impl<'data> SymtabBuilder<'data> {
     fn write_debug_map_streamed<'s>(
         &mut self,
         input: &View<'_, 'data>,
-        slots: &'s [std::sync::OnceLock<Result<Vec<Event<'data>>>>],
+        slots: &'s [Once<Result<Vec<Event<'data>>>>],
         gathered: &std::sync::mpsc::Receiver<()>,
     ) -> Result<std::result::Result<(), usize>> {
         for path in input.ast_paths {

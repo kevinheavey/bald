@@ -236,6 +236,13 @@ impl<'a> UnappliedPlaces<'a> {
     }
 }
 
+/// `bald_layout_types`'s public `debug_twins` cell, which this layout borrows.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Phase A: unconverted: bald_layout_types::SectionLayout::debug_twins is a public std::sync::OnceLock"
+)]
+type DebugTwins<'link> = std::sync::OnceLock<bald_comdat_twins::index::TwinIndex<'link>>;
+
 /// Final-layout facts shared by relocation application.
 ///
 /// Constructed once per copy worker setup and then borrowed through the hot
@@ -251,7 +258,7 @@ pub struct RelocationLayout<'a, 'link> {
     pub outsecs: &'a [OutputSection],
     pub placements: &'a [&'link mut [Placement]],
     /// Discarded debug COMDAT members and their kept twins.
-    pub debug_twins: &'a std::sync::OnceLock<bald_comdat_twins::index::TwinIndex<'link>>,
+    pub debug_twins: &'a DebugTwins<'link>,
     pub merge: &'a [FragMap<'link>],
     pub values: &'a [&'link [SymbolValue]],
     pub symbol_flags: &'a [&'link [u8]],

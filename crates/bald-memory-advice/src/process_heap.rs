@@ -1,9 +1,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-static DEFERRER: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
-static ADVISER: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
-static DEFERRED: std::sync::Once = std::sync::Once::new();
-static ADVISED: std::sync::Once = std::sync::Once::new();
+static DEFERRER: bald_par::Once<fn()> = bald_par::Once::new();
+static ADVISER: bald_par::Once<fn()> = bald_par::Once::new();
+static DEFERRED: bald_par::Once<()> = bald_par::Once::new();
+static ADVISED: bald_par::Once<()> = bald_par::Once::new();
 static RESTORE_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// Install only from the entry point that owns the process allocator policy.
@@ -21,7 +21,7 @@ pub fn defer() {
     if !RESTORE_REQUESTED.load(Ordering::Acquire)
         && let Some(deferrer) = DEFERRER.get()
     {
-        DEFERRED.call_once(|| {
+        DEFERRED.get_or_init(|| {
             deferrer();
             // A concurrent restoration request must also cover this deferral.
             if RESTORE_REQUESTED.load(Ordering::Acquire) {
@@ -35,6 +35,6 @@ pub fn defer() {
 pub fn advise() {
     RESTORE_REQUESTED.store(true, Ordering::Release);
     if let Some(adviser) = ADVISER.get() {
-        ADVISED.call_once(adviser);
+        ADVISED.get_or_init(*adviser);
     }
 }

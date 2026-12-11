@@ -187,7 +187,8 @@ fn worker_counts_preserve_cu_order_scopes_origins_and_decline_order() {
     for workers in [1, 2, 4] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
         let sections = DebugSections { info: &info, abbrev: &abbrev, ..DebugSections::default() };
-        let Discovery::Complete(contributions) = pool.install(|| discover(&sections, &strings, &missing)).unwrap()
+        let Discovery::Complete(contributions) =
+            bald_test_support_par::install(&pool, |_| discover(&sections, &strings, &missing)).unwrap()
         else {
             panic!("supported multi-CU fixture declined")
         };
@@ -198,7 +199,7 @@ fn worker_counts_preserve_cu_order_scopes_origins_and_decline_order() {
         } else {
             expected = Some(encoded)
         }
-        let names = pool.install(|| decoded(&info, &abbrev, Endian::Little)).unwrap();
+        let names = bald_test_support_par::install(&pool, |_| decoded(&info, &abbrev, Endian::Little)).unwrap();
         for number in 0..16 {
             assert!(names.contains_key(format!("mod_{number:03}::Widget").as_bytes()));
             assert!(names.contains_key(format!("mod_{number:03}::probe").as_bytes()));
@@ -209,7 +210,9 @@ fn worker_counts_preserve_cu_order_scopes_origins_and_decline_order() {
             Le::put_at(&mut unsupported, offset + 12, 4u16);
         }
         let sections = DebugSections { info: &unsupported, abbrev: &abbrev, ..DebugSections::default() };
-        let Discovery::Unsupported(reason) = pool.install(|| discover(&sections, &strings, &missing)).unwrap() else {
+        let Discovery::Unsupported(reason) =
+            bald_test_support_par::install(&pool, |_| discover(&sections, &strings, &missing)).unwrap()
+        else {
             panic!("unsupported language accepted")
         };
         assert!(reason.starts_with(&format!("CU {:#x}:", missing[3].offset)), "{reason}");

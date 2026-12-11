@@ -163,7 +163,8 @@ fn apply_section<'link>(
             apply_arch!(X86)
         }
     } else if let Some(parts) = split_parts(job, dst.len(), obj, layout) {
-        apply_x86_64_parts(job, dst, obj, resolution, layout, src, &parts)
+        // Phase B: `apply_relocations` takes the caller's `Par`.
+        bald_par::temp_root(|par| apply_x86_64_parts(par, job, dst, obj, resolution, layout, src, &parts))
     } else if layout.many_merge_frags
         && obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_ALLOC == 0
     {
@@ -224,7 +225,9 @@ fn split_parts(job: &Job, len: usize, obj: &ObjectFile<'_>, layout: &RelocationL
     }
     (parts.len() > 1).then_some(parts)
 }
+#[expect(clippy::too_many_arguments, reason = "the section's parts and the Par that applies them")]
 fn apply_x86_64_parts<'link>(
+    par: &bald_par::Par,
     job: &Job,
     dst: &mut [u8],
     obj: &ObjectFile<'link>,
@@ -242,8 +245,8 @@ fn apply_x86_64_parts<'link>(
         shares.push((part, bytes));
         rest = tail;
     }
-    let found: Vec<Result<bool>> = shares
-        .into_par_iter()
+    let found: Vec<Result<bool>> = par
+        .into_iter(shares)
         .map(|(part, bytes)| {
             if layout.many_merge_frags {
                 apply_relocations_dispatch::<false, true, false, false, false, false, false, false>(

@@ -67,6 +67,8 @@ bald-parallel-write.workspace = true
 
 [dev-dependencies]
 bald-output-binary = { path = "../bald-output-binary" }
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true
 

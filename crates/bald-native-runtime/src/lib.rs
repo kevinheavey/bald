@@ -704,7 +704,8 @@ fn run(
             })
         };
         let link_result = match initial_pool {
-            Some(pool) => input_context.retain_executor(pool).install(link),
+            #[expect(clippy::disallowed_methods, reason = "a root: the link runs on the pool built for it")]
+            Some(pool) => bald_par::Par::install(input_context.retain_executor(pool), |_| link()),
             None => link(),
         };
         bald_jobserver::JobSlots::release(job_slots, parsed.common.stats);

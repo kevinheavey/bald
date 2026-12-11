@@ -7,6 +7,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
 use bald_output_gdb_cu_vector::CuVector;
 use bald_output_gdb_hash::symbol_hash;
+use bald_par::Par;
 use hashbrown::HashTable;
 use rayon::prelude::*;
 use rustc_hash::FxHasher;
@@ -43,19 +44,23 @@ impl Plan {
 /// Size the table as lld does, so both produce the same slots for the same
 /// symbols, deduplicate each CU vector, and assign every pool offset.
 pub fn plan(symbols: &mut [(&[u8], CuVector)]) -> Result<Plan> {
+    bald_par::temp_root(|par| plan_in(par, symbols))
+}
+
+fn plan_in(par: &Par, symbols: &mut [(&[u8], CuVector)]) -> Result<Plan> {
     let count = u32::try_from(symbols.len()).map_err(|e| int_context(e, ".gdb_index has too many symbols"))?;
     let table_size = table_size(symbols.len())?;
     let mask = u32::try_from(table_size - 1).map_err(|e| int_context(e, ".gdb_index hash table exceeds u32 slots"))?;
-    let hashes: Vec<u32> = symbols.par_iter().map(|(name, _)| symbol_hash(name)).collect();
+    let hashes: Vec<u32> = par.iter(&*symbols).map(|(name, _)| symbol_hash(name)).collect();
     // Slot placement is serial and needs only the name hashes, so the CU
     // vectors are deduplicated beside it rather than before it. Names
     // occurring in most units cluster, so short runs let idle workers take
     // the long vectors (libmergedlo debug: 9 -> 3 ms).
-    let (slots, (canonical, (vector_starts, name_starts))) = rayon::join(
-        || place(&hashes, table_size, mask),
-        || {
-            let vector_hashes: Vec<u64> = symbols
-                .par_iter_mut()
+    let (slots, (canonical, (vector_starts, name_starts))) = par.join(
+        |_| place(&hashes, table_size, mask),
+        |par| {
+            let vector_hashes: Vec<u64> = par
+                .iter_mut(symbols)
                 .with_max_len(64)
                 .map_init(rustc_hash::FxHashSet::default, |seen, (_, vector)| {
                     vector.dedup(seen);
@@ -63,14 +68,14 @@ pub fn plan(symbols: &mut [(&[u8], CuVector)]) -> Result<Plan> {
                 })
                 .collect();
             let symbols = &*symbols;
-            let canonical = canonical_vectors(symbols, &vector_hashes, count);
-            let starts = rayon::join(
-                || {
-                    prefix_sums(symbols.len(), |i| {
+            let canonical = canonical_vectors(par, symbols, &vector_hashes, count);
+            let starts = par.join(
+                |par| {
+                    prefix_sums(par, symbols.len(), |i| {
                         if canonical[i] as usize == i { 4 * (symbols[i].1.len() as u64 + 1) } else { 0 }
                     })
                 },
-                || prefix_sums(symbols.len(), |i| symbols[i].0.len() as u64 + 1),
+                |par| prefix_sums(par, symbols.len(), |i| symbols[i].0.len() as u64 + 1),
             );
             (canonical, starts)
         },
@@ -79,7 +84,7 @@ pub fn plan(symbols: &mut [(&[u8], CuVector)]) -> Result<Plan> {
     let vector_total = u64::from(vector_starts.last().copied().unwrap_or(0));
     let name_total = u64::from(name_starts.last().copied().unwrap_or(0));
     u32::try_from(vector_total + name_total).map_err(|e| int_context(e, ".gdb_index constant pool exceeds u32"))?;
-    let vector_offsets = canonical.par_iter().map(|&first| vector_starts[first as usize]).collect();
+    let vector_offsets = par.iter(&canonical).map(|&first| vector_starts[first as usize]).collect();
     Ok(Plan { slots, vector_starts, vector_offsets, name_starts, canonical })
 }
 
@@ -128,7 +133,7 @@ fn vector_hash(values: &[u32]) -> u64 {
 
 /// For each symbol, the first symbol with an identical CU vector, given each
 /// vector's `vector_hash`.
-fn canonical_vectors(symbols: &[(&[u8], CuVector)], hashes: &[u64], count: u32) -> Vec<u32> {
+fn canonical_vectors(par: &Par, symbols: &[(&[u8], CuVector)], hashes: &[u64], count: u32) -> Vec<u32> {
     if rayon::current_num_threads() == 1 || symbols.len() < CHUNK {
         // A serial lookup avoids shard buckets and atomic result storage when
         // there is no parallel work to distribute (or only one small batch).
@@ -145,8 +150,8 @@ fn canonical_vectors(symbols: &[(&[u8], CuVector)], hashes: &[u64], count: u32) 
             })
             .collect();
     }
-    let buckets: Vec<[Vec<(u64, u32)>; SHARDS]> = hashes
-        .par_chunks(CHUNK)
+    let buckets: Vec<[Vec<(u64, u32)>; SHARDS]> = par
+        .chunks(hashes, CHUNK)
         .enumerate()
         .map(|(chunk, hashes)| {
             let mut buckets: [Vec<(u64, u32)>; SHARDS] = std::array::from_fn(|_| Vec::new());
@@ -157,8 +162,8 @@ fn canonical_vectors(symbols: &[(&[u8], CuVector)], hashes: &[u64], count: u32) 
             buckets
         })
         .collect();
-    let canonical: Vec<AtomicU32> = (0..count).into_par_iter().map(AtomicU32::new).collect();
-    (0..SHARDS).into_par_iter().for_each(|shard| {
+    let canonical: Vec<AtomicU32> = par.into_iter(0..count).map(AtomicU32::new).collect();
+    par.into_iter(0..SHARDS).for_each(|shard| {
         let capacity = buckets.iter().map(|batch| batch[shard].len()).sum();
         let mut firsts: HashTable<(u64, u32)> = HashTable::with_capacity(capacity);
         for &(hash, i) in buckets.iter().flat_map(|batch| batch[shard].iter()) {
@@ -172,16 +177,13 @@ fn canonical_vectors(symbols: &[(&[u8], CuVector)], hashes: &[u64], count: u32) 
             }
         }
     });
-    canonical.into_par_iter().map(AtomicU32::into_inner).collect()
+    par.into_iter(canonical).map(AtomicU32::into_inner).collect()
 }
 
 /// Exclusive prefix sums of `size(i)` for `0..len`, followed by the total.
-fn prefix_sums(len: usize, size: impl Fn(usize) -> u64 + Sync) -> Result<Vec<u32>> {
-    let chunk_totals: Vec<u64> = (0..len)
-        .into_par_iter()
-        .step_by(CHUNK)
-        .map(|start| (start..(start + CHUNK).min(len)).map(&size).sum())
-        .collect();
+fn prefix_sums(par: &Par, len: usize, size: impl Fn(usize) -> u64 + Sync) -> Result<Vec<u32>> {
+    let chunk_totals: Vec<u64> =
+        par.into_iter(0..len).step_by(CHUNK).map(|start| (start..(start + CHUNK).min(len)).map(&size).sum()).collect();
     let mut chunk_starts = Vec::with_capacity(chunk_totals.len());
     let mut total = 0u64;
     for chunk in chunk_totals {
@@ -191,7 +193,7 @@ fn prefix_sums(len: usize, size: impl Fn(usize) -> u64 + Sync) -> Result<Vec<u32
     u32::try_from(total).map_err(|e| int_context(e, ".gdb_index constant pool exceeds u32"))?;
     let mut starts = vec![0u32; len + 1];
     starts[len] = total as u32;
-    starts[..len].par_chunks_mut(CHUNK).zip(chunk_starts).enumerate().for_each(|(chunk, (out, mut at))| {
+    par.chunks_mut(&mut starts[..len], CHUNK).zip(chunk_starts).enumerate().for_each(|(chunk, (out, mut at))| {
         for (offset, slot) in out.iter_mut().enumerate() {
             *slot = at as u32;
             at += size(chunk * CHUNK + offset);
@@ -203,10 +205,14 @@ fn prefix_sums(len: usize, size: impl Fn(usize) -> u64 + Sync) -> Result<Vec<u32
 /// Serialize the slot table into `table` and the constant pool into `pool`,
 /// both exactly sized by the plan, overwriting every byte.
 pub fn write(plan: &Plan, symbols: &[(&[u8], CuVector)], table: &mut [u8], pool: &mut [u8]) {
+    bald_par::temp_root(|par| write_in(par, plan, symbols, table, pool));
+}
+
+fn write_in(par: &Par, plan: &Plan, symbols: &[(&[u8], CuVector)], table: &mut [u8], pool: &mut [u8]) {
     let Plan { slots, vector_starts, vector_offsets, name_starts, canonical } = plan;
     let vector_total = *vector_starts.last().unwrap_or(&0) as usize;
     let name_offset = |i: usize| (vector_total + name_starts[i] as usize) as u32;
-    table.par_chunks_mut(8 * CHUNK).zip(slots.par_chunks(CHUNK)).for_each(|(out, slots)| {
+    par.chunks_mut(table, 8 * CHUNK).zip(par.chunks(slots, CHUNK)).for_each(|(out, slots)| {
         for (entry, &slot) in out.as_chunks_mut::<8>().0.iter_mut().zip(slots) {
             if let Some(i) = (slot as usize).checked_sub(1) {
                 Le::put_at::<u32>(entry, 0, name_offset(i));
@@ -217,9 +223,9 @@ pub fn write(plan: &Plan, symbols: &[(&[u8], CuVector)], table: &mut [u8], pool:
         }
     });
     let (vectors, names) = pool.split_at_mut(vector_total);
-    rayon::join(
-        || {
-            ranges(symbols.len(), vector_starts, vectors).into_par_iter().for_each(|(range, mut out)| {
+    par.join(
+        |par| {
+            par.into_iter(ranges(symbols.len(), vector_starts, vectors)).for_each(|(range, mut out)| {
                 for i in range {
                     if canonical[i] as usize != i {
                         continue;
@@ -234,8 +240,8 @@ pub fn write(plan: &Plan, symbols: &[(&[u8], CuVector)], table: &mut [u8], pool:
                 }
             })
         },
-        || {
-            ranges(symbols.len(), name_starts, names).into_par_iter().for_each(|(range, mut out)| {
+        |par| {
+            par.into_iter(ranges(symbols.len(), name_starts, names)).for_each(|(range, mut out)| {
                 for i in range {
                     let name = symbols[i].0;
                     let (entry, rest) = out.split_at_mut(name.len() + 1);
@@ -267,18 +273,20 @@ mod pool_boundary_tests {
     #[test]
     fn narrow_pool_offsets_accept_the_limit_and_refuse_its_neighbor() {
         let max = u64::from(u32::MAX);
-        let offsets = prefix_sums(2, |i| [max - 1, 1][i]).unwrap();
+        let offsets = bald_test_support_par::par(|par| prefix_sums(par, 2, |i| [max - 1, 1][i])).unwrap();
         assert_eq!(offsets, [0, u32::MAX - 1, u32::MAX]);
-        assert!(prefix_sums(2, |_| u64::from(u32::MAX)).is_err());
+        assert!(bald_test_support_par::par(|par| prefix_sums(par, 2, |_| u64::from(u32::MAX))).is_err());
     }
     #[test]
     fn pool_offset_narrowing_checks_the_sum_across_parallel_chunks() {
         let sizes = |i| u64::from(i == 0 || i == CHUNK) * u64::from(u32::MAX);
-        assert!(prefix_sums(CHUNK + 1, sizes).is_err());
-        let offsets = prefix_sums(CHUNK + 1, |i| match i {
-            0 => u64::from(u32::MAX) - 1,
-            CHUNK => 1,
-            _ => 0,
+        assert!(bald_test_support_par::par(|par| prefix_sums(par, CHUNK + 1, sizes)).is_err());
+        let offsets = bald_test_support_par::par(|par| {
+            prefix_sums(par, CHUNK + 1, |i| match i {
+                0 => u64::from(u32::MAX) - 1,
+                CHUNK => 1,
+                _ => 0,
+            })
         })
         .unwrap();
         assert_eq!(offsets[CHUNK], u32::MAX - 1);

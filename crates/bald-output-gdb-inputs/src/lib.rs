@@ -48,19 +48,21 @@ pub fn collect<'link>(
     symbol_flags: &[&[u8]],
     arch: Arch,
 ) -> Result<InputPubs<'link>> {
-    let per_file = files
-        .par_iter()
-        .enumerate()
-        .map(|(file, obj)| {
-            file_units(
-                obj,
-                discarded.get(file).and_then(Option::as_deref),
-                values.get(file).copied().unwrap_or(&[]),
-                symbol_flags.get(file).copied().unwrap_or(&[]),
-                arch,
-            )
-        })
-        .collect::<Vec<_>>();
+    // Phase B: `collect` takes the caller's `Par`.
+    let per_file = bald_par::temp_root(|par| {
+        par.iter(files)
+            .enumerate()
+            .map(|(file, obj)| {
+                file_units(
+                    obj,
+                    discarded.get(file).and_then(Option::as_deref),
+                    values.get(file).copied().unwrap_or(&[]),
+                    symbol_flags.get(file).copied().unwrap_or(&[]),
+                    arch,
+                )
+            })
+            .collect::<Vec<_>>()
+    });
     let mut pubs = InputPubs::default();
     for result in per_file {
         let (names, types) = result?;

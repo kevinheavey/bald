@@ -1,4 +1,4 @@
-use std::sync::LazyLock;
+use bald_par::Lazy;
 
 use anyhow::{Result, ensure};
 use serde::Deserialize;
@@ -47,8 +47,8 @@ pub(crate) struct Distribution {
 }
 
 pub(crate) const PLATFORM_DATA: &str = include_str!("../../../npm/platforms.json");
-pub(crate) static DISTRIBUTION: LazyLock<Distribution> =
-    LazyLock::new(|| serde_json::from_str(PLATFORM_DATA).expect("valid npm/platforms.json"));
+pub(crate) static DISTRIBUTION: Lazy<Distribution> =
+    Lazy::new(|| serde_json::from_str(PLATFORM_DATA).expect("valid npm/platforms.json"));
 
 pub fn frontend_names() -> impl Iterator<Item = &'static str> {
     DISTRIBUTION.frontends.iter().map(|frontend| frontend.name.as_str())

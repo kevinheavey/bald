@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 static WATCHING: AtomicBool = AtomicBool::new(false);
 static LAST_SAMPLE_MS: AtomicU64 = AtomicU64::new(0);
-static REVOKE: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+static REVOKE: bald_par::Once<fn()> = bald_par::Once::new();
 
 /// Milliseconds between samples. Reading the file takes tens of
 /// microseconds, on whichever thread allocates next.

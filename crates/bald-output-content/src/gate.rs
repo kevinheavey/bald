@@ -10,6 +10,7 @@
 use bald_elf_types::SHF_EXECINSTR;
 use bald_layout_merge_types::OutputSection;
 use bald_output_digest::DIGEST_CHUNK;
+use bald_par::Par;
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -75,9 +76,8 @@ impl<'a> ChunkGate<'a> {
     }
 
     /// Code fill has written every executable chunk's padding.
-    pub(crate) fn fill_done(&self) {
-        (1..self.digest.boundary_chunk)
-            .into_par_iter()
+    pub(crate) fn fill_done(&self, par: &Par) {
+        par.into_iter(1..self.digest.boundary_chunk)
             .filter(|&chunk| self.executable[chunk] && self.chunks.allows(chunk, false))
             .for_each(|chunk| self.release(chunk));
     }

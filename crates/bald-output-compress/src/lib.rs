@@ -13,6 +13,7 @@ use bald_output_apply::apply_relocations;
 use bald_output_apply_types::{Job, RelocationLayout};
 use bald_output_build::{DebugBlob, JobLayout, build_jobs};
 use bald_output_bytes::copy_bytes;
+use bald_par::{Par, ParIteratorExt};
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 #[derive(Clone, Copy)]
@@ -131,63 +132,67 @@ pub fn compress_sections<'link>(
             }
         }
     }
-    let blobs: Vec<Option<DebugBlob>> = candidates
-        .par_iter()
-        .map(|&idx| {
-            let osec = &layout.relocation.outsecs[idx];
-            let scheme = scheme_of(&osec.name);
-            let ch_type =
-                if scheme == bald_args_elf::DebugCompress::Zstd { ELFCOMPRESS_ZSTD } else { ELFCOMPRESS_ZLIB };
-            let (job_start, job_end) = span_of[idx];
-            let jobs = all_jobs.get(job_start..job_end)?;
-            let output_section = OutputSectionId::from_usize_unchecked(idx);
-            let is_merge = merge_targets.contains(&output_section);
-            if jobs.is_empty() && !is_merge {
-                return None; // no content
-            }
-            let scratch = assemble(files, resolution, layout, osec, output_section, jobs, is_merge)?;
-            // Fixed shard boundaries and a fixed level keep the stream, and so
-            // the whole link, byte-identical across runs and thread counts.
-            let stream = if scheme == bald_args_elf::DebugCompress::Zstd {
-                compression.zstd(&scratch)
-            } else {
-                compression.zlib(&scratch, bald_debug_compress::ZLIB_LEVEL)
-            };
-            let chdr = Chdr {
-                ch_type,
-                ch_reserved: 0,
-                ch_size: osec.size,       // uncompressed length
-                ch_addralign: osec.align, // ORIGINAL alignment
-            };
-            let arch = layout.relocation.arch;
-            let mut blob = Vec::with_capacity(24 + stream.len());
-            if arch.is_32bit() {
-                // Elf32_Chdr: type, size and alignment words, no padding.
-                for word in [ch_type, osec.size as u32, osec.align as u32] {
-                    blob.extend_from_slice(&word.to_le_bytes());
+    // Phase B: `compress_sections` takes the caller's `Par`.
+    let blobs: Vec<Option<DebugBlob>> = bald_par::temp_root(|par| {
+        par.iter(&candidates)
+            .map_par(|par, &idx| {
+                let osec = &layout.relocation.outsecs[idx];
+                let scheme = scheme_of(&osec.name);
+                let ch_type =
+                    if scheme == bald_args_elf::DebugCompress::Zstd { ELFCOMPRESS_ZSTD } else { ELFCOMPRESS_ZLIB };
+                let (job_start, job_end) = span_of[idx];
+                let jobs = all_jobs.get(job_start..job_end)?;
+                let output_section = OutputSectionId::from_usize_unchecked(idx);
+                let is_merge = merge_targets.contains(&output_section);
+                if jobs.is_empty() && !is_merge {
+                    return None; // no content
                 }
-            } else {
-                blob.extend_from_slice(bytemuck::bytes_of(&chdr));
-            }
-            if arch.big_endian() {
-                let class = bald_elf_byteorder::Class::of(arch.is_32bit());
-                bald_elf_byteorder::swap_records(&mut blob, class.chdr);
-            }
-            blob.extend_from_slice(&stream);
-            // GNU ld's rule: keep it only if it shrank. A section that would
-            // grow stays raw (no flag), so its normal copy jobs still run in
-            // `write`.
-            (u64::try_from(blob.len()).expect("buffer length fits u64") < osec.size)
-                .then_some(DebugBlob { section: output_section, bytes: blob })
-        })
-        .collect();
+                let scratch = assemble(par, files, resolution, layout, osec, output_section, jobs, is_merge)?;
+                // Fixed shard boundaries and a fixed level keep the stream, and so
+                // the whole link, byte-identical across runs and thread counts.
+                let stream = if scheme == bald_args_elf::DebugCompress::Zstd {
+                    compression.zstd(&scratch)
+                } else {
+                    compression.zlib(&scratch, bald_debug_compress::ZLIB_LEVEL)
+                };
+                let chdr = Chdr {
+                    ch_type,
+                    ch_reserved: 0,
+                    ch_size: osec.size,       // uncompressed length
+                    ch_addralign: osec.align, // ORIGINAL alignment
+                };
+                let arch = layout.relocation.arch;
+                let mut blob = Vec::with_capacity(24 + stream.len());
+                if arch.is_32bit() {
+                    // Elf32_Chdr: type, size and alignment words, no padding.
+                    for word in [ch_type, osec.size as u32, osec.align as u32] {
+                        blob.extend_from_slice(&word.to_le_bytes());
+                    }
+                } else {
+                    blob.extend_from_slice(bytemuck::bytes_of(&chdr));
+                }
+                if arch.big_endian() {
+                    let class = bald_elf_byteorder::Class::of(arch.is_32bit());
+                    bald_elf_byteorder::swap_records(&mut blob, class.chdr);
+                }
+                blob.extend_from_slice(&stream);
+                // GNU ld's rule: keep it only if it shrank. A section that would
+                // grow stays raw (no flag), so its normal copy jobs still run in
+                // `write`.
+                (u64::try_from(blob.len()).expect("buffer length fits u64") < osec.size)
+                    .then_some(DebugBlob { section: output_section, bytes: blob })
+            })
+            .collect()
+    });
     let blobs: Vec<DebugBlob> = blobs.into_iter().flatten().collect();
     Ok(blobs)
 }
 /// The bytes `write` would produce for `osec`: its copy jobs, relocated, and
 /// for a merged section (`.debug_str`) each fragment's owning occurrence.
 /// `None` when any piece cannot be assembled.
+#[expect(clippy::too_many_arguments, reason = "a section's pieces and the Par that relocates them")]
 fn assemble<'link>(
+    par: &Par,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     layout: CompressionLayout<'_, 'link>,
@@ -223,7 +228,7 @@ fn assemble<'link>(
     let apart = places.windows(2).all(|pair| pair[0].end <= pair[1].start);
     if apart && jobs.len() > 1 && scratch_len >= 256 << 10 {
         let output = bald_parallel_write::SharedMut::new(&mut scratch);
-        jobs.par_iter().zip(places.par_iter()).with_max_len(1).try_for_each(|(job, place)| {
+        par.iter(jobs).zip(par.iter(&places)).with_max_len(1).try_for_each(|(job, place)| {
             // SAFETY: the places are in bounds and in increasing, disjoint order.
             copy(job, unsafe { output.range(place.clone()) })
         })?;

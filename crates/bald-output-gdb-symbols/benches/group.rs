@@ -29,7 +29,7 @@ fn main() {
     let cus: FxHashMap<_, _> = (0..127).map(|i| (i, i as u32)).collect();
     let types = FxHashMap::default();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    pool.install(|| {
+    bald_test_support_par::install(&pool, |_| {
         let result = collect(units.as_slice(), &cus, &types).unwrap();
         let mut fingerprint = 0u64;
         for (name, values) in result {
