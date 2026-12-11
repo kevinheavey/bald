@@ -167,10 +167,16 @@ pub fn settle(
         .filter(|name| !either(&|name| used.contains(name), name) && either(&lost_use, name))
         .map(<[u8]>::to_vec)
         .collect();
-    // What an unchanged object defines, the image has, and lost a use.
+    // What an unchanged object defines, the image has, and lost a use. An
+    // object a patch only adds sections to keeps the ones the image has
+    // where they are: what those define counts as an unchanged object's.
     let defines = |c: &&Changed<'_>, name: &[u8]| {
-        c.old.globals.contains_key(name)
-            || (0..c.object.symbols.len()).any(|i| c.object.symbol_name(i) == name && c.object.symbols[i].in_section())
+        let laid_out = |i: usize| {
+            let symbol = c.object.symbols[i];
+            let placed = c.old.present.as_ref().is_some_and(|present| present.contains_key(&(symbol.shndx as usize)));
+            c.object.symbol_name(i) == name && symbol.in_section() && !placed
+        };
+        (c.old.present.is_none() && c.old.globals.contains_key(name)) || (0..c.object.symbols.len()).any(laid_out)
     };
     let mut defined: FxHashSet<Vec<u8>> = match &went {
         Some(went) if !went.is_empty() => named(image, (changed, &bound), went, &key).into_iter().collect(),
@@ -279,7 +285,7 @@ pub fn settle(
     let live = shelf.live_users(&asked, users).ok_or("the sections that still use a name are not told")?;
     // A full link drops what defines the others, and what only that keeps.
     let unused = defined.into_iter().filter(|name| !live.contains(name)).collect();
-    bald_elf_replace_drops::harmless(image, shelf, unused, &bound, users)?;
+    bald_elf_replace_drops::harmless(image, shelf, unused, (&bound, used), users)?;
     let lost: Vec<Vec<u8>> = unsure.into_iter().filter(|name| !either(&|name| live.contains(name), name)).collect();
     lost.iter().try_for_each(stays)?;
     if let Some(name) = lost.iter().find(|name| !removable.contains(name)) {

@@ -4,17 +4,19 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "1.0.0"
+version = "2.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
 bald-elf-archive-patch.workspace = true
+bald-elf-replace-eh.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-inputs.workspace = true
 bald-elf-replace-old.workspace = true
 bald-elf-replace-others.workspace = true
+bald-elf-replace-relr.workspace = true
 bald-elf-types.workspace = true
 bald-input-cache-fingerprint.workspace = true
 bald-input-name.workspace = true
