@@ -14775,6 +14775,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-parallel-reads",
  "bald-pe-incr-absolute",
+ "bald-pe-incr-budget",
  "bald-pe-incr-cold",
  "bald-pe-incr-directories",
  "bald-pe-incr-emit",
@@ -14864,6 +14865,16 @@ dependencies = [
  "bald-pe-write-plan",
  "rustc-hash",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-pe-incr-budget"
+version = "1.0.0"
+dependencies = [
+ "bald-env",
+ "bald-input-cache-state",
+ "bald-pe-incr-files",
+ "bald-relink-reason",
 ]
 
 [[package]]

@@ -133,6 +133,7 @@ pub fn patch<D: AsRef<[u8]>>(
         if !added {
             return Err(miss);
         }
+        bald_pe_incr_budget::replay(source.cache, expanded.len()).map_err(Miss::from)?;
         phase("pe-replay-users");
         match crate::once(encoded, &expanded, &forced, removed, &source, pdb, phase) {
             Ok(patch) => return Ok(patch),

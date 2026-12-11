@@ -1,0 +1,17 @@
+//! How many inputs a PE patch may take on, replayed ones included, before
+//! a full link is predicted faster (`bald_pe_incr_files::Costs`).
+use bald_relink_reason::{Decline, Kind};
+
+/// Decline a patch that replays `inputs` inputs, changed and unchanged,
+/// where the output's learned costs predict a full link faster. A changed
+/// initializer table replays every contributor to it: on O3DE 750 objects,
+/// whose patch took ten times the full link. Not where links are compared
+/// (`BALD_INTERNAL_REPLACE_SPACING=0`).
+pub fn replay(cache: bald_input_cache_state::CacheRead<'_>, inputs: usize) -> Result<(), Decline> {
+    if bald_env::replace_spacing() == bald_env::ReplaceSpacing::Off
+        || !bald_pe_incr_files::Costs::read(cache).patch_loses(inputs)
+    {
+        return Ok(());
+    }
+    Err(Decline::new(Kind::Performance, format!("a full link is predicted faster than a patch replaying {inputs} inputs")))
+}

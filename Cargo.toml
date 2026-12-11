@@ -951,6 +951,7 @@ bald-pe-incr-dependencies = { path = "crates/bald-pe-incr-dependencies", version
 bald-pe-incr-directories = { path = "crates/bald-pe-incr-directories", version = "1.0.0" }
 bald-pe-incr-emit = { path = "crates/bald-pe-incr-emit", version = "1.0.0" }
 bald-pe-incr-expand = { path = "crates/bald-pe-incr-expand", version = "1.0.0" }
+bald-pe-incr-budget = { path = "crates/bald-pe-incr-budget", version = "1.0.0" }
 bald-pe-incr-files = { path = "crates/bald-pe-incr-files", version = "1.0.0" }
 bald-pe-incr-guard = { path = "crates/bald-pe-incr-guard", version = "1.0.0" }
 bald-pe-incr-image = { path = "crates/bald-pe-incr-image", version = "1.1.0" }

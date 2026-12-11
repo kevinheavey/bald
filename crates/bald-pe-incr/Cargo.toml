@@ -33,6 +33,7 @@ bald-pe-incr-model.workspace = true
 bald-pe-incr-symbol-policy.workspace = true
 bald-pe-incr-symtab.workspace = true
 bald-pe-incr-sections.workspace = true
+bald-pe-incr-budget.workspace = true
 bald-relink-reason.workspace = true
 bald-pe-incr-refs.workspace = true
 memmap2.workspace = true
