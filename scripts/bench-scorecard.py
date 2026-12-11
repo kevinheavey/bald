@@ -406,6 +406,21 @@ def rss_monitor(
         time.sleep(0.00025)
 
 
+def pidfd_open(pid: int) -> int:
+    """`os.pidfd_open`, or the system call itself where Python was built without
+    it (uv's standalone CPython builds on the i9): number 434 on every Linux
+    architecture since 5.3."""
+    if hasattr(os, "pidfd_open"):
+        return os.pidfd_open(pid)
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.syscall(434, ctypes.c_int(pid), ctypes.c_uint(0))
+    if fd < 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+    return fd
+
+
 def command(linker: str, wl: Workload, out: Path, threads: int | None,
             *, no_fork: bool = False) -> list[str]:
     binaries = {"bald": BALD, "wild": WILD, "mold": MOLD}
@@ -717,7 +732,7 @@ class Runner:
         start = time.perf_counter()
         os.write(go_w, b"G\n")
         os.close(go_w)
-        pidfd = os.pidfd_open(pid)
+        pidfd = pidfd_open(pid)
         poller = select.poll()
         poller.register(pidfd, select.POLLIN)
         finished = bool(poller.poll(120_000))
