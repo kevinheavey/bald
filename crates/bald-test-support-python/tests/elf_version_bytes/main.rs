@@ -161,7 +161,8 @@ fn suite(candidate: Option<&Path>) {
         ("lld", lld.as_path(), &b"\"VER_\xff\""[..], &b"\"CHILD_\xc3\""[..]),
     ] {
         let driver = candidate.map(|candidate| {
-            let path = root.join("candidate-drivers").join(linker.file_name().unwrap());
+            let name = if frontend == "gnu" { "ld.bfd" } else { "ld.lld" };
+            let path = root.join("candidate-drivers").join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             if path.symlink_metadata().is_ok() {
                 fs::remove_file(&path).unwrap();

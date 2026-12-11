@@ -195,7 +195,7 @@ impl Gate {
             .map_or_else(|| reference_lld_path(Flavor::LdLld), |path| std::path::absolute(path).unwrap());
         let refs = BTreeMap::from([("gnu", PathBuf::from("/usr/bin/ld")), ("lld", lld)]);
         let mut drivers = BTreeMap::new();
-        for (mode, name) in [("gnu", "ld"), ("lld", "ld.lld")] {
+        for (mode, name) in [("gnu", "ld.bfd"), ("lld", "ld.lld")] {
             let target = root.join(name);
             if target.symlink_metadata().is_ok() {
                 fs::remove_file(&target).unwrap();
