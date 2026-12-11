@@ -89,12 +89,38 @@ fn referrers(state: &State, key: u128) -> Vec<usize> {
     out
 }
 
+/// Whether every copy the image keeps for another object's
+/// (`State::stand_ins`) is a string literal (`??_C@`) outside code, as its
+/// provider defines it: CodeView describes none, so its owner changing
+/// moves no debug record (a version bump renames its version strings).
+pub fn literals_only(state: &State) -> bool {
+    state.stand_ins.iter().all(|&(key, provider)| {
+        let literal = |object: &CoffObject<'_>| {
+            object.symbols.iter().any(|symbol| {
+                let name = object.symbol_name(symbol);
+                symbol.section_number > 0
+                    && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                    && name.starts_with(b"??_C@")
+                    && bald_pe_incr_state::state::name_key(name) == key
+                    && object
+                        .sections
+                        .get(symbol.section_number as usize - 1)
+                        .is_some_and(|section| section.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE == 0)
+            })
+        };
+        find(state, &[provider as usize], literal).is_some()
+    })
+}
+
 /// The first of the objects that defines `key`, each archive read once. An
 /// input that cannot be read counts as not defining it.
 fn defines(state: &State, indexes: &[usize], key: u128) -> Option<usize> {
-    let has = |name: &str, data: &[u8]| {
-        CoffObject::parse(name.to_owned(), data).is_ok_and(|o| defined_keys(&o).contains(&key))
-    };
+    find(state, indexes, |object| defined_keys(object).contains(&key))
+}
+
+/// The first of the objects `test` holds for, each archive read once.
+fn find(state: &State, indexes: &[usize], test: impl Fn(&CoffObject<'_>) -> bool) -> Option<usize> {
+    let has = |name: &str, data: &[u8]| CoffObject::parse(name.to_owned(), data).is_ok_and(|o| test(&o));
     let mut members: Vec<(&str, Vec<(&str, usize)>)> = Vec::new();
     for &index in indexes {
         let name = state.objects[index].name.as_str();

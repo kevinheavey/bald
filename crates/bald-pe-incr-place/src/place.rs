@@ -6,7 +6,7 @@ use bald_coff_types::{
     IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SYM_CLASS_EXTERNAL, align_of_characteristics,
 };
 use bald_pe_comdat::Comdat;
-use bald_pe_incr_model::{ObjectDetail, Pinned, Resolved, SectionState};
+use bald_pe_incr_model::{ObjectDetail, Pinned, Resolved, SectionState, keys::keeps_copy};
 use bald_pe_incr_state::state::State;
 use bald_pe_write_plan::NO_RVA;
 use rustc_hash::FxHashMap;
@@ -836,7 +836,7 @@ pub fn place(
             continue;
         }
         match slot_of(gone.rva) {
-            Some(s) if bald_pe_incr_model::keys::shared(&s.key) && !reused.contains(&s.key) => {
+            Some(s) if keeps_copy(&s.key, &state.stand_ins, gone.key) && !reused.contains(&s.key) => {
                 if !retained.contains(s) {
                     retained.push(s.clone());
                 }
