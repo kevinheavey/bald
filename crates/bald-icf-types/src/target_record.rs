@@ -1,6 +1,4 @@
 //! Compact storage with full semantic target views and computation-local IDs.
-use std::sync::{Mutex, MutexGuard};
-
 use bald_input_types::{InputSectionId, InputSymbolId};
 
 use crate::{CandidateId, Target, h};
@@ -9,7 +7,7 @@ use crate::{CandidateId, Target, h};
 /// Records must always be interpreted with the context that constructed them.
 pub struct TargetContext {
     starts: Vec<u32>,
-    wide: Mutex<Vec<Target>>,
+    wide: bald_par::Mutex<Vec<Target>>,
 }
 
 impl TargetContext {
@@ -18,7 +16,7 @@ impl TargetContext {
         for count in section_counts {
             starts.push(starts.last()?.checked_add(u32::try_from(count).ok()?)?);
         }
-        Some(Self { starts, wide: Mutex::new(Vec::new()) })
+        Some(Self { starts, wide: bald_par::Mutex::new(Vec::new()) })
     }
 
     fn ordinal(&self, section: InputSectionId) -> Option<u32> {
@@ -34,20 +32,18 @@ impl TargetContext {
         InputSectionId::from_usize_unchecked(file, (ordinal - self.starts[file]) as usize)
     }
 
-    fn wide_values(&self) -> MutexGuard<'_, Vec<Target>> {
-        self.wide.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
     #[cold]
     fn wide_identity(&self, index: u64) -> Target {
-        self.wide_values()[usize::try_from(index).expect("live target pool index")]
+        self.wide.with(|values| values[usize::try_from(index).expect("live target pool index")])
     }
 
     #[cold]
     fn store(&self, target: Target) -> CompactTarget {
-        let mut values = self.wide_values();
-        let index = u64::try_from(values.len()).expect("target pool index fits u64");
-        values.push(target);
+        let index = self.wide.with(|values| {
+            let index = u64::try_from(values.len()).expect("target pool index fits u64");
+            values.push(target);
+            index
+        });
         // A Vec<Target> cannot contain 2^60 entries in the address space.
         assert!(index <= u64::MAX >> 4);
         CompactTarget { head: (index << 4) | WIDE, value: 0 }

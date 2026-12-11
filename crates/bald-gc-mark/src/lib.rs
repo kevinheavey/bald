@@ -128,7 +128,7 @@ const _: () = assert!(
 );
 
 impl<'link> TargetCache<'link> {
-    fn new(storage: &'link LinkStorage, len: usize) -> Self {
+    fn new(par: &bald_par::Par, storage: &'link LinkStorage, len: usize) -> Self {
         // Arena slices are virgin zeroed pages, never recycled heap blocks
         // that would first be cleared serially: only referenced globals'
         // words are touched.
@@ -139,7 +139,7 @@ impl<'link> TargetCache<'link> {
         // page-table lock. Fault a large table in for writing first, one
         // span per worker.
         if len >= 1 << 16 {
-            words.par_chunks_mut(1 << 15).for_each(|span| {
+            par.chunks_mut(words, 1 << 15).for_each(|span| {
                 for word in span.iter_mut().step_by(4096 / std::mem::size_of::<u64>()) {
                     // SAFETY: `word` is a valid, exclusive reference.
                     unsafe { std::ptr::write_volatile(word, 0) };
@@ -172,7 +172,9 @@ impl<'link> TargetCache<'link> {
 /// (not read on a cache hit); `None` leaves the symbol without a target.
 /// `recorded[key]`, when present and nonzero, is a section definition's
 /// section index + 1 (`ResolveMid::def_sections`): its symbol is not read.
+#[expect(clippy::too_many_arguments, reason = "the link's GC inputs, and the Par its parallel passes start from")]
 fn prepare_gc<'link, 'd, F>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     pre: GcPre<'link>,
@@ -186,12 +188,12 @@ where
 {
     let live = Live::recording(files, record);
     let mut worklist = Vec::new();
-    let cache = TargetCache::new(storage, keys);
+    let cache = TargetCache::new(par, storage, keys);
     // DENSE packed table (one slot per referenced global, in bit order —
     // matching the dense indices the edge words carry). A couple of MB total,
     // so the drain's random lookups stay cache-resident.
-    let targets: Vec<&'link [GcTarget]> = files
-        .par_iter()
+    let targets: Vec<&'link [GcTarget]> = par
+        .iter(files)
         .enumerate()
         .map(|(fi, obj)| {
             let nref = *pre.rank[fi].last().unwrap_or(&0) as usize;
@@ -250,7 +252,7 @@ where
             targets[file].get(index).and_then(|target| target.section())
         });
     }
-    let rings = files.par_iter().map(|obj| group_ring(obj)).collect();
+    let rings = par.iter(files).map(|obj| group_ring(obj)).collect();
     for &section in &pre.pinned {
         if discarded[section.file().index()].as_ref().is_some_and(|mask| mask[section.section().index()]) {
             continue;
@@ -340,22 +342,25 @@ pub fn gc_early<'link>(
     discarded: &[Option<Vec<bool>>],
 ) -> GcEarly<'link> {
     let keys = mid.globals.len();
-    let mut early = prepare_gc(
-        storage,
-        files,
-        pre,
-        keys,
-        policy,
-        (
-            |file, symbol| {
-                let obj = &files[file.index()];
-                let local = symbol.index().checked_sub(obj.first_global)?;
-                Some((mid.def_slot(file.index(), local), mid.peek_def(file.index(), local)))
-            },
-            &def_sections,
-        ),
-        discarded,
-    );
+    let mut early = bald_par::temp_root(|par| {
+        prepare_gc(
+            par,
+            storage,
+            files,
+            pre,
+            keys,
+            policy,
+            (
+                |file, symbol| {
+                    let obj = &files[file.index()];
+                    let local = symbol.index().checked_sub(obj.first_global)?;
+                    Some((mid.def_slot(file.index(), local), mid.peek_def(file.index(), local)))
+                },
+                &def_sections,
+            ),
+            discarded,
+        )
+    });
     early.def_sections = def_sections;
     if let Some(&Definition::Section(r)) = mid.lookup_def(entry)
         && let Some(x) = files[r.file.index()].sym_real_section(r.sym.index())
@@ -397,7 +402,7 @@ fn expand_pre(graph: GcGraphView<'_, '_>, live: &Live, section: InputSectionId, 
 }
 
 /// Drain a worklist to its fixpoint over the compact edges.
-fn drain_pre(graph: GcGraphView<'_, '_>, live: &Live, worklist: &mut Vec<InputSectionId>) {
+fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, worklist: &mut Vec<InputSectionId>) {
     // Work-stealing traversal, no global rounds: level-synchronous rounds
     // are bound by their barriers and by edge-chasing latency, not by core
     // count. Each task expands a batch and spawns its successors, so a worker
@@ -411,7 +416,7 @@ fn drain_pre(graph: GcGraphView<'_, '_>, live: &Live, worklist: &mut Vec<InputSe
         return;
     }
     fn go<'sc, 'link: 'sc>(
-        sc: &rayon::Scope<'sc>,
+        sc: &bald_par::Scope<'sc>,
         graph: GcGraphView<'sc, 'link>,
         live: &'sc Live,
         mut batch: Vec<InputSectionId>,
@@ -436,23 +441,29 @@ fn drain_pre(graph: GcGraphView<'_, '_>, live: &Live, worklist: &mut Vec<InputSe
             // worker, which keeps a deep narrow chase spawn-free.
             while found.len() > BATCH {
                 let tail = found.split_off(found.len() - BATCH);
-                sc.spawn(move |sc| go(sc, graph, live, tail));
+                sc.spawn(move |_, sc| go(sc, graph, live, tail));
             }
             std::mem::swap(&mut batch, &mut found);
         }
     }
     let seed = std::mem::take(worklist);
-    rayon::scope(|sc| {
+    par.scope(|_, sc| {
         for chunk in seed.chunks(BATCH) {
             let batch = chunk.to_vec();
-            sc.spawn(move |sc| go(sc, graph, live, batch));
+            sc.spawn(move |_, sc| go(sc, graph, live, batch));
         }
     });
 }
 
 /// Apply the conditional FDE edges (live function -> its LSDA chain) and
 /// re-drain until nothing changes.
-fn fde_fixpoint(graph: GcGraphView<'_, '_>, live: &Live, fdes: &ArmedFdes, worklist: &mut Vec<InputSectionId>) {
+fn fde_fixpoint(
+    par: &bald_par::Par,
+    graph: GcGraphView<'_, '_>,
+    live: &Live,
+    fdes: &ArmedFdes,
+    worklist: &mut Vec<InputSectionId>,
+) {
     loop {
         // Atomic marking makes the closure independent of scan order.
         let mut activated = false;
@@ -466,8 +477,7 @@ fn fde_fixpoint(graph: GcGraphView<'_, '_>, live: &Live, fdes: &ArmedFdes, workl
             activated = changed;
             found
         } else {
-            fdes.groups
-                .par_iter()
+            par.iter(&fdes.groups)
                 .flat_map_iter(|group| {
                     let marked = |&(source, target): &(InputSectionId, InputSectionId)| live.mark_from(target, source);
                     live_dependents(group, |func| live.get(func)).filter(marked).map(|(_, target)| target)
@@ -478,18 +488,22 @@ fn fde_fixpoint(graph: GcGraphView<'_, '_>, live: &Live, fdes: &ArmedFdes, workl
             break;
         }
         worklist.extend(found);
-        drain_pre(graph, live, worklist);
+        drain_pre(par, graph, live, worklist);
     }
 }
 
 /// Run the FDE fixpoint on GC-owned targets, concurrently with resolution finish.
 pub fn gc_drain(early: &mut GcEarly<'_>, files: &[FileRef<'_>]) {
+    bald_par::temp_root(|par| gc_drain_in(par, early, files))
+}
+
+fn gc_drain_in(par: &bald_par::Par, early: &mut GcEarly<'_>, files: &[FileRef<'_>]) {
     let GcEarly { pre, live, worklist, targets, rings, fdes, .. } = early;
     let pre: &GcPre = pre;
     let graph = GcGraphView::new(pre, targets, rings, files);
-    let (armed, ()) = rayon::join(|| arm(pre, targets, files), || drain_pre(graph, live, worklist));
+    let (armed, ()) = par.join(|_| arm(pre, targets, files), |par| drain_pre(par, graph, live, worklist));
     *fdes = armed;
-    fde_fixpoint(graph, live, fdes, worklist);
+    fde_fixpoint(par, graph, live, fdes, worklist);
 }
 
 fn arm(pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>]) -> ArmedFdes {
@@ -545,13 +559,14 @@ pub fn collect_after_resolve<'link>(
     (lld, record): (bool, bool),
 ) -> (Option<Box<GcParents>>, Vec<u64>) {
     if lld && !inputs.resolution.rejected_symbols.is_empty() {
-        collect_resolved::<true>(storage, pre, inputs, (lld, record))
+        bald_par::temp_root(|par| collect_resolved::<true>(par, storage, pre, inputs, (lld, record)))
     } else {
-        collect_resolved::<false>(storage, pre, inputs, (lld, record))
+        bald_par::temp_root(|par| collect_resolved::<false>(par, storage, pre, inputs, (lld, record)))
     }
 }
 
 fn collect_resolved<'link, const CONDITIONAL: bool>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     pre: GcPre<'link>,
     inputs: GcInputs<'_, 'link>,
@@ -562,6 +577,7 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
     let keys = resolution.globals.len();
     let replacing = inputs.script.is_some_and(|script| script.insert().is_none() && !script.default_precedes);
     let mut early = prepare_gc(
+        par,
         storage,
         files,
         pre,
@@ -588,8 +604,8 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
         ),
         inputs.discarded,
     );
-    gc_drain(&mut early, files);
-    gc_finish(early, inputs)
+    gc_drain_in(par, &mut early, files);
+    gc_finish_in(par, early, inputs)
 }
 
 /// Stage 3 of the staged gc, after `resolve_finish`: apply the roots only
@@ -599,6 +615,14 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
 /// into the discard masks. Returns the mark's parents (when recorded) and
 /// the swept globals' bits (see `dead_globals`).
 pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (Option<Box<GcParents>>, Vec<u64>) {
+    bald_par::temp_root(|par| gc_finish_in(par, early, inputs))
+}
+
+fn gc_finish_in<'link>(
+    par: &bald_par::Par,
+    early: GcEarly<'link>,
+    inputs: GcInputs<'_, 'link>,
+) -> (Option<Box<GcParents>>, Vec<u64>) {
     let GcInputs {
         lld,
         relocatable,
@@ -737,8 +761,8 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
     }
     if changed {
         let graph = GcGraphView::new(&pre, &targets, &rings, files);
-        drain_pre(graph, &live, &mut worklist);
-        fde_fixpoint(graph, &live, &fdes, &mut worklist);
+        drain_pre(par, graph, &live, &mut worklist);
+        fde_fixpoint(par, graph, &live, &fdes, &mut worklist);
     }
     loop {
         if !lld {
@@ -749,8 +773,8 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
             break;
         }
         let graph = GcGraphView::new(&pre, &targets, &rings, files);
-        drain_pre(graph, &live, &mut worklist);
-        fde_fixpoint(graph, &live, &fdes, &mut worklist);
+        drain_pre(par, graph, &live, &mut worklist);
+        fde_fixpoint(par, graph, &live, &fdes, &mut worklist);
     }
     if !lld {
         bald_gc_state::sweep_metadata(&pre, &live, files, resolution, discarded);
@@ -761,9 +785,9 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
     let referenced: usize = pre.rank.iter().map(|rank| rank.last().map_or(0, |&count| count as usize)).sum();
     let dead = if swept * 2 >= collectable && !def_sections.is_empty() && def_sections.len() <= resolution.globals.len()
     {
-        recorded_dead_globals(resolution, &def_sections, &pre, &live)
+        recorded_dead_globals(par, resolution, &def_sections, &pre, &live)
     } else if swept * 2 >= collectable && referenced * 2 >= cache.0.len() {
-        dead_globals(&cache, &pre, &live)
+        dead_globals(par, &cache, &pre, &live)
     } else {
         Vec::new()
     };
@@ -776,9 +800,15 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
 
 /// `dead_globals` for every global, from the walk's note of each section
 /// definition's section (`def_sections`), not only referenced ones.
-fn recorded_dead_globals(resolution: &Resolution<'_>, sections: &[u32], pre: &GcPre<'_>, live: &Live) -> Vec<u64> {
+fn recorded_dead_globals(
+    par: &bald_par::Par,
+    resolution: &Resolution<'_>,
+    sections: &[u32],
+    pre: &GcPre<'_>,
+    live: &Live,
+) -> Vec<u64> {
     let mut dead = vec![0u64; sections.len().div_ceil(64)];
-    dead.par_iter_mut().enumerate().for_each(|(word, bits)| {
+    par.iter_mut(&mut dead).enumerate().for_each(|(word, bits)| {
         let at = word * 64..((word + 1) * 64).min(sections.len());
         for (offset, (&section, global)) in sections[at.clone()].iter().zip(&resolution.globals[at]).enumerate() {
             let (Some(index), Definition::Section(r)) = (section.checked_sub(1), &global.def) else { continue };
@@ -798,9 +828,9 @@ fn recorded_dead_globals(resolution: &Resolution<'_>, sections: &[u32], pre: &Gc
 /// definition resolves to a section, so a set bit implies one; its value
 /// stays zero and its section is dropped, which layout takes from this bit
 /// without reading the global's record, its defining symbol or placement.
-fn dead_globals(cache: &TargetCache<'_>, pre: &GcPre<'_>, live: &Live) -> Vec<u64> {
+fn dead_globals(par: &bald_par::Par, cache: &TargetCache<'_>, pre: &GcPre<'_>, live: &Live) -> Vec<u64> {
     let mut dead = vec![0u64; cache.0.len().div_ceil(64)];
-    dead.par_iter_mut().enumerate().for_each(|(word, bits)| {
+    par.iter_mut(&mut dead).enumerate().for_each(|(word, bits)| {
         for (offset, slot) in cache.0[word * 64..((word + 1) * 64).min(cache.0.len())].iter().enumerate() {
             let target = slot.load(Ordering::Relaxed);
             if target == 0 || target == NO_TARGET {

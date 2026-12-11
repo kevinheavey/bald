@@ -5,6 +5,7 @@ use bald_gnu_property_metadata as metadata;
 use metadata::pauth::{self, CoreInfo};
 
 use anyhow::{Result, bail};
+use bald_par::Par;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,10 +42,22 @@ pub fn merge(
     cet: CetOptions,
     target: Target,
 ) -> Result<Vec<GnuProperty>> {
+    bald_par::temp_root(|par| merge_in(par, diagnostics, files, property_inputs, just_symbols, cet, target))
+}
+
+fn merge_in(
+    par: &Par,
+    diagnostics: &bald_args_diagnostics::Diagnostics,
+    files: &[FileRef<'_>],
+    property_inputs: &[InputSectionId],
+    just_symbols: &[String],
+    cet: CetOptions,
+    target: Target,
+) -> Result<Vec<GnuProperty>> {
     let Target { x86, aarch64, lld } = target;
     anyhow::ensure!(aarch64 || cet.pauth_report == CetReport::None, "-z pauth-report only supported on AArch64");
     // These passes touch every object's cold record: spread them.
-    let riscv = files.par_iter().any(|file| file.e_machine == bald_elf_types::EM_RISCV);
+    let riscv = par.iter(files).any(|file| file.e_machine == bald_elf_types::EM_RISCV);
     let mut merged = Merged::default();
     // Virtual COMMON blocks, appended after the objects, carry no notes.
     let virtual_files = (files.iter().rev()).take_while(|file| file.common_storage.is_some()).count();
@@ -58,7 +71,7 @@ pub fn merge(
         file.e_machine == 0 && file.comdat_groups.is_empty() && !file.section_features.just_symbols()
     };
     let member = |file: &&FileRef<'_>| has_code(file) || (!lld && blob(file));
-    let code_files = files.par_iter().filter(member).count();
+    let code_files = par.iter(files).filter(member).count();
     // Per-file feature bits, only when a report asks who lacks them.
     let (feature, reports) =
         if riscv && lld { (0xc000_0000, riscv_reports(cet)) } else { feature_reports(cet, x86, aarch64, lld) };
@@ -80,8 +93,8 @@ pub fn merge(
     // lacking every feature.
     let just_symbols = just_symbols::read(just_symbols, lld, aarch64, four_byte, diagnostics)?;
     let code_files = code_files + just_symbols.len();
-    let parsed = property_inputs
-        .par_iter()
+    let parsed = par
+        .iter(property_inputs)
         .map(|&section| -> Result<(Vec<(u32, u32)>, metadata::Metadata)> {
             let file = &files[section.file().index()];
             let index = section.section().index();
@@ -103,8 +116,7 @@ pub fn merge(
     // with both has the bits of either, as in mold.
     let has_aarch64_attributes = AtomicBool::new(false);
     let mut aarch64_bits = if aarch64 {
-        files
-            .par_iter()
+        par.iter(files)
             .map(|file| -> Result<Option<u32>> {
                 let Some(section) = file.attributes_section else {
                     return Ok(None);
@@ -176,8 +188,8 @@ pub fn merge(
         if has_aarch64_attributes.load(Ordering::Relaxed) {
             // Parse every object's build attributes in parallel; the checks
             // below keep file order for their warnings and errors.
-            let read: Vec<_> = files
-                .par_iter()
+            let read: Vec<_> = par
+                .iter(files)
                 .map(|file| {
                     let section = file.attributes_section?;
                     Some(file.section_bytes(section.get() as usize).map(|data| {

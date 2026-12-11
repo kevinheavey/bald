@@ -188,6 +188,18 @@ pub fn inspect<P: Send>(
     limit: Reads<'_>,
     build: &Build<'_, P>,
 ) -> Result<Inspection<P>, FastRelinkMiss> {
+    bald_par::temp_root(|par| inspect_in(par, loaded, candidates, file_count, positional_rename, limit, build))
+}
+
+fn inspect_in<P: Send>(
+    par: &bald_par::Par,
+    loaded: &Loaded<'_>,
+    candidates: &[Candidate<'_, '_>],
+    file_count: usize,
+    positional_rename: bool,
+    limit: Reads<'_>,
+    build: &Build<'_, P>,
+) -> Result<Inspection<P>, FastRelinkMiss> {
     if candidates.is_empty() {
         return Ok(Inspection::empty());
     }
@@ -248,7 +260,7 @@ pub fn inspect<P: Send>(
             use rayon::prelude::*;
             let changed = |c: &&&Candidate<'_, '_>| unchanged(c.check, c.observed).is_none();
             let changed: Vec<&Candidate<'_, '_>> = if parallel {
-                same.par_iter().filter(changed).copied().collect()
+                par.iter(&same).filter(changed).copied().collect()
             } else {
                 same.iter().filter(changed).copied().collect()
             };
@@ -271,9 +283,9 @@ pub fn inspect<P: Send>(
     }
     let backend = if limit.requires_patch_entry { PatchBackend::Elf } else { PatchBackend::Foreign };
     match FAST_RELINK_POLICY.inspection_route(positional_rename, file_count, candidates.len(), backend) {
-        InspectionRoute::Serial => inspect_serial(loaded, candidates, limit, build, parallel),
-        InspectionRoute::Parallel => inspect_batch(loaded, candidates, limit, build, parallel),
-        InspectionRoute::BulkRename => inspect_bulk_rename(loaded, candidates, limit, build, parallel),
+        InspectionRoute::Serial => inspect_serial(par, loaded, candidates, limit, build, parallel),
+        InspectionRoute::Parallel => inspect_batch(par, loaded, candidates, limit, build, parallel),
+        InspectionRoute::BulkRename => inspect_bulk_rename(par, loaded, candidates, limit, build, parallel),
     }
 }
 
@@ -336,6 +348,7 @@ fn repaired<P>(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>, stable: bool)
 }
 
 fn inspect_serial<P: Send>(
+    par: &bald_par::Par,
     loaded: &Loaded<'_>,
     candidates: &[Candidate<'_, '_>],
     limit: Reads<'_>,
@@ -352,7 +365,7 @@ fn inspect_serial<P: Send>(
     for some in candidates.chunks(32) {
         let repair = |c: &Candidate<'_, '_>| repaired(loaded, c, false);
         let same: Vec<Option<Inspected<P>>> =
-            if parallel { some.par_iter().map(repair).collect() } else { some.iter().map(repair).collect() };
+            if parallel { par.iter(some).map(repair).collect() } else { some.iter().map(repair).collect() };
         for (candidate, same) in some.iter().zip(same) {
             // If the sweep found more candidates than the measured patch ceiling,
             // inspect at most eight actual edits before falling back. Timestamp-
@@ -380,6 +393,7 @@ fn inspect_serial<P: Send>(
 }
 
 fn inspect_batch<P: Send>(
+    par: &bald_par::Par,
     loaded: &Loaded<'_>,
     candidates: &[Candidate<'_, '_>],
     limit: Reads<'_>,
@@ -414,7 +428,7 @@ fn inspect_batch<P: Send>(
     // changes only I/O; every candidate still needs the complete proof.
     let sample = |c: &Candidate<'_, '_>| inspect(c, limit);
     let first: Vec<_> = if parallel {
-        candidates[..prefix].par_iter().map(sample).collect::<Result<_, _>>()?
+        par.iter(&candidates[..prefix]).map(sample).collect::<Result<_, _>>()?
     } else {
         candidates[..prefix].iter().map(sample).collect::<Result<_, _>>()?
     };
@@ -431,7 +445,7 @@ fn inspect_batch<P: Send>(
         Ok(item)
     };
     let rest: Vec<_> = if parallel {
-        candidates[prefix..].par_iter().map(collect).collect::<Result<_, FastRelinkMiss>>()?
+        par.iter(&candidates[prefix..]).map(collect).collect::<Result<_, FastRelinkMiss>>()?
     } else {
         candidates[prefix..].iter().map(collect).collect::<Result<_, FastRelinkMiss>>()?
     };
@@ -443,6 +457,7 @@ fn inspect_batch<P: Send>(
 }
 
 fn inspect_bulk_rename<P: Send>(
+    par: &bald_par::Par,
     loaded: &Loaded<'_>,
     candidates: &[Candidate<'_, '_>],
     limit: Reads<'_>,
@@ -482,7 +497,7 @@ fn inspect_bulk_rename<P: Send>(
         }
     };
     let probed: Option<Vec<RenameProbe>> = if parallel {
-        candidates.par_iter().enumerate().map(probe).collect()
+        par.iter(candidates).enumerate().map(probe).collect()
     } else {
         candidates.iter().enumerate().map(probe).collect()
     };
@@ -504,7 +519,7 @@ fn inspect_bulk_rename<P: Send>(
         build(candidates[index].check, data, hash, mtime)
     };
     let built: Result<Vec<P>, FastRelinkMiss> =
-        if parallel { changed.into_par_iter().map(patch).collect() } else { changed.into_iter().map(patch).collect() };
+        if parallel { par.into_iter(changed).map(patch).collect() } else { changed.into_iter().map(patch).collect() };
     result.patch_files = built?;
     Ok(result)
 }

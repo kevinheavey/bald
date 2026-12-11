@@ -40,8 +40,20 @@ const MARGIN: i64 = 16 << 20;
 /// small symbol values cannot overflow a signed PC displacement. A spare
 /// symbol-flag bit records large values (including tagged section aliases)
 /// during assignment, so the common case scans bytes rather than relocations.
-#[expect(clippy::wildcard_enum_match_arm)]
 pub fn extend_far_targets(
+    files: &[FileRef],
+    resolution: &Resolution,
+    layout: &Layout,
+    script: Option<&bald_script_sections::Sections>,
+    relax: bool,
+    far: &mut FxHashSet<GotTarget>,
+) -> Result<bool> {
+    bald_par::temp_root(|par| extend_far_targets_in(par, files, resolution, layout, script, relax, far))
+}
+
+#[expect(clippy::wildcard_enum_match_arm)]
+fn extend_far_targets_in(
+    par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,
     layout: &Layout,
@@ -69,7 +81,7 @@ pub fn extend_far_targets(
         || layout.target.arch == Arch::X86_64 && layout.synthetic.got.no_relaxable_addresses
         || !long_image(layout, reach)
             && !(layout.target.arch == Arch::X86_64
-                && layout.symbols.symbol_flags.par_iter().any(|flags| wide_addresses(flags)))
+                && par.iter(&layout.symbols.symbol_flags).any(|flags| wide_addresses(flags)))
             // HWASan section aliases carry their tag in st_value, even in a
             // small image. Reuse parsing's per-object fact; ordinary A64
             // objects need neither symbol marking nor a relocation walk.
@@ -90,8 +102,8 @@ pub fn extend_far_targets(
                 .get(file.first_global..)
                 .is_some_and(|globals| globals.iter().all(|symbol| symbol.st_value < (1u64 << 31) - (16 << 20)))
         });
-    let found: Vec<Vec<GotTarget>> = files
-        .par_iter()
+    let found: Vec<Vec<GotTarget>> = par
+        .iter(files)
         .enumerate()
         .map(|(file, obj)| {
             if only_large && !obj.symbol_features.has_large_offset() {

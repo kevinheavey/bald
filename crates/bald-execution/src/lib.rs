@@ -1,10 +1,11 @@
 //! Worker limits and scoped host policy for library links.
 
+use bald_par::{Condvar, Mutex};
 use std::cell::RefCell;
 use std::io;
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 static PROCESS_MAXIMUM: AtomicUsize = AtomicUsize::new(0);
 static EXPLICIT_WORKERS: AtomicUsize = AtomicUsize::new(0);
@@ -13,9 +14,9 @@ pub mod threads;
 
 /// Width admission for an enclosing build's job slots: workers of pools
 /// built after [`set_worker_gate`] lease the gate's tokens to take work.
-static GATE: std::sync::OnceLock<Arc<rayon::WorkerGate>> = std::sync::OnceLock::new();
+static GATE: bald_par::Once<Arc<rayon::WorkerGate>> = bald_par::Once::new();
 /// Workers the enclosing build could run for this link now.
-static CAPACITY: std::sync::OnceLock<Box<dyn Fn() -> usize + Send + Sync>> = std::sync::OnceLock::new();
+static CAPACITY: bald_par::Once<Box<dyn Fn() -> usize + Send + Sync>> = bald_par::Once::new();
 
 /// Gate every later pool's workers. Call once, before the link's pools.
 /// `capacity` sizes helper threads like an explicit worker count.
@@ -267,10 +268,7 @@ impl Scope {
 impl Drop for Scope {
     fn drop(&mut self) {
         CURRENT.with(|slot| slot.replace(self.previous.take()));
-        let mut workers = self.state.workers.lock().unwrap_or_else(|p| p.into_inner());
-        while *workers != 0 {
-            workers = self.state.stopped.wait(workers).unwrap_or_else(|p| p.into_inner());
-        }
+        self.state.stopped.wait_while(&self.state.workers, |workers| *workers != 0, |_| ());
     }
 }
 
@@ -393,7 +391,9 @@ where
         return Ok(operation());
     }
     let pool = build(rayon::ThreadPoolBuilder::new().num_threads(1))?;
-    Ok(pool.install(operation))
+    #[expect(clippy::disallowed_methods, reason = "a root: an embedded library link starts on its private pool")]
+    let result = bald_par::Par::install(&pool, |_| operation());
+    Ok(result)
 }
 
 /// A parallel call outside every pool (from a stage thread) starts Rayon's
@@ -436,15 +436,17 @@ pub fn build(builder: rayon::ThreadPoolBuilder) -> Result<rayon::ThreadPool, ray
 struct Ticket(Arc<State>);
 impl Ticket {
     fn new(state: Arc<State>) -> Self {
-        *state.workers.lock().unwrap_or_else(|p| p.into_inner()) += 1;
+        state.workers.with(|workers| *workers += 1);
         Self(state)
     }
 }
 impl Drop for Ticket {
     fn drop(&mut self) {
-        let mut workers = self.0.workers.lock().unwrap_or_else(|p| p.into_inner());
-        *workers -= 1;
-        self.0.stopped.notify_all();
+        let stopped = &self.0.stopped;
+        self.0.workers.with(|workers| {
+            *workers -= 1;
+            stopped.notify_all();
+        });
     }
 }
 

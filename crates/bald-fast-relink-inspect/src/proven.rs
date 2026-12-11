@@ -8,11 +8,10 @@
 //! held: the rule a relink cache keeps for an input it does not read.
 use bald_fast_relink_plan::input::FileCheck;
 use bald_input_name::{MetadataIdentity, NoteTime};
-use std::sync::Mutex;
 
 type Proven = rustc_hash::FxHashMap<String, (u64, MetadataIdentity, NoteTime)>;
 
-static PROVEN: Mutex<Option<Proven>> = Mutex::new(None);
+static PROVEN: bald_par::Mutex<Option<Proven>> = bald_par::Mutex::new(None);
 
 /// Keep that `check`'s file, as `before` describes it, hashed to its
 /// recorded digest at `time`; not if its times were racy.
@@ -20,17 +19,15 @@ pub(crate) fn note(check: &FileCheck<'_>, before: MetadataIdentity, time: NoteTi
     if time.stamp == 0 {
         return;
     }
-    let mut proven = PROVEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    proven.get_or_insert_default().insert(check.disk_path.to_string(), (check.chash, before, time));
+    let (path, chash) = (check.disk_path.to_string(), check.chash);
+    PROVEN.with(|proven| proven.get_or_insert_default().insert(path, (chash, before, time)));
 }
 
 /// The time `check`'s file was proven unchanged at, if this invocation did
 /// so and its identity and times still read as they did then.
 pub(crate) fn recall(check: &FileCheck<'_>, before: MetadataIdentity) -> Option<NoteTime> {
-    let (chash, identity, time) = {
-        let proven = PROVEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        *proven.as_ref()?.get(check.disk_path.as_ref())?
-    };
+    let path: &str = check.disk_path.as_ref();
+    let (chash, identity, time) = PROVEN.with(|proven| proven.as_ref()?.get(path).copied())?;
     if chash != check.chash || identity != before {
         return None;
     }

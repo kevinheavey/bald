@@ -65,22 +65,23 @@ pub fn script_keep_roots(files: &[FileRef], sc: &bald_script_sections::Sections)
             Some(Place::Discard) => false,
         }
     };
-    files
-        .par_iter()
-        .enumerate()
-        .flat_map_iter(|(fi, obj)| {
-            obj.sections.iter().enumerate().filter_map(move |(si, shdr)| {
-                ((shdr.sh_flags & SHF_ALLOC != 0
-                    || !sc.lld
-                        && obj.name_flags.gc_metadata()
-                        && obj.sec_class[si].named()
-                        && obj.name_flags.gc_metadata_section(obj.section_name(shdr), shdr.sh_type))
-                    && !(sc.lld && shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
-                    && keeps_section(obj, shdr))
-                .then_some(InputSectionId::from_usize_unchecked(fi, si))
+    bald_par::temp_root(|par| {
+        par.iter(files)
+            .enumerate()
+            .flat_map_iter(|(fi, obj)| {
+                obj.sections.iter().enumerate().filter_map(move |(si, shdr)| {
+                    ((shdr.sh_flags & SHF_ALLOC != 0
+                        || !sc.lld
+                            && obj.name_flags.gc_metadata()
+                            && obj.sec_class[si].named()
+                            && obj.name_flags.gc_metadata_section(obj.section_name(shdr), shdr.sh_type))
+                        && !(sc.lld && shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
+                        && keeps_section(obj, shdr))
+                    .then_some(InputSectionId::from_usize_unchecked(fi, si))
+                })
             })
-        })
-        .collect()
+            .collect()
+    })
 }
 
 /// Resolution-independent gc precomputation, built CONCURRENTLY with
@@ -127,12 +128,12 @@ pub struct GcPre<'link> {
 /// Failed speculative analyses record `None`; the ordinary final pass repeats
 /// them and preserves the original error timing.
 pub struct GcPipeline<'link> {
-    slots: Vec<std::sync::OnceLock<Option<FilePre<'link>>>>,
+    slots: Vec<bald_par::RaceOnce<Option<FilePre<'link>>>>,
 }
 
 impl<'link> GcPipeline<'link> {
     pub fn new(n: usize) -> Self {
-        Self { slots: (0..n).map(|_| std::sync::OnceLock::new()).collect() }
+        Self { slots: (0..n).map(|_| bald_par::RaceOnce::new()).collect() }
     }
 
     pub fn fill(
@@ -142,7 +143,12 @@ impl<'link> GcPipeline<'link> {
         idx: usize,
         obj: &'link ObjectFile<'link>,
     ) {
-        self.slots[idx].get_or_init(|| file_pre(storage, cache_session, obj).ok());
+        // Built outside the cell, which no reader waits on: a huge object's
+        // scan runs in parallel, and must not while others block on the cell.
+        let slot = &self.slots[idx];
+        if slot.get().is_none() {
+            let _ = slot.set(file_pre(storage, cache_session, obj).ok());
+        }
     }
 }
 
@@ -455,9 +461,13 @@ pub fn precompute<'link>(
     // indices), so a file that passed the warm-relink cache's validators
     // serves its whole precompute from the cache mmap; misses compute it and
     // register their tables for the teardown rewrite.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Phase A: unconverted until bald-par has an indexed map_par (file_pre's nested scan of a huge object needs a Par in this closure, and par_collect_ok needs an indexed iterator)"
+    )]
     let per_file: Vec<FilePre<'link>> =
         par_collect_ok(files.par_iter().map(|obj| file_pre(storage, cache_session, obj)))?;
-    assemble(files, per_file)
+    bald_par::temp_root(|par| assemble(par, files, per_file))
 }
 
 /// One input file's precompute: link-lifetime slices only.
@@ -559,6 +569,10 @@ fn file_pre<'link>(
             // chunks in section order into the file's tables.
             if nsec >= 4096 && total >= 1 << 17 && rayon::current_num_threads() > 1 {
                 let per = nsec.div_ceil(rayon::current_num_threads() * 4).max(256);
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "Phase A: unconverted; file_pre gets no Par from its callers' parallel maps until bald-par has an indexed map_par"
+                )]
                 let chunks: Vec<Chunk> = (0..nsec.div_ceil(per))
                     .into_par_iter()
                     .map(|chunk| {
@@ -641,6 +655,7 @@ fn file_pre<'link>(
 
 /// The link's precompute from its files' (in file order).
 fn assemble<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     per_file: impl IntoIterator<Item = FilePre<'link>>,
 ) -> Result<GcPre<'link>> {
@@ -658,7 +673,7 @@ fn assemble<'link>(
     // Group each flat FDE stream in place (the outer vector carries the
     // file). Walking every file's records took Chrome release 14 ms on one
     // thread; groups never span files, so each file's are cut in parallel.
-    let groups = par_collect_ok(per_file.par_iter().enumerate().map(|(fi, fp)| {
+    let groups = par_collect_ok(par.iter(&per_file).enumerate().map(|(fi, fp)| {
         const FDE_GROUP: usize = 4096;
         let words = fp.fdes;
         validate_fde_capacity(words.len()).with_context(|| format!("{}: FDE count exceeds u32", files[fi].name))?;
@@ -730,6 +745,10 @@ pub fn precompute_pipelined<'link>(
     if missing.len() == files.len() {
         return precompute(storage, cache_session, files);
     }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Phase A: unconverted until bald-par has an indexed map_par (file_pre's nested scan of a huge object needs a Par in this closure, and par_collect_ok needs an indexed iterator)"
+    )]
     let computed: Vec<FilePre<'link>> =
         par_collect_ok(missing.par_iter().map(|&fi| file_pre(storage, cache_session, files[fi])))?;
     let mut computed = missing.iter().copied().zip(computed);
@@ -737,7 +756,7 @@ pub fn precompute_pipelined<'link>(
         Some(fp) => fp,
         None => computed.next().filter(|&(at, _)| at == fi).map(|(_, fp)| fp).expect("computed in file order"),
     });
-    assemble(files, per_file)
+    bald_par::temp_root(|par| assemble(par, files, per_file))
 }
 
 /// Rank of symbol `sym`'s bit within the `referenced` bitmap — its dense
