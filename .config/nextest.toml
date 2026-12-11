@@ -31,13 +31,6 @@ priority = 50
 filter = 'binary(=incremental_pe) | binary(=pe_replace_refusals) | binary(=elf_linker_script_semantics) | binary(=elf_lto_links) | binary(=elf_file_selectors) | binary(=elf_relocation_fields) | test(/relink_fuzz|scenarios/)'
 priority = 40
 
-# These expect a patch. On a fully loaded machine a link can start before the
-# previous one's forked child has recorded its patch state, and then links in
-# full instead.
-[[profile.default.overrides]]
-filter = 'binary(=incremental_pe) | binary(=pe_fast_relink) | binary(=pe_replace_refusals) | (binary(=pe_coff_links) & test(/import_debug_coordinates/)) | (binary(=pe_options_debug) & test(/incremental_growth/))'
-retries = 2
-
 # GNU ld 2.44's own PDB, the reference, occasionally differs between two
 # identical links on a loaded machine.
 [[profile.default.overrides]]
