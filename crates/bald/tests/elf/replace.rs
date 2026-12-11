@@ -338,6 +338,54 @@ fn a_quiet_edit_of_an_object_a_patch_moved_is_written_where_it_is() {
     }
 }
 
+/// At `-g` an edit of a constant changes the object's debug sections too
+/// (here the line numbers a `#line` gives, as a compiler's checksum of the
+/// source file does), by as many bytes. A patch laid the object out with
+/// its debug sections: the quiet edit writes them where it put them, so
+/// editing back gives the very image that patch made.
+#[test]
+fn a_quiet_edit_writes_the_debug_sections_where_they_are() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let flags: Vec<&str> = FLAGS.iter().copied().chain(["-g"]).collect();
+    let mut t = TestDir::new();
+    let value = |line: u32, body: &str| format!("#line {line}\nint value(int x) {{ return {body}; }}\n");
+    let inputs = [
+        t.obj("main.c", MAIN, &flags),
+        t.obj("value.c", &value(10, "x * 5"), &flags),
+        t.obj("greet.c", "const char *greet(void) { return \"hello\"; }\n", &flags),
+    ];
+    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let grown = value(10, "x * 5 + (x > 3 ? x * x : 7)");
+    let debug_line = |object: &std::path::Path| {
+        let dump = Command::new("readelf").args(["-W", "-x", ".debug_line"]).arg(object).output().unwrap();
+        String::from_utf8_lossy(&dump.stdout).into_owned()
+    };
+    // Laid out again, with everything asked of the image.
+    t.obj("value.c", &grown, &flags);
+    let before = debug_line(&t.path("value.o"));
+    let (_, log) = link(&t, &inputs, false);
+    assert!(log.contains("replace-scan"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    let placed = std::fs::read(t.path("out")).unwrap();
+    // Other code bytes and other line numbers: written where they are.
+    t.obj("value.c", &value(40, "x * 9 + (x > 3 ? x * x : 2)"), &flags);
+    assert_ne!(debug_line(&t.path("value.o")), before, "the edit changes no debug bytes");
+    let (_, log) = link(&t, &inputs, false);
+    assert!(!log.contains("replace-scan"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    let lines = Command::new("objdump").args(["--dwarf=decodedline"]).arg(t.path("out")).output().unwrap();
+    let rows = String::from_utf8_lossy(&lines.stdout).into_owned();
+    let at = |line: &str| rows.lines().any(|row| row.split_whitespace().take(2).eq(["value.c", line]));
+    assert!(at("40"), "the image's line table is not the edit's: {rows}");
+    // Back to the bytes the patch laid out: its image again, byte for byte.
+    t.obj("value.c", &grown, &flags);
+    let (_, log) = link(&t, &inputs, false);
+    assert!(!log.contains("replace-scan"), "{log}");
+    assert!(std::fs::read(t.path("out")).unwrap() == placed, "the quiet edits left other bytes");
+}
+
 /// Where a patch re-places, an `--incremental` link lays code out as a plain
 /// link does. A link no patch re-places (one that wraps a name, say) gives
 /// each function a slot to grow in, which is all a patch in place can use.

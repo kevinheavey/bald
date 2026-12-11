@@ -8,7 +8,8 @@
 //! sections are where the state says, as large as they were, and what a
 //! link writes of them is those bytes with the same fields relocated to
 //! the same values. So the new bytes are written between the fields, and
-//! the image is otherwise the one it was.
+//! the image is otherwise the one it was. Its debug sections too: they are
+//! where that patch appended them (the state's `debug` contributions).
 pub mod schedule;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_old::Input;
@@ -93,17 +94,25 @@ pub fn plan<'a>(
         let record = &state.objects[at];
         let elf = bald_elf_replace_elf::Elf::parse(input.data)?;
         for (index, windows) in signature.sections {
-            let placed = |&&(section, _): &&(u32, u64)| section as usize == index;
-            // A section the image does not have (one nothing uses, or
-            // another object's copy of an inline function) is not written.
-            let Some(&(_, address)) = record.placed.iter().find(placed) else { continue };
             let bytes: &'a [u8] = elf.bytes(index)?;
-            let Some(last) = bytes.len().checked_sub(1) else { continue };
-            // One a patch placed is within the file's loaded bytes.
-            let offset = usize::try_from(image.elf.offset_of(address)?).ok()?;
-            if image.elf.offset_of(address.checked_add(last as u64)?)? != (offset + last) as u64 {
-                return None;
-            }
+            let offset = if elf.sections.get(index)?.flags & bald_elf_types::SHF_ALLOC == 0 {
+                // A debug section: where the patch that laid the object out
+                // appended it, which the state must record.
+                let Some(offset) = debug_offset(state, record, &elf, index)? else { continue };
+                offset
+            } else {
+                let placed = |&&(section, _): &&(u32, u64)| section as usize == index;
+                // A section the image does not have (one nothing uses, or
+                // another object's copy of an inline function) is not written.
+                let Some(&(_, address)) = record.placed.iter().find(placed) else { continue };
+                let Some(last) = bytes.len().checked_sub(1) else { continue };
+                // One a patch placed is within the file's loaded bytes.
+                let offset = usize::try_from(image.elf.offset_of(address)?).ok()?;
+                if image.elf.offset_of(address.checked_add(last as u64)?)? != (offset + last) as u64 {
+                    return None;
+                }
+                offset
+            };
             let ends = windows.iter().map(|&(start, _)| start).chain([bytes.len()]);
             let starts = std::iter::once(0).chain(windows.iter().map(|&(_, end)| end));
             for (start, end) in starts.zip(ends).filter(|(start, end)| start < end) {
@@ -123,6 +132,38 @@ pub fn plan<'a>(
         Some((image.elf.data.len(), image.elf.data.get(at..at + len as usize)?.to_vec(), at..at + len as usize))
     });
     Some(Plan { writes, dirty, hashes, identity })
+}
+
+/// The file offset of the object's debug section `index`, as the patch that
+/// laid it out recorded its contribution: `None` (no quiet edit) where the
+/// state does not tell, and `Some(None)` for an empty section, which is
+/// nowhere. Sections of one name are recorded in the object's order.
+fn debug_offset(
+    state: &State,
+    record: &bald_elf_replace_state::Object,
+    elf: &bald_elf_replace_elf::Elf<'_>,
+    index: usize,
+) -> Option<Option<usize>> {
+    let section = elf.sections.get(index)?;
+    if section.size == 0 {
+        return Some(None);
+    }
+    let name = elf.section_name(index)?;
+    // Which of the object's non-empty sections of this name it is.
+    let nth = (0..index)
+        .map(|i| (i, elf.sections[i]))
+        .filter(|(_, s)| {
+            s.size != 0 && s.kind != bald_elf_types::SHT_NOBITS && s.flags & bald_elf_types::SHF_ALLOC == 0
+        })
+        .map(|(i, _)| i)
+        .filter(|&i| elf.section_name(i) == Some(name))
+        .count();
+    let &(_, at, size) = record.debug.iter().filter(|(recorded, _, _)| recorded.as_slice() == name).nth(nth)?;
+    let region = state.regions.iter().find(|region| region.name.as_slice() == name)?;
+    if size != section.size || at.checked_add(size)? > region.size {
+        return None;
+    }
+    Some(Some(usize::try_from(region.offset.checked_add(at)?).ok()?))
 }
 
 impl Plan<'_> {
