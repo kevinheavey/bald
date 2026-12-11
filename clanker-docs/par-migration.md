@@ -142,6 +142,12 @@ private helper that returned a guard takes a closure instead.
 - `Definitions::iter` and other walks that fill in parallel cannot run
   inside a `Once` initializer or `Mutex::with`: fill first, or use `RaceOnce`.
 
+- An `#[expect]` on a function parameter does not take: put it on the
+  function. A std lock that must stay for now (a public signature names
+  it) is best a private `type` alias under one
+  `#[expect(clippy::disallowed_types, reason = "Phase A: unconverted: ...")]`,
+  which covers every use.
+
 ## Rules
 
 - Do not change any public signature, and do not edit crates outside your
