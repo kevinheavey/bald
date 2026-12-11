@@ -364,9 +364,10 @@ Clang driver, `-C link-arg=-Wl,--build-id=sha1` requests that ID.
 See [measuring Cargo relinks](cargo-relink-benchmark.md) for a comparison
 on a particular filesystem or project.
 
-A link that is incremental
-only by default (no `--incremental`, `BALD_INCREMENTAL` or named cache), or
-not incremental by `--no-incremental` or `BALD_INCREMENTAL=0`,
+A link that does not ask for the incremental layout (no `--incremental`,
+`BALD_INCREMENTAL=1` or named cache), whether the layout is on by default,
+off by default (a release build, or objects without debug information), or
+turned off by `--no-incremental` or `BALD_INCREMENTAL=0`,
 prepares no cache on its output's first link: a build
 from scratch links most outputs once, and preparing a cache costs CPU. Nor
 does that first link leave room for patches, as nothing will patch its

@@ -436,10 +436,15 @@ impl<'link> Strategy<'link> {
 }
 
 /// Why a link that keeps a relink cache unasked (the cache its default, and
-/// the incremental layout on by default or turned off: `--no-incremental`'s
-/// first links prepared caches nothing used, and took a clean Firedancer
-/// build 14% longer than the default's) defers its preparation as a cold
-/// link does,
+/// the incremental layout not asked for: on by default, off by default as
+/// for a release build or objects without debug information, or turned off.
+/// `--no-incremental`'s first links prepared caches nothing used, and took a
+/// clean Firedancer build 14% longer than the default's; a default link
+/// without the layout took 3-7% longer than `--no-incremental` on a
+/// 4,000-object C link) defers its preparation as a cold link does,
+/// except with no layout by default at all
+/// (`BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL=0`, how tests link as bald did
+/// before the layout was a default, preparing at once),
 /// recording only the inputs it read for a null proof, if it does. A cache
 /// pays only through a later link that finds this link's output where it
 /// left it, to patch in place:
@@ -461,7 +466,8 @@ impl<'link> Strategy<'link> {
 fn speculative_cold(cache: CacheCommit<'_>, args: &Args<'_>, format: InputFormat) -> Option<&'static str> {
     let unasked = cfg!(unix)
         && format == InputFormat::Elf
-        && args.elf.linking.incremental != args.elf.linking.incremental_requested
+        && !(args.elf.linking.incremental && args.elf.linking.incremental_requested)
+        && (args.elf.linking.incremental_requested || bald_env::default_incremental())
         && !args.common.relocatable
         && args.common.chroot.is_none()
         && matches!(bald_env::cache(args.common.cache.as_deref(), false), bald_env::CacheMode::Default);
