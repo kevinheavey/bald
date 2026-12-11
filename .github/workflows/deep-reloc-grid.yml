@@ -37,7 +37,7 @@ jobs:
     if: contains(fromJSON('["all","arm","powerpc"]'), inputs.shard)
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
-    container: &grid_container
+    container:
       image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
       # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
       # job the root powers it has through sudo on the runner itself; /tmp is
@@ -76,7 +76,7 @@ jobs:
       matrix:
         shard: >-
           ${{ fromJSON(inputs.shard == 'all' &&
-              '["x86-64","arm-32","arm-64","arm-be","riscv","powerpc-be","powerpc-le","loongarch","s390x","sparc","m68k-sh4"]' ||
+              '["x86-64","arm-32","arm-64","arm-be","riscv-64","powerpc-be","powerpc-le","loongarch","s390x","sparc","m68k-sh4"]' ||
               inputs.shard == 'arm' && '["arm-32","arm-64","arm-be"]' ||
               inputs.shard == 'powerpc' && '["powerpc-be","powerpc-le"]' ||
               format('[{0}]', toJSON(inputs.shard))) }}
@@ -110,6 +110,7 @@ jobs:
             arm-64) arches=aarch64; triples='aarch64-linux-gnu' ;;
             arm-be) arches=aarch64_be,armeb; triples='aarch64-linux-gnu arm-linux-gnueabihf' ;;
             riscv) arches=riscv64,riscv32; triples='riscv64-linux-gnu' ;;
+            riscv-64) arches=riscv64; triples='riscv64-linux-gnu' ;;
             powerpc-be) arches=ppc32,ppc64; triples='powerpc-linux-gnu powerpc64-linux-gnu' ;;
             powerpc-le) arches=ppc64le; triples='powerpc64le-linux-gnu' ;;
             loongarch) arches=loongarch64; triples='loongarch64-linux-gnu' ;;
@@ -118,14 +119,24 @@ jobs:
             m68k-sh4) arches=m68k,sh4; triples='m68k-linux-gnu sh4-linux-gnu' ;;
             *) exit 1 ;;
           esac
-          # i386 fits alongside m68k/SH4 on a full run. Keep its results
-          # separate so direct dispatches and family artifacts keep their scope.
-          if [[ "$FULL_GRID" == true && "$GRID_SHARD" == m68k-sh4 ]]; then
-            triples+=' i686-linux-gnu'
-          fi
+          packages=(clang llvm)
+          # Pair shorter grids on full runs, keeping each family's results separate.
+          case "$FULL_GRID/$GRID_SHARD" in
+            true/m68k-sh4)
+              triples+=' i686-linux-gnu'
+              echo "extra_arch=i386" >> "$GITHUB_OUTPUT"
+              echo "extra_part=x86-32" >> "$GITHUB_OUTPUT"
+              ;;
+            true/loongarch)
+              triples+=' riscv64-linux-gnu'
+              # RV32 uses clang and the same GNU assembler supplied on the RV64 worker.
+              packages+=(binutils-riscv64-linux-gnu)
+              echo "extra_arch=riscv32" >> "$GITHUB_OUTPUT"
+              echo "extra_part=riscv-32" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
           echo "GRID_ARCHES=$arches" >> "$GITHUB_ENV"
           echo "RELOC_GRID_TRIPLES=$triples" >> "$GITHUB_ENV"
-          packages=(clang llvm)
           if [[ "$BUILD_LOCALLY" == true ]]; then
             packages+=(llvm-dev)
           fi
@@ -139,7 +150,7 @@ jobs:
           fi
           case "$GRID_SHARD" in
             arm-64|arm-be) packages+=(gcc-aarch64-linux-gnu) ;;
-            riscv) packages+=(gcc-riscv64-linux-gnu) ;;
+            riscv|riscv-64) packages+=(gcc-riscv64-linux-gnu) ;;
           esac
           echo "packages=${packages[*]}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/pinned-ubuntu
@@ -179,22 +190,27 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: reloc-grid-${{ matrix.shard }}
-          retention-days: ${{ (startsWith(matrix.shard, 'arm-') || startsWith(matrix.shard, 'powerpc-') || matrix.shard == 'x86-64') && 1 || 0 }}
+          retention-days: ${{ (startsWith(matrix.shard, 'arm-') || startsWith(matrix.shard, 'powerpc-') || endsWith(matrix.shard, '-64')) && 1 || 0 }}
           # Pass one directory so the runner translates the whole path into the container.
           path: ${{ runner.temp }}/reloc-grid/results/
           if-no-files-found: error
 
-      - name: Run the i386 grid
-        if: ${{ !cancelled() && inputs.shard == 'all' && matrix.shard == 'm68k-sh4' && steps.fetch.outcome == 'success' }}
+      - name: Run the ${{ steps.grid.outputs.extra_arch }} grid
+        if: ${{ !cancelled() && steps.grid.outputs.extra_arch != '' && steps.fetch.outcome == 'success' }}
         env:
-          RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid-i386
+          GRID_ARCH: ${{ steps.grid.outputs.extra_arch }}
+          RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid-${{ steps.grid.outputs.extra_arch }}
           RELOC_GRID_BINUTILS: ${{ runner.temp }}/reloc-grid/binutils-2.44
-        run: scripts/reloc-grid/run.sh --arch i386 --fail-on-untriaged
+        run: |
+          # RV32 uses RV64 observations for triage in the combined report.
+          flags=(--fail-on-untriaged)
+          if [[ "$GRID_ARCH" == riscv32 ]]; then flags=(); fi
+          scripts/reloc-grid/run.sh --arch "$GRID_ARCH" "${flags[@]}"
       - uses: actions/upload-artifact@v7
-        if: ${{ always() && inputs.shard == 'all' && matrix.shard == 'm68k-sh4' }}
+        if: ${{ always() && steps.grid.outputs.extra_arch != '' }}
         with:
-          name: reloc-grid-x86-32
-          path: ${{ runner.temp }}/reloc-grid-i386/results/
+          name: reloc-grid-${{ steps.grid.outputs.extra_part }}
+          path: ${{ runner.temp }}/reloc-grid-${{ steps.grid.outputs.extra_arch }}/results/
           if-no-files-found: error
           retention-days: 1
 
@@ -205,12 +221,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        family: ${{ fromJSON(inputs.shard == 'all' && '["x86","arm","powerpc"]' || format('[{0}]', toJSON(inputs.shard))) }}
+        family: ${{ fromJSON(inputs.shard == 'all' && '["x86","arm","powerpc","riscv"]' || format('[{0}]', toJSON(inputs.shard))) }}
     runs-on: ubuntu-24.04
-    container: *grid_container
+    # Report generation reads the collected JSON with Python’s standard library.
+    container: python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/pinned-ubuntu
       - uses: actions/download-artifact@v8
         with:
           pattern: reloc-grid-${{ matrix.family }}-*
@@ -227,6 +243,7 @@ jobs:
             x86) GRID_ARCHES=x86_64,i386 ;;
             arm) GRID_ARCHES=aarch64,arm,aarch64_be,armeb ;;
             powerpc) GRID_ARCHES=ppc64le,ppc64,ppc32 ;;
+            riscv) GRID_ARCHES=riscv64,riscv32 ;;
             *) exit 1 ;;
           esac
           IFS=, read -ra arches <<< "$GRID_ARCHES"
