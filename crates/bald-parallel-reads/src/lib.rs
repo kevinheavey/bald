@@ -9,7 +9,7 @@ use std::fs::File;
 pub struct ParallelReads<'f> {
     file: &'f File,
     #[cfg(windows)]
-    spare: std::sync::Mutex<Vec<File>>,
+    spare: bald_par::Mutex<Vec<File>>,
 }
 
 impl<'f> ParallelReads<'f> {
@@ -17,7 +17,7 @@ impl<'f> ParallelReads<'f> {
         Self {
             file,
             #[cfg(windows)]
-            spare: std::sync::Mutex::new(Vec::new()),
+            spare: bald_par::Mutex::new(Vec::new()),
         }
     }
 
@@ -25,11 +25,10 @@ impl<'f> ParallelReads<'f> {
     pub fn read_exact_at(&self, out: &mut [u8], at: u64) -> std::io::Result<()> {
         #[cfg(windows)]
         {
-            let spare = || self.spare.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let handle = spare().pop().or_else(|| reopen(self.file));
+            let handle = self.spare.with(Vec::pop).or_else(|| reopen(self.file));
             let read = read_exact_at(handle.as_ref().unwrap_or(self.file), out, at);
             if let Some(handle) = handle {
-                spare().push(handle);
+                self.spare.with(|spare| spare.push(handle));
             }
             read
         }

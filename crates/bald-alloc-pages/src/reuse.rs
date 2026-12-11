@@ -16,6 +16,11 @@
 //! buffers go back to the OS as before. Nothing here allocates: the global
 //! allocator calls in, and std's Mutex is an SRW lock on Windows.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the global allocator calls in: it runs no parallel work and cannot depend on bald-par"
+)]
+
 use std::sync::Mutex;
 
 const SLOTS: usize = 64;

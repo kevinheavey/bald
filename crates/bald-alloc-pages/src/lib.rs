@@ -147,6 +147,10 @@ pub fn large_page_minimum() -> usize {
             Threading::{GetCurrentProcess, OpenProcessToken},
         },
     };
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the global allocator calls in: it runs no parallel work and cannot depend on bald-par"
+    )]
     static MINIMUM: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *MINIMUM.get_or_init(|| unsafe {
         let off = |reason| {

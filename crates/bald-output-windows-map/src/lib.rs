@@ -9,7 +9,7 @@
 // and on version-query failure. RtlGetVersion avoids application-manifest lies.
 #[cfg(windows)]
 pub fn image_mapping_supported() -> bool {
-    static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static SUPPORTED: bald_par::Once<bool> = bald_par::Once::new();
     *SUPPORTED.get_or_init(|| {
         use windows_sys::{
             Wdk::System::SystemServices::RtlGetVersion, Win32::System::SystemInformation::OSVERSIONINFOW,
