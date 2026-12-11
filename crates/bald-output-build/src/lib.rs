@@ -158,19 +158,26 @@ pub fn build_jobs<'link, const RECORD: bool>(
             // riscv relaxation shrinks the copied span (0 elsewhere).
             let size = obj.section_geometry(shndx).0
                 - layout.deletions.total(InputSectionId::from_usize_unchecked(file_idx, shndx));
-            out.push(StagedJob {
-                shndx: SectionId::from_usize_unchecked(shndx),
-                // The routed outputs are below 4 GiB. Preserve the
-                // general ELF case with a recompute sentinel instead of
-                // widening every one of a million ordinary records.
-                out_off: InlineU32::new(out_off.get()),
-                // Preserve support for enormous ELF sections without
-                // making every ordinary staged job carry eight-byte size.
-                // The sentinel is recomputed once during scatter.
-                size: InlineU32::new(size),
-                outsec: output_section,
-            });
-            counts[output_section.index()] += 1;
+            // A section whose bytes are all deleted (a merged `.ARM.exidx`
+            // entry) copies nothing, and its empty range shares an offset
+            // with whatever the table places next, which may come earlier
+            // in this file's order than it: copy jobs must be in output
+            // order, so it gets none. Its record still notes the placement.
+            if size != 0 {
+                out.push(StagedJob {
+                    shndx: SectionId::from_usize_unchecked(shndx),
+                    // The routed outputs are below 4 GiB. Preserve the
+                    // general ELF case with a recompute sentinel instead of
+                    // widening every one of a million ordinary records.
+                    out_off: InlineU32::new(out_off.get()),
+                    // Preserve support for enormous ELF sections without
+                    // making every ordinary staged job carry eight-byte size.
+                    // The sentinel is recomputed once during scatter.
+                    size: InlineU32::new(size),
+                    outsec: output_section,
+                });
+                counts[output_section.index()] += 1;
+            }
             if record {
                 let section = SectionId::from_usize_unchecked(shndx);
                 file_jobs.push(SectionCopyRecord::new(section, out_off.get(), size));
@@ -345,14 +352,17 @@ fn build_sparse_jobs(
                 }
                 let offset = output.offset + placement.offset;
                 let size = object.section_geometry(si).0 - layout.deletions.total(input);
-                jobs.push((
-                    output_id,
-                    Job {
-                        section: input,
-                        output: validated.output_range(offset.get(), size),
-                        addr: output.addr + placement.offset,
-                    },
-                ));
+                // As in the dense path: wholly deleted bytes get no job.
+                if size != 0 {
+                    jobs.push((
+                        output_id,
+                        Job {
+                            section: input,
+                            output: validated.output_range(offset.get(), size),
+                            addr: output.addr + placement.offset,
+                        },
+                    ));
+                }
                 if record {
                     let section = SectionId::from_usize_unchecked(si);
                     records.push(SectionCopyRecord::new(section, offset.get(), size));
