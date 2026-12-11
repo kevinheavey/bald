@@ -347,16 +347,20 @@ impl Command {
 fn command_bloom(cmd: &Command) -> u64 {
     (cmd.input_specs()).flat_map(|spec| spec.sections.iter()).fold(0, |bits, pattern| bits | pattern_bits(pattern))
 }
+/// Public fields other crates fill name this type; it becomes a
+/// `bald_par::Once` with their conversion.
+#[expect(clippy::disallowed_types, reason = "Phase A: unconverted: public fields of `Sections` name it")]
+type PublicOnceLock<T> = std::sync::OnceLock<T>;
 pub type Classes = rustc_hash::FxHashMap<Name, bald_script_class_state::Class<InputSpec>>;
 #[derive(Clone, Debug, Default)]
 pub struct Sections {
-    outputs: std::sync::OnceLock<rustc_hash::FxHashMap<Name, Vec<usize>>>,
-    at_effects: std::sync::OnceLock<bald_layout_script_loadaddr::effects::Index>,
+    outputs: bald_par::Once<rustc_hash::FxHashMap<Name, Vec<usize>>>,
+    at_effects: bald_par::Once<bald_layout_script_loadaddr::effects::Index>,
     pub cli_defined: bald_script_assignments::cli::Definitions,
-    pub type_observations: std::sync::OnceLock<Option<Box<rustc_hash::FxHashSet<AssignId>>>>,
-    pub assignment_dependencies: std::sync::OnceLock<bool>,
+    pub type_observations: PublicOnceLock<Option<Box<rustc_hash::FxHashSet<AssignId>>>>,
+    pub assignment_dependencies: PublicOnceLock<bool>,
     /// Location symbols (GNU ld PR 32867), from `bald-script-locations`.
-    pub location_symbols: std::sync::OnceLock<rustc_hash::FxHashSet<bald_script_name::Name>>,
+    pub location_symbols: PublicOnceLock<rustc_hash::FxHashSet<bald_script_name::Name>>,
     pub classes: Option<Box<Classes>>,
     pub check_assignment_arithmetic: bool,
     pub lld: bool,
@@ -393,8 +397,8 @@ pub struct Sections {
     file_sensitive: bool,
     has_common: bool,
     overrides: AddressOverrides,
-    dropped: std::sync::OnceLock<Box<bald_script_clause_policy::constraints::Decision>>,
-    linker_file: std::sync::OnceLock<Box<bald_input_origin::OwnedSource>>,
+    dropped: bald_par::Once<Box<bald_script_clause_policy::constraints::Decision>>,
+    linker_file: bald_par::Once<Box<bald_input_origin::OwnedSource>>,
     pub lazy_warnings: bald_script_decls::LazyWarnings,
 }
 const SHF_WRITE: u64 = 0x1;
@@ -409,13 +413,13 @@ impl Sections {
         phdrs: Vec<PhdrDecl>,
     ) -> Self {
         let mut sections = Self {
-            outputs: std::sync::OnceLock::new(),
-            at_effects: std::sync::OnceLock::new(),
+            outputs: bald_par::Once::new(),
+            at_effects: bald_par::Once::new(),
             cli_defined: Default::default(),
             classes: None,
-            type_observations: std::sync::OnceLock::new(),
-            assignment_dependencies: std::sync::OnceLock::new(),
-            location_symbols: std::sync::OnceLock::new(),
+            type_observations: PublicOnceLock::new(),
+            assignment_dependencies: PublicOnceLock::new(),
+            location_symbols: PublicOnceLock::new(),
             has_output_addresses: false,
             has_ordering_fragments: false,
             relro_commands: 0..0,
@@ -444,8 +448,8 @@ impl Sections {
             file_sensitive: false,
             has_common: false,
             overrides: AddressOverrides::default(),
-            dropped: std::sync::OnceLock::new(),
-            linker_file: std::sync::OnceLock::new(),
+            dropped: bald_par::Once::new(),
+            linker_file: bald_par::Once::new(),
             lazy_warnings: Default::default(),
         };
         sections.rebuild();

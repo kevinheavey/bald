@@ -12,7 +12,6 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     process::Command,
-    sync::OnceLock,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -58,7 +57,7 @@ pub fn reference_lld_path(flavor: Flavor) -> PathBuf {
 /// A directory holding every reference LLD flavor under its usual name, for
 /// compiler drivers (`-fuse-ld=lld`, `-B`) and scripts that search `PATH`.
 pub fn reference_lld_dir() -> &'static Path {
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    static DIR: bald_par::Once<PathBuf> = bald_par::Once::new();
     DIR.get_or_init(|| {
         let rust_lld = rust_lld();
         let dir = flavor_dir(&rust_lld);

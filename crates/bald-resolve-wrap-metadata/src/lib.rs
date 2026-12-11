@@ -15,7 +15,7 @@ pub fn apply<'link>(
     globals: &mut Vec<Global<'link>>,
 ) {
     let wrapped: rustc_hash::FxHashSet<_> = wrap.iter().map(|n| n.as_bytes()).collect();
-    let undefined = Undefined::find(files, &wrapped, file_globals, globals);
+    let undefined = bald_par::temp_root(|par| Undefined::find(par, files, &wrapped, file_globals, globals));
     let mut original_bindings = rustc_hash::FxHashMap::default();
     for (file_index, (file, found)) in files.iter().zip(&undefined).enumerate() {
         for &offset in &found.wrapped {
@@ -92,13 +92,14 @@ struct Undefined {
 impl Undefined {
     /// Every input's, found in parallel; names are not changed by `apply`.
     fn find(
+        par: &bald_par::Par,
         files: &[FileRef],
         wrapped: &rustc_hash::FxHashSet<&[u8]>,
         file_globals: &[&mut [GlobalId]],
         globals: &[Global],
     ) -> Vec<Self> {
         use rayon::prelude::*;
-        (files.par_iter().zip(file_globals))
+        (par.iter(files).zip(file_globals))
             .map(|(file, targets)| {
                 let mut found = Self { wrapped: Vec::new(), renamed: Vec::new(), direct: Vec::new() };
                 for (offset, symbol) in file.symbols[file.first_global..].iter().enumerate() {
@@ -134,7 +135,8 @@ pub fn transfer<'a>(
 ) {
     let wrapped: rustc_hash::FxHashSet<_> = wrap.iter().map(|n| n.as_bytes()).collect();
     let mut references = rustc_hash::FxHashMap::default();
-    for (index, found) in real_references(files, &wrapped).into_iter().enumerate() {
+    let found = bald_par::temp_root(|par| real_references(par, files, &wrapped));
+    for (index, found) in found.into_iter().enumerate() {
         for (name, strong) in found {
             let (reference, regular) = references.entry(name).or_insert((None, 1u8));
             *regular |= 1;
@@ -196,12 +198,15 @@ pub fn transfer<'a>(
 /// Each input's undefined `__real_` references to a wrapped name, in symbol
 /// order: (original name, whether the reference is strong). Inputs are
 /// scanned in parallel; matches are rare, so callers merge them serially.
-fn real_references<'a>(files: &[FileRef<'a>], wrapped: &rustc_hash::FxHashSet<&[u8]>) -> Vec<Vec<(&'a [u8], bool)>> {
+fn real_references<'a>(
+    par: &bald_par::Par,
+    files: &[FileRef<'a>],
+    wrapped: &rustc_hash::FxHashSet<&[u8]>,
+) -> Vec<Vec<(&'a [u8], bool)>> {
     use rayon::prelude::*;
     let reals: Vec<Vec<u8>> = wrapped.iter().map(|name| [b"__real_".as_slice(), name].concat()).collect();
     let routes = bald_name_routes::Routes::new(reals.iter().map(|real| (real.as_slice(), 0)));
-    files
-        .par_iter()
+    par.iter(files)
         .map(|file| {
             let mut found = Vec::new();
             let globals = &file.symbols[file.first_global..];

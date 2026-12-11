@@ -49,6 +49,16 @@ type Versioned<'link> = (GlobalId, &'link [u8], usize, Definition, SymbolValue, 
 /// Point every reference to a name a versioned definition stands for at
 /// that definition, and refuse two default versions of one name.
 pub fn fold_versions<'link>(
+    globals: (&mut [Global<'link>], &mut GlobalValues),
+    file_globals: &mut [&'link mut [GlobalId]],
+    inputs: SymverInputs<'_, 'link>,
+    errors: &mut Vec<bald_args_diagnostics::ResolveError>,
+) -> dynamic_defaults::Pending {
+    bald_par::temp_root(|par| fold_versions_in(par, globals, file_globals, inputs, errors))
+}
+
+fn fold_versions_in<'link>(
+    par: &bald_par::Par,
     (globals, values): (&mut [Global<'link>], &mut GlobalValues),
     file_globals: &mut [&'link mut [GlobalId]],
     inputs: SymverInputs<'_, 'link>,
@@ -73,8 +83,8 @@ pub fn fold_versions<'link>(
         tls_candidates,
         positional_history,
     } = inputs;
-    let (mut defaults, compat): (Vec<Versioned<'link>>, Vec<Versioned<'link>>) = globals
-        .par_iter()
+    let (mut defaults, compat): (Vec<Versioned<'link>>, Vec<Versioned<'link>>) = par
+        .iter(&*globals)
         .enumerate()
         .filter_map(|(index, global)| {
             // Only a definition can be a version; skip scanning the names of
@@ -601,7 +611,7 @@ pub fn fold_versions<'link>(
     } else {
         dynamic_defaults::Pending::default()
     };
-    aliases.apply((globals, values), file_globals, tls_candidates, files);
+    aliases.apply(par, (globals, values), file_globals, tls_candidates, files);
     dynamic_defaults
 }
 
@@ -845,6 +855,7 @@ impl Aliases {
 
     fn apply(
         self,
+        par: &bald_par::Par,
         (globals, values): (&mut [Global<'_>], &mut GlobalValues),
         file_globals: &mut [&mut [GlobalId]],
         tls_candidates: &mut Vec<GlobalId>,
@@ -901,7 +912,7 @@ impl Aliases {
                 *id = self.identity_target(globals, target);
             }
         }
-        file_globals.par_iter_mut().for_each(|indices| {
+        par.iter_mut(file_globals).for_each(|indices| {
             for index in indices.iter_mut() {
                 if let Some(&canonical) = self.targets.get(index) {
                     *index = self.identity_target(globals, canonical);

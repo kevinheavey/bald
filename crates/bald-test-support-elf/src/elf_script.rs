@@ -101,7 +101,7 @@ pub fn symbol_values<const N: usize>(exe: &Path, names: [&str; N]) -> [Option<u6
 /// reference avoids comparing layout policies from different binutils releases.
 /// A missing default ld skips tests; a broken explicit reference is an error.
 pub fn system_ld() -> Option<&'static str> {
-    static PICK: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    static PICK: bald_par::Once<Option<String>> = bald_par::Once::new();
     PICK.get_or_init(|| {
         let configured = std::env::var("BALD_REFERENCE_GNU_LD").ok();
         let program = configured.as_deref().unwrap_or("ld");

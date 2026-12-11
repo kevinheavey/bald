@@ -124,8 +124,17 @@ impl Pads {
     /// whose first instruction is not a landing pad. Targets outside every
     /// input section (PLT entries and other linker-made code, which carry
     /// their own pads) need none.
-    pub fn plan(files: &[FileRef], layout: VeneerLayout<'_, '_>, mut targets: Vec<u64>) -> Result<Self> {
-        targets.par_sort_unstable();
+    pub fn plan(files: &[FileRef], layout: VeneerLayout<'_, '_>, targets: Vec<u64>) -> Result<Self> {
+        bald_par::temp_root(|par| Self::plan_in(par, files, layout, targets))
+    }
+
+    fn plan_in(
+        par: &bald_par::Par,
+        files: &[FileRef],
+        layout: VeneerLayout<'_, '_>,
+        mut targets: Vec<u64>,
+    ) -> Result<Self> {
+        par.sort_unstable(&mut targets);
         targets.dedup();
         let code_flags = SHF_ALLOC | SHF_EXECINSTR;
         let mut code: Vec<(u64, u64, OutputSectionId)> = (layout.outsecs.iter().enumerate())
@@ -149,7 +158,7 @@ impl Pads {
         }
         // The nonempty input sections of those output sections, by offset.
         let wanted = &wanted;
-        let mut inputs: Vec<(OutputSectionId, u64, u32, u32)> = (layout.placements.par_iter())
+        let mut inputs: Vec<(OutputSectionId, u64, u32, u32)> = (par.iter(layout.placements))
             .enumerate()
             .flat_map_iter(|(file, placements)| {
                 placements.iter().enumerate().filter_map(move |(shndx, placement)| {
@@ -164,9 +173,9 @@ impl Pads {
                 })
             })
             .collect();
-        inputs.par_sort_unstable();
-        let found = located
-            .par_iter()
+        par.sort_unstable(&mut inputs);
+        let found = par
+            .iter(&located)
             .map(|&(output, target)| -> Result<Option<(OutputSectionId, u64, u64)>> {
                 let after = inputs.partition_point(|&(o, offset, ..)| (o, offset) <= (output, target));
                 let Some(&(o, start, file, shndx)) = after.checked_sub(1).map(|at| &inputs[at]) else {

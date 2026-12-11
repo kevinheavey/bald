@@ -45,12 +45,25 @@ pub struct Replayed {
 /// spellings `--wrap` renames: `wrap` lists its names).
 pub fn plan<'m, 'a>(
     resolution: &bald_resolve_types::Resolution<'_>,
+    inputs: (Option<&[FileRef<'_>]>, &[String]),
+    leading: impl Iterator<Item = &'a [u8]>,
+    insertions: &'m Insertions<'a>,
+    members: &'m [(usize, FileRef<'a>)],
+    roots: impl Iterator<Item = &'a [u8]>,
+) -> RankPlan<'m, 'a> {
+    bald_par::temp_root(|par| plan_in(par, resolution, inputs, leading, insertions, members, roots))
+}
+
+fn plan_in<'m, 'a>(
+    par: &bald_par::Par,
+    resolution: &bald_resolve_types::Resolution<'_>,
     (files, wrap): (Option<&[FileRef<'_>]>, &[String]),
     leading: impl Iterator<Item = &'a [u8]>,
     insertions: &'m Insertions<'a>,
     members: &'m [(usize, FileRef<'a>)],
     roots: impl Iterator<Item = &'a [u8]>,
 ) -> RankPlan<'m, 'a> {
+    use bald_par::ParIteratorExt;
     use rayon::prelude::*;
     let Insertions { names, parts, .. } = insertions;
     let globals = resolution.globals.len();
@@ -65,7 +78,7 @@ pub fn plan<'m, 'a>(
     };
     // Millions of slots: fault their pages in on every core.
     let slots = if globals >= 1 << 16 {
-        (0..globals).into_par_iter().map(|_| Slot::EMPTY).collect()
+        par.into_iter(0..globals).map(|_| Slot::EMPTY).collect()
     } else {
         vec![Slot::EMPTY; globals]
     };
@@ -185,7 +198,7 @@ pub fn plan<'m, 'a>(
         if rayon::current_num_threads() == 1 {
             slots.into_iter().for_each(fill);
         } else {
-            slots.into_par_iter().with_min_len(4).for_each(fill);
+            par.into_iter(slots).with_min_len(4).for_each(fill);
         }
     }
     // SAFETY: the parts partition both vectors' first `total` elements, and
@@ -210,9 +223,9 @@ pub fn plan<'m, 'a>(
         return RankPlan { table, keys, entries, members, member_keys: None };
     }
     // A few members can hold most of the globals: split those too.
-    let mut member_keys: Vec<Vec<u32>> = members
-        .par_iter()
-        .map(|(_, file)| {
+    let mut member_keys: Vec<Vec<u32>> = par
+        .iter(members)
+        .map_par(|par, (_, file)| {
             let symbols = &file.symbols[file.first_global..];
             let meta = (file.gsym_meta.len() == symbols.len()).then_some(file.gsym_meta);
             // A loaded member is a resolved input too: take its stored ids
@@ -232,7 +245,7 @@ pub fn plan<'m, 'a>(
                 (_, None) => id(file.sym_name(s)),
             };
             if symbols.len() >= 1 << 14 {
-                symbols.par_iter().enumerate().map(key).collect()
+                par.iter(symbols).enumerate().map(key).collect()
             } else {
                 symbols.iter().enumerate().map(key).collect()
             }
@@ -240,7 +253,7 @@ pub fn plan<'m, 'a>(
         .collect();
     // Definitions with no global are interned in first-occurrence order;
     // find them in parallel and intern only those, in order.
-    let unnamed: Vec<Vec<&'a [u8]>> = (members.par_iter().zip(&member_keys))
+    let unnamed: Vec<Vec<&'a [u8]>> = (par.iter(members).zip(&member_keys))
         .map(|((_, file), keys)| {
             (file.symbols[file.first_global..].iter().zip(keys))
                 .filter(|&(symbol, &key)| key == NONE && !symbol.is_undef())
@@ -262,7 +275,7 @@ pub fn plan<'m, 'a>(
             slots.push((part, head));
             rest = tail;
         }
-        slots.into_par_iter().for_each(|(part, keys)| match part {
+        par.into_iter(slots).for_each(|(part, keys)| match part {
             Part::Names(range, _) => {
                 for (key, &(_, name, _, _)) in keys.iter_mut().zip(&names[range.clone()]) {
                     *key = interned(*key, name);
@@ -276,7 +289,7 @@ pub fn plan<'m, 'a>(
                 }
             }
         });
-        member_keys.par_iter_mut().zip(members).for_each(|(keys, (_, file))| {
+        par.iter_mut(&mut member_keys).zip(members).for_each(|(keys, (_, file))| {
             for (key, symbol) in keys.iter_mut().zip(&file.symbols[file.first_global..]) {
                 *key = interned(*key, file.sym_name(symbol));
             }
@@ -286,8 +299,8 @@ pub fn plan<'m, 'a>(
     // Each key's first defining member: the least member index, found in parallel.
     {
         use std::sync::atomic::{AtomicU32, Ordering};
-        let first: Vec<AtomicU32> = (0..table.slots.len()).into_par_iter().map(|_| AtomicU32::new(NONE)).collect();
-        (members.par_iter().zip(&member_keys).enumerate()).for_each(|(index, ((_, file), keys))| {
+        let first: Vec<AtomicU32> = par.into_iter(0..table.slots.len()).map(|_| AtomicU32::new(NONE)).collect();
+        (par.iter(members).zip(&member_keys).enumerate()).for_each(|(index, ((_, file), keys))| {
             for (symbol, &key) in file.symbols[file.first_global..].iter().zip(keys) {
                 // Most keys are defined by an earlier member already: write
                 // only a smaller index.
@@ -296,7 +309,7 @@ pub fn plan<'m, 'a>(
                 }
             }
         });
-        (table.slots.par_iter_mut().zip(first)).for_each(|(slot, first)| slot.definition = first.into_inner());
+        (par.iter_mut(&mut table.slots).zip(first)).for_each(|(slot, first)| slot.definition = first.into_inner());
     }
     for root in roots {
         let key = interned(id(root), root);
@@ -316,13 +329,15 @@ impl RankPlan<'_, '_> {
         let parallel = parallel && rayon::current_num_threads() > 1;
         let Some(member_keys) = member_keys else {
             if parallel && keys.len() < (u32::MAX - 1) as usize {
-                epochs::rank(&mut table, &[keys.as_slice()], |&key| key);
+                bald_par::temp_root(|par| epochs::rank(par, &mut table, &[keys.as_slice()], |&key| key));
             } else {
                 keys.into_iter().for_each(|key| table.rank(key));
             }
             return Replayed { table };
         };
-        if parallel && epochs::replay(&mut table, &keys, &entries, members, &member_keys) {
+        if parallel
+            && bald_par::temp_root(|par| epochs::replay(par, &mut table, &keys, &entries, members, &member_keys))
+        {
             return Replayed { table };
         }
         let mut replay =
@@ -361,6 +376,10 @@ impl RankPlan<'_, '_> {
 impl Replayed {
     /// Every global's rank: the replay's, then every remaining global in file order.
     pub fn finish(self, resolution: &bald_resolve_types::Resolution<'_>) -> Vec<usize> {
+        bald_par::temp_root(|par| self.finish_in(par, resolution))
+    }
+
+    fn finish_in(self, par: &bald_par::Par, resolution: &bald_resolve_types::Resolution<'_>) -> Vec<usize> {
         use rayon::prelude::*;
         let mut table = self.table;
         let files: Vec<&[bald_input_types::GlobalId]> = resolution.file_globals.iter().map(|ids| &**ids).collect();
@@ -368,13 +387,13 @@ impl Replayed {
         // The replay usually ranks nearly every global: then collect just
         // the rest, in file order, instead of a first-occurrence pass over all.
         let unranked = if parallel {
-            table.slots[..table.globals].par_iter().filter(|slot| slot.rank == NONE).count()
+            par.iter(&table.slots[..table.globals]).filter(|slot| slot.rank == NONE).count()
         } else {
             usize::MAX
         };
         if unranked <= table.globals / 64 {
-            let rest: Vec<Vec<u32>> = files
-                .par_iter()
+            let rest: Vec<Vec<u32>> = par
+                .iter(&files)
                 .map(|ids| {
                     if unranked == 0 {
                         return Vec::new();
@@ -386,17 +405,17 @@ impl Replayed {
             for id in rest.into_iter().flatten() {
                 table.rank(id);
             }
-            return table.slots[..table.globals]
-                .par_iter()
+            return par
+                .iter(&table.slots[..table.globals])
                 .map(|slot| if slot.rank == NONE { usize::MAX } else { slot.rank as usize })
                 .collect();
         }
         if parallel && files.iter().map(|ids| ids.len()).sum::<usize>() < (u32::MAX - 1) as usize - table.next as usize
         {
             // Every remaining global in file order: a first-occurrence rank.
-            epochs::rank(&mut table, &files, |id| id.index() as u32);
-            return table.slots[..table.globals]
-                .par_iter()
+            epochs::rank(par, &mut table, &files, |id| id.index() as u32);
+            return par
+                .iter(&table.slots[..table.globals])
                 .map(|slot| if slot.rank == NONE { usize::MAX } else { slot.rank as usize })
                 .collect();
         }
@@ -407,7 +426,7 @@ impl Replayed {
         let mut ranks: Vec<usize> = if rayon::current_num_threads() == 1 {
             table.slots[..table.globals].iter().map(rank).collect()
         } else {
-            table.slots[..table.globals].par_iter().map(rank).collect()
+            par.iter(&table.slots[..table.globals]).map(rank).collect()
         };
         for id in resolution.file_globals.iter().flat_map(|ids| ids.iter()) {
             if ranks[id.index()] == usize::MAX {

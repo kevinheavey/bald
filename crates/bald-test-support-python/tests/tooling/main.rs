@@ -3,7 +3,6 @@ use std::fs::{self, File, FileTimes};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use bald_test_support_drivers::output_with_timeout;
@@ -53,12 +52,12 @@ mod windows_iterations;
 mod windows_link_sets;
 
 fn workspace() -> &'static Path {
-    static ROOT: OnceLock<PathBuf> = OnceLock::new();
+    static ROOT: bald_par::Once<PathBuf> = bald_par::Once::new();
     ROOT.get_or_init(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap())
 }
 
 fn python() -> Command {
-    static INTERPRETER: OnceLock<PathBuf> = OnceLock::new();
+    static INTERPRETER: bald_par::Once<PathBuf> = bald_par::Once::new();
     let interpreter = INTERPRETER.get_or_init(|| {
         let output = successful(bald_test_support_python::command().args(["-c", "import sys; print(sys.executable)"]));
         PathBuf::from(String::from_utf8(output.stdout).unwrap().trim_end())

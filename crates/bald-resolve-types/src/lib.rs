@@ -880,7 +880,7 @@ pub fn redirect_wrapped_definitions(
     resolution: &mut Resolution<'_>,
     wrap: &[String],
 ) {
-    use rayon::prelude::{IntoParallelRefMutIterator, ParallelIterator};
+    use rayon::prelude::ParallelIterator;
     let renames: FxHashMap<GlobalId, GlobalId> = (wrap.iter())
         .filter_map(|name| {
             let real = resolution.lookup_idx(name.as_bytes())?;
@@ -895,14 +895,16 @@ pub fn redirect_wrapped_definitions(
         .zip(resolution.file_globals.iter_mut())
         .map(|(file, slots)| (&file.symbols[file.first_global.min(file.symbols.len())..], &mut **slots))
         .collect();
-    slots.par_iter_mut().for_each(|(symbols, slots)| {
-        for (symbol, slot) in symbols.iter().zip(slots.iter_mut()) {
-            if !symbol.is_undef()
-                && let Some(&wrapper) = renames.get(slot)
-            {
-                *slot = wrapper;
+    bald_par::temp_root(|par| {
+        par.iter_mut(&mut slots).for_each(|(symbols, slots)| {
+            for (symbol, slot) in symbols.iter().zip(slots.iter_mut()) {
+                if !symbol.is_undef()
+                    && let Some(&wrapper) = renames.get(slot)
+                {
+                    *slot = wrapper;
+                }
             }
-        }
+        });
     });
 }
 
@@ -914,7 +916,7 @@ pub fn debug_unwraps(
     resolution: &Resolution<'_>,
     wrap: &[String],
 ) -> Vec<DebugUnwrap> {
-    use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
+    use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
     let wrappers: Vec<(GlobalId, &[u8], Option<GlobalId>)> = (wrap.iter())
         .filter_map(|name| {
             let wrapper = resolution.lookup_idx(format!("__wrap_{name}").as_bytes())?;
@@ -925,19 +927,22 @@ pub fn debug_unwraps(
     if wrappers.is_empty() {
         return Vec::new();
     }
-    (files.par_iter())
-        .zip(resolution.file_globals.par_iter())
-        .enumerate()
-        .flat_map_iter(|(file, (object, slots))| {
-            let symbols = &object.symbols[object.first_global.min(object.symbols.len())..];
-            let wrappers = &wrappers;
-            (symbols.iter().zip(slots.iter()).enumerate()).filter_map(move |(offset, (symbol, slot))| {
-                let &(_, _, real) =
-                    wrappers.iter().find(|(wrapper, name, _)| wrapper == slot && object.sym_name(symbol) == *name)?;
-                Some(DebugUnwrap { file: file as u32, offset: offset as u32, real })
+    bald_par::temp_root(|par| {
+        (par.iter(files))
+            .zip(par.iter(&resolution.file_globals))
+            .enumerate()
+            .flat_map_iter(|(file, (object, slots))| {
+                let symbols = &object.symbols[object.first_global.min(object.symbols.len())..];
+                let wrappers = &wrappers;
+                (symbols.iter().zip(slots.iter()).enumerate()).filter_map(move |(offset, (symbol, slot))| {
+                    let &(_, _, real) = wrappers
+                        .iter()
+                        .find(|(wrapper, name, _)| wrapper == slot && object.sym_name(symbol) == *name)?;
+                    Some(DebugUnwrap { file: file as u32, offset: offset as u32, real })
+                })
             })
-        })
-        .collect()
+            .collect()
+    })
 }
 
 /// What first marked each section a garbage collection kept: a chain of

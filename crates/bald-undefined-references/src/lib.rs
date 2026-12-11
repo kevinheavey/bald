@@ -163,114 +163,115 @@ pub fn collect(inputs: Inputs<'_, '_>) -> References {
             .is_some_and(|mask| mask.get(target.section().index()).copied().unwrap_or(false))
     };
     type PerFile = (Vec<(GlobalId, usize, u64)>, Vec<GlobalId>);
-    let per_file: Vec<PerFile> = inputs
-        .files
-        .par_iter()
-        .enumerate()
-        .map(|(file_index, object)| {
-            let (mut live, mut dead_refs) = (Vec::new(), Vec::new());
-            // A file whose symbol table names no candidate can't reference one.
-            if !inputs.file_globals[file_index].iter().any(|global| inputs.candidate[global.index()] != 0) {
-                return (live, dead_refs);
-            }
-            for section in 0..object.sections.len() {
-                let sh = &object.sections[section];
-                let stripped = sh.sh_flags & SHF_ALLOC == 0
-                    && !bald_layout_bin_names::name_irrelevant_type(sh.sh_type)
-                    && matches!(
-                        bald_layout_bin_names::section_disposition(
-                            sh,
-                            object.section_name(sh),
-                            inputs.debug,
-                            inputs.ld_lld
-                        ),
-                        bald_layout_bin_names::SectionDisposition::Dropped
-                    );
-                let unallocated = stripped
-                    || sh.sh_flags & SHF_EXCLUDE != 0
-                    || (inputs.ld_lld && sh.sh_flags & SHF_ALLOC == 0)
-                    || noload.is_some_and(|script| {
-                        bald_layout_script_flags::input_relocations_discarded(
-                            script,
-                            object.origin.source(object.name),
-                            object.section_name(sh),
-                            sh.sh_flags,
-                        )
-                    });
-                if unallocated && !need_dead {
-                    continue;
+    let per_file: Vec<PerFile> = bald_par::temp_root(|par| {
+        par.iter(inputs.files)
+            .enumerate()
+            .map(|(file_index, object)| {
+                let (mut live, mut dead_refs) = (Vec::new(), Vec::new());
+                // A file whose symbol table names no candidate can't reference one.
+                if !inputs.file_globals[file_index].iter().any(|global| inputs.candidate[global.index()] != 0) {
+                    return (live, dead_refs);
                 }
-                let dead = unallocated || inputs.discarded[file_index].as_ref().is_some_and(|mask| mask[section]);
-                let Ok(relocations) = object.relas_for(section) else {
-                    continue;
-                };
-                let dead = dead
-                    || has_discarded && {
-                        let name = object.section_name(sh);
-                        if name != b".eh_frame" && !name.starts_with(b".eh_frame.") {
-                            false
-                        } else {
-                            let ranges = bald_eh_frame_live::collected_ranges(object, section, relocations, |symbol| {
-                                bald_eh_frame_policy::section_target_from(
-                                    inputs.files,
-                                    inputs.globals,
-                                    inputs.file_globals,
-                                    bald_input_types::FileId::from_usize_unchecked(file_index),
-                                    symbol as u32,
-                                )
-                                .is_some_and(|(target, _)| target_discarded(target))
-                            });
-                            object
-                                .section_bytes(section)
-                                .is_ok_and(|bytes| bald_eh_frame_live::all_records_dead(bytes, &ranges))
-                        }
+                for section in 0..object.sections.len() {
+                    let sh = &object.sections[section];
+                    let stripped = sh.sh_flags & SHF_ALLOC == 0
+                        && !bald_layout_bin_names::name_irrelevant_type(sh.sh_type)
+                        && matches!(
+                            bald_layout_bin_names::section_disposition(
+                                sh,
+                                object.section_name(sh),
+                                inputs.debug,
+                                inputs.ld_lld
+                            ),
+                            bald_layout_bin_names::SectionDisposition::Dropped
+                        );
+                    let unallocated = stripped
+                        || sh.sh_flags & SHF_EXCLUDE != 0
+                        || (inputs.ld_lld && sh.sh_flags & SHF_ALLOC == 0)
+                        || noload.is_some_and(|script| {
+                            bald_layout_script_flags::input_relocations_discarded(
+                                script,
+                                object.origin.source(object.name),
+                                object.section_name(sh),
+                                sh.sh_flags,
+                            )
+                        });
+                    if unallocated && !need_dead {
+                        continue;
+                    }
+                    let dead = unallocated || inputs.discarded[file_index].as_ref().is_some_and(|mask| mask[section]);
+                    let Ok(relocations) = object.relas_for(section) else {
+                        continue;
                     };
-                let mut lld_dead = None;
-                for relocation in relocations {
-                    let symbol = bald_input_types::SymbolId::from_u32(relocation.sym()).index();
-                    if symbol >= object.first_global
-                        && !(skip_none && relocation.rtype() == 0)
-                        && let Some(&global) = inputs.file_globals[file_index].get(symbol - object.first_global)
-                        && match inputs.candidate[global.index()] {
-                            0 => false,
-                            1 => true,
-                            _ => !object.symbols[symbol].is_undef(),
-                        }
-                    {
-                        let dead_record = inputs.ld_lld && !dead && {
+                    let dead = dead
+                        || has_discarded && {
                             let name = object.section_name(sh);
-                            if name == b".eh_frame" || name.starts_with(b".eh_frame.") {
-                                let ranges = lld_dead.get_or_insert_with(|| {
-                                    bald_eh_frame_live::dead_ranges(object, section, relocations, |symbol| {
-                                        bald_eh_frame_policy::dead_target(
+                            if name != b".eh_frame" && !name.starts_with(b".eh_frame.") {
+                                false
+                            } else {
+                                let ranges =
+                                    bald_eh_frame_live::collected_ranges(object, section, relocations, |symbol| {
+                                        bald_eh_frame_policy::section_target_from(
                                             inputs.files,
                                             inputs.globals,
                                             inputs.file_globals,
                                             bald_input_types::FileId::from_usize_unchecked(file_index),
                                             symbol as u32,
-                                            true,
-                                            target_discarded,
                                         )
-                                    })
-                                });
-                                let offset = relocation.r_offset;
-                                let at = ranges.partition_point(|range| range.end <= offset);
-                                ranges.get(at).is_some_and(|range| range.contains(&offset))
-                            } else {
-                                false
+                                        .is_some_and(|(target, _)| target_discarded(target))
+                                    });
+                                object
+                                    .section_bytes(section)
+                                    .is_ok_and(|bytes| bald_eh_frame_live::all_records_dead(bytes, &ranges))
                             }
                         };
-                        if dead || dead_record {
-                            dead_refs.push(global);
-                        } else {
-                            live.push((global, section, relocation.r_offset));
+                    let mut lld_dead = None;
+                    for relocation in relocations {
+                        let symbol = bald_input_types::SymbolId::from_u32(relocation.sym()).index();
+                        if symbol >= object.first_global
+                            && !(skip_none && relocation.rtype() == 0)
+                            && let Some(&global) = inputs.file_globals[file_index].get(symbol - object.first_global)
+                            && match inputs.candidate[global.index()] {
+                                0 => false,
+                                1 => true,
+                                _ => !object.symbols[symbol].is_undef(),
+                            }
+                        {
+                            let dead_record = inputs.ld_lld && !dead && {
+                                let name = object.section_name(sh);
+                                if name == b".eh_frame" || name.starts_with(b".eh_frame.") {
+                                    let ranges = lld_dead.get_or_insert_with(|| {
+                                        bald_eh_frame_live::dead_ranges(object, section, relocations, |symbol| {
+                                            bald_eh_frame_policy::dead_target(
+                                                inputs.files,
+                                                inputs.globals,
+                                                inputs.file_globals,
+                                                bald_input_types::FileId::from_usize_unchecked(file_index),
+                                                symbol as u32,
+                                                true,
+                                                target_discarded,
+                                            )
+                                        })
+                                    });
+                                    let offset = relocation.r_offset;
+                                    let at = ranges.partition_point(|range| range.end <= offset);
+                                    ranges.get(at).is_some_and(|range| range.contains(&offset))
+                                } else {
+                                    false
+                                }
+                            };
+                            if dead || dead_record {
+                                dead_refs.push(global);
+                            } else {
+                                live.push((global, section, relocation.r_offset));
+                            }
                         }
                     }
                 }
-            }
-            (live, dead_refs)
-        })
-        .collect();
+                (live, dead_refs)
+            })
+            .collect()
+    });
     // Each referenced candidate's first referencing file.
     let mut referenced: FxHashMap<GlobalId, usize> = FxHashMap::default();
     let mut discarded_references: FxHashSet<GlobalId> = FxHashSet::default();

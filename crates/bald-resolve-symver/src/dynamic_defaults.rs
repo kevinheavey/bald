@@ -83,6 +83,6 @@ impl Pending {
             }
             seen.insert(*id)
         });
-        aliases.apply((globals, values), file_globals, tls_candidates, files);
+        bald_par::temp_root(|par| aliases.apply(par, (globals, values), file_globals, tls_candidates, files));
     }
 }

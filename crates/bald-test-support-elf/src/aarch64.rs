@@ -6,7 +6,7 @@ use crate::elf_core::output_ok;
 use crate::elf_tools::readelf;
 
 pub fn tools() -> bool {
-    static TOOLS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    static TOOLS: bald_par::Lazy<bool> = bald_par::Lazy::new(|| {
         // `.output().is_ok()` only says the process SPAWNED; readelf is checked
         // through the picker so a host with neither binutils nor llvm-readelf
         // skips visibly instead of panicking on NotFound mid-test.

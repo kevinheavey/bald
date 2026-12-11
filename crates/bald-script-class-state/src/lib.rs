@@ -1,6 +1,6 @@
 //! Cold state for section classes; no ordinary input or output record changes.
+use bald_par::Mutex;
 use bald_script_name::Name;
-use std::sync::Mutex;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Header {
@@ -40,16 +40,15 @@ impl<T> Class<T> {
         Self { inputs, used: false, outputs: Vec::new(), header: Mutex::new(None) }
     }
     pub fn clear_header(&self) {
-        *self.header.lock().expect("class header lock poisoned") = None;
+        self.header.with(|header| *header = None);
     }
     pub fn header(&self) -> Option<Header> {
-        *self.header.lock().expect("class header lock poisoned")
+        self.header.with(|header| *header)
     }
     pub fn add_header(&self, value: Header) {
-        let mut header = self.header.lock().expect("class header lock poisoned");
-        match header.as_mut() {
+        self.header.with(|header| match header.as_mut() {
             Some(header) => header.merge(value),
             None => *header = Some(value),
-        }
+        });
     }
 }

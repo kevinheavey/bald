@@ -1,13 +1,14 @@
 //! Mutation-aware storage for the immutable script's generated-name selection.
+use bald_par::Once;
 use bald_script_expr::{Assign, AssignId};
 use rustc_hash::FxHashSet;
 use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct Commands<T> {
     items: Vec<T>,
-    selection: OnceLock<Arc<FxHashSet<AssignId>>>,
+    selection: Once<Arc<FxHashSet<AssignId>>>,
 }
 
 impl<T> Default for Commands<T> {
@@ -18,7 +19,7 @@ impl<T> Default for Commands<T> {
 
 impl<T> From<Vec<T>> for Commands<T> {
     fn from(items: Vec<T>) -> Self {
-        Self { items, selection: OnceLock::new() }
+        Self { items, selection: Once::new() }
     }
 }
 

@@ -25,15 +25,15 @@ pub(super) struct DenseRoutes {
 }
 
 impl DenseRoutes {
-    pub(super) fn from_parts<P: AsRef<[(u64, u64)]> + Sync>(parts: &[P]) -> Option<Self> {
+    pub(super) fn from_parts<P: AsRef<[(u64, u64)]> + Sync>(par: &bald_par::Par, parts: &[P]) -> Option<Self> {
         let len: usize = parts.iter().map(|part| part.as_ref().len()).sum();
         if len < super::PARALLEL_MIN || u32::try_from(len).is_err() {
             return None;
         }
         let chunks: Vec<&[(u64, u64)]> =
             parts.iter().flat_map(|part| part.as_ref().chunks(super::PARALLEL_MIN)).collect();
-        let (low, high, unaligned) = chunks
-            .par_iter()
+        let (low, high, unaligned) = par
+            .iter(&chunks)
             .map(|chunk| {
                 chunk.iter().fold((u64::MAX, 0, false), |(low, high, bad), &(site, _)| {
                     (low.min(site), high.max(site), bad || site & 3 != 0)
@@ -57,8 +57,8 @@ impl DenseRoutes {
         let blocks = row_len.div_ceil(span);
         // Whole rows have one owner; chunks retain their original order so
         // the final occurrence of a duplicate site supplies its destination.
-        let buckets: Vec<Vec<Vec<(u64, u64)>>> = chunks
-            .par_iter()
+        let buckets: Vec<Vec<Vec<(u64, u64)>>> = par
+            .iter(&chunks)
             .map(|chunk| {
                 let mut buckets = vec![Vec::new(); blocks];
                 for &(site, target) in *chunk {
@@ -69,7 +69,7 @@ impl DenseRoutes {
             })
             .collect();
         let mut rows = vec![RankRow::default(); row_len];
-        rows.par_chunks_mut(span).enumerate().for_each(|(block, rows)| {
+        par.chunks_mut(&mut rows, span).enumerate().for_each(|(block, rows)| {
             for chunk in &buckets {
                 for &(site, _) in &chunk[block] {
                     let index = (site - base) / 4;
@@ -78,8 +78,8 @@ impl DenseRoutes {
                 }
             }
         });
-        let counts: Vec<u32> = rows
-            .par_chunks_mut(span)
+        let counts: Vec<u32> = par
+            .chunks_mut(&mut rows, span)
             .map(|rows| {
                 let mut total = 0;
                 for row in rows {
@@ -105,7 +105,7 @@ impl DenseRoutes {
                 base
             })
             .collect();
-        rows.par_chunks_mut(span).zip(&bases).for_each(|(rows, &base)| {
+        par.chunks_mut(&mut rows, span).zip(&bases).for_each(|(rows, &base)| {
             for row in rows {
                 row.start += base;
             }
@@ -118,7 +118,7 @@ impl DenseRoutes {
             slots.push(owned);
             remaining = tail;
         }
-        slots.into_par_iter().enumerate().for_each(|(block, targets)| {
+        par.into_iter(slots).enumerate().for_each(|(block, targets)| {
             let rank_base = rows[block * span].start;
             for chunk in &buckets {
                 for &(site, target) in &chunk[block] {
@@ -182,7 +182,8 @@ mod tests {
     #[test]
     fn metadata_rows_preserve_high_address_holes() {
         for workers in [1, 4, 16] {
-            rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+            bald_test_support_par::install(&pool, |par| {
                 let highest = u64::MAX - (100_100 * 4 - 1);
                 for base in [0, 4, 256, 512, highest] {
                     let mut pairs: Vec<_> = (0..100_003u64)
@@ -196,7 +197,7 @@ mod tests {
                         pairs.push((u64::MAX - 3, u64::MAX - 1));
                     }
                     let expected: std::collections::HashMap<_, _> = pairs.iter().copied().collect();
-                    let routes = DenseRoutes::from_parts(&[&pairs]).unwrap();
+                    let routes = DenseRoutes::from_parts(par, &[&pairs]).unwrap();
                     assert_eq!(routes.len(), expected.len());
                     assert_eq!(routes.iter().collect::<std::collections::HashMap<_, _>>(), expected);
                     for i in 0..100_100u64 {

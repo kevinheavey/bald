@@ -32,7 +32,7 @@ pub fn output_with_timeout(command: &mut Command, timeout: Duration) -> (Output,
 /// clang can emit COFF for the MSVC target, and the LLVM binutils understand
 /// PE — both are required.
 pub fn tools() -> bool {
-    static COFF_TOOLS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    static COFF_TOOLS: bald_par::Lazy<bool> = bald_par::Lazy::new(|| {
         // `-` (stdin) must be the only input, or clang refuses `-o` with multiple
         // inputs. stdin is closed so the compiler reads EOF instead of blocking
         // on the terminal.
@@ -94,7 +94,7 @@ pub fn mingw_tool(arch: &str, tool: &str) -> String {
 /// installed, else clang's integrated assembler (the same MC layer), as the
 /// Windows LLVM installer ships no llvm-mc.
 pub fn assembler(triple: &str) -> Command {
-    static LLVM_MC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static LLVM_MC: bald_par::Once<bool> = bald_par::Once::new();
     if *LLVM_MC.get_or_init(|| has("llvm-mc")) {
         let mut command = Command::new("llvm-mc");
         command.args(["-triple", triple, "-filetype=obj"]);
