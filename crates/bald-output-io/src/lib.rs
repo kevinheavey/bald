@@ -464,8 +464,13 @@ fn write_file_mode<const REUSE: bool>(
         return file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())));
     }
     let (mut file, _) = open_output_mode(path, transaction, mode, REUSE)?;
+    // Not an executable: Windows will not run one (ERROR_SHARING_VIOLATION)
+    // until a writable view's pages are written back, seconds after the link
+    // exits, where a build runs a code generator it just linked (Chromium's
+    // v8_context_snapshot_generator). Written with WriteFile, it runs at once.
     #[cfg(windows)]
     if bytes.len() >= 64 * 1024 * 1024
+        && !matches!(mode, OutputMode::Executable)
         && bald_output_windows_map::image_mapping_supported()
         && bald_output_windows_map::local_mapping(&transaction.resolve(path), &file)
     {
