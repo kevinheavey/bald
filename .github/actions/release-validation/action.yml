@@ -7,6 +7,9 @@ inputs:
   group:
     description: Build and upload one group of release binaries
     default: ''
+  build-image:
+    description: Digest-pinned container image used to build the release group
+    default: ''
   upload-on-hit:
     description: Publish a copy of restored binaries for other jobs in this run
     default: 'true'
@@ -17,6 +20,8 @@ runs:
       if: inputs.group != ''
       id: source
       shell: bash
+      env:
+        RELEASE_BUILD_IMAGE: ${{ inputs.build-image }}
       run: bash "$GITHUB_ACTION_PATH/source.sh"
     # Cache a reference to the normal release artifact, which is already stored
     # by this workflow. GitHub scopes cache reads to the branch and its base.
@@ -108,6 +113,9 @@ runs:
         targets=()
         for binary in "${binaries[@]}"; do targets+=(--bin "$binary"); done
         src="$RUNNER_TEMP/bald-release-source"
+        mkdir "$src"
+        tar -xf "$RUNNER_TEMP/bald-release-source.tar" -C "$src"
+        rm -f "$RUNNER_TEMP/bald-release-source.tar"
         (cd "$src" && cargo build --release --locked "${packages[@]}" "${targets[@]}")
         artifacts="$RUNNER_TEMP/release-binaries"
         mkdir -p "$artifacts"
