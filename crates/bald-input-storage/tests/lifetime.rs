@@ -38,13 +38,13 @@ fn arena_box_runs_nested_destructors_when_link_storage_drops() {
 
 #[test]
 fn arena_box_can_be_destroyed_by_a_different_thread() {
-    struct Probe(Arc<std::sync::Mutex<Option<std::thread::ThreadId>>>);
+    struct Probe(Arc<bald_par::Mutex<Option<std::thread::ThreadId>>>);
     impl Drop for Probe {
         fn drop(&mut self) {
-            *self.0.lock().unwrap() = Some(std::thread::current().id());
+            self.0.with(|id| *id = Some(std::thread::current().id()));
         }
     }
-    let dropped_on = Arc::new(std::sync::Mutex::new(None));
+    let dropped_on = Arc::new(bald_par::Mutex::new(None));
     let storage = LinkStorage::new();
     storage.with_arena(|arena| {
         arena.boxed(Probe(dropped_on.clone()));
@@ -55,7 +55,7 @@ fn arena_box_can_be_destroyed_by_a_different_thread() {
     })
     .join()
     .unwrap();
-    assert_eq!(*dropped_on.lock().unwrap(), Some(thread));
+    assert_eq!(dropped_on.with(|id| *id), Some(thread));
 }
 
 #[test]

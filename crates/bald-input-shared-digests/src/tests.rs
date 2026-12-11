@@ -53,7 +53,7 @@ fn a_file_changed_since_its_note_or_just_now_is_left_to_the_caller() {
     let fresh = directory.path().join("fresh.o");
     std::fs::write(&fresh, b"bytes").unwrap();
     assert_eq!(store.digest(&fresh, 5, time(&fresh), || 1), None, "changed within a tick");
-    assert!(store.added.lock().unwrap().is_empty());
+    assert!(store.added.with(|added| added.is_empty()));
 }
 
 #[test]

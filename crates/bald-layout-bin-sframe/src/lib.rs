@@ -22,13 +22,15 @@ pub fn merge(
     let (Some(relocation), Some(&output)) = (relocation, outsecs.by_name.get(&b".sframe"[..])) else {
         return Ok(None);
     };
-    let inputs: Vec<InputSectionId> = (placements.par_iter().enumerate())
-        .flat_map_iter(|(file, placements)| {
-            (placements.iter().enumerate())
-                .filter(move |(_, placement)| placement.out_sec.output_section() == Some(output))
-                .map(move |(shndx, _)| InputSectionId::from_usize_unchecked(file, shndx))
-        })
-        .collect();
+    let inputs: Vec<InputSectionId> = bald_par::temp_root(|par| {
+        (par.iter(&*placements).enumerate())
+            .flat_map_iter(|(file, placements)| {
+                (placements.iter().enumerate())
+                    .filter(move |(_, placement)| placement.out_sec.output_section() == Some(output))
+                    .map(move |(shndx, _)| InputSectionId::from_usize_unchecked(file, shndx))
+            })
+            .collect()
+    });
     if inputs.is_empty() {
         return Ok(None);
     }

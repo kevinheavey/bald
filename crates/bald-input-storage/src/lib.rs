@@ -56,6 +56,10 @@ impl LinkStorage {
     }
     /// The archive-name keys extraction hands to resolution, which
     /// `bald_resolve_name_keys` reads and writes.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "Phase A: unconverted: a public signature returns the guard of bald-input-policy's std Mutex"
+    )]
     pub fn name_key_state(&self) -> std::sync::MutexGuard<'_, bald_input_policy::NameKeys> {
         self.parse.name_keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -183,6 +187,10 @@ impl<'link> CompactArena<'link> {
         let (workers, bytes) = compact_arena_size(rayon::current_num_threads(), BLOCK_BYTES)?;
         let (base, drop_heads) = map_compact_arena(storage, bytes, workers)?;
         let arena = Self { base, bytes, block_bytes: BLOCK_BYTES, drop_heads, _storage: storage };
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Phase A: unconverted: bald-par has no broadcast to the current pool; this seeds each worker's arena"
+        )]
         rayon::broadcast(|context| {
             if let Some(block) = arena.block(context.index()) {
                 ALIGN_ARENA.with(|local| {
@@ -588,10 +596,11 @@ where
             result
         })
         .collect::<Vec<_>>();
-    unwrap_results(tmp, failed.into_inner())
+    let failed = failed.into_inner();
+    bald_par::temp_root(|par| unwrap_results(par, tmp, failed))
 }
 
-fn unwrap_results<T: Send>(tmp: Vec<Result<T>>, failed: bool) -> Result<Vec<T>> {
+fn unwrap_results<T: Send>(par: &bald_par::Par, tmp: Vec<Result<T>>, failed: bool) -> Result<Vec<T>> {
     // Reuse the indexed buffer when doing so cannot retain a larger
     // allocation or change successful values' destructor ordering.
     if !needs_drop::<T>() && size_of::<T>() == size_of::<Result<T>>() && align_of::<T>() == align_of::<Result<T>>() {
@@ -602,7 +611,7 @@ fn unwrap_results<T: Send>(tmp: Vec<Result<T>>, failed: bool) -> Result<Vec<T>> 
     // pages for 1.5 ms on Chrome release. An error keeps the serial path.
     use rayon::prelude::*;
     if !failed {
-        return Ok(tmp.into_par_iter().map(|result| result.unwrap_or_else(|_| unreachable!())).collect());
+        return Ok(par.into_iter(tmp).map(|result| result.unwrap_or_else(|_| unreachable!())).collect());
     }
     let mut out = Vec::with_capacity(tmp.len());
     for r in tmp {
@@ -640,7 +649,7 @@ mod tests {
         assert_eq!(size_of::<CollectHeader<'_>>(), size_of::<Result<CollectHeader<'_>>>());
         let pointer = items.as_ptr() as usize;
         let capacity = items.capacity();
-        let out = unwrap_results(items, false).unwrap();
+        let out = bald_test_support_par::par(|par| unwrap_results(par, items, false)).unwrap();
         assert_eq!(out.as_ptr() as usize, pointer);
         assert_eq!(out.capacity(), capacity);
         assert_eq!(out.len(), 1201);
@@ -676,7 +685,7 @@ mod tests {
                 }
             })
             .collect();
-        let error = unwrap_results(items, true).unwrap_err();
+        let error = bald_test_support_par::par(|par| unwrap_results(par, items, true)).unwrap_err();
         assert_eq!(error.to_string(), "error 2");
         assert_eq!(drops.load(Ordering::Relaxed), 1);
         drop(error);
@@ -685,7 +694,7 @@ mod tests {
 
     #[test]
     fn parallel_error_keeps_index_order_and_drops_every_owned_value_once() {
-        use rayon::iter::{IntoParallelIterator, ParallelIterator};
+        use rayon::iter::ParallelIterator;
         #[derive(Debug)]
         struct ValueDrop(Arc<AtomicUsize>);
         impl Drop for ValueDrop {
@@ -695,13 +704,15 @@ mod tests {
         }
         let drops = Arc::new(AtomicUsize::new(0));
         let visits = AtomicUsize::new(0);
-        let error = par_collect_ok((0..5).into_par_iter().map(|i| {
-            visits.fetch_add(1, Ordering::Relaxed);
-            if i == 2 || i == 4 {
-                anyhow::bail!("error {i}");
-            }
-            Ok(ValueDrop(drops.clone()))
-        }))
+        let error = bald_test_support_par::par(|par| {
+            par_collect_ok(par.into_iter(0..5).map(|i| {
+                visits.fetch_add(1, Ordering::Relaxed);
+                if i == 2 || i == 4 {
+                    anyhow::bail!("error {i}");
+                }
+                Ok(ValueDrop(drops.clone()))
+            }))
+        })
         .unwrap_err();
         assert_eq!(error.to_string(), "error 2");
         assert_eq!(visits.load(Ordering::Relaxed), 5);
@@ -748,8 +759,11 @@ mod tests {
         for workers in [4, 16] {
             let storage = LinkStorage::new();
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-            let arena = pool.install(|| CompactArena::install_current_pool(&storage)).expect("compact reservation");
-            let mut addresses = pool.broadcast(|_| storage.with_arena(|arena| arena.alloc(8).as_mut_ptr() as usize));
+            let arena = bald_test_support_par::install(&pool, |_| CompactArena::install_current_pool(&storage))
+                .expect("compact reservation");
+            let mut addresses = bald_test_support_par::broadcast(&pool, |_, _| {
+                storage.with_arena(|arena| arena.alloc(8).as_mut_ptr() as usize)
+            });
             addresses.sort_unstable();
             addresses.dedup();
             assert_eq!(addresses.len(), workers);
@@ -771,7 +785,7 @@ mod tests {
                 .start_handler(move |index| start.install_worker(index))
                 .build()
                 .unwrap();
-            let addresses = pool.broadcast(|context| {
+            let addresses = bald_test_support_par::broadcast(&pool, |_, context| {
                 let first = storage.with_arena(|arena| arena.alloc(8));
                 first.fill(context.index() as u8 + 1);
                 seed.install_worker(context.index());
@@ -793,7 +807,7 @@ mod tests {
     fn compact_seed_duplicate_claims_on_other_threads_cannot_alias() {
         let storage = LinkStorage::new();
         let seed = CompactArenaSeed::reserve(storage.clone(), 1).unwrap();
-        let barrier = std::sync::Barrier::new(8);
+        let barrier = bald_par::Barrier::new(8);
         let buffers = std::thread::scope(|scope| {
             let jobs: Vec<_> = (0..8u8)
                 .map(|index| {

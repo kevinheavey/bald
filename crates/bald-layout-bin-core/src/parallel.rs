@@ -20,6 +20,7 @@ const SEC_CACHE_SLOTS: usize = 1 << SEC_CACHE_BITS;
 #[expect(clippy::too_many_arguments, reason = "the parallel phase boundary has eight independent narrow inputs")]
 #[expect(clippy::wildcard_enum_match_arm)]
 pub(super) fn bin<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache: bald_input_cache_state::CacheRecorder<'link>,
     files: &[FileRef<'link>],
@@ -45,7 +46,7 @@ pub(super) fn bin<'link>(
     let mut link_order_inputs = Vec::new();
     let mut link_warnings = Vec::new();
     let mut file_bins: Vec<&'link mut FileBin<'link>> = match pre {
-        Some(p) => par_collect_ok(files.par_iter().enumerate().map(|(fi, obj)| {
+        Some(p) => par_collect_ok(par.iter(files).enumerate().map(|(fi, obj)| {
             let pf = p.per_file[fi];
             pack_file(
                 storage,
@@ -58,7 +59,7 @@ pub(super) fn bin<'link>(
                 opts.incremental,
             )
         }))?,
-        None => par_collect_ok(files.par_iter().enumerate().map(|(fi, obj)| {
+        None => par_collect_ok(par.iter(files).enumerate().map(|(fi, obj)| {
             classify_file(
                 storage,
                 FileId::from_usize_unchecked(fi),
@@ -191,7 +192,7 @@ pub(super) fn bin<'link>(
             // reads neither the fold's sections nor its offsets: run it
             // beside the serial fold.
             let (folded, reconciled) =
-                rayon::join(fold, || ps.reconcile(storage, cache, files, &merge_inputs, opts.naming()));
+                par.join(|_| fold(), |_| ps.reconcile(storage, cache, files, &merge_inputs, opts.naming()));
             folded?;
             Some(reconciled?)
         }
@@ -199,29 +200,32 @@ pub(super) fn bin<'link>(
             // Folding chunks into output sections is serial; deduplication
             // reads neither its sections nor its offsets, so it runs beside
             // the fold instead of after it.
-            let (folded, deduplicated) = rayon::join(fold, || {
-                let scanned = match pipeline {
-                    Some(MergePreparation::Pipeline { loaded_indices, scans }) => {
-                        scan_merge_sections_dispatch_pipelined(
+            let (folded, deduplicated) = par.join(
+                |_| fold(),
+                |_| {
+                    let scanned = match pipeline {
+                        Some(MergePreparation::Pipeline { loaded_indices, scans }) => {
+                            scan_merge_sections_dispatch_pipelined(
+                                storage,
+                                cache.read(),
+                                files,
+                                &merge_inputs,
+                                opts.mode.relocatable(),
+                                loaded_indices,
+                                scans,
+                            )
+                        }
+                        _ => scan_merge_sections_dispatch(
                             storage,
                             cache.read(),
                             files,
                             &merge_inputs,
                             opts.mode.relocatable(),
-                            loaded_indices,
-                            scans,
-                        )
-                    }
-                    _ => scan_merge_sections_dispatch(
-                        storage,
-                        cache.read(),
-                        files,
-                        &merge_inputs,
-                        opts.mode.relocatable(),
-                    ),
-                };
-                record_and_dedup(storage, cache, files, &merge_inputs, scanned?, opts.naming())
-            });
+                        ),
+                    };
+                    record_and_dedup(storage, cache, files, &merge_inputs, scanned?, opts.naming())
+                },
+            );
             folded?;
             Some(deduplicated?)
         }
@@ -246,8 +250,8 @@ pub(super) fn bin<'link>(
                 .filter(|(_, o)| sc.output(&o.name).is_some())
                 .map(|(i, _)| OutputSectionId::from_usize_unchecked(i))
                 .collect();
-            let per_file: Vec<Vec<Contrib<'link>>> = files
-                .par_iter()
+            let per_file: Vec<Vec<Contrib<'link>>> = par
+                .iter(files)
                 .enumerate()
                 .map(|(fi, obj)| {
                     let fb = &file_bins[fi];
@@ -321,8 +325,8 @@ pub(super) fn bin<'link>(
     };
     // Each file's class table becomes its placements in place (12 bytes each;
     // untouched entries are zero, `DROPPED`).
-    let placements: Vec<&'link mut [Placement]> = file_bins
-        .par_iter_mut()
+    let placements: Vec<&'link mut [Placement]> = par
+        .iter_mut(&mut file_bins)
         .enumerate()
         .map(|(fi, fb)| {
             let places = &chunk_places[fi];

@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-binary-read.workspace = true
 bald-cardinality.workspace = true
+bald-par.workspace = true
 bald-arithmetic.workspace = true
 bytemuck = { workspace = true, features = ["derive"] }
 hashbrown.workspace = true

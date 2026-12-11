@@ -36,6 +36,20 @@ pub fn collect(
     dsos: &[bald_dynamic::SharedObject],
     resolution: &Resolution,
     outsecs: &OutSecs,
+    placed: (&[&mut [Placement]], &[SectionFold]),
+    scan_options: ScanOptions<'_>,
+    pre: Option<ScanPre>,
+) -> Result<DynamicInputs> {
+    bald_par::temp_root(|par| collect_in(par, files, dsos, resolution, outsecs, placed, scan_options, pre))
+}
+
+#[expect(clippy::too_many_arguments, reason = "collect's arguments and the Par it runs with")]
+fn collect_in(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    dsos: &[bald_dynamic::SharedObject],
+    resolution: &Resolution,
+    outsecs: &OutSecs,
     (placements, folds): (&[&mut [Placement]], &[SectionFold]),
     scan_options: ScanOptions<'_>,
     pre: Option<ScanPre>,
@@ -187,7 +201,7 @@ pub fn collect(
         })),
     );
     if let Some(ranks) = &symbol_order {
-        rayon::slice::ParallelSliceMut::par_sort_by_key(&mut import_order[..], |id| ranks.get(*id)); // stable
+        par.sort_by_key(&mut import_order[..], |id| ranks.get(*id)); // stable
     } else if scan_options.prepare.shared && (scan_options.arch.is_aarch64() || scan_options.arch.is_riscv()) {
         bald_layout_import_flags::order::gnu_ifuncs_last(files, resolution, &mut import_order);
     }
@@ -235,7 +249,7 @@ pub fn collect(
         && outsecs.secs.iter().any(|section| section.flags & bald_elf_types::SHF_TLS != 0);
     let filtered: Vec<Result<()>> = {
         use rayon::prelude::*;
-        (per_file_got.par_iter_mut().enumerate())
+        (par.iter_mut(&mut per_file_got).enumerate())
             .map(|(file, scan)| {
                 crate::eligibility::retain_local_targets(
                     files[file],

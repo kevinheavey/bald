@@ -189,6 +189,7 @@ pub fn alias_records(records: &mut GlobalRecords<'_>, resolution: &Resolution<'_
 
 /// Mark the definitions the version script localizes `STB_LOCAL`.
 fn localize_script_records(
+    par: &bald_par::Par,
     records: &mut GlobalRecords<'_>,
     files: &[bald_input_types::FileRef<'_>],
     resolution: &bald_resolve_types::Resolution<'_>,
@@ -230,12 +231,12 @@ fn localize_script_records(
         }
     };
     match records {
-        GlobalRecords::General(records) => (records.par_iter_mut().enumerate()).for_each(|(index, record)| {
+        GlobalRecords::General(records) => (par.iter_mut(records).enumerate()).for_each(|(index, record)| {
             if let Some(record) = record {
                 localize(index, &mut record.symbol, record.name);
             }
         }),
-        GlobalRecords::Fast(records) => (records.par_iter_mut().enumerate()).for_each(|(index, record)| {
+        GlobalRecords::Fast(records) => (par.iter_mut(records).enumerate()).for_each(|(index, record)| {
             if let Some(record) = record {
                 localize(index, &mut record.symbol, record.name);
             }
@@ -561,7 +562,9 @@ pub fn localize_export_records(
         // LLD symbol tables make hidden/internal records local by visibility
         // alone; only GNU hidden-call nomination reads their binding first.
         let hidden_local = lld && !hidden_calls;
-        localize_script_records(records, files, resolution, script, (cached_classes_current, hidden_local));
+        bald_par::temp_root(|par| {
+            localize_script_records(par, records, files, resolution, script, (cached_classes_current, hidden_local))
+        });
     }
     if !lld
         && dynamic
@@ -628,7 +631,7 @@ pub fn claim_veneers<'link>(
 
 /// Preserve the precomputed first-mention ranks when available.
 #[inline]
-fn ranked_mentions(resolution: &Resolution<'_>) -> Vec<usize> {
+fn ranked_mentions(par: &bald_par::Par, resolution: &Resolution<'_>) -> Vec<usize> {
     let ranks = &resolution.lld_symbol_ranks;
     if ranks.len() >= 1 << 16 {
         use rayon::prelude::*;
@@ -636,13 +639,13 @@ fn ranked_mentions(resolution: &Resolution<'_>) -> Vec<usize> {
         // Millions of globals: invert in parallel. Each rank's last index
         // wins, as in the serial loop below: one more than it, or 0.
         let len = resolution.globals.len();
-        let slots: Vec<AtomicUsize> = (0..len).into_par_iter().map(|_| AtomicUsize::new(0)).collect();
-        ranks.par_iter().enumerate().filter(|&(_, &rank)| rank < len).for_each(|(index, &rank)| {
+        let slots: Vec<AtomicUsize> = par.into_iter(0..len).map(|_| AtomicUsize::new(0)).collect();
+        par.iter(ranks).enumerate().filter(|&(_, &rank)| rank < len).for_each(|(index, &rank)| {
             slots[rank].fetch_max(index + 1, Relaxed);
         });
         let mut ordered: Vec<usize> =
-            slots.into_par_iter().map(AtomicUsize::into_inner).filter(|&at| at != 0).map(|at| at - 1).collect();
-        ordered.par_extend(ranks.par_iter().enumerate().filter(|&(_, &rank)| rank >= len).map(|(index, _)| index));
+            par.into_iter(slots).map(AtomicUsize::into_inner).filter(|&at| at != 0).map(|at| at - 1).collect();
+        par.extend(&mut ordered, par.iter(ranks).enumerate().filter(|&(_, &rank)| rank >= len).map(|(index, _)| index));
         return ordered;
     }
     let mut ordered = vec![usize::MAX; resolution.globals.len()];

@@ -17,9 +17,9 @@
 //! [`Generation::opened`] trusts are kept: regular files on nanosecond
 //! clocks, not changed within a timestamp tick of being read.
 use bald_input_probe_digests::Generation;
+use bald_par::Mutex;
 use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 const MAGIC: &[u8; 8] = b"BALDDG01";
 /// Seven words of generation, the digest and a check.
@@ -92,14 +92,14 @@ impl Store {
         }
         let digest = compute();
         if digest != 0 && generation(path) == Some(before) {
-            self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((before, digest));
+            self.added.with(|added| added.push((before, digest)));
         }
         Some(digest)
     }
 
     /// Append the digests this link added, in one write. Best effort.
     pub fn publish(self) {
-        let added = self.added.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let added = self.added.into_inner();
         if added.is_empty() {
             return;
         }

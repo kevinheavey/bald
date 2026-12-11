@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-dynamic.workspace = true
 bald-layout-debug-unwrap.workspace = true
 bald-layout-user-placement.workspace = true

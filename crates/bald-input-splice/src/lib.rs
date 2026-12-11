@@ -33,7 +33,7 @@ pub const MINIMUM: usize = 256 << 10;
 pub fn note_shared_mapping(bytes: &[u8]) {
     if bytes.len() >= MINIMUM {
         let start = bytes.as_ptr() as usize;
-        linux::ranges().push((start, start + bytes.len()));
+        linux::with_ranges(|ranges| ranges.push((start, start + bytes.len())));
     }
 }
 
@@ -87,20 +87,20 @@ pub fn splice<'link>(storage: &'link LinkStorage, prefix_len: usize, data: &[u8]
 mod linux {
     use super::{MINIMUM, Spliced};
     use bald_input_storage::LinkStorage;
+    use bald_par::{Mutex, Once};
     use std::marker::PhantomData;
     use std::sync::atomic::{AtomicIsize, Ordering};
-    use std::sync::{Mutex, MutexGuard, OnceLock};
 
     static RANGES: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
 
-    pub(super) fn ranges() -> MutexGuard<'static, Vec<(usize, usize)>> {
-        RANGES.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    pub(super) fn with_ranges<R>(f: impl FnOnce(&mut Vec<(usize, usize)>) -> R + Send) -> R {
+        RANGES.with(f)
     }
 
     /// Images this process may still splice: a quarter of the kernel's
     /// mapping limit, at two mappings each.
     fn budget() -> &'static AtomicIsize {
-        static BUDGET: OnceLock<AtomicIsize> = OnceLock::new();
+        static BUDGET: Once<AtomicIsize> = Once::new();
         BUDGET.get_or_init(|| {
             let limit = std::fs::read_to_string("/proc/sys/vm/max_map_count")
                 .ok()
@@ -113,7 +113,7 @@ mod linux {
     pub(super) fn splice<'link>(storage: &'link LinkStorage, prefix_len: usize, data: &[u8]) -> Option<Spliced<'link>> {
         let start = data.as_ptr() as usize;
         let end = start.checked_add(data.len())?;
-        if data.len() < MINIMUM || !ranges().iter().any(|&(from, to)| from <= start && end <= to) {
+        if data.len() < MINIMUM || !with_ranges(|ranges| ranges.iter().any(|&(from, to)| from <= start && end <= to)) {
             return None;
         }
         if budget().fetch_sub(1, Ordering::Relaxed) <= 0 {
