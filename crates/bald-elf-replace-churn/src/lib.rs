@@ -153,31 +153,26 @@ pub fn churned_paths(
     if !cursor.is_finished() {
         return Err(CACHE.into());
     }
-    let by_name = |paths: &[&str]| -> Result<FxHashMap<String, String>, String> {
-        let mut named = FxHashMap::default();
-        for path in paths {
-            if named.insert(stable_input_name(path).into_owned(), (*path).to_owned()).is_some() {
-                return Err("two direct inputs have one name".to_owned());
-            }
-        }
-        Ok(named)
-    };
-    let (was, now) = (by_name(&old)?, by_name(&current)?);
-    let retained_old: Vec<_> =
-        old.iter().map(|p| stable_input_name(p)).filter(|p| now.contains_key(p.as_ref())).collect();
-    let retained_now: Vec<_> =
-        current.iter().map(|p| stable_input_name(p)).filter(|p| was.contains_key(p.as_ref())).collect();
+    // Each path's stable name, once: a Rust build's few hundred units are
+    // named here for both links.
+    let (old_names, now_names): (Vec<Cow<'_, str>>, Vec<Cow<'_, str>>) = (
+        old.iter().map(|path| stable_input_name(path)).collect(),
+        current.iter().map(|path| stable_input_name(path)).collect(),
+    );
+    let (was, now) = (by_name(&old, &old_names)?, by_name(&current, &now_names)?);
+    let retained_old: Vec<&str> = old_names.iter().map(AsRef::as_ref).filter(|name| now.contains_key(name)).collect();
+    let retained_now: Vec<&str> = now_names.iter().map(AsRef::as_ref).filter(|name| was.contains_key(name)).collect();
     if retained_old != retained_now {
         reordered_rlibs(&retained_old, &retained_now, &now)?;
     }
     let unit = |path: &str| path.ends_with(".rcgu.o");
-    let removed: Vec<String> = (old.iter())
-        .filter(|path| !now.contains_key(stable_input_name(path).as_ref()))
-        .map(|path| (*path).to_owned())
+    let removed: Vec<String> = (old.iter().zip(&old_names))
+        .filter(|(_, name)| !now.contains_key(name.as_ref()))
+        .map(|(path, _)| (*path).to_owned())
         .collect();
-    let added: Vec<String> = (current.iter())
-        .filter(|path| !was.contains_key(stable_input_name(path).as_ref()))
-        .map(|path| (*path).to_owned())
+    let added: Vec<String> = (current.iter().zip(&now_names))
+        .filter(|(_, name)| !was.contains_key(name.as_ref()))
+        .map(|(path, _)| (*path).to_owned())
         .collect();
     if !removed.iter().chain(&added).all(|path| unit(path)) {
         return Err("a direct input other than a codegen unit came or went".into());
@@ -185,7 +180,7 @@ pub fn churned_paths(
     // The inputs both links have, where each is now: their cache records
     // move with them.
     let forward: FxHashMap<&str, &str> = (was.iter())
-        .filter_map(|(name, path)| Some((path.as_str(), now.get(name)?.as_str())))
+        .filter_map(|(name, &path)| Some((path, *now.get(name)?)))
         .filter(|(old, new)| old != new)
         .collect();
     let mut rename = CacheRenamePlan {
@@ -217,13 +212,16 @@ pub fn churned_paths(
     let manifest = InputManifest { files, misses, warnings, rename: Some(rename), null_only: false };
     let (plan, mut files) =
         bald_fast_relink_cache::foreign_relink_manifest(cache, manifest).map_err(|miss| format!("{miss:?}"))?;
-    for path in &added {
+    // The units that came are read, hashed and checked stable each: a
+    // dev edit that repartitions a crate brings tens of them, which the
+    // link's pool reads at once.
+    let read = |path: &String| -> Result<ChangedInput, String> {
         let source =
             bald_input_cache_manifest::read(path).ok_or_else(|| format!("{path} changed while it was read"))?;
         let (time, content_hash) = (source.note.time, source.note.content_hash);
         // The patch borrows its objects' bytes for the rest of the process.
         let source: &'static bald_input_cache_manifest::Source = Box::leak(Box::new(source));
-        files.push(ChangedInput {
+        Ok(ChangedInput {
             path: path.clone(),
             cache_path: path.clone(),
             data: source.bytes(),
@@ -233,8 +231,15 @@ pub fn churned_paths(
             note_size_off: 0,
             note_mtime_off: 0,
             note_chash_off: 0,
-        });
-    }
+        })
+    };
+    let came: Vec<ChangedInput> = if added.len() > 1 && rayon::current_thread_index().is_some() {
+        use rayon::prelude::*;
+        added.par_iter().map(read).collect::<Result<_, _>>()?
+    } else {
+        added.iter().map(read).collect::<Result<_, _>>()?
+    };
+    files.extend(came);
     Ok(ForeignChanges {
         cache: plan,
         files,
@@ -242,23 +247,31 @@ pub fn churned_paths(
     })
 }
 
+/// Each of `paths` by its stable name (`names`, in the same order).
+fn by_name<'n, 'p>(paths: &[&'p str], names: &'n [Cow<'_, str>]) -> Result<FxHashMap<&'n str, &'p str>, String> {
+    let mut named = FxHashMap::default();
+    named.reserve(paths.len());
+    for (&path, name) in paths.iter().zip(names) {
+        if named.insert(name.as_ref(), path).is_some() {
+            return Err("two direct inputs have one name".to_owned());
+        }
+    }
+    Ok(named)
+}
+
 /// Allow retained inputs that changed order only as rustc reorders its
 /// rlibs: the rest keep theirs, and no name is defined by two of the rlibs
 /// between the first and last that moved, so each resolves as before.
-fn reordered_rlibs(
-    old: &[Cow<'_, str>],
-    new: &[Cow<'_, str>],
-    paths: &FxHashMap<String, String>,
-) -> Result<(), String> {
-    let rlib = |name: &&Cow<'_, str>| name.ends_with(".rlib");
+fn reordered_rlibs(old: &[&str], new: &[&str], paths: &FxHashMap<&str, &str>) -> Result<(), String> {
+    let rlib = |name: &&&str| name.ends_with(".rlib");
     let (others_old, others_new): (Vec<_>, Vec<_>) =
         (old.iter().filter(|n| !rlib(n)).collect(), new.iter().filter(|n| !rlib(n)).collect());
     let (rlibs_old, rlibs_new): (Vec<_>, Vec<_>) =
         (old.iter().filter(rlib).collect(), new.iter().filter(rlib).collect());
     // Other inputs among the rlibs would see them in another order too.
-    let first = |names: &[Cow<'_, str>]| names.iter().position(|n| n.ends_with(".rlib"));
-    let last = |names: &[Cow<'_, str>]| names.iter().rposition(|n| n.ends_with(".rlib"));
-    let between = |names: &[Cow<'_, str>]| match (first(names), last(names)) {
+    let first = |names: &[&str]| names.iter().position(|n| n.ends_with(".rlib"));
+    let last = |names: &[&str]| names.iter().rposition(|n| n.ends_with(".rlib"));
+    let between = |names: &[&str]| match (first(names), last(names)) {
         (Some(a), Some(b)) => names[a..=b].iter().all(|n| n.ends_with(".rlib")),
         _ => true,
     };
@@ -270,7 +283,7 @@ fn reordered_rlibs(
         rlibs_old.len() - rlibs_old.iter().rev().zip(rlibs_new.iter().rev()).position(|(a, b)| a != b).unwrap_or(0);
     let mut defined: FxHashSet<Vec<u8>> = FxHashSet::default();
     for name in &rlibs_new[start..end.max(start)] {
-        let path = paths.get(name.as_ref()).ok_or("a reordered rlib is not an input")?;
+        let path = paths.get(*name).ok_or("a reordered rlib is not an input")?;
         let file = std::fs::File::open(path).map_err(|_| format!("{path} cannot be read"))?;
         // SAFETY: a read-only view of an input, dropped before the patch.
         let bytes = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| format!("{path} cannot be read"))?;
