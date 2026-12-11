@@ -42,37 +42,41 @@ impl AddressSignificance {
         }
         let mut significance =
             Self { starts, bits: (0..slots.div_ceil(64)).map(|_| AtomicU64::new(0)).collect(), stale: Vec::new() };
-        let stale = files.par_iter().enumerate().filter_map(|(fi, obj)| {
-            let file = FileId::from_usize_unchecked(fi);
-            let mark_symbol = |index: usize| {
-                if index < obj.first_global {
-                    if let Some(section) = obj.sym_real_section(index) {
-                        significance.mark(InputSectionId::new(file, section));
+        let stale = bald_par::temp_root(|par| {
+            par.iter(files)
+                .enumerate()
+                .filter_map(|(fi, obj)| {
+                    let file = FileId::from_usize_unchecked(fi);
+                    let mark_symbol = |index: usize| {
+                        if index < obj.first_global {
+                            if let Some(section) = obj.sym_real_section(index) {
+                                significance.mark(InputSectionId::new(file, section));
+                            }
+                            return;
+                        }
+                        let global = resolution.file_globals[fi][index - obj.first_global];
+                        if let Definition::Section(reference) = resolution.globals[global.index()].def
+                            && let Some(section) = files[reference.file.index()].sym_real_section(reference.sym.index())
+                        {
+                            significance.mark(InputSectionId::new(reference.file, section));
+                        }
+                    };
+                    let (symbols, stale) = match addrsig_symbols(obj) {
+                        Addrsig::Symbols(symbols) => (Some(symbols), None),
+                        Addrsig::Stale(section, link) => (None, Some((file, section, link))),
+                        Addrsig::Missing => (None, None),
+                    };
+                    match symbols {
+                        Some(symbols) => symbols.into_iter().for_each(mark_symbol),
+                        // As lld's findKeepUniqueSections: every symbol the file has,
+                        // local ones too, marks the section defining it; a section
+                        // no symbol names stays foldable.
+                        None => (1..obj.symbols.len()).for_each(mark_symbol),
                     }
-                    return;
-                }
-                let global = resolution.file_globals[fi][index - obj.first_global];
-                if let Definition::Section(reference) = resolution.globals[global.index()].def
-                    && let Some(section) = files[reference.file.index()].sym_real_section(reference.sym.index())
-                {
-                    significance.mark(InputSectionId::new(reference.file, section));
-                }
-            };
-            let (symbols, stale) = match addrsig_symbols(obj) {
-                Addrsig::Symbols(symbols) => (Some(symbols), None),
-                Addrsig::Stale(section, link) => (None, Some((file, section, link))),
-                Addrsig::Missing => (None, None),
-            };
-            match symbols {
-                Some(symbols) => symbols.into_iter().for_each(mark_symbol),
-                // As lld's findKeepUniqueSections: every symbol the file has,
-                // local ones too, marks the section defining it; a section
-                // no symbol names stays foldable.
-                None => (1..obj.symbols.len()).for_each(mark_symbol),
-            }
-            stale
+                    stale
+                })
+                .collect()
         });
-        let stale = stale.collect();
         significance.stale = stale;
         for &section in exported {
             significance.mark(section);
@@ -195,8 +199,20 @@ pub fn collect_candidates<'link>(
     keep_unique: &FxHashSet<InputSectionId>,
     significant: Option<&AddressSignificance>,
 ) -> CandidateLocations<'link> {
-    let scans: Vec<FileScan<'link>> = files
-        .par_iter()
+    bald_par::temp_root(|par| collect_candidates_in(par, files, discarded, mode, (arch, lld), keep_unique, significant))
+}
+
+fn collect_candidates_in<'link>(
+    par: &bald_par::Par,
+    files: &[FileRef<'link>],
+    discarded: &[Option<Vec<bool>>],
+    mode: IcfMode,
+    (arch, lld): (Arch, bool),
+    keep_unique: &FxHashSet<InputSectionId>,
+    significant: Option<&AddressSignificance>,
+) -> CandidateLocations<'link> {
+    let scans: Vec<FileScan<'link>> = par
+        .iter(files)
         .enumerate()
         .map(|(fi, obj)| {
             let mut scan =
@@ -311,14 +327,13 @@ pub fn collect_candidates<'link>(
         file_slots.push(head);
         rest = tail;
     }
-    file_slots.into_par_iter().zip(&per_file).zip(&first_ids).for_each(|((slots, secs), &first)| {
+    par.into_iter(file_slots).zip(&per_file).zip(&first_ids).for_each(|((slots, secs), &first)| {
         for (offset, si) in secs.iter().enumerate() {
             slots[si.index()] = (first + offset) as u32;
         }
     });
     let order = bald_parallel_write::par_flatten(
-        per_file
-            .into_par_iter()
+        par.into_iter(per_file)
             .enumerate()
             .map(|(fi, secs)| {
                 secs.into_iter().map(|si| InputSectionId::new(FileId::from_usize_unchecked(fi), si)).collect()

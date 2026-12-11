@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 memmap2.workspace = true
 bald-x86-got-relax.workspace = true
 bald-icf-unwind.workspace = true

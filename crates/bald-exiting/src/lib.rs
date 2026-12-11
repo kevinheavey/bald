@@ -136,8 +136,8 @@ mod linux {
     /// tearing-down and linking tables (mapping takes the address-space
     /// lock, as faults do: see `prepare`), any other opened for the call.
     fn with_table<R, const CREATE: bool>(name: &str, f: impl FnOnce(&Table) -> R) -> Option<R> {
-        static EXITING_TABLE: std::sync::OnceLock<Option<Table>> = std::sync::OnceLock::new();
-        static LINKING_TABLE: std::sync::OnceLock<Option<Table>> = std::sync::OnceLock::new();
+        static EXITING_TABLE: bald_par::Once<Option<Table>> = bald_par::Once::new();
+        static LINKING_TABLE: bald_par::Once<Option<Table>> = bald_par::Once::new();
         let lasting = match name {
             EXITING => &EXITING_TABLE,
             LINKING => &LINKING_TABLE,

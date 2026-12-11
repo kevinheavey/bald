@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 rayon.workspace = true
 
 [target.'cfg(unix)'.dependencies]
@@ -16,6 +17,9 @@ tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

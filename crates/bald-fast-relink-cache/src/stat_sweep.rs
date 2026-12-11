@@ -9,6 +9,7 @@ enum FileVerdict {
 }
 
 pub(crate) fn sweep<'a, 'link>(
+    par: &bald_par::Par,
     manifest: &'a InputManifest<'link>,
     fixed: bool,
     ordinary_elf: Option<&bald_input_cache_format::Loaded<'_>>,
@@ -21,8 +22,8 @@ pub(crate) fn sweep<'a, 'link>(
     let (verdicts, misses_ok): (Option<Vec<_>>, bool) = if parallel {
         use rayon::prelude::*;
         (
-            manifest.files.par_iter().map(|file| file_verdict(file, fixed, ordinary_elf)).collect(),
-            manifest.misses.par_iter().all(|path| bald_input_file_name::absent(path)),
+            par.iter(&manifest.files).map(|file| file_verdict(file, fixed, ordinary_elf)).collect(),
+            par.iter(&manifest.misses).all(|path| bald_input_file_name::absent(path)),
         )
     } else {
         (

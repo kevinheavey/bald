@@ -45,6 +45,10 @@ fn fingerprint(arch: Arch, bytes: &[u8], relas: &Relocations<'_>, widths: &[usiz
 /// common short instruction sequences are especially likely to repeat.
 /// Return fingerprints in surviving order, or empty when the filter is off.
 pub fn retain(files: &[FileRef<'_>], per_file: &mut [Vec<SectionId>], arch: Arch) -> Vec<u64> {
+    bald_par::temp_root(|par| retain_in(par, files, per_file, arch))
+}
+
+fn retain_in(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<SectionId>], arch: Arch) -> Vec<u64> {
     let count: usize = per_file.iter().map(Vec::len).sum();
     if count < 65_536 {
         return Vec::new();
@@ -59,8 +63,7 @@ pub fn retain(files: &[FileRef<'_>], per_file: &mut [Vec<SectionId>], arch: Arch
         total += sections.len();
     }
     let sections = bald_parallel_write::par_flatten(
-        per_file
-            .par_iter()
+        par.iter(&*per_file)
             .enumerate()
             .map(|(file, sections)| {
                 sections
@@ -70,8 +73,8 @@ pub fn retain(files: &[FileRef<'_>], per_file: &mut [Vec<SectionId>], arch: Arch
             })
             .collect(),
     );
-    let mut hashes: Vec<_> = sections
-        .par_iter()
+    let mut hashes: Vec<_> = par
+        .iter(&sections)
         .map(|section| {
             let object = files[section.file().index()];
             let Ok(bytes) = object.section_bytes(section.section().index()) else {
@@ -86,8 +89,8 @@ pub fn retain(files: &[FileRef<'_>], per_file: &mut [Vec<SectionId>], arch: Arch
             fingerprint(arch, bytes, relas, &widths)
         })
         .collect();
-    let keep = repeated(&hashes);
-    per_file.par_iter_mut().zip(starts.par_iter()).for_each(|(sections, &start)| {
+    let keep = repeated(par, &hashes);
+    par.iter_mut(per_file).zip(par.iter(&starts)).for_each(|(sections, &start)| {
         let mut position = start;
         sections.retain(|_| {
             let keep = keep[position];
@@ -159,7 +162,7 @@ mod tests {
         }
         for threads in [1, 4, 16] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-            assert_eq!(pool.install(|| repeated(&hashes)), expected);
+            assert_eq!(bald_test_support_par::install(&pool, |par| repeated(par, &hashes)), expected);
         }
     }
 

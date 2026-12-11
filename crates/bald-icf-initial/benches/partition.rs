@@ -37,12 +37,14 @@ fn main() {
         })
         .collect();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    let (output, classes) = pool.install(|| run(mode, &keys, &hashes));
+    let (output, classes) = bald_test_support_par::install(&pool, |_| run(mode, &keys, &hashes));
     let fingerprint = output.iter().fold(0u64, |h, &v| h.wrapping_mul(0x100000001b3).wrapping_add(u64::from(v)));
     drop(output);
     let start = Instant::now();
     for _ in 0..iterations {
-        black_box(pool.install(|| run(black_box(mode), black_box(&keys), black_box(&hashes))));
+        black_box(bald_test_support_par::install(&pool, |_| {
+            run(black_box(mode), black_box(&keys), black_box(&hashes))
+        }));
     }
     println!(
         "{{\"ns\":{},\"nodes\":{n},\"classes\":{classes},\"fingerprint\":{fingerprint},\"threads\":{threads}}}",

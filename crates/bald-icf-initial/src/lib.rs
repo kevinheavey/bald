@@ -11,6 +11,15 @@ pub fn partition(
     hash: impl Fn(usize) -> u64 + Sync,
     equal: impl Fn(usize, usize) -> bool + Sync,
 ) -> (Vec<u32>, usize) {
+    bald_par::temp_root(|par| partition_in(par, n, hash, equal))
+}
+
+fn partition_in(
+    par: &bald_par::Par,
+    n: usize,
+    hash: impl Fn(usize) -> u64 + Sync,
+    equal: impl Fn(usize, usize) -> bool + Sync,
+) -> (Vec<u32>, usize) {
     assert!(u32::try_from(n).is_ok(), "partition node count exceeds u32");
     if n < 16_384 || rayon::current_num_threads() == 1 {
         return bald_icf_partition::partition(n, hash, equal);
@@ -18,8 +27,8 @@ pub fn partition(
     let batches = bald_icf_partition::hash_shards(n, &hash);
     let mut classes = vec![0; n];
     let writer = SharedMut::new(&mut classes);
-    let count: usize = (0..bald_icf_partition::SHARDS)
-        .into_par_iter()
+    let count: usize = par
+        .into_iter(0..bald_icf_partition::SHARDS)
         .map(|shard| {
             let mut firsts = FxHashMap::default();
             for batch in &batches {
@@ -35,8 +44,8 @@ pub fn partition(
         .sum();
     // Revisit candidates in input order, keeping the current object's
     // section, relocation and unwind metadata useful across comparisons.
-    let mut failed: Vec<_> = classes
-        .par_iter_mut()
+    let mut failed: Vec<_> = par
+        .iter_mut(&mut classes)
         .enumerate()
         .filter_map(|(node, first)| (node != *first as usize && !equal(node, *first as usize)).then_some(node))
         .collect();
