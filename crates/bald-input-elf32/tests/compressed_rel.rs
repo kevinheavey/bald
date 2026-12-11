@@ -18,6 +18,9 @@ fn rel_addends(name: &str, source: &str, compressions: &[&str]) {
         assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
         let input = std::fs::read(root.join("input.o")).unwrap();
         let storage = LinkStorage::new();
+        // Widen every table, as `-r` output does: a link keeps an uncompressed
+        // debug section's REL in its input form, decoded when applied.
+        storage.set_relocatable_output(true);
         let output = transcode(&storage, "input.o", &input).unwrap();
         let header: Ehdr = bytemuck::pod_read_unaligned(&output[..64]);
         let mut addends = Vec::new();

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-reloc-wire.workspace = true
 bald-input-patch-spans.workspace = true
 bald-input-window-proof.workspace = true
 bald-elf-types.workspace = true

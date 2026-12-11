@@ -39,8 +39,14 @@ bald-input-scan.workspace = true
 bald-input-storage.workspace = true
 bald-input-types.workspace = true
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+memmap2.workspace = true
+tempfile.workspace = true
+
 [lints]
 workspace = true
 
 [dev-dependencies]
+bald-input-splice.workspace = true
+bald-reloc-records.workspace = true
 bald-test-support-elf-images = { path = "../bald-test-support-elf-images" }

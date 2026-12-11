@@ -1,0 +1,21 @@
+[package]
+name = "bald-reloc-wire"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-binary-read.workspace = true
+bald-elf-abi.workspace = true
+bald-elf-arm.workspace = true
+bald-elf-i386.workspace = true
+bald-elf-sh4.workspace = true
+bald-elf-types.workspace = true
+
+[lints]
+workspace = true

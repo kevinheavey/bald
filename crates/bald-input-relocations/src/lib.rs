@@ -4,7 +4,7 @@ mod implicit;
 pub mod lazy;
 use anyhow::{Context, Result};
 use bald_elf_abi::{Rela, Shdr};
-use bald_elf_types::{SHF_ALLOC, SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_REL, SHT_RELA, SHT_SYMTAB};
+use bald_elf_types::{SHF_ALLOC, SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_NOBITS, SHT_REL, SHT_RELA, SHT_SYMTAB};
 use bald_error::implementation::message as msg;
 use bald_input_storage::LinkStorage;
 use bald_reloc_records::Relocations;
@@ -170,6 +170,10 @@ fn parse_impl<'link, const LLD: bool>(
     // after the earlier tables' checks pass, as a serial pass would.
     let defer = !allocated_ordered && relocation_tables >= 1024;
     let mut deferred: Vec<(Relocations<'link>, bool, u64)> = Vec::new();
+    // A transcoded image keeps some tables in its input's form.
+    let kind = bald_reloc_wire::image_kind(data);
+    let machine = data.get(18..20).map_or(0, |bytes| u16::from_le_bytes([bytes[0], bytes[1]]));
+    let wire_form = |shdr: &Shdr| bald_reloc_wire::form(kind, shdr.sh_type, shdr.sh_entsize);
     let mut header_pass = || -> Result<()> {
         for shdr in sections {
             if !is_relocation_table(shdr.sh_type) {
@@ -197,6 +201,24 @@ fn parse_impl<'link, const LLD: bool>(
                 })
             {
                 return Err(msg(format!("{name}: relocation section does not link to the object's symbol table")));
+            }
+            // A table a transcoded image keeps in its input's form, for a
+            // section the loader never maps: decoded when it is applied.
+            if let Some(wire) = wire_form(shdr) {
+                if target_header.sh_flags & SHF_ALLOC != 0 || target_header.sh_type == SHT_NOBITS {
+                    return Err(msg(format!("{name}: input-form relocations for a loaded section")));
+                }
+                let bytes = bald_binary_read::slice_u64(data, shdr.sh_offset, shdr.sh_size)
+                    .with_context(|| format!("{name}: bad relocation section"))?;
+                let target_bytes = bald_binary_read::slice_u64(data, target_header.sh_offset, target_header.sh_size)
+                    .with_context(|| format!("{name}: bad relocated section"))?;
+                let count =
+                    wire.count(bytes.len()).ok_or_else(|| msg(format!("{name}: truncated relocation table")))?;
+                tables.install(slots, target, Relocations::Full(&[]));
+                if count > 0 {
+                    lazy.push(LazyRelocations::wire(target as u32, bytes, count, (wire, machine, target_bytes)));
+                }
+                continue;
             }
             if shdr.sh_type == SHT_REL {
                 if storage.lld_input_validation() && target_header.sh_type != SHT_LLVM_CALL_GRAPH_PROFILE {

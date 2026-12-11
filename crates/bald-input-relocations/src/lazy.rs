@@ -16,6 +16,9 @@ pub struct LazyRelocations<'link> {
     // Nonzero for a profile REL table; uses the existing target-word padding.
     profile_symbols: u32,
     bytes: &'link [u8],
+    /// A table a transcoded image keeps in its input's form, with the
+    /// image's machine and the bytes of the section it relocates.
+    wire: Option<(bald_reloc_wire::Wire, u16, &'link [u8])>,
     count: usize,
     // An arena-owned view's address, without a lifetime: ObjectFile remains
     // covariant in 'link.
@@ -23,10 +26,18 @@ pub struct LazyRelocations<'link> {
 }
 impl<'link> LazyRelocations<'link> {
     pub(crate) fn new(target: u32, bytes: &'link [u8], count: usize) -> Self {
-        Self { target, profile_symbols: 0, bytes, count, decoded: OnceLock::new() }
+        Self { target, profile_symbols: 0, bytes, wire: None, count, decoded: OnceLock::new() }
     }
     pub(crate) fn profile(target: u32, bytes: &'link [u8], symbols: u32) -> Self {
-        Self { target, profile_symbols: symbols, bytes, count: bytes.len() / 16, decoded: OnceLock::new() }
+        Self { target, profile_symbols: symbols, bytes, wire: None, count: bytes.len() / 16, decoded: OnceLock::new() }
+    }
+    pub(crate) fn wire(
+        target: u32,
+        bytes: &'link [u8],
+        count: usize,
+        wire: (bald_reloc_wire::Wire, u16, &'link [u8]),
+    ) -> Self {
+        Self { target, profile_symbols: 0, bytes, wire: Some(wire), count, decoded: OnceLock::new() }
     }
     pub fn count(&self) -> usize {
         self.count
@@ -35,7 +46,11 @@ impl<'link> LazyRelocations<'link> {
         if let Some(decoded) = self.kept() {
             return Ok(decoded);
         }
-        let rows = if self.profile_symbols != 0 {
+        let rows = if let Some((wire, machine, target)) = self.wire {
+            let mut rows = Vec::new();
+            bald_reloc_wire::decode_into(wire, machine, self.bytes, target, &mut rows)?;
+            Relocations::Full(storage.retain(rows).as_slice())
+        } else if self.profile_symbols != 0 {
             crate::decoded::profile(storage, self.bytes, self.profile_symbols)?
         } else {
             crate::decoded::retained(storage, self.bytes, self.count).context("invalid CREL relocation table")?.0
@@ -67,6 +82,17 @@ impl<'link> LazyRelocations<'link> {
                 }
             }
             return Ok(ScratchRelocations::Scratch(buffer));
+        }
+        if let Some((wire, machine, target)) = self.wire {
+            let mut buffer = SCRATCH.with(|scratch| std::mem::take(&mut scratch.borrow_mut().full));
+            buffer.clear();
+            return match bald_reloc_wire::decode_into(wire, machine, self.bytes, target, &mut buffer) {
+                Ok(()) => Ok(ScratchRelocations::Scratch(buffer)),
+                Err(error) => {
+                    give_full(buffer);
+                    Err(error)
+                }
+            };
         }
         let mut buffer = SCRATCH.with(|scratch| std::mem::take(&mut scratch.borrow_mut().compact));
         buffer.clear();

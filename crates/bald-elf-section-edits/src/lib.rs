@@ -402,7 +402,7 @@ fn converts(obj: &ObjectFile<'_>, index: usize, shdr: &Shdr) -> Result<bool> {
     if shdr.sh_type != SHT_PROGBITS
         || shdr.sh_flags & (REQUIRED | EXCLUDED) != REQUIRED
         || shdr.sh_size == 0
-        || !obj.relas_for(index)?.is_empty()
+        || obj.relocation_count(index) != 0
         || output_name(obj.section_name(shdr)) == b".data.rel.ro"
     {
         return Ok(false);

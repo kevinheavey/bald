@@ -120,7 +120,7 @@ impl<'a> SectionHeader<'a> {
     }
 
     #[inline(always)]
-    fn entry_size(self) -> u64 {
+    pub fn entry_size(self) -> u64 {
         self.record.u64_le::<56>()
     }
 

@@ -168,7 +168,7 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                         || opts.unique.as_ref().is_some_and(|pattern| pattern.matches(in_name))))
                 && (script_place, naming.replacing_script) == (None, false)
                 && shdr.sh_flags & SHF_MERGE != 0
-                && is_mergeable(shdr, obj.section_bytes(shndx)?, !obj.relas_for(shndx)?.is_empty())
+                && is_mergeable(shdr, obj.section_bytes(shndx)?, obj.relocation_count(shndx) != 0)
             {
                 merge_inputs.push(InputSectionId::from_usize_unchecked(file_idx, shndx));
                 file_placements[shndx] = Placement { out_sec: MERGE_SEC, offset: 0 };

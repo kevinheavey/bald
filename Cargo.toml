@@ -1079,6 +1079,7 @@ bald-relink-strategy = { path = "crates/bald-relink-strategy", version = "1.0.0"
 bald-reloc = { path = "crates/bald-reloc", version = "3.0.0" }
 bald-reloc-ifunc-address = { path = "crates/bald-reloc-ifunc-address", version = "1.1.0" }
 bald-reloc-records = { path = "crates/bald-reloc-records", version = "1.1.0" }
+bald-reloc-wire = { path = "crates/bald-reloc-wire", version = "1.0.0" }
 bald-reloc-recovery = { path = "crates/bald-reloc-recovery", version = "3.0.0" }
 bald-reloc-recovery-records = { path = "crates/bald-reloc-recovery-records", version = "2.0.0" }
 bald-reloc-scan = { path = "crates/bald-reloc-scan", version = "4.0.0" }
