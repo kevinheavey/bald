@@ -575,6 +575,7 @@ fn place(
                 unimported,
                 movable: closure.names(),
                 promotions: closure.promotions(),
+                order: shelf.order,
                 room,
                 several: !attempt.shuffled && !attempt.named_order,
                 template: template.as_ref(),

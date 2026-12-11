@@ -4,7 +4,7 @@ pub mod entry;
 
 use bald_elf_replace_elf::{Elf, Symbol, span};
 use bald_elf_replace_object::Object;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// The global names and COMDAT signatures the objects have.
 pub fn names_of<'a: 'o, 'o>(objects: impl Iterator<Item = &'o Object<'a>>) -> FxHashSet<&'a [u8]> {
@@ -138,4 +138,37 @@ pub fn significant<'a>(object: &'a Object<'_>) -> Box<dyn Iterator<Item = &'a [u
         indices.push(value);
     }
     Box::new(indices.into_iter().filter_map(global))
+}
+
+/// Record the groups whose global definitions the image kept from this input.
+pub fn record_groups<'a>(
+    object: &Object<'a>,
+    globals: &FxHashMap<Vec<u8>, entry::Pinned>,
+    k: usize,
+    kept_groups: &mut FxHashMap<&'a [u8], usize>,
+    mut candidate: impl FnMut(&[u8], usize, &Symbol),
+) {
+    if object.groups.is_empty() {
+        return;
+    }
+    let mut held = vec![false; object.elf.sections.len()];
+    for (i, symbol) in object.symbols.iter().enumerate() {
+        let section = symbol.shndx as usize;
+        if symbol.binding() == bald_elf_types::STB_LOCAL || !symbol.in_section() {
+            continue;
+        }
+        let Some(group) = object.group_of.get(section).copied().flatten() else { continue };
+        let name = object.symbol_name(i);
+        let group = &object.groups[group];
+        if globals.contains_key(name) {
+            held[section] = true;
+        } else if group.comdat && name == group.signature {
+            candidate(name, section, symbol);
+        }
+    }
+    for group in object.groups.iter().filter(|group| group.comdat) {
+        if group.members.iter().any(|&member| held[member]) {
+            kept_groups.entry(group.signature).or_insert(k);
+        }
+    }
 }
