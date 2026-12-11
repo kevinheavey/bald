@@ -11317,6 +11317,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macos-perflevels"
+version = "1.0.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "bald-memory-advice"
 version = "1.0.0"
 dependencies = [
@@ -16840,6 +16847,7 @@ dependencies = [
  "bald-cache-domain",
  "bald-execution",
  "bald-exiting",
+ "bald-macos-perflevels",
  "libc",
  "tempfile",
  "windows-sys",
