@@ -859,6 +859,7 @@ bald-output-strtab = { path = "crates/bald-output-strtab", version = "1.0.0" }
 bald-output-tail-compare = { path = "crates/bald-output-tail-compare", version = "1.0.0" }
 bald-output-unmap = { path = "crates/bald-output-unmap", version = "1.2.0" }
 bald-output-windows-map = { path = "crates/bald-output-windows-map", version = "1.0.0" }
+bald-par = { path = "crates/bald-par", version = "1.0.0" }
 bald-parallel-write = { path = "crates/bald-parallel-write", version = "2.0.0" }
 bald-pauth-data = { path = "crates/bald-pauth-data", version = "3.0.0" }
 bald-pauth-relr = { path = "crates/bald-pauth-relr", version = "3.0.0" }
