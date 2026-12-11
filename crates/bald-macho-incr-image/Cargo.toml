@@ -22,4 +22,5 @@ bald-macho-types.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 tempfile.workspace = true

@@ -10,9 +10,9 @@ fn a_replaced_retained_output_cannot_be_restored_by_size_and_mtime() {
     let cache = dir.path().join("cache");
     std::fs::write(&output, b"linked bytes").unwrap();
     let (metadata, identity) = stat_path(&output).unwrap();
-    retain(&output, &cache);
+    bald_test_support_par::par(|par| retain(par, &output, &cache));
     std::fs::remove_file(&output).unwrap();
-    assert!(restore(&output, &cache, identity));
+    assert!(bald_test_support_par::par(|par| restore(par, &output, &cache, identity)));
     assert_eq!(stat_path(&output).unwrap().1, identity);
     // Keep the real file alive while replacing the retained pathname, just
     // as a cache-copying tool can do while preserving size and timestamps.
@@ -25,7 +25,7 @@ fn a_replaced_retained_output_cannot_be_restored_by_size_and_mtime() {
     assert_eq!(replacement.size, identity.size);
     assert_eq!(replacement.mtime_ns, identity.mtime_ns);
     assert_ne!(replacement.inode, identity.inode);
-    assert!(!restore(&output, &cache, identity));
+    assert!(!bald_test_support_par::par(|par| restore(par, &output, &cache, identity)));
     assert!(!output.exists());
 }
 
@@ -50,14 +50,14 @@ fn retaining_notes_the_change_time_its_hard_link_moves() {
     // Times move a clock tick at a time; wait one out between each step.
     let tick = || std::thread::sleep(std::time::Duration::from_millis(20));
     tick();
-    retain(&output, &cache);
+    bald_test_support_par::par(|par| retain(par, &output, &cache));
     let after = stat_output(&output).unwrap();
     assert_ne!(after.change_ns, before.change_ns, "the retained hard link moved the change time");
     assert!(moved_by_spare(&cache, recorded, &after));
     // Retaining again remakes the link: the note follows the latest record.
     let recorded = record(&after);
     tick();
-    retain(&output, &cache);
+    bald_test_support_par::par(|par| retain(par, &output, &cache));
     let again = stat_output(&output).unwrap();
     assert!(moved_by_spare(&cache, recorded, &again));
     // A rewrite of the same size that restores the last-write time.

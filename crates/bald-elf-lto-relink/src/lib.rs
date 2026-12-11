@@ -48,7 +48,12 @@ pub fn record<'a>(
 }
 
 #[cfg(not(unix))]
-fn recorded<'a>(_: &InputContext<'_>, _: &LinkArgs<'_, '_>, _: impl IntoIterator<Item = &'a str>) -> Option<()> {
+fn recorded<'a>(
+    _: &bald_par::Par,
+    _: &InputContext<'_>,
+    _: &LinkArgs<'_, '_>,
+    _: impl IntoIterator<Item = &'a str>,
+) -> Option<()> {
     None
 }
 
