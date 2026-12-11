@@ -1,7 +1,8 @@
 //! Link-owned registration for cold native names. Keys are stable name addresses,
 //! never diagnostic spelling: replacement-character decoys stay independent.
+use bald_par::{Mutex, Once};
 use rustc_hash::FxHashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 
 #[derive(Debug)]
 pub struct NativeName {
@@ -21,7 +22,7 @@ impl NativeName {
 }
 type Names = Mutex<FxHashMap<(usize, usize), Arc<NativeName>>>;
 fn table() -> &'static Names {
-    static TABLE: OnceLock<Names> = OnceLock::new();
+    static TABLE: Once<Names> = Once::new();
     TABLE.get_or_init(Default::default)
 }
 pub struct Registration((usize, usize), Arc<NativeName>);
@@ -47,17 +48,19 @@ fn register_with_offset(
 ) -> Registration {
     let key = (name.as_ptr() as usize, name.len());
     let value = Arc::new(NativeName { bytes, archive_len, lto_member, gnu_thin_name });
-    table().lock().unwrap_or_else(|e| e.into_inner()).insert(key, value.clone());
+    table().with(|table| table.insert(key, value.clone()));
     Registration(key, value)
 }
 pub fn get(name: &str) -> Option<Arc<NativeName>> {
-    table().lock().unwrap_or_else(|e| e.into_inner()).get(&(name.as_ptr() as usize, name.len())).cloned()
+    let key = (name.as_ptr() as usize, name.len());
+    table().with(|table| table.get(&key).cloned())
 }
 impl Drop for Registration {
     fn drop(&mut self) {
-        let mut table = table().lock().unwrap_or_else(|e| e.into_inner());
-        if table.get(&self.0).is_some_and(|value| Arc::ptr_eq(value, &self.1)) {
-            table.remove(&self.0);
-        }
+        table().with(|table| {
+            if table.get(&self.0).is_some_and(|value| Arc::ptr_eq(value, &self.1)) {
+                table.remove(&self.0);
+            }
+        });
     }
 }

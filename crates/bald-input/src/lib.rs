@@ -101,13 +101,20 @@ struct ExpansionPath<'link> {
     script_applied: bool,
     remapped: bool,
 }
+/// The cell `bald_input_libsearch::check_input_format` takes; its
+/// initializer reads one file head.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Phase A: unconverted: bald_input_libsearch::check_input_format's public parameter"
+)]
+type FormatFallback = std::sync::OnceLock<String>;
 struct ExpansionContext<'work, 'link> {
     active: Option<&'work bald_input_script_depth::Active>,
     deep_stack: bool,
     source_inputs: &'work [Input<'link>],
-    format_fallback: &'work std::sync::OnceLock<String>,
+    format_fallback: &'work FormatFallback,
     trailing: Option<(&'work Input<'link>, u32)>,
-    deferred_floor: &'work std::sync::OnceLock<Option<u32>>,
+    deferred_floor: &'work bald_par::Once<Option<u32>>,
     input: &'work InputContext<'link>,
     libraries: &'work LibrarySearch<'work>,
     static_mode: bool,
@@ -135,8 +142,8 @@ fn open_groups<'arg: 'link, 'link>(
     let Lengths { prefer_known: prefer_known_len, priced: sizes } = lengths;
     let ranks = bald_input_rank::scan_ranks(inputs, after.unwrap_or(0));
     let libraries = LibrarySearch::new(lib_dirs).with_target(library_target(input_context, inputs));
-    let deferred_floor = std::sync::OnceLock::new();
-    let format_fallback = std::sync::OnceLock::new();
+    let deferred_floor = bald_par::Once::new();
+    let format_fallback = FormatFallback::new();
     let context = ExpansionContext {
         active: None,
         deep_stack: false,
@@ -196,10 +203,15 @@ fn open_groups<'arg: 'link, 'link>(
     let mut groups: Vec<Result<RawGroup<'link>>> =
         if serial || (rayon::current_thread_index().is_some() && rayon::current_num_threads() == 1) {
             (0..inputs.len()).map(|index| expand_one(index, None)).collect()
-        } else if inputs.len() >= LARGEST_FIRST_INPUTS {
-            largest_first(input_context, inputs, &expand_one, sizes)
         } else {
-            (0..inputs.len()).into_par_iter().map(|index| expand_one(index, None)).collect()
+            // Phase B: the public `expand_inputs*` functions take the caller's `Par`.
+            bald_par::temp_root(|par| {
+                if inputs.len() >= LARGEST_FIRST_INPUTS {
+                    largest_first(par, input_context, inputs, &expand_one, sizes)
+                } else {
+                    par.into_iter(0..inputs.len()).map(|index| expand_one(index, None)).collect()
+                }
+            })
         };
     let mut script_dirs = input_context.script_search_dirs();
     let mut memory = context.memory.cloned();
@@ -622,12 +634,10 @@ fn expand_input_script<'link>(
         && literals.is_empty()
         && !script.inputs.is_empty()
         && scripts.iter().any(|script| script.sections.is_some())
-        && let Some(floor) = *context.deferred_floor.get_or_init(|| {
-            bald_input_expansion_group::path::trailing_object_floor(
-                context.input,
-                context.trailing,
-                context.source_inputs.len().saturating_sub(1),
-            )
+        && let Some(floor) = *context.deferred_floor.get_or_init({
+            let (input, trailing) = (context.input, context.trailing);
+            let position = context.source_inputs.len().saturating_sub(1);
+            move || bald_input_expansion_group::path::trailing_object_floor(input, trailing, position)
         })
         && rank.checked_add(2).is_some_and(|rank| rank < floor)
     {
@@ -953,6 +963,7 @@ const LARGE_INPUT_BYTES: u64 = 16 << 20;
 /// Sizes startup priced (`known`) spare a stat of each input here; one
 /// that finds a regular file passes its length on to the input's read.
 fn largest_first<'i, 'link, F>(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     inputs: &'i [Input],
     expand_one: &F,
@@ -970,28 +981,28 @@ where
         },
         _ => (0, None),
     };
-    let sizes: Vec<_> = (0..inputs.len()).into_par_iter().map(size).collect();
+    let sizes: Vec<_> = par.into_iter(0..inputs.len()).map(size).collect();
     let mut large: Vec<_> = (0..sizes.len()).map(|i| (sizes[i].0, i)).filter(|l| l.0 >= LARGE_INPUT_BYTES).collect();
     if large.is_empty() {
-        return sizes.into_par_iter().enumerate().map(|(index, (_, stat))| expand_one(index, stat)).collect();
+        return par.into_iter(sizes).enumerate().map(|(index, (_, stat))| expand_one(index, stat)).collect();
     }
     large.sort_unstable_by_key(|&(size, index)| (std::cmp::Reverse(size), index));
     large.truncate(32);
-    let slots: Vec<std::sync::OnceLock<Result<RawGroup<'link>>>> =
-        (0..inputs.len()).map(|_| std::sync::OnceLock::new()).collect();
+    let slots: Vec<bald_par::Once<Result<RawGroup<'link>>>> =
+        (0..inputs.len()).map(|_| bald_par::Once::new()).collect();
     let mut early = vec![false; inputs.len()];
     for &(_, index) in &large {
         early[index] = true;
     }
     let (cells, early, sizes) = (&slots, &early, &sizes);
-    rayon::scope_fifo(|scope| {
+    par.scope_fifo(|_, scope| {
         for &(_, index) in &large {
-            scope.spawn_fifo(move |_| {
+            scope.spawn_fifo(move |_, _| {
                 let _ = cells[index].set(expand_one(index, sizes[index].1));
             });
         }
-        scope.spawn_fifo(move |_| {
-            (0..inputs.len()).into_par_iter().filter(|&index| !early[index]).for_each(|index| {
+        scope.spawn_fifo(move |par, _| {
+            par.into_iter(0..inputs.len()).filter(|&index| !early[index]).for_each(|index| {
                 let _ = cells[index].set(expand_one(index, sizes[index].1));
             });
         });

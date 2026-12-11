@@ -138,7 +138,7 @@ fn a_cache_never_vouches_for_an_output_whose_recording_failed() {
 fn racy_large_inputs_always_record_a_content_digest() {
     fn check<const RACY: bool>() {
         let links = Links::new(if RACY { "racy-large-note" } else { "settled-large-note" });
-        static DATA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+        static DATA: bald_par::Once<Vec<u8>> = bald_par::Once::new();
         let data = DATA.get_or_init(|| vec![42; (4 << 20) + 1]);
         links.link(|handles| {
             note_input::<RACY>(handles.recorder(), "large.o", data, NoteTime { mtime_ns: 10, stamp: 1 });

@@ -8,8 +8,8 @@
 
 use bald_input_cache_format::{CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest};
 use bald_output_digest::DigestPartial;
+use bald_par::Once;
 use std::path::Path;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const _: () = core::assert!(OUTPUT_DIGEST_LEN == bald_output_digest::DIGEST_LEN);
@@ -18,16 +18,16 @@ const _: () = core::assert!(OUTPUT_DIGEST_LEN == bald_output_digest::DIGEST_LEN)
 #[derive(Default)]
 pub struct OutputDigests {
     required: AtomicBool,
-    retained: OnceLock<(u64, OutputDigest)>,
+    retained: Once<(u64, OutputDigest)>,
     /// The size and digest of the output as this link wrote or patched it,
     /// taken from its bytes in memory rather than read back.
-    written: OnceLock<(u64, [u8; OUTPUT_DIGEST_LEN])>,
+    written: Once<(u64, [u8; OUTPUT_DIGEST_LEN])>,
     /// The digest taken as the build was released (see `take`).
-    released: OnceLock<Option<OutputDigest>>,
+    released: Once<Option<OutputDigest>>,
     /// The size and chunk partials of the output `matches` proved.
-    verified: OnceLock<(u64, Vec<DigestPartial>)>,
+    verified: Once<(u64, Vec<DigestPartial>)>,
     /// File ranges a full link left unwritten, ascending: they read as zeros.
-    unwritten: OnceLock<Vec<(u64, u64)>>,
+    unwritten: Once<Vec<(u64, u64)>>,
 }
 
 impl OutputDigests {

@@ -1,8 +1,9 @@
 //! Preserve the input digest while sharing a large data copy's source traversal.
 use bald_input_fingerprint::{UNKNOWN_CONTENT_HASH, probe_hash};
+use bald_par::Once;
 use std::ops::Range;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod avx512;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -74,11 +75,11 @@ pub struct Plan<'a> {
     member: Option<Box<bald_input_archive_copy_proof::Proof>>,
     before: Vec<u8>,
     after: Vec<u8>,
-    digest: OnceLock<u64>,
+    digest: Once<u64>,
     required: bool,
     disabled: AtomicBool,
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    output: OnceLock<usize>,
+    output: Once<usize>,
 }
 impl<'a> Plan<'a> {
     fn new(data: &'a [u8], required: bool) -> Option<Self> {
@@ -115,11 +116,11 @@ impl<'a> Plan<'a> {
             after: data[body.end..].to_vec(),
             data,
             body,
-            digest: OnceLock::new(),
+            digest: Once::new(),
             required,
             disabled: AtomicBool::new(false),
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-            output: OnceLock::new(),
+            output: Once::new(),
         };
         // Capture archive composition only after the metadata snapshot, so
         // both checks bracket every header and small member used by the proof.

@@ -9,7 +9,7 @@ use bald_error::implementation::message as msg;
 use bald_input_storage::LinkStorage;
 use bald_reloc_records::Relocations;
 use lazy::LazyRelocations;
-use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator};
+use rayon::iter::IndexedParallelIterator;
 /// Parsed relocation tables: per-section slices, allocated/note GC capacity,
 /// and non-allocated CREL/profile REL tables left encoded
 /// (sorted by target; their `relas` slot is empty).
@@ -338,7 +338,8 @@ fn parse_impl<'link, const LLD: bool>(
         check_allocated(name, nsyms, table, checked, size, maxima(table))
     };
     let first_bad = if total >= 1 << 16 && rayon::current_num_threads() > 1 {
-        deferred.par_iter().with_min_len(64).position_first(|table| check(table).is_err())
+        // Phase B: `parse` and `parse_with_mode` take the caller's `Par`.
+        bald_par::temp_root(|par| par.iter(&deferred).with_min_len(64).position_first(|table| check(table).is_err()))
     } else {
         deferred.iter().position(|table| check(table).is_err())
     };

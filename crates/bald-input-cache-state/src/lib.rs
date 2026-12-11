@@ -11,19 +11,35 @@ use bald_input_name::NameHashKeys;
 use bald_input_note::{Bytes, Note};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{CacheRecordId, DynamicSymbolId, GsymMeta, SectionId, SectionNameLength, SymbolTableId};
+use bald_par::{Mutex, Once};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard};
+/// The locks public functions hold while they run their callers' closures
+/// (`with_recorded_inputs`, `with_record_jobs`) or iterators
+/// (`record_placements`, `record_mergescan`), which are not `Send`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Phase A: unconverted: public functions run callers' non-Send closures and iterators under these locks"
+)]
+type CallerLock<T> = std::sync::Mutex<T>;
+#[expect(
+    clippy::disallowed_types,
+    reason = "Phase A: unconverted: public functions run callers' non-Send closures and iterators under these locks"
+)]
+type CallerGuard<'a, T> = std::sync::MutexGuard<'a, T>;
 /// Poison is not propagated here: a poisoned lock means another thread
 /// already panicked; take the guard and let that error surface.
 trait LockIgnoringPoison<T> {
-    fn lock_ignoring_poison(&self) -> MutexGuard<'_, T>;
+    fn lock_ignoring_poison(&self) -> CallerGuard<'_, T>;
 }
-impl<T> LockIgnoringPoison<T> for Mutex<T> {
-    fn lock_ignoring_poison(&self) -> MutexGuard<'_, T> {
+impl<T> LockIgnoringPoison<T> for CallerLock<T> {
+    fn lock_ignoring_poison(&self) -> CallerGuard<'_, T> {
         self.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
+/// `CacheRecorder::copy_hashes` returns this cell to other crates.
+#[expect(clippy::disallowed_types, reason = "Phase A: unconverted: CacheRecorder::copy_hashes returns it")]
+type CopyHashesCell<'link> = std::sync::OnceLock<bald_input_copy_hash::Plans<'link>>;
 #[repr(transparent)]
 #[derive(Clone, Copy)]
 pub struct CacheRead<'link>(Option<&'link CacheSession<'link>>);
@@ -155,7 +171,7 @@ impl<'link> CacheRecorder<'link> {
             s.status.copy_hash_enabled.store(true, Ordering::Relaxed);
         }
     }
-    pub fn copy_hashes(self) -> Option<&'link std::sync::OnceLock<bald_input_copy_hash::Plans<'link>>> {
+    pub fn copy_hashes(self) -> Option<&'link CopyHashesCell<'link>> {
         self.0.filter(|_| self.is_enabled()).map(|s| &s.recording.copy_hashes)
     }
     /// Identity for this full recording, shared with its format-specific proofs.
@@ -286,12 +302,12 @@ pub struct Record<'link> {
 
 /// Parallel full-link recording, consumed once by the teardown child.
 struct CacheRecording<'link> {
-    generation: std::sync::OnceLock<[u8; 16]>,
-    code_root: std::sync::OnceLock<[u8; 16]>,
-    pending_records: Mutex<PendingRecords<'link>>,
-    notes: Mutex<Vec<Note<'link>>>,
-    copy_hashes: std::sync::OnceLock<bald_input_copy_hash::Plans<'link>>,
-    small_inputs: std::sync::OnceLock<Option<bald_input_snapshots::Snapshots<'link>>>,
+    generation: Once<[u8; 16]>,
+    code_root: Once<[u8; 16]>,
+    pending_records: CallerLock<PendingRecords<'link>>,
+    notes: CallerLock<Vec<Note<'link>>>,
+    copy_hashes: CopyHashesCell<'link>,
+    small_inputs: Once<Option<bald_input_snapshots::Snapshots<'link>>>,
     /// Library-search probes that found nothing. A file appearing at one of
     /// these paths re-routes `-l` resolution, so null relinks recheck them.
     misses: Mutex<Vec<String>>,
@@ -331,15 +347,17 @@ pub fn output_restored(cache: CacheRead<'_>, output: &Path) -> bool {
 /// Record the released output's content seal, captured at `output`.
 pub fn record_published_seal(cache: CacheCommit<'_>, seal: Option<(PathBuf, CacheOutputIdentity)>) {
     if let Some(session) = cache.0 {
-        *session.status.published_seal.lock_ignoring_poison() = seal;
+        session.status.published_seal.with(|published| *published = seal);
     }
 }
 
 /// The seal this link captured for `output` when it released it.
 pub fn published_seal(cache: CacheRead<'_>, output: &Path) -> Option<CacheOutputIdentity> {
     let session = cache.0?;
-    let published = session.status.published_seal.lock_ignoring_poison();
-    published.as_ref().filter(|(path, _)| path == output).map(|&(_, seal)| seal)
+    session
+        .status
+        .published_seal
+        .with(|published| published.as_ref().filter(|(path, _)| path == output).map(|&(_, seal)| seal))
 }
 
 /// What this link learned of its output's digest: None without a cache.
@@ -365,7 +383,7 @@ struct CacheStatus {
     recent_fast_relink: AtomicBool,
     stale: AtomicBool,
     /// The output's identity, recorded before the build system was released.
-    settled_output: std::sync::OnceLock<CacheOutputIdentity>,
+    settled_output: Once<CacheOutputIdentity>,
     /// Set once this link restored the kept copy of its output.
     output_restored: AtomicBool,
     /// The released output's path and content seal, for retaining it.
@@ -423,12 +441,12 @@ impl<'link> CacheSession<'link> {
                 incremental,
             ),
             recording: CacheRecording {
-                generation: std::sync::OnceLock::new(),
-                code_root: std::sync::OnceLock::new(),
-                pending_records: Mutex::new(PendingRecords::default()),
-                notes: Mutex::new(Vec::new()),
-                copy_hashes: std::sync::OnceLock::new(),
-                small_inputs: std::sync::OnceLock::new(),
+                generation: Once::new(),
+                code_root: Once::new(),
+                pending_records: CallerLock::new(PendingRecords::default()),
+                notes: CallerLock::new(Vec::new()),
+                copy_hashes: CopyHashesCell::new(),
+                small_inputs: Once::new(),
                 misses: Mutex::new(Vec::new()),
                 output: OutputMetadata::default(),
                 invariant_error: Mutex::new(None),
@@ -443,7 +461,7 @@ impl<'link> CacheSession<'link> {
                 fast_relink_committed: FastCompletion::default(),
                 recent_fast_relink: AtomicBool::new(false),
                 stale: AtomicBool::new(false),
-                settled_output: std::sync::OnceLock::new(),
+                settled_output: Once::new(),
                 output_restored: AtomicBool::new(false),
                 published_seal: Mutex::new(None),
                 digests: OutputDigests::default(),
@@ -472,7 +490,7 @@ impl<'link> CacheSession<'link> {
 
     /// The pending records, or None (with the violation recorded) once
     /// recording has finished.
-    fn pending_records(&self) -> Option<MutexGuard<'_, PendingRecords<'link>>> {
+    fn pending_records(&self) -> Option<CallerGuard<'_, PendingRecords<'link>>> {
         let pending = self.recording.pending_records.lock_ignoring_poison();
         if let Err(error) = ensure_recording(&self.recording.finished) {
             self.record_invariant(error);
@@ -493,14 +511,15 @@ impl<'link> CacheSession<'link> {
 
     #[cold]
     fn record_invariant(&self, error: CacheInvariantError) {
-        let mut first = self.recording.invariant_error.lock_ignoring_poison();
-        if first.is_none() {
-            *first = Some(error);
-        }
+        self.recording.invariant_error.with(|first| {
+            if first.is_none() {
+                *first = Some(error);
+            }
+        });
     }
 
     fn invariant_error(&self) -> Option<CacheInvariantError> {
-        *self.recording.invariant_error.lock_ignoring_poison()
+        self.recording.invariant_error.with(|error| *error)
     }
 }
 
@@ -565,7 +584,7 @@ fn miss_name(path: &Path) -> String {
 pub fn note_miss(cache: CacheRecorder<'_>, path: &Path) {
     if let Some(session) = cache.0 {
         let name = miss_name(path);
-        session.recording.misses.lock_ignoring_poison().push(name);
+        session.recording.misses.with(|misses| misses.push(name));
     }
 }
 
@@ -574,16 +593,17 @@ pub fn note_miss(cache: CacheRecorder<'_>, path: &Path) {
 pub fn note_misses(cache: CacheRecorder<'_>, paths: &[std::path::PathBuf]) {
     if let Some(session) = cache.0.filter(|_| !paths.is_empty()) {
         let names: Vec<String> = paths.iter().map(|path| miss_name(path)).collect();
-        session.recording.misses.lock_ignoring_poison().extend(names);
+        session.recording.misses.with(|misses| misses.extend(names));
     }
 }
 
 /// Retain a diagnostic in emission order, shared by every warning producer.
 pub fn note_warning(cache: CacheRecorder<'_>, text: &str) {
     if let Some(session) = cache.0 {
-        let mut misses = session.recording.misses.lock_ignoring_poison();
-        let path = bald_input_cache_notes::replayed_warning_path(misses.len(), text);
-        misses.push(path);
+        session.recording.misses.with(|misses| {
+            let path = bald_input_cache_notes::replayed_warning_path(misses.len(), text);
+            misses.push(path);
+        });
     }
 }
 
@@ -924,7 +944,7 @@ pub fn finish_recording<'link>(
     }
     let records = std::mem::take(&mut session.recording.pending_records.lock_ignoring_poison().entries);
     let notes = std::mem::take(&mut *session.recording.notes.lock_ignoring_poison());
-    let misses = std::mem::take(&mut *session.recording.misses.lock_ignoring_poison());
+    let misses = session.recording.misses.with(std::mem::take);
     let output = session.recording.output.snapshot();
     Ok(FinalizedCache {
         cache,

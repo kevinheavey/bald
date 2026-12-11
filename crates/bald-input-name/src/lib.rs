@@ -363,7 +363,7 @@ impl NameHashKeys {
 /// Otherwise `keys` draws fresh process entropy on first use.
 #[derive(Default)]
 pub struct NameHashContext {
-    keys: std::sync::OnceLock<Box<NameHashKeys>>,
+    keys: bald_par::Once<Box<NameHashKeys>>,
 }
 
 impl NameHashContext {
@@ -376,7 +376,8 @@ impl NameHashContext {
     }
 
     pub fn keys(&self) -> &NameHashKeys {
-        self.keys.get_or_init(|| Box::new(NameHashKeys(generate_nh_keys(self as *const _ as u64))))
+        let address = self as *const _ as u64;
+        self.keys.get_or_init(move || Box::new(NameHashKeys(generate_nh_keys(address))))
     }
 }
 

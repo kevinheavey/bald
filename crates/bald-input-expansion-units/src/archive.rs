@@ -180,31 +180,32 @@ pub fn expand<'link>(
         }
         Ok(unit)
     };
-    let units = if let Some(index) = &index {
-        let pending = pending::prepare(storage, members, member_spans, index, rlib, min_len)?;
-        let proven = pending::certify(index, &pending);
-        if !proven {
-            anyhow::ensure!(index.validate().is_some(), "{path}: malformed GNU archive index");
-        }
-        if rayon::current_num_threads() == 1 {
-            pending
-                .into_iter()
-                .map(|pending| construct(pending.member, pending.offset, pending.scan, proven, pending.included))
-                .collect::<Result<_>>()?
+    // Phase B: `expand` takes the caller's `Par`.
+    let units = bald_par::temp_root(|par| -> Result<Vec<_>> {
+        Ok(if let Some(index) = &index {
+            let pending = pending::prepare(par, storage, members, member_spans, index, rlib, min_len)?;
+            let proven = pending::certify(index, &pending);
+            if !proven {
+                anyhow::ensure!(index.validate().is_some(), "{path}: malformed GNU archive index");
+            }
+            if rayon::current_num_threads() == 1 {
+                pending
+                    .into_iter()
+                    .map(|pending| construct(pending.member, pending.offset, pending.scan, proven, pending.included))
+                    .collect::<Result<_>>()?
+            } else {
+                par.into_iter(pending)
+                    .with_min_len(min_len)
+                    .map(|pending| construct(pending.member, pending.offset, pending.scan, proven, pending.included))
+                    .collect::<Result<_>>()?
+            }
         } else {
-            pending
-                .into_par_iter()
+            par.into_iter(members)
+                .zip(par.into_iter(member_spans))
                 .with_min_len(min_len)
-                .map(|pending| construct(pending.member, pending.offset, pending.scan, proven, pending.included))
+                .map(|(member, (offset, _))| construct(member, offset, None, true, true))
                 .collect::<Result<_>>()?
-        }
-    } else {
-        members
-            .into_par_iter()
-            .zip(member_spans.into_par_iter())
-            .with_min_len(min_len)
-            .map(|(member, (offset, _))| construct(member, offset, None, true, true))
-            .collect::<Result<_>>()?
-    };
+        })
+    })?;
     Ok(RawGroup::Many(units, member_bytes))
 }

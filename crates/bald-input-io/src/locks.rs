@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "Phase A: unconverted: a public trait over std::sync::Mutex; this batch no longer uses it, Phase B removes it"
+)]
 use std::sync::{Mutex, MutexGuard};
 /// Recover poisoned guards so the original thread's panic can surface.
 pub trait LockIgnoringPoison<T> {

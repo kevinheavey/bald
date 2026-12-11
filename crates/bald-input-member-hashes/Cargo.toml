@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-atomic-write.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-fingerprint.workspace = true
@@ -16,6 +17,7 @@ bald-input-note.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 tempfile.workspace = true
 
 [lints]

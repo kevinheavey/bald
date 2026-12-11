@@ -16,12 +16,12 @@ use anyhow::Result;
 use bald_args_common::{Input, InputKind};
 use bald_input_cache_state as cache;
 use bald_input_load::InputContext;
+use bald_par::Once;
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Direct probes a directory answers before it is listed instead.
@@ -213,9 +213,9 @@ impl Target {
 /// The `-L` directories of one link, each listed lazily and at most once.
 pub struct LibrarySearch<'a> {
     dirs: Cow<'a, [PathBuf]>,
-    defaults: OnceLock<Option<Box<LibrarySearch<'static>>>>,
+    defaults: Once<Option<Box<LibrarySearch<'static>>>>,
     target: Option<Target>,
-    listings: Vec<OnceLock<Option<FxHashSet<OsString>>>>,
+    listings: Vec<Once<Option<FxHashSet<OsString>>>>,
     probes: Vec<AtomicUsize>,
 }
 
@@ -229,24 +229,24 @@ impl<'a> LibrarySearch<'a> {
     /// Append a parser-discovered directory without invalidating earlier caches.
     pub fn push_dir(&mut self, dir: PathBuf) {
         self.dirs.to_mut().push(dir);
-        self.listings.push(OnceLock::new());
+        self.listings.push(Once::new());
         self.probes.push(AtomicUsize::new(0));
     }
     fn from_dirs(dirs: Cow<'a, [PathBuf]>) -> Self {
         Self {
-            listings: dirs.iter().map(|_| OnceLock::new()).collect(),
+            listings: dirs.iter().map(|_| Once::new()).collect(),
             probes: dirs.iter().map(|_| AtomicUsize::new(0)).collect(),
             dirs,
             target: None,
-            defaults: OnceLock::new(),
+            defaults: Once::new(),
         }
     }
     fn defaults(&self, context: &InputContext<'_>) -> Option<&LibrarySearch<'static>> {
+        let target = self.target;
         self.defaults
             .get_or_init(|| {
-                let dirs = context.default_library_dirs(self.target.and_then(Target::arch));
-                (!dirs.is_empty())
-                    .then(|| Box::new(LibrarySearch::from_dirs(Cow::Owned(dirs)).with_target(self.target)))
+                let dirs = context.default_library_dirs(target.and_then(Target::arch));
+                (!dirs.is_empty()).then(|| Box::new(LibrarySearch::from_dirs(Cow::Owned(dirs)).with_target(target)))
             })
             .as_deref()
     }
@@ -473,6 +473,7 @@ pub fn library_target(input_context: &InputContext<'_>, inputs: &[Input<'_>]) ->
 
 /// A searched GNU input script must name the current target in every format
 /// declaration. Top-level positional files retain their separate no-op policy.
+#[expect(clippy::disallowed_types, reason = "Phase A: unconverted: a public parameter; bald-input passes its own cell")]
 pub fn check_input_format(
     script: &bald_script_types::Script,
     context: &bald_input_load::InputContext<'_>,
