@@ -4229,6 +4229,7 @@ dependencies = [
  "bald-layout-bin-names",
  "bald-layout-common-storage",
  "bald-layout-script-flags",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-sections",
@@ -4317,6 +4318,7 @@ name = "bald-env"
 version = "2.10.0"
 dependencies = [
  "bald-default-cache",
+ "bald-par",
  "windows-sys",
 ]
 
@@ -4341,7 +4343,9 @@ dependencies = [
 name = "bald-execution"
 version = "1.5.0"
 dependencies = [
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "tempfile",
  "windows-sys",
 ]
@@ -4350,6 +4354,7 @@ dependencies = [
 name = "bald-exiting"
 version = "2.0.0"
 dependencies = [
+ "bald-par",
  "libc",
 ]
 
@@ -4386,6 +4391,7 @@ dependencies = [
  "bald-input-patch-bytes",
  "bald-output-retain",
  "bald-output-stat",
+ "bald-par",
  "bald-performance-policy",
  "bald-rayon",
  "memmap2",
@@ -4440,6 +4446,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-patch-bytes",
  "bald-input-probe-digests",
+ "bald-par",
  "bald-performance-policy",
  "bald-rayon",
  "bald-rustc-unit-name",
@@ -4497,6 +4504,7 @@ dependencies = [
  "bald-gc-unwind",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-shards",
@@ -4527,6 +4535,7 @@ dependencies = [
  "bald-input-relocations",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-script-sections",
  "bald-x86-features",
@@ -4559,6 +4568,7 @@ dependencies = [
  "bald-gc-pre",
  "bald-input-types",
  "bald-layout-bin-names",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
@@ -4579,6 +4589,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-bin-names",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "tempfile",
@@ -4591,6 +4602,7 @@ dependencies = [
  "bald-elf-types",
  "bald-gc-pre",
  "bald-input-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
 ]
@@ -4668,6 +4680,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-bin-attrs",
  "bald-layout-records",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -4702,6 +4715,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-placement",
  "bald-layout-types",
+ "bald-par",
  "bald-rayon",
  "bald-reloc-scan",
  "bald-resolve-types",
@@ -4756,6 +4770,7 @@ dependencies = [
  "bald-layout-bin-merge-dedup",
  "bald-layout-bin-names",
  "bald-layout-dyn-common",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-sections",
@@ -4776,6 +4791,7 @@ dependencies = [
  "bald-icf-unwind",
  "bald-input-types",
  "bald-layout-dyn-common",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-reloc",
@@ -4791,8 +4807,10 @@ name = "bald-icf-initial"
 version = "1.0.0"
 dependencies = [
  "bald-icf-partition",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -4814,9 +4832,11 @@ dependencies = [
  "bald-env",
  "bald-input-cache-state",
  "bald-input-storage",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-relink-reuse",
+ "bald-test-support-par",
  "rustc-hash",
  "serde_json",
  "tempfile",
@@ -4831,9 +4851,11 @@ dependencies = [
  "bald-elf-types",
  "bald-icf-relocations",
  "bald-input-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-reloc-records",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -4877,6 +4899,7 @@ version = "2.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-input-types",
+ "bald-par",
  "bald-reloc-records",
 ]
 

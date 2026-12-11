@@ -22,7 +22,7 @@ fn reference(initial: &[u32], dependencies: &[Vec<usize>]) -> Vec<u32> {
 
 fn run(initial: &[u32], dependencies: &[Vec<usize>], workers: usize, collide: bool) -> Vec<u32> {
     let calls: Vec<AtomicUsize> = (0..initial.len()).map(|_| AtomicUsize::new(0)).collect();
-    ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
+    bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
         refine_classes(
             initial.to_vec(),
             |node| {

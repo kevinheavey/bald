@@ -13,6 +13,16 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 /// dependency points to a node whose class changed. Whole affected classes are
 /// rescheduled: visiting only individual affected nodes could split equals.
 pub fn refine_classes<D: Iterator<Item = usize>>(
+    classes: Vec<u32>,
+    dependencies: impl Fn(usize) -> D + Sync,
+    hash: impl Fn(usize, &[u32]) -> u64 + Sync,
+    equal: impl Fn(usize, usize, &[u32]) -> bool + Sync,
+) -> Vec<u32> {
+    bald_par::temp_root(|par| refine_classes_in(par, classes, dependencies, hash, equal))
+}
+
+fn refine_classes_in<D: Iterator<Item = usize>>(
+    par: &bald_par::Par,
     mut classes: Vec<u32>,
     dependencies: impl Fn(usize) -> D + Sync,
     hash: impl Fn(usize, &[u32]) -> u64 + Sync,
@@ -20,22 +30,23 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
 ) -> Vec<u32> {
     let n = classes.len();
     assert!(u32::try_from(n).is_ok(), "partition node count exceeds u32");
-    let (active, _) = shared_nodes(&classes);
+    let (active, _) = shared_nodes(par, &classes);
     if active.is_empty() {
         return classes;
     }
     // First refine without a dependency graph. Many initial classes become
     // singletons immediately; they need neither reverse edges nor membership
     // lists. A stable first pass needs no graph at all.
-    let (next, _) = partition(
+    let (next, _) = partition_in(
+        par,
         active.len(),
         |i| hash(active[i], &classes),
         |a, b| classes[active[a]] == classes[active[b]] && equal(active[a], active[b], &classes),
     );
     let view = SharedMut::new(&mut classes);
     // Every node must be written, so no short-circuiting `any`.
-    let first_changed: Vec<usize> = active
-        .par_iter()
+    let first_changed: Vec<usize> = par
+        .iter(&active)
         .enumerate()
         .filter_map(|(i, &node)| {
             let class = active[next[i] as usize] as u32;
@@ -52,7 +63,7 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
         return classes;
     }
     drop(next);
-    let (active, mut live) = shared_nodes(&classes);
+    let (active, mut live) = shared_nodes(par, &classes);
     if active.is_empty() {
         return classes;
     }
@@ -68,19 +79,19 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
     // visits whole classes and sorts the next active set. Both passes over the
     // edges therefore run in parallel.
     let live_target = |target: usize| live[target];
-    let counts: Vec<AtomicU32> = (0..=n).into_par_iter().map(|_| AtomicU32::new(0)).collect();
-    active.par_iter().for_each(|&node| {
+    let counts: Vec<AtomicU32> = par.into_iter(0..=n).map(|_| AtomicU32::new(0)).collect();
+    par.iter(&active).for_each(|&node| {
         for target in dependencies(node) {
             if live_target(target) {
                 counts[target + 1].fetch_add(1, Ordering::Relaxed);
             }
         }
     });
-    let mut offsets: Vec<usize> = counts.into_par_iter().map(|count| count.into_inner() as usize).collect();
-    prefix_sums(&mut offsets);
-    let slots: Vec<AtomicU32> = (0..offsets[n]).into_par_iter().map(|_| AtomicU32::new(0)).collect();
-    let cursors: Vec<AtomicUsize> = offsets[..n].par_iter().map(|&offset| AtomicUsize::new(offset)).collect();
-    active.par_iter().for_each(|&node| {
+    let mut offsets: Vec<usize> = par.into_iter(counts).map(|count| count.into_inner() as usize).collect();
+    prefix_sums(par, &mut offsets);
+    let slots: Vec<AtomicU32> = par.into_iter(0..offsets[n]).map(|_| AtomicU32::new(0)).collect();
+    let cursors: Vec<AtomicUsize> = par.iter(&offsets[..n]).map(|&offset| AtomicUsize::new(offset)).collect();
+    par.iter(&active).for_each(|&node| {
         for target in dependencies(node) {
             if live_target(target) {
                 let at = cursors[target].fetch_add(1, Ordering::Relaxed);
@@ -89,7 +100,7 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
         }
     });
     drop(cursors);
-    let dependents: Vec<u32> = slots.into_par_iter().map(AtomicU32::into_inner).collect();
+    let dependents: Vec<u32> = par.into_iter(slots).map(AtomicU32::into_inner).collect();
     drop(live);
     // Intrusive membership lists let a split rebuild only the classes visited
     // in this round. Every active class contains all its current members.
@@ -107,9 +118,10 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
     // split; the rest already agree with it.
     let graph = Graph { dependents: &dependents, offsets: &offsets };
     let mut active = Vec::new();
-    graph.schedule(&first_changed, &classes, (&heads, &next_member), &mut scheduled, &mut active);
+    graph.schedule(par, &first_changed, &classes, (&heads, &next_member), &mut scheduled, &mut active);
     while !active.is_empty() {
-        let (next, _) = partition(
+        let (next, _) = partition_in(
+            par,
             active.len(),
             |i| hash(active[i], &classes),
             |a, b| classes[active[a]] == classes[active[b]] && equal(active[a], active[b], &classes),
@@ -133,7 +145,7 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
             next_member[node] = heads[class];
             heads[class] = node as u32;
         }
-        graph.schedule(&changed, &classes, (&heads, &next_member), &mut scheduled, &mut next_active);
+        graph.schedule(par, &changed, &classes, (&heads, &next_member), &mut scheduled, &mut next_active);
         std::mem::swap(&mut active, &mut next_active);
     }
     classes
@@ -150,6 +162,7 @@ impl Graph<'_> {
     /// `changed` belongs to, in node order.
     fn schedule(
         &self,
+        par: &bald_par::Par,
         changed: &[usize],
         classes: &[u32],
         (heads, next_member): (&[u32], &[u32]),
@@ -159,7 +172,7 @@ impl Graph<'_> {
         out.clear();
         // Chrome's first round schedules from a million changed nodes.
         if changed.len() >= 1 << 14 {
-            self.schedule_parallel(changed, classes, (heads, next_member), out);
+            self.schedule_parallel(par, changed, classes, (heads, next_member), out);
             return;
         }
         for &target in changed {
@@ -194,14 +207,15 @@ impl Graph<'_> {
     /// gather and sort the claimed classes' members in parallel.
     fn schedule_parallel(
         &self,
+        par: &bald_par::Par,
         changed: &[usize],
         classes: &[u32],
         (heads, next_member): (&[u32], &[u32]),
         out: &mut Vec<usize>,
     ) {
-        let claimed: Vec<AtomicBool> = (0..classes.len()).into_par_iter().map(|_| AtomicBool::new(false)).collect();
-        let shared: Vec<u32> = changed
-            .par_iter()
+        let claimed: Vec<AtomicBool> = par.into_iter(0..classes.len()).map(|_| AtomicBool::new(false)).collect();
+        let shared: Vec<u32> = par
+            .iter(changed)
             .flat_map_iter(|&target| self.dependents[self.offsets[target]..self.offsets[target + 1]].iter())
             .filter_map(|&dependent| {
                 let class = classes[dependent as usize] as usize;
@@ -211,8 +225,8 @@ impl Graph<'_> {
                     .then_some(head)
             })
             .collect();
-        *out = shared
-            .par_iter()
+        *out = par
+            .iter(&shared)
             .flat_map_iter(|&head| {
                 std::iter::successors(Some(head), |&node| {
                     Some(next_member[node as usize]).filter(|&next| next != u32::MAX)
@@ -220,36 +234,36 @@ impl Graph<'_> {
                 .map(|node| node as usize)
             })
             .collect();
-        out.par_sort_unstable();
+        par.sort_unstable(out);
     }
 }
 
 /// Nodes whose class has another member, in order, and that membership per
 /// node. A class is named by its earliest member, whose own class is itself,
 /// so any other node naming a class marks it shared.
-fn shared_nodes(classes: &[u32]) -> (Vec<usize>, Vec<bool>) {
+fn shared_nodes(par: &bald_par::Par, classes: &[u32]) -> (Vec<usize>, Vec<bool>) {
     let n = classes.len();
-    let shared: Vec<AtomicBool> = (0..n).into_par_iter().map(|_| AtomicBool::new(false)).collect();
-    classes.par_iter().enumerate().for_each(|(node, &class)| {
+    let shared: Vec<AtomicBool> = par.into_iter(0..n).map(|_| AtomicBool::new(false)).collect();
+    par.iter(classes).enumerate().for_each(|(node, &class)| {
         let class = class as usize;
         // Load first: a large class would otherwise contend on one line.
         if node != class && !shared[class].load(Ordering::Relaxed) {
             shared[class].store(true, Ordering::Relaxed);
         }
     });
-    let live: Vec<bool> = (0..n)
-        .into_par_iter()
+    let live: Vec<bool> = par
+        .into_iter(0..n)
         .map(|node| classes[node] as usize != node || shared[node].load(Ordering::Relaxed))
         .collect();
-    let active = (0..n).into_par_iter().filter(|&node| live[node]).collect();
+    let active = par.into_iter(0..n).filter(|&node| live[node]).collect();
     (active, live)
 }
 
 /// Replace each value with the sum of it and every value before it.
-fn prefix_sums(values: &mut [usize]) {
+fn prefix_sums(par: &bald_par::Par, values: &mut [usize]) {
     const CHUNK: usize = 1 << 16;
-    let totals: Vec<usize> = values
-        .par_chunks_mut(CHUNK)
+    let totals: Vec<usize> = par
+        .chunks_mut(values, CHUNK)
         .map(|chunk| {
             let mut sum = 0;
             for value in chunk {
@@ -268,7 +282,9 @@ fn prefix_sums(values: &mut [usize]) {
             start
         })
         .collect();
-    values.par_chunks_mut(CHUNK).zip(bases).for_each(|(chunk, base)| chunk.iter_mut().for_each(|value| *value += base));
+    par.chunks_mut(values, CHUNK)
+        .zip(bases)
+        .for_each(|(chunk, base)| chunk.iter_mut().for_each(|value| *value += base));
 }
 
 /// Hash groups are compared serially within a shard.
@@ -278,11 +294,18 @@ pub const SHARDS: usize = 256;
 /// node)` pairs by the hash's top byte into [`SHARDS`] shards. Batches are in
 /// node order, as are the nodes within each batch's shards.
 pub fn hash_shards(n: usize, hash: &(impl Fn(usize) -> u64 + Sync)) -> Vec<[Vec<(u64, u32)>; SHARDS]> {
+    bald_par::temp_root(|par| hash_shards_in(par, n, hash))
+}
+
+fn hash_shards_in(
+    par: &bald_par::Par,
+    n: usize,
+    hash: &(impl Fn(usize) -> u64 + Sync),
+) -> Vec<[Vec<(u64, u32)>; SHARDS]> {
     // Hashing a candidate walks its relocation targets, so batches scale
     // with the thread count.
     let batch = n.div_ceil(rayon::current_num_threads() * 4).max(1024);
-    (0..n)
-        .into_par_iter()
+    par.into_iter(0..n)
         .step_by(batch)
         .map(|start| {
             let mut shards: [Vec<(u64, u32)>; SHARDS] = std::array::from_fn(|_| Vec::new());
@@ -305,15 +328,24 @@ pub fn partition(
     hash: impl Fn(usize) -> u64 + Sync,
     equal: impl Fn(usize, usize) -> bool + Sync,
 ) -> (Vec<u32>, usize) {
+    bald_par::temp_root(|par| partition_in(par, n, hash, equal))
+}
+
+fn partition_in(
+    par: &bald_par::Par,
+    n: usize,
+    hash: impl Fn(usize) -> u64 + Sync,
+    equal: impl Fn(usize, usize) -> bool + Sync,
+) -> (Vec<u32>, usize) {
     assert!(u32::try_from(n).is_ok(), "partition node count exceeds u32");
     if n < 16384 || rayon::current_num_threads() == 1 {
-        return partition_serial(n, hash, equal);
+        return partition_serial(par, n, hash, equal);
     }
-    let batches = hash_shards(n, &hash);
+    let batches = hash_shards_in(par, n, &hash);
     let mut classes = vec![0u32; n];
     let writer = SharedMut::new(&mut classes);
-    let count = (0..SHARDS)
-        .into_par_iter()
+    let count = par
+        .into_iter(0..SHARDS)
         .map(|shard| {
             let mut heads: FxHashMap<u64, usize> = FxHashMap::default();
             let mut representatives: Vec<(u32, usize)> = Vec::new();
@@ -345,6 +377,7 @@ pub fn partition(
 }
 
 fn partition_serial(
+    par: &bald_par::Par,
     n: usize,
     hash: impl Fn(usize) -> u64 + Sync,
     equal: impl Fn(usize, usize) -> bool,
@@ -356,7 +389,7 @@ fn partition_serial(
     // Hashing code and relocation targets dominates large refinement rounds.
     // Comparisons and representative assignment stay in input order so hashes
     // remain only accelerators and the earliest equivalent section still wins.
-    let hashes = (n >= 1024).then(|| (0..n).into_par_iter().with_min_len(256).map(&hash).collect::<Vec<_>>());
+    let hashes = (n >= 1024).then(|| par.into_iter(0..n).with_min_len(256).map(&hash).collect::<Vec<_>>());
     for i in 0..n {
         let value = hashes.as_ref().map_or_else(|| hash(i), |values| values[i]);
         let head = buckets.entry(value).or_insert(u32::MAX);
@@ -399,9 +432,9 @@ mod tests {
         let n = 20000;
         let hash = |_: usize| 7;
         let equal = |a: usize, b: usize| a % 127 == b % 127;
-        let expected = partition_serial(n, hash, equal);
-        let actual =
-            rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap().install(|| partition(n, hash, equal));
+        let expected = bald_test_support_par::par(|par| partition_serial(par, n, hash, equal));
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        let actual = bald_test_support_par::install(&pool, |_| partition(n, hash, equal));
         assert_eq!(actual, expected);
         assert_eq!(actual.1, 127);
     }
@@ -485,7 +518,8 @@ mod tests {
     #[test]
     fn sharded_worklist_matches_full_graph_refinement() {
         for workers in [1, 4] {
-            rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+            bald_test_support_par::install(&pool, |_| {
                 let n = 20000;
                 let targets: Vec<_> = (0..n).map(|i| (i * 37 + i / 128) % n).collect();
                 let initial: Vec<_> = (0..n).map(|i| (i % 128) as u32).collect();

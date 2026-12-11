@@ -39,7 +39,7 @@ fn main() {
         Vec::new()
     };
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    pool.install(|| {
+    bald_test_support_par::install(&pool, |_| {
         let run = || {
             partition(
                 count,

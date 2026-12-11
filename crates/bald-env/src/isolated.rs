@@ -5,13 +5,12 @@ use std::io::{self, Write as _};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::OnceLock;
 
 // Keeping the marker outside the linker arguments also makes an older child
 // reject the request instead of silently ignoring its format or worker limit.
 pub const HEADER: &str = "--bald-internal-link-v3";
 pub const RESULT_HEADER: &[u8] = b"bald-link-result\0";
-static RESULT_PATH: OnceLock<PathBuf> = OnceLock::new();
+static RESULT_PATH: bald_par::Once<PathBuf> = bald_par::Once::new();
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Target {

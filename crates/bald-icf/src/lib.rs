@@ -62,6 +62,18 @@ pub fn compute(
     arch: Arch,
     policy: &AddressPolicy<'_>,
 ) -> Result<Folds> {
+    bald_par::temp_root(|par| compute_in(par, files, discarded, resolution, mode, arch, policy))
+}
+
+fn compute_in(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    discarded: &[Option<Vec<bool>>],
+    resolution: &Resolution,
+    mode: IcfMode,
+    arch: Arch,
+    policy: &AddressPolicy<'_>,
+) -> Result<Folds> {
     if mode == IcfMode::None {
         return Ok(Vec::new());
     }
@@ -94,8 +106,8 @@ pub fn compute(
     if locations.order.len() < 2 {
         return Ok(Vec::new());
     }
-    let fde_indexes: Vec<_> = files
-        .par_iter()
+    let fde_indexes: Vec<_> = par
+        .iter(files)
         .zip(&locations.eh_frames)
         .enumerate()
         .map(|(file, (obj, eh_frames))| {
@@ -129,9 +141,8 @@ pub fn compute(
     // Without a script, LLD folds only within one output section.
     let builtin_outputs = policy.script.is_none() && policy.binding.lld;
     let keep_text_prefix = policy.keep_text_prefix;
-    let mut candidates: Vec<Option<Cand>> = locations
-        .order
-        .par_iter()
+    let mut candidates: Vec<Option<Cand>> = par
+        .iter(&locations.order)
         .enumerate()
         .map(|(index, &section)| {
             let fingerprint = locations.fingerprints.get(index).copied().unwrap_or(0);
@@ -165,8 +176,8 @@ pub fn compute(
     // LLD retains the first member's identity, including ARM unwind ownership.
     // The finish phase raises that member's alignment to the class maximum.
     if policy.binding.lld {
-        return Ok(classes
-            .par_iter()
+        return Ok(par
+            .iter(&classes)
             .enumerate()
             .filter(|&(i, &class)| i != class as usize)
             .map(|(i, &class)| SectionFold::new(locations.order[i], locations.order[class as usize]))
@@ -188,8 +199,8 @@ pub fn compute(
         }
     }
     let leader = |class: u32| leaders.get(&class).copied().unwrap_or(class as usize);
-    Ok(classes
-        .par_iter()
+    Ok(par
+        .iter(&classes)
         .enumerate()
         .filter(|&(i, &representative)| i != leader(representative))
         .map(|(i, &representative)| SectionFold::new(locations.order[i], locations.order[leader(representative)]))

@@ -9,6 +9,7 @@ repository.workspace = true
 description.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-input-probe-digests.workspace = true
 bald-elf-archive-patch.workspace = true
 rustc-hash.workspace = true
