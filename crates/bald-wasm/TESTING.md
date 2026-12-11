@@ -71,14 +71,21 @@ uv run --managed-python --script scripts/test-wasm-emscripten.py --sdk /path/to/
 ## Dynamic linking
 
 ```sh
-uv run --managed-python --script scripts/test-wasm-dylink.py --sdk /path/to/emsdk --linker target/release/bald-wasm
-uv run --managed-python --script scripts/test-wasm-dylink.py --main-linker --partial --sdk /path/to/emsdk --linker target/release/bald-wasm
-uv run --managed-python --script scripts/test-wasm-dylink-tls.py --sdk /path/to/emsdk --linker target/release/bald-wasm
-uv run --managed-python --script scripts/test-wasm-startup-path.py --sdk /path/to/emsdk \
-  --linker target/release/bald-wasm --report /tmp/startup.json
+export BALD_TEST_EMSDK=/path/to/activated/emsdk
+export BALD_TEST_WASM_LINKERS="$PWD/target/release/bald-wasm"
+cargo test --locked -p bald-test-support-python --test wasm_acceptance dynamic_linking -- --ignored
+cargo test --locked -p bald-test-support-python --test wasm_acceptance dynamic_tls -- --ignored
+BALD_EMSCRIPTEN_STARTUP_REPORT=/tmp/startup.json \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance startup_dependency_search -- --ignored
 ```
 
-`--main-linker` links the main executable with bald instead of the SDK.
+The dynamic linking and TLS suites cover both host linkers, both link routes,
+and both address widths for each Bald entry point supplied. Set
+`BALD_EMSCRIPTEN_HOST_LINKERS` to `sdk` or `bald` and
+`BALD_EMSCRIPTEN_LINK_MODES` to `direct` or `partial` to narrow the matrix.
+`BALD_EMSCRIPTEN_TLS_SCENARIOS` accepts a comma-separated list of `local`,
+`symbolic`, `dependency`, and `symbolic-dependency`. Set
+`BALD_EMSCRIPTEN_DIRECTORY` to choose where logs and fixtures are retained.
 
 ## Package acceptance
 

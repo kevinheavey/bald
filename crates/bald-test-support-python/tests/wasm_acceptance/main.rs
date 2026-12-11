@@ -11,6 +11,7 @@ use bald_sha256::sha256;
 use bald_test_support_drivers::output_with_timeout;
 use serde_json::{Value, json};
 
+mod emscripten;
 mod resolution;
 mod rust_application;
 

@@ -395,7 +395,7 @@ as well as numeric diagnostics and information requests.
 - Emscripten 4.0.14 loader limitations: it mishandles unresolved weak imports
   during recursive dependency loading, even for SDK-linked libraries, and does
   not search rpaths before runtime initialization. Direct weak imports and
-  explicit `locateFile` routing are tested instead
-  (`scripts/test-wasm-startup-path.py`).
+  explicit `locateFile` routing are tested instead.
+  [Startup dependency search](../bald-test-support-python/tests/wasm_acceptance/emscripten/startup.rs)
 - WASI memory64 applications: WASI SDK 33 has no wasm64 sysroot. The
   resolution corpus covers freestanding memory64 code.
