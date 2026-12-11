@@ -27,6 +27,7 @@ mod ld64_cross;
 mod pgo;
 #[cfg(unix)]
 mod platform_benchmarks;
+mod publication;
 #[cfg(unix)]
 mod reference_lld;
 #[cfg(unix)]
