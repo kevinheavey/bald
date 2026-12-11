@@ -25,8 +25,12 @@ pub fn selection(
     old: &FxHashMap<&[u8], &SectionState>,
     own: &rustc_hash::FxHashSet<u128>,
     state: &State,
+    leader_keys: Option<&[u128]>,
 ) -> Result<Vec<Option<bool>>, bald_relink_reason::Decline> {
     let n = object.sections.len();
+    // A leader's name key, from `leader_keys` when the caller hashed them.
+    let leader_key =
+        |si: usize, key: &[u8]| leader_keys.and_then(|keys| keys.get(si).copied()).unwrap_or_else(|| name_key(key));
     let mut keep = vec![None; n];
     for si in 0..n {
         if skipped(object, si) {
@@ -37,7 +41,7 @@ pub fn selection(
         if let Some(Comdat::Leader { key, selection, .. }) = roles[si]
             && selection == bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES
             && !old.contains_key(keys[si].as_slice())
-            && own.contains(&name_key(key))
+            && own.contains(&leader_key(si, key))
         {
             return Err(format!("{} changes a shared COMDAT's selection policy", object.name).into());
         }
@@ -47,9 +51,10 @@ pub fn selection(
             // A COMDAT stays its object's if it was before, under its own
             // name or as a plain definition rustc has since made one.
             Some(Comdat::Leader { key, .. }) => Some(
-                old.contains_key(keys[si].as_slice())
-                    || state.resolve(key).is_none()
-                    || own.contains(&bald_pe_incr_state::state::name_key(key)),
+                old.contains_key(keys[si].as_slice()) || {
+                    let k = leader_key(si, key);
+                    state.resolve_key(k).is_none() || own.contains(&k)
+                },
             ),
             _ => Some(true),
         };
@@ -74,16 +79,16 @@ pub fn selection(
 }
 
 /// Whether the COMDAT section `si` the object discards, relocated as if it
-/// lay where the image's copy of its leader `key` does (at `rva`), is the
-/// bytes the image holds there: the same code or data, referring to the
-/// same places. AMD64 only, and only for references the image already
-/// resolves: to the section itself and to names the image defines.
+/// lay where the image's copy of its leader does (the leader at `rva`, and
+/// `leader_value` into the section), is the bytes the image holds there:
+/// the same code or data, referring to the same places. AMD64 only, and
+/// only for references the image already resolves: to the section itself
+/// and to names the image defines.
 pub fn same_copy<'i>(
     state: &State,
     object: &CoffObject<'_>,
     si: usize,
-    key: &[u8],
-    rva: u64,
+    (rva, leader_value): (u64, u32),
     image: &dyn Fn(usize, usize) -> Option<std::borrow::Cow<'i, [u8]>>,
 ) -> bool {
     use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_SYM_CLASS_STATIC};
@@ -94,14 +99,7 @@ pub fn same_copy<'i>(
     if header.characteristics & bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
         return false;
     }
-    let Some(leader) = object.symbols.iter().find(|s| {
-        s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
-            && s.section_number == si as i32 + 1
-            && object.symbol_name(s) == key
-    }) else {
-        return false;
-    };
-    let Some(start) = rva.checked_sub(u64::from(leader.value)) else { return false };
+    let Some(start) = rva.checked_sub(u64::from(leader_value)) else { return false };
     let mut bytes = object.section_data(header).to_vec();
     if bytes.len() != header.size_of_raw_data as usize {
         return false;

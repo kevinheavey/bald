@@ -15100,6 +15100,7 @@ dependencies = [
  "bald-pe-incr-select",
  "bald-pe-incr-state",
  "bald-pe-write-plan",
+ "bald-rayon",
  "bald-relink-reason",
  "rustc-hash",
 ]
