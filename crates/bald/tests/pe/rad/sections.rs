@@ -90,12 +90,19 @@ fn relocate_undefined_section_symbol() {
     let root = reference(&t, "caller");
     let mut inputs = vec![root.as_path(), caller.as_path()];
     inputs.extend(targets.iter().map(|path| path.as_path()));
+    // RAD keeps the referenced sections. A section-class reference keeps
+    // nothing live in link.exe or lld-link: /OPT:REF collects the COMDATs,
+    // after which link.exe leaves the references dangling and lld-link
+    // rejects them. Bald gives a reference into an empty output section the
+    // first section's address, as for any zero-sized contribution there.
     let output = link_image(&t, "relocate.exe", &["/opt:ref"], &inputs);
+    let image = fs::read(&output).unwrap();
+    let headers = optional_header(&image) + usize::from(Le::get_at::<u16>(&image, optional_header(&image) - 4));
+    let first = Le::get_at::<u32>(&image, headers + 12);
     let data = pe_section_bytes(&output, b".caller");
     for (i, name) in names.iter().enumerate() {
-        let (rva, bytes) = pe_section(&output, name.as_bytes());
-        assert_eq!(bytes, [i as u8 + 1]);
-        assert_eq!(u64::from(Le::get_at::<u32>(&data, 4 * i)), rva, "{name}");
+        assert!(!pe_has_section(&output, name.as_bytes()), "{name}");
+        assert_eq!(Le::get_at::<u32>(&data, 4 * i), first, "{name}");
     }
 }
 

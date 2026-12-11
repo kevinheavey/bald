@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_SECTION, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_comdat::Comdat;
 use bald_pe_export_request::ExportRequest;
 use bald_pe_write_plan::collect_forced_symbols;
@@ -209,7 +209,6 @@ pub fn retain_reachable_reusing<'a>(
             let id = |index: usize| ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
             let mut definitions = Vec::new();
             let mut weak = Vec::new();
-            let mut section_names = Vec::new();
             for (index, symbol) in object.symbols.iter().enumerate() {
                 if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
                     let name = object.symbol_name(symbol);
@@ -250,21 +249,15 @@ pub fn retain_reachable_reusing<'a>(
                     && let Some(alias) = bald_pe_weak::Alias::at(object, oi, index)?
                 {
                     weak.push(alias);
-                } else if declares(object, symbol) {
-                    section_names.push(bald_pe_write_plan::canonical(object.symbol_name(symbol)));
                 }
             }
-            Ok((definitions, weak, section_names))
+            Ok((definitions, weak))
         })
         .collect();
     let mut definition_groups = Vec::with_capacity(objects.len());
     let mut choices = bald_pe_weak::Selection::for_link(options.gnu_ld, options.prefer_nonzero_weak, options.msvc_weak);
-    let mut section_groups = FxHashMap::default();
     for scanned in scanned {
-        let (definitions, aliases, section_names) = scanned?;
-        for name in section_names {
-            section_groups.entry(name).or_insert_with(Vec::new);
-        }
+        let (definitions, aliases) = scanned?;
         definition_groups.push(definitions);
         for alias in aliases {
             choices.insert_imported::<false>(objects, alias, options.prefer_nonzero_weak, Some(options.imports));
@@ -320,23 +313,9 @@ pub fn retain_reachable_reusing<'a>(
     drop(definition_groups);
     let alternate: FxHashMap<_, _> = bald_coff::alternate_names(objects)?.into_iter().collect();
     let imports: FxHashSet<_> = options.imports.iter().map(|import| import.name.as_bytes()).collect();
-    // A live relocation to an undefined section symbol (`declares`: the parser
-    // gives it an empty section) keeps every selected same-named contribution.
-    if !section_groups.is_empty() {
-        for (oi, object) in objects.iter().enumerate() {
-            for (si, &selected) in kept[oi].iter().enumerate() {
-                if selected
-                    && let Some(group) =
-                        section_groups.get_mut(bald_pe_write_plan::canonical(object.section_name_at(si)))
-                {
-                    group.push(InputSectionRef::from_indices_unchecked(oi, si));
-                }
-            }
-        }
-    }
     let table = options.names;
     let symbol_ids = objects.iter().map(|o| table.and_then(|table| o.name_ids(table.table()))).collect();
-    let bindings = Bindings { definitions, weak, alternate, imports, section_groups, table, symbol_ids };
+    let bindings = Bindings { definitions, weak, alternate, imports, table, symbol_ids };
 
     phase("pe-gc-bindings");
     // Build direct, deduplicated edges while memoizing each external lookup.
@@ -519,10 +498,9 @@ pub fn retain_reachable_reusing<'a>(
         }
     } else {
         // Each object's packed targets by symbol (relocations repeat a symbol
-        // many times); a section-class symbol (`GROUP`) marks its group each time.
+        // many times).
         const UNSET: u64 = u64::MAX;
         const NOWHERE: u64 = 1 << 61;
-        const GROUP: u64 = 1 << 62;
         let pack = |t: Option<InputSectionRef>| {
             t.map_or(NOWHERE, |t| (t.object().index() as u64) << 32 | t.section().index() as u64)
         };
@@ -539,7 +517,6 @@ pub fn retain_reachable_reusing<'a>(
                     *resolved[oi].get(index).context("COFF relocation symbol is outside the symbol table")?;
                 if target == UNSET {
                     let symbol = &objects[oi].symbols[index];
-                    let group = declares(&objects[oi], symbol);
                     target = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                         pack(bindings.resolve_at(oi, index, objects[oi].symbol_name(symbol)))
                     } else {
@@ -549,14 +526,8 @@ pub fn retain_reachable_reusing<'a>(
                         } else {
                             pack(replacement(&roles[oi][target], &bindings))
                         }
-                    } | if group { GROUP } else { 0 };
+                    };
                     resolved[oi][index] = target;
-                }
-                if target & GROUP != 0 {
-                    let name = objects[oi].symbol_name(&objects[oi].symbols[index]);
-                    for &target in bindings.section_targets(name) {
-                        enqueue(target, &mut live, &mut work);
-                    }
                 }
                 if target & NOWHERE == 0 {
                     let object = (target & (NOWHERE - 1)) >> 32;
@@ -626,11 +597,6 @@ fn relocation_graph(
                 }
                 continue;
             };
-            if declares(object, symbol) {
-                for &target in bindings.section_targets(object.symbol_name(symbol)) {
-                    push_edge(&mut graph.targets, &mut seen, start, target);
-                }
-            }
             let target = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                 *targets[index].get_or_insert_with(|| bindings.resolve_at(oi, index, object.symbol_name(symbol)))
             } else {
@@ -662,10 +628,6 @@ fn relocation_graph(
 
 // Like ELF's small per-section filter, collisions only retain extra edges.
 // Exact target comparisons prevent distinct object/section pairs being lost.
-fn declares(object: &CoffObject<'_>, symbol: &bald_coff_types::Symbol) -> bool {
-    symbol.storage_class == IMAGE_SYM_CLASS_SECTION && symbol.section_number > object.header.number_of_sections as i32
-}
-
 fn push_edge(edges: &mut Vec<InputSectionRef>, seen: &mut [usize; 256], start: usize, target: InputSectionRef) {
     let slot = (target.object().index().wrapping_mul(31) ^ target.section().index()) & 255;
     let previous = seen[slot];
@@ -689,7 +651,6 @@ struct Bindings<'a, 'imports> {
     weak: FxHashMap<&'a [u8], &'a [u8]>,
     alternate: FxHashMap<&'a [u8], &'a [u8]>,
     imports: FxHashSet<&'imports [u8]>,
-    section_groups: FxHashMap<&'a [u8], Vec<InputSectionRef>>,
     table: bald_coff::Names<'imports>,
     /// Each object's symbols' name IDs in `table`, where it has them.
     symbol_ids: Vec<Option<&'a [u32]>>,
@@ -705,10 +666,6 @@ impl Bindings<'_, '_> {
         }
         self.resolve(name)
     }
-    fn section_targets(&self, name: &[u8]) -> &[InputSectionRef] {
-        self.section_groups.get(bald_pe_write_plan::canonical(name)).map_or(&[], Vec::as_slice)
-    }
-
     fn resolve<'s>(&'s self, mut name: &'s [u8]) -> Option<InputSectionRef> {
         let mut hops = 0;
         loop {
@@ -860,7 +817,6 @@ mod tests {
             weak: FxHashMap::default(),
             alternate: FxHashMap::default(),
             imports: FxHashSet::default(),
-            section_groups: FxHashMap::default(),
             table: None,
             symbol_ids: Vec::new(),
         };
@@ -896,7 +852,6 @@ mod tests {
                 .into_iter()
                 .collect(),
             imports: [b"import".as_slice()].into_iter().collect(),
-            section_groups: FxHashMap::default(),
             table: None,
             symbol_ids: Vec::new(),
         };

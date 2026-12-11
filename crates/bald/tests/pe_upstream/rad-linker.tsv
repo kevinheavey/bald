@@ -115,7 +115,7 @@ linker/pressure_cfm_cache	11050	#if 0	Disabled upstream	-	RAD compressed-object 
 linker/psi_addr_map_radix_sort	8392	-	RAD internal unit case	pe/rad/pdb.rs::validate_psi	RAD public-symbol address-map sorting helper. Bald checks public symbols after linking.
 linker/reloc_against_removed_comdat	4649	-	Rust fixture	pe/rad/comdat.rs:297	Checks Bald rejection of the relocation into the discarded local COMDAT.
 linker/reloc_apply_off_out_of_bounds	11221	#if 0	Rust fixture	pe/rad/inputs.rs:299	-
-linker/relocate_undefined_section_symbol	6461	-	Rust fixture	pe/rad/sections.rs:64	Checks Bald diagnostic for the discarded local target.
+linker/relocate_undefined_section_symbol	6461	-	Rust fixture	pe/rad/sections.rs:64	link.exe and lld-link semantics: /OPT:REF collects the referenced COMDATs.
 linker/removed_section	6037	-	Rust fixture	pe/rad/inputs.rs:75	-
 linker/second_member_header	6153	-	Rust fixture	pe/rad/inputs.rs:147	-
 linker/sect_align	4781	-	Rust fixture	pe/rad/image.rs:287	-
