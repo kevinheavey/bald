@@ -34,7 +34,7 @@ env:
 
 jobs:
   build-linker:
-    if: contains(fromJSON('["all","arm","powerpc"]'), inputs.shard)
+    if: contains(fromJSON('["all","x86","arm","powerpc"]'), inputs.shard)
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
     container: &grid_container
@@ -76,9 +76,10 @@ jobs:
       matrix:
         shard: >-
           ${{ fromJSON(inputs.shard == 'all' &&
-              '["x86","arm-32","arm-64","riscv","powerpc-32","powerpc-64","loongarch","s390x","sparc","m68k-sh4"]' ||
+              '["x86-32","x86-64","arm-32","arm-64","riscv","powerpc-be","powerpc-le","loongarch","s390x","sparc","m68k-sh4"]' ||
+              inputs.shard == 'x86' && '["x86-32","x86-64"]' ||
               inputs.shard == 'arm' && '["arm-32","arm-64"]' ||
-              inputs.shard == 'powerpc' && '["powerpc-32","powerpc-64"]' ||
+              inputs.shard == 'powerpc' && '["powerpc-be","powerpc-le"]' ||
               format('[{0}]', toJSON(inputs.shard))) }}
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
@@ -103,12 +104,13 @@ jobs:
           BUILD_LOCALLY: ${{ needs.build-linker.result == 'skipped' }}
         run: |
           case "$GRID_SHARD" in
-            x86) arches=x86_64,i386; triples='x86-64-linux-gnu i686-linux-gnu' ;;
+            x86-32) arches=i386; triples='i686-linux-gnu' ;;
+            x86-64) arches=x86_64; triples='x86-64-linux-gnu' ;;
             arm-32) arches=arm,armeb; triples='arm-linux-gnueabihf' ;;
             arm-64) arches=aarch64,aarch64_be; triples='aarch64-linux-gnu' ;;
             riscv) arches=riscv64,riscv32; triples='riscv64-linux-gnu' ;;
-            powerpc-32) arches=ppc32; triples='powerpc-linux-gnu' ;;
-            powerpc-64) arches=ppc64le,ppc64; triples='powerpc64le-linux-gnu powerpc64-linux-gnu' ;;
+            powerpc-be) arches=ppc32,ppc64; triples='powerpc-linux-gnu powerpc64-linux-gnu' ;;
+            powerpc-le) arches=ppc64le; triples='powerpc64le-linux-gnu' ;;
             loongarch) arches=loongarch64; triples='loongarch64-linux-gnu' ;;
             s390x) arches=s390x; triples='s390x-linux-gnu' ;;
             sparc) arches=sparc64; triples='sparc64-linux-gnu' ;;
@@ -121,11 +123,11 @@ jobs:
           if [[ "$BUILD_LOCALLY" == true ]]; then
             packages+=(llvm-dev)
           fi
-          if [[ "$GRID_SHARD" == x86 ]]; then
+          if [[ "$GRID_SHARD" == x86-32 ]]; then
             # The amd64 multilib package supplies the native 32-bit libc and loader.
             packages+=(libc6-dev-i386)
             echo "RELOC_GRID_LIBDIR_I386=/usr/lib32" >> "$GITHUB_ENV"
-          else
+          elif [[ "$GRID_SHARD" != x86-64 ]]; then
             packages+=(qemu-user-static)
           fi
           case "$GRID_SHARD" in
@@ -155,16 +157,21 @@ jobs:
         run: scripts/reloc-grid/fetch-binutils.sh
       - name: Relocation grid
         env:
+          GRID_SHARD: ${{ matrix.shard }}
           RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid
         run: |
           export RELOC_GRID_LLD="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld"
-          scripts/reloc-grid/run.sh --arch "$GRID_ARCHES" --fail-on-untriaged
+          # Big-endian ppc64 needs the ppc64le observations for triage.
+          # The family report gates these cells once both workers have finished.
+          flags=(--fail-on-untriaged)
+          if [[ "$GRID_SHARD" == powerpc-be ]]; then flags=(); fi
+          scripts/reloc-grid/run.sh --arch "$GRID_ARCHES" "${flags[@]}"
       - name: Preserve grid report
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: reloc-grid-${{ matrix.shard }}
-          retention-days: ${{ (endsWith(matrix.shard, '-32') || endsWith(matrix.shard, '-64')) && 1 || 0 }}
+          retention-days: ${{ (startsWith(matrix.shard, 'arm-') || startsWith(matrix.shard, 'powerpc-') || startsWith(matrix.shard, 'x86-')) && 1 || 0 }}
           # Pass one directory so the runner translates the whole path into the container.
           path: ${{ runner.temp }}/reloc-grid/results/
           if-no-files-found: error
@@ -176,7 +183,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        family: ${{ fromJSON(inputs.shard == 'all' && '["arm","powerpc"]' || format('[{0}]', toJSON(inputs.shard))) }}
+        family: ${{ fromJSON(inputs.shard == 'all' && '["x86","arm","powerpc"]' || format('[{0}]', toJSON(inputs.shard))) }}
     runs-on: ubuntu-24.04
     container: *grid_container
     steps:
@@ -189,11 +196,17 @@ jobs:
       - name: Rebuild the family report from its architecture results
         shell: bash
         env:
-          GRID_ARCHES: ${{ matrix.family == 'arm' && 'aarch64,arm,aarch64_be,armeb' || 'ppc64le,ppc64,ppc32' }}
+          GRID_FAMILY: ${{ matrix.family }}
           RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid
         run: |
           mkdir -p "$RELOC_GRID_WORK/results"
           cp "$RUNNER_TEMP"/grid-parts/*/*.{jsonl,meta.json} "$RELOC_GRID_WORK/results/"
+          case "$GRID_FAMILY" in
+            x86) GRID_ARCHES=x86_64,i386 ;;
+            arm) GRID_ARCHES=aarch64,arm,aarch64_be,armeb ;;
+            powerpc) GRID_ARCHES=ppc64le,ppc64,ppc32 ;;
+            *) exit 1 ;;
+          esac
           IFS=, read -ra arches <<< "$GRID_ARCHES"
           for arch in "${arches[@]}"; do test -s "$RELOC_GRID_WORK/results/$arch.jsonl"; done
           python3 scripts/reloc-grid/grid.py report --arch "$GRID_ARCHES" --fail-on-untriaged
