@@ -172,7 +172,48 @@ private helper that returned a guard takes a closure instead.
 - A public function that other crates call from inside parallel closures
   still gets a `temp_root` in Phase A; Phase B gives it a `par` parameter.
 
-## Rules
+## Phase B: replace each `temp_root` with a `par: &Par` parameter
+
+Phase B works in waves from the bottom of the dependency graph up. A wave
+converts the crates that still hold `temp_root` but whose dependencies hold
+none. Converting a crate can move a `temp_root` into a caller in a crate
+higher up, which a later wave converts. The rule: a function that starts
+parallel work, or calls one that does, takes `par: &Par`.
+
+- Remove every `bald_par::temp_root(|par| BODY)` in your crates: `BODY`
+  stays, and the enclosing function takes `par: &bald_par::Par` (or
+  `par: &Par` with `use bald_par::Par`). Put the parameter first, after
+  `self`. A function that only sometimes runs parallel work (above a
+  threshold, on one branch) still takes it.
+- Thread the parameter up through the crate's private functions to its
+  public ones. A public function gains the parameter too; then update
+  every caller in the workspace, including other crates' `src`, `tests`,
+  `benches`, `examples` and `fuzz/`.
+  - A caller with a `par` in scope passes it. That includes a `join` or
+    `scope` closure's `par` and a `*_par` adapter's `par`. Inside a plain
+    parallel closure (`.map(..)`, `.for_each(..)`), switch to the `*_par`
+    adapter to get one; do not add a `temp_root` there.
+  - A caller in another crate with no `par` in scope wraps the call:
+    `bald_par::temp_root(|par| f(par, ..))`, around the smallest region.
+    The wave that converts that crate removes it.
+  - A caller in your own crate with no `par` in scope takes the parameter
+    too (keep threading up).
+  - Tests, benches and examples use `bald_test_support_par::par(|par| ..)`,
+    or `install` when they build a pool.
+- A caller inside a `Send` closure (a `Once`/`Lazy` initializer or a
+  `Mutex::with` body) cannot get a `par`: that is the hazard itself. Build
+  the value outside the cell and `set` it, use a `RaceOnce`, or move the
+  parallel work out of the lock, and report it.
+- Trait methods and callback types (`Box<dyn Fn(..)>`) that run parallel
+  work gain a `&Par` parameter; update every implementation and caller.
+- A function that runs on a fresh `std::thread` (not a Rayon worker) and
+  needs a `par` is a real root: `Par::enter` under the `#[expect]`, with
+  the reason.
+- Signatures change, so note each published crate whose public API
+  changed; its version is bumped when the migration lands.
+- Behaviour and performance stay the same.
+
+## Rules (Phase A)
 
 - Do not change any public signature, and do not edit crates outside your
   batch. A public item that exposes a `std::sync` lock or a Rayon type, or a
