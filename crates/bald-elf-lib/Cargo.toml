@@ -22,6 +22,7 @@ bald-elf-frontend.workspace = true
 bald-native-types.workspace = true
 
 [dev-dependencies]
+bald-input-file-name.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -18,7 +18,7 @@ fn a_non_utf8_input_path_is_an_input() {
     let missing = directory.path().join(OsStr::from_bytes(b"missing\xff.o"));
     let error = link([missing.as_os_str(), OsStr::new("-o"), output.as_os_str()], &LinkOptions::default()).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Environment, "{error:#}");
-    assert!(format!("{error:#}").contains("cannot read input"), "{error:#}");
+    assert!(format!("{error:#}").contains("cannot open"), "{error:#}");
     assert!(format!("{error:#}").contains("missing\u{fffd}.o"), "{error:#}");
 
     let source = directory.path().join("input.s");
@@ -42,11 +42,13 @@ fn a_non_utf8_input_path_is_an_input() {
     assert!(output.is_file());
 }
 
+/// Diagnostics carry the word's native bytes, which the CLI restores on output.
 #[test]
 fn a_non_utf8_option_is_rejected_as_on_the_command_line() {
     let error = link([OsStr::from_bytes(b"-\xffoption")], &LinkOptions::default()).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidInvocation, "{error:#}");
-    assert_eq!(error.to_string(), "non-UTF-8 option or response filename is unsupported");
+    let shown = bald_input_file_name::restore(error.to_string().as_bytes()).into_owned();
+    assert_eq!(shown, b"unknown argument: -\xffoption", "{error:#}");
 }
 
 const fn libc_eilseq() -> i32 {

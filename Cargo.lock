@@ -2676,6 +2676,7 @@ dependencies = [
  "bald-elf-frontend",
  "bald-env",
  "bald-error-core",
+ "bald-input-file-name",
  "bald-link-api",
  "bald-link-isolate",
  "bald-lto",
