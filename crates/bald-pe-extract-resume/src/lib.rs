@@ -248,6 +248,9 @@ fn plan(
             }
             return None;
         }
+        if providers.direct_after_import(id, member, &cache.definers).is_some() {
+            return None;
+        }
         fresh.push((key, member));
     }
     // As the walk takes them: in key order, skipping a name an earlier load
@@ -273,8 +276,15 @@ fn plan(
         let mut import = coff_archive::parse_short_import(bytes).ok()?;
         import.library = bald_input_file_name::of_path(paths.get(member.0)?).into_owned();
         import.member = member;
-        let public = names.lookup(import.name.as_slice())?;
         let indirect = names.lookup(&[b"__imp_".as_slice(), import.name.as_slice()].concat())?;
+        let public = if import.import_type == coff_archive::IMPORT_TYPE_DATA {
+            if key.4 != indirect {
+                return None;
+            }
+            indirect
+        } else {
+            names.lookup(import.name.as_slice())?
+        };
         // A name the walk defined would have changed it.
         if state.is_defined(public) || state.is_defined(indirect) {
             return None;

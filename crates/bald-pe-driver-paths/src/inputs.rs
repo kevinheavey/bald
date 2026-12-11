@@ -55,14 +55,16 @@ pub fn deduplicate_objects(
     aliases.contents
 }
 
-/// Expand whole archives into eager `archive(member)` inputs and short imports,
-/// and add their `.res` members, which link.exe takes as resources (LLD
-/// #56906), to `resources`. Keep the archive for stable member identity.
+/// Expand whole archives into eager inputs, imports and resources.
 pub fn expand_whole_archives<'a>(
     paths: &mut Vec<PathBuf>,
     datas: &mut Vec<&'a [u8]>,
     modes: Vec<InputMode>,
-    (origins, groups): (&mut rustc_hash::FxHashMap<PathBuf, u32>, &mut rustc_hash::FxHashMap<usize, u32>),
+    (origins, groups, bitcode): (
+        &mut rustc_hash::FxHashMap<PathBuf, u32>,
+        &mut rustc_hash::FxHashMap<usize, u32>,
+        &mut coff_archive::BitcodeMembers,
+    ),
     resources: &mut Vec<(PathBuf, &'a [u8])>,
     mut load_thin: impl FnMut(&std::path::Path) -> Result<&'a [u8]>,
 ) -> Result<(Vec<bool>, Vec<coff_archive::ShortImport>)> {
@@ -77,8 +79,7 @@ pub fn expand_whole_archives<'a>(
             let imports = archive.members.iter().any(|(_, member)| matches!(member, coff_archive::Member::Import(_)));
             for ((offset, member), name) in archive.members.iter().zip(&archive.names) {
                 let bytes = match member {
-                    // An import library's import descriptor and terminators:
-                    // the link writes its own import directory.
+                    // The link writes its own import directory.
                     coff_archive::Member::Coff(bytes) if imports && import_helper(bytes) => {
                         continue;
                     }
@@ -106,6 +107,10 @@ pub fn expand_whole_archives<'a>(
                 }
                 if mode.group != 0 {
                     groups.insert(out_paths.len(), mode.group);
+                }
+                if bald_llvm_lto::is_bitcode(bytes) {
+                    let member = std::str::from_utf8(coff_archive::stored_member_name(data, *offset)?)?.to_owned();
+                    bitcode.insert((bytes.as_ptr() as usize, bytes.len()), (path.clone(), member, *offset));
                 }
                 origins.insert(member_path.clone(), u32::try_from(bald_input_file_name::of_path(&path).len())?);
                 out_paths.push(member_path);
@@ -182,9 +187,7 @@ fn import_helper(bytes: &[u8]) -> bool {
         })
 }
 
-/// `/INCLUDEOPTIONAL` names that some library defines, and the names of
-/// library members and eager objects `/INCLUDEGLOB` matches: the roots
-/// lld-link adds for them, as `/INCLUDE` directives.
+/// Names defined by a library or matched by `/INCLUDEGLOB`.
 pub fn optional_includes(optional: &[&[u8]], globs: &[String], datas: &[&[u8]]) -> Result<Vec<Vec<u8>>> {
     if optional.is_empty() && globs.is_empty() {
         return Ok(Vec::new());
@@ -282,10 +285,7 @@ pub fn retain_optional_definitions<'a, 'root>(
     Ok(())
 }
 
-/// `bald_input_probe::is_file` for a link's inputs, with every named file
-/// input probed up front in parallel: lld-link checks each before searching
-/// the library paths. An absent path is probed again when asked, which
-/// records its miss.
+/// Probe named inputs in parallel before searching library paths.
 pub fn file_probe<'i, 'arg, 'c>(
     inputs: &'i [bald_args_common::Input<'arg>],
     prefetch: bool,

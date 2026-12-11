@@ -162,6 +162,7 @@ pub enum LibraryMode {
 
 #[derive(Default)]
 pub struct DefaultLibraryCache {
+    pub whole_bitcode: bald_coff_archive::BitcodeMembers,
     pub mingw: bool,
     overlay: Option<bald_vfs_overlay::Overlay>,
     loaded: bald_input_probe::CanonicalSet,
@@ -196,7 +197,7 @@ impl DefaultLibraryCache {
             &mut new_paths,
             &mut new_datas,
             vec![inputs::InputMode { whole, ..Default::default() }],
-            (origins, &mut Default::default()),
+            (origins, &mut Default::default(), &mut self.whole_bitcode),
             &mut resources,
             |member| bail!("thin member {} of an inferred library", member.display()),
         )?;

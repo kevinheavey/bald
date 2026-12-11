@@ -233,7 +233,10 @@ pub fn header_switch(arg: &str, pe: &mut PeArgs) -> bool {
         "--no-bind" | "--disable-no-bind" => pe.allow_bind = arg != "--no-bind",
         "--wdmdriver" | "--disable-wdmdriver" => pe.driver_wdm = arg == "--wdmdriver",
         "--forceinteg" | "--disable-forceinteg" => pe.integrity_check = arg == "--forceinteg",
-        "--no-insert-timestamp" => pe.timestamp = 0,
+        "--no-insert-timestamp" => {
+            pe.timestamp = 0;
+            pe.timestamp_explicit = true;
+        }
         "--no-default-excludes" => pe.no_default_excludes = true,
         // i386's start of the range, read as strtoul(VALUE, NULL, 0).
         _ if arg.starts_with("--enable-auto-image-base=") => {
@@ -241,15 +244,22 @@ pub fn header_switch(arg: &str, pe: &mut PeArgs) -> bool {
             pe.auto_image_base_start = Some(strtoul(&arg["--enable-auto-image-base=".len()..]));
         }
         // GNU ld's default; Bald's own writes zero, for reproducible links.
-        "--insert-timestamp" => pe.timestamp = now(),
+        "--insert-timestamp" => {
+            pe.timestamp = now();
+            pe.timestamp_explicit = true;
+        }
         _ => return false,
     }
     true
 }
 
-/// LLD uses a strict unsigned decimal epoch when the environment supplies it.
-pub fn source_date_epoch() -> Option<u32> {
-    bald_env::get_string(bald_env::Var::SourceDateEpoch)?.parse().ok()
+/// LLD validates the epoch as a 32-bit unsigned integer.
+pub fn source_date_epoch() -> Result<u32, String> {
+    let Some(epoch) = bald_env::get(bald_env::Var::SourceDateEpoch) else { return Ok(0) };
+    let epoch = epoch.to_string_lossy();
+    bald_args_spelling::numbers::llvm_unsigned(&epoch, 0)
+        .and_then(|value| u32::try_from(value).ok())
+        .ok_or_else(|| format!("invalid SOURCE_DATE_EPOCH timestamp: {epoch}.  Expected 32-bit integer"))
 }
 
 /// The time to stamp: `SOURCE_DATE_EPOCH` as GNU ld reads it (strtoll,

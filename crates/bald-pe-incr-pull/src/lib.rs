@@ -216,8 +216,7 @@ pub fn new_references(state: &State, objects: &[(usize, CoffObject<'_>)]) -> FxH
             if state.resolve_key(key).is_none() || state.weak_default(key) || out.contains(&key) || importable(key) {
                 continue;
             }
-            let known = bald_pe_incr_live_users::users(state, key)
-                .is_some_and(|users| users.objects.contains(&(*index as u32)));
+            let known = bald_pe_incr_live_users::uses(state, key, *index as u32) == Some(true);
             if !known {
                 out.insert(key);
             }

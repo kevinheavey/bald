@@ -67,7 +67,7 @@ case!(
 );
 
 case!(
-    #[ignore = "FileCheck step 4: CHECK-NEXT at fixture line 9"]
+    #[ignore = "FileCheck MAP differs after the section bytes match"]
     test_empty_section_decl_yaml,
     "COFF/empty-section-decl.yaml",
     &["x86"],

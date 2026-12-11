@@ -83,6 +83,7 @@ bald-args-pe = { path = "crates/bald-args-pe", version = "4.0.0" }
 bald-args-pe-compat = { path = "crates/bald-args-pe-compat", version = "6.0.0" }
 bald-args-pe-defaults = { path = "crates/bald-args-pe-defaults", version = "6.0.0" }
 bald-args-pe-gnu = { path = "crates/bald-args-pe-gnu", version = "4.0.0" }
+bald-args-pe-conflicts = { path = "crates/bald-args-pe-conflicts", version = "1.0.0" }
 bald-args-pe-mingw = { path = "crates/bald-args-pe-mingw", version = "6.0.0" }
 bald-args-pe-options = { path = "crates/bald-args-pe-options", version = "4.0.0" }
 bald-args-pe-values = { path = "crates/bald-args-pe-values", version = "5.0.0" }
@@ -898,6 +899,7 @@ bald-pe-asan-libs = { path = "crates/bald-pe-asan-libs", version = "1.1.0" }
 bald-pe-driver-paths = { path = "crates/bald-pe-driver-paths", version = "1.0.0" }
 bald-pe-library-machine = { path = "crates/bald-pe-library-machine", version = "1.0.0" }
 bald-pe-driver-relink = { path = "crates/bald-pe-driver-relink", version = "1.0.0" }
+bald-pe-relink-input = { path = "crates/bald-pe-relink-input", version = "1.0.0" }
 bald-pe-driver-relink-commit = { path = "crates/bald-pe-driver-relink-commit", version = "1.0.0" }
 bald-pe-driver-types = { path = "crates/bald-pe-driver-types", version = "1.0.0" }
 bald-pe-export = { path = "crates/bald-pe-export", version = "1.0.0" }
@@ -957,6 +959,7 @@ bald-pe-incr-ordered-merges = { path = "crates/bald-pe-incr-ordered-merges", ver
 bald-pe-incr-ordered-record = { path = "crates/bald-pe-incr-ordered-record", version = "1.0.0" }
 bald-pe-incr-ordered-state = { path = "crates/bald-pe-incr-ordered-state", version = "1.0.0" }
 bald-pe-incr-pdb = { path = "crates/bald-pe-incr-pdb", version = "1.0.0" }
+bald-pe-incr-placed = { path = "crates/bald-pe-incr-placed", version = "1.0.0" }
 bald-pe-incr-place = { path = "crates/bald-pe-incr-place", version = "1.0.0" }
 bald-pe-incr-provider-facts = { path = "crates/bald-pe-incr-provider-facts", version = "1.0.0" }
 bald-pe-incr-pseudo-live = { path = "crates/bald-pe-incr-pseudo-live", version = "1.0.0" }

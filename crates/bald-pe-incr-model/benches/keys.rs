@@ -21,7 +21,7 @@ fn main() {
     let object = CoffObject::parse("keys.obj", &data).unwrap();
     let roles: Vec<_> = (0..count)
         .map(|i| {
-            let leader = Some(Comdat::Leader { key: b"entry", selection: IMAGE_COMDAT_SELECT_ANY });
+            let leader = Some(Comdat::Leader { key: b"entry", selection: IMAGE_COMDAT_SELECT_ANY, autortfm: false });
             match shape {
                 "plain" => None,
                 "leaders" => leader,

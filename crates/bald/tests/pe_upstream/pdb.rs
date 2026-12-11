@@ -3,7 +3,7 @@
 use crate::support::{ARM64, I386, Target, X64, directory, fixtures, setup};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_pdb_msf::msf::Reader;
-use bald_test_support_pe::pe::{P, has, read_at_rva, run};
+use bald_test_support_pe::pe::{P, has, pe_has_section, read_at_rva, run};
 use std::fs;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -297,7 +297,10 @@ fn pdb3_merged_strings() {
 fn pdb4(strict: bool) {
     let Some(t) = setup() else { return };
     for target in [X64, I386, ARM64] {
-        let (_, bytes) = link(&t, target, "pdb3", "main", &["pdb3a.s", "pdb3b.s"], &["--gc-sections"], false);
+        let layout = if strict { "--no-incremental" } else { "--incremental" };
+        let (image, bytes) =
+            link(&t, target, "pdb3", "main", &["pdb3a.s", "pdb3b.s"], &["--gc-sections", layout], false);
+        assert!(!pe_has_section(&image, b"gcsect"), "section GC retained gcfunc");
         let pdb = Reader::new(&bytes).unwrap();
         let dbi = Dbi::new(&pdb);
         let modules = dbi.modules();
@@ -315,6 +318,15 @@ fn pdb4(strict: bool) {
             snapshot("pdb3-source-info", sources);
             snapshot("pdb3-c13-info1", &modules[0].c13(&pdb));
             snapshot("pdb3-c13-info2", &modules[1].c13(&pdb));
+        } else {
+            let c13 = modules[0].c13(&pdb);
+            let mut rest = c13.as_slice();
+            let mut lines = 0;
+            while !rest.is_empty() {
+                lines += usize::from(dword(rest, 0) == 0xf2);
+                rest = &rest[8 + dword(rest, 4).next_multiple_of(4)..];
+            }
+            assert_eq!(lines, 1, "the discarded gcfunc must have no C13 line subsection");
         }
     }
 }
@@ -325,7 +337,7 @@ fn pdb4_dbi_source_files() {
 }
 
 #[test]
-#[ignore = "GNU ld uses relative source names and different C13 line records after GC"]
+#[ignore = "GNU ld uses relative source names and different C13 filename offsets"]
 fn pdb4_gnu_source_and_c13_bytes() {
     pdb4(true);
 }

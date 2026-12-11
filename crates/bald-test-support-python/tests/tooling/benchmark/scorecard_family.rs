@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::evaluate;
+use super::scorecard::scorecard;
 
 fn row(win: f64, loss: f64, rounds: u32, verdict: &str) -> Value {
     json!({"rounds": rounds, "comparisons": {"wild": {"p": {"win": win, "loss": loss}, "verdict": verdict}}})
@@ -16,16 +16,17 @@ fn family_claims_account_for_early_looks_and_both_directions() {
         vec![row(1e-8, 1.0, 4, "win"), row(1.0, 1e-8, 16, "loss")],
         vec![row(1e-8, 1.0, 12, "win")],
     ];
-    let results = evaluate(
-        r#"scorecard = load_script("test-bench-scorecard.py").load_scorecard()
-def verdict(rows):
-    for row in rows:
-        row["max_rounds"] = scorecard.HEADLINE_ROUNDS
-    try:
-        return [scorecard.headline_family_verdicts(rows), rows]
-    except ValueError as e:
-        return type(e).__name__
-result = [verdict(rows) for rows in data]"#,
+    let results = scorecard(
+        r#"
+    def verdict(rows):
+        for row in rows:
+            row["max_rounds"] = scorecard.HEADLINE_ROUNDS
+        try:
+            return [scorecard.headline_family_verdicts(rows), rows]
+        except ValueError as e:
+            return type(e).__name__
+    result = [verdict(rows) for rows in data]
+"#,
         json!(cases),
     );
     assert_eq!(results[0][0]["wins"], 1);

@@ -34,7 +34,7 @@ pub fn selection(
         }
         // Becoming a unique COMDAT changes duplicate policy. Revalidate even
         // if the definition's canonical entry is now a thunk to a moved body.
-        if let Some(Comdat::Leader { key, selection }) = roles[si]
+        if let Some(Comdat::Leader { key, selection, .. }) = roles[si]
             && selection == bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES
             && !old.contains_key(keys[si].as_slice())
             && own.contains(&name_key(key))

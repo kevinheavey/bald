@@ -183,13 +183,18 @@ pub fn write(
         {
             files.push(bald_input_file_name::path(value).into_owned());
         }
-        if pe
-            && let Some((flag, value)) = arg.split_once(':')
-            && ["natvis", "manifestinput", "stub", "order", "sectionlayout"]
+        if pe && let Some((flag, value)) = arg.split_once(':') {
+            let flag = flag.trim_start_matches(['/', '-']);
+            if flag.eq_ignore_ascii_case("pdbstream") {
+                if let Some((_, path)) = value.split_once('=') {
+                    files.push(bald_input_file_name::path(path).into_owned());
+                }
+            } else if ["natvis", "manifestinput", "stub", "order", "sectionlayout"]
                 .iter()
-                .any(|name| flag.trim_start_matches(['/', '-']).eq_ignore_ascii_case(name))
-        {
-            files.push(bald_input_file_name::path(value.strip_prefix('@').unwrap_or(value)).into_owned());
+                .any(|name| flag.eq_ignore_ascii_case(name))
+            {
+                files.push(bald_input_file_name::path(value.strip_prefix('@').unwrap_or(value)).into_owned());
+            }
         }
     }
     let mut seen = rustc_hash::FxHashSet::default();
@@ -371,6 +376,11 @@ pub fn write(
                     format!("{flag}:{name}")
                 } else if flag.eq_ignore_ascii_case("/libpath") || flag.eq_ignore_ascii_case("-libpath") {
                     format!("{flag}:{}", stored_dir(bald_input_file_name::path(value).as_ref(), &base))
+                } else if flag.trim_start_matches(['/', '-']).eq_ignore_ascii_case("pdbstream")
+                    && let Some((name, path)) = value.split_once('=')
+                    && let Some(replacement) = rewritten.get(path)
+                {
+                    format!("{flag}:{name}={replacement}")
                 } else if value.starts_with('@')
                     && ["order", "sectionlayout"]
                         .iter()

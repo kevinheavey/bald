@@ -9,6 +9,7 @@ mod incremental_policy;
 mod large_cpp_corpus;
 mod macho_capture;
 mod payback;
+mod scorecard;
 mod scorecard_family;
 mod sessions;
 mod stats;

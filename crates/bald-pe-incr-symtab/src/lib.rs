@@ -480,10 +480,7 @@ fn rewrite(
                     false
                 }
             }
-            None => !state
-                .added
-                .binary_search_by_key(&name_key(&row.name), |entry| entry.key)
-                .is_ok_and(|i| state.added[i].resolved() == Resolved::Gone),
+            None => !state.added.get(name_key(&row.name)).is_some_and(|entry| entry.resolved() == Resolved::Gone),
         }
     });
     let mut listed: FxHashSet<_> =
@@ -561,10 +558,7 @@ fn rewrite(
                     continue;
                 };
                 let new_import = matches!(resolved, Resolved::Address(_))
-                    && state
-                        .added
-                        .binary_search_by_key(&key, |entry| entry.key)
-                        .is_ok_and(|i| matches!(state.added[i].resolved(), Resolved::Address(_)));
+                    && state.added.get(key).is_some_and(|entry| matches!(entry.resolved(), Resolved::Address(_)));
                 if !metadata.linker.contains(&key)
                     && !new_import
                     && s.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL

@@ -508,7 +508,7 @@ case!(
 );
 
 case!(
-    #[ignore = "FileCheck step 10: LIST at fixture line 20"]
+    #[ignore = "FileCheck LIST expects LLD tar entry order"]
     test_linkrepro_pdb_test,
     "COFF/linkrepro-pdb.test",
     &["x86", "gnutar"],
@@ -2077,7 +2077,6 @@ case!(test_lto_icf_ll, "COFF/lto-icf.ll", &["x86"], &[], |test| {
 });
 
 case!(
-    #[ignore = "Step 6: expected success, got exit status: 1"]
     test_lto_imp_prefix_ll,
     "COFF/lto-imp-prefix.ll",
     &["x86"],

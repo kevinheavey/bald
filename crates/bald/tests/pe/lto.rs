@@ -2,7 +2,8 @@ use super::{link_log, pdbutil};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_lto::{cache_snapshot, helper::helper_for_library};
 use bald_test_support_pe::pe::{
-    P, assert_runs_42, pdb_streams_without_invocation, pe_command, pe_section_bytes, readobj, run, run_err, tools,
+    P, assert_runs_42, pdb_streams_without_invocation, pe_command, pe_section, pe_section_bytes, readobj, run, run_err,
+    tools,
 };
 use std::{
     fs,
@@ -476,6 +477,53 @@ fn mixed_lto_comdat_order_and_duplicate_strong_definitions_are_preserved() {
             if let Some(mut runner) = pe_command(&t.path("app.exe")) {
                 assert_eq!(runner.output().unwrap().status.code(), Some(expected));
             }
+        }
+    }
+}
+
+#[test]
+fn lto_comdat_selection_keeps_autortfm_prefix() {
+    let Some(library) = library() else { return };
+    let t = P::new();
+    let compile = |mode: &str, name: &str, prefix: &str, value: u8| {
+        let ir = t.path(&format!("{name}.ll"));
+        let obj = t.path(&format!("{name}.obj"));
+        fs::write(
+            &ir,
+            format!(
+                "target triple = \"x86_64-pc-windows-msvc\"\n\
+                 $entry = comdat any\n\
+                 define internal i32 @closed() {{ ret i32 77 }}\n\
+                 define linkonce_odr i32 @entry() comdat {prefix} {{ ret i32 {value} }}\n"
+            ),
+        )
+        .unwrap();
+        run(Command::new("clang")
+            .args(["--target=x86_64-pc-windows-msvc", "-Wno-override-module", mode, "-c"])
+            .arg(ir)
+            .arg("-o")
+            .arg(&obj));
+        obj
+    };
+    const TAG: u64 = 0xa273_0000_0000_0000;
+    let tagged = format!("prefix i64 add (i64 ptrtoint (ptr @closed to i64), i64 {TAG})");
+    for mode in ["-flto", "-flto=thin"] {
+        let plain = compile(mode, "plain", "", 11);
+        let instrumented = compile(mode, "instrumented", &tagged, 29);
+        for order in [[&plain, &instrumented], [&instrumented, &plain]] {
+            run(command(&t, &library, "x64").env("BALD_CACHE", "0").arg("/opt:ref,noicf").args(order));
+            let path = t.path("app.exe");
+            let image = fs::read(&path).unwrap();
+            let optional = Le::get_at::<u32>(&image, 60) as usize + 24;
+            let entry = u64::from(Le::get_at::<u32>(&image, optional + 16));
+            let base = Le::get_at::<u64>(&image, optional + 24);
+            let (rva, text) = pe_section(&path, b".text");
+            let offset = (entry - rva) as usize;
+            assert_eq!(text[offset..offset + 6], *b"\xb8\x1d\0\0\0\xc3", "{mode}");
+            let prefix = Le::get_at::<u64>(&text, offset - 8);
+            assert_eq!(prefix & 0xffff_0000_0000_0000, TAG, "{mode}");
+            let closed = ((prefix & 0x0000_ffff_ffff_ffff) - base - rva) as usize;
+            assert_eq!(text[closed..closed + 6], *b"\xb8\x4d\0\0\0\xc3", "{mode}");
         }
     }
 }

@@ -147,13 +147,32 @@ and `_soft=true`.
 ## Generated resolution cases
 
 ```sh
-uv run --managed-python --script scripts/test-wasm-resolution-stress.py \
-  --clang /path/to/wasi-sdk-33/bin/clang --ar /path/to/wasi-sdk-33/bin/llvm-ar \
-  --reference /path/to/wasi-sdk-33/bin/wasm-ld \
-  --backend /tmp/bald-wasi33/lib/bald/wasm-lto \
-  --linker /tmp/bald-wasi33/bin/bald-wasm --linker /tmp/bald-wasi33/bin/bald \
-  --node /path/to/node --directory /tmp/wasm-resolution --seeds 8
+CLANG=/path/to/wasi-sdk-33/bin/clang LLVM_AR=/path/to/wasi-sdk-33/bin/llvm-ar \
+  BALD_TEST_WASM_REFERENCE=/path/to/wasi-sdk-33/bin/wasm-ld \
+  BALD_TEST_WASM_BACKEND=/tmp/bald-wasi33/lib/bald/wasm-lto \
+  BALD_TEST_WASM_LINKERS=/tmp/bald-wasi33/bin/bald-wasm:/tmp/bald-wasi33/bin/bald \
+  NODE=/path/to/node BALD_WASM_RESOLUTION_DIRECTORY=/tmp/wasm-resolution \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance seeded_archive -- --ignored --nocapture
 ```
+
+Set `BALD_WASM_RESOLUTION_SEEDS` to change the corpus size. The default is
+eight seeds. Linker paths in `BALD_TEST_WASM_LINKERS` use the host's PATH
+separator.
+
+## WASI Rust application
+
+```sh
+BALD_TEST_WASM_REFERENCE=/path/to/wasm-ld BALD_TEST_WASMTIME=/path/to/wasmtime \
+  BALD_TEST_WASM_LINKERS=/path/to/bald-wasm:/path/to/bald NODE=/path/to/node \
+  BALD_WASM_APP_DIRECTORY=/tmp/wasm-rust-application \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance pulldown -- --ignored --nocapture
+```
+
+The test checks the pinned pulldown-cmark CLI in Node and Wasmtime.
+`BALD_WASM_APP_ARCHIVE` selects a local copy of the pinned crate.
+`BALD_WASM_APP_OFFLINE=1` disables network access for Cargo, and
+`BALD_WASM_APP_MODES` selects a comma-separated subset of
+`native,debug,unoptimized,full,thin`.
 
 ## Malformed inputs
 

@@ -97,7 +97,7 @@ fn fixture() -> State<'static> {
         spare_used: 8,
         moved: Default::default(),
         vacated: Vec::new(),
-        added: Vec::new(),
+        added: Default::default(),
         used: vec![0b10],
         any_comdats: vec![0b1],
         referenced: vec![(5, 1)],
@@ -128,7 +128,7 @@ fn fixture() -> State<'static> {
             0u16.to_le_bytes().to_vec(),
         ]),
         owners: Default::default(),
-        placed_owners: Vec::new(),
+        placed: Default::default(),
     }
 }
 

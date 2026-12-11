@@ -1,7 +1,7 @@
-use std::fs;
+use std::{fs, path::Path};
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_test_support_pe::pe::{P, pe_has_section, pe_section, pe_section_bytes, run_err};
+use bald_test_support_pe::pe::{P, assert_ok, pe_has_section, pe_section, pe_section_bytes, run_err};
 
 use super::coff::{
     ADDR32NB, ADDR64, CODE, COMDAT, DATA, READ_ONLY, REL32, Section, Symbol, X64, archive, console, entry, link_image,
@@ -381,6 +381,119 @@ fn comdat_any_nonzero_prefix() {
             assert_eq!(u64::from(entry), rva + u64::from(offsets[winner]));
             assert_eq!(text, payloads[winner], "{offsets:?}, {selections:?}, first input={winner}");
         }
+    }
+}
+
+const AUTORTFM_TAG: u64 = 0xa273_0000_0000_0000;
+
+fn autortfm_object(anchor: &str, marker: u8, prefix: &[u8], relocs: &[(u32, u32, u16)], selection: u8) -> Vec<u8> {
+    let code = [prefix, &[0xb8, marker, 0, 0, 0, 0xc3]].concat();
+    object(
+        X64,
+        &[
+            Section::new(".text", &code, CODE | COMDAT).with_relocations(relocs),
+            Section::new(".text$z", b"\xb8\x4d\0\0\0\xc3\xc3", CODE),
+        ],
+        &[
+            Symbol::definition(".text", 1, code.len() as u32, selection, 0),
+            Symbol::external("entry", 1, prefix.len() as u32).function(),
+            Symbol::local("closed", 2, 0).function(),
+            Symbol::external(anchor, 2, 6).function(),
+        ],
+    )
+}
+
+fn assert_autortfm_entry(path: &Path, marker: u8, tag_distance: Option<usize>) {
+    let image = fs::read(path).unwrap();
+    let optional = optional_header(&image);
+    let entry = u64::from(Le::get_at::<u32>(&image, optional + 16));
+    let (rva, text) = pe_section(path, b".text");
+    let offset = (entry - rva) as usize;
+    assert_eq!(text[offset..offset + 6], [0xb8, marker, 0, 0, 0, 0xc3]);
+    if let Some(distance) = tag_distance {
+        let encoded = Le::get_at::<u64>(&text, offset - distance);
+        assert_eq!(encoded & 0xffff_0000_0000_0000, AUTORTFM_TAG);
+        let target_va = encoded & 0x0000_ffff_ffff_ffff;
+        let base = Le::get_at::<u64>(&image, optional + 24);
+        let closed = (target_va - base - rva) as usize;
+        assert_eq!(text[closed..closed + 6], *b"\xb8\x4d\0\0\0\xc3");
+    }
+}
+
+#[test]
+fn comdat_any_autortfm_prefers_validated_tag() {
+    let t = P::new();
+    let tag = AUTORTFM_TAG.to_le_bytes();
+    let ubsan = [0xfe, 0xca, 0x05, 0xc1, 1, 2, 3, 4];
+    let tagged_ubsan = [tag, ubsan].concat();
+    let reloc = [(0, 3, ADDR64)];
+    // RAD #939 treats any nonzero prefix as instrumentation.
+    for (first, second, distance) in [
+        (&[][..], &tag[..], 8),
+        (&[0; 8], &tag, 8),
+        (&ubsan, &tag, 8),
+        (&tag, &tag, 8), // The first copy lacks a relocation.
+        (&ubsan, &tagged_ubsan, 16),
+    ] {
+        let plain = autortfm_object("force_plain", 1, first, &[], ANY);
+        let tagged = autortfm_object("force_tagged", 2, second, &reloc, ANY);
+        let a = t.path("plain.obj");
+        let b = t.path("tagged.obj");
+        fs::write(&a, &plain).unwrap();
+        fs::write(&b, &tagged).unwrap();
+        let a_lib = archive(&t, "plain.lib", &[("plain.obj", &plain, &["entry", "force_plain"])], true);
+        let b_lib = archive(&t, "tagged.lib", &[("tagged.obj", &tagged, &["entry", "force_tagged"])], true);
+        for [a, b] in [[&a, &b], [&a_lib, &b_lib]] {
+            for order in [[a, b], [b, a]] {
+                let path = link_image(
+                    &t,
+                    "tag.exe",
+                    &["/include:force_plain", "/include:force_tagged", "/opt:ref,noicf"],
+                    &order.map(|path| path.as_path()),
+                );
+                assert_autortfm_entry(&path, 2, Some(distance));
+            }
+        }
+    }
+
+    let a = t.path("plain.obj");
+    let b = t.path("tagged.obj");
+    let c = t.path("control.obj");
+    fs::write(&a, autortfm_object("force_plain", 1, &[], &[], ANY)).unwrap();
+    fs::write(&b, autortfm_object("force_tagged", 2, &tagged_ubsan, &reloc, ANY)).unwrap();
+    fs::write(&c, autortfm_object("force_control", 3, &[0; 8], &[], LARGEST)).unwrap();
+    let largest = link_image(&t, "largest.exe", &["/opt:ref,noicf"], &[&a, &b, &c]);
+    assert_autortfm_entry(&largest, 3, None);
+    fs::write(&c, autortfm_object("force_control", 3, &tagged_ubsan, &reloc, ANY)).unwrap();
+    for (order, marker) in [([&a, &b, &c], 2), ([&a, &c, &b], 3)] {
+        let path = link_image(&t, "tie.exe", &["/opt:ref,noicf"], &order.map(|path| path.as_path()));
+        assert_autortfm_entry(&path, marker, Some(16));
+    }
+}
+
+#[test]
+fn autortfm_prefix_changes_force_comdat_reselection() {
+    let t = P::new();
+    let a = t.path("plain.obj");
+    let b = t.path("changing.obj");
+    let out = t.path("changing.exe");
+    fs::write(&a, autortfm_object("force_plain", 1, &[], &[], ANY)).unwrap();
+    let cached = || {
+        let output = console(&t, "changing.exe")
+            .env("BALD_CACHE", t.path("cache"))
+            .args(["/incremental", "/opt:noref,noicf", "--stats"])
+            .args([&a, &b])
+            .output()
+            .unwrap();
+        assert_ok(&output);
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    for (prefix, winner, distance) in [(0u64, 1, None), (AUTORTFM_TAG, 2, Some(8)), (0u64, 1, None)] {
+        fs::write(&b, autortfm_object("force_other", 2, &prefix.to_le_bytes(), &[(0, 3, ADDR64)], ANY)).unwrap();
+        cached();
+        assert_autortfm_entry(&out, winner, distance);
+        let stats = cached();
+        assert!(stats.contains("null-link"), "{stats}");
     }
 }
 

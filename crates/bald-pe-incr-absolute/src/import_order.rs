@@ -1,4 +1,4 @@
-//! GNU archive selection can retain an IAT before a later ABS definition.
+//! GNU archive selection can retain an IAT before a later real definition.
 use crate::facts::key;
 use bald_coff::CoffObject;
 use bald_input_cache_state::CacheRead;
@@ -38,16 +38,13 @@ pub fn required(
     bases: &BTreeSet<u128>,
     cache: CacheRead<'_>,
     pending: &mut Option<Pending>,
+    placed_definition: impl Fn(u32, u128) -> Option<bool>,
 ) -> Result<BTreeSet<u128>, Decline> {
     let mut needed = BTreeSet::new();
     let view = state.pseudo.as_deref().and_then(View::parse).ok_or("unreadable import-order aliases")?;
     let aliases = view.aliases();
-    // Only late ABS overrides need this order proof. COMMON and section
-    // providers retain the existing lifecycle until their cold import policy
-    // follows GNU chronology too.
-    if !bases.iter().any(|&base| {
-        aliases.get(base).is_some_and(|a| !a.owned) && matches!(state.resolve_key(base), Some(Resolved::Absolute(_)))
-    }) {
+    let real = |base| matches!(state.resolve_key(base), Some(Resolved::Absolute(_) | Resolved::Defined { .. }));
+    if !bases.iter().any(|&base| aliases.get(base).is_some_and(|a| !a.owned) && real(base)) {
         return Ok(needed);
     }
     Pending::ensure(cache, pending).ok_or("import-order facts have no derived store")?;
@@ -67,7 +64,7 @@ pub fn required(
     let scopes = view.scopes().ok_or("missing exact import-order source scopes")?;
     for &base in bases {
         let alias = aliases.get(base).ok_or("missing canonical import-order alias")?;
-        if alias.owned || !matches!(state.resolve_key(base), Some(Resolved::Absolute(_))) {
+        if alias.owned || !real(base) {
             continue;
         }
         let frontier = pending
@@ -81,9 +78,17 @@ pub fn required(
             .retained(key(state.generation, b"definers", base))
             .and_then(|bytes| codec::decode_selection(&bytes))
             .ok_or("missing exact import-order provider facts")?;
+        let section_defines = |owner| {
+            placed_definition(owner, base).or_else(|| {
+                let detail = state.objects.get(owner as usize)?.detail.as_ref()?;
+                Some(detail.pinned.iter().any(|pin| pin.key == base))
+            })
+        };
         let mut provided = false;
         for row in &selection.rows {
-            provided |= rank(row.owner)? <= frontier;
+            if row.kind != 2 || section_defines(row.owner).unwrap_or(true) {
+                provided |= rank(row.owner)? <= frontier;
+            }
         }
         if provided {
             continue;
@@ -93,11 +98,18 @@ pub fn required(
         // before the late real provider arrives.
         let mut used = alias.pinned;
         for owner in scopes.users(base).ok_or("unreadable import-order source users")? {
-            if !selection.rows.iter().any(|row| row.owner == owner) && rank(owner)? <= frontier {
-                used = true;
+            if rank(owner)? > frontier {
+                continue;
             }
+            // A newly placed section can define a name whose old proof only
+            // listed this owner as a user. Its current definition wins.
+            if section_defines(owner).unwrap_or(false) {
+                provided = true;
+                break;
+            }
+            used = true;
         }
-        if used {
+        if used && !provided {
             needed.insert(alias.import);
         }
     }

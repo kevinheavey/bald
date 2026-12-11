@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 pub mod replay;
 
-const MAGIC: &[u8; 8] = b"BPESEL03";
+const MAGIC: &[u8; 8] = b"BPESEL04";
 /// A member's directive section index: it has none, or several.
 const NO_DIRECTIVES: u32 = u32::MAX;
 const SEVERAL_DIRECTIVES: u32 = u32::MAX - 1;
@@ -32,6 +32,8 @@ const TABLE_SHIFT: u32 = 16;
 const ALTERNATE_NAMES: u8 = 1;
 /// The member has export directives.
 const EXPORTS: u8 = 2;
+/// The member's weak auxiliary records are needed for alternate selection.
+const ANTI_DEPENDENCIES: u8 = 4;
 
 /// The directory of `cache`'s records.
 pub fn directory(cache: &Path) -> PathBuf {
@@ -241,6 +243,10 @@ fn member(
     table: &mut Table,
 ) -> Option<()> {
     let plan = SymbolPlan::new(object, false);
+    let anti_dependencies = plan.weak_indices.iter().any(|&index| {
+        let symbol = bald_coff_types::SymbolId::from_usize_unchecked(index);
+        object.weak_search(symbol) == Some(bald_coff_types::IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY)
+    });
     let weak: Vec<&[u8]> = (plan.weak_indices.iter())
         .map(|&index| object.symbol_name_at(bald_coff_types::SymbolId::from_usize_unchecked(index)))
         .collect();
@@ -259,7 +265,9 @@ fn member(
         (Some(Some(one)), None) if one.0 < SEVERAL_DIRECTIVES => one,
         _ => (SEVERAL_DIRECTIVES, 0, 0),
     };
-    let flags = if plan.alternate_names { ALTERNATE_NAMES } else { 0 } | if plan.exports { EXPORTS } else { 0 };
+    let flags = if plan.alternate_names { ALTERNATE_NAMES } else { 0 }
+        | if plan.exports { EXPORTS } else { 0 }
+        | if anti_dependencies { ANTI_DEPENDENCIES } else { 0 };
     out.extend_from_slice(&offset.to_le_bytes());
     out.extend_from_slice(&object.header.machine.to_le_bytes());
     out.push(flags);

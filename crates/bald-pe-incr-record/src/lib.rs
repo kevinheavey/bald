@@ -80,7 +80,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
             symbol.section_number > 0
                 && matches!(
                     p.comdats.get(oi).and_then(|roles| roles.get(symbol.section_number as usize - 1)),
-                    Some(Some(bald_pe_comdat::Comdat::Leader { key, selection: bald_coff_types::IMAGE_COMDAT_SELECT_ANY }))
+                    Some(Some(bald_pe_comdat::Comdat::Leader { key, selection: bald_coff_types::IMAGE_COMDAT_SELECT_ANY, .. }))
                         if *key == name
                 )
         })
@@ -379,7 +379,9 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
                     .all(|o| o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none())),
         names,
         roots: roots.roots,
-        added: roots.added.into_iter().map(bald_pe_incr_names::dynamic::Binding::direct).collect(),
+        added: bald_pe_incr_names::dynamic::Added::from_sorted(
+            roots.added.into_iter().map(bald_pe_incr_names::dynamic::Binding::direct).collect(),
+        ),
         used,
         any_comdats,
         content_comdats: content_comdats(&p.comdats),
@@ -400,7 +402,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         guid_imports: bald_pe_guid_policy::records(inputs.guid_imports, inputs.options),
         guid_imports_updated: false,
         owners: Default::default(),
-        placed_owners: Vec::new(),
+        placed: Default::default(),
         referenced: Vec::new(),
         archives: inputs.archives.to_vec(),
         indexes: inputs.indexes.to_vec(),
@@ -803,7 +805,7 @@ fn content_comdats(comdats: &[Vec<Option<bald_pe_comdat::Comdat<'_>>>]) -> Vec<u
         .par_iter()
         .flat_map_iter(|roles| {
             roles.iter().filter_map(|role| match role {
-                Some(bald_pe_comdat::Comdat::Leader { key, selection })
+                Some(bald_pe_comdat::Comdat::Leader { key, selection, .. })
                     if !matches!(*selection, IMAGE_COMDAT_SELECT_ANY | IMAGE_COMDAT_SELECT_NODUPLICATES) =>
                 {
                     Some(name_key(key))

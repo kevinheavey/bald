@@ -423,7 +423,7 @@ fn work_out(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: b
         !guid_order && imports(state, key)
             || physical
                 && member(oi)
-                && state.added.binary_search_by_key(&key, |row| row.key).is_err()
+                && !state.added.contains(key)
                 && state.names.search(key).is_ok_and(|at| {
                     matches!(state.names.at(at).1, Resolved::Defined { .. })
                         && state.names.owner(at).is_some_and(|o| (o as usize) < oi && member(o as usize))

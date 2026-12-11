@@ -261,6 +261,17 @@ impl Providers {
             (direct, imported) => direct.or(imported),
         }
     }
+
+    /// An earlier IAT provider can be pulled without defining the bare
+    /// symbol. Continue at the ordinary provider still ahead in the scan.
+    pub fn direct_after_import(&self, id: usize, loaded: Member, fallback: &[Option<Member>]) -> Option<Member> {
+        if self.auto_imports.is_empty() || !self.auto_imports.contains_key(&id) {
+            return None;
+        }
+        let direct = self.resolve_provider(id, id, fallback)?;
+        (self.arrival(id, loaded.0) < self.arrival(id, direct.0)).then_some(direct)
+    }
+
     fn resolve_provider(&self, reference: usize, provider: usize, fallback: &[Option<Member>]) -> Option<Member> {
         let first = fallback.get(provider).copied().flatten();
         if first.is_some_and(|member| self.arrival(reference, member.0) == self.event(member.0)) {

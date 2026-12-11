@@ -82,6 +82,19 @@ impl ScheduledMembers {
         load: &mut impl FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
         schedule: &mut impl FnMut(Member, usize) -> u64,
     ) -> Result<bool> {
+        self.step_with_retry(state, definer, load, schedule, |_, _| None)
+    }
+
+    /// Allow a format to continue an unresolved claim at a later member.
+    #[inline]
+    pub fn step_with_retry<S: SymbolIds>(
+        &mut self,
+        state: &mut IdState,
+        definer: &mut impl FnMut(usize) -> Option<Member>,
+        load: &mut impl FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
+        schedule: &mut impl FnMut(Member, usize) -> u64,
+        mut retry: impl FnMut(usize, Member) -> Option<Member>,
+    ) -> Result<bool> {
         let next = if self.roots.last().is_some_and(|root| self.queue.peek().is_none_or(|member| *root <= member.0)) {
             self.roots.pop()
         } else {
@@ -94,14 +107,14 @@ impl ScheduledMembers {
         let member = (archive, offset);
         if !self.pulled.insert(member) {
             if !state.is_defined(name) {
-                state.claim(name);
+                self.claim_or_retry(state, name, member, &mut retry, schedule);
             }
             return Ok(true);
         }
         let symbols = load(member, &name, &state.frontier(&self.pending, event).with_pass(pass))?;
         state.add_definitions(symbols.defined().iter().copied())?;
         if !state.is_defined(name) {
-            state.claim(name);
+            self.claim_or_retry(state, name, member, &mut retry, schedule);
         }
         for &id in symbols.undefined() {
             if state.reference(id)?
@@ -117,6 +130,23 @@ impl ScheduledMembers {
         }
         Ok(true)
     }
+
+    #[inline]
+    fn claim_or_retry(
+        &mut self,
+        state: &mut IdState,
+        name: usize,
+        member: Member,
+        retry: &mut impl FnMut(usize, Member) -> Option<Member>,
+        schedule: &mut impl FnMut(Member, usize) -> u64,
+    ) {
+        if let Some(next) = retry(name, member) {
+            self.queue.push(Reverse(((schedule(next, name), 0, next.0, next.1, name), false)));
+        } else {
+            state.claim(name);
+        }
+    }
+
     pub fn into_pulled(self) -> FxHashSet<Member> {
         self.pulled
     }

@@ -257,8 +257,82 @@ pub fn churn_hash(cache: bald_input_cache_state::CacheRead<'_>) -> Option<[u8; 8
     header[64..72].try_into().ok()
 }
 
+fn cost_path(cache: bald_input_cache_state::CacheRead<'_>) -> Option<PathBuf> {
+    named_path(cache, ".pe-cost")
+}
+
+/// What links of this output cost (`<cache>.pe-cost`), in microseconds:
+/// its last full link, and as running averages a patch's fixed cost and
+/// its cost per changed input. A patch of many changed inputs can cost more
+/// than the full link it stands in for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Costs {
+    pub full: u64,
+    pub base: u64,
+    pub per_input: u64,
+}
+
+impl Costs {
+    pub fn read(cache: bald_input_cache_state::CacheRead<'_>) -> Self {
+        let words = cost_path(cache).and_then(|path| read_bounded::<24>(&path)).filter(|bytes| bytes.len() == 24);
+        let word = |bytes: &[u8], at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap_or_default());
+        words.map_or_else(Self::default, |b| Self { full: word(&b, 0), base: word(&b, 8), per_input: word(&b, 16) })
+    }
+
+    fn save(self, cache: bald_input_cache_state::CacheRead<'_>) {
+        if let Some(path) = cost_path(cache) {
+            let bytes: Vec<u8> = [self.full, self.base, self.per_input].iter().flat_map(|w| w.to_le_bytes()).collect();
+            let _ = save_bytes(&path, &bytes);
+        }
+    }
+
+    /// Whether a patch of `inputs` changed inputs is predicted to take
+    /// longer than a full link. Until patches of several inputs have run,
+    /// each input is taken to cost a 32nd of the full link (Godot's cost
+    /// about a 22nd): a first commit that changed a common header is
+    /// otherwise tried, and its patch can take seconds. Links of under
+    /// 100 ms have little to save, and their times are mostly noise.
+    pub fn patch_loses(self, inputs: usize) -> bool {
+        let per_input = if self.per_input == 0 { self.full / 32 } else { self.per_input };
+        self.full >= 100_000 && self.base + per_input * inputs as u64 > self.full
+    }
+}
+
+fn average(old: u64, sample: u64) -> u64 {
+    if old == 0 { sample } else { (old * 3 + sample) / 4 }
+}
+
+/// A full incremental link of this output took `micros`.
+pub fn note_full_link(cache: bald_input_cache_state::CacheRead<'_>, micros: u64) {
+    Costs { full: micros, ..Costs::read(cache) }.save(cache);
+}
+
+/// A patch of `inputs` changed inputs took `micros`: patches of one or two
+/// measure the fixed cost, larger ones the cost of each input beyond it.
+pub fn note_patch(cache: bald_input_cache_state::CacheRead<'_>, inputs: usize, micros: u64) {
+    let mut costs = Costs::read(cache);
+    if inputs <= 2 {
+        costs.base = average(costs.base, micros);
+    } else if inputs >= 4 {
+        costs.per_input = average(costs.per_input, micros.saturating_sub(costs.base) / inputs as u64);
+    }
+    costs.save(cache);
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn patches_of_many_inputs_lose_to_a_full_link() {
+        let costs = super::Costs { full: 800_000, base: 250_000, per_input: 40_000 };
+        assert!(!costs.patch_loses(2) && !costs.patch_loses(13) && costs.patch_loses(14));
+        let unknown = super::Costs { per_input: 0, ..costs };
+        assert!(!unknown.patch_loses(22) && unknown.patch_loses(23));
+        assert!(!super::Costs { full: 99_000, base: 50_000, per_input: 10_000 }.patch_loses(100));
+        assert!(!super::Costs { full: 0, ..costs }.patch_loses(1000));
+        assert_eq!(super::average(0, 8), 8);
+        assert_eq!(super::average(8, 16), 10);
+    }
+
     #[test]
     fn corrupt_reserve_scales_cannot_overflow_or_disable_growth() {
         let scales = super::parse_scales(".text 0\n.data 4294967295\n.rdata 2147483648\n.pdata 17\n.tls 1\n.CRT 16\n");

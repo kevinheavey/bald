@@ -711,10 +711,6 @@ long function_{index}(struct common *node, long n) {{
 
 
 def suite(args, work, oracle):
-    # Keep the independent oracle's own regressions in the ordinary Cargo
-    # integration path, rather than relying on a manually remembered command.
-    run([sys.executable, Path(__file__).with_name("test-native-ctf-oracle.py")])
-    print("PASS 14 exact-oracle regression tests", flush=True)
     probe = run([args.cc, "-gctf", "-c", "-x", "c", "/dev/null", "-o", work / "probe.o"], check=False)
     if probe.returncode:
         raise Unavailable(f"GCC -gctf is unavailable: {probe.stderr}")

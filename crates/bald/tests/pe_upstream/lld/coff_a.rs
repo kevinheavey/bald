@@ -79,7 +79,6 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 9: expected success, got exit status: 1"]
     test_alternatename_lib_s,
     "COFF/alternatename-lib.s",
     &["x86"],

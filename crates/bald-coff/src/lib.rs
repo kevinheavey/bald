@@ -5,8 +5,8 @@ use bald_coff_directive_option::DirectiveOption;
 use bald_coff_types::{
     CodeViewTypeSections, FileHeader, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386,
     IMAGE_FILE_MACHINE_UNKNOWN, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_LNK_REMOVE, IMAGE_SYM_CLASS_EXTERNAL,
-    IMAGE_SYM_CLASS_WEAK_EXTERNAL, ObjectHeader, Reloc, RelocationTable, RelocationTableError, SYMBOL_SIZE,
-    SectionHeader, Symbol, SymbolId, SymbolRecord,
+    IMAGE_SYM_CLASS_SECTION, IMAGE_SYM_CLASS_WEAK_EXTERNAL, ObjectHeader, Reloc, RelocationTable, RelocationTableError,
+    SYMBOL_SIZE, SectionHeader, Symbol, SymbolId, SymbolRecord,
 };
 use bald_error::{ResultExt as _, implementation::integer_context as int_context};
 use bald_error_core::ErrorKind;
@@ -63,7 +63,7 @@ use bald_coff_types::sections::long_name_offset;
 impl<'a> CoffObject<'a> {
     pub fn parse(name: impl Into<String>, data: &'a [u8]) -> bald_error_core::Result<CoffObject<'a>> {
         ParsedHeaders::read(name.into(), data)
-            .and_then(|headers| {
+            .and_then(|mut headers| {
                 let decoded = headers.decode_symbols()?;
                 headers.finish(decoded)
             })
@@ -264,12 +264,11 @@ impl<'a> ParsedHeaders<'a> {
         })
     }
 
-    fn decode_symbols(&self) -> Result<(Vec<Symbol>, usize)> {
+    fn decode_symbols(&mut self) -> Result<(Vec<Symbol>, usize)> {
         let Self {
             ref name,
             data,
             ref header,
-            ref sections,
             symbol_records,
             symbol_size,
             string_table_off,
@@ -277,7 +276,7 @@ impl<'a> ParsedHeaders<'a> {
             last_string_nul,
             ..
         } = *self;
-        let nsec = sections.len();
+        let nsec = self.sections.len();
         let nsym = header.number_of_symbols as usize;
         let bigobj = symbol_size != SYMBOL_SIZE;
         let mut symbols = vec![Symbol::placeholder(); nsym];
@@ -326,6 +325,9 @@ impl<'a> ParsedHeaders<'a> {
             }
             if sym.storage_class == IMAGE_SYM_CLASS_EXTERNAL && sym.section_number > 0 {
                 defined_external_count += 1;
+            }
+            if sym.storage_class == IMAGE_SYM_CLASS_SECTION && sym.section_number == 0 {
+                add_section_declaration(&mut self.sections, &mut self.relocations, &mut sym)?;
             }
             symbols[i] = sym;
             // The array was initialized with empty placeholders, so auxiliary
@@ -431,6 +433,19 @@ impl<'a> ParsedHeaders<'a> {
             non_gnu: Default::default(),
         })
     }
+}
+
+#[cold]
+fn add_section_declaration(
+    sections: &mut Vec<SectionHeader>,
+    relocations: &mut Vec<RelocationTable<'_>>,
+    symbol: &mut Symbol,
+) -> Result<()> {
+    sections.push(SectionHeader::empty_declaration(symbol));
+    relocations.push(RelocationTable::empty());
+    symbol.section_number = i32::try_from(sections.len())?;
+    symbol.value = 0;
+    Ok(())
 }
 
 impl<'a> CoffObject<'a> {

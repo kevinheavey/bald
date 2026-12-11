@@ -241,13 +241,16 @@ pub fn native(args: &bald_args_types::Args<'_>, mode: &CacheMode) -> Result<Opti
 /// GNU ld removes stale ordinary output files after a failed link.
 pub struct FailedOutput {
     output: Option<PathBuf>,
+    /// Whether a failed link removes its output (GNU ld's way; LLD's leaves it).
+    remove: bool,
     cache: Option<PathBuf>,
 }
 impl FailedOutput {
-    pub fn new(output: Option<&Path>, mode: &CacheMode) -> Self {
+    pub fn new((output, remove): (&Path, bool), mode: &CacheMode) -> Self {
         Self {
-            output: output.map(Path::to_owned),
-            cache: output.and_then(|out| match mode {
+            output: Some(output.to_owned()),
+            remove,
+            cache: remove.then_some(output).and_then(|out| match mode {
                 CacheMode::Disabled => None,
                 CacheMode::Default => bald_default_cache::default_cache_path(out),
                 CacheMode::Path(path) => Some(path.clone()),
@@ -266,7 +269,12 @@ impl Drop for FailedOutput {
         let Some(output) = &self.output else {
             return;
         };
-        if std::fs::metadata(output).is_ok_and(|md| md.is_file()) {
+        // A renamed last output moved back to be patched goes back to its
+        // name if the patch never wrote it (`bald_output_renamed`).
+        if !bald_output_renamed::put_back(output)
+            && self.remove
+            && std::fs::metadata(output).is_ok_and(|md| md.is_file())
+        {
             let _ = std::fs::remove_file(output);
         }
         if let Some(cache) = &self.cache {

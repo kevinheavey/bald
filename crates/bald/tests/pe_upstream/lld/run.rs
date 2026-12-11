@@ -228,6 +228,10 @@ impl Case {
         self.cwd = dir;
     }
 
+    pub(crate) fn read(&self, path: &str) -> Vec<u8> {
+        fs::read(self.cwd.join(self.expand(path))).unwrap_or_else(|error| panic!("reading {path}: {error}"))
+    }
+
     fn args(&self, step: &Step) -> Vec<String> {
         step.args
             .iter()

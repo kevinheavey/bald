@@ -144,18 +144,16 @@ fn discards_hold(
     }
     // Where the full link put a name, nothing since moved it: its owner is
     // the full link's unless this patch placed that object again, found by
-    // bisection (`State::owner_of` scans what the patch placed on every
-    // call, slow once per discarded copy).
-    let placed: rustc_hash::FxHashSet<u32> = state.placed_owners.iter().map(|o| o.2).collect();
+    // bisection.
     let full_owner = |rva: u64| {
         let owners = state.owners.get()?;
         let last = owners.partition_point(|o| o.0 <= rva).checked_sub(1)?;
         let first = owners[..last].partition_point(|o| o.0 < owners[last].0);
-        (owners[first..=last].iter()).filter(|o| rva < o.1 && !placed.contains(&o.2)).map(|o| o.2 as usize).min()
+        (owners[first..=last].iter()).filter(|o| rva < o.1 && !state.placed.contains(o.2)).map(|o| o.2 as usize).min()
     };
-    let added = |k: u128| state.added.binary_search_by_key(&k, |row| row.key).is_ok();
+    let added = |k: u128| state.added.contains(k);
     roles.iter().enumerate().all(|(si, role)| {
-        let Some(Comdat::Leader { key, selection }) = role else { return true };
+        let Some(Comdat::Leader { key, selection, .. }) = role else { return true };
         if keep[si] != Some(false) {
             return true;
         }
@@ -202,6 +200,9 @@ pub fn place(
         return Err(format!("{} changes COFF machine", object.name).into());
     }
     let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
+    if roles.iter().any(|role| matches!(role, Some(Comdat::Leader { autortfm: true, .. }))) {
+        return Err(format!("{} has an AutoRTFM COMDAT that requires selection", object.name).into());
+    }
     let keys = state.section_keys.get(oi, object.data, || bald_pe_incr_model::keys::section_keys(object, &roles));
     let detail = state.objects[oi].detail.as_ref().ok_or_else(|| format!("{} has no patch record yet", object.name))?;
     // A patch leaves kept DWARF out (`CoffObject::keep_dwarf` is the full
@@ -379,7 +380,7 @@ pub fn place(
     // A COMDAT new to the image that this object keeps: objects placed
     // after it discard their copies, as a full link keeps the first.
     for (si, role) in roles.iter().enumerate() {
-        if let Some(Comdat::Leader { key, selection }) = role
+        if let Some(Comdat::Leader { key, selection, .. }) = role
             && keep[si] == Some(true)
         {
             let k = bald_pe_incr_state::state::name_key(key);

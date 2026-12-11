@@ -3,7 +3,8 @@ pub mod discarded;
 
 use anyhow::{Context, Result};
 use bald_coff_types::{
-    IMAGE_FILE_MACHINE_I386, IMAGE_REL_I386_DIR32, IMAGE_REL_I386_DIR32NB, IMAGE_REL_I386_REL32, IMAGE_REL_I386_SECREL,
+    IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386, IMAGE_REL_AMD64_ADDR64,
+    IMAGE_REL_ARM64_ADDR64, IMAGE_REL_I386_DIR32, IMAGE_REL_I386_DIR32NB, IMAGE_REL_I386_REL32, IMAGE_REL_I386_SECREL,
     IMAGE_REL_I386_SECTION,
 };
 use bald_parallel_write::SharedMut;
@@ -71,9 +72,15 @@ pub fn maybe_write_range_thunk(
     }
 }
 
-/// The bytes a relocation can rewrite. i386 never relaxes instructions;
-/// its fields can be protected exactly without freezing nearby constants.
+/// The bytes a relocation can rewrite. Absolute 64-bit fields and i386
+/// relocations can be protected exactly without freezing nearby bytes.
 pub fn relocation_window(machine: u16, kind: u16, at: usize, len: usize) -> (usize, usize) {
+    if matches!(
+        (machine, kind),
+        (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_ADDR64) | (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_ADDR64)
+    ) {
+        return (at.min(len), at.saturating_add(8).min(len));
+    }
     if machine == IMAGE_FILE_MACHINE_I386 {
         let width = match kind {
             IMAGE_REL_I386_DIR32 | IMAGE_REL_I386_DIR32NB | IMAGE_REL_I386_REL32 | IMAGE_REL_I386_SECREL => Some(4),

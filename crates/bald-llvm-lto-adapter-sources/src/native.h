@@ -3,7 +3,40 @@
 struct Inputs {
   std::vector<std::unique_ptr<MemoryBuffer>> buffers;
   std::vector<std::unique_ptr<lto::InputFile>> files;
+  mutable DenseMap<size_t, StringSet<>> prefixed;
+  mutable bool inspectedPrefixes = false;
 };
+static void inspectCoffPrefixes(const Inputs &inputs) {
+  if (inputs.inspectedPrefixes || inputs.files.size() < 2 || !x64Coff(*inputs.files.front()))
+    return;
+  inputs.inspectedPrefixes = true;
+  StringMap<bool> duplicates;
+  for (const auto &file : inputs.files)
+    if (x64Coff(*file))
+      for (auto [name, kind] : file->getComdatTable())
+        if (kind == Comdat::Any) {
+          auto [entry, inserted] = duplicates.try_emplace(name, false);
+          if (!inserted) entry->second = true;
+        }
+  for (size_t i = 0; i < inputs.files.size(); ++i) {
+    const auto &file = *inputs.files[i];
+    if (!x64Coff(file) ||
+        !any_of(file.getComdatTable(), [&](const auto &group) {
+          return group.second == Comdat::Any && duplicates.lookup(group.first);
+        }))
+      continue;
+    auto modules = getBitcodeModuleList(inputs.buffers[i]->getMemBufferRef());
+    if (!modules) {
+      consumeError(modules.takeError());
+      continue;
+    }
+    StringSet<> prefixed;
+    for (const auto &module : *modules)
+      if (auto error = prefixedComdats(module, duplicates, prefixed))
+        consumeError(std::move(error));
+    if (!prefixed.empty()) inputs.prefixed.try_emplace(i, std::move(prefixed));
+  }
+}
 static lto::SymbolResolution resolution(uint8_t value) {
   lto::SymbolResolution r;
   r.Prevailing = value & 1;
@@ -38,14 +71,17 @@ BALD_EXPORT Inputs *bald_lto_inputs_create(const ModuleInput *modules, size_t co
 }
 BALD_EXPORT void bald_lto_inputs_destroy(Inputs *inputs) { delete inputs; }
 BALD_EXPORT uint32_t bald_lto_inputs_inspect(const Inputs *inputs, void *context, Inspect inspect) {
+  inspectCoffPrefixes(*inputs);
   const auto &files = inputs->files;
   std::vector<std::vector<NativeGroup>> groups(files.size());
   std::vector<std::vector<NativeSymbol>> symbols(files.size());
   std::vector<NativeFile> descriptors;
   auto bytes = [](StringRef s) -> RunInputBytes { return {s.data(), s.size()}; };
   for (size_t i=0; i<files.size(); ++i) {
+    const auto prefixed = inputs->prefixed.find(i);
     for (auto [name, kind] : files[i]->getComdatTable())
-      groups[i].push_back({bytes(name), uint32_t(kind != Comdat::Any)});
+      groups[i].push_back({bytes(name), uint32_t(kind != Comdat::Any ||
+          (prefixed != inputs->prefixed.end() && prefixed->second.contains(name)))});
     for (const auto &s : files[i]->symbols())
       symbols[i].push_back({bytes(s.getName()), s.isCommon() ? s.getCommonSize() : 0,
           s.getComdatIndex(), uint32_t(s.isUndefined()) | (uint32_t(s.isWeak()) << 1) |

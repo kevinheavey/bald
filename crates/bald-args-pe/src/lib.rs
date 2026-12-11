@@ -84,6 +84,7 @@ pub struct PeArgs {
     /// SDK paths provisionally chosen before the first input supplies a machine.
     pub provisional_sysroot_dirs: Vec<PathBuf>,
     pub timestamp: u32,
+    pub timestamp_explicit: bool,
     /// lld-link's /DEBUG[:FULL|GHASH|NOGHASH]: write a PDB.
     pub debug: bool,
     /// lld-link's /DEBUG (but NODWARF): keep the inputs' DWARF sections.
@@ -410,6 +411,7 @@ impl Default for PeArgs {
             machine: None,
             provisional_sysroot_dirs: Vec::new(),
             timestamp: 0,
+            timestamp_explicit: false,
             debug: false,
             debug_dwarf: false,
             debug_symtab: false,

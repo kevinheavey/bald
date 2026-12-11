@@ -220,7 +220,7 @@ fn run(
     // Selecting a foreign backend from its object header does not select GNU ld's
     // stale-output cleanup policy.
     let mut failure_cleanup = bald_cache_path_policy::FailedOutput::new(
-        (!lld && !(target.is_none() && foreign_object) && redirect.is_none()).then_some(named_output.as_path()),
+        (named_output.as_path(), !lld && !(target.is_none() && foreign_object) && redirect.is_none()),
         &cache_mode,
     );
     let hash_arguments = !matches!(cache_mode, bald_env::CacheMode::Disabled);

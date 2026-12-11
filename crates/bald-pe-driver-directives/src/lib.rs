@@ -275,7 +275,12 @@ pub fn object_bytes<'a>(machine: u16, directives: impl IntoIterator<Item = &'a [
             directive = &restored;
             ensure!(!directive.contains(&0), "invalid NUL in PE directive");
         }
-        let colon = directive.iter().position(|&byte| byte == b':').context("directive requires a value")?;
+        let Some(colon) = directive.iter().position(|&byte| byte == b':') else {
+            ensure!(directive.eq_ignore_ascii_case(b"/inferasanlibs"), "directive requires a value");
+            data.extend_from_slice(directive);
+            data.push(b' ');
+            continue;
+        };
         let (key, value) = (&directive[..colon], &directive[colon + 1..]);
         ensure!(!key.contains(&b'"'), "invalid quote in PE directive key");
         data.extend_from_slice(key);

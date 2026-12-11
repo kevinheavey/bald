@@ -180,6 +180,15 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             symbols: symbols.clone(),
             libraries: queued_by(&object.name),
             alternates: bald_pe_extract_queue::alternates(object, symbols, |name| names.intern(name)),
+            anti_dependencies: symbols
+                .weak_indices
+                .iter()
+                .filter_map(|&index| {
+                    let symbol = bald_coff_types::SymbolId::from_usize_unchecked(index);
+                    (object.weak_search(symbol) == Some(bald_coff_types::IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY))
+                        .then(|| names.intern(object.symbol_name_at(symbol)))
+                })
+                .collect(),
             requests_unloaded: !exports.gnu && read.named_by(object),
         }
     };
@@ -292,8 +301,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             runtime_roots = roots;
         }
         let mut eager = bald_archive_providers::Symbols::default();
-        // A selected short-import member defines both its public spelling and
-        // the `__imp_` IAT spelling for subsequent fixpoint rounds.
+        // A GNU data import records its IAT spelling in both slots; code
+        // imports also supply the public thunk.
         for &(public, indirect) in &import_ids {
             eager.defined.extend([public, indirect]);
         }
@@ -430,9 +439,14 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 let load = bald_pe_extract_member::load(&mut held, (&inputs, &mut caches), loc, *reason, frontier)?;
                 Ok(load.symbols().clone())
             };
-            bald_pe_extract_scan::walk::extend(state, gnu_reads.unwrap(), definer, load, |loc, id| {
-                gnu.arrival(id, loc.0)
-            })
+            bald_pe_extract_scan::walk::extend_with_retry(
+                state,
+                gnu_reads.unwrap(),
+                definer,
+                load,
+                |loc, id| gnu.arrival(id, loc.0),
+                |name, member| gnu.direct_after_import(name, member, ar_index),
+            )
         } else {
             let (symbol_count, eager_parsed, queue_defined, stage_two, lto_output) =
                 queue_inputs.expect("lld-link mode prepares its queue");
@@ -506,8 +520,6 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             previous_state = None;
             continue;
         }
-        // Both public and IAT spellings of a selected short import enter the
-        // queue's definition set immediately, just like ordinary COFF symbols.
         // Decorated exports and directive aliases can require another pass.
 
         // A normal archive walk may have selected the first IR input. Run

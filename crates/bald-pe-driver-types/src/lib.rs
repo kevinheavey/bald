@@ -131,6 +131,11 @@ pub struct LinkRequest<'view, 'arg> {
 }
 
 impl<'view> LinkRequest<'view, '_> {
+    /// The GNU driver honors section GC even with the incremental layout.
+    pub fn gnu_gc(&self) -> bool {
+        self.gc_sections && !self.options.lld_link && !self.ld_lld
+    }
+
     /// The PDB, import library, .def and manifest outputs written beside
     /// the image.
     pub fn side_outputs(&self) -> Vec<std::path::PathBuf> {

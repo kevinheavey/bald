@@ -117,7 +117,7 @@ impl Selection {
         let mut counts = FxHashMap::<&[u8], (usize, bool)>::default();
         for &index in &inverse[..native.len()] {
             for (section, role) in roles[index].iter().enumerate() {
-                if let Some(Comdat::Leader { key, selection }) = role {
+                if let Some(Comdat::Leader { key, selection, .. }) = role {
                     counts.entry(key).or_default().1 = true;
                     if *selection == bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES {
                         native_strong.entry(*key).or_insert((index, section));
@@ -197,7 +197,7 @@ fn elect_selectany<'a>(
 ) {
     for (index, module) in probes {
         for section in 0..roles[index].len() {
-            if let Some(Comdat::Leader { key, selection: bald_coff_types::IMAGE_COMDAT_SELECT_ANY }) =
+            if let Some(Comdat::Leader { key, selection: bald_coff_types::IMAGE_COMDAT_SELECT_ANY, .. }) =
                 roles[index][section]
                 && let Some(&(native_index, native_section)) = native.get(key)
             {
@@ -223,8 +223,10 @@ mod ordered {
             let native_index = usize::from(!native_first);
             let ir_index = 1 - native_index;
             let mut roles = vec![Vec::new(); 2];
-            roles[native_index] = vec![Some(Comdat::Leader { key: b"s", selection: IMAGE_COMDAT_SELECT_NODUPLICATES })];
-            roles[ir_index] = vec![Some(Comdat::Leader { key: b"s", selection: IMAGE_COMDAT_SELECT_ANY })];
+            roles[native_index] =
+                vec![Some(Comdat::Leader { key: b"s", selection: IMAGE_COMDAT_SELECT_NODUPLICATES, autortfm: false })];
+            roles[ir_index] =
+                vec![Some(Comdat::Leader { key: b"s", selection: IMAGE_COMDAT_SELECT_ANY, autortfm: false })];
             let native = FxHashMap::from_iter([(b"s".as_slice(), (native_index, 0))]);
             let mut rejected = Vec::new();
             elect_selectany(&mut roles, &native, [(ir_index, 7)].into_iter(), &mut rejected);

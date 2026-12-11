@@ -1,6 +1,6 @@
 # Bald issues in the LLVM LLD PE suite
 
-The 329 ignored LLVM LLD cases expose **19 confirmed Bald issues across 22 fixtures**. The highest-impact finding is an out-of-image entry point in an executable that Bald reports linking successfully. The [case register](issue-triage.tsv) records an assessment and evidence for every ignored case.
+The initial audit of 329 ignored LLVM LLD cases identified **19 confirmed Bald issues across 22 fixtures**. The [case register](issue-triage.tsv) records the original assessment and evidence for each case.
 
 | Assessment | Cases | Evidence |
 | --- | ---: | --- |
@@ -28,10 +28,10 @@ The 329 ignored LLVM LLD cases expose **19 confirmed Bald issues across 22 fixtu
 | Reproduction response file | /LINKREPROFULLPATHRSP writes an archive(member) token as a positional path. A second Bald invocation fails to open that path when replaying the response file. | [linkreprofullpathrsp.test](fixtures/lld/test/COFF/linkreprofullpathrsp.test) |
 | Reproduction archive | The tar contains the type-server PDB and Natvis inputs but omits the file used for /PDBSTREAM:srcsrv. The fixture's file comparison after extraction fails. | [linkrepro-pdb.test](fixtures/lld/test/COFF/linkrepro-pdb.test) |
 | Unreferenced input PDB | Bald validates a corrupt standalone PDB that no input object references and aborts the link. The reference completes the link with /WX. | [invalid-input-pdb.ll](fixtures/lld/test/COFF/invalid-input-pdb.ll) |
-| PDB type servers | Two type servers with the same GUID cause an out-of-range CodeView type index and abort PDB generation, including when both type-server inputs are valid. | [Valid type servers](fixtures/lld/test/COFF/pdb-type-server-guid-collision-valid.test), [one invalid type server](fixtures/lld/test/COFF/pdb-type-server-guid-collision-invalid.test) |
+| PDB type servers | Compiler PDBs with empty IPI streams cause out-of-range CodeView build-info references and abort PDB generation. The fixtures use two distinct type servers with the same GUID. | [Ordinary shared GUID](fixtures/lld/test/COFF/pdb-type-server-guid-collision-valid.test), [all-ones shared GUID](fixtures/lld/test/COFF/pdb-type-server-guid-collision-invalid.test) |
 | Missing precompiled debug info | An absent precompiled CodeView provider causes a fatal undefined synthetic PCH symbol. The reference links and issues LNK4099 for the affected debug contribution. | [precomp-link.test](fixtures/lld/test/COFF/precomp-link.test) |
-| DWARF relocation to a discarded COMDAT | A relocation in .debug_info targets a local symbol in a discarded COMDAT and aborts the link. The reference handles the discarded debug reference and emits the image. | [reloc-discarded-dwarf.s](fixtures/lld/test/COFF/reloc-discarded-dwarf.s) |
-| LLVM LTO subsystem inference | A bare x64 bitcode link that defines main fails with “subsystem must be defined.” The corresponding fat-object and native-code routes get past subsystem inference. | [fatlto.test](fixtures/lld/test/COFF/fatlto/fatlto.test) |
+| Unwind relocation to a discarded COMDAT | A relocation in .eh_frame targets a local symbol in a discarded COMDAT and aborts the link. The fixture also exercises the corresponding .debug_info relocation. | [reloc-discarded-dwarf.s](fixtures/lld/test/COFF/reloc-discarded-dwarf.s) |
+| LLVM LTO subsystem inference | A bare i386 bitcode link that defines main fails with “subsystem must be defined.” The corresponding fat-object and native-code routes get past subsystem inference. | [fatlto.test](fixtures/lld/test/COFF/fatlto/fatlto.test) |
 | LLVM LTO local DLL import | A dllimport function defined in a second bitcode input remains unresolved after code generation. | [lto-imp-prefix.ll](fixtures/lld/test/COFF/lto-imp-prefix.ll) |
 | ThinLTO archive identity | Same-basename inputs in archives cause Bald's helper to reject the input with “Expected at most one ThinLTO module per bitcode file.” Both reference links succeed. | [Archive collision](fixtures/lld/test/COFF/thinlto-archivecollision.ll), [whole archives](fixtures/lld/test/COFF/thinlto-whole-archives.ll) |
 | ThinLTO minimized input | Valid opt -thin-link-bitcode-file output is rejected with “Invalid function record” in the index-only object suffix replacement link. The rejection reproduces with explicit LLVM 23 libLTO. | [thinlto-object-suffix-replace.ll](fixtures/lld/test/COFF/thinlto-object-suffix-replace.ll) |
@@ -39,15 +39,30 @@ The 329 ignored LLVM LLD cases expose **19 confirmed Bald issues across 22 fixtu
 
 ## Verification
 
+The PE repairs cover all 19 findings. Fifteen original fixtures are enabled, including the `manifest_tool` case. Seven focused tests verify section bytes, bare ASan flags, PDB stream replay, PCH recovery, timestamp bounds, and ThinLTO identities and indexes. The corresponding original fixtures still check LLD-specific diagnostics or output formatting. [Current baseline](baseline.tsv) · [Focused regressions](repairs.rs)
+
 The audit used Bald [6dea93c3f6](https://github.com/kevinheavey/bald/commit/6dea93c3f6), the LLVM LLD 23.1.1 fixtures, and LLVM tools and reference LLD 23.1.8 on Linux. The strict run preserved the upstream checks. On a targeted rerun, all 22 confirmed fixtures failed against Bald and passed against reference LLD. A scratch run recorded failing FileCheck comparisons and continued through later commands while their required exit statuses held. Targeted probes then compared PE headers, relocation targets, disassembly, PDB records, and reproduction archive contents. The matching LLVM helper and libLTO were selected explicitly for the LTO checks that needed them.
 
-The register assigns each fixture one assessment for the strongest substantiated finding. For example, the ordinary ARM64 branch in arm64-dynamicbase.s reaches the expected rejection, and the ARM64EC and ARM64X branches are gated by missing target support. The 24 unresolved cases retain the question that the current evidence leaves open.
+The original register assigns each fixture one assessment for the strongest finding at the time of the audit. For example, the ordinary ARM64 branch in arm64-dynamicbase.s reaches the expected rejection, and the ARM64EC and ARM64X branches are gated by missing target support. Targeted probes of the 24 cases initially left unresolved confirmed six additional Bald issues across eight fixtures. [Follow-up results for all 24 cases](FOLLOW-UP.md)
 
-With the LLVM tools and Bald's LLVM helper configured as described in the [suite README](../README.md#llvm-lld), this command reproduces the weak-entry assertion in the original Rust suite.
+This command runs the weak-entry regression with the LLVM tools and Bald's LLVM helper configured. [Toolchain setup](../README.md#llvm-lld)
 
 ```sh
 BALD_REQUIRE_PE_LLD=1 cargo test --profile ci-test --locked -p bald \
-  --test pe_lld_upstream -- --ignored test_entry_weak_external_s
+  --test pe_lld_upstream -- test_entry_weak_external_s
 ```
 
 Use llvm-readobj --file-headers to inspect the entry RVA in a retained output.
+
+## Link timings
+
+Linux cross-link measurements used `ci-test` binaries, four workers, warm input files, `--no-fork`, and Bald's link cache disabled. Each row compares the pre-fix binary with the repaired build using 100 before/after pairs in randomized order. The larger workloads use Clang-generated x64 COFF objects with chained calls and CodeView debug information. The paired change uses the median of the after/before ratios. [Measured revision](https://github.com/kevinheavey/bald/commit/9421e034d6)
+
+| Workload | Before wall median | After wall median | Paired wall change (95% interval) | Paired CPU change |
+| --- | ---: | ---: | ---: | ---: |
+| One object | 4.705 ms | 4.532 ms | −6.23% (−8.38% to −2.29%) | −3.85% |
+| 1,501 objects | 19.200 ms | 18.918 ms | −3.61% (−4.94% to +0.01%) | −0.80% |
+| 1,500 selected archive members | 23.392 ms | 22.881 ms | −2.88% (−7.46% to +0.27%) | −2.49% |
+| 1,501 objects with PDB output | 36.451 ms | 35.607 ms | −2.28% (−5.41% to +0.30%) | −1.82% |
+
+Existing archive-selection records are regenerated once with the revised format.

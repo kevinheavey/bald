@@ -121,7 +121,10 @@ fn link_output<'a>(
         "/FIXED and /DYNAMICBASE:NO are not compatible with ARM64"
     );
     let section_overrides = section_attributes::Overrides::collect(objects)?;
+    let gnu_default_layout =
+        opts.gnu_ld && opts.script_sections.as_ref().is_none_or(|script| !script.inserts.is_empty());
     let prepare_options = PrepareOptions {
+        gnu_default_layout,
         script_sections: opts.script_sections.as_ref(),
         image_base: opts.image_base,
         command_absolute_values: &opts.command_absolute_values,
@@ -290,8 +293,6 @@ fn link_output<'a>(
     }
     // Keep constructor tables after the pseudo-relocation range in .rdata.
     // Late merges preserve reserved list sentinels and their symbol coordinates.
-    let gnu_default_layout =
-        opts.gnu_ld && opts.script_sections.as_ref().is_none_or(|script| !script.inserts.is_empty());
     if gnu_default_layout {
         prepared.deferred_merges.push((b".CRT", b".rdata"));
         for name in [b".ctors".as_slice(), b".dtors"] {

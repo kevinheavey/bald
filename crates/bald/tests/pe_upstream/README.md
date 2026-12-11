@@ -38,7 +38,7 @@ The orphan, non-C common, weak reference pointer, CFI, and `dlltool` cases also 
 The ignored tests can be selected with `--ignored`. Their annotations describe the remaining GNU compatibility differences.
 
 - ARM WinCE, ARM64 `--disable-reloc-section`, and the three relocatable long-name variants require unsupported link modes.
-- The exact `image_size` assertion expects `0x4000`. Bald's synthetic empty `.idata` extends the image to `0x5000`. The orphan snapshots expect two `.foo` output sections, which Bald coalesces. The enabled tests verify the original input bytes and their placement.
+- The orphan snapshots expect two `.foo` output sections, which Bald coalesces. The enabled test verifies the original input bytes and their placement.
 - Seven exact PDB checks cover GNU's public and global indexes, module symbols, section contributions, the unreferenced `/names` entries, DBI source and C13 data, and TPI/IPI encodings. The enabled tests check the decoded records where Bald emits an equivalent representation.
 
 ## Zig
@@ -69,7 +69,7 @@ Run the Rust ports with `cargo test --profile ci-test --locked -p bald --test pe
 
 Source revision [`e25a27c333ec`](https://github.com/rust-lang/rust/tree/e25a27c333ec51e8c440bb867f8f2995dcca69c3/tests/run-make). The [register](rust-run-make.tsv) lists 64 PE/COFF cases, including Windows branches of cross-platform tests, loader smoke tests, and compiler-driver cases. The pinned tree contains 439 top-level and 124 nested harnesses. The inventory excludes generic cross-platform compiler tests without a Windows link expectation.
 
-Run the Rust ports with `cargo test --profile ci-test --locked -p bald --test pe_rust_run_make -- --nocapture`. The freestanding MSVC cases use Rust-generated COFF objects and archives. The standard-library MSVC cases require the target and an MSVC SDK. The GNU cases require the `x86_64-pc-windows-gnu` Rust target and x86-64 MinGW GCC. Several cases also use Clang, LLVM binary tools, or GNU dlltool. Rust’s GNU DLL fixtures use explicit import records, so these rustc links disable MinGW auto-import and use the CRT’s direct archive definitions. The shared PE runner executes images on Windows or through Wine. The PE32 runtime, restricted System32 PATH, and executable TLS process-detach assertions run on native Windows. The PE32 import matrix also runs on cross hosts with the relevant i686 Rust target and MinGW toolchain.
+Run the Rust ports with `cargo test --profile ci-test --locked -p bald --test pe_rust_run_make -- --nocapture`. The freestanding MSVC cases use Rust-generated COFF objects and archives. The standard-library MSVC cases require the target and an MSVC SDK. The GNU cases require the `x86_64-pc-windows-gnu` Rust target and x86-64 MinGW GCC. Several cases also use Clang, LLVM binary tools, or GNU dlltool. The shared PE runner executes images on Windows or through Wine. The PE32 runtime, restricted System32 PATH, and executable TLS process-detach assertions run on native Windows. The PE32 import matrix also runs on cross hosts with the relevant i686 Rust target and MinGW toolchain.
 
 The Rust target has a test for each register entry. Tests that check rustc argument construction, diagnostics, or object generation retain that attribution in the register. Set `BALD_TEST_RUSTC` to the absolute path of a Rust 1.102 compiler to run the cases that depend on fixes newer than the workspace toolchain. The December 10, 2026 nightly is one such toolchain.
 
@@ -85,9 +85,9 @@ Put the LLVM 23 tools and GNU-compatible utilities (`echo`, `sed`, `tar`, etc.) 
 BALD_REQUIRE_PE_LLD=1 cargo test --profile ci-test --locked -p bald --test pe_lld_upstream
 ```
 
-The [Linux baseline](lld/baseline.tsv), measured with LLVM 23.1.8 tools, records 235 passing cases, ten host or SDK gates, and 320 ignored cases with upstream assertions that fail against Bald. Ignored cases keep the upstream checks and can be run by name with `--include-ignored`. Set `BALD_PE_LLD_FEATURES` to the comma-separated capabilities of the linker under test when exercising `diasdk`, `libxml2`, or `manifest_tool` variants. The native Windows driver case is gated on Windows.
+The [Linux baseline](lld/baseline.tsv), measured with LLVM 23.1.8 tools, records 241 passing cases, ten host or SDK gates, and 314 ignored cases with upstream assertions that fail against Bald. Ignored cases keep the upstream checks and can be run by name with `--include-ignored`. Set `BALD_PE_LLD_FEATURES` to the comma-separated capabilities of the linker under test when exercising `diasdk`, `libxml2`, or `manifest_tool` variants. The native Windows driver case is gated on Windows.
 
-The [Bald issue inventory](lld/ISSUES.md) records the original 19 bugs across 22 fixtures and the assessment of all 329 cases ignored in the initial port.
+The Bald issue inventory records the original 19 bugs across 22 fixtures and the assessment of all 329 cases ignored in the initial port. The follow-up records the findings for the 24 initially unresolved cases. Focused regressions exercise the original fixes where the upstream assertions also require LLD-specific output. [Issue inventory](lld/ISSUES.md) · [Follow-up](lld/FOLLOW-UP.md) · [Focused regressions](lld/repairs.rs)
 
 For a reference run, set `BALD_PE_LLD_REFERENCE` to the directory containing LLVM's `lld-link` and `ld.lld`, then use `-- --include-ignored`. LLVM builds linked with libxml2 should also set `BALD_PE_LLD_FEATURES=libxml2,manifest_tool`. The [port generator](../../../../scripts/port-pe-lld-tests.py) uses the shell parser from the pinned LLVM checkout to regenerate the Rust source. Lit is needed only for regeneration and the separate [differential harness](../../../../scripts/difftest-lld-lit.py).
 

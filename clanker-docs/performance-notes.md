@@ -841,6 +841,57 @@ after the object, or a section with other names), one "no longer defines the
 name it had", and one header edit rebuilding ~300 members that runs out of
 `.rdata` reserve only after 3 s of detail, reselection and placement work.
 
+## PE commit series (Godot 4.4, Ryzen 7700X, 2026-12-11)
+
+Single edits say little about whether `/INCREMENTAL` pays: a developer's
+links follow commits, some touching one file, some a header half the tree
+includes. `bench-incremental-windows-apps.py --commits BASE..HEAD` replays a
+branch's first-parent commits through the app's build, links each with both
+arms (`bald-incremental`, and `bald-full` with `BALD_CACHE=0`) and prints a
+`TOTAL` per arm; `--trace-step` records one step's incremental link with
+WPR. On Godot's `4.4` branch from `49a5bc7b6` (38 commits, 1-72 changed
+objects each) the incremental arm first lost, 58.9 s against 30.0 s: the
+patches that touched dozens of objects cost seconds, not the full link's
+0.8 s, from per-object work that scanned whole-link tables:
+
+- `owner_of`/`note_placed` scanned the placed ranges per object (now a
+  B-tree, `bald-pe-incr-placed`); `state.added` was a sorted `Vec` taking
+  inserts (now a sorted base plus a B-tree of recent bindings);
+- `cold::detail` walked every name per cold object (now an index by owner
+  and address, built once);
+- the PDB patch indexed the whole TPI and walked every global once per
+  module, and re-ran the publics retire test once per change for each of
+  465k publics (now one shared type table and each distinct retire test
+  once; the one-pass procedure-reference patch fixed the walks);
+- `live_users::users` sorted whole user lists to ask whether one object
+  was among them (`live_users::uses`).
+
+A 71-object patch went from 20 s to 4.5 s. A full link's cost is no bound
+on a patch, so the link now keeps `.pe-cost` beside the cache: the last
+full link's time and running estimates of a patch's base and per-input
+cost. A patch predicted slower than a full link is declined (`Kind::
+Performance`) once the changed inputs are read, before the patch state
+is; until patches of several inputs have run, each is taken to cost a
+32nd of the full link (Godot's cost about a 22nd), and links of under
+100 ms, whose times are mostly noise, are always tried (the fuzzer's
+links otherwise fell back 60% more often). The changed inputs are
+read and hashed in parallel: 72 of them took 308 ms one at a time, 143 ms
+so, and that is what a declined commit costs over the full link. Test
+suites, which set `BALD_INTERNAL_REPLACE_SPACING=0`, have no policy: what
+a link does must not follow from how long another took there. A
+`.bss` growing in an object without a cold slot moves into
+the `.data` reserve, which held only the slotted objects' growth: the
+reserve's uninitialized room now fits the largest uninitialized
+contribution of any object (capped at 16 MiB, virtual only).
+
+The series then cost 20.6 s incremental against 29.7 s full (28 patched,
+10 full links). The remaining full links: archive members that may select
+differently (steps 6, 12), private boundary ordering residues (4, 16, 32),
+COMDATs selected by contents (31), fixed bindings (34), the policy (23,
+26), and step 2, whose 72 changed objects include an 18 MB `.rdata`
+section no reserve holds. Its attempt took 2.9 s against a 0.87 s full
+link; the policy's prior now declines it, and the link takes 0.91 s.
+
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
 Full links (`BALD_CACHE=0`, no jobserver) of Mold README captures, median of

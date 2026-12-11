@@ -16,6 +16,11 @@ pub fn define(state: &mut State, key: u128, value: Resolved, changed: &mut Vec<u
     state.add(key, value);
 }
 
+/// `define` of each of `values` in turn.
+pub fn define_all(state: &mut State, values: Vec<(u128, Resolved)>, changed: &mut Vec<u128>) {
+    values.into_iter().for_each(|(key, value)| define(state, key, value, changed));
+}
+
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn apply(
     state: &State,

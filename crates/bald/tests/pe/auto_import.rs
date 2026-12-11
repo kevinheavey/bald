@@ -1,7 +1,8 @@
 use super::link_log;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_pe::pe::{
-    P, assert_runs_42, header_field, hex, lld_link, pe_command, pe_section, read_at_rva, run, run_err, tools,
+    P, assert_runs_42, bald, has, header_field, hex, lld_link, pe_command, pe_section, read_at_rva, readobj, run,
+    run_err, tools,
 };
 use std::{path::Path, process::Command};
 
@@ -26,6 +27,83 @@ fn link(t: &P, inputs: &[&Path], extra: &[&str]) -> Command {
 fn u64le(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes[..8].try_into().unwrap())
 }
+
+#[test]
+fn gnu_data_import_does_not_satisfy_a_later_static_function() {
+    if !tools() || !has("llvm-ar") {
+        return;
+    }
+    let t = P::new();
+    let Some(short_import) = t.import_lib("provider", &["crt_function DATA"]) else { return };
+    let provider = t.cc("provider.c", "int crt_function = 7;");
+    let native_import = t.path("libprovider.a");
+    run(Command::new(env!("CARGO_BIN_EXE_bald"))
+        .args(["--no-fork", "-m", "i386pep", "--shared", "--entry", "0", "-o"])
+        .arg(t.path("provider.dll"))
+        .arg("--out-implib")
+        .arg(&native_import)
+        .arg(provider));
+    let entry = t.assemble(
+        "entry",
+        "x86_64-pc-windows-msvc",
+        ".text\n.globl entry\n.def crt_function; .scl 2; .type 32; .endef\nentry: jmp crt_function\n",
+    );
+    let def =
+        t.assemble("crt", "x86_64-pc-windows-msvc", ".text\n.globl crt_function\ncrt_function: movl $42, %eax\nretq\n");
+    let explicit = t.assemble("iat", "x86_64-pc-windows-msvc", ".data\n.quad __imp_crt_function\n");
+    let archive = t.llvm_ar("libcrt.a", &[&def]);
+    for import in [native_import, short_import] {
+        for (first, second, imports_iat, explicit_iat) in [
+            (&import, &archive, true, false),
+            (&archive, &import, false, false),
+            (&import, &def, true, false),
+            (&import, &archive, true, true),
+        ] {
+            let output = t.path("linked.exe");
+            let mut command = bald("entry", &output);
+            command.args(["-m", "i386pep"]).args(explicit_iat.then_some(&explicit)).args([&entry, first, second]);
+            run(&mut command);
+            let (_, text) = pe_section(&output, b".text");
+            assert_eq!(text[0], 0xe9);
+            let target = (5 + Le::get_at::<i32>(&text, 1)) as usize;
+            assert_eq!(&text[target..target + 6], b"\xb8\x2a\0\0\0\xc3");
+            let imports = readobj(&["--coff-imports"], &output);
+            assert_eq!(imports.contains("Name: provider.dll"), imports_iat, "{imports}");
+        }
+    }
+}
+
+#[test]
+fn gnu_relink_keeps_the_iat_when_a_late_definition_takes_over() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let Some(import) = t.import_lib("provider", &["value DATA"]) else { return };
+    let triple = "x86_64-w64-windows-gnu";
+    let entry = t.assemble(
+        "entry",
+        triple,
+        ".text\n.globl entry, _pei386_runtime_relocator\nentry: retq\n_pei386_runtime_relocator: retq\n.data\n.quad value+4\n",
+    );
+    for definitions in [["", ".globl value\nvalue: .long 42\n", ""], ["", ".comm value, 8, 2\n", ""]] {
+        for (step, definition) in definitions.into_iter().enumerate() {
+            let late = t.assemble("late", triple, &format!(".data\n.long {step}\n{definition}"));
+            for fresh in [false, true] {
+                let output = t.path(if fresh { "fresh.exe" } else { "warm.exe" });
+                let mut command = bald("entry", &output);
+                command
+                    .args(["--incremental", "-m", "i386pep"])
+                    .args([&entry, &import, &late])
+                    .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() });
+                run(&mut command);
+                let imports = readobj(&["--coff-imports"], &output);
+                assert!(imports.contains("Name: provider.dll"), "step {step}, fresh {fresh}: {imports}");
+            }
+        }
+    }
+}
+
 /// The image base and the (RVA of symbol, RVA of site, bit width) entries of
 /// the v2 runtime pseudo-relocation list, whose bounds lead .data.
 fn table(exe: &Path) -> (u64, Vec<[u32; 3]>) {

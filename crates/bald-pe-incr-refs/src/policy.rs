@@ -193,7 +193,7 @@ pub fn discarded_comdats_digest(
         .iter()
         .enumerate()
         .filter_map(|(si, role)| match role {
-            Some(bald_pe_comdat::Comdat::Leader { key, selection }) if dropped(si) && resolved(key) => {
+            Some(bald_pe_comdat::Comdat::Leader { key, selection, .. }) if dropped(si) && resolved(key) => {
                 Some((*key, *selection))
             }
             _ => None,
@@ -244,7 +244,7 @@ pub fn comdat_selection_digest(
         .iter()
         .enumerate()
         .filter_map(|(si, role)| match role {
-            Some(bald_pe_comdat::Comdat::Leader { key, selection })
+            Some(bald_pe_comdat::Comdat::Leader { key, selection, .. })
                 if !matches!(
                     *selection,
                     bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES

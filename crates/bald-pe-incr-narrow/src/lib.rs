@@ -1,7 +1,8 @@
-//! Small PE32 fixed-layout edits can retain the narrow snapshot and the
-//! re-placing state together. Later growth still has its original proof.
+//! Fixed-layout edits retain both snapshots. GNU PE links with section GC
+//! reuse the recorded live set only while the inputs' shape still proves it.
 use bald_coff::CoffObject;
 use bald_pe_incr::Patched;
+use bald_pe_incr_image::image::{self, Image};
 use bald_pe_incr_pdb::{PdbInput, PdbWrites};
 use bald_pe_incr_state::state::State;
 use bald_pe_incremental::incremental;
@@ -15,30 +16,42 @@ pub fn patch<D: AsRef<[u8]>>(
     snapshot: Option<&[u8]>,
     changed: &BTreeMap<String, D>,
     removed: &[String],
-    output: &[u8],
+    (output, gc): (&[u8], bool),
     pdb: Option<&PdbInput<'_>>,
     phase: &mut dyn FnMut(&str),
 ) -> Option<(Patched, Vec<u8>)> {
-    if !removed.is_empty() || output.len() > 1 << 20 {
+    if !removed.is_empty() || !gc && output.len() > 1 << 20 {
         return None;
     }
     let pe = u32::from_le_bytes(output.get(0x3c..0x40)?.try_into().ok()?) as usize;
-    if output.get(pe + 4..pe + 6)? != bald_coff_types::IMAGE_FILE_MACHINE_I386.to_le_bytes() {
+    let machine = u16::from_le_bytes(output.get(pe + 4..pe + 6)?.try_into().ok()?);
+    let pe32 = machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
+    if !gc && !pe32 {
         return None;
     }
     let snapshot = snapshot?;
-    let mut plan = incremental::prepare(snapshot, changed, output).ok()?;
+    let chunks = gc.then(|| image::chunk_hashes(output));
+    let mut plan = if let Some(chunks) = &chunks {
+        incremental::prepare_gc(snapshot, changed, output, image::digest_of(output.len(), chunks))
+    } else {
+        incremental::prepare(snapshot, changed, output)
+    }
+    .ok()?;
     if !plan.is_shallow() {
         return None;
     }
+    if gc {
+        // A changed object can also contain large, unchanged contributions.
+        plan.writes.retain(|(at, bytes)| output.get(*at..*at + bytes.len()) != Some(bytes.as_slice()));
+    }
     let mut state = State::decode(encoded)?;
-    if state.machine != bald_coff_types::IMAGE_FILE_MACHINE_I386
+    if state.machine != machine
         || incremental::recorded_generation(snapshot) != Some(state.revision)
         || snapshot.get(48..64)? != state.image_hash
     {
         return None;
     }
-    let at = pe.checked_add(24 + 96 + 9 * 8)?;
+    let at = pe.checked_add(24 + if pe32 { 96 } else { 112 } + 9 * 8)?;
     let metadata = output.get(at..at.checked_add(16)?)? != [0; 16];
     let headers = if metadata { Some(bald_pe_incr_tables::headers::Headers::parse(output)?) } else { None };
     if let Some(headers) = &headers {
@@ -84,7 +97,7 @@ pub fn patch<D: AsRef<[u8]>>(
             })
         }
     };
-    let mut image = bald_pe_incr_image::image::Image::new(output);
+    let mut image = Image::new(output);
     for (at, bytes) in &plan.writes {
         image.write(*at, bytes).ok()?;
     }
@@ -96,7 +109,7 @@ pub fn patch<D: AsRef<[u8]>>(
         plan.writes.push(write);
     }
     if !plan.writes.is_empty() {
-        state.image_hash = image.digest(&[]);
+        state.image_hash = image.digest(chunks.as_deref().unwrap_or_default());
     }
     state.revision = bald_cache_generation::fresh();
     let mut snapshot = plan.snapshot;

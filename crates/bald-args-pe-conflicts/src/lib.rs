@@ -1,11 +1,13 @@
+//! Which of lld-link's conflicting COFF options and malformed size operands
+//! it reports, and in what order, under the selected error limit.
 use bald_args_state::pe_sizes::SizeErrors;
 
-pub(super) enum Conflict {
+pub enum Conflict {
     Relocation,
     Ordering,
 }
 
-pub(super) enum Report {
+pub enum Report {
     Single(anyhow::Error),
     RelocationThen(anyhow::Error),
 }
@@ -15,7 +17,7 @@ const ORDERING: &str = "/order and /call-graph-order-file may not be used togeth
 
 impl Conflict {
     #[cold]
-    pub(super) fn report(self, sizes: &mut SizeErrors, limit: usize, mingw: bool) -> Report {
+    pub fn report(self, sizes: &mut SizeErrors, limit: usize, mingw: bool) -> Report {
         match (self, sizes.finish()) {
             (Self::Relocation, Ok(())) => Report::Single(anyhow::Error::msg(RELOCATION)),
             (Self::Ordering, Ok(())) => Report::Single(anyhow::Error::msg(ORDERING)),
@@ -31,7 +33,7 @@ impl Conflict {
     }
 
     #[cold]
-    pub(super) fn error(self, state: &mut bald_args_state::ParseState<'_>) -> anyhow::Error {
+    pub fn error(self, state: &mut bald_args_state::ParseState<'_>) -> anyhow::Error {
         match self.report(&mut state.pe_size_errors, state.diagnostics.error_limit, state.pe.lld_mingw) {
             Report::Single(error) => error,
             Report::RelocationThen(error) => anyhow::anyhow!("{RELOCATION}\n{error}"),

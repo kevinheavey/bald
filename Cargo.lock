@@ -659,6 +659,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-pe-conflicts"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-state",
+]
+
+[[package]]
 name = "bald-args-pe-defaults"
 version = "6.0.0"
 dependencies = [
@@ -700,6 +708,7 @@ dependencies = [
  "bald-args-parse-c",
  "bald-args-pe",
  "bald-args-pe-compat",
+ "bald-args-pe-conflicts",
  "bald-args-pe-defaults",
  "bald-args-pe-mingw",
  "bald-args-pe-values",
@@ -1246,6 +1255,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-snapshots",
  "bald-input-storage",
+ "bald-output-renamed",
  "bald-special-output",
  "libc",
  "memchr",
@@ -14076,7 +14086,6 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-output-retain",
- "bald-parallel-reads",
  "bald-pe-driver-relink-commit",
  "bald-pe-driver-types",
  "bald-pe-incr",
@@ -14091,6 +14100,7 @@ dependencies = [
  "bald-pe-incr-weak-state",
  "bald-pe-incremental",
  "bald-pe-relink-artifact",
+ "bald-pe-relink-input",
  "bald-pe-relink-warnings",
  "bald-pe-warning",
  "bald-rayon",
@@ -14343,6 +14353,7 @@ dependencies = [
  "bald-pe-driver",
  "bald-pe-driver-relink",
  "bald-pe-driver-types",
+ "bald-pe-incr-files",
  "bald-pe-input-policy",
  "bald-pe-write-plan",
  "bald-pool",
@@ -15070,6 +15081,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-incr-placed"
+version = "1.0.0"
+dependencies = [
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-incr-provider-facts"
 version = "1.0.0"
 dependencies = [
@@ -15378,6 +15396,7 @@ dependencies = [
  "bald-pe-incr-model",
  "bald-pe-incr-names",
  "bald-pe-incr-ordered-state",
+ "bald-pe-incr-placed",
  "bald-pe-incr-pseudo-state",
  "bald-pe-incr-refs",
  "bald-pe-incr-roots",
@@ -15863,6 +15882,19 @@ dependencies = [
  "memmap2",
  "tempfile",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-pe-relink-input"
+version = "1.0.0"
+dependencies = [
+ "bald-input-cache-io",
+ "bald-input-cache-manifest",
+ "bald-input-fingerprint",
+ "bald-input-name",
+ "bald-parallel-reads",
+ "bald-rayon",
+ "memmap2",
 ]
 
 [[package]]
@@ -19268,6 +19300,7 @@ dependencies = [
  "bald-test-support-base",
  "bald-test-support-drivers",
  "bald-test-support-host-tools",
+ "bald-test-support-relink-program",
  "libc",
  "serde_json",
  "tempfile",

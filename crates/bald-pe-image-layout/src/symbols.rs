@@ -358,6 +358,8 @@ pub fn resolve_with_synthetics<'a>(
             && !symbols.absolutes.contains_key(name)
             && !prepared.forced_imports.contains(name)
             && !is_image_base_alias(name, prepared)
+            // Missing CodeView PCH providers are diagnosed by the PDB writer.
+            && !name.starts_with(b"__@@_PchSym_")
         {
             // Name the objects whose `.drectve` asked for it (LLD #35449).
             let users: Vec<&str> = (objects.iter())

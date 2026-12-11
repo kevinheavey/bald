@@ -133,6 +133,7 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
         }
         "timestamp" | "rad_time_stamp" => {
             state.pe.timestamp = u32::try_from(number(required()?)?)?;
+            state.pe.timestamp_explicit = true;
             state.pe.repro = false;
         }
         "include" | "alternatename" | "defaultlib" | "section" | "merge" | "failifmismatch" => {

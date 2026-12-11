@@ -119,12 +119,26 @@ impl Prepared<'_> {
         })
         && !opts.icf.enabled()
         && !opts.fixed
+        // Patches assume first-copy ANY selection. An unchanged link can
+        // still use the input and output proofs without a patch record.
+        && !self.autortfm_comdats(opts.machine, objects)
         && !(opts.call_graph_profile_sort
             && (!opts.call_graph_order.is_empty()
                 || !opts.call_graph_order_file && objects.iter().any(|o| {
                     (0..o.sections.len())
                         .any(|si| o.section_name_at(si) == b".llvm.call-graph-profile")
                 })))
+    }
+    fn autortfm_comdats(&self, machine: u16, objects: &[CoffObject<'_>]) -> bool {
+        machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
+            && (self
+                .comdats
+                .iter()
+                .flatten()
+                .any(|role| matches!(role, Some(bald_pe_comdat::Comdat::Leader { autortfm: true, .. })))
+                || objects
+                    .iter()
+                    .any(|object| !object.selected_comdats.is_empty() && bald_pe_comdat::has_autortfm_prefix(object)))
     }
     pub fn thunk_offset(&self, index: usize) -> Option<u64> {
         self.thunk_offsets.get(index).copied().or_else(|| (index as u64).checked_mul(self.thunk_size))
@@ -151,6 +165,7 @@ impl Prepared<'_> {
 }
 #[derive(Clone, Copy)]
 pub struct PrepareOptions<'a> {
+    pub gnu_default_layout: bool,
     pub script_sections: Option<&'a bald_script_sections::Sections>,
     pub image_base: u64,
     pub command_absolute_values: &'a [u64],
@@ -315,7 +330,7 @@ pub fn prepare_timed<'a>(
             opts.synthetics.guard_cf,
             (!opts.discovery.force_multiple).then_some(opts.gnu_ld || opts.gc_entry.is_none()),
             opts.gc_entry.is_some(),
-            opts.gnu_ld,
+            (opts.gnu_ld, opts.gnu_default_layout),
         ),
         &mut sections,
         &symbols.defined,

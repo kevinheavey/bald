@@ -230,17 +230,22 @@ fn once<'d, D: AsRef<[u8]>>(
     bald_pe_incr_root_patch::private::prepare(&mut state, &objects)?;
     let mut cold_given_up = Vec::new();
     let mut retired = rustc_hash::FxHashSet::default();
+    let names = (!cold.is_empty()).then(|| cold::NameIndex::new(&state));
     for (index, object) in &objects {
-        if state.objects[*index].detail.is_none() {
-            let rebuilt = cold::detail(&state, *index, object).map_err(|reason| Miss::proof(reason, cold.clone()))?;
-            for key in rebuilt.gone {
-                state.add(key, Resolved::Gone);
-                retired.insert(key);
-            }
+        if state.objects[*index].detail.is_none()
+            && let Some(names) = &names
+        {
+            let rebuilt =
+                cold::detail(&state, *index, object, names).map_err(|reason| Miss::proof(reason, cold.clone()))?;
+            retired.extend(rebuilt.gone.iter().copied());
+            state.add_all(rebuilt.gone.into_iter().map(|key| (key, Resolved::Gone)).collect());
             cold_given_up.extend(rebuilt.given_up);
             state.objects[*index].detail = Some(rebuilt.detail);
             state.objects[*index].ranges.clear();
         }
+    }
+    if names.is_some() {
+        phase("pe-replace-cold");
     }
     // Members a full link would add now: the changed objects' new needs, and
     // names they gave up that something else still uses.
@@ -457,20 +462,19 @@ fn finish(
                 miss
             })?;
         state.note_placed(*index, &layout.detail);
-        for &key in &layout.gone_names {
-            bald_pe_incr_root_patch::define(&mut state, key, Resolved::Gone, &mut root_values);
-            tables.retired.insert(key);
-        }
-        for (name, rva, out, _) in &layout.new_names {
-            bald_pe_incr_root_patch::define(
-                &mut state,
-                name_key(name),
-                Resolved::Defined { rva: *rva, out: *out },
-                &mut root_values,
-            );
-        }
+        tables.retired.extend(layout.gone_names.iter().copied());
+        let defined = (layout.gone_names.iter().map(|&key| (key, Resolved::Gone)))
+            .chain(
+                layout
+                    .new_names
+                    .iter()
+                    .map(|(name, rva, out, _)| (name_key(name), Resolved::Defined { rva: *rva, out: *out })),
+            )
+            .collect();
+        bald_pe_incr_root_patch::define_all(&mut state, defined, &mut root_values);
         layouts.push(layout);
     }
+    phase("pe-replace-layout");
     let mut auto_changed = auto_definitions.apply::<false>(&mut state)?;
     auto_changed.extend(bald_pe_incr_pseudo_live::definitions::propagate(
         &mut state,
@@ -492,6 +496,7 @@ fn finish(
         )),
     )?);
     bald_pe_incr_root_patch::private::sync(&mut state, &objects, &mut layouts)?;
+    phase("pe-replace-bindings");
     policy::check(&mut state, &objects, &layouts, tables.headers, &mut image)?;
     bald_pe_incr_ordered::content::aggregate(&state, tables.headers, &mut image)?;
     bald_pe_incr_ordered::clear(&state, tables.headers, &mut image)?;
@@ -508,6 +513,7 @@ fn finish(
             })
             .collect(),
     );
+    phase("pe-replace-checks");
     let at = tables.headers.directory_at(1);
     let directory = |image: &image::Image<'_>| image.read(at, 8).map(|d| d.into_owned());
     let before = directory(&image);
@@ -517,6 +523,11 @@ fn finish(
         auto_scope_changes.into_iter().chain(auto_definitions.keys()),
         tables.cache,
         &mut tables.absolute.pending,
+        |owner, base| {
+            objects.iter().zip(&layouts).find_map(|((index, _), layout)| {
+                (*index == owner as usize).then(|| layout.detail.pinned.iter().any(|pin| pin.key == base))
+            })
+        },
     )?;
     bald_pe_incr_directories::retire::imports(&mut state, tables.headers, &mut image, &auto_lifecycle.retired_slots)?;
     tables.retired.extend(auto_lifecycle.retired_slots.iter().map(|&(key, _)| key));
@@ -575,6 +586,7 @@ fn finish(
         &mut state,
         imported.iter().map(|(name, _, _)| name_key(name)),
     )?);
+    phase("pe-replace-imports");
     weak::finish(tables.weak.take(), &mut state, &layouts, &objects, &mut aliases, &mut root_values)?;
     let mut changed = guard::prepare(&mut state, &objects, &layouts, headers, &mut image)?;
     if let Some(guard) = state.guard.as_ref().filter(|g| !g.pending.is_empty()) {
@@ -606,6 +618,7 @@ fn finish(
                 .chain(changed.iter().copied()),
         )?;
     }
+    phase("pe-replace-roots");
     let overlay =
         bald_pe_incr_symtab::prepare(&state, headers, &objects, &layouts, image.base(), state.guard.is_some())?;
     let numbers = bald_pe_incr_pdb::section_numbers(&state, headers);

@@ -194,7 +194,7 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
         state.pe.os_version = state.pe.subsystem_version;
     }
     if state.pe.fixed && state.pe.dynamic_base == Some(true) {
-        return Err(crate::conflicts::Conflict::Relocation.error(state));
+        return Err(bald_args_pe_conflicts::Conflict::Relocation.error(state));
     }
     if state.pe.lld_link && !state.elf_link.incremental_explicit {
         // link.exe: /INCREMENTAL with /DEBUG, unless /OPT:REF or /OPT:ICF
@@ -212,7 +212,7 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     if !state.pe.order.is_empty() {
         if !state.optimization.call_graph_order.is_empty() {
             // lld-link stops on a malformed stack or heap size before reading the order files.
-            return Err(crate::conflicts::Conflict::Ordering.error(state));
+            return Err(bald_args_pe_conflicts::Conflict::Ordering.error(state));
         }
         state.optimization.call_graph_profile_sort = bald_call_graph_types::CallGraphProfileSort::None;
     }
