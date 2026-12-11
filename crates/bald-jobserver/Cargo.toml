@@ -15,7 +15,6 @@ bald-execution.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-exiting.workspace = true
 bald-pool-topology.workspace = true
-libc.workspace = true
 rayon.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
