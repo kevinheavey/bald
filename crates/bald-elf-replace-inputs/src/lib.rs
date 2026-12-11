@@ -49,7 +49,9 @@ pub struct Shelf<'l, 'c, 'link> {
     pub copies: bald_elf_replace_object::Copies,
     /// The cache's member keys by archive, built once for every reader
     /// (Bald's own debug build's 75,000 took 9 ms each time).
-    pub recorded: std::sync::OnceLock<AllRecordedKeys<'l, 'l>>,
+    /// Built in parallel, so a race cell: overlapping first readers each
+    /// build it and keep the first.
+    pub recorded: bald_par::RaceOnce<AllRecordedKeys<'l, 'l>>,
 }
 /// Every object's symbol tables, read once for a patch, and an unreadable input.
 pub struct Tables<'a> {
@@ -165,7 +167,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         order: &'c FxHashMap<String, usize>,
     ) -> Self {
         let others = Others::new(loaded, changes, context, machine, order);
-        let (maps, copies, recorded) = (OnceCell::new(), Default::default(), std::sync::OnceLock::new());
+        let (maps, copies, recorded) = (OnceCell::new(), Default::default(), bald_par::RaceOnce::new());
         Self { loaded, changes, state, keys, context, order, maps, others, copies, recorded }
     }
     /// Whether an input of the cached link may name one of `names`, other
@@ -250,7 +252,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     /// Every unchanged object of `maps` the link has or could select; any unreadable input.
     fn objects(&self, par: &Par, maps: &[Mapped<'link>]) -> (Vec<Member<'_>>, Option<String>) {
         let placed: FxHashSet<&str> = (self.state.iter().flat_map(|s| &s.objects)).map(|o| o.key.as_str()).collect();
-        let keys = self.recorded.get_or_init(|| AllRecordedKeys::new(self.loaded));
+        let keys = self.recorded.get_or_init(par, |_| AllRecordedKeys::new(self.loaded));
         let inputs: Vec<_> = (maps.iter().map(|(path, map)| (path.as_str(), *map)))
             .chain((self.changes.files.iter()).map(|f| (f.cache_path.as_str(), Some(f.data))))
             .enumerate()
