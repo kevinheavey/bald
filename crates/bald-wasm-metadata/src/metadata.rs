@@ -147,6 +147,19 @@ pub fn names<S: AsRef<str> + Sync>(
     if !opts.keep_metadata("name") {
         return;
     }
+    match pool {
+        Some(pool) => bald_par::temp_root(|par| names_in(output, opts, maps, literal, Some((par, pool)))),
+        None => names_in(output, opts, maps, literal, None),
+    }
+}
+
+fn names_in<S: AsRef<str> + Sync>(
+    output: &mut Vec<u8>,
+    opts: &crate::Options,
+    maps: &[(u8, Vec<Option<S>>)],
+    literal: &hashbrown::HashSet<(u8, u32)>,
+    pool: Option<(&bald_par::Par, &rayon::ThreadPool)>,
+) {
     // Encode into the final output, then compact the reserved length fields.
     output.push(0);
     let section_start = begin_sized(output);
@@ -177,7 +190,7 @@ pub fn names<S: AsRef<str> + Sync>(
         let mut mangled_bytes = 0usize;
         let parallel = opts.demangle
             && matches!(kind, 1 | 7)
-            && pool.is_some_and(|pool| pool.current_num_threads() > 1)
+            && pool.is_some_and(|(_, pool)| pool.current_num_threads() > 1)
             && named().any(|(index, symbol)| {
                 let symbol = symbol.as_ref();
                 if mangled(symbol) && !literal.contains(&(*kind, index)) {
@@ -189,9 +202,9 @@ pub fn names<S: AsRef<str> + Sync>(
             use rayon::prelude::*;
             // Indexed collection keeps the exact serial index and alias order.
             let input: Vec<_> = named().collect();
-            let rendered: Vec<_> = pool.unwrap().install(|| {
-                input
-                    .par_chunks(64)
+            let (par, pool) = pool.unwrap();
+            let rendered: Vec<_> = par.install_in(pool, |par| {
+                par.chunks(&input, 64)
                     .map(|chunk| {
                         let mut encoded = Vec::new();
                         for &(index, symbol) in chunk {

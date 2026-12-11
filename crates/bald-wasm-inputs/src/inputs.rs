@@ -102,9 +102,10 @@ mod archive_pool_tests {
             None,
         );
         let pool = rayon::ThreadPoolBuilder::new().num_threads(8).build().unwrap();
-        let parallel = pool
-            .install(|| bald_input_archive::parse_archive_with_unique_names(&context, "members.a", &bytes, false))
-            .unwrap();
+        let parallel = bald_test_support_par::install(&pool, |_| {
+            bald_input_archive::parse_archive_with_unique_names(&context, "members.a", &bytes, false)
+        })
+        .unwrap();
         let serial = bald_input_archive::parse_archive_with_unique_names_serial(&context, "members.a", &bytes).unwrap();
         assert_eq!(serial.len(), 80);
         for (index, (serial, parallel)) in serial.iter().zip(&parallel).enumerate() {
@@ -113,11 +114,12 @@ mod archive_pool_tests {
             assert_eq!(serial.data[0], index as u8);
             assert!(serial.name.contains(&format!("at {}:", offsets[index])));
         }
-        let parallel = pool
-            .install(|| bald_input_archive::parse_archive_with_unique_names(&context, "members.a", &damaged, false))
-            .err()
-            .unwrap()
-            .to_string();
+        let parallel = bald_test_support_par::install(&pool, |_| {
+            bald_input_archive::parse_archive_with_unique_names(&context, "members.a", &damaged, false)
+        })
+        .err()
+        .unwrap()
+        .to_string();
         let serial = bald_input_archive::parse_archive_with_unique_names_serial(&context, "members.a", &damaged)
             .err()
             .unwrap()
@@ -156,12 +158,19 @@ impl<'a> EagerInputs<'a> {
                 if self.0.len() == opts.inputs.len() { self.0.len() } else { 0 },
             )?);
         }
-        self.parse_in_pool(opts, pool.as_deref().filter(|_| parallel))
+        match pool.as_deref().filter(|_| parallel) {
+            Some(pool) => bald_par::temp_root(|par| self.parse_in_pool(opts, Some((par, pool)))),
+            None => self.parse_in_pool(opts, None),
+        }
     }
 
-    fn parse_in_pool(&mut self, opts: &Options, pool: Option<&rayon::ThreadPool>) -> Result<Vec<Object<'a>>> {
+    fn parse_in_pool(
+        &mut self,
+        opts: &Options,
+        pool: Option<(&bald_par::Par, &rayon::ThreadPool)>,
+    ) -> Result<Vec<Object<'a>>> {
         use rayon::prelude::*;
-        if let Some(pool) = pool.filter(|pool| pool.current_num_threads() > 1) {
+        if let Some((par, pool)) = pool.filter(|(_, pool)| pool.current_num_threads() > 1) {
             // Collect Results, not Result<Vec<_>>: parallel short-circuiting
             // would make the reported first malformed input nondeterministic.
             let parsed: Vec<_> = if self.0.len() <= pool.current_num_threads().saturating_mul(4) {
@@ -172,17 +181,16 @@ impl<'a> EagerInputs<'a> {
                 slots.resize_with(self.0.len(), || None);
                 let mut jobs: Vec<_> = std::mem::take(&mut self.0).into_iter().zip(slots.iter_mut()).collect();
                 jobs.sort_unstable_by_key(|((_, bytes), _)| std::cmp::Reverse(bytes.len()));
-                pool.install(|| {
-                    jobs.into_par_iter().with_max_len(1).for_each(|((name, bytes), slot)| {
+                par.install_in(pool, |par| {
+                    par.into_iter(jobs).with_max_len(1).for_each(|((name, bytes), slot)| {
                         // The parse error already names the input.
                         *slot = Some(crate::parse::parse_for_link(opts, name.clone(), bytes));
                     });
                 });
                 slots.into_iter().map(|slot| slot.expect("completed parse task")).collect()
             } else {
-                pool.install(|| {
-                    std::mem::take(&mut self.0)
-                        .into_par_iter()
+                par.install_in(pool, |par| {
+                    par.into_iter(std::mem::take(&mut self.0))
                         .map(|(name, bytes)| crate::parse::parse_for_link(opts, name.clone(), bytes))
                         .collect()
                 })
@@ -205,12 +213,16 @@ impl<'a> EagerInputs<'a> {
 pub struct LazyInputs<'a>(pub Vec<(&'a str, &'a [u8])>);
 
 impl<'a> LazyInputs<'a> {
-    fn parse(&mut self, lazy: &mut Vec<crate::archive::Lazy<'a>>, pool: Option<&rayon::ThreadPool>) -> Result<()> {
+    fn parse(
+        &mut self,
+        lazy: &mut Vec<crate::archive::Lazy<'a>>,
+        pool: Option<(&bald_par::Par, &rayon::ThreadPool)>,
+    ) -> Result<()> {
         if self.0.is_empty() {
             return Ok(());
         }
         let parse = |(name, bytes)| crate::archive::Lazy::new(name, bytes).with_context(|| member(name).into_owned());
-        let parsed = if let Some(pool) = pool.filter(|pool| {
+        let parsed = if let Some((par, pool)) = pool.filter(|(_, pool)| {
             pool.current_num_threads() > 1
                 && self.0.len() > 1
                 && self.0.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() >= PARSE_MIN_BYTES
@@ -236,9 +248,8 @@ impl<'a> LazyInputs<'a> {
             if start < self.0.len() {
                 groups.push(&self.0[start..]);
             }
-            let parts: Vec<_> = pool.install(|| {
-                groups
-                    .into_par_iter()
+            let parts: Vec<_> = par.install_in(pool, |par| {
+                par.into_iter(groups)
                     .map(|group| group.iter().copied().map(parse).collect::<Result<Vec<_>>>())
                     .collect()
             });
@@ -280,14 +291,22 @@ pub fn parse_native_inputs<'a>(
         .as_deref()
         .filter(|workers| workers.current_num_threads() > 1 && eager.substantial() && !pending_lazy.0.is_empty())
     {
-        let (eager_result, lazy_result) = workers.install(|| {
-            rayon::join(|| eager.parse_in_pool(opts, Some(workers)), || pending_lazy.parse(lazy, Some(workers)))
+        let (eager_result, lazy_result) = bald_par::temp_root(|par| {
+            par.install_in(workers, |par| {
+                par.join(
+                    |par| eager.parse_in_pool(opts, Some((par, workers))),
+                    |par| pending_lazy.parse(lazy, Some((par, workers))),
+                )
+            })
         });
         objects.extend(eager_result?);
         lazy_result?;
     } else {
         objects.extend(eager.parse(opts, environment, pool)?);
-        pending_lazy.parse(lazy, pool.as_deref())?;
+        match pool.as_deref() {
+            Some(workers) => bald_par::temp_root(|par| pending_lazy.parse(lazy, Some((par, workers))))?,
+            None => pending_lazy.parse(lazy, None)?,
+        }
     }
     Ok(())
 }

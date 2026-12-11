@@ -143,7 +143,7 @@ impl Drop for Job<'_> {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
-fn chase<'sc, 'input: 'sc>(scope: &rayon::Scope<'sc>, graph: &'sc Graph<'sc, 'input>, mut batch: Vec<Ref>) {
+fn chase<'sc, 'input: 'sc>(scope: &bald_par::Scope<'sc>, graph: &'sc Graph<'sc, 'input>, mut batch: Vec<Ref>) {
     let _job = Job(&graph.jobs);
     let mut found = Vec::new();
     loop {
@@ -168,7 +168,7 @@ fn chase<'sc, 'input: 'sc>(scope: &rayon::Scope<'sc>, graph: &'sc Graph<'sc, 'in
                 continue;
             }
             let tail = found.split_off(found.len() / 2);
-            scope.spawn(move |scope| chase(scope, graph, tail));
+            scope.spawn(move |_, scope| chase(scope, graph, tail));
         }
         std::mem::swap(&mut found, &mut batch);
     }
@@ -221,12 +221,16 @@ pub fn mark(
     }
     let batch_size = pending.len().div_ceil(graph.job_limit).max(1);
     graph.jobs.store(pending.len().div_ceil(batch_size), Ordering::Relaxed);
-    pool.scope(|scope| {
-        for seeds in pending.chunks(batch_size) {
-            let batch = seeds.to_vec();
-            let graph = &graph;
-            scope.spawn(move |scope| chase(scope, graph, batch));
-        }
+    bald_par::temp_root(|par| {
+        par.install_in(pool, |par| {
+            par.scope(|_, scope| {
+                for seeds in pending.chunks(batch_size) {
+                    let batch = seeds.to_vec();
+                    let graph = &graph;
+                    scope.spawn(move |_, scope| chase(scope, graph, batch));
+                }
+            })
+        })
     });
     debug_assert_eq!(graph.jobs.load(Ordering::Relaxed), 0);
     if graph.failed.load(Ordering::Relaxed) {

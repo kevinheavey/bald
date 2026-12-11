@@ -13,6 +13,7 @@ bald-wasm-object.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-options.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 bald-demangle.workspace = true
 hashbrown.workspace = true
 

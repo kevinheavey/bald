@@ -22,6 +22,7 @@ bald-wasm-definitions.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-options.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true
 hashbrown.workspace = true
@@ -34,6 +35,7 @@ bald-wasm-unresolved.workspace = true
 bald-pool.workspace = true
 bald-wasm-parse.workspace = true
 bald-wasm-inputs.workspace = true
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

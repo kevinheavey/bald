@@ -136,7 +136,8 @@ fn relink<'a>(
             state.output = (identity.size, identity.mtime_ns);
             // Saved once the build is released (`settle`): the cache's lock,
             // held to the end, keeps the next link waiting for it.
-            *PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((cache_path.to_owned(), state));
+            let pending = Some((cache_path.to_owned(), state));
+            PENDING.with(|slot| *slot = pending);
         }
         None => {
             let _ = std::fs::remove_file(State::path(cache_path));
@@ -146,12 +147,12 @@ fn relink<'a>(
 }
 
 /// The state a re-placing patch left, to save after the build is released.
-static PENDING: std::sync::Mutex<Option<(std::path::PathBuf, State)>> = std::sync::Mutex::new(None);
+static PENDING: bald_par::Mutex<Option<(std::path::PathBuf, State)>> = bald_par::Mutex::new(None);
 
 /// Save the state a re-placing patch in this process left, if any: saving
 /// it is a large share of a patch's time.
 pub fn settle() {
-    if let Some((cache, state)) = PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+    if let Some((cache, state)) = PENDING.with(Option::take) {
         state.save(&cache);
     }
 }

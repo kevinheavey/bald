@@ -1,6 +1,5 @@
 use bald_symbol_pattern::Pattern;
 use bald_symbol_pattern::set::StarSet;
-use std::sync::OnceLock;
 
 /// Negative filter for anchored wildcard prefixes. Hash collisions only
 /// request the original matcher; they never decide whether a name matches.
@@ -11,7 +10,7 @@ pub struct Wildcards {
     other: bool,
     star: bool,
     can_pack: bool,
-    star_set: OnceLock<Option<StarSet>>,
+    star_set: bald_par::Once<Option<StarSet>>,
 }
 
 impl Wildcards {

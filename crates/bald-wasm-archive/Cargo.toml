@@ -19,3 +19,7 @@ bald-wasm-sections.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-par.workspace = true
+bald-test-support-par.workspace = true

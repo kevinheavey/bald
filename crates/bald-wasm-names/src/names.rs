@@ -70,13 +70,21 @@ impl<'input> Names<'input> {
         capacity: usize,
         pool: &rayon::ThreadPool,
     ) -> (Self, Vec<usize>) {
+        bald_par::temp_root(|par| Self::parallel_inputs_in(par, inputs, capacity, pool))
+    }
+
+    fn parallel_inputs_in(
+        par: &bald_par::Par,
+        inputs: impl IntoIterator<Item = &'input str>,
+        capacity: usize,
+        pool: &rayon::ThreadPool,
+    ) -> (Self, Vec<usize>) {
         use rayon::prelude::*;
         let count = pool.current_num_threads().next_power_of_two().clamp(2, 64);
         let mut values: Vec<Cow<'input, str>> = Vec::with_capacity(capacity);
         values.extend(inputs.into_iter().map(Cow::Borrowed));
-        let batches: Vec<_> = pool.install(|| {
-            values
-                .par_chunks(8192)
+        let batches: Vec<_> = par.install_in(pool, |par| {
+            par.chunks(&values, 8192)
                 .enumerate()
                 .map(|(chunk, names)| {
                     let mut buckets: Vec<Vec<(u64, usize)>> =
@@ -95,9 +103,8 @@ impl<'input> Names<'input> {
                 column.push(bucket);
             }
         }
-        let built: Vec<_> = pool.install(|| {
-            columns
-                .into_par_iter()
+        let built: Vec<_> = par.install_in(pool, |par| {
+            par.into_iter(columns)
                 .map(|column| {
                     let size = column.iter().map(Vec::len).sum();
                     let mut table: HashTable<Entry> = HashTable::with_capacity(size);
@@ -143,8 +150,8 @@ impl<'input> Names<'input> {
                 index += 1;
                 first
             });
-            pool.install(|| {
-                tables.par_iter_mut().for_each(|table| {
+            par.install_in(pool, |par| {
+                par.iter_mut(&mut tables).for_each(|table| {
                     for entry in table.iter_mut() {
                         entry.id = aliases[entry.id];
                     }
