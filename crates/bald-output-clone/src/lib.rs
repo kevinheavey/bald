@@ -31,12 +31,8 @@ impl Ready {
 impl Drop for Ready {
     fn drop(&mut self) {
         if let Some(file) = &self.file {
-            let identity = |metadata: io::Result<std::fs::Metadata>| {
-                metadata.ok().and_then(|md| bald_output_stage::file_identity(file, &md))
-            };
-            if identity(file.metadata()).is_some()
-                && identity(file.metadata()) == identity(std::fs::symlink_metadata(&self.path))
-            {
+            let ours = file.metadata().ok().and_then(|md| bald_output_stage::file_identity(file, &md));
+            if ours.is_some() && ours == bald_output_stage::entry_identity(&self.path).ok() {
                 let _ = std::fs::remove_file(&self.path);
             }
             bald_output_stage::cleanup::forget(&self.path);
