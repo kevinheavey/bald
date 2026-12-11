@@ -184,11 +184,12 @@ fn discards_hold(
         let owner = if added(k) { state.owner_of(rva) } else { full_owner(rva).or_else(|| state.owner_of(rva)) };
         // A copy later in input order is the one a full link now drops for
         // this one; keeping it is alike when it holds the same code and data
-        // and refers to the same places.
+        // and refers to the same places. Index is load order only among the
+        // full link's objects (`State::modules`), not members patches pulled.
         kept_any
             && owner.is_some_and(|owner| {
-                owner < oi
-                    || owner > oi
+                owner < oi && oi < state.modules
+                    || owner != oi
                         && leader_values[si]
                             .is_some_and(|value| bald_pe_incr_select::same_copy(state, object, si, (rva, value), image))
             })
