@@ -3,8 +3,8 @@
 //! base relocations and exception table are rebuilt around them.
 pub mod replay;
 use bald_pe_incr_emit as emit;
+use bald_pe_incr_permissions as policy;
 use bald_pe_incr_weak_state::native as weak;
-mod policy;
 mod unwinds;
 use bald_pe_incr_cold as cold;
 use bald_pe_incr_directories::{guid, imports};

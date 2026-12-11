@@ -9,7 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-code-rewrite.workspace = true
+bald-elf-replace-pads.workspace = true
+bald-elf-replace-routes.workspace = true
 bald-elf-replace-refused.workspace = true
 bald-elf-replace-replan.workspace = true
 bald-elf-replace-valid.workspace = true

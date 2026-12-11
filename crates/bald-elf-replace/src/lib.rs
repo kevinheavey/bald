@@ -64,6 +64,8 @@ pub struct Options<'a> {
     /// only for a section it keeps: asked, of the patch as planned, whether
     /// its imports are those of the sections such a link would keep.
     pub kept: Option<Kept<'a>>,
+    /// Where the image's link sent branches on to (`--branch-to-branch`).
+    pub routes: Option<&'a bald_elf_replace_routes::Routes>,
 }
 pub type Kept<'a> = &'a dyn Fn(&[(&Object<'_>, &Old)], &bald_elf_replace_plan::Plan) -> Result<(), Refused>;
 /// Whether the image's export of a name stands without the changed objects.
@@ -195,7 +197,7 @@ pub fn patch(
     };
     let shared = options.shared.then(|| added.iter().enumerate().map(export).collect());
     let fixed_local = localized.union(&scripted).cloned().collect();
-    let rebound = options.rebound;
+    let (rebound, routes) = (options.rebound, options.routes);
     let options = bald_elf_replace_plan::Options {
         fixed_local: &fixed_local,
         call_all_fixed: hidden_form != bald_elf_replace_symtab::Hidden::Global,
@@ -224,7 +226,7 @@ pub fn patch(
     }
     // A call the link sent on to code here goes to this address still: a
     // function that moves leaves a jump to where it goes, or the link runs.
-    if let Some(routes) = image.routes.as_deref() {
+    if let Some(routes) = routes {
         let replaced = changed.iter().flat_map(|c| c.old.replaced());
         let sent = replaced.flat_map(|&(start, size, _)| routes.within(start, size));
         if sent.copied().any(|to| !plan.thunks.iter().any(|&(at, _)| at == to)) {
