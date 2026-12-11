@@ -16,12 +16,14 @@ fn wire(count: usize) -> Vec<u8> {
     bytes
 }
 
-/// The wire rules a row must keep: kinds 0-3, no unused flag bits, a
-/// section only on a definition (one that fits `u32`), and no weak `Gone`.
+/// The wire rules a row must keep: kinds 0-3, no unused flag bits, the
+/// ANY-leader flag (32) and a section (one that fits `u32`) only on a
+/// definition, and no weak `Gone`.
 fn valid_tag(tag: u64) -> bool {
     let kind = tag & 15;
     kind <= 3
-        && tag & 0xe0 == 0
+        && tag & 0xc0 == 0
+        && (kind == 0 || tag & 32 == 0)
         && if kind == 0 { tag >> 8 <= u64::from(u32::MAX) } else { tag >> 8 == 0 }
         && !(kind == 3 && tag & 16 != 0)
 }
