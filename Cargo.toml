@@ -1341,8 +1341,9 @@ bald-wasm-patch = { path = "crates/bald-wasm-patch", version = "1.0.0" }
 bald-wasm-reachability = { path = "crates/bald-wasm-reachability", version = "1.0.0" }
 bald-wasm-rec-types = { path = "crates/bald-wasm-rec-types", version = "3.0.0" }
 bald-wasm-replace = { path = "crates/bald-wasm-replace", version = "1.0.0" }
-bald-wasm-replace-check = { path = "crates/bald-wasm-replace-check", version = "2.0.0" }
+bald-wasm-replace-check = { path = "crates/bald-wasm-replace-check", version = "3.0.0" }
 bald-wasm-replace-image = { path = "crates/bald-wasm-replace-image", version = "1.0.0" }
+bald-wasm-replace-old = { path = "crates/bald-wasm-replace-old", version = "1.0.0" }
 bald-wasm-replace-relink = { path = "crates/bald-wasm-replace-relink", version = "1.0.0" }
 bald-wasm-replace-state = { path = "crates/bald-wasm-replace-state", version = "1.0.0" }
 bald-wasm-reports = { path = "crates/bald-wasm-reports", version = "1.0.0" }
