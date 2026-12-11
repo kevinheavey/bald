@@ -30,9 +30,11 @@ pub fn patch<D: AsRef<[u8]>>(
         return None;
     }
     let snapshot = snapshot?;
-    let chunks = gc.then(|| image::chunk_hashes(output));
-    let mut plan = if let Some(chunks) = &chunks {
-        incremental::prepare_gc(snapshot, changed, output, image::digest_of(output.len(), chunks))
+    // The output's chunk hashes, which a GC patch's proof reads last.
+    let chunks = std::cell::OnceCell::new();
+    let chunks_of = || chunks.get_or_init(|| image::chunk_hashes(output));
+    let mut plan = if gc {
+        incremental::prepare_gc(snapshot, changed, output, &|| image::digest_of(output.len(), chunks_of()))
     } else {
         incremental::prepare(snapshot, changed, output)
     }
@@ -109,7 +111,7 @@ pub fn patch<D: AsRef<[u8]>>(
         plan.writes.push(write);
     }
     if !plan.writes.is_empty() {
-        state.image_hash = image.digest(chunks.as_deref().unwrap_or_default());
+        state.image_hash = image.digest(if gc { chunks_of() } else { &[] });
     }
     state.revision = bald_cache_generation::fresh();
     let mut snapshot = plan.snapshot;

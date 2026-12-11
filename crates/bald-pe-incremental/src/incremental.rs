@@ -383,12 +383,14 @@ pub fn prepare_fixed_geometry<D: AsRef<[u8]>>(
     prepare_impl::<_, true>(encoded, changed, image, None)
 }
 
-/// Use the image digest already computed for the narrow writer's page overlay.
+/// Use the image digest the narrow writer's page overlay computes, which
+/// `digest` computes when first called: only once every changed object's
+/// proof holds, as most declines need no hash of the whole image.
 pub fn prepare_gc<D: AsRef<[u8]>>(
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     image: &[u8],
-    digest: [u8; 16],
+    digest: &dyn Fn() -> [u8; 16],
 ) -> Result<Plan, Miss> {
     prepare_impl::<_, true>(encoded, changed, image, Some(digest))
 }
@@ -397,7 +399,7 @@ fn prepare_impl<D: AsRef<[u8]>, const FIXED_GEOMETRY: bool>(
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     image: &[u8],
-    digest: Option<[u8; 16]>,
+    digest: Option<&dyn Fn() -> [u8; 16]>,
 ) -> Result<Plan, Miss> {
     let mut touched = Vec::new();
     prepare_recorded(encoded, changed, image, digest, FIXED_GEOMETRY, &mut touched)
@@ -408,7 +410,7 @@ fn prepare_recorded<D: AsRef<[u8]>>(
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     image: &[u8],
-    image_digest: Option<[u8; 16]>,
+    image_digest: Option<&dyn Fn() -> [u8; 16]>,
     fixed_geometry: bool,
     touched: &mut Vec<String>,
 ) -> Result<Plan, bald_relink_reason::Decline> {
@@ -426,10 +428,10 @@ fn prepare_recorded<D: AsRef<[u8]>>(
     {
         return Err("the output's debug GUID differs from the snapshot".into());
     }
+    // Whether the output is the image the snapshot describes is checked
+    // once its objects' proofs hold: a hash of the whole image costs more
+    // than the proofs that decline most edits.
     let image_hash = cur.array::<16>().ok_or(CORRUPT)?;
-    if image_hash != image_digest.unwrap_or_else(|| bald_pe_incr_image::image::digest(image)) {
-        return Err("the output changed since the last link".into());
-    }
     let generation = cur.array::<16>().ok_or(CORRUPT)?;
     let fixed_guid = cur.flag().ok_or(CORRUPT)?;
     let mut snapshot = MAGIC.to_vec();
@@ -673,6 +675,9 @@ fn prepare_recorded<D: AsRef<[u8]>>(
     }
     if let Some(path) = changed.keys().find(|path| !seen.contains(path.as_str()) && !rebuilt.contains(&path.as_str())) {
         return Err(format!("{path} is not an object or archive of the last link").into());
+    }
+    if image_hash != image_digest.map_or_else(|| bald_pe_incr_image::image::digest(image), |digest| digest()) {
+        return Err("the output changed since the last link".into());
     }
     let count = cur.count(8).ok_or(CORRUPT)?;
     put(&mut snapshot, count);

@@ -438,6 +438,15 @@ fn patch(
         let entry = entry.filter(|entry| entry.0 == id).map(|(_, data, time, digest)| (data, time, digest));
         candidates.push((note, name, path, id, entry));
     }
+    // A GNU PE link with section GC patches only in place (see `replace`),
+    // which neither adds nor removes an input: say so before reading any.
+    if request.gnu_gc()
+        && (!removed.is_empty()
+            || churn_matches
+                && current.keys().any(|name| name.ends_with(".rcgu.o") && !old_direct.contains_key(name.as_str())))
+    {
+        return Err("the patch could change the GNU PE live section set".into());
+    }
     let candidates: Vec<_> = {
         use rayon::prelude::*;
         candidates
@@ -536,6 +545,7 @@ fn patch(
     )?;
     let snapshot_path = patch_path(context.cache_read()).ok_or(CACHE)?;
     let (encoded, recorded) = bald_pe_incr_files::load(context.cache_read());
+    timer.phase("pe-relink-load");
     if loaded.code_root == [0; 16]
         || !(recorded.as_deref().and_then(bald_pe_incr_state::state::State::recorded_revision)
             == Some(loaded.code_root)
@@ -981,4 +991,3 @@ impl Drop for Unmapping {
         }
     }
 }
-
