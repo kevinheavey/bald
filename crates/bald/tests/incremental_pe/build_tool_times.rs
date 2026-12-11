@@ -6,6 +6,7 @@
 use bald_test_support_base::bald_executable;
 use bald_test_support_pe::pe::export_rva as export;
 use bald_test_support_pe::pe::{P, assert_ok, read_at_rva, stderr, tools};
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -132,4 +133,26 @@ fn outputs_a_build_tool_dated_after_a_null_link_still_patch() {
     let log = step();
     assert!(!log.contains("pe-replace:") && !log.contains("patch-link:"), "{log}");
     assert_eq!(f_value(&t), 3);
+
+    // A PDB of the same file and size that no longer names the image (its
+    // GUID changed), dated with the image: not the PDB the link wrote.
+    assert!(step().contains("null-link:"));
+    let image = std::fs::read(&outputs[0]).unwrap();
+    let record = image.windows(4).position(|w| w == b"RSDS").unwrap() + 4;
+    let guid = &image[record..record + 16];
+    let mut pdb = std::fs::read(&outputs[1]).unwrap();
+    let mut changed = 0;
+    for at in 0..pdb.len() - 16 {
+        if &pdb[at..at + 16] == guid {
+            pdb[at] ^= 1;
+            changed += 1;
+        }
+    }
+    assert!(changed > 0);
+    std::fs::OpenOptions::new().write(true).open(&outputs[1]).unwrap().write_all(&pdb).unwrap();
+    date_like_siso(&image, &outputs);
+    f(4);
+    let log = step();
+    assert!(log.contains("PE side outputs changed") && !log.contains("pe-replace:"), "{log}");
+    assert_eq!(f_value(&t), 4);
 }
