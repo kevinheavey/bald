@@ -97,7 +97,7 @@ pub fn plan<'link>(
             // must be a power of two wide, and the alignment must divide
             // wider entries.
             if advance != data.len() as u64
-                || !bald_merge_eligibility::is_mergeable(shdr, data, !obj.relas_for(shndx)?.is_empty())
+                || !bald_merge_eligibility::is_mergeable(shdr, data, obj.relocation_count(shndx) != 0)
                 || (entsize < align && (!entsize.is_power_of_two() || !strings))
                 || (entsize > align && !entsize.is_multiple_of(align))
             {

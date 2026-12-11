@@ -9,18 +9,16 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-reloc-wire.workspace = true
 bald-input-splice.workspace = true
 bald-input-ppc64-opd.workspace = true
 bald-elf-loongarch.workspace = true
-bald-elf-i386.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 bald-error.workspace = true
 bald-binary-read.workspace = true
 bytemuck.workspace = true
 bald-elf-types.workspace = true
-bald-elf-sh4.workspace = true
-bald-elf-arm.workspace = true
 bald-elf-abi.workspace = true
 bald-elf-byteorder.workspace = true
 bald-input-be64.workspace = true

@@ -206,15 +206,6 @@ impl RelaRecords {
     }
 }
 
-/// Decode a CREL table. Without explicit addends it has REL semantics, which
-/// the patch path does not handle.
-fn decode_crel(table: &[u8]) -> Option<Vec<Rela>> {
-    if !bald_elf_crel::has_addends(table).ok()? {
-        return None;
-    }
-    bald_elf_crel::decode(table).ok()
-}
-
 /// One FDE record's boundaries in an input .eh_frame section.
 #[derive(Clone, Copy, PartialEq)]
 pub struct FdeRec {
@@ -377,6 +368,8 @@ struct SectionView {
     sh_type: u32,
     flags: u64,
     body: FileSpan,
+    /// A table kept in its input's form, which no 24-byte reader may read.
+    wire: Option<bald_reloc_wire::Wire>,
 }
 
 #[inline(always)]
@@ -459,6 +452,10 @@ fn fingerprint_keeping<const RECORD_PROOFS: bool>(
 ) -> Option<Fingerprint> {
     let view = Elf64View::parse(data).ok()?;
     let arch = Arch::from_machine(view.machine())?;
+    // A transcoded image keeps some tables in its input's form (`bald_reloc_wire`).
+    let kind = bald_reloc_wire::image_kind(data);
+    let wire_of =
+        |sh: bald_elf64_view::SectionHeader<'_>| bald_reloc_wire::form(kind, sh.section_type(), sh.entry_size());
     // Transcoded tables retain their target payload bytes. New width/order
     // paths are checked for same-size edits by the patch planner. PPC64 code
     // protects relocated instructions; descriptor sections remain opaque.
@@ -478,7 +475,7 @@ fn fingerprint_keeping<const RECORD_PROOFS: bool>(
             let range = sh.file_range(data.len())?;
             FileSpan { offset: range.start, len: range.len() }
         };
-        Some(SectionView { sh_type, flags: sh.flags(), body })
+        Some(SectionView { sh_type, flags: sh.flags(), body, wire: wire_of(sh) })
     };
     // The symtab: its strtab's hash, a masked (st_size-zeroed) entry hash,
     // and the per-symbol sizes for the drift check.
@@ -535,7 +532,7 @@ fn fingerprint_keeping<const RECORD_PROOFS: bool>(
     let mut rela_target: Vec<Option<SectionId>> = vec![None; shnum];
     for (i, target) in rela_target.iter_mut().enumerate() {
         let sh = view.section(i)?;
-        if matches!(sh.section_type(), SHT_RELA | SHT_CREL) {
+        if matches!(sh.section_type(), SHT_RELA | SHT_CREL) || wire_of(sh).is_some() {
             let info = sh.info() as usize;
             if info < shnum {
                 rela_for[info] = Some(SectionId::from_usize_unchecked(i));
@@ -618,7 +615,7 @@ fn fingerprint_keeping<const RECORD_PROOFS: bool>(
             let table = sec_range(rela_idx.index())?;
             let alloc = section.flags & SHF_ALLOC != 0;
             let len = section.body.len;
-            let reused = if eligible && table.sh_type == SHT_RELA {
+            let reused = if eligible && table.sh_type == SHT_RELA && table.wire.is_none() {
                 cached_windows.and_then(|proofs| proofs.probe(i, arch, section.flags, bytes, bytes_of(table.body)))
             } else {
                 None
@@ -630,9 +627,18 @@ fn fingerprint_keeping<const RECORD_PROOFS: bool>(
                 size_relocations |= reused.size_relocations;
                 (reused.winhash, Vec::new(), Some(reused.windows))
             } else {
-                let windows = if table.sh_type == SHT_CREL {
+                // An input-form table decodes against the bytes it relocates.
+                let decoded = match table.wire {
+                    Some(wire) => Some(bald_reloc_wire::decode(wire, view.machine(), bytes_of(table.body), bytes)?),
+                    None if table.sh_type == SHT_CREL => {
+                        // Without explicit addends it has REL semantics, which patching does not handle.
+                        bald_elf_crel::has_addends(bytes_of(table.body)).ok()?.then_some(())?;
+                        Some(bald_elf_crel::decode(bytes_of(table.body)).ok()?)
+                    }
+                    None => None,
+                };
+                let windows = if let Some(relas) = decoded {
                     // The cache keeps decoded records only when it snapshots them.
-                    let relas = decode_crel(bytes_of(table.body))?;
                     let pairs = relas.iter().map(|r| Some((r.r_offset, r.r_info as u32, r.r_addend as u64)));
                     let windows = windows_of(arch, pairs, len, alloc, &mut size_relocations)?;
                     branch_hash = branches::extend(branch_hash, arch, i, section.flags, bytes, relas.iter().copied());
@@ -658,7 +664,7 @@ fn fingerprint_keeping<const RECORD_PROOFS: bool>(
                 for &(lo, hi) in &windows {
                     h = mix_bytes(h ^ (lo as u64), &bytes[lo..hi]);
                 }
-                if RECORD_PROOFS && eligible && table.sh_type == SHT_RELA {
+                if RECORD_PROOFS && eligible && table.sh_type == SHT_RELA && table.wire.is_none() {
                     bald_input_window_proof::record(
                         &mut window_proof_bytes,
                         ProofInput {

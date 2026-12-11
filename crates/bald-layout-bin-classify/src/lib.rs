@@ -534,7 +534,7 @@ impl<'script, 'link> Walk<'script, 'link> {
                 && naming.merge_sections
                 && !naming.replacing_script
                 && shdr.sh_flags & SHF_MERGE != 0
-                && is_mergeable(shdr, obj.section_bytes(shndx)?, !obj.relas_for(shndx)?.is_empty())
+                && is_mergeable(shdr, obj.section_bytes(shndx)?, obj.relocation_count(shndx) != 0)
             {
                 Decision::Merge
             } else if is_gnu_property_section(in_name) {

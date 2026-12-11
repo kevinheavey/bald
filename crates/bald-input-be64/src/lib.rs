@@ -404,12 +404,30 @@ fn spliced<'link>(storage: &'link LinkStorage, plan: &Plan, data: &[u8]) -> Opti
     {
         return None;
     }
+    // A RELA table for a section the loader never maps stays unswapped,
+    // decoded when it is applied (`bald_reloc_wire`); not for `-r` output,
+    // nor where the target's bytes are compressed.
+    let names = plan.contents.get(plan.shstrndx).cloned().flatten().map_or(&[][..], |range| &data[range]);
+    let wire: Vec<bool> = plan
+        .headers
+        .iter()
+        .map(|h| {
+            !storage.relocatable_output()
+                && h.sh_type == SHT_RELA
+                && h.sh_size != 0
+                && plan.headers.get(h.sh_info as usize).is_some_and(|t| {
+                    t.sh_flags & (bald_elf_types::SHF_ALLOC | SHF_COMPRESSED) == 0
+                        && !matches!(t.sh_type, SHT_NOBITS | SHT_LLVM_CALL_GRAPH_PROFILE)
+                        && !names.get(t.sh_name as usize..).is_some_and(|n| n.starts_with(b".zdebug_"))
+                })
+        })
+        .collect();
     // Headers naming the same bytes the same way share one swapped copy.
     let mut placed = FxHashMap::default();
     let mut offsets = vec![None; plan.headers.len()];
     let mut len = EHDR;
     for (i, (h, range)) in plan.headers.iter().zip(&plan.contents).enumerate() {
-        if let Some(range) = range.clone().filter(|range| !range.is_empty() && swaps(h)) {
+        if let Some(range) = range.clone().filter(|range| !range.is_empty() && swaps(h) && !wire[i]) {
             let key = (range.start, range.end, h.sh_type, h.sh_flags & SHF_COMPRESSED, h.sh_entsize);
             offsets[i] = Some(*placed.entry(key).or_insert_with(|| {
                 let at = len.next_multiple_of(8);
@@ -442,6 +460,11 @@ fn spliced<'link>(storage: &'link LinkStorage, plan: &Plan, data: &[u8]) -> Opti
             _ => h.sh_offset,
         };
         Le::put_at(&mut table, i * SHDR + 24, offset);
+        if wire[i] {
+            let (kind, size) = bald_reloc_wire::Wire::Rela64Big.header();
+            Le::put_at(&mut table, i * SHDR + 4, kind);
+            Le::put_at(&mut table, i * SHDR + 56, size);
+        }
     }
     out[shoff..shoff + table.len()].copy_from_slice(&table);
     Some(image.finish())

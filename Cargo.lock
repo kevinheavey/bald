@@ -4944,6 +4944,7 @@ dependencies = [
  "bald-input-ppc64-opd",
  "bald-input-splice",
  "bald-input-storage",
+ "bald-reloc-wire",
  "bytemuck",
  "rustc-hash",
 ]
@@ -5227,11 +5228,8 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-elf-abi",
- "bald-elf-arm",
  "bald-elf-byteorder",
- "bald-elf-i386",
  "bald-elf-loongarch",
- "bald-elf-sh4",
  "bald-elf-types",
  "bald-error",
  "bald-input-be64",
@@ -5239,6 +5237,7 @@ dependencies = [
  "bald-input-ppc64-opd",
  "bald-input-splice",
  "bald-input-storage",
+ "bald-reloc-wire",
  "bytemuck",
  "memmap2",
  "rustc-hash",
@@ -5313,6 +5312,7 @@ dependencies = [
  "bald-input-patch-spans",
  "bald-input-types",
  "bald-input-window-proof",
+ "bald-reloc-wire",
  "bytemuck",
  "twox-hash",
 ]
@@ -5522,14 +5522,18 @@ dependencies = [
  "bald-input-relocations",
  "bald-input-scan",
  "bald-input-section-classify",
+ "bald-input-splice",
  "bald-input-storage",
  "bald-input-types",
  "bald-memory-advice",
  "bald-parallel-write",
  "bald-performance-policy",
+ "bald-reloc-records",
  "bald-section-class",
  "bald-test-support-elf-images",
  "bytemuck",
+ "memmap2",
+ "tempfile",
 ]
 
 [[package]]
@@ -5651,6 +5655,7 @@ dependencies = [
  "bald-input-storage",
  "bald-rayon",
  "bald-reloc-records",
+ "bald-reloc-wire",
  "bald-section-class",
  "bytemuck",
 ]
@@ -17509,6 +17514,19 @@ dependencies = [
  "bald-resolve-types",
  "bald-x86-got-relax",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-reloc-wire"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-elf-abi",
+ "bald-elf-arm",
+ "bald-elf-i386",
+ "bald-elf-sh4",
+ "bald-elf-types",
 ]
 
 [[package]]

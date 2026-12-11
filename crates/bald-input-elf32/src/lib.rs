@@ -25,20 +25,18 @@
 //! own byte order; see `bald-elf-byteorder` for why.
 
 use anyhow::{Context, Result, anyhow, bail};
-use bald_binary_read::endian::{ByteOrder, Le, Order};
+use bald_binary_read::endian::{ByteOrder, Le};
 use rustc_hash::FxHashMap;
 
 use bald_elf_abi::{Dyn, Ehdr, Phdr, Rela, Shdr, Sym};
 use bald_elf_byteorder::{ELF32, record_size, swap_gnu_hash, swap_records, swap_verdef, swap_verneed, swap_words};
-use bald_elf_i386::i386_rel_addend_width;
 use bald_elf_loongarch::{
     R_LARCH_TLS_DESC_PCADD_HI20, R_LARCH_TLS_GD_PCADD_HI20, R_LARCH_TLS_IE_PCADD_HI20, R_LARCH_TLS_LD_PCADD_HI20,
 };
-use bald_elf_sh4::addend_in_place;
 use bald_elf_types::{
     DT_RELAENT, DT_RELENT, DT_SYMENT, EI_OSABI, EI_TRANSCODED_MSB, EI_WIDENED_ELF32, ELF_MAGIC, ELFCLASS32, ELFCLASS64,
     ELFDATA2LSB, ELFDATA2MSB, EM_68K, EM_386, EM_ARM, EM_LOONGARCH, EM_PPC, EM_RISCV, EM_SH, ET_DYN, ET_EXEC, ET_REL,
-    EV_CURRENT, SHF_COMPRESSED, SHN_LORESERVE, SHN_XINDEX, SHT_CREL, SHT_DYNAMIC, SHT_DYNSYM, SHT_GNU_HASH,
+    EV_CURRENT, SHF_ALLOC, SHF_COMPRESSED, SHN_LORESERVE, SHN_XINDEX, SHT_CREL, SHT_DYNAMIC, SHT_DYNSYM, SHT_GNU_HASH,
     SHT_GNU_VERDEF, SHT_GNU_VERNEED, SHT_GNU_VERSYM, SHT_GROUP, SHT_HASH, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_NOBITS,
     SHT_REL, SHT_RELA, SHT_SYMTAB, SHT_SYMTAB_SHNDX,
 };
@@ -274,6 +272,11 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
     // (`bald_input_splice`); everything else is laid out as before.
     let splice = allow_splice && !DEDUP && e_type == ET_REL && !summary && data.len() >= bald_input_splice::MINIMUM;
     let mut spliced = vec![false; shnum];
+    // Tables for sections the loader never maps stay in their input form,
+    // decoded when applied (`bald_reloc_wire`); not for `-r` output, which
+    // rewrites ELF32 tables, nor where the target's bytes are compressed.
+    let in_form = !DEDUP && e_type == ET_REL && !summary && !storage.relocatable_output();
+    let mut wire = vec![false; shnum];
     let mut new_off = vec![0u64; shnum];
     let mut new_size = vec![0u64; shnum];
     let mut new_type = vec![0u32; shnum];
@@ -317,8 +320,23 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
                 if BE && stride == 8 && !arm && raw != 0 {
                     bail!("{name}: big-endian REL relocations are not supported");
                 }
-                new_type[i] = SHT_RELA;
-                (raw / stride * size_of::<Rela>(), size_of::<Rela>() as u64)
+                let unmapped = headers.get(h[7] as usize).is_some_and(|t| {
+                    u64::from(t[2]) & (SHF_ALLOC | SHF_COMPRESSED) == 0
+                        && !matches!(t[1], SHT_NOBITS | SHT_LLVM_CALL_GRAPH_PROFILE)
+                        && !names.get(t[0] as usize..).is_some_and(|n| n.starts_with(b".zdebug_"))
+                });
+                if in_form && keep[i] && raw != 0 && unmapped {
+                    wire[i] = true;
+                    let form = if stride == 8 {
+                        bald_reloc_wire::Wire::Rel32 { big: BE }
+                    } else {
+                        bald_reloc_wire::Wire::Rela32 { big: BE }
+                    };
+                    (raw, form.header().1)
+                } else {
+                    new_type[i] = SHT_RELA;
+                    (raw / stride * size_of::<Rela>(), size_of::<Rela>() as u64)
+                }
             }
             SHT_DYNAMIC => {
                 if !raw.is_multiple_of(8) {
@@ -335,7 +353,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
         };
         new_entsize[i] = entsize;
         new_size[i] = if sh_type == SHT_NOBITS { h[5] as u64 } else { size as u64 };
-        if splice && keep[i] && size != 0 && verbatim::<BE>(h) {
+        if splice && keep[i] && size != 0 && (verbatim::<BE>(h) || wire[i]) {
             spliced[i] = true;
             continue;
         }
@@ -410,6 +428,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
                     d.copy_from_slice(bytemuck::bytes_of(&sym));
                 }
             }
+            SHT_REL | SHT_RELA if wire[i] => dst.copy_from_slice(raw),
             SHT_REL | SHT_RELA => {
                 let stride = if h[1] == SHT_REL { 8 } else { 12 };
                 // The section these relocations apply to, whose bytes hold
@@ -437,46 +456,11 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
                     };
                     target = &inflated;
                 }
+                // SH-4's in-place addends are an object's; machine 0 takes
+                // the record's, as any other RELA does.
+                let machine = if e_machine == EM_SH && !sh_addends { 0 } else { e_machine };
                 for (e, d) in raw.chunks_exact(stride).zip(dst.as_chunks_mut::<24>().0) {
-                    let r_offset = u32_at::<BE>(e, 0)?;
-                    let info = u32_at::<BE>(e, 4)?;
-                    let (sym, rtype) = (info >> 8, info & 0xff);
-                    // REL keeps its addend in the content, in the target's
-                    // order and instruction encoding; big-endian REL is
-                    // armeb's.
-                    let addend = if sh_addends {
-                        if addend_in_place(rtype) {
-                            let at = r_offset as usize;
-                            let word = target.get(at..at.saturating_add(4));
-                            word.map_or(0, |b| i64::from(Order::<BE>::get32(b) as i32))
-                        } else if rtype == bald_elf_sh4::R_SH_IND12W {
-                            // Unlike SH's word relocations, a relaxable branch
-                            // carries its target offset in the RELA addend.
-                            u32_at::<BE>(e, 8)? as i32 as i64
-                        } else {
-                            0
-                        }
-                    } else if stride == 12 {
-                        u32_at::<BE>(e, 8)? as i32 as i64
-                    } else if arm {
-                        // ARM's addend is often an instruction immediate.
-                        bald_elf_arm::rel_addend::<BE>(rtype, target, r_offset as usize)
-                    } else {
-                        // A relocation pointing outside its section reads as
-                        // zero; the parser rejects it in its own terms.
-                        let at = r_offset as usize;
-                        match i386_rel_addend_width(rtype) {
-                            Some(1) => target.get(at).map_or(0, |&b| b as i8 as i64),
-                            Some(2) => bald_binary_read::read_i16_le(target, at).map_or(0, i64::from),
-                            Some(4) => bald_binary_read::read_i32_le(target, at).map_or(0, i64::from),
-                            _ => 0,
-                        }
-                    };
-                    let rela = Rela {
-                        r_offset: r_offset as u64,
-                        r_info: ((sym as u64) << 32) | rtype as u64,
-                        r_addend: addend,
-                    };
+                    let rela = bald_reloc_wire::widen32::<BE>(machine, stride == 8, e, target);
                     d.copy_from_slice(bytemuck::bytes_of(&rela));
                 }
             }
@@ -722,6 +706,9 @@ mod tests {
         for class32 in [false, true] {
             let data = big_endian_object(class32);
             let storage = LinkStorage::new();
+            // `-r` output widens every table; a link keeps an unloaded
+            // section's in its input form (tests/wire in bald-input-parse).
+            storage.set_relocatable_output(true);
             let image = if class32 {
                 widen::<false>(&storage, "be.o", &data).unwrap()
             } else {
