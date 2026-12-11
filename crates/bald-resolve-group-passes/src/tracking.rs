@@ -45,9 +45,11 @@ impl<'link> GroupTracking<'link> {
                 Mode::Growing(Box::new(GrowingPasses::new(keys, base.eager, roots, lazy)))
             } else {
                 let names = queries::collect(files, lazy, keys, rename);
-                let mut dense = DensePasses::new(keys, names, base.eager, roots);
-                dense.prepare(files, rename);
-                Mode::Dense(Box::new(dense))
+                bald_par::temp_root(|par| {
+                    let mut dense = DensePasses::new(par, keys, names, base.eager, roots);
+                    dense.prepare(par, files, rename);
+                    Mode::Dense(Box::new(dense))
+                })
             }
         } else {
             base.seed(files, lazy.order(), roots, None, rename);

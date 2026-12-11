@@ -3,6 +3,7 @@ use bald_dso_definitions::DsoSym;
 use bald_dynamic::SharedObject;
 use bald_elf_types::{STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT, STT_TLS};
 use bald_input_types::{FileRef, GlobalId};
+use bald_par::ParIteratorExt;
 use bald_resolve_types::{Definition, RANK_COMMON, RANK_STRONG, RANK_WEAK, Resolution, merge_visibility};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -145,7 +146,7 @@ pub fn finish_with_warnings(
         return Ok(());
     }
     allocate_shared_commons(resolution, libraries.0);
-    apply(resolution, files, discarded, libraries, positions, shared, warning)?;
+    bald_par::temp_root(|par| apply(par, resolution, files, discarded, libraries, positions, shared, warning))?;
     if !shared && let Some(script) = version_script {
         versions::filter(resolution, files, libraries, positions, script);
     }
@@ -182,7 +183,9 @@ fn allocate_shared_commons(resolution: &mut Resolution<'_>, dsos: &[SharedObject
 /// Materialize the already shared export-lookup cache once. Only genuine
 /// type/weak-history collisions replay regular definitions; compatible links
 /// neither build an event map nor walk every regular symbol again.
+#[expect(clippy::too_many_arguments, reason = "the pass's inputs, and the Par it runs in")]
 fn apply<'a>(
+    par: &bald_par::Par,
     resolution: &mut Resolution<'_>,
     files: &[FileRef<'_>],
     discarded: &[Option<Vec<bool>>],
@@ -248,7 +251,7 @@ fn apply<'a>(
         resolution.dso_name_globals = cache;
         return Ok(());
     }
-    let history = if shared { FxHashMap::default() } else { history::collect(resolution, files, &cache) };
+    let history = if shared { FxHashMap::default() } else { history::collect(par, resolution, files, &cache) };
     // Each definition is judged on its own; only the first of a name, in
     // library order, becomes a candidate. Large libraries (libLLVM exports
     // tens of thousands of names) are judged in parallel, in order.
@@ -288,17 +291,17 @@ fn apply<'a>(
         offset +=
             library.defs.len() + library.refs.iter().filter(|r| r.kind != bald_dynamic::DsoRefKind::Needed).count();
     }
-    let flagged: Vec<Vec<(&[u8], Option<GlobalId>)>> = libraries
-        .par_iter()
+    let flagged: Vec<Vec<(&[u8], Option<GlobalId>)>> = par
+        .iter(&libraries)
         .zip(&offsets)
-        .map(|(&library, &offset)| {
+        .map_par(|par, (&library, &offset)| {
             if library.defs.len() < PARALLEL_DEFINITIONS {
                 return (library.defs.iter().enumerate())
                     .filter_map(|(ordinal, (&name, symbol))| judge(offset, ordinal, name, symbol))
                     .collect();
             }
             let defs: Vec<_> = library.defs.iter().collect();
-            (defs.par_iter().with_min_len(PARALLEL_DEFINITIONS / 4).enumerate())
+            (par.iter(&defs).with_min_len(PARALLEL_DEFINITIONS / 4).enumerate())
                 .filter_map(|(ordinal, &(&name, symbol))| judge(offset, ordinal, name, symbol))
                 .collect()
         })
@@ -358,7 +361,7 @@ fn apply<'a>(
     // in parallel and append in the serial order, which the stable event
     // sort below relies on.
     if !by_global.is_empty() {
-        let regular: Vec<Vec<TargetedEvent>> = (files.par_iter().enumerate())
+        let regular: Vec<Vec<TargetedEvent>> = (par.iter(files).enumerate())
             .map(|(file, object)| {
                 let mut found = Vec::new();
                 let at = position(file_positions.get(file).copied().unwrap_or(file), arrivals);
@@ -395,14 +398,14 @@ fn apply<'a>(
             candidates[target].events.push(event);
         }
     }
-    let shared_events: Vec<Vec<(usize, usize)>> = (libraries.par_iter().zip(&offsets))
-        .map(|(object, &offset)| {
+    let shared_events: Vec<Vec<(usize, usize)>> = (par.iter(&libraries).zip(&offsets))
+        .map_par(|par, (object, &offset)| {
             let slot = |(ordinal, name): (usize, &&[u8])| names.get(*name).map(|&target| (target, offset + ordinal));
             if object.defs.len() < PARALLEL_DEFINITIONS {
                 return object.defs.keys().enumerate().filter_map(slot).collect();
             }
             let keys: Vec<_> = object.defs.keys().collect();
-            (keys.par_iter().with_min_len(PARALLEL_DEFINITIONS / 4).enumerate())
+            (par.iter(&keys).with_min_len(PARALLEL_DEFINITIONS / 4).enumerate())
                 .filter_map(|(ordinal, name)| slot((ordinal, *name)))
                 .collect()
         })

@@ -18,6 +18,7 @@ bald-resolve-lazy-table.workspace = true
 bald-resolve-extract-queue.workspace = true
 bald-resolve-scan-order.workspace = true
 rustc-hash.workspace = true
+bald-par.workspace = true
 [dev-dependencies]
 bald-binary-read.workspace = true
 bald-dynamic = { path = "../bald-dynamic" }

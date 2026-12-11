@@ -76,22 +76,23 @@ impl NameQueries {
         // Bound fold allocations by pool width; every potential member counts,
         // whether or not the eventual ordered walk selects it.
         let chunk = (files.len() / (rayon::current_num_threads() * 4).max(1)).max(1);
-        let mut result = files
-            .par_iter()
-            .with_min_len(chunk)
-            .fold(Self::new, |mut q, file| {
-                q.input(keys, file, rename);
-                q
-            })
-            .reduce(Self::new, |mut a, b| {
-                for (left, right) in a.words.iter_mut().zip(b.words) {
-                    *left |= right;
-                }
-                for (left, right) in a.commons.iter_mut().zip(b.commons) {
-                    *left |= right;
-                }
-                a
-            });
+        let mut result = bald_par::temp_root(|par| {
+            par.iter(files)
+                .with_min_len(chunk)
+                .fold(Self::new, |mut q, file| {
+                    q.input(keys, file, rename);
+                    q
+                })
+                .reduce(Self::new, |mut a, b| {
+                    for (left, right) in a.words.iter_mut().zip(b.words) {
+                        *left |= right;
+                    }
+                    for (left, right) in a.commons.iter_mut().zip(b.commons) {
+                        *left |= right;
+                    }
+                    a
+                })
+        });
         for name in roots {
             result.name(keys, name.as_bytes());
         }

@@ -5,6 +5,7 @@ use bald_resolve_types::{Definition, PositionalHistory, Resolution};
 use rustc_hash::FxHashMap;
 
 pub(super) fn collect(
+    par: &bald_par::Par,
     resolution: &Resolution<'_>,
     files: &[FileRef<'_>],
     nominations: &[Option<GlobalId>],
@@ -31,7 +32,7 @@ pub(super) fn collect(
     // Each file's definitions of historical winners, found in parallel; the
     // masks are unions, so merging them in any order is exact.
     use rayon::prelude::*;
-    let found: Vec<Vec<(GlobalId, u16)>> = (files.par_iter().enumerate())
+    let found: Vec<Vec<(GlobalId, u16)>> = (par.iter(files).enumerate())
         .map(|(file, object)| {
             (object.symbols[object.first_global..].iter().zip(resolution.file_globals[file].iter()))
                 .filter(|(symbol, id)| !symbol.is_undef() && kinds.contains_key(*id))

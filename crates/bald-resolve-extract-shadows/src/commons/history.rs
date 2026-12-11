@@ -3,11 +3,11 @@ use super::Provider;
 use bald_input_name::NameHashKeys;
 use bald_input_types::LazySym::{StrongDef, StrongUndef, WeakUndef};
 use bald_input_types::{GsymMeta, LazySym};
+use bald_par::Once;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
 use bald_resolve_scan_order::{ScanOrder, Visit};
 use rustc_hash::FxHashMap;
-use std::sync::OnceLock;
 const UNWATCHED: usize = usize::MAX;
 const EMPTY: usize = usize::MAX - 1;
 #[derive(Clone, Copy)]
@@ -77,7 +77,7 @@ struct Deferred {
     native: Vec<Native>,
     initial: usize,
     starts: Vec<Visit>,
-    ready: OnceLock<Replay>,
+    ready: Once<Replay>,
 }
 impl Deferred {
     fn record(&mut self, key: usize, visit: Visit, event: Event) {
@@ -117,7 +117,7 @@ impl History {
                             native: Vec::new(),
                             initial: 0,
                             starts: Vec::new(),
-                            ready: OnceLock::new(),
+                            ready: Once::new(),
                         })
                     });
                     if data.watched.get(entry.key()) == UNWATCHED {
@@ -374,7 +374,7 @@ mod tests {
                     native: vec![Native { key, visit: third, event: Event::Common(false) }],
                     initial: 1,
                     starts: Vec::new(),
-                    ready: OnceLock::new(),
+                    ready: Once::new(),
                 })));
                 assert!(history.0.as_ref().unwrap().ready.get().is_none());
                 assert_eq!(history.bound(key + 1, third, |_| true, (&order, &providers, &extra)), None);

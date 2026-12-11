@@ -20,6 +20,7 @@ rayon.workspace = true
 bald-execution.workspace = true
 rustc-hash.workspace = true
 bald-env.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

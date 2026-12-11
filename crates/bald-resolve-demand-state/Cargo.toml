@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-dso-definitions.workspace = true
 bald-dynamic.workspace = true
+bald-par.workspace = true
 rustc-hash.workspace = true
 
 [lints]

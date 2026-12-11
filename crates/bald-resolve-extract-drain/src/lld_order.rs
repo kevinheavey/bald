@@ -21,6 +21,7 @@ enum Binding {
 /// it. `causes` name every reference's referrer.
 #[inline(never)]
 pub(crate) fn settle<'a, 'link, 'table, M, R, E>(
+    par: &bald_par::Par,
     (lazy, chosen, members, rename): (&'table LazyTable, &mut Chosen<'link>, &M, &R),
     (queue, causes, live, head): (&mut Vec<QueueEntry<'table>>, &mut Vec<Cause<'link>>, &mut [bool], &mut usize),
     read_definitions: &[ReadDefinition<'table>],
@@ -57,7 +58,7 @@ where
         bound.may_hold(key) && bindings.contains_key(&key)
     };
     let omit_member_causes = chosen.lld_omit_member_causes;
-    let setup = || {
+    let mut setup = || {
         // A repeat of a pending plain reference decides nothing (see `Repeats`),
         // unless a report reads its cause or a DSO's reference binds its name.
         let mut repeats = Repeats::new(omit_member_causes, lazy.name_key_bound());
@@ -99,7 +100,7 @@ where
         }
         (repeats, read, waiting, eager_strong)
     };
-    let ((mut repeats, read, mut waiting, eager_strong), walks) = rayon::join(setup, build);
+    let ((mut repeats, read, mut waiting, eager_strong), walks) = par.join(|_| setup(), |_| build());
     let mut next_read = 0;
     let mut now = 0;
     let mut defined = 0;

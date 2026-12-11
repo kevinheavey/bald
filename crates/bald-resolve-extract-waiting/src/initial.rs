@@ -11,8 +11,7 @@ pub fn sort(rows: &mut [(usize, usize)], domain: usize) {
     }
     // Equal rows are identical, so any unstable sort gives the same rows.
     if rows.len() >= 1 << 15 && rayon::current_num_threads() > 1 {
-        use rayon::slice::ParallelSliceMut;
-        rows.par_sort_unstable();
+        bald_par::temp_root(|par| par.sort_unstable(rows));
     } else {
         rows.sort_unstable();
     }

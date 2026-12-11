@@ -2,6 +2,7 @@
 use bald_dynamic::{DsoRef, DsoRefKind, SharedObject};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{GsymMeta, LazySym, ObjectFile};
+use bald_par::Par;
 use bald_resolve_demand_preparation as preparation;
 use bald_resolve_demand_state::candidates::{Candidates, Referrers};
 use bald_resolve_demand_state::catalog::Names;
@@ -24,7 +25,7 @@ pub fn as_needed_libraries_demanded<'link, T: ExtractionInput<'link>>(
     cache: &mut Option<DemandScan>,
 ) -> Vec<bool> {
     let mut demand = Demand::new(name_hash_keys, files, live, cache, true);
-    demand.evaluate(libraries, Some(cache));
+    bald_par::temp_root(|par| demand.evaluate(par, libraries, Some(cache)));
     if let Some(scan) = cache {
         scan.kept = demand.known.iter().filter(|&(_, &kept)| kept).map(|(&library, _)| library).collect();
     }
@@ -48,7 +49,7 @@ pub fn first_read_libraries<'link, T: ExtractionInput<'link>>(
     cache: &mut Option<DemandScan>,
 ) -> Vec<bool> {
     let mut demand = Demand::new(keys, files, live, cache, false);
-    demand.evaluate(libraries, Some(cache));
+    bald_par::temp_root(|par| demand.evaluate(par, libraries, Some(cache)));
     libraries.iter().map(|library| demand.known.get(library).copied().unwrap_or(false)).collect()
 }
 /// Reuse prior first-read proofs in a live input set without COMMON symbols. Publish them only on explicit queries; hidden, current and future inputs are ignored.
@@ -62,7 +63,7 @@ pub fn at_read_with_kept<'link, T: ExtractionInput<'link>>(
 ) -> bool {
     let mut demand = Demand::new(keys, files, live, cache, false);
     demand.prior_kept = (!kept.is_empty()).then_some((library, kept));
-    demand.evaluate(&[library], Some(cache));
+    bald_par::temp_root(|par| demand.evaluate(par, &[library], Some(cache)));
     demand.known.get(&library).copied().unwrap_or(false)
 }
 /// Reconsider one conditional DSO at a specific chronological group visit.
@@ -80,7 +81,7 @@ pub fn at_group_read<'link, T: ExtractionInput<'link>>(
             demand.known.insert(index, true);
         }
     }
-    demand.evaluate(&[library], Some(cache));
+    bald_par::temp_root(|par| demand.evaluate(par, &[library], Some(cache)));
     demand.known.get(&library).copied().unwrap_or(false)
 }
 #[derive(Clone)]
@@ -249,7 +250,9 @@ impl DemandScan {
         let demand = Demand::new(keys, files, live, &None, false);
         let libraries: Vec<_> =
             demand.shared.iter().filter_map(|&i| demand.dso(i).filter(|d| d.as_needed).map(|dso| (i, dso))).collect();
-        let scan = cache.get_or_insert_with(|| Self::new(&demand, Vec::new(), &[], FxHashMap::default(), None));
+        let scan = cache.get_or_insert_with(|| {
+            bald_par::temp_root(|par| Self::new(par, &demand, Vec::new(), &[], FxHashMap::default(), None))
+        });
         let total = libraries.iter().map(|(_, dso)| dso.defs.len()).sum::<usize>();
         let largest = libraries.iter().map(|(_, dso)| dso.defs.len()).max().unwrap_or(0);
         let bits = (total * 16).next_power_of_two().max(64);
@@ -302,7 +305,7 @@ impl DemandScan {
         let demand = Demand::new(keys, files, live, &probe, false);
         let Some(probe) = probe.as_mut() else { return never };
         probe.prepare_group_query(live);
-        probe.update(&demand);
+        bald_par::temp_root(|par| probe.update(par, &demand));
         if !probe.seen.plugin_reference.is_empty() {
             return never;
         }
@@ -400,6 +403,7 @@ impl DemandScan {
         }
     }
     fn new<'a, 'link: 'a, T: ExtractionInput<'link>>(
+        par: &Par,
         demand: &Demand<'a, T>,
         libraries: Vec<usize>,
         dsos: &[&SharedObject<'link>],
@@ -415,7 +419,7 @@ impl DemandScan {
         if let Some(policy) = &mut scan.plugin_rescan {
             Arc::make_mut(policy).bind(&scan.interest.names.slots);
         }
-        scan.update(demand);
+        scan.update(par, demand);
         scan
     }
     fn empty(interest: Interest, slots: Arc<Vec<Vec<usize>>>, libraries: Arc<Vec<usize>>, limit: usize) -> Self {
@@ -434,12 +438,12 @@ impl DemandScan {
             focus: None,
         }
     }
-    fn update<'a, 'link: 'a, T: ExtractionInput<'link>>(&mut self, demand: &Demand<'a, T>) {
+    fn update<'a, 'link: 'a, T: ExtractionInput<'link>>(&mut self, par: &Par, demand: &Demand<'a, T>) {
         let limit = self.scanned.len();
         if limit <= demand.files.len() && self.scanned == demand.live[..limit] {
             return;
         }
-        let hits = demand.hits(&self.interest, limit, &self.scanned);
+        let hits = demand.hits(par, &self.interest, limit, &self.scanned);
         self.merge(hits.into_iter());
         self.scanned.copy_from_slice(&demand.live[..limit]);
     }
@@ -645,7 +649,7 @@ struct Demand<'a, T> {
     group_definitions: FxHashMap<usize, FxHashSet<&'a [u8]>>,
     rescan_groups: bool,
     /// The first shown library with edited definitions.
-    first_edited: std::sync::OnceLock<usize>,
+    first_edited: Option<usize>,
 }
 impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
     fn new(keys: &'a NameHashKeys, files: &'a [T], live: &'a [bool], cache: &Option<DemandScan>, rescan: bool) -> Self {
@@ -668,7 +672,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             shared,
             track_weak,
             group_definitions: FxHashMap::default(),
-            first_edited: std::sync::OnceLock::new(),
+            first_edited: None,
         }
     }
 }
@@ -689,7 +693,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
     fn kept(&self, index: usize, dso: &SharedObject<'_>) -> bool {
         !dso.as_needed || self.known.get(&index).copied().unwrap_or(false)
     }
-    fn evaluate(&mut self, libraries: &[usize], cache: Option<&mut Option<DemandScan>>) {
+    fn evaluate(&mut self, par: &Par, libraries: &[usize], cache: Option<&mut Option<DemandScan>>) {
         let mut asked = Vec::new();
         let mut dsos = Vec::new();
         for &library in libraries {
@@ -739,11 +743,11 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         };
         match cache {
             Some(scan) if asked.iter().all(|library| scan.asked.binary_search(library).is_ok()) => {
-                scan.update(self);
+                scan.update(par, self);
             }
             Some(scan) if asked.iter().all(|library| scan.position(*library).is_some()) => {
                 (scan.asked, scan.kept) = (asked.clone(), Vec::new());
-                scan.update(self);
+                scan.update(par, self);
             }
             _ => {
                 let renames = cache.as_ref().map(|scan| scan.interest.renames.clone()).unwrap_or_default();
@@ -755,9 +759,9 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                 let plugin_rescan =
                     cache.as_ref().and_then(|scan| scan.plugin_rescan.clone()).or_else(|| self.plugin_rescan.clone());
                 let mut scan = if tracked_dsos.len() == tracked.len() {
-                    DemandScan::new(self, tracked, &tracked_dsos, renames, plugin_rescan)
+                    DemandScan::new(par, self, tracked, &tracked_dsos, renames, plugin_rescan)
                 } else {
-                    DemandScan::new(self, asked.clone(), &dsos, renames, plugin_rescan)
+                    DemandScan::new(par, self, asked.clone(), &dsos, renames, plugin_rescan)
                 };
                 scan.asked = asked.clone();
                 *cache = Some(scan);
@@ -777,8 +781,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         let plugin_policy = self.plugin_rescan.as_deref();
         let files = self.files;
         let candidates: Vec<Option<Candidates<'link>>> = {
-            use rayon::prelude::*;
-            (asked.par_iter().zip(&dsos).zip(&boundaries))
+            (par.iter(&asked).zip(&dsos).zip(&boundaries))
                 .map(|((&library, dso), &boundary)| {
                     let position = scan.position(library)?;
                     let slots = &scan.slots[position];
@@ -809,7 +812,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                 let Some(candidates) = candidates else {
                     continue;
                 };
-                let demanded = self.demanded(scan, library, dso, candidates);
+                let demanded = self.demanded(par, scan, library, dso, candidates);
                 if demanded {
                     self.known.insert(library, true);
                     changed = true;
@@ -820,9 +823,8 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             }
         }
     }
-    fn hits(&self, interest: &Interest, limit: usize, scanned: &[bool]) -> Vec<Vec<(usize, DemandKind)>> {
-        self.files[..limit]
-            .par_iter()
+    fn hits(&self, par: &Par, interest: &Interest, limit: usize, scanned: &[bool]) -> Vec<Vec<(usize, DemandKind)>> {
+        par.iter(&self.files[..limit])
             .zip(&self.live[..limit])
             .zip(scanned)
             .enumerate()
@@ -847,7 +849,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
     fn shared_before(&self, library: usize) -> impl Iterator<Item = (usize, &'a SharedObject<'link>)> {
         bald_resolve_extract_types::demand::preceding_shared(self.files, &self.shared, library)
     }
-    fn shared_definition_before(&mut self, scan: &DemandScan, library: usize, name: &[u8]) -> bool {
+    fn shared_definition_before(&mut self, par: &Par, scan: &DemandScan, library: usize, name: &[u8]) -> bool {
         let mut unasked = Vec::new();
         let hash = bald_dso_definitions::name_hash(name);
         let libraries = (self.files.iter().enumerate()).filter_map(|(index, file)| match file.extraction_view() {
@@ -855,11 +857,16 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             ExtractionView::Object(_) | ExtractionView::Summary { .. } => None,
         });
         let definers = scan.definers.of(name, self.files.len(), libraries);
-        let edited = *self.first_edited.get_or_init(|| {
-            (self.shared.iter().copied())
-                .find(|&at| self.dso(at).is_some_and(|dso| dso.defs.is_edited()))
-                .unwrap_or(usize::MAX)
-        });
+        let edited = match self.first_edited {
+            Some(edited) => edited,
+            None => {
+                let edited = (self.shared.iter().copied())
+                    .find(|&at| self.dso(at).is_some_and(|dso| dso.defs.is_edited()))
+                    .unwrap_or(usize::MAX);
+                self.first_edited = Some(edited);
+                edited
+            }
+        };
         // At a library's first read, those before it are the shown ones earlier on the line.
         let preceding = if self.files[library].group_event_pass() == 0 && definers.0 >= library && edited >= library {
             definers::vouched(&definers, (&self.shared, library), |at| self.dso(at), name, hash)
@@ -877,11 +884,12 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             }
             unasked.push(index);
         }
-        self.evaluate_cached(&unasked, scan);
+        self.evaluate_cached(par, &unasked, scan);
         unasked.into_iter().any(|index| self.known.get(&index) == Some(&true))
     }
     fn demanded(
         &mut self,
+        par: &Par,
         scan: &DemandScan,
         library: usize,
         dso: &SharedObject<'link>,
@@ -897,7 +905,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                 && (first_reference < library
                     || seen.definition[slot] >= boundary
                     || !self.settled_at_group_end(boundary, name))
-                && !self.shared_definition_before(scan, library, name);
+                && !self.shared_definition_before(par, scan, library, name);
             let common = seen.common[slot] < common_boundary
                 && dso.displaces_common(symbol)
                 && seen.strong_definition[slot] >= if seen.common[slot] < library { library } else { common_boundary }
@@ -907,7 +915,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                 });
             reference || common
         });
-        regular || self.demanded_by_shared(scan, library, dso, &candidates.referrers)
+        regular || self.demanded_by_shared(par, scan, library, dso, &candidates.referrers)
     }
     #[cold]
     fn settled_at_group_end(&mut self, boundary: usize, name: &[u8]) -> bool {
@@ -933,6 +941,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
     }
     fn demanded_by_shared(
         &mut self,
+        par: &Par,
         scan: &DemandScan,
         library: usize,
         dso: &SharedObject<'link>,
@@ -948,7 +957,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             .filter(|(index, other)| other.as_needed && !self.known.contains_key(index))
             .map(|&(index, _)| index)
             .collect();
-        self.evaluate_cached(&unasked, scan);
+        self.evaluate_cached(par, &unasked, scan);
         referrers.into_iter().any(|(index, other)| {
             let backward_plugin = self.plugin_rescan.is_some() && index > library;
             self.kept(index, other)
@@ -962,14 +971,14 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                                         .find(name_confirm(self.name_hash_keys, reference.name), reference.name.len()),
                                     self.plugin_rescan.as_deref(),
                                 )))
-                        && !self.shared_definition_before(scan, library, reference.name)
+                        && !self.shared_definition_before(par, scan, library, reference.name)
                 })
         })
     }
-    fn evaluate_cached(&mut self, libraries: &[usize], scan: &DemandScan) {
+    fn evaluate_cached(&mut self, par: &Par, libraries: &[usize], scan: &DemandScan) {
         if !libraries.is_empty() {
             let mut cache = Some(scan.clone());
-            self.evaluate(libraries, Some(&mut cache));
+            self.evaluate(par, libraries, Some(&mut cache));
         }
     }
     fn leaves(

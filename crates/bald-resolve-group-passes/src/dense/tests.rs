@@ -4,6 +4,7 @@ use bald_input_name::NameHashContext;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_group_growing::{DEFINED, EagerName, Event, GrowingPasses};
 use bald_resolve_scan_order::ScanOrder;
+use bald_test_support_par::{install, par};
 
 struct Input(&'static str);
 impl ExtractionInput<'static> for Input {
@@ -57,10 +58,10 @@ fn dense_flags_and_pass_growth_match_the_original_tracker() {
             })
             .collect();
         let members: Vec<_> = histories.iter().map(|symbols| Member(symbols)).collect();
-        let mut dense = DensePasses::new(keys, query_names(keys, names), eager.clone(), &roots);
+        let mut dense = par(|par| DensePasses::new(par, keys, query_names(keys, names), eager.clone(), &roots));
         let mut growing = GrowingPasses::new(keys, eager.clone(), &roots, &lazy);
-        let mut prepared = DensePasses::new(keys, query_names(keys, names), eager, &roots);
-        prepared.prepare(&members, &|_| None);
+        let mut prepared = par(|par| DensePasses::new(par, keys, query_names(keys, names), eager, &roots));
+        par(|par| prepared.prepare(par, &members, &|_| None));
         let mut visit = order.read(0);
         for (index, symbols) in histories.iter().enumerate() {
             visit = order.next_visit(index % 2, visit);
@@ -92,7 +93,7 @@ fn lookup_collisions_keep_complete_name_identity_across_growth() {
     let context = NameHashContext::default();
     let names: Vec<_> = (0..512).map(|i| format!("name_{i}")).collect();
     let queries = query_names(context.keys(), names.iter().map(|name| name.as_bytes()));
-    let mut dense = DensePasses::new(context.keys(), queries, vec![], &[]);
+    let mut dense = par(|par| DensePasses::new(par, context.keys(), queries, vec![], &[]));
     dense.lookup = HashTable::new();
     for (id, state) in dense.states.iter_mut().enumerate() {
         state.hash = 7;
@@ -115,7 +116,7 @@ fn parallel_eager_lookup_preserves_equal_visit_event_order() {
     let names: [&[u8]; 3] = [b"a", b"b", b"c"];
     let order = ScanOrder::new(&[Input("one(a)"), Input("two(b)")]);
     for workers in [1, 4] {
-        rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
+        install(&rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |par| {
             let events: Vec<_> = (0..20_000)
                 .map(|i| {
                     let name: &[u8] = if i % 4 == 3 { b"absent" } else { names[i % 4] };
@@ -126,7 +127,7 @@ fn parallel_eager_lookup_preserves_equal_visit_event_order() {
                     )
                 })
                 .collect();
-            let dense = DensePasses::new(keys, query_names(keys, names), events.clone(), &[]);
+            let dense = DensePasses::new(par, keys, query_names(keys, names), events.clone(), &[]);
             let lazy = bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(keys, &[], &[]);
             let mut original = GroupPasses { eager: events.clone(), ..Default::default() };
             let mut growing = GrowingPasses::new(keys, events.clone(), &[], &lazy);

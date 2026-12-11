@@ -69,7 +69,7 @@ fn activation_guard_retains_lto_group_and_default_version_collisions() {
     );
     // Race the first lazy lookup, then revisit its populated cache through
     // the activation preflight. Every caller must receive the same entries.
-    let barrier = std::sync::Barrier::new(8);
+    let barrier = bald_par::Barrier::new(8);
     std::thread::scope(|scope| {
         let resolved = &resolved;
         let barrier = &barrier;

@@ -266,26 +266,28 @@ impl RealRoots {
         let originals = originals(wrap);
         let Self { seeded, real, read, .. } = self;
         read.resize_with(files.len(), || None);
-        fill_new(files, live, read, |file| real_facts(file, &originals));
-        let facts = read.iter().zip(live).filter(|(_, live)| **live).filter_map(|(facts, _)| facts.as_ref());
-        let mut roots = late_roots_from(wrap, facts, |index| {
-            real.get_or_insert_with(|| {
-                use rayon::prelude::*;
-                let slots = slots(wrap);
-                let empty = || vec![BindingStats::default(); wrap.len()];
-                // `absorb` folds a later input in as noting it after would,
-                // and rayon reduces adjacent runs in order.
-                let stats = (files.par_iter().with_min_len(64))
-                    .fold(empty, |mut stats, file| {
-                        observe(file, &slots, &mut stats);
-                        stats
-                    })
-                    .reduce(empty, |mut earlier, later| {
-                        earlier.iter_mut().zip(&later).for_each(|(earlier, later)| earlier.absorb(later));
-                        earlier
-                    });
-                wrap.iter().map(|name| stats[slots[name.as_bytes()]].real_root()).collect()
-            })[index]
+        let mut roots = bald_par::temp_root(|par| {
+            fill_new(par, files, live, read, |file| real_facts(file, &originals));
+            let facts = read.iter().zip(live).filter(|(_, live)| **live).filter_map(|(facts, _)| facts.as_ref());
+            late_roots_from(wrap, facts, |index| {
+                real.get_or_insert_with(|| {
+                    use rayon::prelude::*;
+                    let slots = slots(wrap);
+                    let empty = || vec![BindingStats::default(); wrap.len()];
+                    // `absorb` folds a later input in as noting it after would,
+                    // and rayon reduces adjacent runs in order.
+                    let stats = (par.iter(files).with_min_len(64))
+                        .fold(empty, |mut stats, file| {
+                            observe(file, &slots, &mut stats);
+                            stats
+                        })
+                        .reduce(empty, |mut earlier, later| {
+                            earlier.iter_mut().zip(&later).for_each(|(earlier, later)| earlier.absorb(later));
+                            earlier
+                        });
+                    wrap.iter().map(|name| stats[slots[name.as_bytes()]].real_root()).collect()
+                })[index]
+            })
         });
         roots.retain(|name| seeded.insert(name.clone()));
         roots
@@ -294,13 +296,14 @@ impl RealRoots {
 
 /// Record `read` for each live input not yet recorded, in parallel.
 fn fill_new<'link, T: ExtractionInput<'link>, F: Send>(
+    par: &bald_par::Par,
     files: &[T],
     live: &[bool],
     recorded: &mut [Option<F>],
     read: impl Fn(&T) -> F + Sync,
 ) {
     use rayon::prelude::*;
-    (recorded.par_iter_mut().zip(files).zip(live))
+    (par.iter_mut(recorded).zip(files).zip(live))
         .with_min_len(64)
         .filter(|((recorded, _), live)| **live && recorded.is_none())
         .for_each(|((recorded, file), _)| *recorded = Some(read(file)));
@@ -519,10 +522,12 @@ impl RealRoots {
     ) -> Vec<bald_script_name::Name> {
         let slots = slots(wrap);
         self.observed.resize_with(files.len(), || None);
-        fill_new(files, live, &mut self.observed, |file| {
-            let mut seen = vec![BindingStats::default(); wrap.len()];
-            observe(&LiveInput(file), &slots, &mut seen);
-            (seen.into_iter().enumerate()).filter(|(_, seen)| *seen != BindingStats::default()).collect()
+        bald_par::temp_root(|par| {
+            fill_new(par, files, live, &mut self.observed, |file| {
+                let mut seen = vec![BindingStats::default(); wrap.len()];
+                observe(&LiveInput(file), &slots, &mut seen);
+                (seen.into_iter().enumerate()).filter(|(_, seen)| *seen != BindingStats::default()).collect()
+            })
         });
         let mut stats = vec![BindingStats::default(); wrap.len()];
         let observed = self.observed.iter().zip(live).filter(|(_, live)| **live);

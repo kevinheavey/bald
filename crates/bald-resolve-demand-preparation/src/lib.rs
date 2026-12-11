@@ -3,6 +3,7 @@ pub mod object;
 pub mod summary;
 use bald_dynamic::SharedObject;
 use bald_input_name::NameHashKeys;
+use bald_par::ParIteratorExt;
 use bald_resolve_types::name_confirm;
 use rayon::prelude::*;
 /// An input's matches against `names` (through `renames`), as references
@@ -79,16 +80,17 @@ fn class<const WORKERS: usize>(
 // are indexed: serial insertion sees precisely the original library/key order.
 #[inline(never)]
 pub fn hashes(keys: &NameHashKeys, libraries: &[&SharedObject<'_>]) -> Vec<Vec<(u64, usize)>> {
-    libraries
-        .par_iter()
-        .map(|dso| {
-            if let Some(confirms) = dso.defs.confirms(keys) {
-                return dso.defs.keys().zip(confirms).map(|(name, &confirm)| (confirm, name.len())).collect();
-            }
-            let names: Vec<_> = dso.defs.keys().copied().collect();
-            names.par_iter().with_min_len(256).map(|&name| (name_confirm(keys, name), name.len())).collect()
-        })
-        .collect()
+    bald_par::temp_root(|par| {
+        par.iter(libraries)
+            .map_par(|par, dso| {
+                if let Some(confirms) = dso.defs.confirms(keys) {
+                    return dso.defs.keys().zip(confirms).map(|(name, &confirm)| (confirm, name.len())).collect();
+                }
+                let names: Vec<_> = dso.defs.keys().copied().collect();
+                par.iter(&names).with_min_len(256).map(|&name| (name_confirm(keys, name), name.len())).collect()
+            })
+            .collect()
+    })
 }
 #[cfg(test)]
 mod tests {

@@ -35,7 +35,9 @@ pub fn select_raw_with_options<'link>(
     }
     let lto = LtoObjects { libcalls: roots.lto.libcalls, ..Default::default() };
     let roots = Roots { lto, ..roots };
-    Ok(Some(engine::select_live_inputs(storage, files, roots, None, None, why, catalog, None, globs)?))
+    Ok(Some(bald_par::temp_root(|par| {
+        engine::select_live_inputs(par, storage, files, roots, None, None, why, catalog, None, globs)
+    })?))
 }
 pub fn select_live_raw_pipelined<'link>(
     storage: &'link bald_input_storage::LinkStorage,
@@ -46,7 +48,9 @@ pub fn select_live_raw_pipelined<'link>(
     why: Option<&mut Vec<WhyExtract<'link>>>,
     globs: Option<(&[String], usize)>,
 ) -> Result<Selection> {
-    engine::select_live_inputs(storage, files, roots, pre, on_parsed, why, None, None, globs)
+    bald_par::temp_root(|par| {
+        engine::select_live_inputs(par, storage, files, roots, pre, on_parsed, why, None, None, globs)
+    })
 }
 // Generic: only tests call it, and the archive driver owns the one
 // LoadedFile copy of the engine.
@@ -58,7 +62,9 @@ pub fn select_live_pipelined<'link, T: bald_resolve_extract_types::ExtractionInp
     on_parsed: Option<&(dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>,
     why: Option<&mut Vec<WhyExtract<'link>>>,
 ) -> Result<Selection> {
-    engine::select_live_inputs(storage, files, roots, pre, on_parsed, why, None, None, None)
+    bald_par::temp_root(|par| {
+        engine::select_live_inputs(par, storage, files, roots, pre, on_parsed, why, None, None, None)
+    })
 }
 pub fn select_live_pipelined_globs<'link, T: bald_resolve_extract_types::ExtractionInput<'link>>(
     storage: &'link bald_input_storage::LinkStorage,
@@ -69,5 +75,7 @@ pub fn select_live_pipelined_globs<'link, T: bald_resolve_extract_types::Extract
     why: Option<&mut Vec<WhyExtract<'link>>>,
     globs: Option<(&[String], usize)>,
 ) -> Result<Selection> {
-    engine::select_live_inputs(storage, files, roots, pre, on_parsed, why, None, None, globs)
+    bald_par::temp_root(|par| {
+        engine::select_live_inputs(par, storage, files, roots, pre, on_parsed, why, None, None, globs)
+    })
 }
