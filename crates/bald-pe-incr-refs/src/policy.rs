@@ -249,6 +249,16 @@ pub fn comdat_selection_digest(
     }
 }
 
+/// `comdat_selection_digest` and `contents_comdats_digest` of an object a
+/// patch lays out, the COMDATs `dropped` gives discarded.
+pub fn comdat_digests(
+    object: &CoffObject<'_>,
+    roles: &[Option<bald_pe_comdat::Comdat<'_>>],
+    dropped: impl Fn(usize) -> bool,
+) -> (u64, u64) {
+    (comdat_selection_digest(object, roles, dropped, |_| true), contents_comdats_digest(object, roles))
+}
+
 /// The object's COMDATs a full link selects by their contents: each one's
 /// selection, key, size and bytes; 0 if it has none.
 pub fn contents_comdats_digest(object: &CoffObject<'_>, roles: &[Option<bald_pe_comdat::Comdat<'_>>]) -> u64 {

@@ -683,8 +683,9 @@ fn finish(
     if state.symtab_policy.first().is_some_and(|flags| flags & 1 != 0) {
         state.symbol_shapes.resize(state.objects.len(), [0; 16]);
     }
-    for (index, object) in &objects {
+    for ((index, object), layout) in objects.iter().zip(&layouts) {
         state.objects[*index].digest = bald_pe_write_plan::coff_content_digest(object);
+        (state.objects[*index].discarded_comdats, state.objects[*index].contents_comdats) = layout.comdats;
         if state.symtab_policy.first().is_some_and(|flags| flags & 1 != 0) {
             state.symbol_shapes[*index] = bald_pe_incr_symbol_policy::symbol_shape(object);
         }

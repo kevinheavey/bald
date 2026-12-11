@@ -1002,8 +1002,11 @@ Godot series 9 (all of the above, on main at 020d13dbc9): 12.1 s against
 29.9 s, 31 patched, every patched editor passing the fixture. Step 15 (26
 objects) is now declined by the learned per-input cost (a patch took
 0.99 s against a 0.91 s fallback). Step 7, which patched in series 8,
-refuses "changes discarded COMDAT definitions" since main's
-`discards_hold` changes: not yet looked into.
+refused "changes discarded COMDAT definitions" once step 6 (the version
+bump) patched too: a patch compared an object's COMDATs with the full
+link's record, never with what the last patch laid out. A patch now
+records each object's `discarded_comdats` and `contents_comdats` as it
+lays it out; steps 6 and 7 both patch.
 
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 

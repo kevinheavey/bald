@@ -46,6 +46,8 @@ pub struct Layout {
     pub new_names: Vec<(Vec<u8>, u64, u32, bool)>,
     /// Names the object stopped defining that nothing else used.
     pub gone_names: Vec<u128>,
+    /// Its `discarded_comdats` and `contents_comdats` as this patch lays it out.
+    pub comdats: (u64, u64),
 }
 
 /// The output section that receives `.pdata`, including an explicit merge.
@@ -399,17 +401,15 @@ pub fn place(
     let keep = bald_pe_incr_select::selection(object, &roles, &keys, &old, &own, state, Some(&leader_keys))?;
     // A COMDAT kept by comparing contents might now select another copy,
     // unless the object's copies are as they were (`comdat_selection_digest`).
-    if bald_pe_incr_refs::policy::comdat_selection_digest(object, &roles, |si| keep[si] == Some(false), |_| true)
-        != state.objects[oi].discarded_comdats
-    {
+    let comdats = bald_pe_incr_refs::policy::comdat_digests(object, &roles, |si| keep[si] == Some(false));
+    if comdats.0 != state.objects[oi].discarded_comdats {
         let contents = roles.iter().any(|role| {
             matches!(role, Some(Comdat::Leader { selection, .. })
                 if !matches!(*selection, bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES))
         });
         // Its copies selected by contents as they were, each such choice is
         // too, and only its other discards need a proof.
-        let contents_hold = contents
-            && bald_pe_incr_refs::policy::contents_comdats_digest(object, &roles) == state.objects[oi].contents_comdats;
+        let contents_hold = contents && comdats.1 == state.objects[oi].contents_comdats;
         if contents && !contents_hold {
             return Err(format!("{} has a COMDAT selected by its contents", object.name).into());
         }
@@ -964,5 +964,6 @@ pub fn place(
         },
         new_names,
         gone_names,
+        comdats,
     })
 }
