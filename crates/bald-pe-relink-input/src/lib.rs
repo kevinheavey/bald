@@ -55,3 +55,63 @@ fn read_whole(file: &std::fs::File, size: u64) -> Option<Vec<u8>> {
         .ok()?;
     Some(data)
 }
+
+/// A changed `.res` input: the resources object built again from the full
+/// link's `.res` files (`bald_pe_incr_files::ResourceInputs`), the changed
+/// ones as read, stands in `changed` for them as `<resources>`, which the
+/// patch lays out as it does a changed object. A version bump changes the
+/// version resource, and nothing else.
+pub fn rebuild_resources(
+    changed: &mut std::collections::BTreeMap<String, InputBytes>,
+    cache: bald_input_cache_state::CacheRead<'_>,
+    recorder: bald_input_cache_state::CacheRecorder<'_>,
+    options: &bald_args_pe::PeArgs,
+) -> Result<(), String> {
+    let resources: Vec<String> = (changed.iter())
+        .filter(|(_, data)| bald_coff::is_resource(data.as_ref()))
+        .map(|(name, _)| name.clone())
+        .collect();
+    if resources.is_empty() {
+        return Ok(());
+    }
+    let recorded = bald_pe_incr_files::read_resources(cache)
+        .ok_or("a .res input changed, and the full link built its resources from more than .res files")?;
+    let mut files = Vec::new();
+    let mut found = Vec::new();
+    for path in &recorded.paths {
+        let name = bald_input_name::stable_input_name(path);
+        let bytes = match changed.get(name.as_ref()).or_else(|| changed.get(path)) {
+            Some(data) => {
+                found.push(if changed.contains_key(name.as_ref()) { name.into_owned() } else { path.clone() });
+                data.as_ref().to_vec()
+            }
+            None => std::fs::read(path).map_err(|_| format!("cannot read {path}"))?,
+        };
+        files.push((std::path::PathBuf::from(path), bytes));
+    }
+    found.sort_unstable();
+    if found != resources {
+        return Err("the changed .res inputs are not the full link's".into());
+    }
+    let views: Vec<(std::path::PathBuf, &[u8])> = files.iter().map(|(path, bytes)| (path.clone(), &bytes[..])).collect();
+    let mut warnings = Vec::new();
+    let object = bald_pe_resources::resources::build_inputs(
+        &views,
+        &mut [],
+        options,
+        recorded.machine,
+        (recorded.dll, recorded.lld_mingw),
+        recorder,
+        &mut warnings,
+    )
+    .map_err(|error| format!("cannot build the resources again: {error}"))?
+    .ok_or("the .res inputs no longer hold resources")?;
+    if !warnings.is_empty() {
+        return Err("building the resources again warns".into());
+    }
+    for name in &resources {
+        changed.remove(name);
+    }
+    changed.insert(bald_coff_types::SyntheticObject::Resources.name().to_owned(), InputBytes::Owned(object));
+    Ok(())
+}

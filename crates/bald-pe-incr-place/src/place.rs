@@ -467,12 +467,7 @@ pub fn place(
     let mut reused = rustc_hash::FxHashSet::default();
     let mut sections = Vec::new();
     let mut cursors: Vec<u64> = state.outputs.iter().map(|o| o.cursor).collect();
-    // What a cold object's sections left between its anchored ones (data
-    // no external name pins: a `static` table), by size: a section with no
-    // old slot takes the smallest that holds it before the reserve, as a
-    // large table rebuilt a little at a time would not fit there.
-    let mut gaps: Vec<&SectionState> = detail.sections.iter().filter(|s| s.key.starts_with(b"\0cold\0")).collect();
-    gaps.sort_unstable_by_key(|s| s.capacity);
+    let mut gaps = bald_pe_incr_gaps::Gaps::new(&detail.sections);
     for si in 0..object.sections.len() {
         if keep[si] != Some(true) {
             continue;
@@ -582,24 +577,17 @@ pub fn place(
             }
             _ if !fixed
                 && size != 0
-                && let Some(at) = gaps.iter().position(|gap| {
-                    let base = state.outputs[out as usize].rva + gap.off;
-                    let start = base.next_multiple_of(align);
-                    let capacity = (base + gap.capacity).saturating_sub(start);
-                    gap.out == out
-                        && size <= capacity
-                        && section_pins.get(&si).is_none_or(|pins| {
+                && let Some((off, capacity, key)) =
+                    gaps.take((out, state.outputs[out as usize].rva), align, size, |start, capacity| {
+                        section_pins.get(&si).is_none_or(|pins| {
                             pins.iter().all(|&(value, rva)| {
                                 rva == start + value || !(start..start + capacity).contains(&rva)
                             })
                         })
-                }) =>
+                    }) =>
             {
-                let gap = gaps.remove(at);
-                reused.insert(gap.key.clone());
-                let base = state.outputs[out as usize].rva + gap.off;
-                let start = base.next_multiple_of(align);
-                (start - state.outputs[out as usize].rva, base + gap.capacity - start)
+                reused.insert(key);
+                (off, capacity)
             }
             _ if fixed => {
                 return Err(format!(
@@ -643,11 +631,7 @@ pub fn place(
                             output.reserve.1 - output.reserve.0,
                             object.name,
                             String::from_utf8_lossy(name),
-                            gaps.iter()
-                                .filter(|gap| gap.out == out)
-                                .map(|gap| gap.capacity)
-                                .max()
-                                .map_or(String::new(), |gap| format!(", its largest gap {gap:#x}")),
+                            gaps.largest(out).map_or(String::new(), |gap| format!(", its largest gap {gap:#x}")),
                         ),
                     )
                     .into());
@@ -674,6 +658,7 @@ pub fn place(
         sections.push(SectionState { key: keys[si].clone(), out, off, len, capacity });
         placed.push(Placed { section: si, out, off, capacity, code: header.characteristics & IMAGE_SCN_CNT_CODE != 0 });
     }
+    sections.extend(gaps.rest(|key| reused.contains(key)));
     for (output, cursor) in state.outputs.iter_mut().zip(cursors) {
         output.cursor = cursor;
     }

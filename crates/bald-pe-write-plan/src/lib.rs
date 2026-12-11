@@ -929,8 +929,8 @@ pub fn cold_slot(object: &CoffObject<'_>, index: usize) -> u64 {
     if section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
         return u64::from(section.size_of_raw_data.max(section.virtual_size));
     }
-    let size = u64::from(section.size_of_raw_data);
-    if slot_eligible(object.section_name_at(index)) { bald_incremental_slots::cold_slot_of(size) } else { size }
+    let (size, name) = (u64::from(section.size_of_raw_data), object.section_name_at(index));
+    bald_incremental_slots::cold_slot_of(size, slot_eligible(name), name.starts_with(b".rsrc"))
 }
 
 fn slot_eligible(name: &[u8]) -> bool {

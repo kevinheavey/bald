@@ -9,6 +9,12 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-pe.workspace = true
+bald-coff.workspace = true
+bald-coff-types.workspace = true
+bald-input-cache-state.workspace = true
+bald-pe-incr-files.workspace = true
+bald-pe-resources.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-cache-manifest.workspace = true
 bald-input-fingerprint.workspace = true

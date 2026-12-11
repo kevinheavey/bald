@@ -1883,6 +1883,58 @@ fn an_unreferenced_name_in_an_empty_section_keeps_no_boundary() {
     assert_exit(&t, 42);
 }
 
+/// A one-resource `.res` file: RCDATA 1, US English, holding `data`.
+fn resource_file(data: &[u8]) -> Vec<u8> {
+    let mut out = vec![0, 0, 0, 0, 32, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0];
+    out.resize(32, 0);
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&32u32.to_le_bytes());
+    for value in [0xffff, 10, 0xffff, 1] {
+        out.extend_from_slice(&u16::to_le_bytes(value));
+    }
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0x30u16.to_le_bytes());
+    out.extend_from_slice(&0x409u16.to_le_bytes());
+    out.extend_from_slice(&[0; 8]);
+    out.extend_from_slice(data);
+    out.resize(out.len().next_multiple_of(4), 0);
+    out
+}
+
+/// The bytes of an image's first resource, found through its resource
+/// directory as the loader does: type, name, language, data entry.
+fn first_resource(image: &Path) -> Vec<u8> {
+    let (root, size) = pe_data_directory(image, 2);
+    let tree = read_at_rva(image, u64::from(root), size as usize);
+    let mut at = 0usize;
+    for _ in 0..3 {
+        let entry = at + 16;
+        at = (Le::get_at::<u32>(&tree, entry + 4) & 0x7fff_ffff) as usize;
+    }
+    let (rva, len) = (Le::get_at::<u32>(&tree, at), Le::get_at::<u32>(&tree, at + 4));
+    read_at_rva(image, u64::from(rva), len as usize)
+}
+
+/// A version bump rewrites a `.res` input: the patch builds the resources
+/// again and lays them out as a changed object's.
+#[test]
+fn a_changed_res_input_patches() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let o = t.cc("entry.s", ".text\n.globl entry\nentry: movl $42,%eax\nretq\n");
+    let res = t.path("app.res");
+    fs::write(&res, resource_file(b"version 4.5.3")).unwrap();
+    let res = res.to_str().unwrap().to_owned();
+    link_replacing(&t, &o, &[&res]);
+    assert_eq!(first_resource(&t.path("app.exe")), b"version 4.5.3");
+    fs::write(&res, resource_file(b"version 4.5.4 candidate")).unwrap();
+    assert_patched(&link_replacing(&t, &o, &[&res]), "a changed .res input");
+    assert_eq!(first_resource(&t.path("app.exe")), b"version 4.5.4 candidate");
+    assert_exit(&t, 42);
+}
+
 /// Re-placing refuses COMDATs selected by contents and a damaged state.
 #[test]
 fn re_placing_refuses_content_comdats_and_damaged_state() {

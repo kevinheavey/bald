@@ -950,6 +950,7 @@ bald-pe-incr-guard = { path = "crates/bald-pe-incr-guard", version = "1.0.0" }
 bald-pe-incr-image = { path = "crates/bald-pe-incr-image", version = "1.1.0" }
 bald-pe-incr-live-users = { path = "crates/bald-pe-incr-live-users", version = "1.0.0" }
 bald-pe-incr-metadata = { path = "crates/bald-pe-incr-metadata", version = "1.0.0" }
+bald-pe-incr-gaps = { path = "crates/bald-pe-incr-gaps", version = "1.0.0" }
 bald-pe-incr-model = { path = "crates/bald-pe-incr-model", version = "1.0.0" }
 bald-pe-incr-names = { path = "crates/bald-pe-incr-names", version = "1.0.0" }
 bald-pe-incr-namespace = { path = "crates/bald-pe-incr-namespace", version = "1.0.0" }

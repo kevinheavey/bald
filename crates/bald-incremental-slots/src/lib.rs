@@ -15,9 +15,15 @@ pub fn incremental_slot_of(size: u64) -> u64 {
 /// a MiB a quarter more, which a patch grows it into in place. Such
 /// sections (a translation table, embedded documentation) change a little
 /// at a time, and no reserve holds them: one of Godot's 18 MiB translation
-/// tables grew 11% in one sync.
-pub fn cold_slot_of(size: u64) -> u64 {
-    if size >= 1 << 20 { (size + size / 4).next_multiple_of(4096) } else { size }
+/// tables grew 11% in one sync. Resources (`resource`) get a quarter more
+/// at any size: a version bump rewrites the version resource, which a
+/// patch builds again.
+pub fn cold_slot_of(size: u64, eligible: bool, resource: bool) -> u64 {
+    match size {
+        _ if resource => (size + size / 4).next_multiple_of(16),
+        0x10_0000.. if eligible => (size + size / 4).next_multiple_of(4096),
+        _ => size,
+    }
 }
 
 /// Smallest rung covering size + 50% + 48, or None above the last rung.

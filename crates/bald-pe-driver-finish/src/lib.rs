@@ -95,8 +95,7 @@ pub fn finish<'link>(
     );
     directives::validate(&objects, !pe_args.lld_link && !ld_lld, pe_args.native_msvc, diagnostics)?;
     let mut excluded_symbols = pe_args.excluded_symbols.clone();
-    // Read only by the automatic exports of a DLL or --export-all-symbols:
-    // rustc's objects list thousands each.
+    // Read only by the automatic exports of a DLL or --export-all-symbols: rustc's objects list thousands each.
     if dll || pe_args.export_all_symbols {
         directives::excluded_symbols(&objects, &mut excluded_symbols);
     }
@@ -207,6 +206,11 @@ pub fn finish<'link>(
     }
     let mut warnings = load_warnings;
     bald_pe_option_warnings::collect(&objects, pe_args, ld_lld, &mut warnings);
+    // A patch builds the resources again from the `.res` files alone.
+    if incremental && input_context.cache_read().is_enabled() && pe_args.pdb_stripped.is_none() {
+        let merged = pe_args.manifest_embed || objects.iter().any(resources::tree::has_resources);
+        relink_files::note_resources(input_context.cache_read(), &resource_paths, merged, (machine, dll, ld_lld));
+    }
     let resource_data = resources::build_inputs(
         &resource_paths,
         &mut objects,
@@ -233,13 +237,11 @@ pub fn finish<'link>(
     if let Some(data) = spare_data {
         objects.push(coff::CoffObject::parse(bald_coff_types::SyntheticObject::Incremental.name(), data)?);
     }
-    // lld-link parses ordinary PE header options before `/DEF`, then applies
-    // each nonzero definition-file field independently. Thus a definition
-    // reserve can replace `--stack` while an omitted commit keeps the command
+    // lld-link parses ordinary PE header options before `/DEF`, then applies each nonzero definition-file field
+    // independently. Thus a definition reserve can replace `--stack` while an omitted commit keeps the command
     // line's commit, and VERSION 0.5 changes only the minor component.
     let mut header = bald_pe_gnu_defaults::header(pe_args, machine, &objects, strip_all, ld_lld);
-    // `.drectve` /SUBSYSTEM and /STACK replace the command line's; a
-    // subsystem version sets the OS version too.
+    // `.drectve` /SUBSYSTEM and /STACK replace the command line's; a subsystem version sets the OS version too.
     if let Some(version) = settings.subsystem_version {
         header.subsystem_version = version;
         header.os_version = version;
@@ -369,8 +371,7 @@ pub fn finish<'link>(
             lld_options::pdb_environment(pdb, pe_args.pdb_source_path.as_deref(), inputs, driver)
         }),
         pdb_source_path: pe_args.pdb_source_path.as_ref().map(|path| native_name(path).into_owned()),
-        // lld-link reads Natvis files only into a PDB, skipping with a
-        // warning one that cannot be read.
+        // lld-link reads Natvis files only into a PDB, skipping with a warning one that cannot be read.
         natvis: (pe_args.natvis.iter())
             .filter(|_| pe_args.pdb.is_some())
             .filter_map(|path| match std::fs::read(path) {
@@ -600,9 +601,8 @@ pub fn finish<'link>(
         }
     }
     relink_files::forget_state(input_context);
-    // Released first, the build need not wait for the next patch's record:
-    // a job after the release makes it (`LinkOutput::pending_record`), and
-    // it borrows the objects and options until then.
+    // Released first, the build need not wait for the next patch's record: a job after the release makes it
+    // (`LinkOutput::pending_record`), and it borrows the objects and options until then.
     opts.defer_incremental_record = opts.incremental_record && bald_input_cache_io::output_digest::forked();
     // SAFETY: none drops by reading what it borrows (nor the name table below);
     // the inputs outlive the link's storage, which holds them until the link ends.

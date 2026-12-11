@@ -2,7 +2,7 @@
 //! Unsupported resource headers use the SDK/MSVC converter (LLVM elsewhere),
 //! and explicit manifest inputs still use the SDK XML merger.
 mod coff;
-mod tree;
+pub mod tree;
 
 use anyhow::{Context, Result, ensure};
 use bald_args_pe::PeArgs;

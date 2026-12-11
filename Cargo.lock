@@ -14850,6 +14850,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-incr-gaps"
+version = "1.0.0"
+dependencies = [
+ "bald-pe-incr-model",
+]
+
+[[package]]
 name = "bald-pe-incr-guard"
 version = "1.0.0"
 dependencies = [
@@ -15075,6 +15082,7 @@ dependencies = [
  "bald-coff-types",
  "bald-incremental-slots",
  "bald-pe-comdat",
+ "bald-pe-incr-gaps",
  "bald-pe-incr-model",
  "bald-pe-incr-refs",
  "bald-pe-incr-select",
@@ -15892,11 +15900,17 @@ dependencies = [
 name = "bald-pe-relink-input"
 version = "1.0.0"
 dependencies = [
+ "bald-args-pe",
+ "bald-coff",
+ "bald-coff-types",
  "bald-input-cache-io",
  "bald-input-cache-manifest",
+ "bald-input-cache-state",
  "bald-input-fingerprint",
  "bald-input-name",
  "bald-parallel-reads",
+ "bald-pe-incr-files",
+ "bald-pe-resources",
  "bald-rayon",
  "memmap2",
 ]

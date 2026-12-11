@@ -257,6 +257,58 @@ pub fn churn_hash(cache: bald_input_cache_state::CacheRead<'_>) -> Option<[u8; 8
     header[64..72].try_into().ok()
 }
 
+/// The `.res` files a full incremental link built its resources from, alone
+/// (`<cache>.pe-resources`): no resource object went into them, nor an
+/// embedded manifest, so a patch can build them again from these files.
+#[derive(Debug, PartialEq)]
+pub struct ResourceInputs {
+    pub machine: u16,
+    pub dll: bool,
+    pub lld_mingw: bool,
+    pub paths: Vec<String>,
+}
+
+/// Record the full link's `ResourceInputs` from its `.res` `files`, unless
+/// it `merged` resource objects or an embedded manifest into them.
+pub fn note_resources(
+    cache: bald_input_cache_state::CacheRead<'_>,
+    files: &[(PathBuf, &[u8])],
+    merged: bool,
+    (machine, dll, lld_mingw): (u16, bool, bool),
+) {
+    let paths: Vec<String> = files.iter().filter_map(|(path, _)| path.to_str().map(str::to_owned)).collect();
+    let usable = !merged && !files.is_empty() && paths.len() == files.len() && files.iter().all(|(p, _)| p.is_file());
+    save_resources(cache, usable.then_some(&ResourceInputs { machine, dll, lld_mingw, paths }));
+}
+
+fn save_resources(cache: bald_input_cache_state::CacheRead<'_>, inputs: Option<&ResourceInputs>) {
+    let Some(path) = named_path(cache, ".pe-resources") else { return };
+    match inputs.filter(|inputs| inputs.paths.iter().all(|path| !path.contains('\n'))) {
+        Some(inputs) => {
+            let mut text = format!("{} {} {}\n", inputs.machine, u8::from(inputs.dll), u8::from(inputs.lld_mingw));
+            for path in &inputs.paths {
+                text.push_str(path);
+                text.push('\n');
+            }
+            let _ = save_bytes(&path, text.as_bytes());
+        }
+        None => {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+pub fn read_resources(cache: bald_input_cache_state::CacheRead<'_>) -> Option<ResourceInputs> {
+    let bytes = read_bounded::<{ 1 << 20 }>(&named_path(cache, ".pe-resources")?)?;
+    let text = String::from_utf8(bytes).ok()?;
+    let mut lines = text.lines();
+    let mut head = lines.next()?.split(' ');
+    let machine = head.next()?.parse().ok()?;
+    let dll = head.next()? == "1";
+    let lld_mingw = head.next()? == "1";
+    Some(ResourceInputs { machine, dll, lld_mingw, paths: lines.map(str::to_owned).collect() })
+}
+
 fn cost_path(cache: bald_input_cache_state::CacheRead<'_>) -> Option<PathBuf> {
     named_path(cache, ".pe-cost")
 }
