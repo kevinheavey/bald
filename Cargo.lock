@@ -11160,6 +11160,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-patch-write",
  "bald-output-retain",
+ "bald-par",
  "bald-relink-strategy",
  "memmap2",
  "rustc-hash",
@@ -12931,6 +12932,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-unmap",
  "bald-output-windows-map",
+ "bald-par",
  "tempfile",
  "windows-sys",
 ]
@@ -13152,6 +13154,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-special-output",
+ "bald-test-support-par",
  "libc",
  "memmap2",
  "tempfile",
@@ -13837,6 +13840,7 @@ dependencies = [
 name = "bald-output-windows-map"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "windows-sys",
 ]
 
@@ -13851,6 +13855,7 @@ dependencies = [
 name = "bald-parallel-reads"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "tempfile",
 ]
 

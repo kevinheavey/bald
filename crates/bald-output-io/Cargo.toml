@@ -21,6 +21,7 @@ bald-error.workspace = true
 bald-special-output.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 libc.workspace = true
 tempfile.workspace = true
 rayon.workspace = true
