@@ -307,7 +307,7 @@ python3 scripts/verify-pe-extended-characteristics.py --linker target/release/ba
 
 ## PE base relocations and image protection
 
-The GNU PE emulation inventory covers 71 names and the number of following operands they own. The LLVM MinGW inventory groups 311 spellings into 86 families, including four spellings of two Bald-specific aliases. The COFF effect inventory assigns all 900 rows of the pinned lld-link table to 117 families. Its drift test reconstructs exact spellings and operand forms, including literal colon values, joined arguments, the four slash-option prefixes and the double-dash options. It separately checks the names of Bald's extra slash handlers. An inventory entry records where a spelling belongs. Semantic evidence for this group follows below.
+The GNU PE emulation inventory covers 71 names and the number of following operands they own. The LLVM MinGW inventory groups 311 spellings into 86 families, including four spellings of two Bald-specific aliases. The COFF effect inventory assigns all 900 rows of the pinned lld-link table to 117 families. A further family covers Bald's IFC extensions. Its parser test checks the literal `/ifcdebugrecords:no`, both switch orders and the joined `/ifcmap:` path. The COFF drift test reconstructs exact spellings and operand forms, including literal colon values, joined arguments, the four slash-option prefixes and the double-dash options. It separately checks the names of Bald's extra slash handlers. An inventory entry records where a spelling belongs. Semantic evidence for this group follows below.
 
 Kani checks the GNU PE handler's initial defaults and one transition from **every** previous combination of relocation, dynamic-base, high-entropy and NX settings. Switching off relocations must clear dynamic base and high entropy. Switching high entropy back on must restore both prerequisites. NX must survive either change. This step composes for any finite history of the eleven spellings in the harness. Removing the relocation update from the real high-entropy handler in a disposable build made Kani fail the relocation assertion.
 
@@ -380,12 +380,12 @@ Each spelling below belongs to a named option family. The drift tests compare th
 | LLVM ELF | 657 spellings | 72 | Exact dash prefixes, joined variants including literal plugin suboptions, and operand form |
 | GNU ELF | 228 long names | 63 | GNU dash rules and required, optional or absent arguments |
 | Mach-O | 387 spellings | 85 | Exact names and operand forms, including options that own two, three or four following words |
-| LLVM COFF | 900 spellings | 117 | Slash and dash variants, colon values, and separate Bald extensions |
+| LLVM COFF | 900 pinned spellings and 6 Bald extension forms | 118 | Slash and dash variants, colon values, and separate Bald extensions |
 | LLVM MinGW | 311 spellings | 86 | Exact names, including Bald aliases, and operand forms |
 | GNU PE emulation | 71 names | 40 | Option names and whether a following operand is required |
 | Wasm | 218 named spellings | 89 | One primary effect for each spelling in the independent token-role inventory |
 
-These seven inventories contain 552 driver/family combinations. A family can occur under more than one driver or contain several value-dependent effects, including ELF’s `-z` keywords. The shared native scanner also checks 404 extra words and spelling prefixes from parser sources against their reviewed per-personality operand counts. A source prefix can stand for many concrete words. The table counts grammar spellings and does not measure the fraction of backend behavior proved.
+Run `python3 scripts/check-cli-proof-coverage.py` for current per-driver family counts and their total. A family can occur under more than one driver or contain several value-dependent effects, including ELF’s `-z` keywords. The shared native scanner also checks 404 extra words and spelling prefixes from parser sources against their reviewed per-personality operand counts. A source prefix can stand for many concrete words. The table counts grammar spellings and does not measure the fraction of backend behavior proved.
 
 Changing `-platform_version` from three following operands to two in a scratch grammar failed the Mach-O drift test. Two other scratch mutations changed LLVM ELF's joined ThinLTO index-only operand to separate and made GNU ELF's optional `--unique` argument required. The respective vocabulary tests rejected both. A separate test calls both production Mach-O compatibility handlers for every table entry. Whenever either handler claims an ignored option, its consumed word count must match the grammar. It also checks that the five obsolete short names handed back to the GNU parser outside ld64 syntax are exactly `-A`, `-X`, `-Y`, `-b` and `-m`.
 
@@ -1194,7 +1194,7 @@ At `f766c2b356`, Bald linked a MinGW refptr to DLL data with `/auto-import:no /l
 
 The parser now represents the request with `Option<bool>`. An explicit switch replaces the prior request. Selecting MinGW mode fills an unset request and preserves either explicit choice. GNU archive discovery can still find a needed import on demand. The writer and incremental-link checks share the predicate for eager imports.
 
-Kani exercised the production COFF handler from every prior request, with an optional explicit enable or disable, MinGW mode selection on either side, and either value of the independent runtime relocation flag. It checked the winning request, the backend's eager-enable decision, the dialect flag and preservation of the relocation flag. Both cover goals were reachable. Restoring the unconditional enable in a disposable build failed the winning-request assertion. The raw GNU long-option path has executable survey coverage. A separate Kani run through that parser has no confirmed result.
+Kani exercised the production COFF handler from every prior request, with an optional explicit enable or disable, MinGW mode selection on either side, and either value of the independent runtime relocation flag. It checked the winning request, the backend's eager-enable decision, the dialect flag and preservation of the relocation flag. Both cover goals were reachable. Restoring the unconditional enable in a disposable build failed the winning-request assertion. A native test also calls the raw GNU PE handler for all 144 combinations of switch, prior request, relocation setting, GNU or LLVM grammar, known or unknown x86 emulation, and presence of an earlier PE option. The iterator panics on any attempt to read the following word. Each case checks the winning request, eager-enable decision, preservation of the relocation setting, and which spelling will be used for a later emulation diagnostic. Other parser fields start at their defaults.
 
 The x86-64 survey linked a reference that requires data auto-import and a control that explicitly names the import address table slot. Each successful image had to import `datum` from `provider.dll`. Each expected failure had to report an undefined or unresolved symbol naming `datum` and leave no image. The histories included up to three switches, an interleaved input and forwarded MinGW options on both sides of a direct option. All 217 links passed, including 79 reference links with LLD 23.1.5 and GNU ld 2.44. The native argument suite passed 343 tests.
 
@@ -1204,5 +1204,6 @@ The first 256-object response-file comparison gave +0.3631% median instructions.
 
 ```sh
 cargo kani --tests -Z stubbing -p bald-args-pe-mingw --harness coff_auto_import_keeps_the_last_explicit_request_in_either_mingw_order
+cargo test --locked -p bald-args-parse-b --test auto_import
 python3 scripts/verify-pe-auto-import.py --linker target/release/bald --gnu-ld ld.bfd
 ```

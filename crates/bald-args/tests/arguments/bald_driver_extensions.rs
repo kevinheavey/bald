@@ -171,3 +171,22 @@ fn elf_native_layout_controls_do_not_become_macho_options() {
         .is_err()
     );
 }
+
+#[test]
+fn coff_ifc_inventory_covers_the_literal_disable_and_joined_map_operand() {
+    let forms = include_str!("../../../bald-driver-options/tests/data/coff-option-effects.txt")
+        .lines()
+        .find_map(|line| line.strip_prefix("ifc-debug-records "))
+        .unwrap()
+        .split_whitespace()
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(forms, ["+/ifcmap:", "+/ifcdebugrecords", "+/ifcdebugrecords:no"].into_iter().collect());
+
+    for (first, last, enabled) in
+        [("/ifcdebugrecords", "/IFCDEBUGRECORDS:NO", false), ("/ifcdebugrecords:no", "/ifcdebugrecords", true)]
+    {
+        let args = parse("lld-link", &[first, "/ifcmap:records.ifcmap", last]);
+        assert_eq!(args.pe.ifc_debug_records, enabled);
+        assert_eq!(args.pe.ifc_maps.as_slice(), &[std::path::PathBuf::from("records.ifcmap")]);
+    }
+}

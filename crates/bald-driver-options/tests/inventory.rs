@@ -93,9 +93,11 @@ fn target_table_and_coff_handler_names_have_ownership_rules() {
         .map(|(_, word)| word.trim_start_matches(['/', '-', '?']).trim_end_matches(':'))
         .collect();
     let mut extensions = BTreeSet::new();
-    for source in
-        [include_str!("../../bald-args-pe-options/src/lld.rs"), include_str!("../../bald-args-pe-options/src/pe.rs")]
-    {
+    for source in [
+        include_str!("../../bald-args-pe-options/src/lld.rs"),
+        include_str!("../../bald-args-pe-options/src/pe.rs"),
+        include_str!("../../bald-args-pe-mingw/src/lib.rs"),
+    ] {
         for arm in source.lines().filter_map(|line| {
             line.strip_prefix("        ").filter(|rest| rest.starts_with('"') || rest.starts_with("| \""))
         }) {
@@ -113,7 +115,7 @@ fn target_table_and_coff_handler_names_have_ownership_rules() {
     let reviewed: BTreeSet<_> = rows(include_str!("data/coff-option-effects.txt"))
         .flat_map(|(_, forms)| forms.split_whitespace())
         .filter_map(|form| form.strip_prefix("+/"))
-        .map(|key| key.trim_end_matches(':'))
+        .map(|form| form.split_once(':').map_or(form, |(key, _)| key))
         .collect();
     assert_eq!(extensions, reviewed, "classify COFF handler extensions");
 }

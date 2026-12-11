@@ -93,7 +93,7 @@ os-version /osversion:
 output-path /out:
 output-definition /output-def:
 pdb /pdb: /pdbaltpath: /pdbcompress /pdbpagesize: /pdbsourcepath: /pdbstream: /pdbstripped:
-ifc-debug-records +/ifcmap: +/ifcdebugrecords
+ifc-debug-records +/ifcmap: +/ifcdebugrecords +/ifcdebugrecords:no
 input-prefetch /prefetch-inputs /prefetch-inputs:no
 profiling /profile
 checksum /release
