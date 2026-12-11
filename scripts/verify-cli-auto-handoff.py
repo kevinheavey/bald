@@ -401,6 +401,54 @@ def pe_default_output_links(linker, named, reference, work):
     return count, failures
 
 
+def macho_ignored_operands(linker, work):
+    work.mkdir()
+    named = work / ("ld64.lld.exe" if os.name == "nt" else "ld64.lld")
+    if os.name == "nt":
+        shutil.copyfile(linker, named)
+    else:
+        named.symlink_to(linker)
+    subprocess.run(["clang", "--target=arm64-apple-macos11", "-x", "c", "-c", "-", "-o", work / "entry.o"],
+                   input=b"int entry(void) { return 7; }", check=True)
+    words = {
+        1: ("-A", "-Y", "-stack_addr", "-dtrace", "-segment_order", "-segalign", "-dot", "-read_only_relocs",
+            "-sect_diff_relocs", "-force_symbols_not_weak_list", "-force_symbols_weak_list", "-interposable_list"),
+        2: ("-move_to_rw_segment", "-move_to_ro_segment", "-section_order", "-segaddr", "-seg_page_size",
+            "-sectobjectsymbols"),
+    }
+    image = work / "out.dylib"
+    count = 0
+    for driver in ([linker, "--no-fork"], [named, "--no-fork"], [reference_lld("ld64.lld")]):
+        base = [*driver, "-arch", "arm64", "-platform_version", "macos", "11", "11", "-dylib", "-o", image.name]
+        subprocess.run([*base, "entry.o"], cwd=work, check=True, capture_output=True, timeout=25)
+        baseline = image.read_bytes()
+        if image_format(image) != "macho":
+            raise ValueError((base, "unexpected baseline"))
+        count += 1
+        for arity, flags in words.items():
+            for flag in flags:
+                owned = [flag, *(["-fatal_warnings"] * arity)]
+                for argv in ([*owned, "entry.o"], ["entry.o", *owned]):
+                    image.unlink(missing_ok=True)
+                    result = subprocess.run([*base, *argv], cwd=work, capture_output=True, text=True, timeout=25)
+                    warning = next((line.partition("warning: ")[2] for line in result.stderr.splitlines()
+                                    if "warning: " in line and flag in line), None)
+                    if result.returncode or not warning or image.read_bytes() != baseline:
+                        raise ValueError((driver, argv, result.returncode, result.stderr))
+                    count += 1
+                for supplied in [*range(arity), arity + 1]:
+                    image.unlink(missing_ok=True)
+                    argv = [*base, "entry.o", flag, *(["-fatal_warnings"] * supplied)]
+                    result = subprocess.run(argv, cwd=work, capture_output=True, text=True, timeout=25)
+                    missing = "requires an argument" in result.stderr or "missing argument" in result.stderr
+                    if (result.returncode <= 0 or flag not in result.stderr or image.exists()
+                            or missing != (supplied < arity)
+                            or (supplied > arity and f"error: {warning}" not in result.stderr)):
+                        raise ValueError((argv, result.returncode, result.stderr))
+                    count += 1
+    return count
+
+
 def native_operand_links(linker, work):
     if os.name != "posix":
         return 0, 0, 0
@@ -885,6 +933,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         if not args.native_responses_only:
+            ignored = macho_ignored_operands(args.linker.resolve(strict=True), work / "macho-ignored")
+            print(f"Verified {ignored} Mach-O ignored-option operand cases.", flush=True)
             operands, competing, defaults = native_operand_links(args.linker.resolve(strict=True), work / "operands")
             print(f"Verified {operands} native option operand invocations, {competing} competing output links "
                   f"and {defaults} PE output-name links.", flush=True)

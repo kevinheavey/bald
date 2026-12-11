@@ -1231,3 +1231,17 @@ cargo test --locked -p bald-args-pe-compat --test compatibility_forms
 python3 scripts/kani.py bald-args-pe-compat
 python3 scripts/verify-pe-output-names.py --linker target/release/bald
 ```
+
+## Ignored Mach-O options still own their operands
+
+Twelve of the sampled ld64 spellings own one word, including `-dtrace`, `-stack_addr`, `-A` and `-Y`. Six own two, including `-segaddr`, `-section_order` and `-sectobjectsymbols`. The production classifiers give up `-A` and `-Y` outside ld64 syntax so the surrounding GNU parser can interpret them. The ordinary parser inventory test also compares each claimed spelling's arity against the pinned grammar.
+
+Kani reached both dialects and verified the 18 spellings in 226 seconds. Changing the real `-sectobjectsymbols` classifier from two operands to one failed its named operand-count assertion. A first harness chose the option name through a symbolic array index. CBMC retained 18,982 verification conditions after simplification and exhausted the run's 4.75 million KiB virtual-memory allowance. Calling the same production classifiers at literal spellings while keeping the dialect symbolic left 26 conditions and completed. Both harnesses used a loop bound of 34.
+
+The arm64 dylib survey exercises both Bald dispatch paths and pinned ld64.lld 23.1.5. Filling every owned slot with `-fatal_warnings` must still produce that driver's baseline dylib and a diagnostic naming the original option, whether the input comes before or after it. Truncating at each operand position must instead name the option and report a missing argument. One additional `-fatal_warnings` after the owned slots must promote the same warning text to an error and prevent output. The three drivers passed 237 invocations, including their baselines.
+
+```sh
+cargo test --locked -p bald-args-macho --test compatibility_operands
+cargo kani --tests -p bald-args-macho --harness ignored_macho_options_report_their_operand_span_in_each_syntax
+python3 scripts/verify-cli-auto-handoff.py --native-operands-only --linker target/release/bald
+```

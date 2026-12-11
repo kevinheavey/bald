@@ -29,3 +29,29 @@ fn ignored_options_consume_the_operand_count_in_the_macho_grammar() {
     collisions.sort_unstable();
     assert_eq!(collisions, ["-A", "-X", "-Y", "-b", "-m"]);
 }
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(34)]
+fn ignored_macho_options_report_their_operand_span_in_each_syntax() {
+    let ld64: bool = kani::any();
+    // A literal call per spelling keeps the solver from building a symbolic
+    // pointer into the whole option vocabulary for each string comparison.
+    macro_rules! check {
+        ($expected:expr; $($word:literal),+ $(,)?) => {
+            $({
+                let found = option_policy::ignored($word)
+                    .map(|(arity, _)| arity)
+                    .or_else(|| obsolete::ignored($word, ld64));
+                assert!(found == $expected, concat!("incorrect operand count for ", $word));
+            })+
+        };
+    }
+    check!(ld64.then_some(1); "-A", "-Y");
+    check!(Some(1); "-stack_addr", "-dtrace", "-segment_order", "-segalign", "-dot", "-read_only_relocs",
+           "-sect_diff_relocs", "-force_symbols_not_weak_list", "-force_symbols_weak_list", "-interposable_list");
+    check!(Some(2); "-move_to_rw_segment", "-move_to_ro_segment", "-section_order", "-segaddr", "-seg_page_size",
+           "-sectobjectsymbols");
+    kani::cover!(ld64);
+    kani::cover!(!ld64);
+}
