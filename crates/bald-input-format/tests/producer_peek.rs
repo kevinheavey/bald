@@ -49,7 +49,8 @@ fn pending_producers_neither_fail_nor_choose_arch_before_real_inputs() {
             inputs.push(input.clone());
             input.kind = InputKind::NativeFile(actual.clone());
             inputs.push(input);
-            let (detected, arch, _) = detect_with_elf_metadata(None, &inputs, &[]);
+            let (detected, arch, _) =
+                bald_test_support_par::par(|par| detect_with_elf_metadata(par, None, &inputs, &[]));
             assert!(matches!(detected, Detection::Recognized(InputFormat::Elf)));
             assert_eq!(arch, Some(Arch::X86_64));
         }
@@ -66,7 +67,7 @@ fn unknown_real_script_keeps_present_producer_evidence_deferred() {
     let mut inputs = [template(), template()];
     inputs[0].kind = InputKind::NativeFile(script.clone());
     inputs[1].kind = marker(&guessed, true);
-    let (detected, arch, _) = detect_with_elf_metadata(None, &inputs, &[]);
+    let (detected, arch, _) = bald_test_support_par::par(|par| detect_with_elf_metadata(par, None, &inputs, &[]));
     assert!(matches!(detected, Detection::Unknown { path: Some(path) } if path == script));
     assert_eq!(arch, None);
 }
@@ -77,9 +78,12 @@ fn producer_only_metadata_fallback_preserves_elf32_and_defers_missing_files() {
     let path = dir.path().join("a.o");
     let mut inputs = [template()];
     inputs[0].kind = marker(&path, true);
-    assert!(matches!(detect_with_elf_metadata(None, &inputs, &[]).0, Detection::Unknown { .. }));
+    assert!(matches!(
+        bald_test_support_par::par(|par| detect_with_elf_metadata(par, None, &inputs, &[])).0,
+        Detection::Unknown { .. }
+    ));
     std::fs::write(&path, elf(1, 3)).unwrap();
-    let (detected, arch, _) = detect_with_elf_metadata(None, &inputs, &[]);
+    let (detected, arch, _) = bald_test_support_par::par(|par| detect_with_elf_metadata(par, None, &inputs, &[]));
     assert!(matches!(detected, Detection::Recognized(InputFormat::Elf)));
     assert_eq!(arch, Some(Arch::X86));
     std::fs::remove_file(&path).unwrap();
@@ -89,6 +93,9 @@ fn producer_only_metadata_fallback_preserves_elf32_and_defers_missing_files() {
         InputKind::File(path.to_str().unwrap().to_owned().into()),
     ] {
         inputs[0].kind = kind;
-        assert!(matches!(detect_with_elf_metadata(None, &inputs, &[]).0, Detection::Unreadable(_)));
+        assert!(matches!(
+            bald_test_support_par::par(|par| detect_with_elf_metadata(par, None, &inputs, &[])).0,
+            Detection::Unreadable(_)
+        ));
     }
 }

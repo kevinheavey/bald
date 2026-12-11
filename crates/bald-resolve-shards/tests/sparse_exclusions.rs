@@ -27,9 +27,12 @@ fn empty_file_shards_preserve_dense_symbol_targets() {
     let names: Vec<_> = (0..24).map(|i| format!("sparse-{i}.o")).collect();
     let bytes: Vec<_> = (0..24).map(|i| object(&format!(".text\n.globl sparse_{i}\nsparse_{i}: ret\n"))).collect();
     let empty = object(".data\n.byte 1\n");
-    let mut files: Vec<FileRef<'_>> =
-        names.iter().zip(&bytes).map(|(name, data)| &*parse_object(&storage, name, data).unwrap()).collect();
-    files.insert(7, parse_object(&storage, "no-globals.o", &empty).unwrap());
+    let mut files: Vec<FileRef<'_>> = names
+        .iter()
+        .zip(&bytes)
+        .map(|(name, data)| &*bald_test_support_par::par(|par| parse_object(par, &storage, name, data)).unwrap())
+        .collect();
+    files.insert(7, bald_test_support_par::par(|par| parse_object(par, &storage, "no-globals.o", &empty)).unwrap());
     let phase = bald_test_support_par::par(|par| resolve_phase1(par, &storage, &files, &[], false, true)).unwrap();
     let mid = bald_test_support_par::par(|par| {
         resolve_mid(
@@ -68,8 +71,10 @@ fn excluded_definitions_keep_frontend_and_partial_policy() {
         for partial in [false, true] {
             for excluded_first in [false, true] {
                 let storage = LinkStorage::new();
-                let regular = &*parse_object(&storage, "ordinary.o", &ordinary).unwrap();
-                let omitted = &*parse_object(&storage, "excluded.o", &excluded).unwrap();
+                let regular =
+                    &*bald_test_support_par::par(|par| parse_object(par, &storage, "ordinary.o", &ordinary)).unwrap();
+                let omitted =
+                    &*bald_test_support_par::par(|par| parse_object(par, &storage, "excluded.o", &excluded)).unwrap();
                 let files = if excluded_first { [omitted, regular] } else { [regular, omitted] };
                 let phase =
                     bald_test_support_par::par(|par| resolve_phase1(par, &storage, &files, &[], false, true)).unwrap();
@@ -107,7 +112,9 @@ fn excluded_only_definition_retains_strong_discarded_demand() {
     let bytes = object(".data\n.quad foo\n.section .excluded,\"ae\",@progbits\n.globl foo\nfoo:.quad 7\n");
     for lld in [false, true] {
         let storage = LinkStorage::new();
-        let files = [parse_object(&storage, "excluded.o", &bytes).unwrap() as FileRef<'_>];
+        let files =
+            [bald_test_support_par::par(|par| parse_object(par, &storage, "excluded.o", &bytes)).unwrap()
+                as FileRef<'_>];
         let phase = bald_test_support_par::par(|par| resolve_phase1(par, &storage, &files, &[], false, true)).unwrap();
         let mid = bald_test_support_par::par(|par| {
             resolve_mid(

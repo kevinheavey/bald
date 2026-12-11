@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-env.workspace = true
 bald-input-cache-format.workspace = true
@@ -32,6 +33,9 @@ bald-ctf-link.workspace = true
 bald-ctf-write.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

@@ -32,7 +32,7 @@ fn apply(cache_path: &Path, path: &Path, data: Vec<u8>) -> bool {
             chash_field_off: note.content_hash_field_offset,
             path_field_off: note.path_field_offset,
         };
-        let Some(file) = bald_par::temp_root(|par| {
+        let Some(file) = bald_test_support_par::par(|par| {
             bald_elf_archive_patch::build(par, &loaded, &image, &candidate, data.into(), hash, Some(time))
         }) else {
             return false;

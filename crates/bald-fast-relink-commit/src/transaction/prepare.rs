@@ -85,10 +85,10 @@ impl<'c> Transaction<'c> {
 }
 
 impl PreparedNull<'_> {
-    pub(crate) fn publish(mut self, out: &Path, restored: bool) {
+    pub(crate) fn publish(mut self, par: &bald_par::Par, out: &Path, restored: bool) {
         if restored {
             // Restoration installs a new inode. Times alone would leave the cache naming the old one.
-            if let Some(identity) = patched_identity(self.0.cache, out, None) {
+            if let Some(identity) = patched_identity(par, self.0.cache, out, None) {
                 self.0.write_header(&CacheHeader::output_identity_patch(identity));
             }
         } else if let Some(stat) = bald_output_stat::stat_output(out) {

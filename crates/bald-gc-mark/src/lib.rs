@@ -666,7 +666,7 @@ fn gc_finish_in<'link>(
         roots
     };
     if let Some(sc) = script {
-        late_roots.extend(script_keep_roots(files, sc));
+        late_roots.extend(bald_par::temp_root(|par| script_keep_roots(par, files, sc)));
     }
     let mut start_stop_edges = None;
     if let Some(markers) = &start_stop

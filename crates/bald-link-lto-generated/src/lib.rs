@@ -75,9 +75,9 @@ pub fn integrate_generated<'link>(
         }
         let name = storage.retain(bald_input_file_name::of_path(path).into_owned()).as_str();
         let object = if output_kind.is_relocatable() {
-            parse_relocatable_lto_object(storage, name, data)?
+            bald_par::temp_root(|par| parse_relocatable_lto_object(par, storage, name, data))?
         } else {
-            parse_object(storage, name, data)?
+            bald_par::temp_root(|par| parse_object(par, storage, name, data))?
         };
         object.symbol_features.mark_lto_generated();
         if let Some((output, names)) = report {

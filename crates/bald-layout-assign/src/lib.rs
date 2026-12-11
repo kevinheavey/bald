@@ -639,18 +639,21 @@ pub fn assign_addresses<'link>(
         filter_global_records(&mut global_records, retain, &relocation_needed);
     }
     if prep.emit_symtab {
-        localize_export_records(
-            &mut global_records,
-            files,
-            resolution,
-            (options.version_script, options.dynamic_list),
-            (
-                options.sections.lld,
-                layout.synthetic.dyn_info.is_some(),
-                layout.synthetic.dyn_info.as_ref().is_some_and(|info| info.metadata.gnu_hidden_calls.is_some()),
-            ),
-            storage.name_classes_current(),
-        );
+        bald_par::temp_root(|par| {
+            localize_export_records(
+                par,
+                &mut global_records,
+                files,
+                resolution,
+                (options.version_script, options.dynamic_list),
+                (
+                    options.sections.lld,
+                    layout.synthetic.dyn_info.is_some(),
+                    layout.synthetic.dyn_info.as_ref().is_some_and(|info| info.metadata.gnu_hidden_calls.is_some()),
+                ),
+                storage.name_classes_current(),
+            )
+        });
         bald_layout_assign_records::localize_call_records(
             &mut global_records,
             layout.synthetic.dyn_info.as_mut().and_then(|info| info.metadata.gnu_hidden_calls.as_deref_mut()),
@@ -688,7 +691,11 @@ pub fn assign_addresses<'link>(
         .collect();
     let preserve_bound =
         |symbol: &Sym, name: &[u8]| symbol.binding() != bald_elf_types::STB_LOCAL && gnu_bounds.contains(name);
-    let global_order = if options.sections.lld && prep.emit_symtab { order::indices(resolution) } else { Vec::new() };
+    let global_order = if options.sections.lld && prep.emit_symtab {
+        bald_par::temp_root(|par| order::indices(par, resolution))
+    } else {
+        Vec::new()
+    };
     let local_record = |symbol: &Sym, name: &[u8]| {
         symtab_local(symbol, name, options.sections.lld, localize_hidden)
             && (options.sections.lld || !preserve_bound(symbol, name))
@@ -756,7 +763,7 @@ pub fn assign_addresses<'link>(
                     compact_records!(false, true)
                 }
             },
-            |_| build_file_symbols(&file_symbol_context),
+            |_| bald_par::temp_root(|par| build_file_symbols(par, &file_symbol_context)),
         )
     });
     prep.check_local_tls(|file| files[file].name)?;
@@ -835,34 +842,39 @@ pub fn assign_addresses<'link>(
             (records.iter()).map(|r| r.as_ref().map_or(0, |r| present(&r.symbol, r.name))).collect()
         }
     };
-    let EmitRelocOutput { emit_relocs, section_syms } = build_emit_relocs(EmitRelocInputs {
-        storage,
-        files,
-        resolution,
-        deletions: &deletions,
-        emit_reloc_secs: &emit_reloc_secs,
-        eh: (layout.synthetic.eh_sec, &layout.synthetic.eh),
-        emit_symtab: prep.emit_symtab,
-        outsecs: &layout.sections.outsecs,
-        order: &layout.sections.order,
-        sec_shndx: &prep.sec_shndx,
-        local_chunks: &local_chunks,
-        local_idxs: &local_idxs,
-        global_present: &global_present,
-        global_order: &global_order,
-        placements: &layout.sections.placements,
-        icf_folded: &icf_folded,
-        merge: &layout.sections.merge,
-        values: &values,
-        symbol_flags: &symbol_flags,
-        global_flags: &layout.synthetic.global_flags,
-        iplt: (&layout.synthetic.iplt, layout.synthetic.ifunc_sections.map(|sections| sections.iplt)),
-        x86_relax: options.finish.x86_relax,
-        lld: options.sections.lld,
-        pic: options.finish.pie || options.finish.shared,
-        shared: options.finish.shared,
-        tp_addr: layout.synthetic.tp_addr,
-        call_nop_suffix: options.finish.x86_call_nop.suffix,
+    let EmitRelocOutput { emit_relocs, section_syms } = bald_par::temp_root(|par| {
+        build_emit_relocs(
+            par,
+            EmitRelocInputs {
+                storage,
+                files,
+                resolution,
+                deletions: &deletions,
+                emit_reloc_secs: &emit_reloc_secs,
+                eh: (layout.synthetic.eh_sec, &layout.synthetic.eh),
+                emit_symtab: prep.emit_symtab,
+                outsecs: &layout.sections.outsecs,
+                order: &layout.sections.order,
+                sec_shndx: &prep.sec_shndx,
+                local_chunks: &local_chunks,
+                local_idxs: &local_idxs,
+                global_present: &global_present,
+                global_order: &global_order,
+                placements: &layout.sections.placements,
+                icf_folded: &icf_folded,
+                merge: &layout.sections.merge,
+                values: &values,
+                symbol_flags: &symbol_flags,
+                global_flags: &layout.synthetic.global_flags,
+                iplt: (&layout.synthetic.iplt, layout.synthetic.ifunc_sections.map(|sections| sections.iplt)),
+                x86_relax: options.finish.x86_relax,
+                lld: options.sections.lld,
+                pic: options.finish.pie || options.finish.shared,
+                shared: options.finish.shared,
+                tp_addr: layout.synthetic.tp_addr,
+                call_nop_suffix: options.finish.x86_call_nop.suffix,
+            },
+        )
     })?;
     if let Some(section_syms) = section_syms {
         // SAFETY: metadata teardown drops owned containers without reading borrowed input.

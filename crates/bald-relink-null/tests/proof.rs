@@ -66,9 +66,16 @@ fn proof_kind(f: &Fixture, arguments: u64, null_only: bool) -> Option<FastVerdic
         open_for_output(&storage, &CacheMode::Path(side), &f.dir.path().join("out"), arguments, 1, 0, false).unwrap();
     let handles = CacheHandles::new(Some(&session));
     Some(if null_only {
-        bald_fast_relink_cache::null_relink(handles.commit().read(), &Vec::new, FastRelinkMiss::OrderingInputsChanged)
+        bald_test_support_par::par(|par| {
+            bald_fast_relink_cache::null_relink(
+                par,
+                handles.commit().read(),
+                &Vec::new,
+                FastRelinkMiss::OrderingInputsChanged,
+            )
+        })
     } else {
-        bald_fast_relink_cache::fast_relink(handles.commit().read(), &Vec::new)
+        bald_test_support_par::par(|par| bald_fast_relink_cache::fast_relink(par, handles.commit().read(), &Vec::new))
     })
 }
 #[test]

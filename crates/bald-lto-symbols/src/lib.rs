@@ -54,7 +54,7 @@ pub fn apply_bindings<'link>(
         let data = storage.retain(data).as_slice();
         *unit = match unit {
             RawInput::Object(original) => {
-                let parsed = parse_object(storage, name, data)?;
+                let parsed = bald_par::temp_root(|par| parse_object(par, storage, name, data))?;
                 bald_input_parse::object_only::preserve_native_payload(parsed, original);
                 storage.with_arena(|arena| {
                     // SAFETY: all borrowed metadata belongs to link storage.

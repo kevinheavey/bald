@@ -354,7 +354,12 @@ fn run(
         failure_cleanup.commit();
         return Err(CliFailure::categorized(
             ErrorKind::InvalidInvocation,
-            anyhow::anyhow!(bald_input_format::wrong_format(&parsed.common.inputs, target, input_format)),
+            anyhow::anyhow!(bald_par::temp_root(|par| bald_input_format::wrong_format(
+                par,
+                &parsed.common.inputs,
+                target,
+                input_format
+            ))),
             1,
         ));
     }

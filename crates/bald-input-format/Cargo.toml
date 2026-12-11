@@ -28,6 +28,7 @@ bald-macho-fat.workspace = true
 bald-llvm-lto.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-args = { path = "../bald-args" }
 bald-macho-types = { path = "../bald-macho-types" }
 tempfile.workspace = true

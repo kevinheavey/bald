@@ -23,7 +23,8 @@ fn gnu_report_skips_empty_collected_sections() {
     assert!(Command::new("as").arg(&source).arg("-o").arg(&object).status().unwrap().success());
     let bytes = std::fs::read(&object).unwrap();
     let storage = LinkStorage::new();
-    let files: Vec<FileRef<'_>> = vec![&*parse_object(&storage, "a.o", &bytes).unwrap()];
+    let files: Vec<FileRef<'_>> =
+        vec![&*bald_test_support_par::par(|par| parse_object(par, &storage, "a.o", &bytes)).unwrap()];
     let sections = &files[0].sections;
     let collected: Vec<bool> = sections
         .iter()

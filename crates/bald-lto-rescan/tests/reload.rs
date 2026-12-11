@@ -69,8 +69,10 @@ fn later_native_definition_and_strong_use_retain_only_a_reloadable_library() {
         let image = library_image();
         let definition = object_image(false, false);
         let reference = object_image(true, weak_reference);
-        let definition = parse_object(&storage, "definition.o", &definition).unwrap();
-        let reference = parse_object(&storage, "reference.o", &reference).unwrap();
+        let definition =
+            bald_test_support_par::par(|par| parse_object(par, &storage, "definition.o", &definition)).unwrap();
+        let reference =
+            bald_test_support_par::par(|par| parse_object(par, &storage, "reference.o", &reference)).unwrap();
         let dso = bald_test_support_par::par(|par| {
             SharedObject::parse(par, &storage, "data.so".into(), "data.so", &image, true)
         })

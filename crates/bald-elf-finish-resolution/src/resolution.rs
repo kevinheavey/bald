@@ -348,28 +348,31 @@ pub fn run<'link>(
                 if !pre_layout.enabled || late_constraints {
                     return Ok(None);
                 }
-                let Some(pre) = bald_layout_bin_classify::classify_all(
-                    input_context.storage(),
-                    files,
-                    &discarded,
-                    pre_layout.strip_debug,
-                    (pre_layout.script, bin_options.fragment),
-                    bald_layout_bin_names::OrphanNaming::of(
-                        pre_layout.keep_text_section_prefix,
-                        pre_layout.script,
-                        resolve.symbols.ld_lld,
+                let Some(pre) = bald_par::temp_root(|par| {
+                    bald_layout_bin_classify::classify_all(
+                        par,
+                        input_context.storage(),
+                        files,
+                        &discarded,
+                        pre_layout.strip_debug,
+                        (pre_layout.script, bin_options.fragment),
+                        bald_layout_bin_names::OrphanNaming::of(
+                            pre_layout.keep_text_section_prefix,
+                            pre_layout.script,
+                            resolve.symbols.ld_lld,
+                        )
+                        .with_shared(resolve.shared)
+                        .with_relocatable(resolve.relocatable)
+                        .with_merge_sections(bin_options.mode.merge_sections()),
+                        pre_layout.icf
+                            && files.iter().any(|file| {
+                                file.sections.iter().any(|s| {
+                                    s.sh_flags & (bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC)
+                                        == bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC
+                                })
+                            }),
                     )
-                    .with_shared(resolve.shared)
-                    .with_relocatable(resolve.relocatable)
-                    .with_merge_sections(bin_options.mode.merge_sections()),
-                    pre_layout.icf
-                        && files.iter().any(|file| {
-                            file.sections.iter().any(|s| {
-                                s.sh_flags & (bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC)
-                                    == bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC
-                            })
-                        }),
-                )?
+                })?
                 else {
                     return Ok(None);
                 };

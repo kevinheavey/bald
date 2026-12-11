@@ -505,6 +505,7 @@ dependencies = [
  "bald-elf-error-policy",
  "bald-input-format",
  "bald-native-argv",
+ "bald-par",
 ]
 
 [[package]]
@@ -671,6 +672,7 @@ dependencies = [
  "bald-error",
  "bald-input-format",
  "bald-native-argv",
+ "bald-par",
  "bald-response",
  "bald-script-targets",
  "bald-special-output",
@@ -985,6 +987,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-bin-attrs",
  "bald-test-support-base",
+ "bald-test-support-par",
  "tempfile",
 ]
 
@@ -1011,6 +1014,7 @@ dependencies = [
  "bald-input-parse",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "rustc-hash",
 ]
 
@@ -1538,6 +1542,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-placement",
  "bald-par",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
  "rustc-hash",
  "tempfile",
@@ -2243,6 +2248,8 @@ dependencies = [
  "bald-input-parse",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
+ "bald-test-support-par",
  "memmap2",
 ]
 
@@ -2627,6 +2634,7 @@ dependencies = [
  "bald-input-materialize",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-resolve-extract",
  "bald-resolve-extract-types",
  "bald-resolve-scan-order",
@@ -4592,6 +4600,7 @@ dependencies = [
  "bald-output-stat",
  "bald-par",
  "bald-performance-policy",
+ "bald-test-support-par",
  "libc",
  "memmap2",
  "tempfile",
@@ -4638,6 +4647,7 @@ dependencies = [
  "bald-fast-relink-plan",
  "bald-input-cache-state",
  "bald-layout-bin-names",
+ "bald-par",
  "bald-script-sections",
  "bald-script-sort-kind",
 ]
@@ -4703,6 +4713,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-script-sections",
+ "bald-test-support-par",
  "bald-x86-features",
 ]
 
@@ -4757,6 +4768,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-test-support-par",
  "tempfile",
 ]
 
@@ -5633,6 +5645,7 @@ dependencies = [
  "bald-macho-types",
  "bald-par",
  "bald-performance-policy",
+ "bald-test-support-par",
  "tempfile",
 ]
 
@@ -6772,6 +6785,7 @@ dependencies = [
  "bald-layout-records",
  "bald-riscv-isa-implications",
  "bald-test-support-base",
+ "bald-test-support-par",
  "tempfile",
 ]
 
@@ -6978,6 +6992,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
+ "bald-test-support-par",
  "bytemuck",
  "hashbrown 0.15.5",
  "rustc-hash",
@@ -7406,6 +7421,7 @@ dependencies = [
  "bald-input-types",
  "bald-resolve-types",
  "bald-script-sections",
+ "bald-test-support-par",
  "bald-test-support-resolution",
  "bald-version-script",
  "rustc-hash",
@@ -7588,6 +7604,7 @@ dependencies = [
  "bald-reloc-scan",
  "bald-reloc-scan-m68k",
  "bald-resolve-types",
+ "bald-test-support-par",
  "bald-version-script",
  "rustc-hash",
 ]
@@ -9044,6 +9061,7 @@ dependencies = [
  "bald-lto-resolution",
  "bald-lto-saved-objects",
  "bald-lto-symbols",
+ "bald-par",
  "bald-resolve-extract",
  "bald-resolve-extract-globs",
  "bald-resolve-extract-types",
@@ -9510,6 +9528,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-lto-abi",
+ "bald-par",
  "bytemuck",
  "rustc-hash",
 ]
@@ -11868,6 +11887,7 @@ dependencies = [
  "bald-memory-advice",
  "bald-native-runtime",
  "bald-native-types",
+ "bald-par",
  "bald-pe-frontend",
  "bald-wasm-args",
  "bald-wasm-frontend",
@@ -12337,6 +12357,7 @@ dependencies = [
  "bald-output-section-bits",
  "bald-resolve-types",
  "bald-test-support-output-section",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -17507,6 +17528,7 @@ dependencies = [
  "bald-output-section-bits",
  "bald-plt-unwind-types",
  "bald-test-support-output-section",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -17582,6 +17604,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-bin-attrs",
  "bald-test-support-base",
+ "bald-test-support-par",
  "tempfile",
 ]
 
@@ -17776,6 +17799,7 @@ dependencies = [
  "bald-input-generation-note",
  "bald-input-name",
  "bald-output-io",
+ "bald-par",
  "bald-relink-lazy-layout",
  "memmap2",
 ]
@@ -20192,6 +20216,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-par",
  "bald-resolve-types",
 ]
 

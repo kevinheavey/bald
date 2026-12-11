@@ -118,7 +118,9 @@ impl<'link> Prescanned<'link> {
                 return record_and_dedup(storage, CacheHandles::new(None).recorder(), files, inputs, scanned, naming);
             }
         }
-        let scanned = scan_merge_sections_dispatch(storage, cache.read(), files, inputs, naming.relocatable)?;
+        let scanned = bald_par::temp_root(|par| {
+            scan_merge_sections_dispatch(par, storage, cache.read(), files, inputs, naming.relocatable)
+        })?;
         record_and_dedup(storage, CacheHandles::new(None).recorder(), files, inputs, scanned, naming)
     }
 }
@@ -168,8 +170,9 @@ fn prescan_merge_inputs<'link>(
     if let Some(dedup) = prescan_grouped(storage, cache_session, files, &merge_inputs, pre.naming)? {
         return Ok(Prescanned { merge_inputs, dedup, scans: None });
     }
-    let scanned =
-        scan_merge_sections_dispatch(storage, cache_session.read(), files, &merge_inputs, pre.naming.relocatable)?;
+    let scanned = bald_par::temp_root(|par| {
+        scan_merge_sections_dispatch(par, storage, cache_session.read(), files, &merge_inputs, pre.naming.relocatable)
+    })?;
     let scans = Some(retain_scans(&scanned));
     let dedup = record_and_dedup(storage, cache_session, files, &merge_inputs, scanned, pre.naming)?;
     Ok(Prescanned { merge_inputs, dedup, scans })
@@ -197,15 +200,18 @@ fn prescan_merge_pipelined_inputs<'link>(
     (loaded_indices, pipeline): (&[usize], &MergePipeline<'link>),
     merge_inputs: Vec<InputSectionId>,
 ) -> Result<Prescanned<'link>> {
-    let scanned = scan_merge_sections_dispatch_pipelined(
-        storage,
-        cache_session.read(),
-        files,
-        &merge_inputs,
-        pre.naming.relocatable,
-        loaded_indices,
-        pipeline,
-    )?;
+    let scanned = bald_par::temp_root(|par| {
+        scan_merge_sections_dispatch_pipelined(
+            par,
+            storage,
+            cache_session.read(),
+            files,
+            &merge_inputs,
+            pre.naming.relocatable,
+            loaded_indices,
+            pipeline,
+        )
+    })?;
     let scans = Some(retain_scans(&scanned));
     let dedup = record_and_dedup(storage, cache_session, files, &merge_inputs, scanned, pre.naming)?;
     Ok(Prescanned { merge_inputs, dedup, scans })

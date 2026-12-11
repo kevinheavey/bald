@@ -5,7 +5,7 @@ fn run(mode: &str, keys: &[u64], hashes: &[u64]) -> (Vec<u32>, usize) {
     let hash = |i: usize| hashes[i];
     let equal = |a: usize, b: usize| keys[a] == keys[b];
     if mode == "initial" {
-        bald_icf_initial::partition(keys.len(), hash, equal)
+        bald_test_support_par::par(|par| bald_icf_initial::partition(par, keys.len(), hash, equal))
     } else {
         assert_eq!(mode, "exact");
         bald_test_support_par::par(|par| bald_icf_partition::partition(par, keys.len(), hash, equal))

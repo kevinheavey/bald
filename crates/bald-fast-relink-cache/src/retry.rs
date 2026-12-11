@@ -7,7 +7,7 @@ use bald_input_cache_state::CacheRead;
 /// Admission may rerun replacement inspection against this sweep's observed file identity.
 pub struct ReplaceRetry<'a> {
     generation: &'a [u8; 16],
-    inspect: Box<dyn FnOnce() -> ForeignVerdict + 'a>,
+    inspect: Box<dyn FnOnce(&bald_par::Par) -> ForeignVerdict + 'a>,
 }
 
 impl<'a> ReplaceRetry<'a> {
@@ -20,12 +20,11 @@ impl<'a> ReplaceRetry<'a> {
         output_restored: bool,
     ) -> Self {
         let (check, kind, observed) = (candidate.check.clone(), candidate.kind, candidate.observed);
-        let inspect = move || {
+        let inspect = move |par: &bald_par::Par| {
             let one = Candidate { check: &check, kind, observed };
             let reads = super::replace_reads(cache);
-            let inspected = bald_par::temp_root(|par| {
-                super::inspect::inspect(par, loaded, &[one], file_count, false, reads, &super::foreign_input)
-            });
+            let inspected =
+                super::inspect::inspect(par, loaded, &[one], file_count, false, reads, &super::foreign_input);
             // Serial inspection may re-stat a candidate. Its handle still has
             // to belong to the generation admitted by the original sweep.
             let path = std::path::Path::new(check.disk_path.as_ref());
@@ -53,7 +52,7 @@ impl<'a> ReplaceRetry<'a> {
     }
 
     /// Consume the proof only in the invocation that validated the manifest and output.
-    pub fn inspect(self, cache: CacheRead<'_>) -> Option<ForeignVerdict> {
-        std::ptr::eq(self.generation, &cache.loaded()?.generation).then(self.inspect)
+    pub fn inspect(self, par: &bald_par::Par, cache: CacheRead<'_>) -> Option<ForeignVerdict> {
+        std::ptr::eq(self.generation, &cache.loaded()?.generation).then(|| (self.inspect)(par))
     }
 }

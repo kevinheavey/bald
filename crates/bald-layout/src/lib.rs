@@ -98,7 +98,7 @@ pub fn compute<'link>(
         .with_kind(malformed)?;
     }
     if branch_to_branch || !layout.relocations.x86_jump_flips.is_empty() {
-        bald_branch_chain::optimize(files, resolution, &mut layout, branch_to_branch)
+        bald_par::temp_root(|par| bald_branch_chain::optimize(par, files, resolution, &mut layout, branch_to_branch))
             .with_kind(ErrorKind::InvalidInput)?;
     }
     if inputs.options.target.arch.is_riscv()

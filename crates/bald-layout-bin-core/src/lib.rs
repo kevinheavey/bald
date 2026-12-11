@@ -47,7 +47,8 @@ pub fn bin_core<'link>(
     };
     // The classification pre-pass gathers the same contracts while it has
     // each header and name in cache; a second walk only re-misses them.
-    let settled = opts.script.is_none() && pre.as_ref().is_some_and(|pre| pre.contracts_agree(opts.naming()));
+    let settled = opts.script.is_none()
+        && pre.as_ref().is_some_and(|pre| bald_par::temp_root(|par| pre.contracts_agree(par, opts.naming())));
     if opts.mode.lld() && !settled {
         bald_par::temp_root(|par| {
             bald_elf_section_contracts::validate_lld(

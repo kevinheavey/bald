@@ -89,7 +89,7 @@ pub fn patch<T>(
     let report = prepare_report(reframed.map.as_deref())?;
     write_staged(&opts.output, file, &writes, output_size)?;
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
-    bald_fast_relink_commit::commit_foreign(cache, changes, &dirty);
+    bald_par::temp_root(|par| bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty));
     snapshot.rename(changes.cache.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]));
     // The snapshot names the output as the commit left it.
     match bald_output_stat::stat_output(&opts.output) {

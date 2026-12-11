@@ -163,7 +163,7 @@ pub fn try_fast(
         true
     };
     let current = || direct_inputs(opts, argv);
-    let verdict = bald_fast_relink_cache::foreign_relink(cache.read(), &current, None);
+    let verdict = bald_par::temp_root(|par| bald_fast_relink_cache::foreign_relink(par, cache.read(), &current, None));
     if matches!(
         &verdict,
         ForeignVerdict::Full(
@@ -189,7 +189,7 @@ pub fn try_fast(
                 ctime_ns: loaded.out_ctime_ns,
             });
             if let Ok(report) = prepare_map(None)
-                && bald_fast_relink_commit::commit_null(cache, &plan).is_ok()
+                && bald_par::temp_root(|par| bald_fast_relink_commit::commit_null(par, cache, &plan)).is_ok()
             {
                 if let Some(before) = before {
                     let renamed = plan.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]);

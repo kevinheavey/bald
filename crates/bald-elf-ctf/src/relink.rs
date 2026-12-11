@@ -272,7 +272,7 @@ fn rebuild(context: &InputContext<'_>, changed: &[(&str, &[u8])]) -> Result<Opti
         } else {
             bald_input_load::shared::read_raw(context, Path::new(name))?
         };
-        inputs.push(bald_input_parse::parse_object(&storage, name, bytes)? as FileRef<'_>);
+        inputs.push(bald_par::temp_root(|par| bald_input_parse::parse_object(par, &storage, name, bytes))? as FileRef<'_>);
     }
     Ok(crate::merged(&inputs, false)?.map(|merged| merged.bytes))
 }

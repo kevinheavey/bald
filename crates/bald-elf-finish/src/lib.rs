@@ -53,9 +53,9 @@ pub fn finish_link_expanded<'link>(
     } = prepared;
     let (storage, facts) = (input_context.storage(), (early_defined.as_deref(), prepared.script_provided.is_some()));
     let object_only_native = match &unclaimed_ir {
-        Some(indices) => {
-            bald_input_parse::object_only::native_inputs(storage, &files, &file_indices, indices.as_slice())?
-        }
+        Some(indices) => bald_par::temp_root(|par| {
+            bald_input_parse::object_only::native_inputs(par, storage, &files, &file_indices, indices.as_slice())
+        })?,
         None => None,
     };
     let wrap_args = bald_elf_provide_facts::adjusted(args, &files, &dsos, facts, &lto_definitions);
@@ -124,14 +124,19 @@ pub fn finish_link_expanded<'link>(
                     return Ok(resolution::GcWork::Disabled);
                 }
                 let pre = match gc_pipeline {
-                    Some(pipeline) => bald_gc_pre::precompute_pipelined(
-                        storage,
-                        input_context.cache_recorder(),
-                        &files,
-                        &file_indices,
-                        pipeline,
-                    ),
-                    None => bald_gc_pre::precompute(storage, input_context.cache_recorder(), &files),
+                    Some(pipeline) => bald_par::temp_root(|par| {
+                        bald_gc_pre::precompute_pipelined(
+                            par,
+                            storage,
+                            input_context.cache_recorder(),
+                            &files,
+                            &file_indices,
+                            pipeline,
+                        )
+                    }),
+                    None => bald_par::temp_root(|par| {
+                        bald_gc_pre::precompute(par, storage, input_context.cache_recorder(), &files)
+                    }),
                 }?;
                 Ok(resolution::GcWork::Ready(pre))
             },

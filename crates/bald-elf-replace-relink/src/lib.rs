@@ -167,7 +167,10 @@ pub fn prepare<'cmd>(
             .map_err(|reason| Some(format!("the relink needs a full link: {reason}")));
     }
     let inspect = || bald_fast_relink_probe::cached_replace_relink(context.cache_read(), &args.common.inputs);
-    match retry.and_then(|retry| retry.inspect(context.cache_read())).unwrap_or_else(inspect) {
+    match retry
+        .and_then(|retry| bald_par::temp_root(|par| retry.inspect(par, context.cache_read())))
+        .unwrap_or_else(inspect)
+    {
         ForeignVerdict::Changed(changes) => Ok(attempt(changes)),
         ForeignVerdict::Full(_) if bald_elf_replace_spaced::looks_for_unchanged() => {
             Err(bald_elf_replace_spaced::waiting().err())

@@ -218,7 +218,15 @@ impl Plan<'_> {
         }
         let saved = write_and_publish(&state, (output, cache_path, transaction), parallel, write)?;
         timer.phase("replace-write");
-        bald_fast_relink_commit::commit_foreign_state(cache, changes, &dirty, saved.and_then(|record| record.revision));
+        bald_par::temp_root(|par| {
+            bald_fast_relink_commit::commit_foreign_state(
+                par,
+                cache,
+                changes,
+                &dirty,
+                saved.and_then(|record| record.revision),
+            )
+        });
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
         timer.phase("replace-link");
         Ok(())

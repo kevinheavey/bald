@@ -72,7 +72,7 @@ fn main() {
     };
     let bytes = object(units, case);
     let storage = LinkStorage::new();
-    let obj = parse_object(&storage, "pubnames.o", &bytes).unwrap();
+    let obj = bald_test_support_par::par(|par| parse_object(par, &storage, "pubnames.o", &bytes)).unwrap();
     let files = [&*obj];
     let values = [SymbolValue::ZERO];
     let values = [&values[..]];

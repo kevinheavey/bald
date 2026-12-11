@@ -14,7 +14,9 @@ fn scanned_native_globals_are_reused() {
     let scan = bald_test_support_par::par(|par| scan_elf_member(par, &storage, "native.o", &bytes)).unwrap();
     assert!(!scan.is_lto);
     assert_eq!(scan.metadata.len(), 1);
-    let parsed = parse_object_prehashed(&storage, "native.o", &bytes, scan.metadata).unwrap();
+    let parsed =
+        bald_test_support_par::par(|par| parse_object_prehashed(par, &storage, "native.o", &bytes, scan.metadata))
+            .unwrap();
     assert!(std::ptr::eq(parsed.gsym_meta, scan.metadata));
 }
 
@@ -24,9 +26,10 @@ fn prehashed_globals_do_not_hide_slim_lto() {
     let bytes = lto_opts_object(true);
     let scan = bald_test_support_par::par(|par| scan_elf_member(par, &storage, "slim.o", &bytes)).unwrap();
     assert!(scan.is_lto);
-    for result in
-        [parse_object(&storage, "slim.o", &bytes), parse_object_prehashed(&storage, "slim.o", &bytes, scan.metadata)]
-    {
+    for result in [
+        bald_test_support_par::par(|par| parse_object(par, &storage, "slim.o", &bytes)),
+        bald_test_support_par::par(|par| parse_object_prehashed(par, &storage, "slim.o", &bytes, scan.metadata)),
+    ] {
         let error = result.err().expect("slim LTO must be rejected");
         assert!(format!("{error:#}").contains("slim LTO"), "{error:#}");
     }
@@ -51,7 +54,7 @@ fn empty_symbol_string_tables_preserve_unnamed_symbols() {
         for name_offset in [0, 1, u32::MAX] {
             put32(&mut bytes, symbols_at + 24, name_offset);
             let storage = LinkStorage::new();
-            let parsed = parse_object(&storage, "empty.o", &bytes);
+            let parsed = bald_test_support_par::par(|par| parse_object(par, &storage, "empty.o", &bytes));
             let scan = bald_test_support_par::par(|par| scan_elf_member(par, &storage, "empty.o", &bytes));
             if name_offset == 0 {
                 let parsed = parsed.unwrap();
@@ -59,7 +62,10 @@ fn empty_symbol_string_tables_preserve_unnamed_symbols() {
                 let section = parsed.symbols[1].st_shndx;
                 assert_eq!(section, if global { 0xfff1 } else { 4 });
                 let scan = scan.unwrap();
-                let prehashed = parse_object_prehashed(&storage, "empty.o", &bytes, scan.metadata).unwrap();
+                let prehashed = bald_test_support_par::par(|par| {
+                    parse_object_prehashed(par, &storage, "empty.o", &bytes, scan.metadata)
+                })
+                .unwrap();
                 assert_eq!(prehashed.symbols.len(), 2);
             } else {
                 assert!(parsed.is_err(), "accepted offset {name_offset}");
@@ -79,8 +85,11 @@ fn identifier_prefix_summary_includes_lazy_metadata_names() {
         let storage = LinkStorage::new();
         let scanned = bald_test_support_par::par(|par| scan_elf_member(par, &storage, "prefix.o", &bytes)).unwrap();
         for parsed in [
-            parse_object(&storage, "prefix.o", &bytes).unwrap(),
-            parse_object_prehashed(&storage, "prefix.o", &bytes, scanned.metadata).unwrap(),
+            bald_test_support_par::par(|par| parse_object(par, &storage, "prefix.o", &bytes)).unwrap(),
+            bald_test_support_par::par(|par| {
+                parse_object_prehashed(par, &storage, "prefix.o", &bytes, scanned.metadata)
+            })
+            .unwrap(),
         ] {
             assert!(parsed.section_features.may_have_identifier(&[prefix]));
             assert!(!parsed.section_features.may_have_identifier(&[absent]));
@@ -92,13 +101,16 @@ fn identifier_prefix_summary_includes_lazy_metadata_names() {
 fn relocatable_lto_permission_is_scoped_to_one_link() {
     let bytes = lto_opts_object(true);
     let partial = LinkStorage::new();
-    assert!(parse_object(&partial, "slim.o", &bytes).is_err());
+    assert!(bald_test_support_par::par(|par| parse_object(par, &partial, "slim.o", &bytes)).is_err());
     partial.allow_relocatable_lto();
     let scan = bald_test_support_par::par(|par| scan_elf_member(par, &partial, "slim.o", &bytes)).unwrap();
-    assert!(parse_object(&partial, "slim.o", &bytes).is_ok());
-    assert!(parse_object_prehashed(&partial, "slim.o", &bytes, scan.metadata).is_ok());
+    assert!(bald_test_support_par::par(|par| parse_object(par, &partial, "slim.o", &bytes)).is_ok());
+    assert!(
+        bald_test_support_par::par(|par| parse_object_prehashed(par, &partial, "slim.o", &bytes, scan.metadata))
+            .is_ok()
+    );
     let executable = LinkStorage::new();
-    assert!(parse_object(&executable, "slim.o", &bytes).is_err());
+    assert!(bald_test_support_par::par(|par| parse_object(par, &executable, "slim.o", &bytes)).is_err());
 }
 
 #[test]
@@ -116,12 +128,12 @@ fn stateless_section_hints_receive_the_link_mode_without_changing_header_facts()
     put32(&mut bytes, 64 + 4 * 64, 27);
     put64(&mut bytes, 64 + 4 * 64 + 8, bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_EXECINSTR);
     let unhinted = LinkStorage::new();
-    let full = parse_object(&unhinted, "hint.o", &bytes).unwrap();
+    let full = bald_test_support_par::par(|par| parse_object(par, &unhinted, "hint.o", &bytes)).unwrap();
     assert!(full.place_hints.is_empty());
     for keep_text_prefix in [false, true] {
         let storage = LinkStorage::new();
         storage.hint_sections(keep_text_prefix, hint);
-        let parsed = parse_object(&storage, "hint.o", &bytes).unwrap();
+        let parsed = bald_test_support_par::par(|par| parse_object(par, &storage, "hint.o", &bytes)).unwrap();
         assert_eq!(parsed.place_hints.len(), parsed.sections.len());
         assert_eq!(parsed.place_hints[4], 1 + u32::from(keep_text_prefix));
         assert!(parsed.place_hints[..4].iter().all(|&hint| hint == 0));

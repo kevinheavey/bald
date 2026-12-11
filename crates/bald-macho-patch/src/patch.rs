@@ -136,7 +136,7 @@ fn commit_prepared(
     request.transaction.publish().map_err(|error| format!("the output cannot be published: {error}"))?;
     bald_input_cache_io::touch_modified(request.output).map_err(|_| String::from("the output cannot be touched"))?;
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at..at + bytes.len()).collect();
-    bald_fast_relink_commit::commit_foreign(request.cache, changes, &dirty);
+    bald_par::temp_root(|par| bald_fast_relink_commit::commit_foreign(par, request.cache, changes, &dirty));
     snapshot.uuid = uuid;
     let output = request.output.to_owned();
     // A copy kept for rustc's deletion of the output must follow the patch,

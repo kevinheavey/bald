@@ -47,7 +47,7 @@ pub fn complete_fast_relink_mode(
         }
     };
     match verdict {
-        FastVerdict::Null(plan) => match commit::commit_null(cache, &plan) {
+        FastVerdict::Null(plan) => match bald_par::temp_root(|par| commit::commit_null(par, cache, &plan)) {
             Ok(()) => {
                 replay(&plan.warnings);
                 bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
@@ -79,7 +79,7 @@ pub fn complete_fast_relink_mode(
                         bald_par::temp_root(|par| digests.note_patched(par, output_path, &dirty));
                     }
                     replay(&plan.cache.warnings);
-                    commit::commit_patch(cache, &plan);
+                    bald_par::temp_root(|par| commit::commit_patch(par, cache, &plan));
                     // Broad patches can cost more than a full link. Leave
                     // them in measured payback learning; localized and null
                     // links retain the hint that skips policy I/O.

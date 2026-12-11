@@ -79,9 +79,10 @@ fn visit<'link, const GROUPS: bool>(
         let position = crate::order::position(original, extracted.map_or(0, |rows| rows[original]), ranks);
         match unit {
             RawInput::Object(object) => emit(Candidate::Object(object, position))?,
-            RawInput::Member(member) if loaded == Some(true) => {
-                emit(Candidate::Object(parse_object(storage, member.name, member.data)?, position))?
-            }
+            RawInput::Member(member) if loaded == Some(true) => emit(Candidate::Object(
+                bald_par::temp_root(|par| parse_object(par, storage, member.name, member.data))?,
+                position,
+            ))?,
             RawInput::Member(member) if loaded.is_none() => {
                 emit(Candidate::Member(member.syms, member.name, position))?
             }
@@ -93,7 +94,7 @@ fn visit<'link, const GROUPS: bool>(
                 if GROUPS
                     && loaded
                     && unit.data.starts_with(b"\x7fELF")
-                    && let Ok(object) = parse_object(storage, unit.name, unit.data)
+                    && let Ok(object) = bald_par::temp_root(|par| parse_object(par, storage, unit.name, unit.data))
                 {
                     emit(Candidate::Object(object, position))?;
                 } else if let Ok(symbols) =
@@ -236,7 +237,7 @@ pub fn preserve<'link, 'keys>(
             continue;
         };
         let bytes = storage.retain(bytes);
-        let parsed = parse_object(storage, object.name, bytes)?;
+        let parsed = bald_par::temp_root(|par| parse_object(par, storage, object.name, bytes))?;
         bald_input_parse::object_only::preserve_native_payload(parsed, object);
         let origin = object.origin;
         *unit = storage.with_arena(|arena| {

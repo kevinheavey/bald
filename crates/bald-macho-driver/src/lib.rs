@@ -275,7 +275,7 @@ fn link_inner(
                 if !relocatable {
                     ensure_executable(output)?;
                 }
-                commit_null(cache_commit, &plan)?;
+                bald_par::temp_root(|par| commit_null(par, cache_commit, &plan))?;
                 for warning in &plan.warnings {
                     diagnostics.replay_warning(warning);
                 }

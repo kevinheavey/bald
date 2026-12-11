@@ -34,8 +34,11 @@ fn merge(inputs: &[&[(u64, u64)]]) -> anyhow::Result<Attributes> {
     let data: Vec<Vec<u8>> = inputs.iter().enumerate().map(|(i, attrs)| assemble(dir.path(), i, attrs)).collect();
     let storage = LinkStorage::new();
     let names: Vec<String> = (0..data.len()).map(|i| format!("o{i}.o")).collect();
-    let files: Vec<FileRef<'_>> =
-        data.iter().zip(&names).map(|(bytes, name)| &*parse_object(&storage, name, bytes).unwrap()).collect();
+    let files: Vec<FileRef<'_>> = data
+        .iter()
+        .zip(&names)
+        .map(|(bytes, name)| &*bald_test_support_par::par(|par| parse_object(par, &storage, name, bytes)).unwrap())
+        .collect();
     let sections: Vec<InputSectionId> = files
         .iter()
         .enumerate()

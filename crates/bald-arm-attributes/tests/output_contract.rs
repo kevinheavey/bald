@@ -32,7 +32,12 @@ fn output_attributes_cover_every_input_in_both_dialects_and_byte_orders() {
         let files: Vec<FileRef<'_>> = bytes
             .iter()
             .enumerate()
-            .map(|(i, bytes)| &*parse_object(&storage, if i == 0 { "v4t.o" } else { "v7.o" }, bytes).unwrap())
+            .map(|(i, bytes)| {
+                &*bald_test_support_par::par(|par| {
+                    parse_object(par, &storage, if i == 0 { "v4t.o" } else { "v7.o" }, bytes)
+                })
+                .unwrap()
+            })
             .collect();
         let sections: Vec<_> = files
             .iter()

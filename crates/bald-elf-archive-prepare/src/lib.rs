@@ -240,7 +240,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
             pipeline.fill(storage, cache.read(), idx, object);
         }
         if let Some(pipeline) = gc_pipeline.as_ref() {
-            pipeline.fill(storage, cache, idx, object);
+            bald_par::temp_root(|par| pipeline.fill(par, storage, cache, idx, object));
         }
     };
     let expression_key = options.roots.expressions.map(|plan| {
@@ -357,7 +357,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
             |par| {
                 par.iter(population.units()).enumerate().for_each(|(idx, unit)| {
                     if let Some(object) = P::eager_object(unit) {
-                        pipeline.fill(storage, cache, idx, object);
+                        bald_par::temp_root(|par| pipeline.fill(par, storage, cache, idx, object));
                     }
                 })
             },
@@ -509,7 +509,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
             if lazy[input] {
                 analyze(input, object);
             } else if let Some(pipeline) = gc_pipeline.as_ref() {
-                pipeline.fill(storage, cache, input, object);
+                bald_par::temp_root(|par| pipeline.fill(par, storage, cache, input, object));
             }
         });
     }
