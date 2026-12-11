@@ -19,7 +19,6 @@ pub fn new_link() {
     #[cfg(target_os = "linux")]
     dir_open::new_link();
 }
-pub mod locks;
 use std::fs::File;
 #[cfg(windows)]
 pub mod chunks;
