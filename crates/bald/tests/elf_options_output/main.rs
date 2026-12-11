@@ -57,6 +57,7 @@ mod map_and_trace_references;
 mod memory_pressure;
 mod memory_seal_records;
 mod merge_section_runtime;
+mod numeric_entry_symbols;
 mod option_interaction_matrix;
 mod ordering_fragment_routing;
 mod output_code_fill;
