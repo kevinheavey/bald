@@ -7,6 +7,7 @@ mod divergent_seed_replay;
 mod exclude_libs_ir_loser_keeps_winner;
 mod gcc_and_clang_plugin_lto;
 mod gcc_lto_with_scripts;
+mod gcc_lto_wrap_builtins;
 mod gcc_native_ir_comdats;
 mod gcc_plugin_interface;
 mod gcc_plugin_resolutions;
