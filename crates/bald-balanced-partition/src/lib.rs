@@ -13,7 +13,7 @@ pub fn order(utilities: &[Vec<u32>]) -> Vec<usize> {
     let mut nodes: Vec<_> = (0..utilities.len()).collect();
     // Uniform inputs retain their original order without a cost table.
     if should_bisect(&nodes, utilities) {
-        let costs: Vec<f64> = (0..=utilities.len()).map(|n| n as f64 * (n as f64 + 1.0).log2()).collect();
+        let costs: Vec<f64> = (0..=utilities.len()).map(|n| n as f64 * bald_libm::log2(n as f64 + 1.0)).collect();
         bisect(&mut nodes, utilities, &costs);
     }
     nodes

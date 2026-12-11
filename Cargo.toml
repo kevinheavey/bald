@@ -566,6 +566,7 @@ bald-layout-veneer = { path = "crates/bald-layout-veneer", version = "1.0.0" }
 bald-layout-veneer-view = { path = "crates/bald-layout-veneer-view", version = "1.0.0" }
 bald-layout-version-checks = { path = "crates/bald-layout-version-checks", version = "4.0.0" }
 bald-layout-zero-to-bss = { path = "crates/bald-layout-zero-to-bss", version = "1.0.0" }
+bald-libm = { path = "crates/bald-libm", version = "1.0.0" }
 bald-link-api = { path = "crates/bald-link-api", version = "1.0.0" }
 bald-link-isolate = { path = "crates/bald-link-isolate", version = "1.1.0" }
 bald-link-lto = { path = "crates/bald-link-lto", version = "1.0.0" }

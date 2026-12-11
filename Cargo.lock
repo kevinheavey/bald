@@ -1084,6 +1084,7 @@ version = "1.0.0"
 name = "bald-balanced-partition"
 version = "1.0.0"
 dependencies = [
+ "bald-libm",
  "rustc-hash",
 ]
 
@@ -1294,6 +1295,9 @@ dependencies = [
 [[package]]
 name = "bald-call-graph-sort"
 version = "1.0.0"
+dependencies = [
+ "bald-libm",
+]
 
 [[package]]
 name = "bald-call-graph-types"
@@ -8498,6 +8502,13 @@ dependencies = [
  "bald-native-dispatch",
  "bald-native-types",
  "bald-wasm-lib",
+]
+
+[[package]]
+name = "bald-libm"
+version = "1.0.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
