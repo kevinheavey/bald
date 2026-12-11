@@ -30,3 +30,23 @@ pub fn highest_version(dir: &Path) -> Option<String> {
         .max()
         .map(|(_, name)| name)
 }
+/// Run a Windows SDK tool (`mt.exe` merging manifests) as `command`, or, when
+/// none is on `PATH`, the newest Windows SDK's x64 copy in its standard place:
+/// a link run outside a Visual Studio environment (Chromium's builds, whose
+/// lld-link needs no SDK tools) still finds it.
+pub fn output(command: &mut std::process::Command) -> std::io::Result<std::process::Output> {
+    command.output().or_else(|error| {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            return Err(error);
+        }
+        let bin = Path::new(&bald_env::get(bald_env::Var::ProgramFilesX86).ok_or_else(|| error.kind())?)
+            .join("Windows Kits")
+            .join("10")
+            .join("bin");
+        let tool = bin.join(highest_version(&bin).ok_or(error.kind())?).join("x64").join(command.get_program());
+        if !tool.is_file() {
+            return Err(error);
+        }
+        std::process::Command::new(tool).args(command.get_args()).output()
+    })
+}

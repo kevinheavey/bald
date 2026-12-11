@@ -16062,6 +16062,9 @@ dependencies = [
 [[package]]
 name = "bald-pe-msvc-dirs"
 version = "1.0.0"
+dependencies = [
+ "bald-env",
+]
 
 [[package]]
 name = "bald-pe-names"
@@ -16300,6 +16303,7 @@ dependencies = [
  "bald-error-core",
  "bald-input-cache-io",
  "bald-input-cache-state",
+ "bald-pe-msvc-dirs",
  "bald-pe-resource-values",
  "bald-pe-warning",
  "bald-rayon",
