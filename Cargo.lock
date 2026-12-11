@@ -5296,7 +5296,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-io"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "bald-chroot",
  "bald-rayon",
