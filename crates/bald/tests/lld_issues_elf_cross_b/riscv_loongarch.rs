@@ -207,3 +207,19 @@ fn loongarch_except_table_label_differences_into_a_losing_comdat_copy() {
     assert!(!result.status.success(), "a data reference into a discarded copy linked");
     assert!(stderr(&result).contains("discarded section"), "{}", stderr(&result));
 }
+
+/// LoongArch and RISC-V assemblers keep relaxation's temporary labels as
+/// symbols. ld.lld copies them into `.symtab` (520k of a CMake link's 532k
+/// locals); GNU ld, mold and Wild leave them out, and so does Bald in LLD
+/// mode too, keeping the named locals.
+#[test]
+fn loongarch_relaxation_temporaries_stay_out_of_the_symbol_table() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let source = ".text\n.globl _start\n_start:\n  la.pcrel $a0, .Lkept\n.Lkept:\n  nop\nnamed:\n  ret\n";
+    let Some(object) = c.mc("loongarch64", "t.s", source, &["-mattr=+relax"]) else { return };
+    assert!(view("llvm-readelf", &["-sW"], &object).contains(".Lkept"), "the assembler dropped the label");
+    let out = c.link_ok("out", &[], &[&object]);
+    let symbols = view("llvm-readelf", &["-sW"], &out);
+    assert!(!symbols.contains(".Lkept"), "{symbols}");
+    assert!(symbols.contains(" named"), "{symbols}");
+}
