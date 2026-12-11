@@ -1196,7 +1196,7 @@ The parser now represents the request with `Option<bool>`. An explicit switch re
 
 Kani exercised the production COFF handler from every prior request, with an optional explicit enable or disable, MinGW mode selection on either side, and either value of the independent runtime relocation flag. It checked the winning request, the backend's eager-enable decision, the dialect flag and preservation of the relocation flag. Both cover goals were reachable. Restoring the unconditional enable in a disposable build failed the winning-request assertion. A native test also calls the raw GNU PE handler for all 144 combinations of switch, prior request, relocation setting, GNU or LLVM grammar, known or unknown x86 emulation, and presence of an earlier PE option. The iterator panics on any attempt to read the following word. Each case checks the winning request, eager-enable decision, preservation of the relocation setting, and which spelling will be used for a later emulation diagnostic. Other parser fields start at their defaults.
 
-The x86-64 survey linked a reference that requires data auto-import and a control that explicitly names the import address table slot. Each successful image had to import `datum` from `provider.dll`. Each expected failure had to report an undefined or unresolved symbol naming `datum` and leave no image. The histories included up to three switches, an interleaved input and forwarded MinGW options on both sides of a direct option. All 217 links passed, including 79 reference links with LLD 23.1.5 and GNU ld 2.44. The native argument suite passed 343 tests.
+The x86-64 survey linked a reference that requires data auto-import and a control that explicitly names the import address table slot. Each successful image had to import `datum` from `provider.dll`. Each expected failure had to report an undefined or unresolved symbol naming `datum` and leave no image. The histories included up to three switches, an interleaved input and forwarded MinGW options on both sides of a direct option. All 217 links passed, including 79 reference links with LLD 23.1.5 and GNU ld 2.44. The original native argument suite passed 343 tests. After adding the IFC spelling regression, all 344 passed. Changing the GNU disable handler to store an unspecified request failed the 144-case native check. Six incremental PE tests and eleven PE option tests passed under the auto-import filter. Wine was unavailable for the optional execution of a produced PE image.
 
 On x86-64, `PeArgs` stayed at 1,368 bytes and the resolved `Args` at 5,320 bytes, both with eight-byte alignment. Optimized builds with and without the fix used the same source path and compiler, with default features and release LTO disabled. Across 12 fixtures, output images were byte-identical. Three alternating Callgrind pairs per fixture gave −0.0016% instructions for ordinary COFF, +0.0014% for explicitly disabled imports, +0.0033% for explicitly enabled imports, and +0.0024% for the MinGW COFF default.
 
@@ -1206,4 +1206,12 @@ The first 256-object response-file comparison gave +0.3631% median instructions.
 cargo kani --tests -Z stubbing -p bald-args-pe-mingw --harness coff_auto_import_keeps_the_last_explicit_request_in_either_mingw_order
 cargo test --locked -p bald-args-parse-b --test auto_import
 python3 scripts/verify-pe-auto-import.py --linker target/release/bald --gnu-ld ld.bfd
+```
+
+## IFC map reads and PDB output
+
+An x86-64 COFF link places an input and an invalid UTF-8 IFC map between opposite IFC record switches. Across both orders, with and without PDB output, the link reads the map and reports the UTF-8 error only when IFC records and a PDB are both requested. The other three cases produce an executable, with a PDB exactly when requested. A companion test reads actual PDB type records on an enabled link and checks that a changed IFC digest invalidates a cached link.
+
+```sh
+cargo test --locked --no-default-features -p bald --test pe_rad -- ifc_
 ```

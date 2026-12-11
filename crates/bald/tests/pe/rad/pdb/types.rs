@@ -95,6 +95,31 @@ fn tpi_records(pdb: &[u8]) -> Vec<Vec<u8>> {
 }
 
 #[test]
+fn ifc_map_loading_follows_the_final_switch_and_pdb_output() {
+    for pdb in [false, true] {
+        for (first, last, enabled) in
+            [("/ifcdebugrecords", "/ifcdebugrecords:no", false), ("/ifcdebugrecords:no", "/ifcdebugrecords", true)]
+        {
+            let t = P::new();
+            fs::write(t.path("invalid.toml"), [0xff]).unwrap();
+            let mut command = console(&t, "ifc.exe");
+            if pdb {
+                command.args(["/debug:full", "/pdb:ifc.pdb"]);
+            }
+            command.arg(first).arg(entry(&t)).args(["/ifcmap:invalid.toml", last]);
+            if pdb && enabled {
+                let error = run_err(&mut command);
+                assert!(error.contains("IFC map is not UTF-8"), "{error}");
+            } else {
+                assert_ok(&command.output().unwrap());
+                assert!(t.path("ifc.exe").is_file());
+                assert_eq!(t.path("ifc.pdb").is_file(), pdb);
+            }
+        }
+    }
+}
+
+#[test]
 fn ifc_header_unit_types_are_resolved_once() {
     let t = P::new();
     let digest = [0x5a; 32];
