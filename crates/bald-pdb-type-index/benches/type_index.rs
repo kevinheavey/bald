@@ -32,7 +32,7 @@ fn main() {
         hashes.clear();
     }
     let pool = ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    let (ns, fingerprint) = pool.install(|| {
+    let (ns, fingerprint) = bald_test_support_par::install(&pool, |_| {
         let output = records(bytes.clone(), &hashes).unwrap();
         let fingerprint = output
             .offsets

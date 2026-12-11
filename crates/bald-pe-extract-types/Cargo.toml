@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 anyhow.workspace = true
 bald-coff-directive-option.workspace = true
 bald-input-file-name.workspace = true
@@ -26,6 +27,7 @@ hashbrown.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-pe-symbol-plan = { path = "../bald-pe-symbol-plan" }
 bald-pe-definition = { path = "../bald-pe-definition" }
 bald-llvm-lto-types = { path = "../bald-llvm-lto-types" }

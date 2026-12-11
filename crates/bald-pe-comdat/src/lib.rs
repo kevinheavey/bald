@@ -11,6 +11,7 @@ use bald_coff_types::{
     IMAGE_COMDAT_SELECT_LARGEST, IMAGE_COMDAT_SELECT_NODUPLICATES, IMAGE_COMDAT_SELECT_SAME_SIZE, IMAGE_SCN_LNK_COMDAT,
     IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC,
 };
+use bald_par::Par;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
@@ -427,7 +428,7 @@ pub fn select_comdats(
     mingw: bool,
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
 ) -> Result<Vec<Vec<bool>>> {
-    select_comdats_policy(objects, info, mingw, force_multiple, None, None)
+    bald_par::temp_root(|par| select_comdats_policy(par, objects, info, mingw, force_multiple, None, None))
 }
 /// GNU ld keeps the first copy and warns on size/content mismatches.
 pub fn select_comdats_gnu(
@@ -436,7 +437,7 @@ pub fn select_comdats_gnu(
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
     warnings: &mut Vec<bald_pe_warning::Warning>,
 ) -> Result<Vec<Vec<bool>>> {
-    select_comdats_policy(objects, info, true, force_multiple, Some(warnings), None)
+    bald_par::temp_root(|par| select_comdats_policy(par, objects, info, true, force_multiple, Some(warnings), None))
 }
 /// LLD preserves local identities of contributions that won when read and
 /// were displaced later. Their external definitions still bind the final winner.
@@ -446,8 +447,18 @@ pub fn select_with_displaced<'a>(
     mingw: bool,
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
 ) -> Result<(Vec<Vec<bool>>, Vec<InputSectionRef>)> {
+    bald_par::temp_root(|par| select_with_displaced_in(par, objects, info, mingw, force_multiple))
+}
+
+fn select_with_displaced_in<'a>(
+    par: &Par,
+    objects: &[CoffObject<'a>],
+    info: &mut [Vec<Option<Comdat<'a>>>],
+    mingw: bool,
+    force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
+) -> Result<(Vec<Vec<bool>>, Vec<InputSectionRef>)> {
     let mut displaced = Vec::new();
-    let mut kept = select_comdats_policy(objects, info, mingw, force_multiple, None, Some(&mut displaced))?;
+    let mut kept = select_comdats_policy(par, objects, info, mingw, force_multiple, None, Some(&mut displaced))?;
     if displaced.is_empty() {
         return Ok((kept, displaced));
     }
@@ -466,8 +477,8 @@ pub fn select_with_displaced<'a>(
     for input in &displaced {
         changed[input.object().index()] = true;
     }
-    let associated: Vec<Result<Vec<InputSectionRef>>> = (objects.par_iter().zip(info.par_iter_mut()))
-        .zip(kept.par_iter_mut())
+    let associated: Vec<Result<Vec<InputSectionRef>>> = (par.iter(objects).zip(par.iter_mut(info)))
+        .zip(par.iter_mut(&mut kept))
         .enumerate()
         .filter(|(oi, _)| changed[*oi])
         .map(|(oi, ((object, roles), selected))| {
@@ -493,6 +504,7 @@ pub fn select_with_displaced<'a>(
 }
 
 fn select_comdats_policy(
+    par: &Par,
     objects: &[CoffObject],
     info: &[Vec<Option<Comdat>>],
     mingw: bool,
@@ -500,8 +512,8 @@ fn select_comdats_policy(
     gnu: Option<&mut Vec<bald_pe_warning::Warning>>,
     displaced: Option<&mut Vec<InputSectionRef>>,
 ) -> Result<Vec<Vec<bool>>> {
-    let mut kept: Vec<Vec<bool>> = info
-        .par_iter()
+    let mut kept: Vec<Vec<bool>> = par
+        .iter(info)
         .enumerate()
         .map(|(object, roles)| {
             roles
@@ -520,8 +532,8 @@ fn select_comdats_policy(
                 .collect::<Result<Vec<_>>>()
         })
         .collect::<Result<Vec<_>>>()?;
-    let groups: Vec<_> = info
-        .par_iter()
+    let groups: Vec<_> = par
+        .iter(info)
         .enumerate()
         .map(|(object, roles)| {
             roles
@@ -547,11 +559,11 @@ fn select_comdats_policy(
         .collect();
     // Each name's candidates retain input order even when independent names
     // are merged concurrently. Preserve the earliest input-order diagnostic.
-    let error = std::sync::Mutex::new(None::<((usize, usize), anyhow::Error)>);
-    let forced = std::sync::Mutex::new(Vec::new());
+    let error = bald_par::Mutex::new(None::<((usize, usize), anyhow::Error)>);
+    let forced = bald_par::Mutex::new(Vec::new());
     let force = force_multiple.is_some();
-    let displaced_inputs = std::sync::Mutex::new(Vec::new());
-    let preferences = std::sync::Mutex::new(Vec::new());
+    let displaced_inputs = bald_par::Mutex::new(Vec::new());
+    let preferences = bald_par::Mutex::new(Vec::new());
     let mut winners = names::NameMap::from_groups(&groups, |previous, mut candidate| {
         if gnu.is_some()
             && previous.selection != IMAGE_COMDAT_SELECT_NODUPLICATES
@@ -566,13 +578,11 @@ fn select_comdats_policy(
                     || candidate.selection == IMAGE_COMDAT_SELECT_EXACT_MATCH
                         && objects[old_object].section_data(old) != objects[new_object].section_data(new)
                 {
-                    forced.lock().unwrap().push((
-                        (new_object, new_section),
-                        format!(
-                            "warning: duplicate section `{}` has different size/contents",
-                            String::from_utf8_lossy(objects[new_object].section_name_at(new_section))
-                        ),
-                    ));
+                    let warning = format!(
+                        "warning: duplicate section `{}` has different size/contents",
+                        String::from_utf8_lossy(objects[new_object].section_name_at(new_section))
+                    );
+                    forced.with(|forced| forced.push(((new_object, new_section), warning)));
                 }
             }
             return;
@@ -588,7 +598,7 @@ fn select_comdats_policy(
             if previous.selection == IMAGE_COMDAT_SELECT_ANY && !previous.autortfm && !previous.mixed {
                 let (oi, si) = (candidate.input.object().index(), candidate.input.section().index());
                 let Some(Comdat::Leader { key, .. }) = info[oi][si] else { unreachable!() };
-                preferences.lock().unwrap().push((key, candidate));
+                preferences.with(|preferences| preferences.push((key, candidate)));
                 previous.autortfm = true;
             }
         }
@@ -601,30 +611,32 @@ fn select_comdats_policy(
         if let Err(failure) = merged {
             let position = (candidate.input.object().index(), candidate.input.section().index());
             if force {
-                forced.lock().unwrap().push((position, failure.to_string()));
+                let failure = failure.to_string();
+                forced.with(|forced| forced.push((position, failure)));
                 return;
             }
-            let mut error = error.lock().unwrap();
-            if error.as_ref().is_none_or(|(old, _)| position < *old) {
-                *error = Some((position, failure));
-            }
+            error.with(|error| {
+                if error.as_ref().is_none_or(|(old, _)| position < *old) {
+                    *error = Some((position, failure));
+                }
+            });
         }
         if displaced.is_some() && previous.input != old_input {
-            displaced_inputs.lock().unwrap().push(old_input);
+            displaced_inputs.with(|displaced| displaced.push(old_input));
         }
     });
-    if let Some((_, error)) = error.into_inner().unwrap() {
+    if let Some((_, error)) = error.into_inner() {
         return Err(error);
     }
     // Resolve the AutoRTFM tie only for groups whose candidates were all ANY.
     // An ensuing LARGEST promotion must still compare against the input-order winner.
-    for (key, preferred) in preferences.into_inner().unwrap() {
+    for (key, preferred) in preferences.into_inner() {
         if winners.get(key).is_some_and(|winner| !winner.mixed) {
             winners.insert(key, preferred);
         }
     }
     if let Some(warnings) = gnu.or(force_multiple) {
-        let mut forced = forced.into_inner().unwrap();
+        let mut forced = forced.into_inner();
         forced.sort_unstable();
         warnings.extend(forced.into_iter().map(|(_, warning)| warning.into()));
     }
@@ -647,17 +659,17 @@ fn select_comdats_policy(
     // Associations never cross object boundaries. Resolve each object's
     // dropped sections and association chains independently, retaining input
     // order when selecting an error.
-    let resolved: Vec<Result<()>> = kept
-        .par_iter_mut()
-        .zip(objects.par_iter())
-        .zip(info.par_iter())
+    let resolved: Vec<Result<()>> = par
+        .iter_mut(&mut kept)
+        .zip(par.iter(objects))
+        .zip(par.iter(info))
         .map(|((kept, object), roles)| resolve_comdat_associations(object, roles, kept))
         .collect();
     for result in resolved {
         result?;
     }
     if let Some(displaced) = displaced {
-        *displaced = displaced_inputs.into_inner().unwrap();
+        *displaced = displaced_inputs.into_inner();
     }
     Ok(kept)
 }

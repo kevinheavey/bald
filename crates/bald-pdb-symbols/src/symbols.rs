@@ -196,24 +196,25 @@ pub fn append_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
         }
     }
     bounds.push(chunks.len());
-    let pieces = bounds
-        .par_windows(2)
-        .map(|run| {
-            let (first, last) = (run[0], run[1]);
-            let from = patches.partition_point(|&(chunk, _, _)| chunk < first);
-            let to = patches.partition_point(|&(chunk, _, _)| chunk < last);
-            let mut piece = Piece::default();
-            context.append(
-                &mut piece.out,
-                &mut piece.globals,
-                Some(&mut piece.openers),
-                first,
-                &chunks[first..last],
-                &patches[from..to],
-            )?;
-            Ok(piece)
-        })
-        .collect::<Vec<Result<Piece>>>();
+    let pieces = bald_par::temp_root(|par| {
+        par.windows(&bounds, 2)
+            .map(|run| {
+                let (first, last) = (run[0], run[1]);
+                let from = patches.partition_point(|&(chunk, _, _)| chunk < first);
+                let to = patches.partition_point(|&(chunk, _, _)| chunk < last);
+                let mut piece = Piece::default();
+                context.append(
+                    &mut piece.out,
+                    &mut piece.globals,
+                    Some(&mut piece.openers),
+                    first,
+                    &chunks[first..last],
+                    &patches[from..to],
+                )?;
+                Ok(piece)
+            })
+            .collect::<Vec<Result<Piece>>>()
+    });
     let (out_bytes, global_bytes) = pieces.iter().flatten().fold((0usize, 0usize), |(o, g), piece| {
         (o.saturating_add(piece.out.len()), g.saturating_add(piece.globals.len()))
     });
@@ -402,7 +403,10 @@ mod tests {
             .unwrap();
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
         let mut parallel = (vec![4, 0, 0, 0], Vec::new());
-        pool.install(|| append_keyed(&mut parallel.0, &mut parallel.1, &module, &names, &map, &ids)).unwrap();
+        bald_test_support_par::install(&pool, |_| {
+            append_keyed(&mut parallel.0, &mut parallel.1, &module, &names, &map, &ids)
+        })
+        .unwrap();
         assert_eq!(parallel, serial);
         // Every block's parent is its procedure; every end follows its opener.
         assert!(u32_at(&serial.0, 4 + 8).unwrap() > 4);

@@ -292,17 +292,19 @@ pub fn file_probe<'i, 'arg, 'c>(
     cache: bald_input_cache_state::CacheRecorder<'c>,
 ) -> impl Fn(&std::path::Path) -> bool {
     use bald_args_common::InputKind;
-    use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
-    let present: rustc_hash::FxHashSet<&std::path::Path> = (inputs.par_iter())
-        .filter(|_| prefetch)
-        .filter_map(|input| match &input.kind {
-            InputKind::File(path) => Some(std::path::Path::new(path.as_ref())),
-            InputKind::ScriptFile(file) => Some(file.path.as_path()),
-            InputKind::NativeFile(path) => Some(path.as_path()),
-            InputKind::Lib(_) | InputKind::Framework(_) => None,
-        })
-        .filter(|path| bald_input_probe::plain_is_file(path))
-        .collect();
+    use rayon::iter::ParallelIterator as _;
+    let present: rustc_hash::FxHashSet<&std::path::Path> = bald_par::temp_root(|par| {
+        par.iter(inputs)
+            .filter(|_| prefetch)
+            .filter_map(|input| match &input.kind {
+                InputKind::File(path) => Some(std::path::Path::new(path.as_ref())),
+                InputKind::ScriptFile(file) => Some(file.path.as_path()),
+                InputKind::NativeFile(path) => Some(path.as_path()),
+                InputKind::Lib(_) | InputKind::Framework(_) => None,
+            })
+            .filter(|path| bald_input_probe::plain_is_file(path))
+            .collect()
+    });
     move |path| present.contains(path) || bald_input_probe::is_file(cache, path)
 }
 

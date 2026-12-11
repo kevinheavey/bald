@@ -3,7 +3,6 @@ use crate::{Contribution, push16, push32};
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
-use rayon::prelude::*;
 
 pub fn headers(image: &[u8]) -> Result<Vec<u8>> {
     if image.is_empty() {
@@ -35,9 +34,11 @@ pub fn contributions(all: &[Contribution], headers: &[u8], modules: usize) -> Re
     }
     let mut order: Vec<u32> =
         (0..u32::try_from(all.len()).map_err(|e| int_context(e, "too many PDB contributions"))?).collect();
-    order.par_sort_by_key(|&i| {
-        let c = &all[i as usize];
-        (c.section, c.offset, c.module)
+    bald_par::temp_root(|par| {
+        par.sort_by_key(&mut order, |&i| {
+            let c = &all[i as usize];
+            (c.section, c.offset, c.module)
+        })
     });
     let size = all
         .len()

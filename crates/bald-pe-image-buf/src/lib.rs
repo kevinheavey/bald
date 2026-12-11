@@ -13,7 +13,7 @@ use std::ops::{Deref, DerefMut};
 /// in its mapping against 54 ms built on the heap and written out (4 CPUs).
 /// On a 6975P runner (Linux 7.0) it took 54.6 ms against 61.6 ms.
 pub fn mapping_pays() -> bool {
-    static PAYS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static PAYS: bald_par::Once<bool> = bald_par::Once::new();
     *PAYS.get_or_init(|| {
         cfg!(target_os = "linux")
             && std::fs::read_to_string("/proc/sys/kernel/osrelease").is_ok_and(|release| {

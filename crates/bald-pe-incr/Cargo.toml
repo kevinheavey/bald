@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 rayon.workspace = true
 bald-parallel-reads.workspace = true
 bald-input-cache-manifest.workspace = true

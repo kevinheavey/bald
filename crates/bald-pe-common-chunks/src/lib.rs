@@ -1,6 +1,6 @@
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
-use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::iter::ParallelIterator as _;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub type Chunk<'a> = (&'a [u8], u64, u64, bool);
 
@@ -12,9 +12,20 @@ pub fn collect<'a>(
     max_align: u64,
     strict_msvc_absolutes: bool,
 ) -> anyhow::Result<Vec<Chunk<'a>>> {
+    bald_par::temp_root(|par| collect_in(par, objects, placements, max_align, strict_msvc_absolutes))
+}
+
+fn collect_in<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    placements: &[Vec<bald_pe_write_plan::Placement>],
+    max_align: u64,
+    strict_msvc_absolutes: bool,
+) -> anyhow::Result<Vec<Chunk<'a>>> {
     // Only names some object makes COMMON matter: hashing every strong name
     // serially is expensive. Each object's relevant symbols, in order.
-    let common: FxHashSet<&[u8]> = (objects.par_iter())
+    let common: FxHashSet<&[u8]> = par
+        .iter(objects)
         .flat_map_iter(|object| {
             (object.symbols.iter())
                 .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.common_size().is_some())
@@ -24,7 +35,8 @@ pub fn collect<'a>(
     if common.is_empty() {
         return Ok(Vec::new());
     }
-    let relevant: Vec<Vec<&bald_coff_types::Symbol>> = (objects.par_iter())
+    let relevant: Vec<Vec<&bald_coff_types::Symbol>> = par
+        .iter(objects)
         .map(|object| {
             (object.symbols.iter())
                 .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && common.contains(object.symbol_name(s)))

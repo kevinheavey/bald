@@ -3,6 +3,7 @@ use crate::types::u32_at;
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
+use bald_par::Par;
 use rayon::prelude::*;
 
 use bald_pdb_msf_write::write::{BLOCK_SIZES, SIGNATURE, allocate_blocks, choose_block_size, write_msf};
@@ -51,10 +52,16 @@ fn kept_pages(kept: &Kept, stream: usize, block_size: usize) -> impl FnMut(usize
 /// not `kept` whose bytes differ from the file's there (a page past its end
 /// differs). Compared in parallel: type and symbol streams run to hundreds
 /// of MiB. `kept` is asked about each page in order.
-fn changed_pages(reader: &Reader<'_>, pages: &[u32], data: &[u8], kept: impl FnMut(usize) -> bool) -> Vec<bool> {
+fn changed_pages(
+    par: &Par,
+    reader: &Reader<'_>,
+    pages: &[u32],
+    data: &[u8],
+    kept: impl FnMut(usize) -> bool,
+) -> Vec<bool> {
     let bs = reader.block_size;
     let kept: Vec<bool> = (0..pages.len().min(data.len().div_ceil(bs))).map(kept).collect();
-    (pages.par_iter().zip(data.par_chunks(bs)).zip(kept.par_iter()))
+    (par.iter(pages).zip(par.chunks(data, bs)).zip(par.iter(&kept)))
         .map(|((&page, chunk), &kept)| !kept && !reader.same_page(page, chunk))
         .collect()
 }
@@ -113,11 +120,17 @@ impl<'a> Reader<'a> {
         grow: bool,
         kept: &Kept,
     ) -> Result<WriteBack> {
-        if let Some(patch) = self.patch_streams_kept(&updates, requested, kept)? {
-            return Ok(WriteBack { writes: patch.writes, len: self.bytes.len(), how: Rewrite::Pages });
-        }
-        if grow && let Some((patch, len)) = self.grow_streams_kept(&updates, requested, kept)? {
-            return Ok(WriteBack { writes: patch.writes, len, how: Rewrite::Grow });
+        let in_place = bald_par::temp_root(|par| -> Result<Option<WriteBack>> {
+            if let Some(patch) = self.patch_streams_kept(par, &updates, requested, kept)? {
+                return Ok(Some(WriteBack { writes: patch.writes, len: self.bytes.len(), how: Rewrite::Pages }));
+            }
+            if grow && let Some((patch, len)) = self.grow_streams_kept(par, &updates, requested, kept)? {
+                return Ok(Some(WriteBack { writes: patch.writes, len, how: Rewrite::Grow }));
+            }
+            Ok(None)
+        })?;
+        if let Some(write_back) = in_place {
+            return Ok(write_back);
         }
         let all = self.replace_streams(updates)?;
         let mut output = Vec::new();
@@ -152,11 +165,12 @@ impl<'a> Reader<'a> {
         updates: &std::collections::BTreeMap<usize, Vec<u8>>,
         requested: Option<u32>,
     ) -> Result<Option<PagePatch>> {
-        self.patch_streams_kept(updates, requested, &Kept::new())
+        bald_test_support_par::par(|par| self.patch_streams_kept(par, updates, requested, &Kept::new()))
     }
 
     fn patch_streams_kept(
         &self,
+        par: &Par,
         updates: &std::collections::BTreeMap<usize, Vec<u8>>,
         requested: Option<u32>,
         kept: &Kept,
@@ -184,7 +198,7 @@ impl<'a> Reader<'a> {
         let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
         for (&i, data) in updates {
             let (old_len, pages) = self.streams[i].as_ref().unwrap();
-            let changed = changed_pages(self, pages, data, kept_pages(kept, i, self.block_size));
+            let changed = changed_pages(par, self, pages, data, kept_pages(kept, i, self.block_size));
             for ((&page, chunk), _) in pages.iter().zip(data.chunks(self.block_size)).zip(&changed).filter(|(_, c)| **c)
             {
                 let at = page as usize * self.block_size;
@@ -227,11 +241,12 @@ impl<'a> Reader<'a> {
         updates: &std::collections::BTreeMap<usize, Vec<u8>>,
         requested: Option<u32>,
     ) -> Result<Option<(PagePatch, usize)>> {
-        self.grow_streams_kept(updates, requested, &Kept::new())
+        bald_par::temp_root(|par| self.grow_streams_kept(par, updates, requested, &Kept::new()))
     }
 
     fn grow_streams_kept(
         &self,
+        par: &Par,
         updates: &std::collections::BTreeMap<usize, Vec<u8>>,
         requested: Option<u32>,
         kept: &Kept,
@@ -283,7 +298,7 @@ impl<'a> Reader<'a> {
             }
             list.truncate(count);
             *size = data.len();
-            let changed = changed_pages(self, list, data, kept_pages(kept, i, bs));
+            let changed = changed_pages(par, self, list, data, kept_pages(kept, i, bs));
             for ((&page, chunk), _) in list.iter().zip(data.chunks(bs)).zip(&changed).filter(|(_, c)| **c) {
                 let mut page_bytes = vec![0; bs];
                 page_bytes[..chunk.len()].copy_from_slice(chunk);
@@ -515,81 +530,82 @@ impl<'a> Reader<'a> {
         let capacity = size.saturating_add(spare(*size));
         // Type and symbol streams run to hundreds of MiB: gather them in parallel.
         if *size >= 4 << 20 {
-            let mut out = Vec::<u8>::with_capacity(capacity);
-            // Every block size divides 128 KiB. Schedule bounded runs rather
-            // than one job/copy per page; ordinary PDB streams are contiguous
-            // except at the reserved free-page maps.
-            let group = (128 << 10) / self.block_size;
-            if let Some(source) = &self.source {
-                let bs = self.block_size;
-                let failed = std::sync::atomic::AtomicBool::new(false);
-                out.spare_capacity_mut()[..*size].par_chunks_mut(group * bs).zip(pages.par_chunks(group)).for_each(
-                    |(chunk, pages)| {
-                        // SAFETY: zeroed, every byte of the chunk is initialized.
-                        let chunk: &mut [u8] = unsafe {
-                            std::ptr::write_bytes(chunk.as_mut_ptr(), 0, chunk.len());
-                            std::slice::from_raw_parts_mut(chunk.as_mut_ptr().cast::<u8>(), chunk.len())
-                        };
+            return bald_par::temp_root(|par| {
+                let mut out = Vec::<u8>::with_capacity(capacity);
+                // Every block size divides 128 KiB. Schedule bounded runs rather
+                // than one job/copy per page; ordinary PDB streams are contiguous
+                // except at the reserved free-page maps.
+                let group = (128 << 10) / self.block_size;
+                if let Some(source) = &self.source {
+                    let bs = self.block_size;
+                    let failed = std::sync::atomic::AtomicBool::new(false);
+                    par.chunks_mut(&mut out.spare_capacity_mut()[..*size], group * bs)
+                        .zip(par.chunks(pages, group))
+                        .for_each(|(chunk, pages)| {
+                            // SAFETY: zeroed, every byte of the chunk is initialized.
+                            let chunk: &mut [u8] = unsafe {
+                                std::ptr::write_bytes(chunk.as_mut_ptr(), 0, chunk.len());
+                                std::slice::from_raw_parts_mut(chunk.as_mut_ptr().cast::<u8>(), chunk.len())
+                            };
+                            let mut first = 0;
+                            while first < pages.len() {
+                                let mut end = first + 1;
+                                while end < pages.len() && pages[end] == pages[end - 1] + 1 {
+                                    end += 1;
+                                }
+                                let start = first * bs;
+                                let len = (end * bs).min(chunk.len()) - start;
+                                let at = pages[first] as u64 * bs as u64;
+                                if source.read(at, &mut chunk[start..start + len]).is_err() {
+                                    failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                                    return;
+                                }
+                                for (k, &page) in pages[first..end].iter().enumerate() {
+                                    if let Some(whole) = chunk.get(start + k * bs..start + (k + 1) * bs) {
+                                        source.note(page as usize, whole);
+                                    }
+                                }
+                                first = end;
+                            }
+                        });
+                    ensure!(!failed.into_inner(), "cannot read PDB stream {index}");
+                    // SAFETY: construction checked exactly ceil(size/block_size)
+                    // pages. The joined jobs initialized every byte of 0..size.
+                    unsafe { out.set_len(*size) };
+                    return Ok(Some(out));
+                }
+                par.chunks_mut(&mut out.spare_capacity_mut()[..*size], group * self.block_size)
+                    .zip(par.chunks(pages, group))
+                    .for_each(|(chunk, pages)| {
                         let mut first = 0;
                         while first < pages.len() {
                             let mut end = first + 1;
                             while end < pages.len() && pages[end] == pages[end - 1] + 1 {
                                 end += 1;
                             }
-                            let start = first * bs;
-                            let len = (end * bs).min(chunk.len()) - start;
-                            let at = pages[first] as u64 * bs as u64;
-                            if source.read(at, &mut chunk[start..start + len]).is_err() {
-                                failed.store(true, std::sync::atomic::Ordering::Relaxed);
-                                return;
-                            }
-                            for (k, &page) in pages[first..end].iter().enumerate() {
-                                if let Some(whole) = chunk.get(start + k * bs..start + (k + 1) * bs) {
-                                    source.note(page as usize, whole);
-                                }
+                            let start = first * self.block_size;
+                            let len = (end * self.block_size).min(chunk.len()) - start;
+                            let at = pages[first] as usize * self.block_size;
+                            let source = &self.bytes[at..at + len];
+                            // SAFETY: Reader::new checked every source page. The
+                            // run ends at a gap or this group's last page. Rayon
+                            // lends disjoint destination chunks, and `len` is
+                            // bounded by this chunk, including a partial last page.
+                            unsafe {
+                                std::ptr::copy_nonoverlapping(
+                                    source.as_ptr(),
+                                    chunk[start..].as_mut_ptr().cast::<u8>(),
+                                    len,
+                                );
                             }
                             first = end;
                         }
-                    },
-                );
-                ensure!(!failed.into_inner(), "cannot read PDB stream {index}");
+                    });
                 // SAFETY: construction checked exactly ceil(size/block_size)
-                // pages. The joined jobs initialized every byte of 0..size.
+                // pages. The joined jobs initialized every byte of 0..size once.
                 unsafe { out.set_len(*size) };
-                return Ok(Some(out));
-            }
-            out.spare_capacity_mut()[..*size]
-                .par_chunks_mut(group * self.block_size)
-                .zip(pages.par_chunks(group))
-                .for_each(|(chunk, pages)| {
-                    let mut first = 0;
-                    while first < pages.len() {
-                        let mut end = first + 1;
-                        while end < pages.len() && pages[end] == pages[end - 1] + 1 {
-                            end += 1;
-                        }
-                        let start = first * self.block_size;
-                        let len = (end * self.block_size).min(chunk.len()) - start;
-                        let at = pages[first] as usize * self.block_size;
-                        let source = &self.bytes[at..at + len];
-                        // SAFETY: Reader::new checked every source page. The
-                        // run ends at a gap or this group's last page. Rayon
-                        // lends disjoint destination chunks, and `len` is
-                        // bounded by this chunk, including a partial last page.
-                        unsafe {
-                            std::ptr::copy_nonoverlapping(
-                                source.as_ptr(),
-                                chunk[start..].as_mut_ptr().cast::<u8>(),
-                                len,
-                            );
-                        }
-                        first = end;
-                    }
-                });
-            // SAFETY: construction checked exactly ceil(size/block_size)
-            // pages. The joined jobs initialized every byte of 0..size once.
-            unsafe { out.set_len(*size) };
-            return Ok(Some(out));
+                Ok(Some(out))
+            });
         }
         let mut out = Vec::with_capacity(capacity);
         for &page in pages {
@@ -844,16 +860,14 @@ mod tests {
             vec![3; 117],
             (0..64 * 1024 * 1024 + 8197).map(|i| (i as u8).wrapping_mul(37)).collect(),
         ];
-        let serial = rayon::ThreadPoolBuilder::new()
-            .num_threads(1)
-            .build()
-            .unwrap()
-            .install(|| build_msf_with_block_size(&streams, 4096).unwrap());
-        let parallel = rayon::ThreadPoolBuilder::new()
-            .num_threads(4)
-            .build()
-            .unwrap()
-            .install(|| build_msf_with_block_size(&streams, 4096).unwrap());
+        let serial =
+            bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap(), |_| {
+                build_msf_with_block_size(&streams, 4096).unwrap()
+            });
+        let parallel =
+            bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap(), |_| {
+                build_msf_with_block_size(&streams, 4096).unwrap()
+            });
         assert_eq!(serial, parallel);
         let reader = Reader::new(&parallel).unwrap();
         for (i, stream) in streams.iter().enumerate() {

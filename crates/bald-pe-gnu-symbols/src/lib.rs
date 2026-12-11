@@ -10,7 +10,7 @@ use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_write_plan::{Def, PeOptions};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
-use rayon::iter::{IndexedParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 
 /// GNU's empty IAT still has a script location when a program names it.
 /// Ordinary import-free images that never name it need no extra table.
@@ -59,11 +59,16 @@ pub fn define_all<'a>(
     if opts.gnu_symbols {
         define(symbols, objects, prepared, addresses, opts);
     } else if opts.mingw_section_names && !prepared.i386 {
-        mingw_bounds(symbols, objects, prepared);
+        bald_par::temp_root(|par| mingw_bounds(par, symbols, objects, prepared));
     }
 }
 
-fn mingw_bounds<'a>(symbols: &mut Symbols<'a>, objects: &'a [CoffObject<'a>], prepared: &Prepared<'a>) {
+fn mingw_bounds<'a>(
+    par: &bald_par::Par,
+    symbols: &mut Symbols<'a>,
+    objects: &'a [CoffObject<'a>],
+    prepared: &Prepared<'a>,
+) {
     type Range = Option<(u64, u64, OutputSectionId)>;
     let widen = |range: Range, (rva, finish, out): (u64, u64, OutputSectionId)| {
         Some(range.map_or((rva, finish, out), |(lo, hi, id)| (lo.min(rva), hi.max(finish), id)))
@@ -72,7 +77,9 @@ fn mingw_bounds<'a>(symbols: &mut Symbols<'a>, objects: &'a [CoffObject<'a>], pr
     let sections = [b".data".as_slice(), b".bss"];
     // Each object's spans of both, in parallel,
     // combined in input order: the first contribution names the section.
-    let spans: Vec<[Range; 2]> = (objects.par_iter().enumerate())
+    let spans: Vec<[Range; 2]> = par
+        .iter(objects)
+        .enumerate()
         .map(|(oi, object)| {
             let mut spans = [None, None];
             for (si, header) in object.sections.iter().enumerate() {

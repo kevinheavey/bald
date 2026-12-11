@@ -27,12 +27,17 @@ struct Carry {
     chunks: Option<(bald_input_name::MetadataIdentity, Chunks)>,
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "Phase A: unconverted: bald-pe-incr's public replay::Output::chunks is a std OnceLock"
+)]
 type Chunks = std::sync::Arc<std::sync::OnceLock<Vec<u128>>>;
 
-static CARRY: std::sync::Mutex<Option<Carry>> = std::sync::Mutex::new(None);
+static CARRY: bald_par::Mutex<Option<Carry>> = bald_par::Mutex::new(None);
 
-fn carry() -> std::sync::MutexGuard<'static, Option<Carry>> {
-    CARRY.lock().unwrap_or_else(|e| e.into_inner())
+/// The carry, taken.
+fn take_carry() -> Option<Carry> {
+    CARRY.with(Option::take)
 }
 
 /// Attempt the early native route and report whether fresh extraction can help.
@@ -44,7 +49,7 @@ pub fn try_relink(
     timer: &mut bald_timing::Timer,
     retry_selection: &mut bool,
 ) -> Option<bald_error_core::Result<()>> {
-    drop(carry().take());
+    drop(take_carry());
     attempt(context, cache, request, stats, timer, None, retry_selection)
 }
 /// Retry after extraction, without repeating layout or full image emission.
@@ -57,7 +62,7 @@ pub fn try_selected(
 ) -> Option<bald_error_core::Result<()>> {
     let result = attempt(context, cache, request, request.stats, timer, Some(selected), &mut false);
     // A carry this retry did not take holds mapped inputs: release them.
-    drop(carry().take());
+    drop(take_carry());
     result
 }
 /// Why a GNU PE patch with section GC declines but in place: for what the
@@ -307,7 +312,7 @@ fn patch(
     let mut repairs = Vec::new();
     let mut budget = 0u64;
     let first = selected.is_none();
-    let mut carried = carry().take().filter(|carry| !first && carry.revision == loaded.code_root);
+    let mut carried = take_carry().filter(|carry| !first && carry.revision == loaded.code_root);
     let carried_chunks = carried.as_mut().and_then(|carry| carry.chunks.take());
     // Whether every carried input this attempt meets is reused as it was.
     let mut reused = carried.is_some();
@@ -367,25 +372,26 @@ fn patch(
     // rustc no longer makes has neither.
     let checks: Vec<_> = {
         use rayon::prelude::*;
-        recorded
-            .par_iter()
-            .map(|note| {
-                let stable = bald_input_name::stable_input_name(note.path);
-                let direct = old_direct.get(stable.as_ref()).is_some_and(|path| *path == note.path);
-                let name = if direct { stable } else { std::borrow::Cow::Borrowed(note.path) };
-                if churn_matches && name.ends_with(".rcgu.o") && direct && !current.contains_key(name.as_ref()) {
-                    return (name, None);
-                }
-                let path = current.get(name.as_ref()).copied().unwrap_or(note.path);
-                // An input whose attributes by path match its note is
-                // unchanged; only the others are opened and stat-ed.
-                let unchanged = bald_input_name::path_note_time(Path::new(path)).is_some_and(|(size, time)| {
-                    size == note.size && time.mtime_ns == note.mtime_ns && time.stamp == note.stamp
-                });
-                let stat = (!unchanged).then(|| stat_path(Path::new(path)));
-                (name, Some((path, stat)))
-            })
-            .collect()
+        bald_par::temp_root(|par| {
+            par.iter(&recorded)
+                .map(|note| {
+                    let stable = bald_input_name::stable_input_name(note.path);
+                    let direct = old_direct.get(stable.as_ref()).is_some_and(|path| *path == note.path);
+                    let name = if direct { stable } else { std::borrow::Cow::Borrowed(note.path) };
+                    if churn_matches && name.ends_with(".rcgu.o") && direct && !current.contains_key(name.as_ref()) {
+                        return (name, None);
+                    }
+                    let path = current.get(name.as_ref()).copied().unwrap_or(note.path);
+                    // An input whose attributes by path match its note is
+                    // unchanged; only the others are opened and stat-ed.
+                    let unchanged = bald_input_name::path_note_time(Path::new(path)).is_some_and(|(size, time)| {
+                        size == note.size && time.mtime_ns == note.mtime_ns && time.stamp == note.stamp
+                    });
+                    let stat = (!unchanged).then(|| stat_path(Path::new(path)));
+                    (name, Some((path, stat)))
+                })
+                .collect()
+        })
     };
     // Rebuilt Debug static libraries run to hundreds of MiB each.
     const BUDGET: u64 = 4 << 30;
@@ -449,13 +455,14 @@ fn patch(
     }
     let candidates: Vec<_> = {
         use rayon::prelude::*;
-        candidates
-            .into_par_iter()
-            .map(|(note, name, path, id, entry)| {
-                let read = entry.map_or_else(|| bald_pe_relink_input::read(path, id, BUDGET), Ok);
-                (note, name, id, read)
-            })
-            .collect()
+        bald_par::temp_root(|par| {
+            par.into_iter(candidates)
+                .map(|(note, name, path, id, entry)| {
+                    let read = entry.map_or_else(|| bald_pe_relink_input::read(path, id, BUDGET), Ok);
+                    (note, name, id, read)
+                })
+                .collect()
+        })
     };
     for (note, name, id, read) in candidates {
         let (data, time, digest) = read?;
@@ -631,7 +638,8 @@ fn patch(
                 })
                 .collect();
             let chunks = Some((identity, chunks));
-            *carry() = Some(Carry { revision: loaded.code_root, inputs, proved, chunks });
+            let carry = Carry { revision: loaded.code_root, inputs, proved, chunks };
+            CARRY.with(|carried| *carried = Some(carry));
         }
         return Err(replace_miss);
     }

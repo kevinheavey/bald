@@ -79,9 +79,12 @@ impl<'a> ArchiveNames<'a> {
     }
     /// [`Self::iter`], one shard at a time across threads.
     pub fn par_iter(&self) -> impl rayon::iter::ParallelIterator<Item = (usize, &[u8])> {
-        use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+        use rayon::iter::ParallelIterator as _;
         let names = &self.names;
-        self.shards.par_iter().flat_map_iter(move |shard| shard.iter().map(|&id| (id as usize, &*names[id as usize])))
+        bald_par::temp_root(|par| {
+            par.iter(&self.shards)
+                .flat_map_iter(move |shard| shard.iter().map(|&id| (id as usize, &*names[id as usize])))
+        })
     }
     /// Import slot spellings, recorded as new names are inserted.
     pub fn import_names(&self) -> impl ExactSizeIterator<Item = (usize, &Cow<'a, [u8]>)> {
@@ -157,11 +160,16 @@ impl<'a> ArchiveNames<'a> {
             }
             return names.into_iter().zip(hashes).map(|(name, hash)| self.intern_hashed(name, hash)).collect();
         }
-        let hashes: Vec<u64> = names.par_iter().map(|name| Self::hash(name)).collect();
+        bald_par::temp_root(|par| self.intern_all_parallel(par, names))
+    }
+
+    /// [`Self::intern_all`] of a large batch, across threads.
+    fn intern_all_parallel(&mut self, par: &bald_par::Par, names: Vec<Cow<'a, [u8]>>) -> Vec<usize> {
+        let hashes: Vec<u64> = par.iter(&names).map(|name| Self::hash(name)).collect();
         // Route batch positions to shards, keeping batch order in each shard.
         let chunk = names.len().div_ceil(rayon::current_num_threads() * 4);
-        let routed: Vec<Vec<Vec<u32>>> = hashes
-            .par_chunks(chunk)
+        let routed: Vec<Vec<Vec<u32>>> = par
+            .chunks(&hashes, chunk)
             .enumerate()
             .map(|(index, hashes)| {
                 let mut routes = vec![Vec::new(); SHARDS];
@@ -182,9 +190,8 @@ impl<'a> ArchiveNames<'a> {
         let hash_of = |&id: &u32| {
             if id & PENDING_ID != 0 { hashes[(id & !PENDING_ID) as usize] } else { stored_hashes[id as usize] }
         };
-        let resolved: Vec<Vec<(u32, u32)>> = self
-            .shards
-            .par_iter_mut()
+        let resolved: Vec<Vec<(u32, u32)>> = par
+            .iter_mut(&mut self.shards)
             .enumerate()
             .map(|(index, table)| {
                 let routed = || routed.iter().flat_map(|routes| &routes[index]);
@@ -209,8 +216,8 @@ impl<'a> ArchiveNames<'a> {
             .collect();
         // New IDs follow first occurrences in batch order.
         let first: Vec<bool> = first.into_iter().map(AtomicBool::into_inner).collect();
-        let starts: Vec<usize> = first
-            .par_chunks(chunk)
+        let starts: Vec<usize> = par
+            .chunks(&first, chunk)
             .map(|chunk| chunk.iter().filter(|&&new| new).count())
             .collect::<Vec<_>>()
             .into_iter()
@@ -220,8 +227,8 @@ impl<'a> ArchiveNames<'a> {
                 Some(start)
             })
             .collect();
-        let new_ids: Vec<usize> = first
-            .par_chunks(chunk)
+        let new_ids: Vec<usize> = par
+            .chunks(&first, chunk)
             .zip(starts)
             .flat_map_iter(|(chunk, mut next)| {
                 chunk.iter().map(move |&new| {
@@ -231,7 +238,7 @@ impl<'a> ArchiveNames<'a> {
             })
             .collect();
         let ids = (0..names.len()).map(|_| AtomicUsize::new(0)).collect::<Vec<_>>();
-        self.shards.par_iter_mut().zip(resolved).for_each(|(table, resolved)| {
+        par.iter_mut(&mut self.shards).zip(resolved).for_each(|(table, resolved)| {
             for (position, id) in resolved {
                 let id = if id & PENDING_ID != 0 { new_ids[(id & !PENDING_ID) as usize] } else { id as usize };
                 ids[position as usize].store(id, Ordering::Relaxed);
@@ -243,7 +250,7 @@ impl<'a> ArchiveNames<'a> {
             }
         });
         // New `__imp_` names, in ID order: first occurrences in batch order.
-        let import_names: Vec<Vec<_>> = (first.par_chunks(chunk).zip(names.par_chunks(chunk)).enumerate())
+        let import_names: Vec<Vec<_>> = (par.chunks(&first, chunk).zip(par.chunks(&names, chunk)).enumerate())
             .map(|(index, (first, names))| {
                 (first.iter().zip(names).enumerate())
                     .filter(|&(_, (&new, name))| new && name.starts_with(b"__imp_"))

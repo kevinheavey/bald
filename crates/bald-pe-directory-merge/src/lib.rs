@@ -4,12 +4,11 @@ use anyhow::{Context, Result, ensure};
 use bald_arithmetic::checked_align_up;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
+use bald_par::Par;
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_prepare::{MergedSection, Prepared};
 use bald_pe_write_types::OutputSectionId;
-use rayon::iter::{
-    IndexedParallelIterator as _, IntoParallelRefIterator as _, IntoParallelRefMutIterator as _, ParallelIterator as _,
-};
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 
 fn align(value: u64, alignment: u64) -> Result<u64> {
     checked_align_up(value, alignment).context("PE directory merge alignment overflows")
@@ -27,14 +26,17 @@ pub fn apply_objects(
     objects: &[CoffObject<'_>],
     common_align_cap: u64,
 ) -> Result<()> {
-    if prepared.deferred_merges.len() <= 1 {
-        apply_impl::<false>(prepared, section_layout, objects, common_align_cap)
-    } else {
-        apply_impl::<true>(prepared, section_layout, objects, common_align_cap)
-    }
+    bald_par::temp_root(|par| {
+        if prepared.deferred_merges.len() <= 1 {
+            apply_impl::<false>(par, prepared, section_layout, objects, common_align_cap)
+        } else {
+            apply_impl::<true>(par, prepared, section_layout, objects, common_align_cap)
+        }
+    })
 }
 
 fn apply_impl<const BATCH: bool>(
+    par: &Par,
     prepared: &mut Prepared<'_>,
     section_layout: &[Vec<u8>],
     objects: &[CoffObject<'_>],
@@ -110,7 +112,7 @@ fn apply_impl<const BATCH: bool>(
             let (source_align, source_size, source_raw, source_chars) =
                 (section.align, section.size, section.has_raw, section.chars);
             let source_initialized = section.raw_size();
-            if repack_native(prepared, objects, source, destination, common_align_cap)? {
+            if repack_native(par, prepared, objects, source, destination, common_align_cap)? {
                 continue;
             }
             let target = &mut prepared.outsecs[destination.index()];
@@ -130,7 +132,7 @@ fn apply_impl<const BATCH: bool>(
                 target.chars = (target.chars | IMAGE_SCN_CNT_INITIALIZED_DATA) & !IMAGE_SCN_CNT_UNINITIALIZED_DATA;
             }
             if !BATCH {
-                prepared.placements.par_iter_mut().try_for_each(|placements| -> Result<()> {
+                par.iter_mut(&mut prepared.placements).try_for_each(|placements| -> Result<()> {
                     for placement in
                         placements.iter_mut().filter(|placement| !placement.dropped && placement.out == source)
                     {
@@ -149,7 +151,7 @@ fn apply_impl<const BATCH: bool>(
     // O(sources * contributions), even for contributions that never move.
     if BATCH && prepared.merged.iter().any(Option::is_some) {
         let merged = &prepared.merged;
-        prepared.placements.par_iter_mut().try_for_each(|placements| -> Result<()> {
+        par.iter_mut(&mut prepared.placements).try_for_each(|placements| -> Result<()> {
             for placement in placements.iter_mut().filter(|placement| !placement.dropped) {
                 while let Some(merged) = merged[placement.out.index()] {
                     placement.off =
@@ -178,6 +180,7 @@ fn apply_impl<const BATCH: bool>(
 // Traditional import plans also own reserved bytes between native chunks;
 // retain their source-relative coordinates with the uniform-offset path.
 fn repack_native(
+    par: &Par,
     prepared: &mut Prepared<'_>,
     objects: &[CoffObject<'_>],
     source: OutputSectionId,
@@ -195,7 +198,7 @@ fn repack_native(
     }
     // The first contribution at offset 0, in input order, searched in
     // parallel.
-    let first = objects.par_iter().zip(&prepared.placements).find_map_first(|(object, places)| {
+    let first = par.iter(objects).zip(&prepared.placements).find_map_first(|(object, places)| {
         (object.sections.iter().zip(places))
             .find(|(_, place)| !place.dropped && !place.folded && place.out == source && place.off == 0)
             .map(|(header, _)| header.characteristics)
@@ -212,7 +215,7 @@ fn repack_native(
     }
     // The source's contributions in input order, gathered in parallel
     // (serially, 70 ms of Chromium's millions of placements).
-    let mut chunks: Vec<Chunk> = (objects.par_iter().zip(&prepared.placements).enumerate())
+    let mut chunks: Vec<Chunk> = (par.iter(objects).zip(&prepared.placements).enumerate())
         .flat_map_iter(|(oi, (object, places))| {
             (object.sections.iter().zip(places).enumerate())
                 .filter(|(_, (_, place))| !place.dropped && !place.folded && place.out == source)
@@ -360,22 +363,29 @@ pub fn zero_storage(file: &mut [u8], objects: &[CoffObject<'_>], prepared: &Prep
         return Ok(());
     }
     // Scan the many input sections in parallel; few, if any, need a fill.
-    let scanned: Vec<Result<Vec<_>>> = (objects.par_iter().zip(&prepared.placements))
-        .map(|(object, placements)| {
-            let mut ranges = Vec::new();
-            for (section, placement) in object.sections.iter().zip(placements) {
-                let target = &prepared.outsecs[placement.out.index()];
-                if placement.dropped || placement.folded || !object.section_data(section).is_empty() || !target.has_raw
-                {
-                    continue;
+    let scanned: Vec<Result<Vec<_>>> = bald_par::temp_root(|par| {
+        par.iter(objects)
+            .zip(&prepared.placements)
+            .map(|(object, placements)| {
+                let mut ranges = Vec::new();
+                for (section, placement) in object.sections.iter().zip(placements) {
+                    let target = &prepared.outsecs[placement.out.index()];
+                    if placement.dropped
+                        || placement.folded
+                        || !object.section_data(section).is_empty()
+                        || !target.has_raw
+                    {
+                        continue;
+                    }
+                    let raw = bald_pe_write_plan::aligned_size(target.raw_size(), prepared.file_align)?;
+                    let size = u64::from(section.size_of_raw_data.max(section.virtual_size));
+                    ranges
+                        .push((target.file_off + placement.off.min(raw), size.min(raw.saturating_sub(placement.off))));
                 }
-                let raw = bald_pe_write_plan::aligned_size(target.raw_size(), prepared.file_align)?;
-                let size = u64::from(section.size_of_raw_data.max(section.virtual_size));
-                ranges.push((target.file_off + placement.off.min(raw), size.min(raw.saturating_sub(placement.off))));
-            }
-            Ok(ranges)
-        })
-        .collect();
+                Ok(ranges)
+            })
+            .collect()
+    });
     for object in scanned {
         for (offset, size) in object? {
             let range =

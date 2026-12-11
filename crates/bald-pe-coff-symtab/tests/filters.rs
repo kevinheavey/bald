@@ -201,7 +201,7 @@ fn build(
 fn same_on_one_and_four_threads(count: usize, seed: usize, retain_every: usize, flags: &[u16]) {
     let [one, four] = [1, 4].map(|workers| {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-        pool.install(|| build(count, seed, retain_every, flags.iter().copied()))
+        bald_test_support_par::install(&pool, |_| build(count, seed, retain_every, flags.iter().copied()))
     });
     for ((one, four), flags) in one.iter().zip(&four).zip(flags) {
         assert!(one == four, "count={count} seed={seed} retain_every={retain_every} flags={flags}");

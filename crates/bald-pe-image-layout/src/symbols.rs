@@ -55,6 +55,16 @@ pub fn resolve_with_synthetics<'a>(
     prepared: &Prepared<'a>,
     before_aliases: impl FnOnce(&mut Symbols<'a>) -> Result<()>,
 ) -> Result<Symbols<'a>> {
+    bald_par::temp_root(|par| resolve_with_synthetics_in(par, objects, options, prepared, before_aliases))
+}
+
+fn resolve_with_synthetics_in<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    options: &bald_pe_write_plan::PeOptions,
+    prepared: &Prepared<'a>,
+    before_aliases: impl FnOnce(&mut Symbols<'a>) -> Result<()>,
+) -> Result<Symbols<'a>> {
     // `/FORCE:MULTIPLE` keeps the first definition, as the multiple-definition
     // policy does, but reports each duplicate.
     let warn_multiple = options.force_multiple;
@@ -67,8 +77,8 @@ pub fn resolve_with_synthetics<'a>(
         && objects.iter().any(|object| {
             object.directive_values(bald_coff_directive_option::DirectiveOption::AlternateName).next().is_some()
         });
-    let pending: Vec<_> = objects
-        .par_iter()
+    let pending: Vec<_> = par
+        .iter(objects)
         .enumerate()
         .map(|(index, object)| {
             bald_pe_symbol_events::events(index, object, prepared, &options.command_absolute_values, collect_aliases)
@@ -77,7 +87,9 @@ pub fn resolve_with_synthetics<'a>(
     // With the link's name table, the definitions are indexed by name ID.
     let mut definitions = match prepared.names {
         Some(table) => {
-            let groups: Vec<Vec<_>> = (pending.par_iter().enumerate())
+            let groups: Vec<Vec<_>> = par
+                .iter(&pending)
+                .enumerate()
                 .map(|(object_index, (_, events))| {
                     let ids = objects[object_index].name_ids(table.table());
                     let id = |symbol: usize| ids.and_then(|ids| ids.get(symbol)).copied().filter(|&id| id != u32::MAX);
@@ -92,7 +104,8 @@ pub fn resolve_with_synthetics<'a>(
             NameMap::from_groups_with_ids(&groups, table, |_, _| {})
         }
         None => {
-            let groups: Vec<Vec<_>> = (pending.par_iter())
+            let groups: Vec<Vec<_>> = par
+                .iter(&pending)
                 .map(|(_, events)| {
                     (events.iter())
                         .filter_map(|event| {
@@ -128,8 +141,8 @@ pub fn resolve_with_synthetics<'a>(
     });
     let collect_publics =
         !allow_multiple_definition && prepared.debug_plan.as_ref().is_some_and(|debug| debug.has_pdb());
-    let duplicates: Vec<_> = pending
-        .par_iter()
+    let duplicates: Vec<_> = par
+        .iter(&pending)
         .enumerate()
         .map(|(object_index, (_, events))| {
             let mut publics = Vec::new();
@@ -173,7 +186,7 @@ pub fn resolve_with_synthetics<'a>(
     let mut local_rvas = Vec::with_capacity(objects.len());
     let mut absolutes = FxHashMap::default();
     let command = objects.first().filter(|object| bald_coff_types::SyntheticObject::Defsym.is(&object.name));
-    let command_names = std::sync::OnceLock::<FxHashSet<&[u8]>>::new();
+    let command_names = bald_par::Once::<FxHashSet<&[u8]>>::new();
     for (object_index, (mut local, events)) in pending.into_iter().enumerate() {
         for (event_index, event) in events.into_iter().enumerate() {
             match event {
