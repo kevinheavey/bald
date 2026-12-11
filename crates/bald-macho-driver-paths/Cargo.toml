@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-args-macho.workspace = true
 anyhow.workspace = true
 bald-llvm-locate.workspace = true

@@ -90,6 +90,26 @@ or move the non-`Send` work outside the lock. Code that held a
 `MutexGuard` across several statements moves them into the closure; a
 private helper that returned a guard takes a closure instead.
 
+### Patterns found along the way
+
+- `std::sync::Barrier` is `bald_par::Barrier` (`new(n)`, `wait()` returns
+  whether this caller is the leader).
+- An initializer that captures something not `Sync` (a `&self` holding a
+  `Cell`), outside parallel code: `if cell.get().is_none() { let value =
+  build(); let _ = cell.set(value); }` then `cell.get()` (or `cell.wait()`).
+  Racing callers each build once and the first value stored wins.
+- A struct that held a `MutexGuard` for a whole scope (tests serializing
+  on a lock): hold a token instead, taken with
+  `Condvar::wait_while(&busy, |busy| *busy, |busy| *busy = true)` and given
+  back in its `Drop` (`busy.with(|busy| *busy = false); condvar.notify_one()`).
+- A crate whose only use of `bald-par` is in tests takes it, and
+  `bald-test-support-par`, under `[dev-dependencies]`.
+- A test that drives crates.io Rayon (an embedding host's own pool) is
+  banned too, since both crates are named `rayon`: mark that call with
+  `#[expect(clippy::disallowed_methods, reason = "...")]`.
+- A crate pushed over `scripts/check-crate-size.py`'s limit by the
+  conversion: report it; do not split crates.
+
 ## Rules
 
 - Do not change any public signature, and do not edit crates outside your

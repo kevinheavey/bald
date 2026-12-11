@@ -66,7 +66,7 @@ fn xcode_lto_library() -> Option<PathBuf> {
 /// How `-l` and `-framework` names are looked up.
 #[derive(Clone, Copy)]
 pub struct Search<'a> {
-    pub missing: Option<&'a std::sync::Mutex<Vec<PathBuf>>>,
+    pub missing: Option<&'a bald_par::Mutex<Vec<PathBuf>>>,
     pub syslibroot: &'a [PathBuf],
     /// `-search_dylibs_first`: every directory is searched for a dylib
     /// before any is searched for an archive.
@@ -101,7 +101,7 @@ impl Search<'_> {
         }
         if !found {
             if let Some(missing) = self.missing {
-                missing.lock().unwrap().push(path.to_owned());
+                missing.with(|missing| missing.push(path.to_owned()));
             }
             cache::note_miss(input_context.cache_recorder(), path);
         }

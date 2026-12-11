@@ -651,5 +651,22 @@ impl Condvar {
     }
 }
 
+/// A `std::sync::Barrier`.
+#[derive(Debug)]
+pub struct Barrier(std::sync::Barrier);
+
+impl Barrier {
+    pub fn new(threads: usize) -> Self {
+        Barrier(std::sync::Barrier::new(threads))
+    }
+
+    /// Wait until `threads` callers are waiting; true for one of them.
+    #[inline]
+    pub fn wait(&self) -> bool {
+        let _section = rayon::BlockingSection::enter();
+        self.0.wait().is_leader()
+    }
+}
+
 #[cfg(test)]
 mod tests;
