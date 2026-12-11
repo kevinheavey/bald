@@ -56,7 +56,13 @@ pub fn plan<'a>(
     let named: Vec<&str> = opts.exports.iter().chain(&opts.export_if_defined).map(String::as_str).collect();
     let objects: Vec<_> = placings.iter().map(|p| &p.object).collect();
     let dynamic = opts.export_dynamic.then_some(&image.export_names);
-    bald_wasm_replace_check::bindings(state, replaced, &objects, (opts.export_all, &named, dynamic))?;
+    bald_wasm_replace_check::bindings(
+        state,
+        replaced,
+        &objects,
+        image.import_count != 0,
+        (opts.export_all, &named, dynamic),
+    )?;
     let owned: HashSet<u32> = old.owned.values().copied().chain(old.locals.values().flatten().copied()).collect();
     // Data that keeps its address, to take its new bytes there.
     let mut kept: Vec<Vec<bool>> = placings.iter().map(|p| vec![false; p.segments.len()]).collect();
@@ -217,11 +223,18 @@ pub fn plan<'a>(
     let mut new_data = Vec::new();
     for (oi, placing) in placings.iter_mut().enumerate() {
         for di in 0..placing.segments.len() {
-            if placing.segments[di].is_some() || !placing.want.1[di] {
+            let align = 1u64 << placing.object.data[di].alignment().min(32);
+            if let Some(base) = placing.segments[di] {
+                if !base.is_multiple_of(align) {
+                    return Err("a retained segment needs greater alignment".into());
+                }
+                continue;
+            }
+            if !placing.want.1[di] {
                 continue;
             }
             let chunk = &placing.object.data[di];
-            let at = free.next_multiple_of(1u64 << chunk.alignment().min(16));
+            let at = free.next_multiple_of(align);
             free = at + chunk.bytes.len() as u64;
             if free > room_end {
                 return Err("the memory room is used up".into());
@@ -263,7 +276,7 @@ pub fn plan<'a>(
             (s.name, was, ci.and_then(|ci| p.bodies.get(ci).copied().flatten()))
         })
     });
-    bald_wasm_replace_check::moved(&image.exports, &image.table, image.import_count, moves)?;
+    bald_wasm_replace_check::moved(&image.exports, &image.table, image.import_count, state, &old.replaced, moves)?;
     for placing in &placings {
         let object = &placing.object;
         for s in object.symbols.iter().filter(|s| !s.undefined() && !s.local() && !s.name.is_empty()) {
@@ -271,17 +284,31 @@ pub fn plan<'a>(
                 0 => {
                     let ci = (s.index as usize).checked_sub(object.imports.len());
                     if let Some(body) = ci.and_then(|ci| placing.bodies.get(ci).copied().flatten()) {
-                        crate::bind(&mut resolver.functions, s.name, body, !s.weak());
+                        bald_wasm_replace_check::bind(&mut resolver.functions, s.name, body, !s.weak());
                     }
                 }
                 1 => {
                     if let Some(base) = placing.segments.get(s.index as usize).copied().flatten() {
-                        crate::bind(&mut resolver.data, s.name, base + s.offset, !s.weak());
+                        bald_wasm_replace_check::bind(&mut resolver.data, s.name, base + s.offset, !s.weak());
                     }
                 }
                 _ => {}
             }
         }
+    }
+    // Full links synthesize traps for mismatched calls and reject
+    // conflicting external imports. Neither can reuse the original index.
+    for p in &placings {
+        bald_wasm_replace_check::signatures(&p.object, &image.types, &image.imports, &image.import_types, |name| {
+            let kept = || bald_wasm_replace_image::kept(&old.functions, &old.replaced, name);
+            let body = bald_wasm_replace_check::binding(resolver.functions.get(name).copied(), kept)? as usize;
+            if let Some(&ty) = image.function_types.get(body) {
+                return Some((&image.types, ty));
+            }
+            let &(oi, ci) = appended.get(body.checked_sub(image.bodies.len())?)?;
+            let target = &placings[oi].object;
+            Some((&target.type_info, target.functions[ci]))
+        })?;
     }
     let mut writes = Vec::new();
     let mut outgrown = hashbrown::HashMap::new();

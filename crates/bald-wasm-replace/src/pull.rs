@@ -147,6 +147,9 @@ pub(crate) fn pull<'a>(
                         0 => bald_wasm_replace_image::kept(&old.functions, &old.replaced, s.name).is_some(),
                         _ => bald_wasm_replace_image::kept(&old.data, &old.replaced, s.name).is_some(),
                     };
+                    if !had && s.weak() {
+                        return Err(format!("a weak reference to {} cannot load a member", s.name));
+                    }
                     if !had {
                         missing = Some(s.name);
                         break;
@@ -174,7 +177,20 @@ pub(crate) fn pull<'a>(
                 return Err(format!("{name} is not defined where it was"));
             }
             let at = placings.len();
-            placings.push(placing(opts, state, pull, input)?);
+            let added = placing(opts, state, pull, input)?;
+            if added.pulled.as_ref().is_some_and(|p| p.record.is_none())
+                && added.object.symbols.iter().any(|s| {
+                    !s.local()
+                        && !s.undefined()
+                        && !s.weak()
+                        && (old.functions.contains_key(s.name)
+                            || old.data.contains_key(s.name)
+                            || defs.contains_key(s.name))
+                })
+            {
+                return Err("a new archive member competes with an existing definition".into());
+            }
+            placings.push(added);
             define(&mut defs, at, &placings[at].object);
             work.push((p, is_data, c));
         }
