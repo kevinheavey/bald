@@ -348,6 +348,21 @@ impl Costs {
         let per_input = if self.per_input == 0 { self.full / 32 } else { self.per_input };
         self.full >= 100_000 && self.base + per_input * inputs as u64 > self.full
     }
+
+    /// The most bytes of changed objects a patch of a link of `inputs` bytes
+    /// is predicted to finish before a full link would. A patch re-places an
+    /// object about eight times slower per byte than a full link links one
+    /// (Godot 4.1's editor and LLVM's Debug clang.exe, 2026-12-11), so a
+    /// header edit that rebuilds half a large link's objects (Godot's
+    /// `node.h` and its unity builds) links in full at once. `None` for
+    /// links too small to measure, or with no record.
+    pub fn changed_budget(self, inputs: u64) -> Option<u64> {
+        if self.full < 100_000 || inputs == 0 {
+            return None;
+        }
+        let budget = u128::from(inputs) * u128::from(self.full.saturating_sub(self.base)) / (8 * u128::from(self.full));
+        u64::try_from(budget).ok()
+    }
 }
 
 fn average(old: u64, sample: u64) -> u64 {
@@ -398,6 +413,10 @@ mod tests {
         assert!(!unknown.patch_loses(22) && unknown.patch_loses(23));
         assert!(!super::Costs { full: 99_000, base: 50_000, per_input: 10_000 }.patch_loses(100));
         assert!(!super::Costs { full: 0, ..costs }.patch_loses(1000));
+        // Half of 1 GiB of objects changed: a full link is faster.
+        let budget = costs.changed_budget(1 << 30).unwrap();
+        assert!(budget > 64 << 20 && budget < 512 << 20, "{budget}");
+        assert_eq!(super::Costs { full: 99_000, ..costs }.changed_budget(1 << 30), None);
         assert_eq!(super::average(0, 8), 8);
         assert_eq!(super::average(8, 16), 10);
     }

@@ -609,7 +609,9 @@ fn patch(
         Ok(result) => return Ok(result),
         Err(miss) => miss,
     };
+    // A patch predicted slower than a full link is no faster in place.
     if churned
+        || replace_miss.kind == bald_relink_reason::Kind::Performance
         || request.gnu_gc()
         || request.options.eager_auto_import()
         || pseudo
@@ -909,6 +911,15 @@ fn replace(
         source.selected = selected;
         source.proved = proved.clone();
         source.chunks = chunks.clone();
+        // Not where links are compared (`BALD_INTERNAL_REPLACE_SPACING=0`),
+        // as for `Costs::patch_loses`.
+        if bald_env::replace_spacing() != bald_env::ReplaceSpacing::Off {
+            let inputs = (c.request.inputs.iter())
+                .filter_map(|input| std::fs::metadata(input.kind.file_path()?).ok())
+                .map(|metadata| metadata.len())
+                .sum();
+            source.budget = bald_pe_incr_files::Costs::read(c.context.cache_read()).changed_budget(inputs);
+        }
         bald_pe_incr::replay::patch(&state, changed, removed, source, input, &resolve, &mut |name| timer.phase(name))
     }
     .map_err(|miss| bald_pe_incremental::incremental::Miss {
@@ -936,7 +947,7 @@ fn replace(
     c.extra_inputs.extend(patched.extra_inputs);
     c.writes = patched.writes;
     c.revision = patched.revision;
-    let mut unmapping = Unmapping::default();
+    let mut unmapping = bald_background_drop::BackgroundDrop::default();
     if let (Some((path, id, map)), Some(writes)) = (pdb, patched.pdb) {
         // Unmapping the PDB costs tens of milliseconds, for every page the
         // patch read: let it run beside the commit, which may grow and
@@ -944,7 +955,7 @@ fn replace(
         if (writes.len as u64) < map.1.len() as u64 {
             drop(map);
         } else {
-            unmapping = Unmapping::start(map);
+            unmapping = bald_background_drop::BackgroundDrop::start(map);
         }
         let paths = uses_paths.into_iter().flatten();
         let written = writes.uses.into_iter().flatten();
@@ -972,28 +983,4 @@ fn replace(
         bald_pe_incr_files::note_patch(c.context.cache_read(), changed.len(), micros);
     }
     committed
-}
-
-/// A view being unmapped on another thread, joined when this is dropped.
-#[derive(Default)]
-struct Unmapping(Option<std::thread::JoinHandle<()>>);
-
-impl Unmapping {
-    fn start<T: Send + 'static>(view: T) -> Self {
-        // On macOS, release the PDB view before the commit records its file identity.
-        if cfg!(target_os = "macos") || bald_execution::embedded() {
-            drop(view);
-            return Self(None);
-        }
-        Self(Some(std::thread::spawn(move || drop(view))))
-    }
-}
-
-impl Drop for Unmapping {
-    fn drop(&mut self) {
-        if let Some(thread) = self.0.take() {
-            // The thread only unmaps; the view is gone either way.
-            let _ = thread.join();
-        }
-    }
 }

@@ -961,6 +961,48 @@ without recompiling, stash the five libraries commit 113 changes
 commits and swap them around a full link; a copied output directory does
 not serve, as the relink proof checks the outputs' file identities.
 
+## Godot 4.1 header edit under MSVC (godotengine/godot#77968, 2026-12-11)
+
+The report behind Godot disabling MSVC's incremental linking (PR 80482): at
+4.1.dev 72b5932, `scons platform=windows dev_build=yes scu_build=dev`
+(`/Zi /FS`, one shared `vc140.pdb`, `/DEBUG:FULL`, so `link.exe` links
+incrementally), adding a line to `scene/main/node.h` rebuilt in 54.9 s
+with MSVC 17.6.2, against 24.0 s once the old outputs were deleted.
+Reproduced with MSVC 14.52 (Build Tools 18.12), 48 threads; the edit
+recompiles 62 unity-build objects, 764 MiB of the link's 1.4 GiB:
+
+| editor link | link | rebuild |
+| --- | --- | --- |
+| link.exe, incremental (default) | 6.8 s | 33.1 s |
+| link.exe `/INCREMENTAL:NO` | 4.0 s | 30.3 s |
+| bald full link | 0.86 s | 27.2 s |
+| bald `/INCREMENTAL`, before | 26-27 s | 52-54 s |
+| bald `/INCREMENTAL`, after | 1.15 s | |
+
+Today's link.exe still relinks slower incrementally than from scratch, but
+by 3 s, not 31. bald's patch hit four problems:
+- Rebuilding first-edited objects' details (`pe-replace-cold`) took 20-24
+  s on one thread: quadratic in sections and ordered rows (fixed in
+  ac3af052df).
+- The patch then ran out of `.rdata` reserve: first-edited objects' unwind
+  records (62,000 `.xdata` of ~9 bytes) have no old slots, and refilling
+  their old space took 25% slack each, rounded to 16 bytes, which the gaps
+  (the objects' old footprint, with 3% to spare) cannot hold; the rest
+  went to the reserve on the code slot ladder (96 bytes each). Gaps now
+  give sections under 256 bytes their size, and the reserve gives small
+  data its size.
+- Taking gaps scanned every gap of every output for each section (5.6 s
+  of a 4 s link's layout); they are now kept per output, searched from
+  the first large enough.
+- Even then, re-placing half the link's objects (4.2 s) loses to a full
+  link (0.9 s). The cost model counted changed input files, and each
+  library counts once however many members changed; after `expand`, a
+  patch whose changed objects exceed `Costs::changed_budget` (the input
+  bytes times an eighth of the full link's share beyond a patch's fixed
+  cost: a patch re-places a byte about eight times slower than a full link
+  links one) now declines as a performance decline and links in full:
+  1.15 s in all. LLVM commit 113 (10 objects) still patches, in 1.13 s.
+
 ## PE commit series (Godot 4.4, Ryzen 7700X, 2026-12-11)
 
 Single edits say little about whether `/INCREMENTAL` pays: a developer's

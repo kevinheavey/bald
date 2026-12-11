@@ -57,6 +57,9 @@ pub struct Image<'a> {
     /// What keeps the image's tables as they are, if its link collected
     /// unused sections and knew.
     pub kept: Option<std::sync::Arc<bald_elf_replace_kept::Kept>>,
+    /// Where the image's link sent branches on to (`--branch-to-branch`),
+    /// if it did.
+    pub routes: Option<std::sync::Arc<bald_elf_replace_routes::Routes>>,
     /// The current x86 input population remerged to these same properties.
     properties: bald_elf_replace_notes::Verified,
     /// Lazily test whether a checked GNU PIE proof has old call sources.
@@ -178,6 +181,7 @@ impl<'a> Image<'a> {
             imported: OnceLock::new(),
             folds: None,
             kept: None,
+            routes: None,
             properties: bald_elf_replace_notes::Verified::Unchecked,
             has_gnu_hidden_calls: None,
             asked: std::sync::Mutex::default(),

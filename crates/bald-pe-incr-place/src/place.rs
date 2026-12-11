@@ -548,10 +548,13 @@ pub fn place(
                 let at = aligned_offset(output.rva, cursors[out as usize], align);
                 // Room to grow in the reserve: the slot ladder's half again
                 // for small sections, a sixteenth for large ones, which a
-                // file's first edit moves whole.
+                // file's first edit moves whole. Small data (unwind records,
+                // tens of thousands of a few bytes in a Debug object's first
+                // edit) takes only its size: it moves again if it grows.
                 let capacity = match size {
                     0 => 0,
                     65536.. => size + (size / 16).max(4096),
+                    ..256 if !code => size,
                     _ => bald_incremental_slots::incremental_slot_of(size),
                 };
                 if at + capacity > output.reserve.1 {

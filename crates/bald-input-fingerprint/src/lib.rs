@@ -484,13 +484,17 @@ fn fingerprint_keeping<const RECORD_PROOFS: bool>(
     let mut symtab_idx = None;
     let mut sym_sizes: Vec<u32> = Vec::new();
     let mut branch_target = false;
+    // The symbol table and its strings, for naming jumps' targets.
+    let mut symbols: (&[u8], &[u8]) = (&[], &[]);
     for i in 0..shnum {
         let sh = view.section(i)?;
         if sh.section_type() == SHT_SYMTAB && symtab_idx.is_none() {
             symtab_idx = Some(SectionId::from_usize_unchecked(i));
+            symbols.0 = bytes_of(sec_range(i)?.body);
             let link = sh.link() as usize;
             if link < shnum {
-                strtab_hash = probe_hash(bytes_of(sec_range(link)?.body));
+                symbols.1 = bytes_of(sec_range(link)?.body);
+                strtab_hash = probe_hash(symbols.1);
             }
             let extended = std::cell::LazyCell::new(|| {
                 (0..shnum).find_map(|index| {
@@ -641,7 +645,8 @@ fn fingerprint_keeping<const RECORD_PROOFS: bool>(
                     // The cache keeps decoded records only when it snapshots them.
                     let pairs = relas.iter().map(|r| Some((r.r_offset, r.r_info as u32, r.r_addend as u64)));
                     let windows = windows_of(arch, pairs, len, alloc, &mut size_relocations)?;
-                    branch_hash = branches::extend(branch_hash, arch, i, section.flags, bytes, relas.iter().copied());
+                    branch_hash =
+                        branches::extend(branch_hash, arch, i, (section.flags, bytes, symbols), relas.iter().copied());
                     rela = keep_decoded.then(|| RelaRecords::from_crel(&relas));
                     windows
                 } else {
@@ -649,8 +654,7 @@ fn fingerprint_keeping<const RECORD_PROOFS: bool>(
                         branch_hash,
                         arch,
                         i,
-                        section.flags,
-                        bytes,
+                        (section.flags, bytes, symbols),
                         bytes_of(table.body).as_chunks::<24>().0.iter().map(|r| Rela {
                             r_offset: rd_u64(r, 0).unwrap(),
                             r_info: rd_u64(r, 8).unwrap(),

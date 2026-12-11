@@ -365,6 +365,12 @@ fn place(
     }
     bald_elf_replace_spaced::waiting()?;
     bald_elf_replace_old::tried(&inputs, (image.len(), loaded, cache_path), attempt.coded.0, state.as_ref())?;
+    // Where the link sent branches on to: a patch leaves those destinations' code, or a jump to where it moves.
+    if attempt.coded.0 {
+        let routes = bald_elf_replace_routes::Routes::read_with_empty(cache_path, &loaded.generation, empty.routes);
+        let routes = routes.ok_or("the link sent branches on to destinations its record does not tell")?;
+        parsed.routes = Some(std::sync::Arc::new(routes));
+    }
     let mut changed = Vec::with_capacity(inputs.len());
     let mut visibility = bald_elf_replace_imports::Visibility::default();
     for input in inputs {
