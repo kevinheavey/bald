@@ -56,11 +56,13 @@ Use llvm-readobj --file-headers to inspect the entry RVA in a retained output.
 
 ## Link timings
 
-Linux cross-link measurements used `ci-test` binaries, four workers, warm input files, `--no-fork`, and Bald's link cache disabled. Each row compares the pre-fix binary with the repairs integrated on [5fa831b048](https://github.com/kevinheavey/bald/commit/5fa831b048), using 100 before/after pairs in randomized order. The larger workloads use Clang-generated x64 COFF objects with chained calls and CodeView debug information. The paired change uses the median of the after/before ratios.
+Linux cross-link measurements used `ci-test` binaries, four workers, warm input files, `--no-fork`, and Bald's link cache disabled. Each row compares the pre-fix binary with the repaired build using 100 before/after pairs in randomized order. The larger workloads use Clang-generated x64 COFF objects with chained calls and CodeView debug information. The paired change uses the median of the after/before ratios. [Measured revision](https://github.com/kevinheavey/bald/commit/9421e034d6)
 
 | Workload | Before wall median | After wall median | Paired wall change (95% interval) | Paired CPU change |
 | --- | ---: | ---: | ---: | ---: |
-| One object | 5.325 ms | 4.635 ms | −9.35% (−11.99% to −7.68%) | −7.72% |
-| 1,501 objects | 20.188 ms | 18.976 ms | −6.35% (−8.48% to −0.85%) | −2.80% |
-| 1,500 selected archive members | 22.788 ms | 21.992 ms | −2.47% (−5.16% to −0.38%) | −1.72% |
-| 1,501 objects with PDB output | 39.300 ms | 37.847 ms | −5.40% (−8.09% to −2.66%) | −1.86% |
+| One object | 4.705 ms | 4.532 ms | −6.23% (−8.38% to −2.29%) | −3.85% |
+| 1,501 objects | 19.200 ms | 18.918 ms | −3.61% (−4.94% to +0.01%) | −0.80% |
+| 1,500 selected archive members | 23.392 ms | 22.881 ms | −2.88% (−7.46% to +0.27%) | −2.49% |
+| 1,501 objects with PDB output | 36.451 ms | 35.607 ms | −2.28% (−5.41% to +0.30%) | −1.82% |
+
+Existing archive-selection records are regenerated once with the revised format.
