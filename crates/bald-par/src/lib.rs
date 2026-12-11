@@ -324,8 +324,13 @@ impl<'scope> ScopeFifo<'scope> {
 /// Parallel-iterator adapters whose closures get a `Par`, for those that
 /// start parallel work of their own.
 pub trait ParIteratorExt: ParallelIterator {
+    /// `map`, keeping the iterator indexed when it was (for `zip`,
+    /// `enumerate` and positional `collect` after it).
     #[inline]
-    fn map_par<R: Send>(self, f: impl Fn(&Par, Self::Item) -> R + Sync + Send) -> impl ParallelIterator<Item = R> {
+    fn map_par<R: Send>(
+        self,
+        f: impl Fn(&Par, Self::Item) -> R + Sync + Send,
+    ) -> rayon::iter::Map<Self, impl Fn(Self::Item) -> R + Sync + Send> {
         self.map(move |item| f(&Par::new(), item))
     }
 
