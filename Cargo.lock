@@ -4784,7 +4784,7 @@ dependencies = [
 
 [[package]]
 name = "bald-incremental-slots"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-env",
 ]
@@ -16591,7 +16591,7 @@ dependencies = [
 
 [[package]]
 name = "bald-performance-policy"
-version = "2.0.0"
+version = "2.1.0"
 
 [[package]]
 name = "bald-plt-unwind"
