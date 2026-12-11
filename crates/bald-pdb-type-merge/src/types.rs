@@ -116,7 +116,7 @@ fn merge_sequential<const IFC: bool>(
                         facts[index] = Some(server.clone());
                         return Ok(map.clone());
                     }
-                    let server = Server::load(&path)?;
+                    let server = bald_par::temp_root(|par| Server::load(par, &path))?;
                     dependency.validate(server.guid, server.age)?;
                     let mut references = Vec::new();
                     let records = server.parse_records(&mut references)?;

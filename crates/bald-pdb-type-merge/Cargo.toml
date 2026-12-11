@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-binary-read.workspace = true
 bald-pdb-type-parallel.workspace = true
 bald-pdb-type-server.workspace = true
+bald-par.workspace = true
 bald-codeview-types.workspace = true
 bald-pdb-model.workspace = true
 anyhow.workspace = true

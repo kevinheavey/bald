@@ -192,7 +192,7 @@ pub struct ServerStreams {
 }
 
 impl ServerStreams {
-    pub fn load(path: &Path) -> Result<Self> {
+    pub fn load(par: &bald_par::Par, path: &Path) -> Result<Self> {
         let context = || format!("reading type-server `{}`", path.display());
         let file = std::fs::File::open(path).with_context(context)?;
         // SAFETY: as for link inputs, the mapping is only read, and dropped
@@ -201,39 +201,35 @@ impl ServerStreams {
         // Read the type and item streams, nearly all of a compiler PDB, from
         // the file into their buffers: copying them out of the mapping would
         // fault in every page of both.
-        bald_par::temp_root(|par| {
-            Self::read_streams(
-                par,
-                &map,
-                |msf, index| {
-                    let Some(runs) = msf.stream_runs(index) else {
-                        return Ok(None);
-                    };
-                    let mut stream = vec![0; runs.iter().map(|run| run.1).sum()];
-                    let mut at = 0;
-                    for (offset, length) in runs {
-                        read_exact_at(&file, &mut stream[at..at + length], offset as u64)?;
-                        at += length;
-                    }
-                    Ok(Some(stream))
-                },
-                None,
-            )
-        })
+        Self::read_streams(
+            par,
+            &map,
+            |msf, index| {
+                let Some(runs) = msf.stream_runs(index) else {
+                    return Ok(None);
+                };
+                let mut stream = vec![0; runs.iter().map(|run| run.1).sum()];
+                let mut at = 0;
+                for (offset, length) in runs {
+                    read_exact_at(&file, &mut stream[at..at + length], offset as u64)?;
+                    at += length;
+                }
+                Ok(Some(stream))
+            },
+            None,
+        )
         .with_context(context)
     }
 
-    pub fn read(bytes: &[u8]) -> Result<Self> {
-        bald_par::temp_root(|par| Self::read_streams(par, bytes, |msf, index| msf.stream(par, index), None))
+    pub fn read(par: &bald_par::Par, bytes: &[u8]) -> Result<Self> {
+        Self::read_streams(par, bytes, |msf, index| msf.stream(par, index), None)
     }
 
     /// `read`, and the digest `Facts` would have for its first `counts`
     /// records, if it has as many.
-    pub fn read_prefix(bytes: &[u8], counts: [usize; 3]) -> Result<(Self, Option<[u8; 16]>)> {
+    pub fn read_prefix(par: &bald_par::Par, bytes: &[u8], counts: [usize; 3]) -> Result<(Self, Option<[u8; 16]>)> {
         let mut prefix = None;
-        let streams = bald_par::temp_root(|par| {
-            Self::read_streams(par, bytes, |msf, index| msf.stream(par, index), Some((counts, &mut prefix)))
-        })?;
+        let streams = Self::read_streams(par, bytes, |msf, index| msf.stream(par, index), Some((counts, &mut prefix)))?;
         Ok((streams, prefix))
     }
 
@@ -351,8 +347,8 @@ fn parse_records<'a>(
 }
 
 impl Server {
-    pub fn load(path: &Path) -> Result<Self> {
-        Ok(Self::from_streams(ServerStreams::load(path)?))
+    pub fn load(par: &bald_par::Par, path: &Path) -> Result<Self> {
+        Ok(Self::from_streams(ServerStreams::load(par, path)?))
     }
 
     /// Parse every TPI then IPI record, checking each is in its stream's
@@ -361,15 +357,15 @@ impl Server {
         parse_records(self.types.iter().map(Vec::as_slice), self.ids.iter().map(Vec::as_slice), references)
     }
 
-    pub fn read(bytes: &[u8]) -> Result<Self> {
-        Ok(Self::from_streams(ServerStreams::read(bytes)?))
+    pub fn read(par: &bald_par::Par, bytes: &[u8]) -> Result<Self> {
+        Ok(Self::from_streams(ServerStreams::read(par, bytes)?))
     }
 
     /// Read the identity of an explicitly supplied type server. Type records
     /// are read only if an input object actually references this server.
-    pub fn read_guid(bytes: &[u8]) -> Result<[u8; 16]> {
+    pub fn read_guid(par: &bald_par::Par, bytes: &[u8]) -> Result<[u8; 16]> {
         let msf = msf::Reader::new(bytes)?;
-        let info = bald_par::temp_root(|par| msf.stream(par, 1))?.context("type-server PDB has no info stream")?;
+        let info = msf.stream(par, 1)?.context("type-server PDB has no info stream")?;
         Ok(info.get(12..28).context("truncated PDB info GUID")?.try_into().unwrap())
     }
 

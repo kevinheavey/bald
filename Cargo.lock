@@ -14188,6 +14188,7 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-codeview-types",
+ "bald-par",
  "bald-pdb-incremental-state",
  "bald-pdb-model",
  "bald-pdb-msf-write",

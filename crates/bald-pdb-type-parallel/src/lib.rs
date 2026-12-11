@@ -786,8 +786,8 @@ fn merge_with_servers_in(
     // reports it, as when each read it again.
     let mut loaded: FxHashMap<PathBuf, std::result::Result<Server, String>> = par
         .into_iter(paths)
-        .map(|path| {
-            let server = Server::load(&path).map_err(|error| format!("{error:#}"));
+        .map_par(|par, path| {
+            let server = Server::load(par, &path).map_err(|error| format!("{error:#}"));
             (path, server)
         })
         .collect();
