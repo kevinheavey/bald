@@ -167,9 +167,14 @@ pub fn discard_pages(out: &mut [u8]) {
     {
         const CHUNK: usize = 16 << 20;
         const WORKERS: usize = 2;
+        // A multiple of every page size Linux uses.
+        const ALIGN: usize = 64 << 10;
         let base = out.as_mut_ptr() as usize;
         let len = out.len();
-        let chunks = len.div_ceil(CHUNK);
+        // A mapping under two chunks is halved, so both workers get a part:
+        // a Firedancer test's 11 MB output took one worker the whole range.
+        let chunk = CHUNK.min(len.div_ceil(WORKERS).next_multiple_of(ALIGN)).max(ALIGN);
+        let chunks = len.div_ceil(chunk);
         let next = std::sync::atomic::AtomicUsize::new(0);
         let discard = || {
             loop {
@@ -177,12 +182,12 @@ pub fn discard_pages(out: &mut [u8]) {
                 if index >= chunks {
                     break;
                 }
-                let start = index * CHUNK;
+                let start = index * chunk;
                 // SAFETY: page-aligned chunks of the caller's exclusively
                 // borrowed shared file mapping. MADV_DONTNEED keeps the
                 // page-cache contents; it only drops this process's PTEs.
                 unsafe {
-                    libc::madvise((base + start) as *mut libc::c_void, CHUNK.min(len - start), libc::MADV_DONTNEED);
+                    libc::madvise((base + start) as *mut libc::c_void, chunk.min(len - start), libc::MADV_DONTNEED);
                 }
             }
         };

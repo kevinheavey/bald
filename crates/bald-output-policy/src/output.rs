@@ -50,7 +50,7 @@ pub const PRODUCTION: OutputPolicy = OutputPolicy {
     late_fallocate_min_bytes: 1 << 20,
     populate_min_bytes: 64 << 10,
     parallel_discard_min_bytes: 8 << 20,
-    parallel_discard_min_workers: 4,
+    parallel_discard_min_workers: 2,
     merge_overlap_min_bytes: 40 << 20,
     fragmented_merge_max_output_bytes: 64 << 20,
     fragmented_merge_min_writes: 100_000,
