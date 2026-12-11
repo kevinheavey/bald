@@ -1,12 +1,11 @@
 //! CFG raises only chunks containing address-taken functions.
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_MEM_EXECUTE, align_of_characteristics};
+use bald_par::Par;
 use bald_pe_comdat::Comdat;
 use bald_pe_write_plan::Placement;
 use bald_pe_write_types::InputSectionRef;
-use rayon::iter::IntoParallelIterator as _;
-use rayon::iter::{IndexedParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
-use rayon::slice::ParallelSlice as _;
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::FxHashMap;
 
 pub fn aligned<'a>(
@@ -16,16 +15,17 @@ pub fn aligned<'a>(
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
     roots: &[&'a [u8]],
 ) -> (Vec<Vec<bool>>, FxHashMap<&'a [u8], bool>) {
-    classify::<true>(objects, placements, roles, folds, roots)
+    bald_par::temp_root(|par| classify::<true>(par, objects, placements, roles, folds, roots))
 }
 pub(super) fn placement(
+    par: &Par,
     objects: &[CoffObject<'_>],
     placements: &[Vec<Placement>],
     roles: &[Vec<Option<Comdat<'_>>>],
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
     roots: &[&[u8]],
 ) -> Vec<Vec<bool>> {
-    classify::<false>(objects, placements, roles, folds, roots).0
+    classify::<false>(par, objects, placements, roles, folds, roots).0
 }
 /// What one object contributes: the sections it marks (after folding) and
 /// the undefined names it references, each with whether it is explicit.
@@ -34,6 +34,7 @@ type Marks<'a> = (Vec<(usize, usize)>, Names<'a>);
 type Names<'a> = Vec<(&'a [u8], bool)>;
 
 fn classify<'a, const IMPORTS: bool>(
+    par: &Par,
     objects: &'a [CoffObject<'_>],
     placements: &[Vec<Placement>],
     roles: &[Vec<Option<Comdat<'_>>>],
@@ -41,7 +42,9 @@ fn classify<'a, const IMPORTS: bool>(
     roots: &[&'a [u8]],
 ) -> (Vec<Vec<bool>>, FxHashMap<&'a [u8], bool>) {
     // Every object's relocations or `.gfids` tables, in parallel.
-    let marks: Vec<Marks<'a>> = (objects.par_iter().enumerate())
+    let marks: Vec<Marks<'a>> = par
+        .iter(objects)
+        .enumerate()
         .map(|(oi, object)| object_marks(oi, object, placements, &roles[oi], folds))
         .collect();
     // Each name once, explicit if any reference is: callers only look names
@@ -55,7 +58,8 @@ fn classify<'a, const IMPORTS: bool>(
         (std::hash::Hasher::finish(&hasher) >> 32) as usize % SHARDS
     };
     let chunk = marks.len().div_ceil(4 * rayon::current_num_threads()).max(1);
-    let buckets: Vec<Vec<Names<'a>>> = (marks.par_chunks(chunk))
+    let buckets: Vec<Vec<Names<'a>>> = par
+        .chunks(&marks, chunk)
         .map(|marks| {
             let mut buckets = vec![Vec::new(); SHARDS];
             for &(name, explicit) in marks.iter().flat_map(|(_, names)| names) {
@@ -64,8 +68,8 @@ fn classify<'a, const IMPORTS: bool>(
             buckets
         })
         .collect();
-    let shards: Vec<FxHashMap<&'a [u8], bool>> = (0..SHARDS)
-        .into_par_iter()
+    let shards: Vec<FxHashMap<&'a [u8], bool>> = par
+        .into_iter(0..SHARDS)
         .map(|index| {
             let mut names = FxHashMap::default();
             for &(name, explicit) in buckets.iter().flat_map(|buckets| &buckets[index]) {
@@ -78,7 +82,7 @@ fn classify<'a, const IMPORTS: bool>(
     let mut unresolved =
         FxHashMap::with_capacity_and_hasher(shards.iter().map(|names| names.len()).sum(), Default::default());
     unresolved.extend(shards.into_iter().flatten());
-    let mut result: Vec<Vec<bool>> = objects.par_iter().map(|object| vec![false; object.sections.len()]).collect();
+    let mut result: Vec<Vec<bool>> = par.iter(objects).map(|object| vec![false; object.sections.len()]).collect();
     for (targets, _) in marks {
         for (oi, si) in targets {
             result[oi][si] = true;
@@ -90,7 +94,8 @@ fn classify<'a, const IMPORTS: bool>(
     let mut remaining: usize = if IMPORTS {
         0
     } else {
-        (objects.par_iter().enumerate())
+        par.iter(objects)
+            .enumerate()
             .map(|(oi, object)| {
                 (0..object.sections.len())
                     .filter(|&si| needs_alignment(object, &placements[oi], &result[oi], si))
@@ -106,7 +111,9 @@ fn classify<'a, const IMPORTS: bool>(
         // Each object's retained definitions of a still-wanted name, found in
         // parallel; applied in input order, so the first definition of each
         // name wins and the search stops where a serial one would.
-        let found: Vec<Vec<usize>> = (objects.par_iter().enumerate())
+        let found: Vec<Vec<usize>> = par
+            .iter(objects)
+            .enumerate()
             .map(|(oi, object)| {
                 (object.symbols.iter().enumerate())
                     .filter(|(_, symbol)| {

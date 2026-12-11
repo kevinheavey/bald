@@ -8,6 +8,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_FILE_MACHINE_AMD64;
 use bald_coff_types::{CodeViewTypeSections, IMAGE_COMDAT_SELECT_ANY, IMAGE_SCN_CNT_CODE, IMAGE_SYM_CLASS_EXTERNAL};
 use bald_error::implementation::integer_context as int_context;
+use bald_par::ParIteratorExt as _;
 use bald_pdb_model::{C13Patch, Module, PublicSymbol};
 use bald_pe_comdat::{Comdat, comdat_info};
 use bald_pe_debug_relocations::{Context as DebugRelocationContext, relocate as relocate_debug_section};
@@ -54,25 +55,29 @@ pub fn collect_pdb_modules_with_metadata<'a>(
     };
     // Indexed collection retains object order for stable PDB stream numbers
     // and deterministic error selection while each module is independent.
-    let modules: Vec<Result<Module<'a>>> = objects
-        .par_iter()
-        .enumerate()
-        .map(|(object_index, object)| {
-            collect_pdb_module(
-                object,
-                object_index,
-                &relocation_context,
-                metadata.record_patches && metadata.patch_inputs.is_none_or(|inputs| inputs.contains(&object.name)),
-                metadata.comdats.map(|rows| rows[object_index].as_slice()),
-                metadata.public_sources.map(|rows| rows[object_index].as_slice()),
-                metadata.code_publics,
-            )
-        })
-        .collect();
+    let modules: Vec<Result<Module<'a>>> = bald_par::temp_root(|par| {
+        par.iter(objects)
+            .enumerate()
+            .map_par(|par, (object_index, object)| {
+                collect_pdb_module(
+                    par,
+                    object,
+                    object_index,
+                    &relocation_context,
+                    metadata.record_patches && metadata.patch_inputs.is_none_or(|inputs| inputs.contains(&object.name)),
+                    metadata.comdats.map(|rows| rows[object_index].as_slice()),
+                    metadata.public_sources.map(|rows| rows[object_index].as_slice()),
+                    metadata.code_publics,
+                )
+            })
+            .collect()
+    });
     modules.into_iter().collect()
 }
 
+#[expect(clippy::too_many_arguments, reason = "Phase A: `par` joins the module's inputs")]
 fn collect_pdb_module<'a>(
+    par: &bald_par::Par,
     object: &'a CoffObject<'a>,
     object_index: usize,
     context: &DebugRelocationContext<'_, '_>,
@@ -211,6 +216,7 @@ fn collect_pdb_module<'a>(
         }
         let before = module.c13_patches.len();
         append_c13_records(
+            par,
             &debug,
             strings,
             &mut module,
@@ -304,6 +310,7 @@ fn direct_c13_ranges(kind: u32, data: &[u8]) -> Option<Vec<Range<usize>>> {
 /// that list took CPython's /Gy objects time quadratic in
 /// their checksum entries.
 fn append_c13_records<'s>(
+    par: &bald_par::Par,
     debug: &[u8],
     strings: &'s [u8],
     module: &mut Module<'_>,
@@ -345,8 +352,8 @@ fn append_c13_records<'s>(
         }
     }
     bounds.push(end);
-    let parts = bounds
-        .par_windows(2)
+    let parts = par
+        .windows(&bounds, 2)
         .map(|run| {
             let mut part = Module::default();
             let mut sources = rustc_hash::FxHashSet::default();
@@ -712,8 +719,10 @@ mod tests {
         for section in [None, Some(3)] {
             let serial = one_pass(section);
             let mut parallel = empty_module();
-            pool.install(|| append_c13_records(&debug, strings, &mut parallel, section, &mut Default::default()))
-                .unwrap();
+            bald_test_support_par::install(&pool, |par| {
+                append_c13_records(par, &debug, strings, &mut parallel, section, &mut Default::default())
+            })
+            .unwrap();
             assert_eq!(parallel.codeview_symbols, serial.codeview_symbols);
             assert_eq!(parallel.symbol_names, serial.symbol_names);
             assert_eq!(parallel.c13, serial.c13);
@@ -731,9 +740,10 @@ mod tests {
         // A truncated last header fails after the runs before it, as in one pass.
         let mut truncated = debug.clone();
         truncated.extend_from_slice(&0xf1u32.to_le_bytes());
-        let error = pool
-            .install(|| append_c13_records(&truncated, strings, &mut empty_module(), None, &mut Default::default()))
-            .unwrap_err();
+        let error = bald_test_support_par::install(&pool, |par| {
+            append_c13_records(par, &truncated, strings, &mut empty_module(), None, &mut Default::default())
+        })
+        .unwrap_err();
         assert!(error.to_string().contains("truncated CodeView debug subsection header"), "{error}");
     }
 
@@ -759,9 +769,22 @@ mod tests {
         debug.extend_from_slice(&1u32.to_le_bytes()); // a.cpp in other section
         debug.extend_from_slice(&[0, 0, b'x', 0]);
         let mut module = empty_module();
-        append_c13_records(&debug, strings, &mut module, None, &mut Default::default()).unwrap();
+        bald_test_support_par::par(|par| {
+            append_c13_records(par, &debug, strings, &mut module, None, &mut Default::default())
+        })
+        .unwrap();
         assert_eq!(module.symbol_names, [(0, 8, "a.cpp".into())]);
-        assert!(append_c13_records(&debug, &[], &mut empty_module(), None, &mut Default::default()).is_err());
+        assert!(
+            bald_test_support_par::par(|par| append_c13_records(
+                par,
+                &debug,
+                &[],
+                &mut empty_module(),
+                None,
+                &mut Default::default()
+            ))
+            .is_err()
+        );
     }
 
     #[test]
@@ -770,7 +793,10 @@ mod tests {
         debug.extend_from_slice(&0xf4u32.to_le_bytes());
         debug.extend_from_slice(&u32::MAX.to_le_bytes());
 
-        let error = append_c13_records(&debug, &[], &mut empty_module(), None, &mut Default::default()).unwrap_err();
+        let error = bald_test_support_par::par(|par| {
+            append_c13_records(par, &debug, &[], &mut empty_module(), None, &mut Default::default())
+        })
+        .unwrap_err();
         assert!(error.to_string().contains("truncated CodeView debug subsection"), "{error}");
     }
 
@@ -781,7 +807,10 @@ mod tests {
         debug.extend_from_slice(&8u32.to_le_bytes());
         debug.extend_from_slice(&[0, 0, 0, 0, u8::MAX, 0, 0, 0]);
 
-        let error = append_c13_records(&debug, &[], &mut empty_module(), None, &mut Default::default()).unwrap_err();
+        let error = bald_test_support_par::par(|par| {
+            append_c13_records(par, &debug, &[], &mut empty_module(), None, &mut Default::default())
+        })
+        .unwrap_err();
         assert!(error.to_string().contains("truncated CodeView checksum bytes"), "{error}");
     }
 }

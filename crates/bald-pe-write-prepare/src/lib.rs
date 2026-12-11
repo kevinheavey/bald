@@ -15,7 +15,7 @@ use bald_pe_write_plan::{DebugPlan, OutSec, Placement, TraditionalImportPlan, Va
 use bald_pe_write_sections::plan_with_security_timed as plan_sections;
 use bald_pe_write_symbols::{imports, symbols};
 use bald_pe_write_types::{OutputSectionId, RelocationSite};
-use rayon::iter::{IndexedParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::{FxHashMap, FxHashSet};
 #[derive(Clone, Copy)]
 pub struct MergedSection {
@@ -536,22 +536,24 @@ pub fn zero_code_storage(file: &mut [u8], objects: &[CoffObject<'_>], prepared: 
         (section.has_raw && section.chars & IMAGE_SCN_CNT_CODE != 0).then_some((section.file_off, section.raw_size()))
     };
     // Scan the many input sections in parallel; few, if any, need a fill.
-    let scanned: Vec<Result<Vec<_>>> = (objects.par_iter().zip(&prepared.placements))
-        .map(|(object, placements)| {
-            let mut ranges = Vec::new();
-            for (header, placement) in object.sections.iter().zip(placements) {
-                if !placement.dropped
-                    && header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0
-                    && let Some((start, raw)) = code(placement.out)
-                {
-                    let raw = bald_pe_write_plan::aligned_size(raw, prepared.file_align)?;
-                    let size = u64::from(header.size_of_raw_data.max(header.virtual_size));
-                    ranges.push((start + placement.off.min(raw), size.min(raw.saturating_sub(placement.off))));
+    let scanned: Vec<Result<Vec<_>>> = bald_par::temp_root(|par| {
+        (par.iter(objects).zip(&prepared.placements))
+            .map(|(object, placements)| {
+                let mut ranges = Vec::new();
+                for (header, placement) in object.sections.iter().zip(placements) {
+                    if !placement.dropped
+                        && header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0
+                        && let Some((start, raw)) = code(placement.out)
+                    {
+                        let raw = bald_pe_write_plan::aligned_size(raw, prepared.file_align)?;
+                        let size = u64::from(header.size_of_raw_data.max(header.virtual_size));
+                        ranges.push((start + placement.off.min(raw), size.min(raw.saturating_sub(placement.off))));
+                    }
                 }
-            }
-            Ok(ranges)
-        })
-        .collect();
+                Ok(ranges)
+            })
+            .collect()
+    });
     let mut ranges = Vec::new();
     for object in scanned {
         ranges.extend(object?);

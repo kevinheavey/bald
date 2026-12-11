@@ -60,12 +60,12 @@ fn budget_exhaustion_does_not_store_unbounded_results() {
     let s = session(tmp.path().join("reuse"), Store::default());
     s.retained.store(LIMIT - 64, Ordering::Relaxed);
     s.record([1; 16], b"x");
-    assert!(s.next.lock().unwrap().is_empty());
+    assert!(s.next.with(|next| next.is_empty()));
     s.retained.store(0, Ordering::Relaxed);
     s.record([1; 16], b"x");
     s.record([1; 16], b"x");
     s.record([2; 16], b"");
-    assert_eq!(s.next.lock().unwrap().len(), 1);
+    assert_eq!(s.next.with(|next| next.len()), 1);
     assert_eq!(s.retained.load(Ordering::Relaxed), 49);
 }
 #[test]
@@ -169,7 +169,7 @@ fn mixed_storage_forms_keep_the_first_payload_and_charge_it_once() {
             s.record_shared([1; 16], Arc::from(b"first".as_slice()));
             s.record_owned([1; 16], b"second".to_vec());
         }
-        assert_eq!(s.next.lock().unwrap().len(), 1);
+        assert_eq!(s.next.with(|next| next.len()), 1);
         assert_eq!(s.retained.load(Ordering::Relaxed), 48 + 5);
         s.save_current();
         let stored = Store::open(&path, [7; 16]).unwrap();
@@ -191,13 +191,13 @@ fn every_storage_form_obeys_empty_payloads_and_the_exact_budget_boundary() {
             }
         };
         record([0; 16], b"");
-        assert!(s.next.lock().unwrap().is_empty());
+        assert!(s.next.with(|next| next.is_empty()));
         assert_eq!(s.retained.load(Ordering::Relaxed), 0);
         s.retained.store(LIMIT - 56 - 48 - 3, Ordering::Relaxed);
         record([1; 16], b"abc");
         assert_eq!(s.retained.load(Ordering::Relaxed), LIMIT - 56);
         record([2; 16], b"x");
-        assert_eq!(s.next.lock().unwrap().len(), 1);
+        assert_eq!(s.next.with(|next| next.len()), 1);
         assert_eq!(s.retained.load(Ordering::Relaxed), LIMIT - 56);
     }
 }
@@ -210,11 +210,12 @@ fn owned_payloads_keep_the_encoders_allocation() {
     let allocation = original.as_ptr();
     let returned = s.record_owned([1; 16], original);
     assert_eq!(returned.as_ptr(), allocation);
-    let pending = s.next.lock().unwrap();
-    let Payload::Owned(stored) = &pending[&[1; 16]] else {
-        panic!("owned results must retain their original allocation");
-    };
-    assert!(Arc::ptr_eq(&returned, stored));
+    s.next.with(|pending| {
+        let Payload::Owned(stored) = &pending[&[1; 16]] else {
+            panic!("owned results must retain their original allocation");
+        };
+        assert!(Arc::ptr_eq(&returned, stored));
+    });
 }
 
 #[test]
@@ -236,7 +237,7 @@ fn concurrent_mixed_recording_keeps_one_entry_per_key() {
             });
         }
     });
-    assert_eq!(s.next.lock().unwrap().len(), 32);
+    assert_eq!(s.next.with(|next| next.len()), 32);
     assert_eq!(s.retained.load(Ordering::Relaxed), 32 * 49);
     s.save_current();
     let stored = Store::open(&path, [7; 16]).unwrap();
@@ -327,10 +328,10 @@ fn large_retention_preflight_keeps_exact_fits_and_retries_after_publication() {
         s.record(first, &bytes);
         assert_eq!(s.retained.load(Ordering::Relaxed), LIMIT - 56);
         s.record(retry, &bytes);
-        assert!(!s.next.lock().unwrap().contains_key(&retry));
+        assert!(!s.next.with(|next| next.contains_key(&retry)));
         s.save_current();
         s.record(retry, &bytes);
-        assert!(s.next.lock().unwrap().contains_key(&retry));
+        assert!(s.next.with(|next| next.contains_key(&retry)));
         s.save_current();
         let stored = Store::open(&path, [7; 16]).unwrap();
         assert_eq!(&*stored.load(&first).unwrap(), bytes);
@@ -352,7 +353,7 @@ fn concurrent_large_recordings_keep_the_final_budget_check() {
             scope.spawn(move || s.record([worker; 16], bytes));
         }
     });
-    let keys: Vec<_> = s.next.lock().unwrap().keys().copied().collect();
+    let keys: Vec<_> = s.next.with(|next| next.keys().copied().collect());
     assert_eq!(keys.len(), 2);
     assert_eq!(s.retained.load(Ordering::Relaxed), LIMIT - 56);
     s.save_current();

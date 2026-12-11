@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-relink-store.workspace = true
+bald-par.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-name.workspace = true
 bald-running-build-id.workspace = true

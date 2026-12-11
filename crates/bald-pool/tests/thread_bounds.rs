@@ -131,11 +131,11 @@ fn embedding_capacity_survives_small_pool_transitions_and_nested_work() {
         let expected = requested.clamp(1, 2);
         let pool = bald_pool::build(WorkerConfig::default(), Some(requested)).unwrap();
         assert_eq!(pool.current_num_threads(), expected);
-        let actual = pool.install(|| {
+        let actual = bald_test_support_par::install(&pool, |par| {
             let nested = bald_pool::build(WorkerConfig::default(), Some(usize::MAX)).unwrap();
-            let total = nested.install(|| {
+            let total = par.install_in(&nested, |par| {
                 use rayon::prelude::*;
-                (0..100usize).into_par_iter().sum::<usize>()
+                par.into_iter(0..100usize).sum::<usize>()
             });
             assert_eq!(nested.current_num_threads(), 2);
             total

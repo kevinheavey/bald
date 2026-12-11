@@ -452,8 +452,9 @@ pub fn write(
     }
     // Read in parallel, then append in order into one allocation: a big
     // link's inputs are hundreds of megabytes.
-    let contents: Vec<std::io::Result<Vec<u8>>> =
-        files.par_iter().map(|file| std::fs::read(bald_chroot::resolve(chroot, file))).collect();
+    let contents: Vec<std::io::Result<Vec<u8>>> = bald_par::temp_root(|par| {
+        par.iter(&files).map(|file| std::fs::read(bald_chroot::resolve(chroot, file))).collect()
+    });
     let members = contents.iter().flatten().map(|data| data.len() + 3 * 512);
     tar.reserve(members.sum::<usize>() + 1024);
     for (file, data) in files.iter().zip(contents) {
