@@ -70,6 +70,10 @@ pub struct RelaxInputs<'a, 'link> {
     placements: &'a [&'link mut [Placement]],
     values: &'a [&'link [SymbolValue]],
     symbol_flags: &'a [&'link [u8]],
+    /// Set when the unrelaxed layout left eligible locals unvalued
+    /// (`bald_layout_local_value`): a debug link's millions of `.L` labels,
+    /// of which the plan reads only those code refers to.
+    lazy_locals: Option<bald_layout_local_value::LocalLayout<'a, 'link>>,
     got: &'a GotTable,
     got_addr: u64,
     tp_addr: u64,
@@ -95,6 +99,13 @@ impl<'a, 'link> RelaxInputs<'a, 'link> {
             placements: &layout.sections.placements,
             values: &layout.symbols.values,
             symbol_flags: &layout.symbols.symbol_flags,
+            lazy_locals: layout.symbols.lazy_locals.then_some(bald_layout_local_value::LocalLayout {
+                placements: &layout.sections.placements,
+                outsecs: &layout.sections.outsecs,
+                merge: &layout.sections.merge,
+                eh: &layout.synthetic.eh,
+                eh_sec: layout.synthetic.eh_sec,
+            }),
             got: &layout.synthetic.got,
             got_addr: layout.synthetic.got_addr,
             tp_addr: layout.synthetic.tp_addr,
@@ -115,6 +126,33 @@ impl Section<'_, '_, '_> {
     fn global_id(&self, sym: usize) -> Option<GlobalId> {
         let slot = sym.checked_sub(self.obj.first_global)?;
         Some(self.inputs.resolution.file_globals[self.file.index()][slot])
+    }
+
+    /// Symbol `sym`'s value and flags, as assignment would have stored them.
+    /// A layout that left an eligible input unvalued answers from its
+    /// tables, as `bald_veneer_calls::symbol_value` does.
+    fn value(&self, sym: usize) -> Option<(SymbolValue, u8)> {
+        use bald_input_types::symbol_flags::{DEFERRED, MERGE};
+        let Some(locals) = self.inputs.lazy_locals.filter(|_| bald_layout_local_value::eligible(self.obj)) else {
+            return Some((*self.values.get(sym)?, *self.symbol_flags.get(sym)?));
+        };
+        let merged = |file: usize, sym: usize| {
+            let object = &self.inputs.files[file];
+            object.symbols.get(sym).is_some_and(|symbol| symbol.sym_type() == bald_elf_types::STT_SECTION)
+                && object.sym_real_section(sym).is_some_and(|section| {
+                    self.inputs.placements[file].get(section.index()).is_some_and(|p| p.out_sec == MERGE_SEC)
+                })
+        };
+        if sym < self.obj.first_global {
+            self.obj.symbols.get(sym)?;
+            let value = bald_layout_local_value::value(locals, self.file.index(), self.obj, sym);
+            return Some((SymbolValue::resolved(value), u8::from(merged(self.file.index(), sym)) * MERGE));
+        }
+        let id = self.global_id(sym)?;
+        let (global, value) = (&self.inputs.resolution.globals[id.index()], self.inputs.resolution.values.get(id));
+        let deferred = value.resolved_value() == 0 && matches!(global.def, Definition::DeferredUndef);
+        let merge = matches!(global.def, Definition::Section(r) if merged(r.file.index(), r.sym.index()));
+        Some((value, (u8::from(deferred) * DEFERRED) | (u8::from(merge) * MERGE)))
     }
 
     fn global(&self, sym: usize) -> Option<Definition> {
@@ -145,7 +183,8 @@ impl Section<'_, '_, '_> {
     /// the layout finalizes after this plan.
     fn address(&self, sym: usize) -> Option<u64> {
         let s = self.obj.symbols.get(sym)?;
-        if self.symbol_flags.get(sym).is_none_or(|flags| flags & bald_input_types::symbol_flags::MERGE != 0) {
+        let (value, flags) = self.value(sym)?;
+        if flags & bald_input_types::symbol_flags::MERGE != 0 {
             return None;
         }
         // A section symbol's offset into code moves as that code shrinks;
@@ -169,11 +208,12 @@ impl Section<'_, '_, '_> {
         if !placed || (self.inputs.shared && self.interposable(sym)) {
             return None;
         }
-        self.values.get(sym)?.get(self.symbol_flags[sym])
+        value.get(flags)
     }
 
     fn tp_offset(&self, sym: usize, addend: i64) -> Option<i64> {
-        let v = self.values.get(sym)?.get(self.symbol_flags[sym])?;
+        let (value, flags) = self.value(sym)?;
+        let v = value.get(flags)?;
         Some(v.wrapping_add_signed(addend).wrapping_sub(self.inputs.tp_addr) as i64)
     }
 }

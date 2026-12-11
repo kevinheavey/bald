@@ -7845,6 +7845,7 @@ dependencies = [
  "bald-elf-types",
  "bald-got-types",
  "bald-input-types",
+ "bald-layout-local-value",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-relax-drift",
