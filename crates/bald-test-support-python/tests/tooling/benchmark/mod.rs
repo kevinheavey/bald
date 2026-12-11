@@ -9,6 +9,7 @@ mod host;
 mod incremental_policy;
 mod large_cpp_corpus;
 mod macho_capture;
+mod mold_readme;
 mod payback;
 mod scorecard;
 mod scorecard_family;
