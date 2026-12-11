@@ -133,12 +133,21 @@ jobs:
             *) exit 1 ;;
           esac
           packages=(clang llvm)
+          scratch=()
           if [[ "$FULL_GRID/$GRID_SHARD" == true/loongarch ]]; then
             triples+=' riscv64-linux-gnu'
             # RV32 uses clang and the same GNU assembler supplied on the RV64 worker.
             packages+=(binutils-riscv64-linux-gnu)
             echo "run_rv32=true" >> "$GITHUB_OUTPUT"
+            scratch=("$RUNNER_TEMP/reloc-grid-riscv32/riscv32")
           fi
+          # Each cell creates and removes several short-lived objects and executables.
+          # Mount just the architecture directories so reports stay on the runner volume.
+          for arch in ${arches//,/ }; do scratch+=("$RUNNER_TEMP/reloc-grid/$arch"); done
+          for dir in "${scratch[@]}"; do
+            mkdir -p "$dir"
+            mount -t tmpfs -o nosuid,nodev tmpfs "$dir"
+          done
           echo "GRID_ARCHES=$arches" >> "$GITHUB_ENV"
           echo "RELOC_GRID_TRIPLES=$triples" >> "$GITHUB_ENV"
           if [[ "$BUILD_LOCALLY" == true ]]; then
