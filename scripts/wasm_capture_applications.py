@@ -3,7 +3,6 @@ import json
 from pathlib import Path
 import sys
 
-from script_support import load_script
 from wasm_capture import ROOT
 
 RIPGREP_COMMIT = '4649aa9700619f94cf9c66876e9549d83420e16c'
@@ -43,9 +42,10 @@ def rust_applications(builder, cargo):
 
 
 def zlib(builder, sdk):
-    applications = load_script('test-wasm-applications.py')
-    builder.track(applications.__file__)
-    version, url, digest = applications.SOURCES['zlib']
+    pin = ROOT / 'fixtures/wasm-compat/application-sources.json'
+    builder.track(pin)
+    source_pin = json.loads(pin.read_text())['zlib']
+    version, url, digest = source_pin['version'], source_pin['url'], source_pin['sha256']
     source = builder.source('zlib', url, digest)
     compiler, linker = sdk/'bin/clang', sdk/'bin/wasm-ld'
     builder.track(compiler)

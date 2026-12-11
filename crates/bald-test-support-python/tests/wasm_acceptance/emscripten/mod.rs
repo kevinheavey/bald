@@ -9,6 +9,7 @@ use bald_test_support_drivers::output_with_timeout;
 
 use super::{checked, directory, required_path, workspace};
 
+mod applications;
 mod dylink;
 mod measurement;
 mod runtime;
