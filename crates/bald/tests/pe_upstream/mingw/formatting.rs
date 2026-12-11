@@ -19,6 +19,11 @@ fn run_case(name: &str, config: &[&str]) {
         }
     }
     let image = t.exe(name, "formatting.rs", &config, &[]);
+    // Without "ansi" the CRT DLL formats %Z itself.
+    if config.contains(&"format_z") && !config.contains(&"ansi") && t.wine_predates((11, 6), "the %Z printf conversion")
+    {
+        return;
+    }
     t.expect(&image, &[], 0, "");
 }
 
