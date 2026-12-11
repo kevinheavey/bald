@@ -599,7 +599,11 @@ SPARC64 and SH-4. It builds a release (`-O2`, about 6 MB output) and a debug
 (`-O0 -g`, about 300 MB from 1.27 GB of archive members) variant with Debian
 trixie's GCC 14 cross compilers. It then replays each final link with the
 linker arguments of GCC's driver, inside the same container. Every output
-must run `cmake --version` under QEMU before timing. The table shows 15
+must run `cmake --version` under QEMU before timing. The captures are
+published in `bald-artifacts` (`captures-linux-x64`,
+`cmake-cross-arch-41d482000db2e0f9`, 1.9 GB), which `prepare` fetches in a
+few minutes rather than compiling them; the container installs from Debian's
+2026-12-11 snapshot, whose packages the captures' sysroots must match. The table shows 15
 order-balanced rounds per row, warm inputs, fresh outputs, default fork mode
 and `BALD_CACHE=0`. Ratios are another linker's time over Bald's (geometric
 mean of paired ratios, 95% interval; above 1 means Bald is faster). Host:

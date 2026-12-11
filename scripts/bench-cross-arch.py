@@ -16,6 +16,15 @@ binaries running natively; QEMU only runs each output once (`cmake
 --version`) before timing. An arm that fails to link or whose output fails
 that check is reported and left out of the timing.
 
+`prepare` first tries the published captures (`artifacts.py fetch`, release
+`captures-linux-x64`), whose name carries the recipe's hash, and compiles
+only when none matches; `--build` always compiles. `pack` stages what the
+links read, with CMake's and its bundled libraries' notices, for
+`artifacts.py publish`. The captured links also read the image's cross
+sysroots, which are not published: the image installs from a fixed Debian
+snapshot, and `run` refuses an image whose packages differ from the ones
+that prepared the captures.
+
 Arms are a JSON object mapping a name to a command: a host path is mounted
 into the container, and a bare name is a tool from the image (`ld.lld-22`,
 or `{triple}-ld.bfd` for GNU ld). `--base` names the arms ratios divide by,
@@ -29,6 +38,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -53,14 +63,25 @@ VARIANTS = {'rel': ('Release', '-O2'), 'dbg': ('Debug', '-O0 -g')}
 CMAKE = 'cmake-3.31.10'
 CMAKE_URL = f'https://github.com/Kitware/CMake/releases/download/v3.31.10/{CMAKE}.tar.gz'
 CMAKE_SHA256 = 'cf06fadfd6d41fa8e1ade5099e54976d1d844fd1487ab99942341f91b13d3e29'
+SNAPSHOT = '20261211T000000Z'
+SOURCES = [
+    line
+    for archive, suites in (('debian', 'trixie trixie-updates'), ('debian-security', 'trixie-security'))
+    for line in ('Types: deb', f'URIs: http://snapshot.debian.org/archive/{archive}/{SNAPSHOT}', f'Suites: {suites}',
+                 'Components: main', 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg',
+                 'Check-Valid-Until: no', '')
+][:-1]
 DOCKERFILE = f'''FROM debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \\
+RUN printf '%s\\n' {' '.join(map(shlex.quote, SOURCES))} > /etc/apt/sources.list.d/debian.sources \\
+  && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \\
   cmake ninja-build python3 qemu-user lld-22 {' '.join(f'g++-{t}' for t in TARGETS)} \\
   && rm -rf /var/lib/apt/lists/*
 '''
 IMAGE = 'bald-cross-arch:' + hashlib.sha256(DOCKERFILE.encode()).hexdigest()[:12]
 WORK = '/work'
 SCRIPTS = '/bald-scripts'
+ARTIFACTS = Path(__file__).with_name('artifacts.py')
+FETCH_UNAVAILABLE = 3  # artifacts.py: not published for this name
 
 
 def docker(directory: Path, command: list[str], mounts: list[tuple[str, str]] = ()) -> list[str]:
@@ -120,9 +141,49 @@ def capture(build: Path) -> list[str]:
     return args
 
 
-def prepare(directory: Path) -> None:
+def recipe() -> str:
+    """What decides the captures: the image, the builds and CMake's source."""
+    builds = [build_script(triple, variant) for triple in TARGETS for variant in VARIANTS]
+    return hashlib.sha256('\0'.join([DOCKERFILE, CMAKE_SHA256, *builds]).encode()).hexdigest()[:16]
+
+
+def artifact_name() -> str:
+    return f'cmake-cross-arch-{recipe()}'
+
+
+def packages() -> str:
+    """The image's installed packages, which the captured links' sysroots come from."""
+    listing = subprocess.run(['dpkg-query', '-W', '-f', '${Package} ${Version} ${Architecture}\\n'],
+                             capture_output=True, text=True, check=True).stdout
+    return hashlib.sha256(''.join(sorted(listing.splitlines(keepends=True))).encode()).hexdigest()
+
+
+def fetch(directory: Path) -> bool:
+    """Unpack the published captures for this recipe into `directory`."""
+    scratch = directory / '.fetch'
+    shutil.rmtree(scratch, ignore_errors=True)
+    result = subprocess.run(['uv', 'run', '--script', str(ARTIFACTS), 'fetch', artifact_name(),
+                             '--platform', 'linux-x64', '--root', str(scratch)])
+    if result.returncode == FETCH_UNAVAILABLE:
+        return False
+    result.check_returncode()
+    for entry in (scratch / artifact_name()).iterdir():
+        shutil.move(entry, directory / entry.name)
+    shutil.rmtree(scratch)
+    return True
+
+
+def prepare(directory: Path, build: bool) -> None:
     directory.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['docker', 'build', '-q', '-t', IMAGE, '-'], input=DOCKERFILE, text=True, check=True)
+    # The tag hashes the Dockerfile, whose packages come from a fixed snapshot.
+    if subprocess.run(['docker', 'image', 'inspect', IMAGE], capture_output=True).returncode:
+        subprocess.run(['docker', 'build', '-q', '-t', IMAGE, '-'], input=DOCKERFILE, text=True, check=True)
+    manifest = directory / 'manifest.json'
+    if not build and manifest.is_file() and json.loads(manifest.read_text()).get('recipe') == recipe():
+        print(f'{directory} holds this recipe\'s captures already', flush=True)
+        return
+    if not build and not (directory / 'build').exists() and fetch(directory):
+        return
     archive = directory / f'src/{CMAKE}.tar.gz'
     if not archive.exists():
         archive.parent.mkdir(exist_ok=True)
@@ -150,7 +211,8 @@ def capture_all() -> None:
         for name in ('x86_64-linux-gnu-gcc', 'i686-linux-gnu-gcc', 'ld.lld-22', 'qemu-i386')
         if subprocess.run(['which', name], capture_output=True).returncode == 0
     }
-    manifest = dict(schema='bald.cross-arch.1', image=IMAGE, cmake=CMAKE, tools=tools, workloads=workloads)
+    manifest = dict(schema='bald.cross-arch.1', image=IMAGE, recipe=recipe(), packages=packages(), cmake=CMAKE,
+                    tools=tools, workloads=workloads)
     Path(WORK, 'manifest.json').write_text(json.dumps(manifest, indent=1) + '\n')
 
 
@@ -180,6 +242,9 @@ def run(directory: Path, arms_path: Path, threads: str, rounds: int, output: Pat
 
 def measure(request: dict) -> None:
     manifest = json.loads(Path(WORK, 'manifest.json').read_text())
+    if manifest.get('packages') != packages():
+        raise SystemExit('this image\'s packages differ from the ones that prepared the captures: '
+                         'prepare again with --build, or use the image named in manifest.json')
     environment = bench_env.cold_link_environment()
     outputs = Path(WORK) / 'out'
     outputs.mkdir(exist_ok=True)
@@ -236,6 +301,56 @@ def check(command: list[str], output: Path, workload: dict) -> str:
     return 'ok'
 
 
+def stage(directory: Path, out: Path) -> Path:
+    """Hard-link what the captured links read into `out/NAME`, with notices."""
+    manifest = json.loads((directory / 'manifest.json').read_text())
+    if manifest.get('recipe') != recipe():
+        raise SystemExit('manifest.json was captured by another recipe: run capture or prepare --build first')
+    root = out / artifact_name()
+    if root.exists():
+        raise SystemExit(f'{root} exists')
+    for workload in manifest['workloads']:
+        build = Path(workload['cwd'].replace(WORK, str(directory.resolve()), 1))
+        relative = build.relative_to(directory.resolve())
+        for arg in workload['args']:
+            if not arg.startswith(('-', '/')) and (build / arg).is_file():
+                target = root / relative / arg
+                target.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.link(build / arg, target)
+                except OSError:
+                    shutil.copy2(build / arg, target)
+        # The links write --dependency-file into this directory.
+        (root / relative / 'Source/CMakeFiles/cmake.dir').mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(directory / 'manifest.json', root / 'manifest.json')
+    return root
+
+
+def notices(directory: Path) -> list[Path]:
+    """CMake's notice and those of the third-party libraries it bundles."""
+    source = directory / 'src' / CMAKE
+    names = ('copying', 'copyright', 'license', 'notice')
+    found = [source / 'Copyright.txt', source / 'Source/kwsys/Copyright.txt']
+    for library in sorted((source / 'Utilities').glob('cm*')):
+        if library.is_dir():
+            found += sorted(path for path in library.iterdir()
+                            if path.is_file() and path.name.lower().startswith(names))
+    return found
+
+
+def pack(directory: Path, out: Path) -> None:
+    root = stage(directory, out / 'stage')
+    license_dir = root.parent / 'notices'
+    shutil.rmtree(license_dir, ignore_errors=True)
+    for path in notices(directory):
+        relative = path.relative_to(directory / 'src' / CMAKE)
+        target = license_dir / str(relative).replace('/', '__')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
+    subprocess.run(['uv', 'run', '--script', str(ARTIFACTS), 'pack-linux-capture', root.name, str(root),
+                    '--platform', 'linux-x64', '--out', str(out), '--license', str(license_dir)], check=True)
+
+
 def report(result: dict) -> None:
     """Median milliseconds per arm, and each arm's time over the base arm's
     (geometric mean of paired ratios, 95% interval): above 1 is slower."""
@@ -261,7 +376,12 @@ def report(result: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
-    commands.add_parser('prepare').add_argument('--directory', type=Path, required=True)
+    preparing = commands.add_parser('prepare')
+    preparing.add_argument('--directory', type=Path, required=True)
+    preparing.add_argument('--build', action='store_true', help='compile even if the captures are published')
+    packing = commands.add_parser('pack', help='pack prepared captures for artifacts.py publish')
+    packing.add_argument('--directory', type=Path, required=True)
+    packing.add_argument('--out', type=Path, required=True)
     timing = commands.add_parser('run')
     timing.add_argument('--directory', type=Path, required=True)
     timing.add_argument('--arms', type=Path, required=True)
@@ -274,7 +394,9 @@ def main() -> None:
     commands.add_parser('measure').add_argument('request')
     args = parser.parse_args()
     if args.command == 'prepare':
-        prepare(args.directory)
+        prepare(args.directory, args.build)
+    elif args.command == 'pack':
+        pack(args.directory, args.out)
     elif args.command == 'run':
         run(args.directory, args.arms, args.threads, args.rounds, args.output, args.base.split(','), args.only)
     elif args.command == 'capture':
