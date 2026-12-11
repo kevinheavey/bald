@@ -445,3 +445,37 @@ fn a_new_any_copy_of_a_largest_comdat_selects_as_a_full_link_does() {
         assert_eq!(function_value(&target, &image(&t, false), "foo"), function_value(&target, &image(&t, true), "foo"));
     }
 }
+
+/// An earlier object newly holding a copy of a COMDAT a later one provides
+/// takes it over in a full link. When the copies are alike, code and the
+/// places they refer to, an AMD64 patch keeps the later one in place.
+#[test]
+fn an_earlier_identical_copy_patches_on_amd64() {
+    if !tools() {
+        return;
+    }
+    let target = Target("x86_64-pc-windows-msvc");
+    let t = P::new();
+    let entry =
+        target.object(&t, "entry.s", &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"));
+    // `foo` calls `bar`: its copies carry a relocation to it.
+    let foo = ".section .text$foo,\"xr\",discard,foo\n.globl foo\nfoo: call bar\nmov $41,%eax\nret\n";
+    let edited = |with_copy: bool| {
+        target.object(&t, "edited.s", &(target.function("other", 0, None) + if with_copy { foo } else { "" }))
+    };
+    let provider = target.object(&t, "provider.s", &(target.function("bar", 7, None) + foo));
+    let edited_path = edited(false);
+    let inputs = [&entry as &Path, &edited_path, &provider];
+    assert_ok(&link(&t, &inputs, false, "foo"));
+    edited(true);
+    let output = link(&t, &inputs, false, "foo");
+    assert_ok(&output);
+    assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+    assert_ok(&link(&t, &inputs, true, "foo"));
+    let code = |fresh: bool| {
+        let image = image(&t, fresh);
+        read_at_rva(&image, export(&image, "foo"), 10)
+    };
+    // Each image's `foo` calls its own `bar` and returns 41.
+    assert_eq!(code(false)[5..], code(true)[5..]);
+}

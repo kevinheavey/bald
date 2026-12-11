@@ -72,3 +72,89 @@ pub fn selection(
     }
     Ok(keep)
 }
+
+/// Whether the COMDAT section `si` the object discards, relocated as if it
+/// lay where the image's copy of its leader `key` does (at `rva`), is the
+/// bytes the image holds there: the same code or data, referring to the
+/// same places. AMD64 only, and only for references the image already
+/// resolves: to the section itself, to names the image defines, and to
+/// names the object's other discarded copies define.
+pub fn same_copy<'i>(
+    state: &State,
+    object: &CoffObject<'_>,
+    si: usize,
+    key: &[u8],
+    rva: u64,
+    keep: &[Option<bool>],
+    image: &dyn Fn(usize, usize) -> Option<std::borrow::Cow<'i, [u8]>>,
+) -> bool {
+    use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_SYM_CLASS_STATIC};
+    if object.header.machine != IMAGE_FILE_MACHINE_AMD64 || state.machine != IMAGE_FILE_MACHINE_AMD64 {
+        return false;
+    }
+    let header = &object.sections[si];
+    if header.characteristics & bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
+        return false;
+    }
+    let Some(leader) = object.symbols.iter().find(|s| {
+        s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+            && s.section_number == si as i32 + 1
+            && object.symbol_name(s) == key
+    }) else {
+        return false;
+    };
+    let Some(start) = rva.checked_sub(u64::from(leader.value)) else { return false };
+    let mut bytes = object.section_data(header).to_vec();
+    if bytes.len() != header.size_of_raw_data as usize {
+        return false;
+    }
+    for reloc in object.relocs(si) {
+        let Some(target) = object.symbols.get(reloc.symbol.index()) else { return false };
+        let at = reloc.virtual_address as usize;
+        let address = if target.section_number == si as i32 + 1 {
+            start + u64::from(target.value)
+        } else if target.storage_class == IMAGE_SYM_CLASS_STATIC {
+            return false;
+        } else {
+            // A name another of the object's sections defines resolves to
+            // the image's copy only if this object's copy is discarded too.
+            if target.section_number > 0 && keep.get(target.section_number as usize - 1) != Some(&Some(false)) {
+                return false;
+            }
+            match state.resolve(object.symbol_name(target)) {
+                Some(
+                    bald_pe_incr_model::Resolved::Defined { rva, .. } | bald_pe_incr_model::Resolved::Address(rva),
+                ) => rva,
+                _ => return false,
+            }
+        };
+        let relocated = match reloc.rtype {
+            // ADDR64: the address, at the image base.
+            1 => bytes.get(at..at + 8).map(|b| {
+                let addend = u64::from_le_bytes(b.try_into().unwrap());
+                (address + state.image_base).wrapping_add(addend).to_le_bytes().to_vec()
+            }),
+            // ADDR32NB: the RVA.
+            3 => bytes.get(at..at + 4).map(|b| {
+                let addend = u32::from_le_bytes(b.try_into().unwrap());
+                (address as u32).wrapping_add(addend).to_le_bytes().to_vec()
+            }),
+            // REL32 to REL32_5: from the end of the field, plus that many bytes.
+            kind @ 4..=9 => bytes.get(at..at + 4).map(|b| {
+                let addend = u32::from_le_bytes(b.try_into().unwrap());
+                let from = start + at as u64 + 4 + u64::from(kind - 4);
+                (address.wrapping_sub(from) as u32).wrapping_add(addend).to_le_bytes().to_vec()
+            }),
+            _ => None,
+        };
+        let Some(relocated) = relocated else { return false };
+        bytes[at..at + relocated.len()].copy_from_slice(&relocated);
+    }
+    // The output that holds the image's copy, and the copy's file offset.
+    let end = start + bytes.len() as u64;
+    let Some(output) = state.outputs.iter().find(|o| o.rva != 0 && o.rva <= start && end <= o.rva + o.raw) else {
+        return false;
+    };
+    let Ok(at) = usize::try_from(output.file_off + (start - output.rva)) else { return false };
+    image(at, bytes.len()).is_some_and(|held| *held == *bytes)
+}

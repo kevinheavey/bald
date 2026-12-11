@@ -127,6 +127,7 @@ fn discards_hold(
     object: &CoffObject<'_>,
     roles: &[Option<Comdat<'_>>],
     keep: &[Option<bool>],
+    image: ImageBytes<'_>,
 ) -> bool {
     use bald_coff_types::IMAGE_COMDAT_SELECT_ANY;
     // A section defining an external name besides its leader's, found in
@@ -167,7 +168,13 @@ fn discards_hold(
         };
         let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) = state.resolve_key(k) else { return false };
         let owner = if added(k) { state.owner_of(rva) } else { full_owner(rva).or_else(|| state.owner_of(rva)) };
-        kept_any && owner.is_some_and(|owner| owner < oi)
+        // A copy later in input order is the one a full link now drops for
+        // this one; keeping it is alike when it holds the same code and data
+        // and refers to the same places.
+        kept_any
+            && owner.is_some_and(|owner| {
+                owner < oi || owner > oi && bald_pe_incr_select::same_copy(state, object, si, key, rva, keep, image)
+            })
     })
 }
 
@@ -188,6 +195,8 @@ pub struct Unwind {
 /// The image's exception-table records for functions starting in
 /// `start..end`, or none when the table cannot be read.
 pub type Unwinds<'a> = &'a dyn Fn(u64, u64) -> Option<Vec<Unwind>>;
+/// The bytes the image file holds at an offset, if it holds that many.
+pub type ImageBytes<'a> = &'a dyn Fn(usize, usize) -> Option<std::borrow::Cow<'a, [u8]>>;
 
 pub fn place(
     state: &mut State,
@@ -195,6 +204,7 @@ pub fn place(
     object: &CoffObject<'_>,
     invariants: Option<u64>,
     unwinds: Unwinds<'_>,
+    image: ImageBytes<'_>,
 ) -> Result<Layout, crate::refusal::Refusal> {
     if object.header.machine != state.machine {
         return Err(format!("{} changes COFF machine", object.name).into());
@@ -373,7 +383,7 @@ pub fn place(
         if contents {
             return Err(format!("{} has a COMDAT selected by its contents", object.name).into());
         }
-        if !discards_hold(state, oi, object, &roles, &keep) {
+        if !discards_hold(state, oi, object, &roles, &keep, image) {
             return Err(format!("{} changes discarded COMDAT definitions", object.name).into());
         }
     }

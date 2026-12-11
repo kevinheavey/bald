@@ -444,10 +444,11 @@ fn finish(
     let mut root_values = tables.absolute.replay.clone();
     tables.retired.extend(tables.absolute.values.iter().map(|&(key, _)| key));
     let records = unwinds::Records::new(&state, &image);
+    let (unwinds, image_bytes) = (|start, end| records.within(start, end), |at, len| image.read(at, len));
     for (position, (index, object)) in objects.iter().enumerate() {
         let invariants = tables.invariants.get(position).copied();
-        let layout = place::place(&mut state, *index, object, invariants, &|start, end| records.within(start, end))
-            .map_err(|refusal| {
+        let layout =
+            place::place(&mut state, *index, object, invariants, &unwinds, &image_bytes).map_err(|refusal| {
                 let mut miss = Miss::from(refusal.reason);
                 // Every moving binding's users, or none if any is unprovable.
                 miss.replay = (!refusal.bindings.is_empty())
