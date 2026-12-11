@@ -146,15 +146,18 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         )
     });
     let common_names = bald_resolve_extract_shadows::common_names::potential(name_hash_keys, files, &lazy);
-    let mut file_seeds = collect_eager_seeds(
-        name_hash_keys,
-        files,
-        &lazy,
-        &rename,
-        !wrap_rename.is_empty(),
-        why.is_some(),
-        (scan.as_ref(), &common_names),
-    );
+    let mut file_seeds = bald_par::temp_root(|par| {
+        collect_eager_seeds(
+            par,
+            name_hash_keys,
+            files,
+            &lazy,
+            &rename,
+            !wrap_rename.is_empty(),
+            why.is_some(),
+            (scan.as_ref(), &common_names),
+        )
+    });
     let (ordinary_reads, late_reads) = bald_resolve_extract_types::expressions::split_reads(expressions);
     let reads = bald_resolve_script_opening::Reads::new(files, &ordinary_reads, ld_lld);
     let expression_names = if expressions.is_some() {
@@ -441,17 +444,22 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
         }
         if !selected.load_at.is_empty() {
-            activation::eager(name_hash_keys, files, &file_seeds, &selected.live, &mut activation_scan);
+            bald_par::temp_root(|par| {
+                activation::eager(par, name_hash_keys, files, &file_seeds, &selected.live, &mut activation_scan)
+            });
             activation_scan = activation_scan.as_ref().map(|scan| scan.after_loads(&selected.load_at));
         }
-        while activation::update(
-            name_hash_keys,
-            files,
-            &file_seeds,
-            &selected.live,
-            (&mut active, &mut activated, &mut activation_scan),
-            (!group_libraries.passes.is_empty()).then_some(group_libraries.passes.as_slice()),
-        ) {
+        while bald_par::temp_root(|par| {
+            activation::update(
+                par,
+                name_hash_keys,
+                files,
+                &file_seeds,
+                &selected.live,
+                (&mut active, &mut activated, &mut activation_scan),
+                (!group_libraries.passes.is_empty()).then_some(group_libraries.passes.as_slice()),
+            )
+        }) {
             if !newly_shadowed(
                 par,
                 files,
@@ -703,17 +711,20 @@ where
         };
         if !chosen.needs_restart()
             && !released
-            && expressions::globs::stage(
-                storage,
-                name_hash_keys,
-                files,
-                &mut globs,
-                &mut scripts,
-                (&worklist.live, &worklist.order, chosen.lld_frontiers.as_deref()),
-                (lazy, &mut worklist.queue, &mut worklist.causes),
-                wrap,
-                want_why,
-            )
+            && bald_par::temp_root(|par| {
+                expressions::globs::stage(
+                    par,
+                    storage,
+                    name_hash_keys,
+                    files,
+                    &mut globs,
+                    &mut scripts,
+                    (&worklist.live, &worklist.order, chosen.lld_frontiers.as_deref()),
+                    (lazy, &mut worklist.queue, &mut worklist.causes),
+                    wrap,
+                    want_why,
+                )
+            })
         {
             continue;
         }

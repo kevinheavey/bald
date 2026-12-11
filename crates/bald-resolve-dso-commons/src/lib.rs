@@ -16,6 +16,7 @@ pub struct CommonInputs<'a> {
 }
 
 pub fn bind(
+    par: &bald_par::Par,
     resolution: &mut Resolution<'_>,
     dsos: &[SharedObject<'_>],
     files: &[FileRef<'_>],
@@ -29,7 +30,7 @@ pub fn bind(
     if input.common_bindings.is_empty() && simple::bind(resolution, dsos, files) {
         return Ok(());
     }
-    replay::bind(resolution, dsos, files, input)
+    replay::bind(par, resolution, dsos, files, input)
 }
 
 pub fn after_gc(

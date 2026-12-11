@@ -112,7 +112,9 @@ fn eager_mixed_native_references_keep_the_original_archive_frontier() {
         }
         let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
         let rename = |name: &[u8]| (wrapped && name == b"original").then_some(b"hook".as_slice());
-        let seeds = collect_eager_seeds(keys, &files, &table, &rename, wrapped, false, (None, &Names::default()));
+        let seeds = bald_test_support_par::par(|par| {
+            collect_eager_seeds(par, keys, &files, &table, &rename, wrapped, false, (None, &Names::default()))
+        });
         let queue = &seeds[usize::from(!forward)].queue;
         assert_eq!(queue.len(), 1);
         assert_eq!(queue[0].blocked, plugin && !forward && !grouped && !rescan);
@@ -162,7 +164,9 @@ fn materialized_native_payload_does_not_reopen_a_passed_archive() {
         if lld {
             table.choose_as_lld();
         }
-        let seeds = collect_eager_seeds(keys, &files, &table, &|_| None, false, false, (None, &Names::default()));
+        let seeds = bald_test_support_par::par(|par| {
+            collect_eager_seeds(par, keys, &files, &table, &|_| None, false, false, (None, &Names::default()))
+        });
         let queue = &seeds[usize::from(!forward)].queue;
         assert_eq!(queue.len(), 1);
         assert_eq!(queue[0].blocked, marked && !lld && !forward && !group);

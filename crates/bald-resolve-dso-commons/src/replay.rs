@@ -39,6 +39,7 @@ fn alignment(value: u64) -> u64 {
 }
 
 pub fn bind(
+    par: &bald_par::Par,
     resolution: &mut Resolution<'_>,
     dsos: &[SharedObject<'_>],
     files: &[FileRef<'_>],
@@ -117,7 +118,7 @@ pub fn bind(
             .iter()
             .any(|&(_, _, event)| matches!(event, Event::Provider(provider) if dsos[provider].as_needed))
     }) {
-        Some(bald_par::temp_root(|par| {
+        Some({
             bald_layout_dyn_select::select_dynamic_inputs(
                 par,
                 files,
@@ -142,7 +143,7 @@ pub fn bind(
                 &[],
                 &resolution.strong_dynamic_references,
             )
-        })?)
+        }?)
     } else {
         None
     };

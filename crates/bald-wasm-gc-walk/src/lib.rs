@@ -319,18 +319,21 @@ pub fn walk<'ctx, 'a>(prepared: Prepared<'ctx, 'a>) -> Result<Live<'a>> {
         // Parallel prefill has resolved every selected symbol. Freeze the
         // entries while workers share them, then retain the cache for layout.
         let frozen = selection.resolution_cache.freeze();
-        let complete = reachability::mark(
-            &selection.objects,
-            &selection.defs,
-            &frozen,
-            &queue,
-            pool,
-            &mut live_symbols,
-            &mut live_code,
-            &mut live_data,
-            &mut live_globals,
-            &mut live_tags,
-        );
+        let complete = bald_par::temp_root(|par| {
+            reachability::mark(
+                par,
+                &selection.objects,
+                &selection.defs,
+                &frozen,
+                &queue,
+                pool,
+                &mut live_symbols,
+                &mut live_code,
+                &mut live_data,
+                &mut live_globals,
+                &mut live_tags,
+            )
+        });
         selection.resolution_cache = frozen.thaw();
         if complete {
             queue.clear();

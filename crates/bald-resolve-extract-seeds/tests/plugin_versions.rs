@@ -250,7 +250,9 @@ fn version_alias_only_defers_unneeded_plugin_archive_shadows() {
             let table = bald_test_support_par::par(|par| {
                 build_lazy_table(par, keys, &files, &[(&[], 0), (&[], 0), (&metadata, 1)])
             });
-            let seeds = collect_eager_seeds(keys, &files, &table, &|_| None, false, false, (None, &Names::default()));
+            let seeds = bald_test_support_par::par(|par| {
+                collect_eager_seeds(par, keys, &files, &table, &|_| None, false, false, (None, &Names::default()))
+            });
             let seeded: Vec<_> = files.iter().map(Seeded).collect();
             let mut shadows = dso_shadows(keys, &table, &seeded, &seeds, (0..0, &[]), &|_| None);
             assert!(shadows.plugin_version_aliases.is_empty());
@@ -862,7 +864,9 @@ fn embedded_native_reference_keeps_default_alias_as_native() {
         assert_eq!(actual, [true]);
         let table =
             bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&[], 0), (&[], 0), (&defined, 1)]));
-        let seeds = collect_eager_seeds(keys, &files, &table, &|_| None, false, false, (None, &Names::default()));
+        let seeds = bald_test_support_par::par(|par| {
+            collect_eager_seeds(par, keys, &files, &table, &|_| None, false, false, (None, &Names::default()))
+        });
         let seeded: Vec<_> = files.iter().map(Seeded).collect();
         let shadows = dso_shadows(keys, &table, &seeded, &seeds, (0..0, &[]), &|_| None);
         let reference = QueueEntry::reference_from(&table, table.entry_by_name(keys, b"hook").unwrap(), 0);

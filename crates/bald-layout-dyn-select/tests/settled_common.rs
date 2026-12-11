@@ -146,18 +146,21 @@ fn original_ir_common_provider_survives_undefined_codegen_and_both_selection_ord
             weak: false,
         };
         resolution.globals[id.index()].set_strong_ref(Some(StrongReference::Expression));
-        bald_resolve_dso_commons::bind(
-            &mut resolution,
-            &dsos,
-            &[],
-            &bald_resolve_dso_commons::CommonInputs {
-                common_bindings: &native.common_bindings,
-                file_positions: &[],
-                dso_positions: &[1, 2],
-                discarded: &[],
-            },
-            false,
-        )
+        bald_test_support_par::par(|par| {
+            bald_resolve_dso_commons::bind(
+                par,
+                &mut resolution,
+                &dsos,
+                &[],
+                &bald_resolve_dso_commons::CommonInputs {
+                    common_bindings: &native.common_bindings,
+                    file_positions: &[],
+                    dso_positions: &[1, 2],
+                    discarded: &[],
+                },
+                false,
+            )
+        })
         .unwrap();
         assert!(!resolution.has_common, "there was no generated COMMON storage");
         assert!(
@@ -218,18 +221,21 @@ fn original_dynamic_common_binding_cannot_restore_a_late_local_import() {
                 name: b"f3".to_vec(),
                 provider: bald_lto_abi::CommonProvider::Dynamic { library: "provider.so".into() },
             }];
-            bald_resolve_dso_commons::bind(
-                &mut resolution,
-                &[dso],
-                &[],
-                &bald_resolve_dso_commons::CommonInputs {
-                    common_bindings: &bindings,
-                    file_positions: &[],
-                    dso_positions: &[provider_at],
-                    discarded: &[],
-                },
-                false,
-            )
+            bald_test_support_par::par(|par| {
+                bald_resolve_dso_commons::bind(
+                    par,
+                    &mut resolution,
+                    &[dso],
+                    &[],
+                    &bald_resolve_dso_commons::CommonInputs {
+                        common_bindings: &bindings,
+                        file_positions: &[],
+                        dso_positions: &[provider_at],
+                        discarded: &[],
+                    },
+                    false,
+                )
+            })
             .unwrap();
             if visibility == 0 {
                 assert!(matches!(resolution.globals[id.index()].def, Definition::Dynamic { .. }));

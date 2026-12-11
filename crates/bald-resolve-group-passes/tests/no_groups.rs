@@ -44,7 +44,7 @@ fn an_archive_can_repeat_its_map_without_group_tracking() {
     assert_eq!(order.next_sweep(1, (visit, 0), 2), (visit, 1));
     let mut tracker = GroupTracking::default();
     let rename = |_: &[u8]| -> Option<&[u8]> { panic!("ungrouped symbol walk") };
-    tracker.seed(&files, &lazy, &["need".into()], keys.keys(), &rename);
+    bald_test_support_par::par(|par| tracker.seed(par, &files, &lazy, &["need".into()], keys.keys(), &rename));
     for target in 0..files.len() {
         for from in 0..files.len() {
             let visit = order.next_visit(target, order.read(from));

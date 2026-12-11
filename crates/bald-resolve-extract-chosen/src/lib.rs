@@ -207,22 +207,25 @@ impl<'tracking> Chosen<'tracking> {
         for (visit, file) in chosen.visits_mut().unwrap().iter_mut().zip(files) {
             *visit = visit.with_group_pass(file.group_event_pass());
         }
-        chosen.map_walk.track_commons(keys, files, lazy, rename);
-        chosen.map_walk.track_weak(
-            keys,
-            files,
-            lazy,
-            seeds
-                .iter()
-                .enumerate()
-                .map(|(index, seed)| (index, seed.weak_undefined.as_slice(), seed.queue.as_slice())),
-        );
+        bald_par::temp_root(|par| chosen.map_walk.track_commons(par, keys, files, lazy, rename));
+        bald_par::temp_root(|par| {
+            chosen.map_walk.track_weak(
+                par,
+                keys,
+                files,
+                lazy,
+                seeds
+                    .iter()
+                    .enumerate()
+                    .map(|(index, seed)| (index, seed.weak_undefined.as_slice(), seed.queue.as_slice())),
+            )
+        });
         // Seeding reads only the inputs and the table's fixed facts, so a
         // replay after `reset_states` reuses the first seeded tracker.
         chosen.group_passes = groups
             .get_or_init(|| {
                 let mut groups = bald_resolve_group_passes::tracking::GroupTracking::default();
-                groups.seed(files, lazy, roots, keys, rename);
+                bald_par::temp_root(|par| groups.seed(par, files, lazy, roots, keys, rename));
                 groups
             })
             .clone();
