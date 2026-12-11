@@ -27,24 +27,28 @@ pub fn plan_with_security_timed<'a>(
     phase("pe-comdat-info");
     let mut warnings = Vec::new();
     let mut gnu_warnings = Vec::new();
-    let (mut comdat_kept, displaced) = if discovery.gnu_ld {
-        (
-            bald_pe_comdat::select_comdats_gnu(
+    let (mut comdat_kept, displaced) = bald_par::temp_root(|par| -> Result<_> {
+        Ok(if discovery.gnu_ld {
+            (
+                bald_pe_comdat::select_comdats_gnu(
+                    par,
+                    objects,
+                    &comdat_info,
+                    discovery.force_multiple.then_some(&mut warnings),
+                    &mut gnu_warnings,
+                )?,
+                Vec::new(),
+            )
+        } else {
+            select_with_displaced(
+                par,
                 objects,
-                &comdat_info,
+                &mut comdat_info,
+                discovery.mingw,
                 discovery.force_multiple.then_some(&mut warnings),
-                &mut gnu_warnings,
-            )?,
-            Vec::new(),
-        )
-    } else {
-        select_with_displaced(
-            objects,
-            &mut comdat_info,
-            discovery.mingw,
-            discovery.force_multiple.then_some(&mut warnings),
-        )?
-    };
+            )?
+        })
+    })?;
     warnings.extend(gnu_warnings);
     phase("pe-comdat-select");
     // What selection kept, to tell collected COMDATs from rejected ones.

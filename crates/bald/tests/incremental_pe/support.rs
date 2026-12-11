@@ -34,7 +34,7 @@ pub(crate) fn derived_store(dir: &Path) -> PathBuf {
 pub(crate) fn pdb_contributions(pdb: &std::path::Path, image: &std::path::Path) -> Vec<(u64, u64)> {
     let bytes = std::fs::read(pdb).unwrap();
     let reader = bald_pdb_msf::msf::Reader::new(&bytes).unwrap();
-    let dbi = reader.stream(3).unwrap().unwrap();
+    let dbi = bald_test_support_par::par(|par| reader.stream(par, 3)).unwrap().unwrap();
     let word16 = |b: &[u8], at| u16::from_le_bytes(b[at..at + 2].try_into().unwrap());
     let word32 = |b: &[u8], at| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
     let image = std::fs::read(image).unwrap();
@@ -87,12 +87,12 @@ pub(crate) fn pdb_publics(t: &P) -> [std::collections::BTreeMap<String, (u64, u3
 fn read_pdb_publics(pdb: &std::path::Path, image: &std::path::Path) -> std::collections::BTreeMap<String, (u64, u32)> {
     let bytes = std::fs::read(pdb).unwrap();
     let reader = bald_pdb_msf::msf::Reader::new(&bytes).unwrap();
-    let info = reader.stream(1).unwrap().unwrap();
-    let dbi = reader.stream(3).unwrap().unwrap();
+    let info = bald_test_support_par::par(|par| reader.stream(par, 1)).unwrap().unwrap();
+    let dbi = bald_test_support_par::par(|par| reader.stream(par, 3)).unwrap().unwrap();
     let word16 = |data: &[u8], at| u16::from_le_bytes(data[at..at + 2].try_into().unwrap());
     let word32 = |data: &[u8], at| u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
-    let publics = reader.stream(word16(&dbi, 16) as usize).unwrap().unwrap();
-    let records = reader.stream(word16(&dbi, 20) as usize).unwrap().unwrap();
+    let publics = bald_test_support_par::par(|par| reader.stream(par, word16(&dbi, 16) as usize)).unwrap().unwrap();
+    let records = bald_test_support_par::par(|par| reader.stream(par, word16(&dbi, 20) as usize)).unwrap().unwrap();
     let image_bytes = std::fs::read(image).unwrap();
     let pe = word32(&image_bytes, 0x3c) as usize;
     let optional = pe + 24;

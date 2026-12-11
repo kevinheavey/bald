@@ -201,44 +201,50 @@ impl ServerStreams {
         // Read the type and item streams, nearly all of a compiler PDB, from
         // the file into their buffers: copying them out of the mapping would
         // fault in every page of both.
-        Self::read_streams(
-            &map,
-            |msf, index| {
-                let Some(runs) = msf.stream_runs(index) else {
-                    return Ok(None);
-                };
-                let mut stream = vec![0; runs.iter().map(|run| run.1).sum()];
-                let mut at = 0;
-                for (offset, length) in runs {
-                    read_exact_at(&file, &mut stream[at..at + length], offset as u64)?;
-                    at += length;
-                }
-                Ok(Some(stream))
-            },
-            None,
-        )
+        bald_par::temp_root(|par| {
+            Self::read_streams(
+                par,
+                &map,
+                |msf, index| {
+                    let Some(runs) = msf.stream_runs(index) else {
+                        return Ok(None);
+                    };
+                    let mut stream = vec![0; runs.iter().map(|run| run.1).sum()];
+                    let mut at = 0;
+                    for (offset, length) in runs {
+                        read_exact_at(&file, &mut stream[at..at + length], offset as u64)?;
+                        at += length;
+                    }
+                    Ok(Some(stream))
+                },
+                None,
+            )
+        })
         .with_context(context)
     }
 
     pub fn read(bytes: &[u8]) -> Result<Self> {
-        Self::read_streams(bytes, |msf, index| msf.stream(index), None)
+        bald_par::temp_root(|par| Self::read_streams(par, bytes, |msf, index| msf.stream(par, index), None))
     }
 
     /// `read`, and the digest `Facts` would have for its first `counts`
     /// records, if it has as many.
     pub fn read_prefix(bytes: &[u8], counts: [usize; 3]) -> Result<(Self, Option<[u8; 16]>)> {
         let mut prefix = None;
-        let streams = Self::read_streams(bytes, |msf, index| msf.stream(index), Some((counts, &mut prefix)))?;
+        let streams = bald_par::temp_root(|par| {
+            Self::read_streams(par, bytes, |msf, index| msf.stream(par, index), Some((counts, &mut prefix)))
+        })?;
         Ok((streams, prefix))
     }
 
     fn read_streams(
+        par: &bald_par::Par,
         bytes: &[u8],
         mut large: impl FnMut(&msf::Reader<'_>, usize) -> Result<Option<Vec<u8>>>,
         prefix: Option<([usize; 3], &mut Option<[u8; 16]>)>,
     ) -> Result<Self> {
         let msf = msf::Reader::new(bytes)?;
-        let info = msf.stream(1)?.context("type-server PDB has no info stream")?;
+        let info = msf.stream(par, 1)?.context("type-server PDB has no info stream")?;
         let guid = info.get(12..28).context("truncated PDB info GUID")?.try_into().unwrap();
         let age = u32_at(&info, 8)?;
         let types = Records::new(large(&msf, 2)?.context("type-server PDB has no TPI stream")?)?;
@@ -259,7 +265,7 @@ impl ServerStreams {
         // merging, retaining its file and line without stale input module IDs.
         if ids.iter().any(|r| u16_at(r, 2).ok() == Some(0x1607)) {
             let names_index = named_stream(&info, b"/names")?.context("type-server PDB has no /names stream")?;
-            let names = msf.stream(names_index)?.context("type-server /names stream is absent")?;
+            let names = msf.stream(par, names_index)?.context("type-server /names stream is absent")?;
             ensure!(u32_at(&names, 0)? == 0xeffeeffe && u32_at(&names, 4)? == 1, "unsupported PDB /names format");
             let size = u32_at(&names, 8)? as usize;
             let strings = names
@@ -363,7 +369,7 @@ impl Server {
     /// are read only if an input object actually references this server.
     pub fn read_guid(bytes: &[u8]) -> Result<[u8; 16]> {
         let msf = msf::Reader::new(bytes)?;
-        let info = msf.stream(1)?.context("type-server PDB has no info stream")?;
+        let info = bald_par::temp_root(|par| msf.stream(par, 1))?.context("type-server PDB has no info stream")?;
         Ok(info.get(12..28).context("truncated PDB info GUID")?.try_into().unwrap())
     }
 

@@ -35,10 +35,11 @@ fn main() {
     Le::put_at(&mut psi, 0, hash.len() as u32);
     psi.extend(hash);
     let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
-    bald_test_support_par::install(&pool, |_| {
+    bald_test_support_par::install(&pool, |par| {
         let run = || {
             let mut records = Vec::new();
-            let index = replace_publics(black_box(&psi), &mut records, black_box(&publics), None, &mut false).unwrap();
+            let index =
+                replace_publics(par, black_box(&psi), &mut records, black_box(&publics), None, &mut false).unwrap();
             (records, index)
         };
         let (records, index) = run();

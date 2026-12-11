@@ -14,16 +14,6 @@ use std::collections::BTreeMap;
 /// section whose other contributions moved too, such as the records a
 /// re-sorted exception table shifted: (old offset, new offset), sorted.
 pub fn replace_contributions(
-    dbi: &mut Vec<u8>,
-    module_end: usize,
-    contribution_end: usize,
-    modules: &[(usize, &[Contribution])],
-    moved: Option<(u16, &[(u32, u32)])>,
-) -> Result<()> {
-    bald_par::temp_root(|par| replace_contributions_in(par, dbi, module_end, contribution_end, modules, moved))
-}
-
-fn replace_contributions_in(
     par: &bald_par::Par,
     dbi: &mut Vec<u8>,
     module_end: usize,
@@ -142,6 +132,7 @@ fn merge(out: &mut [u8], kept: &[&[u8; 28]], added: &[[u8; 28]]) {
 /// replacement's length can, and those are compared in parallel. Unchanged
 /// ranges are copied whole.
 pub fn replace_records(
+    par: &bald_par::Par,
     current: &types::Records,
     space: usize,
     replacements: &BTreeMap<(usize, usize), Vec<u8>>,
@@ -152,11 +143,9 @@ pub fn replace_records(
     let values: FxHashSet<&[u8]> = replaced.values().copied().collect();
     ensure!(values.len() == replaced.len(), "type edit changes deduplication");
     let lengths: FxHashSet<usize> = values.iter().map(|v| v.len()).collect();
-    let collides = bald_par::temp_root(|par| {
-        par.into_iter(0..current.len()).any(|i| {
-            let record = current.get(i).unwrap();
-            lengths.contains(&record.len()) && !replaced.contains_key(&i) && values.contains(record)
-        })
+    let collides = par.into_iter(0..current.len()).any(|i| {
+        let record = current.get(i).unwrap();
+        lengths.contains(&record.len()) && !replaced.contains_key(&i) && values.contains(record)
     });
     ensure!(!collides, "type edit changes deduplication");
     let mut updated =

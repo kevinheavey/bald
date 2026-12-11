@@ -57,19 +57,21 @@ fn main() {
         .step_by(2)
         .map(|(i, name)| PublicSymbol { name, section: 1, offset: (i * 16 + 8) as u32, function: false })
         .collect();
-    let run = || {
-        let mut records = global.clone();
-        let output = replace_publics(&psi, &mut records, &changed, None, &mut false).unwrap();
-        (output, records)
-    };
-    let (output, records) = run();
-    let fingerprint = output.iter().chain(&records).fold(0u64, |h, &b| h.wrapping_mul(31).wrapping_add(b.into()));
-    let start = Instant::now();
-    for _ in 0..iterations {
-        black_box(run());
-    }
-    println!(
-        "{{\"case\":\"{case}\",\"iterations\":{iterations},\"ns\":{},\"records\":{count},\"fingerprint\":{fingerprint}}}",
-        start.elapsed().as_nanos()
-    );
+    bald_test_support_par::par(|par| {
+        let run = || {
+            let mut records = global.clone();
+            let output = replace_publics(par, &psi, &mut records, &changed, None, &mut false).unwrap();
+            (output, records)
+        };
+        let (output, records) = run();
+        let fingerprint = output.iter().chain(&records).fold(0u64, |h, &b| h.wrapping_mul(31).wrapping_add(b.into()));
+        let start = Instant::now();
+        for _ in 0..iterations {
+            black_box(run());
+        }
+        println!(
+            "{{\"case\":\"{case}\",\"iterations\":{iterations},\"ns\":{},\"records\":{count},\"fingerprint\":{fingerprint}}}",
+            start.elapsed().as_nanos()
+        );
+    });
 }

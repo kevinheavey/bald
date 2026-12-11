@@ -58,13 +58,13 @@ fn gathering_preserves_page_order_aliases_and_partial_tails() {
                         let ranges = reader.ranges_from_end(0, size, size).unwrap();
                         let expected: Vec<_> =
                             ranges.iter().flat_map(|&(at, len)| &file[at..at + len]).copied().collect();
-                        let output = reader.stream(0).unwrap().unwrap();
+                        let output = reader.stream(par, 0).unwrap().unwrap();
                         assert_eq!(output.len(), size);
                         assert_eq!(output, expected, "block={block} size={size} shape={shape} threads={threads}");
                         if shape == "sequential" {
                             assert_eq!(output, data);
                         }
-                        assert!(reader.stream(1).unwrap().is_none());
+                        assert!(reader.stream(par, 1).unwrap().is_none());
                     }
                 }
             }

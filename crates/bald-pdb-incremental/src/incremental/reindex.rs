@@ -163,9 +163,10 @@ pub(super) fn modules(
         at = b.checked_add(3).context("DBI alignment overflow")? & !3;
     }
     ensure!(at == end, "invalid DBI module table");
+    use bald_par::ParIteratorExt as _;
     par.into_iter(modules)
-        .map(|(stream, symbols, c13)| {
-            let mut data = reader.stream(stream)?.context("missing retained module")?;
+        .map_par(|par, (stream, symbols, c13)| {
+            let mut data = reader.stream(par, stream)?.context("missing retained module")?;
             let line_end = symbols.checked_add(c13).context("module size overflow")?;
             // The global-reference list names records of the global stream,
             // which is reindexed as a whole above.

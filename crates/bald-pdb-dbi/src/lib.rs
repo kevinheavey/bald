@@ -4,6 +4,7 @@
 use anyhow::{Context, Result};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
+use bald_par::Par;
 use bald_pdb_model::{pad4, push16};
 use rayon::prelude::*;
 
@@ -39,16 +40,22 @@ pub struct DbiExtra<'a> {
     pub old_fpo: Option<u16>,
 }
 
-pub fn dbi_stream(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Result<Vec<u8>> {
-    write_dbi::<false>(machine, modules, extra)
+pub fn dbi_stream(par: &Par, machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Result<Vec<u8>> {
+    write_dbi::<false>(machine, modules, extra, || build_file_info(par, modules))
 }
 
 /// Keep module names and contributions while omitting their private streams.
 pub fn stripped_dbi_stream(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Result<Vec<u8>> {
-    write_dbi::<true>(machine, modules, extra)
+    write_dbi::<true>(machine, modules, extra, || unreachable!("a stripped DBI stream has no source-file table"))
 }
 
-fn write_dbi<const STRIPPED: bool>(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Result<Vec<u8>> {
+/// `file_info` builds the source-file table of an unstripped stream.
+fn write_dbi<const STRIPPED: bool>(
+    machine: u16,
+    modules: &[DbiModule<'_>],
+    extra: &DbiExtra<'_>,
+    file_info: impl FnOnce() -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
     let mut out = vec![0u8; 64];
     for module in modules {
         let start = out.len();
@@ -82,7 +89,7 @@ fn write_dbi<const STRIPPED: bool>(machine: u16, modules: &[DbiModule<'_>], extr
         info.resize(4 + 4 * modules.len(), 0);
         info
     } else {
-        build_file_info(modules)?
+        file_info()?
     };
     let modules_size = out.len() - 64;
     Le::put_at::<u32>(&mut out, 0, u32::MAX); // version signature
@@ -198,7 +205,7 @@ fn file_info_header(module_count: usize) -> Result<Vec<u8>> {
 }
 
 #[inline(never)]
-fn build_file_info(modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
+fn build_file_info(par: &Par, modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
     let total = modules.iter().try_fold(0usize, |total, module| {
         total.checked_add(module.sources.len()).context("PDB source-file count overflows usize")
     })?;
@@ -221,12 +228,9 @@ fn build_file_info(modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
         std::hash::Hash::hash(source.as_bytes(), &mut hasher);
         (std::hash::Hasher::finish(&hasher), source.as_bytes())
     }
-    let (candidates, first) = bald_par::temp_root(|par| {
-        let candidates: Vec<(u64, &[u8])> =
-            par.iter(modules).flat_map_iter(|module| module.sources.iter().map(hashed)).collect();
-        let first = bald_pdb_index::index::first_occurrences(par, &candidates);
-        (candidates, first)
-    });
+    let candidates: Vec<(u64, &[u8])> =
+        par.iter(modules).flat_map_iter(|module| module.sources.iter().map(hashed)).collect();
+    let first = bald_pdb_index::index::first_occurrences(par, &candidates);
     let mut name_bytes = Vec::new();
     let mut offsets = vec![0u32; candidates.len()];
     let mut unique = 0usize;
@@ -270,7 +274,7 @@ mod tests {
                 ec_name: 0,
             })
             .collect();
-        let table = build_file_info(&modules).unwrap();
+        let table = bald_test_support_par::par(|par| build_file_info(par, &modules)).unwrap();
         let read16 = |at| Le::get_at::<u16>(&table, at);
         assert_eq!(read16(0), 2);
         assert_eq!(read16(2), 40_000);

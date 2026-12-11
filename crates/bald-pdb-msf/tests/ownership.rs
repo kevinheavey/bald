@@ -54,38 +54,40 @@ fn ownership(file: &[u8], block: usize) -> Vec<Vec<u8>> {
 
 #[test]
 fn repeated_growth_shrink_and_reuse_preserve_physical_ownership() {
-    // Small pages cross multiple FPM coverage intervals; other sizes cross
-    // the repeated reserved slots without constructing gigabyte fixtures.
-    for block in [512, 1024, 2048, 4096, 8192, 16384, 32768] {
-        let pages = if block == 512 { block * 9 } else { 16 };
-        // Exercise the repeated reservation boundary for every page size
-        // independently of allocating a multi-gigabyte dense file.
-        let mut next = block as u32 - 1;
-        let allocated = allocate_blocks(&mut next, 7, block).unwrap();
-        assert_eq!(
-            allocated,
-            [block - 1, block, block + 3, block + 4, block + 5, block + 6, block + 7].map(|v| v as u32)
-        );
-        let mut expected = vec![vec![17; pages * block + 3], vec![23; block + 1]];
-        let mut file = bald_test_support_par::par(|par| build_msf_with_block_size(par, &expected, block)).unwrap();
-        assert_eq!(ownership(&file, block), expected);
-        for (stream, size) in
-            [(0, block / 2), (1, pages * block), (0, block * 3 + 7), (1, 0), (3, block + 19), (3000, 3)]
-        {
-            expected.resize_with(expected.len().max(stream + 1), Vec::new);
-            expected[stream] = vec![(size % 251) as u8; size];
-            let reader = Reader::new(&file).unwrap();
-            let updates = BTreeMap::from([(stream, expected[stream].clone())]);
-            let (patch, length) = reader.grow_streams(&updates, Some(block as u32)).unwrap().unwrap();
-            file.resize(length, 0);
-            for (at, bytes) in patch.writes {
-                file[at..at + bytes.len()].copy_from_slice(&bytes);
-            }
+    bald_test_support_par::par(|par| {
+        // Small pages cross multiple FPM coverage intervals; other sizes cross
+        // the repeated reserved slots without constructing gigabyte fixtures.
+        for block in [512, 1024, 2048, 4096, 8192, 16384, 32768] {
+            let pages = if block == 512 { block * 9 } else { 16 };
+            // Exercise the repeated reservation boundary for every page size
+            // independently of allocating a multi-gigabyte dense file.
+            let mut next = block as u32 - 1;
+            let allocated = allocate_blocks(&mut next, 7, block).unwrap();
+            assert_eq!(
+                allocated,
+                [block - 1, block, block + 3, block + 4, block + 5, block + 6, block + 7].map(|v| v as u32)
+            );
+            let mut expected = vec![vec![17; pages * block + 3], vec![23; block + 1]];
+            let mut file = build_msf_with_block_size(par, &expected, block).unwrap();
             assert_eq!(ownership(&file, block), expected);
-            let reopened = Reader::new(&file).unwrap();
-            for (i, bytes) in expected.iter().enumerate() {
-                assert_eq!(reopened.stream(i).unwrap().as_ref(), Some(bytes));
+            for (stream, size) in
+                [(0, block / 2), (1, pages * block), (0, block * 3 + 7), (1, 0), (3, block + 19), (3000, 3)]
+            {
+                expected.resize_with(expected.len().max(stream + 1), Vec::new);
+                expected[stream] = vec![(size % 251) as u8; size];
+                let reader = Reader::new(&file).unwrap();
+                let updates = BTreeMap::from([(stream, expected[stream].clone())]);
+                let (patch, length) = reader.grow_streams(par, &updates, Some(block as u32)).unwrap().unwrap();
+                file.resize(length, 0);
+                for (at, bytes) in patch.writes {
+                    file[at..at + bytes.len()].copy_from_slice(&bytes);
+                }
+                assert_eq!(ownership(&file, block), expected);
+                let reopened = Reader::new(&file).unwrap();
+                for (i, bytes) in expected.iter().enumerate() {
+                    assert_eq!(reopened.stream(par, i).unwrap().as_ref(), Some(bytes));
+                }
             }
         }
-    }
+    })
 }

@@ -48,7 +48,7 @@ fn main() {
         new_fpo: None,
         old_fpo: None,
     };
-    let mut fixture = dbi_stream(0x8664, &modules, &extra).unwrap();
+    let mut fixture = bald_test_support_par::par(|par| dbi_stream(par, 0x8664, &modules, &extra)).unwrap();
     let changed = vec![format!("{prefix}header00000000.h"), format!("{prefix}added.cpp")];
     if mode == "add" {
         add_modules(&mut fixture, &[(("new.obj", "new.obj"), u16::MAX, 2)]).unwrap();

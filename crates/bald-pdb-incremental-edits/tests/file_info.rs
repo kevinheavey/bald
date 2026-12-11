@@ -67,7 +67,7 @@ fn fixture(linker: bool, late_wins: bool, invalid_utf8: bool) -> (Vec<u8>, Vec<u
         old_fpo: None,
         new_fpo: None,
     };
-    let mut dbi = dbi_stream(0x8664, &modules, &extra).unwrap();
+    let mut dbi = bald_test_support_par::par(|par| dbi_stream(par, 0x8664, &modules, &extra)).unwrap();
     let mut counts = vec![3];
     if linker {
         counts.push(0);

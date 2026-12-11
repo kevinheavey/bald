@@ -485,7 +485,7 @@ fn write_pdb_in<'a>(
         new_fpo,
         old_fpo: old_fpo_index,
     };
-    streams[3] = bald_pdb_dbi::dbi_stream(machine, &dbi_modules, &dbi_extra)?;
+    streams[3] = bald_pdb_dbi::dbi_stream(par, machine, &dbi_modules, &dbi_extra)?;
     let stripped_dbi =
         stripped_writer.is_some().then(|| stripped::dbi(machine, &dbi_modules, dbi_extra)).transpose()?;
     drop(dbi_modules);
@@ -625,8 +625,8 @@ pub fn fuzz_decoders(data: &[u8]) {
     let _ = type_server::Dependency::parse(data);
 
     let module = Module { name: "fuzz.obj".to_owned(), codeview_symbols: vec![data.to_vec()], ..Module::default() };
-    let _ = bald_par::temp_root(|par| {
-        symbols::append(
+    bald_par::temp_root(|par| {
+        let _ = symbols::append(
             par,
             &mut Vec::new(),
             &mut Vec::new(),
@@ -634,21 +634,21 @@ pub fn fuzz_decoders(data: &[u8]) {
             &FxHashMap::<&str, u32>::default(),
             &bald_codeview_types::Map::default(),
             &bald_codeview_types::Records::default(),
-        )
+        );
+        exercise_msf(par, data);
     });
 
-    fn exercise_msf(bytes: &[u8]) {
+    fn exercise_msf(par: &bald_par::Par, bytes: &[u8]) {
         let Ok(reader) = msf::Reader::new(bytes) else {
             return;
         };
         let _ = reader.info_guid_offset();
         let _ = reader.unaliased();
         for stream in 0..16 {
-            let _ = reader.stream(stream);
+            let _ = reader.stream(par, stream);
             let _ = reader.ranges_from_end(stream, 0, bytes.len().min(32));
         }
     }
-    exercise_msf(data);
 
     // Built outside the cell: building a PDB runs parallel work, which must
     // not run inside an initializer others wait on. Racing callers each
@@ -662,7 +662,7 @@ pub fn fuzz_decoders(data: &[u8]) {
         let offset = usize::from(u16::from_le_bytes([mutation[0], mutation[1]])) % mutated.len();
         mutated[offset] ^= mutation[2];
     }
-    exercise_msf(&mutated);
+    bald_par::temp_root(|par| exercise_msf(par, &mutated));
 }
 
 /// Checked, nonaliasing mapping used only for fixed-size PDB patches.

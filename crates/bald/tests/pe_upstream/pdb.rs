@@ -22,7 +22,9 @@ fn string(bytes: &[u8], offset: usize) -> &str {
 }
 
 fn stream(pdb: &Reader<'_>, index: usize) -> Vec<u8> {
-    pdb.stream(index).unwrap().unwrap_or_else(|| panic!("missing PDB stream {index}"))
+    bald_test_support_par::par(|par| pdb.stream(par, index))
+        .unwrap()
+        .unwrap_or_else(|| panic!("missing PDB stream {index}"))
 }
 
 fn snapshot_bytes(name: &str) -> Vec<u8> {

@@ -51,7 +51,10 @@ fn procedure_references_patch_by_name_or_stay() {
     Le::put_at::<u32>(&mut global, first.len() + 8, 4);
     let entries = [Entry { name: long.as_bytes(), offset: 0 }, Entry { name: b"c", offset: first.len() as u32 }];
     let hash = GlobalsHash::parse(&bald_test_support_par::par(|par| hash_stream(par, &entries)).unwrap()).unwrap();
-    assert_eq!(patch_procedure_references(&mut global, &patches, &hash), [true, false]);
+    assert_eq!(
+        bald_test_support_par::par(|par| patch_procedure_references(par, &mut global, &patches, &hash)),
+        [true, false]
+    );
     let moved = 4 + module(b"", true).len() as u32 - module(b"", false).len() as u32;
     assert_eq!(u32_at(&global, 8).unwrap(), moved);
     assert_eq!(u32_at(&global, first.len() + 8).unwrap(), 4);

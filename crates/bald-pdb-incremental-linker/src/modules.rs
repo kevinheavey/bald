@@ -139,7 +139,7 @@ pub fn existing_thunks(
         let stream_index = usize::from(u16_at(dbi, at + 34)?);
         let old = match streams.remove(&stream_index) {
             Some(old) => old,
-            None => reader.stream(stream_index)?.context("missing import module")?,
+            None => bald_par::temp_root(|par| reader.stream(par, stream_index))?.context("missing import module")?,
         };
         let Some(dll) = bald_pdb_linker::ModuleKind::import_dll_ignoring_case(&names[index].0) else {
             anyhow::bail!("an import thunk's module is not an import module");
@@ -200,7 +200,7 @@ pub fn refresh(
     let index = usize::from(u16_at(dbi, at + 34)?);
     let old = match streams.get(&index) {
         Some(old) => old.clone(),
-        None => reader.stream(index)?.context("missing linker module")?,
+        None => bald_par::temp_root(|par| reader.stream(par, index))?.context("missing linker module")?,
     };
     let size = u32_at(dbi, at + 36)? as usize;
     if let Some((new, size)) = crate::linker_stream(&old, size, sections, sizes, groups)? {

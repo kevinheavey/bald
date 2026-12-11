@@ -332,6 +332,7 @@ fn record_at(global: &[u8], offset: u32) -> Result<&[u8]> {
 /// clang.exe). A module whose patches do not each find exactly one
 /// reference, of its kind and module, is left as it was and reported false.
 pub fn patch_procedure_references(
+    par: &bald_par::Par,
     global: &mut [u8],
     modules: &[(usize, bald_pdb_index::index::ProcedurePatches<'_>)],
     hash: &GlobalsHash,
@@ -339,30 +340,29 @@ pub fn patch_procedure_references(
     // Each module's references are found in parallel (a header change
     // patches dozens of modules); a module's own records are its alone.
     use rayon::prelude::*;
-    let found: Vec<Option<Vec<(usize, u32)>>> = bald_par::temp_root(|par| {
-        par.iter(modules)
-            .map(|(module, patches)| {
-                let imod = u16::try_from(module + 1).ok()?;
-                let global: &[u8] = global;
-                let mut writes = Vec::with_capacity(patches.len());
-                for (&old, &(new, name, procedure)) in patches {
-                    let kind = if procedure == 0x110f { 0x1127 } else { 0x1125 };
-                    let found: Vec<u32> = (hash.named(name, global).into_iter())
-                        .filter(|&offset| {
-                            record_at(global, offset).is_ok_and(|r| {
-                                u16_at(r, 2).is_ok_and(|k| k == kind)
-                                    && u16_at(r, 12).is_ok_and(|m| m == imod)
-                                    && u32_at(r, 8).is_ok_and(|at| at == old)
-                            })
+    let found: Vec<Option<Vec<(usize, u32)>>> = par
+        .iter(modules)
+        .map(|(module, patches)| {
+            let imod = u16::try_from(module + 1).ok()?;
+            let global: &[u8] = global;
+            let mut writes = Vec::with_capacity(patches.len());
+            for (&old, &(new, name, procedure)) in patches {
+                let kind = if procedure == 0x110f { 0x1127 } else { 0x1125 };
+                let found: Vec<u32> = (hash.named(name, global).into_iter())
+                    .filter(|&offset| {
+                        record_at(global, offset).is_ok_and(|r| {
+                            u16_at(r, 2).is_ok_and(|k| k == kind)
+                                && u16_at(r, 12).is_ok_and(|m| m == imod)
+                                && u32_at(r, 8).is_ok_and(|at| at == old)
                         })
-                        .collect();
-                    let [offset] = found[..] else { return None };
-                    writes.push((offset as usize + 8, new));
-                }
-                Some(writes)
-            })
-            .collect()
-    });
+                    })
+                    .collect();
+                let [offset] = found[..] else { return None };
+                writes.push((offset as usize + 8, new));
+            }
+            Some(writes)
+        })
+        .collect();
     found
         .into_iter()
         .map(|writes| {
@@ -375,20 +375,8 @@ pub fn patch_procedure_references(
         .collect()
 }
 
+#[expect(clippy::too_many_arguments, reason = "a module's old and new procedures, the globals, and a `Par`")]
 pub fn replace_procedures(
-    old: &[u8],
-    old_size: u32,
-    new: &[u8],
-    new_size: u32,
-    module: usize,
-    global: &mut Vec<u8>,
-    hash: &mut GlobalsHash,
-) -> Result<()> {
-    bald_par::temp_root(|par| replace_procedures_in(par, old, old_size, new, new_size, module, global, hash))
-}
-
-#[expect(clippy::too_many_arguments, reason = "`replace_procedures`'s arguments and its `Par`")]
-fn replace_procedures_in(
     par: &bald_par::Par,
     old: &[u8],
     old_size: u32,
@@ -481,16 +469,6 @@ fn retire_records(par: &bald_par::Par, hash: &mut GlobalsHash, global: &[u8], of
 /// S_CONSTANT records (`records`): each refers to an identical record the
 /// stream already has, or to one appended to it and indexed.
 pub fn replace_global_references(
-    records: &[u8],
-    previous: &[u32],
-    global: &mut Vec<u8>,
-    hash: &mut GlobalsHash,
-    uses: Option<&mut bald_pdb_uses::uses::Uses>,
-) -> Result<Vec<u8>> {
-    bald_par::temp_root(|par| replace_global_references_in(par, records, previous, global, hash, uses))
-}
-
-fn replace_global_references_in(
     par: &bald_par::Par,
     records: &[u8],
     previous: &[u32],
@@ -546,6 +524,7 @@ pub type Retired<'a> = &'a (dyn Fn(&[u8]) -> bool + Sync);
 /// `names_ascii`: whether every public's name is known to be ASCII (see
 /// `GlobalsHash::trust_ascii`), and after, whether it still is.
 pub fn replace_publics(
+    par: &bald_par::Par,
     psi: &[u8],
     global: &mut Vec<u8>,
     publics: &[bald_pdb_model::PublicSymbol<'_>],
@@ -555,17 +534,6 @@ pub fn replace_publics(
     if publics.is_empty() && retired.is_none() {
         return Ok(psi.to_vec());
     }
-    bald_par::temp_root(|par| replace_publics_in(par, psi, global, publics, retired, names_ascii))
-}
-
-fn replace_publics_in(
-    par: &bald_par::Par,
-    psi: &[u8],
-    global: &mut Vec<u8>,
-    publics: &[bald_pdb_model::PublicSymbol<'_>],
-    retired: Option<Retired<'_>>,
-    names_ascii: &mut bool,
-) -> Result<Vec<u8>> {
     let hash_len = u32_at(psi, 0)? as usize;
     let map_len = u32_at(psi, 4)? as usize;
     ensure!(map_len.is_multiple_of(4), "partial PSI address-map entry");
@@ -918,9 +886,10 @@ mod globals_hash_tests {
             bald_pdb_model::PublicSymbol { name: b"public_5", section: 2, offset: 17, function: false },
             bald_pdb_model::PublicSymbol { name: b"fresh", section: 1, offset: 3, function: false },
         ];
-        let replaced =
-            replace_publics(&original, &mut global, &changed, Some(&|name: &[u8]| name == b"public_9"), &mut false)
-                .unwrap();
+        let replaced = bald_test_support_par::par(|par| {
+            replace_publics(par, &original, &mut global, &changed, Some(&|name: &[u8]| name == b"public_9"), &mut false)
+        })
+        .unwrap();
         entries.retain(|(name, _)| name != "public_5" && name != "public_9");
         entries.push(("public_5".into(), end));
         let fresh = end + named_record_size(b"public_5") as u32;
@@ -943,7 +912,10 @@ mod globals_hash_tests {
         let old = [4u32.to_le_bytes().as_slice(), &gdata].concat();
         let new = 4u32.to_le_bytes().to_vec();
         let mut patched = global.clone();
-        replace_procedures(&old, old.len() as u32, &new, 4, 0, &mut patched, &mut hash).unwrap();
+        bald_test_support_par::par(|par| {
+            replace_procedures(par, &old, old.len() as u32, &new, 4, 0, &mut patched, &mut hash)
+        })
+        .unwrap();
         assert_eq!(patched, global);
         let kept = [Entry { name: b"v", offset: 16 }];
         assert_eq!(hash.encode().unwrap(), bald_test_support_par::par(|par| hash_stream(par, &kept)).unwrap());

@@ -125,7 +125,7 @@ mod tests {
         )
         .unwrap();
         let pdb = Reader::new(&public).unwrap();
-        let dbi = pdb.stream(3).unwrap().unwrap();
+        let dbi = bald_test_support_par::par(|par| pdb.stream(par, 3)).unwrap().unwrap();
         let debug = [24, 28, 32, 36, 40, 52]
             .into_iter()
             .map(|at| u32::from_le_bytes(dbi[at..at + 4].try_into().unwrap()) as usize)
@@ -134,13 +134,13 @@ mod tests {
         let debug_stream = |slot: usize| {
             let at = debug + slot * 2;
             let index = u16::from_le_bytes(dbi[at..at + 2].try_into().unwrap()) as usize;
-            pdb.stream(index).unwrap().unwrap()
+            bald_test_support_par::par(|par| pdb.stream(par, index)).unwrap().unwrap()
         };
         assert_eq!(debug_stream(0), old_fpo);
         let new = debug_stream(9);
         assert_eq!(&new[..4], &frame[..4]);
         let name = u32::from_le_bytes(new[20..24].try_into().unwrap()) as usize;
-        let strings = pdb.stream(6).unwrap().unwrap();
+        let strings = bald_test_support_par::par(|par| pdb.stream(par, 6)).unwrap().unwrap();
         assert!(strings[12 + name..].starts_with(b"$T0 $ebp =\0"));
         assert!(!public.windows(b"private_source.c".len()).any(|bytes| bytes == b"private_source.c"));
     }

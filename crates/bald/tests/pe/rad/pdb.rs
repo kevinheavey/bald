@@ -71,9 +71,9 @@ fn validate_gsi() {
     let object = write(&t, "gsi.obj", X64, &[Section::new(".debug$S", &c13, READ_ONLY | 0x0200_0000)], &[]);
     let pdb = module_pdb(&t, &object);
     let msf = Reader::new(&pdb).unwrap();
-    let dbi = msf.stream(3).unwrap().unwrap();
-    let gsi = msf.stream(half(&dbi, 12) as usize).unwrap().unwrap();
-    let records = msf.stream(half(&dbi, 20) as usize).unwrap().unwrap();
+    let dbi = bald_test_support_par::par(|par| msf.stream(par, 3)).unwrap().unwrap();
+    let gsi = bald_test_support_par::par(|par| msf.stream(par, half(&dbi, 12) as usize)).unwrap().unwrap();
+    let records = bald_test_support_par::par(|par| msf.stream(par, half(&dbi, 20) as usize)).unwrap().unwrap();
     let found: Vec<_> = hash_records(&gsi)
         .filter_map(|offset| match half(&records, offset + 2) {
             S_CONSTANT => Some(string_at(&records, offset + 10)),
@@ -102,9 +102,9 @@ fn validate_psi() {
     );
     let pdb = module_pdb(&t, &object);
     let msf = Reader::new(&pdb).unwrap();
-    let dbi = msf.stream(3).unwrap().unwrap();
-    let psi = msf.stream(half(&dbi, 16) as usize).unwrap().unwrap();
-    let records = msf.stream(half(&dbi, 20) as usize).unwrap().unwrap();
+    let dbi = bald_test_support_par::par(|par| msf.stream(par, 3)).unwrap().unwrap();
+    let psi = bald_test_support_par::par(|par| msf.stream(par, half(&dbi, 16) as usize)).unwrap().unwrap();
+    let records = bald_test_support_par::par(|par| msf.stream(par, half(&dbi, 20) as usize)).unwrap().unwrap();
     let mut found = std::collections::BTreeMap::new();
     for offset in hash_records(&psi[28..]) {
         assert_eq!(half(&records, offset + 2), S_PUB32);
@@ -125,14 +125,15 @@ fn pdb_c13_without_symbols() {
     let object = write(&t, "checksums_only.obj", X64, &[Section::new(".debug$S", &c13, READ_ONLY | 0x0200_0000)], &[]);
     let pdb = module_pdb(&t, &object);
     let msf = Reader::new(&pdb).unwrap();
-    let dbi = msf.stream(3).unwrap().unwrap();
+    let dbi = bald_test_support_par::par(|par| msf.stream(par, 3)).unwrap().unwrap();
     let mut offset = 64;
     let end = 64 + Le::get_at::<u32>(&dbi, 24) as usize;
     while offset < end {
         let module_name = string_at(&dbi, offset + 64);
         let object_name = string_at(&dbi, offset + 65 + module_name.len());
         if object_name.ends_with(b"checksums_only.obj") {
-            let stream = msf.stream(half(&dbi, offset + 34) as usize).unwrap().unwrap();
+            let stream =
+                bald_test_support_par::par(|par| msf.stream(par, half(&dbi, offset + 34) as usize)).unwrap().unwrap();
             let symbols = Le::get_at::<u32>(&dbi, offset + 36) as usize;
             // Bald emits synthetic module metadata even when there are no
             // symbol subsections in the input.
@@ -190,8 +191,8 @@ fn pdbstripped() {
     assert!(fs::read(&output).unwrap() == reference_image, "image changed when producing the companion");
     let reader = Reader::new(&full).unwrap();
     let public = Reader::new(&stripped).unwrap();
-    let full_info = reader.stream(1).unwrap().unwrap();
-    let public_info = public.stream(1).unwrap().unwrap();
+    let full_info = bald_test_support_par::par(|par| reader.stream(par, 1)).unwrap().unwrap();
+    let public_info = bald_test_support_par::par(|par| public.stream(par, 1)).unwrap().unwrap();
     assert_eq!(&public_info[8..28], &full_info[8..28]);
     let (directory_rva, _) = pe_data_directory(&output, 6);
     let (rdata_rva, rdata) = pe_section(&output, b".rdata");
@@ -202,13 +203,14 @@ fn pdbstripped() {
     assert_eq!(&rdata[cv + 4..cv + 20], &public_info[12..28]);
     assert_eq!(&rdata[cv + 20..cv + 24], &public_info[8..12]);
 
-    let full_dbi = reader.stream(3).unwrap().unwrap();
-    let dbi = public.stream(3).unwrap().unwrap();
+    let full_dbi = bald_test_support_par::par(|par| reader.stream(par, 3)).unwrap().unwrap();
+    let dbi = bald_test_support_par::par(|par| public.stream(par, 3)).unwrap().unwrap();
     assert_eq!(half(&dbi, 56) & 2, 2);
-    let full_index = reader.stream(half(&full_dbi, 16) as usize).unwrap().unwrap();
-    let index = public.stream(half(&dbi, 16) as usize).unwrap().unwrap();
+    let full_index =
+        bald_test_support_par::par(|par| reader.stream(par, half(&full_dbi, 16) as usize)).unwrap().unwrap();
+    let index = bald_test_support_par::par(|par| public.stream(par, half(&dbi, 16) as usize)).unwrap().unwrap();
     assert_eq!(index, full_index);
-    let records = public.stream(half(&dbi, 20) as usize).unwrap().unwrap();
+    let records = bald_test_support_par::par(|par| public.stream(par, half(&dbi, 20) as usize)).unwrap().unwrap();
     let mut offset = 0;
     let mut names = Vec::new();
     while offset < records.len() {
@@ -221,7 +223,7 @@ fn pdbstripped() {
     assert!(names.contains(&b"entry".as_slice()));
 
     for stream in [2, 4] {
-        assert_eq!(public.stream(stream).unwrap().unwrap().len(), 56);
+        assert_eq!(bald_test_support_par::par(|par| public.stream(par, stream)).unwrap().unwrap().len(), 56);
     }
     let mut module = 64;
     let end = module + Le::get_at::<u32>(&dbi, 24) as usize;
@@ -304,22 +306,22 @@ fn pdbstripped_relink_regenerates_both_outputs() {
     assert!(after.windows(6).any(|bytes| bytes == b"after0"));
     assert!(!after.windows(6).any(|bytes| bytes == b"before"));
     let full = fs::read(t.path("full.pdb")).unwrap();
-    let full = Reader::new(&full).unwrap().stream(1).unwrap().unwrap();
-    let after = Reader::new(&after).unwrap().stream(1).unwrap().unwrap();
+    let full = bald_test_support_par::par(|par| Reader::new(&full).unwrap().stream(par, 1)).unwrap().unwrap();
+    let after = bald_test_support_par::par(|par| Reader::new(&after).unwrap().stream(par, 1)).unwrap().unwrap();
     assert_eq!(&after[8..28], &full[8..28]);
 }
 
 fn global_records(msf: &Reader<'_>) -> Vec<Vec<u8>> {
-    let dbi = msf.stream(3).unwrap().unwrap();
-    let gsi = msf.stream(half(&dbi, 12) as usize).unwrap().unwrap();
-    let records = msf.stream(half(&dbi, 20) as usize).unwrap().unwrap();
+    let dbi = bald_test_support_par::par(|par| msf.stream(par, 3)).unwrap().unwrap();
+    let gsi = bald_test_support_par::par(|par| msf.stream(par, half(&dbi, 12) as usize)).unwrap().unwrap();
+    let records = bald_test_support_par::par(|par| msf.stream(par, half(&dbi, 20) as usize)).unwrap().unwrap();
     hash_records(&gsi)
         .map(|offset| records[offset..offset + 2 + usize::from(half(&records, offset))].to_vec())
         .collect()
 }
 
 fn module_symbols(msf: &Reader<'_>, index: u16) -> Vec<u8> {
-    let dbi = msf.stream(3).unwrap().unwrap();
+    let dbi = bald_test_support_par::par(|par| msf.stream(par, 3)).unwrap().unwrap();
     let mut module = &dbi[64..64 + Le::get_at::<u32>(&dbi, 24) as usize];
     assert!(index > 0);
     for _ in 1..index {
@@ -327,7 +329,7 @@ fn module_symbols(msf: &Reader<'_>, index: u16) -> Vec<u8> {
         let object = string_at(module, 65 + name.len());
         module = &module[(66 + name.len() + object.len()).next_multiple_of(4)..];
     }
-    let mut symbols = msf.stream(half(module, 34) as usize).unwrap().unwrap();
+    let mut symbols = bald_test_support_par::par(|par| msf.stream(par, half(module, 34) as usize)).unwrap().unwrap();
     symbols.truncate(Le::get_at::<u32>(module, 36) as usize);
     symbols
 }

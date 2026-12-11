@@ -91,7 +91,7 @@ fn prepare_checked(
         None => reader,
     };
     reader.unaliased().context("aliased MSF")?;
-    let stream = |i| reader.stream(i)?.context("missing PDB stream");
+    let stream = |i| reader.stream(par, i)?.context("missing PDB stream");
     // The streams a patch appends to (types, ids, global symbols) are read
     // with room to grow, so appending does not copy them whole.
     let spare = |size: usize| size / 16 + (1 << 20);
@@ -129,7 +129,7 @@ fn prepare_checked(
     // records in parallel, and appended records keep its old hashes.
     let mut old_hashes: [Option<Vec<u8>>; 2] = [None, None];
     let tpi = if types_changed {
-        let bytes = reader.stream_reserving(2, spare)?.context("missing PDB stream")?;
+        let bytes = reader.stream_reserving(par, 2, spare)?.context("missing PDB stream")?;
         hash_streams[0] = u16_at(&bytes, 20)?;
         let hashes = stream(usize::from(hash_streams[0]))?;
         phase("pe-patch-tpi-gather");
@@ -140,7 +140,7 @@ fn prepare_checked(
         types::Records::default()
     };
     phase("pe-patch-tpi-index");
-    let ipi = reader.stream_reserving(4, spare)?.context("missing PDB stream")?;
+    let ipi = reader.stream_reserving(par, 4, spare)?.context("missing PDB stream")?;
     hash_streams[1] = u16_at(&ipi, 20)?;
     let ipi_hashes = stream(usize::from(hash_streams[1]))?;
     let mut types = [tpi, bald_pdb_type_index::records(par, ipi, &ipi_hashes)?];
@@ -351,7 +351,7 @@ fn prepare_checked(
             if !replacements.keys().any(|(s, _)| *s == space) {
                 continue;
             }
-            *current = bald_pdb_incremental_edits::edits::replace_records(current, space, &replacements)?;
+            *current = bald_pdb_incremental_edits::edits::replace_records(par, current, space, &replacements)?;
         }
         for (space, _) in replacements.keys() {
             changed_spaces[*space] = true;
@@ -423,7 +423,7 @@ fn prepare_checked(
     let module_end = 64usize.checked_add(u32_at(&dbi, 24)? as usize).context("DBI overflow")?;
     let contribution_end = module_end.checked_add(u32_at(&dbi, 28)? as usize).context("DBI overflow")?;
     let records_stream = u16_at(&dbi, 20)? as usize;
-    let mut global = reader.stream_reserving(records_stream, spare)?.context("missing PDB stream")?;
+    let mut global = reader.stream_reserving(par, records_stream, spare)?.context("missing PDB stream")?;
     // The global records only grow, except where a procedure reference is
     // patched in place or a repair reindexes them: otherwise `write_back`
     // need not compare the old ones, hundreds of MiB, with the file.
@@ -446,14 +446,14 @@ fn prepare_checked(
     // its procedures' new offsets, patched in one pass over the global
     // records for every module (hundreds of MiB, once per patch).
     let prior = (par.iter(&updates))
-        .map(|(change, _)| {
+        .map_par(|par, (change, _)| {
             let module = index_of(change.module)?;
             let at = bald_pdb_incremental_edits::edits::module_record(&dbi, module)?;
             ensure!(at + 64 <= module_end, "wrong DBI module");
             let module_stream = usize::from(u16_at(&dbi, at + 34)?);
             let old = match streams.get(&module_stream) {
                 Some(data) => std::borrow::Cow::Borrowed(data.as_slice()),
-                None => std::borrow::Cow::Owned(stream(module_stream)?),
+                None => std::borrow::Cow::Owned(reader.stream(par, module_stream)?.context("missing PDB stream")?),
             };
             Ok((module, at, module_stream, u32_at(&dbi, at + 36)?, old))
         })
@@ -483,7 +483,7 @@ fn prepare_checked(
             Some(hash) => hash,
             None => globals_hash.insert(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?),
         };
-        bald_pdb_globals::globals::patch_procedure_references(&mut global, &jobs, hash)
+        bald_pdb_globals::globals::patch_procedure_references(par, &mut global, &jobs, hash)
     };
     for (index, (change, built)) in updates.iter_mut().enumerate() {
         let (module, at, module_stream, old_size, old_module) = &prior[index];
@@ -505,6 +505,7 @@ fn prepare_checked(
                 hash_changed = true;
                 phase("pe-patch-globals-parse");
                 bald_pdb_globals::globals::replace_procedures(
+                    par,
                     old_module,
                     old_size,
                     &built.bytes,
@@ -542,6 +543,7 @@ fn prepare_checked(
                     .map(|b| u32::from_le_bytes(*b))
                     .collect();
                 bald_pdb_globals::globals::replace_global_references(
+                    par,
                     &built.globals,
                     &previous,
                     &mut global,
@@ -619,6 +621,7 @@ fn prepare_checked(
         let replaced: Vec<(usize, &[bald_pdb_model::Contribution])> =
             replaced.iter().map(|(m, list)| (*m, list.as_slice())).collect();
         bald_pdb_incremental_edits::edits::replace_contributions(
+            par,
             &mut dbi,
             module_end,
             contribution_end,
@@ -648,6 +651,7 @@ fn prepare_checked(
         let retired = |name: &[u8]| retirers.iter().any(|f| f(name));
         let psi_stream = usize::from(u16_at(&dbi, 16)?);
         let psi = bald_pdb_globals::globals::replace_publics(
+            par,
             &stream(psi_stream)?,
             &mut global,
             &publics,
@@ -736,7 +740,7 @@ fn prepare_checked(
     });
     // A re-placing patch matches a full link in behaviour, not bytes, so it
     // may grow streams in place rather than repack the whole file.
-    let written = reader.write_back(streams, page_size, replacing, &kept)?;
+    let written = reader.write_back(par, streams, page_size, replacing, &kept)?;
     phase(match written.how {
         Rewrite::Pages => "pe-patch-pdb-pages",
         Rewrite::Grow => "pe-patch-pdb-grow",
