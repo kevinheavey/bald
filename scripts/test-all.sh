@@ -56,7 +56,6 @@ esac
 # runnable; raise it for a real soak (FUZZ_SECS=300 scripts/test-all.sh --full).
 FUZZ_SECS=${FUZZ_SECS:-20}
 
-LOG=
 TEST_TMPDIR_BASE=
 release_section=
 release_section_start=0
@@ -81,38 +80,41 @@ start_release_section() {
 cleanup_test_all() {
     local status=$?
     report_release_section
-    [ -z "$LOG" ] || rm -f -- "$LOG"
     [ -z "$TEST_TMPDIR_BASE" ] || rm -rf -- "$TEST_TMPDIR_BASE"
     return "$status"
 }
 trap cleanup_test_all EXIT
 source scripts/test-tmpdir.sh
 select_test_tmpdir || exit 1
-LOG=$(mktemp) || exit 1
 
 workspace_tests() {
     echo "== test suite =="
-    # Capture output per test so failures keep their diagnostics and successes feed the skip census.
-    cargo test --profile ci-test --locked --no-fail-fast "$@" -- --show-output 2>&1 | tee "$LOG" \
-        | grep --line-buffered -aE '^(test result|running [0-9]+ tests|error|test .* FAILED|thread .* panicked at|test .* has been running for)'
-    local suite_rc=${PIPESTATUS[0]}
+    # cargo nextest runs each test in its own process, all binaries in one pool;
+    # .config/nextest.toml sets test groups, retries and the CI profile
+    # (NEXTEST_PROFILE=ci). Its JUnit report keeps every test's output.
+    local started
+    started=$(date +%s)
+    cargo nextest run --cargo-profile ci-test --locked --no-fail-fast "$@"
+    local suite_rc=$?
+
+    # nextest does not run doctests. Cargo rejects --doc beside target selections.
+    local arg doctests=1
+    for arg in "$@"; do
+        case $arg in --lib|--bin|--bin=*|--bins|--test|--test=*|--tests) doctests=0 ;; esac
+    done
+    if [ "$doctests" = 1 ]; then
+        echo
+        echo "== doctests =="
+        cargo test --profile ci-test --locked --no-fail-fast --doc --quiet "$@" || suite_rc=$?
+    fi
 
     echo
     echo "== skip census =="
-    local skips
-    skips=$(grep -ac "skipping:" "$LOG" || true)
-    echo "test bodies that skip-passed: $skips"
-    grep -a "skipping:" "$LOG" | sed 's/.*skipping/skipping/' | sort | uniq -c | sort -rn | sed 's/^/  /'
+    uv run --managed-python --script scripts/test-skip-census.py --not-before "$started"
 
     if [ "$suite_rc" -ne 0 ]; then
         echo
         echo "SUITE FAILED (exit $suite_rc)"
-        awk '
-            /^failures:$/ { failed = 1; show = 0; next }
-            /^successes:$/ || /^test result:/ { failed = 0; show = 0 }
-            /^---- .* stdout ----$/ { show = failed }
-            show
-        ' "$LOG"
     fi
     return "$suite_rc"
 }

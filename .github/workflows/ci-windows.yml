@@ -56,6 +56,8 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      - uses: ./.github/actions/nextest
+        if: matrix.job != 'windows-release'
       - name: Install LLVM 22 tools
         shell: pwsh
         run: |
@@ -135,7 +137,7 @@ jobs:
           BALD_REQUIRE_NATIVE_LTO: "1"
         run: |
           . .\scripts\windows-env.ps1 -Quiet
-          cargo test --config .github/windows-native-tests.toml --profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast -- --nocapture
+          cargo nextest run --config .github/windows-native-tests.toml --cargo-profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast
           exit $LASTEXITCODE
       - name: Linker integration tests
         if: matrix.shard
@@ -148,8 +150,16 @@ jobs:
           Get-Command mt.exe -ErrorAction Stop | Out-Null
           $targets = @(python scripts/ci/linker-test-targets.py $env:LINKER_SHARD)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-fail-fast -- --nocapture
+          cargo nextest run --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --cargo-profile ci-test --locked -p bald @targets --no-fail-fast
           exit $LASTEXITCODE
+      - name: Upload test report
+        if: ${{ !cancelled() && matrix.job != 'windows-release' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-${{ matrix.job }}
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Report compiler cache statistics
         if: matrix.job != 'windows-release'
         run: sccache --stop-server
@@ -175,6 +185,7 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      - uses: ./.github/actions/nextest
       # The LTO helper must share LLVM's runtime with libLTO: a shared SDK,
       # which the image's static C:\Program Files\LLVM is not. As the npm
       # release's win32-arm64 build, use MSYS2's (it also brings clang and
@@ -210,7 +221,7 @@ jobs:
         env:
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
           CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
-        run: cargo test --profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast -- --nocapture
+        run: cargo nextest run --cargo-profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast
 
   windows-msys2-lto:
     # Use the prebuilt SDK with the ordinary MSVC Rust host. LLVM and the

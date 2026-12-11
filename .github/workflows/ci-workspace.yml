@@ -71,6 +71,7 @@ jobs:
           resolution-strategy: lowest
           enable-cache: false
       - run: uv python install
+      - uses: ./.github/actions/nextest
       - name: macOS LLVM tools
         if: runner.os == 'macOS'
         run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
@@ -254,6 +255,16 @@ jobs:
           compression-level: 0
           overwrite: true
           retention-days: 7
+      - name: Upload test report
+        if: ${{ !cancelled() && (steps.workspace-tests.outcome != 'skipped' || steps.linker-tests.outcome != 'skipped') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-${{ runner.os }}-${{ matrix.suite }}${{ matrix.shard && format('-{0}', matrix.shard) || '' }}
+          path: |
+            ${{ runner.temp }}/bald-${{ matrix.suite }}-build/target/nextest/ci/junit.xml
+            target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Linux portability regressions
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.shard == '1' }}
         env:
