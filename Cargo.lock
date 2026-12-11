@@ -19338,10 +19338,12 @@ dependencies = [
 name = "bald-test-support-python"
 version = "1.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-sha256",
  "bald-test-support-base",
  "bald-test-support-drivers",
  "bald-test-support-host-tools",
+ "bald-test-support-lld",
  "bald-test-support-relink-program",
  "libc",
  "serde_json",
