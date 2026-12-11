@@ -27,7 +27,7 @@ pub fn bald_executable() -> PathBuf {
 }
 /// Run GNU ELF fixtures through Bald's named BFD driver.
 pub fn bald_bfd_executable() -> PathBuf {
-    static BIN: std::sync::OnceLock<(tempfile::TempDir, PathBuf)> = std::sync::OnceLock::new();
+    static BIN: bald_par::Once<(tempfile::TempDir, PathBuf)> = bald_par::Once::new();
     BIN.get_or_init(|| {
         let dir = tempfile::tempdir().expect("BFD driver directory");
         let executable = bald_as(dir.path(), "ld.bfd");

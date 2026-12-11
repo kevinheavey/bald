@@ -63,33 +63,34 @@ fn member() -> Vec<u8> {
 #[test]
 fn worker_count_preserves_leading_alias_duplicate_and_fallback_order() {
     for workers in [1, 4] {
-        let ranks = ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
-            let storage = LinkStorage::new();
-            let context = NameHashContext::default();
-            let keys = context.keys();
-            let mut file_globals = Vec::new();
-            let mut resolution = resolution(keys, &storage);
-            let ids: Vec<_> = [b"last".as_slice(), b"first", b"leading", b"fallback"]
-                .into_iter()
-                .map(|name| intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name))
-                .collect();
-            intern_alias(&mut resolution.shards, keys, b"alias", ids[1]);
-            file_globals.extend([ids[3], ids[0], ids[1], ids[2]]);
-            resolution.file_globals.push(&mut file_globals);
-            let names = [
-                (0, b"first".as_slice(), Insertion::Defined, None),
-                (0, b"alias", Insertion::StrongUndef, None),
-                (1, b"missing", Insertion::StrongUndef, None),
-                (2, b"last", Insertion::Defined, None),
-            ];
-            insertion_ranks(
-                &resolution,
-                [b"leading".as_slice(), b"absent-root"].into_iter(),
-                &names,
-                &[],
-                std::iter::empty(),
-            )
-        });
+        let ranks =
+            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
+                let storage = LinkStorage::new();
+                let context = NameHashContext::default();
+                let keys = context.keys();
+                let mut file_globals = Vec::new();
+                let mut resolution = resolution(keys, &storage);
+                let ids: Vec<_> = [b"last".as_slice(), b"first", b"leading", b"fallback"]
+                    .into_iter()
+                    .map(|name| intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name))
+                    .collect();
+                intern_alias(&mut resolution.shards, keys, b"alias", ids[1]);
+                file_globals.extend([ids[3], ids[0], ids[1], ids[2]]);
+                resolution.file_globals.push(&mut file_globals);
+                let names = [
+                    (0, b"first".as_slice(), Insertion::Defined, None),
+                    (0, b"alias", Insertion::StrongUndef, None),
+                    (1, b"missing", Insertion::StrongUndef, None),
+                    (2, b"last", Insertion::Defined, None),
+                ];
+                insertion_ranks(
+                    &resolution,
+                    [b"leading".as_slice(), b"absent-root"].into_iter(),
+                    &names,
+                    &[],
+                    std::iter::empty(),
+                )
+            });
         assert_eq!(ranks, [2, 1, 0, 3], "workers={workers}");
     }
 }
@@ -97,27 +98,28 @@ fn worker_count_preserves_leading_alias_duplicate_and_fallback_order() {
 #[test]
 fn selected_member_ranks_its_unindexed_reference_before_the_next_input() {
     for workers in [1, 4] {
-        let ranks = ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
-            let storage = LinkStorage::new();
-            // The parse-time hashes of the member's globals use the storage's keys.
-            let keys = storage.name_hash().keys();
-            let mut file_globals = Vec::new();
-            let mut resolution = resolution(keys, &storage);
-            let ids: Vec<GlobalId> = [b"foo".as_slice(), b"external", b"next"]
-                .into_iter()
-                .map(|name| intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name))
-                .collect();
-            file_globals.extend(ids);
-            resolution.file_globals.push(&mut file_globals);
-            let bytes = member();
-            let file = parse_object(&storage, "member.o", &bytes).unwrap();
-            let names = [
-                (0, b"foo".as_slice(), Insertion::Lazy, None),
-                (1, b"foo", Insertion::StrongUndef, None),
-                (1, b"next", Insertion::Defined, None),
-            ];
-            insertion_ranks(&resolution, std::iter::empty(), &names, &[(0, file)], [b"foo".as_slice()].into_iter())
-        });
+        let ranks =
+            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
+                let storage = LinkStorage::new();
+                // The parse-time hashes of the member's globals use the storage's keys.
+                let keys = storage.name_hash().keys();
+                let mut file_globals = Vec::new();
+                let mut resolution = resolution(keys, &storage);
+                let ids: Vec<GlobalId> = [b"foo".as_slice(), b"external", b"next"]
+                    .into_iter()
+                    .map(|name| intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name))
+                    .collect();
+                file_globals.extend(ids);
+                resolution.file_globals.push(&mut file_globals);
+                let bytes = member();
+                let file = parse_object(&storage, "member.o", &bytes).unwrap();
+                let names = [
+                    (0, b"foo".as_slice(), Insertion::Lazy, None),
+                    (1, b"foo", Insertion::StrongUndef, None),
+                    (1, b"next", Insertion::Defined, None),
+                ];
+                insertion_ranks(&resolution, std::iter::empty(), &names, &[(0, file)], [b"foo".as_slice()].into_iter())
+            });
         assert_eq!(ranks, [0, 1, 2], "workers={workers}");
     }
 }
@@ -125,43 +127,50 @@ fn selected_member_ranks_its_unindexed_reference_before_the_next_input() {
 #[test]
 fn nested_extraction_inserts_every_parent_name_before_the_child() {
     for workers in [1, 4] {
-        let ranks = ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
-            let storage = LinkStorage::new();
-            let keys = storage.name_hash().keys();
-            let mut resolution = resolution(keys, &storage);
-            let ids: Vec<_> = [b"foo".as_slice(), b"external", b"tail", b"leaf"]
-                .into_iter()
-                .map(|name| intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name))
-                .collect();
-            let mut globals = ids;
-            resolution.file_globals.push(&mut globals);
-            let bytes = member();
-            let parsed = parse_object(&storage, "member.o", &bytes).unwrap();
-            let mut parent_symbols = parsed.symbols.to_vec();
-            let mut tail = parent_symbols[1];
-            tail.st_name = 14;
-            parent_symbols.push(tail);
-            let parent = bald_input_types::ObjectFile {
-                symbols: &parent_symbols,
-                strtab: b"\0foo\0external\0tail\0",
-                gsym_meta: &[],
-                ..parsed.clone()
-            };
-            let mut child_symbols = parsed.symbols.to_vec();
-            child_symbols[2].st_name = 10;
-            let child = bald_input_types::ObjectFile {
-                symbols: &child_symbols,
-                strtab: b"\0external\0leaf\0",
-                gsym_meta: &[],
-                ..parsed.clone()
-            };
-            let names = [
-                (0, b"foo".as_slice(), Insertion::StrongUndef, None),
-                (1, b"external", Insertion::Lazy, None),
-                (1, b"foo", Insertion::Lazy, None),
-            ];
-            insertion_ranks(&resolution, std::iter::empty(), &names, &[(1, &parent), (1, &child)], std::iter::empty())
-        });
+        let ranks =
+            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
+                let storage = LinkStorage::new();
+                let keys = storage.name_hash().keys();
+                let mut resolution = resolution(keys, &storage);
+                let ids: Vec<_> = [b"foo".as_slice(), b"external", b"tail", b"leaf"]
+                    .into_iter()
+                    .map(|name| intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name))
+                    .collect();
+                let mut globals = ids;
+                resolution.file_globals.push(&mut globals);
+                let bytes = member();
+                let parsed = parse_object(&storage, "member.o", &bytes).unwrap();
+                let mut parent_symbols = parsed.symbols.to_vec();
+                let mut tail = parent_symbols[1];
+                tail.st_name = 14;
+                parent_symbols.push(tail);
+                let parent = bald_input_types::ObjectFile {
+                    symbols: &parent_symbols,
+                    strtab: b"\0foo\0external\0tail\0",
+                    gsym_meta: &[],
+                    ..parsed.clone()
+                };
+                let mut child_symbols = parsed.symbols.to_vec();
+                child_symbols[2].st_name = 10;
+                let child = bald_input_types::ObjectFile {
+                    symbols: &child_symbols,
+                    strtab: b"\0external\0leaf\0",
+                    gsym_meta: &[],
+                    ..parsed.clone()
+                };
+                let names = [
+                    (0, b"foo".as_slice(), Insertion::StrongUndef, None),
+                    (1, b"external", Insertion::Lazy, None),
+                    (1, b"foo", Insertion::Lazy, None),
+                ];
+                insertion_ranks(
+                    &resolution,
+                    std::iter::empty(),
+                    &names,
+                    &[(1, &parent), (1, &child)],
+                    std::iter::empty(),
+                )
+            });
         assert_eq!(ranks, [0, 1, 2, 3], "workers={workers}");
     }
 }
@@ -171,27 +180,28 @@ fn nested_extraction_inserts_every_parent_name_before_the_child() {
 #[test]
 fn nested_member_follows_all_parent_names_with_serial_and_parallel_replay() {
     for workers in [1, 4] {
-        let ranks = ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
-            let storage = LinkStorage::new();
-            let keys = storage.name_hash().keys();
-            let mut resolution = resolution(keys, &storage);
-            let mut ids: Vec<_> = [b"foo".as_slice(), b"external", b"parent_tail", b"child_tail", b"next"]
-                .into_iter()
-                .map(|name| intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name))
-                .collect();
-            resolution.file_globals.push(&mut ids);
-            let parent_bytes = object_bytes(&[(b"foo", false), (b"external", true), (b"parent_tail", false)]);
-            let child_bytes = object_bytes(&[(b"external", false), (b"child_tail", false)]);
-            let parent = parse_object(&storage, "parent.o", &parent_bytes).unwrap();
-            let child = parse_object(&storage, "child.o", &child_bytes).unwrap();
-            let names = [
-                (0, b"foo".as_slice(), Insertion::Lazy, None),
-                (0, b"external", Insertion::Lazy, None),
-                (1, b"foo", Insertion::StrongUndef, None),
-                (2, b"next", Insertion::Defined, None),
-            ];
-            insertion_ranks(&resolution, std::iter::empty(), &names, &[(0, parent), (0, child)], std::iter::empty())
-        });
+        let ranks =
+            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
+                let storage = LinkStorage::new();
+                let keys = storage.name_hash().keys();
+                let mut resolution = resolution(keys, &storage);
+                let mut ids: Vec<_> = [b"foo".as_slice(), b"external", b"parent_tail", b"child_tail", b"next"]
+                    .into_iter()
+                    .map(|name| intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name))
+                    .collect();
+                resolution.file_globals.push(&mut ids);
+                let parent_bytes = object_bytes(&[(b"foo", false), (b"external", true), (b"parent_tail", false)]);
+                let child_bytes = object_bytes(&[(b"external", false), (b"child_tail", false)]);
+                let parent = parse_object(&storage, "parent.o", &parent_bytes).unwrap();
+                let child = parse_object(&storage, "child.o", &child_bytes).unwrap();
+                let names = [
+                    (0, b"foo".as_slice(), Insertion::Lazy, None),
+                    (0, b"external", Insertion::Lazy, None),
+                    (1, b"foo", Insertion::StrongUndef, None),
+                    (2, b"next", Insertion::Defined, None),
+                ];
+                insertion_ranks(&resolution, std::iter::empty(), &names, &[(0, parent), (0, child)], std::iter::empty())
+            });
         assert_eq!(ranks, [0, 1, 2, 3, 4], "workers={workers}");
     }
 }
@@ -227,7 +237,7 @@ fn resolved_reference_uses_its_default_version_global() {
 #[test]
 fn small_and_bulk_plans_snapshot_keys_but_finish_after_post_resolution() {
     for workers in [1, 4] {
-        ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
+        bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
             let storage = LinkStorage::new();
             let keys = storage.name_hash().keys();
             let mut resolution = resolution(keys, &storage);
@@ -287,7 +297,7 @@ fn small_and_bulk_plans_snapshot_keys_but_finish_after_post_resolution() {
 fn direct_object_keys_match_bulk_with_wrapping_versions_and_partial_metadata() {
     for workers in [1, 4] {
         for mode in ["direct", "wrap", "zero-length", "short-metadata", "missing-metadata", "versioned"] {
-            ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
+            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
                 let storage = LinkStorage::new();
                 let keys = storage.name_hash().keys();
                 let mut resolution = resolution(keys, &storage);
@@ -397,7 +407,7 @@ fn a_late_member_and_empty_objects_keep_the_original_insertion_order() {
 fn wide_repeated_names_preserve_first_occurrence_and_sparse_finish_order() {
     for count in [63, 64, 65, 127, 128, 129, 16_385] {
         for workers in [1, 4] {
-            ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
+            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
                 let storage = LinkStorage::new();
                 let keys = storage.name_hash().keys();
                 let mut resolution = resolution(keys, &storage);

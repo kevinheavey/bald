@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 gimli.workspace = true
 bald-output-debug-relocs.workspace = true
 bald-eh-frame-policy.workspace = true

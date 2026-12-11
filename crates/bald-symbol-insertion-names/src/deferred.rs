@@ -78,13 +78,15 @@ impl<'a> Insertions<'a> {
         // storage flag also counts archive members that never load, and
         // LTO inputs only show their types once compiled: ask the
         // resolution which definitions the output really has.
-        if !storage.has_ifunc_definitions() || !defines_global_ifunc(files, resolution) {
+        if !storage.has_ifunc_definitions() || !bald_par::temp_root(|par| defines_global_ifunc(par, files, resolution))
+        {
             *self = Self::default();
             return;
         }
-        self.materialize(storage, dsos);
+        bald_par::temp_root(|par| self.materialize(par, storage, dsos));
     }
-    fn materialize(&mut self, storage: &'a LinkStorage, dsos: &[bald_dynamic::SharedObject<'a>]) {
+    fn materialize(&mut self, par: &bald_par::Par, storage: &'a LinkStorage, dsos: &[bald_dynamic::SharedObject<'a>]) {
+        use bald_par::ParIteratorExt;
         use rayon::prelude::*;
         // Build one name index rather than searching every DSO for every source.
         let mut dso_names = FxHashMap::default();
@@ -95,7 +97,7 @@ impl<'a> Insertions<'a> {
         // one array in parallel, in source order.
         let sources = std::mem::take(&mut self.deferred);
         let counts: Vec<usize> =
-            sources.par_iter().with_max_len(1).map(|source| source_len(storage, source, &dso_names)).collect();
+            par.iter(&sources).with_max_len(1).map(|source| source_len(storage, source, &dso_names)).collect();
         let total: usize = counts.iter().sum();
         let start = self.names.len();
         self.names.reserve(total);
@@ -106,9 +108,9 @@ impl<'a> Insertions<'a> {
             slots.push(head);
             rest = tail;
         }
-        let rows: Vec<usize> = (sources.into_par_iter().zip(slots))
+        let rows: Vec<usize> = (par.into_iter(sources).zip(slots))
             .with_max_len(1)
-            .map(|(source, slot)| fill(storage, source, &dso_names, slot))
+            .map_par(|par, (source, slot)| fill(par, storage, source, &dso_names, slot))
             .collect();
         // SAFETY: the slots partition the `total` spare elements, and `fill`
         // checked that it wrote every element of its slot.
@@ -127,12 +129,13 @@ impl<'a> Insertions<'a> {
 
 /// Whether a global binds to an IFUNC definition the output contains.
 fn defines_global_ifunc(
+    par: &bald_par::Par,
     files: &[bald_input_types::FileRef<'_>],
     resolution: &bald_resolve_types::Resolution<'_>,
 ) -> bool {
     use bald_resolve_types::Definition;
     use rayon::prelude::*;
-    resolution.globals.par_iter().with_min_len(1 << 14).enumerate().any(|(index, global)| match global.def {
+    par.iter(&resolution.globals).with_min_len(1 << 14).enumerate().any(|(index, global)| match global.def {
         Definition::Section(origin) => files
             .get(origin.file.index())
             .and_then(|file| file.symbols.get(origin.sym.index()))
@@ -174,6 +177,7 @@ fn source_len(
 /// Write `source`'s names into `slot`, which `source_len` sized; returns
 /// their metadata rows' address.
 fn fill<'a>(
+    par: &bald_par::Par,
     storage: &'a LinkStorage,
     source: Source<'a>,
     dsos: &FxHashMap<&str, &bald_dynamic::SharedObject<'a>>,
@@ -185,7 +189,7 @@ fn fill<'a>(
     {
         // One index can hold hundreds of thousands of names.
         assert_eq!(spans.len(), slot.len(), "an archive's index changed while written");
-        (slot.par_chunks_mut(NAMES_PER_PART).zip(spans.par_chunks(NAMES_PER_PART))).for_each(|(slot, spans)| {
+        (par.chunks_mut(slot, NAMES_PER_PART).zip(par.chunks(spans, NAMES_PER_PART))).for_each(|(slot, spans)| {
             for (row, &(at, len)) in slot.iter_mut().zip(spans) {
                 row.write((position, &bytes[at as usize..at as usize + len as usize], Insertion::Lazy, None));
             }

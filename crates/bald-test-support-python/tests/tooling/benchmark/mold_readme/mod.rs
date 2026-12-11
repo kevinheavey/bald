@@ -1,4 +1,3 @@
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -29,7 +28,7 @@ with contextlib.redirect_stdout(sys.stderr):
 }
 
 fn workloads() -> &'static [String] {
-    static WORKLOADS: OnceLock<Vec<String>> = OnceLock::new();
+    static WORKLOADS: bald_par::Once<Vec<String>> = bald_par::Once::new();
     WORKLOADS.get_or_init(|| serde_json::from_value(mold("    result = corpus.MOLD_WORKLOADS", Value::Null)).unwrap())
 }
 

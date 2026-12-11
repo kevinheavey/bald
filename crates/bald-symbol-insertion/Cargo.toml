@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 description.workspace = true
 [dependencies]
+bald-par.workspace = true
 rustc-hash.workspace = true
 rayon.workspace = true
 bald-input-types.workspace = true
@@ -17,6 +18,7 @@ bald-symbol-insertion-names.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-input-storage.workspace = true
 bald-binary-read.workspace = true
 bald-input-name = { path = "../bald-input-name" }

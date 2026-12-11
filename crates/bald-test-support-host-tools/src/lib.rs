@@ -12,10 +12,10 @@ use std::process::{Command, Output};
 /// s390x or LoongArch), so names the first missing one, so the caller skips
 /// visibly ("skipping:").
 pub fn clang_targets(triples: &[&str]) -> bool {
-    static SEEN: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
+    static SEEN: bald_par::Mutex<Vec<(String, bool)>> = bald_par::Mutex::new(Vec::new());
     let supports = |triple: &str| {
-        if let Some((_, ok)) = SEEN.lock().unwrap().iter().find(|(seen, _)| seen == triple) {
-            return *ok;
+        if let Some(ok) = SEEN.with(|seen| seen.iter().find(|(seen, _)| seen == triple).map(|&(_, ok)| ok)) {
+            return ok;
         }
         let ok = tempfile::tempdir().is_ok_and(|dir| {
             let src = dir.path().join("probe.s");
@@ -29,7 +29,7 @@ pub fn clang_targets(triples: &[&str]) -> bool {
                     .output()
                     .is_ok_and(|output| output.status.success())
         });
-        SEEN.lock().unwrap().push((triple.to_owned(), ok));
+        SEEN.with(|seen| seen.push((triple.to_owned(), ok)));
         ok
     };
     match triples.iter().find(|triple| !supports(triple)) {

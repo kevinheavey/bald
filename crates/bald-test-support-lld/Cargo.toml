@@ -10,6 +10,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+bald-par.workspace = true
 
 [lints]
 workspace = true
