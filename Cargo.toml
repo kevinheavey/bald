@@ -293,7 +293,7 @@ bald-elf-replace-resolve = { path = "crates/bald-elf-replace-resolve", version =
 bald-elf-replace-riscv = { path = "crates/bald-elf-replace-riscv", version = "3.0.0" }
 bald-elf-replace-room = { path = "crates/bald-elf-replace-room", version = "1.1.0" }
 bald-elf-replace-settle = { path = "crates/bald-elf-replace-settle", version = "1.0.0" }
-bald-elf-replace-spaced = { path = "crates/bald-elf-replace-spaced", version = "1.1.0" }
+bald-elf-replace-spaced = { path = "crates/bald-elf-replace-spaced", version = "1.2.0" }
 bald-elf-replace-spans = { path = "crates/bald-elf-replace-spans", version = "1.2.0" }
 bald-elf-replace-state = { path = "crates/bald-elf-replace-state", version = "4.0.0" }
 bald-elf-replace-symtab = { path = "crates/bald-elf-replace-symtab", version = "3.0.0" }
