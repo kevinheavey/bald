@@ -232,11 +232,7 @@ impl Par {
 
     /// `a` and `b`, potentially in parallel (`rayon::join`).
     #[inline]
-    pub fn join<A: Send, B: Send>(
-        &self,
-        a: impl FnOnce(&Par) -> A + Send,
-        b: impl FnOnce(&Par) -> B + Send,
-    ) -> (A, B) {
+    pub fn join<A: Send, B: Send>(&self, a: impl FnOnce(&Par) -> A + Send, b: impl FnOnce(&Par) -> B + Send) -> (A, B) {
         rayon::join(|| a(&Par::new()), || b(&Par::new()))
     }
 

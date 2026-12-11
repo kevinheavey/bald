@@ -2,11 +2,11 @@
 //! changed payloads and a sealed index. Compaction replaces the file atomically.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_par::Once;
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use bald_par::Once;
 use std::sync::Arc;
 
 type Key = [u8; 16];

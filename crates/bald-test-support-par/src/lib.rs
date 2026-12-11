@@ -17,6 +17,9 @@ pub fn install<R: Send>(pool: &rayon::ThreadPool, f: impl FnOnce(&Par) -> R + Se
 
 /// `f` on every worker of `pool`.
 #[expect(clippy::disallowed_methods, reason = "a test starts parallel work as a link does")]
-pub fn broadcast<R: Send>(pool: &rayon::ThreadPool, f: impl Fn(&Par, rayon::BroadcastContext<'_>) -> R + Sync) -> Vec<R> {
+pub fn broadcast<R: Send>(
+    pool: &rayon::ThreadPool,
+    f: impl Fn(&Par, rayon::BroadcastContext<'_>) -> R + Sync,
+) -> Vec<R> {
     Par::broadcast(pool, f)
 }
