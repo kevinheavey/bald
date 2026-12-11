@@ -33,16 +33,20 @@ pub fn extend_tails(
     cursors: &mut [u64],
 ) {
     for (oi, object) in objects.iter().enumerate() {
+        // Each old atom's index by key, `usize::MAX` where keys repeat: the
+        // scan per new atom was quadratic in a codegen unit's functions.
+        let mut by_key: rustc_hash::FxHashMap<u64, usize> = rustc_hash::FxHashMap::default();
+        for (index, before) in old[oi].iter().enumerate() {
+            by_key.entry(before.key).and_modify(|seen| *seen = usize::MAX).or_insert(index);
+        }
         for (ai, atom) in object.sections.iter().enumerate() {
             if !live[oi][ai] || atom.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS == 0 {
                 continue;
             }
-            let matches: Vec<_> =
-                old[oi].iter().enumerate().filter(|(_, before)| before.key == keys[oi][ai]).map(|(i, _)| i).collect();
-            let [index] = matches.as_slice() else {
+            let Some(&index) = by_key.get(&keys[oi][ai]).filter(|&&index| index != usize::MAX) else {
                 continue;
             };
-            let before = &mut old[oi][*index];
+            let before = &mut old[oi][index];
             let out = before.out_sec as usize;
             let Some(section) = sections.get(out) else {
                 continue;
