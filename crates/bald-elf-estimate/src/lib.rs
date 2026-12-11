@@ -96,8 +96,12 @@ pub fn prime_remaining_sizes(inputs: &[Input], primed: &mut Option<PrimedSizes>)
     let start = inputs.as_ptr() as usize;
     let mut bytes = primed.take().filter(|primed| primed.start == start).map_or_else(Vec::new, |primed| primed.bytes);
     bytes.resize(inputs.len(), UNPRICED);
-    let cpus = std::thread::available_parallelism().map_or(1, usize::from);
-    let workers = (inputs.len() / INPUTS_PER_WORKER).clamp(1, MAX_WORKERS.min(cpus));
+    // Ask for the CPUs only when there could be helpers: the standard
+    // library reads the cgroup's CPU quota files on every call.
+    let workers = match inputs.len() / INPUTS_PER_WORKER {
+        0 | 1 => 1,
+        wanted => wanted.min(MAX_WORKERS.min(std::thread::available_parallelism().map_or(1, usize::from))),
+    };
     let chunk = inputs.len().div_ceil(workers);
     let price_chunk = |out: &mut [u64], inputs: &[Input]| {
         for (out, input) in out.iter_mut().zip(inputs) {
