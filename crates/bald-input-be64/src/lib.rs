@@ -351,6 +351,12 @@ pub fn transcode<'link>(storage: &'link LinkStorage, name: &str, data: &[u8]) ->
         return partial::<false>(storage, &plan, data, &keep);
     }
     let ppc64_object = plan.machine == EM_PPC64 && plan.e_type == ET_REL;
+    if !ppc64_object
+        && plan.e_type == ET_REL
+        && let Some(image) = spliced(storage, &plan, data)
+    {
+        return Ok(image);
+    }
     let grow = if ppc64_object { bald_input_ppc64_opd::growth_bound(&plan.headers, plan.shstrndx, data) } else { 0 };
     let out = storage.with_arena(|arena| arena.alloc_filled(data.len() + grow));
     out[..data.len()].copy_from_slice(data);
@@ -378,6 +384,67 @@ pub fn transcode<'link>(storage: &'link LinkStorage, name: &str, data: &[u8]) ->
             Err(out) => &out[..len],
         }
     }))
+}
+
+/// A relocatable object's image without its section contents copied
+/// (`bald_input_splice`): a prefix of the header, the sections `swap_image`
+/// turns around and the section header table, then the file's own pages,
+/// where every other section stays. `None` leaves the object to be copied:
+/// too small, not mapped from its file, or with program headers or a
+/// section the plan could not place, whose diagnostics the copy keeps.
+fn spliced<'link>(storage: &'link LinkStorage, plan: &Plan, data: &[u8]) -> Option<&'link [u8]> {
+    if data.len() < bald_input_splice::MINIMUM
+        || plan.phdrs.is_some()
+        || plan
+            .headers
+            .iter()
+            .zip(&plan.contents)
+            .enumerate()
+            .any(|(i, (h, range))| i != 0 && h.sh_type != SHT_NOBITS && h.sh_size != 0 && range.is_none())
+    {
+        return None;
+    }
+    // Headers naming the same bytes the same way share one swapped copy.
+    let mut placed = FxHashMap::default();
+    let mut offsets = vec![None; plan.headers.len()];
+    let mut len = EHDR;
+    for (i, (h, range)) in plan.headers.iter().zip(&plan.contents).enumerate() {
+        if let Some(range) = range.clone().filter(|range| !range.is_empty() && swaps(h)) {
+            let key = (range.start, range.end, h.sh_type, h.sh_flags & SHF_COMPRESSED, h.sh_entsize);
+            offsets[i] = Some(*placed.entry(key).or_insert_with(|| {
+                let at = len.next_multiple_of(8);
+                len = at + range.len();
+                at
+            }));
+        }
+    }
+    let shoff = len.next_multiple_of(8);
+    let mut image = bald_input_splice::splice(storage, shoff + plan.table.len(), data)?;
+    let content = image.content_offset() as u64;
+    let out = image.prefix();
+    out[..EHDR].copy_from_slice(&data[..EHDR]);
+    swap_records(&mut out[..EHDR], ELF64.ehdr);
+    Le::put_at(out, 40, shoff as u64);
+    out[EI_DATA] = ELFDATA2LSB;
+    out[EI_TRANSCODED_MSB] = ELFDATA2MSB;
+    let mut swapped = rustc_hash::FxHashSet::default();
+    let mut table = plan.table.clone();
+    for (i, (h, range)) in plan.headers.iter().zip(&plan.contents).enumerate() {
+        let offset = match (offsets[i], range) {
+            (Some(at), Some(range)) => {
+                if swapped.insert(at) {
+                    out[at..at + range.len()].copy_from_slice(&data[range.clone()]);
+                    swap_section(&mut out[at..at + range.len()], h);
+                }
+                at as u64
+            }
+            (None, Some(_)) => content + h.sh_offset,
+            _ => h.sh_offset,
+        };
+        Le::put_at(&mut table, i * SHDR + 24, offset);
+    }
+    out[shoff..shoff + table.len()].copy_from_slice(&table);
+    Some(image.finish())
 }
 
 /// The image an archive member's symbol summary is read from: its symbol

@@ -849,7 +849,6 @@ fn mmap_opened_hinted<'link>(
     }
     shared::map::<{ 64 << 10 }>(context, path, file, known_len, _metadata).map(|bytes| (bytes, None, false))
 }
-
 fn map_large<'link>(
     context: &InputContext<'link>,
     path: &Path,
@@ -877,6 +876,7 @@ fn map_large<'link>(
     let mmap = context.storage().retain(mmap);
     #[cfg(target_os = "linux")]
     if mmap.len() >= 64 << 10 {
+        bald_input_splice::note_shared_mapping(mmap);
         context.mapped_inputs[mapping::index(&(mmap.as_ptr() as usize))].lock_ignoring_poison().push(mmap);
     }
     Ok(mmap)

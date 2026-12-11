@@ -652,10 +652,24 @@ gap to Mold. `a7cae29b80` backs those copies with huge pages when the pool
 has at most eight workers. At four threads the debug links took 15-18% less
 time than with `8d341d6d64`, and release links up to 9% less. At 16-32
 workers the advice made them 3-8% slower, because one worker zeroes each
-2 MiB page while the others wait, so wide pools keep small pages. At full
-width Mold still takes 7-19% less time on the other debug links than Bald
-(i386 and ppc64le aside); the remaining cost is copying section contents at
-all.
+2 MiB page while the others wait, so wide pools keep small pages.
+
+Since `bald-input-splice`, an object of at least 256 KiB mapped from its
+file (as archive members are) is not copied: its image is a prefix of
+rewritten tables followed by its own file pages, mapped again. Against
+`b1356f0ccd`, 11 rounds on the same host (2026-12-11):
+
+| Debug link | All threads | Mold/Bald | 4 threads | Mold/Bald |
+|---|---:|---:|---:|---:|
+| i386 | 216 -> 190 ms | 0.99 | 339 -> 311 ms | 1.07 |
+| ARM | 284 -> 256 ms | 0.86 | 431 -> 405 ms | 0.96 |
+| ppc32 | 209 -> 179 ms | 1.07 | 322 -> 292 ms | 1.16 |
+| s390x | 236 -> 202 ms | 0.95 | 360 -> 337 ms | 0.99 |
+| m68k | 214 -> 185 ms | 1.03 | 338 -> 304 ms | 1.08 |
+| SPARC64 | 235 -> 204 ms | 0.93 | 352 -> 329 ms | 1.02 |
+| SH-4 | 218 -> 193 ms | 1.01 | 337 -> 305 ms | 1.10 |
+
+The full tables above predate both changes.
 
 ### WebAssembly and many-core
 
