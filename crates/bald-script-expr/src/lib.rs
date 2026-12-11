@@ -63,7 +63,8 @@ fn eval_segment(e: &Expr, env: &dyn Env) -> Result<u64, bald_error::Diagnostic> 
 }
 macro_rules! children {
     ($expr:expr, $boxed:ident, $optional:ident, $iter:ident) => {{
-        #[expect(clippy::wildcard_enum_match_arm)]
+        // Clippy skips this expansion, so an `expect` would go unfulfilled.
+        #[allow(clippy::wildcard_enum_match_arm)]
         let (a, b, c, rest) = match $expr {
             Expr::CommandLine(a)
             | Expr::Neg(a)

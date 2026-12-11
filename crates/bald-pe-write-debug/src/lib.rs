@@ -665,7 +665,7 @@ mod tests {
             debug.extend_from_slice(&kind.to_le_bytes());
             debug.extend_from_slice(&u32::try_from(data.len()).unwrap().to_le_bytes());
             debug.extend_from_slice(data);
-            while debug.len() % 4 != 0 {
+            while !debug.len().is_multiple_of(4) {
                 debug.push(0);
             }
         };
@@ -686,7 +686,7 @@ mod tests {
             lines.extend_from_slice(&20u32.to_le_bytes());
             lines.extend_from_slice(&[7; 8]);
             subsection(&mut debug, 0xf2, &lines);
-            if index % 5 == 0 {
+            if index.is_multiple_of(5) {
                 let mut checksums = Vec::new();
                 for name in [names[index % 3], names[(index + 1) % 3], 0] {
                     checksums.extend_from_slice(&u32::try_from(name).unwrap().to_le_bytes());
@@ -697,7 +697,7 @@ mod tests {
                 inlinees.extend_from_slice(&[1; 24]);
                 subsection(&mut debug, 0xf6, &inlinees);
             }
-            if index % 7 == 0 {
+            if index.is_multiple_of(7) {
                 subsection(&mut debug, 0xf5, &[3; 36]);
             }
             index += 1;
