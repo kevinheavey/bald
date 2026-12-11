@@ -356,6 +356,57 @@ fn calls_sent_on_through_a_jump_follow_its_destination_after_an_edit() {
     }
 }
 
+/// `-z rewrite-endbr` leaves a no-op where a function's landing pad was,
+/// when nothing takes its address. An edit that takes the address of such a
+/// function in an object it leaves as it was writes the pad back, as a full
+/// link would have it: an indirect call there must land.
+#[test]
+fn a_function_whose_address_an_edit_takes_gets_its_landing_pad_back() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let flags = ["-O0", "-fcf-protection=full"];
+    let mut t = TestDir::new();
+    let main = "#include <stdio.h>\nint fa(void);\nint h(void);\n\
+                int main(void) { printf(\"%d %d\\n\", fa(), h()); return 0; }\n";
+    let inputs = [
+        t.obj("main.c", main, &flags),
+        t.obj("a.c", "int fa(void) { return 1; }\n", &flags),
+        t.obj("b.c", "int h(void) { return 3; }\n", &flags),
+    ];
+    let relink = |t: &TestDir, image: &str| {
+        let mut command = driver(t, "cc");
+        command.args(["-Wl,-z,rewrite-endbr", "-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork"]);
+        let cache = if image == "out" { t.path("cache") } else { "0".into() };
+        command.arg("-o").arg(t.path(image)).args(&inputs).env("BALD_CACHE", cache);
+        let out = command.output().unwrap();
+        assert_success(&out);
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let entry = |t: &TestDir, image: &str| {
+        let out = Command::new("objdump").arg("-d").arg("--disassemble=h").arg(t.path(image)).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        text.lines()
+            .skip_while(|line| !line.contains("<h>:"))
+            .nth(1)
+            .unwrap_or_default()
+            .split('\t')
+            .nth(1)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    relink(&t, "out");
+    assert_eq!(entry(&t, "out"), "0f 1f 40 00", "the link leaves a no-op where nothing takes h's address");
+    t.obj("a.c", "int h(void);\nint (*volatile hp)(void) = h;\nint fa(void) { return hp(); }\n", &flags);
+    let log = relink(&t, "out");
+    assert_eq!(route(&log), "replace", "{log}");
+    relink(&t, "fresh");
+    assert_eq!(entry(&t, "fresh"), "f3 0f 1e fa");
+    assert_eq!(entry(&t, "out"), entry(&t, "fresh"), "{log}");
+    assert_eq!(stdout(&t.path("out"), &[]), "3 3\n");
+}
+
 /// An object a patch laid out again is where that patch put it. An edit of
 /// it that only changes bytes of its code and data, with the sections, the
 /// symbols and the relocations it had, is written there between the fields

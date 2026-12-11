@@ -3132,6 +3132,7 @@ version = "1.0.0"
 name = "bald-elf-replace"
 version = "1.0.0"
 dependencies = [
+ "bald-code-rewrite",
  "bald-elf-replace-arch",
  "bald-elf-replace-debug",
  "bald-elf-replace-dynsym",
