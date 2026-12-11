@@ -449,6 +449,12 @@ impl Deletions {
     /// Delete the `size` bytes from `start` to the end of `section`, which
     /// no symbol defined in it reaches, so every symbol keeps its value and
     /// size: [`Self::moves_symbols`] stays false for such a plan.
+    /// Room for `additional` more [`Self::insert_tail`] sections.
+    pub fn reserve_tails(&mut self, additional: usize) {
+        self.map.reserve(additional);
+        self.tails.reserve(additional);
+    }
+
     pub fn insert_tail(&mut self, section: InputSectionId, start: u32, size: u32) {
         self.map.insert(section, SectionDels::new(vec![(start, size)]));
         self.tails.insert(section);
@@ -471,6 +477,12 @@ impl Deletions {
 
     /// Add another plan's sections, which this one does not delete from.
     pub fn absorb(&mut self, other: Self) {
+        // Usually the only deletions a link has (ARM's merged `.ARM.exidx`
+        // entries): take them whole rather than rehash every one.
+        if self.map.is_empty() {
+            *self = other;
+            return;
+        }
         for section in other.map.keys() {
             if !other.tails.contains(section) {
                 self.tails.remove(section);
