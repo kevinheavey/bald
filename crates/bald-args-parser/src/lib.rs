@@ -240,8 +240,7 @@ pub fn parse_options<'arg>(
             continue;
         }
         if arg.eq_ignore_ascii_case("-lldmingw") || arg.eq_ignore_ascii_case("/lldmingw") {
-            (state.pe.lld_link, state.pe.lld_mingw, state.pe.auto_import) = (true, true, true);
-            state.pe.stdcall.mingw = true;
+            state.pe.use_lld_mingw();
             continue;
         }
         if let Some(options) = bald_args_pe_compat::mingw_option(arg, pe_gnu, || argv.next(), &mut state.pe)? {

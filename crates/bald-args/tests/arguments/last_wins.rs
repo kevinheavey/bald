@@ -353,3 +353,18 @@ fn a_directive_only_gnu_replacement_removes_the_builtin_insert_anchor() {
         assert!(error.contains(".text not found for insert"), "{error}");
     }
 }
+
+#[test]
+fn lldmingw_supplies_only_the_default_for_data_auto_import() {
+    for (flags, expected) in [
+        (&["input.obj"][..], None),
+        (&["/lldmingw", "input.obj"], Some(true)),
+        (&["/auto-import:no", "/lldmingw", "input.obj"], Some(false)),
+        (&["/lldmingw", "/auto-import:no", "input.obj"], Some(false)),
+        (&["/auto-import:no", "/lldmingw", "/auto-import", "input.obj"], Some(true)),
+        (&["/auto-import", "/auto-import:no", "/lldmingw", "input.obj"], Some(false)),
+    ] {
+        let args = parse_as("lld-link", flags).unwrap();
+        assert_eq!(args.pe.auto_import, expected, "{flags:?}");
+    }
+}

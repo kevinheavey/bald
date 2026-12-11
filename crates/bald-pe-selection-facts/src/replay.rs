@@ -100,7 +100,7 @@ pub fn recorded<'a>(
         && options.lld_link
         && !request.ld_lld
         && !options.lld_mingw
-        && !options.auto_import
+        && !options.eager_auto_import()
         && request.wrap.is_empty()
         && request.script_sections.is_none()
         && request.undefined.is_empty();

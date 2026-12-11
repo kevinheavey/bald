@@ -642,7 +642,7 @@ pub fn load<'link>(
                 i386: prefix,
                 msvc: pe_args.lld_link,
                 gnu,
-                auto_import: pe_args.auto_import || !pe_args.auto_import_disabled,
+                auto_import: pe_args.auto_import.unwrap_or(true),
                 mingw: pe_args.lld_mingw,
                 fixup: pe_args.stdcall.fixup,
             },
@@ -766,7 +766,7 @@ pub fn load<'link>(
                 eager_entry_definitions = None;
                 continue;
             }
-            if (pe_args.auto_import || !(pe_args.lld_link || pe_args.auto_import_disabled))
+            if pe_args.auto_import.unwrap_or(!pe_args.lld_link)
                 && let Some(aliases) = auto_imports.discover(&objects, &imports, &extraction_cache, gnu)?
             {
                 let bytes = auto_imports.object((&objects, pe_args.machine), &aliases, &extraction_cache, i386)?;

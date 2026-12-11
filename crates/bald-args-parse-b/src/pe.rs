@@ -207,11 +207,8 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
             pe.dll_search_prefix = Some(s["--dll-search-prefix=".len()..].to_owned());
         }
         "--force-exe-suffix" => pe.force_exe_suffix = true,
-        "--enable-auto-import" => pe.auto_import = true,
-        "--disable-auto-import" => {
-            pe.auto_import = false;
-            pe.auto_import_disabled = true;
-        }
+        "--enable-auto-import" => pe.auto_import = Some(true),
+        "--disable-auto-import" => pe.auto_import = Some(false),
         // Only MinGW-w64's version 2 list format is written.
         "--enable-runtime-pseudo-reloc" | "--enable-runtime-pseudo-reloc-v2" => {
             pe.runtime_pseudo_reloc = true;

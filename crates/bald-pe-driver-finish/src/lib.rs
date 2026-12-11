@@ -298,7 +298,7 @@ pub fn finish<'link>(
         && pe_args.order.is_empty()
         && function_pad_min == 0;
     // A MinGW link auto-imports where a reference needed it.
-    let auto_import = pe_args.auto_import || !auto_import_names.is_empty();
+    let auto_import = pe_args.eager_auto_import() || !auto_import_names.is_empty();
     let mut opts = PeOptions {
         script_sections: bald_pe_driver_types::with_implicit_assignments(request.script_sections, implicit_assignments),
         section_starts: request.section_starts.to_vec(),

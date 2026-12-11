@@ -606,7 +606,7 @@ fn patch(
     };
     if churned
         || request.gnu_gc()
-        || request.options.auto_import
+        || request.options.eager_auto_import()
         || pseudo
         || matches!(
             replace_miss.cause,
@@ -774,7 +774,7 @@ fn replace(
     }) else {
         return Err("the re-placing state is missing".into());
     };
-    if c.request.options.auto_import && bald_pe_incr_container::recorded_pseudo(&state) != Some(true) {
+    if c.request.options.eager_auto_import() && bald_pe_incr_container::recorded_pseudo(&state) != Some(true) {
         return Err("auto-import link lacks its runtime source ledger".into());
     }
     let generation = c

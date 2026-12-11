@@ -49,11 +49,9 @@ impl EmulationOptions {
 
 pub struct PeArgs {
     pub force_exe_suffix: bool,
-    pub auto_import: bool,
-    /// `--disable-auto-import` was given. GNU ld and lld's MinGW mode
-    /// otherwise import the DLL data a reference names without `dllimport`;
-    /// bald does so where some reference needs it.
-    pub auto_import_disabled: bool,
+    /// Without an explicit request GNU data imports are discovered on demand.
+    /// /lldmingw supplies its default only if neither auto-import switch was given.
+    pub auto_import: Option<bool>,
     /// lld-link's `-lldmingw`, which lld's MinGW driver passes: MinGW
     /// semantics (auto-import, and a DLL without exports exports all).
     pub lld_mingw: bool,
@@ -297,6 +295,18 @@ pub struct PeArgs {
 }
 
 impl PeArgs {
+    pub fn use_lld_mingw(&mut self) {
+        self.lld_link = true;
+        self.lld_mingw = true;
+        self.stdcall.mingw = true;
+        self.auto_import.get_or_insert(true);
+    }
+
+    /// Auto-import was enabled before discovering whether any reference needs it.
+    pub fn eager_auto_import(&self) -> bool {
+        self.auto_import == Some(true)
+    }
+
     pub fn forces_coff_input(&self) -> bool {
         self.machine.is_some() || self.lto_cache.is_some() || self.vfs_overlay.is_some()
     }
@@ -385,8 +395,7 @@ impl Default for PeArgs {
     fn default() -> Self {
         Self {
             force_exe_suffix: false,
-            auto_import: false,
-            auto_import_disabled: false,
+            auto_import: None,
             lld_mingw: false,
             gnu_dll_only: false,
             gnu_dll: false,
