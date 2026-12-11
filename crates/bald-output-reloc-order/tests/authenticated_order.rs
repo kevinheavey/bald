@@ -15,7 +15,9 @@ fn authenticated_resolvers_follow_ordinary_relocations_in_both_byte_orders() {
                         bytes.extend(word.to_le_bytes());
                     }
                 }
-                bald_output_reloc_order::sort(&mut bytes, arch, &[] as &[Sym], lld, combine);
+                bald_test_support_par::par(|par| {
+                    bald_output_reloc_order::sort(par, &mut bytes, arch, &[] as &[Sym], lld, combine)
+                });
                 let ordered: Vec<u32> = bytes
                     .as_chunks::<24>()
                     .0
@@ -86,7 +88,9 @@ fn record_widths_byte_orders_and_symbol_categories_match_the_ordering_contract()
                 }
                 rows.sort_by_key(|row| row.0);
                 let expected: Vec<u8> = rows.into_iter().flat_map(|row| row.1).collect();
-                bald_output_reloc_order::sort(&mut bytes, arch, &symbols, lld, combine);
+                bald_test_support_par::par(|par| {
+                    bald_output_reloc_order::sort(par, &mut bytes, arch, &symbols, lld, combine)
+                });
                 assert_eq!(bytes, expected, "{arch:?}, lld={lld}, combine={combine}");
             }
         }

@@ -56,6 +56,18 @@ pub fn write_dynamic<'link>(
     layout: DynamicLayout<'_, 'link>,
     interp_path: &str,
 ) -> Result<bald_output_plt::RelAddends> {
+    bald_par::temp_root(|par| write_dynamic_in(par, cache, out, files, resolution, layout, interp_path))
+}
+
+fn write_dynamic_in<'link>(
+    par: &bald_par::Par,
+    cache: bald_input_cache_state::CacheRecorder<'link>,
+    out: &mut [u8],
+    files: &[FileRef<'link>],
+    resolution: &Resolution<'link>,
+    layout: DynamicLayout<'_, 'link>,
+    interp_path: &str,
+) -> Result<bald_output_plt::RelAddends> {
     let addends = bald_output_plt::RelAddends::default();
     let Some(dynamic) = layout.dynamic else {
         static_ifunc::write(out, files, resolution, layout)?;
@@ -203,7 +215,7 @@ pub fn write_dynamic<'link>(
     {
         let start = usize::try_from(start)?;
         let size = usize::try_from(size)?;
-        bald_output_reloc_order::sort(&mut out[start..start + size], layout.arch, &dynamic_symbols, false, true);
+        bald_output_reloc_order::sort(par, &mut out[start..start + size], layout.arch, &dynamic_symbols, false, true);
     }
     if let Some(section) = sections.rela_dyn_sec
         && !layout.outsecs[section].is_nobits()
@@ -227,6 +239,7 @@ pub fn write_dynamic<'link>(
                 as usize
         };
         bald_output_reloc_order::sort(
+            par,
             &mut out[start..start + size],
             layout.arch,
             &dynamic_symbols,
@@ -242,6 +255,7 @@ pub fn write_dynamic<'link>(
                 let section = &layout.outsecs[id];
                 let start = section.offset.get() as usize;
                 bald_output_reloc_order::sort(
+                    par,
                     &mut out[start..start + section.size as usize],
                     layout.arch,
                     &dynamic_symbols,
@@ -360,9 +374,7 @@ pub fn write_dynamic<'link>(
         },
     )?;
     if layout.arch.big_endian() {
-        bald_par::temp_root(|par| {
-            swap_tables(par, out, layout.arch, layout.outsecs, sections, metadata.plt_syms.len() as u64)
-        });
+        swap_tables(par, out, layout.arch, layout.outsecs, sections, metadata.plt_syms.len() as u64);
     }
     Ok(addends)
 }

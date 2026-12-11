@@ -643,7 +643,8 @@ pub fn prepare_signed_patch(
             return Ok(None);
         };
         transaction.staging.clear_leftovers(path, &working);
-        Ok(Some(bald_output_clone::Pending::start(source, working, transaction.staging.clone())?))
+        let staging = transaction.staging.clone();
+        Ok(Some(bald_par::temp_root(|par| bald_output_clone::Pending::start(par, source, working, staging))?))
     }
     #[cfg(not(target_os = "macos"))]
     {
