@@ -254,7 +254,7 @@ fn available_parallelism() -> usize {
 /// The CPUs this process may use, cgroup CPU quota included, read once: std
 /// reads the quota from the cgroup files on every call.
 fn cpu_budget() -> usize {
-    static BUDGET: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    static BUDGET: bald_par::Once<usize> = bald_par::Once::new();
     *BUDGET.get_or_init(available_parallelism)
 }
 
@@ -302,7 +302,7 @@ struct CpuMask(libc::cpu_set_t);
 /// The CPUs this process was started with, captured before bald first
 /// narrows its own affinity.
 #[cfg(target_os = "linux")]
-static INHERITED: std::sync::OnceLock<Option<Vec<usize>>> = std::sync::OnceLock::new();
+static INHERITED: bald_par::Once<Option<Vec<usize>>> = bald_par::Once::new();
 
 #[cfg(target_os = "linux")]
 fn remember_inherited() {
@@ -489,7 +489,7 @@ fn largest_cache(current: &CpuMask) -> Option<CpuMask> {
 
 /// The output write's placement, deferred until it begins.
 #[cfg(target_os = "linux")]
-static OUTPUT_MASK: std::sync::OnceLock<CpuMask> = std::sync::OnceLock::new();
+static OUTPUT_MASK: bald_par::Once<CpuMask> = bald_par::Once::new();
 
 #[cfg(target_os = "linux")]
 fn distinct_core_mask(
@@ -532,7 +532,7 @@ fn performance_cpu_mask() -> Option<CpuMask> {
 }
 
 #[cfg(target_os = "linux")]
-static LINUX_HYBRID_HOST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+static LINUX_HYBRID_HOST: bald_par::Once<bool> = bald_par::Once::new();
 
 /// Read an earlier hybrid-host decision without probing files or affinity.
 pub fn cached_linux_hybrid_host() -> Option<bool> {

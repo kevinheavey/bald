@@ -6,10 +6,7 @@ use bald_coff_types::{
 };
 use bald_pe_image_layout::symbols::ImportAddresses;
 use bald_pe_write_prepare::Prepared;
-use rayon::iter::{
-    IndexedParallelIterator as _, IntoParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _,
-};
-use rayon::slice::ParallelSliceMut as _;
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 #[derive(Clone, Copy)]
@@ -55,13 +52,16 @@ type Definitions<'a> = Vec<(&'a [u8], Native)>;
 /// weak reference, or a copy in a dropped COMDAT) is looked up by name, as
 /// the full resolver does: its one live native definition, else an import.
 pub(super) fn direct<'a, 'p: 'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'_>],
     prepared: &Prepared<'p>,
     tables: &'a [Table; 5],
     imports: &ImportAddresses,
 ) -> Option<Vec<usize>> {
     // The names to look up, from every entry in parallel.
-    let names: Vec<Option<Option<&'a [u8]>>> = (tables.par_iter().flat_map(|table| &table.entries))
+    let names: Vec<Option<Option<&'a [u8]>>> = par
+        .iter(tables)
+        .flat_map(|table| &table.entries)
         .map(|entry| match entry {
             Target::Named(name) => Some(Some(name.as_slice())),
             Target::Input(oi, id, _) if native(objects, prepared, *oi, *id).is_none() => {
@@ -97,7 +97,10 @@ pub(super) fn direct<'a, 'p: 'a>(
     // Per-thread sets merged pairwise: collecting straight into one set
     // inserts every entry's name, repeats and all, on one thread (80 ms of
     // Chromium's link).
-    let mut wanted: FxHashSet<&'a [u8]> = (names.into_par_iter().flatten().flatten())
+    let mut wanted: FxHashSet<&'a [u8]> = par
+        .into_iter(names)
+        .flatten()
+        .flatten()
         .fold(FxHashSet::default, |mut set, name| {
             set.insert(name);
             set
@@ -122,7 +125,8 @@ pub(super) fn direct<'a, 'p: 'a>(
     let found: Vec<Option<Definitions<'a>>> = if wanted.is_empty() {
         Vec::new()
     } else {
-        (objects.par_iter().enumerate())
+        par.iter(objects)
+            .enumerate()
             .map(|(oi, object)| {
                 let mut found = Vec::new();
                 for (si, symbol) in object.symbols.iter().enumerate() {
@@ -209,7 +213,8 @@ pub(super) fn direct<'a, 'p: 'a>(
     // decide makes the whole count its.
     let mut counts = Vec::with_capacity(tables.len());
     for (kind, table) in tables.iter().enumerate() {
-        let targets: Vec<Option<Option<u64>>> = (table.entries.par_iter())
+        let targets: Vec<Option<Option<u64>>> = par
+            .iter(&table.entries)
             .map(|entry| match entry {
                 Target::Input(oi, id, explicit) => match native(objects, prepared, *oi, *id) {
                     Some(target) => {
@@ -232,7 +237,7 @@ pub(super) fn direct<'a, 'p: 'a>(
         for target in targets {
             values.extend(target?);
         }
-        values.par_sort_unstable();
+        par.sort_unstable(&mut values);
         values.dedup();
         counts.push(values.len());
     }

@@ -137,7 +137,7 @@ pub fn classify<'link, const HEADER_START: bool>(
         vec![None; names.len()]
     } else if names.len().saturating_mul(inputs.dsos.len()) >= 32 << 10 {
         use rayon::prelude::*;
-        names.par_iter().with_min_len(256).map(provider).collect()
+        bald_par::temp_root(|par| par.iter(&names).with_min_len(256).map(provider).collect())
     } else {
         names.iter().map(provider).collect()
     };

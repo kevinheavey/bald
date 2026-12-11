@@ -22,7 +22,11 @@ rustc-hash.workspace = true
 bald-binary-read.workspace = true
 bald-coff.workspace = true
 bald-pe-write-plan.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true

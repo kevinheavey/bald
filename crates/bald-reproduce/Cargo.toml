@@ -16,6 +16,7 @@ bald-input-file-name.workspace = true
 bald-native-argv.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 bald-chroot.workspace = true
 bald-output-io.workspace = true

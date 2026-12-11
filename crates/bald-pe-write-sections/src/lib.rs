@@ -19,7 +19,7 @@ pub fn plan_with_security_timed<'a>(
     let total_sections: usize = objects.iter().map(|object| object.sections.len()).sum();
     let mut comdat_info: Vec<_> = if total_sections >= PARALLEL_COMDAT_MIN_SECTIONS && rayon::current_num_threads() > 1
     {
-        let classified: Vec<Result<_>> = objects.par_iter().map(comdat_info).collect();
+        let classified: Vec<Result<_>> = bald_par::temp_root(|par| par.iter(objects).map(comdat_info).collect());
         classified.into_iter().collect::<Result<_>>()?
     } else {
         objects.iter().map(comdat_info).collect::<Result<_>>()?

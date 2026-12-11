@@ -1,12 +1,21 @@
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, SymbolId};
 use bald_pe_warning::Warning;
-use rayon::iter::{IndexedParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Diagnose incompatible weak defaults from different objects, taking strong
 /// definitions and the active linker's order-dependent search rules into account.
 pub fn definitions(objects: &[CoffObject<'_>], msvc: bool, live: impl Fn(usize, usize) -> bool + Sync) -> Vec<Warning> {
+    bald_par::temp_root(|par| definitions_in(par, objects, msvc, live))
+}
+
+fn definitions_in(
+    par: &bald_par::Par,
+    objects: &[CoffObject<'_>],
+    msvc: bool,
+    live: impl Fn(usize, usize) -> bool + Sync,
+) -> Vec<Warning> {
     #[derive(PartialEq)]
     enum Target<'a> {
         External(&'a [u8]),
@@ -16,7 +25,8 @@ pub fn definitions(objects: &[CoffObject<'_>], msvc: bool, live: impl Fn(usize, 
         |symbol: &bald_coff_types::Symbol| symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL;
     // Only names with a weak definition are looked up: hashing millions of
     // strong names serially is expensive.
-    let weak_by_object: Vec<Vec<usize>> = (objects.par_iter())
+    let weak_by_object: Vec<Vec<usize>> = par
+        .iter(objects)
         .map(|object| (object.symbols.iter().enumerate()).filter(|(_, s)| is_weak(s)).map(|(i, _)| i).collect())
         .collect();
     let weak: FxHashSet<&[u8]> = (objects.iter().zip(&weak_by_object))
@@ -25,7 +35,9 @@ pub fn definitions(objects: &[CoffObject<'_>], msvc: bool, live: impl Fn(usize, 
     if weak.is_empty() {
         return Vec::new();
     }
-    let strong_by_object: Vec<Vec<&[u8]>> = (objects.par_iter().enumerate())
+    let strong_by_object: Vec<Vec<&[u8]>> = par
+        .iter(objects)
+        .enumerate()
         .map(|(oi, object)| {
             (object.symbols.iter())
                 .filter(|symbol| {

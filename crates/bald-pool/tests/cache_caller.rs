@@ -12,9 +12,9 @@ fn check(mode: CacheMode, output: &Path, bytes: Option<u64>, lanes: usize, one_s
                 .unwrap();
         assert_eq!(pool.current_num_threads(), lanes);
         assert_eq!(rayon::current_thread_index(), caller.then_some(0));
-        let indices = pool.broadcast(|context| context.index());
+        let indices = bald_test_support_par::broadcast(&pool, |_, context| context.index());
         assert_eq!(indices, (0..lanes).collect::<Vec<_>>());
-        assert_eq!(pool.install(|| rayon::join(|| 19, || 23)), (19, 23));
+        assert_eq!(bald_test_support_par::install(&pool, |par| par.join(|_| 19, |_| 23)), (19, 23));
     })
     .join()
     .unwrap();
@@ -53,7 +53,7 @@ fn cached_pool_preserves_an_existing_rayon_caller() {
     let cache = temp.path().join("cache");
     std::fs::write(&cache, b"cache hint").unwrap();
     let outer = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
-    outer.install(|| {
+    bald_test_support_par::install(&outer, |par| {
         let caller = std::thread::current().id();
         let pool = build_for_cached_link(
             rayon::ThreadPoolBuilder::new().num_threads(4),
@@ -64,7 +64,7 @@ fn cached_pool_preserves_an_existing_rayon_caller() {
         )
         .unwrap();
         assert_eq!(pool.current_num_threads(), 4);
-        assert_ne!(pool.install(|| std::thread::current().id()), caller);
+        assert_ne!(par.install_in(&pool, |_| std::thread::current().id()), caller);
         assert_eq!(rayon::current_thread_index(), Some(0));
     });
 }

@@ -63,9 +63,9 @@ pub struct Discovered<'a> {
 /// EXE and DLL use the same descriptions; PE+ additionally has `.xdata`.
 /// Cache the parsed descriptions so INSERT groups only pay a hash lookup.
 pub fn rank(name: &[u8], machine: u16) -> Option<usize> {
-    use std::sync::OnceLock;
-    static PE: OnceLock<FxHashMap<&'static [u8], usize>> = OnceLock::new();
-    static PEP: OnceLock<FxHashMap<&'static [u8], usize>> = OnceLock::new();
+    use bald_par::Once;
+    static PE: Once<FxHashMap<&'static [u8], usize>> = Once::new();
+    static PEP: Once<FxHashMap<&'static [u8], usize>> = Once::new();
     let (cache, source) = if machine == 0x14c { (&PE, include_str!("pe.sc")) } else { (&PEP, include_str!("pep.sc")) };
     cache
         .get_or_init(|| {

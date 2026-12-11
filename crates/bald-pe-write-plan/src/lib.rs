@@ -194,6 +194,14 @@ pub struct ArchiveRecord {
     pub importable: Importable,
 }
 
+/// `PeOptions::incremental_archives`: other crates build and lock it as a
+/// std `Mutex`, so the public field keeps that type for now.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Phase A: unconverted: a public field other crates (bald-pe-driver-finish, bald-pe-write-link) build and lock as a std Mutex"
+)]
+type ArchiveReceiver = std::sync::Mutex<std::sync::mpsc::Receiver<ArchiveRecord>>;
+
 pub struct PeOptions {
     pub script_sections: Option<bald_script_sections::Sections>,
     /// Full command-line absolute values, in the synthetic object's symbol order.
@@ -218,7 +226,7 @@ pub struct PeOptions {
     pub incremental_inputs: Option<FxHashSet<String>>,
     /// What incremental patches record of the input archives, computed
     /// alongside the link and received when the link records its state.
-    pub incremental_archives: Option<std::sync::Mutex<std::sync::mpsc::Receiver<ArchiveRecord>>>,
+    pub incremental_archives: Option<ArchiveReceiver>,
     /// Per output section, how many times its default reserve to leave,
     /// grown where patches ran out of room.
     pub incremental_reserve_scales: Vec<(Vec<u8>, u32)>,
@@ -532,7 +540,7 @@ pub fn identity_key(objects: &[CoffObject]) -> (usize, usize) {
 pub fn codeview_identity(objects: &[CoffObject], imports: &[ShortImport]) -> ([u8; 16], Vec<[u8; 16]>) {
     // `collect` keeps input order, so the identity does not depend on
     // scheduling. The COFF timestamp is excluded for reproducible builds.
-    let object_digests: Vec<[u8; 16]> = objects.par_iter().map(coff_content_digest).collect();
+    let object_digests: Vec<[u8; 16]> = bald_par::temp_root(|par| par.iter(objects).map(coff_content_digest).collect());
 
     let mut hash = GuidHash::new();
     for (object, digest) in objects.iter().zip(&object_digests) {
