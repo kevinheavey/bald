@@ -37,6 +37,7 @@ pub fn place_with_roots<'a>(
     } else {
         Default::default()
     };
+    let incremental = slotted.is_some();
     let slotted: Vec<bool> =
         objects.iter().map(|object| slotted.is_some_and(|names| names.contains(&object.name))).collect();
     let Discovered { outsecs, out_index, placements, contributions } = discovered;
@@ -109,8 +110,13 @@ pub fn place_with_roots<'a>(
             } else {
                 sh.size_of_raw_data as u64
             };
-            let reserved =
-                if slotted[object] { bald_pe_write_plan::incremental_slot(&objects[object], section) } else { size };
+            let reserved = if slotted[object] {
+                bald_pe_write_plan::incremental_slot(&objects[object], section)
+            } else if incremental {
+                bald_pe_write_plan::cold_slot(&objects[object], section)
+            } else {
+                size
+            };
             Needs { align, group, padding, reserved, raw: !uninitialized && sh.size_of_raw_data != 0 }
         })
         .collect();

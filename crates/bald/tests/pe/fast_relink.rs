@@ -1810,6 +1810,32 @@ fn re_placing_refreshes_load_config_size_in_headers() {
     }
 }
 
+/// A large table no external name pins (a `static` array: Godot's
+/// translations) grows into the room the full link left past it, in place:
+/// no reserve holds it.
+#[test]
+fn a_large_static_table_grows_in_place() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let table = |len: u32, value: u32| {
+        t.cc(
+            "entry.s",
+            &format!(
+                ".text\n.globl entry\nentry: leaq table(%rip),%rax\nmovzbl {}(%rax),%eax\nretq\n\
+                 .section .rdata,\"dr\"\ntable: .fill {len},1,{value}\n",
+                len - 1
+            ),
+        )
+    };
+    let o = table(2 << 20, 3);
+    link_replacing(&t, &o, &[]);
+    table((2 << 20) + (200 << 10), 42);
+    assert_patched(&link_replacing(&t, &o, &[]), "a grown static table");
+    assert_exit(&t, 42);
+}
+
 /// Re-placing refuses COMDATs selected by contents and a damaged state.
 #[test]
 fn re_placing_refuses_content_comdats_and_damaged_state() {

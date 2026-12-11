@@ -914,17 +914,29 @@ pub fn section_at_rva(sections: &[OutSec], numbers: &[u16], rva: u64) -> Option<
 /// PE uses the same deterministic growth ladder as ELF incremental links.
 pub fn incremental_slot(object: &CoffObject<'_>, index: usize) -> u64 {
     let section = &object.sections[index];
-    let name = object.section_name_at(index);
-    let eligible = [b".text".as_slice(), b".data", b".rdata", b".xdata"]
-        .iter()
-        .any(|prefix| name == *prefix || name.strip_prefix(*prefix).is_some_and(|tail| tail.starts_with(b"$")));
-    if eligible && section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0 {
+    if slot_eligible(object.section_name_at(index)) && section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0 {
         bald_incremental_slots::incremental_slot_of(section.size_of_raw_data as u64)
     } else if section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
         section.size_of_raw_data.max(section.virtual_size) as u64
     } else {
         section.size_of_raw_data as u64
     }
+}
+
+/// What `/INCREMENTAL` reserves for a section of an object without slots (`cold_slot_of`).
+pub fn cold_slot(object: &CoffObject<'_>, index: usize) -> u64 {
+    let section = &object.sections[index];
+    if section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
+        return u64::from(section.size_of_raw_data.max(section.virtual_size));
+    }
+    let size = u64::from(section.size_of_raw_data);
+    if slot_eligible(object.section_name_at(index)) { bald_incremental_slots::cold_slot_of(size) } else { size }
+}
+
+fn slot_eligible(name: &[u8]) -> bool {
+    [b".text".as_slice(), b".data", b".rdata", b".xdata"]
+        .iter()
+        .any(|prefix| name == *prefix || name.strip_prefix(*prefix).is_some_and(|tail| tail.starts_with(b"$")))
 }
 
 pub fn output_range(file_len: usize, offset: u64, width: usize, field: &str) -> Result<std::ops::Range<usize>> {
