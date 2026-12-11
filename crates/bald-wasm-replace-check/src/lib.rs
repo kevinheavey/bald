@@ -62,19 +62,32 @@ pub fn uses(object: &Object<'_>) -> Vec<String> {
     names
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BindingStrength {
+    Weak,
+    Strong,
+}
+
+impl BindingStrength {
+    fn from_weak(weak: bool) -> Self {
+        if weak { Self::Weak } else { Self::Strong }
+    }
+}
+
 /// The global functions and data an object defines, each with whether it
 /// is a strong definition.
-fn defined<'o>(object: &'o Object<'_>) -> impl Iterator<Item = (&'o str, bool)> {
+fn defined<'o>(object: &'o Object<'_>) -> impl Iterator<Item = (&'o str, BindingStrength)> {
     (object.symbols.iter())
         .filter(|s| s.kind <= 1 && !s.undefined() && !s.local() && !s.name.is_empty())
-        .map(|s| (s.name, !s.weak()))
+        .map(|s| (s.name, BindingStrength::from_weak(s.weak())))
 }
 
 /// The global names an object's record places, each with whether it is a
 /// strong definition.
-fn strengths(o: &bald_wasm_replace_state::Object) -> impl Iterator<Item = (&str, bool)> {
-    let functions = o.functions.iter().filter(|f| !f.local).map(|f| (f.name.as_str(), !f.weak));
-    functions.chain(o.data.iter().filter(|d| !d.local).map(|d| (d.name.as_str(), !d.weak)))
+fn strengths(o: &bald_wasm_replace_state::Object) -> impl Iterator<Item = (&str, BindingStrength)> {
+    let functions =
+        o.functions.iter().filter(|f| !f.local).map(|f| (f.name.as_str(), BindingStrength::from_weak(f.weak)));
+    functions.chain(o.data.iter().filter(|d| !d.local).map(|d| (d.name.as_str(), BindingStrength::from_weak(d.weak))))
 }
 
 /// Whether `inputs` may take the place of the `replaced` objects of
@@ -108,16 +121,16 @@ pub fn bindings(
     // definition among them, before and after.
     let mut strong: HashMap<&str, (bool, bool)> = HashMap::new();
     for o in &old {
-        for (name, is_strong) in strengths(o) {
-            strong.entry(name).or_default().0 |= is_strong;
+        for (name, strength) in strengths(o) {
+            strong.entry(name).or_default().0 |= strength == BindingStrength::Strong;
         }
     }
-    for (name, is_strong) in inputs.iter().flat_map(|o| defined(o)) {
+    for (name, strength) in inputs.iter().flat_map(|o| defined(o)) {
         let seen = &mut strong.entry(name).or_default().1;
-        if is_strong && *seen {
+        if strength == BindingStrength::Strong && *seen {
             return Err(format!("the edit defines `{name}` strongly twice"));
         }
-        *seen |= is_strong;
+        *seen |= strength == BindingStrength::Strong;
     }
     // A name another input defines binds to a strong definition if there is
     // one; one the edit stops defining must not be another input's to use.
@@ -385,22 +398,33 @@ pub fn placed(
 }
 /// Record a placed input's definition of `name`: the first, or a strong
 /// one over a weak one, as the link binds the name.
-pub fn bind<T>(map: &mut HashMap<String, (T, bool)>, name: &str, value: T, strong: bool) {
-    match map.get_mut(name) {
-        Some(had) if strong && !had.1 => *had = (value, true),
+pub fn bind<T>(
+    map: &mut HashMap<String, (T, BindingStrength)>,
+    symbol: &bald_wasm_object::object::Symbol<'_>,
+    value: T,
+) {
+    let strength = BindingStrength::from_weak(symbol.weak());
+    match map.get_mut(symbol.name) {
+        Some(had) if strength == BindingStrength::Strong && had.1 == BindingStrength::Weak => *had = (value, strength),
         Some(_) => {}
         None => {
-            map.insert(name.to_owned(), (value, strong));
+            map.insert(symbol.name.to_owned(), (value, strength));
         }
     }
 }
 
-/// Where a global name binds: a placed strong definition, else an
-/// unchanged input's, else a placed weak one. `None` for a name the link
-/// does not define.
-pub fn binding<T: Copy>(placed: Option<(T, bool)>, kept: impl FnOnce() -> Option<T>) -> Option<T> {
+/// A placed strong definition wins, then a kept one, then a placed weak one.
+pub fn binding<T: Copy>(placed: Option<(T, BindingStrength)>, kept: impl FnOnce() -> Option<T>) -> Option<T> {
     match placed {
-        Some((at, true)) => Some(at),
-        _ => kept().or(placed.map(|(at, _)| at)),
+        Some((at, BindingStrength::Strong)) => Some(at),
+        Some((at, BindingStrength::Weak)) => kept().or(Some(at)),
+        None => kept(),
     }
+}
+
+#[test]
+fn placed_strength_controls_precedence() {
+    assert_eq!(binding(Some((3, BindingStrength::Strong)), || unreachable!()), Some(3));
+    assert_eq!(binding(Some((3, BindingStrength::Weak)), || Some(4)), Some(4));
+    assert_eq!(binding(Some((3, BindingStrength::Weak)), || None), Some(3));
 }
