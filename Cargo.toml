@@ -1172,7 +1172,7 @@ bald-script-inserts = { path = "crates/bald-script-inserts", version = "2.0.0" }
 bald-script-linker-made = { path = "crates/bald-script-linker-made", version = "1.0.0" }
 bald-script-memory = { path = "crates/bald-script-memory", version = "2.0.0" }
 bald-script-name = { path = "crates/bald-script-name", version = "1.0.0" }
-bald-script-name-lex = { path = "crates/bald-script-name-lex", version = "1.0.0" }
+bald-script-name-lex = { path = "crates/bald-script-name-lex", version = "1.1.0" }
 bald-script-number = { path = "crates/bald-script-number", version = "1.0.0" }
 bald-script-object-values = { path = "crates/bald-script-object-values", version = "1.0.0" }
 bald-script-operators = { path = "crates/bald-script-operators", version = "2.0.0" }
