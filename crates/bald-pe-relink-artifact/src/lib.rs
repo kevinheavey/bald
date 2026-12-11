@@ -22,6 +22,9 @@ pub struct Proof {
     rewrite_maps: bool,
     restore: Vec<PathBuf>,
     args_hash: u64,
+    /// Side outputs whose change time alone moved, proven: the proof is
+    /// saved again with their current identities.
+    resealed: bool,
 }
 pub enum Update {
     /// Neither image bytes nor input paths changed.
@@ -43,11 +46,18 @@ impl Proof {
                 rewrite_maps: false,
                 restore: Vec::new(),
                 args_hash: 0,
+                resealed: false,
             });
         }
         let sides = SideOutputs::read(&requested)?;
         let old = read_bounded::<{ 1 << 20 }>(&proof_path(cache)?)?;
-        let intact = old == sides.proof();
+        // A build tool setting its outputs' times (Siso sets every output's
+        // when one is unchanged, as a patch leaves an import library) moves
+        // their change times alone. A small artifact the replay payload keeps
+        // must still hold its bytes; the PDB, too large to keep, is trusted
+        // on its file, size and modification time.
+        let drifted = (old != sides.proof()).then(|| sides.change_time_drift(&old)).flatten();
+        let intact = old == sides.proof() || drifted.is_some();
         if intact && sides.all_missing() {
             return Some(Self {
                 empty: false,
@@ -57,6 +67,7 @@ impl Proof {
                 rewrite_maps: false,
                 restore: Vec::new(),
                 args_hash: 0,
+                resealed: false,
             });
         }
         let args_hash = bald_input_cache_state::args_identity(cache)?.args_hash();
@@ -99,7 +110,16 @@ impl Proof {
             return None;
         }
         let restore = allowed.into_iter().map(Path::to_path_buf).collect();
-        Some(Self { empty: false, sealed, sides, maps, rewrite_maps: !intact, restore, args_hash })
+        let drifted = drifted.unwrap_or_default();
+        for path in &drifted {
+            let kept = (sealed.then(|| maps.iter().find(|(p, _)| p == path))).flatten().and_then(|(_, a)| a.bytes());
+            let holds = kept.is_some_and(|kept| std::fs::read(path).is_ok_and(|now| now == kept));
+            if !holds && request.options.pdb.as_ref() != Some(path) {
+                return None;
+            }
+        }
+        let resealed = !drifted.is_empty();
+        Some(Self { empty: false, sealed, sides, maps, rewrite_maps: !intact, restore, args_hash, resealed })
     }
 
     /// Stage side outputs from the verified generation before publication.
@@ -132,7 +152,7 @@ impl Proof {
     ) -> (bool, Option<PendingPayload>) {
         // A proven null link leaves the payload's content manifest and image
         // digest unchanged. Retain that exact seal; only repairs need a write.
-        if self.empty || matches!(update, Update::Null) && self.sealed && !self.rewrite_maps {
+        if self.empty || matches!(update, Update::Null) && self.sealed && !self.rewrite_maps && !self.resealed {
             return (true, None);
         }
         let mut valid = true;
@@ -163,7 +183,7 @@ impl Proof {
         }
         // Replacing image bytes does not change untouched side identities.
         // Keep their existing record; restored maps and patched PDBs need one.
-        if self.rewrite_maps || matches!(update, Update::Pdb) {
+        if self.rewrite_maps || self.resealed || matches!(update, Update::Pdb) {
             valid = proof_path(cache).is_some_and(|p| save_bytes(&p, &self.sides.proof()).is_some());
         }
         let pending = (valid && !self.maps.is_empty())

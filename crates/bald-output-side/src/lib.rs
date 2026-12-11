@@ -67,6 +67,35 @@ impl SideOutputs {
         };
         parse() == Some(true)
     }
+    /// The paths whose identity differs from `old`'s in their change time
+    /// alone: the same file, size and modification time (a build tool set
+    /// its outputs' times; Siso sets every output's). `None` if anything
+    /// else differs, or `old` does not parse.
+    pub fn change_time_drift(&self, old: &[u8]) -> Option<Vec<PathBuf>> {
+        let mut bytes = old.strip_prefix(b"BPEOUTSD")?;
+        let mut drifted = Vec::new();
+        for (path, current) in self.paths.iter().zip(&self.records) {
+            let len = Le::read::<u32>(bytes, 0)? as usize;
+            let size = match *bytes.get(4 + len)? {
+                0 => 1,
+                1 => 41,
+                _ => return None,
+            };
+            let record = bytes.get(..4 + len + size)?;
+            bytes = &bytes[record.len()..];
+            if record == current.as_slice() {
+                continue;
+            }
+            // Name and presence, then size, modification time, file and
+            // device; the change time is the last eight bytes.
+            let fixed = 4 + len + 1 + 32;
+            if size != 41 || current.len() != record.len() || record[..fixed] != current[..fixed] {
+                return None;
+            }
+            drifted.push(path.clone());
+        }
+        bytes.is_empty().then_some(drifted)
+    }
     /// Refresh a small replayed artifact only when the published bytes are
     /// exactly the payload written, with a stable identity across the read.
     pub fn refresh_bytes(&mut self, path: &Path, expected: &[u8]) -> bool {
@@ -151,6 +180,27 @@ pub fn read_bounded<const MAXIMUM: usize>(path: &Path) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::{SideOutputs, output_proof};
+    /// A build tool setting an output's times moves its change time alone
+    /// (Siso, for every output of a step): that, and nothing else, is drift.
+    #[test]
+    fn only_a_moved_change_time_is_drift() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = [directory.path().join("app.pdb"), directory.path().join("app.map")];
+        std::fs::write(&paths[0], b"pdb").unwrap();
+        let sides = SideOutputs::read(&paths).unwrap();
+        let recorded = sides.proof();
+        assert_eq!(sides.change_time_drift(&recorded), Some(Vec::new()));
+        // The first record ends in its change time; then the map's absence.
+        let first = 8 + 4 + paths[0].to_str().unwrap().len() + 41;
+        let mut moved = recorded.clone();
+        moved[first - 1] ^= 1;
+        assert_eq!(sides.change_time_drift(&moved), Some(vec![paths[0].clone()]));
+        // The modification time is no drift.
+        let mut rewritten = recorded.clone();
+        rewritten[first - 25] ^= 1;
+        assert_eq!(sides.change_time_drift(&rewritten), None);
+        assert_eq!(sides.change_time_drift(&recorded[..recorded.len() - 1]), None);
+    }
     #[test]
     fn absence_snapshots_distinguish_empty_files_and_nonregular_paths() {
         let directory = tempfile::tempdir().unwrap();

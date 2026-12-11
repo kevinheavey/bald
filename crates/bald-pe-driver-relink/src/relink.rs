@@ -124,6 +124,7 @@ fn attempt(
             verdict,
             FastVerdict::Full(
                 FastRelinkMiss::PatchProofFailed
+                    | FastRelinkMiss::OutputTimesChanged
                     | FastRelinkMiss::CommandChanged
                     | FastRelinkMiss::InspectionBytePolicy { .. }
                     | FastRelinkMiss::InspectionFilePolicy { .. }
@@ -161,7 +162,9 @@ fn attempt(
             Some(Err(why)) => return stats.then(|| eprintln!("bald: incremental patch skipped: {why}")).and(None),
             spaced => spaced.and_then(Result::ok),
         };
-        match patch(context, cache, request, timer, stats, &warned, selected) {
+        // Only a re-placing patch proves the image's contents (its digest).
+        let unproven = matches!(verdict, FastVerdict::Full(FastRelinkMiss::OutputTimesChanged));
+        match patch(context, cache, request, timer, stats, &warned, (selected, unproven)) {
             Ok(result) => {
                 spaced.into_iter().for_each(|spaced| spaced.ended(result.is_ok()));
                 return Some(result);
@@ -251,7 +254,7 @@ fn patch(
     timer: &mut bald_timing::Timer,
     stats: bool,
     warned: &[bald_pe_warning::Warning],
-    selected: Option<bald_pe_incr_selection::Selected>,
+    (selected, unproven): (Option<bald_pe_incr_selection::Selected>, bool),
 ) -> Result<bald_error_core::Result<()>, bald_pe_incremental::incremental::Miss> {
     use bald_input_cache_io::read_stable_patch_candidate;
     use bald_input_cache_notes::{DecodedCacheNotes, note_stamp_field_offset};
@@ -613,6 +616,7 @@ fn patch(
     };
     // A patch predicted slower than a full link is no faster in place.
     if churned
+        || unproven
         || replace_miss.kind == bald_relink_reason::Kind::Performance
         || request.gnu_gc()
         || request.options.eager_auto_import()

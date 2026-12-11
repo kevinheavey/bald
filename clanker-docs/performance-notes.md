@@ -990,14 +990,22 @@ Using bald in Chromium's build found:
   handle had write access), and the build runs the generators it links at
   once. Executables are now written with WriteFile. A 65-300 MiB test
   image did not reproduce it; Chromium's 300 MiB generator did, every time.
-- `<output>.bald-cache.d` beside `initialexe/chrome.exe` breaks Chromium's
-  `reorder-imports.py`, which copies every `chrome.exe.*`: the measurement
-  passed `--cache=` outside the build directory.
-- Open: a patch leaves unchanged side outputs (a generator's PDB) alone,
-  and Siso then sets every output of a step without `restat` to one time,
-  so bald's next link finds its recorded identity changed and links in
-  full; `chrome.dll` (with `restat`) also declined its side-output proof
-  after a patch. So patches and full links alternate.
+- `<output>.bald-cache.d` beside `initialexe/chrome.exe` broke Chromium's
+  `reorder-imports.py`, which copies every `chrome.exe.*` and cannot copy a
+  directory. The default cache directory is now `.<output>.bald-cache.d`.
+- Siso sets the times of a step's outputs after it: all to one time where
+  the step left one as it was (a patch leaves an unchanged import library,
+  a null link every output's bytes), even to the times they had. Setting a
+  time moves the change time, which the output's recorded identity holds,
+  so every other link of `chrome.dll` was full. An output whose change time
+  alone moved (`OutputTimesChanged`) now goes to a re-placing patch, whose
+  image digest proves its bytes, and never in place or null; side outputs
+  whose change time alone moved pass too, a small one (an import library)
+  only holding its kept bytes, the PDB on its metadata. `chrome.dll` then
+  patches at every edit (1.45-2.2 s; rebuilds 44-47 s). A null link's
+  outputs get new modification times too, which no metadata proof can
+  accept: the V8 generators, which the edit's archive changes do not reach,
+  still alternate between a null link (0.17 s) and a full one (6.5 s).
 
 ## Godot 4.1 header edit under MSVC (godotengine/godot#77968, 2026-12-11)
 

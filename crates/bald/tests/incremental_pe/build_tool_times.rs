@@ -1,0 +1,78 @@
+//! A build tool may set the times of a link's outputs after it (Siso does,
+//! for every output of a step one of which the link left as it was). That
+//! moves the image's change time alone; a patch still applies, its image
+//! digest proving the bytes. An image whose bytes changed does not patch.
+use bald_test_support_base::bald_executable;
+use bald_test_support_pe::pe::export_rva as export;
+use bald_test_support_pe::pe::{P, assert_ok, read_at_rva, stderr, tools};
+use std::path::Path;
+use std::process::{Command, Output};
+
+const TARGET: &str = "x86_64-pc-windows-msvc";
+
+fn link(t: &P, inputs: &[&Path]) -> Output {
+    Command::new(bald_executable())
+        .args(["--no-fork", "--stats", "/incremental", "/nodefaultlib", "/entry:entry", "/subsystem:console"])
+        .arg("/export:f")
+        .arg(format!("/out:{}", t.path("app.exe").display()))
+        .args(inputs)
+        .env_remove("BALD_INTERNAL_TEST_PE_REPLACE")
+        .env("BALD_CACHE", t.path("cache").into_os_string())
+        .output()
+        .unwrap()
+}
+
+fn f_value(t: &P) -> u32 {
+    let image = t.path("app.exe");
+    let mut rva = export(&image, "f");
+    let mut code = read_at_rva(&image, rva, 5);
+    // An incremental link's export reaches it through a jump thunk.
+    if code[0] == 0xe9 {
+        rva = rva.wrapping_add(5).wrapping_add(i32::from_le_bytes(code[1..5].try_into().unwrap()) as u64);
+        code = read_at_rva(&image, rva, 5);
+    }
+    assert_eq!(code[0], 0xb8, "{code:x?}");
+    u32::from_le_bytes(code[1..5].try_into().unwrap())
+}
+
+/// Set the image's modification time to the one it has: its change time moves.
+fn retime(t: &P) {
+    let file = std::fs::OpenOptions::new().write(true).open(t.path("app.exe")).unwrap();
+    let modified = file.metadata().unwrap().modified().unwrap();
+    file.set_modified(modified).unwrap();
+}
+
+#[test]
+fn outputs_whose_times_a_build_tool_set_still_patch() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let entry = t.cc_flags(TARGET, "entry.s", ".text\n.globl entry\nentry: call f; ret\n", &[]);
+    let f = |value: u32| t.cc_flags(TARGET, "f.s", &format!(".text\n.globl f\nf: mov ${value},%eax; ret\n"), &[]);
+    f(1);
+    let inputs = [&entry as &Path, &t.path("f.obj")];
+    assert_ok(&link(&t, &inputs));
+    retime(&t);
+    f(2);
+    let output = link(&t, &inputs);
+    assert_ok(&output);
+    let log = stderr(&output);
+    assert!(log.contains("pe-replace:") && !log.contains("changed outside the linker"), "{log}");
+    assert_eq!(f_value(&t), 2);
+
+    // A rewrite that keeps the size and the modification time is no longer
+    // the image the patch state describes: the link is full, and right.
+    let image = t.path("app.exe");
+    let modified = std::fs::metadata(&image).unwrap().modified().unwrap();
+    let mut bytes = std::fs::read(&image).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0x5a;
+    std::fs::write(&image, &bytes).unwrap();
+    std::fs::OpenOptions::new().write(true).open(&image).unwrap().set_modified(modified).unwrap();
+    f(3);
+    let output = link(&t, &inputs);
+    assert_ok(&output);
+    assert!(!stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+    assert_eq!(f_value(&t), 3);
+}
