@@ -13,6 +13,7 @@ mod applications;
 mod dylink;
 mod measurement;
 mod runtime;
+mod sqlite;
 mod startup;
 mod tls;
 

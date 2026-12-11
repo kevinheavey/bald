@@ -89,7 +89,7 @@ exec "$BALD_EMSCRIPTEN_MEASURE_DRIVER" --bald "$BALD_EMSCRIPTEN_MEASURE_BALD" \
 }
 
 #[cfg(target_os = "linux")]
-fn cpu_affinity() -> Option<Vec<usize>> {
+pub(super) fn cpu_affinity() -> Option<Vec<usize>> {
     let mut mask = std::mem::MaybeUninit::<libc::cpu_set_t>::zeroed();
     // The kernel initializes the mask on a successful call.
     unsafe {
@@ -102,6 +102,6 @@ fn cpu_affinity() -> Option<Vec<usize>> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn cpu_affinity() -> Option<Vec<usize>> {
+pub(super) fn cpu_affinity() -> Option<Vec<usize>> {
     None
 }

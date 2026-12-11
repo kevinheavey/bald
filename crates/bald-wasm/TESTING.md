@@ -76,8 +76,19 @@ report requires one linker, one build mode, and direct linking. Set
 `BALD_EMSCRIPTEN_LINKER_THREADS` to pass the same linker thread limit to both
 arms of the measurement.
 
-`scripts/test-wasm-sqlite.py --sdk /path/to/emsdk --linker /path/to/bald-wasm
---directory DIR` runs SQLite native, debug and LTO checks.
+The SQLite 3.50.4 acceptance test runs native, debug, full LTO, and ThinLTO
+builds through Bald and the SDK linker. It writes `acceptance.json` in the
+supplied directory.
+
+```sh
+BALD_TEST_EMSDK=/path/to/emsdk BALD_TEST_WASM_LINKERS=/path/to/bald-wasm \
+  BALD_TEST_SQLITE_DIRECTORY=/tmp/sqlite-acceptance \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance sqlite_application -- --ignored --nocapture
+```
+
+Set `BALD_TEST_SQLITE_MODES` to a comma-separated subset of `native`, `debug`,
+`full`, and `thin`. On Linux, `BALD_TEST_SQLITE_INSTRUCTIONS` saves the
+instruction report and `BALD_TEST_SQLITE_SAMPLES` sets the sample count.
 
 ## Dynamic linking
 
