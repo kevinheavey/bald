@@ -332,11 +332,7 @@ pub fn finish<'link>(
                 .map(|object| object.name.clone())
                 .collect()
         }),
-        #[expect(
-            clippy::disallowed_types,
-            reason = "Phase A: unconverted: bald-pe-write-plan's public PeOptions::incremental_archives is a std Mutex"
-        )]
-        incremental_archives: archive_receiver.map(std::sync::Mutex::new),
+        incremental_archives: archive_receiver.map(bald_par::Mutex::new),
         incremental_reserve_scales: if incremental { relink_files::reserve_scales(input_context) } else { Vec::new() },
         entry,
         gnu_dll_only: pe_args.gnu_dll_only,

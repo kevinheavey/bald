@@ -779,8 +779,11 @@ fn record_inputs<'a>(
     file: &[u8],
 ) -> Inputs {
     // The archives' record, worked out alongside the link.
-    let archives: bald_pe_write_plan::ArchiveRecord =
-        opts.incremental_archives.as_ref().and_then(|receiver| receiver.lock().ok()?.recv().ok()).unwrap_or_default();
+    let archives: bald_pe_write_plan::ArchiveRecord = opts
+        .incremental_archives
+        .as_ref()
+        .and_then(|receiver| receiver.with(|receiver| receiver.recv().ok()))
+        .unwrap_or_default();
     let digests: Vec<[u8; 16]> = prepared.debug_plan.as_ref().map_or_else(
         || {
             use rayon::prelude::*;
