@@ -667,7 +667,7 @@ pub fn fuzz(format: &dyn Format, default_seeds: u64, default_steps: usize) {
     let jobs = env_number("BALD_RELINK_FUZZ_JOBS").unwrap_or(1).max(1);
     let keep = std::env::var_os("BALD_RELINK_FUZZ_KEEP").is_some();
     let next = std::sync::atomic::AtomicU64::new(first);
-    let results = std::sync::Mutex::new((Tally::new(), Vec::new(), 0u64));
+    let results = bald_par::Mutex::new((Tally::new(), Vec::new(), 0u64));
     std::thread::scope(|scope| {
         for _ in 0..jobs {
             scope.spawn(|| {
@@ -685,24 +685,25 @@ pub fn fuzz(format: &dyn Format, default_seeds: u64, default_steps: usize) {
                         Ok(()) => Ok(session.tally),
                         Err(e) => Err(session.preserve(&e)),
                     });
-                    let mut results = results.lock().unwrap();
-                    results.2 += 1;
-                    match outcome {
-                        Ok(tally) => {
-                            for (verdict, count) in tally {
-                                *results.0.entry(verdict).or_default() += count;
+                    results.with(|results| {
+                        results.2 += 1;
+                        match outcome {
+                            Ok(tally) => {
+                                for (verdict, count) in tally {
+                                    *results.0.entry(verdict).or_default() += count;
+                                }
+                            }
+                            Err(report) => {
+                                eprintln!("FINDING {report}");
+                                results.1.push(report);
                             }
                         }
-                        Err(report) => {
-                            eprintln!("FINDING {report}");
-                            results.1.push(report);
-                        }
-                    }
+                    });
                 }
             });
         }
     });
-    let (tally, findings, ran) = results.into_inner().unwrap();
+    let (tally, findings, ran) = results.into_inner();
     eprintln!("{}: {ran} seeds x {steps} steps: {tally:?}", format.name());
     assert!(findings.is_empty(), "{} relink findings:\n{}", findings.len(), findings.join("\n"));
 }

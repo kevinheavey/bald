@@ -152,7 +152,7 @@ impl CallRoutes {
     pub fn from_parts<P: AsRef<[(u64, u64)]> + Sync>(parts: &[P]) -> Self {
         #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
         if policy::preferred(parts)
-            && let Some(dense) = dense::DenseRoutes::from_parts(parts)
+            && let Some(dense) = bald_par::temp_root(|par| dense::DenseRoutes::from_parts(par, parts))
         {
             return Self::from_dense(dense);
         }
@@ -271,7 +271,9 @@ mod tests {
         let mut pairs: Vec<_> = (0..70_000u64).map(|site| (site * 4, site)).collect();
         pairs[0].1 = ALIASED;
         let maps = CallRoutes { routes: super::Routes::Maps(crate::VeneerRoutes::from_pairs(&pairs)) };
-        let ranked = CallRoutes::from_dense(super::dense::DenseRoutes::from_parts(&[&pairs]).unwrap());
+        let ranked = CallRoutes::from_dense(
+            bald_test_support_par::par(|par| super::dense::DenseRoutes::from_parts(par, &[&pairs])).unwrap(),
+        );
         assert!(super::Maps.prepare(&ranked).is_none());
         assert!(super::RankedBackend.prepare(&maps).is_none());
         for routes in [maps, ranked] {
@@ -291,8 +293,8 @@ mod tests {
         let expected: std::collections::HashMap<_, _> = pairs.iter().copied().collect();
         for workers in [1, 4, 16] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-            pool.install(|| {
-                let dense = super::dense::DenseRoutes::from_parts(&parts).unwrap();
+            bald_test_support_par::install(&pool, |par| {
+                let dense = super::dense::DenseRoutes::from_parts(par, &parts).unwrap();
                 let routes = CallRoutes::from_dense(dense).with_aliased([(99, 123)]);
                 assert!(matches!(&routes.routes, super::Routes::Dense(_)));
                 assert_eq!(routes.len(), expected.len());
@@ -325,7 +327,7 @@ mod tests {
             (0..70_000u64).map(|i| ((i % 3) << 60, i)).collect::<Vec<_>>(),
             (0..70_000u64).map(|i| (i * 4 + u64::from(i == 3), i)).collect(),
         ] {
-            assert!(super::dense::DenseRoutes::from_parts(&[&pairs]).is_none());
+            assert!(bald_test_support_par::par(|par| super::dense::DenseRoutes::from_parts(par, &[&pairs])).is_none());
             let routes = CallRoutes::from_parts(&[&pairs]);
             assert!(matches!(&routes.routes, super::Routes::Maps(_)));
             let expected: std::collections::HashMap<_, _> = pairs.into_iter().collect();
@@ -354,7 +356,9 @@ mod tests {
                     )
                 })
                 .collect();
-            let routes = CallRoutes::from_dense(super::dense::DenseRoutes::from_parts(&[&pairs]).unwrap());
+            let routes = CallRoutes::from_dense(
+                bald_test_support_par::par(|par| super::dense::DenseRoutes::from_parts(par, &[&pairs])).unwrap(),
+            );
             assert_eq!(routes.iter().collect::<std::collections::HashMap<_, _>>(), pairs.iter().copied().collect());
             for &(site, target) in &pairs {
                 assert_eq!(routes.get(site), Some(target));

@@ -119,23 +119,25 @@ pub fn inputs_ends<'view>(
     let fresh = || (vec![None::<u64>; outputs.len()], outputs.iter().map(|_| Part::new()).collect::<Vec<_>>());
     // Each fold keeps its own 64-bucket part per output, and boundary queries
     // walk every part: let a fold span many files.
-    let folds: Vec<(Vec<Option<u64>>, Vec<Part<'view>>)> = (layout.placements.par_iter().zip(files))
-        .with_min_len(64)
-        .fold(fresh, |(mut ends, mut parts), (placements, file)| {
-            for (part, &output) in parts.iter_mut().zip(outputs) {
-                part.add(placements, output);
-            }
-            for (index, placement) in placements.iter().enumerate() {
-                let Some(at) = placement.out_sec.output_section().and_then(slot) else { continue };
-                let size = file.section_geometry(index).0;
-                if size != 0 {
-                    let end = placement.offset + size;
-                    ends[at] = Some(ends[at].map_or(end, |e: u64| e.max(end)));
+    let folds: Vec<(Vec<Option<u64>>, Vec<Part<'view>>)> = bald_par::temp_root(|par| {
+        (par.iter(layout.placements).zip(files))
+            .with_min_len(64)
+            .fold(fresh, |(mut ends, mut parts), (placements, file)| {
+                for (part, &output) in parts.iter_mut().zip(outputs) {
+                    part.add(placements, output);
                 }
-            }
-            (ends, parts)
-        })
-        .collect();
+                for (index, placement) in placements.iter().enumerate() {
+                    let Some(at) = placement.out_sec.output_section().and_then(slot) else { continue };
+                    let size = file.section_geometry(index).0;
+                    if size != 0 {
+                        let end = placement.offset + size;
+                        ends[at] = Some(ends[at].map_or(end, |e: u64| e.max(end)));
+                    }
+                }
+                (ends, parts)
+            })
+            .collect()
+    });
     let mut ends = vec![None; outputs.len()];
     let mut parts: Vec<Vec<Part<'view>>> = outputs.iter().map(|_| Vec::with_capacity(folds.len())).collect();
     for (fold_ends, fold_parts) in folds {
@@ -181,12 +183,10 @@ impl<'view, 'link> BoundarySearch<'view, 'link> {
         }
         self
     }
-    fn build(&self) -> Index<'view> {
+    fn build(&self, par: &bald_par::Par) -> Index<'view> {
         let output = self.output;
-        let parts: Vec<Part<'view>> = self
-            .layout
-            .placements
-            .par_iter()
+        let parts: Vec<Part<'view>> = par
+            .iter(self.layout.placements)
             .fold(
                 || Box::new(Part::new()),
                 |mut part, placements| {
@@ -208,11 +208,15 @@ impl<'view, 'link> BoundarySearch<'view, 'link> {
             return self.layout.boundary_below(self.output, limit, self.end).max(input_end);
         }
         let output = self.output;
-        let index = self.chunks.get_or_init(|| self.build());
-        let bucket = (limit >> 25).min(64) as usize;
-        let earlier = index.maxima[..bucket].iter().flatten().copied().max();
-        let near = index.parts.par_iter().filter_map(|part| part.below(bucket, output, limit)).max();
-        earlier.max(near).max(input_end).max(Some(self.end.next_multiple_of(4)).filter(|&end| end < limit))
+        // A `OnceCell` (one thread, no waiting): building it in parallel
+        // cannot hang.
+        bald_par::temp_root(|par| {
+            let index = self.chunks.get_or_init(|| self.build(par));
+            let bucket = (limit >> 25).min(64) as usize;
+            let earlier = index.maxima[..bucket].iter().flatten().copied().max();
+            let near = par.iter(&index.parts).filter_map(|part| part.below(bucket, output, limit)).max();
+            earlier.max(near).max(input_end).max(Some(self.end.next_multiple_of(4)).filter(|&end| end < limit))
+        })
     }
 }
 
@@ -259,7 +263,8 @@ mod tests {
             .collect();
         data.extend([0, 0, 2, 3, 4, u64::MAX - 1, u64::MAX].map(|offset| Placement { out_sec: output.into(), offset }));
         for workers in [1, 4] {
-            rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+            bald_test_support_par::install(&pool, |_| {
                 let placements = [data.as_mut_slice()];
                 let layout = view(&placements);
                 for end in [0, 2, 3, 4, u64::MAX - 3] {
@@ -320,7 +325,8 @@ mod tests {
             .collect();
         files[31][513].offset = u64::MAX;
         for workers in [1, 4] {
-            rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+            bald_test_support_par::install(&pool, |_| {
                 let placements: Vec<_> = files.iter_mut().map(Vec::as_mut_slice).collect();
                 let layout = view(&placements);
                 let search = BoundarySearch::new(layout, output, 1 << 30, 1 << 27);

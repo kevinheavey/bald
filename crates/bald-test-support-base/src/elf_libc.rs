@@ -52,7 +52,7 @@ pub fn fde_count(exe: &Path) -> u32 {
 
 /// The startup-object SDK belonging to the compiler actually running the tests.
 pub fn gcc_dir() -> Option<&'static Path> {
-    static DIRECTORY: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    static DIRECTORY: bald_par::Once<Option<PathBuf>> = bald_par::Once::new();
     DIRECTORY
         .get_or_init(|| {
             let output = Command::new("gcc").arg("-print-file-name=crtbeginT.o").output().ok()?;

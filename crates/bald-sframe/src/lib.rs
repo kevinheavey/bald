@@ -189,14 +189,15 @@ pub fn plan(
     inputs: &[InputSectionId],
     relocation: u32,
 ) -> Result<std::result::Result<Plan, String>> {
-    let parsed = inputs
-        .par_iter()
-        .map(|&section| -> Result<std::result::Result<Input, String>> {
-            let file = &files[section.file().index()];
-            let input = parse(file, section, placements[section.file().index()], relocation)?;
-            Ok(input.map_err(|reason| format!("{}: {reason}", file.name)))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let parsed = bald_par::temp_root(|par| {
+        par.iter(inputs)
+            .map(|&section| -> Result<std::result::Result<Input, String>> {
+                let file = &files[section.file().index()];
+                let input = parse(file, section, placements[section.file().index()], relocation)?;
+                Ok(input.map_err(|reason| format!("{}: {reason}", file.name)))
+            })
+            .collect::<Result<Vec<_>>>()
+    })?;
     let mut merged: Option<Plan> = None;
     for (input, section) in parsed.into_iter().zip(inputs) {
         let input = match input {
@@ -428,7 +429,7 @@ pub fn write(
         let start = outsecs[fde.section].addr + fde.offset;
         (start, plan.fdes.len() + index)
     }));
-    starts.par_sort_unstable();
+    bald_par::temp_root(|par| par.sort_unstable(&mut starts));
     if plan.version == VERSION_3 {
         write_sorted::<V3_INDEX>(out, plan, section, files, &starts)
     } else {

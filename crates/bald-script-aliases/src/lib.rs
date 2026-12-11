@@ -1,16 +1,16 @@
 //! Owned region aliases with a lookup index built only when it is needed.
+use bald_par::Once;
 use bald_script_name::Name;
-use std::sync::OnceLock;
 
 #[derive(Clone, Debug, Default)]
 pub struct Aliases {
     entries: Vec<(Name, Name)>,
-    index: OnceLock<Box<[usize]>>,
+    index: Once<Box<[usize]>>,
 }
 
 impl Aliases {
     pub fn new(entries: Vec<(Name, Name)>) -> Self {
-        Self { entries, index: OnceLock::new() }
+        Self { entries, index: Once::new() }
     }
 
     pub fn as_slice(&self) -> &[(Name, Name)] {

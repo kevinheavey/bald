@@ -176,7 +176,7 @@ impl MemoryRegion {
 /// Per-link warnings produced lazily by expression evaluation. Empty links
 /// keep the cell uninitialized; parsed-script clones start a fresh observation.
 #[derive(Debug, Default)]
-pub struct LazyWarnings(std::sync::OnceLock<Box<std::sync::Mutex<WarningState>>>);
+pub struct LazyWarnings(bald_par::Once<Box<bald_par::Mutex<WarningState>>>);
 #[derive(Debug, Default)]
 struct WarningState {
     messages: Vec<String>,
@@ -188,35 +188,38 @@ impl Clone for LazyWarnings {
     }
 }
 impl LazyWarnings {
-    fn state(&self) -> &std::sync::Mutex<WarningState> {
-        self.0.get_or_init(|| Box::new(std::sync::Mutex::new(WarningState::default())))
+    fn state(&self) -> &bald_par::Mutex<WarningState> {
+        self.0.get_or_init(|| Box::new(bald_par::Mutex::new(WarningState::default())))
     }
     pub fn push(&self, text: String) {
-        self.state().lock().unwrap_or_else(std::sync::PoisonError::into_inner).messages.push(text);
+        self.state().with(|state| state.messages.push(text));
     }
     pub fn push_once(&self, text: String) {
-        let mut state = self.state().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !state.messages.contains(&text) {
-            state.messages.push(text);
-        }
+        self.state().with(|state| {
+            if !state.messages.contains(&text) {
+                state.messages.push(text);
+            }
+        });
     }
     /// Deduplicate a named warning before allocating or formatting its text.
     pub fn push_once_parts(&self, prefix: &str, name: &[u8], suffix: &str) {
         let name = String::from_utf8_lossy(name);
-        let mut state = self.state().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !state.messages.iter().any(|message| {
-            message.strip_prefix(prefix).and_then(|text| text.strip_suffix(suffix)) == Some(name.as_ref())
-        }) {
-            state.messages.push([prefix, &name, suffix].concat());
-        }
+        self.state().with(|state| {
+            if !state.messages.iter().any(|message| {
+                message.strip_prefix(prefix).and_then(|text| text.strip_suffix(suffix)) == Some(name.as_ref())
+            }) {
+                state.messages.push([prefix, &name, suffix].concat());
+            }
+        });
     }
     fn claim_memory(&self, name: &[u8], kind: u8) -> bool {
-        let mut state = self.state().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if state.memory.iter().any(|(k, n)| *k == kind && &**n == name) {
-            return false;
-        }
-        state.memory.push((kind, name.into()));
-        true
+        self.state().with(|state| {
+            if state.memory.iter().any(|(k, n)| *k == kind && &**n == name) {
+                return false;
+            }
+            state.memory.push((kind, name.into()));
+            true
+        })
     }
     /// Reserve the canonical raw identity for a PHDR caller's warning vector.
     pub fn claim_missing_region(&self, name: &[u8]) -> bool {
@@ -225,9 +228,7 @@ impl LazyWarnings {
     /// Whether an expression read the `ORIGIN`/`LENGTH` of an undeclared
     /// region: GNU ld then adds the region, as if declared.
     pub fn read_undeclared_region(&self) -> bool {
-        self.0.get().is_some_and(|state| {
-            state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).memory.iter().any(|(kind, _)| *kind == 0)
-        })
+        self.0.get().is_some_and(|state| state.with(|state| state.memory.iter().any(|(kind, _)| *kind == 0)))
     }
     pub fn missing_region(&self, name: &[u8]) {
         if self.claim_missing_region(name) {
@@ -245,9 +246,10 @@ impl LazyWarnings {
     }
     pub fn take(&self) -> Vec<String> {
         self.0.get().map_or_else(Vec::new, |messages| {
-            let mut state = messages.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            state.memory.clear();
-            std::mem::take(&mut state.messages)
+            messages.with(|state| {
+                state.memory.clear();
+                std::mem::take(&mut state.messages)
+            })
         })
     }
 }

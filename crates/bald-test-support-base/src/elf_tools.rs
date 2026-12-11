@@ -73,7 +73,7 @@ pub fn gnu_ld_since(linker: &std::path::Path, since: (u32, u32)) -> bool {
 
 /// GNU `readelf`, or LLVM's drop-in when GNU binutils are absent.
 pub fn readelf() -> &'static str {
-    static PICK: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    static PICK: bald_par::Once<&'static str> = bald_par::Once::new();
     PICK.get_or_init(|| {
         if available("readelf") {
             "readelf"

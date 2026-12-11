@@ -38,9 +38,8 @@ pub fn loader() -> PathBuf {
 /// driver, libstdc++) are installed. Says "skipping:" when not; probed once
 /// per compiler.
 pub fn toolchain(compiler: &str) -> bool {
-    static PROBED: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
-    let mut probed = PROBED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let ok = match probed.iter().find(|(name, _)| name == compiler) {
+    static PROBED: bald_par::Mutex<Vec<(String, bool)>> = bald_par::Mutex::new(Vec::new());
+    let ok = PROBED.with(|probed| match probed.iter().find(|(name, _)| name == compiler) {
         Some(&(_, ok)) => ok,
         None => {
             let ok = tempfile::tempdir().is_ok_and(|dir| {
@@ -57,7 +56,7 @@ pub fn toolchain(compiler: &str) -> bool {
             probed.push((compiler.to_owned(), ok));
             ok
         }
-    };
+    });
     if !ok {
         eprintln!("skipping: {compiler} -m32 cannot build and link a program (no 32-bit runtime libraries)");
     }

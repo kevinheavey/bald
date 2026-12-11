@@ -13,6 +13,7 @@ publish = false
 workspace = true
 
 [dev-dependencies]
+bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-sha256.workspace = true
 bald-test-support-base.workspace = true

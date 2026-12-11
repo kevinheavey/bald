@@ -167,26 +167,28 @@ pub fn names<'a>(storage: &'a bald_input_storage::LinkStorage, raw: &[RawInput<'
         }
     }
     let defines = |s: &LazySym<'_>| matches!(s, LazySym::Def(_) | LazySym::StrongDef(_) | LazySym::Common(_));
-    let counts: Vec<Pending<'a>> = (raw.par_iter().zip(&sources).enumerate())
-        .map(|(position, (unit, source))| match (unit, source) {
-            (_, Source::Skip) | (RawInput::Lto(_), Source::Own) => Pending::Counted(0),
-            (_, Source::Index(archive)) => {
-                let position = u32::try_from(position).expect("fewer than 2^32 inputs");
-                Pending::Names(
-                    (storage.archive_symbols(archive).into_iter().flatten())
-                        .map(|name| (position, name, Insertion::Lazy, None))
-                        .collect(),
-                )
-            }
-            (RawInput::Object(_), Source::Own) => Pending::Object,
-            (RawInput::Member(member), Source::Own) => {
-                Pending::Counted(member.syms.iter().filter(|s| defines(s)).count())
-            }
-            (RawInput::Dso(dso), Source::Own) => {
-                Pending::Counted(dso.defs.len() + dso.refs.iter().filter(|r| r.kind != DsoRefKind::Needed).count())
-            }
-        })
-        .collect();
+    let counts: Vec<Pending<'a>> = bald_par::temp_root(|par| {
+        (par.iter(raw).zip(&sources).enumerate())
+            .map(|(position, (unit, source))| match (unit, source) {
+                (_, Source::Skip) | (RawInput::Lto(_), Source::Own) => Pending::Counted(0),
+                (_, Source::Index(archive)) => {
+                    let position = u32::try_from(position).expect("fewer than 2^32 inputs");
+                    Pending::Names(
+                        (storage.archive_symbols(archive).into_iter().flatten())
+                            .map(|name| (position, name, Insertion::Lazy, None))
+                            .collect(),
+                    )
+                }
+                (RawInput::Object(_), Source::Own) => Pending::Object,
+                (RawInput::Member(member), Source::Own) => {
+                    Pending::Counted(member.syms.iter().filter(|s| defines(s)).count())
+                }
+                (RawInput::Dso(dso), Source::Own) => {
+                    Pending::Counted(dso.defs.len() + dso.refs.iter().filter(|r| r.kind != DsoRefKind::Needed).count())
+                }
+            })
+            .collect()
+    });
     let total: usize = counts.iter().map(Pending::len).sum();
     let mut out: Vec<Name<'a>> = Vec::with_capacity(total);
     let mut rest = &mut out.spare_capacity_mut()[..total];
@@ -214,46 +216,48 @@ pub fn names<'a>(storage: &'a bald_input_storage::LinkStorage, raw: &[RawInput<'
         }
         at += len;
     }
-    (slots.into_par_iter().zip(counts).zip(raw.par_iter().zip(sources)).enumerate()).for_each(
-        |(position, ((slot, count), (unit, source)))| {
-            let position = u32::try_from(position).expect("fewer than 2^32 inputs");
-            let mut written = 0;
-            let mut put = |name: Name<'a>| {
-                slot[written].write(name);
-                written += 1;
-            };
-            match (count, unit, source) {
-                (Pending::Names(names), _, _) => names.into_iter().for_each(&mut put),
-                (Pending::Counted(_), RawInput::Member(member), Source::Own) => {
-                    let meta = |at: usize| member.meta.get(at).filter(|_| member.meta.len() == member.syms.len());
-                    for (at, s) in member.syms.iter().enumerate() {
-                        if let LazySym::Def(n) | LazySym::StrongDef(n) | LazySym::Common(n) = s {
-                            put((position, *n, Insertion::Lazy, meta(at)));
+    bald_par::temp_root(|par| {
+        (par.into_iter(slots).zip(counts).zip(par.iter(raw).zip(sources)).enumerate()).for_each(
+            |(position, ((slot, count), (unit, source)))| {
+                let position = u32::try_from(position).expect("fewer than 2^32 inputs");
+                let mut written = 0;
+                let mut put = |name: Name<'a>| {
+                    slot[written].write(name);
+                    written += 1;
+                };
+                match (count, unit, source) {
+                    (Pending::Names(names), _, _) => names.into_iter().for_each(&mut put),
+                    (Pending::Counted(_), RawInput::Member(member), Source::Own) => {
+                        let meta = |at: usize| member.meta.get(at).filter(|_| member.meta.len() == member.syms.len());
+                        for (at, s) in member.syms.iter().enumerate() {
+                            if let LazySym::Def(n) | LazySym::StrongDef(n) | LazySym::Common(n) = s {
+                                put((position, *n, Insertion::Lazy, meta(at)));
+                            }
                         }
                     }
+                    (Pending::Counted(_), RawInput::Dso(dso), Source::Own) => {
+                        let mut symbols: Vec<_> = dso
+                            .defs
+                            .iter()
+                            .map(|(&name, symbol)| (dso.definition_index(symbol), name, Insertion::Defined))
+                            .chain(
+                                dso.refs
+                                    .iter()
+                                    .filter(|r| r.kind != DsoRefKind::Needed)
+                                    .map(|r| (r.symbol_index, r.name, kind(true, r.kind == DsoRefKind::Weak))),
+                            )
+                            .collect();
+                        symbols.sort_unstable_by_key(|symbol| symbol.0);
+                        symbols.into_iter().for_each(|(_, name, kind)| put((position, name, kind, None)));
+                    }
+                    (Pending::Object, _, _)
+                    | (Pending::Counted(_), RawInput::Object(_) | RawInput::Lto(_), _)
+                    | (Pending::Counted(_), _, Source::Skip | Source::Index(_)) => {}
                 }
-                (Pending::Counted(_), RawInput::Dso(dso), Source::Own) => {
-                    let mut symbols: Vec<_> = dso
-                        .defs
-                        .iter()
-                        .map(|(&name, symbol)| (dso.definition_index(symbol), name, Insertion::Defined))
-                        .chain(
-                            dso.refs
-                                .iter()
-                                .filter(|r| r.kind != DsoRefKind::Needed)
-                                .map(|r| (r.symbol_index, r.name, kind(true, r.kind == DsoRefKind::Weak))),
-                        )
-                        .collect();
-                    symbols.sort_unstable_by_key(|symbol| symbol.0);
-                    symbols.into_iter().for_each(|(_, name, kind)| put((position, name, kind, None)));
-                }
-                (Pending::Object, _, _)
-                | (Pending::Counted(_), RawInput::Object(_) | RawInput::Lto(_), _)
-                | (Pending::Counted(_), _, Source::Skip | Source::Index(_)) => {}
-            }
-            assert_eq!(written, slot.len(), "an input's LLD insertion names changed while written");
-        },
-    );
+                assert_eq!(written, slot.len(), "an input's LLD insertion names changed while written");
+            },
+        );
+    });
     // SAFETY: every slot partitions `out`'s first `total` elements and was
     // fully written, as each assertion above checked.
     unsafe { out.set_len(total) };

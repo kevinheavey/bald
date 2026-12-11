@@ -18857,6 +18857,7 @@ dependencies = [
  "bald-input-origin",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "bald-version-script",
@@ -18883,6 +18884,7 @@ dependencies = [
  "bald-global-name",
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-names",
  "bytemuck",
@@ -18897,6 +18899,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-types",
  "bald-name-routes",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "rustc-hash",
@@ -19015,6 +19018,7 @@ dependencies = [
 name = "bald-script-aliases"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "bald-script-name",
 ]
 
@@ -19034,6 +19038,7 @@ dependencies = [
 name = "bald-script-assignments"
 version = "2.0.0"
 dependencies = [
+ "bald-par",
  "bald-script-expr",
  "rustc-hash",
 ]
@@ -19060,6 +19065,7 @@ name = "bald-script-class-state"
 version = "1.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-par",
  "bald-script-name",
 ]
 
@@ -19072,6 +19078,7 @@ name = "bald-script-decls"
 version = "2.0.0"
 dependencies = [
  "bald-error",
+ "bald-par",
  "bald-script-expr",
  "bald-script-name",
 ]
@@ -19114,6 +19121,7 @@ dependencies = [
 name = "bald-script-empty-policy"
 version = "2.0.0"
 dependencies = [
+ "bald-par",
  "bald-script-env",
  "bald-script-expr",
  "bald-script-sections",
@@ -19428,6 +19436,7 @@ version = "2.0.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
+ "bald-par",
  "bald-script-assignments",
  "bald-script-decls",
  "bald-script-inserts",
@@ -19518,6 +19527,7 @@ dependencies = [
  "bald-input-origin",
  "bald-layout-default-names",
  "bald-layout-script-loadaddr",
+ "bald-par",
  "bald-script-aliases",
  "bald-script-assignments",
  "bald-script-class-state",
@@ -19586,6 +19596,7 @@ name = "bald-script-targets"
 version = "2.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-par",
 ]
 
 [[package]]
@@ -19667,6 +19678,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-par",
  "bald-rayon",
 ]
 
@@ -19712,10 +19724,12 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-name-routes",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "bald-symbol-insertion-names",
  "bald-test-support-elf-images",
+ "bald-test-support-par",
  "bald-test-support-resolution",
  "rustc-hash",
 ]
@@ -19728,6 +19742,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "rustc-hash",
@@ -19802,6 +19817,7 @@ dependencies = [
 name = "bald-test-support-base"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "bald-test-support-lld",
  "tempfile",
 ]
@@ -19862,6 +19878,7 @@ name = "bald-test-support-elf"
 version = "1.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-par",
  "bald-test-support-base",
  "bald-test-support-verdict",
  "tempfile",
@@ -19889,6 +19906,7 @@ name = "bald-test-support-host-tools"
 version = "1.0.0"
 dependencies = [
  "bald-elf-abi",
+ "bald-par",
  "bald-test-support-base",
  "bald-test-support-lld",
  "tempfile",
@@ -19923,6 +19941,9 @@ dependencies = [
 [[package]]
 name = "bald-test-support-lld"
 version = "1.0.0"
+dependencies = [
+ "bald-par",
+]
 
 [[package]]
 name = "bald-test-support-lld-work"
@@ -19942,6 +19963,7 @@ name = "bald-test-support-macho"
 version = "1.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-par",
  "bald-test-support-base",
  "bald-test-support-lld",
  "tempfile",
@@ -19979,6 +20001,7 @@ dependencies = [
  "bald-binary-read",
  "bald-coff-types",
  "bald-default-cache",
+ "bald-par",
  "bald-pe-comdat",
  "bald-pe-write-types",
  "bald-teardown-marker",
@@ -20019,6 +20042,7 @@ name = "bald-test-support-python"
 version = "1.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-par",
  "bald-sha256",
  "bald-test-support-base",
  "bald-test-support-drivers",
@@ -20035,6 +20059,7 @@ dependencies = [
 name = "bald-test-support-relink"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "bald-test-support-base",
  "bald-test-support-python",
  "bald-test-support-relink-program",
@@ -20112,6 +20137,7 @@ dependencies = [
 name = "bald-test-support-wasm-objects"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "bald-test-support-base",
  "bald-test-support-lld",
  "bald-wasm-binary",
@@ -20214,6 +20240,7 @@ dependencies = [
  "bald-layout-bin-names",
  "bald-layout-script-flags",
  "bald-output-debug-relocs",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-sections",
@@ -20227,6 +20254,7 @@ version = "3.0.0"
 dependencies = [
  "bald-id",
  "bald-layout-merge-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
 ]
@@ -20239,7 +20267,9 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "bald-veneer-calls",
 ]
 
@@ -20260,6 +20290,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-types",
+ "bald-par",
  "bald-ppc64-calls",
  "bald-rayon",
  "bald-reloc-scan-ppc32",
@@ -20288,6 +20319,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-merge-types",
+ "bald-par",
  "bald-rayon",
  "bald-veneer-calls",
 ]
@@ -20309,8 +20341,10 @@ dependencies = [
 name = "bald-veneer-routes"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "bald-pool-topology",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
