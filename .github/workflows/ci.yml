@@ -136,7 +136,7 @@ jobs:
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
     container:
-      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      image: &release_image ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
       # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
       # job the root powers it has through sudo on the runner itself; /tmp is
       # the runner's own filesystem, not the container's OverlayFS; no core files
@@ -155,6 +155,7 @@ jobs:
       - uses: ./.github/actions/release-validation
         with:
           group: ${{ matrix.group }}
+          build-image: *release_image
 
       - name: Check whether the other release builders have finished
         id: ready

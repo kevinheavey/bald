@@ -1,8 +1,7 @@
 //! A later archive COMMON cannot settle a DSO reference read before its provider.
 use crate::{HeldReferences, Worklist, keeps_seed};
 use bald_input_name::NameHashKeys;
-use bald_input_types::FileId;
-use bald_input_types::LazySym;
+use bald_input_types::{FileId, LazySym};
 use bald_resolve_extract_chosen::Chosen;
 use bald_resolve_extract_demand::{DemandScan, as_needed_libraries_demanded};
 use bald_resolve_extract_queue::QueueEntry;
