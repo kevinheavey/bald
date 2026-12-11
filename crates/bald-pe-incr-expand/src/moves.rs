@@ -22,23 +22,25 @@ pub struct Changed {
 impl Changed {
     pub fn new(found: &[(usize, &[u8])]) -> Option<Self> {
         use rayon::prelude::*;
-        let parsed: Vec<_> = (found.par_iter())
-            .map(|&(index, data)| {
-                let object = CoffObject::parse(String::new(), data).ok()?;
-                let (mut defined, mut undefined) = (FxHashSet::default(), Vec::new());
-                for symbol in &object.symbols {
-                    let key = || name_key(object.symbol_name(symbol));
-                    match (symbol.section_number, symbol.storage_class) {
-                        (n, IMAGE_SYM_CLASS_EXTERNAL) if n > 0 => {
-                            defined.insert(key());
+        let parsed: Vec<_> = bald_par::temp_root(|par| {
+            par.iter(found)
+                .map(|&(index, data)| {
+                    let object = CoffObject::parse(String::new(), data).ok()?;
+                    let (mut defined, mut undefined) = (FxHashSet::default(), Vec::new());
+                    for symbol in &object.symbols {
+                        let key = || name_key(object.symbol_name(symbol));
+                        match (symbol.section_number, symbol.storage_class) {
+                            (n, IMAGE_SYM_CLASS_EXTERNAL) if n > 0 => {
+                                defined.insert(key());
+                            }
+                            (0, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) => undefined.push(key()),
+                            _ => {}
                         }
-                        (0, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) => undefined.push(key()),
-                        _ => {}
                     }
-                }
-                Some(((index, defined), undefined))
-            })
-            .collect::<Option<_>>()?;
+                    Some(((index, defined), undefined))
+                })
+                .collect::<Option<_>>()
+        })?;
         let (defined, undefined): (Vec<_>, Vec<_>) = parsed.into_iter().unzip();
         Some(Changed { defined, undefined: undefined.into_iter().flatten().collect() })
     }

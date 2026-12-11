@@ -2,6 +2,7 @@ use bald_coff::CoffObject;
 use bald_pe_section_plan::Contribution;
 
 pub(super) fn sort(
+    par: &bald_par::Par,
     contributions: &mut Vec<Contribution>,
     objects: &[CoffObject<'_>],
     groups: &[Option<Vec<u8>>],
@@ -33,7 +34,7 @@ pub(super) fn sort(
     let difference = contributions[1..].iter().fold(0, |diff, value| diff | (value.1.get() ^ first));
     for shift in (0..32).step_by(8) {
         if (difference >> shift) as u8 != 0 {
-            super::radix_pass(contributions, &mut scratch, |value| (value.1.get() >> shift) as u8);
+            super::radix_pass(par, contributions, &mut scratch, |value| (value.1.get() >> shift) as u8);
             std::mem::swap(contributions, &mut scratch);
         }
     }
@@ -45,7 +46,7 @@ pub(super) fn sort(
         while end < contributions.len() && contributions[end].1 == contributions[start].1 {
             end += 1;
         }
-        sort_names(&mut contributions[start..end], &mut scratch[..end - start], &order);
+        sort_names(par, &mut contributions[start..end], &mut scratch[..end - start], &order);
         start = end;
     }
     true
@@ -54,7 +55,7 @@ pub(super) fn sort(
 fn group(value: &Contribution, order: &[usize]) -> usize {
     if super::grouped_import_key(value.2) { order[value.0.object().index()] } else { 0 }
 }
-fn sort_names(values: &mut [Contribution], scratch: &mut [Contribution], order: &[usize]) {
+fn sort_names(par: &bald_par::Par, values: &mut [Contribution], scratch: &mut [Contribution], order: &[usize]) {
     if values.len() < 2 {
         return;
     }
@@ -69,14 +70,14 @@ fn sort_names(values: &mut [Contribution], scratch: &mut [Contribution], order: 
     let mut flipped = false;
     for shift in (0..usize::BITS).step_by(8) {
         if (groups >> shift) as u8 != 0 {
-            super::radix_pass(source, destination, |value| (group(value, order) >> shift) as u8);
+            super::radix_pass(par, source, destination, |value| (group(value, order) >> shift) as u8);
             std::mem::swap(&mut source, &mut destination);
             flipped = !flipped;
         }
     }
     for shift in (0..64).step_by(8) {
         if (names >> shift) as u8 != 0 {
-            super::radix_pass(source, destination, |value| (value.2 >> shift) as u8);
+            super::radix_pass(par, source, destination, |value| (value.2 >> shift) as u8);
             std::mem::swap(&mut source, &mut destination);
             flipped = !flipped;
         }
@@ -155,14 +156,14 @@ mod tests {
                     }
                 })
         });
-        assert!(sort(&mut actual, &objects, &groups, &roles));
+        assert!(bald_test_support_par::par(|par| sort(par, &mut actual, &objects, &groups, &roles)));
         assert_eq!(actual, expected);
         let long = object_bytes(&[b".idata$4-long"]);
         let objects = [CoffObject::parse("long", &long).unwrap()];
         let mut contributions =
             vec![(InputSectionRef::from_indices_unchecked(0, 0), OutputSectionId::from_u32(0), crate::IDATA_4_KEY); 64];
         let unchanged = contributions.clone();
-        assert!(!sort(&mut contributions, &objects, &[None], &[1]));
+        assert!(!bald_test_support_par::par(|par| sort(par, &mut contributions, &objects, &[None], &[1])));
         assert_eq!(contributions, unchanged);
     }
 }

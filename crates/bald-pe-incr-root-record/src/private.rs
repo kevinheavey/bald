@@ -103,22 +103,22 @@ fn unused(inputs: &Inputs<'_, '_>, candidates: &[Candidate]) -> rustc_hash::FxHa
             unused.remove(key);
         }
     }
-    let used: Vec<u128> = inputs
-        .objects
-        .par_iter()
-        .flat_map_iter(|object| {
-            let wanted: rustc_hash::FxHashMap<usize, u128> = (object.symbols.iter().enumerate())
-                .filter_map(|(i, symbol)| names.get(object.symbol_name(symbol)).map(|&key| (i, key)))
-                .collect();
-            let mut used = Vec::new();
-            if !wanted.is_empty() {
-                for si in 0..object.sections.len() {
-                    used.extend(object.relocs(si).filter_map(|reloc| wanted.get(&reloc.symbol.index()).copied()));
+    let used: Vec<u128> = bald_par::temp_root(|par| {
+        par.iter(inputs.objects)
+            .flat_map_iter(|object| {
+                let wanted: rustc_hash::FxHashMap<usize, u128> = (object.symbols.iter().enumerate())
+                    .filter_map(|(i, symbol)| names.get(object.symbol_name(symbol)).map(|&key| (i, key)))
+                    .collect();
+                let mut used = Vec::new();
+                if !wanted.is_empty() {
+                    for si in 0..object.sections.len() {
+                        used.extend(object.relocs(si).filter_map(|reloc| wanted.get(&reloc.symbol.index()).copied()));
+                    }
                 }
-            }
-            used
-        })
-        .collect();
+                used
+            })
+            .collect()
+    });
     for key in used {
         unused.remove(&key);
     }

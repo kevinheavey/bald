@@ -94,7 +94,8 @@ pub fn hold<'i>(
         }
     };
     use rayon::prelude::*;
-    let compare: Result<Vec<_>, ()> = roles.par_iter().enumerate().filter_map(|role| hold(role).transpose()).collect();
+    let compare: Result<Vec<_>, ()> =
+        bald_par::temp_root(|par| par.iter(roles).enumerate().filter_map(|role| hold(role).transpose()).collect());
     compare.is_ok_and(|compare| {
         compare.into_iter().all(|(si, rva, value)| crate::same_copy(state, object, si, (rva, value), image))
     })

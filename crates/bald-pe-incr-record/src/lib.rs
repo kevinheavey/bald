@@ -8,21 +8,23 @@ use bald_pe_write_plan::{Def, NO_RVA, image_base::is_symbol as is_image_base};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub fn record(inputs: &Inputs<'_, '_>) -> State<'static> {
-    if inputs.objects.len() <= 16 {
-        // Enter the pool once: the short parallel passes otherwise hand off
-        // from the metadata thread to a worker separately for each table.
-        rayon::join(|| record_inner(inputs), || ()).0
-    } else {
-        record_inner(inputs)
-    }
+    bald_par::temp_root(|par| {
+        if inputs.objects.len() <= 16 {
+            // Enter the pool once: the short parallel passes otherwise hand off
+            // from the metadata thread to a worker separately for each table.
+            par.join(|par| record_inner(par, inputs), |_| ()).0
+        } else {
+            record_inner(par, inputs)
+        }
+    })
 }
-fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
+fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> {
     let p = inputs.prepared;
     let observe = bald_pe_incr_refs::policy::invariants_and_roots;
     let invariants: Vec<_> = if inputs.objects.len() <= 16 {
         inputs.objects.iter().map(observe).collect()
     } else {
-        inputs.objects.par_iter().map(observe).collect()
+        par.iter(inputs.objects).map(observe).collect()
     };
     let public_boundary = invariants.iter().any(|row| row.public_boundary);
     let private_weak = invariants.iter().any(|row| row.private_weak);
@@ -48,7 +50,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         })
         .collect();
     // Bound each name's external users in `refs`; roots count as many.
-    let (refs, undefined) = referenced(inputs);
+    let (refs, undefined) = referenced(par, inputs);
     // A name nothing refers to undefined, nor roots: no reference fetches
     // an archive member for it, so its definitions select nothing.
     let inert = |name: &[u8]| undefined.binary_search(&fx(name)).is_err();
@@ -92,7 +94,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
     // Input definitions already carry their exact EXTERNAL source. Only
     // alias resolution can publish that source under another spelling.
     let direct = p.weak_aliases.is_empty() && p.directive_aliases.is_empty();
-    let observed = std::sync::Mutex::new(Vec::new());
+    let observed = ObservedLock::new(Vec::new());
     let mut names: Vec<Named> =
         bald_pe_incr_root_record::observations::collect(inputs.definitions, &observed, |batch, (name, def)| {
             let source = def.source();
@@ -189,7 +191,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
     // The first resolution of a name wins, in the full link's order.
     // Sort keys and ordinals to preserve precedence without moving payloads.
     let mut order: Vec<(u128, usize)> = names.iter().enumerate().map(|(index, entry)| (entry.0, index)).collect();
-    order.par_sort_unstable();
+    par.sort_unstable(&mut order);
     order.dedup_by_key(|entry| entry.0);
     let mut used = vec![0u64; order.len().div_ceil(64)];
     // Two planes (`State::any_comdats`): ANY COMDAT leaders, then inert names.
@@ -251,12 +253,11 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
             owner: names[index].3,
         }));
     let hot: Vec<bool> = inputs.objects.iter().map(|object| inputs.hot.contains(&object.name)).collect();
-    let registries = groups(inputs);
+    let registries = groups(par, inputs);
     let (mut ranges, ordered) = bald_pe_incr_ordered_record::record(inputs.objects, p, &hot, &registries);
-    let objects: Vec<_> = inputs
-        .objects
-        .par_iter()
-        .zip(ranges.par_iter_mut())
+    let objects: Vec<_> = par
+        .iter(inputs.objects)
+        .zip(par.iter_mut(&mut ranges))
         .enumerate()
         .map(|(oi, (object, ranges))| {
             let invariants = &invariants[oi];
@@ -295,11 +296,11 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         (u32::try_from(out.index()).unwrap_or(u32::MAX), used)
     });
     let symbol_shapes = if inputs.symtab_policy.first().is_some_and(|flags| flags & 1 != 0) {
-        inputs.objects.par_iter().map(bald_pe_incr_symbol_policy::symbol_shape).collect()
+        par.iter(inputs.objects).map(bald_pe_incr_symbol_policy::symbol_shape).collect()
     } else {
         Vec::new()
     };
-    let merges = merges(inputs);
+    let merges = merges(par, inputs);
     if !inputs.options.auto_import
         && let Some(session) = &inputs.options.replan
     {
@@ -406,14 +407,14 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         ),
         used,
         any_comdats,
-        content_comdats: content_comdats(&p.comdats),
+        content_comdats: content_comdats(par, &p.comdats),
         referencers,
         referencer_objects,
         in_patch: Default::default(),
         patch_comdats: Default::default(),
         section_keys: Default::default(),
         selection_dependencies: Default::default(),
-        kept_aliases: kept_aliases(inputs),
+        kept_aliases: kept_aliases(par, inputs),
         local_imports: local_imports(inputs),
         weak_defaults,
         missing_entry: (!inputs.entry.is_empty() && !inputs.definitions.contains_key(inputs.entry.as_bytes()))
@@ -447,6 +448,13 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
 /// Which names something other than their definer uses: any object's
 /// undefined or weak reference, the entry point, exports, forced symbols
 /// and aliases. Bit `i` is `names[i]`.
+/// `bald_pe_incr_root_record::observations::collect` takes this lock.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Phase A: unconverted: `observations::collect`, a public function, takes a `std::sync::Mutex`"
+)]
+type ObservedLock<T> = std::sync::Mutex<T>;
+
 fn fx(name: &[u8]) -> u64 {
     use std::hash::BuildHasher;
     rustc_hash::FxBuildHasher.hash_one(name)
@@ -463,11 +471,10 @@ const MANY: u32 = u32::MAX;
 /// `u32::MAX`. A collision only makes a name look more used.
 /// Each name's users, by hash: (name, object), or `u32::MAX` for a root.
 /// And, sorted, the names something refers to undefined, or roots.
-fn referenced(inputs: &Inputs<'_, '_>) -> (Vec<(u64, u32)>, Vec<u64>) {
+fn referenced(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> (Vec<(u64, u32)>, Vec<u64>) {
     let p = inputs.prepared;
-    let per_object: Vec<_> = inputs
-        .objects
-        .par_iter()
+    let per_object: Vec<_> = par
+        .iter(inputs.objects)
         .enumerate()
         .map(|(oi, object)| {
             let (mut keys, mut undefined) = (Vec::new(), Vec::new());
@@ -496,24 +503,29 @@ fn referenced(inputs: &Inputs<'_, '_>) -> (Vec<(u64, u32)>, Vec<u64>) {
     keys.extend(roots.map(|name| (fx(name), u32::MAX)));
     // A local import's pointer (`__imp_X` the link made, not an import's
     // slot) holds X's address, which a patch does not rewrite: X stays put.
-    keys.par_extend((inputs.definitions.par_iter()).filter_map(|(name, def)| {
-        let target = name.strip_prefix(b"__imp_")?;
-        (def.source().is_none()
-            && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
-            && !(inputs.import_slots).contains_key(target))
-        .then(|| (fx(target), u32::MAX))
-    }));
-    keys.par_sort_unstable();
+    par.extend(
+        &mut keys,
+        (inputs.definitions.par_iter()).filter_map(|(name, def)| {
+            let target = name.strip_prefix(b"__imp_")?;
+            (def.source().is_none()
+                && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
+                && !(inputs.import_slots).contains_key(target))
+            .then(|| (fx(target), u32::MAX))
+        }),
+    );
+    par.sort_unstable(&mut keys);
     keys.dedup();
     undefined.extend(keys.iter().filter(|key| key.1 == u32::MAX).map(|key| key.0));
-    undefined.par_sort_unstable();
+    par.sort_unstable(&mut undefined);
     undefined.dedup();
     (keys, undefined)
 }
 /// (object, name key), sorted, for each weak alias an object gives a name
 /// the link resolved to another object, an archive member, all the same.
-fn kept_aliases(inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)> {
-    let mut kept: Vec<(u32, u128)> = (inputs.objects.par_iter().enumerate())
+fn kept_aliases(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)> {
+    let mut kept: Vec<(u32, u128)> = par
+        .iter(inputs.objects)
+        .enumerate()
         .flat_map_iter(|(oi, object)| {
             (0..object.symbols.len()).filter_map(move |index| {
                 object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
@@ -644,11 +656,10 @@ fn exporters(inputs: &Inputs<'_, '_>, refs: &[(u64, u32)]) -> Vec<bald_pe_incr_s
 }
 
 /// Section names a merge sent to an output section of another name.
-fn merges(inputs: &Inputs<'_, '_>) -> Vec<(Vec<u8>, u32)> {
+fn merges(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(Vec<u8>, u32)> {
     let p = inputs.prepared;
-    let merges: FxHashMap<&[u8], u32> = inputs
-        .objects
-        .par_iter()
+    let merges: FxHashMap<&[u8], u32> = par
+        .iter(inputs.objects)
         .zip(&p.placements)
         .fold(FxHashMap::default, |mut merges, (object, placements)| {
             for (si, placement) in placements.iter().enumerate() {
@@ -687,7 +698,7 @@ fn merges(inputs: &Inputs<'_, '_>) -> Vec<(Vec<u8>, u32)> {
 }
 
 /// Data groups placed under multiple names (`State::groups`).
-fn groups(inputs: &Inputs<'_, '_>) -> Vec<Vec<u8>> {
+fn groups(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<Vec<u8>> {
     // Each group's first name, and whether another name joined it.
     type Seen<'a> = FxHashMap<&'a [u8], (&'a [u8], bool)>;
     fn join<'a>(seen: &mut Seen<'a>, group: &'a [u8], name: &'a [u8], joined: bool) {
@@ -695,9 +706,8 @@ fn groups(inputs: &Inputs<'_, '_>) -> Vec<Vec<u8>> {
         entry.1 |= joined || entry.0 != name;
     }
     let p = inputs.prepared;
-    let seen: Seen<'_> = inputs
-        .objects
-        .par_iter()
+    let seen: Seen<'_> = par
+        .iter(inputs.objects)
         .zip(&p.placements)
         .fold(Seen::default, |mut seen, (object, placements)| {
             for (si, placement) in placements.iter().enumerate() {
@@ -831,10 +841,10 @@ fn untyped(inputs: &Inputs<'_, '_>) -> Vec<u128> {
 
 /// The COMDATs some copy of which selects by size or contents: a copy
 /// selected as ANY then merges into that selection (`bald_pe_comdat`).
-fn content_comdats(comdats: &[Vec<Option<bald_pe_comdat::Comdat<'_>>>]) -> Vec<u128> {
+fn content_comdats(par: &bald_par::Par, comdats: &[Vec<Option<bald_pe_comdat::Comdat<'_>>>]) -> Vec<u128> {
     use bald_coff_types::{IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_NODUPLICATES};
-    let mut keys: Vec<u128> = comdats
-        .par_iter()
+    let mut keys: Vec<u128> = par
+        .iter(comdats)
         .flat_map_iter(|roles| {
             roles.iter().filter_map(|role| match role {
                 Some(bald_pe_comdat::Comdat::Leader { key, selection, .. })
@@ -846,7 +856,7 @@ fn content_comdats(comdats: &[Vec<Option<bald_pe_comdat::Comdat<'_>>>]) -> Vec<u
             })
         })
         .collect();
-    keys.par_sort_unstable();
+    par.sort_unstable(&mut keys);
     keys.dedup();
     keys
 }

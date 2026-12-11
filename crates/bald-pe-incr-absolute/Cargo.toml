@@ -28,6 +28,7 @@ bald-pe-incr-pseudo-state.workspace = true
 bald-relink-reuse.workspace = true
 bald-relink-reason.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-coff.workspace = true
 bald-demangle.workspace = true
 bald-name-table.workspace = true
@@ -18,3 +19,6 @@ rustc-hash.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true

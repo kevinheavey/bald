@@ -4,7 +4,7 @@ use anyhow::{Result, ensure};
 use bald_coff::CoffObject;
 use bald_script_sections::Sections;
 use identity::file_identity;
-use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::iter::ParallelIterator as _;
 use std::path::PathBuf;
 
 /// Check exact PE target spellings; machine agreement is checked after loading.
@@ -35,18 +35,19 @@ pub fn identity_aliases(paths: &[PathBuf], data: &[&[u8]]) -> Aliases {
     let mut aliases = Aliases::default();
     // Reading each mapped input's tail faults its last page in: so sample
     // them in parallel.
-    let tails: Vec<[u8; 16]> = data
-        .par_iter()
-        .map(|bytes| {
-            let mut sample = [0; 16];
-            if bytes.len() >= 16 {
-                sample.copy_from_slice(&bytes[bytes.len() - 16..]);
-            } else {
-                sample[..bytes.len()].copy_from_slice(bytes);
-            }
-            sample
-        })
-        .collect();
+    let tails: Vec<[u8; 16]> = bald_par::temp_root(|par| {
+        par.iter(data)
+            .map(|bytes| {
+                let mut sample = [0; 16];
+                if bytes.len() >= 16 {
+                    sample.copy_from_slice(&bytes[bytes.len() - 16..]);
+                } else {
+                    sample[..bytes.len()].copy_from_slice(bytes);
+                }
+                sample
+            })
+            .collect()
+    });
     for (i, (bytes, &sample)) in data.iter().zip(&tails).enumerate() {
         let bucket = samples.entry((bytes.len(), sample)).or_insert(buckets::Bucket::One(i));
         if let Some(candidate) = buckets::find(bucket, i, data, &mut next) {

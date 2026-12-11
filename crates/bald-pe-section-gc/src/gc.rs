@@ -59,7 +59,7 @@ type Groups<'a> = [Vec<(&'a [u8], Option<u32>, Definition)>];
 
 impl<'a> Definitions<'a> {
     fn from_groups(groups: &Groups<'a>, table: bald_coff::Names<'_>) -> Self {
-        let alternatives = std::sync::Mutex::new(Vec::<Vec<Definition>>::new());
+        let alternatives = bald_par::Mutex::new(Vec::<Vec<Definition>>::new());
         let merge = |old: &mut Definition, new: Definition| {
             if *old == new {
                 return;
@@ -67,14 +67,15 @@ impl<'a> Definitions<'a> {
             // Each name merges in input order. Keep only conflicting
             // histories: GC prefers the first section, whereas ICF prefers
             // the first surviving section or absolute, ignoring commons.
-            let mut alternatives = alternatives.lock().unwrap();
-            if let Definition::Alternatives(index) = *old {
-                alternatives[index].push(new);
-            } else {
-                let index = alternatives.len();
-                alternatives.push(vec![*old, new]);
-                *old = Definition::Alternatives(index);
-            }
+            alternatives.with(|alternatives| {
+                if let Definition::Alternatives(index) = *old {
+                    alternatives[index].push(new);
+                } else {
+                    let index = alternatives.len();
+                    alternatives.push(vec![*old, new]);
+                    *old = Definition::Alternatives(index);
+                }
+            });
         };
         let mut by_id = vec![None; table.map_or(0, |table| table.count())];
         let named: Vec<Vec<_>> = groups
@@ -93,7 +94,7 @@ impl<'a> Definitions<'a> {
             })
             .collect();
         let names = bald_pe_names::names::NameMap::from_groups(&named, merge);
-        Self { by_id, names, alternatives: alternatives.into_inner().unwrap() }
+        Self { by_id, names, alternatives: alternatives.into_inner() }
     }
 
     /// `name`'s definition, given the table the IDs are of.
@@ -188,6 +189,17 @@ pub fn retain_reachable_reusing<'a>(
     phase: &mut dyn FnMut(&str),
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<Definitions<'a>> {
+    bald_par::temp_root(|par| retain_reachable_in(par, objects, roles, kept, options, phase, reuse))
+}
+fn retain_reachable_in<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    roles: &[Vec<Option<Comdat>>],
+    kept: &mut [Vec<bool>],
+    options: GcOptions<'_>,
+    phase: &mut dyn FnMut(&str),
+    reuse: Option<&bald_relink_reuse::Session>,
+) -> Result<Definitions<'a>> {
     // COMDAT selection propagates winners to associative metadata too.
     // Debug records must never keep code or data alive through their
     // relocations. Kept DWARF stays as selected, as GNU ld keeps debug
@@ -201,8 +213,8 @@ pub fn retain_reachable_reusing<'a>(
             *selected &= !object.is_droppable_section(index);
         }
     }
-    let scanned: Vec<Result<_>> = objects
-        .par_iter()
+    let scanned: Vec<Result<_>> = par
+        .iter(objects)
         .enumerate()
         .map(|(oi, object)| {
             let ids = options.names.and_then(|names| object.name_ids(names.table()));
@@ -324,8 +336,7 @@ pub fn retain_reachable_reusing<'a>(
     let total_symbols: usize = objects.iter().map(|object| object.symbols.len()).sum();
     let graphs: Option<Vec<RelocationGraph>> =
         (reuse.is_some() || (total_symbols >= 16384 && rayon::current_num_threads() > 1)).then(|| {
-            objects
-                .par_iter()
+            par.iter(objects)
                 .enumerate()
                 .map(|(oi, object)| relocation_graph(object, oi, &kept[oi], &roles[oi], &bindings))
                 .collect()
@@ -484,7 +495,7 @@ pub fn retain_reachable_reusing<'a>(
             if work.len() < 256 {
                 work = visit(&work)?;
             } else {
-                let batches: Vec<_> = work.par_chunks(128).map(visit).collect();
+                let batches: Vec<_> = par.chunks(&work, 128).map(visit).collect();
                 work.clear();
                 for batch in batches {
                     work.extend(batch?);

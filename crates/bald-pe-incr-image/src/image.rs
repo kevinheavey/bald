@@ -21,7 +21,7 @@ pub fn chunk_hashes(bytes: &[u8]) -> Vec<u128> {
     if bytes.len() <= CHUNK {
         bytes.chunks(CHUNK).map(hash).collect()
     } else {
-        bytes.par_chunks(CHUNK).map(hash).collect()
+        bald_par::temp_root(|par| par.chunks(bytes, CHUNK).map(hash).collect())
     }
 }
 
@@ -29,14 +29,15 @@ pub fn chunk_hashes(bytes: &[u8]) -> Vec<u128> {
 /// time, rather than of bytes in memory: hashing a mapped image faults its
 /// pages in one by one. `None` if a read fails.
 pub fn chunk_hashes_reading(len: usize, read: impl Fn(&mut [u8], u64) -> bool + Sync) -> Option<Vec<u128>> {
-    (0..len.div_ceil(CHUNK))
-        .into_par_iter()
-        .map_init(Vec::new, |buffer, k| {
-            let start = k * CHUNK;
-            buffer.resize(CHUNK.min(len - start), 0);
-            read(buffer, start as u64).then(|| hash(buffer))
-        })
-        .collect()
+    bald_par::temp_root(|par| {
+        par.into_iter(0..len.div_ceil(CHUNK))
+            .map_init(Vec::new, |buffer, k| {
+                let start = k * CHUNK;
+                buffer.resize(CHUNK.min(len - start), 0);
+                read(buffer, start as u64).then(|| hash(buffer))
+            })
+            .collect()
+    })
 }
 
 /// An image's digest from its length and chunk hashes: what binds a
@@ -254,7 +255,7 @@ impl<'a> Image<'a> {
             1 => return digest_of(self.len, &[chunk(0)]),
             _ => {}
         }
-        let chunks: Vec<u128> = (0..count).into_par_iter().map(chunk).collect();
+        let chunks: Vec<u128> = bald_par::temp_root(|par| par.into_iter(0..count).map(chunk).collect());
         digest_of(self.len, &chunks)
     }
 

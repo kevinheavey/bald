@@ -33,8 +33,8 @@ pub struct RelocationOptions<'a> {
 pub struct InteriorTargets {
     // Per object, so parallel relocation workers do not serialize on one
     // lock: every addend-carrying code reference lands here.
-    entry: Vec<std::sync::Mutex<Vec<u64>>>,
-    retained: Vec<std::sync::Mutex<Vec<u64>>>,
+    entry: Vec<bald_par::Mutex<Vec<u64>>>,
+    retained: Vec<bald_par::Mutex<Vec<u64>>>,
     data: Vec<std::sync::atomic::AtomicBool>,
 }
 
@@ -50,10 +50,10 @@ impl InteriorTargets {
     pub fn into_targets(self) -> CodeReferences {
         let mut targets = CodeReferences::default();
         for object in self.entry {
-            targets.entry.extend(object.into_inner().unwrap());
+            targets.entry.extend(object.into_inner());
         }
         for object in self.retained {
-            targets.retained.extend(object.into_inner().unwrap());
+            targets.retained.extend(object.into_inner());
         }
         targets.data_objects =
             self.data.into_iter().enumerate().filter_map(|(oi, flag)| flag.into_inner().then_some(oi as u64)).collect();
@@ -106,7 +106,7 @@ impl Drop for SectionProof<'_, '_> {
     fn drop(&mut self) {
         for (found, targets) in [(&mut self.entry, &self.targets.entry), (&mut self.retained, &self.targets.retained)] {
             if !found.is_empty() {
-                targets[self.oi].lock().unwrap().append(found);
+                targets[self.oi].with(|targets| targets.append(found));
             }
         }
     }

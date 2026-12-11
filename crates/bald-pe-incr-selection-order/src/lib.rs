@@ -109,34 +109,32 @@ fn record_present(
             && inputs.importable.names.binary_search_by_key(&key, |e| e.0).is_ok()
             && !recorded.search(key).is_ok_and(|at| matches!(recorded.at(at).1, Resolved::Defined { .. }))
     };
-    let facts: Vec<_> = semantic_objects
-        .par_iter()
-        .map(|&oi| {
-            let object = &inputs.objects[oi];
-            let parsed = parse.then(|| namespace::parse(object));
-            // A definition only its object knows: it owns the name and is
-            // its only user (a COMDAT's definers use it too).
-            // Not with auto-import, whose ledger roots names as patches add them.
-            // Or one nothing refers to undefined nor roots (`inert`): its
-            // definitions, this object's copy among them, select nothing.
-            let private = |name: &[u8]| {
-                !inputs.options.auto_import
-                    && (inert(name)
-                        || recorded.search(name_key(name)).is_ok_and(|at| recorded.owner(at) == Some(oi as u32))
-                            && only_user(name, oi as u32))
-            };
-            let member = |o: usize| inputs.objects.get(o).is_some_and(|o| o.name.ends_with(')'));
-            let settled = |key: u128| {
-                imported(key)
-                    || member(oi)
-                        && recorded.search(key).is_ok_and(|at| {
-                            matches!(recorded.at(at).1, Resolved::Defined { .. })
-                                && recorded.owner(at).is_some_and(|o| (o as usize) < oi && member(o as usize))
-                        })
-            };
-            (namespace::native_order_independent(object), namespace::dependencies(object, &settled, &private), parsed)
-        })
-        .collect();
+    let fact = |&oi: &usize| {
+        let object = &inputs.objects[oi];
+        let parsed = parse.then(|| namespace::parse(object));
+        // A definition only its object knows: it owns the name and is
+        // its only user (a COMDAT's definers use it too).
+        // Not with auto-import, whose ledger roots names as patches add them.
+        // Or one nothing refers to undefined nor roots (`inert`): its
+        // definitions, this object's copy among them, select nothing.
+        let private = |name: &[u8]| {
+            !inputs.options.auto_import
+                && (inert(name)
+                    || recorded.search(name_key(name)).is_ok_and(|at| recorded.owner(at) == Some(oi as u32))
+                        && only_user(name, oi as u32))
+        };
+        let member = |o: usize| inputs.objects.get(o).is_some_and(|o| o.name.ends_with(')'));
+        let settled = |key: u128| {
+            imported(key)
+                || member(oi)
+                    && recorded.search(key).is_ok_and(|at| {
+                        matches!(recorded.at(at).1, Resolved::Defined { .. })
+                            && recorded.owner(at).is_some_and(|o| (o as usize) < oi && member(o as usize))
+                    })
+        };
+        (namespace::native_order_independent(object), namespace::dependencies(object, &settled, &private), parsed)
+    };
+    let facts: Vec<_> = bald_par::temp_root(|par| par.iter(&semantic_objects).map(fact).collect());
     for (&oi, (native, dependencies, parsed)) in semantic_objects.iter().zip(facts) {
         native_order_independent &= native;
         let scope = match (parsed, &mut shared) {
