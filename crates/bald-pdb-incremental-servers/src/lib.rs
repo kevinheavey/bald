@@ -38,6 +38,7 @@ pub fn names_server(types: &[u8]) -> bool {
 /// Read the maps' stream and the changed compiler PDBs (`changed`, by
 /// path), if a module of `inputs` (`states`) names one or one changed.
 pub fn load(
+    par: &bald_par::Par,
     (reader, info): (&bald_pdb_msf::msf::Reader<'_>, &[u8]),
     inputs: &[&[u8]],
     states: &[State<'_>],
@@ -49,23 +50,21 @@ pub fn load(
     {
         return Ok(None);
     }
-    bald_par::temp_root(|par| {
-        let index = named_stream(info, servers::STREAM.as_bytes())?.context("the PDB has no compiler PDB maps")?;
-        let stream = reader.stream(par, index)?.context("the PDB's compiler PDB maps are missing")?;
-        let directory = servers::parse(&stream).context("the PDB's compiler PDB maps are unreadable")?;
-        let mut loaded = Vec::new();
-        let mut types_grow = false;
-        for &(path, bytes) in changed {
-            let at = (directory.entries.iter().position(|entry| entry.path == path))
-                .with_context(|| format!("{path} changed, and no recorded module's types are in it"))?;
-            let entry = &directory.entries[at];
-            let (server, prefix) = ServerStreams::read_prefix(par, bytes, entry.counts)?;
-            ensure!(server.guid == entry.guid && prefix == Some(entry.digest), "{path} was rewritten, not appended to");
-            types_grow |= server.facts.counts[0] != entry.counts[0];
-            loaded.push((at, server));
-        }
-        Ok(Some(Loaded { index, stream, directory, servers: loaded, types_grow }))
-    })
+    let index = named_stream(info, servers::STREAM.as_bytes())?.context("the PDB has no compiler PDB maps")?;
+    let stream = reader.stream(par, index)?.context("the PDB's compiler PDB maps are missing")?;
+    let directory = servers::parse(&stream).context("the PDB's compiler PDB maps are unreadable")?;
+    let mut loaded = Vec::new();
+    let mut types_grow = false;
+    for &(path, bytes) in changed {
+        let at = (directory.entries.iter().position(|entry| entry.path == path))
+            .with_context(|| format!("{path} changed, and no recorded module's types are in it"))?;
+        let entry = &directory.entries[at];
+        let (server, prefix) = ServerStreams::read_prefix(par, bytes, entry.counts)?;
+        ensure!(server.guid == entry.guid && prefix == Some(entry.digest), "{path} was rewritten, not appended to");
+        types_grow |= server.facts.counts[0] != entry.counts[0];
+        loaded.push((at, server));
+    }
+    Ok(Some(Loaded { index, stream, directory, servers: loaded, types_grow }))
 }
 
 /// Give each compiler-PDB module of `inputs` (`states`) its map, grown by

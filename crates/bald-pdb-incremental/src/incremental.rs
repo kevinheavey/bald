@@ -120,7 +120,7 @@ fn prepare_checked(
     // A module's compiler-PDB reference changes as the PDB grows; only new
     // records there change the TPI (`servers::load`).
     let inputs: Vec<&[u8]> = changes.iter().map(|c| c.input.types).collect();
-    let loaded = servers::load((&reader, &stream(1)?), &inputs, &states, &changed_servers)?;
+    let loaded = servers::load(par, (&reader, &stream(1)?), &inputs, &states, &changed_servers)?;
     let types_changed = changes.iter().zip(&states).any(|(c, s)| {
         s.server.is_none() && !servers::names_server(c.input.types) && !same_types(s.types, c.input.types)
     }) || loaded.as_ref().is_some_and(|loaded| loaded.types_grow);

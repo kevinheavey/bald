@@ -67,7 +67,8 @@ pub fn merge_sources_with_ifc_timed(
     };
     if !modules.iter().any(|m| precomp::uses(m.types))
         && (cfg!(test) || (rayon::current_num_threads() > 1 && large()))
-        && let Some(merged) = parallel::merge_with_servers(modules, output_dir, inputs, phase)?
+        && let Some(merged) =
+            bald_par::temp_root(|par| parallel::merge_with_servers(par, modules, output_dir, inputs, phase))?
     {
         #[cfg(test)]
         {

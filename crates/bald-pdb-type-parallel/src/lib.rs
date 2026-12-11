@@ -749,15 +749,6 @@ fn grouped<const FORCE_COLLISION: bool>(
 }
 
 pub fn merge_with_servers(
-    modules: &[crate::TypeSource<'_>],
-    output_dir: Option<&Path>,
-    inputs: &[([u8; 16], PathBuf)],
-    phase: &mut dyn FnMut(&str),
-) -> Result<Option<Merged>> {
-    bald_par::temp_root(|par| merge_with_servers_in(par, modules, output_dir, inputs, phase))
-}
-
-fn merge_with_servers_in(
     par: &Par,
     modules: &[crate::TypeSource<'_>],
     output_dir: Option<&Path>,
