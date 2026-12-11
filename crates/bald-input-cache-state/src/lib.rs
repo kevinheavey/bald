@@ -14,32 +14,8 @@ use bald_input_types::{CacheRecordId, DynamicSymbolId, GsymMeta, SectionId, Sect
 use bald_par::{Mutex, Once};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-/// The locks public functions hold while they run their callers' closures
-/// (`with_recorded_inputs`, `with_record_jobs`) or iterators
-/// (`record_placements`, `record_mergescan`), which are not `Send`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: public functions run callers' non-Send closures and iterators under these locks"
-)]
-type CallerLock<T> = std::sync::Mutex<T>;
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: public functions run callers' non-Send closures and iterators under these locks"
-)]
-type CallerGuard<'a, T> = std::sync::MutexGuard<'a, T>;
-/// Poison is not propagated here: a poisoned lock means another thread
-/// already panicked; take the guard and let that error surface.
-trait LockIgnoringPoison<T> {
-    fn lock_ignoring_poison(&self) -> CallerGuard<'_, T>;
-}
-impl<T> LockIgnoringPoison<T> for CallerLock<T> {
-    fn lock_ignoring_poison(&self) -> CallerGuard<'_, T> {
-        self.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-}
 /// `CacheRecorder::copy_hashes` returns this cell to other crates.
-#[expect(clippy::disallowed_types, reason = "Phase A: unconverted: CacheRecorder::copy_hashes returns it")]
-type CopyHashesCell<'link> = std::sync::OnceLock<bald_input_copy_hash::Plans<'link>>;
+type CopyHashesCell<'link> = Once<bald_input_copy_hash::Plans<'link>>;
 #[repr(transparent)]
 #[derive(Clone, Copy)]
 pub struct CacheRead<'link>(Option<&'link CacheSession<'link>>);
@@ -157,9 +133,12 @@ impl<'link> CacheRead<'link> {
         self.with_recorded_inputs(<[Note<'link>]>::to_vec)
     }
 
-    pub fn with_recorded_inputs<R>(self, read: impl FnOnce(&[Note<'link>]) -> R) -> R {
+    /// `read` of the inputs noted so far, under their lock: it must be
+    /// `Send`, so it cannot start parallel work there. Parallel readers take
+    /// a copy ([`CacheRead::recorded_inputs`]).
+    pub fn with_recorded_inputs<R>(self, read: impl FnOnce(&[Note<'link>]) -> R + Send) -> R {
         match self.0 {
-            Some(session) => read(&session.recording.notes.lock_ignoring_poison()),
+            Some(session) => session.recording.notes.with(|notes| read(notes)),
             None => read(&[]),
         }
     }
@@ -208,11 +187,10 @@ impl<'link> CacheRecorder<'link> {
     pub fn with_record_jobs<R>(
         self,
         id: bald_input_types::CacheRecordId,
-        read: impl FnOnce(&[SectionCopyRecord]) -> R,
+        read: impl FnOnce(&[SectionCopyRecord]) -> R + Send,
     ) -> Option<R> {
         let session = self.0?;
-        let records = session.recording.pending_records.lock_ignoring_poison();
-        Some(read(&records.entries.get(id.index())?.jobs))
+        session.recording.pending_records.with(|records| Some(read(&records.entries.get(id.index())?.jobs)))
     }
 
     #[inline]
@@ -304,8 +282,8 @@ pub struct Record<'link> {
 struct CacheRecording<'link> {
     generation: Once<[u8; 16]>,
     code_root: Once<[u8; 16]>,
-    pending_records: CallerLock<PendingRecords<'link>>,
-    notes: CallerLock<Vec<Note<'link>>>,
+    pending_records: Mutex<PendingRecords<'link>>,
+    notes: Mutex<Vec<Note<'link>>>,
     copy_hashes: CopyHashesCell<'link>,
     small_inputs: Once<Option<bald_input_snapshots::Snapshots<'link>>>,
     /// Library-search probes that found nothing. A file appearing at one of
@@ -443,8 +421,8 @@ impl<'link> CacheSession<'link> {
             recording: CacheRecording {
                 generation: Once::new(),
                 code_root: Once::new(),
-                pending_records: CallerLock::new(PendingRecords::default()),
-                notes: CallerLock::new(Vec::new()),
+                pending_records: Mutex::new(PendingRecords::default()),
+                notes: Mutex::new(Vec::new()),
                 copy_hashes: CopyHashesCell::new(),
                 small_inputs: Once::new(),
                 misses: Mutex::new(Vec::new()),
@@ -488,20 +466,24 @@ impl<'link> CacheSession<'link> {
         self.configuration.loaded()
     }
 
-    /// The pending records, or None (with the violation recorded) once
-    /// recording has finished.
-    fn pending_records(&self) -> Option<CallerGuard<'_, PendingRecords<'link>>> {
-        let pending = self.recording.pending_records.lock_ignoring_poison();
-        if let Err(error) = ensure_recording(&self.recording.finished) {
-            self.record_invariant(error);
-            return None;
-        }
-        Some(pending)
+    /// `update` of the pending records, or None (with the violation
+    /// recorded) once recording has finished.
+    fn with_pending<T>(&self, update: impl FnOnce(&mut PendingRecords<'link>) -> T + Send) -> Option<T> {
+        let finished = &self.recording.finished;
+        let updated = self.recording.pending_records.with(|pending| match ensure_recording(finished) {
+            Ok(()) => Ok(update(pending)),
+            Err(error) => Err(error),
+        });
+        updated.map_err(|error| self.record_invariant(error)).ok()
     }
 
-    fn with_record_mut<T>(&self, record: CacheRecordId, update: impl FnOnce(&mut Record<'link>) -> T) -> Option<T> {
-        match self.pending_records()?.record_mut(record) {
-            Ok(record) => Some(update(record)),
+    fn with_record_mut<T>(
+        &self,
+        record: CacheRecordId,
+        update: impl FnOnce(&mut Record<'link>) -> T + Send,
+    ) -> Option<T> {
+        match self.with_pending(|pending| pending.record_mut(record).map(update))? {
+            Ok(updated) => Some(updated),
             Err(error) => {
                 self.record_invariant(error);
                 None
@@ -546,7 +528,8 @@ pub fn note_input_with_size<'link>(
     if let Some(session) = cache.0 {
         let verified = source.verified_hash();
         let (data, stable) = source.parts();
-        session.recording.notes.lock_ignoring_poison().push(Note {
+        // Built before the lock: a digest reads the input.
+        let note = Note {
             path: path.to_owned(),
             size,
             time,
@@ -565,7 +548,8 @@ pub fn note_input_with_size<'link>(
                 },
                 bald_input_copy_hash::Digest::VerifiedRaw,
             ),
-        });
+        };
+        session.recording.notes.with(|notes| notes.push(note));
     }
 }
 
@@ -725,30 +709,31 @@ pub fn record_placements(cache: CacheRecorder<'_>, placements: impl IntoIterator
     let Some(session) = cache.0 else {
         return;
     };
-    let Some(mut pending) = session.pending_records() else {
-        return;
-    };
-    for (id, jobs, deletions, mut opaque) in placements {
-        let Some(id) = id else {
-            continue;
-        };
-        let record = match pending.record_mut(id) {
-            Ok(record) => record,
-            Err(error) => {
-                drop(pending);
-                return session.record_invariant(error);
+    let placements: Vec<Placements> = placements.into_iter().collect();
+    let failed = session.with_pending(|pending| {
+        for (id, jobs, deletions, mut opaque) in placements {
+            let Some(id) = id else {
+                continue;
+            };
+            let record = match pending.record_mut(id) {
+                Ok(record) => record,
+                Err(error) => return Some(error),
+            };
+            if !jobs.is_empty() {
+                record.jobs = jobs;
+                record.deletions = deletions;
             }
-        };
-        if !jobs.is_empty() {
-            record.jobs = jobs;
-            record.deletions = deletions;
+            if !opaque.is_empty() {
+                opaque.extend_from_slice(&record.opaque);
+                opaque.sort_unstable();
+                opaque.dedup();
+                record.opaque = opaque.into_boxed_slice();
+            }
         }
-        if !opaque.is_empty() {
-            opaque.extend_from_slice(&record.opaque);
-            opaque.sort_unstable();
-            opaque.dedup();
-            record.opaque = opaque.into_boxed_slice();
-        }
+        None
+    });
+    if let Some(error) = failed.flatten() {
+        session.record_invariant(error);
     }
 }
 
@@ -833,23 +818,26 @@ pub fn append_record_merge_scans<'link>(
     let Some(session) = cache.0 else {
         return false;
     };
-    let Some(mut pending) = session.pending_records() else {
+    let entries: Vec<_> = entries.collect();
+    let Some((any_miss, failed)) = session.with_pending(|pending| {
+        let mut any_miss = false;
+        for (record, section, hit) in entries {
+            let Some(record) = record else {
+                continue;
+            };
+            let entry = match pending.record_mut(record) {
+                Ok(entry) => entry,
+                Err(error) => return (any_miss, Some(error)),
+            };
+            any_miss |= !hit;
+            entry.mergescan.push(section);
+        }
+        (any_miss, None)
+    }) else {
         return false;
     };
-    let mut any_miss = false;
-    for (record, section, hit) in entries {
-        let Some(record) = record else {
-            continue;
-        };
-        let entry = match pending.record_mut(record) {
-            Ok(entry) => entry,
-            Err(error) => {
-                session.record_invariant(error);
-                break;
-            }
-        };
-        any_miss |= !hit;
-        entry.mergescan.push(section);
+    if let Some(error) = failed {
+        session.record_invariant(error);
     }
     any_miss
 }
@@ -859,14 +847,16 @@ pub fn push_record<'link>(cache: CacheRecorder<'link>, record: Record<'link>) ->
         return None;
     }
     let session = cache.0?;
-    let mut pending = session.pending_records()?;
-    let Some(id) = CacheRecordId::from_index(pending.entries.len()) else {
+    let id = session.with_pending(|pending| {
+        let id = CacheRecordId::from_index(pending.entries.len())?;
+        pending.entries.push(record);
+        Some(id)
+    })?;
+    if id.is_none() {
         session.status.null_allowed.store(false, Ordering::Relaxed);
         session.status.stale.store(true, Ordering::Relaxed);
-        return None;
-    };
-    pending.entries.push(record);
-    Some(id)
+    }
+    id
 }
 /// [`push_record`] for many inputs under one lock: the index of the first,
 /// which the rest follow in order.
@@ -875,15 +865,17 @@ pub fn push_records<'link>(cache: CacheRecorder<'link>, records: Vec<Record<'lin
         return None;
     }
     let session = cache.0?;
-    let mut pending = session.pending_records()?;
-    let first = pending.entries.len();
-    if CacheRecordId::from_index(first + records.len()).is_none() {
+    let first = session.with_pending(|pending| {
+        let first = pending.entries.len();
+        CacheRecordId::from_index(first + records.len())?;
+        pending.entries.extend(records);
+        Some(first)
+    })?;
+    if first.is_none() {
         session.status.null_allowed.store(false, Ordering::Relaxed);
         session.status.stale.store(true, Ordering::Relaxed);
-        return None;
     }
-    pending.entries.extend(records);
-    Some(first)
+    first
 }
 /// Check failures published by parallel recording workers after they join.
 pub fn validate_recording(cache: CacheCommit<'_>) -> Result<(), CacheInvariantError> {
@@ -942,8 +934,8 @@ pub fn finish_recording<'link>(
     if let Some(error) = session.invariant_error() {
         return Err(error);
     }
-    let records = std::mem::take(&mut session.recording.pending_records.lock_ignoring_poison().entries);
-    let notes = std::mem::take(&mut *session.recording.notes.lock_ignoring_poison());
+    let records = session.recording.pending_records.with(|pending| std::mem::take(&mut pending.entries));
+    let notes = session.recording.notes.with(std::mem::take);
     let misses = session.recording.misses.with(std::mem::take);
     let output = session.recording.output.snapshot();
     Ok(FinalizedCache {

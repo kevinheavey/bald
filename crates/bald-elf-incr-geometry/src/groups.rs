@@ -19,8 +19,9 @@ struct Pending<T> {
     members: Vec<(String, T)>,
     records: Vec<Option<CacheRecordId>>,
 }
-pub fn record<T>(cache: CacheRecorder<'_>, sources: Vec<Source<'_, T>>, mut emit: impl FnMut(Group<T>)) {
-    cache.read().with_recorded_inputs(|notes| {
+pub fn record<T: Send>(cache: CacheRecorder<'_>, sources: Vec<Source<'_, T>>, emit: impl FnMut(Group<T>)) {
+    // Grouped under the notes' lock, emitted after it.
+    let found: Vec<Group<T>> = cache.read().with_recorded_inputs(|notes| {
         let by_path: FxHashMap<_, _> = notes.iter().map(|note| (note.path.as_str(), note)).collect();
         let mut by_data = None;
         let mut groups: BTreeMap<&str, Pending<T>> = BTreeMap::new();
@@ -46,6 +47,7 @@ pub fn record<T>(cache: CacheRecorder<'_>, sources: Vec<Source<'_, T>>, mut emit
             group.members.push((member, source.payload));
             group.records.push(source.record);
         }
+        let mut found = Vec::new();
         for (path, group) in groups {
             let Some(note) = by_path.get(path) else {
                 continue;
@@ -54,8 +56,10 @@ pub fn record<T>(cache: CacheRecorder<'_>, sources: Vec<Source<'_, T>>, mut emit
             if let Some(placement) =
                 crate::recorded(cache, &group.records, group.members.iter().map(|(name, _)| name.as_str()))
             {
-                emit(Group { placement, content_hash: hash, members: group.members });
+                found.push(Group { placement, content_hash: hash, members: group.members });
             }
         }
+        found
     });
+    found.into_iter().for_each(emit);
 }

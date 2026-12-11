@@ -85,14 +85,18 @@ pub(super) fn sources<'a>(
     storage: &'a LinkStorage,
     loose: bool,
 ) -> Sources<'a> {
-    let data = cache.read().with_recorded_inputs(|notes| {
-        if !loose && !notes.iter().any(|note| note.data.starts_with(bald_ar::THIN_MAGIC)) {
-            return FxHashMap::default();
-        }
+    // The notes are copied out of their lock before the parallel pass: no
+    // worker may wait there for work the lock's holder owns.
+    let thin =
+        || cache.read().with_recorded_inputs(|notes| notes.iter().any(|n| n.data.starts_with(bald_ar::THIN_MAGIC)));
+    let data = if !loose && !thin() {
+        FxHashMap::default()
+    } else {
+        let notes = cache.read().recorded_inputs();
         // Each path is copied into the link's storage on a worker; the
         // table is then filled at its final size.
         let identities: Vec<_> = par
-            .iter(notes)
+            .iter(&notes)
             .filter(|note| note.data.starts_with(b"\x7fELF"))
             .map(|note| {
                 let path = storage.retain(note.path.clone()).as_str();
@@ -112,7 +116,7 @@ pub(super) fn sources<'a>(
         let mut data = FxHashMap::with_capacity_and_hasher(identities.len(), rustc_hash::FxBuildHasher);
         data.extend(identities);
         data
-    });
+    };
     Sources { data, paths: bald_par::Once::new() }
 }
 
