@@ -92,7 +92,8 @@ impl Patch {
                 anyhow::ensure!(
                     metadata.is_file()
                         && metadata.len() == file.data.len() as u64
-                        && bald_input_name::note_time(&metadata) == expected,
+                        && bald_input_generation_note::path_note(std::path::Path::new(&file.path), &metadata)
+                            == expected,
                     "lazy patch input generation moved"
                 );
             }

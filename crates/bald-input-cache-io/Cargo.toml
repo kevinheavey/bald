@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-generation-note.workspace = true
 bald-cache-metadata-types.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-name.workspace = true

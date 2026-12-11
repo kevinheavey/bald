@@ -14,6 +14,8 @@ const MAX_BYTES: u64 = 64 << 20;
 pub struct Inputs<'a> {
     policy: Option<CachePaths>,
     files: BTreeMap<PathBuf, Read<'a>>,
+    /// Each file's note and racy verdict, read from its open handle.
+    notes: BTreeMap<PathBuf, (bald_input_name::NoteTime, bool)>,
     bytes: u64,
 }
 
@@ -69,8 +71,15 @@ impl<'a> Inputs<'a> {
         let map = unsafe { MmapOptions::new().len(now.len() as usize).map(file) }?;
         header.copy_from_slice(&map[..20]);
         self.bytes += now.len();
+        self.notes.insert(path.to_owned(), bald_input_generation_note::file_note_racy(file, &now));
         self.files.insert(path.to_owned(), Read { stable: false, hash: 0, data: storage.retain(map), metadata: now });
         Ok(header)
+    }
+
+    /// The note of a file [`Self::read_cold`] hands off, and whether it is
+    /// racy, read from the handle the header was mapped from.
+    pub fn note(&self, path: &Path) -> Option<(bald_input_name::NoteTime, bool)> {
+        self.notes.get(path).copied()
     }
 
     /// No metadata from this handoff may authorize cache reuse or publication.

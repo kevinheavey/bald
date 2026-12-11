@@ -55,7 +55,7 @@ pub(super) fn output_identity(path: &Path) -> Option<u64> {
     if !metadata.is_file() {
         return None;
     }
-    let time = bald_input_name::note_time(&metadata);
+    let time = bald_input_generation_note::path_note(path, &metadata);
     if !bald_input_name::timestamp_tick(std::time::Duration::from_nanos(time.mtime_ns)).is_zero() {
         return None;
     }

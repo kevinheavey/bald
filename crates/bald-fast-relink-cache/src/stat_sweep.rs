@@ -1,6 +1,7 @@
 use bald_fast_relink_plan::input::{Candidate, CandidateKind, FileCheck, InputManifest};
 use bald_input_cache_io::stat_id;
-use bald_input_name::{MetadataIdentity, note_time};
+use bald_input_generation_note::path_note;
+use bald_input_name::MetadataIdentity;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum FileVerdict {
@@ -94,10 +95,10 @@ fn file_verdict(
             return None;
         }
     }
-    let time = note_time(&metadata);
+    let time = path_note(std::path::Path::new(check.disk_path.as_ref()), &metadata);
     let verdict = if identity.size != check.size {
         FileVerdict::Candidate(CandidateKind::SizeChanged)
-    } else if !check.renamed && time == check.time() {
+    } else if (!check.renamed || renamed_unit(check)) && time == check.time() {
         FileVerdict::Unchanged
     } else {
         FileVerdict::Candidate(CandidateKind::SameSize)
@@ -118,4 +119,16 @@ fn file_verdict(
 fn directory_verdict(check: &FileCheck<'_>) -> Option<(FileVerdict, Option<MetadataIdentity>)> {
     let listing = bald_input_cache_notes::directory::read(std::path::Path::new(&*check.disk_path)).ok()?;
     (!check.renamed && listing.hash != 0 && listing.hash == check.chash).then_some((FileVerdict::Unchanged, None))
+}
+
+/// rustc links each reused codegen unit into its directory under a new
+/// session name. A note that still matches is the same inode, unwritten:
+/// on APFS its write generation, which a link or rename does not move;
+/// elsewhere its ctime, which they do. Archives are excluded, as renaming
+/// them changes their member keys, and so are moves to another directory.
+fn renamed_unit(check: &FileCheck<'_>) -> bool {
+    let unit = |path: &str| path.ends_with(".rcgu.o");
+    unit(check.path)
+        && unit(check.cache_path)
+        && std::path::Path::new(check.path).parent() == std::path::Path::new(check.cache_path).parent()
 }
