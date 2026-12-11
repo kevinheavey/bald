@@ -475,7 +475,7 @@ def remove_outputs(executable: Path) -> None:
     targets = [
         executable,
         Path(f"{executable}.bald-cache"),
-        Path(f"{executable}.bald-cache.d"),
+        executable.with_name(f".{executable.name}.bald-cache.d"),
         *(
             executable.with_suffix(suffix)
             for suffix in (".pdb", ".ilk", ".lib", ".exp", ".rdi")
