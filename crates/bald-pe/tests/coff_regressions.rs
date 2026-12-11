@@ -281,46 +281,94 @@ fn arm64_overridden_absolutes_do_not_reserve_unused_islands() {
     assert_eq!(&actual[actual.len() - 4..], &expected[expected.len() - 4..]);
 }
 
+/// An undefined section-class symbol declares an empty section of its name
+/// (lld-link; link.exe 14.44 fails such links with LNK1000 when no input
+/// section has the exact name). A reference to it keeps nothing else live:
+/// under /OPT:REF, link.exe and lld-link both collect the COMDAT `.group$a`
+/// and `.group$z` contributions and keep the plain `.group$a`, which the
+/// reference addresses.
 #[test]
-fn live_section_class_reference_keeps_the_selected_group_under_gc() {
+fn section_class_references_keep_no_contributions_live() {
     let dir = tempfile::tempdir().unwrap();
     let main = entry(dir.path());
-    let refs = dir.path().join("refs.obj");
-    object(
-        &refs,
-        0x8664,
-        &[Section(".rdata", vec![0; 4], 0x40000040, vec![(0, 0, 3)])],
-        &[Symbol(".group$x", 0x40000040, 0, 104, vec![])],
-    );
-    let mut members = Vec::new();
-    for (name, key, marker) in
-        [(".group$z", "last", 3), (".group$a", "first", 1), (".group$a", "first", 2), (".unused", "unused", 4)]
-    {
-        let path = dir.path().join(format!("{marker}.obj"));
-        let mut aux = vec![0; 18];
-        aux[14] = 2; // IMAGE_COMDAT_SELECT_ANY
+    let refs = |name: &str| {
+        let path = dir.path().join(format!("refs-{}.obj", &name[7..]));
         object(
             &path,
             0x8664,
-            &[Section(name, vec![marker], 0x40101040, vec![])],
+            &[Section(".rdata", vec![0; 4], 0x40000040, vec![(0, 0, 3)])],
+            &[Symbol(name, 0x40000040, 0, 104, vec![])],
+        );
+        path
+    };
+    let member = |name: &str, key: &str, marker: u8, comdat: bool| {
+        let path = dir.path().join(format!("{marker}.obj"));
+        let mut aux = vec![0; 18];
+        aux[14] = 2; // IMAGE_COMDAT_SELECT_ANY
+        let (characteristics, aux) = if comdat { (0x40101040, aux) } else { (0x40100040, Vec::new()) };
+        object(
+            &path,
+            0x8664,
+            &[Section(name, vec![marker], characteristics, vec![])],
             &[Symbol(name, 0, 1, 3, aux), symbol(key, 0, 1)],
         );
-        members.push(path);
+        path
+    };
+    let comdats = [
+        member(".group$z", "last", 3, true),
+        member(".group$a", "first", 1, true),
+        member(".group$a", "first", 2, true),
+        member(".unused", "unused", 4, true),
+    ];
+    // Without GC the declaration sorts between the groups as an empty,
+    // four-byte-aligned contribution, and the reference addresses it.
+    let declared = refs(".group$x");
+    let mut inputs = vec![main.as_path(), declared.as_path()];
+    inputs.extend(comdats.iter().map(PathBuf::as_path));
+    let image = link(dir.path(), &inputs, &["/incremental:no"], false);
+    let reference = link(dir.path(), &inputs, &["/incremental:no"], true);
+    for name in [b".rdata".as_slice(), b".group", b".unused"] {
+        assert_eq!(section(&image, name), section(&reference, name), "{}", String::from_utf8_lossy(name));
     }
-    let mut inputs = vec![main.as_path(), refs.as_path()];
-    inputs.extend(members.iter().map(PathBuf::as_path));
+    assert_eq!(section(&image, b".group").1, [1, 0, 0, 0, 3]);
+    let plain = member(".group$a", "plain", 5, false);
+    let declared = refs(".group$a");
+    let mut inputs = vec![main.as_path(), declared.as_path(), plain.as_path()];
+    inputs.extend(comdats.iter().map(PathBuf::as_path));
     // Large symbol tables use the precomputed parallel GC graph.
     let large = dir.path().join("locals.obj");
     let locals: Vec<_> = (0..16384).map(|_| Symbol("local", 0, -1, 3, Vec::new())).collect();
     object(&large, 0x8664, &[], &locals);
+    let flags = ["/opt:ref,noicf", "/incremental:no"];
+    let reference = link(dir.path(), &inputs, &flags, true);
+    // Where native link.exe runs, it must agree (the Windows runners). Git
+    // for Windows' coreutils also ship a link.exe: check the banner.
+    let msvc = Command::new("link.exe")
+        .output()
+        .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains("Microsoft (R) Incremental Linker"));
+    let native = dir.path().join("native.exe");
+    if msvc {
+        let output = Command::new("link.exe")
+            .args(["/nologo", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/safeseh:no"])
+            .arg(format!("/out:{}", native.display()))
+            .args(flags)
+            .args(&inputs)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "link.exe: {}", String::from_utf8_lossy(&output.stdout));
+        let native = std::fs::read(&native).unwrap();
+        assert_eq!(section(&native, b".group"), section(&reference, b".group"));
+        assert_eq!(get32(section(&native, b".rdata").1, 0), section(&native, b".group").0);
+    }
     for threads in ["--threads=1", "--threads=4"] {
         if threads == "--threads=4" {
             inputs.push(&large);
         }
-        let image = link(dir.path(), &inputs, &["/opt:ref,noicf", "/incremental:no", threads], false);
+        let image = link(dir.path(), &inputs, &[flags[0], flags[1], threads], false);
         let (group_rva, group) = section(&image, b".group");
-        assert_eq!(group, [1, 3]);
+        assert_eq!(group, [5]);
         assert_eq!(get32(section(&image, b".rdata").1, 0), group_rva);
+        assert_eq!(section(&image, b".group"), section(&reference, b".group"));
         assert!(!image.windows(8).any(|name| name == b".unused\0"));
     }
 }

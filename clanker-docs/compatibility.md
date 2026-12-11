@@ -610,10 +610,14 @@ IR input that no plugin claims. Plugins are never ignored silently:
   GNU-style links ignore these.
 - **Section declarations** (an undefined section symbol naming a section)
   resolve as in lld-link 23: to an empty contribution of that name, its name
-  cut to eight bytes. Unlike lld-link, a live reference to one keeps every
-  same-named contribution alive under `/OPT:REF`, as link.exe does, so code
-  that reads a section through its start finds its contents. lld-link
-  collects them and, if the section ends up empty, rejects the reference.
+  cut to eight bytes. A reference to one keeps no other contribution live
+  under `/OPT:REF`, as in both link.exe and lld-link (link.exe 14.44 probed
+  on the Windows runner, 12-11: it collects same-named COMDATs, with or
+  without an external of that name, and fails with LNK1000 when no input
+  section has the declared name). Where the section ends up empty,
+  lld-link rejects the reference and link.exe leaves it dangling; Bald
+  gives it the first section's address, as for any zero-sized contribution
+  in an empty output section.
 - An input `.reloc` contribution has no address in lld-link links (lld-link
   replaces it with the base relocations), so a reference to it is an error.
   GNU-style links keep `*(.reloc)`, as GNU ld's script does.
