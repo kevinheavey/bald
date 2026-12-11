@@ -2155,10 +2155,22 @@ dependencies = [
  "bald-elf-crel",
  "bald-elf-types",
  "bald-elf64-view",
+ "bald-input-fingerprint-branches",
  "bald-input-patch-spans",
  "bald-input-types",
  "bald-input-window-proof",
  "bald-reloc-wire",
+ "bytemuck",
+ "twox-hash",
+]
+
+[[package]]
+name = "bald-input-fingerprint-branches"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-elf64-view",
  "bytemuck",
  "twox-hash",
 ]
@@ -3340,7 +3352,7 @@ dependencies = [
 
 [[package]]
 name = "bald-native-argv"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "bald-env",
  "bald-input-file-name",

@@ -11462,7 +11462,7 @@ dependencies = [
 
 [[package]]
 name = "bald-native-argv"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "bald-env",
  "bald-input-file-name",
