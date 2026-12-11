@@ -4,6 +4,8 @@ pub struct MachoPolicy {
     lazy_archive_min_members: usize,
     incremental_patch_max_permille: u64,
     incremental_patch_always_bytes: u64,
+    incremental_patch_max_placed_permille: u64,
+    incremental_patch_always_placed_bytes: u64,
 }
 
 pub const PRODUCTION: MachoPolicy = MachoPolicy {
@@ -16,6 +18,13 @@ pub const PRODUCTION: MachoPolicy = MachoPolicy {
     // Below this a patch is quick whatever share of the image it is: a
     // small link's fixed costs are small too.
     incremental_patch_always_bytes: 16 << 20,
+    // The same bound on the share of the image's placed code (functions
+    // with their room) the changed objects held, which debug information
+    // does not inflate: ripgrep's release edits replace a third and
+    // patched in 41 ms against a 34 ms full link; its dev edits, 0.2%.
+    incremental_patch_max_placed_permille: 150,
+    // A small image's patch is quick whatever share of its code changes.
+    incremental_patch_always_placed_bytes: 1 << 20,
 };
 
 impl MachoPolicy {
@@ -34,6 +43,15 @@ impl MachoPolicy {
         total == 0
             || changed <= self.incremental_patch_always_bytes
             || changed.saturating_mul(1000) <= total.saturating_mul(self.incremental_patch_max_permille)
+    }
+
+    /// Whether a patch replacing objects that held `changed` of the
+    /// `total` bytes of code the image places (with their room) beats a
+    /// full link.
+    #[inline]
+    pub fn incremental_patch_pays_placed(self, changed: u64, total: u64) -> bool {
+        total <= self.incremental_patch_always_placed_bytes
+            || changed.saturating_mul(1000) <= total.saturating_mul(self.incremental_patch_max_placed_permille)
     }
 
     #[inline]
@@ -58,5 +76,15 @@ mod tests {
         assert!(PRODUCTION.incremental_patch_pays(40 << 10, 100 << 10));
         // A state from before the total was recorded never refuses.
         assert!(PRODUCTION.incremental_patch_pays(u64::MAX, 0));
+    }
+
+    #[test]
+    fn incremental_patches_stop_short_of_the_break_even_placed_share() {
+        // ripgrep's dev edits: a few codegen units.
+        assert!(PRODUCTION.incremental_patch_pays_placed(27_907, 13_569_776));
+        // Its release edits rewrite most of the crate: a patch lost to a full link.
+        assert!(!PRODUCTION.incremental_patch_pays_placed(1_570_624, 4_643_364));
+        // A small image patches whatever share of it changes.
+        assert!(PRODUCTION.incremental_patch_pays_placed(600 << 10, 900 << 10));
     }
 }
