@@ -207,9 +207,7 @@ impl StartupPricing {
     }
 
     pub fn price_all(&mut self, inputs: &[bald_args_common::Input]) -> u64 {
-        if let Some(all) = bald_elf_estimate::prime_input_sizes(inputs) {
-            self.primed = Some(all);
-        }
+        bald_elf_estimate::prime_remaining_sizes(inputs, &mut self.primed);
         inputs
             .iter()
             .map(|input| bald_elf_estimate::input_size_estimate(self.primed.as_ref(), input))
