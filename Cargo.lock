@@ -10389,6 +10389,7 @@ dependencies = [
  "bald-macho-incr-slots",
  "bald-macho-incr-slots-state",
  "bald-macho-incr-state",
+ "bald-macho-patch-snapshot",
  "bald-macho-reloc-target",
  "rustc-hash",
 ]

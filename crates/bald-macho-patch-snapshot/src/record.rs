@@ -193,7 +193,23 @@ pub fn selection_symbols(name: &str, data: &[u8], mut providers: Option<&mut Pro
 }
 
 fn object_record(index: usize, linked: &PatchSource<'_>, folded: &FxHashSet<AtomId>) -> ObjectRecord {
-    let object = &linked.objects[index];
+    placed_object_record(&linked.objects[index], |atom_index| {
+        let id = AtomId::from_indices_unchecked(index, atom_index);
+        let placement = linked.placements.get(id)?;
+        let output = linked.section_offsets.get(placement.out_sec.index()).map(|&base| base + placement.offset);
+        Some(output.map(|output| (output, folded.contains(&id))))
+    })
+}
+
+/// Where a plain-byte patch may copy `object`'s new bytes: its record as
+/// the link that placed it leaves it. `placed` gives an atom's output file
+/// offset and whether other bytes depend on it (it was folded, or another
+/// object's copy was folded into it): `None` if the link left it out,
+/// `Some(None)` if its place is unknown, which makes the object unpatchable.
+pub fn placed_object_record(
+    object: &MachoObject<'_>,
+    placed: impl Fn(usize) -> Option<Option<(u64, bool)>>,
+) -> ObjectRecord {
     let unpatchable = ObjectRecord { structure: None, sections: Vec::new() };
     let Ok(original) = bald_macho_input::parse_bytes(object.name.clone(), object.data) else {
         return unpatchable;
@@ -210,8 +226,7 @@ fn object_record(index: usize, linked: &PatchSource<'_>, folded: &FxHashSet<Atom
         })
         .collect();
     for (atom_index, atom) in object.sections.iter().enumerate() {
-        let id = AtomId::from_indices_unchecked(index, atom_index);
-        let Some(placement) = linked.placements.get(id) else {
+        let Some(place) = placed(atom_index) else {
             continue;
         };
         if atom.is_zerofill() || atom.size == 0 {
@@ -224,18 +239,14 @@ fn object_record(index: usize, linked: &PatchSource<'_>, folded: &FxHashSet<Atom
         }) else {
             return unpatchable;
         };
-        let Some(&base) = linked.section_offsets.get(placement.out_sec.index()) else {
+        let Some((output, shared)) = place else {
             return unpatchable;
         };
         let record = &mut sections[home];
-        if atom.rewritten.is_some() || folded.contains(&id) {
+        if atom.rewritten.is_some() || shared {
             record.patchable = false;
         }
-        record.atoms.push(AtomRecord {
-            start: u64::from(atom.offset - section.offset),
-            size: atom.size,
-            output: base + placement.offset,
-        });
+        record.atoms.push(AtomRecord { start: u64::from(atom.offset - section.offset), size: atom.size, output });
     }
     // Placed plain bytes are proved against the output by the patcher.
     // Keep hashes for derived and unplaced sections, where bytes alone do

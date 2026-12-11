@@ -19,6 +19,7 @@ bald-macho-incr-live.workspace = true
 bald-macho-incr-place.workspace = true
 bald-macho-incr-slots.workspace = true
 bald-macho-incr-state.workspace = true
+bald-macho-patch-snapshot.workspace = true
 bald-macho-reloc-target.workspace = true
 rustc-hash.workspace = true
 

@@ -2,6 +2,7 @@ use bald_id::NonMaxU32;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_slots::{LocalSlot, LocalSource, NewSlots};
 use bald_macho_incr_state::{AtomState, GlobalState, IncrState, ObjectState, SectionState, StateView};
+use bald_macho_patch_snapshot::{MemberKind, ObjectRecord, Snapshot};
 
 /// The state after the patch: the changed objects' atoms and names, their
 /// definitions, and the sections' new cursors.
@@ -419,4 +420,60 @@ pub fn mini_refs(mini: &Mini, object: usize) -> (Vec<String>, Vec<String>, Vec<S
     }
     bald_macho_incr_refs::slots::objc_references(&mut refs, &mut weak, has_selectors);
     (refs, weak, dead)
+}
+
+/// The plain-byte coordinates of the objects this patch placed, which
+/// moved: those of its changed objects and of any it re-placed with them.
+/// The others' atoms stay where they were, and so do their coordinates,
+/// so a same-size edit after this patch can still copy bytes in place.
+pub fn replace_placed_records(snapshot: &mut Snapshot, mini: &Mini) {
+    // Bytes a plain patch may not rewrite: an atom another's copy was
+    // folded into, and a function other code reaches through a jump at the
+    // address it left. Whether that jump may stay depends on the body (a
+    // body that reads its own address must be at its public one), which
+    // only the placer judges; a full link leaves no such jumps.
+    let mut targets: Vec<u64> = mini.thunks.iter().map(|thunk| thunk.target).collect();
+    targets.sort_unstable();
+    let thunked = |atom: &bald_macho_incr_state::AtomState| {
+        let first = targets.partition_point(|&target| target < atom.addr);
+        targets.get(first).is_some_and(|&target| target < atom.addr + atom.size.max(1))
+    };
+    let shared: rustc_hash::FxHashSet<(usize, usize)> = (mini.placed.iter())
+        .filter(|(_, _, atom)| atom.shared || thunked(atom))
+        .map(|&(object, atom, _)| (object, atom))
+        .collect();
+    // Each object's member, by its name in the link; a name two members
+    // share stays unpatchable, as a full link records it.
+    let mut members: rustc_hash::FxHashMap<String, Option<&mut ObjectRecord>> = rustc_hash::FxHashMap::default();
+    for file in &mut snapshot.files {
+        let (path, archive) = (&file.path, file.archive);
+        for member in &mut file.members {
+            let MemberKind::Linked(object) = &mut member.kind else {
+                continue;
+            };
+            let name = if archive { format!("{path}({})", member.name) } else { path.clone() };
+            members.entry(name).and_modify(|found| *found = None).or_insert(Some(object));
+        }
+    }
+    let mut counts: rustc_hash::FxHashMap<&str, usize> = rustc_hash::FxHashMap::default();
+    for object in &mini.objects {
+        *counts.entry(object.name.as_str()).or_default() += 1;
+    }
+    for (index, object) in mini.objects.iter().enumerate() {
+        let Some(Some(record)) = members.get_mut(object.name.as_str()) else {
+            continue;
+        };
+        **record = if counts[object.name.as_str()] > 1 {
+            ObjectRecord { structure: None, sections: Vec::new() }
+        } else {
+            bald_macho_patch_snapshot::record::placed_object_record(object, |atom| {
+                let placement = mini.placements.get(bald_macho_ids::AtomId::from_indices_unchecked(index, atom))?;
+                let section = mini.out_secs.get(placement.out_sec.index());
+                Some(
+                    section
+                        .map(|section| (u64::from(section.offset) + placement.offset, shared.contains(&(index, atom)))),
+                )
+            })
+        };
+    }
 }
