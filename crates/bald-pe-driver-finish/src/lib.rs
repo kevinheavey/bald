@@ -592,7 +592,7 @@ pub fn finish<'link>(
                 // needed: reading 1.8 GB of compiler PDBs here, serially, took
                 // 0.27 s of O3DE's link before the type merge read them again.
                 if found && input_context.cache_recorder().is_enabled() {
-                    mmap_input(input_context, &path)?;
+                    bald_par::temp_root(|par| mmap_input(par, input_context, &path))?;
                 } else if found {
                     // Reports read it from its path. Never the output, as for any input.
                     input_context.check_not_output(&path.to_string_lossy(), &path)?;

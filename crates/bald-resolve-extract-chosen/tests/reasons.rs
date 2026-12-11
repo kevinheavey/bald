@@ -44,7 +44,8 @@ fn reports_use_definition_order_and_index_new_references_between_pops() {
         },
     ];
     let files = units.each_ref().map(LoadedFile::Lazy);
-    let table = build_lazy_table(context.keys(), &files, &[(&metadata, 3), (&[], 0)]);
+    let table =
+        bald_test_support_par::par(|par| build_lazy_table(par, context.keys(), &files, &[(&metadata, 3), (&[], 0)]));
     let entries: Vec<_> = names.iter().map(|name| table.entry_by_name(context.keys(), name)).collect();
     let mut queue = vec![
         QueueEntry::new::<false>(&table, entries[2].unwrap()),

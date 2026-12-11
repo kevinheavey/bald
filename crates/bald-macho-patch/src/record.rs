@@ -68,7 +68,7 @@ pub fn record_after_link<'link>(
         if !patchable {
             let _ = std::fs::remove_file(&snapshot_path);
         }
-        let saved = state.and_then(|state| state.save(&state_path));
+        let saved = state.and_then(|state| bald_par::temp_root(|par| state.save(par, &state_path)));
         if saved.is_none() {
             let _ = std::fs::remove_file(&state_path);
         }

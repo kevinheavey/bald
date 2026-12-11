@@ -46,7 +46,9 @@ fn defsym_keeps_common_extraction_and_dso_demand_while_an_input_assignment_stays
         ];
         // Metadata is indexed by every input, including eager inputs with no
         // lazy definitions. The provider belongs to the third input.
-        let lazy = build_lazy_table(keys, &files, &[(&[], 0), (&[], 0), (&metadata, 1)]);
+        let lazy = bald_test_support_par::par(|par| {
+            build_lazy_table(par, keys, &files, &[(&[], 0), (&[], 0), (&metadata, 1)])
+        });
         let entry = lazy.entry_by_name(keys, b"hook").expect("the archive's hook definition is indexed");
         assert_eq!(entry.as_match(&lazy).member.index(), 2);
         let positions =

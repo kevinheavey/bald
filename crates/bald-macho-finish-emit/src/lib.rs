@@ -263,7 +263,7 @@ pub fn emit(
                             |par| {
                                 signature_reuse.map_or_else(
                                     || bald_macho_sign::page_hashes(par, tail),
-                                    |reuse| reuse.page_hashes(tail, split),
+                                    |reuse| reuse.page_hashes(par, tail, split),
                                 )
                             },
                         )

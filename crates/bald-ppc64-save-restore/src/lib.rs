@@ -487,7 +487,11 @@ fn machine(data: &[u8]) -> Option<(u16, bool)> {
 
 /// Offer the routines to a ppc64 link as a trailing archive member. A link
 /// for any other machine is left alone.
-pub fn append_member<'link>(storage: &'link LinkStorage, raw: &mut Vec<RawInput<'link>>) -> Result<()> {
+pub fn append_member<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    raw: &mut Vec<RawInput<'link>>,
+) -> Result<()> {
     let first = raw.iter().find_map(|input| match input {
         RawInput::Object(object) => Some((object.e_machine, object.big_endian)),
         RawInput::Member(member) => machine(member.data),
@@ -498,7 +502,7 @@ pub fn append_member<'link>(storage: &'link LinkStorage, raw: &mut Vec<RawInput<
         return Ok(());
     };
     let data: &'link [u8] = storage.retain(object(big_endian));
-    let scan = bald_par::temp_root(|par| bald_input_scan::scan_member_retained(par, storage, MEMBER_NAME, data))?;
+    let scan = bald_input_scan::scan_member_retained(par, storage, MEMBER_NAME, data)?;
     // SAFETY: metadata teardown does not read borrowed input.
     raw.push(RawInput::Member(storage.with_arena(|arena| unsafe {
         arena.boxed_borrowed(MemberUnit {

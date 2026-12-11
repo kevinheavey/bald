@@ -32,7 +32,9 @@ pub fn decide(
             })
             .collect()
     });
-    met.extend(bald_layout_common_storage::constrained_inputs(sections, files, live.map(|(_, resolution)| resolution)));
+    met.extend(bald_par::temp_root(|par| {
+        bald_layout_common_storage::constrained_inputs(par, sections, files, live.map(|(_, resolution)| resolution))
+    }));
     met.extend(bald_layout_bin_names::synthetic_constraints(sections, synthetic, relocatable));
     if live.is_some() {
         sections.decide_live_constraints(&met);

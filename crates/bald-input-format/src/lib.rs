@@ -122,7 +122,7 @@ pub fn detect_paths<'a>(paths: impl Iterator<Item = &'a Path>) -> Option<InputFo
             let context = bald_input_load::InputContext::new(&storage, Default::default(), false, false, None);
             // Inspect large archives through the loader's mapping path so a
             // library-only native link needn't read the full archive to rule out Wasm.
-            let data = bald_input_load::mmap_input(&context, archive).ok()?;
+            let data = bald_par::temp_root(|par| bald_input_load::mmap_input(par, &context, archive)).ok()?;
             match inspect_archive(&context, archive, data, &mut Metadata::<false>::default()) {
                 Detection::Recognized(format) => Some(format),
                 Detection::Unknown { .. } | Detection::Unreadable(_) | Detection::AmbiguousBitcode { .. } => None,

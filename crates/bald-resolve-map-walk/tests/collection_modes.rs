@@ -52,7 +52,7 @@ fn serial_and_parallel_common_collection_preserve_full_map_history() {
                     if has_common {
                         counts[count - 1] = (metadata.as_slice(), 1);
                     }
-                    let lazy = build_lazy_table(keys, &files, &counts);
+                    let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &counts));
                     let entry = lazy.entry_by_name(keys, b"shared").unwrap();
                     entry.state(&lazy).store(Definition::Real as u8, Ordering::Relaxed);
                     let entries = [Some(entry)];

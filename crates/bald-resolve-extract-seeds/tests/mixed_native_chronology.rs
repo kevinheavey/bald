@@ -110,7 +110,7 @@ fn eager_mixed_native_references_keep_the_original_archive_frontier() {
             files.swap(0, 1);
             lazy_metadata.swap(0, 1);
         }
-        let table = build_lazy_table(keys, &files, &lazy_metadata);
+        let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
         let rename = |name: &[u8]| (wrapped && name == b"original").then_some(b"hook".as_slice());
         let seeds = collect_eager_seeds(keys, &files, &table, &rename, wrapped, false, (None, &Names::default()));
         let queue = &seeds[usize::from(!forward)].queue;
@@ -158,7 +158,7 @@ fn materialized_native_payload_does_not_reopen_a_passed_archive() {
             files.swap(0, 1);
             metadata.swap(0, 1);
         }
-        let mut table = build_lazy_table(keys, &files, &metadata);
+        let mut table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &metadata));
         if lld {
             table.choose_as_lld();
         }

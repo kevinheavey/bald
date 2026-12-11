@@ -49,15 +49,6 @@ type Versioned<'link> = (GlobalId, &'link [u8], usize, Definition, SymbolValue, 
 /// Point every reference to a name a versioned definition stands for at
 /// that definition, and refuse two default versions of one name.
 pub fn fold_versions<'link>(
-    globals: (&mut [Global<'link>], &mut GlobalValues),
-    file_globals: &mut [&'link mut [GlobalId]],
-    inputs: SymverInputs<'_, 'link>,
-    errors: &mut Vec<bald_args_diagnostics::ResolveError>,
-) -> dynamic_defaults::Pending {
-    bald_par::temp_root(|par| fold_versions_in(par, globals, file_globals, inputs, errors))
-}
-
-fn fold_versions_in<'link>(
     par: &bald_par::Par,
     (globals, values): (&mut [Global<'link>], &mut GlobalValues),
     file_globals: &mut [&'link mut [GlobalId]],

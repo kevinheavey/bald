@@ -28,7 +28,7 @@ fn transition(growing_only: bool) {
     let symbols = [LazySym::StrongDef(b"hook")];
     let metadata = [GsymMeta { h: name_bytes_hash(b"hook"), c: name_confirm(keys, b"hook"), len: 4, flags: 0 }];
     let files = [Input { symbols: &symbols, metadata: &metadata }];
-    let lazy = build_lazy_table(keys, &files, &[(&metadata, 1)]);
+    let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&metadata, 1)]));
     let entry = lazy.entry_by_name(keys, b"hook").unwrap();
     let first = Visit::default();
     let next = Visit::from_sweep_key(1u128 << 64).0;
@@ -107,7 +107,9 @@ fn dense_prepared_member_actions_preserve_the_transition() {
         GroupInput { name: "first.a(provider)", symbols: &definitions, metadata: &definitions_meta, lazy: true },
         GroupInput { name: "second.a(referrer)", symbols: &strong, metadata: &hook_meta, lazy: true },
     ];
-    let lazy = build_lazy_table(keys, &files, &[(&[], 0), (&definitions_meta, definitions.len()), (&hook_meta, 0)]);
+    let lazy = bald_test_support_par::par(|par| {
+        build_lazy_table(par, keys, &files, &[(&[], 0), (&definitions_meta, definitions.len()), (&hook_meta, 0)])
+    });
     assert!(lazy.is_partitioned());
     assert!(lazy.order().needs_group_tracking());
     let first = lazy.order().read(2);

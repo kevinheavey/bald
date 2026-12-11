@@ -32,7 +32,7 @@ fn racy_hash_budget_preserves_boundary_digests_and_untrusted_keys() {
                 let path = dir.path().join(format!("{limit:?}-{len}-{attempt}"));
                 let bytes = vec![42; len];
                 std::fs::write(&path, &bytes).unwrap();
-                let (data, time) = mmap_input_meta(&context, &path).unwrap();
+                let (data, time) = bald_test_support_par::par(|par| mmap_input_meta(par, &context, &path)).unwrap();
                 if !time.racy {
                     continue;
                 }

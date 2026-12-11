@@ -241,7 +241,7 @@ pub fn note_side_inputs(context: &InputContext<'_>, opts: &Options) -> anyhow::R
         bald_input_cache_state::veto_null(context.cache_recorder());
     }
     for path in &opts.aux_files {
-        bald_input_load::mmap_input(context, path)?;
+        bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, path))?;
     }
     for path in &opts.library_misses {
         bald_input_cache_state::note_miss(context.cache_recorder(), path);

@@ -43,7 +43,7 @@ fn map_history_includes_commons_in_unselected_members() {
     ];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&metadata[..], 2), (&metadata[..1], 1)];
-    let table = build_lazy_table(keys, &files, &lazy_metadata);
+    let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     let entries: Vec<_> = names.iter().map(|name| table.entry_by_name(keys, name)).collect();
     let member_symbols =
         |index: usize| Some((members[index].syms.rows(), members[index].meta, &entries[..members[index].syms.len()]));

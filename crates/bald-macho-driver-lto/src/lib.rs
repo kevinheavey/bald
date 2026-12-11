@@ -81,10 +81,10 @@ pub fn run_lto<'link>(
         }
     }
     .ok_or_else(|| anyhow::anyhow!("this link has LLVM bitcode inputs but no LTO library; pass --lto-library"))?;
-    mmap_input(input_context, &library)?;
+    bald_par::temp_root(|par| mmap_input(par, input_context, &library))?;
     let backend = [request.llvm_options, &settings.backend].concat();
     let lto = Session::open_with_options(&library, &backend)?;
-    mmap_input(input_context, lto.runtime().image())?;
+    bald_par::temp_root(|par| mmap_input(par, input_context, lto.runtime().image()))?;
     // Cache category metadata only for ObjC in this immutable arena/libLTO session.
     let mut objc_members: Option<Box<FxHashMap<(usize, usize), u8>>> = request.options.objc_load.then(Default::default);
     let mut native_visible = FxHashSet::default();

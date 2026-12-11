@@ -119,7 +119,7 @@ fn parse_conf(
     }
     spend(budget)?;
     note_native(context, filename);
-    let Ok(data) = mmap_input(context, filename) else {
+    let Ok(data) = bald_par::temp_root(|par| mmap_input(par, context, filename)) else {
         bald_input_cache_state::note_miss(context.cache_recorder(), filename);
         return Ok(false);
     };

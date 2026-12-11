@@ -78,7 +78,7 @@ fn lld_weak_then_lazy_then_dso_uses_original_input_rank_after_repacking() {
             } else {
                 ([w, d, s], 1, [(&[][..], 0), (&[][..], 0), (&metadata[..], 1)])
             };
-            let mut table = build_lazy_table(keys, &files, &lazy_metadata);
+            let mut table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
             table.choose_as_lld();
             let seeds = collect_eager_seeds(keys, &files, &table, &|_| None, false, true, (None, &Names::default()));
             assert_eq!(seeds[library_index].queue.len(), usize::from(dso_rank > 4), "{dso_rank}/{repacked}");
@@ -113,7 +113,7 @@ fn definition_only_dso_uses_input_boundary_and_real_references_keep_dynsym_order
             } else {
                 ([member, dso], 1, [(&metadata[..], 2), (&[][..], 0)])
             };
-            let mut table = build_lazy_table(keys, &files, &lazy_metadata);
+            let mut table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
             table.choose_as_lld();
             let seeds = collect_eager_seeds(keys, &files, &table, &|_| None, false, true, (None, &Names::default()));
             let seed = &seeds[index];
@@ -167,7 +167,9 @@ fn original_ir_history_blocks_only_named_lazy_demands_and_shared_strength() {
         Input::Rescanned { symbols: &providers, metadata: &metadata, rank: 2, lazy: true },
         Input::Summary { symbols: &generated, metadata: &metadata, rank: 3, lazy: false },
     ];
-    let mut table = build_lazy_table(keys, &files, &[(&[][..], 0), (&metadata, 3), (&[][..], 0)]);
+    let mut table = bald_test_support_par::par(|par| {
+        build_lazy_table(par, keys, &files, &[(&[][..], 0), (&metadata, 3), (&[][..], 0)])
+    });
     table.choose_as_lld();
     for (definitions, weak, shared) in [
         (vec![(b"target".to_vec(), 2)], vec![], vec![]),
@@ -222,7 +224,8 @@ fn shared_ir_settlement_releases_actual_native_demand_only_for_scheduled_rescans
             Input::Summary { symbols: &target, metadata: &metadata, rank: 2, lazy: true }
         };
         let files = [archive, Input::Summary { symbols: &reference, metadata: &metadata, rank: 3, lazy: false }];
-        let table = build_lazy_table(keys, &files, &[(&metadata[..], 1), (&[][..], 0)]);
+        let table =
+            bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&metadata[..], 1), (&[][..], 0)]));
         let mut seeds = collect_eager_seeds(keys, &files, &table, &|_| None, false, true, (None, &Names::default()));
         assert_eq!(seeds[1].queue.len(), 1);
         let history =
@@ -245,7 +248,8 @@ fn gnu_shared_ir_settlement_cannot_extract_a_common_only_member() {
             Input::Rescanned { symbols: &symbols, metadata: &metadata, rank: 2, lazy: true },
             Input::Summary { symbols: &reference, metadata: &metadata, rank: 3, lazy: false },
         ];
-        let table = build_lazy_table(keys, &files, &[(&metadata[..], 1), (&[][..], 0)]);
+        let table =
+            bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&metadata[..], 1), (&[][..], 0)]));
         let mut seeds = collect_eager_seeds(keys, &files, &table, &|_| None, false, true, (None, &Names::default()));
         bald_resolve_extract_seeds::original::preserve(keys, &table, &mut seeds, &[], &[], &[b"target".to_vec()]);
         assert_eq!(seeds[1].queue.len(), usize::from(matches!(provider, LazySym::StrongDef(_))));
@@ -267,7 +271,9 @@ fn generated_local_reference_outlives_original_shared_settlement() {
                 Input::Rescanned { symbols: &symbols, metadata: &metadata, rank: 2, lazy: true },
                 Input::Summary { symbols: &reference, metadata: &local, rank: 3, lazy: false },
             ];
-            let table = build_lazy_table(keys, &files, &[(&metadata[..], 1), (&[][..], 0)]);
+            let table = bald_test_support_par::par(|par| {
+                build_lazy_table(par, keys, &files, &[(&metadata[..], 1), (&[][..], 0)])
+            });
             let mut seeds =
                 collect_eager_seeds(keys, &files, &table, &|_| None, false, true, (None, &Names::default()));
             assert_eq!(seeds[1].queue.len(), 1);
@@ -310,7 +316,9 @@ fn needed_reload_reopens_only_the_named_dso_and_preserves_its_runtime_definition
         Input::Library(&duplicate),
         Input::Rescanned { symbols: &symbols, metadata: &metadata, rank: 3, lazy: true },
     ];
-    let table = build_lazy_table(keys, &files, &[(&[][..], 0), (&[][..], 0), (&metadata[..], 1)]);
+    let table = bald_test_support_par::par(|par| {
+        build_lazy_table(par, keys, &files, &[(&[][..], 0), (&[][..], 0), (&metadata[..], 1)])
+    });
     let mut seeds = collect_eager_seeds(keys, &files, &table, &|_| None, false, false, (None, &Names::default()));
     assert_eq!(seeds[0].definitions.len(), 1);
     assert_eq!(seeds[1].definitions.len(), 1);

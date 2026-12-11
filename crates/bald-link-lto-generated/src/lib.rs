@@ -40,7 +40,7 @@ pub fn integrate_generated<'link>(
     let storage = input_context.storage();
     let strong_definitions = ir.map_or(&[][..], |ir| &ir.strong_wrapped_definitions[..]);
     let parse_generated = |(index, path): (usize, &PathBuf)| -> Result<RawInput<'link>> {
-        let mut data = bald_input_load::mmap_host_input(input_context, path)
+        let mut data = bald_par::temp_root(|par| bald_input_load::mmap_host_input(par, input_context, path))
             .with_context(|| format!("reading LTO-generated object {}", path.display()))?;
         if !data.starts_with(b"\x7fELF") {
             // GNU ld also takes linker scripts and archives here (PR 33764).

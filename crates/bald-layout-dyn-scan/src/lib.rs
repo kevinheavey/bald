@@ -374,7 +374,15 @@ fn scan_prepare_in(
     let hidden_base = bald_layout_version_checks::defaults::hidden_base_versions(&explicit_ver);
     explicit_ver.retain(|_, (version, _)| !version.is_empty());
     if let Some(script) = version_script {
-        bald_layout_version_checks::check(script, resolution, files, no_undefined_version, &explicit_ver, diagnostics)?;
+        bald_layout_version_checks::check(
+            par,
+            script,
+            resolution,
+            files,
+            no_undefined_version,
+            &explicit_ver,
+            diagnostics,
+        )?;
     }
     bald_layout_version_checks::defaults::settle_defaults(
         resolution,

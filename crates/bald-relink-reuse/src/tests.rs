@@ -89,7 +89,7 @@ fn chunked_byte_items_keep_order_lengths_and_every_item() {
     let items: Vec<Vec<u8>> = (0..10_000u32).map(|i| vec![i as u8; (i % 300) as usize]).collect();
     let digest = |items: &[Vec<u8>]| {
         let mut key = Key::default();
-        key.bytes_chunked(items, Vec::as_slice);
+        bald_test_support_par::par(|par| key.bytes_chunked(par, items, Vec::as_slice));
         key.finish()
     };
     let base = digest(&items);

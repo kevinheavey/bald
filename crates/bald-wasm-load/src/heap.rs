@@ -23,7 +23,7 @@ pub fn preload<'a>(
     }
     let mut inputs = Vec::with_capacity(opts.inputs.len());
     for (path, _) in &opts.inputs {
-        let input = bald_input_load::mmap_input(context, path);
+        let input = bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, path));
         let failed = input.is_err();
         inputs.push(input);
         if failed {

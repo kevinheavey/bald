@@ -482,7 +482,7 @@ pub fn run<'link>(
         bald_script_rejected::prepare_common(&mut resolution);
     }
     let common_owners = (gc.print_collected_sections && gc.enabled && resolution.has_common)
-        .then(|| bald_layout_common_storage::owners(files, &resolution));
+        .then(|| bald_par::temp_root(|par| bald_layout_common_storage::owners(par, files, &resolution)));
     if gc.enabled && resolution.has_common {
         bald_elf_common_policy::collect(
             files,

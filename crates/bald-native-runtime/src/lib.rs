@@ -819,7 +819,7 @@ fn run(
                     #[cfg(not(target_os = "linux"))]
                     let handed_off = false;
                     if !handed_off {
-                        input_context.discard_input_pages(workers);
+                        bald_par::temp_root(|par| input_context.discard_input_pages(par, workers));
                     }
                     // The quick exit joins its deferred teardown before exiting.
                     if let Some(thread) = sweep.take_if(|_| handed_off) {

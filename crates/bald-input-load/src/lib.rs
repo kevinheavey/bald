@@ -418,9 +418,9 @@ impl<'a> InputContext<'a> {
     /// Drop read-only input PTEs after reports and cache persistence finish.
     /// File contents and mappings remain intact, so any later read can refault.
     /// This avoids reclaiming every large input serially during process exit.
-    pub fn discard_input_pages(&self, requested_workers: usize) {
+    pub fn discard_input_pages(&self, par: &bald_par::Par, requested_workers: usize) {
         #[cfg(not(target_os = "linux"))]
-        let _ = requested_workers;
+        let _ = (par, requested_workers);
         #[cfg(target_os = "linux")]
         {
             let (chunks, mapped_bytes) = self.input_page_chunks();
@@ -445,10 +445,7 @@ impl<'a> InputContext<'a> {
             if let Some(pool) = pool {
                 use rayon::prelude::*;
                 let workers = requested_workers.clamp(1, 32).min(pool.current_num_threads()).min(chunks.len());
-                // Phase B: `discard_input_pages` takes the caller's `Par`.
-                bald_par::temp_root(|par| {
-                    par.install_in(pool, |par| par.into_iter(0..workers).for_each(|_| discard()));
-                });
+                par.install_in(pool, |par| par.into_iter(0..workers).for_each(|_| discard()));
             } else {
                 bald_execution::threads::scope(|scope| {
                     for _ in 1..workers {
@@ -540,39 +537,47 @@ pub struct InputTime {
     pub racy: bool,
 }
 /// Load bytes and cache timestamps, reusing fd metadata for mmap sizing.
-pub fn mmap_input_meta<'link>(context: &InputContext<'link>, path: &Path) -> Result<(&'link [u8], InputTime)> {
-    mmap_input_meta_impl::<true>(context, path, false, None, false, 0)
+pub fn mmap_input_meta<'link>(
+    par: &bald_par::Par,
+    context: &InputContext<'link>,
+    path: &Path,
+) -> Result<(&'link [u8], InputTime)> {
+    mmap_input_meta_impl::<true>(par, context, path, false, None, false, 0)
 }
 /// `named`: the command line names `path`, which must not be the existing output file (see `bald_special_output::OutputFile`); `len`: its length if a stat of `path` found it a regular file.
 pub fn mmap_input_meta_mode<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     path: &Path,
     (prefer_known_len, len): (bool, Option<usize>),
     named: bool,
     position: usize,
 ) -> Result<(&'link [u8], InputTime)> {
-    mmap_input_meta_impl::<true>(context, path, prefer_known_len, len, named, position)
+    mmap_input_meta_impl::<true>(par, context, path, prefer_known_len, len, named, position)
 }
 /// Load an input whose GNU statement name was already remapped before search.
 pub fn mmap_resolved_input<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     path: &Path,
     (prefer_known_len, len): (bool, Option<usize>),
     named: bool,
     position: usize,
 ) -> Result<(&'link [u8], InputTime)> {
-    mmap_input_meta_impl::<false>(context, path, prefer_known_len, len, named, position)
+    mmap_input_meta_impl::<false>(par, context, path, prefer_known_len, len, named, position)
 }
 /// Archive members retain their archive-owned paths under both GNU and LLVM remap rules.
 pub fn mmap_archive_member<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     path: &Path,
     size: Option<usize>,
     position: usize,
 ) -> Result<(&'link [u8], InputTime)> {
-    mmap_input_meta_impl::<false>(context, path, false, size, false, position)
+    mmap_input_meta_impl::<false>(par, context, path, false, size, false, position)
 }
 fn mmap_input_meta_impl<'link, const REMAP: bool>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     path: &Path,
     prefer_known_len: bool,
@@ -643,7 +648,8 @@ fn mmap_input_meta_impl<'link, const REMAP: bool>(
         _ => (NoteTime { mtime_ns: 0, stamp: 0 }, false),
     };
     let known_len = meta.as_ref().filter(|m| m.is_file()).and_then(|m| usize::try_from(m.len()).ok());
-    let (data, content_hash, stable) = mmap_opened_hinted(context, path, &file, known_len, meta.as_ref(), size_hint)?;
+    let (data, content_hash, stable) =
+        mmap_opened_hinted(par, context, path, &file, known_len, meta.as_ref(), size_hint)?;
     let source_size = meta.as_ref().filter(|m| m.is_file()).map_or(data.len() as u64, |m| m.len());
     let content_hash = content_hash.or_else(|| {
         (racy && source_size > context.racy_hash_limit.load(Ordering::Relaxed) as u64)
@@ -692,20 +698,25 @@ pub fn peek_input<R>(context: &InputContext<'_>, path: &Path, look: impl FnOnce(
     Some(look(&map))
 }
 
-pub fn mmap_input<'link>(context: &InputContext<'link>, path: &Path) -> Result<&'link [u8]> {
-    mmap_input_at(context, path, 0)
+pub fn mmap_input<'link>(par: &bald_par::Par, context: &InputContext<'link>, path: &Path) -> Result<&'link [u8]> {
+    mmap_input_at(par, context, path, 0)
 }
-pub fn mmap_input_at<'link>(context: &InputContext<'link>, path: &Path, position: usize) -> Result<&'link [u8]> {
+pub fn mmap_input_at<'link>(
+    par: &bald_par::Par,
+    context: &InputContext<'link>,
+    path: &Path,
+    position: usize,
+) -> Result<&'link [u8]> {
     if context.output.is_some()
         || context.cache_recorder().captures_inputs()
         || context.cache_paths.is_some()
         || !context.opened.is_empty()
     {
-        return mmap_input_meta_mode(context, path, (false, None), true, position).map(|(data, _)| data);
+        return mmap_input_meta_mode(par, context, path, (false, None), true, position).map(|(data, _)| data);
     }
     let path = &*remapped(context, path, position);
     let open = bald_input_io::open_input(&context.resolve(path));
-    mmap_opened(context, path, &open.map_err(|error| io_msg(error, format!("cannot open {}", path.display())))?)
+    mmap_opened(par, context, path, &open.map_err(|error| io_msg(error, format!("cannot open {}", path.display())))?)
 }
 /// Open `path` ahead of an in-order `mmap_input_file`, when `mmap_input`
 /// would only open it: no remap, cache or output tracking. `None` defers
@@ -720,69 +731,73 @@ pub fn only_opens(context: &InputContext<'_>) -> bool {
 }
 /// `mmap_input`, of the file `open_input_early` opened if it did.
 pub fn mmap_input_opened<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     path: &Path,
     file: Option<&File>,
 ) -> Result<&'link [u8]> {
-    file.map_or_else(|| mmap_input(context, path), |file| mmap_opened(context, path, file))
+    file.map_or_else(|| mmap_input(par, context, path), |file| mmap_opened(par, context, path, file))
 }
 /// Linker-owned compiler output uses host paths and is not an input dependency.
-pub fn mmap_host_input<'link>(context: &InputContext<'link>, path: &Path) -> Result<&'link [u8]> {
+pub fn mmap_host_input<'link>(par: &bald_par::Par, context: &InputContext<'link>, path: &Path) -> Result<&'link [u8]> {
     let file = File::open(path).map_err(|error| io_msg(error, format!("cannot open {}", path.display())))?;
-    mmap_opened(context, path, &file)
+    mmap_opened(par, context, path, &file)
 }
 /// Map an input a proof only reads, with no cache or dependency note and from
 /// any thread; `None` where remaps or path policies need the noting loader.
-pub fn map_unnoted<'link>(context: &InputContext<'link>, path: &Path) -> Option<Result<&'link [u8]>> {
+pub fn map_unnoted<'link>(
+    par: &bald_par::Par,
+    context: &InputContext<'link>,
+    path: &Path,
+) -> Option<Result<&'link [u8]>> {
     let plain = !context.record_dependencies && context.cache_paths.is_none() && context.remap.is_none();
-    (plain && context.opened.is_empty()).then(|| mmap_host_input(context, &context.resolve(path)))
+    (plain && context.opened.is_empty()).then(|| mmap_host_input(par, context, &context.resolve(path)))
 }
-fn mmap_opened<'link>(context: &InputContext<'link>, path: &Path, file: &File) -> Result<&'link [u8]> {
-    mmap_opened_hinted(context, path, file, None, None, None).map(|(data, _, _)| data)
+fn mmap_opened<'link>(
+    par: &bald_par::Par,
+    context: &InputContext<'link>,
+    path: &Path,
+    file: &File,
+) -> Result<&'link [u8]> {
+    mmap_opened_hinted(par, context, path, file, None, None, None).map(|(data, _, _)| data)
 }
 
 /// Transcode a staged BE object in the arena, preserving its original digest.
 fn transcode_staged<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     arena: &mut bald_input_storage::LinkArena<'_, 'link>,
     buf: &'link mut [u8],
 ) -> (&'link [u8], Option<u64>) {
-    bald_par::temp_root(|par| -> (&'link [u8], Option<u64>) {
-        let Some(job) = bald_input_be64::InPlace::new(par, buf) else {
-            return (buf, None);
-        };
-        let hash = context.cache_recorder().is_enabled().then(|| bald_input_fingerprint::probe_hash(buf));
-        let len = buf.len();
-        if job.room() == 0 {
-            job.apply_for(
+    let Some(job) = bald_input_be64::InPlace::new(par, buf) else {
+        return (buf, None);
+    };
+    let hash = context.cache_recorder().is_enabled().then(|| bald_input_fingerprint::probe_hash(buf));
+    let len = buf.len();
+    if job.room() == 0 {
+        job.apply_for(par, buf, len, !context.storage().relocatable_output(), context.storage().lld_input_validation());
+        return (buf, hash);
+    }
+    // SAFETY: buf is the complete latest allocation; the decoder has no
+    // surviving borrows into it and writes only the returned used prefix.
+    match unsafe { arena.grow_last(buf, len + job.room()) } {
+        Ok(buf) => {
+            let used = job.apply_for(
                 par,
                 buf,
                 len,
                 !context.storage().relocatable_output(),
                 context.storage().lld_input_validation(),
             );
-            return (buf, hash);
+            (unsafe { arena.shrink_last(buf, used, used) }, hash)
         }
-        // SAFETY: buf is the complete latest allocation; the decoder has no
-        // surviving borrows into it and writes only the returned used prefix.
-        match unsafe { arena.grow_last(buf, len + job.room()) } {
-            Ok(buf) => {
-                let used = job.apply_for(
-                    par,
-                    buf,
-                    len,
-                    !context.storage().relocatable_output(),
-                    context.storage().lld_input_validation(),
-                );
-                (unsafe { arena.shrink_last(buf, used, used) }, hash)
-            }
-            Err(buf) => (buf, None),
-        }
-    })
+        Err(buf) => (buf, None),
+    }
 }
 
 /// The final flag certifies that source-file writes cannot change these bytes.
 fn mmap_opened_hinted<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     path: &Path,
     file: &File,
@@ -804,7 +819,7 @@ fn mmap_opened_hinted<'link>(
             && !bald_input_io::is_mapped_file(file)?
         {
             let bytes = if len >= 2 * READ_CHUNK {
-                bald_par::temp_root(|par| read_in_chunks(par, context.chroot.as_deref(), path, len))
+                read_in_chunks(par, context.chroot.as_deref(), path, len)
             } else {
                 let mut bytes = Vec::with_capacity(len);
                 let mut reader = file;
@@ -829,7 +844,7 @@ fn mmap_opened_hinted<'link>(
             }
             // SAFETY: a complete latest allocation, with only its n-byte read written.
             let buf = unsafe { arena.shrink_last(buf, n, n) };
-            Ok(Some(transcode_staged(context, arena, buf)))
+            Ok(Some(transcode_staged(par, context, arena, buf)))
         }),
         Some(_) => Ok(None),
         // An unsuccessful stat-free probe is abandoned: pread dirtied its arena bytes.
@@ -843,7 +858,7 @@ fn mmap_opened_hinted<'link>(
             if n <= probe {
                 // SAFETY: a complete latest allocation; read_full wrote only n bytes.
                 let buf = unsafe { arena.shrink_last(buf, n, n) };
-                return Ok(Some(transcode_staged(context, arena, buf)));
+                return Ok(Some(transcode_staged(par, context, arena, buf)));
             }
             Ok(None)
         }),

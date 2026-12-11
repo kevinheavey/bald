@@ -132,7 +132,9 @@ mod tests {
         let mut passes = GroupPasses::default();
         let symbols = [LazySym::StrongUndef(b"need"), LazySym::StrongDef(b"provide")];
         let keys = bald_input_name::NameHashContext::default();
-        let lazy = bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(keys.keys(), &[], &[]);
+        let lazy = bald_test_support_par::par(|par| {
+            bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(par, keys.keys(), &[], &[])
+        });
         for _ in 0..4 {
             passes.extracted(&lazy, Visit::default(), &symbols, &[None, None], &|_| None);
         }

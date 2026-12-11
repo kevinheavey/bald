@@ -326,6 +326,7 @@ pub fn write_content(request: ContentRequest<'_, '_>, output: &mut [u8]) -> Resu
                     let section = &outsecs[sframe.section];
                     let (files, values) = (copy.inputs.files, layout.relocation.values);
                     bald_sframe::write(
+                        par,
                         output,
                         &sframe.value,
                         section,

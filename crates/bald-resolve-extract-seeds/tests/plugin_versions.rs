@@ -238,7 +238,9 @@ fn version_alias_only_defers_unneeded_plugin_archive_shadows() {
                 Input { library: Some(&library), symbols: &[], metadata: &[], plugin: false, lazy: false },
                 Input { library: None, symbols: &definitions, metadata: &metadata, plugin: false, lazy: true },
             ];
-            let table = build_lazy_table(keys, &files, &[(&[], 0), (&[], 0), (&metadata, 1)]);
+            let table = bald_test_support_par::par(|par| {
+                build_lazy_table(par, keys, &files, &[(&[], 0), (&[], 0), (&metadata, 1)])
+            });
             let seeds = collect_eager_seeds(keys, &files, &table, &|_| None, false, false, (None, &Names::default()));
             let seeded: Vec<_> = files.iter().map(Seeded).collect();
             let mut shadows = dso_shadows(keys, &table, &seeded, &seeds, (0..0, &[]), &|_| None);
@@ -754,7 +756,8 @@ fn embedded_native_reference_keeps_default_alias_as_native() {
         ];
         let actual = as_needed_libraries_demanded(keys, &files, &[1], &[true; 3], &mut None);
         assert_eq!(actual, [true]);
-        let table = build_lazy_table(keys, &files, &[(&[], 0), (&[], 0), (&defined, 1)]);
+        let table =
+            bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&[], 0), (&[], 0), (&defined, 1)]));
         let seeds = collect_eager_seeds(keys, &files, &table, &|_| None, false, false, (None, &Names::default()));
         let seeded: Vec<_> = files.iter().map(Seeded).collect();
         let shadows = dso_shadows(keys, &table, &seeded, &seeds, (0..0, &[]), &|_| None);

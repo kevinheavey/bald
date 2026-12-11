@@ -417,14 +417,16 @@ fn parse_inner<const EARLY: bool>(
             if !seen.insert((identity, owner)) {
                 continue;
             }
-            let nested = mmap_input_opened(input_context, &stub, direct.and_then(|direct| direct.file.as_ref()))
-                .and_then(|data| {
-                    let parsed = match direct.and_then(|direct| direct.parsed.as_ref()) {
-                        Some((parsed, bytes)) if bytes == data => parsed.clone(),
-                        _ => parse_bytes(&stub, data, true)?,
-                    };
-                    Ok((parsed, bald_macho_dylib::is_tbd(data), data))
-                });
+            let nested = bald_par::temp_root(|par| {
+                mmap_input_opened(par, input_context, &stub, direct.and_then(|direct| direct.file.as_ref()))
+            })
+            .and_then(|data| {
+                let parsed = match direct.and_then(|direct| direct.parsed.as_ref()) {
+                    Some((parsed, bytes)) if bytes == data => parsed.clone(),
+                    _ => parse_bytes(&stub, data, true)?,
+                };
+                Ok((parsed, bald_macho_dylib::is_tbd(data), data))
+            });
             let (mut nested, is_tbd, nested_data) = match nested {
                 Ok(nested) => nested,
                 Err(error) if explicit => {

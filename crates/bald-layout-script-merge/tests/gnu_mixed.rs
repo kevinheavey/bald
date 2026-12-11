@@ -103,15 +103,18 @@ vector_table: .space 16
     .unwrap();
     let mut placements: Vec<_> = tables.iter_mut().map(Vec::as_mut_slice).collect();
     let mut plans = Vec::new();
-    let blocks = plan(
-        &storage,
-        &files,
-        &mut outsecs.secs,
-        &mut plans,
-        &mut placements,
-        0,
-        Policy { script: Some(&script), ordered_orphans: true, tails: true },
-    )
+    let blocks = bald_test_support_par::par(|par| {
+        plan(
+            par,
+            &storage,
+            &files,
+            &mut outsecs.secs,
+            &mut plans,
+            &mut placements,
+            0,
+            Policy { script: Some(&script), ordered_orphans: true, tails: true },
+        )
+    })
     .unwrap();
     assert_eq!(plans.len(), 1);
     let replayed = replay_script_section(&plans[0], 0, &[], &mut placements, None).unwrap();

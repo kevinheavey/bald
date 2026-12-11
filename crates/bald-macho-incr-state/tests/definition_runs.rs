@@ -35,8 +35,8 @@ fn definition_runs_keep_empty_objects_name_order_and_foreign_definers() {
             })
             .collect(),
     };
-    let bytes = state.encode();
-    let view = StateView::parse(&bytes).unwrap();
+    let bytes = bald_test_support_par::par(|par| state.encode(par));
+    let view = bald_test_support_par::par(|par| StateView::parse(par, &bytes)).unwrap();
     let expected: [&[usize]; 5] = [&[], &[1, 2], &[], &[0, 5], &[]];
     for (index, expected) in expected.iter().enumerate() {
         assert_eq!(view.defines(index).collect::<Vec<_>>(), *expected);

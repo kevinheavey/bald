@@ -88,7 +88,7 @@ impl<'a> DylibSearch<'a> {
                     break;
                 };
                 let path = PathBuf::from(note.path);
-                let Ok(data) = bald_input_load::mmap_input(context, &path) else {
+                let Ok(data) = bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, &path)) else {
                     continue;
                 };
                 let library = if bald_macho_dylib::is_tbd(data) {
@@ -153,7 +153,7 @@ fn parse(
     needed: Option<&FxHashSet<&[u8]>>,
 ) -> Option<bald_macho_dylib::MachoDylib> {
     let path = locate(context, search, install).or_else(|| search.recorded_path(context, (arch, subtype), install))?;
-    let data = bald_input_load::mmap_input(context, &path).ok()?;
+    let data = bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, &path)).ok()?;
     let mut dylib = if bald_macho_dylib::is_tbd(data) {
         bald_macho_dylib::parse_tbd_bytes(
             &path,
@@ -268,7 +268,8 @@ fn loader_weak_exports(
     let Some(loader) = search.loader else {
         return Ok(Vec::new());
     };
-    let bytes = bald_input_load::mmap_input(context, loader).map_err(|error| error.to_string())?;
+    let bytes = bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, loader))
+        .map_err(|error| error.to_string())?;
     let (arch, subtype) = target(image);
     let library = bald_macho_dylib::parse_loader_bytes("bundle loader", bytes, arch.cputype(), Some(subtype))
         .map_err(|error| error.to_string())?;

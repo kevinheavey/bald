@@ -69,7 +69,7 @@ fn closure_covers_backward_duplicate_and_wrapped_providers_and_whole_archives() 
             (meta.as_slice(), symbols.iter().filter(|symbol| !matches!(symbol, StrongUndef(_))).count())
         })
         .collect();
-    let lazy = build_lazy_table(keys, &files, &lazy_metadata);
+    let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     let rename = |name: &[u8]| (name == b"wrap_me").then_some(b"__wrap_wrap_me".as_slice());
     let queries = collect(&files, &lazy, keys, &rename);
     let full: FxHashSet<_> =
@@ -110,7 +110,7 @@ fn closure_covers_backward_duplicate_and_wrapped_providers_and_whole_archives() 
     for (index, file) in files.iter_mut().enumerate().skip(2) {
         file.rank = 2 * index as u32 + 2;
     }
-    let ungrouped = build_lazy_table(keys, &files, &lazy_metadata);
+    let ungrouped = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     assert!(collect(&files, &ungrouped, keys, &rename).is_empty());
 }
 
@@ -157,7 +157,7 @@ fn large_parallel_frontier_matches_depth_first_closure() {
         })
         .collect();
     let lazy_meta: Vec<_> = metadata.iter().enumerate().map(|(i, m)| (m.as_slice(), usize::from(i < 5000))).collect();
-    let lazy = build_lazy_table(keys, &files, &lazy_meta);
+    let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_meta));
     let original: FxHashSet<_> =
         bald_test_support_par::par(|par| collect_with::<_, _, false>(par, &files, &lazy, keys, &|_| None))
             .into_iter()
@@ -209,7 +209,9 @@ fn renamed_tracking_names_do_not_skip_chained_wrap_provider_discovery() {
             rank: if index < 2 { 2 } else { 4 },
         })
         .collect();
-    let lazy = build_lazy_table(keys, &files, &[(&metadata[0], 0), (&[], 0), (&metadata[2], 1)]);
+    let lazy = bald_test_support_par::par(|par| {
+        build_lazy_table(par, keys, &files, &[(&metadata[0], 0), (&[], 0), (&metadata[2], 1)])
+    });
     let rename = |name: &[u8]| match name {
         b"foo" => Some(b"__wrap_foo".as_slice()),
         b"__wrap_foo" => Some(b"__wrap___wrap_foo".as_slice()),

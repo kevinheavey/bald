@@ -14,7 +14,7 @@ pub(super) fn object<'a>(
     target: Option<(u16, bool, bool, u32)>,
 ) -> Result<Option<FileRef<'a>>> {
     let storage = context.storage();
-    let original = mmap_input(context, Path::new(path))?;
+    let original = bald_par::temp_root(|par| mmap_input(par, context, Path::new(path)))?;
     let elf32 = original.get(4) == Some(&1) || original.get(EI_WIDENED_ELF32) == Some(&1);
     let big_endian = original.get(5) == Some(&2) || original.get(EI_TRANSCODED_MSB) == Some(&2);
     let data = if bald_input_elf32::needs_transcoding(original) {

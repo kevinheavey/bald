@@ -358,13 +358,15 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
     }
     let mut common_offsets: Vec<(GlobalId, u64)> = Vec::new();
     let (mut commons, mut tls_commons) = if (!relocatable || opts.force_common) && resolution.has_common {
-        bald_layout_common_storage::definitions(resolution)
+        bald_par::temp_root(|par| bald_layout_common_storage::definitions(par, resolution))
     } else {
         (Vec::new(), Vec::new())
     };
     let has_commons = !commons.is_empty() || !tls_commons.is_empty();
     if has_commons {
-        bald_layout_common_storage::check_alignments(files, resolution, &[&commons, &tls_commons])?;
+        bald_par::temp_root(|par| {
+            bald_layout_common_storage::check_alignments(par, files, resolution, &[&commons, &tls_commons])
+        })?;
     }
     let mut common_sec = None;
     let mut tls_common_sec = None;
@@ -435,13 +437,16 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
                 deletions,
             )?;
         } else {
-            bald_layout_common_storage::allocate_block(
-                &commons,
-                (&mut outsecs.secs[bss], bss),
-                &mut placements,
-                &mut common_offsets,
-                opts.lld,
-            )?;
+            bald_par::temp_root(|par| {
+                bald_layout_common_storage::allocate_block(
+                    par,
+                    &commons,
+                    (&mut outsecs.secs[bss], bss),
+                    &mut placements,
+                    &mut common_offsets,
+                    opts.lld,
+                )
+            })?;
         }
     }
     if !tls_commons.is_empty() {
@@ -686,19 +691,22 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         }
     }
     let ordered_orphans = core_options.mode.script_merge();
-    let pending = script_merge::plan(
-        storage,
-        files,
-        &mut outsecs.secs,
-        &mut script_plans,
-        &mut placements,
-        merge.len(),
-        script_merge::Policy {
-            script: opts.script.filter(|_| !relocatable && (core_options.mode.merge_sections() || ordered_orphans)),
-            ordered_orphans,
-            tails: opts.script_tails,
-        },
-    )?;
+    let pending = bald_par::temp_root(|par| {
+        script_merge::plan(
+            par,
+            storage,
+            files,
+            &mut outsecs.secs,
+            &mut script_plans,
+            &mut placements,
+            merge.len(),
+            script_merge::Policy {
+                script: opts.script.filter(|_| !relocatable && (core_options.mode.merge_sections() || ordered_orphans)),
+                ordered_orphans,
+                tails: opts.script_tails,
+            },
+        )
+    })?;
     let own = hosted::own_contents(&outsecs, &script_plans);
     let rebase_commons =
         opts.script.is_none() && common_sec.is_none_or(|section| outsecs.secs[section].flags & SHF_ALLOC != 0);

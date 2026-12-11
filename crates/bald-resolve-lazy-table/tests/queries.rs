@@ -56,8 +56,10 @@ fn filtered_names_keep_latent_references_versions_and_provider_order() {
     let roots = vec!["needed".into(), "foo".into()];
     let query = bald_test_support_par::par(|par| NameQueries::collect(par, keys, &files, &roots, &|_| None));
     let unqueried_is_relevant = query.relevant(&first_meta[0]);
-    let mut filtered = build_lazy_table_query_for_driver(keys, &files, &meta, Some(|| Some(query)), false);
-    let mut original = build_lazy_table(keys, &files, &meta);
+    let mut filtered = bald_test_support_par::par(|par| {
+        build_lazy_table_query_for_driver(par, keys, &files, &meta, Some(|| Some(query)), false)
+    });
+    let mut original = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &meta));
     assert!(filtered.is_partitioned());
     filtered.choose_as_lld();
     original.choose_as_lld();

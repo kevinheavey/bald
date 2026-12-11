@@ -802,7 +802,7 @@ pub fn forget_attempt(
     why: Option<&mut Vec<bald_resolve_extract_types::WhyExtract<'_>>>,
     recorded: usize,
 ) {
-    lazy.reset_states();
+    bald_par::temp_root(|par| lazy.reset_states(par));
     if let Some(records) = why {
         records.truncate(recorded);
     }

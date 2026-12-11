@@ -79,18 +79,16 @@ fn class<const WORKERS: usize>(
 // Keep parallel machinery off the ordinary small-library path. Both collects
 // are indexed: serial insertion sees precisely the original library/key order.
 #[inline(never)]
-pub fn hashes(keys: &NameHashKeys, libraries: &[&SharedObject<'_>]) -> Vec<Vec<(u64, usize)>> {
-    bald_par::temp_root(|par| {
-        par.iter(libraries)
-            .map_par(|par, dso| {
-                if let Some(confirms) = dso.defs.confirms(par, keys) {
-                    return dso.defs.keys().zip(confirms).map(|(name, &confirm)| (confirm, name.len())).collect();
-                }
-                let names: Vec<_> = dso.defs.keys().copied().collect();
-                par.iter(&names).with_min_len(256).map(|&name| (name_confirm(keys, name), name.len())).collect()
-            })
-            .collect()
-    })
+pub fn hashes(par: &bald_par::Par, keys: &NameHashKeys, libraries: &[&SharedObject<'_>]) -> Vec<Vec<(u64, usize)>> {
+    par.iter(libraries)
+        .map_par(|par, dso| {
+            if let Some(confirms) = dso.defs.confirms(par, keys) {
+                return dso.defs.keys().zip(confirms).map(|(name, &confirm)| (confirm, name.len())).collect();
+            }
+            let names: Vec<_> = dso.defs.keys().copied().collect();
+            par.iter(&names).with_min_len(256).map(|&name| (name_confirm(keys, name), name.len())).collect()
+        })
+        .collect()
 }
 #[cfg(test)]
 mod tests {

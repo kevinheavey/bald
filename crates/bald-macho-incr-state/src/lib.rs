@@ -170,7 +170,7 @@ const HIDDEN_COPY: u32 = 1 << 31;
 impl IncrState {
     /// The flat form [`StateView`] reads in place: fixed-size records,
     /// globals and imports sorted by name, and one block of names.
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self, par: &bald_par::Par) -> Vec<u8> {
         let name_bytes = self.globals.iter().map(|g| g.name.len()).sum::<usize>()
             + self.imports.iter().map(|i| i.name.len()).sum::<usize>()
             + self.local_got.iter().map(|(name, _)| name.len()).sum::<usize>()
@@ -377,13 +377,13 @@ impl IncrState {
             out.extend_from_slice(table);
         }
         out.extend_from_slice(&names);
-        out.extend_from_slice(&checksum(&out));
+        out.extend_from_slice(&checksum(par, &out));
         out
     }
 
     /// Replace the state at `path` atomically.
-    pub fn save(&self, path: &std::path::Path) -> Option<()> {
-        bald_atomic_write::replace(path, &self.encode()).ok()
+    pub fn save(&self, par: &bald_par::Par, path: &std::path::Path) -> Option<()> {
+        bald_atomic_write::replace(path, &self.encode(par)).ok()
     }
 }
 
@@ -396,14 +396,12 @@ fn fixed16(text: &str) -> [u8; 16] {
 
 /// The checksum sealing `bytes`: a hash of its 4 MiB chunks' hashes, which
 /// the chunks' threads compute at once.
-fn checksum(bytes: &[u8]) -> [u8; CHECKSUM] {
+fn checksum(par: &bald_par::Par, bytes: &[u8]) -> [u8; CHECKSUM] {
     use rayon::prelude::*;
-    let chunks: Vec<u8> = bald_par::temp_root(|par| {
-        (par.chunks(bytes, 4 << 20))
-            .map(|chunk| twox_hash::XxHash3_128::oneshot(chunk).to_le_bytes())
-            .collect::<Vec<_>>()
-    })
-    .concat();
+    let chunks: Vec<u8> = (par.chunks(bytes, 4 << 20))
+        .map(|chunk| twox_hash::XxHash3_128::oneshot(chunk).to_le_bytes())
+        .collect::<Vec<_>>()
+        .concat();
     twox_hash::XxHash3_128::oneshot(&chunks).to_le_bytes()
 }
 
@@ -487,12 +485,12 @@ pub struct Import<'a> {
 impl<'a> StateView<'a> {
     /// `None` unless `bytes` is a complete, intact state of this version
     /// whose every run and index lies within its tables.
-    pub fn parse(bytes: &'a [u8]) -> Option<Self> {
+    pub fn parse(par: &bald_par::Par, bytes: &'a [u8]) -> Option<Self> {
         if bytes.len() < HEADER + CHECKSUM || &bytes[..8] != MAGIC {
             return None;
         }
         let (bytes, checksum) = bytes.split_at(bytes.len() - CHECKSUM);
-        if self::checksum(bytes) != checksum {
+        if self::checksum(par, bytes) != checksum {
             return None;
         }
         let uuid = bytes[8..24].try_into().ok()?;
@@ -527,16 +525,21 @@ impl<'a> StateView<'a> {
 
     /// Preserve every layout table after a proven byte-only edit, replacing
     /// the image UUID and sealing the result with a fresh checksum.
-    pub fn encode_with_uuid(&self, uuid: [u8; 16]) -> Vec<u8> {
+    pub fn encode_with_uuid(&self, par: &bald_par::Par, uuid: [u8; 16]) -> Vec<u8> {
         let mut bytes = self.bytes.to_vec();
         bytes[8..24].copy_from_slice(&uuid);
-        bytes.extend_from_slice(&checksum(&bytes));
+        bytes.extend_from_slice(&checksum(par, &bytes));
         bytes
     }
 
     /// As `encode_with_uuid`, with each object `rename` names anew: in
     /// place, so `None` where a new name's length differs.
-    pub fn encode_renamed(&self, uuid: [u8; 16], rename: impl Fn(&str) -> Option<String>) -> Option<Vec<u8>> {
+    pub fn encode_renamed(
+        &self,
+        par: &bald_par::Par,
+        uuid: [u8; 16],
+        rename: impl Fn(&str) -> Option<String>,
+    ) -> Option<Vec<u8>> {
         let mut bytes = self.bytes.to_vec();
         let names = self.names.as_ptr() as usize - self.bytes.as_ptr() as usize;
         for index in 0..self.object_count() {
@@ -546,7 +549,7 @@ impl<'a> StateView<'a> {
             (new.len() == len).then(|| bytes[offset..offset + len].copy_from_slice(new.as_bytes()))?;
         }
         bytes[8..24].copy_from_slice(&uuid);
-        bytes.extend_from_slice(&checksum(&bytes));
+        bytes.extend_from_slice(&checksum(par, &bytes));
         Some(bytes)
     }
 

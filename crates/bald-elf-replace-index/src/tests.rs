@@ -96,14 +96,12 @@ fn reading_globals_keeps_symbol_positions_weak_uses_and_invalid_name_filtering()
         {
             symbols.extend(Symbol { name, info: binding << 4, shndx: section, ..Default::default() }.encode());
         }
-        let lookup = {
-            Lookup::new(par.into_iter([Symbols {
-                symtab: &symbols,
-                strtab: b"\0ref\0def\0",
-                first_global: 1,
-                archive: true,
-            }]))
-        };
+        let lookup = Lookup::new(par.into_iter([Symbols {
+            symtab: &symbols,
+            strtab: b"\0ref\0def\0",
+            first_global: 1,
+            archive: true,
+        }]));
         assert!(lookup.unreadable.is_empty());
         assert_eq!(
             lookup.globals[0].iter().map(|g| (g.symbol, g.defined, g.weak)).collect::<Vec<_>>(),

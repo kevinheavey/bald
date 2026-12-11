@@ -22,7 +22,7 @@ pub fn run(context: &InputContext<'_>, request: &LinkRequest<'_, '_>) -> Result<
     let mut requests = Vec::new();
     let mut module_name = None;
     for path in &args.definitions {
-        let data = mmap_input(context, path)?;
+        let data = bald_par::temp_root(|par| mmap_input(par, context, path))?;
         let def = bald_pe_definition::parse_module_definition(&path.display().to_string(), data, false)?;
         if def.name.is_some() {
             module_name = def.name;

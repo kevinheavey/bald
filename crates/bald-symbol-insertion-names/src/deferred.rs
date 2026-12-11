@@ -11,45 +11,43 @@ pub(super) enum Source<'a> {
     Symbols(u32, LazyRows<'a>, &'a [GsymMeta], bool),
 }
 
-pub fn capture<'a>(storage: &'a LinkStorage, raw: &[RawInput<'a>]) -> Insertions<'a> {
+pub fn capture<'a>(par: &bald_par::Par, storage: &'a LinkStorage, raw: &[RawInput<'a>]) -> Insertions<'a> {
     let mut out = Insertions::default();
     let mut archives = FxHashSet::default();
     let mut previous_archive = None;
-    bald_par::temp_root(|par| {
-        for (position, input) in raw.iter().enumerate() {
-            let position = u32::try_from(position).expect("fewer than 2^32 inputs");
-            match input {
-                RawInput::Object(file) => out.parts.push(Part::Object(position, file)),
-                RawInput::Member(member) => {
-                    let archive = &member.name[..member.archive_name_len as usize];
-                    if previous_archive == Some(archive) || archives.contains(archive) {
-                        continue;
-                    }
-                    if !archive.is_empty() && storage.has_archive_symbols(par, archive) {
-                        previous_archive = Some(archive);
-                        if archives.insert(archive) {
-                            out.deferred.push(Source::Archive(position, archive));
-                        }
-                    } else {
-                        out.deferred.push(Source::Symbols(position, member.syms, member.meta, true));
-                    }
+    for (position, input) in raw.iter().enumerate() {
+        let position = u32::try_from(position).expect("fewer than 2^32 inputs");
+        match input {
+            RawInput::Object(file) => out.parts.push(Part::Object(position, file)),
+            RawInput::Member(member) => {
+                let archive = &member.name[..member.archive_name_len as usize];
+                if previous_archive == Some(archive) || archives.contains(archive) {
+                    continue;
                 }
-                RawInput::Lto(unit) => {
-                    if let Some(symbols) = unit.syms {
-                        out.deferred.push(Source::Symbols(
-                            position,
-                            LazyRows::Ready(symbols),
-                            unit.meta,
-                            unit.archive_name_len != 0,
-                        ));
-                    } else {
-                        out.deferred.push(Source::Opaque(position, unit.name, unit.archive_name_len != 0));
+                if !archive.is_empty() && storage.has_archive_symbols(par, archive) {
+                    previous_archive = Some(archive);
+                    if archives.insert(archive) {
+                        out.deferred.push(Source::Archive(position, archive));
                     }
+                } else {
+                    out.deferred.push(Source::Symbols(position, member.syms, member.meta, true));
                 }
-                RawInput::Dso(dso) => out.deferred.push(Source::Dso(position, dso.name.clone())),
             }
+            RawInput::Lto(unit) => {
+                if let Some(symbols) = unit.syms {
+                    out.deferred.push(Source::Symbols(
+                        position,
+                        LazyRows::Ready(symbols),
+                        unit.meta,
+                        unit.archive_name_len != 0,
+                    ));
+                } else {
+                    out.deferred.push(Source::Opaque(position, unit.name, unit.archive_name_len != 0));
+                }
+            }
+            RawInput::Dso(dso) => out.deferred.push(Source::Dso(position, dso.name.clone())),
         }
-    });
+    }
     out
 }
 
@@ -66,6 +64,7 @@ impl<'a> Insertions<'a> {
 
     pub fn materialize_for_link(
         &mut self,
+        par: &bald_par::Par,
         storage: &'a LinkStorage,
         dsos: &[bald_dynamic::SharedObject<'a>],
         files: &[bald_input_types::FileRef<'_>],
@@ -80,12 +79,11 @@ impl<'a> Insertions<'a> {
         // storage flag also counts archive members that never load, and
         // LTO inputs only show their types once compiled: ask the
         // resolution which definitions the output really has.
-        if !storage.has_ifunc_definitions() || !bald_par::temp_root(|par| defines_global_ifunc(par, files, resolution))
-        {
+        if !storage.has_ifunc_definitions() || !defines_global_ifunc(par, files, resolution) {
             *self = Self::default();
             return;
         }
-        bald_par::temp_root(|par| self.materialize(par, storage, dsos));
+        self.materialize(par, storage, dsos);
     }
     fn materialize(&mut self, par: &bald_par::Par, storage: &'a LinkStorage, dsos: &[bald_dynamic::SharedObject<'a>]) {
         use bald_par::ParIteratorExt;

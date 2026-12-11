@@ -98,7 +98,7 @@ impl Interest {
         let parallel = preparation::selected(total, largest);
         let mut names = Names::new(total, largest, weak);
         let by_library = if parallel {
-            preparation::hashes(keys, dsos)
+            bald_par::temp_root(|par| preparation::hashes(par, keys, dsos))
                 .into_iter()
                 .map(|hashes| hashes.into_iter().map(|(hash, len)| names.insert(hash, len)).collect())
                 .collect()
@@ -267,7 +267,7 @@ impl DemandScan {
         // Hash new libraries' names in parallel; slots still follow library and key order.
         let reused: Vec<bool> = libraries.iter().map(|&(library, _)| old.next_if_eq(&library).is_some()).collect();
         let fresh: Vec<_> = libraries.iter().zip(&reused).filter(|pair| !*pair.1).map(|(pair, _)| pair.1).collect();
-        let mut hashed = preparation::hashes(keys, &fresh).into_iter();
+        let mut hashed = bald_par::temp_root(|par| preparation::hashes(par, keys, &fresh)).into_iter();
         scan.slots = Arc::new(
             reused
                 .iter()
