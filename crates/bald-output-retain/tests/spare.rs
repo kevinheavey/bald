@@ -18,7 +18,7 @@ fn the_last_outputs_file_becomes_the_next_copy() {
     };
     let identity = |path: &std::path::Path| bald_input_name::metadata_identity(&std::fs::metadata(path).unwrap());
     write(4096, b"the first link's");
-    retain(&output, &cache);
+    bald_test_support_par::par(|par| retain(par, &output, &cache));
     assert_eq!(std::fs::read(&kept).unwrap(), std::fs::read(&output).unwrap());
     let mut files = Vec::new();
     for round in 0..3u8 {
@@ -28,10 +28,10 @@ fn the_last_outputs_file_becomes_the_next_copy() {
         let _ = std::fs::remove_file(&uplifted);
         std::fs::hard_link(&output, &uplifted).unwrap();
         std::fs::remove_file(&output).unwrap();
-        assert!(restore(&output, &cache, expected));
+        assert!(bald_test_support_par::par(|par| restore(par, &output, &cache, expected)));
         write((30 << 20) + u64::from(round), &[round + 1; 9000]);
         // While cargo's name is the old output's, it is not written.
-        retain(&output, &cache);
+        bald_test_support_par::par(|par| retain(par, &output, &cache));
         assert_eq!(std::fs::read(&kept).unwrap(), std::fs::read(&output).unwrap());
         assert_eq!(std::fs::read(&uplifted).unwrap()[4096..4112], *b"the first link's");
         assert_ne!(std::fs::metadata(&kept).unwrap().ino(), was);
@@ -39,9 +39,9 @@ fn the_last_outputs_file_becomes_the_next_copy() {
         let (was, expected) = (std::fs::metadata(&output).unwrap().ino(), identity(&output));
         std::fs::remove_file(&uplifted).unwrap();
         std::fs::remove_file(&output).unwrap();
-        assert!(restore(&output, &cache, expected));
+        assert!(bald_test_support_par::par(|par| restore(par, &output, &cache, expected)));
         write((50 << 20) + u64::from(round), &[round + 9; 100]);
-        retain(&output, &cache);
+        bald_test_support_par::par(|par| retain(par, &output, &cache));
         assert_eq!(std::fs::read(&kept).unwrap(), std::fs::read(&output).unwrap());
         assert_ne!(std::fs::metadata(&kept).unwrap().ino(), std::fs::metadata(&output).unwrap().ino());
         files.push(std::fs::metadata(&kept).unwrap().ino() == was);

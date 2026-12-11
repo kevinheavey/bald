@@ -113,7 +113,9 @@ pub fn finish_link_expanded<'link>(
                     |par| dedup_comdats(par, storage, &files, args.elf.linking.ld_lld),
                     |_| {
                         let keyed = !args.elf.output_kind.is_shared();
-                        resolve_phase1(storage, &files, &args.elf.dynamic.wrap, args.elf.linking.ld_lld, keyed)
+                        bald_par::temp_root(|par| {
+                            resolve_phase1(par, storage, &files, &args.elf.dynamic.wrap, args.elf.linking.ld_lld, keyed)
+                        })
                     },
                 )
             },
@@ -335,15 +337,18 @@ pub fn finish_link_expanded<'link>(
         lld_symbol_names.materialize_for_link(par, input_context.storage(), &dsos, &files, &resolution)
     });
     let rank_plan = (args.elf.linking.ld_lld && !lld_symbol_names.parts.is_empty()).then(|| {
-        bald_symbol_insertion::plan(
-            &resolution,
-            (Some(&files[..]), &args.elf.dynamic.wrap),
-            (args.elf.diagnostics.trace_symbols.iter().map(|s| s.as_bytes()))
-                .chain(undefined.iter().map(|s| s.as_ref())),
-            &lld_symbol_names,
-            &lld_member_names,
-            undefined.iter().map(|s| s.as_ref()),
-        )
+        bald_par::temp_root(|par| {
+            bald_symbol_insertion::plan(
+                par,
+                &resolution,
+                (Some(&files[..]), &args.elf.dynamic.wrap),
+                (args.elf.diagnostics.trace_symbols.iter().map(|s| s.as_bytes()))
+                    .chain(undefined.iter().map(|s| s.as_ref())),
+                &lld_symbol_names,
+                &lld_member_names,
+                undefined.iter().map(|s| s.as_ref()),
+            )
+        })
     });
     let mut replayed = None;
     if let Some(comdat_discarded) = &comdat_discarded {
@@ -403,21 +408,23 @@ pub fn finish_link_expanded<'link>(
     };
     let parallel_replay = args.common.icf == bald_args_common::IcfArg::None;
     let icf_folds = if serial {
-        replayed = rank_plan.map(|plan| plan.replay(false));
+        replayed = rank_plan.map(|plan| bald_par::temp_root(|par| plan.replay(par, false)));
         apply_post_resolution()
     } else {
         bald_par::temp_root(|par| {
             par.scope(|_, scope| {
                 if let Some(plan) = rank_plan {
                     let replayed = &mut replayed;
-                    scope.spawn(move |_, _| *replayed = Some(plan.replay(parallel_replay)));
+                    scope.spawn(move |_, _| {
+                        *replayed = Some(bald_par::temp_root(|par| plan.replay(par, parallel_replay)))
+                    });
                 }
                 apply_post_resolution()
             })
         })
     }?;
     if let Some(replayed) = replayed {
-        resolution.lld_symbol_ranks = replayed.finish(&resolution);
+        resolution.lld_symbol_ranks = bald_par::temp_root(|par| replayed.finish(par, &resolution));
     }
     let edit_stabs = args.elf.layout.gc_sections
         && !args.elf.linking.ld_lld

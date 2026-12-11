@@ -162,7 +162,7 @@ pub fn link(
         // once it is, while this one still finishes, must find the map too.
         let map_manifest = opts.map.as_ref().and_then(|_| bald_relink_artifact::input_manifest(cache.commit().read()));
         if let Some(((cache, map), manifest)) = cache.commit().cache_path().zip(opts.map.as_ref()).zip(map_manifest) {
-            bald_relink_artifact::save(cache, &opts.output, map, manifest);
+            bald_par::temp_root(|par| bald_relink_artifact::save(par, cache, &opts.output, map, manifest));
         }
         crate::relink::finish(&context, cache.commit(), diagnostics.warnings() > 0, opts, argv, dependencies);
         timer.phase("wasm-cache");

@@ -16,12 +16,17 @@ fn lengths(names: &[&[u8]]) -> u64 {
 /// Only requested names are needed. Stop the parallel search when all have
 /// witnesses; an absent name still scans every input. The wide fallback
 /// retains the full collector without imposing a bound on accepted inputs.
-pub fn present<'link>(files: &[FileRef<'link>], requested: &[&'link [u8]]) -> FxHashSet<&'link [u8]> {
-    present_in(files, requested, None)
+pub fn present<'link>(
+    par: &bald_par::Par,
+    files: &[FileRef<'link>],
+    requested: &[&'link [u8]],
+) -> FxHashSet<&'link [u8]> {
+    present_in(par, files, requested, None)
 }
 
 /// Encapsulation bounds follow output names after user-script placement.
 pub fn present_in<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     requested: &[&'link [u8]],
     script: Option<&bald_script_sections::Sections>,
@@ -34,7 +39,7 @@ pub fn present_in<'link>(
         return FxHashSet::default();
     }
     let lengths = lengths(&names);
-    bald_par::temp_root(|par| present_par(par, files, names, (lengths, script)))
+    present_par(par, files, names, (lengths, script))
 }
 
 fn present_par<'link>(
@@ -164,6 +169,7 @@ fn candidates<'a, 'link: 'a>(
 /// Define (and export) DSO-referenced section markers even if no object
 /// refers to them, as GNU ld and lld do.
 pub fn dso_markers<'a, 'link: 'a>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     references: impl Iterator<Item = &'link [u8]>,
 ) -> Vec<&'link [u8]> {
@@ -171,7 +177,7 @@ pub fn dso_markers<'a, 'link: 'a>(
         references.filter_map(|name| Some((name, start_stop_target(name)?))).collect();
     if !markers.is_empty() {
         let requested: Vec<_> = markers.iter().map(|(_, section)| *section).collect();
-        let names = present(files, &requested);
+        let names = present(par, files, &requested);
         markers.retain(|(_, section)| names.contains(section));
     }
     markers.into_iter().map(|(name, _)| name).collect()
@@ -221,8 +227,8 @@ pub fn marker_visibility(reference: u8, marker: u8) -> u8 {
 
 /// The distinct output names of every allocated input section, which is
 /// what mold's `--start-stop` spells markers for. Only that option pays.
-pub fn alloc_output_names<'link>(files: &[FileRef<'link>]) -> Vec<&'link [u8]> {
-    let per_file: Vec<FxHashSet<&'link [u8]>> = bald_par::temp_root(|par| {
+pub fn alloc_output_names<'link>(par: &bald_par::Par, files: &[FileRef<'link>]) -> Vec<&'link [u8]> {
+    let per_file: Vec<FxHashSet<&'link [u8]>> = {
         par.iter(files)
             .map(|object| {
                 object
@@ -233,7 +239,7 @@ pub fn alloc_output_names<'link>(files: &[FileRef<'link>]) -> Vec<&'link [u8]> {
                     .collect()
             })
             .collect()
-    });
+    };
     let names: FxHashSet<&'link [u8]> = per_file.into_iter().flatten().collect();
     let mut names: Vec<&'link [u8]> = names.into_iter().collect();
     names.sort_unstable();

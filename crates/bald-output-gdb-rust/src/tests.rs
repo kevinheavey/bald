@@ -63,7 +63,9 @@ fn decoded(info: &[u8], abbrev: &[u8], endian: Endian) -> Option<BTreeMap<Vec<u8
     let sections = DebugSections { endian, info, abbrev, ..DebugSections::default() };
     let missing = units::<false>(info, endian).unwrap();
     let strings = Strings { strings: &[], offsets: &[], line_strings: &[], lines: &[] };
-    let Discovery::Complete(contributions) = discover(&sections, &strings, &missing).unwrap() else {
+    let Discovery::Complete(contributions) =
+        bald_test_support_par::par(|par| discover(par, &sections, &strings, &missing)).unwrap()
+    else {
         return None;
     };
     let mut names = BTreeMap::new();
@@ -118,7 +120,9 @@ fn main_subprogram_uses_its_resolved_rust_namespace() {
     let sections = DebugSections { info: &info, abbrev: &abbrev, ..DebugSections::default() };
     let missing = units::<false>(&info, Endian::Little).unwrap();
     let strings = Strings { strings: &[], offsets: &[], line_strings: &[], lines: &[] };
-    let Discovery::Complete(contributions) = discover(&sections, &strings, &missing).unwrap() else {
+    let Discovery::Complete(contributions) =
+        bald_test_support_par::par(|par| discover(par, &sections, &strings, &missing)).unwrap()
+    else {
         panic!("complete Rust main discovery");
     };
     assert_eq!(contributions[0].main.as_deref(), Some(b"fixture::probe".as_slice()));
@@ -188,7 +192,7 @@ fn worker_counts_preserve_cu_order_scopes_origins_and_decline_order() {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
         let sections = DebugSections { info: &info, abbrev: &abbrev, ..DebugSections::default() };
         let Discovery::Complete(contributions) =
-            bald_test_support_par::install(&pool, |_| discover(&sections, &strings, &missing)).unwrap()
+            bald_test_support_par::install(&pool, |par| discover(par, &sections, &strings, &missing)).unwrap()
         else {
             panic!("supported multi-CU fixture declined")
         };
@@ -211,7 +215,7 @@ fn worker_counts_preserve_cu_order_scopes_origins_and_decline_order() {
         }
         let sections = DebugSections { info: &unsupported, abbrev: &abbrev, ..DebugSections::default() };
         let Discovery::Unsupported(reason) =
-            bald_test_support_par::install(&pool, |_| discover(&sections, &strings, &missing)).unwrap()
+            bald_test_support_par::install(&pool, |par| discover(par, &sections, &strings, &missing)).unwrap()
         else {
             panic!("unsupported language accepted")
         };

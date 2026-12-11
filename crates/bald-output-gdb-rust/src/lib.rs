@@ -58,12 +58,8 @@ struct Node<'a> {
 type Read<'a> = EndianSlice<'a, RunTimeEndian>;
 
 /// Decline unless every requested unit can be indexed completely.
-pub fn discover(sections: &DebugSections<'_>, strings: &Strings<'_>, missing: &[Unit]) -> Result<Discovery> {
-    bald_par::temp_root(|par| discover_in(par, sections, strings, missing))
-}
-
 #[expect(clippy::wildcard_enum_match_arm)]
-fn discover_in(par: &Par, sections: &DebugSections<'_>, strings: &Strings<'_>, missing: &[Unit]) -> Result<Discovery> {
+pub fn discover(par: &Par, sections: &DebugSections<'_>, strings: &Strings<'_>, missing: &[Unit]) -> Result<Discovery> {
     let endian = match sections.endian {
         Endian::Little => RunTimeEndian::Little,
         Endian::Big => RunTimeEndian::Big,

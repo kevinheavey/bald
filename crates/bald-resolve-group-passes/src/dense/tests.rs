@@ -61,7 +61,7 @@ fn dense_flags_and_pass_growth_match_the_original_tracker() {
             .collect();
         let members: Vec<_> = histories.iter().map(|symbols| Member(symbols)).collect();
         let mut dense = par(|par| DensePasses::new(par, keys, query_names(keys, names), eager.clone(), &roots));
-        let mut growing = GrowingPasses::new(keys, eager.clone(), &roots, &lazy);
+        let mut growing = bald_test_support_par::par(|par| GrowingPasses::new(par, keys, eager.clone(), &roots, &lazy));
         let mut prepared = par(|par| DensePasses::new(par, keys, query_names(keys, names), eager, &roots));
         par(|par| prepared.prepare(par, &members, &|_| None));
         let mut visit = order.read(0);
@@ -134,7 +134,8 @@ fn parallel_eager_lookup_preserves_equal_visit_event_order() {
                 bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(par, keys, &[], &[])
             });
             let mut original = GroupPasses { eager: events.clone(), ..Default::default() };
-            let mut growing = GrowingPasses::new(keys, events.clone(), &[], &lazy);
+            let mut growing =
+                bald_test_support_par::par(|par| GrowingPasses::new(par, keys, events.clone(), &[], &lazy));
             let mut visit = order.read(0);
             for target in [0, 1, 0, 1, 0, 1] {
                 visit = order.next_visit(target, visit);

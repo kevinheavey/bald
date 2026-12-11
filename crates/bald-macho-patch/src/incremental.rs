@@ -57,7 +57,7 @@ pub fn patch(
                 bald_output_clone::cleanup::with_retention(
                     par,
                     context.mac_cleanup_executor(),
-                    || bald_output_retain::retain(&output, &cache),
+                    || bald_par::temp_root(|par| bald_output_retain::retain(par, &output, &cache)),
                     || {
                         // Only the UUID, renamed names and the checksum change:
                         // write those blocks of a clone of the state.

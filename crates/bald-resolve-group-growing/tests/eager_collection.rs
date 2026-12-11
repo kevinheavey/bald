@@ -129,7 +129,7 @@ fn serial_and_parallel_collectors_preserve_complete_grouped_wrapped_events() {
             ];
             let order = ScanOrder::new(&files);
             let collect = || {
-                eager::collect(&files, &order, cached.then_some(keys), &rename)
+                bald_test_support_par::par(|par| eager::collect(par, &files, &order, cached.then_some(keys), &rename))
                     .into_iter()
                     .map(|(visit, name, kind)| (visit, name.bytes.to_vec(), name.confirm, kind))
                     .collect::<Vec<_>>()

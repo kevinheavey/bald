@@ -154,8 +154,11 @@ pub fn select<'link>(
     let mut weak =
         if roots.ld_lld { Vec::new() } else { bald_lto_rescan::groups::weak_ir_references(raw, &selection.live) };
     if common_rescan || !weak.is_empty() {
-        catalog = catalog
-            .map(|catalog| catalog.initial_retention(context.storage().name_hash().keys(), raw, &selection.live));
+        catalog = catalog.map(|catalog| {
+            bald_par::temp_root(|par| {
+                catalog.initial_retention(par, context.storage().name_hash().keys(), raw, &selection.live)
+            })
+        });
     }
     let initial_kept: FxHashSet<_> =
         catalog.as_ref().into_iter().flat_map(|catalog| catalog.kept().iter().copied()).collect();
@@ -383,21 +386,29 @@ pub fn retain_shared(
     }
     if !roots.wrap.is_empty() {
         let renames = bald_wrap_rename::build_wrap_rename(storage, roots.wrap);
-        bald_resolve_extract_demand::DemandScan::with_renames(&mut scan, keys, &renames);
+        bald_par::temp_root(|par| {
+            bald_resolve_extract_demand::DemandScan::with_renames(par, &mut scan, keys, &renames)
+        });
     }
     bald_lto_rescan::omit_root_ir_references(keys, raw, roots, &libraries, &live, &mut scan);
     bald_resolve_extract_worklist::held::rooted_ir_libraries((keys, raw, None), roots, &libraries, &live, &mut scan);
     let versioned = libraries.iter().any(|&i| matches!(&raw[i], RawInput::Dso(dso) if dso.has_version_definitions));
-    let first_read = (versioned && bald_resolve_extract_types::demand::distinct_group_reads(raw, &live))
-        .then(|| bald_resolve_extract_demand::first_read_libraries(keys, raw, &libraries, &live, &mut scan));
+    let first_read = (versioned && bald_resolve_extract_types::demand::distinct_group_reads(raw, &live)).then(|| {
+        bald_par::temp_root(|par| {
+            bald_resolve_extract_demand::first_read_libraries(par, keys, raw, &libraries, &live, &mut scan)
+        })
+    });
     let query = |scan: &mut Option<bald_resolve_extract_demand::DemandScan>| {
-        bald_resolve_extract_demand::as_needed_libraries_demanded(
-            storage.name_hash().keys(),
-            raw,
-            &libraries,
-            &live,
-            scan,
-        )
+        bald_par::temp_root(|par| {
+            bald_resolve_extract_demand::as_needed_libraries_demanded(
+                par,
+                storage.name_hash().keys(),
+                raw,
+                &libraries,
+                &live,
+                scan,
+            )
+        })
     };
     let mut demanded = query(&mut scan);
     let deferred = if versioned {

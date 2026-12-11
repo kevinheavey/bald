@@ -35,7 +35,7 @@ fn transition(growing_only: bool) {
     let weak = [LazySym::WeakUndef(b"hook")];
     let strong = [LazySym::StrongUndef(b"hook")];
     let mut original = GroupPasses::default();
-    let mut growing = GrowingPasses::new(keys, Vec::new(), &[], &lazy);
+    let mut growing = bald_test_support_par::par(|par| GrowingPasses::new(par, keys, Vec::new(), &[], &lazy));
     original.extracted(&lazy, first, &weak, &[None], &|_| None);
     growing.extracted(&lazy, first, &weak, &metadata, &[None], &|_| None);
     assert!(!original.allows(next));

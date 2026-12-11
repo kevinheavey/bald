@@ -34,8 +34,7 @@ fn every_level_round_trips_at_block_and_shard_edges_on_any_thread_count() {
                     let decoded = miniz_oxide::inflate::decompress_to_vec_zlib(&stream).unwrap();
                     assert!(decoded == data, "zlib: workers={workers}, len={len}, random={random}, level={level}");
                 }
-                let stream =
-                    bald_test_support_par::install(&pool, |_| bald_test_support_par::par(|par| zstd(par, &data)));
+                let stream = bald_test_support_par::install(&pool, |par| zstd(par, &data));
                 let (mut source, mut decoded) = (&stream[..], Vec::new());
                 while !source.is_empty() {
                     let mut frame = ruzstd::decoding::StreamingDecoder::new(&mut source).unwrap();

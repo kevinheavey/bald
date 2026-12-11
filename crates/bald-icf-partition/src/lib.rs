@@ -415,8 +415,7 @@ mod tests {
         let equal = |a: usize, b: usize| a % 127 == b % 127;
         let expected = bald_test_support_par::par(|par| partition_serial(par, n, hash, equal));
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-        let actual =
-            bald_test_support_par::install(&pool, |_| bald_test_support_par::par(|par| partition(par, n, hash, equal)));
+        let actual = bald_test_support_par::install(&pool, |par| partition(par, n, hash, equal));
         assert_eq!(actual, expected);
         assert_eq!(actual.1, 127);
     }

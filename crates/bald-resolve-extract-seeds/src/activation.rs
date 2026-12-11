@@ -19,7 +19,10 @@ pub fn eager<'link, T: ExtractionInput<'link>>(
         return Vec::new();
     }
     let mut active = vec![false; files.len()];
-    for (index, needed) in libraries.iter().zip(as_needed_libraries_demanded(keys, files, &libraries, live, scan)) {
+    for (index, needed) in libraries
+        .iter()
+        .zip(bald_par::temp_root(|par| as_needed_libraries_demanded(par, keys, files, &libraries, live, scan)))
+    {
         active[*index] = needed;
     }
     active
@@ -40,7 +43,11 @@ pub fn update<'link, T: ExtractionInput<'link>>(
     let at_read = group_passes.map_or_else(
         || {
             !files[input].grouped()
-                || bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(keys, files, input, live, scan)
+                || bald_par::temp_root(|par| {
+                    bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(
+                        par, keys, files, input, live, scan,
+                    )
+                })
         },
         |passes| !files[input].grouped() || passes[input] == Some(0),
     );

@@ -71,7 +71,7 @@ fn closure_covers_backward_duplicate_and_wrapped_providers_and_whole_archives() 
         .collect();
     let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     let rename = |name: &[u8]| (name == b"wrap_me").then_some(b"__wrap_wrap_me".as_slice());
-    let queries = collect(&files, &lazy, keys, &rename);
+    let queries = bald_test_support_par::par(|par| collect(par, &files, &lazy, keys, &rename));
     let full: FxHashSet<_> =
         bald_test_support_par::par(|par| collect_with::<_, _, false>(par, &files, &lazy, keys, &rename))
             .into_iter()
@@ -103,7 +103,10 @@ fn closure_covers_backward_duplicate_and_wrapped_providers_and_whole_archives() 
     for file in &mut files {
         file.metadata = &[];
     }
-    let fallback: FxHashSet<_> = collect(&files, &lazy, keys, &rename).into_iter().map(|(name, _)| name).collect();
+    let fallback: FxHashSet<_> = bald_test_support_par::par(|par| collect(par, &files, &lazy, keys, &rename))
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
     assert_eq!(cached, fallback);
     // Equal ranks confined to one archive do not make a group. Without
     // any repeated rank across archives no group pass can grow.
@@ -111,7 +114,7 @@ fn closure_covers_backward_duplicate_and_wrapped_providers_and_whole_archives() 
         file.rank = 2 * index as u32 + 2;
     }
     let ungrouped = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
-    assert!(collect(&files, &ungrouped, keys, &rename).is_empty());
+    assert!(bald_test_support_par::par(|par| collect(par, &files, &ungrouped, keys, &rename)).is_empty());
 }
 
 #[test]
@@ -166,8 +169,10 @@ fn large_parallel_frontier_matches_depth_first_closure() {
     assert_eq!(original.len(), 5001);
     for workers in [1, 4] {
         bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
-            let result: FxHashSet<_> =
-                collect(&files, &lazy, keys, &|_| None).into_iter().map(|(name, _)| name).collect();
+            let result: FxHashSet<_> = bald_test_support_par::par(|par| collect(par, &files, &lazy, keys, &|_| None))
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect();
             assert_eq!(original, result);
         });
     }
@@ -218,7 +223,7 @@ fn renamed_tracking_names_do_not_skip_chained_wrap_provider_discovery() {
         _ => None,
     };
     for queries in [
-        collect(&files, &lazy, keys, &rename),
+        bald_test_support_par::par(|par| collect(par, &files, &lazy, keys, &rename)),
         bald_test_support_par::par(|par| collect_with::<_, _, false>(par, &files, &lazy, keys, &rename)),
     ] {
         for name in [b"__wrap_foo".as_slice(), b"__wrap___wrap_foo", b"deep_need"] {

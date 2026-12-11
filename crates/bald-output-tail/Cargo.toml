@@ -29,5 +29,8 @@ bald-layout-merge-types.workspace = true
 bald-output-digest.workspace = true
 bald-parallel-write.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

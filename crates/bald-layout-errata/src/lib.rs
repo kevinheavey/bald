@@ -742,7 +742,8 @@ pub fn selected(
     use bald_elf_types::Arch;
     match arch {
         Arch::Ppc32 => Errata {
-            ppc_got: errata.ppc_got && bald_reloc_scan_ppc32::protected::needed(dsos, resolution),
+            ppc_got: errata.ppc_got
+                && bald_par::temp_root(|par| bald_reloc_scan_ppc32::protected::needed(par, dsos, resolution)),
             ..Errata::default()
         },
         Arch::Aarch64 | Arch::Aarch64Be => errata,

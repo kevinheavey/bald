@@ -514,7 +514,7 @@ pub fn patch_output_beside(
             map[from..to].fill(0);
         }
     };
-    let parallel = bald_output_patch_windows::parallel_windows(&mut map, &operations);
+    let parallel = bald_par::temp_root(|par| bald_output_patch_windows::parallel_windows(par, &mut map, &operations));
     let mut dirty = Vec::with_capacity(operations.len() * 2 + 1);
     for operation in &operations {
         match operation {

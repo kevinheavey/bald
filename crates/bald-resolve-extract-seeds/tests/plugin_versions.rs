@@ -41,8 +41,12 @@ fn fresh_retention_reuses_first_read_only_outside_groups() {
                                 lazy: false,
                             })
                             .collect();
-                        let first = first_read_libraries(keys, &files, &[1], &[true; 3], &mut None);
-                        let initial = as_needed_libraries_demanded(keys, &files, &[1], &[true; 3], &mut None);
+                        let first = bald_test_support_par::par(|par| {
+                            first_read_libraries(par, keys, &files, &[1], &[true; 3], &mut None)
+                        });
+                        let initial = bald_test_support_par::par(|par| {
+                            as_needed_libraries_demanded(par, keys, &files, &[1], &[true; 3], &mut None)
+                        });
                         let demanded = !weak; // IR and native references alike (GNU ld PR 32854).
                         assert_eq!(first, [early && demanded]);
                         assert_eq!(initial, [(early || grouped) && demanded]);
@@ -155,8 +159,12 @@ fn definitions_only_groups_reuse_actual_first_read_answers() {
                             let mask = [true, true, live];
                             let needs_first = distinct_group_reads(&files, &mask);
                             assert_eq!(needs_first, grouped && same_rank && (suffix == 2 || suffix >= 3 && live));
-                            let first = first_read_libraries(keys, &files, &[1], &mask, &mut None);
-                            let initial = as_needed_libraries_demanded(keys, &files, &[1], &mask, &mut None);
+                            let first = bald_test_support_par::par(|par| {
+                                first_read_libraries(par, keys, &files, &[1], &mask, &mut None)
+                            });
+                            let initial = bald_test_support_par::par(|par| {
+                                as_needed_libraries_demanded(par, keys, &files, &[1], &mask, &mut None)
+                            });
                             if !needs_first {
                                 assert_eq!(
                                     initial, first,
@@ -203,8 +211,9 @@ fn default_version_alias_distinguishes_native_ir_and_explicit_version_references
                     Input { library: None, symbols: &symbols, metadata: &metadata, plugin, lazy: false },
                     Input { library: Some(&library), symbols: &[], metadata: &[], plugin: false, lazy: false },
                 ];
-                let actual =
-                    as_needed_libraries_demanded(storage.name_hash().keys(), &files, &[1], &[true; 2], &mut None);
+                let actual = bald_test_support_par::par(|par| {
+                    as_needed_libraries_demanded(par, storage.name_hash().keys(), &files, &[1], &[true; 2], &mut None)
+                });
                 assert_eq!(actual, [true], "{versioned}/{plugin}/{explicit}");
             }
         }
@@ -318,8 +327,16 @@ fn demand_boundary_distinguishes_native_plugin_and_explicit_aliases() {
                             }
                         })
                         .collect();
-                    let actual =
-                        as_needed_libraries_demanded(storage.name_hash().keys(), &files, &[3], &[true; 6], &mut None);
+                    let actual = bald_test_support_par::par(|par| {
+                        as_needed_libraries_demanded(
+                            par,
+                            storage.name_hash().keys(),
+                            &files,
+                            &[3],
+                            &[true; 6],
+                            &mut None,
+                        )
+                    });
                     let expected = native.is_some_and(|at| at < 3) || plugin.is_some_and(|at| at < 3);
                     assert_eq!(actual, [expected], "{versioned}/{name:?}/{native:?}/{plugin:?}");
                 }
@@ -428,25 +445,48 @@ fn native_weak_referrers_replace_only_prior_ir_demand_before_the_library_read() 
                     let mut cache = None;
                     let expected = weak_at != 2 || weak_is_ir || strong_at.is_some_and(|at| at < 3);
                     assert_eq!(
-                        as_needed_libraries_demanded_at_read(keys, &files, 3, &[true; 5], &mut cache),
+                        bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
+                            par, keys, &files, 3, &[true; 5], &mut cache
+                        )),
                         expected,
                         "{weak_at}/{strong_at:?}/{weak_is_ir}"
                     );
                     assert_eq!(
-                        as_needed_libraries_demanded(keys, &files, &[3], &[true; 5], &mut None),
+                        bald_test_support_par::par(|par| as_needed_libraries_demanded(
+                            par,
+                            keys,
+                            &files,
+                            &[3],
+                            &[true; 5],
+                            &mut None
+                        )),
                         [expected || grouped && strong_at == Some(4)],
                         "group rescan {grouped}/{weak_at}/{strong_at:?}/{weak_is_ir}"
                     );
                     let mut dependencies = cache.clone();
                     dependencies.as_mut().unwrap().retain_ir_dependencies();
-                    assert!(as_needed_libraries_demanded_at_read(keys, &files, 3, &[true; 5], &mut dependencies));
+                    assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
+                        par,
+                        keys,
+                        &files,
+                        3,
+                        &[true; 5],
+                        &mut dependencies
+                    )));
                     assert_eq!(
-                        as_needed_libraries_demanded_at_read(keys, &files, 3, &[true; 5], &mut cache),
+                        bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
+                            par, keys, &files, 3, &[true; 5], &mut cache
+                        )),
                         expected,
                         "dependency retention must not change archive binding facts"
                     );
                     cache.as_mut().unwrap().plugin_rescan(keys, 0..0, &[], 5);
-                    assert_eq!(as_needed_libraries_demanded_at_read(keys, &files, 3, &[true; 5], &mut cache), expected);
+                    assert_eq!(
+                        bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
+                            par, keys, &files, 3, &[true; 5], &mut cache
+                        )),
+                        expected
+                    );
                     let scan = cache.as_mut().unwrap();
                     scan.plugin_rescan(keys, 1..2, &["hook".into()], 5);
                     let mut generated = Vec::new();
@@ -456,11 +496,15 @@ fn native_weak_referrers_replace_only_prior_ir_demand_before_the_library_read() 
                         &[true; 5],
                         true,
                     );
-                    assert!(as_needed_libraries_demanded_at_read(keys, &files, 3, &[true; 5], &mut cache));
+                    assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
+                        par, keys, &files, 3, &[true; 5], &mut cache
+                    )));
                     let mut live = [true; 5];
                     live[weak_at] = false;
                     cache.as_mut().unwrap().prepare_group_query(&live);
-                    assert!(as_needed_libraries_demanded_at_read(keys, &files, 3, &live, &mut cache));
+                    assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
+                        par, keys, &files, 3, &live, &mut cache
+                    )));
                 }
             }
         }
@@ -511,7 +555,14 @@ fn rescan_displaces_only_compiler_added_references_inside_generated_inputs() {
                         .collect();
                     let mut cache = None;
                     assert_eq!(
-                        as_needed_libraries_demanded(keys, &files, &[library_at], &[false; 5], &mut cache),
+                        bald_test_support_par::par(|par| as_needed_libraries_demanded(
+                            par,
+                            keys,
+                            &files,
+                            &[library_at],
+                            &[false; 5],
+                            &mut cache
+                        )),
                         [false]
                     );
                     let names = if original { vec!["hook".to_owned()] } else { Vec::new() };
@@ -524,13 +575,17 @@ fn rescan_displaces_only_compiler_added_references_inside_generated_inputs() {
                     // Compiler-added references occur at the rescan boundary,
                     // so they cannot retain the DSO at its original first read.
                     assert_eq!(
-                        as_needed_libraries_demanded_at_read(keys, &files, library_at, &[true; 5], &mut cache),
+                        bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
+                            par, keys, &files, library_at, &[true; 5], &mut cache
+                        )),
                         !defining && generated < library_at && (!plugin || original),
                         "first read {original}/{plugin}/{generated}/{library_at}/defining={defining}"
                     );
                     // The full plugin rescan revisits DSOs after its insertion
                     // point, including compiler-added demand, but not prior DSOs.
-                    let actual = as_needed_libraries_demanded(keys, &files, &[library_at], &[true; 5], &mut cache);
+                    let actual = bald_test_support_par::par(|par| {
+                        as_needed_libraries_demanded(par, keys, &files, &[library_at], &[true; 5], &mut cache)
+                    });
                     assert_eq!(
                         actual,
                         [!defining && generated < library_at],
@@ -630,7 +685,14 @@ fn shared_referrer_intersection_preserves_sparse_dense_aliases_and_rescans() {
                                         cache = cache.as_ref().map(bald_resolve_extract_demand::DemandScan::restarted);
                                     }
                                     assert_eq!(
-                                        as_needed_libraries_demanded(keys, &files, &[3], &[true; 6], &mut cache),
+                                        bald_test_support_par::par(|par| as_needed_libraries_demanded(
+                                            par,
+                                            keys,
+                                            &files,
+                                            &[3],
+                                            &[true; 6],
+                                            &mut cache
+                                        )),
                                         [expected],
                                         "sparse={sparse}/group={grouped}/{name:?}/native={native_definition}/ref={referrer_position:?}/self={self_reference}/removed={remove_plain}/restart={restart}"
                                     );
@@ -676,11 +738,41 @@ fn ir_provider_settles_dependency_only_demand_after_native_weak_replacement() {
             })
             .collect();
         let mut scan = None;
-        assert_eq!(as_needed_libraries_demanded(keys, &files, &[2], &[true; 5], &mut scan), [false]);
+        assert_eq!(
+            bald_test_support_par::par(|par| as_needed_libraries_demanded(
+                par,
+                keys,
+                &files,
+                &[2],
+                &[true; 5],
+                &mut scan
+            )),
+            [false]
+        );
         scan.as_mut().unwrap().plugin_rescan(keys, 0..0, &[], files.len());
-        assert_eq!(as_needed_libraries_demanded(keys, &files, &[2], &[true; 5], &mut scan), [false]);
+        assert_eq!(
+            bald_test_support_par::par(|par| as_needed_libraries_demanded(
+                par,
+                keys,
+                &files,
+                &[2],
+                &[true; 5],
+                &mut scan
+            )),
+            [false]
+        );
         assert!(scan.as_mut().unwrap().retain_ir_dependencies());
-        assert_eq!(as_needed_libraries_demanded(keys, &files, &[2], &[true; 5], &mut scan), [!ir_provider]);
+        assert_eq!(
+            bald_test_support_par::par(|par| as_needed_libraries_demanded(
+                par,
+                keys,
+                &files,
+                &[2],
+                &[true; 5],
+                &mut scan
+            )),
+            [!ir_provider]
+        );
     }
 }
 
@@ -711,7 +803,17 @@ fn ir_default_version_definitions_answer_plain_demand_before_a_library() {
                 Input { library: Some(&library), symbols: &[], metadata: &[], plugin: false, lazy: false },
             ];
             let mut cache = None;
-            assert_eq!(as_needed_libraries_demanded(keys, &files, &[2], &[true; 3], &mut cache), [!default]);
+            assert_eq!(
+                bald_test_support_par::par(|par| as_needed_libraries_demanded(
+                    par,
+                    keys,
+                    &files,
+                    &[2],
+                    &[true; 3],
+                    &mut cache
+                )),
+                [!default]
+            );
             let mut hits = Vec::new();
             cache.as_ref().unwrap().note_summary::<true>(keys, &definition, &definition_meta, &mut hits);
             assert_eq!(hits.len(), usize::from(default), "the cached seed scan uses the same alias facts");
@@ -754,7 +856,9 @@ fn embedded_native_reference_keeps_default_alias_as_native() {
             Input { library: Some(&library), symbols: &[], metadata: &[], plugin: false, lazy: false },
             Input { library: None, symbols: &definitions, metadata: &defined, plugin: false, lazy: true },
         ];
-        let actual = as_needed_libraries_demanded(keys, &files, &[1], &[true; 3], &mut None);
+        let actual = bald_test_support_par::par(|par| {
+            as_needed_libraries_demanded(par, keys, &files, &[1], &[true; 3], &mut None)
+        });
         assert_eq!(actual, [true]);
         let table =
             bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&[], 0), (&[], 0), (&defined, 1)]));

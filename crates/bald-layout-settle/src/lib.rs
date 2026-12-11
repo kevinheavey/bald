@@ -71,7 +71,7 @@ pub fn settle<'link>(
         let relr = layout.dynamic.info.as_ref().and_then(|info| info.layout.relr_dyn_sec);
         let words = match relr {
             Some(relr) => {
-                let words = bald_reloc::relr_words(files, resolution, &layout, word)?;
+                let words = bald_par::temp_root(|par| bald_reloc::relr_words(par, files, resolution, &layout, word))?;
                 let size = layout.sections.outsecs[relr].size;
                 let needed = words.len() as u64 * word;
                 relr_fits = needed <= size;

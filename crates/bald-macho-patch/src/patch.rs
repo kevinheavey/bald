@@ -152,7 +152,7 @@ fn commit_prepared(
             let _ = std::fs::remove_file(&snapshot_path);
         }
         if let Some(cache) = kept {
-            bald_output_retain::retain(&output, &cache);
+            bald_par::temp_root(|par| bald_output_retain::retain(par, &output, &cache));
         }
     });
     Ok(())

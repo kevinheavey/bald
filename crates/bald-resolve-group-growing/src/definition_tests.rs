@@ -73,7 +73,7 @@ fn raised_lazy_states_replace_flags_except_for_common_queries_across_replay() {
                 raise_definition_state(entry.state(&lazy), bald_resolve_lazy_table::Definition::Real);
             }
             let eager = vec![(visit, EagerName::hashed(keys, b"eager_only"), Event::StrongDefinition)];
-            let mut tracker = GrowingPasses::new(keys, eager, &[], &lazy);
+            let mut tracker = bald_test_support_par::par(|par| GrowingPasses::new(par, keys, eager, &[], &lazy));
             assert!(tracker.allows(visit));
             tracker.extracted(&lazy, visit, &symbols[..16_385], &metadata[..16_385], &entries[..16_385], &|_| None);
             assert!(!tracker.allows(next));

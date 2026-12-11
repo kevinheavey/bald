@@ -13,10 +13,10 @@ pub const PDB_KEPT: &str = ".pdb-output";
 /// hard link preserves, so a restored copy would still link in full.
 pub fn retain_outputs(output: &Path, pdb: Option<&Path>, cache: &Path) {
     if cfg!(windows) {
-        bald_output_retain::retain(output, cache);
+        bald_par::temp_root(|par| bald_output_retain::retain(par, output, cache));
     }
     if let Some(pdb) = pdb {
-        bald_output_retain::retain_side(pdb, cache, PDB_KEPT);
+        bald_par::temp_root(|par| bald_output_retain::retain_side(par, pdb, cache, PDB_KEPT));
     }
 }
 

@@ -86,13 +86,16 @@ impl Revisit {
         let kept = if libraries.is_empty() {
             Vec::new()
         } else {
-            bald_resolve_extract_demand::as_needed_libraries_demanded(
-                keys,
-                files,
-                &libraries,
-                &bald_resolve_extract_types::eager_inputs(files),
-                &mut None,
-            )
+            bald_par::temp_root(|par| {
+                bald_resolve_extract_demand::as_needed_libraries_demanded(
+                    par,
+                    keys,
+                    files,
+                    &libraries,
+                    &bald_resolve_extract_types::eager_inputs(files),
+                    &mut None,
+                )
+            })
         };
         for (index, file) in files.iter().enumerate() {
             let visit = lazy.order().read(index);

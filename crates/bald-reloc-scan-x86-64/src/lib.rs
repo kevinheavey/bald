@@ -868,19 +868,20 @@ impl X86<'_> {
 }
 
 pub fn scan_file_x86_64(
+    par: &bald_par::Par,
     inputs: &ScanCommonInputs<'_>,
     options: X86ScanOptions<'_>,
     file: FileId,
     object: &ObjectFile,
     placements: &[Placement],
 ) -> Result<ScanResult> {
-    scan_file_in(None, inputs, options, file, object, placements)
+    scan_file_in(par, inputs, options, file, object, placements)
 }
 
 /// [`scan_file_x86_64`], with the caller's `par` when it has one; without,
 /// a large object's parallel section scan takes a temporary root.
 pub(crate) fn scan_file_in(
-    par: Option<&bald_par::Par>,
+    par: &bald_par::Par,
     inputs: &ScanCommonInputs<'_>,
     options: X86ScanOptions<'_>,
     file: FileId,
@@ -930,10 +931,7 @@ pub(crate) fn scan_file_in(
             })
             .collect::<Result<Vec<_>>>()
     };
-    let parts = match par {
-        Some(par) => parallel(par),
-        None => bald_par::temp_root(parallel),
-    }?;
+    let parts = parallel(par)?;
     let mut demands = new_demands();
     for part in parts {
         demands.extend(part);

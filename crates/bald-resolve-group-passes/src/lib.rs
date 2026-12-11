@@ -30,7 +30,8 @@ impl<'link> GroupPasses<'link> {
         rename: &R,
     ) {
         self.flags.extend(roots.iter().map(|root| (Cow::Owned(root.as_bytes().to_vec()), SEEN)));
-        self.eager = bald_resolve_group_growing::eager::collect(files, order, keys, rename);
+        self.eager =
+            bald_par::temp_root(|par| bald_resolve_group_growing::eager::collect(par, files, order, keys, rename));
         self.deferred = Some(Deferred::default());
     }
 

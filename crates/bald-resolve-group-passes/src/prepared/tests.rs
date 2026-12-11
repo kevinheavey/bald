@@ -130,13 +130,15 @@ fn wrapped_undefined_names_grow_dense_and_prepared_passes() {
         bald_resolve_lazy_table::build_lazy_table(par, keys, &files, &[(&[], 0), (&[], 0)])
     });
     let rename = |name: &[u8]| (name == b"foo").then_some(b"__wrap_foo".as_slice());
-    let names = bald_resolve_group_queries::collect(&files, &lazy, keys, &rename);
+    let names =
+        bald_test_support_par::par(|par| bald_resolve_group_queries::collect(par, &files, &lazy, keys, &rename));
     let order = ScanOrder::new(&files);
     let eager = vec![(order.read(0), EagerName::hashed(keys, b"foo"), Event::StrongDefinition)];
-    let mut growing = GrowingPasses::new(keys, eager.clone(), &[], &lazy);
+    let mut growing = bald_test_support_par::par(|par| GrowingPasses::new(par, keys, eager.clone(), &[], &lazy));
 
     let mut dense = par(|par| DensePasses::new(par, keys, names, eager, &[]));
-    let names = bald_resolve_group_queries::collect(&files, &lazy, keys, &rename);
+    let names =
+        bald_test_support_par::par(|par| bald_resolve_group_queries::collect(par, &files, &lazy, keys, &rename));
     let mut prepared = par(|par| {
         DensePasses::new(
             par,

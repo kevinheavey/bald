@@ -45,27 +45,33 @@ where
                 match file.extraction_view() {
                     ExtractionView::Object(object) => {
                         if object.e_machine == bald_elf_types::EM_SPARCV9 {
-                            collect_object_seed::<true, _>(
-                                name_hash_keys,
-                                file_index,
-                                object,
-                                lazy,
-                                rename,
-                                has_wrap,
-                                want_why,
-                                &mut seed,
-                            );
+                            bald_par::temp_root(|par| {
+                                collect_object_seed::<true, _>(
+                                    par,
+                                    name_hash_keys,
+                                    file_index,
+                                    object,
+                                    lazy,
+                                    rename,
+                                    has_wrap,
+                                    want_why,
+                                    &mut seed,
+                                )
+                            });
                         } else {
-                            collect_object_seed::<false, _>(
-                                name_hash_keys,
-                                file_index,
-                                object,
-                                lazy,
-                                rename,
-                                has_wrap,
-                                want_why,
-                                &mut seed,
-                            );
+                            bald_par::temp_root(|par| {
+                                collect_object_seed::<false, _>(
+                                    par,
+                                    name_hash_keys,
+                                    file_index,
+                                    object,
+                                    lazy,
+                                    rename,
+                                    has_wrap,
+                                    want_why,
+                                    &mut seed,
+                                )
+                            });
                         }
                         if !lld
                             && object.gsym_meta.first().is_some_and(|m| m.flags & GsymMeta::NATIVE_PLUGIN_OBJECT != 0)
@@ -105,7 +111,9 @@ where
                     ExtractionView::Dso(dso) => {
                         seed.dso = true;
                         seed.as_needed = dso.as_needed;
-                        collect_dso_definitions(name_hash_keys, dso, file_index, lazy, lld, commons, &mut seed);
+                        bald_par::temp_root(|par| {
+                            collect_dso_definitions(par, name_hash_keys, dso, file_index, lazy, lld, commons, &mut seed)
+                        });
                         // GNU extracts for strong unversioned DSO references;
                         // LLD also records weak and exact qualified references.
                         let references = dso.refs.iter().filter(|reference| {

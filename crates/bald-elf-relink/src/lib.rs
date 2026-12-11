@@ -155,7 +155,7 @@ pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Pl
     }
     let mut map = None;
     if args.common.map_file.is_some() && !matches!(verdict, FastVerdict::Full(_)) {
-        map = bald_relink_artifact::load(cache).and_then(|bytes| match &verdict {
+        map = bald_par::temp_root(|par| bald_relink_artifact::load(par, cache)).and_then(|bytes| match &verdict {
             FastVerdict::Null(plan) if plan.rename.is_none() => Some(bytes),
             FastVerdict::Patch(plan) if plan.cache.rename.is_none() => map::rewrite(&bytes, plan),
             FastVerdict::Full(_) | FastVerdict::Null(_) | FastVerdict::Patch(_) => None,

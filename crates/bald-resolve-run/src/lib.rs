@@ -538,7 +538,7 @@ pub fn resolve_finish<'link>(
                 referenced_standard.push(name);
             }
         });
-        let markers = section_names::dso_markers(files, dso_names);
+        let markers = bald_par::temp_root(|par| section_names::dso_markers(par, files, dso_names));
         for name in standard.copied().chain(referenced_standard).chain(markers).collect::<Vec<_>>() {
             storage.with_arena(|arena| {
                 intern_extra(&mut shards, &mut globals, name_hash_keys, arena.aligned_copy(name));
