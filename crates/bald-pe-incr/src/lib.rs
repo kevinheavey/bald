@@ -249,7 +249,7 @@ fn once<'d, D: AsRef<[u8]>>(
     // Members a full link would add now: the changed objects' new needs, and
     // names they gave up that something else still uses.
     let (mut given_up, mut comdats) = pull::given_up(&state, &objects);
-    let (cold_comdats, cold_plain) = pull::split_comdats(&state, cold_given_up);
+    let (cold_comdats, cold_plain) = pull::split_comdats(&state, &objects, cold_given_up);
     comdats.extend(cold_comdats);
     if let Err(reason) = pull::provide::stand_ins(&mut state, output, &objects, &comdats, pdb.is_some()) {
         return Err(Miss::proof(reason, cold));
