@@ -162,11 +162,7 @@ struct ParallelWriteResult {
 }
 
 /// A chunk's digest, taken early; `bald_output_content::EarlyDigest` names the type.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: bald_output_content::EarlyDigest's public field names std::sync::Mutex"
-)]
-type EarlyPartial = std::sync::Mutex<Option<DigestPartial>>;
+type EarlyPartial = bald_par::Mutex<Option<DigestPartial>>;
 
 fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWriteResult> {
     let ParallelWriteRequest {
@@ -421,7 +417,7 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
                 let redo = image_edits.redigest(layout).filter(|_| early_digest_discard);
                 for chunk in redo.map_or(0..0, |r| r.start / DIGEST_CHUNK..r.end.div_ceil(DIGEST_CHUNK)) {
                     if let Some(partial) = early_partials.get(chunk) {
-                        *partial.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+                        partial.with(|partial| *partial = None);
                     }
                 }
             }
@@ -453,27 +449,23 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
                     bald_par::temp_root(|par| {
                         par.into_iter(0..boundary_chunk)
                             .map(|chunk| {
-                                early_partials[chunk]
-                                    .lock()
-                                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                    .take()
-                                    .unwrap_or_else(|| {
-                                        if zero_chunks.binary_search(&chunk).is_ok() {
-                                            return bald_output_digest::digest_zero_chunk(chunk);
-                                        }
-                                        let start = chunk * DIGEST_CHUNK;
-                                        let bytes = &content[start..start + DIGEST_CHUNK];
-                                        let partial = digest_chunk_partial(chunk, bytes);
-                                        #[cfg(target_os = "linux")]
-                                        unsafe {
-                                            libc::madvise(
-                                                bytes.as_ptr() as *mut libc::c_void,
-                                                bytes.len(),
-                                                libc::MADV_DONTNEED,
-                                            );
-                                        }
-                                        partial
-                                    })
+                                early_partials[chunk].with(Option::take).unwrap_or_else(|| {
+                                    if zero_chunks.binary_search(&chunk).is_ok() {
+                                        return bald_output_digest::digest_zero_chunk(chunk);
+                                    }
+                                    let start = chunk * DIGEST_CHUNK;
+                                    let bytes = &content[start..start + DIGEST_CHUNK];
+                                    let partial = digest_chunk_partial(chunk, bytes);
+                                    #[cfg(target_os = "linux")]
+                                    unsafe {
+                                        libc::madvise(
+                                            bytes.as_ptr() as *mut libc::c_void,
+                                            bytes.len(),
+                                            libc::MADV_DONTNEED,
+                                        );
+                                    }
+                                    partial
+                                })
                             })
                             .collect()
                     })

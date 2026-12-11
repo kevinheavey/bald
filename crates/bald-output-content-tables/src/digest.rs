@@ -1,11 +1,7 @@
 use bald_output_digest::{DIGEST_CHUNK, DigestPartial, digest_chunk_partial};
 
 /// A chunk's early digest; the public functions below name the type.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: hash_and_discard_chunks and hash_missing_chunks name std::sync::Mutex publicly"
-)]
-type Partial = std::sync::Mutex<Option<DigestPartial>>;
+type Partial = bald_par::Mutex<Option<DigestPartial>>;
 
 /// Which build-ID chunks a writer may digest as soon as its own bytes land.
 /// A chunk qualifies only when one writer owns all of it: a byte some other
@@ -84,7 +80,8 @@ pub fn hash_and_discard_chunks(
         if let Some(partial) = partial {
             let byte_start = chunk * DIGEST_CHUNK;
             let bytes = unsafe { std::slice::from_raw_parts((out_base + byte_start) as *const u8, DIGEST_CHUNK) };
-            *partial.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(digest_chunk_partial(chunk, bytes));
+            let digest = digest_chunk_partial(chunk, bytes);
+            partial.with(|partial| *partial = Some(digest));
             run.get_or_insert(chunk);
         } else if let Some(start) = run.take() {
             let len = (chunk - start) * DIGEST_CHUNK;
@@ -103,14 +100,18 @@ pub fn hash_missing_chunks(
     for (chunk, partial_lock) in
         partials.iter().enumerate().take(end_chunk).skip(first_chunk).filter(|&(chunk, _)| chunks.allows(chunk, false))
     {
-        let mut partial = partial_lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if partial.is_some() {
-            continue;
-        }
         let byte_start = chunk * DIGEST_CHUNK;
-        let bytes = unsafe { std::slice::from_raw_parts((out_base + byte_start) as *const u8, DIGEST_CHUNK) };
-        *partial = Some(digest_chunk_partial(chunk, bytes));
-        discard(byte_start, DIGEST_CHUNK, out_base);
+        let hashed = partial_lock.with(|partial| {
+            if partial.is_some() {
+                return false;
+            }
+            let bytes = unsafe { std::slice::from_raw_parts((out_base + byte_start) as *const u8, DIGEST_CHUNK) };
+            *partial = Some(digest_chunk_partial(chunk, bytes));
+            true
+        });
+        if hashed {
+            discard(byte_start, DIGEST_CHUNK, out_base);
+        }
     }
 }
 

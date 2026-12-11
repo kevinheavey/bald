@@ -57,7 +57,7 @@ impl<'link> JobWriter<'_, 'link> {
         }) {
             Ok(source) => source,
             Err(error) => {
-                *self.error.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(error);
+                self.error.with(|slot| *slot = Some(error));
                 return;
             }
         };
@@ -88,7 +88,7 @@ impl<'link> JobWriter<'_, 'link> {
             unsafe { copy_section_bytes(par, to, from, self.cache) };
         });
         if let Err(error) = result {
-            *self.error.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(error);
+            self.error.with(|slot| *slot = Some(error));
         }
     }
 }

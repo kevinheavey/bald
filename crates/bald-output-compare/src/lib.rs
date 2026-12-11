@@ -9,8 +9,7 @@ use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 
 /// The first copy error; [`run`]'s public signature names the type.
-#[expect(clippy::disallowed_types, reason = "Phase A: unconverted: run's public signature names std::sync::Mutex")]
-type ErrorSlot = std::sync::Mutex<Option<anyhow::Error>>;
+type ErrorSlot = bald_par::Mutex<Option<anyhow::Error>>;
 
 pub struct Context<'a, 'link> {
     pub files: &'a [FileRef<'link>],
@@ -169,7 +168,7 @@ pub unsafe fn run<F>(
                 match result {
                     Ok(true) => {}
                     Ok(false) => fallback(job, (gap, code)),
-                    Err(value) => *error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(value),
+                    Err(value) => error.with(|error| *error = Some(value)),
                 }
             });
         });

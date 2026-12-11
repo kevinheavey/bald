@@ -212,19 +212,11 @@ pub struct CopyMode {
 }
 
 /// A chunk's early digest; [`EarlyDigest`]'s public field names the type.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: EarlyDigest::early_partials is public and names std::sync::Mutex"
-)]
-type EarlyPartial = std::sync::Mutex<Option<DigestPartial>>;
+type EarlyPartial = bald_par::Mutex<Option<DigestPartial>>;
 
 /// The copy's first error; `bald_output_compare::run`'s public signature
 /// names the type.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: bald_output_compare::run's public signature names std::sync::Mutex"
-)]
-type CopyError = std::sync::Mutex<Option<anyhow::Error>>;
+type CopyError = bald_par::Mutex<Option<anyhow::Error>>;
 
 #[derive(Clone, Copy)]
 pub struct EarlyDigest<'a> {
@@ -352,7 +344,7 @@ pub fn write_content(request: ContentRequest<'_, '_>, output: &mut [u8]) -> Resu
     if defer_fill {
         bald_output_code_fill::write_code_fill(output, copy.inputs.files, fill, true);
     }
-    if let Some(error) = copy_error.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
+    if let Some(error) = copy_error.into_inner() {
         return Err(bald_error::categorize(bald_error_core::ErrorKind::InvalidInput, error).into_anyhow());
     }
     Ok(())
