@@ -5825,6 +5825,7 @@ dependencies = [
  "bald-jobserver-unix",
  "bald-pool-topology",
  "bald-rayon",
+ "libc",
  "windows-sys",
 ]
 

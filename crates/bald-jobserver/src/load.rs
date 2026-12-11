@@ -65,7 +65,33 @@ pub(super) fn fair_share_now() -> Option<usize> {
 pub(super) fn others() -> Option<(usize, usize)> {
     let cpus = bald_pool_topology::usable_cpus();
     let running = runnable(&File::open("/proc/loadavg").ok()?)?;
-    Some((running.saturating_sub(own_runnable()), cpus))
+    Some((beside(running.saturating_sub(own_runnable()), cpus), cpus))
+}
+
+/// Of `others` runnable tasks machine-wide, those expected on this
+/// process's `cpus`. A process started on part of the machine (`taskset`, a
+/// container's cpuset or CPU quota) shares it with only its part of them,
+/// if they spread over the machine: counting all of them, a link pinned to
+/// 12 of 96 CPUs beside about 60 runnable tasks elsewhere ran on one worker
+/// (w6-nogc 303 ms, against 81 ms now and Mold's 93). Tasks pinned to the
+/// same CPUs are undercounted, and the link runs as wide as Mold would.
+/// Unpinned, the count stands.
+fn beside(others: usize, cpus: usize) -> usize {
+    static ONLINE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    // SAFETY: sysconf takes no pointers.
+    let online =
+        *ONLINE.get_or_init(|| usize::try_from(unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) }).unwrap_or(0));
+    let started = bald_pool_topology::inherited_cpus().map_or(cpus, <[usize]>::len);
+    scaled(others, cpus, started, online)
+}
+
+/// `others` spread over `online` CPUs, as seen from `cpus` of them, for a
+/// process started on `started`.
+fn scaled(others: usize, cpus: usize, started: usize, online: usize) -> usize {
+    if started >= online {
+        return others;
+    }
+    others.saturating_mul(cpus).div_ceil(online)
 }
 
 /// Threads of this process that are runnable now. Early in a link there
@@ -152,7 +178,7 @@ impl Shared {
     /// and never fewer than a full pool's fair share of a busy machine.
     fn budget(&self) -> Option<usize> {
         let running = runnable(&self.loadavg)?;
-        let others = running.saturating_sub(OWN_UNLEASED + self.gate.leased());
+        let others = beside(running.saturating_sub(OWN_UNLEASED + self.gate.leased()), self.cpus);
         Some(self.cpus.saturating_sub(1 + others).max(fair_share(self.cpus, others).saturating_sub(1)))
     }
 
@@ -170,6 +196,18 @@ impl Shared {
             self.gate.set_tokens(budget);
         }
     }
+}
+
+#[test]
+fn a_pinned_process_sees_its_part_of_the_machine_s_load() {
+    // Unpinned: every runnable task may run on this process's CPUs.
+    assert_eq!(scaled(34, 96, 96, 96), 34);
+    // Confined by Bald itself to one domain of an unpinned start: unchanged.
+    assert_eq!(scaled(34, 6, 96, 96), 34);
+    // Pinned to 24 of 96 CPUs: a quarter, rounded up.
+    assert_eq!(scaled(34, 24, 24, 96), 9);
+    assert_eq!(scaled(1, 24, 24, 96), 1);
+    assert_eq!(scaled(0, 24, 24, 96), 0);
 }
 
 #[test]
