@@ -488,6 +488,7 @@ impl Registry {
         OP: FnOnce(&WorkerThread, bool) -> R + Send,
         R: Send,
     {
+        check_not_blocking();
         unsafe {
             let worker_thread = WorkerThread::current();
             if worker_thread.is_null() {
@@ -1204,6 +1205,65 @@ unsafe fn main_loop(thread: ThreadBuilder) {
     }
 }
 
+thread_local! {
+    /// How many blocking sections this thread is inside (see `BlockingSection`).
+    static BLOCKING: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Marks this thread as holding something other threads may block on (an
+/// initializing once-cell, a mutex guard) until it is dropped. Starting
+/// parallel work (`join`, `scope`, `install`) inside one panics: a worker
+/// waiting for that work runs other queued jobs, and one that waits on what
+/// this thread holds never returns. The check runs before any job is
+/// queued, so the panic unwinds safely.
+pub struct BlockingSection {
+    _thread: std::marker::PhantomData<*const ()>,
+}
+
+impl BlockingSection {
+    /// Enter a blocking section on this thread.
+    #[inline]
+    pub fn enter() -> Self {
+        BLOCKING.with(|depth| depth.set(depth.get() + 1));
+        BlockingSection { _thread: std::marker::PhantomData }
+    }
+}
+
+impl Drop for BlockingSection {
+    #[inline]
+    fn drop(&mut self) {
+        BLOCKING.with(|depth| depth.set(depth.get() - 1));
+    }
+}
+
+impl fmt::Debug for BlockingSection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("BlockingSection")
+    }
+}
+
+/// Whether this thread is inside a `BlockingSection`.
+#[inline]
+pub fn in_blocking_section() -> bool {
+    BLOCKING.with(|depth| depth.get() != 0)
+}
+
+#[inline]
+fn check_not_blocking() {
+    if in_blocking_section() {
+        parallel_work_in_blocking_section();
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn parallel_work_in_blocking_section() -> ! {
+    panic!(
+        "parallel work started inside a blocking section (a once-cell initializer or a held lock): \
+         a worker waiting for it may run a job that waits on this thread forever"
+    )
+}
+
 /// If already in a worker-thread, just execute `op`.  Otherwise,
 /// execute `op` in the default thread pool. Either way, block until
 /// `op` completes and return its return value. If `op` panics, that
@@ -1214,6 +1274,7 @@ where
     OP: FnOnce(&WorkerThread, bool) -> R + Send,
     R: Send,
 {
+    check_not_blocking();
     unsafe {
         let owner_thread = WorkerThread::current();
         if !owner_thread.is_null() {

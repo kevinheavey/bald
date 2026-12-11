@@ -1660,6 +1660,7 @@ dependencies = [
  "bald-env",
  "bald-input-name",
  "bald-input-storage",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -3437,6 +3438,7 @@ dependencies = [
  "bald-elf-replace-notes",
  "bald-elf-replace-routes",
  "bald-elf-types",
+ "bald-par",
  "bald-rayon",
  "memchr",
  "rustc-hash",
@@ -8582,6 +8584,7 @@ dependencies = [
  "bald-error-core",
  "bald-input-types",
  "bald-layout-dyn-common",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "bald-symbol-pattern",
@@ -13398,6 +13401,13 @@ name = "bald-output-windows-map"
 version = "1.0.0"
 dependencies = [
  "windows-sys",
+]
+
+[[package]]
+name = "bald-par"
+version = "1.0.0"
+dependencies = [
+ "bald-rayon",
 ]
 
 [[package]]
