@@ -156,7 +156,7 @@ pub fn resolve(
             let laid = &plan.objects[k];
             let mut used: Vec<(usize, Vec<bald_elf_replace_elf::Rela>)> = (0..object.elf.sections.len())
                 .filter(|&i| laid.live[i])
-                .map(|i| (i, object.applied_relocations_of(i)))
+                .map(|i| (i, object.applied_relocations_of(par, i)))
                 .collect();
             if let (Some(eh), Some(section)) = (&laid.eh, laid.eh_section) {
                 used.push((section, eh.relocations.clone()));
@@ -453,7 +453,7 @@ fn exported_thread_locals(
     let mut named: rustc_hash::FxHashSet<&[u8]> = rustc_hash::FxHashSet::default();
     for (object, _) in objects {
         for i in 0..object.elf.sections.len() {
-            for rela in object.relocations_of(i) {
+            for rela in object.relocations_of(par, i) {
                 if machine.initial_exec(rela.kind) || machine.general_dynamic(rela.kind) {
                     named.insert(object.symbol_name(rela.sym as usize));
                 }

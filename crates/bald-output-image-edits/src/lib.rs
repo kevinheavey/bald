@@ -137,7 +137,9 @@ impl ImageEdits {
         }
         if self.arm_be8 {
             let sections = &layout.sections;
-            bald_arm_be8::swap_code(out, files, &sections.placements, &sections.outsecs);
+            bald_par::temp_root(|par| {
+                bald_arm_be8::swap_code(par, out, files, &sections.placements, &sections.outsecs)
+            });
         }
         Ok(())
     }

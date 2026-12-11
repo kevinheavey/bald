@@ -16,12 +16,12 @@ pub struct Facts {
     pub alternatives: FxHashMap<Vec<u8>, Vec<Option<Vec<u8>>>>,
 }
 
-pub fn scan(data: &[u8], names: &FxHashSet<Vec<u8>>) -> Result<Option<Facts>, String> {
+pub fn scan(par: &bald_par::Par, data: &[u8], names: &FxHashSet<Vec<u8>>) -> Result<Option<Facts>, String> {
     let Some(elf) = Elf::parse(data).filter(|e| e.header.kind == ET_DYN) else {
         return Ok(None);
     };
     let table = elf.sections.iter().position(|s| s.kind == SHT_DYNSYM).ok_or("a DSO has no dynamic symbols")?;
-    let symbols = bald_par::temp_root(|par| elf.symbols(par, table)).ok_or("a DSO's dynamic symbols are unreadable")?;
+    let symbols = elf.symbols(par, table).ok_or("a DSO's dynamic symbols are unreadable")?;
     let versions =
         elf.find(b".gnu.version").map(|i| elf.bytes(i).ok_or("a DSO's symbol versions are unreadable")).transpose()?;
     let mut definitions = FxHashMap::default();

@@ -368,10 +368,10 @@ pub fn append_header_entries(
 
 /// `.eh_frame_hdr` for `frames`, its section loaded at `frame_address`, the
 /// header itself at `address`: every FDE with a non-empty range, sorted.
-pub fn header(data: &[u8], frames: &Frames, frame_address: u64, address: u64) -> Option<Vec<u8>> {
+pub fn header(par: &bald_par::Par, data: &[u8], frames: &Frames, frame_address: u64, address: u64) -> Option<Vec<u8>> {
     let mut table = Vec::new();
     append_header_entries(data, frames, frame_address, &mut table)?;
-    bald_par::temp_root(|par| par.sort_unstable(table.as_mut_slice()));
+    par.sort_unstable(table.as_mut_slice());
     encode_header(&table, frame_address, address)
 }
 

@@ -204,7 +204,9 @@ impl Plan<'_> {
             };
             map[field.clone()].fill(0);
             let digest = match bald_build_id_ledger::covers(field.len()) {
-                true => bald_build_id_ledger::patched(cache_path, &map, (*size, id), field.clone(), &dirty),
+                true => bald_par::temp_root(|par| {
+                    bald_build_id_ledger::patched(par, cache_path, &map, (*size, id), field.clone(), &dirty)
+                }),
                 false => bald_output_patch::build_id_bytes(&map, field.len()),
             };
             map[field.clone()].copy_from_slice(&digest);

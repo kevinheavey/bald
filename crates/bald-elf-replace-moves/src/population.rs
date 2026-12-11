@@ -68,7 +68,7 @@ pub fn read<'a>(
             archives.push(shelf.order[key]);
             continue;
         }
-        let Ok(object) = Object::parse(data) else { return Ok(None) };
+        let Ok(object) = bald_par::temp_root(|par| Object::parse(par, data)) else { return Ok(None) };
         if !ordinary::<false>(&object) {
             return Ok(None);
         }
@@ -181,8 +181,10 @@ fn analyze<'a>(
         let object = &files[file].1;
         let local = |index| (!object.ignored_by_patch(index)).then_some((file, index));
         let global = |index| definitions.get(object.symbol_name(index)).copied();
-        object.visit_relocations(section, |row| {
-            bald_elf_replace_reach::input::edge(row, &object.symbols, local, global, ask)
+        bald_par::temp_root(|par| {
+            object.visit_relocations(par, section, |row| {
+                bald_elf_replace_reach::input::edge(row, &object.symbols, local, global, ask)
+            })
         })
     };
     let mark = |(file, section): (usize, usize)| !std::mem::replace(&mut masks[file][section], true);

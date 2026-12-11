@@ -221,7 +221,7 @@ impl<'link> Others<'_, '_, 'link> {
             if data.get(18..20) != Some(&self.machine.to_le_bytes()[..]) {
                 continue;
             }
-            if let Some(found) = bald_elf_replace_dso::scan(data, names)? {
+            if let Some(found) = bald_par::temp_root(|par| bald_elf_replace_dso::scan(par, data, names))? {
                 for (name, version) in found.defined {
                     if facts.defined.get(&name).is_some_and(|previous| previous != &version) {
                         facts.alternatives.entry(name).or_default().push(version);

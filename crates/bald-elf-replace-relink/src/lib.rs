@@ -286,7 +286,8 @@ fn place(
     capacity::check(&parsed, state.as_ref(), &attempt.changes, attempt.gc)?;
     // What identical code folding put where, which the image does not show.
     parsed.folds = if attempt.icf {
-        bald_elf_replace_folds::Folds::read(cache_path, &loaded.generation)?.map(std::sync::Arc::new)
+        bald_par::temp_root(|par| bald_elf_replace_folds::Folds::read(par, cache_path, &loaded.generation))?
+            .map(std::sync::Arc::new)
     } else {
         None
     };
@@ -370,7 +371,7 @@ fn place(
     let mut changed = Vec::with_capacity(inputs.len());
     let mut visibility = bald_elf_replace_imports::Visibility::default();
     for input in inputs {
-        let object = Object::parse_in(input.data, &shelf.copies)?;
+        let object = bald_par::temp_root(|par| Object::parse_in(par, input.data, &shelf.copies))?;
         bald_elf_replace_imports::visibility(loaded, &input.key, &object, keys, &mut visibility);
         changed.push(Changed { key: input.key, rekey: input.rekey, hash: input.hash, object, old: input.old });
     }
@@ -675,7 +676,9 @@ fn place(
             let field = at as usize..at as usize + len;
             map[field.clone()].fill(0);
             let digest = match old_id.as_ref().filter(|_| bald_build_id_ledger::covers(len)) {
-                Some((size, id)) => bald_build_id_ledger::patched(cache_path, &map, (*size, id), field.clone(), &dirty),
+                Some((size, id)) => bald_par::temp_root(|par| {
+                    bald_build_id_ledger::patched(par, cache_path, &map, (*size, id), field.clone(), &dirty)
+                }),
                 None => bald_output_patch::build_id_bytes(&map, len),
             };
             map[field.clone()].copy_from_slice(&digest);

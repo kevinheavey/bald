@@ -63,7 +63,9 @@ pub fn select_needed<'link>(
             state.strong_regular_defs = Some(FxHashSet::default());
         }
     } else if !options.lld && !options.order.positional && resolution.has_common {
-        bald_dso_selection_policy::collect_nonpositional_common(dsos, resolution, &mut state);
+        bald_par::temp_root(|par| {
+            bald_dso_selection_policy::collect_nonpositional_common(par, dsos, resolution, &mut state)
+        });
     }
     bald_dso_selection_policy::forced::archive_demands(dsos, resolution, options.order, &mut state);
     if !options.lld {
@@ -286,7 +288,7 @@ fn collect_history_events<'link>(
     }
     mark_referenced_dso_definitions(par, dsos, resolution, &after_reference, &mut relevant_globals);
     for (at, global) in
-        bald_dso_selection_policy::local_positions(files, resolution, order.file_positions, &relevant_globals)
+        bald_dso_selection_policy::local_positions(par, files, resolution, order.file_positions, &relevant_globals)
     {
         schedule.events.push((at, RegularEvent::Definition(resolution.globals[global.index()].name())));
     }

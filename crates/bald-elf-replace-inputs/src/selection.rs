@@ -49,7 +49,11 @@ pub fn selected<const PROVIDER_ONLY: bool>(
     }
     // A hash two names share can only make a member look unneeded: a full link.
     let provider = |hash| {
-        if PROVIDER_ONLY { lookup.provider(hash) } else { lookup.indexed_provider(hash) }
+        if PROVIDER_ONLY {
+            lookup.provider(hash)
+        } else {
+            bald_par::temp_root(|par| lookup.indexed_provider(par, hash))
+        }
     };
     let mut selected = FxHashSet::default();
     while let Some(hash) = wanted.pop() {

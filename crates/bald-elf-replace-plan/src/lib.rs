@@ -712,7 +712,7 @@ fn liveness(
     }
     let uses = |k: usize, section: usize, ask: bald_elf_replace_settle::Ask<'_>| {
         let object = objects[k].0;
-        for rela in object.applied_relocations_of(section) {
+        for rela in object.applied_relocations_of(par, section) {
             let index = rela.sym as usize;
             if object.symbols.get(index).is_none_or(|symbol| symbol.binding() == bald_elf_types::STB_LOCAL) {
                 continue;
@@ -935,7 +935,7 @@ fn lay_out(
             jumps.push((pinned.address, value));
             (pinned.function && executable && pinned.room >= thunk_size && clear)
                 && pinned.address.wrapping_sub(value) % section.align.max(1) == 0
-                && identity.prove(object, i, value).is_ok()
+                && bald_par::temp_root(|par| identity.prove(par, object, i, value)).is_ok()
         };
         moved[i] = shared || old.folded.contains_key(&i);
         // Exact GC covers the input population. Rebind its callers when a

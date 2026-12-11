@@ -78,7 +78,7 @@ type Cut = (Trims, Vec<(u64, u64)>);
 /// `data` without the alignment padding a link trims, if it is a RISC-V
 /// object that has any: a copy as long, each trimmed section shorter in
 /// its place. Fails where the padding is not what an assembler writes.
-pub(crate) fn trimmed(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn trimmed(par: &bald_par::Par, data: &[u8]) -> Result<Option<Vec<u8>>, String> {
     let Some(elf) = Elf::parse(data).filter(|elf| elf.header.kind == ET_REL && elf.header.machine == EM_RISCV) else {
         return Ok(None);
     };
@@ -88,7 +88,7 @@ pub(crate) fn trimmed(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
         if !matches!(section.kind, SHT_RELA | SHT_CREL) {
             continue;
         }
-        let padding: Vec<(u64, i64)> = (bald_par::temp_root(|par| elf.relas(par, table)).unwrap_or_default().iter())
+        let padding: Vec<(u64, i64)> = (elf.relas(par, table).unwrap_or_default().iter())
             .filter(|rela| rela.kind == R_RISCV_ALIGN)
             .map(|rela| (rela.offset, rela.addend))
             .collect();
@@ -138,8 +138,7 @@ pub(crate) fn trimmed(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
     let cut = |section: u32| cuts.get(section as usize).and_then(|cut| cut.as_ref()).map(|(trims, _)| trims);
     let symtab = elf.sections.iter().position(|section| section.kind == SHT_SYMTAB);
     let symtab = symtab.ok_or("a changed object has no symbol table")?;
-    let symbols =
-        bald_par::temp_root(|par| elf.symbols(par, symtab)).ok_or("a changed object's symbols are malformed")?;
+    let symbols = elf.symbols(par, symtab).ok_or("a changed object's symbols are malformed")?;
     let of = |symbol: &Symbol| cut(symbol.shndx).filter(|_| symbol.in_section());
     for (index, symbol) in symbols.iter().enumerate() {
         if let Some(trims) = of(symbol) {
@@ -152,11 +151,7 @@ pub(crate) fn trimmed(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
     }
     for (table, section) in elf.sections.iter().enumerate().filter(|(_, section)| section.kind == SHT_RELA) {
         let own = cut(section.info);
-        for (index, rela) in bald_par::temp_root(|par| elf.relas(par, table))
-            .ok_or("a relocation table is malformed")?
-            .into_iter()
-            .enumerate()
-        {
+        for (index, rela) in elf.relas(par, table).ok_or("a relocation table is malformed")?.into_iter().enumerate() {
             let mut new = rela;
             if let Some(trims) = own {
                 if rela.kind == R_RISCV_ALIGN {

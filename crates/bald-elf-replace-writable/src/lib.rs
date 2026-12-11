@@ -73,7 +73,7 @@ pub fn preflight(changed: &[Changed<'_>], gc: bool) -> Result<(), String> {
                 String::from_utf8_lossy(c.object.section_name(section))
             ));
         }
-        for relocation in c.object.applied_relocations_of(section) {
+        for relocation in bald_par::temp_root(|par| c.object.applied_relocations_of(par, section)) {
             let i = relocation.sym as usize;
             let Some(symbol) = c.object.symbols.get(i) else {
                 continue;

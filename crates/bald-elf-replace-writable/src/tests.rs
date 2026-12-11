@@ -14,7 +14,7 @@ fn object(provider: bool) -> Changed<'static> {
     bytes.extend_from_slice(b"\0root\0helper\0zeros\0");
     let relocation = bytes.len() as u64;
     bytes.extend_from_slice(&Rela { offset: 0, sym: if provider { 3 } else { 2 }, kind: 1, addend: 0 }.encode());
-    let mut object = Object::parse(Box::leak(bytes.into_boxed_slice())).unwrap();
+    let mut object = bald_test_support_par::par(|par| Object::parse(par, Box::leak(bytes.into_boxed_slice()))).unwrap();
     object.elf.sections[2].offset = strings;
     object.elf.sections[2].size = 19;
     object.elf.sections.extend([
