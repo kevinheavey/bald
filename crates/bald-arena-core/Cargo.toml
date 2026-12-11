@@ -13,6 +13,7 @@ bald-arena-counter.workspace = true
 bytemuck.workspace = true
 libc.workspace = true
 bald-input-name.workspace = true
+bald-par.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-arena-stock.workspace = true

@@ -92,13 +92,8 @@ bald-macho-incr-state = { path = "../bald-macho-incr-state" }
 bald-output-digest = { path = "../bald-output-digest" }
 tempfile.workspace = true
 regex-lite = "0.1"
-
-
-
-
-
-
-
+bald-par.workspace = true
+bald-test-support-par.workspace = true
 
 [[test]]
 name = "aarch64"

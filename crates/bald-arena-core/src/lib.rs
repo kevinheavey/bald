@@ -779,7 +779,7 @@ impl Default for AlignArena {
 /// Whether transparent huge pages back all anonymous memory by default.
 #[cfg(target_os = "linux")]
 fn thp_always() -> bool {
-    static ALWAYS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static ALWAYS: bald_par::Once<bool> = bald_par::Once::new();
     *ALWAYS.get_or_init(|| {
         std::fs::read("/sys/kernel/mm/transparent_hugepage/enabled").map_or(true, |mode| mode.starts_with(b"[always]"))
     })

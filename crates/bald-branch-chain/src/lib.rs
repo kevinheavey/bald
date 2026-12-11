@@ -4,6 +4,7 @@ use anyhow::Result;
 use bald_elf_types::{Arch, SHF_WRITE, STT_SECTION};
 use bald_input_types::{FileRef, InputSectionId, InputSymbolId, SectionRelocationId};
 use bald_output_apply_types::RelocationLayout;
+use bald_par::Par;
 use bald_reloc_records::Relocations;
 use bald_resolve_types::Resolution;
 use bald_veneer_routes::VeneerRoutes;
@@ -41,6 +42,7 @@ impl FileEdges {
 /// Only immutable executable bytes with an explicit jump relocation are edges;
 /// data references, unrelocated bytes, calls, and writable code are not decoded.
 fn collect(
+    par: &Par,
     files: &[FileRef],
     resolution: &Resolution,
     layout: &RelocationLayout<'_, '_>,
@@ -48,8 +50,8 @@ fn collect(
 ) -> Result<VeneerRoutes> {
     // x86-64 relocates the displacement after the one-byte `jmp` opcode.
     let (lead, bias) = if layout.arch == Arch::X86_64 { (1, 4) } else { (0, 0) };
-    let per_file: Vec<Result<FileEdges>> = sites
-        .par_iter()
+    let per_file: Vec<Result<FileEdges>> = par
+        .iter(sites)
         .enumerate()
         .map(|(fi, sites)| {
             let file = &files[fi];
@@ -136,8 +138,9 @@ pub fn optimize<'link>(
 ) -> Result<()> {
     if enabled {
         let sites = std::mem::take(&mut layout.relocations.jump_sites);
-        layout.relocations.branch_routes =
-            collect(files, resolution, &RelocationLayout::from_layout(layout, files), &sites)?;
+        layout.relocations.branch_routes = bald_par::temp_root(|par| {
+            collect(par, files, resolution, &RelocationLayout::from_layout(layout, files), &sites)
+        })?;
     }
     retained::rewrite(files, resolution, layout)
 }

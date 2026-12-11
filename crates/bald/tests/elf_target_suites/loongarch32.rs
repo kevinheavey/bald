@@ -19,7 +19,7 @@ const OBJDUMP: &str = "loongarch64-linux-gnu-objdump";
 
 /// Clang with the LoongArch backend and GNU as for LoongArch.
 fn tools() -> bool {
-    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static OK: bald_par::Once<bool> = bald_par::Once::new();
     *OK.get_or_init(|| {
         let Ok(probe) = tempfile::tempdir() else {
             return false;

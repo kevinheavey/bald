@@ -1,17 +1,18 @@
+use bald_par::{Lazy, Mutex};
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_pe::pe::{P, gcc_bald_command, output_with_timeout, pe_command, run, stderr};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 const TARGET_X64: &str = "x86_64-pc-windows-gnu";
 const TARGET_X86: &str = "i686-pc-windows-gnu";
 
-static X64: LazyLock<Result<Tools, String>> = LazyLock::new(|| Tools::find(TARGET_X64, "x86_64"));
-static X86: LazyLock<Result<Tools, String>> = LazyLock::new(|| Tools::find(TARGET_X86, "i686"));
+static X64: Lazy<Result<Tools, String>> = Lazy::new(|| Tools::find(TARGET_X64, "x86_64"));
+static X86: Lazy<Result<Tools, String>> = Lazy::new(|| Tools::find(TARGET_X86, "i686"));
 
 /// The mingw-w64 major version of the CRT these tests come from (the
 /// development of 15.0 at 6bbf64ca2c67). Older CRTs lack functions the tests
@@ -23,7 +24,7 @@ struct Tools {
     target: &'static str,
     driver: String,
     clang: bool,
-    crt_symbols: std::sync::OnceLock<String>,
+    crt_symbols: bald_par::Once<String>,
 }
 
 impl Tools {
@@ -66,7 +67,7 @@ impl Tools {
                 "{driver} has mingw-w64 {major}; these tests need {MINGW_W64_MAJOR}, which scripts/build-mingw-crt.sh installs"
             ));
         }
-        Ok(Self { rustc, target, driver, clang, crt_symbols: std::sync::OnceLock::new() })
+        Ok(Self { rustc, target, driver, clang, crt_symbols: bald_par::Once::new() })
     }
 }
 
@@ -89,7 +90,7 @@ fn pinned_toolchain_bin() -> String {
 
 /// The Wine release that runs the images, or `None` on Windows.
 fn wine_version() -> Option<(u32, u32)> {
-    static VERSION: LazyLock<Option<(u32, u32)>> = LazyLock::new(|| {
+    static VERSION: Lazy<Option<(u32, u32)>> = Lazy::new(|| {
         if cfg!(windows) {
             return None;
         }
@@ -257,7 +258,7 @@ impl Fixture {
     }
 
     fn wine_runs_pe32(&self) -> bool {
-        static RUNS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        static RUNS: bald_par::Once<bool> = bald_par::Once::new();
         *RUNS.get_or_init(|| {
             // Use the compiler driver's reference linker to probe the runner
             // independently of any Bald-produced images.
@@ -309,16 +310,17 @@ pub struct WinePrefix {
 /// the loader only finds that fixture's DLLs.
 fn wine_prefix() -> Arc<WinePrefix> {
     static PREFIX: Mutex<Weak<WinePrefix>> = Mutex::new(Weak::new());
-    let mut prefix = PREFIX.lock().unwrap();
-    if let Some(current) = prefix.upgrade() {
-        return current;
-    }
-    let current = Arc::new(nextest_slot_prefix().unwrap_or_else(|| {
-        let owned = P::new();
-        WinePrefix { path: owned.dir.path().to_path_buf(), _owned: Some(owned), _lock: None }
-    }));
-    *prefix = Arc::downgrade(&current);
-    current
+    PREFIX.with(|prefix| {
+        if let Some(current) = prefix.upgrade() {
+            return current;
+        }
+        let current = Arc::new(nextest_slot_prefix().unwrap_or_else(|| {
+            let owned = P::new();
+            WinePrefix { path: owned.dir.path().to_path_buf(), _owned: Some(owned), _lock: None }
+        }));
+        *prefix = Arc::downgrade(&current);
+        current
+    })
 }
 
 fn nextest_slot_prefix() -> Option<WinePrefix> {

@@ -17,6 +17,7 @@ bald-layout-placement.workspace = true
 bald-layout-script-types.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

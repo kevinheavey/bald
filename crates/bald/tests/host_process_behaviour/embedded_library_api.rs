@@ -402,6 +402,8 @@ fn all_frontends_support_repetition_concurrency_nested_pools_and_failure_recover
         for _ in 0..2 {
             run(link, &args, &options).unwrap();
         }
+        // The host's own crates.io Rayon, which `bald-par` does not wrap.
+        #[expect(clippy::disallowed_methods, reason = "a root: an embedding host's own Rayon pool calls the linker")]
         host.install(|| {
             let index = rayon::current_thread_index();
             run(link, &args, &options).unwrap();

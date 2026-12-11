@@ -1,3 +1,4 @@
+use bald_par::Once;
 use bald_test_support_base::{bald_bfd_executable, stage_bfd_linker};
 use regex_lite::Regex;
 use std::collections::HashSet;
@@ -6,7 +7,6 @@ use std::os::unix::fs::symlink;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::OnceLock;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/elf_binutils_lto/fixtures");
 
@@ -39,7 +39,7 @@ pub(crate) struct Case {
 
 impl Case {
     pub(crate) fn new(label: &'static str) -> Option<Self> {
-        static GCC_PLUGIN: OnceLock<Option<PathBuf>> = OnceLock::new();
+        static GCC_PLUGIN: Once<Option<PathBuf>> = Once::new();
         let plugin = GCC_PLUGIN.get_or_init(gcc_plugin);
         let Some(plugin) = plugin.as_deref() else {
             eprintln!("skipping {label}: native GCC, G++ and liblto_plugin.so are required");

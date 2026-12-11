@@ -13,7 +13,7 @@ fn libc32() -> PathBuf {
 }
 /// Can this host assemble, link against and run 32-bit glibc programs?
 fn i386_ready() -> bool {
-    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static OK: bald_par::Once<bool> = bald_par::Once::new();
     *OK.get_or_init(|| {
         let ok = libc32().exists() && i386::loader().exists() && {
             let t = TestDir::new();

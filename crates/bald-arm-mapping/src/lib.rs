@@ -37,101 +37,103 @@ pub fn map_stubs<'link>(
     if !emit_symtab {
         return;
     }
-    if layout.target.arch.is_aarch64()
-        || layout.target.arch.is_ppc64()
-        || layout.target.arch == bald_elf_types::Arch::Ppc32
-    {
-        let mut symbols = if layout.target.arch == bald_elf_types::Arch::Ppc32 {
-            Vec::new()
-        } else {
-            wide::symbols(layout, storage, files, resolution)
-        };
-        if !layout.target.arch.is_aarch64() {
-            symbols.push(ppc::symbols(layout, storage, files, resolution));
+    bald_par::temp_root(|par| {
+        if layout.target.arch.is_aarch64()
+            || layout.target.arch.is_ppc64()
+            || layout.target.arch == bald_elf_types::Arch::Ppc32
+        {
+            let mut symbols = if layout.target.arch == bald_elf_types::Arch::Ppc32 {
+                Vec::new()
+            } else {
+                wide::symbols(par, layout, storage, files, resolution)
+            };
+            if !layout.target.arch.is_aarch64() {
+                symbols.push(ppc::symbols(par, layout, storage, files, resolution));
+            }
+            append_symbols(layout, storage, symbols);
+            return;
         }
-        append_symbols(layout, storage, symbols);
-        return;
-    }
-    if !layout.target.arch.is_arm() {
-        return;
-    }
-    let outsecs = &layout.sections.outsecs;
-    // Each run: (address, name, the output section holding it if known).
-    let mut runs: Vec<(u64, &'static [u8], Option<usize>)> = Vec::new();
-    for patch in &layout.relocations.erratum_patches {
-        let name: &'static [u8] = match patch.kind {
-            PatchKind::PpcGot(_) => continue,
-            PatchKind::Vfp11 | PatchKind::V4bx => b"$a",
-            PatchKind::Stm32l4xx | PatchKind::Moved => b"$t",
-        };
-        runs.push((patch.stub, name, Some(patch.section as usize)));
-    }
-    let style = ThunkStyle::new(
-        layout.target.arm_cpu_arch,
-        layout.target.arm_m_profile,
-        layout.image.pie || layout.dynamic.shared || layout.target.arm.pic_veneer,
-    )
-    .without_literals(layout.sections.outsecs.iter().any(|s| s.flags & 0x2000_0000 != 0));
-    for veneer in &layout.relocations.veneers {
-        for &(offset, name) in thunk_mapping(veneer.target, style) {
-            runs.push((veneer.address + offset, name, Some(veneer.section as usize)));
+        if !layout.target.arch.is_arm() {
+            return;
         }
-    }
-    if let Some(plt) = outsecs.iter().position(|s| &*s.name == b".plt")
-        && outsecs[plt].size >= 20
-    {
-        let (addr, size) = (outsecs[plt].addr, outsecs[plt].size);
-        if layout.metadata.arm_thumb(layout.target.arch) {
-            runs.extend([
-                (addr, b"$t".as_slice(), Some(plt)),
-                (addr + 12, b"$d".as_slice(), Some(plt)),
-                (addr + 32, b"$t".as_slice(), Some(plt)),
-            ]);
-        } else {
-            let stride = if layout.target.arm.long_plt { 20 } else { 16 };
-            let entries = (size - 20) / stride;
-            let marks = PLT0
-                .iter()
-                .copied()
-                .chain((0..entries).flat_map(|i| PLT_ENTRY.map(|(at, name)| (20 + i * stride + at, name))));
-            runs.extend(marks.map(|(at, name)| (addr + at, name, Some(plt))));
+        let outsecs = &layout.sections.outsecs;
+        // Each run: (address, name, the output section holding it if known).
+        let mut runs: Vec<(u64, &'static [u8], Option<usize>)> = Vec::new();
+        for patch in &layout.relocations.erratum_patches {
+            let name: &'static [u8] = match patch.kind {
+                PatchKind::PpcGot(_) => continue,
+                PatchKind::Vfp11 | PatchKind::V4bx => b"$a",
+                PatchKind::Stm32l4xx | PatchKind::Moved => b"$t",
+            };
+            runs.push((patch.stub, name, Some(patch.section as usize)));
         }
-    }
-    if let Some(iplt) = outsecs.iter().position(|s| &*s.name == b".iplt") {
-        let addr = outsecs[iplt].addr;
-        if layout.metadata.arm_thumb(layout.target.arch) {
-            runs.push((addr, b"$t", Some(iplt)));
-        } else {
-            let marks = (0..outsecs[iplt].size / 16)
-                .flat_map(|i| IPLT_ENTRY.map(|(at, name)| (addr + i * 16 + at, name, Some(iplt))));
-            runs.extend(marks);
+        let style = ThunkStyle::new(
+            layout.target.arm_cpu_arch,
+            layout.target.arm_m_profile,
+            layout.image.pie || layout.dynamic.shared || layout.target.arm.pic_veneer,
+        )
+        .without_literals(layout.sections.outsecs.iter().any(|s| s.flags & 0x2000_0000 != 0));
+        for veneer in &layout.relocations.veneers {
+            for &(offset, name) in thunk_mapping(veneer.target, style) {
+                runs.push((veneer.address + offset, name, Some(veneer.section as usize)));
+            }
         }
-    }
-    if runs.is_empty() && layout.relocations.veneers.is_empty() {
-        return;
-    }
-    let shndx = bald_layout_segments::header_indices(outsecs, &layout.sections.order);
-    let mut symbols = thunks::symbols(layout, storage, files, resolution, style, &shndx);
-    symbols.reserve(runs.len());
-    for (at, name, own) in runs {
-        let own = own.filter(|&own| own < outsecs.len());
-        let Some(section) = own.or_else(|| {
-            outsecs.iter().position(|s| s.flags & SHF_EXECINSTR != 0 && (s.addr..s.addr + s.size).contains(&at))
-        }) else {
-            continue;
-        };
-        let (st_shndx, index) = bald_layout_placement::symbol_section(shndx[section]);
-        let symbol = bald_elf_abi::Sym {
-            st_name: index,
-            st_info: 0, // STB_LOCAL, STT_NOTYPE
-            st_other: 0,
-            st_shndx,
-            st_value: at,
-            st_size: 0,
-        };
-        symbols.push((symbol, name));
-    }
-    append_symbols(layout, storage, vec![symbols]);
+        if let Some(plt) = outsecs.iter().position(|s| &*s.name == b".plt")
+            && outsecs[plt].size >= 20
+        {
+            let (addr, size) = (outsecs[plt].addr, outsecs[plt].size);
+            if layout.metadata.arm_thumb(layout.target.arch) {
+                runs.extend([
+                    (addr, b"$t".as_slice(), Some(plt)),
+                    (addr + 12, b"$d".as_slice(), Some(plt)),
+                    (addr + 32, b"$t".as_slice(), Some(plt)),
+                ]);
+            } else {
+                let stride = if layout.target.arm.long_plt { 20 } else { 16 };
+                let entries = (size - 20) / stride;
+                let marks = PLT0
+                    .iter()
+                    .copied()
+                    .chain((0..entries).flat_map(|i| PLT_ENTRY.map(|(at, name)| (20 + i * stride + at, name))));
+                runs.extend(marks.map(|(at, name)| (addr + at, name, Some(plt))));
+            }
+        }
+        if let Some(iplt) = outsecs.iter().position(|s| &*s.name == b".iplt") {
+            let addr = outsecs[iplt].addr;
+            if layout.metadata.arm_thumb(layout.target.arch) {
+                runs.push((addr, b"$t", Some(iplt)));
+            } else {
+                let marks = (0..outsecs[iplt].size / 16)
+                    .flat_map(|i| IPLT_ENTRY.map(|(at, name)| (addr + i * 16 + at, name, Some(iplt))));
+                runs.extend(marks);
+            }
+        }
+        if runs.is_empty() && layout.relocations.veneers.is_empty() {
+            return;
+        }
+        let shndx = bald_layout_segments::header_indices(outsecs, &layout.sections.order);
+        let mut symbols = thunks::symbols(par, layout, storage, files, resolution, style, &shndx);
+        symbols.reserve(runs.len());
+        for (at, name, own) in runs {
+            let own = own.filter(|&own| own < outsecs.len());
+            let Some(section) = own.or_else(|| {
+                outsecs.iter().position(|s| s.flags & SHF_EXECINSTR != 0 && (s.addr..s.addr + s.size).contains(&at))
+            }) else {
+                continue;
+            };
+            let (st_shndx, index) = bald_layout_placement::symbol_section(shndx[section]);
+            let symbol = bald_elf_abi::Sym {
+                st_name: index,
+                st_info: 0, // STB_LOCAL, STT_NOTYPE
+                st_other: 0,
+                st_shndx,
+                st_value: at,
+                st_size: 0,
+            };
+            symbols.push((symbol, name));
+        }
+        append_symbols(layout, storage, vec![symbols]);
+    });
 }
 
 fn append_symbols<'link>(

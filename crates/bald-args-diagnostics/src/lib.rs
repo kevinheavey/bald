@@ -2,7 +2,7 @@ pub mod input_errors;
 #[cfg(unix)]
 mod terminal;
 
-use std::sync::Mutex;
+use bald_par::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 
 /// Resolve the last diagnostic color setting before the positional separator.
@@ -165,10 +165,15 @@ impl Diagnostics {
         if warning {
             self.warnings.fetch_add(1, Ordering::Relaxed);
         }
-        if let Ok(mut retained) = self.retained.lock()
-            && let Some(messages) = retained.as_mut()
-        {
-            messages.push(if warning { what.to_string() } else { format!("{RECOVERED_ERROR}{what}") });
+        // `Arguments` is not `Send`: format outside the lock, and only when
+        // retaining.
+        if self.retained.with(|retained| retained.is_some()) {
+            let message = if warning { what.to_string() } else { format!("{RECOVERED_ERROR}{what}") };
+            self.retained.with(|retained| {
+                if let Some(messages) = retained.as_mut() {
+                    messages.push(message);
+                }
+            });
         }
         // lld prints a warning `--fatal-warnings` made an error as one.
         let warning = warning && !self.fatal.load(Ordering::Relaxed);
@@ -196,11 +201,11 @@ impl Diagnostics {
 
     /// Retain warnings for replay by a successful incremental link.
     pub fn retain_warnings(&self) {
-        *self.retained.lock().unwrap() = Some(Vec::new());
+        self.retained.with(|retained| *retained = Some(Vec::new()));
     }
 
     pub fn take_retained_warnings(&self) -> Vec<String> {
-        self.retained.lock().unwrap().take().unwrap_or_default()
+        self.retained.with(|retained| retained.take()).unwrap_or_default()
     }
 
     pub fn set_color(&self, mode: ColorMode) {
@@ -296,20 +301,18 @@ impl Diagnostics {
 
     /// `--warn-backrefs-exclude=<glob>`.
     pub fn exclude_backrefs(&self, glob: &str) {
-        if let Ok(mut globs) = self.backrefs_exclude.lock() {
-            globs.push(glob.to_string());
-        }
+        let glob = glob.to_string();
+        self.backrefs_exclude.with(|globs| globs.push(glob));
     }
 
     /// Every `--warn-backrefs-exclude` glob, whether or not reporting is on.
     pub fn backrefs_exclude_globs(&self) -> Vec<String> {
-        self.backrefs_exclude.lock().map(|globs| globs.clone()).unwrap_or_default()
+        self.backrefs_exclude.with(|globs| globs.clone())
     }
 
     /// The globs naming members not to report, under `--warn-backrefs`.
     pub fn backrefs_exclude(&self) -> Option<Vec<String>> {
-        let globs = self.backrefs_exclude.lock().ok()?;
-        self.backrefs.load(Ordering::Relaxed).then(|| globs.clone())
+        self.backrefs_exclude.with(|globs| self.backrefs.load(Ordering::Relaxed).then(|| globs.clone()))
     }
 
     /// Zero means all messages, as it does in lld.

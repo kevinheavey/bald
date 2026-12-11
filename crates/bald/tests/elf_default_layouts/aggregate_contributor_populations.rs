@@ -182,7 +182,7 @@ fn feature_and_counts_the_reference_population() {
 
 /// Distributions can configure GNU ld to require an explicit executable note.
 fn reference_default_execstack(t: &TestDir) -> bool {
-    static EXEC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static EXEC: bald_par::Once<bool> = bald_par::Once::new();
     *EXEC.get_or_init(|| {
         let output = t.path("stack-policy-probe");
         let status = Command::new(system_ld().unwrap())

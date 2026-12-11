@@ -213,8 +213,8 @@ const SHARED_FIRST: usize = STEP_CLASSES + 4;
 #[cfg(target_os = "linux")]
 const SHARED_FIRST: usize = STEP_CLASSES + 10;
 #[cfg(any(windows, target_os = "linux"))]
-static SHARED_FREE: [std::sync::Mutex<usize>; NCLASS - SHARED_FIRST] =
-    [const { std::sync::Mutex::new(0) }; NCLASS - SHARED_FIRST];
+static SHARED_FREE: [bald_par::Mutex<usize>; NCLASS - SHARED_FIRST] =
+    [const { bald_par::Mutex::new(0) }; NCLASS - SHARED_FIRST];
 /// Bit `c - SHARED_FIRST` is set while that shared list may be non-empty.
 /// Updated under the list's lock; read as a hint so misses on an empty
 /// region take no locks.
@@ -225,18 +225,19 @@ static SHARED_IDLE: AtomicUsize = AtomicUsize::new(0);
 #[cfg(any(windows, target_os = "linux"))]
 #[cold]
 fn pop_shared(class: usize) -> usize {
-    let mut head = SHARED_FREE[class - SHARED_FIRST].lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let value = *head;
-    if value != 0 {
-        // SAFETY: the mutex exclusively owns this list; every entry is a
-        // freed region block with a next pointer in its first word.
-        *head = unsafe { *(value as *const usize) };
-        #[cfg(target_os = "linux")]
-        if *head == 0 {
-            SHARED_IDLE.fetch_and(!(1 << (class - SHARED_FIRST)), Ordering::Relaxed);
+    SHARED_FREE[class - SHARED_FIRST].with(|head| {
+        let value = *head;
+        if value != 0 {
+            // SAFETY: the mutex exclusively owns this list; every entry is a
+            // freed region block with a next pointer in its first word.
+            *head = unsafe { *(value as *const usize) };
+            #[cfg(target_os = "linux")]
+            if *head == 0 {
+                SHARED_IDLE.fetch_and(!(1 << (class - SHARED_FIRST)), Ordering::Relaxed);
+            }
         }
-    }
-    value
+        value
+    })
 }
 
 /// A miss on a shared class: split the smallest idle larger block. Keep its
@@ -293,11 +294,13 @@ fn pop_recycled(class: usize) -> usize {
 #[cold]
 // SAFETY: as push_recycled.
 unsafe fn push_shared(class: usize, ptr: *mut u8) {
-    let mut head = SHARED_FREE[class - SHARED_FIRST].lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    unsafe { *(ptr as *mut usize) = *head };
-    *head = ptr as usize;
-    #[cfg(target_os = "linux")]
-    SHARED_IDLE.fetch_or(1 << (class - SHARED_FIRST), Ordering::Relaxed);
+    let addr = ptr as usize;
+    SHARED_FREE[class - SHARED_FIRST].with(|head| {
+        unsafe { *(addr as *mut usize) = *head };
+        *head = addr;
+        #[cfg(target_os = "linux")]
+        SHARED_IDLE.fetch_or(1 << (class - SHARED_FIRST), Ordering::Relaxed);
+    });
 }
 
 #[inline]

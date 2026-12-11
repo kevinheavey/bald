@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn have_gcc_lto() -> bool {
-    static PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static PROBE: bald_par::Once<bool> = bald_par::Once::new();
     let ok = *PROBE.get_or_init(|| {
         let dir = std::env::temp_dir().join(format!("bald-audit19-gnu-probe-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);

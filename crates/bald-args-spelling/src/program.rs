@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-static CLI_VERSION: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+static CLI_VERSION: bald_par::Once<&'static str> = bald_par::Once::new();
 
 /// Record the executable package's version at CLI startup.
 pub fn set_cli_version(version: &'static str) {

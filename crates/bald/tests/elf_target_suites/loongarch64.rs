@@ -15,7 +15,7 @@ const OBJDUMP: &str = "loongarch64-linux-gnu-objdump";
 const READELF: &str = "loongarch64-linux-gnu-readelf";
 
 fn tools() -> bool {
-    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static OK: bald_par::Once<bool> = bald_par::Once::new();
     *OK.get_or_init(|| {
         let ok = available(GCC) && available(QEMU) && available(READELF);
         if !ok {

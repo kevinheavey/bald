@@ -11,6 +11,7 @@
 //! objects and their relocations share. Code the linker writes itself (PLT,
 //! thunks, IFUNC stubs) is little-endian to begin with.
 
+use bald_par::Par;
 use rayon::prelude::*;
 
 use bald_elf_types::{SHF_EXECINSTR, STB_LOCAL};
@@ -80,12 +81,22 @@ fn code_ranges(obj: &FileRef, placements: &[Placement], outsecs: &[OutputSection
 /// Turn every input section's code in `out` (the image, indexed by file
 /// offset) little-endian.
 pub fn swap_code(out: &mut [u8], files: &[FileRef], placements: &[&mut [Placement]], outsecs: &[OutputSection]) {
-    let mut ranges: Vec<(usize, usize, usize)> = files
-        .par_iter()
+    bald_par::temp_root(|par| swap_code_in(par, out, files, placements, outsecs));
+}
+
+fn swap_code_in(
+    par: &Par,
+    out: &mut [u8],
+    files: &[FileRef],
+    placements: &[&mut [Placement]],
+    outsecs: &[OutputSection],
+) {
+    let mut ranges: Vec<(usize, usize, usize)> = par
+        .iter(files)
         .zip(placements)
         .flat_map_iter(|(obj, placements)| code_ranges(obj, placements, outsecs))
         .collect();
-    ranges.par_sort_unstable_by_key(|&(start, _, _)| start);
+    par.sort_unstable_by_key(&mut ranges, |&(start, _, _)| start);
     // Carve the image into the disjoint ranges, then swap them in parallel.
     let mut pieces = Vec::with_capacity(ranges.len());
     let mut rest = out;
@@ -100,7 +111,7 @@ pub fn swap_code(out: &mut [u8], files: &[FileRef], placements: &[&mut [Placemen
         rest = tail;
         at = end;
     }
-    pieces.into_par_iter().for_each(|(piece, width)| {
+    par.into_iter(pieces).for_each(|(piece, width)| {
         bald_elf_byteorder::swap_words(piece, width);
     });
 }

@@ -59,6 +59,7 @@ dependencies = [
  "bald-native-process",
  "bald-output-digest",
  "bald-output-stage",
+ "bald-par",
  "bald-pdb-msf",
  "bald-pe-incr-model",
  "bald-pe-incr-provider-facts",
@@ -81,6 +82,7 @@ dependencies = [
  "bald-test-support-lto",
  "bald-test-support-macho",
  "bald-test-support-output-edits",
+ "bald-test-support-par",
  "bald-test-support-pe",
  "bald-test-support-python",
  "bald-test-support-relink",
@@ -235,6 +237,7 @@ dependencies = [
  "bald-arena-stock",
  "bald-input-name",
  "bald-memory-advice",
+ "bald-par",
  "bald-rayon",
  "bytemuck",
  "libc",
@@ -251,6 +254,7 @@ version = "1.0.0"
 dependencies = [
  "bald-execution",
  "bald-memory-advice",
+ "bald-par",
  "libc",
 ]
 
@@ -386,6 +390,7 @@ dependencies = [
  "bald-demangle",
  "bald-env",
  "bald-input-file-name",
+ "bald-par",
 ]
 
 [[package]]
@@ -858,6 +863,9 @@ dependencies = [
 [[package]]
 name = "bald-args-spelling"
 version = "4.0.0"
+dependencies = [
+ "bald-par",
+]
 
 [[package]]
 name = "bald-args-startup"
@@ -987,6 +995,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-par",
  "bald-rayon",
 ]
 
@@ -1027,7 +1036,9 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -1041,6 +1052,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -1075,6 +1087,7 @@ dependencies = [
  "bald-layout-segments",
  "bald-layout-types",
  "bald-output-plt-ppc64",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
@@ -1088,6 +1101,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-par",
  "bald-rayon",
 ]
 
@@ -1107,6 +1121,7 @@ version = "1.0.0"
 dependencies = [
  "bald-output-rename",
  "bald-output-stage",
+ "bald-par",
  "tempfile",
 ]
 
@@ -1159,6 +1174,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-types",
  "bald-output-apply-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "rustc-hash",
@@ -1218,6 +1234,7 @@ dependencies = [
  "bald-layout-types",
  "bald-output-apply-types",
  "bald-output-apply-util",
+ "bald-par",
  "bald-rayon",
  "bald-reloc",
  "bald-reloc-records",
@@ -1230,7 +1247,9 @@ dependencies = [
 name = "bald-bucket-sort"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -1239,7 +1258,9 @@ version = "1.0.0"
 dependencies = [
  "bald-input-cache-io",
  "bald-output-digest",
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "tempfile",
 ]
 
@@ -1253,6 +1274,7 @@ version = "1.0.0"
 dependencies = [
  "bald-alloc-pages",
  "bald-memory-advice",
+ "bald-par",
  "libc",
  "windows-sys",
 ]
@@ -1298,6 +1320,7 @@ name = "bald-cache-output-metadata"
 version = "1.0.0"
 dependencies = [
  "bald-cache-metadata-types",
+ "bald-par",
 ]
 
 [[package]]

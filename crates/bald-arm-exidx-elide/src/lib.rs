@@ -25,6 +25,7 @@ use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement, PlacementTarget};
 use bald_layout_script_types::{ScriptItem, ScriptSecPlan};
+use bald_par::Par;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
@@ -111,23 +112,35 @@ pub fn remove(
     placements: &mut [&mut [Placement]],
     (outsecs, plans): (&mut [OutputSection], &mut [ScriptSecPlan]),
     table: usize,
-    mut dropped: Vec<(usize, usize, usize)>,
+    dropped: Vec<(usize, usize, usize)>,
     deletions: &mut Deletions,
 ) -> u64 {
     if dropped.is_empty() {
         return 0;
     }
+    bald_par::temp_root(|par| remove_in(par, files, placements, (outsecs, plans), table, dropped, deletions))
+}
+
+fn remove_in(
+    par: &Par,
+    files: &[FileRef],
+    placements: &mut [&mut [Placement]],
+    (outsecs, plans): (&mut [OutputSection], &mut [ScriptSecPlan]),
+    table: usize,
+    mut dropped: Vec<(usize, usize, usize)>,
+    deletions: &mut Deletions,
+) -> u64 {
     let target = PlacementTarget::from(OutputSectionId::from_usize_unchecked(table));
-    let foreign = (placements.par_iter().zip(files)).any(|(rows, obj)| {
+    let foreign = (par.iter(&*placements).zip(files)).any(|(rows, obj)| {
         (rows.iter().zip(obj.sections.iter()))
             .any(|(placement, section)| placement.out_sec == target && section.sh_type != SHT_ARM_EXIDX)
     });
     if foreign {
         return 0;
     }
-    dropped.par_sort_unstable();
-    let tails: Vec<(InputSectionId, u32, u32)> = (dropped.chunk_by(|a, b| a.0 == b.0).collect::<Vec<_>>())
-        .into_par_iter()
+    par.sort_unstable(&mut dropped);
+    let tails: Vec<(InputSectionId, u32, u32)> = par
+        .into_iter(dropped.chunk_by(|a, b| a.0 == b.0).collect::<Vec<_>>())
         .flat_map_iter(|in_file| {
             let (file, obj) = (in_file[0].0, &files[in_file[0].0]);
             let runs: Vec<_> = in_file.chunk_by(|a, b| a.1 == b.1).collect();
@@ -168,7 +181,7 @@ pub fn remove(
         cut.1 = shift;
     }
     // Every input after a shrunk one moves down by what went before it.
-    placements.par_iter_mut().for_each(|rows| {
+    par.iter_mut(placements).for_each(|rows| {
         for placement in rows.iter_mut().filter(|placement| placement.out_sec == target) {
             let before = cuts.partition_point(|&(offset, _)| offset < placement.offset);
             placement.offset -= before.checked_sub(1).map_or(0, |cut| cuts[cut].1);

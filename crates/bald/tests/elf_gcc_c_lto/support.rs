@@ -1,3 +1,4 @@
+use bald_par::Once;
 use bald_test_support_base::{bald_bfd_executable, stage_bfd_linker};
 use bald_test_support_drivers::output_with_timeout;
 use regex_lite::Regex;
@@ -5,7 +6,6 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::OnceLock;
 use std::time::Duration;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/elf_gcc_c_lto/fixtures/gcc.dg/lto");
@@ -74,7 +74,7 @@ pub(crate) const DEFAULT_CASE: Case = Case {
 
 impl Case {
     pub(crate) fn run(&self) {
-        static GCC_VERSION: OnceLock<Option<u32>> = OnceLock::new();
+        static GCC_VERSION: Once<Option<u32>> = Once::new();
         let Some(version) = *GCC_VERSION.get_or_init(gcc_version) else {
             eprintln!("skipping: {}: native GCC with liblto_plugin.so is required", self.name);
             return;

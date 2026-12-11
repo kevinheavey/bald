@@ -1,9 +1,9 @@
+use bald_par::Once;
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -92,7 +92,7 @@ fn tool_output(name: &str, args: &[&str]) -> Option<String> {
 }
 
 fn tools() -> &'static Tools {
-    static TOOLS: OnceLock<Tools> = OnceLock::new();
+    static TOOLS: Once<Tools> = Once::new();
     TOOLS.get_or_init(|| Tools {
         targets: tool_output("llvm-config", &["--version"])
             .filter(|version| version.starts_with("23."))

@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-input-file-name.workspace = true
 bald-demangle.workspace = true
+bald-par.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 bald-env.workspace = true

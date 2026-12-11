@@ -9,7 +9,8 @@
 use bald_output_digest::{
     DIGEST_CHUNK, DIGEST_LEN, DigestPartial, digest_chunk_partial, digest_finish, digest_partials, digest_zero_chunk,
 };
-use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
+use bald_par::Par;
+use rayon::iter::ParallelIterator as _;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -62,6 +63,7 @@ fn load(cache: &Path) -> Option<(usize, Vec<DigestPartial>)> {
 /// `None` when no record describes the old output: the caller digests the
 /// image whole.
 fn update(
+    par: &Par,
     cache: &Path,
     image: &[u8],
     (old_len, old_id): (usize, &[u8]),
@@ -83,8 +85,8 @@ fn update(
         let chunks = range.start / DIGEST_CHUNK..range.end.div_ceil(DIGEST_CHUNK).min(count);
         written[chunks].fill(true);
     }
-    let fresh: Vec<(usize, DigestPartial)> = (0..count)
-        .into_par_iter()
+    let fresh: Vec<(usize, DigestPartial)> = par
+        .into_iter(0..count)
         .filter(|&k| written[k] || k >= kept)
         .map(|k| {
             let start = k * DIGEST_CHUNK;
@@ -135,7 +137,7 @@ pub fn patched(
     descriptor: Range<usize>,
     dirty: &[Range<usize>],
 ) -> Vec<u8> {
-    update(cache, image, old, descriptor, dirty).unwrap_or_else(|| {
+    bald_par::temp_root(|par| update(par, cache, image, old, descriptor, dirty)).unwrap_or_else(|| {
         let partials = digest_partials(image, 0, image.len().div_ceil(DIGEST_CHUNK));
         save(cache, image.len(), &partials);
         digest_finish(&partials, image.len())[..old.1.len().min(DIGEST_LEN)].to_vec()
@@ -146,6 +148,7 @@ pub fn patched(
 mod tests {
     use super::*;
     use bald_output_digest::build_id_digest;
+    use bald_test_support_par::par;
 
     fn image(len: usize, seed: usize) -> Vec<u8> {
         (0..len).map(|i| (i.wrapping_mul(31).wrapping_add(seed) ^ (i >> 11)) as u8).collect()
@@ -195,7 +198,8 @@ mod tests {
             for range in &dirty {
                 new[range.clone()].fill(0xc3);
             }
-            let id = update(&cache, &new, (ledger.0, &ledger.1[..16]), descriptor.clone(), &dirty).unwrap();
+            let id =
+                par(|par| update(par, &cache, &new, (ledger.0, &ledger.1[..16]), descriptor.clone(), &dirty)).unwrap();
             assert_eq!(id, build_id_digest(&new)[..16]);
             ledger = (new.len(), build_id_digest(&new));
             old = new;
@@ -208,12 +212,12 @@ mod tests {
         let cache = dir.path().join("out.bald-cache");
         let old = image(2 * DIGEST_CHUNK + 9, 3);
         let id = build_id_digest(&old);
-        assert_eq!(update(&cache, &old, (old.len(), &id), 0..0, &[]), None);
+        assert_eq!(par(|par| update(par, &cache, &old, (old.len(), &id), 0..0, &[])), None);
         assert_eq!(patched(&cache, &old, (old.len(), &id[..8]), 0..0, &[]), id[..8]);
-        assert_eq!(update(&cache, &old, (old.len(), &id), 0..0, &[]).unwrap(), id);
-        assert_eq!(update(&cache, &old, (old.len() - 1, &id), 0..0, &[]), None);
-        assert_eq!(update(&cache, &old, (old.len(), &[0; 20]), 0..0, &[]), None);
+        assert_eq!(par(|par| update(par, &cache, &old, (old.len(), &id), 0..0, &[])).unwrap(), id);
+        assert_eq!(par(|par| update(par, &cache, &old, (old.len() - 1, &id), 0..0, &[])), None);
+        assert_eq!(par(|par| update(par, &cache, &old, (old.len(), &[0; 20]), 0..0, &[])), None);
         std::fs::write(path(&cache), b"BALDBIDL torn").unwrap();
-        assert_eq!(update(&cache, &old, (old.len(), &id), 0..0, &[]), None);
+        assert_eq!(par(|par| update(par, &cache, &old, (old.len(), &id), 0..0, &[])), None);
     }
 }

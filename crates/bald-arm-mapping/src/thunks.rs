@@ -4,6 +4,7 @@ use bald_elf_types::{SHF_EXECINSTR, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJ
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId};
 use bald_layout_types::Layout;
+use bald_par::Par;
 use bald_resolve_types::{Definition, Resolution};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -14,10 +15,9 @@ pub(super) struct Targets<'link> {
 }
 
 impl<'link> Targets<'link> {
-    pub(super) fn new(mut keys: Vec<u64>) -> Self {
-        use rayon::prelude::*;
+    pub(super) fn new(par: &Par, mut keys: Vec<u64>) -> Self {
         if keys.len() >= 1 << 14 {
-            keys.par_sort_unstable();
+            par.sort_unstable(&mut keys);
         } else {
             keys.sort_unstable();
         }
@@ -41,6 +41,7 @@ impl<'link> Targets<'link> {
 
 #[cold]
 pub(super) fn symbols<'link>(
+    par: &Par,
     layout: &Layout<'link>,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
@@ -52,6 +53,7 @@ pub(super) fn symbols<'link>(
         return Vec::new();
     }
     let mut targets = Targets::new(
+        par,
         (layout.relocations.veneers.iter())
             .filter_map(|veneer| match ThunkTarget::decode(veneer.target) {
                 ThunkTarget::Branch { dest, .. } => Some(dest & !1),
@@ -60,7 +62,7 @@ pub(super) fn symbols<'link>(
             .collect(),
     );
     if !targets.is_empty() {
-        target_names(&mut targets, layout, files, resolution);
+        target_names(par, &mut targets, layout, files, resolution);
     }
     let mut strings = Vec::new();
     let mut records = Vec::new();
@@ -130,6 +132,7 @@ pub(super) fn symbols<'link>(
 }
 
 pub(super) fn target_names<'link>(
+    par: &Par,
     targets: &mut Targets<'link>,
     layout: &Layout<'link>,
     files: &[FileRef<'link>],
@@ -152,7 +155,7 @@ pub(super) fn target_names<'link>(
     // target takes the first name in symbol order: function globals, then
     // function locals by file, then other globals. Each candidate's rank
     // says where it is in that order, and the least rank names its target.
-    let globals: Vec<(usize, u64, &'link [u8])> = (resolution.globals.par_iter().enumerate())
+    let globals: Vec<(usize, u64, &'link [u8])> = (par.iter(&resolution.globals).enumerate())
         .filter_map(|(index, global)| {
             // The few target addresses rule out nearly every global before
             // its (scattered) input symbol is read for its type.
@@ -180,7 +183,7 @@ pub(super) fn target_names<'link>(
         })
         .collect();
     // Original input locals remain available even under -x or a retain file.
-    let locals: Vec<Vec<(usize, u64, &'link [u8])>> = (files.par_iter().enumerate())
+    let locals: Vec<Vec<(usize, u64, &'link [u8])>> = (par.iter(files).enumerate())
         .map(|(file, object)| {
             (object.symbols[..object.first_global].iter().enumerate())
                 .filter_map(|(index, symbol)| {
@@ -192,8 +195,8 @@ pub(super) fn target_names<'link>(
                 .collect()
         })
         .collect();
-    let candidates = || globals.par_iter().chain(locals.par_iter().flatten());
-    let best: Vec<AtomicU64> = (0..targets.keys.len()).into_par_iter().map(|_| AtomicU64::new(u64::MAX)).collect();
+    let candidates = || par.iter(&globals).chain(par.iter(&locals).flatten());
+    let best: Vec<AtomicU64> = par.into_iter(0..targets.keys.len()).map(|_| AtomicU64::new(u64::MAX)).collect();
     candidates().for_each(|&(slot, rank, _)| {
         best[slot].fetch_min(rank, Ordering::Relaxed);
     });

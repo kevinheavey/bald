@@ -12,7 +12,7 @@ use bald_test_support_elf::elf_cache::assert_verdict;
 use bald_test_support_verdict::Verdict;
 
 fn tools() -> bool {
-    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static OK: bald_par::Once<bool> = bald_par::Once::new();
     *OK.get_or_init(|| {
         let Ok(probe) = tempfile::tempdir() else {
             return false;

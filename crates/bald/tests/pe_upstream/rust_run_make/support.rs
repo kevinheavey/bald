@@ -36,7 +36,7 @@ pub fn rustc() -> Command {
 }
 
 pub fn has_rust_1_102() -> bool {
-    static VERSION: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
+    static VERSION: bald_par::Once<(u32, u32)> = bald_par::Once::new();
     *VERSION.get_or_init(|| {
         let output = run(rustc().arg("--version"));
         let mut fields = output.split_ascii_whitespace().nth(1).unwrap().split('.');

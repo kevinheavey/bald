@@ -17,40 +17,42 @@ pub fn merge(files: &[FileRef], placements: &[&mut [Placement]], output: &mut [O
             .purecode_sections()
             .unwrap_or_else(|| file.sections.iter().any(|section| section.sh_flags & 0x2000_0000 != 0))
     };
-    if !files.par_iter().any(purecode) {
-        return;
-    }
-    // Millions of input sections: intersect per worker, then combine.
-    let pure = (files.par_iter().zip(placements))
-        .fold(
-            || vec![None; output.len()],
-            |mut pure: Vec<Option<bool>>, (file, placements)| {
-                for (section, placement) in file.sections.iter().zip(placements.iter()) {
-                    let Some(out) = placement.out_sec.output_section() else {
-                        continue;
-                    };
-                    let value = section.sh_flags & 0x2000_0000 != 0;
-                    let previous = pure[out.index()].get_or_insert(true);
-                    *previous &= value;
-                }
-                pure
-            },
-        )
-        .reduce(
-            || vec![None; output.len()],
-            |mut left, right| {
-                for (left, right) in left.iter_mut().zip(right) {
-                    *left = match (*left, right) {
-                        (Some(a), Some(b)) => Some(a && b),
-                        (a, b) => a.or(b),
-                    };
-                }
-                left
-            },
-        );
-    for (section, pure) in output.iter_mut().zip(pure) {
-        if let Some(pure) = pure {
-            section.flags = (section.flags & !0x2000_0000) | (u64::from(pure) * 0x2000_0000);
+    bald_par::temp_root(|par| {
+        if !par.iter(files).any(purecode) {
+            return;
         }
-    }
+        // Millions of input sections: intersect per worker, then combine.
+        let pure = (par.iter(files).zip(placements))
+            .fold(
+                || vec![None; output.len()],
+                |mut pure: Vec<Option<bool>>, (file, placements)| {
+                    for (section, placement) in file.sections.iter().zip(placements.iter()) {
+                        let Some(out) = placement.out_sec.output_section() else {
+                            continue;
+                        };
+                        let value = section.sh_flags & 0x2000_0000 != 0;
+                        let previous = pure[out.index()].get_or_insert(true);
+                        *previous &= value;
+                    }
+                    pure
+                },
+            )
+            .reduce(
+                || vec![None; output.len()],
+                |mut left, right| {
+                    for (left, right) in left.iter_mut().zip(right) {
+                        *left = match (*left, right) {
+                            (Some(a), Some(b)) => Some(a && b),
+                            (a, b) => a.or(b),
+                        };
+                    }
+                    left
+                },
+            );
+        for (section, pure) in output.iter_mut().zip(pure) {
+            if let Some(pure) = pure {
+                section.flags = (section.flags & !0x2000_0000) | (u64::from(pure) * 0x2000_0000);
+            }
+        }
+    });
 }

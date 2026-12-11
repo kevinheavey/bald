@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn gnu_ld() -> &'static Path {
-    static GNU_LD: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    static GNU_LD: bald_par::Once<PathBuf> = bald_par::Once::new();
     GNU_LD.get_or_init(|| {
         if let Some(path) = std::env::var_os("BALD_REFERENCE_GNU_LD") {
             return path.into();
