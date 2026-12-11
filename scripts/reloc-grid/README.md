@@ -16,6 +16,7 @@ compared by their *dynamic shape*. Mismatches are triaged against
 
     scripts/reloc-grid/run.sh                       # every architecture, ~70 min on 4 cores
     scripts/reloc-grid/run.sh --arch aarch64        # one architecture
+    scripts/reloc-grid/run.sh --arch sparc64 --overlap-slow   # allow spare slots for slow cases, as in CI
     scripts/reloc-grid/run.sh --filter 'GOTPCREL'   # regex over cell ids; merges into earlier results
     python3 scripts/reloc-grid/grid.py report [-v]  # re-triage stored results (after editing rules)
     python3 scripts/reloc-grid/grid.py one x86_64-field-PC16-abs_sym-p0-text-static   # keep its work dir
