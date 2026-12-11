@@ -475,15 +475,21 @@ pub fn replace_publics(
     let mut names: Vec<&[u8]> = publics.iter().map(|p| p.name).collect();
     // Publics of names the image no longer defines go too.
     if let Some(retired) = retired {
-        for &offset in &map {
-            let name = name(record_at(global, offset)?, 14)?;
-            // A cut name (`record_name`) is not the name a link retires,
-            // nor the one its hash bucket was picked by.
-            ensure!(name.len() < MAX_RECORD_NAME, "a public's name is cut short in its record");
-            if retired(name) {
-                names.push(name);
-            }
-        }
+        // Millions of publics, each name hashed to test it: in parallel.
+        use rayon::prelude::*;
+        let global: &[u8] = global;
+        let found: Vec<&[u8]> = map
+            .par_iter()
+            .map(|&offset| {
+                let name = name(record_at(global, offset)?, 14)?;
+                // A cut name (`record_name`) is not the name a link retires,
+                // nor the one its hash bucket was picked by.
+                ensure!(name.len() < MAX_RECORD_NAME, "a public's name is cut short in its record");
+                Ok(retired(name).then_some(name))
+            })
+            .filter_map(Result::transpose)
+            .collect::<Result<_>>()?;
+        names.extend(found);
     }
     let is_public = |record: &[u8]| u16_at(record, 2).is_ok_and(|kind| kind == 0x110e);
     let removed: FxHashSet<u32> = hash.remove_all(&names, global, is_public).into_iter().collect();
