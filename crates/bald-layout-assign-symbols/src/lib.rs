@@ -351,4 +351,3 @@ pub fn section_sym_value(
     );
     Ok(if obj.elf32 { value as u32 as u64 } else { value })
 }
-
