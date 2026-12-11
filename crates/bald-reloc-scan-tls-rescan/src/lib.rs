@@ -29,16 +29,18 @@ pub fn merge(
         .flat_map(|result| &result.got)
         .filter_map(|entry| if let GotEntry::TpOff(target) = entry { Some(*target) } else { None })
         .collect();
-    demands.par_iter_mut().enumerate().try_for_each(|(index, result)| {
-        if result.i386_tls_models & 2 == 0 || !result.got.iter().any(|entry| dynamic(entry, &initial_exec)) {
-            return Ok(());
-        }
-        let (address, len) = placements[index];
-        // The link's storage keeps these slices alive throughout scanning.
-        let placed = unsafe { std::slice::from_raw_parts(address as *const Placement, len) };
-        let mut rescanned = rescan(index, placed, &initial_exec)?;
-        rescanned.absolute_sites = std::mem::take(&mut result.absolute_sites);
-        *result = rescanned;
-        Ok(())
+    bald_par::temp_root(|par| {
+        par.iter_mut(demands).enumerate().try_for_each(|(index, result)| {
+            if result.i386_tls_models & 2 == 0 || !result.got.iter().any(|entry| dynamic(entry, &initial_exec)) {
+                return Ok(());
+            }
+            let (address, len) = placements[index];
+            // The link's storage keeps these slices alive throughout scanning.
+            let placed = unsafe { std::slice::from_raw_parts(address as *const Placement, len) };
+            let mut rescanned = rescan(index, placed, &initial_exec)?;
+            rescanned.absolute_sites = std::mem::take(&mut result.absolute_sites);
+            *result = rescanned;
+            Ok(())
+        })
     })
 }

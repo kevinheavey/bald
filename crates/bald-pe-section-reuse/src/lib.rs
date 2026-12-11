@@ -140,7 +140,7 @@ pub fn key<const CONTENTS: bool>(
     };
     let parts: Vec<[u8; 16]> = {
         use rayon::prelude::*;
-        (0..objects.len()).into_par_iter().map(object_key).collect()
+        bald_par::temp_root(|par| par.into_iter(0..objects.len()).map(object_key).collect())
     };
     key.bytes(parts.as_flattened());
     key.finish()

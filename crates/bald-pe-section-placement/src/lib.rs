@@ -32,8 +32,33 @@ pub fn place_with_roots<'a>(
     (default_merges, attributes): (DefaultMerges, &Overrides<'a>),
     slotted: Option<&rustc_hash::FxHashSet<String>>,
 ) -> Result<SectionPlan<'a>> {
+    bald_par::temp_root(|par| {
+        place_with_roots_in(
+            par,
+            objects,
+            discovered,
+            comdat_info,
+            folds,
+            (guard_cf, roots),
+            (default_merges, attributes),
+            slotted,
+        )
+    })
+}
+
+#[expect(clippy::too_many_arguments, reason = "Phase A: `place_with_roots` and its `par`")]
+fn place_with_roots_in<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    discovered: Discovered<'a>,
+    comdat_info: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
+    folds: FxHashMap<InputSectionRef, InputSectionRef>,
+    (guard_cf, roots): (bool, &[&[u8]]),
+    (default_merges, attributes): (DefaultMerges, &Overrides<'a>),
+    slotted: Option<&rustc_hash::FxHashSet<String>>,
+) -> Result<SectionPlan<'a>> {
     let aligned = if guard_cf {
-        guard::placement(objects, &discovered.placements, &comdat_info, &folds, roots)
+        guard::placement(par, objects, &discovered.placements, &comdat_info, &folds, roots)
     } else {
         Default::default()
     };
@@ -54,15 +79,15 @@ pub fn place_with_roots<'a>(
     };
     // Merge chunk ownership before choosing offsets: the destination's current
     // cursor, rather than the largest source alignment, governs each chunk.
-    if merge::apply(objects, &mut plan, default_merges, attributes)? {
+    if merge::apply(par, objects, &mut plan, default_merges, attributes)? {
         // Each key reads a placement anywhere in memory: read once each, in
         // parallel (serially, 24 ms of Chromium's millions of contributions).
         let placements = &plan.placements;
-        plan.contribution_order.par_sort_by_cached_key(|&(input, previous, _)| {
+        par.sort_by_cached_key(&mut plan.contribution_order, |&(input, previous, _)| {
             let out = placements[input.object().index()][input.section().index()].out;
             (out, previous != out)
         });
-        plan.contribution_order.par_iter_mut().for_each(|(input, out, _)| {
+        par.iter_mut(&mut plan.contribution_order).for_each(|(input, out, _)| {
             *out = placements[input.object().index()][input.section().index()].out;
         });
     }
@@ -77,7 +102,8 @@ pub fn place_with_roots<'a>(
     // Each contribution's needs, read in parallel from section headers
     // anywhere in memory; its offset then follows in order (serially, the
     // whole took 147 ms of Chromium's millions of contributions).
-    let needs: Vec<Needs> = (contributions.par_iter())
+    let needs: Vec<Needs> = par
+        .iter(contributions)
         .map(|&(input, out, _)| {
             let object = input.object().index();
             let section = input.section().index();

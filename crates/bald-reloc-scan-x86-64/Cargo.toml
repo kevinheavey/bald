@@ -16,6 +16,7 @@ bald-x86-got-relax.workspace = true
 bald-got-types.workspace = true
 bald-reloc-records.workspace = true
 bald-reloc-scan-loop.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 bald-elf-x86-64.workspace = true

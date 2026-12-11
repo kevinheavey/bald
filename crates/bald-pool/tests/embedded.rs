@@ -24,7 +24,7 @@ fn retained_seeded_pools_release_their_storage_and_never_register_the_host() {
         let pool = build_seeded(rayon::ThreadPoolBuilder::new().num_threads(2), Some(seed), true, StartupWait::Backoff)
             .unwrap();
         let pool = storage.retain(pool);
-        pool.broadcast(|_| assert!(bald_execution::embedded()));
+        bald_test_support_par::broadcast(pool, |_, _| assert!(bald_execution::embedded()));
         assert_eq!(rayon::current_thread_index(), caller);
     }
     assert!(released.load(Ordering::SeqCst));
@@ -61,7 +61,7 @@ fn automatic_routes_and_output_placement_preserve_host_affinity() {
             TopologySnapshot::welcome_efficiency_cores();
             TopologySnapshot::enter_output_placement(64 << 20);
             let pool = bald_pool::build(bald_env::WorkerConfig::default(), None).unwrap();
-            pool.broadcast(|_| assert!(bald_execution::embedded()));
+            bald_test_support_par::broadcast(&pool, |_, _| assert!(bald_execution::embedded()));
         }
         let after = affinity();
         for cpu in 0..libc::CPU_SETSIZE as usize {

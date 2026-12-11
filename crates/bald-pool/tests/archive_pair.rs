@@ -38,7 +38,7 @@ fn archive_pair_refinement_preserves_embedded_limits() {
         let capacity = bald_pool::threads(WorkerConfig::default(), None);
         assert_eq!(builder.get_num_threads(), limit.min(capacity));
         let pool = bald_execution::build(builder).unwrap();
-        pool.broadcast(|_| assert!(bald_execution::embedded()));
+        bald_test_support_par::broadcast(&pool, |_, _| assert!(bald_execution::embedded()));
         assert_eq!(rayon::current_thread_index(), None);
     }
 }

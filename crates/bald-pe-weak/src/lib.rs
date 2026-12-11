@@ -129,15 +129,17 @@ impl<'a> Selection<'a> {
         prefer_nonzero: bool,
         imports: Option<&[bald_coff_archive::ShortImport]>,
     ) -> Result<()> {
-        use rayon::iter::{IndexedParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
-        let found: Vec<Vec<Alias<'a>>> = (objects.par_iter().enumerate())
-            .map(|(oi, object)| {
-                (0..object.symbols.len())
-                    .filter(|&index| object.symbols[index].storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL)
-                    .filter_map(|index| Alias::at(object, oi, index).transpose())
-                    .collect()
-            })
-            .collect::<Result<_>>()?;
+        use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
+        let found: Vec<Vec<Alias<'a>>> = bald_par::temp_root(|par| {
+            (par.iter(objects).enumerate())
+                .map(|(oi, object)| {
+                    (0..object.symbols.len())
+                        .filter(|&index| object.symbols[index].storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL)
+                        .filter_map(|index| Alias::at(object, oi, index).transpose())
+                        .collect()
+                })
+                .collect::<Result<_>>()
+        })?;
         for alias in found.into_iter().flatten() {
             self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, imports);
         }

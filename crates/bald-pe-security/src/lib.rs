@@ -40,6 +40,15 @@ mod counts;
 const SAFE_SEH: usize = 4;
 
 pub fn reserve(objects: &[CoffObject<'_>], prepared: &mut Prepared<'_>, opts: &PeOptions) -> Result<Security> {
+    bald_par::temp_root(|par| reserve_in(par, objects, prepared, opts))
+}
+
+fn reserve_in(
+    par: &bald_par::Par,
+    objects: &[CoffObject<'_>],
+    prepared: &mut Prepared<'_>,
+    opts: &PeOptions,
+) -> Result<Security> {
     let mut tables: [Table; 5] = std::array::from_fn(|_| Table {
         entries: Vec::new(),
         out: None,
@@ -48,8 +57,8 @@ pub fn reserve(objects: &[CoffObject<'_>], prepared: &mut Prepared<'_>, opts: &P
         owners: Vec::new(),
         counts: Vec::new(),
     });
-    let scanned: Vec<Result<_>> = objects
-        .par_iter()
+    let scanned: Vec<Result<_>> = par
+        .iter(objects)
         .enumerate()
         .map(|(oi, object)| {
             let mut entries: [Vec<Target>; 5] = std::array::from_fn(|_| Vec::new());
@@ -226,7 +235,7 @@ pub fn reserve(objects: &[CoffObject<'_>], prepared: &mut Prepared<'_>, opts: &P
                 })
                 .collect())
         };
-        let counts = match counts::direct(objects, prepared, &tables, &imports) {
+        let counts = match counts::direct(par, objects, prepared, &tables, &imports) {
             // Debug builds, as the tests run, prove the counts as the full resolver does.
             Some(counts) if cfg!(debug_assertions) => {
                 assert_eq!(counts, full()?, "direct CFG counts differ from the full resolver");
@@ -274,6 +283,17 @@ impl Security {
         symbols: &mut Symbols<'_>,
         imports: &ImportAddresses,
     ) -> Result<()> {
+        bald_par::temp_root(|par| self.resolve_in(par, objects, prepared, symbols, imports))
+    }
+
+    fn resolve_in(
+        &mut self,
+        par: &bald_par::Par,
+        objects: &[CoffObject<'_>],
+        prepared: &Prepared<'_>,
+        symbols: &mut Symbols<'_>,
+        imports: &ImportAddresses,
+    ) -> Result<()> {
         if self.recording {
             for (i, &name) in TABLE_NAMES.iter().enumerate() {
                 self.origins[i] = symbols.definitions.get(mangle(name, prepared.i386)).and_then(|def| {
@@ -297,7 +317,8 @@ impl Security {
             }
             // Every entry's target in parallel, recorded in order.
             let shared: &Symbols<'_> = symbols;
-            let resolved: Vec<Option<u64>> = (table.entries.par_iter())
+            let resolved: Vec<Option<u64>> = par
+                .iter(&table.entries)
                 .map(|entry| target_rva(entry, kind, objects, prepared, shared, &local_weak, imports))
                 .collect();
             for (entry, resolved) in table.entries.iter().zip(resolved) {
@@ -319,7 +340,7 @@ impl Security {
                         .push((objects[*oi].symbol_name(&objects[*oi].symbols[id.index()]).to_vec(), *oi as u32));
                 }
             }
-            table.values.par_sort_unstable();
+            par.sort_unstable(&mut table.values);
             if self.recording {
                 table.counts.reserve(table.values.len());
                 for &rva in &table.values {

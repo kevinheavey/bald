@@ -1,10 +1,11 @@
 //! Persistent, dependency-keyed relocation results for structural relinks.
 //! Planning is refreshed; a hit skips the actual transformation of a chunk.
 //! Only successful chunk transformations enter the sealed derived-result store.
+use bald_par::{Mutex, Once};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
 
 use bald_relink_store::{LIMIT, Store};
 type Entries = BTreeMap<[u8; 16], Payload>;
@@ -40,7 +41,7 @@ fn report_line(arguments: std::fmt::Arguments<'_>) {
 /// changes none of its code, and keyed by its file every store went stale
 /// then, so patches that need one linked in full.
 fn engine_identity() -> Option<[u8; 16]> {
-    static ENGINE: OnceLock<[u8; 16]> = OnceLock::new();
+    static ENGINE: Once<[u8; 16]> = Once::new();
     if let Some(engine) = ENGINE.get() {
         return Some(*engine);
     }
@@ -76,15 +77,17 @@ impl Key {
     /// as in `bytes`, and the item count and chunk boundaries are part of the key.
     pub fn bytes_chunked<T: Sync>(&mut self, items: &[T], bytes: impl Fn(&T) -> &[u8] + Sync) {
         use rayon::prelude::*;
-        let chunks: Vec<[u8; 16]> = (items.par_chunks(4096))
-            .map(|chunk| {
-                let mut key = Self::with_capacity(chunk.len() * 24);
-                for item in chunk {
-                    key.bytes(bytes(item));
-                }
-                key.finish()
-            })
-            .collect();
+        let chunks: Vec<[u8; 16]> = bald_par::temp_root(|par| {
+            (par.chunks(items, 4096))
+                .map(|chunk| {
+                    let mut key = Self::with_capacity(chunk.len() * 24);
+                    for item in chunk {
+                        key.bytes(bytes(item));
+                    }
+                    key.finish()
+                })
+                .collect()
+        });
         self.word(items.len() as u64);
         self.bytes(chunks.as_flattened());
     }
@@ -210,16 +213,17 @@ impl Session {
     /// Full-output transformations contribute owned facts to one authoritative
     /// state root. Keep absence distinct from a complete empty component.
     pub fn stage_state_items(&self, mut items: Vec<StateItem>) {
-        let mut pending = self.state_items.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(previous) = pending.as_mut() {
-            previous.append(&mut items);
-        } else {
-            *pending = Some(items);
-        }
+        self.state_items.with(|pending| {
+            if let Some(previous) = pending.as_mut() {
+                previous.append(&mut items);
+            } else {
+                *pending = Some(items);
+            }
+        });
     }
     /// Called once after all full-output transformations have joined.
     pub fn take_state_items(&self) -> Option<Vec<StateItem>> {
-        self.state_items.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.state_items.with(Option::take)
     }
     /// Retain generated export metadata; a hit skips its encoder entirely.
     pub fn generate_export_metadata<E>(
@@ -251,11 +255,11 @@ impl Session {
         value
     }
     pub fn probe_plan(&self, phase: PlanPhase, key: [u8; 16]) -> Option<Arc<[u8]>> {
-        self.planning.lock().unwrap_or_else(|e| e.into_inner()).entry(phase).or_default().1 += 1;
+        self.planning.with(|planning| planning.entry(phase).or_default().1 += 1);
         self.probe(key)
     }
     pub fn accept_plan(&self, phase: PlanPhase, key: [u8; 16], bytes: Arc<[u8]>) {
-        self.planning.lock().unwrap_or_else(|e| e.into_inner()).entry(phase).or_default().0 += 1;
+        self.planning.with(|planning| planning.entry(phase).or_default().0 += 1);
         self.accept(key, bytes, false);
     }
     pub fn probe(&self, key: [u8; 16]) -> Option<Arc<[u8]>> {
@@ -269,10 +273,11 @@ impl Session {
     /// Read immutable metadata staged in this publication, without treating it
     /// as a previous cache hit. Content-addressed callers still authenticate it.
     pub fn recorded(&self, key: [u8; 16]) -> Option<Arc<[u8]>> {
-        let next = self.next.lock().unwrap_or_else(|e| e.into_inner());
-        Some(match next.get(&key)? {
-            Payload::Shared(bytes) => bytes.clone(),
-            Payload::Owned(bytes) => Arc::from(bytes.as_slice()),
+        self.next.with(|next| {
+            Some(match next.get(&key)? {
+                Payload::Shared(bytes) => bytes.clone(),
+                Payload::Owned(bytes) => Arc::from(bytes.as_slice()),
+            })
         })
     }
     pub fn accept(&self, key: [u8; 16], bytes: Arc<[u8]>, relocated: bool) {
@@ -337,15 +342,16 @@ impl Session {
         if payload.bytes().is_empty() {
             return;
         }
-        let mut next = self.next.lock().unwrap_or_else(|e| e.into_inner());
-        if next.contains_key(&key) {
-            return;
-        }
-        let Some(total) = self.next_retained(payload.bytes().len()) else {
-            return;
-        };
-        self.retained.store(total, Ordering::Relaxed);
-        next.insert(key, payload);
+        self.next.with(|next| {
+            if next.contains_key(&key) {
+                return;
+            }
+            let Some(total) = self.next_retained(payload.bytes().len()) else {
+                return;
+            };
+            self.retained.store(total, Ordering::Relaxed);
+            next.insert(key, payload);
+        });
     }
     pub fn record(&self, key: [u8; 16], bytes: &[u8]) {
         // Avoid a large allocation/copy that the current budget would reject.
@@ -378,11 +384,12 @@ impl Session {
         self.save_retaining_previous::<false>();
     }
     fn save_retaining_previous<const RETAIN_PREVIOUS: bool>(&self) {
-        let pending = self.next.lock().unwrap_or_else(|e| e.into_inner());
-        let next = pending.iter().map(|(key, payload)| (*key, payload.bytes())).collect();
-        if let Some(size) = self.previous.publish(&self.path, self.engine, next, RETAIN_PREVIOUS) {
-            self.retained.store(size, Ordering::Relaxed);
-        }
+        self.next.with(|pending| {
+            let next = pending.iter().map(|(key, payload)| (*key, payload.bytes())).collect();
+            if let Some(size) = self.previous.publish(&self.path, self.engine, next, RETAIN_PREVIOUS) {
+                self.retained.store(size, Ordering::Relaxed);
+            }
+        });
     }
     pub fn report_archive_closure(&self) {
         if self.warm {
@@ -394,21 +401,24 @@ impl Session {
         }
     }
     pub fn account_plans(&self, phase: PlanPhase, hits: usize, rebuilt: usize) {
-        let mut plans = self.planning.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = plans.entry(phase).or_default();
-        entry.0 += hits;
-        entry.1 += hits + rebuilt;
+        self.planning.with(|plans| {
+            let entry = plans.entry(phase).or_default();
+            entry.0 += hits;
+            entry.1 += hits + rebuilt;
+        });
     }
     pub fn report_plans(&self) {
         if !self.warm {
             return;
         }
-        for (phase, (hits, probes)) in self.planning.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-            report_line(format_args!(
-                "bald: incremental {phase}: reused {hits} groups, rebuilt {} groups",
-                probes.saturating_sub(*hits)
-            ));
-        }
+        self.planning.with(|planning| {
+            for (phase, (hits, probes)) in planning.iter() {
+                report_line(format_args!(
+                    "bald: incremental {phase}: reused {hits} groups, rebuilt {} groups",
+                    probes.saturating_sub(*hits)
+                ));
+            }
+        });
     }
     pub fn report(&self) {
         self.report_with(None);

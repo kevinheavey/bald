@@ -6,11 +6,12 @@ mod bounded;
 mod pages;
 #[cfg(test)]
 mod tests;
+use bald_par::Lazy;
 use bald_relink_reuse::{Key, Session};
 use base::{Base, Branch};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 type Id = [u8; 16];
 fn id(bytes: &[u8]) -> Id {
     // Two length-delimited hashes always encode 48 bytes.
@@ -21,7 +22,7 @@ fn id(bytes: &[u8]) -> Id {
 }
 pub fn empty() -> Id {
     // This sentinel is independent of the session and generation.
-    static EMPTY: LazyLock<Id> = LazyLock::new(|| id(&[0]));
+    static EMPTY: Lazy<Id> = Lazy::new(|| id(&[0]));
     *EMPTY
 }
 fn word(bytes: &[u8]) -> Option<u128> {

@@ -16,7 +16,7 @@ use bald_pe_write_headers::{HeaderInputs, write_headers};
 use bald_pe_write_plan::{ImageTarget, ImageWriter, LinkOutput, PeOptions, PendingRecord, Recorded};
 use bald_pe_write_prepare::{PrepareOptions, prepare_timed};
 use bald_pe_write_types::SyntheticOptions;
-use parallel::alongside_image;
+use parallel::alongside_image_in;
 /// Link without a PDB writer; optionally write bounded images while recording the next patch.
 pub fn link_with_pdb_timed<'a>(
     objects: &'a [CoffObject<'a>],
@@ -25,7 +25,9 @@ pub fn link_with_pdb_timed<'a>(
     timer: &mut bald_timing::Timer,
     image_writer: Option<(&ImageWriter<'_>, usize)>,
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, (imports, names), opts, Some(timer), None, (image_writer, None), 12, 0)
+    bald_par::temp_root(|par| {
+        link_output(par, objects, (imports, names), opts, Some(timer), None, (image_writer, None), 12, 0)
+    })
 }
 /// Link without a PDB writer, building the image in the output file `target` maps.
 pub fn link_into_output_timed<'a>(
@@ -35,7 +37,9 @@ pub fn link_into_output_timed<'a>(
     timer: &mut bald_timing::Timer,
     target: &ImageTarget<'_>,
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, (imports, names), opts, Some(timer), None, (None, Some(target)), 12, 0)
+    bald_par::temp_root(|par| {
+        link_output(par, objects, (imports, names), opts, Some(timer), None, (None, Some(target)), 12, 0)
+    })
 }
 /// Link while writing the PDB through a caller-owned output transaction.
 pub fn link_with_pdb_output_timed<'a>(
@@ -45,7 +49,9 @@ pub fn link_with_pdb_output_timed<'a>(
     timer: &mut bald_timing::Timer,
     pdb: bald_pdb_model::OutputWriters<'_, '_>,
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, (imports, names), opts, Some(timer), Some(pdb), (None, None), 12, 0)
+    bald_par::temp_root(|par| {
+        link_output(par, objects, (imports, names), opts, Some(timer), Some(pdb), (None, None), 12, 0)
+    })
 }
 /// Write bounded images and PDBs to distinct destinations; the caller writes larger images later.
 /// Both writers finish before return, including on failure, so rollback is safe.
@@ -89,19 +95,23 @@ pub fn link_with_outputs_timed<'a, const MAX_IMAGE_BYTES: usize>(
     pdb: bald_pdb_model::OutputWriters<'_, '_>,
     image_writer: &ImageWriter<'_>,
 ) -> Result<LinkOutput<'a>> {
-    link_output(
-        objects,
-        (imports, names),
-        opts,
-        Some(timer),
-        Some(pdb),
-        (Some((image_writer, MAX_IMAGE_BYTES)), None),
-        12,
-        0,
-    )
+    bald_par::temp_root(|par| {
+        link_output(
+            par,
+            objects,
+            (imports, names),
+            opts,
+            Some(timer),
+            Some(pdb),
+            (Some((image_writer, MAX_IMAGE_BYTES)), None),
+            12,
+            0,
+        )
+    })
 }
 #[expect(clippy::too_many_arguments, reason = "bounded script layout convergence")]
 fn link_output<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
@@ -238,7 +248,11 @@ fn link_output<'a>(
         if let Some(ticket) = &identity {
             ahead.spawn(move || {
                 let work = || bald_pe_write_plan::codeview_identity(objects, imports);
-                let pooled = || identity_pool().map_or_else(work, |pool| pool.install(work));
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "a root: the GUID identity's own background pool, started from its own thread"
+                )]
+                let pooled = || identity_pool().map_or_else(work, |pool| bald_par::Par::install(&pool, |_| work()));
                 ticket.fulfil(std::panic::catch_unwind(std::panic::AssertUnwindSafe(pooled)).ok());
             });
         }
@@ -253,16 +267,21 @@ fn link_output<'a>(
             };
             let (types, sections) = match background_pool(&type_sources) {
                 Some(pool) => bald_execution::threads::scope(|scope| {
-                    let types = scope.spawn(|| pool.install(merge));
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "a root: the type merge's own background pool, started from its own thread"
+                    )]
+                    let types = scope.spawn(|| bald_par::Par::install(&pool, |_| merge()));
                     let sections = prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase);
                     if !types.is_finished() {
                         bald_execution::raise_lowered_threads();
                     }
                     (types.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), sections)
                 }),
-                None => rayon::join(merge, || {
-                    prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase)
-                }),
+                None => par.join(
+                    |_| merge(),
+                    |_| prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase),
+                ),
             };
             (sections?, Some(types?))
         } else {
@@ -476,6 +495,7 @@ fn link_output<'a>(
             drop(symbols);
             drop(prepared);
             return link_output(
+                par,
                 objects,
                 (imports, names),
                 opts,
@@ -628,14 +648,17 @@ fn link_output<'a>(
         // states: record the rest while the PDB is written.
         let recorded = (record && !defer).then(|| {
             scope.spawn(|| {
-                record_inputs(
-                    objects,
-                    imports,
-                    opts,
-                    (&prepared, &symbols, &import_addresses),
-                    (&interiors, &tls_alignments, &security, sentinels),
-                    &file,
-                )
+                bald_par::temp_root(|par| {
+                    record_inputs(
+                        par,
+                        objects,
+                        imports,
+                        opts,
+                        (&prepared, &symbols, &import_addresses),
+                        (&interiors, &tls_alignments, &security, sentinels),
+                        &file,
+                    )
+                })
             })
         });
         let build_pdb = || {
@@ -655,8 +678,11 @@ fn link_output<'a>(
             phase("pe-pdb");
             pdb
         };
-        let pdb =
-            if let Some(writer) = image_writer { alongside_image(|| writer(&file), build_pdb)? } else { build_pdb()? };
+        let pdb = if let Some(writer) = image_writer {
+            alongside_image_in(par, || writer(&file), build_pdb)?
+        } else {
+            build_pdb()?
+        };
         if image_writer.is_some() {
             phase("pe-image-write-wait");
         }
@@ -676,30 +702,35 @@ fn link_output<'a>(
     let (recorded, pending_record): (Recorded, Option<PendingRecord<'a>>) = if defer {
         let pending = move |opts: &PeOptions, imports: &[ShortImport], file: &[u8]| {
             let states = tables.as_ref().map_or_else(Vec::new, metadata::PdbRecord::states);
-            let inputs = record_inputs(
-                objects,
-                imports,
-                opts,
-                (&prepared, &symbols, &import_addresses),
-                (&interiors, &tls_alignments, &security, sentinels),
-                file,
-            );
-            let pdb = (&patches[..], &states[..], &crcs[..]);
-            let (incremental, state) = snapshot(
-                Some(inputs),
-                (objects, imports, opts),
-                (&prepared, &symbols, &import_addresses),
-                &section_numbers,
-                (file, protected, pseudo_state),
-                pdb,
-            );
-            let uses = state.as_ref().and(tables.as_ref()).map(metadata::PdbRecord::uses);
-            Recorded { incremental, uses, state }
+            bald_par::temp_root(|par| {
+                let inputs = record_inputs(
+                    par,
+                    objects,
+                    imports,
+                    opts,
+                    (&prepared, &symbols, &import_addresses),
+                    (&interiors, &tls_alignments, &security, sentinels),
+                    file,
+                );
+                let pdb = (&patches[..], &states[..], &crcs[..]);
+                let (incremental, state) = snapshot(
+                    par,
+                    Some(inputs),
+                    (objects, imports, opts),
+                    (&prepared, &symbols, &import_addresses),
+                    &section_numbers,
+                    (file, protected, pseudo_state),
+                    pdb,
+                );
+                let uses = state.as_ref().and(tables.as_ref()).map(metadata::PdbRecord::uses);
+                Recorded { incremental, uses, state }
+            })
         };
         (Recorded::default(), Some(Box::new(pending)))
     } else {
         let states = tables.as_ref().map_or_else(Vec::new, metadata::PdbRecord::states);
         let (incremental, state) = snapshot(
+            par,
             recorded,
             (objects, imports, opts),
             (&prepared, &symbols, &import_addresses),
@@ -734,6 +765,7 @@ type Link<'l, 'a> = (&'l bald_pe_write_prepare::Prepared<'a>, &'l symbols::Symbo
 
 /// What the next patch's state records of the inputs and the link's layout.
 fn record_inputs<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     imports: &[ShortImport],
     opts: &PeOptions,
@@ -752,7 +784,7 @@ fn record_inputs<'a>(
     let digests: Vec<[u8; 16]> = prepared.debug_plan.as_ref().map_or_else(
         || {
             use rayon::prelude::*;
-            objects.par_iter().map(bald_pe_write_plan::coff_content_digest).collect()
+            par.iter(objects).map(bald_pe_write_plan::coff_content_digest).collect()
         },
         |plan| plan.object_digests.clone(),
     );
@@ -796,6 +828,7 @@ fn record_inputs<'a>(
 
 /// The next patch's snapshot of the image and its encoded re-placing state.
 fn snapshot<'a>(
+    par: &bald_par::Par,
     recorded: Option<Inputs>,
     (objects, imports, opts): (&'a [CoffObject<'a>], &[ShortImport], &PeOptions),
     (prepared, symbols, import_addresses): Link<'_, 'a>,
@@ -816,8 +849,8 @@ fn snapshot<'a>(
     let incremental = recorded.map(|(archives, state, digests)| {
         let fallback = bald_pe_incr_record::fallback::inputs(objects, prepared, opts, state.is_some());
         let image_digest = state.as_ref().map(|state| state.image_hash);
-        rayon::join(
-            || {
+        par.join(
+            |_| {
                 incremental::record(
                     objects,
                     imports,
@@ -844,7 +877,7 @@ fn snapshot<'a>(
                     image_digest,
                 )
             },
-            || {
+            |_| {
                 state.map(|mut state| {
                     state.pseudo = pseudo_state.and_then(|bytes| {
                         bald_pe_incr_pseudo_record::record(

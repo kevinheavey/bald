@@ -555,7 +555,11 @@ where
     R: Send,
 {
     let pool = LinkLifetime::new(pool, one_shot);
-    pool.value().install(operation)
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a root: a link stage starts on the link's own pool (Phase B passes it a `Par`)"
+    )]
+    bald_par::Par::install(pool.value(), |_| operation())
 }
 
 /// One-shot pools recruit the caller for one lane, up to eight lanes through
@@ -608,7 +612,7 @@ pub fn short_direct_search(few_direct_files: bool, bytes: Option<u64>, workers: 
 // No link work is published until caller-owned pool construction returns.
 // Hold wide workers out of empty-queue searches while their siblings start.
 // Release them on every exit, including partial thread-spawn failure/unwind.
-struct StartupGuard(std::sync::Arc<std::sync::OnceLock<()>>);
+struct StartupGuard(std::sync::Arc<bald_par::Once<()>>);
 
 /// How workers wait until caller-owned pool construction publishes work.
 #[derive(Clone, Copy)]
@@ -632,7 +636,7 @@ pub fn direct_startup_wait(short_search: bool, workers: usize) -> StartupWait {
 }
 
 impl StartupWait {
-    fn wait(self, ready: &std::sync::OnceLock<()>) {
+    fn wait(self, ready: &bald_par::Once<()>) {
         match self {
             Self::WorkerIdle => unreachable!("worker idle startup does not use a gate"),
             Self::Park => {
@@ -667,8 +671,8 @@ pub fn build_seeded(
     let builder = bald_execution::builder(builder);
     let use_caller = use_caller && !bald_execution::embedded() && rayon::current_thread_index().is_none();
     let startup = (use_caller && builder.get_num_threads() > 32 && !matches!(startup_wait, StartupWait::WorkerIdle))
-        .then(|| StartupGuard(std::sync::Arc::new(std::sync::OnceLock::new())));
-    let seed = seed.map(|seed| std::sync::Arc::new(std::sync::Mutex::new((builder.get_num_threads(), Some(seed)))));
+        .then(|| StartupGuard(std::sync::Arc::new(bald_par::Once::new())));
+    let seed = seed.map(|seed| std::sync::Arc::new(bald_par::Mutex::new((builder.get_num_threads(), Some(seed)))));
     let builder = if seed.is_some() || startup.is_some() {
         let worker_seed = seed.clone();
         let ready = startup.as_ref().map(|guard| guard.0.clone());
@@ -700,21 +704,23 @@ pub fn build_seeded(
 
 // Once all workers have started, discard the start handler's storage owner.
 // Otherwise storage -> retained pool -> start handler -> storage forms a cycle.
-type SharedSeed = std::sync::Arc<std::sync::Mutex<(usize, Option<bald_input_storage::CompactArenaSeed>)>>;
+type SharedSeed = std::sync::Arc<bald_par::Mutex<(usize, Option<bald_input_storage::CompactArenaSeed>)>>;
 fn install_seed(shared: &SharedSeed, index: usize) {
-    let mut seed = shared.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some(value) = &seed.1 {
-        value.install_worker(index);
-    }
-    seed.0 -= 1;
-    if seed.0 == 0 {
-        seed.1 = None;
-    }
+    shared.with(|seed| {
+        if let Some(value) = &seed.1 {
+            value.install_worker(index);
+        }
+        seed.0 -= 1;
+        if seed.0 == 0 {
+            seed.1 = None;
+        }
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bald_test_support_par::{broadcast, install};
 
     #[test]
     fn single_process_worker_needs_no_spawn_and_drains_parallel_jobs() {
@@ -728,13 +734,13 @@ mod tests {
             });
             let pool = build_for_link(builder, true, Some(8 << 30)).unwrap();
             assert_eq!(pool.current_num_threads(), 1);
-            let values = pool.install(|| {
+            let values = install(&pool, |par| {
                 assert_eq!(std::thread::current().id(), caller);
                 assert_eq!(rayon::current_thread_index(), Some(0));
-                (0..1024).into_par_iter().map(|n| n * 2).collect::<Vec<_>>()
+                par.into_iter(0..1024).map(|n| n * 2).collect::<Vec<_>>()
             });
             assert_eq!(values, (0..1024).map(|n| n * 2).collect::<Vec<_>>());
-            assert_eq!(pool.install(|| rayon::join(|| 19, || 23)), (19, 23));
+            assert_eq!(install(&pool, |par| par.join(|_| 19, |_| 23)), (19, 23));
             assert_eq!(starts.load(std::sync::atomic::Ordering::SeqCst), 0);
         })
         .join()
@@ -746,7 +752,7 @@ mod tests {
         let caller = std::thread::current().id();
         for _ in 0..2 {
             let pool = build_for_link(rayon::ThreadPoolBuilder::new().num_threads(1), false, Some(1024)).unwrap();
-            assert_ne!(pool.install(|| std::thread::current().id()), caller);
+            assert_ne!(install(&pool, |_| std::thread::current().id()), caller);
             drop(pool);
             assert_eq!(rayon::current_thread_index(), None);
         }
@@ -769,9 +775,9 @@ mod tests {
                 )
                 .unwrap();
                 assert_eq!(pool.current_num_threads(), workers);
-                let values = pool.install(|| {
+                let values = install(&pool, |par| {
                     assert_eq!(std::thread::current().id(), caller);
-                    (0..1024).into_par_iter().map(|n| n * 2).collect::<Vec<_>>()
+                    par.into_iter(0..1024).map(|n| n * 2).collect::<Vec<_>>()
                 });
                 assert_eq!(values, (0..1024).map(|n| n * 2).collect::<Vec<_>>());
                 while starts.load(std::sync::atomic::Ordering::SeqCst) < workers - 1 {
@@ -789,17 +795,17 @@ mod tests {
         let caller = std::thread::current().id();
         let pool = build_for_link(rayon::ThreadPoolBuilder::new().num_threads(16), true, Some(1024)).unwrap();
         assert_eq!(pool.current_num_threads(), 16);
-        assert_ne!(pool.install(|| std::thread::current().id()), caller);
+        assert_ne!(install(&pool, |_| std::thread::current().id()), caller);
         assert_eq!(rayon::current_thread_index(), None);
     }
 
     #[test]
     fn nested_process_pool_preserves_the_existing_worker_registry() {
-        rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap().install(|| {
+        install(&rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap(), |_| {
             let caller = std::thread::current().id();
             let index = rayon::current_thread_index();
             let pool = build_for_link(rayon::ThreadPoolBuilder::new().num_threads(1), true, Some(1024)).unwrap();
-            assert_ne!(pool.install(|| std::thread::current().id()), caller);
+            assert_ne!(install(&pool, |_| std::thread::current().id()), caller);
             drop(pool);
             assert_eq!(rayon::current_thread_index(), index);
             assert_eq!(rayon::current_num_threads(), 2);
@@ -811,7 +817,7 @@ mod tests {
         let caller = std::thread::current().id();
         for (workers, bytes) in [(2, Some((1 << 20) + 1)), (4, Some((4 << 20) + 1)), (8, Some(2 << 30)), (4, None)] {
             let pool = build_for_link(rayon::ThreadPoolBuilder::new().num_threads(workers), true, bytes).unwrap();
-            assert_ne!(pool.install(|| std::thread::current().id()), caller);
+            assert_ne!(install(&pool, |_| std::thread::current().id()), caller);
             drop(pool);
             assert_eq!(rayon::current_thread_index(), None);
         }
@@ -853,7 +859,7 @@ mod tests {
 
     #[test]
     fn startup_guard_releases_waiters_on_unwind() {
-        let ready = std::sync::Arc::new(std::sync::OnceLock::new());
+        let ready = std::sync::Arc::new(bald_par::Once::new());
         let (send, receive) = std::sync::mpsc::channel();
         let waiting = ready.clone();
         let waiter = std::thread::spawn(move || {
@@ -887,7 +893,7 @@ mod tests {
                     .unwrap();
                     assert_eq!(pool.current_num_threads(), 48);
                     for _ in 0..2 {
-                        assert_eq!(pool.broadcast(|context| context.index()), (0..48).collect::<Vec<_>>());
+                        assert_eq!(broadcast(&pool, |_, context| context.index()), (0..48).collect::<Vec<_>>());
                         std::thread::sleep(std::time::Duration::from_millis(20));
                     }
                 })
@@ -914,7 +920,7 @@ mod tests {
                 .unwrap();
                 assert_eq!(pool.current_num_threads(), 4);
                 assert_eq!(rayon::current_thread_index(), use_caller.then_some(0));
-                let blocks = pool.broadcast(|context| {
+                let blocks = broadcast(&pool, |_, context| {
                     storage.with_arena(|arena| {
                         let block = arena.alloc(8);
                         assert_eq!(block, &[0; 8]);
@@ -925,7 +931,7 @@ mod tests {
                 for (index, block) in blocks.iter().enumerate() {
                     assert_eq!(*block, &[index as u8 + 1; 8]);
                 }
-                pool.install(|| {
+                install(&pool, |par| {
                     // Reusing this entry point inside Rayon must build a
                     // regular nested pool, not try to claim the caller twice.
                     let nested = super::build_seeded(
@@ -935,7 +941,7 @@ mod tests {
                         super::StartupWait::Park,
                     )
                     .unwrap();
-                    assert_eq!(nested.install(|| rayon::join(|| 17, || 25)), (17, 25));
+                    assert_eq!(par.install_in(&nested, |par| par.join(|_| 17, |_| 25)), (17, 25));
                 });
             })
             .join()

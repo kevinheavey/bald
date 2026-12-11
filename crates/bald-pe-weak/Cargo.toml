@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-pe-warning.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 bald-coff-archive.workspace = true
 anyhow.workspace = true

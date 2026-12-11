@@ -6,6 +6,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_input_storage::{ArenaAlloc, LinkStorage, par_collect_ok};
 use bald_input_types::{COMDAT_BYTES_UNKNOWN, ComdatGroupId, FileId, FileRef, SectionId};
+use bald_par::Par;
 use bald_parallel_write::{prefetch_ahead, prefetch_read};
 use bald_resolve_types::{NSHARDS, same_name};
 
@@ -13,11 +14,20 @@ use bald_resolve_types::{NSHARDS, same_name};
 /// in link order owns the group; other files' members are discarded. Runs
 /// after archive extraction: only live files can own a group.
 pub fn dedup_comdats<'link>(storage: &'link LinkStorage, files: &[FileRef<'link>], lld: bool) -> Result<Discards> {
+    bald_par::temp_root(|par| dedup_comdats_in(par, storage, files, lld))
+}
+
+fn dedup_comdats_in<'link>(
+    par: &Par,
+    storage: &'link LinkStorage,
+    files: &[FileRef<'link>],
+    lld: bool,
+) -> Result<Discards> {
     // Plain-C links have no COMDAT groups; skip all three passes.
     if files.iter().all(|o| o.comdat_groups.is_empty()) {
-        let masks = dedup_linkonce(storage, files, (0..files.len()).map(|_| None).collect(), lld);
+        let masks = dedup_linkonce(par, storage, files, (0..files.len()).map(|_| None).collect(), lld);
         let mut dropped = vec![None; files.len()];
-        let masks = drop_link_order_dependents(files, masks, &mut dropped);
+        let masks = drop_link_order_dependents(par, files, masks, &mut dropped);
         return Ok(Discards { masks, dropped_bytes: dropped });
     }
 
@@ -32,8 +42,8 @@ pub fn dedup_comdats<'link>(storage: &'link LinkStorage, files: &[FileRef<'link>
     let reordered_prefetch: Option<Vec<FileRef<'link>>> =
         read_order.as_ref().filter(|_| prefetch).map(|order| order.iter().map(|&file| files[file]).collect());
     let prefetch_files = reordered_prefetch.as_deref().unwrap_or(files);
-    let losers: Vec<Vec<LostGroup<'link>>> = (0..NSHARDS)
-        .into_par_iter()
+    let losers: Vec<Vec<LostGroup<'link>>> = par
+        .into_iter(0..NSHARDS)
         .map(|sh| {
             // Size once from the shard's occurrence count to avoid rehashing. C++
             // links repeat each signature about three times, so half the bound still
@@ -81,7 +91,7 @@ pub fn dedup_comdats<'link>(storage: &'link LinkStorage, files: &[FileRef<'link>
 
     // Every shard's losers are already in file order, so a file finds its own
     // by binary search. Member indices are validated for losing groups only.
-    let filled = par_collect_ok(files.par_iter().enumerate().map(|(fi, obj)| -> Result<_> {
+    let filled = par_collect_ok(par.iter(files).enumerate().map(|(fi, obj)| -> Result<_> {
         let file = FileId::from_usize_unchecked(fi);
         let mut mask: Option<Vec<bool>> = None;
         let mut dropped = Some(0u64);
@@ -108,7 +118,7 @@ pub fn dedup_comdats<'link>(storage: &'link LinkStorage, files: &[FileRef<'link>
             *dropped = None;
         }
     }
-    let masks = drop_link_order_dependents(files, dedup_linkonce(storage, files, masks, lld), &mut dropped);
+    let masks = drop_link_order_dependents(par, files, dedup_linkonce(par, storage, files, masks, lld), &mut dropped);
     Ok(Discards { masks, dropped_bytes: dropped })
 }
 
@@ -124,11 +134,12 @@ pub struct Discards {
 /// Only files that lost a section pay for the header walk.
 /// Sections it newly drops add their copied bytes to `dropped`.
 fn drop_link_order_dependents(
+    par: &Par,
     files: &[FileRef<'_>],
     mut masks: Vec<Option<Vec<bool>>>,
     dropped: &mut [Option<u64>],
 ) -> Vec<Option<Vec<bool>>> {
-    (masks.par_iter_mut().zip(dropped.par_iter_mut()).zip(files.par_iter())).for_each(|((mask, dropped), obj)| {
+    (par.iter_mut(&mut masks).zip(par.iter_mut(dropped)).zip(par.iter(files))).for_each(|((mask, dropped), obj)| {
         let Some(mask) = mask.as_mut().filter(|_| obj.may_have_link_order) else {
             return;
         };
@@ -265,6 +276,7 @@ fn key_linkonce(storage: &LinkStorage, hits: &mut [LinkonceSection<'_>]) {
 /// duplicate-symbol error. As in ld, a single-member COMDAT group signed
 /// with a section's key is a copy too, whichever comes first.
 fn dedup_linkonce<'link>(
+    par: &Par,
     storage: &LinkStorage,
     files: &[FileRef<'link>],
     mut masks: Vec<Option<Vec<bool>>>,
@@ -276,8 +288,8 @@ fn dedup_linkonce<'link>(
     if files.iter().all(|obj| !obj.section_features.has_linkonce()) {
         return masks;
     }
-    let mut found: Vec<FileLinkonceSections<'link>> = files
-        .par_iter()
+    let mut found: Vec<FileLinkonceSections<'link>> = par
+        .iter(files)
         .enumerate()
         .filter(|(_, obj)| obj.section_features.has_linkonce())
         .map(|(fi, obj)| {

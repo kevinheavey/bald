@@ -47,7 +47,9 @@ pub fn report<'a>(
     let scan = (force, lld_link, mingw);
     // Like lld-link, report every missing name, not just the first.
     let mut errors = Vec::new();
-    for (name, object) in unresolved(objects, prepared, symbols, (imports, library_imports), scan) {
+    let unresolved =
+        bald_par::temp_root(|par| unresolved(par, objects, prepared, symbols, (imports, library_imports), scan));
+    for (name, object) in unresolved {
         let message =
             bald_pe_names::undefined_symbol(name, Some(&objects[object].name), prepared.i386, gnu && prepared.demangle);
         if !force {
@@ -96,6 +98,7 @@ pub fn report<'a>(
 /// Each unresolved target with the first object referencing it, in input
 /// order, from the live sections and/or the collected COMDATs.
 fn unresolved<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     prepared: &Prepared<'a>,
     symbols: &Symbols<'a>,
@@ -107,7 +110,7 @@ fn unresolved<'a>(
     // A collected COMDAT's import references selected no import entry, but
     // resolve as the live ones would: through every import an import library
     // offers (at an address of no consequence, as the section is dropped).
-    let collected_imports = std::sync::OnceLock::new();
+    let collected_imports = bald_par::Once::new();
     let collected_imports = || {
         collected_imports.get_or_init(|| {
             let mut slots = imports.slots.clone();
@@ -121,7 +124,9 @@ fn unresolved<'a>(
             ImportAddresses { idata_rva: imports.idata_rva, slots, thunks }
         })
     };
-    let collected_names: FxHashSet<&[u8]> = (objects.par_iter().enumerate())
+    let collected_names: FxHashSet<&[u8]> = par
+        .iter(objects)
+        .enumerate()
         .filter(|_| collected)
         .flat_map_iter(|(object_index, object)| {
             let placements = &prepared.placements[object_index];
@@ -137,7 +142,9 @@ fn unresolved<'a>(
         .collect();
     // Every scanned relocation's target is resolved: in parallel per object,
     // keeping the first-seen order.
-    let failed: Vec<Vec<&[u8]>> = (objects.par_iter().enumerate())
+    let failed: Vec<Vec<&[u8]>> = par
+        .iter(objects)
+        .enumerate()
         .map(|(object_index, object)| {
             let mut failed = Vec::new();
             for (section, placement) in prepared.placements[object_index].iter().enumerate() {
@@ -210,8 +217,8 @@ fn unresolved<'a>(
             import_slot_rvas: &library.slots,
             thunk_rvas: &library.thunks,
         };
-        let undefined: Vec<Vec<&[u8]>> = objects
-            .par_iter()
+        let undefined: Vec<Vec<&[u8]>> = par
+            .iter(objects)
             .map(|object| {
                 // A definition found by name ID resolves the name.
                 let ids = symbols.definitions.id_table().and_then(|table| object.name_ids(table));
