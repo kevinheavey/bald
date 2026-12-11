@@ -120,6 +120,9 @@ Leave it out of routine runs: on Chromium it is within noise of plain RAD, and
 RAD's output differs every link, so each sample costs the full checks and a
 new archive copy (about 10 minutes and 50 GB a run).
 
+Run the native allocation check on its own in the benchmark's Windows login
+with `cargo run --locked --quiet -p bald-test-support-python --example windows_large_pages_probe`.
+
 The harness requires a clean checkout and a quiet host. Outside the timers
 each output is validated and copied into a content-addressed archive
 (`--artifact-root PATH`; each Chromium run keeps about 110 GB). Each arm
