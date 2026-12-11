@@ -38,7 +38,7 @@ Each script's `--help` (or docstring) has its options.
 | Build the release linker | `scripts/build-release.sh` | Plain release build; PGO is off (see [pgo/README.md](../pgo/README.md)). |
 | Build a separate LLVM LTO helper | `cargo run --locked -p bald-lto-build -- --install-dir target/release` | Only for packaging or another SDK. |
 | Check linkers installed by Cargo | `BALD_TEST_INSTALLED_LINKERS=/path/to/bin cargo test --locked -p bald-test-support-drivers --test installed_linkers -- --ignored` | Links from a temporary directory. Set `BALD_TEST_INSTALLED_LTO=llvm` for LLVM LTO, or `disabled` for builds without LTO. The default runs GCC LTO. |
-| Check standalone format binaries | `uv run --managed-python --script scripts/test-format-binaries.py target/release` | Build all five binaries first. |
+| Check standalone format binaries | `BALD_TEST_RELEASE_DIR=target/release cargo test --locked -p bald-test-support-python --test standalone_formats -- --ignored` | Build all five binaries first. Requires Clang and tar. Run `cargo test --locked -p bald-test-support-base --test standalone_dependencies -- --ignored` for package dependency isolation. |
 | Survey CLI contracts across drivers | `uv run --script scripts/difftest-cli.py target/release --work /tmp/bald-cli-audit` | Collects all findings; the work directory must be new and outside the checkout. See [CLI audit](#cli-audit). |
 | Build a reference linker | `scripts/build-reference-linker.sh wild\|mold` | Plain release build, so neither side uses PGO. |
 | Gate performance | `scripts/perf-gate.sh CONTROL_BINARY` | |
