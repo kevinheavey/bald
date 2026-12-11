@@ -109,7 +109,7 @@ pub(crate) fn plan(
                         let ci = (symbol.index as usize).checked_sub(object.imports.len());
                         let body =
                             ci.and_then(|ci| placing.bodies.get(ci).copied().flatten()).filter(|_| !symbol.undefined());
-                        body.and_then(offset).map_or(tombstone, |at| at.wrapping_add_signed(r.addend))
+                        body.and_then(|b| offset(b.index().0)).map_or(tombstone, |at| at.wrapping_add_signed(r.addend))
                     }
                     9 => match object.custom.iter().find(|c| c.section == symbol.index as usize && c.name == STR) {
                         Some(pool) => {

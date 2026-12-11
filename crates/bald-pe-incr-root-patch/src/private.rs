@@ -249,8 +249,7 @@ fn sync_present(state: &mut State, objects: &[(usize, CoffObject<'_>)], layouts:
             if bases.insert(si, (out, off)).is_some_and(|old| old != (out, off)) {
                 return Err("private boundaries disagree about their shared section base".into());
             }
-            placed.off = off;
-            placed.capacity = 0;
+            placed.move_boundary(off);
             let (Action::BoundarySource { section, .. } | Action::SectionBoundary { section, .. }) = rule.action else {
                 unreachable!()
             };

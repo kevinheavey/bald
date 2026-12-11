@@ -15,10 +15,14 @@ pub fn key(rva: u64) -> Vec<u8> {
     [b"\0cold\0".as_slice(), format!("{rva:x}").as_bytes()].concat()
 }
 
+/// A cold gap that holds no pinned address. Splitting preserves this proof.
+#[repr(transparent)]
+struct FreeGap(SectionState);
+
 pub struct Gaps {
     /// By output, each by capacity: a first edit of a Debug object takes
     /// gaps for tens of thousands of sections.
-    gaps: rustc_hash::FxHashMap<u32, Vec<SectionState>>,
+    gaps: rustc_hash::FxHashMap<u32, Vec<FreeGap>>,
     /// What sections left of the gaps they took.
     split: Vec<SectionState>,
 }
@@ -32,11 +36,11 @@ impl Gaps {
             let start = outputs.get(s.out as usize).map_or(0, |o| o.rva + s.off);
             pinned.iter().any(|pin| (start..start + s.capacity).contains(&pin.rva))
         };
-        let mut gaps: rustc_hash::FxHashMap<u32, Vec<SectionState>> = Default::default();
+        let mut gaps: rustc_hash::FxHashMap<u32, Vec<FreeGap>> = Default::default();
         for gap in sections.iter().filter(|s| s.key.starts_with(b"\0cold\0") && !holds_pin(s)) {
-            gaps.entry(gap.out).or_default().push(gap.clone());
+            gaps.entry(gap.out).or_default().push(FreeGap(gap.clone()));
         }
-        gaps.values_mut().for_each(|gaps| gaps.sort_by_key(|s| s.capacity));
+        gaps.values_mut().for_each(|gaps| gaps.sort_by_key(|s| s.0.capacity));
         Gaps { gaps, split: Vec::new() }
     }
 
@@ -52,15 +56,15 @@ impl Gaps {
     ) -> Option<(u64, u64, Vec<u8>)> {
         let gaps = self.gaps.get_mut(&out)?;
         // No smaller gap holds it.
-        let from = gaps.partition_point(|gap| gap.capacity < size);
+        let from = gaps.partition_point(|gap| gap.0.capacity < size);
         let at = from
-            + gaps[from..].iter().position(|gap| {
+            + gaps[from..].iter().position(|FreeGap(gap)| {
                 let base = rva + gap.off;
                 let start = base.next_multiple_of(align);
                 let capacity = (base + gap.capacity).saturating_sub(start);
                 size <= capacity && holds(start, capacity)
             })?;
-        let gap = gaps.remove(at);
+        let FreeGap(gap) = gaps.remove(at);
         let base = rva + gap.off;
         let (start, end) = (base.next_multiple_of(align), base + gap.capacity);
         let capacity = (size + if size < 256 { 0 } else { size / 4 }).min(end - start);
@@ -68,8 +72,8 @@ impl Gaps {
             let len = end - start - capacity;
             let rest =
                 SectionState { key: key(start + capacity), out, off: start + capacity - rva, len, capacity: len };
-            let at = gaps.partition_point(|gap| gap.capacity < rest.capacity);
-            gaps.insert(at, rest.clone());
+            let at = gaps.partition_point(|gap| gap.0.capacity < rest.capacity);
+            gaps.insert(at, FreeGap(rest.clone()));
             self.split.push(rest);
         }
         Some((start - rva, capacity, gap.key))
@@ -77,7 +81,7 @@ impl Gaps {
 
     /// The largest gap left in `out`.
     pub fn largest(&self, out: u32) -> Option<u64> {
-        self.gaps.get(&out)?.iter().map(|gap| gap.capacity).max()
+        self.gaps.get(&out)?.iter().map(|gap| gap.0.capacity).max()
     }
 
     /// What no section took of a split gap, which stays the object's: those
