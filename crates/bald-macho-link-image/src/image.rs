@@ -124,7 +124,7 @@ pub fn build(request: ImageRequest<'_>) -> Result<BuiltImage> {
     // exceed any smaller "sanity" cap.
     u32::try_from(linkedit_fileoff).map_err(|e| int_context(e, "Mach-O __LINKEDIT offset exceeds u32"))?;
     let mut output = vec![0u8; align_up(linkedit_fileoff, page) as usize];
-    copy_sections(&mut output, objects, &out_secs);
+    bald_par::temp_root(|par| copy_sections(par, &mut output, objects, &out_secs));
     for (&(section, relative), (_, _, data)) in synthetic.sectcreate.iter().zip(sectcreate) {
         let section = &out_secs[section.index()];
         if section.zerofill {
@@ -191,7 +191,7 @@ pub fn build(request: ImageRequest<'_>) -> Result<BuiltImage> {
     })
 }
 
-fn copy_sections(output: &mut [u8], objects: &[MachoObject], out_secs: &[OutSec]) {
+fn copy_sections(par: &bald_par::Par, output: &mut [u8], objects: &[MachoObject], out_secs: &[OutSec]) {
     use rayon::prelude::*;
     let len = output.len();
     let shared = bald_parallel_write::SharedMut::new(output);
@@ -210,8 +210,7 @@ fn copy_sections(output: &mut [u8], objects: &[MachoObject], out_secs: &[OutSec]
             );
         plans.prepare(sources, true);
     }
-    out_secs
-        .par_iter()
+    par.iter(out_secs)
         .filter(|output_section| !output_section.zerofill)
         .flat_map_iter(|output_section| (output_section.parts.iter()).map(move |part| (output_section, part)))
         .for_each(|(output_section, &(atom, offset))| {

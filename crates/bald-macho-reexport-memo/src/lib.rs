@@ -12,10 +12,22 @@
 
 use bald_input_cache_state::CacheRecorder;
 use bald_macho_dylib::MachoDylib;
+use bald_par::Mutex;
 use rustc_hash::FxHashMap;
 use std::hash::Hash;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
+
+// The cells' initializers are the public methods' callers' closures, which
+// need not be `Send`, so `bald_par::Once` cannot take them yet. Each one
+// only probes the filesystem, opens and parses a stub: `bald-macho-dylib`
+// and `bald-macho-tbd-cache` do no parallel work, so no initializer waits
+// on a pool while another caller waits on its cell.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Phase A: unconverted: initializers come from public methods without a Send bound; they reach no parallel work"
+)]
+type OnceLock<T> = std::sync::OnceLock<T>;
 
 /// What a dylib search depends on besides the install name. Only absolute
 /// install names are memoized: `@rpath` and friends depend on the library
@@ -104,13 +116,14 @@ impl Memo {
         keep: bool,
         parse: impl FnOnce() -> Result<MachoDylib, E>,
     ) -> Result<MachoDylib, E> {
-        let kept = self.inputs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&input);
+        let kept = self.inputs.with(|inputs| inputs.remove(&input));
         if let Some(parsed) = kept {
             return Ok(parsed);
         }
         let parsed = parse()?;
         if keep {
-            self.inputs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(input, parsed.clone());
+            let kept = parsed.clone();
+            self.inputs.with(|inputs| inputs.insert(input, kept));
         }
         Ok(parsed)
     }
@@ -120,8 +133,7 @@ impl Memo {
     /// wait on this memo. A failed parse is not shared: each caller parses
     /// again and reports its own error.
     pub fn stub<E>(&self, stub: Stub, parse: impl Fn() -> Result<MachoDylib, E>) -> Result<MachoDylib, E> {
-        let cell =
-            self.stubs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(stub).or_default().clone();
+        let cell = self.stubs.with(|stubs| stubs.entry(stub).or_default().clone());
         let mut failed = None;
         let parsed = cell.get_or_init(|| parse().map_err(|error| failed = Some(error)).ok());
         match (parsed, failed) {
@@ -134,12 +146,13 @@ impl Memo {
     /// Keep an input's walk, its stub and what it re-exports, for the main
     /// pass, which walks the same input alike.
     pub fn keep_walk<T: Send + 'static>(&self, input: Input, walk: T) {
-        self.walks.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(input, Box::new(walk));
+        let walk: Box<dyn std::any::Any + Send> = Box::new(walk);
+        self.walks.with(|walks| walks.insert(input, walk));
     }
 
     /// Take the walk the early pass kept for `input`.
     pub fn take_walk<T: 'static>(&self, input: &Input) -> Option<T> {
-        let kept = self.walks.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(input)?;
+        let kept = self.walks.with(|walks| walks.remove(input))?;
         kept.downcast().ok().map(|walk| *walk)
     }
 
@@ -180,10 +193,8 @@ fn once<T>(
     install_name: &str,
     compute: impl FnOnce() -> Option<T>,
 ) -> Option<Arc<T>> {
-    let cell = {
-        let mut table = table.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        Arc::clone(table.entry((context.clone(), install_name.to_owned())).or_default())
-    };
+    let key = (context.clone(), install_name.to_owned());
+    let cell = table.with(|table| Arc::clone(table.entry(key).or_default()));
     cell.get_or_init(|| compute().map(Arc::new)).clone()
 }
 

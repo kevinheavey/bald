@@ -4,12 +4,13 @@ use bald_macho_core::Arch;
 use bald_macho_dylib::MachoDylib;
 use bald_macho_input::MachoObject;
 use bald_macho_load_types::DylibKind;
+use bald_par::{Par, ParIteratorExt};
 use bald_symbol_pattern::bytes::BytePattern;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, OnceLock};
 
 mod cache;
 use bald_macho_dylib_search::{
@@ -77,7 +78,7 @@ pub fn parse(request: DylibRequest<'_, '_>) -> Result<ParsedDylibs> {
 }
 
 fn parse_uncached(request: DylibRequest<'_, '_>, closed: &AtomicBool) -> Result<ParsedDylibs> {
-    parse_inner::<false>(request, closed)
+    bald_par::temp_root(|par| parse_inner::<false>(par, request, closed))
 }
 
 /// Resolve library ownership for lazy archive definitions before extraction.
@@ -87,14 +88,18 @@ pub fn parse_exports<'a>(
     request: DylibRequest<'_, '_>,
     needed: Option<impl Iterator<Item = &'a [u8]> + Clone>,
 ) -> Result<ParsedDylibs> {
-    let mut parsed = parse_inner::<true>(request, &AtomicBool::new(false))?;
+    let mut parsed = bald_par::temp_root(|par| parse_inner::<true>(par, request, &AtomicBool::new(false)))?;
     if let Some(needed) = needed {
         bald_macho_dylib_retain::retain_candidates(&mut parsed.dylibs, needed);
     }
     Ok(parsed)
 }
 
-fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &AtomicBool) -> Result<ParsedDylibs> {
+fn parse_inner<const EARLY: bool>(
+    par: &Par,
+    request: DylibRequest<'_, '_>,
+    closed: &AtomicBool,
+) -> Result<ParsedDylibs> {
     let DylibRequest {
         input_context,
         record_paths,
@@ -160,7 +165,7 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
     let metadata_only = !EARLY
         && export_patterns.is_empty()
         && roots.is_empty()
-        && !objects.par_iter().any(|object| {
+        && !par.iter(objects).any(|object| {
             (object.symbols.iter())
                 .any(|symbol| !symbol.is_stab() && symbol.is_ext() && symbol.is_undef() && !symbol.is_common())
         });
@@ -207,7 +212,9 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
     let reusable = missing.is_none() && !record_paths;
     // A walk also says whether it read live search paths, which keeps the
     // link off the self-contained-stub resolved cache.
-    let walk_fresh = |(path, kind, _, data): &(PathBuf, DylibKind, bool, &[u8])| -> anyhow::Result<(Walked, bool)> {
+    let walk_fresh = |par: &Par,
+                      (path, kind, _, data): &(PathBuf, DylibKind, bool, &[u8])|
+     -> anyhow::Result<(Walked, bool)> {
         let searched = AtomicBool::new(false);
         let parse_bytes = |path: &Path, data: &[u8], implicit: bool| -> anyhow::Result<_> {
             if bald_macho_dylib::is_tbd(data) {
@@ -290,10 +297,10 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
         // stubs it inlines that are found outside it. Start on those its
         // text names while it parses: the memo replays nothing until asked,
         // so a name the walk never asks about costs only this work.
-        let guess = || {
+        let guess = |par: &Par| {
             let text = bald_macho_dylib::is_tbd(data).then(|| std::str::from_utf8(data).ok()).flatten();
             let names = text.map(bald_macho_tbd_syntax::guess_inlined_install_names).unwrap_or_default();
-            (names.par_iter())
+            (par.iter(&names))
                 .filter(|name| !name.starts_with('@') && !overrides.iter().any(|(install, _)| install == *name))
                 .for_each(|name| {
                     if reexports.external(&memo_context, name, || external_search(name)).searched {
@@ -301,7 +308,7 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
                     }
                 });
         };
-        let mut dylib = rayon::join(|| parse_bytes(path, data, false), guess).0?;
+        let mut dylib = par.join(|_| parse_bytes(path, data, false), guess).0?;
         let directive_target = directives::Target { platform, min_os };
         // As ld64 does, a library the stub inlines is taken from its own
         // document unless `-dylib_file` or a `-L`/`-F` directory supplies it:
@@ -324,7 +331,7 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
         };
         // Search for every library the stub inlines at once; the walk
         // through them below replays each answer in order.
-        (dylib.inlined.par_iter())
+        (par.iter(&dylib.inlined))
             .filter(|inlined| inlined.reexported && !inlined.install_name.starts_with('@'))
             .for_each(|inlined| {
                 reexports.external(&memo_context, &inlined.install_name, || external_search(&inlined.install_name));
@@ -345,7 +352,7 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
         // its missed probes, and takes the parse only for the same bytes.
         // Each is opened here once too, since opens dominate the walk, and
         // every walk (libSystem's aliases among them) maps that file.
-        let prefetched: FxHashMap<_, _> = (dylib.reexported.par_iter())
+        let prefetched: FxHashMap<_, _> = (par.iter(&dylib.reexported))
             .filter(|name| !name.starts_with('@') && !overrides.iter().any(|(install, _)| install == *name))
             .filter_map(|name| {
                 let located = located(name)?;
@@ -488,12 +495,12 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
         arch: arch_name.map(str::to_owned),
         metadata_only,
     };
-    let walk = |input: &(PathBuf, DylibKind, bool, &[u8])| -> anyhow::Result<Walked> {
+    let walk = |par: &Par, input: &(PathBuf, DylibKind, bool, &[u8])| -> anyhow::Result<Walked> {
         let kept = (!EARLY && reusable).then(|| reexports.take_walk::<(Walked, bool)>(&walk_key(input))).flatten();
         let (walked, searched) = match kept {
             Some(kept) => kept,
             None => {
-                let fresh = walk_fresh(input)?;
+                let fresh = walk_fresh(par, input)?;
                 if EARLY && reusable {
                     reexports.keep_walk(walk_key(input), fresh.clone());
                 }
@@ -511,7 +518,7 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
     // walk each such file once and copy the result to the others.
     let first: Vec<usize> = if missing.is_none() && bald_input_load::only_opens(input_context) {
         let mut seen: FxHashMap<PathBuf, usize> = FxHashMap::default();
-        let real: Vec<Option<PathBuf>> = (inputs.par_iter())
+        let real: Vec<Option<PathBuf>> = (par.iter(inputs))
             .map(|(path, kind, _, _)| {
                 matches!(kind, DylibKind::Tbd).then(|| std::fs::canonicalize(path).ok()).flatten()
             })
@@ -530,12 +537,12 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
     // that steal, which take the earliest spawned.
     let mut order: Vec<usize> = (0..inputs.len()).filter(|&index| first[index] == index).collect();
     order.sort_by_key(|&index| std::cmp::Reverse(inputs[index].3.len()));
-    let slots: Vec<OnceLock<Result<Walked>>> = inputs.iter().map(|_| OnceLock::new()).collect();
-    rayon::scope(|scope| {
+    let slots: Vec<bald_par::Once<Result<Walked>>> = inputs.iter().map(|_| bald_par::Once::new()).collect();
+    par.scope(|_, scope| {
         for &index in &order {
             let (walk, slots) = (&walk, &slots);
-            scope.spawn(move |_| {
-                let _ = slots[index].set(walk(&inputs[index]));
+            scope.spawn(move |par, _| {
+                let _ = slots[index].set(walk(par, &inputs[index]));
             });
         }
     });
@@ -547,9 +554,9 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
     let copied: Vec<bool> = (first.iter().enumerate())
         .map(|(index, &first)| first != index && walked[first].as_ref().is_some_and(|walk| !warned(walk)))
         .collect();
-    let rewalked: Vec<Walked> = (first.par_iter().enumerate())
+    let rewalked: Vec<Walked> = (par.iter(&first).enumerate())
         .filter(|&(index, &first)| first != index && !copied[index])
-        .map(|(index, _)| walk(&inputs[index]))
+        .map_par(|par, (index, _)| walk(par, &inputs[index]))
         .collect::<anyhow::Result<_>>()?;
     // Narrowing gives a copy its first input's narrowed exports, so until
     // then a copy needs no exports of its own: copy all but them.
@@ -627,7 +634,7 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
     }
     if !EARLY && !metadata_only {
         let stubs = (&is_stub[..], &aliases[..]);
-        keep_imported_exports(&mut result.dylibs, stubs, (objects, roots), resolve_stub_imports, export_patterns);
+        keep_imported_exports(par, &mut result.dylibs, stubs, (objects, roots), resolve_stub_imports, export_patterns);
     }
     Ok(result)
 }
@@ -638,6 +645,7 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
 /// the table and each object's references probe it, with the hashes
 /// computed when the objects were parsed.
 fn keep_imported_exports(
+    par: &Par,
     dylibs: &mut [MachoDylib],
     (is_stub, aliases): (&[bool], &[Option<usize>]),
     (objects, roots): (&[MachoObject], &[&[u8]]),
@@ -689,7 +697,7 @@ fn keep_imported_exports(
     // a stub that exports it needs the objects' names read for selector stubs.
     let dispatcher = find(b"_objc_msgSend", bald_name_table::hash_bytes(b"_objc_msgSend"));
     let objc_stubs = AtomicBool::new(false);
-    objects.par_iter().for_each(|object| {
+    par.iter(objects).for_each(|object| {
         for (index, symbol) in object.symbols.iter().enumerate() {
             if symbol.is_stab() || !symbol.is_ext() {
                 continue;
@@ -807,7 +815,9 @@ mod tests {
     #[test]
     fn repeated_names_and_binary_dylibs() {
         let mut dylibs = vec![stub(&[b"_a", b"_b", b"_a"]), stub(&[b"_b", b"_c"]), stub(&[b"_d"])];
-        keep_imported_exports(&mut dylibs, (&[true, true, false], &[]), (&[], &[]), false, &[]);
+        bald_test_support_par::par(|par| {
+            keep_imported_exports(par, &mut dylibs, (&[true, true, false], &[]), (&[], &[]), false, &[])
+        });
         assert!(dylibs[0].exports.is_empty());
         assert!(dylibs[1].exports.is_empty());
         assert_eq!(dylibs[2].exports, [b"_d".to_vec()]);

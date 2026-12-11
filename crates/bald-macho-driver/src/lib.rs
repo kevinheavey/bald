@@ -879,8 +879,9 @@ fn link_inner(
             .collect::<Vec<_>>()
     });
     let run = || macho_layout::link(output, &options, objects, dylibs, &dylib_uses, &mut |phase| timer.phase(phase));
+    #[expect(clippy::disallowed_methods, reason = "a root: a large macOS link runs on the wide pool built here for it")]
     let mut linked = match &wide_pool {
-        Some(pool) => pool.install(run),
+        Some(pool) => bald_par::Par::install(pool, |_| run()),
         None => run(),
     }?;
     if let (Some(map), Some(libraries)) = (&mut linked.map, &map_libraries) {
@@ -946,22 +947,24 @@ fn write_signed(
     let [uuid, blob] = signature.deferred(&image);
     // Everything but the UUID's pages and the signature is final; write it
     // while the page hashes are taken.
-    let (written, mut hashes) = rayon::join(
-        || -> std::io::Result<()> {
-            let end = uuid.start.min(head);
-            let write = |range: std::ops::Range<usize>| {
-                let at = range.start as u64;
-                bald_macho_linkedit::write_around_holes(file, &image[range], at, &holes)
-            };
-            write(0..end)?;
-            if uuid.end < head {
-                write(uuid.end..head)?;
-            }
-            file.write_all_at(&linkedit[..blob.start - base], base as u64)?;
-            file.write_all_at(&linkedit[blob.end - base..], blob.end as u64)
-        },
-        || bald_macho_finish_emit::signed_page_hashes(&image, &linkedit, base, &signature, early),
-    );
+    let (written, mut hashes) = bald_par::temp_root(|par| {
+        par.join(
+            |_| -> std::io::Result<()> {
+                let end = uuid.start.min(head);
+                let write = |range: std::ops::Range<usize>| {
+                    let at = range.start as u64;
+                    bald_macho_linkedit::write_around_holes(file, &image[range], at, &holes)
+                };
+                write(0..end)?;
+                if uuid.end < head {
+                    write(uuid.end..head)?;
+                }
+                file.write_all_at(&linkedit[..blob.start - base], base as u64)?;
+                file.write_all_at(&linkedit[blob.end - base..], blob.end as u64)
+            },
+            |_| bald_macho_finish_emit::signed_page_hashes(&image, &linkedit, base, &signature, early),
+        )
+    });
     written.with_context(|| format!("cannot write {}", path.display()))?;
     let written_uuid =
         bald_macho_finish_emit::complete_signature(&mut image, &mut linkedit, base, &signature, &mut hashes)?;

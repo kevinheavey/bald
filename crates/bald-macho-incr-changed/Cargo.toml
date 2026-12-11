@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-id.workspace = true
 bald-macho-driver-ld64.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 bald-ar.workspace = true
 bald-binary-read.workspace = true

@@ -21,7 +21,7 @@ pub fn check(
         // A new weak definition could make the old winning-copy proof stale.
         && !parsed.iter().any(|object| object.symbols.iter().any(|s| s.is_ext() && s.is_weak_def()))
         && possibly_retained(state, changed, parsed, removed, required)
-        && crate::reachability::retained(state, inputs, required).is_some()
+        && bald_par::temp_root(|par| crate::reachability::retained(par, state, inputs, required)).is_some()
     {
         return Ok(());
     }

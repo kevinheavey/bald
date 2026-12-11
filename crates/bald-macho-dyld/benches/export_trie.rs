@@ -80,7 +80,7 @@ fn main() {
         .start_handler(move |index| pin_worker(pins.get(index).copied()))
         .build()
         .unwrap();
-    let (ns, fingerprint, bytes) = pool.install(|| {
+    let (ns, fingerprint, bytes) = bald_test_support_par::install(&pool, |_| {
         let output = encode_exports(make());
         let fingerprint = output.iter().fold(0u64, |h, &b| h.wrapping_mul(0x100000001b3).wrapping_add(u64::from(b)));
         let bytes = output.len();

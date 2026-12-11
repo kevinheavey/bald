@@ -108,21 +108,24 @@ impl<'f, 'i> Overlay<'f, 'i> {
             }
         }
         let (file, file_len, mapped) = (self.file, self.file_len, &self.mapped);
-        let loaded: Vec<(u64, Vec<u8>)> = (wanted.into_iter().collect::<Vec<_>>().par_iter())
-            .map(|&index| {
-                let start = index * PAGE;
-                let mut bytes = vec![0; PAGE as usize];
-                let present = file_len.saturating_sub(start).min(PAGE) as usize;
-                if let Some(mapped) = mapped {
-                    if present != 0 {
-                        bytes[..present].copy_from_slice(mapped.get(start as usize..start as usize + present)?);
+        let wanted: Vec<_> = wanted.into_iter().collect();
+        let loaded: Vec<(u64, Vec<u8>)> = bald_par::temp_root(|par| {
+            par.iter(&wanted)
+                .map(|&index| {
+                    let start = index * PAGE;
+                    let mut bytes = vec![0; PAGE as usize];
+                    let present = file_len.saturating_sub(start).min(PAGE) as usize;
+                    if let Some(mapped) = mapped {
+                        if present != 0 {
+                            bytes[..present].copy_from_slice(mapped.get(start as usize..start as usize + present)?);
+                        }
+                    } else {
+                        read_exact_at(file, &mut bytes[..present], start).ok()?;
                     }
-                } else {
-                    read_exact_at(file, &mut bytes[..present], start).ok()?;
-                }
-                Some((index, bytes))
-            })
-            .collect::<Option<_>>()?;
+                    Some((index, bytes))
+                })
+                .collect::<Option<_>>()
+        })?;
         for (index, bytes) in loaded {
             let start = index * PAGE;
             let before = (mapped.is_none() && file_len >= start + PAGE).then(|| bytes.clone());

@@ -42,7 +42,7 @@ pub struct Split {
     pub unwind_edges: Option<bald_macho_live::UnwindEdges>,
 }
 /// Split atoms when ICF or dead stripping wants them.
-pub fn split(opts: AtomOptions<'_>, objects: &mut [MachoObject]) -> Split {
+pub fn split(par: &bald_par::Par, opts: AtomOptions<'_>, objects: &mut [MachoObject]) -> Split {
     // A thunk island follows its calling atom. Split oversized ARM64 code
     // at symbols so early branches can reach that island, even without GC
     // or ICF. Match the planner's 1/8 branch-range safety margin.
@@ -97,8 +97,8 @@ pub fn split(opts: AtomOptions<'_>, objects: &mut [MachoObject]) -> Split {
     }
     bald_macho_eh_prune::implicit::explicit_frame_pointers(objects);
     let objects: &[MachoObject] = objects;
-    let (literal_folds, unwind_edges) = rayon::join(
-        || {
+    let (literal_folds, unwind_edges) = par.join(
+        |_| {
             if opts.deduplicate_strings == Some(false) {
                 Folds::default()
             } else {
@@ -110,11 +110,12 @@ pub fn split(opts: AtomOptions<'_>, objects: &mut [MachoObject]) -> Split {
                 )
             }
         },
-        || opts.dead_strip.then(|| bald_macho_live::unwind_edges(objects)),
+        |_| opts.dead_strip.then(|| bald_macho_live::unwind_edges(objects)),
     );
     Split { literal_folds, unwind_edges }
 }
 pub fn plan(
+    par: &bald_par::Par,
     opts: AtomOptions<'_>,
     objects: &mut [MachoObject],
     split: Split,
@@ -127,8 +128,8 @@ pub fn plan(
     let objects_view: &[MachoObject] = objects;
     // Weak-copy coalescing reads the atoms too, and only liveness needs it
     // before the join, so it runs beside code folding.
-    let (mut folds, (weak_folds, live)) = rayon::join(
-        || {
+    let (mut folds, (weak_folds, live)) = par.join(
+        |_| {
             let mut folds = if opts.icf.folds_code() {
                 bald_macho_icf::compute(objects_view, opts.icf, object_names, opts.flat_namespace)
             } else {
@@ -147,7 +148,7 @@ pub fn plan(
                 folds
             }
         },
-        || {
+        |_| {
             let weak_folds = bald_macho_coalesce::weak_folds(objects_view, names, object_names);
             let live = match split.unwind_edges {
                 Some(mut edges) => {
@@ -229,7 +230,7 @@ pub fn plan(
         use rayon::prelude::*;
         let objects: &[MachoObject] = objects;
         let align = |atom: AtomId| objects[atom.object().index()].sections[atom.section().index()].align_pow2;
-        (folds.par_iter())
+        (par.iter(&folds))
             .filter(|&(&atom, _)| live.as_ref().is_none_or(|live| live.get(atom) != Some(false)))
             .filter_map(|(&atom, &representative)| {
                 let align = align(atom);

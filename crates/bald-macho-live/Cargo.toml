@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-macho-unwind-graph.workspace = true
 bald-macho-reloc-target.workspace = true
 bald-macho-live-state.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 bald-macho-types.workspace = true
 bald-macho-ids.workspace = true

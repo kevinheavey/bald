@@ -146,7 +146,7 @@ pub fn plan(input: DyldInput<'_>) -> Result<DyldPlan<'_>> {
         })
         .collect();
 
-    let function_starts = build_function_starts(objects, placements, sections, base);
+    let function_starts = bald_par::temp_root(|par| build_function_starts(par, objects, placements, sections, base));
     let mut rebase_blob = Vec::new();
     let mut bind_blob = Vec::new();
     let mut weak_bind_blob = Vec::new();
@@ -330,6 +330,7 @@ pub fn plan(input: DyldInput<'_>) -> Result<DyldPlan<'_>> {
 }
 
 fn build_function_starts(
+    par: &bald_par::Par,
     objects: &[MachoObject],
     placements: &MachoPlacements,
     sections: &[OutSec],
@@ -337,8 +338,8 @@ fn build_function_starts(
 ) -> Vec<u8> {
     use rayon::prelude::*;
     // Per object in parallel; the encoder's sort then meets sorted input.
-    let mut starts: Vec<u64> = objects
-        .par_iter()
+    let mut starts: Vec<u64> = par
+        .iter(objects)
         .enumerate()
         .flat_map_iter(|(object_index, object)| {
             (object.symbols.iter().enumerate()).filter_map(move |(symbol_index, symbol)| {
@@ -365,7 +366,7 @@ fn build_function_starts(
             })
         })
         .collect();
-    starts.par_sort_unstable();
+    par.sort_unstable(&mut starts);
     macho_dyld::encode_function_starts(starts)
 }
 

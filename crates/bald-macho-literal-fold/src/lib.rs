@@ -11,7 +11,7 @@ use std::collections::hash_map::Entry;
 /// denotes a byte of that whole fragment, rather than a separate suffix.
 /// Folding is independent of code ICF: S_CSTRING_LITERALS permits sharing.
 pub fn fold_literals(objects: &[MachoObject<'_>]) -> Folds {
-    fold_impl::<false>(objects, true, None, None)
+    bald_par::temp_root(|par| fold_impl::<false>(par, objects, true, None, None))
 }
 
 /// Output literal namespace used by ld64's default and explicit separate mode.
@@ -29,14 +29,17 @@ pub fn fold_literals_routed<'a>(
     routing: &'a bald_macho_section_renames::Routing<'_>,
     candidates: Option<&[Vec<u32>]>,
 ) -> Folds {
-    if routing.active() {
-        fold_impl::<true>(objects, separate, Some(routing), candidates)
-    } else {
-        fold_impl::<false>(objects, separate, None, candidates)
-    }
+    bald_par::temp_root(|par| {
+        if routing.active() {
+            fold_impl::<true>(par, objects, separate, Some(routing), candidates)
+        } else {
+            fold_impl::<false>(par, objects, separate, None, candidates)
+        }
+    })
 }
 
 fn fold_impl<'a, const ROUTED: bool>(
+    par: &bald_par::Par,
     objects: &'a [MachoObject<'_>],
     separate: bool,
     routing: Option<&'a bald_macho_section_renames::Routing<'_>>,
@@ -47,7 +50,7 @@ fn fold_impl<'a, const ROUTED: bool>(
     // Each C string atom by the hash of its output namespace and bytes, in
     // parallel. Sorted by hash then position, each group of equal bytes
     // keeps its first atom, which a serial pass in object order would.
-    let mut keyed: Vec<(u64, u32, u32)> = (objects.par_iter().enumerate())
+    let mut keyed: Vec<(u64, u32, u32)> = (par.iter(objects).enumerate())
         .flat_map_iter(|(oi, obj)| {
             let all = candidates.is_none().then_some(0..obj.sections.len() as u32).into_iter().flatten();
             let some = candidates.and_then(|candidates| candidates.get(oi)).into_iter().flatten().copied();
@@ -61,7 +64,7 @@ fn fold_impl<'a, const ROUTED: bool>(
                 })
         })
         .collect();
-    keyed.par_sort_unstable();
+    par.sort_unstable(&mut keyed);
     let atom = |(_, oi, si): (u64, u32, u32)| AtomId::from_indices_unchecked(oi as usize, si as usize);
     let content = |(_, oi, si): (u64, u32, u32)| {
         let obj = &objects[oi as usize];
@@ -69,7 +72,7 @@ fn fold_impl<'a, const ROUTED: bool>(
         (namespace::<ROUTED>(section, separate, routing), bytes(obj, section))
     };
     let groups: Vec<&[(u64, u32, u32)]> = keyed.chunk_by(|a, b| a.0 == b.0).filter(|group| group.len() > 1).collect();
-    let pairs: Vec<(AtomId, AtomId)> = (groups.par_iter())
+    let pairs: Vec<(AtomId, AtomId)> = (par.iter(&groups))
         .flat_map_iter(|group| {
             // Usually one distinct string; a collision adds another.
             let mut kept: Vec<(u64, u32, u32)> = Vec::new();
@@ -85,7 +88,7 @@ fn fold_impl<'a, const ROUTED: bool>(
         .collect();
     let mut folds = Folds::with_capacity_and_hasher(pairs.len(), Default::default());
     folds.extend(pairs);
-    if objects.par_iter().any(|object| object.sections.iter().any(|section| section.sectname == "__cfstring")) {
+    if par.iter(objects).any(|object| object.sections.iter().any(|section| section.sectname == "__cfstring")) {
         fold_cfstrings(objects, &mut folds);
     }
     folds

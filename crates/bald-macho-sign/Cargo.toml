@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-binary-read.workspace = true
 bald-error.workspace = true
 anyhow.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 bald-macho-types.workspace = true
 bald-sha256.workspace = true

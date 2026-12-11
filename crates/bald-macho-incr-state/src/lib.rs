@@ -398,10 +398,12 @@ fn fixed16(text: &str) -> [u8; 16] {
 /// the chunks' threads compute at once.
 fn checksum(bytes: &[u8]) -> [u8; CHECKSUM] {
     use rayon::prelude::*;
-    let chunks: Vec<u8> = (bytes.par_chunks(4 << 20))
-        .map(|chunk| twox_hash::XxHash3_128::oneshot(chunk).to_le_bytes())
-        .collect::<Vec<_>>()
-        .concat();
+    let chunks: Vec<u8> = bald_par::temp_root(|par| {
+        (par.chunks(bytes, 4 << 20))
+            .map(|chunk| twox_hash::XxHash3_128::oneshot(chunk).to_le_bytes())
+            .collect::<Vec<_>>()
+    })
+    .concat();
     twox_hash::XxHash3_128::oneshot(&chunks).to_le_bytes()
 }
 

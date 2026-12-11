@@ -23,6 +23,7 @@ struct Kept {
 }
 
 pub fn merge(
+    par: &bald_par::Par,
     (order_file, profiled): (Option<&[BytePattern]>, bool),
     objects: &[MachoObject],
     folds: &Folds,
@@ -33,6 +34,7 @@ pub fn merge(
     let routing = bald_macho_section_renames::Routing::new(header)?;
     if routing.active() {
         merge_impl::<true>(
+            par,
             (order_file, profiled),
             objects,
             folds,
@@ -43,6 +45,7 @@ pub fn merge(
         )
     } else {
         merge_impl::<false>(
+            par,
             (order_file, profiled),
             objects,
             folds,
@@ -54,7 +57,9 @@ pub fn merge(
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "merge's arguments and a Par")]
 fn merge_impl<const ROUTED: bool>(
+    par: &bald_par::Par,
     (order_file, profiled): (Option<&[BytePattern]>, bool),
     objects: &[MachoObject],
     folds: &Folds,
@@ -69,8 +74,8 @@ fn merge_impl<const ROUTED: bool>(
         bald_macho_call_graph_order::order(objects, folds, live, &mut visit, prefix)?;
     }
     // Key atoms in parallel, then number output sections by first use.
-    let keys: Vec<(&str, &str)> = objects
-        .par_iter()
+    let keys: Vec<(&str, &str)> = par
+        .iter(objects)
         .fold(rustc_hash::FxHashSet::default, |mut keys, object| {
             let mut previous = None;
             for section in &object.sections {
@@ -89,8 +94,8 @@ fn merge_impl<const ROUTED: bool>(
         .into_iter()
         .collect();
     let key_ids: FxHashMap<(&str, &str), usize> = keys.iter().enumerate().map(|(id, &key)| (key, id)).collect();
-    let mut kept: Vec<Kept> = visit
-        .par_iter()
+    let mut kept: Vec<Kept> = par
+        .iter(&visit)
         .map_init(
             || None,
             |previous, &atom| {

@@ -137,9 +137,19 @@ pub fn build(
     mode: IcfMode,
     flat_namespace: bool,
 ) -> Option<Candidates> {
+    bald_par::temp_root(|par| build_in(par, objects, object_names, mode, flat_namespace))
+}
+
+fn build_in(
+    par: &bald_par::Par,
+    objects: &[MachoObject],
+    object_names: &ObjectNames,
+    mode: IcfMode,
+    flat_namespace: bool,
+) -> Option<Candidates> {
     let bindings = Bindings { names: object_names, flat_namespace };
     let significant = (mode == IcfMode::Safe).then(|| addrsig::significant_names(objects, object_names));
-    let per_object: Vec<Vec<usize>> = (objects.par_iter().enumerate())
+    let per_object: Vec<Vec<usize>> = (par.iter(objects).enumerate())
         .map(|(oi, obj)| {
             if obj.flags & MH_SUBSECTIONS_VIA_SYMBOLS == 0 {
                 return Vec::new();
@@ -173,7 +183,7 @@ pub fn build(
     let atoms: Vec<AtomId> = (per_object.iter().enumerate())
         .flat_map(|(oi, sections)| sections.iter().map(move |&si| AtomId::from_indices_unchecked(oi, si)))
         .collect();
-    let ids: Vec<Vec<u32>> = (per_object.par_iter().enumerate())
+    let ids: Vec<Vec<u32>> = (par.iter(&per_object).enumerate())
         .map(|(oi, sections)| {
             let mut ids = vec![u32::MAX; objects[oi].sections.len()];
             for (index, &si) in sections.iter().enumerate() {
@@ -202,8 +212,8 @@ pub fn build(
     let has_metadata = metadata.iter().any(|&(present, _)| present);
     // Resolve relocation identities once. Refinement then visits dense class
     // arrays, as on ELF, without rehashing names or probing an atom map.
-    let mut prepared: Vec<_> = atoms
-        .par_iter()
+    let mut prepared: Vec<_> = par
+        .iter(&atoms)
         .map(|&atom| {
             let object = &objects[atom.object().index()];
             let section = &object.sections[atom.section().index()];
@@ -236,8 +246,8 @@ pub fn build(
                 return None;
             }
         }
-        let unwind: Vec<_> = objects
-            .par_iter()
+        let unwind: Vec<_> = par
+            .iter(objects)
             .enumerate()
             .map(|(oi, object)| {
                 if uniform || per_object[oi].iter().all(|&si| shared.contains(&prepared[ids[oi][si] as usize].0)) {
@@ -258,7 +268,7 @@ pub fn build(
             })
             .collect();
         let has_plain = unwind.iter().any(|object| !object.plain.is_empty());
-        prepared.par_iter_mut().enumerate().for_each(|(index, (seed, targets))| {
+        par.iter_mut(&mut prepared).enumerate().for_each(|(index, (seed, targets))| {
             let atom = atoms[index];
             let object = &objects[atom.object().index()];
             let metadata = &unwind[atom.object().index()];
