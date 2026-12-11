@@ -862,6 +862,41 @@ after the object, or a section with other names), one "no longer defines the
 name it had", and one header edit rebuilding ~300 members that runs out of
 `.rdata` reserve only after 3 s of detail, reselection and placement work.
 
+Profiles of that replay's patches and fallbacks (WPR, `scripts/windows-cpu-stacks.md`)
+then found, in order of payoff:
+
+- A patch walked the PDB's whole global symbol records (hundreds of MiB)
+  once per changed module to repoint its S_PROCREF records, four walks per
+  commit (~210 ms). The globals hash names each reference: they are now
+  found in their names' buckets and patched in place, the hash parsed once
+  and written again only if a module still re-adds its references.
+- Retired publics were found by hashing every public's name on one thread
+  (~1.5 M names, 75 ms): now across the pool.
+- An incremental full link dropped each CodeView patch record a relocation
+  overlaps by testing every record against every relocation of its
+  section (`bald_pe_write_debug`): collecting PDB modules took 302 ms
+  against a plain link's 40 ms. Now by bisection, so incremental full
+  links cost ~0.1 s more than plain ones, not ~0.35 s.
+- An earlier object newly instantiating a COMDAT a later one provides
+  (inline functions, string literals) is alike, not a change of winner,
+  when its copy relocated at the image's copy equals the bytes there
+  (`bald_pe_incr_select::same_copy`, AMD64): two of three such commits
+  now patch.
+
+With these, 167 of 179 commits patch, 0.29 s median; all 179 links take
+80.3 s against 247.5 s plain (3.1x), every output passing its checks, every
+30th step's PDB and debugger checks too. The 12 fallbacks: seven version
+bumps and one header edit the performance policy refuses, two reselections,
+one copy unlike the image's, and one function a cold-recorded member gave
+up: its debug records would have to move to the surviving copy's module.
+
+The first patch after each full link still retries selection: llvm-lib's
+archive map names one member per symbol, the last that defines it, so an
+edit that instantiates an inline function another member holds moves that
+name's entry, and the unchanged member's index digest changes. Whether that
+moves selection depends on undefined references the state does not keep
+apart from COMDAT copies; the retry decides it (~0.35 s).
+
 ## PE commit series (Godot 4.4, Ryzen 7700X, 2026-12-11)
 
 Single edits say little about whether `/INCREMENTAL` pays: a developer's
