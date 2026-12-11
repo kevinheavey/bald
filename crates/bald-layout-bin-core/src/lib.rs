@@ -64,16 +64,16 @@ pub fn bin_core<'link>(
     let unique = opts.unique.is_some() || opts.orphan_policy.unique();
     let mbind = !opts.mode.lld() && files.iter().any(|file| file.section_features.has_gnu_mbind());
     let mut core = if !opts.mode.relocatable() && parallel && !unique && !mbind {
-        match (prescanned, pre) {
+        bald_par::temp_root(|par| match (prescanned, pre) {
             (prescanned @ (None | Some(MergePreparation::Pipeline { .. })), Some(pre)) => {
                 let pipeline = match prescanned {
                     Some(MergePreparation::Pipeline { loaded_indices, scans }) => Some((loaded_indices, scans)),
                     _ => None,
                 };
                 let deferred = Some(MergePreparation::Deferred);
-                let (core, ps) = rayon::join(
-                    || parallel::bin(storage, cache, files, discarded, opts, deletions, Some(&pre), deferred),
-                    || {
+                let (core, ps) = par.join(
+                    |par| parallel::bin(par, storage, cache, files, discarded, opts, deletions, Some(&pre), deferred),
+                    |_| {
                         bald_layout_bin_merge_dedup::prescan_merge_with(
                             storage, cache, files, &pre, pipeline, discarded,
                         )
@@ -86,9 +86,9 @@ pub fn bin_core<'link>(
                 Ok(core)
             }
             (prescanned, pre) => {
-                parallel::bin(storage, cache, files, discarded, opts, deletions, pre.as_ref(), prescanned)
+                parallel::bin(par, storage, cache, files, discarded, opts, deletions, pre.as_ref(), prescanned)
             }
-        }
+        })
     } else {
         let mut core = if files.last().is_some_and(|file| file.common_storage.is_some()) {
             serial::bin::<true>(storage, files, discarded, opts, deletions)?

@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-input-storage.workspace = true
+bald-par.workspace = true
 bald-input-note.workspace = true
 bald-input-cache-notes.workspace = true
 bald-input-fingerprint.workspace = true

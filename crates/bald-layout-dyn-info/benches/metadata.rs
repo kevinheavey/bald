@@ -77,7 +77,8 @@ fn build(
 fn main() {
     bald_bumpalloc::configure_one_shot_process();
     bald_bumpalloc::prefer_huge_pages();
-    rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(run);
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+    bald_test_support_par::install(&pool, |_| run());
 }
 
 fn run() {

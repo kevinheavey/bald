@@ -10,12 +10,14 @@ rust-version.workspace = true
 
 [dependencies]
 bald-elf-hash.workspace = true
+bald-par.workspace = true
 bald-input-types.workspace = true
 bald-layout-types.workspace = true
 bald-parallel-write.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

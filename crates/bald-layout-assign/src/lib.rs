@@ -657,7 +657,7 @@ pub fn assign_addresses<'link>(
         retain: retain_set.as_ref(),
         folded,
         lazy_locals: options.lazy_local_values,
-        removed: std::sync::OnceLock::new(),
+        removed: Default::default(),
         stripped_debug: options.stripped_debug,
     };
     let localize_hidden = options.sections.shared || options.localize_hidden && layout.synthetic.dyn_info.is_some();
@@ -677,64 +677,66 @@ pub fn assign_addresses<'link>(
         symtab_local(symbol, name, options.sections.lld, localize_hidden)
             && (options.sections.lld || !preserve_bound(symbol, name))
     };
-    let ((global_syms, mut global_origins, local_globals), per_file) = rayon::join(
-        || {
-            if !prep.emit_symtab {
-                return (Vec::new(), Vec::new(), 0);
-            }
-            macro_rules! compact_records {
-                ($lld:literal, $preserve_bounds:literal) => {{
-                    let local_record = |symbol: &Sym, name: &[u8]| {
-                        symtab_local(symbol, name, $lld, localize_hidden)
-                            && ($lld || !$preserve_bounds || !preserve_bound(symbol, name))
-                    };
-                    let visibility = |symbol, local| symtab_visibility::<$lld>(symbol, local);
-                    match &global_records {
-                        GlobalRecords::General(records) => compact_global_records(
-                            records,
-                            &global_order,
-                            prep.record_origins,
-                            |record| local_record(&record.symbol, record.name),
-                            |record, is_local| {
-                                let symbol = symtab_record_unless(
-                                    visibility(record.symbol, is_local),
-                                    record.name,
-                                    is_local,
-                                    versions,
-                                    || {
-                                        resolution.lookup_idx(record.name).is_some_and(|id| {
-                                            matches!(
-                                                resolution.globals[id.index()].def,
-                                                Definition::Absolute { .. } | Definition::LinkerDefined
-                                            ) || resolution.is_defsym_alias(id)
-                                        })
-                                    },
-                                );
-                                (symbol, record.origin)
-                            },
-                        ),
-                        GlobalRecords::Fast(records) => compact_global_records(
-                            records,
-                            &global_order,
-                            false,
-                            |record| local_record(&record.symbol, record.name),
-                            |r, local| (gnu_symtab_record(visibility(r.symbol, local), r.name, local), None),
-                        ),
-                    }
-                }};
-            }
-            // Keep the ordinary empty-bound record loops free of the bound-set
-            // capture; only links with real synthesized bounds need that policy.
-            if options.sections.lld {
-                compact_records!(true, false)
-            } else if gnu_bounds.is_empty() {
-                compact_records!(false, false)
-            } else {
-                compact_records!(false, true)
-            }
-        },
-        || build_file_symbols(&file_symbol_context),
-    );
+    let ((global_syms, mut global_origins, local_globals), per_file) = bald_par::temp_root(|par| {
+        par.join(
+            |_| {
+                if !prep.emit_symtab {
+                    return (Vec::new(), Vec::new(), 0);
+                }
+                macro_rules! compact_records {
+                    ($lld:literal, $preserve_bounds:literal) => {{
+                        let local_record = |symbol: &Sym, name: &[u8]| {
+                            symtab_local(symbol, name, $lld, localize_hidden)
+                                && ($lld || !$preserve_bounds || !preserve_bound(symbol, name))
+                        };
+                        let visibility = |symbol, local| symtab_visibility::<$lld>(symbol, local);
+                        match &global_records {
+                            GlobalRecords::General(records) => compact_global_records(
+                                records,
+                                &global_order,
+                                prep.record_origins,
+                                |record| local_record(&record.symbol, record.name),
+                                |record, is_local| {
+                                    let symbol = symtab_record_unless(
+                                        visibility(record.symbol, is_local),
+                                        record.name,
+                                        is_local,
+                                        versions,
+                                        || {
+                                            resolution.lookup_idx(record.name).is_some_and(|id| {
+                                                matches!(
+                                                    resolution.globals[id.index()].def,
+                                                    Definition::Absolute { .. } | Definition::LinkerDefined
+                                                ) || resolution.is_defsym_alias(id)
+                                            })
+                                        },
+                                    );
+                                    (symbol, record.origin)
+                                },
+                            ),
+                            GlobalRecords::Fast(records) => compact_global_records(
+                                records,
+                                &global_order,
+                                false,
+                                |record| local_record(&record.symbol, record.name),
+                                |r, local| (gnu_symtab_record(visibility(r.symbol, local), r.name, local), None),
+                            ),
+                        }
+                    }};
+                }
+                // Keep the ordinary empty-bound record loops free of the bound-set
+                // capture; only links with real synthesized bounds need that policy.
+                if options.sections.lld {
+                    compact_records!(true, false)
+                } else if gnu_bounds.is_empty() {
+                    compact_records!(false, false)
+                } else {
+                    compact_records!(false, true)
+                }
+            },
+            |_| build_file_symbols(&file_symbol_context),
+        )
+    });
     prep.check_local_tls(|file| files[file].name)?;
     let mut values = Vec::with_capacity(per_file.len());
     let mut symbol_flags = Vec::with_capacity(per_file.len());

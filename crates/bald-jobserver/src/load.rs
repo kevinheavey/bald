@@ -45,7 +45,7 @@ pub(super) fn idle_cpus() -> Option<usize> {
 }
 
 /// `others()` as the link started, before it ran helper threads.
-static STARTED: std::sync::OnceLock<Option<(usize, usize)>> = std::sync::OnceLock::new();
+static STARTED: bald_par::Once<Option<(usize, usize)>> = bald_par::Once::new();
 
 /// Take the starting load reading (`idle_cpus`).
 pub(super) fn note_start() {

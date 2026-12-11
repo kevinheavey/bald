@@ -109,15 +109,19 @@ pub(super) fn build(
         cached_hashes,
     };
     if cached_hashes {
-        build_large(
-            &mut symbols,
-            resolution,
-            policy,
-            inputs.explicit_versions,
-            if policy.lld { 0 } else { exports.len() - unhashed_exports },
-            participating,
-            order,
-        )?;
+        let export_count = if policy.lld { 0 } else { exports.len() - unhashed_exports };
+        bald_par::temp_root(|par| {
+            build_large(
+                par,
+                &mut symbols,
+                resolution,
+                policy,
+                inputs.explicit_versions,
+                export_count,
+                participating,
+                order,
+            )
+        })?;
     } else {
         build_small(&mut symbols, resolution, participating, order)?;
     }
@@ -131,7 +135,9 @@ pub(super) fn build(
     );
     Ok(symbols)
 }
+#[expect(clippy::too_many_arguments, reason = "the large build's inputs and the Par it runs with")]
 fn build_large(
+    par: &bald_par::Par,
     symbols: &mut BuiltSymbols,
     resolution: &Resolution,
     policy: DynsymPolicy,
@@ -144,17 +150,16 @@ fn build_large(
     let names: Vec<&[u8]> = if (policy.shared || policy.export_dynamic) && explicit_versions.is_empty() {
         let export_start = order.len() - export_count;
         let (prefix, exports) = order.split_at(export_start);
-        prefix
-            .par_iter()
+        par.iter(prefix)
             .map(|&global| split_symver(resolution.globals[global.index()].name()).0)
-            .chain(exports.par_iter().map(|&global| {
+            .chain(par.iter(exports).map(|&global| {
                 let name = resolution.globals[global.index()].name();
                 debug_assert!(!name.contains(&b'@'));
                 name
             }))
             .collect()
     } else {
-        order.par_iter().map(|&global| split_symver(resolution.globals[global.index()].name()).0).collect()
+        par.iter(&order).map(|&global| split_symver(resolution.globals[global.index()].name()).0).collect()
     };
     crate::base::validate_dynstr_growth(
         symbols.dynstr.len(),
@@ -177,7 +182,7 @@ fn build_large(
     const AHEAD: usize = 8;
     let mut hashes = UninitVec::<DynamicSymbolHash>::new(names.len());
     let hashes_out = hashes.writer();
-    names.par_chunks(RUN).zip(offsets.par_chunks(RUN)).enumerate().for_each(|(run, (names, offsets))| {
+    par.chunks(&names, RUN).zip(par.chunks(&offsets, RUN)).enumerate().for_each(|(run, (names, offsets))| {
         for (index, (&name, &offset)) in names.iter().zip(offsets).enumerate() {
             if let Some(ahead) = names.get(index + AHEAD) {
                 prefetch_read(*ahead);

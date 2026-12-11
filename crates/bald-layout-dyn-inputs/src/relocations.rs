@@ -49,8 +49,8 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
     let typed_fields = !lld && arch.is_ppc64() || arch == bald_elf_types::Arch::Sparc64;
     // The scan already collected precisely the placed, allocated abs64 sites.
     // Count both possible dynamic forms while that compact list is hot.
-    let per_file: Vec<DynamicRelocCounts> =
-        par_collect_ok(files.par_iter().enumerate().map(|(file_idx, object)| -> Result<DynamicRelocCounts> {
+    let per_file: Vec<DynamicRelocCounts> = bald_par::temp_root(|par| {
+        par_collect_ok(par.iter(files).enumerate().map(|(file_idx, object)| -> Result<DynamicRelocCounts> {
             let mut counts = DynamicRelocCounts::default();
             // The scanner groups sites by section; resolve its shared coordinates once.
             for run in abs64_sites[file_idx].chunk_by(|a, b| a.section() == b.section()) {
@@ -171,7 +171,8 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
                 }
             }
             Ok(counts)
-        }))?;
+        }))
+    })?;
     let mut counts = DynamicRelocCounts::default();
     for file in per_file {
         counts.relative += file.relative;

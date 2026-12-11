@@ -49,14 +49,16 @@ pub fn place_after(bin: &mut Bin<'_>) {
                 *offset += shift;
             }
         }
-        bin.placements.par_iter_mut().for_each(|placements| {
-            for placement in placements.iter_mut() {
-                if let Some(section) = placement.out_sec.output_section()
-                    && let Some(&(_, shift)) = shifts.iter().find(|(s, _)| *s == section)
-                {
-                    placement.offset += shift;
+        bald_par::temp_root(|par| {
+            par.iter_mut(&mut bin.placements).for_each(|placements| {
+                for placement in placements.iter_mut() {
+                    if let Some(section) = placement.out_sec.output_section()
+                        && let Some(&(_, shift)) = shifts.iter().find(|(s, _)| *s == section)
+                    {
+                        placement.offset += shift;
+                    }
                 }
-            }
+            })
         });
     }
     bin.hosted = hosted;

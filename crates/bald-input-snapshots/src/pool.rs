@@ -3,7 +3,6 @@ use super::{Entry, MAGIC, MAX_BYTES, MAX_ITEM, MAX_RECORDS, native};
 use rustc_hash::FxHashMap;
 use std::io::Read;
 use std::path::Path;
-use std::sync::OnceLock;
 
 type Index = FxHashMap<u64, Entry>;
 pub(super) fn load(path: &Path) -> Option<(Vec<u64>, Index, usize, bool)> {
@@ -63,5 +62,5 @@ fn record(data: &[u8], at: usize) -> Option<(Entry, usize)> {
     if !native(data.get(start..end)?) {
         return None;
     }
-    Some((Entry { bytes: start..end, digest, hash: OnceLock::new() }, end.checked_next_multiple_of(8)?))
+    Some((Entry { bytes: start..end, digest, hash: bald_par::Once::new() }, end.checked_next_multiple_of(8)?))
 }

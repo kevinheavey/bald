@@ -1,6 +1,7 @@
 use std::hash::Hasher;
 
 use anyhow::{Result, bail};
+use bald_par::Par;
 use hashbrown::HashTable;
 use rayon::prelude::*;
 use rustc_hash::FxHasher;
@@ -31,7 +32,7 @@ use bald_parallel_write::assume_init_prefix;
 /// per-section boundary/hash/counting-sort pass moves into the extraction
 /// window while each member's bytes are already hot.
 pub struct MergePipeline<'link> {
-    slots: Vec<std::sync::OnceLock<Vec<(SectionId, LargeScan<'link>)>>>,
+    slots: Vec<bald_par::Once<Vec<(SectionId, LargeScan<'link>)>>>,
     debug: DebugOutput,
     /// Record second hashes for byte-free deduplication; cardinality sketches
     /// are reserved separately for giant populations.
@@ -45,7 +46,7 @@ impl<'link> MergePipeline<'link> {
     pub fn new(n: usize, debug: DebugOutput, archive_bytes: u64) -> Self {
         let hash2 = bald_performance_policy::merge::PRODUCTION.second_hash_for_archives(archive_bytes);
         Self {
-            slots: (0..n).map(|_| std::sync::OnceLock::new()).collect(),
+            slots: (0..n).map(|_| bald_par::Once::new()).collect(),
             debug,
             hash2,
             sketches: bald_performance_policy::merge::PRODUCTION
@@ -538,6 +539,7 @@ pub fn for_each_fragment(
 /// Cache recording is left to the caller, which records the whole batch
 /// under one pair of locks; each result says whether it came from the cache.
 fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
+    par: &Par,
     storage: &'link LinkStorage,
     cache_session: CacheRead<'link>,
     files: &[FileRef<'link>],
@@ -586,7 +588,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
     let whole_enabled = bald_performance_policy::merge::PRODUCTION.whole_dedup(merge_inputs.len(), total_bytes)
         && !files.iter().any(|file| file.section_features.has_gnu_mbind());
     if !whole_enabled {
-        let sections = par_collect_ok(merge_inputs.par_iter().map(|&section| {
+        let sections = par_collect_ok(par.iter(merge_inputs).map(|&section| {
             scan_merge_section_obj::<SHARDS, OFFSETS>(
                 storage,
                 cache_session,
@@ -605,7 +607,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
 
     let (representatives, scan_indices, unique) = {
         let keys: Vec<WholeKey<'link>> =
-            par_collect_ok(merge_inputs.par_iter().map(|&section| -> Result<WholeKey<'link>> {
+            par_collect_ok(par.iter(merge_inputs).map(|&section| -> Result<WholeKey<'link>> {
                 let obj = &files[section.file().index()];
                 let shdr = &obj.sections[section.section().index()];
                 let data = obj.section_bytes(section.section().index())?;
@@ -668,7 +670,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
         }
         (representatives, scan_indices, unique)
     };
-    let unique_scans: Vec<ScanResult<'link, OFFSETS>> = par_collect_ok(unique.par_iter().map(|&si| {
+    let unique_scans: Vec<ScanResult<'link, OFFSETS>> = par_collect_ok(par.iter(&unique).map(|&si| {
         let section = merge_inputs[si.index()];
         scan_merge_section_obj::<SHARDS, OFFSETS>(
             storage,
@@ -698,7 +700,9 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
     Ok(ScannedSections { sections, representatives, estimates: None })
 }
 
+#[expect(clippy::too_many_arguments, reason = "the pipelined scan's inputs and the Par it runs with")]
 fn scan_merge_sections_large_pipelined<'link>(
+    par: &Par,
     storage: &'link LinkStorage,
     cache_session: CacheRead<'link>,
     files: &[FileRef<'link>],
@@ -711,6 +715,7 @@ fn scan_merge_sections_large_pipelined<'link>(
     let total_bytes = merge_input_bytes(files, merge_inputs);
     if bald_performance_policy::merge::PRODUCTION.whole_dedup(merge_inputs.len(), total_bytes) {
         return scan_merge_sections::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
+            par,
             storage,
             cache_session,
             files,
@@ -726,7 +731,7 @@ fn scan_merge_sections_large_pipelined<'link>(
     // objects on the command line, typically) cluster in one stretch of the
     // input order. Short chunks keep that stretch from landing on one worker.
     let sections =
-        par_collect_ok(merge_inputs.par_iter().with_max_len(16).map(|&section| -> Result<LargeScan<'link>> {
+        par_collect_ok(par.iter(merge_inputs).with_max_len(16).map(|&section| -> Result<LargeScan<'link>> {
             if let Some(&loaded_idx) = loaded_indices.get(section.file().index())
                 && let Some(scan) = pipeline.get(loaded_idx, section.section())
                 && (!hash2 || scan.2)
@@ -772,27 +777,31 @@ pub fn scan_merge_sections_dispatch<'link>(
     // The shard regime decides merge order. Extracted archive members keep
     // the large regime archive pipelining scans them in, so a link lays out
     // the same whether or not its scans came from the pipeline.
-    if policy.large_shards(bytes) || has_extracted_member(files, merge_inputs) {
-        scan_merge_sections::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
-            storage,
-            cache_session,
-            files,
-            merge_inputs,
-            relocatable,
-            policy.second_hash_for_merge(bytes),
-        )
-        .map(ScannedSectionsAny::Large)
-    } else {
-        scan_merge_sections::<SMALL_MERGE_SHARDS, SMALL_MERGE_OFFSETS>(
-            storage,
-            cache_session,
-            files,
-            merge_inputs,
-            relocatable,
-            false,
-        )
-        .map(ScannedSectionsAny::Small)
-    }
+    bald_par::temp_root(|par| {
+        if policy.large_shards(bytes) || has_extracted_member(files, merge_inputs) {
+            scan_merge_sections::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
+                par,
+                storage,
+                cache_session,
+                files,
+                merge_inputs,
+                relocatable,
+                policy.second_hash_for_merge(bytes),
+            )
+            .map(ScannedSectionsAny::Large)
+        } else {
+            scan_merge_sections::<SMALL_MERGE_SHARDS, SMALL_MERGE_OFFSETS>(
+                par,
+                storage,
+                cache_session,
+                files,
+                merge_inputs,
+                relocatable,
+                false,
+            )
+            .map(ScannedSectionsAny::Small)
+        }
+    })
 }
 
 pub fn scan_merge_sections_dispatch_pipelined<'link>(
@@ -816,15 +825,18 @@ pub fn scan_merge_sections_dispatch_pipelined<'link>(
     // ordered replay can discard a member that was already scanned. Keep the
     // shard regime independent of either history so merge order and suffix
     // folding match a scratch link without rescanning populated slots.
-    scan_merge_sections_large_pipelined(
-        storage,
-        cache_session,
-        files,
-        merge_inputs,
-        relocatable,
-        loaded_indices,
-        pipeline,
-    )
+    bald_par::temp_root(|par| {
+        scan_merge_sections_large_pipelined(
+            par,
+            storage,
+            cache_session,
+            files,
+            merge_inputs,
+            relocatable,
+            loaded_indices,
+            pipeline,
+        )
+    })
     .map(ScannedSectionsAny::Large)
 }
 

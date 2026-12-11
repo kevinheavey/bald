@@ -3,6 +3,10 @@ use std::hash::{BuildHasher as _, BuildHasherDefault};
 use std::sync::{Arc, Mutex};
 
 pub type Key = (u64, u64, u64, i64, i64, i64, i64);
+#[expect(
+    clippy::disallowed_types,
+    reason = "Phase A: unconverted: a public type bald-input-load locks with std's guard"
+)]
 pub type Shared<'a> = Arc<Mutex<Option<&'a [u8]>>>;
 pub const SHARDS: usize = 64;
 

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-reloc-scan-m68k.workspace = true
 bald-aarch64-memtag.workspace = true
 bald-elf-s390x.workspace = true

@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-input-facts.workspace = true
+bald-par.workspace = true
 bald-error.workspace = true
 bald-binary-read.workspace = true
 bald-reloc-records.workspace = true

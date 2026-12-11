@@ -50,7 +50,7 @@ fn main() {
     let capture = args.iter().any(|v| v == "--capture");
     let iterations: usize = args.get(2).map(|v| v.parse().unwrap()).unwrap_or(100);
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    pool.install(|| {
+    bald_test_support_par::install(&pool, |_| {
         let prefix = if shape == "prefix" || shape == "mixed" { count / 2 + 3 } else { 0 };
         let aliases_count = if shape == "aliases" || shape == "mixed" { count.min(3) } else { 0 };
         let globals = prefix + count - aliases_count;
@@ -60,19 +60,30 @@ fn main() {
         for i in 0..prefix + count {
             let name = format!("export_{i:08x}_entry");
             offsets.push(DynStringOffset::from_usize_unchecked(strings.len()));
-            strings.extend_from_slice(name.as_bytes()); strings.push(0);
+            strings.extend_from_slice(name.as_bytes());
+            strings.push(0);
             let tail = &strings[offsets[i].index()..];
             hashes.push(DynamicSymbolHash::from((elf_hash_cstr(tail), gnu_hash_cstr(tail))));
         }
         let ids: Vec<_> = (0..globals).map(GlobalId::from_usize_unchecked).collect();
         let mut map = DynsymMap::default();
-        if globals >= 4096 { map.make_dense(globals); }
-        for (i,&id) in ids.iter().enumerate() { map.insert(id, DynamicSymbolId::from_usize_unchecked(i + 1)); }
-        let aliases: Vec<_> = (0..aliases_count).map(|i| CopyAlias {
-            name: offsets[globals + i], copy: CopyRelocationId::from_usize_unchecked(i),
-            index: DynamicSymbolId::from_u32(0), sym_type: 1, weak: i % 2 == 0,
-            copy_record: i % 2 == 1, size: 4 + i as u64,
-        }).collect();
+        if globals >= 4096 {
+            map.make_dense(globals);
+        }
+        for (i, &id) in ids.iter().enumerate() {
+            map.insert(id, DynamicSymbolId::from_usize_unchecked(i + 1));
+        }
+        let aliases: Vec<_> = (0..aliases_count)
+            .map(|i| CopyAlias {
+                name: offsets[globals + i],
+                copy: CopyRelocationId::from_usize_unchecked(i),
+                index: DynamicSymbolId::from_u32(0),
+                sym_type: 1,
+                weak: i % 2 == 0,
+                copy_record: i % 2 == 1,
+                size: 4 + i as u64,
+            })
+            .collect();
         let versions: Vec<_> = std::iter::once(0).chain((0..prefix + count).map(|i| (i % 32767 + 1) as u16)).collect();
         let shape_hash = GnuHashShape::new(count as u32, 32);
         if shape == "ordered" {
@@ -82,12 +93,19 @@ fn main() {
             hashes = indices.iter().map(|&i| hashes[i]).collect();
         }
         let gnu = shape != "disabled";
-        let base = Tables { ids, offsets: offsets[..globals].to_vec(),
+        let base = Tables {
+            ids,
+            offsets: offsets[..globals].to_vec(),
             hashes: if parts[1] == "cached" || shape == "ordered" { hashes.clone() } else { Vec::new() },
-            map, versions, aliases };
+            map,
+            versions,
+            aliases,
+        };
         let mut expected: Vec<_> = (0..count).collect();
         let sorts = gnu && shape_hash.nbucket > 1;
-        if sorts { expected.sort_by_key(|&i| hashes[prefix + i].gnu % shape_hash.nbucket); }
+        if sorts {
+            expected.sort_by_key(|&i| hashes[prefix + i].gnu % shape_hash.nbucket);
+        }
         let (_, actual) = run(&base, &strings, prefix, gnu);
         assert_eq!(&actual.ids[..prefix], &base.ids[..prefix]);
         assert_eq!(&actual.offsets[..prefix], &base.offsets[..prefix]);
@@ -117,8 +135,10 @@ fn main() {
         }
         if capture {
             let mappings: Vec<_> = base.ids.iter().map(|&id| actual.map.get(id)).collect();
-            println!("{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", actual.ids, actual.offsets,
-                actual.hashes, actual.versions, actual.aliases, mappings);
+            println!(
+                "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+                actual.ids, actual.offsets, actual.hashes, actual.versions, actual.aliases, mappings
+            );
             return;
         }
         let mut elapsed = Duration::ZERO;
@@ -127,6 +147,10 @@ fn main() {
             elapsed += time;
             black_box(result);
         }
-        println!("{{\"case\":\"{case}\",\"iterations\":{iterations},\"ns\":{},\"symbols\":{count},\"buckets\":{},\"fingerprint\":{fingerprint}}}", elapsed.as_nanos(), shape_hash.nbucket);
+        println!(
+            "{{\"case\":\"{case}\",\"iterations\":{iterations},\"ns\":{},\"symbols\":{count},\"buckets\":{},\"fingerprint\":{fingerprint}}}",
+            elapsed.as_nanos(),
+            shape_hash.nbucket
+        );
     });
 }

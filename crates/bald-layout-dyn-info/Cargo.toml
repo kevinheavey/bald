@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-dso-definitions.workspace = true
 bald-layout-import-flags.workspace = true
 bald-dso-selection-policy.workspace = true
@@ -42,6 +43,7 @@ rustc-hash.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-bumpalloc = { path = "../bald-bumpalloc" }
 bald-input-name = { path = "../bald-input-name" }
 bald-test-support-resolution = { path = "../bald-test-support-resolution" }

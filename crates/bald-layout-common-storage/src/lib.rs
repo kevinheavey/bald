@@ -129,25 +129,27 @@ pub fn owners(files: &[FileRef], resolution: &Resolution) -> FxHashMap<GlobalId,
     use rayon::prelude::*;
     // Each file's COMMON definitions, found in parallel; merged in file order
     // so the largest, then the first, still owns each name.
-    let per_file: Vec<Vec<(GlobalId, InputSymbolId, u64)>> = (files.par_iter().enumerate())
-        .map(|(file_index, file)| {
-            let mut commons = Vec::new();
-            for (local, &id) in resolution.file_globals[file_index].iter().enumerate() {
-                let symbol = &file.symbols[file.first_global + local];
-                if symbol.st_shndx != SHN_COMMON
-                    || !matches!(resolution.globals[id.index()].def, Definition::Common { .. })
-                {
-                    continue;
+    let per_file: Vec<Vec<(GlobalId, InputSymbolId, u64)>> = bald_par::temp_root(|par| {
+        (par.iter(files).enumerate())
+            .map(|(file_index, file)| {
+                let mut commons = Vec::new();
+                for (local, &id) in resolution.file_globals[file_index].iter().enumerate() {
+                    let symbol = &file.symbols[file.first_global + local];
+                    if symbol.st_shndx != SHN_COMMON
+                        || !matches!(resolution.globals[id.index()].def, Definition::Common { .. })
+                    {
+                        continue;
+                    }
+                    let at = InputSymbolId::new(
+                        FileId::from_usize_unchecked(file_index),
+                        SymbolId::from_usize_unchecked(file.first_global + local),
+                    );
+                    commons.push((id, at, symbol.st_size));
                 }
-                let at = InputSymbolId::new(
-                    FileId::from_usize_unchecked(file_index),
-                    SymbolId::from_usize_unchecked(file.first_global + local),
-                );
-                commons.push((id, at, symbol.st_size));
-            }
-            commons
-        })
-        .collect();
+                commons
+            })
+            .collect()
+    });
     let mut found = FxHashMap::<GlobalId, (InputSymbolId, u64)>::default();
     for (id, at, size) in per_file.into_iter().flatten() {
         found
@@ -425,17 +427,22 @@ pub fn definitions(resolution: &Resolution<'_>) -> (Vec<Common>, Vec<Common>) {
         return (ordinary, tls);
     }
     use rayon::prelude::*;
-    let all: Vec<(GlobalId, u64, u64, bool)> = resolution
-        .globals
-        .par_iter()
-        .enumerate()
-        .filter_map(|(index, global)| {
-            let Definition::Common { size, align, .. } = global.def else {
-                return None;
-            };
-            Some((GlobalId::from_usize_unchecked(index), size, align, global.tls & bald_resolve_types::TLS_COMMON != 0))
-        })
-        .collect();
+    let all: Vec<(GlobalId, u64, u64, bool)> = bald_par::temp_root(|par| {
+        par.iter(&resolution.globals)
+            .enumerate()
+            .filter_map(|(index, global)| {
+                let Definition::Common { size, align, .. } = global.def else {
+                    return None;
+                };
+                Some((
+                    GlobalId::from_usize_unchecked(index),
+                    size,
+                    align,
+                    global.tls & bald_resolve_types::TLS_COMMON != 0,
+                ))
+            })
+            .collect()
+    });
     let mut ordinary = Vec::with_capacity(all.len());
     for (global, size, align, is_tls) in all {
         if is_tls { &mut tls } else { &mut ordinary }.push((global, size, align));
@@ -496,7 +503,7 @@ pub fn allocate_block(
             placements.iter_mut().for_each(shift_table);
         } else {
             use rayon::prelude::*;
-            placements.par_iter_mut().for_each(shift_table);
+            bald_par::temp_root(|par| par.iter_mut(placements).for_each(shift_table));
         }
     }
     Ok(())

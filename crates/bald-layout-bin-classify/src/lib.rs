@@ -271,10 +271,12 @@ pub fn classify_all<'link>(
     if !force && !bald_performance_policy::merge::PRODUCTION.parallel_bin(total_sections) {
         return Ok(None);
     }
-    let per_file = par_collect_ok(files.par_iter().enumerate().map(|(fi, obj)| {
-        let discarded = discarded[fi].as_deref();
-        prepass_file(storage, obj, discarded, strip_debug, (script, fragment), naming)
-    }))?;
+    let per_file = bald_par::temp_root(|par| {
+        par_collect_ok(par.iter(files).enumerate().map(|(fi, obj)| {
+            let discarded = discarded[fi].as_deref();
+            prepass_file(storage, obj, discarded, strip_debug, (script, fragment), naming)
+        }))
+    })?;
     Ok(Some(PreClass { per_file, naming }))
 }
 

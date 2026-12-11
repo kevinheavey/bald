@@ -413,7 +413,7 @@ pub struct LazyRowSource<'link> {
     storage: &'link bald_input_storage::LinkStorage,
     /// Built rows in the storage's arena, `'link` erased: a cell over it would
     /// make summaries invariant, where the slices they replace were covariant.
-    rows: std::sync::OnceLock<&'static [LazySym<'static>]>,
+    rows: bald_par::Once<&'static [LazySym<'static>]>,
 }
 
 impl<'link> LazyRowSource<'link> {
@@ -426,7 +426,7 @@ impl<'link> LazyRowSource<'link> {
         meta: &'link [GsymMeta],
     ) -> Self {
         debug_assert_eq!(records.len(), meta.len() * 24);
-        Self { records, strtab, meta, storage, rows: std::sync::OnceLock::new() }
+        Self { records, strtab, meta, storage, rows: bald_par::Once::new() }
     }
 
     fn rows(&self) -> &[LazySym<'link>] {
