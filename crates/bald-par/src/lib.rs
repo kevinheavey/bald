@@ -492,6 +492,41 @@ impl<T> Default for Once<T> {
     }
 }
 
+/// A `std::sync::Once` whose initializer cannot start parallel work. Unlike
+/// `Once<()>`, a panicking initializer poisons it: every later `call_once`
+/// panics rather than running another initializer.
+pub struct OnceFlag(std::sync::Once);
+
+impl OnceFlag {
+    pub const fn new() -> Self {
+        OnceFlag(std::sync::Once::new())
+    }
+
+    #[inline]
+    pub fn is_completed(&self) -> bool {
+        self.0.is_completed()
+    }
+
+    /// Run `init` on the first call, on this thread; other callers wait
+    /// while it runs.
+    #[inline]
+    pub fn call_once(&self, init: impl FnOnce() + Send) {
+        if self.0.is_completed() {
+            return;
+        }
+        self.0.call_once(|| {
+            let _section = rayon::BlockingSection::enter();
+            init();
+        });
+    }
+}
+
+impl Default for OnceFlag {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T> From<T> for Once<T> {
     fn from(value: T) -> Self {
         Once(std::sync::OnceLock::from(value))

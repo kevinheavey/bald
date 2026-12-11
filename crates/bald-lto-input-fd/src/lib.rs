@@ -114,8 +114,8 @@ pub fn anon_fd() -> Result<OwnedFd> {
 /// the linker holds its inputs open. GNU ld and lld raise the limit the same
 /// way. A failure leaves it as it was.
 pub fn raise_fd_limit() {
-    static RAISED: bald_par::Once<()> = bald_par::Once::new();
-    RAISED.get_or_init(|| {
+    static RAISED: bald_par::OnceFlag = bald_par::OnceFlag::new();
+    RAISED.call_once(|| {
         let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
         // SAFETY: `limit` is a valid, writable rlimit record for both calls.
         unsafe {

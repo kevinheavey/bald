@@ -15,20 +15,19 @@ union SeededOnceSlot<S: Copy, T: Copy> {
 /// A once-initialized value that overwrites its cold seed's storage with the
 /// result, avoiding a seed pointer in hot records.
 pub struct SeededOnce<S: Copy, T: Copy> {
-    once: bald_par::Once<()>,
+    once: bald_par::OnceFlag,
     slot: std::cell::UnsafeCell<SeededOnceSlot<S, T>>,
 }
 
 impl<S: Copy, T: Copy> SeededOnce<S, T> {
     #[inline]
     pub const fn new(seed: S) -> Self {
-        let once = bald_par::Once::new();
-        Self { once, slot: std::cell::UnsafeCell::new(SeededOnceSlot { seed }) }
+        Self { once: bald_par::OnceFlag::new(), slot: std::cell::UnsafeCell::new(SeededOnceSlot { seed }) }
     }
 
     #[inline]
     pub fn get(&self) -> Option<T> {
-        self.once.get().is_some().then(|| {
+        self.once.is_completed().then(|| {
             // SAFETY: completion publishes the initialized `value` member.
             unsafe { (*self.slot.get()).value }
         })
@@ -40,7 +39,7 @@ impl<S: Copy, T: Copy> SeededOnce<S, T> {
         S: Send + Sync,
         T: Send + Sync,
     {
-        self.once.get_or_init(|| {
+        self.once.call_once(|| {
             // SAFETY: before the initializer completes, `new`'s seed is the
             // active member. `Once` admits exactly one initializer.
             let seed = unsafe { (*self.slot.get()).seed };

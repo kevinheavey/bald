@@ -8,7 +8,7 @@
 //! faults take only the per-VMA lock, while populate holds mmap_lock for the
 //! whole block and stalls every input mmap.
 
-use bald_par::{Mutex, Once};
+use bald_par::{Mutex, OnceFlag};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -19,7 +19,7 @@ const HUGE: usize = 2 << 20;
 
 static READY: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 static ACTIVE: AtomicBool = AtomicBool::new(false);
-static START: Once<()> = Once::new();
+static START: OnceFlag = OnceFlag::new();
 
 #[cfg(not(unix))]
 fn populated_block() -> Option<usize> {
@@ -68,7 +68,7 @@ pub fn stock(threads: usize, blocks: usize) {
     if threads == 0 || blocks == 0 {
         return;
     }
-    START.get_or_init(|| {
+    START.call_once(|| {
         ACTIVE.store(true, Ordering::Release);
         let remaining = Arc::new(AtomicUsize::new(blocks));
         for index in 0..threads {
