@@ -50,7 +50,7 @@ impl Position {
 }
 
 fn check(input: &InputState<'_>, position: Position, ordinal: u32, error: Option<&str>) {
-    let file = input.input(InputKind::File("member.o".into()), true);
+    let file = input.input::<true>(InputKind::File("member.o".into()));
     let group = if position.grouped() { ordinal } else { 0 };
     assert_eq!(input.groups.lld_error(), error);
     assert_eq!(input.group(), group);

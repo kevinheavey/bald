@@ -98,12 +98,12 @@ fn tpoff(context: &Context, value: i64) -> Result<i64, String> {
 }
 
 fn tpoff32(value: i64) -> Result<u32, String> {
-    i32::try_from(value).map(|v| v as u32).map_err(|_| "a thread-local offset is out of range".into())
+    bald_arithmetic::signed_word32(value).ok_or_else(|| "a thread-local offset is out of range".into())
 }
 
 /// Rewrite `bytes[at - before..]` to `with`, if it held `was` there.
-fn rewrite(section: &mut [u8], at: usize, before: usize, was: &[u8], with: &[u8]) -> Result<(), String> {
-    let start = at.checked_sub(before).ok_or("a TLS access is outside its section")?;
+fn rewrite(section: &mut [u8], at: usize, was: &[u8], with: &[u8]) -> Result<(), String> {
+    let start = at.checked_sub(was.len()).ok_or("a TLS access is outside its section")?;
     let field = section.get_mut(start..start + with.len()).ok_or("a TLS access is outside its section")?;
     if !field.starts_with(was) {
         return Err("a thread-local access has an unknown code sequence".into());
@@ -148,8 +148,12 @@ fn relaxed(
     }
     let form = classify_gotpcrel_for(kind, section, offset, addend, executable, context.lld);
     if matches!(form, GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate)
-        && bald_x86_got_relax::gotpcrel_reach(form, context.pie, target.absolute, (target.address as i64, addend, 0), 0)
-            != bald_x86_got_relax::GotReach::Immediate
+        && bald_x86_got_relax::gotpcrel_reach::<0>(
+            form,
+            context.pie,
+            target.absolute,
+            (target.address as i64, addend, 0),
+        ) != bald_x86_got_relax::GotReach::Immediate
     {
         GotUse::Slot
     } else {
@@ -169,8 +173,33 @@ fn write64(section: &mut [u8], at: usize, value: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Apply an absolute 64-bit address, reporting the loader relocation it needs.
+#[inline]
+pub fn absolute64(
+    section: &mut [u8],
+    at: usize,
+    addend: i64,
+    target: &Target,
+    pie: bool,
+) -> Result<Option<Dynamic>, String> {
+    if target.weak_undefined {
+        write64(section, at, addend as u64)?;
+        return Ok(None);
+    }
+    if let Some(index) = target.import {
+        if !pie {
+            return Err("an absolute reference to an import needs a copy relocation".into());
+        }
+        write64(section, at, addend as u64)?;
+        return Ok(Some(Dynamic::Symbolic(index, addend)));
+    }
+    let value = (target.address as i64).wrapping_add(addend);
+    write64(section, at, value as u64)?;
+    Ok((pie && !target.absolute).then_some(Dynamic::Relative(value)))
+}
+
 fn pc32(value: i64) -> Result<u32, String> {
-    i32::try_from(value).map(|v| v as u32).map_err(|_| "a PC-relative relocation is out of range".into())
+    bald_arithmetic::signed_word32(value).ok_or_else(|| "a PC-relative relocation is out of range".into())
 }
 
 /// Apply one relocation to `section`, whose first byte loads at `base`.
@@ -189,22 +218,7 @@ pub fn apply(
     let sap = s.wrapping_add(addend).wrapping_sub(place);
     match kind {
         R_X86_64_NONE => Ok(None),
-        R_X86_64_64 => {
-            if target.weak_undefined {
-                write64(section, at, addend as u64)?;
-                return Ok(None);
-            }
-            if let Some(index) = target.import {
-                if !context.pie {
-                    return Err("an absolute reference to an import needs a copy relocation".into());
-                }
-                write64(section, at, addend as u64)?;
-                return Ok(Some(Dynamic::Symbolic(index, addend)));
-            }
-            let value = s.wrapping_add(addend);
-            write64(section, at, value as u64)?;
-            Ok((context.pie && !target.absolute).then_some(Dynamic::Relative(value)))
-        }
+        R_X86_64_64 => absolute64(section, at, addend, target, context.pie),
         R_X86_64_PC32 | R_X86_64_PLT32 => {
             if target.weak_undefined && kind == R_X86_64_PC32 && context.pie {
                 return Err("a PC-relative reference to an undefined weak name".into());
@@ -245,12 +259,11 @@ pub fn apply(
         R_X86_64_GOTPCREL | R_X86_64_GOTPCRELX | R_X86_64_REX_GOTPCRELX => {
             match relaxed(kind, section, offset, addend, target, executable, context) {
                 form @ (GotUse::RelaxMovToLea | GotUse::RelaxMov32ToLea) => {
-                    if bald_x86_got_relax::gotpcrel_reach(
+                    if bald_x86_got_relax::gotpcrel_reach::<0>(
                         form,
                         context.pie,
                         target.absolute || !context.lld,
                         (s, addend, place),
-                        0,
                     ) == bald_x86_got_relax::GotReach::Immediate
                     {
                         bald_x86_got_relax::rewrite_immediate(section, at, form, kind);
@@ -357,7 +370,7 @@ pub fn apply(
             if !gd {
                 return Err("a thread-local access has an unknown code sequence".into());
             }
-            rewrite(section, at, 4, &[0x66, 0x48, 0x8d, 0x3d], &local_exec)?;
+            rewrite(section, at, &[0x66, 0x48, 0x8d, 0x3d], &local_exec)?;
             Ok(None)
         }
         R_X86_64_TLSLD => {
@@ -366,7 +379,7 @@ pub fn apply(
             }
             // mov %fs:0,%rax, padded to the lea and call it replaces.
             let local_exec = [0x66, 0x66, 0x66, 0x64, 0x48, 0x8b, 0x04, 0x25, 0, 0, 0, 0];
-            rewrite(section, at, 3, &[0x48, 0x8d, 0x3d], &local_exec)?;
+            rewrite(section, at, &[0x48, 0x8d, 0x3d], &local_exec)?;
             Ok(None)
         }
         other => Err(format!("relocation type {other} is not re-placed")),

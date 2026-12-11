@@ -18,14 +18,49 @@ pub fn names(module: &Module<'_>) -> Vec<u8> {
     out
 }
 pub fn record(modules: &[Module<'_>], merged: &types::Merged, inputs: &FxHashSet<String>) -> Vec<Vec<u8>> {
+    let recorded = recorded_modules(modules, inputs);
+    let maps = Maps { maps: &merged.maps, servers: &merged.servers, lens: [merged.types.len(), merged.ids.len()] };
+    record_modules(&recorded, maps)
+}
+
+/// What a module's state records of it, for each module of `inputs`: its
+/// type bytes and `names`. The rest of a module goes as its stream is built.
+pub type Recorded<'a> = Option<(&'a [u8], Vec<u8>)>;
+
+pub fn recorded_modules<'a>(modules: &[Module<'a>], inputs: &FxHashSet<String>) -> Vec<Recorded<'a>> {
+    use rayon::prelude::*;
+    modules.par_iter().map(|module| inputs.contains(&module.name).then(|| (module.types, names(module)))).collect()
+}
+
+/// A merge's type maps, compiler PDBs and record counts (TPI, IPI).
+#[derive(Clone, Copy)]
+pub struct Maps<'m> {
+    pub maps: &'m [Map],
+    pub servers: &'m [Option<std::sync::Arc<types::ServerFacts>>],
+    pub lens: [usize; 2],
+}
+
+/// Each module's state (empty if it has none), for `recorded_modules`.
+pub fn record_modules(modules: &[Recorded<'_>], Maps { maps: all, servers, lens }: Maps<'_>) -> Vec<Vec<u8>> {
     // PCH maps include imported prefixes and an unmapped LF_ENDPRECOMP slot.
     // The incremental allocation proof currently requires independent streams.
     use rayon::prelude::*;
-    if merged.maps.par_iter().any(|m| m.records.iter().any(|i| i.value == u32::MAX)) {
+    // Modules naming one compiler PDB share its map, of up to millions of
+    // indices: each is scanned once, for its first module.
+    let mut firsts = rustc_hash::FxHashMap::default();
+    let first: Vec<usize> = (all.iter().enumerate())
+        .map(|(mi, map)| match map.id_start {
+            Some(_) => *firsts.entry(map.records.as_ptr()).or_insert(mi),
+            None => mi,
+        })
+        .collect();
+    let distinct = |mi: &usize| first[*mi] == *mi;
+    let maps = (0..all.len()).into_par_iter().filter(distinct).map(|mi| (mi, &all[mi]));
+    if maps.clone().any(|(_, m)| m.records.iter().any(|i| i.value == u32::MAX)) {
         return vec![Vec::new(); modules.len()];
     }
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-    if !modules.iter().any(|module| inputs.contains(&module.name)) {
+    if modules.iter().all(Option::is_none) {
         return vec![Vec::new(); modules.len()];
     }
     // A record's owner is the one module that maps to it; SHARED marks
@@ -33,17 +68,20 @@ pub fn record(modules: &[Module<'_>], merged: &types::Merged, inputs: &FxHashSet
     // of records, so modules are scanned in parallel.
     const SHARED: usize = usize::MAX - 1;
     let owners: [Vec<AtomicUsize>; 2] =
-        [merged.types.len(), merged.ids.len()].map(|len| (0..len).map(|_| AtomicUsize::new(usize::MAX)).collect());
-    let ends: Vec<[usize; 2]> = merged
-        .maps
-        .par_iter()
-        .enumerate()
+        lens.map(|len| (0..len).into_par_iter().map(|_| AtomicUsize::new(usize::MAX)).collect());
+    let distinct_ends: rustc_hash::FxHashMap<usize, [usize; 2]> = maps
         .map(|(mi, map)| {
+            // A compiler PDB's records are shared, whichever modules map them.
+            let owner = if map.id_start.is_some() { SHARED } else { mi };
             let mut end = [0usize; 2];
             for index in map.records.iter() {
                 let (space, i) = position(index);
                 end[space] = end[space].max(i + 1);
                 let slot = &owners[space][i];
+                if owner == SHARED {
+                    slot.store(SHARED, Relaxed);
+                    continue;
+                }
                 let mut seen = slot.load(Relaxed);
                 while seen != mi && seen != SHARED {
                     let next = if seen == usize::MAX { mi } else { SHARED };
@@ -53,10 +91,11 @@ pub fn record(modules: &[Module<'_>], merged: &types::Merged, inputs: &FxHashSet
                     }
                 }
             }
-            end
+            (mi, end)
         })
         .collect();
-    let owners = owners.map(|slots| slots.into_iter().map(AtomicUsize::into_inner).collect::<Vec<_>>());
+    let ends = first.iter().map(|first| distinct_ends[first]);
+    let owners = owners.map(|slots| slots.into_par_iter().map(AtomicUsize::into_inner).collect::<Vec<_>>());
     let mut ranges = Vec::with_capacity(modules.len());
     let mut last = [0usize; 2];
     for end in ends {
@@ -68,13 +107,28 @@ pub fn record(modules: &[Module<'_>], merged: &types::Merged, inputs: &FxHashSet
         .par_iter()
         .enumerate()
         .map(|(mi, module)| {
-            let map = &merged.maps[mi];
-            if !inputs.contains(&module.name) || map.id_start.is_some() {
+            let map = &all[mi];
+            let Some((types, names)) = module else {
                 return Vec::new();
+            };
+            if map.id_start.is_some() {
+                // Its map is its compiler PDB's, in `crate::servers`.
+                let Some(Some(server)) = servers.get(mi) else {
+                    return Vec::new();
+                };
+                let mut out = Vec::new();
+                blob(&mut out, types);
+                blob(&mut out, names);
+                (0..6).for_each(|_| put(&mut out, 0));
+                put(&mut out, 0);
+                put(&mut out, 0);
+                blob(&mut out, &[]);
+                blob(&mut out, server.path.as_bytes());
+                return out;
             }
             let mut out = Vec::new();
-            blob(&mut out, module.types);
-            blob(&mut out, &names(module));
+            blob(&mut out, types);
+            blob(&mut out, names);
             for n in ranges[mi].0.into_iter().chain(ranges[mi].1).chain(last) {
                 put(&mut out, n);
             }
@@ -115,6 +169,9 @@ pub struct State<'a> {
     pub total: [usize; 2],
     pub can_change_types: bool,
     pub history: Option<History>,
+    /// For a module whose types are in a compiler PDB, its path as the full
+    /// link read it: its map is that PDB's (`crate::servers`), not `map`.
+    pub server: Option<String>,
 }
 pub fn state(bytes: &[u8]) -> Option<State<'_>> {
     let mut c = Cursor::new(bytes);
@@ -157,6 +214,7 @@ pub fn state(bytes: &[u8]) -> Option<State<'_>> {
         }
         Some(History { base, mapping })
     };
+    let server = if c.is_done() { None } else { Some(String::from_utf8(c.blob()?.to_vec()).ok()?) };
     if !c.is_done() {
         return None;
     }
@@ -171,6 +229,7 @@ pub fn state(bytes: &[u8]) -> Option<State<'_>> {
         total,
         can_change_types,
         history,
+        server,
     })
 }
 pub fn serialize_state(raw: &[u8], s: &State<'_>) -> Vec<u8> {
@@ -192,6 +251,9 @@ pub fn serialize_state(raw: &[u8], s: &State<'_>) -> Vec<u8> {
         // Keep the established allocation path for small histories.
         if h.base.len() >= 4096 || h.mapping[0].len().saturating_add(h.mapping[1].len()) >= 1024 {
             append_history(&mut out, h);
+            if let Some(server) = &s.server {
+                blob(&mut out, server.as_bytes());
+            }
             return out;
         }
         blob(&mut history, &h.base);
@@ -203,6 +265,9 @@ pub fn serialize_state(raw: &[u8], s: &State<'_>) -> Vec<u8> {
         }
     }
     blob(&mut out, &history);
+    if let Some(server) = &s.server {
+        blob(&mut out, server.as_bytes());
+    }
     out
 }
 
@@ -283,7 +348,7 @@ pub fn rebuild_graph(raw: &[u8], state: &mut State<'_>, old: &[types::Records; 2
             records.push(record)?;
         }
         let len = records.len();
-        *records = bald_codeview_incremental::indexed(std::mem::take(records), 0..len, true)
+        *records = bald_codeview_incremental::indexed::<true>(std::mem::take(records), 0..len)
             .context("new type changes later deduplication")?
             .records;
     }

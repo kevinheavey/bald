@@ -163,6 +163,7 @@ pub fn write_symbols<'link>(
             .globals
             .get(gidx.index())
             .internal_context("internal error: dynamic symbol references missing global")?;
+        let assigned = resolution.values.get(gidx);
         // LLD copies an alias's export metadata after choosing the native
         // target's canonical address. An alias-only demand cannot change it.
         let alias_owner = (inspect_ifunc_aliases
@@ -219,7 +220,7 @@ pub fn write_symbols<'link>(
                     // A canonical PLT address is published only for imports
                     // whose address is taken in a dynamic executable.
                     None if plt && !layout.shared && dynamic.canonical_plts.contains(&gidx) => {
-                        (SHN_UNDEF, g.value.resolved_value(), 0)
+                        (SHN_UNDEF, assigned.resolved_value(), 0)
                     }
                     None => (SHN_UNDEF, 0, 0),
                 };
@@ -305,13 +306,13 @@ pub fn write_symbols<'link>(
                     resolver
                 } else if sym.sym_type() == STT_TLS && sym.is_abs() {
                     // An absolute TLS value is already a module-relative offset.
-                    g.value.resolved_value()
+                    assigned.resolved_value()
                 } else if sym.sym_type() == STT_TLS {
                     // TLS offsets are ELF-width modular differences, including
                     // unusual STT_TLS definitions outside a TLS input section.
-                    g.value.resolved_value().wrapping_sub(layout.tls_vaddr)
+                    assigned.resolved_value().wrapping_sub(layout.tls_vaddr)
                 } else {
-                    g.value.resolved_value()
+                    assigned.resolved_value()
                 };
                 let mut info = g.defined_info(plain_binding(sym.st_info, layout.gnu_unique));
                 if !layout.lld
@@ -351,8 +352,8 @@ pub fn write_symbols<'link>(
                         .iter()
                         .position(|s| {
                             s.flags & bald_elf_types::SHF_TLS != 0
-                                && g.value.resolved_value() >= s.addr
-                                && g.value.resolved_value() < s.addr + s.size
+                                && assigned.resolved_value() >= s.addr
+                                && assigned.resolved_value() < s.addr + s.size
                         })
                         .map(|i| sec_shndx[i])
                         .unwrap_or(0)
@@ -363,7 +364,7 @@ pub fn write_symbols<'link>(
                     (STB_GLOBAL << 4) | g.common_type(layout.lld),
                     section,
                     size,
-                    g.value.resolved_value().wrapping_sub(if tls { layout.tls_vaddr } else { 0 }),
+                    assigned.resolved_value().wrapping_sub(if tls { layout.tls_vaddr } else { 0 }),
                 )
             }
             Definition::LinkerDefined => (
@@ -415,7 +416,7 @@ pub fn write_symbols<'link>(
                             .map(|section| sec_shndx[section])
                             // Renamed on output (`data` in `.mbind.data`).
                             .or_else(|| {
-                                let value = g.value.resolved_value();
+                                let value = assigned.resolved_value();
                                 (value != 0).then(|| section_of_value(value)).flatten()
                             })
                             .unwrap_or(SHN_ABS)
@@ -427,7 +428,8 @@ pub fn write_symbols<'link>(
                     None if resolution.script_symbol(gidx).is_some_and(|s| s.sym_type == STT_GNU_IFUNC)
                         && dynamic.iplt.slots.contains_key(&GotTarget::global(gidx)) =>
                     {
-                        section_of_value(script_resolver.unwrap_or_else(|| g.value.resolved_value())).unwrap_or(SHN_ABS)
+                        section_of_value(script_resolver.unwrap_or_else(|| assigned.resolved_value()))
+                            .unwrap_or(SHN_ABS)
                     }
                     None if layout.lld
                         && g.name() == b"__global_pointer$"
@@ -475,7 +477,7 @@ pub fn write_symbols<'link>(
                                 .as_deref()
                                 .and_then(|sections| sections.get(&gidx))
                                 .and_then(|&index| sec_shndx.get(index as usize).copied())
-                                .or_else(|| section_of_value(resolution.globals[base.index()].value.resolved_value()))
+                                .or_else(|| section_of_value(resolution.values.get(base).resolved_value()))
                                 .unwrap_or(SHN_ABS),
                             ScriptSection::Evaluated | ScriptSection::Absolute => SHN_ABS,
                         }
@@ -493,7 +495,7 @@ pub fn write_symbols<'link>(
                         .or_else(|| {
                             section_of_value(bald_layout_symbol_range::lookup_address(
                                 bald_layout_symbol_range::array_lookup_name(g.name(), layout.outsecs),
-                                g.value.resolved_value(),
+                                assigned.resolved_value(),
                                 image_end,
                                 layout.arch.word_size(),
                                 !layout.lld,
@@ -506,9 +508,9 @@ pub fn write_symbols<'link>(
                 // A thread-local's value is its offset in the TLS segment.
                 match resolution.script_symbol(gidx) {
                     Some(script) if script.sym_type == STT_TLS => {
-                        g.value.resolved_value().wrapping_sub(layout.tls_vaddr)
+                        assigned.resolved_value().wrapping_sub(layout.tls_vaddr)
                     }
-                    _ => script_resolver.unwrap_or_else(|| g.value.resolved_value()),
+                    _ => script_resolver.unwrap_or_else(|| assigned.resolved_value()),
                 },
             ),
             Definition::DiscardedCommon { size } => ((STB_GLOBAL << 4) | STT_OBJECT, SHN_ABS, size, 0),

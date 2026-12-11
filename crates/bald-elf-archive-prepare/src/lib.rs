@@ -9,7 +9,7 @@ use bald_elf_reports::{
 use bald_input_cache_state::CacheRecorder;
 use bald_input_materialize::{self as materialize, MaterializedInputs, PreParsed};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{LazySym, LoadedFile, ObjectFile, RawInput};
+use bald_input_types::{LoadedFile, ObjectFile, RawInput};
 use bald_link_lto::ExcludedLtoSymbols;
 use bald_link_lto_plugin::Plugins;
 use bald_output_io::OutputTransaction;
@@ -52,10 +52,8 @@ pub struct Roots<'a> {
     pub skip_backward_from_dsos: bool,
 }
 
-#[derive(Clone, Copy)]
 pub struct PreparationOptions<'a> {
-    pub reads: Option<&'a bald_lto_extraction_history::reads::ReadOrder<'a>>,
-    pub history: Option<&'a bald_lto_extraction_history::History<'a>>,
+    pub provenance: Option<Box<bald_lto_extraction_history::Provenance<'a>>>,
     pub trace_symbols: &'a [String],
     pub trace_inputs: Option<(usize, usize)>,
     pub pipelines: PipelineOptions,
@@ -69,7 +67,6 @@ trait ArchivePopulation<'link>: Sized + Sync {
 
     fn units(&self) -> &[Self::Unit];
     fn lazy_bytes(unit: &Self::Unit) -> usize;
-    fn lazy_symbols(unit: &Self::Unit) -> Option<&'link [LazySym<'link>]>;
     fn eager_object(unit: &Self::Unit) -> Option<&'link ObjectFile<'link>>;
     fn unit_name(unit: &Self::Unit) -> bald_input_origin::Source<'_>;
 
@@ -121,14 +118,6 @@ impl<'link> ArchivePopulation<'link> for RawArchivePopulation<'link> {
         match unit {
             RawInput::Member(member) => member.data.len(),
             RawInput::Object(_) | RawInput::Lto(_) | RawInput::Dso(_) => 0,
-        }
-    }
-
-    fn lazy_symbols(unit: &Self::Unit) -> Option<&'link [LazySym<'link>]> {
-        match unit {
-            RawInput::Member(member) => Some(member.syms.rows()),
-            RawInput::Lto(unit) => unit.syms,
-            RawInput::Object(_) | RawInput::Dso(_) => None,
         }
     }
 
@@ -186,13 +175,6 @@ impl<'link> ArchivePopulation<'link> for LoadedArchivePopulation<'link> {
         }
     }
 
-    fn lazy_symbols(unit: &Self::Unit) -> Option<&'link [LazySym<'link>]> {
-        match unit {
-            LoadedFile::Lazy(member) => Some(member.syms.rows()),
-            LoadedFile::Eager(_) | LoadedFile::Dso(_) => None,
-        }
-    }
-
     fn eager_object(unit: &Self::Unit) -> Option<&'link ObjectFile<'link>> {
         match unit {
             LoadedFile::Eager(object) => Some(object),
@@ -242,7 +224,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     storage: &'link LinkStorage,
     cache: CacheRecorder<'link>,
     output_transaction: &OutputTransaction,
-    options: PreparationOptions<'_>,
+    mut options: PreparationOptions<'_>,
     timer: &mut Timer,
     population: P,
     lto: Option<Plugins<'link>>,
@@ -417,54 +399,9 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     }
     let name_of = |index: bald_input_types::FileId| P::unit_name(&population.units()[index.index()]);
     if let Some(diagnostics) = options.reports.backrefs {
-        let order = bald_resolve_scan_order::ScanOrder::new(population.units());
-        let weak = |member: bald_input_types::FileId, symbol: &[u8]| {
-            P::lazy_symbols(&population.units()[member.index()]).is_some_and(|symbols| {
-                symbols.iter().any(|defined| matches!(defined, LazySym::Def(name) if *name == symbol))
-            })
-        };
-        // Built on the first backward record only: the latest lazy unit
-        // defining each name.
-        let latest = std::cell::OnceCell::new();
-        let later = |referrer: bald_input_types::FileId, symbol: &[u8]| {
-            let latest = latest.get_or_init(|| {
-                let mut latest = rustc_hash::FxHashMap::<&[u8], usize>::default();
-                for (index, unit) in population.units().iter().enumerate() {
-                    let ExtractionView::Summary { syms, lazy: true, .. } = unit.extraction_view() else {
-                        continue;
-                    };
-                    for defined in syms {
-                        if let LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name) = *defined {
-                            let best = latest.entry(name).or_insert(index);
-                            if order.backward(*best, index) {
-                                *best = index;
-                            }
-                        }
-                    }
-                }
-                latest
-            });
-            (latest.get(symbol)).is_some_and(|&unit| order.backward(referrer.index(), unit))
-        };
-        warn_backward_references(
-            diagnostics,
-            &why_records,
-            &|member, referrer| order.backward(member.index(), referrer.index()),
-            &weak,
-            &later,
-            &name_of,
-        );
+        warn_backward_references::<true>(diagnostics, &why_records, population.units(), &name_of);
     }
-    let merged = options.history.map(|history| {
-        history.merge(
-            (0..population.units().len())
-                .map(|index| name_of(bald_input_types::FileId::from_usize_unchecked(index)))
-                .collect(),
-            &live,
-            &why_records,
-            options.trace_inputs.map_or(0..0, |(start, count)| start..start + count),
-        )
-    });
+    let merged = options.provenance.as_mut().and_then(|provenance| provenance.report(&live, &why_records, name_of));
     let report_live = merged.as_ref().map_or(live.as_slice(), |m| m.live.as_slice());
     let report_why = merged.as_ref().map_or(why_records.as_slice(), |m| m.why.as_slice());
     let report_name =
@@ -585,8 +522,9 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         indexed.sort_by_key(|&(_, input)| load_key(input));
         (files, file_indices) = indexed.into_iter().unzip();
     }
-    if retained != 0 || fresh && options.reads.is_some() {
-        retained::order(&mut files, &mut file_indices, &extracted, options.reads.filter(|_| fresh));
+    let chronology = options.provenance.as_deref().filter(|p| fresh && p.has_read_order());
+    if retained != 0 || chronology.is_some() {
+        retained::order(&mut files, &mut file_indices, &extracted, chronology);
     }
     // Each extracted member gets a copy of its object record carrying its
     // order.
@@ -724,7 +662,7 @@ pub fn prepare_loaded<'link>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_input_types::{GsymMeta, MemberUnit};
+    use bald_input_types::{GsymMeta, LazySym, MemberUnit};
 
     #[test]
     fn raw_and_loaded_adapters_expose_the_same_lazy_member() {
@@ -747,9 +685,13 @@ mod tests {
         let raw_unit = &raw.units()[0];
         let loaded_unit = &loaded.units()[0];
         assert_eq!(RawArchivePopulation::lazy_bytes(raw_unit), LoadedArchivePopulation::lazy_bytes(loaded_unit));
-        let raw_symbols = RawArchivePopulation::lazy_symbols(raw_unit).unwrap();
-        let loaded_symbols = LoadedArchivePopulation::lazy_symbols(loaded_unit).unwrap();
-        assert!(std::ptr::eq(raw_symbols, loaded_symbols));
+        let ExtractionView::Summary { syms: raw_symbols, lazy: true, .. } = raw_unit.extraction_view() else {
+            panic!("expected lazy raw member");
+        };
+        let ExtractionView::Summary { syms: loaded_symbols, lazy: true, .. } = loaded_unit.extraction_view() else {
+            panic!("expected lazy loaded member");
+        };
+        assert!(std::ptr::eq(raw_symbols.rows(), loaded_symbols.rows()));
         assert_eq!(
             RawArchivePopulation::unit_name(raw_unit).display_bytes(),
             LoadedArchivePopulation::unit_name(loaded_unit).display_bytes()

@@ -116,7 +116,7 @@ impl Store {
     }
     pub fn open(path: &Path, engine: Key) -> Option<Self> {
         let before = identity(path)?;
-        let mut file = bald_input_cache_io::open_regular(path, false).ok()?;
+        let mut file = bald_input_cache_io::open_regular::<false>(path).ok()?;
         let len = usize::try_from(file.metadata().ok()?.len()).ok()?;
         if len > MAX_FILE {
             return None;

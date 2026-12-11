@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-incr-files.workspace = true
 bald-error-core.workspace = true
 anyhow.workspace = true
 bald-pe-input-policy.workspace = true

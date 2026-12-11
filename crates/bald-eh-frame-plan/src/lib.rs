@@ -1,4 +1,3 @@
-use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
 use bald_eh_frame_policy::Policy;
 use bald_elf_arm::R_ARM_REL32;
@@ -279,11 +278,7 @@ impl Tracker {
 
 /// Finalize conservative facts. Ambiguous rows are counted by the actual
 /// writer during layout settlement; the collector already has the raw count.
-pub fn plan(
-    diagnostics: &Diagnostics,
-    eh: &mut EhFrames,
-    builder: bald_eh_frame_policy::HeaderPlanBuilder,
-) -> Result<()> {
+pub fn plan(diagnostics: &Diagnostics, eh: &mut EhFrames, builder: bald_eh_frame_policy::HeaderPlanBuilder) {
     let plan = builder.finish();
     eh.table = plan.table;
     if plan.table == bald_eh_frame_policy::Table::Omit {
@@ -294,5 +289,4 @@ pub fn plan(
     if eh.table == bald_eh_frame_policy::Table::Omit {
         diagnostics.warn(format_args!("error in .eh_frame; no .eh_frame_hdr table will be created"));
     }
-    Ok(())
 }

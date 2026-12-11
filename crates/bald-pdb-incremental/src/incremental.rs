@@ -1,6 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 pub mod reindex;
 use bald_error::implementation::integer_context as int_context;
+use bald_pdb_incremental_servers as servers;
 use reindex::Reindex;
 
 use crate::{
@@ -54,6 +55,9 @@ pub struct Replacing<'a> {
     /// exception table's): its number, and (old offset, new offset) pairs
     /// sorted by old offset.
     pub moved: Option<(u16, Vec<(u32, u32)>)>,
+    /// The compiler PDBs (`/Zi`) that changed, by the path the full link
+    /// read them at, and their new bytes.
+    pub servers: Vec<(&'a str, &'a [u8])>,
 }
 /// `sections` is the image's new section table, when the patch changed it.
 /// `pdb` is the PDB's bytes, and the file they map, if any: large streams
@@ -75,7 +79,7 @@ fn prepare_checked(
     changes: &[Change<'_>],
     sections: Option<bald_pdb_incremental_edits::sections::Sections<'_>>,
     page_size: Option<u32>,
-    Replacing { uses, linker: edits, moved }: Replacing<'_>,
+    Replacing { uses, linker: edits, moved, servers: changed_servers }: Replacing<'_>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Update> {
     let reader = crate::msf::Reader::new(bytes)?;
@@ -104,12 +108,19 @@ fn prepare_checked(
                 total: [0; 2],
                 can_change_types: true,
                 history: None,
+                server: None,
             }),
             bytes => state(bytes).context("bad module cache"),
         })
         .collect::<Result<Vec<_>>>()?;
     phase("pe-patch-type-state");
-    let types_changed = changes.iter().zip(&states).any(|(c, s)| !same_types(s.types, c.input.types));
+    // A module's compiler-PDB reference changes as the PDB grows; only new
+    // records there change the TPI (`servers::load`).
+    let inputs: Vec<&[u8]> = changes.iter().map(|c| c.input.types).collect();
+    let loaded = servers::load((&reader, &stream(1)?), &inputs, &states, &changed_servers)?;
+    let types_changed = changes.iter().zip(&states).any(|(c, s)| {
+        s.server.is_none() && !servers::names_server(c.input.types) && !same_types(s.types, c.input.types)
+    }) || loaded.as_ref().is_some_and(|loaded| loaded.types_grow);
     let mut hash_streams = [0; 2];
     // Each type stream's hash stream, read once: its block offsets index the
     // records in parallel, and appended records keep its old hashes.
@@ -160,6 +171,16 @@ fn prepare_checked(
     let mut uses =
         uses.filter(|_| replacing).and_then(|[types, globals]| Uses::decode(types, globals, info.get(12..28)?));
     ensure!(!replacing || uses.is_some(), "the PDB records no use counts");
+    ensure!(
+        replacing || (changed_servers.is_empty() && states.iter().all(|s| s.server.is_none())),
+        "modules whose types are in a compiler PDB are patched by re-placing"
+    );
+    let grown = servers::grow(loaded, &inputs, &mut states, &mut types, uses.as_mut())?;
+    if [types[0].len(), types[1].len()] != before {
+        appended = true;
+        changed_spaces = [types_changed, true];
+    }
+    phase("pe-patch-type-servers");
     let mut retired = rustc_hash::FxHashSet::default();
     let mut retired_ranges = Vec::new();
     let mut retired_lines = Vec::new();
@@ -168,7 +189,27 @@ fn prepare_checked(
     if replacing && graphs.iter().any(Option::is_some) {
         // A re-placing patch need not match a full link's bytes: changed
         // graphs append what they no longer share with their old records,
-        // and no existing index moves or changes.
+        // and no existing index moves or changes. One table over the type
+        // streams serves every changed graph: each reuses only records the
+        // changed modules' previous graphs mapped to, and indexing whole
+        // streams once per module made a patch of many modules quadratic.
+        let embedded: Vec<usize> =
+            (0..changes.len()).filter(|&i| graphs[i].is_some() && states[i].server.is_none()).collect();
+        let mut tables = None;
+        if !embedded.is_empty() {
+            let seeds = |space: Space| -> Vec<usize> {
+                (embedded.iter().flat_map(|&i| states[i].map.records.iter()))
+                    .filter(|index| index.space == space && index.value != u32::MAX)
+                    .map(|index| (index.value - FIRST) as usize)
+                    .collect()
+            };
+            let (tpi_seeds, ipi_seeds) = (seeds(Space::Type), seeds(Space::Id));
+            let [tpi, ipi] = std::mem::take(&mut types);
+            tables = Some((
+                bald_codeview_incremental::indexed::<false>(tpi, tpi_seeds)?,
+                bald_codeview_incremental::indexed::<false>(ipi, ipi_seeds)?,
+            ));
+        }
         for (i, change) in changes.iter().enumerate() {
             if graphs[i].is_none() {
                 continue;
@@ -178,11 +219,18 @@ fn prepare_checked(
             // new sources.
             state.names = std::borrow::Cow::Owned(names(&change.input));
             state.fresh = false;
-            let start = [types[0].len(), types[1].len()];
-            let (map, next) = bald_codeview_incremental::append_graph(change.input.types, types, &state.map)?;
-            types = next;
+            if state.server.is_some() {
+                // Its map is its compiler PDB's, which `servers::grow` grew.
+                let map = std::mem::take(&mut state.map);
+                new_states.push((change.module, serialize_state(&type_digest(change.input.types), state)));
+                state.map = map;
+                continue;
+            }
+            let (tpi, ipi) = tables.as_mut().context("no type table for a changed graph")?;
+            let start = [tpi.records.len(), ipi.records.len()];
+            let map = bald_codeview_incremental::embedded_map(change.input.types, tpi, ipi)?;
             if let Some(uses) = uses.as_mut() {
-                retired.extend(uses.move_types(&state.map, &map, types[0].len())?);
+                retired.extend(uses.move_types(&state.map, &map, tpi.records.len())?);
             }
             state.owned = supersede(state, &map, start);
             old_ids.extend(
@@ -191,11 +239,14 @@ fn prepare_checked(
                     .map(|index| index.value),
             );
             state.map = map;
-            state.total = [types[0].len(), types[1].len()];
+            state.total = [tpi.records.len(), ipi.records.len()];
             (state.before, state.after) = (state.total, state.total);
             state.history = None;
             let digest = type_digest(change.input.types);
             new_states.push((change.module, serialize_state(&digest, state)));
+        }
+        if let Some((tpi, ipi)) = tables {
+            types = [tpi.records, ipi.records];
         }
         // Superseded definitions become forward references, so lookups by
         // name find the appended ones.
@@ -208,7 +259,7 @@ fn prepare_checked(
             retired_lines = retire_source_lines(&mut types[1], hashes, &old_ids, appended)?;
         }
         phase("pe-patch-type-append");
-        changed_spaces = [true; 2];
+        changed_spaces = [types_changed, true];
         appended = true;
     } else if graphs.iter().flatten().any(Result::is_err)
         || graphs.iter().zip(&states).any(|(g, s)| g.is_some() && s.history.is_some())
@@ -335,6 +386,8 @@ fn prepare_checked(
     let mut global_rewritten = reindexed.is_some();
     let globals_hash_stream = u16_at(&dbi, 12)? as usize;
     let mut globals_hash: Option<bald_pdb_globals::globals::GlobalsHash> = None;
+    // Whether a patch changed the hash, which is then written again.
+    let mut hash_changed = false;
     // Whether the full link found every global and public name ASCII, and
     // no patch since added one that is not (`bald_pdb_uses`).
     let names_ascii = uses.as_ref().is_some_and(Uses::names_ascii);
@@ -344,30 +397,62 @@ fn prepare_checked(
     }
     phase("pe-patch-module-symbols");
     let mut module_streams = Vec::with_capacity(updates.len());
-    for (change, built) in &mut updates {
+    // Each change's module, its DBI record, stream and old bytes, and then
+    // its procedures' new offsets, patched in one pass over the global
+    // records for every module (hundreds of MiB, once per patch).
+    let mut prior = Vec::with_capacity(updates.len());
+    for (change, _) in &updates {
         let module = index_of(change.module)?;
         let at = bald_pdb_incremental_edits::edits::module_record(&dbi, module)?;
         ensure!(at + 64 <= module_end, "wrong DBI module");
         let module_stream = usize::from(u16_at(&dbi, at + 34)?);
-        module_streams.push(module_stream);
-        let old_size = u32_at(&dbi, at + 36)?;
+        let old = match streams.get(&module_stream) {
+            Some(data) => std::borrow::Cow::Borrowed(data.as_slice()),
+            None => std::borrow::Cow::Owned(stream(module_stream)?),
+        };
+        prior.push((module, at, module_stream, u32_at(&dbi, at + 36)?, old));
+    }
+    let mut jobs = Vec::new();
+    let mut job_of = Vec::with_capacity(updates.len());
+    for ((_, built), (module, _, _, old_size, old)) in updates.iter().zip(&prior) {
+        let patches = crate::index::procedure_patches(old, *old_size, &built.bytes, built.symbols_size);
+        job_of.push(match patches {
+            Ok(patches) if !jobs.iter().any(|(m, _)| m == module) => {
+                jobs.push((*module, patches));
+                Ok(jobs.len() - 1)
+            }
+            Ok(_) => Err(anyhow::anyhow!("two changes of one PDB module")),
+            Err(error) => Err(error),
+        });
+    }
+    // Each reference is found by its name in the globals hash.
+    let good = if jobs.is_empty() {
+        Vec::new()
+    } else {
+        let hash = match &mut globals_hash {
+            Some(hash) => hash,
+            None => globals_hash.insert(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?),
+        };
+        bald_pdb_globals::globals::patch_procedure_references(&mut global, &jobs, hash)
+    };
+    for (index, (change, built)) in updates.iter_mut().enumerate() {
+        let (module, at, module_stream, old_size, old_module) = &prior[index];
+        let (module, at, old_size, old_module) = (*module, *at, *old_size, old_module.as_ref());
+        module_streams.push(*module_stream);
         let old_lines_end =
             (old_size as usize).checked_add(u32_at(&dbi, at + 44)? as usize).context("module size overflow")?;
-        let previous;
-        let old_module = if let Some(data) = streams.get(&module_stream) {
-            data.as_slice()
-        } else {
-            previous = stream(module_stream)?;
-            &previous
+        let patched = match &job_of[index] {
+            Ok(job) if good[*job] => Ok(()),
+            Ok(_) => Err(anyhow::anyhow!("missing or ambiguous procedure reference")),
+            Err(error) => Err(anyhow::anyhow!("{error:#}")),
         };
-        let patched =
-            crate::index::patch_procedures(old_module, old_size, &built.bytes, built.symbols_size, module, &mut global);
         match patched {
             Ok(()) => global_rewritten = true,
             Err(_) if change.contributions.is_some() => {
                 if globals_hash.is_none() {
                     globals_hash = Some(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?);
                 }
+                hash_changed = true;
                 phase("pe-patch-globals-parse");
                 bald_pdb_globals::globals::replace_procedures(
                     old_module,
@@ -397,6 +482,7 @@ fn prepare_checked(
                 if globals_hash.is_none() {
                     globals_hash = Some(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?);
                 }
+                hash_changed = true;
                 let previous: Vec<u32> = old_module
                     .get(old_lines_end + 4..)
                     .unwrap_or_default()
@@ -492,15 +578,24 @@ fn prepare_checked(
     }
     phase("pe-patch-global-references");
     let gsi_ascii = globals_hash.as_ref().map_or(names_ascii, |hash| hash.names_ascii());
-    if let Some(hash) = globals_hash {
+    if let Some(hash) = globals_hash.filter(|_| hash_changed) {
         streams.insert(globals_hash_stream, hash.encode()?);
         phase("pe-patch-globals-hash");
     }
     let publics: Vec<bald_pdb_model::PublicSymbol<'_>> =
         changes.iter().flat_map(|c| c.publics.iter().cloned()).collect();
-    let retiring = changes.iter().any(|c| c.retired.is_some());
+    // Each public's name is tested by each distinct test once: a patch's
+    // changes usually share one, and testing it per change hashed every
+    // name as many times.
+    let mut retirers: Vec<bald_pdb_globals::globals::Retired<'_>> = Vec::new();
+    for test in changes.iter().filter_map(|c| c.retired) {
+        if !retirers.iter().any(|known| std::ptr::addr_eq(*known, test)) {
+            retirers.push(test);
+        }
+    }
+    let retiring = !retirers.is_empty();
     if !publics.is_empty() || retiring {
-        let retired = |name: &[u8]| changes.iter().any(|c| c.retired.is_some_and(|f| f(name)));
+        let retired = |name: &[u8]| retirers.iter().any(|f| f(name));
         let psi_stream = usize::from(u16_at(&dbi, 16)?);
         let psi = bald_pdb_globals::globals::replace_publics(
             &stream(psi_stream)?,
@@ -577,6 +672,10 @@ fn prepare_checked(
     phase("pe-patch-type-hashes");
     if !global_rewritten {
         kept.insert(records_stream, std::iter::once(0..old_global_len).collect());
+    }
+    if let Some(grown) = grown {
+        kept.insert(grown.stream, std::iter::once(0..grown.kept).collect());
+        streams.insert(grown.stream, grown.bytes);
     }
     let mut info = info;
     info.get_mut(12..28).context("truncated GUID")?.copy_from_slice(&guid);

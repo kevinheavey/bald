@@ -3,10 +3,10 @@ use bald_test_support_bitcode::{Writer, blob};
 
 fn file() -> Vec<u8> {
     let mut w = Writer::bitcode();
-    w.block(13, &[0; 4]);
-    w.block(8, &[0; 4]);
-    w.block(25, &blob(b"symbols"));
-    w.block(23, &blob(b"strings"));
+    w.block::<13>(&[0; 4]);
+    w.block::<8>(&[0; 4]);
+    w.block::<25>(&blob(b"symbols"));
+    w.block::<23>(&blob(b"strings"));
     w.bytes
 }
 
@@ -37,7 +37,7 @@ fn concatenation_keeps_first_tables_and_counts_every_module() {
     assert_eq!(tables.symbols, b"symbols");
     assert_eq!(tables.strings, b"strings");
     let mut w = Writer::bitcode();
-    w.block(0, &[0; 4]);
+    w.block::<0>(&[0; 4]);
     assert_eq!(extract(&w.bytes).unwrap().modules, 0);
 }
 
@@ -52,27 +52,27 @@ fn wrappers_use_explicit_offset_and_length_like_llvm() {
 fn inherited_abbreviations_are_scoped_and_precede_local_definitions() {
     let mut info = Writer::default();
     info.set_bid(25);
-    info.define_blob(3, 1);
+    info.define_blob::<3, 1>();
     info.set_bid(23);
-    info.define_blob(3, 99); // ID 4 differs by block.
+    info.define_blob::<3, 99>(); // ID 4 differs by block.
     info.end();
     let mut symbols = Writer::default();
-    symbols.define_blob(3, 99); // Local ID 5 follows inherited ID 4.
-    symbols.blob_record(5, b"ignored");
-    symbols.blob_record(4, b"symbols");
+    symbols.define_blob::<3, 99>(); // Local ID 5 follows inherited ID 4.
+    symbols.blob_record::<5>(b"ignored");
+    symbols.blob_record::<4>(b"symbols");
     symbols.end();
     let mut strings = Writer::default();
-    strings.define_blob(3, 1);
-    strings.blob_record(4, b"ignored");
-    strings.blob_record(5, b"strings");
+    strings.define_blob::<3, 1>();
+    strings.blob_record::<4>(b"ignored");
+    strings.blob_record::<5>(b"strings");
     strings.end();
     let mut file = Writer::bitcode();
     // Legal top-level definitions must not become local table abbreviations.
-    file.define_blob(2, 77);
-    file.block(0, &info.bytes);
-    file.block(8, &[0; 4]);
-    file.block(25, &symbols.bytes);
-    file.block(23, &strings.bytes);
+    file.define_blob::<2, 77>();
+    file.block::<0>(&info.bytes);
+    file.block::<8>(&[0; 4]);
+    file.block::<25>(&symbols.bytes);
+    file.block::<23>(&strings.bytes);
     let tables = extract(&file.bytes).unwrap();
     assert_eq!(tables.modules, 1);
     assert_eq!(tables.symbols, b"symbols");

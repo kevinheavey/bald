@@ -14,15 +14,16 @@ pub fn option<'a>(state: &mut ParseState<'a>, arg: &str, mut next: impl FnMut() 
         state.common.pe_dll_option = Some("--dll");
         state.pe.gnu_dll = true;
         if state.common.mode.lld() {
-            state.common.mode.set_platform_shared(true);
+            state.common.mode.set_platform_shared::<true>();
         }
         return Ok(true);
     }
     if state.common.mode.lld() && (arg == "-e" || arg == "--entry" || arg.starts_with("--entry=")) {
-        let entry = arg
-            .strip_prefix("--entry=")
-            .or_else(|| next())
-            .ok_or_else(|| message(format!("{arg}: missing argument")))?;
+        let entry = match arg.strip_prefix("--entry=") {
+            Some(entry) => Some(entry),
+            None => next(),
+        }
+        .ok_or_else(|| message(format!("{arg}: missing argument")))?;
         state.pe_entry.mingw_name(entry);
         state.common.entry.set_explicit(entry);
         return Ok(true);
@@ -36,7 +37,7 @@ pub fn finish(state: &mut ParseState<'_>) {
         // Automatic exports follow the active -shared mode.
         state.pe.gnu_dll_only = !state.common.mode.shared();
         if !state.common.mode.relocatable() {
-            state.common.mode.set_platform_shared(true);
+            state.common.mode.set_platform_shared::<true>();
         }
     }
     if state.common.mode.lld() && !state.common.output_explicit && state.common.output.as_os_str().is_empty() {

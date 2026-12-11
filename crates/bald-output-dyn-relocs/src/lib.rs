@@ -113,7 +113,7 @@ fn write_dynamic_impl<'link, const INPUT_ONLY: bool>(
     };
     let auth_got_backed = dynamic.auth_relr && auth.file_backed();
     if !INPUT_ONLY {
-        bald_aarch64_pauth_got::write_dynamic(resolution, auth, dynamic.dynsym_map, false, |r| {
+        bald_aarch64_pauth_got::write_dynamic::<false>(resolution, auth, dynamic.dynsym_map, |r| {
             if auth_got_backed
                 && r.rtype() == bald_aarch64_pauth::R_AARCH64_AUTH_RELATIVE
                 && bald_aarch64_auth_relr::packable(r.r_offset, r.r_addend as u64)
@@ -160,7 +160,7 @@ fn write_dynamic_impl<'link, const INPUT_ONLY: bool>(
         layout.put(out, &mut symbolic_offset, relocation)?;
     }
     if let Some(sites) = layout.auth_data_sites {
-        write_auth_data(out, files, resolution, layout, dynamic, sites, &mut symbolic_offset, false)?;
+        write_auth_data::<false>(out, files, resolution, layout, dynamic, sites, &mut symbolic_offset)?;
     }
     for (address, value) in irelative {
         let relocation = Rela {
@@ -176,12 +176,12 @@ fn write_dynamic_impl<'link, const INPUT_ONLY: bool>(
     }
     if !INPUT_ONLY {
         write_ifunc_records(out, files, layout, dynamic.glob_dat, &mut symbolic_offset)?;
-        bald_aarch64_pauth_got::write_dynamic(resolution, auth, dynamic.dynsym_map, true, |r| {
+        bald_aarch64_pauth_got::write_dynamic::<true>(resolution, auth, dynamic.dynsym_map, |r| {
             layout.put(out, &mut symbolic_offset, r)
         })?;
     }
     if let Some(sites) = layout.auth_data_sites {
-        write_auth_data(out, files, resolution, layout, dynamic, sites, &mut symbolic_offset, true)?;
+        write_auth_data::<true>(out, files, resolution, layout, dynamic, sites, &mut symbolic_offset)?;
     }
     Ok(())
 }
@@ -699,7 +699,7 @@ fn write_pie_relative<C: Capture, const INPUT_ONLY: bool>(
                 {
                     continue;
                 }
-                resolution.globals[global_index.index()].value.resolved_value()
+                resolution.values.get(global_index).resolved_value()
             }
             GotTarget::Local(file, symbol) => {
                 let input_symbol = &files[file.index()].symbols[symbol.index()];
@@ -851,8 +851,7 @@ pub fn write_relr(
 
 /// Authentication records are outside the ordinary RELACOUNT prefix.
 #[cold]
-#[expect(clippy::too_many_arguments, reason = "cold authentication phase uses the shared relocation view")]
-fn write_auth_data<'link>(
+fn write_auth_data<'link, const IFUNCS: bool>(
     out: &mut [u8],
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
@@ -860,8 +859,8 @@ fn write_auth_data<'link>(
     dynamic: RelocationInfo<'_>,
     sites: &bald_layout_types::AuthDataSites,
     offset: &mut usize,
-    ifuncs: bool,
 ) -> Result<()> {
+    let ifuncs = IFUNCS;
     bald_pauth_data::View {
         lld: layout.lld,
         ifuncs: (layout.iplt, layout.iplt_resolvers),

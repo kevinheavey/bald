@@ -330,7 +330,7 @@ pub struct PreLayoutPrescan<'link> {
     pub merge: Option<Prescanned<'link>>,
 }
 
-const _: () = assert!(std::mem::size_of::<PreLayout<'static>>() <= 16);
+const _: () = core::assert!(std::mem::size_of::<PreLayout<'static>>() <= 16);
 
 /// Binning paused before its serial tail: everything `bin_finish` needs.
 /// Split so the caller can run the relocation scan CONCURRENTLY with the

@@ -84,3 +84,20 @@ fn barrier_claims_survive_aliases_failed_claimants_and_clones() {
         bald_output_stage::working_path_of(&path, std::process::id()).unwrap()
     );
 }
+
+/// A later preparation of the same output (sparse layout prepopulation after
+/// resolution) clears leftovers at the working name. The link's own early
+/// reservation there must go with them: kept, its file (by then unlinked)
+/// took the output's writes, and publishing the working name found nothing.
+#[test]
+fn clearing_leftovers_releases_this_links_reservation_of_the_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("out");
+    let staging = Staging::default();
+    let working = staging.working_path(&path).unwrap();
+    let file = std::fs::File::create(&working).unwrap();
+    staging.reservation().hold(&working, 4096, std::thread::spawn(move || Some(file)));
+    staging.clear_leftovers(&path, &working);
+    assert!(staging.reservation().take(&working).is_none(), "the reservation outlived its working file");
+    assert!(!working.exists(), "the released reservation's file was left behind");
+}

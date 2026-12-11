@@ -1,11 +1,10 @@
 use bald_test_support_base::cross::{Cross, Ld};
 
 fn setup() -> Option<Cross> {
-    Cross::glibc(
+    Cross::glibc::<true>(
         "s390x-linux-gnu-",
         &["qemu-s390x-static", "qemu-s390x"],
         "/usr/s390x-linux-gnu",
-        true,
         "skipping: no s390x-linux-gnu toolchain, sysroot or qemu-s390x",
     )
 }

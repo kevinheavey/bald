@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-name-table.workspace = true
 bald-pe-warning.workspace = true
 rayon.workspace = true
 bald-pe-resolve-target.workspace = true

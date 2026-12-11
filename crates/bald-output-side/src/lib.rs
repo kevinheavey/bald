@@ -20,7 +20,7 @@ impl SideOutputs {
     pub fn read(paths: &[PathBuf]) -> Option<Self> {
         Some(Self {
             paths: paths.to_vec(),
-            records: paths.iter().map(|p| path_proof(p, false)).collect::<Option<_>>()?,
+            records: paths.iter().map(|p| path_proof::<false>(p)).collect::<Option<_>>()?,
         })
     }
     pub fn proof(&self) -> Vec<u8> {
@@ -73,11 +73,11 @@ impl SideOutputs {
         let Some(index) = self.paths.iter().position(|p| p == path) else {
             return false;
         };
-        let Some(record) = path_proof(path, true) else {
+        let Some(record) = path_proof::<true>(path) else {
             return false;
         };
         let matches = || -> Option<bool> {
-            let file = bald_input_cache_io::open_regular(path, false).ok()?;
+            let file = bald_input_cache_io::open_regular::<false>(path).ok()?;
             if file.metadata().ok()?.len() != expected.len() as u64 {
                 return Some(false);
             }
@@ -88,7 +88,7 @@ impl SideOutputs {
             let bytes = unsafe { memmap2::Mmap::map(&file).ok()? };
             Some(bytes.as_ref() == expected)
         };
-        if matches() != Some(true) || path_proof(path, true).as_ref() != Some(&record) {
+        if matches() != Some(true) || path_proof::<true>(path).as_ref() != Some(&record) {
             return false;
         }
         self.records[index] = record;
@@ -98,14 +98,14 @@ impl SideOutputs {
         let Some(index) = self.paths.iter().position(|p| p == path) else {
             return false;
         };
-        let Some(record) = path_proof(path, true) else {
+        let Some(record) = path_proof::<true>(path) else {
             return false;
         };
         self.records[index] = record;
         true
     }
 }
-fn path_proof(path: &Path, required: bool) -> Option<Vec<u8>> {
+fn path_proof<const REQUIRED: bool>(path: &Path) -> Option<Vec<u8>> {
     let name = path.to_str()?;
     let mut bytes = u32::try_from(name.len()).ok()?.to_le_bytes().to_vec();
     bytes.extend_from_slice(name.as_bytes());
@@ -118,7 +118,7 @@ fn path_proof(path: &Path, required: bool) -> Option<Vec<u8>> {
         for value in [id.size, id.mtime_ns, id.inode, id.device, ctime_ns] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
-    } else if !required && !path.exists() {
+    } else if !REQUIRED && !path.exists() {
         bytes.push(0);
     } else {
         return None;
@@ -137,15 +137,15 @@ pub fn save_with(path: &Path, write: impl FnOnce(&mut std::fs::File) -> std::io:
     bald_atomic_write::replace_with(path, write).ok()
 }
 
-pub fn read_bounded(path: &Path, maximum: usize) -> Option<Vec<u8>> {
+pub fn read_bounded<const MAXIMUM: usize>(path: &Path) -> Option<Vec<u8>> {
     use std::io::Read;
-    let file = bald_input_cache_io::open_regular(path, false).ok()?;
-    if file.metadata().ok()?.len() > maximum as u64 {
+    let file = bald_input_cache_io::open_regular::<false>(path).ok()?;
+    if file.metadata().ok()?.len() > MAXIMUM as u64 {
         return None;
     }
     let mut bytes = Vec::new();
-    file.take(maximum as u64 + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() <= maximum).then_some(bytes)
+    file.take(MAXIMUM as u64 + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() <= MAXIMUM).then_some(bytes)
 }
 
 #[cfg(test)]

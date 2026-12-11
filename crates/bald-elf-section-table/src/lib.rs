@@ -258,10 +258,14 @@ impl Numbering {
     }
 }
 
-/// Set a newly appended section's flags and alignment after its body is encoded.
-pub fn set_section_metadata(data: &mut [u8], name: &[u8], flags: u64, align: u64) -> Result<()> {
+/// Set the appended `.debug_names` section's flags and alignment.
+pub fn set_debug_names_metadata(data: &mut [u8], flags: u64, align: u64) -> Result<()> {
     let image = parse(data)?;
-    let index = image.shdrs.iter().position(|section| section.name == name).context("missing appended ELF section")?;
+    let index = image
+        .shdrs
+        .iter()
+        .position(|section| section.name == b".debug_names")
+        .context("missing appended ELF section")?;
     let format = image.format;
     let table = usize::try_from(format.word(data, format.shoff_at()).context("truncated ELF header")?)?;
     let at = table

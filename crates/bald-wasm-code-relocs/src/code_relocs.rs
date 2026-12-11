@@ -44,8 +44,8 @@ pub fn check_code_relocations(object: &mut Object<'_>) -> Result<()> {
                         if table { "table.init table index" } else { "ref.func" }
                     );
                 }
-                Kind::Data => check_segment_index(object, chunk, relocs, operand, &mut data_refs, false)?,
-                Kind::Element => check_segment_index(object, chunk, relocs, operand, &mut element_refs, true)?,
+                Kind::Data => check_segment_index::<false>(object, chunk, relocs, operand, &mut data_refs)?,
+                Kind::Element => check_segment_index::<true>(object, chunk, relocs, operand, &mut element_refs)?,
             }
             Ok(())
         })?;
@@ -57,23 +57,22 @@ pub fn check_code_relocations(object: &mut Object<'_>) -> Result<()> {
     Ok(())
 }
 
-fn check_segment_index(
+fn check_segment_index<const ELEMENT: bool>(
     object: &Object<'_>,
     chunk: &Chunk<'_>,
     relocs: &HashMap<usize, Reloc>,
     operand: Operand,
     refs: &mut Vec<(usize, usize)>,
-    element: bool,
 ) -> Result<()> {
-    let kind = if element { "element" } else { "data" };
+    let kind = const { if ELEMENT { "element" } else { "data" } };
     let start = operand.start;
     let index = operand.index as usize;
     ensure!(
-        index < if element { object.elements.len() } else { object.data.len() },
+        index < if ELEMENT { object.elements.len() } else { object.data.len() },
         "invalid runtime {kind} segment index"
     );
     ensure!(
-        if element { object.elements[index].is_some() } else { object.runtime_data(index) },
+        if ELEMENT { object.elements[index].is_some() } else { object.runtime_data(index) },
         "runtime {kind} indices require passive {kind} segments"
     );
     let end = operand.end;

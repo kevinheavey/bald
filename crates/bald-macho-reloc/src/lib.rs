@@ -124,7 +124,8 @@ impl<'a> RelocContext<'a> {
     /// The local GOT (`tlv: false`) or `__thread_ptrs` slot for `symbol`:
     /// a non-external symbol's own, else the one for its name.
     #[inline]
-    fn slot(&self, oi: ObjectId, symbol: SymbolId, tlv: bool) -> Option<u64> {
+    fn slot<const TLV: bool>(&self, oi: ObjectId, symbol: SymbolId) -> Option<u64> {
+        let tlv = TLV;
         let sym = &self.objects[oi.index()].symbols[symbol.index()];
         let imports = self.imports;
         if (sym.is_defined_sect() || sym.is_absolute()) && !sym.is_ext() {
@@ -250,7 +251,7 @@ pub fn apply_relocs_arm64(
 
         if r.is_extern()
             && is_dtrace_reference(obj, r)
-            && dtrace(out, (out_base as i64 + r.r_address as i64) as usize, obj, r, true)?
+            && dtrace::<true>(out, (out_base as i64 + r.r_address as i64) as usize, obj, r)?
         {
             continue;
         }
@@ -314,7 +315,7 @@ pub fn apply_relocs_arm64(
         {
             match rtype {
                 ARM64_RELOC_GOT_LOAD_PAGE21 | ARM64_RELOC_GOT_LOAD_PAGEOFF12 | ARM64_RELOC_POINTER_TO_GOT => {
-                    context.slot(oi, symbol_id, false)
+                    context.slot::<false>(oi, symbol_id)
                 }
                 _ => None,
             }
@@ -326,7 +327,7 @@ pub fn apply_relocs_arm64(
         let tlv_target = if is_tlvp_reloc(Arch::Arm64, rtype)
             && let Some(symbol_id) = external_symbol_id
         {
-            let slot = context.slot(oi, symbol_id, true);
+            let slot = context.slot::<true>(oi, symbol_id);
             if slot.is_none() {
                 context.validate_tlv(oi, symbol_id)?;
             }
@@ -497,7 +498,7 @@ pub fn apply_relocs_x86_64(
             Pairing::Minuend => continue,
         };
 
-        if r.is_extern() && is_dtrace_reference(obj, r) && dtrace(out, field, obj, r, false)? {
+        if r.is_extern() && is_dtrace_reference(obj, r) && dtrace::<false>(out, field, obj, r)? {
             continue;
         }
         // SUBTRACTOR pair (SUBTRACTOR from, then UNSIGNED to): to - from.
@@ -550,7 +551,7 @@ pub fn apply_relocs_x86_64(
             && let Some(symbol_id) = external_symbol_id
             && matches!(rtype, X86_64_RELOC_GOT | X86_64_RELOC_GOT_LOAD)
         {
-            import_target = context.slot(oi, symbol_id, false);
+            import_target = context.slot::<false>(oi, symbol_id);
         }
         if rtype == X86_64_RELOC_TLV && field.checked_sub(2).and_then(|opcode| out.get(opcode)) != Some(&0x8b) {
             bail!("{}: TLV reloc requires MOVQ instruction", obj.name);
@@ -566,7 +567,7 @@ pub fn apply_relocs_x86_64(
         if rtype == X86_64_RELOC_TLV
             && let Some(symbol_id) = external_symbol_id
         {
-            import_target = context.slot(oi, symbol_id, true);
+            import_target = context.slot::<true>(oi, symbol_id);
             if import_target.is_none() {
                 context.validate_tlv(oi, symbol_id)?;
             }
@@ -709,19 +710,19 @@ fn is_dtrace_reference(object: &MachoObject<'_>, r: RelocationInfo) -> bool {
 
 #[cold]
 #[inline(never)]
-fn dtrace(out: &mut [u8], field: usize, object: &MachoObject<'_>, r: RelocationInfo, arm: bool) -> Result<bool> {
+fn dtrace<const ARM: bool>(out: &mut [u8], field: usize, object: &MachoObject<'_>, r: RelocationInfo) -> Result<bool> {
     let name = object.sym_name(&object.symbols[r.symbolnum() as usize]);
     if !name.starts_with(b"___dtrace_") {
         return Ok(false);
     }
     let enabled = name.starts_with(b"___dtrace_isenabled$");
     if (!enabled && !name.starts_with(b"___dtrace_probe$"))
-        || (arm && r.r_type() != ARM64_RELOC_BRANCH26)
-        || (!arm && r.r_type() != X86_64_RELOC_BRANCH)
+        || (ARM && r.r_type() != ARM64_RELOC_BRANCH26)
+        || (!ARM && r.r_type() != X86_64_RELOC_BRANCH)
     {
         bail!("{}: unsupported DTrace relocation", object.name);
     }
-    if arm {
+    if ARM {
         relocation_field32(out, field, &object.name)?.write_le(if enabled { 0xd2800000 } else { 0xd503201f });
     } else {
         let start = field.checked_sub(1).context("DTrace call has no opcode")?;

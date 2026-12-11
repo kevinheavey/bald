@@ -20,6 +20,7 @@ pub struct Entry<'a> {
 }
 pub struct Streams {
     pub records: Vec<u8>,
+    pub public_record_bytes: usize,
     pub globals: Vec<u8>,
     pub publics: Vec<u8>,
     /// Per module, the global-record offsets of its file-scope S_UDT and
@@ -41,8 +42,8 @@ pub fn record_name(name: &[u8]) -> &[u8] {
 pub const MAX_RECORD_NAME: usize = 0xff00 - 14 - 1;
 /// An S_PUB32 or S_PROCREF record: 14 fixed bytes, the name (`record_name`),
 /// and a NUL, padded to 4.
-pub fn named_record_size(name: &[u8]) -> Result<usize> {
-    Ok((record_name(name).len() + 18) & !3)
+pub fn named_record_size(name: &[u8]) -> usize {
+    (record_name(name).len() + 18) & !3
 }
 #[inline]
 pub fn compare(a: &[u8], b: &[u8], both_ascii: bool) -> Ordering {
@@ -339,7 +340,7 @@ pub fn build(
     // The record stream has no sorting requirement. Its PSI hash and address
     // indexes below supply their own required order; retain module order here.
     for p in modules.iter().flat_map(|m| &m.symbols).chain(linker_publics) {
-        let size = named_record_size(p.name)?;
+        let size = named_record_size(p.name);
         let offset = u32::try_from(public_size)?;
         public_entries.push(Entry { name: p.name, offset });
         address_map.push((p.section, p.offset, p.name, offset));
@@ -400,7 +401,7 @@ pub fn build(
                 }
                 let size = if matches!(entry.kind, 0x110f | 0x1110) {
                     u16::try_from(module + 1)?;
-                    named_record_size(entry.name)?
+                    named_record_size(entry.name)
                 } else {
                     entry.record.len()
                 };
@@ -446,7 +447,7 @@ pub fn build(
                 }
                 let size = if matches!(entry.kind, 0x110f | 0x1110) {
                     u16::try_from(module + 1)?;
-                    named_record_size(entry.name)?
+                    named_record_size(entry.name)
                 } else {
                     entry.record.len()
                 };
@@ -529,7 +530,14 @@ pub fn build(
     phase("pe-pdb-address-index");
     let (globals, globals_ascii) = hash_stream_ascii(&globals)?;
     phase("pe-pdb-global-index");
-    Ok(Streams { records, globals, publics: psi, module_refs, names_ascii: publics_ascii && globals_ascii })
+    Ok(Streams {
+        records,
+        public_record_bytes: public_size,
+        globals,
+        publics: psi,
+        module_refs,
+        names_ascii: publics_ascii && globals_ascii,
+    })
 }
 
 /// The global-reference list for a rebuilt module, proving that its file-scope
@@ -559,14 +567,13 @@ pub fn carry_global_references(
     Ok(old_module[old_lines_end..].to_vec())
 }
 
-pub fn patch_procedures(
-    old: &[u8],
-    old_size: u32,
-    new: &[u8],
-    new_size: u32,
-    module: usize,
-    global: &mut [u8],
-) -> Result<()> {
+/// A module's procedures as the global records refer to them: each old
+/// offset in the module's stream, its new offset, name and kind. Refused
+/// when the module's global records change other than by where its
+/// procedures lie.
+pub type ProcedurePatches<'a> = rustc_hash::FxHashMap<u32, (u32, &'a [u8], u16)>;
+
+pub fn procedure_patches<'a>(old: &'a [u8], old_size: u32, new: &[u8], new_size: u32) -> Result<ProcedurePatches<'a>> {
     let a = global_records(old, old_size)?;
     let b = global_records(new, new_size)?;
     ensure!(a.len() == b.len(), "global record count changed from {} to {}", a.len(), b.len());
@@ -581,33 +588,12 @@ pub fn patch_procedures(
             String::from_utf8_lossy(b.name)
         );
         if matches!(a.kind, 0x110f | 0x1110) {
-            patches.insert(a.offset, (b.offset, a.name, a.kind, false));
+            patches.insert(a.offset, (b.offset, a.name, a.kind));
         } else {
             ensure!(a.record == b.record, "global record changed");
         }
     }
-    let mut at = 0;
-    while at < global.len() {
-        let len = usize::from(u16_at(global, at)?) + 2;
-        ensure!(len >= 4 && at + len <= global.len(), "truncated global record");
-        let kind = u16_at(global, at + 2)?;
-        if matches!(kind, 0x1125 | 0x1127) && usize::from(u16_at(global, at + 12)?) == module + 1 {
-            let old = u32_at(global, at + 8)?;
-            let (new, name, procedure, seen) = patches.get_mut(&old).context("unknown procedure reference")?;
-            // S_PROCREF holds the name truncated as `record_name` does.
-            let name = record_name(name);
-            ensure!(
-                !*seen && kind == if *procedure == 0x110f { 0x1127 } else { 0x1125 },
-                "ambiguous procedure reference"
-            );
-            ensure!(global.get(at + 14..at + 14 + name.len()) == Some(name), "procedure name changed");
-            Le::put_at::<u32>(global, at + 8, *new);
-            *seen = true;
-        }
-        at += len;
-    }
-    ensure!(patches.values().all(|p| p.3), "missing procedure reference");
-    Ok(())
+    Ok(patches)
 }
 
 #[cfg(test)]
@@ -635,9 +621,9 @@ mod tests {
         }
         assert_eq!(key(&bucket_sort(&order)), key(&expected));
     }
-    fn fixture_record(kind: u16, prefix: usize, name: &[u8]) -> Vec<u8> {
+    fn fixture_record<const KIND: u16>(prefix: usize, name: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
-        let start = begin_symbol_record(&mut out, kind);
+        let start = begin_symbol_record::<KIND>(&mut out);
         out.resize(4 + prefix, 0);
         out.extend_from_slice(name);
         if !name.is_empty() {
@@ -654,7 +640,7 @@ mod tests {
             symbols: vec![bald_pdb_model::PublicSymbol { name: b"entry", section: 2, offset: 17, function: true }],
             ..Module::default()
         };
-        let udt = fixture_record(0x1108, 4, b"Type");
+        let udt = fixture_record::<0x1108>(4, b"Type");
         let mut stream = 4u32.to_le_bytes().to_vec();
         stream.extend_from_slice(&udt);
         let size = stream.len() as u32;
@@ -689,11 +675,11 @@ mod tests {
 
     #[test]
     fn scope_free_records_are_shared_and_referenced_by_every_module() {
-        let udt = fixture_record(0x1108, 4, b"Type");
-        let other = fixture_record(0x1108, 4, b"Other");
-        let constant = fixture_record(0x1107, 6, b"constant");
-        let proc = fixture_record(0x1110, 35, b"procedure");
-        let end = fixture_record(0x0006, 0, b"");
+        let udt = fixture_record::<0x1108>(4, b"Type");
+        let other = fixture_record::<0x1108>(4, b"Other");
+        let constant = fixture_record::<0x1107>(6, b"constant");
+        let proc = fixture_record::<0x1110>(35, b"procedure");
+        let end = fixture_record::<0x0006>(0, b"");
         let mut stream = 4u32.to_le_bytes().to_vec();
         stream.extend_from_slice(&proc);
         stream.extend_from_slice(&end);
@@ -721,22 +707,9 @@ mod tests {
     }
 
     #[test]
-    fn procedure_references_match_truncated_long_names() {
-        let long = vec![b'p'; MAX_RECORD_NAME + 100];
-        let proc = fixture_record(0x1110, 35, &long);
-        let end = fixture_record(0x0006, 0, b"");
-        let stream = [4u32.to_le_bytes().as_slice(), &proc, &end].concat();
-        let size = stream.len() as u32;
-        let mut global = fixture_record(0x1125, 10, record_name(&long));
-        Le::put_at(&mut global, 8, 4u32);
-        Le::put_at(&mut global, 12, 1u16);
-        patch_procedures(&stream, size, &stream, size, 0, &mut global).unwrap();
-    }
-
-    #[test]
     fn carried_references_require_the_same_records() {
-        let udt = fixture_record(0x1108, 4, b"Type");
-        let other = fixture_record(0x1108, 4, b"Other");
+        let udt = fixture_record::<0x1108>(4, b"Type");
+        let other = fixture_record::<0x1108>(4, b"Other");
         let global = [udt.clone(), other.clone()].concat();
         let mut module = vec![0xaa; 12]; // symbols and lines
         module.extend_from_slice(&8u32.to_le_bytes());
@@ -751,13 +724,13 @@ mod tests {
 
     #[test]
     fn parallel_global_scan_preserves_scopes_deduplication_and_module_references() {
-        let udt = fixture_record(0x1108, 4, b"Type");
-        let constant = fixture_record(0x1107, 6, b"constant");
-        let local = fixture_record(0x110c, 10, b"local");
-        let global = fixture_record(0x110d, 10, b"global");
-        let proc = fixture_record(0x1110, 35, b"procedure");
-        let local_proc = fixture_record(0x110f, 35, b"static_procedure");
-        let end = fixture_record(0x0006, 0, b"");
+        let udt = fixture_record::<0x1108>(4, b"Type");
+        let constant = fixture_record::<0x1107>(6, b"constant");
+        let local = fixture_record::<0x110c>(10, b"local");
+        let global = fixture_record::<0x110d>(10, b"global");
+        let proc = fixture_record::<0x1110>(35, b"procedure");
+        let local_proc = fixture_record::<0x110f>(35, b"static_procedure");
+        let end = fixture_record::<0x0006>(0, b"");
         let mut first = 4u32.to_le_bytes().to_vec();
         for record in [&udt, &udt, &proc, &udt, &local, &global, &end, &local, &constant] {
             first.extend_from_slice(record);

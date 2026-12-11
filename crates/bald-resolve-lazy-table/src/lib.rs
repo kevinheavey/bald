@@ -2,8 +2,7 @@
 use bald_input_name::NameHashKeys;
 use bald_input_types::{GsymMeta, LazySym};
 use bald_parallel_write::prefetch_read;
-use bald_resolve_extract_types::lookahead::DefinitionLookahead;
-use bald_resolve_extract_types::{DefinitionRoutes, ExtractionInput, ExtractionView};
+use bald_resolve_extract_types::{ExtractionInput, ExtractionView, Route, Routes};
 use bald_resolve_lazy_buffers::{NameOrdinal, Slots};
 use bald_resolve_lazy_providers::{MemberIndex, Metadata as ProviderMetadata, Provider};
 use bald_resolve_queries::NameQueries;
@@ -215,6 +214,15 @@ impl LazyTable {
     pub fn definition_is_unused(&self, meta: &GsymMeta) -> bool {
         self.queries.as_ref().is_some_and(|q| !q.relevant(meta))
     }
+    /// Set `hash`'s bit in a filter being built; most are set already on
+    /// big links, so test first and leave the line shared.
+    #[inline]
+    fn mark_bloom(bloom: &[AtomicU64], hash: u64) {
+        let (word, mask) = Self::bloom_slot(hash);
+        if bloom[word].load(Ordering::Relaxed) & mask == 0 {
+            bloom[word].fetch_or(mask, Ordering::Relaxed);
+        }
+    }
     #[inline]
     fn bloom_slot(hash: u64) -> (usize, u64) {
         let bit = (hash >> 45) as usize;
@@ -408,35 +416,16 @@ pub fn build_lazy_table<'link, T: ExtractionInput<'link>>(
     files: &[T],
     lazy_metadata: &[(&'link [GsymMeta], usize)],
 ) -> LazyTable {
-    build_lazy_table_query(keys, files, lazy_metadata, None::<fn() -> Option<NameQueries>>)
+    build_lazy_table_query_for_driver(keys, files, lazy_metadata, None::<fn() -> Option<NameQueries>>, false)
 }
 
-pub fn build_lazy_table_query<'link, T: ExtractionInput<'link>, F: FnOnce() -> Option<NameQueries>>(
-    keys: &NameHashKeys,
-    files: &[T],
-    lazy_metadata: &[(&'link [GsymMeta], usize)],
-    queries: Option<F>,
-) -> LazyTable {
-    build_lazy_table_query_for(keys, files, lazy_metadata, (false, queries))
-}
-
-/// Compatibility entry point with explicit driver after the query factory.
+/// LLD's COMMON upgrade candidates include global function definitions.
 pub fn build_lazy_table_query_for_driver<'link, T: ExtractionInput<'link>, F: FnOnce() -> Option<NameQueries>>(
     keys: &NameHashKeys,
     files: &[T],
     lazy_metadata: &[(&'link [GsymMeta], usize)],
     queries: Option<F>,
     lld: bool,
-) -> LazyTable {
-    build_lazy_table_query_for(keys, files, lazy_metadata, (lld, queries))
-}
-
-/// LLD's COMMON upgrade candidates include global function definitions.
-fn build_lazy_table_query_for<'link, T: ExtractionInput<'link>, F: FnOnce() -> Option<NameQueries>>(
-    keys: &NameHashKeys,
-    files: &[T],
-    lazy_metadata: &[(&'link [GsymMeta], usize)],
-    (lld, queries): (bool, Option<F>),
 ) -> LazyTable {
     let mut order = ScanOrder::new(files);
     if lld {
@@ -447,8 +436,7 @@ fn build_lazy_table_query_for<'link, T: ExtractionInput<'link>, F: FnOnce() -> O
     // must not depend on the worker count. Several resolution shards' worth
     // keeps workers busy (with fewer, most sat idle), and each resolution
     // shard owns whole key ranges (`LazyTable::key_ranges`).
-    let wide = NSHARDS;
-    let shards = bald_performance_policy::extraction::PRODUCTION.lazy_shards(definitions, wide);
+    let shards = bald_performance_policy::extraction::PRODUCTION.lazy_shards::<NSHARDS>(definitions);
     if shards == 1 {
         build_table::<T, false, false>(keys, files, lazy_metadata, definitions, 1, order, None)
     } else {
@@ -471,18 +459,18 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
     queries: Option<NameQueries>,
 ) -> LazyTable {
     let bloom: Vec<AtomicU64> = (0..BLOOM_WORDS).map(|_| AtomicU64::new(0)).collect();
-    let routes: Vec<_> = if PARTITION {
+    // Per member and shard, in symbol order, each definition's name and
+    // facts, gathered once in parallel: the shards then read them in order
+    // instead of each member's metadata at random. The bloom filter's bits
+    // are set here too.
+    let lld = order.is_lld();
+    let routes: Vec<Routes> = if PARTITION {
         files
             .par_iter()
             .zip(lazy_metadata)
             .map(|(file, (meta, _))| {
-                if FILTER {
-                    DefinitionRoutes::for_input_matching(file, meta, shard_count, &|meta| {
-                        queries.as_ref().is_none_or(|q| q.relevant(meta))
-                    })
-                } else {
-                    DefinitionRoutes::for_input(file, meta, shard_count)
-                }
+                let keep = |meta: &GsymMeta| !FILTER || queries.as_ref().is_none_or(|q| q.relevant(meta));
+                Routes::new(file, meta, shard_count, lld, &keep, &|hash| LazyTable::mark_bloom(&bloom, hash))
             })
             .collect()
     } else {
@@ -517,56 +505,45 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
             let reserve = if FILTER { capacities[shard] + 1 } else { definition_count / shard_count + 1 };
             let mut table = hashbrown::HashTable::with_capacity(reserve);
             // `foo@@V` definitions, (file, symbol, strong): rare.
-            let mut versioned = Vec::new();
+            let mut versioned_list = Vec::new();
             // Names more than one archive provides: rare too.
             let mut providers = FxHashMap::default();
             let mut later_definers = Some(Vec::new());
             let later_limit = LATER_DEFINERS / shard_count + 1;
-            let mut ahead = PARTITION.then(|| DefinitionLookahead::new(files, lazy_metadata, &routes, shard));
             for (file_index, &(metadata, _)) in lazy_metadata.iter().enumerate() {
+                let records: &[Route] = if PARTITION { routes[file_index].shard(shard) } else { &[] };
+                if PARTITION && records.is_empty() {
+                    continue;
+                }
                 let ExtractionView::Summary { syms, lazy: true, .. } = files[file_index].extraction_view() else {
                     continue;
                 };
-                let indices = PARTITION.then(|| routes[file_index].shard(shard));
                 let archive = order.archive_start(file_index);
-                let count = indices.map_or(syms.len().min(metadata.len()), |v| v.len());
+                let count = if PARTITION { records.len() } else { syms.len().min(metadata.len()) };
                 for position in 0..count {
-                    let index = indices.map_or(position, |v| v[position]);
-                    if let Some(ahead) = &mut ahead {
-                        ahead.step();
-                    }
-                    let meta = &metadata[index];
-                    // The row's kind is in its metadata (archive scans record
-                    // it), so most rows never read the summary itself.
-                    let kind = bald_input_types::LazyKind::of(syms, metadata, index);
-                    let real = if PARTITION {
-                        kind == Some(bald_input_types::LazyKind::StrongDef)
+                    let (index, confirm, len, real, versioned) = if PARTITION {
+                        let record = records[position];
+                        (record.index(), record.confirm, record.len, record.real(), record.versioned())
                     } else {
-                        match kind {
+                        let meta = &metadata[position];
+                        let real = match bald_input_types::LazyKind::of(syms, metadata, position) {
                             Some(bald_input_types::LazyKind::StrongUndef | bald_input_types::LazyKind::WeakUndef)
                             | None => continue,
                             Some(bald_input_types::LazyKind::Def | bald_input_types::LazyKind::Common) => false,
                             Some(bald_input_types::LazyKind::StrongDef) => true,
-                        }
+                        };
+                        // Only a strong data definition upgrades COMMON. A
+                        // plugin claim of weak/common IR is not extraction.
+                        let real = real && (lld || meta.flags & GsymMeta::NON_DATA_DEFINITION == 0);
+                        LazyTable::mark_bloom(&bloom, meta.h);
+                        (position, meta.c, meta.len, real, meta.flags & GsymMeta::DEFAULT_VERSION != 0)
                     };
-                    // Only a strong data definition upgrades COMMON. A
-                    // plugin claim of weak/common IR is not extraction.
-                    let real = real && (order.is_lld() || meta.flags & GsymMeta::NON_DATA_DEFINITION == 0);
-                    if meta.flags & GsymMeta::DEFAULT_VERSION != 0 {
-                        versioned.push((file_index, index, real));
-                    }
-                    let (word, mask) = LazyTable::bloom_slot(meta.h);
-                    // Every shard sets bits in the one shared filter, and on
-                    // big links most are already set: test first, so the
-                    // lines stay shared instead of bouncing between cores.
-                    if bloom[word].load(Ordering::Relaxed) & mask == 0 {
-                        bloom[word].fetch_or(mask, Ordering::Relaxed);
+                    if versioned {
+                        versioned_list.push((file_index, index, real));
                     }
                     match table.entry(
-                        meta.c,
-                        |entry: &LazyEntry| {
-                            same_name(entry.confirm, entry.name_len as usize, meta.c, meta.len as usize)
-                        },
+                        confirm,
+                        |entry: &LazyEntry| same_name(entry.confirm, entry.name_len as usize, confirm, len as usize),
                         |entry| entry.confirm,
                     ) {
                         hashbrown::hash_table::Entry::Occupied(mut occupied) => {
@@ -602,9 +579,9 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
                                     .then(|| unsafe { MemberIndex::from_usize_unchecked(file_index) }),
                             });
                             vacant.insert(LazyEntry {
-                                confirm: meta.c,
-                                name_len: meta.len,
-                                ordinal: NameOrdinal::new(start + used, false, false)
+                                confirm,
+                                name_len: len,
+                                ordinal: NameOrdinal::new(start + used)
                                     .expect("archive-name ordinal fits allocated slots"),
                             });
                             used += 1;
@@ -612,7 +589,7 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
                     }
                 }
             }
-            (table, ((versioned, providers), later_definers))
+            (table, ((versioned_list, providers), later_definers))
         })
         .collect::<Vec<_>>();
     let (mut shards, rare): (Vec<_>, Vec<_>) = shards.into_iter().unzip();
@@ -758,8 +735,6 @@ fn add_default_version_aliases<'link, T: ExtractionInput<'link>>(
                         name_len: alias.len() as u32,
                         ordinal: NameOrdinal::new(
                             slots.push(ProviderMetadata { any_member: member, real_member: real.then_some(member) }),
-                            false,
-                            false,
                         )
                         .expect("archive-name ordinal fits allocated slots"),
                     });

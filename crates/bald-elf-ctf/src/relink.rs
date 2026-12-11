@@ -5,11 +5,11 @@ use bald_input_types::FileRef;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-const MAGIC: &[u8; 8] = b"BCTFSRCE";
-const LABEL_MAGIC: &[u8; 8] = b"BCTFLABL";
+const SOURCE_MANIFEST: (&str, &[u8; 8]) = (".ctf-sources", b"BCTFSRCE");
+const LABEL_MANIFEST: (&str, &[u8; 8]) = (".ctf-labels", b"BCTFLABL");
 const MAX_MANIFEST: u64 = 64 << 20;
 
-fn store(context: &InputContext<'_>, suffix: &str, magic: &[u8; 8], payload: &[u8]) -> Result<()> {
+fn store(context: &InputContext<'_>, (suffix, magic): (&str, &[u8; 8]), payload: &[u8]) -> Result<()> {
     let Some(cache) = context.cache_read().cache_path() else { return Ok(()) };
     ensure!(payload.len() as u64 + 32 <= MAX_MANIFEST, "CTF source manifest limit exceeded");
     let mut bytes = Vec::with_capacity(payload.len() + 32);
@@ -43,11 +43,11 @@ pub fn record(
         bytes.extend_from_slice(&file.origin.archive_name_len().to_le_bytes());
         bytes.extend_from_slice(file.name.as_bytes());
     }
-    store(context, ".ctf-sources", MAGIC, &bytes)?;
+    store(context, SOURCE_MANIFEST, &bytes)?;
     if let Some(labels) = labels {
         // The ordered source manifest remains usable if an optional proof is
         // too large, interrupted or cannot be stored beside it.
-        let _ = store(context, ".ctf-labels", LABEL_MAGIC, labels);
+        let _ = store(context, LABEL_MANIFEST, labels);
     }
     Ok(())
 }
@@ -74,7 +74,7 @@ pub fn renamed_source(context: &InputContext<'_>, renamed: &[(String, String)]) 
     })))
 }
 
-fn load(context: &InputContext<'_>, suffix: &str, magic: &[u8; 8]) -> Result<memmap2::Mmap> {
+fn load(context: &InputContext<'_>, (suffix, magic): (&str, &[u8; 8])) -> Result<memmap2::Mmap> {
     let cache = context.cache_read();
     let loaded = cache.loaded().context("no CTF source generation")?;
     let path = bald_input_cache_io::side_file(cache.cache_path().context("no CTF source cache")?, suffix);
@@ -105,7 +105,7 @@ struct SourceName {
 }
 
 fn sources(context: &InputContext<'_>) -> Result<Vec<SourceName>> {
-    let bytes = load(context, ".ctf-sources", MAGIC)?;
+    let bytes = load(context, SOURCE_MANIFEST)?;
     decode_sources(payload(&bytes))
 }
 
@@ -313,7 +313,7 @@ fn relabel(
     current: &[u8],
     limits: bald_ctf_types::Limits,
 ) -> Option<bald_ctf_relabel::Outcome> {
-    let sealed = load(context, ".ctf-labels", LABEL_MAGIC).ok()?;
+    let sealed = load(context, LABEL_MANIFEST).ok()?;
     let count = plan.files.iter().map(|file| file.member_drifts.as_deref().map_or(1, <[_]>::len)).sum();
     let mut changed = Vec::with_capacity(count);
     for file in &plan.files {

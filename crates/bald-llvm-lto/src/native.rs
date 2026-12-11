@@ -52,6 +52,29 @@ impl<'input> NativeInput<'input> {
         Ok(self.metadata.get().unwrap())
     }
 
+    /// A minimized ThinLTO index input has a linker symbol table but no
+    /// ordinary function records for libLTO's full-module reader.
+    pub fn minimized_metadata(&self) -> Option<&ModuleMetadata> {
+        use bald_llvm_irsymtab::SymbolKind;
+        let triple = bald_llvm_irsymtab::target_triple(self.bytes)?.to_vec();
+        let linker_options = bald_llvm_irsymtab::coff_linker_options(self.bytes)?.to_vec();
+        let symbols = bald_llvm_irsymtab::linker_symbols(self.bytes)?
+            .into_iter()
+            .map(|(name, kind)| {
+                let flags = match kind {
+                    SymbolKind::Defined => 0x100,
+                    SymbolKind::Common => 0x200,
+                    SymbolKind::WeakDefined => 0x300,
+                    SymbolKind::Undefined => LTO_SYMBOL_DEFINITION_UNDEFINED,
+                    SymbolKind::WeakUndefined => LTO_SYMBOL_DEFINITION_WEAKUNDEF,
+                };
+                (name.to_vec(), flags)
+            })
+            .collect();
+        let _ = self.metadata.set(ModuleMetadata { adapter_symbols_ordered: false, triple, linker_options, symbols });
+        self.metadata.get()
+    }
+
     pub fn linker_options(&self, session: &Session) -> Result<&[u8]> {
         if self.linker_options.get().is_none() {
             // LLVM already serialized COFF directives beside its symbols.
@@ -129,20 +152,18 @@ impl<'session, 'input> NativeLink<'session, 'input> {
         error.is::<adapter::NoMatchingHelper>()
     }
 
-    /// The helper preserves native COMDAT choices until object-format linking.
+    /// The COFF helper preserves native COMDAT choices until object-format linking.
     pub fn compile_selected<'a>(
         &mut self,
         helper: &Path,
         native_symbols: NativeSymbols<'_>,
-        pic: bool,
         select: &'a mut Select<'a>,
     ) -> Result<Vec<Vec<u8>>> {
-        self.session.compile_native(
+        self.session.compile_native::<false>(
             helper,
             (&self.modules, &self.names, &self.adapter),
             native_symbols,
             self.options,
-            pic,
             Some(select),
         )
     }
@@ -154,18 +175,16 @@ impl<'session, 'input> NativeLink<'session, 'input> {
         let policy = self.adapter.cache_policy.as_deref();
         bald_llvm_lto_capi::compile(&self.session.lib, &self.modules, preserve, self.options, policy)
     }
-    pub fn compile_adapter(
+    pub fn compile_adapter<const PIC: bool>(
         &mut self,
         helper: &Path,
         native_symbols: NativeSymbols<'_>,
-        pic: bool,
     ) -> Result<Vec<Vec<u8>>> {
-        self.session.compile_native(
+        self.session.compile_native::<PIC>(
             helper,
             (&self.modules, &self.names, &self.adapter),
             native_symbols,
             self.options,
-            pic,
             None,
         )
     }

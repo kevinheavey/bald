@@ -7,7 +7,7 @@ use bald_resolve_extract_queue::repeats::Repeats;
 use bald_resolve_extract_queue::{Cause, QueueEntry};
 use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_extract_waiting::Waiting;
-use bald_resolve_lazy_table::{LazyTable, raise_definition_state};
+use bald_resolve_lazy_table::{EntryRef, LazyTable, raise_definition_state};
 type Bindings = rustc_hash::FxHashMap<usize, Binding>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Binding {
@@ -29,7 +29,7 @@ pub(crate) fn settle<'a, 'link, 'table, M, R, E>(
 where
     'link: 'a,
     'table: 'a,
-    M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>>,
+    M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>> + Sync,
     R: Fn(&[u8]) -> Option<&'link [u8]>,
     E: FnMut(usize, Option<Cause<'link>>),
 {
@@ -47,51 +47,63 @@ where
         .map(|event| (std::ptr::from_ref(event.state) as usize, Binding::Unseen))
         .collect();
     let bound = bald_resolve_extract_queue::repeats::AddressFilter::new(regular_bindings.keys().copied());
-    // A repeat of a pending plain reference decides nothing (see `Repeats`),
-    // unless a report reads its cause or a DSO's reference binds its name.
-    let mut repeats = Repeats::new(chosen.lld_omit_member_causes, lazy.name_key_bound());
+    let names = |entry: EntryRef<'table>| bound.may_hold(std::ptr::from_ref(entry.state(lazy)) as usize);
+    let names = (!regular_bindings.is_empty()).then_some(&names as &(dyn Fn(EntryRef<'table>) -> bool + Sync));
+    // Idle link-pool workers split while this thread sets up (no walk needed).
+    let build = || bald_resolve_extract_walks::Walks::build(lazy, end, members, names);
+    // The filter spares nearly every name the hash lookup.
     let binds = |bindings: &Bindings, name: bald_resolve_lazy_table::EntryRef<'table>| {
-        bindings.contains_key(&(std::ptr::from_ref(name.state(lazy)) as usize))
+        let key = std::ptr::from_ref(name.state(lazy)) as usize;
+        bound.may_hold(key) && bindings.contains_key(&key)
     };
-    let mut read = Vec::with_capacity(queue.len() - *head);
-    for (position, entry) in queue.iter_mut().enumerate().skip(*head) {
-        // Option/glob roots were queued first, so the stable queue rank
-        // puts script reads after them at the same end-of-input frontier.
-        let referrer = if entry.late_expression {
-            end
-        } else if entry.early {
-            0
-        } else {
-            match causes.get(position) {
-                Some(&(_, WhyReferrer::File(file))) => file.index(),
-                _ => end,
+    let omit_member_causes = chosen.lld_omit_member_causes;
+    let setup = || {
+        // A repeat of a pending plain reference decides nothing (see `Repeats`),
+        // unless a report reads its cause or a DSO's reference binds its name.
+        let mut repeats = Repeats::new(omit_member_causes, lazy.name_key_bound());
+        let mut read = Vec::with_capacity(queue.len() - *head);
+        for (position, entry) in queue.iter_mut().enumerate().skip(*head) {
+            // Option/glob roots were queued first, so the stable queue rank
+            // puts script reads after them at the same end-of-input frontier.
+            let referrer = if entry.late_expression {
+                end
+            } else if entry.early {
+                0
+            } else {
+                match causes.get(position) {
+                    Some(&(_, WhyReferrer::File(file))) => file.index(),
+                    _ => end,
+                }
+            };
+            let at = when(entry, referrer);
+            let name = entry.entry;
+            if !repeats.skip(entry, at, || binds(&regular_bindings, name)) {
+                read.push((at, position));
             }
-        };
-        let at = when(entry, referrer);
-        let name = entry.entry;
-        if !repeats.skip(entry, at, || binds(&regular_bindings, name)) {
-            read.push((at, position));
         }
-    }
-    bald_resolve_extract_waiting::initial::sort(&mut read, end.saturating_add(1));
+        bald_resolve_extract_waiting::initial::sort(&mut read, end.saturating_add(1));
+        let waiting = Waiting::new(end);
+        *head = queue.len();
+        let mut eager_strong = rustc_hash::FxHashMap::<usize, usize>::default();
+        if !regular_bindings.is_empty() {
+            for (position, entry) in queue.iter().enumerate() {
+                let key = std::ptr::from_ref(entry.entry.state(lazy)) as usize;
+                if let Some(&(_, WhyReferrer::File(file))) = causes.get(position)
+                    && bound.may_hold(key)
+                    && regular_bindings.contains_key(&key)
+                    && reference_order.get(file.index(), entry.entry.state(lazy)) == 0
+                {
+                    eager_strong.entry(key).and_modify(|at| *at = (*at).min(file.index())).or_insert(file.index());
+                }
+            }
+        }
+        (repeats, read, waiting, eager_strong)
+    };
+    let ((mut repeats, read, mut waiting, eager_strong), walks) = rayon::join(setup, build);
     let mut next_read = 0;
-    let mut waiting = Waiting::new(live.len());
-    *head = queue.len();
     let mut now = 0;
     let mut defined = 0;
     let mut stack = Vec::new();
-    let mut eager_strong = rustc_hash::FxHashMap::<usize, usize>::default();
-    if !regular_bindings.is_empty() {
-        for (position, entry) in queue.iter().enumerate() {
-            let key = std::ptr::from_ref(entry.entry.state(lazy)) as usize;
-            if let Some(&(_, WhyReferrer::File(file))) = causes.get(position)
-                && regular_bindings.contains_key(&key)
-                && reference_order.get(file.index(), entry.entry.state(lazy)) == 0
-            {
-                eager_strong.entry(key).and_modify(|at| *at = (*at).min(file.index())).or_insert(file.index());
-            }
-        }
-    }
     loop {
         chosen.causal_only = !stack.is_empty();
         let position = match stack.pop() {
@@ -163,7 +175,8 @@ where
             {
                 continue;
             }
-            if !dso && let Some(binding) = regular_bindings.get_mut(&(std::ptr::from_ref(entry.state(lazy)) as usize)) {
+            let key = std::ptr::from_ref(entry.state(lazy)) as usize;
+            if !dso && let Some(binding) = bound.may_hold(key).then(|| regular_bindings.get_mut(&key)).flatten() {
                 *binding = Binding::RegularStrong;
             }
         }
@@ -186,30 +199,24 @@ where
             live,
             position,
             on_extract,
-            None,
+            (None, Some(&walks)),
         )?;
         let Some(member) = extracted else {
             continue;
         };
-        if !regular_bindings.is_empty()
-            && let Some((symbols, _, resolved)) = members(member)
-        {
-            for (symbol, entry) in symbols.iter().zip(resolved) {
-                // Few names are bound: most references miss the filter.
-                let Some(binding) = entry
-                    .map(|entry| std::ptr::from_ref(entry.state(lazy)) as usize)
-                    .filter(|&state| bound.may_hold(state))
-                    .and_then(|state| regular_bindings.get_mut(&state))
-                else {
-                    continue;
-                };
-                use bald_input_types::LazySym::{Common, Def, StrongDef, StrongUndef, WeakUndef};
-                match symbol {
-                    WeakUndef(_) if *binding != Binding::RegularStrong => *binding = Binding::RegularWeak,
-                    StrongUndef(_) => *binding = Binding::RegularStrong,
-                    WeakUndef(_) | Def(_) | StrongDef(_) | Common(_) => {}
+        if !regular_bindings.is_empty() {
+            let mut bind = |entry: EntryRef<'table>, weak: bool| {
+                let state = std::ptr::from_ref(entry.state(lazy)) as usize;
+                if let Some(binding) = bound.may_hold(state).then(|| regular_bindings.get_mut(&state)).flatten() {
+                    *binding = if !weak || *binding == Binding::RegularStrong {
+                        Binding::RegularStrong
+                    } else {
+                        Binding::RegularWeak
+                    };
                 }
-            }
+            };
+            // Few names are bound: the walks list a member's references to them.
+            walks.bound_references(member).iter().for_each(|&(entry, weak)| bind(entry, weak));
         }
         if let Some(frontiers) = &mut chosen.lld_frontiers {
             frontiers[member] = now;

@@ -86,7 +86,7 @@ pub fn resolve(
     if c.array::<16>()? != expected {
         return None;
     }
-    let rows = c.list(36, |c| {
+    let rows = c.list::<36, _>(|c| {
         Some((u128::from_le_bytes(c.array::<16>()?), c.word()?, u32::from_le_bytes(c.array::<4>()?), c.word()?))
     })?;
     if !c.is_done() {

@@ -67,13 +67,13 @@ pub struct Patched {
     pub state: (usize, Vec<u8>),
 }
 
-fn once<D: AsRef<[u8]>>(
+fn once<'d, D: AsRef<[u8]>>(
     encoded: &[u8],
-    changed: &BTreeMap<String, D>,
+    changed: &'d BTreeMap<String, D>,
     forced: &std::collections::BTreeSet<String>,
     removed: &[String],
     source: &replay::Output<'_, '_>,
-    pdb: Option<bald_pe_incr_pdb::PdbInput<'_>>,
+    pdb: Option<bald_pe_incr_pdb::PdbInput<'d>>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Patched, Miss> {
     let output = source.bytes;
@@ -156,6 +156,17 @@ fn once<D: AsRef<[u8]>>(
             }
         }
     }
+    // Compiler PDBs (`/Zi`) the changed objects appended their types to:
+    // the PDB update checks each only grew.
+    let servers: Vec<(&str, &[u8])> = changed
+        .iter()
+        .filter(|(path, data)| expand::compiler_pdb(&state, path, data.as_ref()))
+        .map(|(path, data)| (path.as_str(), data.as_ref()))
+        .collect();
+    if !servers.is_empty() && found.is_empty() {
+        return Err(format!("{} changed, but none of its objects", servers[0].0).into());
+    }
+    let pdb = pdb.map(|pdb| bald_pe_incr_pdb::PdbInput { servers: &servers, ..pdb });
     if found.is_empty() && removed.is_empty() && gone.is_empty() {
         // Rebuilt inputs whose objects are all unchanged: nothing to write.
         state.revision = bald_cache_generation::fresh();
@@ -189,7 +200,7 @@ fn once<D: AsRef<[u8]>>(
     }
     state.in_patch = objects.iter().map(|(index, _)| *index).collect();
     // Say so before pulling members for a selection the patch must work out again.
-    if bald_pe_incr_selection_order::stale(&state, &objects, source.cache, selection_proven) {
+    if bald_pe_incr_selection_order::stale(&state, &objects, source.cache, selection_proven, needs_guid_order) {
         return Err(bald_relink_reason::Decline::because(
             bald_relink_reason::Cause::ArchiveSelectionChanged,
             "archive selection dependencies changed",
@@ -219,17 +230,22 @@ fn once<D: AsRef<[u8]>>(
     bald_pe_incr_root_patch::private::prepare(&mut state, &objects)?;
     let mut cold_given_up = Vec::new();
     let mut retired = rustc_hash::FxHashSet::default();
+    let names = (!cold.is_empty()).then(|| cold::NameIndex::new(&state));
     for (index, object) in &objects {
-        if state.objects[*index].detail.is_none() {
-            let rebuilt = cold::detail(&state, *index, object).map_err(|reason| Miss::proof(reason, cold.clone()))?;
-            for key in rebuilt.gone {
-                state.add(key, Resolved::Gone);
-                retired.insert(key);
-            }
+        if state.objects[*index].detail.is_none()
+            && let Some(names) = &names
+        {
+            let rebuilt =
+                cold::detail(&state, *index, object, names).map_err(|reason| Miss::proof(reason, cold.clone()))?;
+            retired.extend(rebuilt.gone.iter().copied());
+            state.add_all(rebuilt.gone.into_iter().map(|key| (key, Resolved::Gone)).collect());
             cold_given_up.extend(rebuilt.given_up);
             state.objects[*index].detail = Some(rebuilt.detail);
             state.objects[*index].ranges.clear();
         }
+    }
+    if names.is_some() {
+        phase("pe-replace-cold");
     }
     // Members a full link would add now: the changed objects' new needs, and
     // names they gave up that something else still uses.
@@ -428,10 +444,11 @@ fn finish(
     let mut root_values = tables.absolute.replay.clone();
     tables.retired.extend(tables.absolute.values.iter().map(|&(key, _)| key));
     let records = unwinds::Records::new(&state, &image);
+    let (unwinds, image_bytes) = (|start, end| records.within(start, end), |at, len| image.read(at, len));
     for (position, (index, object)) in objects.iter().enumerate() {
         let invariants = tables.invariants.get(position).copied();
-        let layout = place::place(&mut state, *index, object, invariants, &|start, end| records.within(start, end))
-            .map_err(|refusal| {
+        let layout =
+            place::place(&mut state, *index, object, invariants, &unwinds, &image_bytes).map_err(|refusal| {
                 let mut miss = Miss::from(refusal.reason);
                 // Every moving binding's users, or none if any is unprovable.
                 miss.replay = (!refusal.bindings.is_empty())
@@ -446,21 +463,20 @@ fn finish(
                 miss
             })?;
         state.note_placed(*index, &layout.detail);
-        for &key in &layout.gone_names {
-            bald_pe_incr_root_patch::define(&mut state, key, Resolved::Gone, &mut root_values);
-            tables.retired.insert(key);
-        }
-        for (name, rva, out, _) in &layout.new_names {
-            bald_pe_incr_root_patch::define(
-                &mut state,
-                name_key(name),
-                Resolved::Defined { rva: *rva, out: *out },
-                &mut root_values,
-            );
-        }
+        tables.retired.extend(layout.gone_names.iter().copied());
+        let defined = (layout.gone_names.iter().map(|&key| (key, Resolved::Gone)))
+            .chain(
+                layout
+                    .new_names
+                    .iter()
+                    .map(|(name, rva, out, _)| (name_key(name), Resolved::Defined { rva: *rva, out: *out })),
+            )
+            .collect();
+        bald_pe_incr_root_patch::define_all(&mut state, defined, &mut root_values);
         layouts.push(layout);
     }
-    let mut auto_changed = auto_definitions.apply(&mut state, false)?;
+    phase("pe-replace-layout");
+    let mut auto_changed = auto_definitions.apply::<false>(&mut state)?;
     auto_changed.extend(bald_pe_incr_pseudo_live::definitions::propagate(
         &mut state,
         layouts
@@ -481,6 +497,7 @@ fn finish(
         )),
     )?);
     bald_pe_incr_root_patch::private::sync(&mut state, &objects, &mut layouts)?;
+    phase("pe-replace-bindings");
     policy::check(&mut state, &objects, &layouts, tables.headers, &mut image)?;
     bald_pe_incr_ordered::content::aggregate(&state, tables.headers, &mut image)?;
     bald_pe_incr_ordered::clear(&state, tables.headers, &mut image)?;
@@ -497,6 +514,7 @@ fn finish(
             })
             .collect(),
     );
+    phase("pe-replace-checks");
     let at = tables.headers.directory_at(1);
     let directory = |image: &image::Image<'_>| image.read(at, 8).map(|d| d.into_owned());
     let before = directory(&image);
@@ -506,6 +524,11 @@ fn finish(
         auto_scope_changes.into_iter().chain(auto_definitions.keys()),
         tables.cache,
         &mut tables.absolute.pending,
+        |owner, base| {
+            objects.iter().zip(&layouts).find_map(|((index, _), layout)| {
+                (*index == owner as usize).then(|| layout.detail.pinned.iter().any(|pin| pin.key == base))
+            })
+        },
     )?;
     bald_pe_incr_directories::retire::imports(&mut state, tables.headers, &mut image, &auto_lifecycle.retired_slots)?;
     tables.retired.extend(auto_lifecycle.retired_slots.iter().map(|&(key, _)| key));
@@ -530,7 +553,7 @@ fn finish(
     };
     replay::bindings(&state, &iat_bounds)?;
     aliases.extend(iat_bounds);
-    aliases.extend(auto_definitions.apply(&mut state, true)?);
+    aliases.extend(auto_definitions.apply::<true>(&mut state)?);
     if pdb.is_none()
         && state.guid_imports.is_some()
         && !tables.selection_proven
@@ -564,6 +587,7 @@ fn finish(
         &mut state,
         imported.iter().map(|(name, _, _)| name_key(name)),
     )?);
+    phase("pe-replace-imports");
     weak::finish(tables.weak.take(), &mut state, &layouts, &objects, &mut aliases, &mut root_values)?;
     let mut changed = guard::prepare(&mut state, &objects, &layouts, headers, &mut image)?;
     if let Some(guard) = state.guard.as_ref().filter(|g| !g.pending.is_empty()) {
@@ -576,7 +600,7 @@ fn finish(
     aliases.extend(bald_pe_incr_root_patch::aliases::update(&mut state, changed.iter().copied())?);
     let pseudo = bald_pe_incr_pseudo_live::prepare(&mut state, &objects, &layouts)?;
     if let Some(plan) = &pseudo {
-        for ((key, old), (_, new)) in plan.bindings(true).into_iter().zip(plan.bindings(false)) {
+        for ((key, old), (_, new)) in plan.bindings::<true>().into_iter().zip(plan.bindings::<false>()) {
             if old != new {
                 changed.push(key);
             }
@@ -595,6 +619,7 @@ fn finish(
                 .chain(changed.iter().copied()),
         )?;
     }
+    phase("pe-replace-roots");
     let overlay =
         bald_pe_incr_symtab::prepare(&state, headers, &objects, &layouts, image.base(), state.guard.is_some())?;
     let numbers = bald_pe_incr_pdb::section_numbers(&state, headers);
@@ -658,8 +683,9 @@ fn finish(
     if state.symtab_policy.first().is_some_and(|flags| flags & 1 != 0) {
         state.symbol_shapes.resize(state.objects.len(), [0; 16]);
     }
-    for (index, object) in &objects {
+    for ((index, object), layout) in objects.iter().zip(&layouts) {
         state.objects[*index].digest = bald_pe_write_plan::coff_content_digest(object);
+        (state.objects[*index].discarded_comdats, state.objects[*index].contents_comdats) = layout.comdats;
         if state.symtab_policy.first().is_some_and(|flags| flags & 1 != 0) {
             state.symbol_shapes[*index] = bald_pe_incr_symbol_policy::symbol_shape(object);
         }

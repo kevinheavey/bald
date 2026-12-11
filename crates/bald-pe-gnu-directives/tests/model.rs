@@ -98,12 +98,12 @@ fn gnu_frontend_ignores_windows_producer_exports() {
         let object = CoffObject::parse("windows.obj", &bytes).unwrap();
         let requests = exports(&object).unwrap();
         assert!(requests.is_empty());
-        assert_eq!(object.export_directives(true).count(), 1);
+        assert_eq!(object.export_directives_in::<true>().count(), 1);
     }
     let bytes = object(b"-export:foo,@3");
     let object = CoffObject::parse("gnu.obj", &bytes).unwrap();
-    assert_eq!(object.export_directives(true).count(), 0);
-    assert_eq!(object.export_directives(false).count(), 1);
+    assert_eq!(object.export_directives_in::<true>().count(), 0);
+    assert_eq!(object.export_directives_in::<false>().count(), 1);
     assert_eq!(exports(&object).unwrap()[0].ordinal, None);
 }
 

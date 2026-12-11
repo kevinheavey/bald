@@ -163,7 +163,7 @@ impl SectionClass {
     }
 }
 
-pub const SHF_GNU_RETAIN: u64 = 1 << 21;
+pub const SHF_GNU_RETAIN: u64 = bald_elf_types::SHF_GNU_RETAIN;
 
 /// Sections that are always roots (or must never be collected).
 #[inline]

@@ -69,7 +69,7 @@ fn defsym_keeps_common_extraction_and_dso_demand_while_an_input_assignment_stays
             "only COMMON demand defers a command-line assignment's strong definition during library selection"
         );
         if tentative {
-            let upgrade = QueueEntry::new(&lazy, entry, true);
+            let upgrade = QueueEntry::new::<true>(&lazy, entry);
             assert_eq!(
                 state.allows(lazy.order(), &upgrade, None),
                 command,

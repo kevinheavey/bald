@@ -6,6 +6,7 @@ use bald_pe_write_types::OutputSectionId;
 /// Prepared state with no sections, placements, imports, exports or merges.
 pub fn empty_prepared() -> Prepared<'static> {
     Prepared {
+        names: None,
         script_outputs: Vec::new(),
         deferred_merges: Default::default(),
         merged: Default::default(),
@@ -31,6 +32,7 @@ pub fn empty_prepared() -> Prepared<'static> {
         directive_aliases: Default::default(),
         alternate_by_source: Default::default(),
         weak_aliases: Default::default(),
+        blocked_anti_aliases: Default::default(),
         local_weak: Default::default(),
         coff_weak_by_source: Default::default(),
         one_hop_alternates: Default::default(),
@@ -43,7 +45,7 @@ pub fn empty_prepared() -> Prepared<'static> {
         forced_imports: Default::default(),
         thunk_syms: Default::default(),
         idata_plan: bald_pe_import::plan(&[], 8).unwrap(),
-        delay_plan: bald_pe_import::delay::plan(&[], false, false).unwrap(),
+        delay_plan: bald_pe_import::delay::plan::<false, false>(&[]).unwrap(),
         delay_layout: None,
         idata_section: None,
         export_requests: Default::default(),

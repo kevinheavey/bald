@@ -59,22 +59,28 @@ impl CachePaths {
     /// No-follow changes no ordinary open. A final-name symlink is resolved
     /// only on that uncommon path, so aliases of derived cache files are safe.
     pub fn open_input(&self, path: &Path) -> Result<(std::fs::File, Option<std::fs::Metadata>)> {
-        self.open_protected(path, false).with_context(|| format!("cannot open {}", path.display()))
+        self.open_protected::<false>(path).with_context(|| format!("cannot open {}", path.display()))
     }
     /// Routing inspects ordinary files only; never wait for a FIFO producer.
     fn inspect_input(&self, path: &Path) -> Result<(std::fs::File, Option<std::fs::Metadata>)> {
         self.check(path)?;
-        self.open_protected(path, true)
+        self.open_protected::<true>(path)
     }
-    fn open_protected(&self, path: &Path, nonblocking: bool) -> Result<(std::fs::File, Option<std::fs::Metadata>)> {
+    fn open_protected<const NONBLOCKING: bool>(
+        &self,
+        path: &Path,
+    ) -> Result<(std::fs::File, Option<std::fs::Metadata>)> {
         #[cfg(unix)]
         {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            match std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW | if nonblocking { libc::O_NONBLOCK } else { 0 })
-                .open(path)
-            {
+            let flags = libc::O_NOFOLLOW | if NONBLOCKING { libc::O_NONBLOCK } else { 0 };
+            #[cfg(target_os = "linux")]
+            let opened = bald_input_io::dir_open::open(path, flags);
+            #[cfg(not(target_os = "linux"))]
+            let opened = {
+                use std::os::unix::fs::OpenOptionsExt as _;
+                std::fs::OpenOptions::new().read(true).custom_flags(flags).open(path)
+            };
+            match opened {
                 Ok(file) => return Ok((file, None)),
                 Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {}
                 Err(error) => return Err(error.into()),
@@ -96,10 +102,10 @@ impl CachePaths {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt as _;
-            options.custom_flags(if nonblocking { libc::O_NONBLOCK } else { 0 });
+            options.custom_flags(if NONBLOCKING { libc::O_NONBLOCK } else { 0 });
         }
         #[cfg(not(unix))]
-        let _ = nonblocking;
+        let _ = NONBLOCKING;
         Ok((options.open(path)?, None))
     }
     /// Declared side files are few and may intentionally swallow later I/O errors.
@@ -238,13 +244,16 @@ pub fn native(args: &bald_args_types::Args<'_>, mode: &CacheMode) -> Result<Opti
 /// GNU ld removes stale ordinary output files after a failed link.
 pub struct FailedOutput {
     output: Option<PathBuf>,
+    /// Whether a failed link removes its output (GNU ld's way; LLD's leaves it).
+    remove: bool,
     cache: Option<PathBuf>,
 }
 impl FailedOutput {
-    pub fn new(output: Option<&Path>, mode: &CacheMode) -> Self {
+    pub fn new((output, remove): (&Path, bool), mode: &CacheMode) -> Self {
         Self {
-            output: output.map(Path::to_owned),
-            cache: output.and_then(|out| match mode {
+            output: Some(output.to_owned()),
+            remove,
+            cache: remove.then_some(output).and_then(|out| match mode {
                 CacheMode::Disabled => None,
                 CacheMode::Default => bald_default_cache::default_cache_path(out),
                 CacheMode::Path(path) => Some(path.clone()),
@@ -263,7 +272,12 @@ impl Drop for FailedOutput {
         let Some(output) = &self.output else {
             return;
         };
-        if std::fs::metadata(output).is_ok_and(|md| md.is_file()) {
+        // A renamed last output moved back to be patched goes back to its
+        // name if the patch never wrote it (`bald_output_renamed`).
+        if !bald_output_renamed::put_back(output)
+            && self.remove
+            && std::fs::metadata(output).is_ok_and(|md| md.is_file())
+        {
             let _ = std::fs::remove_file(output);
         }
         if let Some(cache) = &self.cache {

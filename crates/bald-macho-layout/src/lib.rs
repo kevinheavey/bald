@@ -242,7 +242,7 @@ fn layout_regions(request: LayoutRequest<'_>, session: Option<&bald_relink_reuse
 
     let text_segment_size = segment_command_size(text_out.len())?;
     let install_name = opts.install_name.map(|s| s.to_string()).unwrap_or_else(|| output.display().to_string());
-    let id_dylib_size = command_string_size(install_name.len(), 24, "install name")?;
+    let id_dylib_size = command_string_size::<24>(install_name.len(), "install name")?;
     let unixthread_size = 8
         + 8
         + match arch {
@@ -250,9 +250,9 @@ fn layout_regions(request: LayoutRequest<'_>, session: Option<&bald_relink_reuse
             Arch::X86_64 => X86_THREAD_STATE64_COUNT,
         } * 4; // cmd + state header + registers
     const DYLD_PATH: &str = "/usr/lib/dyld";
-    let dylinker_size = command_string_size(DYLD_PATH.len(), 12, "dynamic-linker path")?;
+    let dylinker_size = command_string_size::<12>(DYLD_PATH.len(), "dynamic-linker path")?;
     let load_dylibs_size = dylibs.iter().try_fold(0u32, |total, dylib| {
-        let size = command_string_size(dylib.install_name.len(), 24, "dependency name")?;
+        let size = command_string_size::<24>(dylib.install_name.len(), "dependency name")?;
         checked_command_sum(total, size, "Mach-O dependency load commands exceed u32")
     })?;
     let data_cmds_size = data_groups.iter().try_fold(0u32, |total, group| {
@@ -294,11 +294,11 @@ fn layout_regions(request: LayoutRequest<'_>, session: Option<&bald_relink_reuse
             LINKEDIT_DATA_CMD_SIZE // LC_CODE_SIGNATURE
         },
         match &opts.header.umbrella {
-            Some(umbrella) if dylib => command_string_size(umbrella.len(), 12, "umbrella name")?,
+            Some(umbrella) if dylib => command_string_size::<12>(umbrella.len(), "umbrella name")?,
             _ => 0,
         },
         (opts.header.string_commands.iter()).try_fold(0u32, |total, (_, string)| {
-            let size = command_string_size(string.len(), 12, "load-command string")?;
+            let size = command_string_size::<12>(string.len(), "load-command string")?;
             checked_command_sum(total, size, "Mach-O string load commands exceed u32")
         })?,
     ];

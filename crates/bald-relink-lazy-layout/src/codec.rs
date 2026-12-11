@@ -77,7 +77,7 @@ pub fn publish(compact: &Path, bytes: &[u8]) -> Option<()> {
 
 pub fn load(compact: &Path, generation: [u8; 16], arguments: u64) -> Option<Blueprint> {
     let target = path(compact);
-    let file = bald_input_cache_io::open_regular(&target, false).ok()?;
+    let file = bald_input_cache_io::open_regular::<false>(&target).ok()?;
     if file.metadata().ok()?.len() > MAX as u64 {
         return None;
     }

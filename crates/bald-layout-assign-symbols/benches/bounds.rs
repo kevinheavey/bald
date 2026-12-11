@@ -7,7 +7,7 @@ use bald_layout_assign_symbols::prep::{GlobalPrep, GlobalPrepRequest, prepare_gl
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::SectionNames;
 use bald_layout_types::{IpltSlotId, TlsInfo};
-use bald_resolve_types::{Definition, Global, TLS_COMMON};
+use bald_resolve_types::{Definition, Global, GlobalValues, TLS_COMMON};
 use bald_test_support_output_section::section;
 use bald_test_support_resolution::empty_resolution;
 use std::{hint::black_box, time::Instant};
@@ -15,7 +15,7 @@ use std::{hint::black_box, time::Instant};
 #[global_allocator]
 static GLOBAL: bald_bumpalloc::Bump = bald_bumpalloc::Bump;
 
-fn capture(p: &GlobalPrep, globals: &[Global<'_>]) -> String {
+fn capture(p: &GlobalPrep, (globals, assigned): (&[Global<'_>], &GlobalValues)) -> String {
     let values = [
         p.image_end,
         p.file_backed_end,
@@ -33,8 +33,15 @@ fn capture(p: &GlobalPrep, globals: &[Global<'_>]) -> String {
         u64::from(p.other_mask),
         p.ifunc_address(IpltSlotId::from_usize_unchecked(3), 0x1000, 0x2000),
     ];
-    let mut text =
-        format!("{values:?}\n{:?}\n{:?}\n", p.sec_shndx, globals.iter().map(|g| g.value()).collect::<Vec<_>>());
+    let mut text = format!(
+        "{values:?}\n{:?}\n{:?}\n",
+        p.sec_shndx,
+        globals
+            .iter()
+            .enumerate()
+            .map(|(i, g)| g.value(assigned.get(GlobalId::from_usize_unchecked(i))))
+            .collect::<Vec<_>>()
+    );
     for shndx in [1, SHN_ABS] {
         let sym = Sym { st_name: 0, st_info: 6, st_other: 0, st_shndx: shndx, st_value: 0, st_size: 0 };
         text.push_str(&format!(
@@ -273,7 +280,7 @@ fn main() {
     };
     let mut resolution = make_resolution();
     let initial = prepare(&mut resolution);
-    let text = capture(&initial, &resolution.globals);
+    let text = capture(&initial, (&resolution.globals, &resolution.values));
     if let Some(path) = std::env::var_os("BALD_BOUNDS_CAPTURE") {
         std::fs::write(path, &text).unwrap();
     }

@@ -121,7 +121,7 @@ fn stamp_path(kept: &Path) -> PathBuf {
 
 /// Copy `output` to `kept` and record the copy's stamp beside it.
 /// `links`: the source may gain hard links (and so a new ctime) meanwhile.
-fn keep(output: &Path, kept: &Path, seal: Option<CacheOutputIdentity>, unwritten: &[(u64, u64)], links: bool) {
+fn keep<const LINKS: bool>(output: &Path, kept: &Path, seal: Option<CacheOutputIdentity>, unwritten: &[(u64, u64)]) {
     // A null link leaves the output, or the copy restored from `kept`, as
     // it was; only Windows' hard link is free to remake.
     let identity = |path: &Path| bald_input_cache_io::stat_path(path).map(|(_, id)| (id.size, id.mtime_ns));
@@ -132,7 +132,7 @@ fn keep(output: &Path, kept: &Path, seal: Option<CacheOutputIdentity>, unwritten
     bald_input_cache_io::spare_note::noting_kept(output, kept, || {
         let _ = std::fs::remove_file(&stamp_at);
         let _ = std::fs::remove_file(kept);
-        if clone_sealed(output, kept, seal, unwritten, links)
+        if clone_sealed(output, kept, seal, unwritten, LINKS)
             && !cfg!(windows)
             && stamp(kept).is_none_or(|bytes| std::fs::write(&stamp_at, bytes).is_err())
         {
@@ -153,14 +153,14 @@ fn intact(kept: &Path) -> bool {
 /// Keep a copy of `output` beside `cache`, replacing any older one. Where
 /// a copy would cost a full write, there is none.
 pub fn retain(output: &Path, cache: &Path) {
-    keep(output, &path_beside(cache), None, &[], false);
+    keep::<false>(output, &path_beside(cache), None, &[]);
 }
 
 /// [`retain`] for an output a build tool hard-links as soon as the link is
 /// done (cargo's uplift): the copy accepts a source whose ctime alone moved.
 /// Size, mtime, inode and device must stay; there is no seal to check bytes.
 pub fn retain_through_links(output: &Path, cache: &Path) {
-    keep(output, &path_beside(cache), None, &[], true);
+    keep::<true>(output, &path_beside(cache), None, &[]);
 }
 
 /// [`digest::retain_recorded`] as a forked link's teardown does it, with the
@@ -179,7 +179,7 @@ pub fn retain_sealed(
                 forget(cache);
             }
         }
-        None => keep(output, &path_beside(cache), seal, unwritten, false),
+        None => keep::<false>(output, &path_beside(cache), seal, unwritten),
     }
 }
 
@@ -221,14 +221,14 @@ pub fn restore(output: &Path, cache: &Path, expected: bald_input_name::MetadataI
         && put_back(&kept, output)
 }
 
-/// `restore`, remembered in `link`'s cache session for `restored`.
+/// `restore` (or `bald_output_renamed`'s), remembered in `link` for `restored`.
 pub fn restore_in_link(
     link: CacheRead<'_>,
     output: &Path,
     cache: &Path,
     expected: bald_input_name::MetadataIdentity,
 ) -> bool {
-    let restored = restore(output, cache, expected);
+    let restored = restore(output, cache, expected) || bald_output_renamed::restore(output, expected);
     if restored {
         mark_output_restored(link);
     }
@@ -288,7 +288,7 @@ pub fn forget(cache: &Path) {
 
 /// Keep a copy of a side output, such as a PDB, beside `cache` under `suffix`.
 pub fn retain_side(output: &Path, cache: &Path, suffix: &str) {
-    keep(output, &bald_input_cache_io::side_file(cache, suffix), None, &[], false);
+    keep::<false>(output, &bald_input_cache_io::side_file(cache, suffix), None, &[]);
 }
 
 /// Put a side output's kept copy back at `output` if it is gone. The caller

@@ -1,6 +1,11 @@
 /// Leading inputs whose bytes describe a link's own objects.
 const GIANT_HEAD_INPUTS: usize = 64;
 
+/// Helpers use the idle SMT siblings on a full 32-thread, non-hybrid host.
+pub fn is_smt_helper_host(host: (usize, usize, Option<usize>), full_affinity: impl FnOnce() -> bool) -> bool {
+    host == (32, 2, None) && full_affinity()
+}
+
 #[derive(Clone, Copy)]
 pub struct MemoryPolicy {
     compact_general_max_inputs: usize,
@@ -256,23 +261,16 @@ impl MemoryPolicy {
 
     /// Bytes of a fresh reservation prepared before liveness is known.
     /// Reservations of up to 256 MiB overshoot their images most, and pages
-    /// past the final size are truncated serially, so they prepare a quarter
+    /// past the final size are truncated serially, so they prepare nothing
     /// until GC prices the live input. Larger reservations sit near their
-    /// images, and holding them back costs more than it saves. The GC
-    /// routes' smallest reservation, 32 MiB, is their floor rather than a
-    /// priced image, and a quarter of it can already exceed the image (a
-    /// synthetic link whose GC kept 4 MB prepared 8 MB, 8% slower), so it
-    /// prepares nothing before GC. Rust's 48 MiB release link still gains
-    /// from its quarter.
+    /// images, and holding them back costs more than it saves. A quarter
+    /// prepared early did not pay: stage-gc x16, whose GC keeps 0.5 MB of a
+    /// 128 MiB estimate, was 3.6 ms slower (4.7%), and the links it was kept
+    /// for were level without it (Rust's 48 MiB release link +0.07 ms over
+    /// 60 rounds, w8-gc's 64 MiB +0.3 ms within noise; 7950X3D, 2026-12-10).
     #[inline]
     pub fn prepopulate_hold(self, len: usize) -> usize {
-        if len <= 32 << 20 {
-            0
-        } else if len <= 256 << 20 {
-            len / 4
-        } else {
-            len
-        }
+        if len <= 256 << 20 { 0 } else { len }
     }
 
     /// Bound speculative faults until liveness prices a large estimate.
@@ -357,20 +355,9 @@ impl MemoryPolicy {
         workers: usize,
         foreground: usize,
         bytes: usize,
-        (cpus, siblings, performance): (usize, usize, Option<usize>),
-        full_affinity: bool,
+        full_smt_host: impl FnOnce() -> bool,
     ) -> usize {
-        if bytes >= 512 << 20
-            && foreground == 16
-            && cpus == 32
-            && siblings == 2
-            && performance.is_none()
-            && full_affinity
-        {
-            workers.min(4)
-        } else {
-            workers
-        }
+        if workers > 4 && bytes >= 512 << 20 && foreground == 16 && full_smt_host() { 4 } else { workers }
     }
 
     /// Helpers and bytes for the arena's populated stock (see
@@ -383,10 +370,9 @@ impl MemoryPolicy {
         self,
         inputs: usize,
         foreground: usize,
-        (cpus, siblings, performance): (usize, usize, Option<usize>),
-        full_affinity: bool,
+        full_smt_host: impl FnOnce() -> bool,
     ) -> (usize, usize) {
-        if inputs >= 8192 && foreground == 16 && cpus == 32 && siblings == 2 && performance.is_none() && full_affinity {
+        if inputs >= 8192 && foreground == 16 && full_smt_host() {
             (4, inputs.saturating_mul(40 << 10).min(1 << 30))
         } else {
             (0, 0)
@@ -473,12 +459,12 @@ mod input_phase_tests {
 
 #[cfg(test)]
 mod smt_preparation_tests {
-    use super::PRODUCTION;
+    use super::{PRODUCTION, is_smt_helper_host};
 
     #[test]
     fn shared_file_budget_preserves_resource_boundaries() {
         let budget = |workers, foreground, bytes, host, full| {
-            PRODUCTION.smt_prepopulate_workers(workers, foreground, bytes, host, full)
+            PRODUCTION.smt_prepopulate_workers(workers, foreground, bytes, || is_smt_helper_host(host, || full))
         };
         for workers in [0, 1, 2, 4, 8, 16, 32] {
             let host = (32, 2, None);
@@ -494,6 +480,18 @@ mod smt_preparation_tests {
                 assert_eq!(budget(workers, 16, 2 << 30, host, true), workers);
             }
         }
+    }
+
+    #[test]
+    fn ineligible_smt_routes_skip_the_topology_probe() {
+        let probe = || panic!("unexpected topology probe");
+        assert_eq!(PRODUCTION.smt_prepopulate_workers(4, 16, 512 << 20, probe), 4);
+        assert_eq!(PRODUCTION.smt_prepopulate_workers(8, 15, 512 << 20, probe), 8);
+        assert_eq!(PRODUCTION.smt_prepopulate_workers(8, 16, (512 << 20) - 1, probe), 8);
+        assert_eq!(PRODUCTION.smt_arena_stock(8191, 16, probe), (0, 0));
+        assert_eq!(PRODUCTION.smt_arena_stock(8192, 15, probe), (0, 0));
+        assert_eq!(PRODUCTION.smt_arena_stock(8192, 16, || false), (0, 0));
+        assert_eq!(PRODUCTION.smt_arena_stock(8192, 16, || true), (4, 8192 * (40 << 10)));
     }
 
     #[test]

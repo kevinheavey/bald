@@ -24,10 +24,10 @@ const TAG_VECTOR: u64 = 8;
 const TAG_STRUCT_RETURN: u64 = 12;
 
 /// Merge one field (`mask` of `tag`'s value): unset agrees with anything.
-fn field(out: u64, input: u64, mask: u64, what: &str, name: &str) -> Result<u64> {
-    let (a, b) = (out & mask, input & mask);
+fn field<const MASK: u64>(out: u64, input: u64, what: &str, name: &str) -> Result<u64> {
+    let (a, b) = (out & MASK, input & MASK);
     if a == 0 || b == 0 || a == b {
-        return Ok((out & !mask) | a.max(b));
+        return Ok((out & !MASK) | a.max(b));
     }
     bail!("{name} uses a different {what} ABI (attribute value {b:#x}) than earlier inputs ({a:#x})")
 }
@@ -54,10 +54,11 @@ fn merge(out: &mut BTreeMap<u64, Value>, input: BTreeMap<u64, Value>, name: &str
         3 => 0,
         value => value,
     };
-    let fp = field(int(out, TAG_FP), input_fp, 3, "floating-point", name)?;
-    let fp = field(fp, input_fp, 0xc, "long double", name)?;
+    let fp = field::<3>(int(out, TAG_FP), input_fp, "floating-point", name)?;
+    let fp = field::<0xc>(fp, input_fp, "long double", name)?;
     let vector = vector(int(out, TAG_VECTOR), int(&input, TAG_VECTOR) & 3, name)?;
-    let struct_return = field(int(out, TAG_STRUCT_RETURN), input_struct_return, u64::MAX, "small-struct return", name)?;
+    let struct_return =
+        field::<{ u64::MAX }>(int(out, TAG_STRUCT_RETURN), input_struct_return, "small-struct return", name)?;
     for (tag, value) in [(TAG_FP, fp), (TAG_VECTOR, vector), (TAG_STRUCT_RETURN, struct_return)] {
         if value != 0 {
             out.insert(tag, Value::Int(value));
@@ -103,8 +104,8 @@ pub fn check_library(merged: &[u8], library: &[u8], big: bool, name: &str) -> Re
     let output = parse(merged, big, &mut BTreeMap::new())?;
     let library = parse(library, big, &mut BTreeMap::new())?;
     let fp = int(&library, TAG_FP) & 0xf;
-    let out = field(int(&output, TAG_FP), fp, 3, "floating-point", name)?;
-    field(out, fp, 0xc, "long double", name)?;
+    let out = field::<3>(int(&output, TAG_FP), fp, "floating-point", name)?;
+    field::<0xc>(out, fp, "long double", name)?;
     Ok(())
 }
 

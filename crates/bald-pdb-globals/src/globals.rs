@@ -175,6 +175,18 @@ impl GlobalsHash {
             .collect()
     }
 
+    /// The offsets of the records named `name`, matched as each record
+    /// holds the name (`record_name`).
+    pub fn named(&self, name: &[u8], global: &[u8]) -> Vec<u32> {
+        let bucket = &self.buckets[bucket_of(name)];
+        let held = record_name(name);
+        let named = |&offset: &u32| record_at(global, offset).and_then(global_name).is_ok_and(|n| n == held);
+        match self.names_ascii.then(|| ascii_run(bucket, held, global)).flatten() {
+            Some(run) => bucket[run].iter().copied().filter(named).collect(),
+            None => bucket.iter().copied().filter(named).collect(),
+        }
+    }
+
     /// For each (name, record), an entry whose record is identical.
     fn find_all(&self, wanted: &[(&[u8], &[u8])], global: &[u8]) -> Vec<Option<u32>> {
         wanted
@@ -305,6 +317,43 @@ fn record_at(global: &[u8], offset: u32) -> Result<&[u8]> {
 /// procedures to `global`. The retired records stay as unreachable bytes,
 /// so every other record, publics included, keeps its offset. Its changed
 /// global data records are retired and appended the same way.
+/// Point each module's procedure references (S_PROCREF, S_LPROCREF) at its
+/// procedures' new offsets in place, finding them by name in the hash
+/// rather than walking the global records (hundreds of MiB for a Debug
+/// clang.exe). A module whose patches do not each find exactly one
+/// reference, of its kind and module, is left as it was and reported false.
+pub fn patch_procedure_references(
+    global: &mut [u8],
+    modules: &[(usize, bald_pdb_index::index::ProcedurePatches<'_>)],
+    hash: &GlobalsHash,
+) -> Vec<bool> {
+    modules
+        .iter()
+        .map(|(module, patches)| {
+            let Ok(imod) = u16::try_from(module + 1) else { return false };
+            let mut writes = Vec::with_capacity(patches.len());
+            for (&old, &(new, name, procedure)) in patches {
+                let kind = if procedure == 0x110f { 0x1127 } else { 0x1125 };
+                let found: Vec<u32> = (hash.named(name, global).into_iter())
+                    .filter(|&offset| {
+                        record_at(global, offset).is_ok_and(|r| {
+                            u16_at(r, 2).is_ok_and(|k| k == kind)
+                                && u16_at(r, 12).is_ok_and(|m| m == imod)
+                                && u32_at(r, 8).is_ok_and(|at| at == old)
+                        })
+                    })
+                    .collect();
+                let [offset] = found[..] else { return false };
+                writes.push((offset as usize + 8, new));
+            }
+            for (at, new) in writes {
+                Le::put_at::<u32>(global, at, new);
+            }
+            true
+        })
+        .collect()
+}
+
 pub fn replace_procedures(
     old: &[u8],
     old_size: u32,
@@ -354,7 +403,7 @@ pub fn replace_procedures(
     let _ = hash.remove_all(&old_names, global, retired);
     let mut added = Vec::new();
     for r in b.iter().filter(|r| procedure(r.kind)) {
-        let size = named_record_size(r.name)?;
+        let size = named_record_size(r.name);
         let offset = u32::try_from(global.len()).map_err(|e| int_context(e, "PDB symbols size overflow"))?;
         let start = global.len();
         global.resize(start + size, 0);
@@ -475,22 +524,28 @@ pub fn replace_publics(
     let mut names: Vec<&[u8]> = publics.iter().map(|p| p.name).collect();
     // Publics of names the image no longer defines go too.
     if let Some(retired) = retired {
-        for &offset in &map {
-            let name = name(record_at(global, offset)?, 14)?;
-            // A cut name (`record_name`) is not the name a link retires,
-            // nor the one its hash bucket was picked by.
-            ensure!(name.len() < MAX_RECORD_NAME, "a public's name is cut short in its record");
-            if retired(name) {
-                names.push(name);
-            }
-        }
+        // Millions of publics, each name hashed to test it: in parallel.
+        use rayon::prelude::*;
+        let global: &[u8] = global;
+        let found: Vec<&[u8]> = map
+            .par_iter()
+            .map(|&offset| {
+                let name = name(record_at(global, offset)?, 14)?;
+                // A cut name (`record_name`) is not the name a link retires,
+                // nor the one its hash bucket was picked by.
+                ensure!(name.len() < MAX_RECORD_NAME, "a public's name is cut short in its record");
+                Ok(retired(name).then_some(name))
+            })
+            .filter_map(Result::transpose)
+            .collect::<Result<_>>()?;
+        names.extend(found);
     }
     let is_public = |record: &[u8]| u16_at(record, 2).is_ok_and(|kind| kind == 0x110e);
     let removed: FxHashSet<u32> = hash.remove_all(&names, global, is_public).into_iter().collect();
     map.retain(|offset| !removed.contains(offset));
     let mut added = Vec::with_capacity(publics.len());
     for public in publics {
-        let size = named_record_size(public.name)?;
+        let size = named_record_size(public.name);
         let offset = u32::try_from(global.len()).map_err(|e| int_context(e, "PDB symbols size overflow"))?;
         let start = global.len();
         global.resize(start + size, 0);
@@ -554,7 +609,7 @@ mod globals_hash_tests {
     use bald_pdb_index::index::{Entry, hash_stream};
 
     fn procref(name: &str, module: u16) -> Vec<u8> {
-        let size = named_record_size(name.as_bytes()).unwrap();
+        let size = named_record_size(name.as_bytes());
         let mut record = vec![0; size];
         Le::put_at(&mut record, 0, (size - 2) as u16);
         Le::put_at::<u16>(&mut record, 2, 0x1125u16);
@@ -737,7 +792,7 @@ mod globals_hash_tests {
     }
 
     fn public(name: &str, section: u16, offset: u32) -> Vec<u8> {
-        let size = named_record_size(name.as_bytes()).unwrap();
+        let size = named_record_size(name.as_bytes());
         let mut record = vec![0; size];
         Le::put_at(&mut record, 0, (size - 2) as u16);
         Le::put_at::<u16>(&mut record, 2, 0x110eu16);
@@ -790,7 +845,7 @@ mod globals_hash_tests {
                 .unwrap();
         entries.retain(|(name, _)| name != "public_5" && name != "public_9");
         entries.push(("public_5".into(), end));
-        let fresh = end + named_record_size(b"public_5").unwrap() as u32;
+        let fresh = end + named_record_size(b"public_5") as u32;
         entries.push(("fresh".into(), fresh));
         assert_eq!(replaced, publics_stream(&entries, &global));
     }

@@ -1,173 +1,279 @@
 //! Original read placeholders and post-plugin archive insertion order.
-use bald_input_origin::{Origin, Source};
-use bald_input_storage::LinkStorage;
-use bald_input_types::RawInput;
-use rustc_hash::FxHashMap;
+use bald_input_types::{LtoUnit, RawInput};
+use std::ops::Range;
 
-type Key = ((usize, usize), u32);
-struct Read<'link> {
-    source: Source<'link>,
-    live: bool,
-    order: usize,
+struct Read {
+    /// Zero for a regular input. Archive runs are numbered from one.
+    archive: usize,
+    /// Original read that precedes this archive in physical input order.
+    preceding: usize,
+    /// One-based pre-codegen load rank, or zero if unselected.
+    load: usize,
 }
+
 /// Cold state created only for a GNU plugin compilation.
-pub struct ReadOrder<'link> {
-    reads: Vec<Option<Read<'link>>>,
+pub struct ReadOrder {
+    reads: Vec<Read>,
+    archives: usize,
 }
-impl<'link> ReadOrder<'link> {
-    pub fn with_capacity(count: usize) -> Self {
-        Self { reads: (0..count).map(|_| None).collect() }
+
+struct Capture<'a> {
+    order: ReadOrder,
+    previous_archive: Option<(&'a str, u32)>,
+    preceding: usize,
+}
+
+impl<'a> Capture<'a> {
+    fn new(count: usize) -> Self {
+        Self {
+            order: ReadOrder { reads: Vec::with_capacity(count), archives: 0 },
+            previous_archive: None,
+            preceding: count,
+        }
     }
-    /// A fat IR member declined before claiming still delimits its archive.
-    /// Insert gaps in reverse order so the compacted coordinates remain valid.
-    pub fn insert_unclaimed(&mut self, unit: &bald_input_types::LtoUnit<'link>, index: usize) {
-        let source =
-            Origin::default().with_archive_name_len(unit.archive_name_len).with_rank(unit.rank).source(unit.name);
-        self.reads.insert(index, Some(Read { source, live: false, order: 0 }));
-    }
-    pub fn record(
-        &mut self,
-        storage: &'link LinkStorage,
-        unit: &RawInput<'link>,
-        index: usize,
-        live: bool,
-        load_rank: usize,
-    ) {
-        let (name, origin) = match unit {
-            RawInput::Object(object) => (object.name, object.origin),
-            RawInput::Lto(unit) => {
-                (unit.name, Origin::default().with_archive_name_len(unit.archive_name_len).with_rank(unit.rank))
+
+    fn record(&mut self, archive: Option<(&'a str, u32)>, load: usize) {
+        let archive_number = if archive.is_some() {
+            if archive != self.previous_archive {
+                self.order.archives += 1;
             }
-            RawInput::Member(unit) => {
-                (unit.name, Origin::default().with_archive_name_len(unit.archive_name_len).with_rank(unit.rank))
+            self.order.archives
+        } else {
+            if load != 0 {
+                self.preceding = self.order.reads.len();
             }
-            RawInput::Dso(dso) => (storage.retain(dso.name.clone()).as_str(), Origin::default().with_rank(dso.rank)),
+            0
         };
-        self.reads[index] = Some(Read { source: origin.source(name), live, order: load_rank });
+        self.previous_archive = archive;
+        self.order.reads.push(Read { archive: archive_number, preceding: self.preceding, load });
     }
-    /// Return positive timeline positions for original native inputs. Compiler
-    /// outputs have no original identity and keep zero, outside this timeline.
-    pub fn placements(&self, sources: &[Source<'_>], fresh_orders: &[u32]) -> Vec<usize> {
+}
+
+fn archive(name: &str, length: u32, rank: u32) -> Option<(&str, u32)> {
+    (length != 0).then(|| (&name[..length as usize], rank))
+}
+
+impl ReadOrder {
+    /// Record physical input occurrences before plugin claims replace IR.
+    /// Unclaimed fat members still delimit their archives. Their positions
+    /// are gaps in the compacted inputs, ordered by the original read.
+    pub fn capture<'link>(
+        inputs: &[RawInput<'link>],
+        live: Option<&[bool]>,
+        load_ranks: Option<&[usize]>,
+        pending: impl ExactSizeIterator<Item = (usize, &'link LtoUnit<'link>)>,
+    ) -> Self {
+        let mut capture = Capture::new(inputs.len() + pending.len());
+        let record = |capture: &mut Capture<'link>, range: Range<usize>| {
+            for index in range {
+                let home = match &inputs[index] {
+                    RawInput::Object(object) => {
+                        archive(object.name, object.origin.archive_name_len(), object.origin.rank())
+                    }
+                    RawInput::Lto(unit) => archive(unit.name, unit.archive_name_len, unit.rank),
+                    RawInput::Member(unit) => archive(unit.name, unit.archive_name_len, unit.rank),
+                    RawInput::Dso(_) => None,
+                };
+                let load = if live.is_none_or(|live| live[index]) {
+                    load_ranks.map_or(index, |ranks| ranks[index]) + 1
+                } else {
+                    0
+                };
+                capture.record(home, load);
+            }
+        };
+        let mut start = 0;
+        for (gap, unit) in pending {
+            debug_assert!(start <= gap && gap <= inputs.len());
+            record(&mut capture, start..gap);
+            capture.record(archive(unit.name, unit.archive_name_len, unit.rank), 0);
+            start = gap;
+        }
+        record(&mut capture, start..inputs.len());
+        capture.order
+    }
+    fn placements(&self, mapping: Vec<Option<usize>>, extracted: impl Iterator<Item = u32>) -> Vec<usize> {
         let count = self.reads.len();
-        let sentinel = count;
-        // Index only surviving native sources. Most original archive members
-        // never enter the output, but still delimit physical archive runs.
-        let mut current = FxHashMap::with_capacity_and_hasher(sources.len(), Default::default());
-        let mut duplicates = vec![None; sources.len()];
-        let mut mapping = vec![None; sources.len()];
-        for (slot, source) in sources.iter().enumerate() {
-            duplicates[slot] = current.insert(key(*source), slot);
-        }
-        let mut archive_count = 0;
-        let mut previous_archive = None;
-        let mut archive = vec![None; count];
-        let mut preceding = vec![sentinel; count];
-        let mut regular = sentinel;
-        for (index, read) in self.reads.iter().enumerate() {
-            let Some(read) = read else { continue };
-            let mut slot = current.get(&key(read.source)).copied();
-            while let Some(at) = slot {
-                mapping[at] = Some(index);
-                slot = duplicates[at];
-            }
-            if let (name, Some(_)) = read.source.encoded_parts() {
-                let identity = (name, read.source.origin.rank());
-                if previous_archive != Some(identity) {
-                    archive_count += 1;
-                    previous_archive = Some(identity);
-                }
-                archive[index] = Some(archive_count - 1);
-            } else {
-                previous_archive = None;
-                if read.live {
-                    regular = index;
-                }
-            }
-            preceding[index] = regular;
-        }
         // Selected IR and DSO placeholders survive even when no native
         // object remains. Compaction can leave sparse original read ranks.
         let mut ordered: Vec<_> = self
             .reads
             .iter()
             .enumerate()
-            .filter_map(|(index, read)| read.as_ref().filter(|read| read.live).map(|read| (read.order, index)))
+            .filter_map(|(index, read)| (read.load != 0).then_some((read.load, index)))
             .collect();
         if !ordered.windows(2).all(|pair| pair[0].0 <= pair[1].0) {
-            ordered.sort_unstable_by_key(|&(order, _)| order);
+            ordered.sort_unstable_by_key(|&(load, _)| load);
         }
-        let mut next = vec![sentinel; count + 1];
-        let mut tails = vec![None; archive_count];
-        let mut run_tails: Vec<_> = (0..=count).collect();
-        let mut owners = vec![sentinel; count];
-        let mut tail = sentinel;
-        let mut owner = sentinel;
-        for (_, index) in ordered {
-            next[tail] = index;
-            tail = index;
-            if let Some(id) = archive[index] {
-                tails[id] = Some(index);
+        let mut archive_tails = vec![0; self.archives + 1];
+        let mut run_tails = vec![0; count + 1];
+        let mut regular = count;
+        for (slot, &(_, index)) in ordered.iter().enumerate() {
+            let archive = self.reads[index].archive;
+            if archive == 0 {
+                regular = index;
             } else {
-                owner = index;
+                archive_tails[archive] = slot + 1;
             }
-            owners[index] = owner;
-            run_tails[owner] = index;
+            run_tails[regular] = slot + 1;
         }
         let mut fresh: Vec<_> = mapping
             .iter()
-            .enumerate()
-            .filter_map(|(slot, index)| {
-                let index = (*index)?;
-                let read = self.reads[index].as_ref()?;
-                (!read.live && fresh_orders[slot] != 0 && archive[index].is_some())
-                    .then_some((fresh_orders[slot], index))
+            .zip(extracted)
+            .filter_map(|(&index, extraction)| {
+                let index = index?;
+                let read = &self.reads[index];
+                if read.load != 0 || extraction == 0 || read.archive == 0 {
+                    return None;
+                }
+                let tail = archive_tails[read.archive];
+                // A rescan extends an already visited archive immediately
+                // after its last member. A newly selected archive follows
+                // the end of the preceding regular input's run.
+                Some(if tail != 0 { (tail, false, index) } else { (run_tails[read.preceding], true, index) })
             })
             .collect();
-        // GNU rescans an archive's map in member order, independently of
-        // the order in which generated/native undefined names were queued.
-        fresh.sort_unstable_by_key(|&(_, index)| index);
-        for (_, index) in fresh {
-            let id = archive[index].expect("fresh archive member");
-            let anchor = tails[id].unwrap_or(run_tails[preceding[index]]);
-            next[index] = next[anchor];
-            next[anchor] = index;
-            let owner = if anchor == sentinel { sentinel } else { owners[anchor] };
-            owners[index] = owner;
-            if run_tails[owner] == anchor {
-                run_tails[owner] = index;
-            }
-            tails[id] = Some(index);
-        }
+        // Preserve archive-map order within each insertion point. A read
+        // that produced several native objects enters the timeline once.
+        fresh.sort_unstable();
+        fresh.dedup();
+        let mut fresh = fresh.into_iter().peekable();
         let mut positions = vec![0; count];
-        let mut index = next[sentinel];
-        let mut position = 1;
-        while index != sentinel {
-            positions[index] = position;
-            position += 1;
-            index = next[index];
+        let mut placed = 0;
+        for (rank, original) in
+            std::iter::once(None).chain(ordered.into_iter().map(|(_, index)| Some(index))).enumerate()
+        {
+            if let Some(index) = original {
+                placed += 1;
+                positions[index] = placed;
+            }
+            while let Some((_, _, index)) = fresh.next_if(|&(after, _, _)| after == rank) {
+                placed += 1;
+                positions[index] = placed;
+            }
         }
         mapping.into_iter().map(|index| index.map_or(0, |index| positions[index])).collect()
     }
 }
-fn key(source: Source<'_>) -> Key {
-    (source.buffer_key(), source.origin.rank())
+/// How codegen changed the pre-plugin input list. Both placement and
+/// extraction reports use these occurrence numbers.
+pub struct OutputOrigins {
+    kept: Vec<usize>,
+    /// Final input ordinal and original read number of each restored member.
+    restored: Vec<(usize, usize)>,
+    generated: Range<usize>,
+}
+
+impl OutputOrigins {
+    /// Keep the original read numbers alongside the final input ordinals.
+    /// The claims already tracked the compacted input index of each native
+    /// output. Reinsert skipped fat inputs in that numbering once.
+    pub fn new(
+        mut kept: Vec<usize>,
+        pending_gaps: impl Iterator<Item = usize>,
+        mut restored: Vec<(usize, usize)>,
+        generated: Range<usize>,
+        holders: usize,
+    ) -> Self {
+        let mut gaps = pending_gaps.peekable();
+        if gaps.peek().is_some() {
+            let mut skipped = 0;
+            for index in &mut kept {
+                while gaps.next_if(|&gap| gap <= *index).is_some() {
+                    skipped += 1;
+                }
+                *index += skipped;
+            }
+        }
+        // COMDAT holders are inserted at the front of the generated span,
+        // after the native fat members have already been restored.
+        for (input, _) in &mut restored {
+            if *input >= generated.start {
+                *input += holders;
+            }
+        }
+        Self { kept, restored, generated }
+    }
+
+    pub fn is_generated(&self, input: usize) -> bool {
+        self.generated.contains(&input)
+    }
+
+    pub fn original_read(&self, input: usize) -> Option<usize> {
+        if self.generated.contains(&input) {
+            return None;
+        }
+        match self.restored.binary_search_by_key(&input, |&(position, _)| position) {
+            Ok(slot) => Some(self.restored[slot].1),
+            Err(restored_before) => {
+                let generated_before = if input >= self.generated.end { self.generated.len() } else { 0 };
+                self.kept.get(input - restored_before - generated_before).copied()
+            }
+        }
+    }
+
+    /// GNU placement ranks in native output order. Backend-added libraries
+    /// follow the original reads; generated objects keep their insertion slot.
+    pub fn placements(&self, order: &ReadOrder, inputs: &[usize], extracted: &[u32]) -> Vec<usize> {
+        let mapping = inputs.iter().map(|&input| self.original_read(input)).collect();
+        let extraction_order = || inputs.iter().map(|&input| extracted[input]);
+        let mut ranks = order.placements(mapping, extraction_order());
+        let last = ranks.iter().copied().max().unwrap_or(0);
+        for (rank, order) in ranks.iter_mut().zip(extraction_order()) {
+            if *rank == 0 && order != 0 {
+                *rank = last + order as usize;
+            }
+        }
+        ranks
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Read, ReadOrder};
+    use super::{Capture, OutputOrigins, ReadOrder};
     use bald_input_origin::{Origin, Source};
+    use bald_input_types::{LtoUnit, RawInput};
+
     fn source(name: &str, archive: u32, rank: u32) -> Source<'_> {
         Origin::default().with_archive_name_len(archive).with_rank(rank).source(name)
     }
-    fn history<'a>(sources: &[Source<'a>], live: &[bool], order: &[usize]) -> ReadOrder<'a> {
-        ReadOrder {
-            reads: sources
-                .iter()
-                .enumerate()
-                .map(|(i, source)| Some(Read { source: *source, live: live[i], order: order[i] }))
-                .collect(),
+
+    fn history(sources: &[Source<'_>], live: &[bool], order: &[usize]) -> ReadOrder {
+        let mut capture = Capture::new(sources.len());
+        for (index, source) in sources.iter().enumerate() {
+            let (name, member) = source.encoded_parts();
+            capture
+                .record(member.map(|_| (name, source.origin.rank())), if live[index] { order[index] + 1 } else { 0 });
         }
+        capture.order
+    }
+
+    #[test]
+    fn capture_keeps_fat_members_in_their_original_input_gaps() {
+        let unit = |name, archive_name_len, rank| LtoUnit {
+            grouped: false.into(),
+            name,
+            archive_name_len,
+            archive_offset: None,
+            rank,
+            read_until: rank,
+            data: &[],
+            syms: None,
+            meta: &[],
+            lazy: archive_name_len != 0,
+            has_object_only: false,
+        };
+        let main = unit("main.bc", 0, 1);
+        let a = unit("A(a.o)", 1, 2);
+        let a2 = unit("A(a2.o)", 1, 2);
+        let b = unit("B(b.o)", 1, 4);
+        let tail = unit("tail.bc", 0, 3);
+        let inputs = [RawInput::Lto(&main), RawInput::Lto(&tail)];
+        let pending = [(1, &a), (1, &a2), (2, &b)];
+        let h = ReadOrder::capture(&inputs, Some(&[true, true]), Some(&[0, 7]), pending.into_iter());
+        let archives: Vec<_> = h.reads.iter().map(|read| read.archive).collect();
+        assert_eq!(archives, [0, 1, 1, 0, 2]);
+        assert_eq!(h.placements((0..archives.len()).map(Some).collect(), [0, 2, 1, 0, 3].into_iter()), [1, 2, 3, 4, 5]);
     }
     #[test]
     fn sparse_outputs_keep_boundaries_and_repeated_current_sources() {
@@ -185,13 +291,22 @@ mod tests {
         let mut order: Vec<_> = (0..original.len()).collect();
         order[original.len() - 1] = 2;
         let h = history(&original, &live, &order);
-        assert_eq!(h.placements(&[a, a, tail, source("generated.o", 0, 0)], &[0; 4]), [2, 2, 3, 0]);
+        assert_eq!(
+            h.placements(vec![Some(1), Some(1), Some(original.len() - 1), None], [0; 4].into_iter()),
+            [2, 2, 3, 0]
+        );
     }
     #[test]
     fn untouched_archive_joins_preceding_regular_child_run() {
         let s = [source("main.bc", 0, 1), source("A(a.o)", 1, 2), source("B(b.o)", 1, 3), source("tail.o", 0, 4)];
         let h = history(&s, &[true, false, true, true], &[0, 1, 1, 2]);
-        assert_eq!(h.placements(&s, &[0, 1, 0, 0]), [1, 3, 2, 4]);
+        assert_eq!(h.placements((0..s.len()).map(Some).collect(), [0, 1, 0, 0].into_iter()), [1, 3, 2, 4]);
+    }
+    #[test]
+    fn multiple_native_outputs_share_a_fresh_archive_read() {
+        let s = [source("main.bc", 0, 1), source("A(a.o)", 1, 2), source("tail.o", 0, 3)];
+        let h = history(&s, &[true, false, true], &[0, 1, 2]);
+        assert_eq!(h.placements(vec![Some(0), Some(1), Some(1), Some(2)], [0, 1, 2, 0].into_iter()), [1, 2, 2, 3]);
     }
     #[test]
     fn ir_archive_placeholder_anchors_later_native_members() {
@@ -204,10 +319,10 @@ mod tests {
             source("tail.so", 0, 4),
         ];
         let h = history(&s, &[true, true, false, false, true, true], &[0, 1, 2, 3, 2, 3]);
-        assert_eq!(h.placements(&s, &[0, 0, 2, 1, 0, 0]), [1, 2, 3, 4, 5, 6]);
+        assert_eq!(h.placements((0..s.len()).map(Some).collect(), [0, 0, 2, 1, 0, 0].into_iter()), [1, 2, 3, 4, 5, 6]);
     }
     #[test]
-    fn read_ranks_and_exact_buffers_survive_groups_and_repeated_names() {
+    fn read_ranks_survive_groups_and_repeated_member_names() {
         let names = ["path(with)paren.a(m.o)".to_owned(), "path(with)paren.a(m.o)".to_owned()];
         let s = [
             source("main.bc", 0, 1),
@@ -217,8 +332,50 @@ mod tests {
             source("tail.bc", 0, 5),
         ];
         let h = history(&s, &[true, true, true, false, true], &[0, 20, 10, 30, 40]);
-        let mut current = s.to_vec();
-        current.push(source("generated.o", 0, 0));
-        assert_eq!(h.placements(&current, &[0, 0, 0, 1, 0, 0]), [1, 3, 2, 4, 5, 0]);
+        assert_eq!(
+            h.placements(vec![Some(0), Some(1), Some(2), Some(3), Some(4), None], [0, 0, 0, 1, 0, 0].into_iter()),
+            [1, 3, 2, 4, 5, 0]
+        );
+    }
+
+    #[test]
+    fn output_occurrences_survive_plugin_replacement_and_fat_restoration() {
+        let s = [
+            source("head.o", 0, 1),
+            source("A(member.o)", 1, 2),
+            source("input.bc", 0, 3),
+            source("A(member.o)", 1, 2),
+            source("other.o", 0, 4),
+            source("B(unrestored.o)", 1, 5),
+            source("B(restored.o)", 1, 5),
+        ];
+        let h = history(&s, &[true, true, true, false, true, false, false], &[0, 1, 2, 0, 3, 0, 0]);
+        // Reads 3, 5 and 6 were pending. Two native outputs share ID 1.
+        // Read 2 was compiled. Restored input 3 precedes codegen, while
+        // the restored input at 7 moves when a holder joins the span.
+        let output = OutputOrigins::new(vec![0, 1, 1, 3], [3, 4, 4].into_iter(), vec![(3, 3), (7, 6)], 4..7, 1);
+        let mapped: Vec<_> = (0..10).map(|input| output.original_read(input)).collect();
+        assert_eq!(mapped, [Some(0), Some(1), Some(1), Some(3), None, None, None, Some(4), Some(6), None]);
+        assert_eq!(
+            output.placements(&h, &[3, 0, 2, 7, 8, 9, 4], &[0, 0, 0, 2, 0, 0, 0, 0, 1, 3]),
+            [4, 1, 2, 5, 6, 9, 0]
+        );
+    }
+
+    #[test]
+    fn extensions_of_loaded_archives_precede_new_archive_runs_at_the_same_tail() {
+        let s = [
+            source("head.o", 0, 1),
+            source("A(a.o)", 1, 2),
+            source("B(b.o)", 1, 3),
+            source("B(extra.o)", 1, 3),
+            source("C(c.o)", 1, 4),
+            source("tail.o", 0, 5),
+        ];
+        let order = history(&s, &[true, false, true, false, false, true], &[0, 0, 1, 0, 0, 2]);
+        assert_eq!(
+            order.placements((0..s.len()).map(Some).collect(), [0, 1, 0, 2, 3, 0].into_iter()),
+            [1, 4, 2, 3, 5, 6]
+        );
     }
 }

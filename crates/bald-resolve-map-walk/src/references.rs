@@ -13,8 +13,8 @@ pub(super) struct References {
     members: FxHashMap<usize, Vec<usize>>,
 }
 
-fn note(history: &mut FxHashMap<usize, [Option<Visit>; 2]>, key: usize, visit: Visit, weak: bool) {
-    let slot = &mut history.entry(key).or_default()[usize::from(weak)];
+fn note<const WEAK: bool>(history: &mut FxHashMap<usize, [Option<Visit>; 2]>, key: usize, visit: Visit) {
+    let slot = &mut history.entry(key).or_default()[usize::from(WEAK)];
     *slot = Some(slot.map_or(visit, |old| old.min(visit)));
 }
 
@@ -83,7 +83,7 @@ impl References {
             let visit = lazy.order().read(file);
             for entry in weak {
                 if commons.contains(&entry.key()) {
-                    note(&mut self.history, entry.key(), visit, true);
+                    note::<true>(&mut self.history, entry.key(), visit);
                 }
             }
         }
@@ -95,7 +95,7 @@ impl References {
             let visit = lazy.order().read(file);
             for entry in strong {
                 if !entry.upgrade_common && self.history.contains_key(&entry.entry.key()) {
-                    note(&mut self.history, entry.entry.key(), visit, false);
+                    note::<false>(&mut self.history, entry.entry.key(), visit);
                 }
             }
         }
@@ -104,7 +104,7 @@ impl References {
     pub(super) fn strong_roots(&mut self, commons: &FxHashSet<usize>, roots: &[QueueEntry<'_>]) {
         for entry in roots {
             if commons.contains(&entry.entry.key()) && self.history.contains_key(&entry.entry.key()) {
-                note(&mut self.history, entry.entry.key(), Visit::default(), false);
+                note::<false>(&mut self.history, entry.entry.key(), Visit::default());
             }
         }
     }
@@ -120,7 +120,7 @@ impl References {
         }
         if let Some(references) = self.members.get(&file) {
             for &key in references {
-                note(&mut self.history, key, visit, true);
+                note::<true>(&mut self.history, key, visit);
             }
         }
         for (symbol, entry) in symbols.iter().zip(entries) {
@@ -128,7 +128,7 @@ impl References {
                 && let Some(entry) = entry
                 && self.history.contains_key(&entry.key())
             {
-                note(&mut self.history, entry.key(), visit, false);
+                note::<false>(&mut self.history, entry.key(), visit);
             }
         }
     }

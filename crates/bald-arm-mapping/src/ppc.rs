@@ -135,12 +135,13 @@ fn local_entry_names<'link>(
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
 ) {
-    for global in &resolution.globals {
+    for (id, global) in resolution.globals.iter().enumerate() {
         if let bald_resolve_types::Definition::Section(origin) = global.def {
             let sym = &files[origin.file.index()].symbols[origin.sym.index()];
             if let Some(offset) = bald_elf_ppc64::local_entry_offset(sym.st_other)
                 && offset != 0
-                && let Some(value) = global.value()
+                && let Some(value) =
+                    global.value(resolution.values.get(bald_input_types::GlobalId::from_usize_unchecked(id)))
                 && let Some(name) = targets.get_mut(&value.wrapping_add(offset))
             {
                 name.get_or_insert(global.name());

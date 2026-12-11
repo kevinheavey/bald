@@ -248,7 +248,7 @@ pub fn changed_objects(
             return Err("a changed archive is no longer an archive".into());
         }
         let name: &'static str = Box::leak(changed.path.clone().into_boxed_str());
-        let members = bald_input_archive::parse_archive(context, name, data, false)
+        let members = bald_input_archive::parse_archive::<false>(context, name, data)
             .map_err(|_| "a changed archive does not parse")?;
         // Members match by codegen unit (`bald_rustc_unit_name`): a rustc
         // rebuild renames only its per-invocation component. Others match

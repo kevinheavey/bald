@@ -19,7 +19,7 @@ pub fn seed_next<'link>(
         if entry.definition_state(worklist.lazy) != Definition::None {
             continue;
         }
-        worklist.queue.push(QueueEntry::new(worklist.lazy, entry, false));
+        worklist.queue.push(QueueEntry::new::<false>(worklist.lazy, entry));
         if want_why {
             let name: &'link [u8] = storage.retain(name.clone().into_bytes());
             worklist.causes.push((name, WhyReferrer::CommandLine));

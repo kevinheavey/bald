@@ -55,8 +55,8 @@ fn patch(b: &mut [u8], o: usize, mask: u32, v: u32) {
 }
 /// Bits `hi..=lo` of `v`, shifted down.
 #[inline]
-fn bits(v: u64, hi: u32, lo: u32) -> u32 {
-    ((v >> lo) & ((1u64 << (hi - lo + 1)) - 1)) as u32
+fn bits<const LO: u32>(v: u64, hi: u32) -> u32 {
+    ((v >> LO) & ((1u64 << (hi - LO + 1)) - 1)) as u32
 }
 #[inline]
 fn fits_signed(v: i64, n: u32) -> bool {
@@ -154,7 +154,7 @@ impl Section<'_, '_> {
             let global = &self.resolution.globals[g.index()];
             let routed = dynamic.shared && dynamic.preemptible.contains(&g)
                 || value == 0
-                    && (global.is_unbound_weak()
+                    && (global.is_unbound_weak(self.resolution.values.get(g))
                         || matches!(global.def, bald_resolve_types::Definition::Dynamic { .. }));
             if routed && let Some(plt) = dynamic.plt_addr(self.layout.outsecs, g) {
                 return plt;
@@ -362,7 +362,7 @@ pub fn apply_section<'link>(
                     _ => 22,
                 };
                 let v = field(sa as i64, n)?;
-                patch(dst, off, (1 << n) - 1, bits(v as u64, n - 1, 0));
+                patch(dst, off, (1 << n) - 1, bits::<0>(v as u64, n - 1));
             }
             R_SPARC_DISP8 => dst[off] = signed(pc as i64, 8)? as u8,
             R_SPARC_DISP16 => {
@@ -382,19 +382,19 @@ pub fn apply_section<'link>(
                 if v & 3 != 0 {
                     return Err(err("targets a misaligned address"));
                 }
-                patch(dst, off, 0x0018_1fe0, (bits(v, 11, 10) << 19) | (bits(v, 9, 2) << 5));
+                patch(dst, off, 0x0018_1fe0, (bits::<10>(v, 11) << 19) | (bits::<2>(v, 9) << 5));
             }
             R_SPARC_WDISP16 => {
                 let v = signed(via_plt().wrapping_sub(p) as i64, 18)? as u64;
-                patch(dst, off, 0x0030_3fff, (bits(v, 17, 16) << 20) | bits(v, 15, 2));
+                patch(dst, off, 0x0030_3fff, (bits::<16>(v, 17) << 20) | bits::<2>(v, 15));
             }
             R_SPARC_WDISP19 => {
                 let v = signed(via_plt().wrapping_sub(p) as i64, 21)? as u64;
-                patch(dst, off, 0x7_ffff, bits(v, 20, 2));
+                patch(dst, off, 0x7_ffff, bits::<2>(v, 20));
             }
             R_SPARC_WDISP22 => {
                 let v = signed(via_plt().wrapping_sub(p) as i64, 24)? as u64;
-                patch(dst, off, 0x3f_ffff, bits(v, 23, 2));
+                patch(dst, off, 0x3f_ffff, bits::<2>(v, 23));
             }
             // A call: 30 bits of words, so all of a 32-bit address space
             // either way. A weak function nothing defines is never called.
@@ -404,66 +404,66 @@ pub fn apply_section<'link>(
                 if !fits_signed(v, 32) && (target != 0 || !weak_undef()) {
                     return Err(err("is out of branch range"));
                 }
-                patch(dst, off, 0x3fff_ffff, bits(v as u64, 31, 2));
+                patch(dst, off, 0x3fff_ffff, bits::<2>(v as u64, 31));
             }
             // `%hi` names a 32-bit address; `%lm` is the middle of a longer one.
             R_SPARC_HI22 => {
-                patch(dst, off, 0x3f_ffff, bits(check(sa as i64, sa >> 32 == 0 || loader_field())? as u64, 31, 10))
+                patch(dst, off, 0x3f_ffff, bits::<10>(check(sa as i64, sa >> 32 == 0 || loader_field())? as u64, 31))
             }
-            R_SPARC_LM22 => patch(dst, off, 0x3f_ffff, bits(sa, 31, 10)),
-            R_SPARC_LO10 => patch(dst, off, 0x3ff, bits(sa, 9, 0)),
+            R_SPARC_LM22 => patch(dst, off, 0x3f_ffff, bits::<10>(sa, 31)),
+            R_SPARC_LO10 => patch(dst, off, 0x3ff, bits::<0>(sa, 9)),
             R_SPARC_HIPLT22 => {
                 let v = via_plt();
-                patch(dst, off, 0x3f_ffff, bits(check(v as i64, v >> 32 == 0)? as u64, 31, 10));
+                patch(dst, off, 0x3f_ffff, bits::<10>(check(v as i64, v >> 32 == 0)? as u64, 31));
             }
-            R_SPARC_LOPLT10 => patch(dst, off, 0x3ff, bits(via_plt(), 9, 0)),
-            R_SPARC_PC10 => patch(dst, off, 0x3ff, bits(pc, 9, 0)),
+            R_SPARC_LOPLT10 => patch(dst, off, 0x3ff, bits::<0>(via_plt(), 9)),
+            R_SPARC_PC10 => patch(dst, off, 0x3ff, bits::<0>(pc, 9)),
             // `%pc22` holds bits 31:10 of a 32-bit distance, GNU ld's
             // "bitfield" check; `%pc_lm22` is the middle of a longer one.
-            R_SPARC_PC22 => patch(dst, off, 0x3f_ffff, bits(field(pc as i64, 32)? as u64, 31, 10)),
-            R_SPARC_PC_LM22 => patch(dst, off, 0x3f_ffff, bits(pc, 31, 10)),
-            R_SPARC_PCPLT10 => patch(dst, off, 0x3ff, bits(via_plt().wrapping_sub(p), 9, 0)),
+            R_SPARC_PC22 => patch(dst, off, 0x3f_ffff, bits::<10>(field(pc as i64, 32)? as u64, 31)),
+            R_SPARC_PC_LM22 => patch(dst, off, 0x3f_ffff, bits::<10>(pc, 31)),
+            R_SPARC_PCPLT10 => patch(dst, off, 0x3ff, bits::<0>(via_plt().wrapping_sub(p), 9)),
             R_SPARC_PCPLT22 => {
                 let v = field(via_plt().wrapping_sub(p) as i64, 32)?;
-                patch(dst, off, 0x3f_ffff, bits(v as u64, 31, 10));
+                patch(dst, off, 0x3f_ffff, bits::<10>(v as u64, 31));
             }
             // `or`'s 13-bit immediate: the low ten bits of the address, plus
             // the second addend carried in the type word.
             R_SPARC_OLO10 => {
-                let low = bits(sa, 9, 0);
+                let low = bits::<0>(sa, 9);
                 let v = if word == R_SPARC_OLO10 {
                     low
                 } else {
                     let v = i64::from(low) + i64::from(type_data(word));
-                    bits(signed(v, 13)? as u64, 12, 0)
+                    bits::<0>(signed(v, 13)? as u64, 12)
                 };
                 patch(dst, off, 0x1fff, v);
             }
-            R_SPARC_HH22 => patch(dst, off, 0x3f_ffff, bits(sa, 63, 42)),
-            R_SPARC_HM10 => patch(dst, off, 0x3ff, bits(sa, 41, 32)),
-            R_SPARC_PC_HH22 => patch(dst, off, 0x3f_ffff, bits(pc, 63, 42)),
-            R_SPARC_PC_HM10 => patch(dst, off, 0x3ff, bits(pc, 41, 32)),
-            R_SPARC_HIX22 => patch(dst, off, 0x3f_ffff, bits(!sa, 31, 10)),
-            R_SPARC_LOX10 => patch(dst, off, 0x1fff, bits(sa, 9, 0) | LOX_SIGN),
+            R_SPARC_HH22 => patch(dst, off, 0x3f_ffff, bits::<42>(sa, 63)),
+            R_SPARC_HM10 => patch(dst, off, 0x3ff, bits::<32>(sa, 41)),
+            R_SPARC_PC_HH22 => patch(dst, off, 0x3f_ffff, bits::<42>(pc, 63)),
+            R_SPARC_PC_HM10 => patch(dst, off, 0x3ff, bits::<32>(pc, 41)),
+            R_SPARC_HIX22 => patch(dst, off, 0x3f_ffff, bits::<10>(!sa, 31)),
+            R_SPARC_LOX10 => patch(dst, off, 0x1fff, bits::<0>(sa, 9) | LOX_SIGN),
             // The medium/low code model's 44-bit address space.
             R_SPARC_H34 => {
-                patch(dst, off, 0x3f_ffff, bits(check(sa as i64, sa < 1 << 34 || loader_field())? as u64, 33, 12))
+                patch(dst, off, 0x3f_ffff, bits::<12>(check(sa as i64, sa < 1 << 34 || loader_field())? as u64, 33))
             }
             R_SPARC_H44 => {
-                patch(dst, off, 0x3f_ffff, bits(check(sa as i64, sa < 1 << 44 || loader_field())? as u64, 43, 22))
+                patch(dst, off, 0x3f_ffff, bits::<22>(check(sa as i64, sa < 1 << 44 || loader_field())? as u64, 43))
             }
-            R_SPARC_M44 => patch(dst, off, 0x3ff, bits(sa, 21, 12)),
-            R_SPARC_L44 => patch(dst, off, 0xfff, bits(sa, 11, 0)),
+            R_SPARC_M44 => patch(dst, off, 0x3ff, bits::<12>(sa, 21)),
+            R_SPARC_L44 => patch(dst, off, 0xfff, bits::<0>(sa, 11)),
             // GOT-relative slot offsets (the psABI's G, with no addend).
             R_SPARC_GOT10 | R_SPARC_GOT13 | R_SPARC_GOT22 => {
                 let g = s.address_slot(sym)?.wrapping_sub(got);
                 match rtype {
-                    R_SPARC_GOT10 => patch(dst, off, 0x3ff, bits(g, 9, 0)),
+                    R_SPARC_GOT10 => patch(dst, off, 0x3ff, bits::<0>(g, 9)),
                     R_SPARC_GOT13 => {
                         let g = check(g as i64, g < 1 << 12)? as u64;
-                        patch(dst, off, 0x1fff, bits(g, 12, 0));
+                        patch(dst, off, 0x1fff, bits::<0>(g, 12));
                     }
-                    _ => patch(dst, off, 0x3f_ffff, bits(g, 31, 10)),
+                    _ => patch(dst, off, 0x3f_ffff, bits::<10>(g, 31)),
                 }
             }
             // An address relative to the GOT, as a `%hix`/`%lox` pair.
@@ -499,9 +499,9 @@ pub fn apply_section<'link>(
                     }
                 };
                 match (rtype, form) {
-                    (R_SPARC_GOTDATA_OP_HIX22, GotData::Slot) => patch(dst, off, 0x3f_ffff, bits(value, 31, 10)),
+                    (R_SPARC_GOTDATA_OP_HIX22, GotData::Slot) => patch(dst, off, 0x3f_ffff, bits::<10>(value, 31)),
                     (R_SPARC_GOTDATA_OP_HIX22, _) => patch(dst, off, 0x3f_ffff, hix22(value)),
-                    (R_SPARC_GOTDATA_OP_LOX10, GotData::Slot) => patch(dst, off, 0x1fff, bits(value, 9, 0)),
+                    (R_SPARC_GOTDATA_OP_LOX10, GotData::Slot) => patch(dst, off, 0x1fff, bits::<0>(value, 9)),
                     (R_SPARC_GOTDATA_OP_LOX10, _) => patch(dst, off, 0x1fff, lox10(value)),
                     (_, GotData::Slot) => {}
                     // ldx [%rs1 + %rs2], %rd  ->  mov %rs2, %rd
@@ -524,9 +524,9 @@ pub fn apply_section<'link>(
                     tp.wrapping_sub(dtp)
                 };
                 if rtype == R_SPARC_TLS_LDM_HI22 {
-                    patch(dst, off, 0x3f_ffff, bits(v, 31, 10));
+                    patch(dst, off, 0x3f_ffff, bits::<10>(v, 31));
                 } else {
-                    patch(dst, off, 0x3ff, bits(v, 9, 0));
+                    patch(dst, off, 0x3ff, bits::<0>(v, 9));
                 }
             }
             // add %rs1, %rs2, %rd  ->  sub %g7, %rs2, %rd: the block's start
@@ -535,17 +535,17 @@ pub fn apply_section<'link>(
             R_SPARC_TLS_LDM_CALL => {
                 if layout.shared {
                     let v = s.tls_get_addr()?.wrapping_add_signed(a).wrapping_sub(p);
-                    patch(dst, off, 0x3fff_ffff, bits(v, 31, 2));
+                    patch(dst, off, 0x3fff_ffff, bits::<2>(v, 31));
                 } else {
                     Be::put_at::<u32>(dst, off, NOP);
                 }
             }
-            R_SPARC_TLS_LDO_HIX22 => patch(dst, off, 0x3f_ffff, bits(sa.wrapping_sub(dtp), 31, 10)),
-            R_SPARC_TLS_LDO_LOX10 => patch(dst, off, 0x1fff, bits(sa.wrapping_sub(dtp), 9, 0)),
+            R_SPARC_TLS_LDO_HIX22 => patch(dst, off, 0x3f_ffff, bits::<10>(sa.wrapping_sub(dtp), 31)),
+            R_SPARC_TLS_LDO_LOX10 => patch(dst, off, 0x1fff, bits::<0>(sa.wrapping_sub(dtp), 9)),
             R_SPARC_TLS_IE_HI22 | R_SPARC_TLS_IE_LO10 if !layout.lld && !layout.shared && !s.interposable(sym) => {
                 let value = sa.wrapping_sub(tp);
                 if rtype == R_SPARC_TLS_IE_HI22 {
-                    patch(dst, off, 0x3f_ffff, bits(!value, 31, 10));
+                    patch(dst, off, 0x3f_ffff, bits::<10>(!value, 31));
                 } else {
                     Be::put_at::<u32>(dst, off, 0x8018_2000 | rs1(insn) | rd(insn) | lox10_tp(value));
                 }
@@ -560,19 +560,19 @@ pub fn apply_section<'link>(
             R_SPARC_TLS_IE_HI22 | R_SPARC_TLS_IE_LO10 => {
                 let v = s.slot(sym, GotEntry::TpOff)?.wrapping_add_signed(a).wrapping_sub(got);
                 if rtype == R_SPARC_TLS_IE_HI22 {
-                    patch(dst, off, 0x3f_ffff, bits(v, 31, 10));
+                    patch(dst, off, 0x3f_ffff, bits::<10>(v, 31));
                 } else {
-                    patch(dst, off, 0x3ff, bits(v, 9, 0));
+                    patch(dst, off, 0x3ff, bits::<0>(v, 9));
                 }
             }
             R_SPARC_TLS_LE_HIX22 | R_SPARC_TLS_LE_LOX10 if !layout.lld && layout.shared => {
                 patch(dst, off, if rtype == R_SPARC_TLS_LE_HIX22 { 0x3f_ffff } else { 0x1fff }, 0);
             }
-            R_SPARC_TLS_LE_HIX22 => patch(dst, off, 0x3f_ffff, bits(!sa.wrapping_sub(tp), 31, 10)),
+            R_SPARC_TLS_LE_HIX22 => patch(dst, off, 0x3f_ffff, bits::<10>(!sa.wrapping_sub(tp), 31)),
             R_SPARC_TLS_LE_LOX10 => patch(dst, off, 0x1fff, lox10_tp(sa.wrapping_sub(tp))),
             // A discarded variable's tombstone is written as is.
             R_SPARC_TLS_DTPOFF32 | R_SPARC_TLS_DTPOFF64 => {
-                let v = sa.wrapping_sub(tls::dtp_base(layout, symbol_flags[sym], dtp as i64, 0) as u64);
+                let v = sa.wrapping_sub(tls::dtp_base::<0>(layout, symbol_flags[sym], dtp as i64) as u64);
                 if rtype == R_SPARC_TLS_DTPOFF32 {
                     Be::put_at::<u32>(dst, off, v as u32);
                 } else {
@@ -596,19 +596,19 @@ pub fn apply_section<'link>(
 #[inline]
 fn hix22(v: u64) -> u32 {
     let v = v as i64;
-    bits(if v < 0 { !v } else { v } as u64, 31, 10)
+    bits::<10>(if v < 0 { !v } else { v } as u64, 31)
 }
 
 /// `%lox(v)`: the low ten bits, sign bits set for a negative value.
 #[inline]
 fn lox10(v: u64) -> u32 {
-    bits(v, 9, 0) | if (v as i64) < 0 { LOX_SIGN } else { 0 }
+    bits::<0>(v, 9) | if (v as i64) < 0 { LOX_SIGN } else { 0 }
 }
 
 /// `%tle_lox10`: a TP offset is always negative in variant 2.
 #[inline]
 fn lox10_tp(v: u64) -> u32 {
-    bits(v, 9, 0) | LOX_SIGN
+    bits::<0>(v, 9) | LOX_SIGN
 }
 
 /// The size of the symbol's definition, for `R_SPARC_SIZE32`: wherever it
@@ -654,14 +654,18 @@ fn general_dynamic(
     let slot = |kind| -> Result<u64> { Ok(s.slot(sym, kind)?.wrapping_add_signed(a).wrapping_sub(got)) };
     match (rtype, form) {
         (R_SPARC_TLS_GD_HI22, TlsForm::GeneralDynamic) => {
-            patch(dst, off, 0x3f_ffff, bits(slot(GotEntry::TlsIndex)?, 31, 10))
+            patch(dst, off, 0x3f_ffff, bits::<10>(slot(GotEntry::TlsIndex)?, 31))
         }
-        (R_SPARC_TLS_GD_HI22, TlsForm::InitialExec) => patch(dst, off, 0x3f_ffff, bits(slot(GotEntry::TpOff)?, 31, 10)),
-        (R_SPARC_TLS_GD_HI22, TlsForm::LocalExec) => patch(dst, off, 0x3f_ffff, bits(!tpoff, 31, 10)),
-        (R_SPARC_TLS_GD_LO10, TlsForm::GeneralDynamic) => patch(dst, off, 0x3ff, bits(slot(GotEntry::TlsIndex)?, 9, 0)),
+        (R_SPARC_TLS_GD_HI22, TlsForm::InitialExec) => {
+            patch(dst, off, 0x3f_ffff, bits::<10>(slot(GotEntry::TpOff)?, 31))
+        }
+        (R_SPARC_TLS_GD_HI22, TlsForm::LocalExec) => patch(dst, off, 0x3f_ffff, bits::<10>(!tpoff, 31)),
+        (R_SPARC_TLS_GD_LO10, TlsForm::GeneralDynamic) => {
+            patch(dst, off, 0x3ff, bits::<0>(slot(GotEntry::TlsIndex)?, 9))
+        }
         // add %rs1, %rs2, %rd  ->  or %rs1, slot, %rd
         (R_SPARC_TLS_GD_LO10, TlsForm::InitialExec) => {
-            Be::put_at::<u32>(dst, off, 0x8010_2000 | rs1(insn) | rd(insn) | bits(slot(GotEntry::TpOff)?, 9, 0))
+            Be::put_at::<u32>(dst, off, 0x8010_2000 | rs1(insn) | rd(insn) | bits::<0>(slot(GotEntry::TpOff)?, 9))
         }
         // add %rs1, %rs2, %rd  ->  xor %rs1, %lox(offset), %rd
         (R_SPARC_TLS_GD_LO10, TlsForm::LocalExec) => {
@@ -676,7 +680,7 @@ fn general_dynamic(
         (R_SPARC_TLS_GD_ADD, TlsForm::LocalExec) => Be::put_at::<u32>(dst, off, 0x8001_c000 | rs2(insn) | rd(insn)),
         (R_SPARC_TLS_GD_CALL, TlsForm::GeneralDynamic) => {
             let v = s.tls_get_addr()?.wrapping_add_signed(a).wrapping_sub(p);
-            patch(dst, off, 0x3fff_ffff, bits(v, 31, 2));
+            patch(dst, off, 0x3fff_ffff, bits::<2>(v, 31));
         }
         // The call becomes the instruction from its delay slot (the load,
         // already rewritten: relocations apply backwards), and the delay
@@ -698,8 +702,8 @@ mod tests {
 
     #[test]
     fn field_helpers() {
-        assert_eq!(bits(0x1234_5678, 31, 10), 0x1234_5678 >> 10);
-        assert_eq!(bits(0x1234_5678, 9, 0), 0x278);
+        assert_eq!(bits::<10>(0x1234_5678, 31), 0x1234_5678 >> 10);
+        assert_eq!(bits::<0>(0x1234_5678, 9), 0x278);
         // -8: sethi %hix(-8) loads the complement's high bits, and the
         // xor's immediate carries the sign.
         let v = (-8i64) as u64;

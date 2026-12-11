@@ -1,0 +1,313 @@
+//! Load one archive member as a selection walk takes it.
+//!
+//! A function, not a closure over the walk's locals: what it may change is
+//! its arguments. The walk's own state is the [`WalkMut`] it is given, which
+//! a resumed walk saves and restores whole; everything else it changes is in
+//! [`Caches`], state kept across rounds that only grows, so a resumed walk
+//! may find it ahead of the round it resumes. State a load changes must be
+//! one or the other.
+use anyhow::{Context, Result};
+use bald_archive_extract::Frontier;
+use bald_coff as coff;
+use bald_coff_archive as coff_archive;
+use bald_pe_driver_lto::lto::Lto;
+use bald_pe_extract_queue::Parsed;
+use bald_pe_extract_types::{
+    ArchiveSymbols, CachedArchive, MemberRewrite, ParsedCoff, PlannedSymbols, SymbolCache, cached_archive_symbols,
+    names::ArchiveNames,
+};
+use bald_pe_selection_facts::replay;
+use rayon::prelude::*;
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use walk::WalkMut;
+
+pub mod walk;
+
+type Member = (usize, u64);
+
+/// What a load reads and does not change.
+pub struct Inputs<'c, 'a> {
+    pub archives: &'c FxHashMap<usize, CachedArchive<'a>>,
+    pub paths: &'c [PathBuf],
+    pub datas: &'c [&'a [u8]],
+    pub context: &'c bald_input_load::InputContext<'a>,
+    /// Whether thin members are read ahead too (not while `--verbose`
+    /// reports opens as they happen).
+    pub thin_ahead: bool,
+    pub rewrite: Option<&'a MemberRewrite<'a>>,
+    /// Recorded selection facts to replay members from, if any.
+    pub recorded: Option<&'c dyn bald_pe_symbol_plan::RecordedMembers<'a>>,
+    /// Each name's archive definer, for reading ahead.
+    pub definers: &'c [Option<Member>],
+    /// GNU's providers, in a GNU walk.
+    pub gnu: Option<&'c bald_pe_extract_scan::providers::Providers>,
+    pub gnu_mode: bool,
+}
+
+/// What a load changes besides its walk: kept across rounds, and only added
+/// to, so a resumed walk can find it ahead of the round it resumes.
+pub struct Caches<'c, 'l, 'a> {
+    pub objects: &'c mut FxHashMap<Member, ParsedCoff<'a>>,
+    pub symbols: &'c mut SymbolCache<'a>,
+    pub names: &'c mut ArchiveNames<'a>,
+    pub lto: &'c mut Lto<'l, 'a>,
+    /// Members considered for reading ahead.
+    pub speculated: &'c mut FxHashSet<Member>,
+    /// A GNU walk's loads, as its continuation records them.
+    pub loads: Option<&'c mut bald_pe_extract_resume::Loads>,
+}
+
+/// What a load gave its walk.
+pub enum Load<'a> {
+    /// Only a claim on the name: a member loaded already, or a short import.
+    Claim(Arc<ArchiveSymbols>),
+    /// An object, which the walk now holds last, with its symbols.
+    Object(ParsedCoff<'a>, Arc<ArchiveSymbols>),
+}
+
+impl Load<'_> {
+    pub fn symbols(&self) -> &Arc<ArchiveSymbols> {
+        match self {
+            Load::Claim(symbols) | Load::Object(_, symbols) => symbols,
+        }
+    }
+}
+
+/// Load `loc` for the name `reason` into `walk`.
+pub fn load<'a>(
+    walk: &mut WalkMut<'_, 'a>,
+    (inputs, caches): (&Inputs<'_, 'a>, &mut Caches<'_, '_, 'a>),
+    loc: Member,
+    reason: usize,
+    frontier: &Frontier<'_>,
+) -> Result<Load<'a>> {
+    let Inputs { archives, paths, datas, context, thin_ahead, rewrite, recorded, definers, gnu, gnu_mode } = *inputs;
+    walk.claims.insert(reason);
+    if !walk.members.insert(loc) {
+        let defined = if gnu.is_some_and(|g| g.direct_after_import(reason, loc, definers).is_some()) {
+            Vec::new()
+        } else {
+            vec![reason]
+        };
+        return Ok(Load::Claim(Arc::new(ArchiveSymbols { defined, ..Default::default() })));
+    }
+    // The member's header, read once: each read walks it again.
+    let member = archives[&loc.0].member(loc.1);
+    if let Some(loads) = caches.loads.as_deref_mut() {
+        let import = matches!(member, Some(coff_archive::Member::Import(_)));
+        loads.load(loc, reason, frontier, import);
+    }
+    if rayon::current_num_threads() > 1
+        && !caches.objects.contains_key(&loc)
+        && member.is_some_and(|member| {
+            matches!(member, coff_archive::Member::Coff(_))
+                || thin_ahead && matches!(member, coff_archive::Member::Thin(_))
+        })
+        && caches.speculated.insert(loc)
+    {
+        let seeds = std::iter::once(loc).chain(frontier.pending().filter_map(|id| definers.get(id).copied().flatten()));
+        let mut level: Vec<_> = seeds.filter(|&key| key == loc || caches.speculated.insert(key)).collect();
+        // Parse, level by level and in parallel, what selection can reach
+        // from here: members the pending names pull, then members their
+        // references pull, skipping names already defined. Selection, symbol
+        // interning and directive order remain serial. Errors in speculative
+        // members are ignored here; a selected malformed member is parsed
+        // normally below and reports the diagnostic.
+        let known = &*caches.names;
+        let loaded = &*walk.members;
+        while !level.is_empty() {
+            let cached = &*caches.objects;
+            let parsed: Vec<_> = level
+                .par_iter()
+                .filter(|&&key| !cached.contains_key(&key))
+                .filter_map(|&key| {
+                    let (name, bytes, thin) = speculative_member(archives, paths, key, thin_ahead, context, rewrite)?;
+                    // A recorded member replays its facts instead.
+                    let replayable = recorded.filter(|_| thin.is_none() && !archives[&key.0].lazy_object);
+                    let (object, planned) =
+                        match replay::prepare(replayable, (archives, paths), key, name.clone(), bytes).ok()? {
+                            Some(replay::Prepared { object, plan, ids, weak }) => {
+                                (object, PlannedSymbols::from_plan(plan, weak, ids, known))
+                            }
+                            None => {
+                                let mut object = coff::CoffObject::parse(name, bytes).ok()?;
+                                if gnu_mode {
+                                    object.retain_gnu_directives();
+                                }
+                                let planned = PlannedSymbols::new(&object, known, gnu_mode);
+                                (object, planned)
+                            }
+                        };
+                    let mut next: Vec<_> = planned
+                        .known_references()
+                        .filter(|&id| !frontier.is_defined(id))
+                        .filter_map(|id| definers.get(id).copied().flatten())
+                        .filter(|member| !loaded.contains(member))
+                        .collect();
+                    next.sort_unstable();
+                    next.dedup();
+                    Some((key, Arc::new(object), planned, next, thin))
+                })
+                .collect();
+            level.clear();
+            for (key, object, planned, next, thin) in parsed {
+                if let Some((path, raw, deferred)) = thin {
+                    caches.lto.adopt_thin(path, raw, deferred);
+                }
+                caches.objects.insert(key, object);
+                caches.symbols.planned.insert(key, planned);
+                level.extend(next.into_iter().filter(|&key| caches.speculated.insert(key)));
+            }
+        }
+    }
+    let (bytes, thin_path) = match member {
+        Some(coff_archive::Member::Coff(bytes)) => (bytes, None),
+        Some(coff_archive::Member::Import(bytes)) => {
+            // Import libraries take part in the same lazy, ordered archive
+            // resolution as object members, so the first archive's index
+            // picks the DLL when two import libraries export the same name.
+            let mut import = coff_archive::parse_short_import(bytes)?;
+            import.library = bald_input_file_name::of_path(&paths[loc.0]).into_owned();
+            import.member = (loc.0, loc.1);
+            let public = caches.names.intern(import.name.as_slice());
+            let indirect = caches.names.intern_owned([b"__imp_".as_slice(), import.name.as_slice()].concat());
+            let (public, defined) = if gnu_mode && import.import_type == coff_archive::IMPORT_TYPE_DATA {
+                // A GNU data import supplies the IAT spelling. A bare data
+                // reference is bound by the later auto-import pass if still
+                // unresolved after reading ordinary definitions.
+                (indirect, vec![indirect])
+            } else {
+                (public, vec![reason, public, indirect])
+            };
+            walk.imports.push(import);
+            walk.import_ids.push((public, indirect));
+            let symbols = ArchiveSymbols { defined, ..Default::default() };
+            return Ok(Load::Claim(Arc::new(symbols)));
+        }
+        // Each default-library round selects the same members again: a
+        // parsed one read before needs neither its path nor bytes.
+        Some(coff_archive::Member::Thin(_))
+            if caches.objects.contains_key(&loc) && caches.lto.thin_selected_before(loc) =>
+        {
+            (&[][..], None)
+        }
+        Some(coff_archive::Member::Thin(_)) => {
+            let (path, _) = archives[&loc.0].thin_member(&paths[loc.0], loc.1).context("thin member")?;
+            let bytes = caches.lto.load_thin(&path).with_context(|| {
+                format!("cannot read thin archive member {} from {}", path.display(), paths[loc.0].display())
+            })?;
+            let bytes = rewrite.and_then(|rewrite| rewrite(bytes)).unwrap_or(bytes);
+            (bytes, Some(path))
+        }
+        Some(coff_archive::Member::Meta) | None => anyhow::bail!(
+            "{}: archive index names missing member at {:#x}",
+            bald_input_file_name::of_path(&paths[loc.0]),
+            loc.1
+        ),
+    };
+    let length = if archives[&loc.0].lazy_object {
+        0
+    } else {
+        u32::try_from(bald_input_file_name::of_path(&paths[loc.0]).len())?
+    };
+    let rank = u32::try_from(loc.0)?;
+    let arrival = gnu.map_or(0, |gnu| gnu.loaded(frontier.event()));
+    let object = if let Some(object) = caches.objects.get_mut(&loc) {
+        set_origin(object, length, rank, arrival);
+        object.clone()
+    } else {
+        let name = match thin_path {
+            Some(_) => archives[&loc.0].thin_member(&paths[loc.0], loc.1).context("thin member")?.1,
+            None => archives[&loc.0].object_name(&paths[loc.0], loc.1),
+        };
+        let archive = &archives[&loc.0];
+        let recorded = recorded.filter(|_| thin_path.is_none() && !archive.lazy_object);
+        let names = &mut *caches.names;
+        let mut object =
+            match replay::member(recorded, (archives, paths), (loc, name.clone()), bytes, names, caches.symbols)? {
+                Some(object) => Arc::new(object),
+                None if archive.lazy_object => caches.lto.parse(name, bytes)?,
+                None => caches.lto.parse_archive(name, bytes, &paths[loc.0], datas[loc.0], loc.1)?,
+            };
+        set_origin(&mut object, length, rank, arrival);
+        caches.objects.insert(loc, object.clone());
+        object
+    };
+    let symbols = cached_archive_symbols(&object, loc, caches.names, caches.symbols, gnu_mode);
+    if !gnu_mode && !symbols.weak_indices.is_empty() {
+        // A newly loaded weak alias replaces a lazy name, preventing later
+        // references from queuing its earlier archive provider.
+        symbols.weak_ids.get_or_init(|| {
+            symbols.weak_indices.iter().map(|&i| caches.names.intern(object.symbol_name(&object.symbols[i]))).collect()
+        });
+    }
+    if let Some(gnu) = gnu {
+        gnu.references_at(&symbols, loc.0, frontier.event());
+    }
+    walk.locs.push(Some(loc));
+    walk.summaries.push(symbols.clone());
+    walk.objects.push(object.clone());
+    Ok(Load::Object(object, symbols))
+}
+
+/// The lld-link walk's load: `loc`'s queue entry, as loaded before or now,
+/// `entry` making a newly loaded object's; and whether an object loaded now.
+pub fn queue_load<'a>(
+    walk: &mut WalkMut<'_, 'a>,
+    (inputs, caches): (&Inputs<'_, 'a>, &mut Caches<'_, '_, 'a>),
+    entry: impl Fn(&ParsedCoff<'a>, &Arc<ArchiveSymbols>, &mut ArchiveNames<'a>) -> Parsed,
+    (loc, reason, frontier): (Member, usize, &Frontier<'_>),
+) -> Result<(Arc<Parsed>, bool)> {
+    if let Some(known) = walk.replay.get(&loc) {
+        return Ok((known.clone(), false));
+    }
+    let (parsed, new) = match load(walk, (inputs, &mut *caches), loc, reason, frontier)? {
+        Load::Claim(symbols) => (Parsed { symbols, ..Default::default() }, false),
+        Load::Object(object, symbols) => (entry(&object, &symbols, caches.names), true),
+    };
+    let parsed = Arc::new(parsed);
+    walk.replay.insert(loc, parsed.clone());
+    Ok((parsed, new))
+}
+
+/// A member's name and bytes for a speculative parse, named as its load
+/// names it; for a thin member (read only when `thin`), also its path and
+/// unrewritten bytes, which its load then takes rather than read it again,
+/// and the dependency notes that load makes.
+type Speculated<'a> = (String, &'a [u8], Option<(PathBuf, &'a [u8], Vec<PathBuf>)>);
+
+fn speculative_member<'a>(
+    archives: &FxHashMap<usize, CachedArchive<'a>>,
+    paths: &[PathBuf],
+    key: Member,
+    thin: bool,
+    context: &bald_input_load::InputContext<'a>,
+    rewrite: Option<&MemberRewrite<'a>>,
+) -> Option<Speculated<'a>> {
+    let archive = archives.get(&key.0)?;
+    match archive.member(key.1)? {
+        coff_archive::Member::Coff(bytes) => Some((archive.object_name(&paths[key.0], key.1), bytes, None)),
+        coff_archive::Member::Thin(_) if thin => {
+            let (path, name) = archive.thin_member(&paths[key.0], key.1)?;
+            let (raw, deferred) = context.dependency_ledger().deferring(|| bald_input_load::mmap_input(context, &path));
+            let raw = raw.ok()?;
+            Some((name, rewrite.and_then(|rewrite| rewrite(raw)).unwrap_or(raw), Some((path, raw, deferred))))
+        }
+        coff_archive::Member::Thin(_) | coff_archive::Member::Import(_) | coff_archive::Member::Meta => None,
+    }
+}
+
+fn set_origin(object: &mut ParsedCoff<'_>, length: u32, rank: u32, arrival: u32) {
+    if object.origin.archive_name_len() != length
+        || object.origin.rank() != rank
+        || arrival != 0 && object.origin.load_order() != arrival
+    {
+        let mut origin = object.origin.with_archive_name_len(length).with_rank(rank);
+        if arrival != 0 {
+            origin = origin.with_load_order(arrival, true);
+        }
+        Arc::make_mut(object).origin = origin;
+    }
+}

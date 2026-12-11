@@ -8,11 +8,11 @@ pub fn dependent_libraries(data: &[u8]) -> Option<Vec<&[u8]>> {
     if !has_symbol_layout(tables.symbols) || word(tables.symbols, 16).ok()? != tables.modules {
         return None;
     }
-    range(tables.symbols, 68, tables.symbols, 8)
+    range::<68, 8>(tables.symbols, tables.symbols)
         .ok()?
         .as_chunks::<8>()
         .0
         .iter()
-        .map(|entry| range(entry, 0, tables.strings, 1).ok())
+        .map(|entry| range::<0, 1>(entry, tables.strings).ok())
         .collect()
 }

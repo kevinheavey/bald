@@ -30,7 +30,7 @@ fn main() {
         })
         .collect();
     let fingerprint = if mode.starts_with("delay") {
-        let p = delay::plan(&needed, mode == "delayarm64", mode == "delayi386").unwrap();
+        let p = delay::plan_with_guard(&needed, mode == "delayarm64", mode == "delayi386", false).unwrap();
         let out = delay::write(&p, (0x1000, 0x1000000), 0x2000000, 0x3000000, 0x10000000, 0x4000000).unwrap();
         let mut h = p.size ^ p.text_size ^ p.writable_size;
         for bytes in [&out.data, &out.writable, &out.text, &out.pdata, &out.xdata] {
@@ -51,7 +51,7 @@ fn main() {
     for _ in 0..iterations {
         let input = black_box(&needed);
         if mode.starts_with("delay") {
-            black_box(delay::plan(input, mode == "delayarm64", mode == "delayi386").unwrap());
+            black_box(delay::plan_with_guard(input, mode == "delayarm64", mode == "delayi386", false).unwrap());
         } else if mode == "mixed64" {
             black_box(plan_mixed(input, 0x100, 0x1000000, 0x2000000, 8).unwrap());
         } else {

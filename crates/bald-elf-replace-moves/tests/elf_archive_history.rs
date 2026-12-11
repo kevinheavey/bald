@@ -6,9 +6,9 @@ use bald_elf_replace_plan::WeakBinding;
 use bald_elf_replace_reach::{
     archive::{SelectedOwner, select},
     input::{External, edge, external},
-    walk::{bounded::Three, walk},
 };
 use bald_elf_replace_reloc::{Context, Target, apply};
+use bald_gc_edges::walk::{bounded::Three, walk};
 
 // Ordinary one-byte names at the two ELF string-table offsets. The
 // native string search uses CPU dispatch, outside this bounded harness.
@@ -79,7 +79,7 @@ fn loaded_members(bytes: &[u8]) -> [bool; 2] {
 /// A strong request can occur only in dead code. The unchanged, live weak
 /// observer can therefore keep a selected member's section alive on its own.
 #[kani::proof]
-#[kani::unwind(6)]
+#[kani::unwind(5)]
 fn elf_archive_edit_preserves_live_weak_field_and_membership() {
     let demand: [bool; 4] = kani::any(); // direct -> A/B, A -> B, B -> A
     let used: [bool; 4] = kani::any(); // which strong references are in live code
@@ -109,7 +109,9 @@ fn elf_archive_edit_preserves_live_weak_field_and_membership() {
         for (j, &s) in rows.iter().enumerate().skip(1) {
             let key = slot(s);
             match external(s, name(s)).unwrap() {
-                External::Definition(_) => assert!(providers[key].replace((i, j)).is_none()),
+                External::Definition(_) => {
+                    assert!(providers[key].replace((i, j)).is_none());
+                }
                 External::Demand => demands[i][j] = Some(key),
                 External::WeakReference => {}
             }

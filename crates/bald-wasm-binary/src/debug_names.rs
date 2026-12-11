@@ -61,7 +61,7 @@ impl<'a> DebugNamesBuilder<'a> {
             }
             Pending::Ordered(entries) => {
                 // Arbitrary order is valid. Preserve duplicate detection across the ordered prefix.
-                let mut map = Self::hash_entries(std::mem::take(entries), 1);
+                let mut map = Self::hash_entries::<1>(std::mem::take(entries));
                 let previous = map.insert(key, name);
                 self.0 = Pending::Sparse(map);
                 previous
@@ -69,8 +69,8 @@ impl<'a> DebugNamesBuilder<'a> {
         }
     }
 
-    fn hash_entries(entries: Vec<(Key, &'a str)>, additional: usize) -> NameMap<'a> {
-        let mut map = HashMap::with_capacity(entries.len() + additional);
+    fn hash_entries<const ADDITIONAL: usize>(entries: Vec<(Key, &'a str)>) -> NameMap<'a> {
+        let mut map = HashMap::with_capacity(entries.len() + ADDITIONAL);
         map.extend(entries);
         map
     }
@@ -97,7 +97,7 @@ impl<'a> DebugNamesBuilder<'a> {
     fn into_sparse(self) -> DebugNames<'a> {
         let map = match self.0 {
             Pending::Sparse(map) => map,
-            Pending::Ordered(entries) => Self::hash_entries(entries, 0),
+            Pending::Ordered(entries) => Self::hash_entries::<0>(entries),
         };
         DebugNames(Lookup::Sparse(map))
     }

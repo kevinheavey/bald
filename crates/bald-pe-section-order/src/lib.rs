@@ -239,6 +239,10 @@ pub fn order(
             }
         }
     }
+    // Few names are heads or tails: rule out most others by length first.
+    let lengths = bald_name_table::Lengths::of(
+        (import_heads.iter().chain(tail_group.keys()).chain(delay_heads.keys())).map(Vec::as_slice),
+    );
     for (oi, object) in objects.iter().enumerate() {
         if import_heads.is_empty() {
             break;
@@ -270,7 +274,7 @@ pub fn order(
                 .filter(|symbol| symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0)
                 .find_map(|symbol| {
                     let name = object.symbol_name(symbol);
-                    import_heads.get(name).cloned()
+                    lengths.admits(name).then(|| import_heads.get(name).cloned()).flatten()
                 });
         }
         if group.is_none() && !delay_heads.is_empty() {
@@ -278,7 +282,10 @@ pub fn order(
                 .symbols
                 .iter()
                 .filter(|symbol| symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0)
-                .find_map(|symbol| delay_heads.get(object.symbol_name(symbol)).cloned());
+                .find_map(|symbol| {
+                    let name = object.symbol_name(symbol);
+                    lengths.admits(name).then(|| delay_heads.get(name).cloned()).flatten()
+                });
         }
         if let Some(group) = group {
             import_group[oi] = Some(group);
@@ -288,7 +295,8 @@ pub fn order(
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                 continue;
             }
-            if let Some(group) = tail_group.get(object.symbol_name(symbol)) {
+            let name = object.symbol_name(symbol);
+            if let Some(group) = lengths.admits(name).then(|| tail_group.get(name)).flatten() {
                 import_group[oi] = Some(group.clone());
                 import_role[oi] = 2;
                 break;

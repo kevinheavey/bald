@@ -20,12 +20,12 @@ pub struct ImportPlan<'a> {
     pub mixed_out: Option<OutputSectionId>,
 }
 
-type ImportOptions<'a> = (&'a [ShortImport], (&'a [String], bool), u16, bool, bool, Option<bool>, bool, bool);
+type ImportOptions<'a> = (&'a [ShortImport], (&'a [String], bool), u16, bool, bool, Option<bool>, bool, (bool, bool));
 
 pub fn plan<'a>(
     objects: &'a [CoffObject<'a>],
     // The short imports available, and the DLLs `/DELAYLOAD` names.
-    (imports, (delay_load, unload), machine, safe_seh, guard_cf, duplicate_imports, gc, gnu_ld): ImportOptions<'_>,
+    (imports, (delay_load, unload), machine, safe_seh, guard_cf, duplicate_imports, gc, (gnu_ld, gnu_default_layout)): ImportOptions<'_>,
     sections: &mut SectionPlan<'a>,
     defined: &bald_pe_names::names::NameMap<'a, ()>,
     alternate_by_source: &FxHashMap<&'a [u8], &'a [u8]>,
@@ -81,6 +81,19 @@ pub fn plan<'a>(
     for &name in roots {
         if !defined.contains_key(name) {
             select_import(name, &mut selection);
+        }
+    }
+    if gnu_ld && selection.needed_seen.len() < available.len() {
+        // A data import extracted before a native definition still supplies
+        // its IAT slot. GNU keeps the import even when all bare uses bind locally.
+        for import in imports {
+            let name = import.name.as_slice();
+            if import.import_type == bald_coff_archive::IMPORT_TYPE_DATA
+                && !selection.needed_seen.contains(name)
+                && defined.contains_key(name)
+            {
+                select_import(&[b"__imp_", name].concat(), &mut selection);
+            }
         }
     }
 
@@ -151,7 +164,9 @@ pub fn plan<'a>(
     if gnu_ld && needed.is_empty() {
         sections.adopt_script_null_import();
     }
-    let mut idata = if gnu_ld && (!needed.is_empty() || sections.traditional_import.is_none()) {
+    // Only the built-in GNU script contributes a null descriptor on its
+    // own. A replacement script can supply its own .idata contents.
+    let mut idata = if gnu_ld && (!needed.is_empty() || gnu_default_layout && sections.traditional_import.is_none()) {
         import::plan_gnu(&needed, if i386 { 4 } else { 8 })?
     } else {
         import::plan(&needed, if i386 { 4 } else { 8 })?
@@ -179,12 +194,21 @@ fn select_relocation_imports(
         .enumerate()
         .map(|(object_index, object)| {
             // Keep each name's first use; most relocations repeat an import.
+            // A name defined, found by its ID, needs none.
+            let ids = defined.id_table().and_then(|table| object.name_ids(table));
+            let known = |index: usize, name: &[u8]| {
+                let id = ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
+                id.is_some_and(|id| defined.get_at(Some(id as usize), name).is_some())
+            };
             let mut names = Vec::new();
             let mut seen = FxHashSet::default();
             if !gc {
-                for symbol in &object.symbols {
+                for (index, symbol) in object.symbols.iter().enumerate() {
                     let name = object.symbol_name(symbol);
-                    if symbol.section_number == IMAGE_SYM_UNDEFINED && seen.insert(name) && !defined.contains_key(name)
+                    if symbol.section_number == IMAGE_SYM_UNDEFINED
+                        && !known(index, name)
+                        && seen.insert(name)
+                        && !defined.contains_key(name)
                     {
                         names.push(name);
                     }
@@ -213,7 +237,7 @@ fn select_relocation_imports(
                     visited[relocation.symbol.index()] = true;
                     if symbol.section_number == IMAGE_SYM_UNDEFINED {
                         let name = object.symbol_name(symbol);
-                        if seen.insert(name) && !defined.contains_key(name) {
+                        if !known(relocation.symbol.index(), name) && seen.insert(name) && !defined.contains_key(name) {
                             names.push(name);
                         }
                     }

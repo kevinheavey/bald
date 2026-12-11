@@ -1,0 +1,22 @@
+[package]
+name = "bald-output-reservation"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "2.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+bald-input-name.workspace = true
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

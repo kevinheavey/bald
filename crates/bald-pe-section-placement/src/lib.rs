@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_EXECUTE, align_of_characteristics};
-use bald_pe_section_plan::{DefaultMerges, Discovered, SectionPlan};
+use bald_pe_section_plan::{DefaultMerges, Discovered, SectionPlan, attributes::Overrides};
 use bald_pe_write_plan::{OutSec, Placement, TraditionalImportPlan};
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 use rayon::prelude::*;
@@ -19,7 +19,8 @@ pub fn place<'a>(
     default_merges: DefaultMerges,
     slotted: Option<&rustc_hash::FxHashSet<String>>,
 ) -> Result<SectionPlan<'a>> {
-    place_with_roots(objects, discovered, comdat_info, folds, (guard_cf, &[]), default_merges, slotted)
+    let attributes = Overrides::collect(objects)?;
+    place_with_roots(objects, discovered, comdat_info, folds, (guard_cf, &[]), (default_merges, &attributes), slotted)
 }
 /// Place executable chunks with the additional entry and export CFG roots.
 pub fn place_with_roots<'a>(
@@ -28,7 +29,7 @@ pub fn place_with_roots<'a>(
     comdat_info: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
     folds: FxHashMap<InputSectionRef, InputSectionRef>,
     (guard_cf, roots): (bool, &[&[u8]]),
-    default_merges: DefaultMerges,
+    (default_merges, attributes): (DefaultMerges, &Overrides<'a>),
     slotted: Option<&rustc_hash::FxHashSet<String>>,
 ) -> Result<SectionPlan<'a>> {
     let aligned = if guard_cf {
@@ -36,6 +37,7 @@ pub fn place_with_roots<'a>(
     } else {
         Default::default()
     };
+    let incremental = slotted.is_some();
     let slotted: Vec<bool> =
         objects.iter().map(|object| slotted.is_some_and(|names| names.contains(&object.name))).collect();
     let Discovered { outsecs, out_index, placements, contributions } = discovered;
@@ -52,7 +54,7 @@ pub fn place_with_roots<'a>(
     };
     // Merge chunk ownership before choosing offsets: the destination's current
     // cursor, rather than the largest source alignment, governs each chunk.
-    if merge::apply(objects, &mut plan, default_merges)? {
+    if merge::apply(objects, &mut plan, default_merges, attributes)? {
         // Each key reads a placement anywhere in memory: read once each, in
         // parallel (serially, 24 ms of Chromium's millions of contributions).
         let placements = &plan.placements;
@@ -108,8 +110,13 @@ pub fn place_with_roots<'a>(
             } else {
                 sh.size_of_raw_data as u64
             };
-            let reserved =
-                if slotted[object] { bald_pe_write_plan::incremental_slot(&objects[object], section) } else { size };
+            let reserved = if slotted[object] {
+                bald_pe_write_plan::incremental_slot(&objects[object], section)
+            } else if incremental {
+                bald_pe_write_plan::cold_slot(&objects[object], section)
+            } else {
+                size
+            };
             Needs { align, group, padding, reserved, raw: !uninitialized && sh.size_of_raw_data != 0 }
         })
         .collect();

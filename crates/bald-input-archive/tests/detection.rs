@@ -20,7 +20,7 @@ fn detection_reads_members_without_registering_codegen_coordinates() {
     .unwrap();
     assert_eq!(visited, 1);
     assert!(!storage.has_native_name("lib.a(unit.o)"));
-    let actual = parse_archive(&context, "lib.a", data, false).unwrap();
+    let actual = parse_archive::<false>(&context, "lib.a", data).unwrap();
     assert_eq!(actual[0].name, "lib.a(unit.o)");
     assert_eq!(actual[0].data, b"BC\xc0\xde");
     assert!(storage.has_native_name(actual[0].name));

@@ -31,6 +31,27 @@ fn geometry(oi: usize, object: &CoffObject<'_>, keys: &[Vec<u8>], registries: &[
     }
 }
 
+/// Whether section `si` of object `oi` is a COMDAT copy the image takes from
+/// another object: its leader, through any associations, is a name another
+/// object defines.
+fn provided_elsewhere(state: &State, oi: usize, roles: &[Option<bald_pe_comdat::Comdat<'_>>], mut si: usize) -> bool {
+    for _ in 0..roles.len() {
+        match roles.get(si).copied().flatten() {
+            Some(bald_pe_comdat::Comdat::Leader { key, .. }) => {
+                let key = bald_pe_incr_state::state::name_key(key);
+                return matches!(state.resolve_key(key), Some(bald_pe_incr_model::Resolved::Defined { .. }))
+                    && state.names.search(key).is_ok_and(|at| state.names.owner(at).is_some_and(|o| o as usize != oi));
+            }
+            Some(
+                bald_pe_comdat::Comdat::Associative { parent }
+                | bald_pe_comdat::Comdat::LocalOnlyAssociative { parent },
+            ) => si = parent.index(),
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// Request all unchanged contributors before attempting a changed group. The
 /// driver reads them through its existing digest-proved source loader.
 pub fn affected(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Result<Vec<u32>, Decline> {
@@ -52,6 +73,17 @@ pub fn affected(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Resul
             continue;
         }
         let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
+        // An object the full link recorded no owner for placed no grouped
+        // section: its copies of COMDATs (a static initializer's `.CRT$XCU`
+        // beside an inline variable) were another object's. Still so, it
+        // stays out of the groups.
+        if old.is_none()
+            && (0..object.sections.len())
+                .filter(|&si| tracked_group(object.section_name_at(si), &state.groups).is_some())
+                .all(|si| provided_elsewhere(state, *oi, &roles, si))
+        {
+            continue;
+        }
         let keys = state.section_keys.get(*oi, object.data, || section_keys(object, &roles));
         let now = geometry(*oi, object, &keys, &state.groups);
         for id in 0..2 {
@@ -146,7 +178,7 @@ pub fn project(
         let detail = state.objects[*oi].detail.as_ref().ok_or("ordered source has no placement record")?;
         let old: FxHashMap<&[u8], &SectionState> = detail.sections.iter().map(|s| (s.key.as_slice(), s)).collect();
         let own: FxHashSet<_> = detail.pinned.iter().map(|p| p.key).collect();
-        let keep = bald_pe_incr_select::selection(object, &roles, &keys, &old, &own, state)?;
+        let keep = bald_pe_incr_select::selection(object, &roles, &keys, &old, &own, state, None)?;
         let shape = geometry(*oi, object, &keys, &state.groups);
         if shape.groups != 0 || groups.owner(*oi as u32).ok_or("ordered owner is unreadable")?.is_some() {
             shapes.push(shape);

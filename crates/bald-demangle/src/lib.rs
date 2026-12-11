@@ -35,7 +35,7 @@ pub fn llvm(name: &[u8]) -> Option<String> {
     if name.starts_with(b"_Z") {
         return bald_itanium_demangle::demangle_llvm(name);
     }
-    non_microsoft(name, true).or_else(|| non_microsoft(name.strip_prefix(b"_")?, false)).or_else(|| {
+    non_microsoft::<true>(name).or_else(|| non_microsoft::<false>(name.strip_prefix(b"_")?)).or_else(|| {
         if !name.starts_with(b"?") && !name.starts_with(b".?") {
             return None;
         }
@@ -45,7 +45,7 @@ pub fn llvm(name: &[u8]) -> Option<String> {
 
 /// Append an LLVM name while reusing Microsoft's parser scratch storage.
 pub fn llvm_into(name: &[u8], msvc: &mut bald_msvc_demangle::Demangler, out: &mut Vec<u8>) -> bool {
-    if let Some(text) = non_microsoft(name, true).or_else(|| non_microsoft(name.strip_prefix(b"_")?, false)) {
+    if let Some(text) = non_microsoft::<true>(name).or_else(|| non_microsoft::<false>(name.strip_prefix(b"_")?)) {
         out.extend_from_slice(text.as_bytes());
         true
     } else {
@@ -99,8 +99,8 @@ fn prefixed(prefix: &[u8], text: String) -> String {
     if prefix.is_empty() { text } else { format!("{}{text}", String::from_utf8_lossy(prefix)) }
 }
 
-fn non_microsoft(mut name: &[u8], leading_dot: bool) -> Option<String> {
-    let dot = leading_dot && name.starts_with(b".");
+fn non_microsoft<const LEADING_DOT: bool>(mut name: &[u8]) -> Option<String> {
+    let dot = LEADING_DOT && name.starts_with(b".");
     if dot {
         name = &name[1..];
     }

@@ -6,6 +6,7 @@ use bald_input_load::InputContext;
 use bald_pe_driver_types::{GnuBuildId, LinkRequest};
 use bald_pe_incr_files::{grow_reserve, mark_hot, patch_path, state_check_path, state_path, uses_paths};
 use bald_pe_relink_artifact::{Proof, Update};
+use bald_pe_relink_input::InputBytes;
 use std::path::Path;
 
 use bald_pe_driver_relink_commit::{Commit, PDB_KEPT, commit};
@@ -94,6 +95,7 @@ fn attempt(
         return None;
     };
     let verdict = bald_fast_relink_probe::cached_fast_relink(context.cache_read(), request.inputs);
+    timer.phase("pe-relink-probe");
     if !request.options.lld_link && !request.ld_lld {
         use std::io::Read;
         let mut header = [0u8; 512];
@@ -148,6 +150,16 @@ fn attempt(
     // still reads the derived facts it needs, so veto only on falling back.
     let performance =
         matches!(&verdict, FastVerdict::Full(miss) if miss.kind() == bald_relink_reason::Kind::Performance);
+    // Stripped companions and IFC type remapping both require a full PDB rebuild.
+    // Exact null links still use the input and side-output proofs.
+    if (request.options.pdb_stripped.is_some() || request.options.ifc_debug_records && request.options.pdb.is_some())
+        && (patchable || matches!(verdict, FastVerdict::Patch(_)))
+    {
+        if performance {
+            bald_input_cache_state::veto_replan(context.cache_read());
+        }
+        return None;
+    }
     if patchable {
         if !request.section_starts.is_empty() {
             if performance {
@@ -243,7 +255,6 @@ fn patch(
 ) -> Result<bald_error_core::Result<()>, bald_pe_incremental::incremental::Miss> {
     use bald_input_cache_io::read_stable_patch_candidate;
     use bald_input_cache_notes::{DecodedCacheNotes, note_stamp_field_offset};
-    use bald_input_fingerprint::probe_hash;
     use bald_pe_incremental::incremental;
     use std::collections::BTreeMap;
     const CACHE: &str = "the relink cache is unreadable";
@@ -376,6 +387,30 @@ fn patch(
             })
             .collect()
     };
+    // Rebuilt Debug static libraries run to hundreds of MiB each.
+    const BUDGET: u64 = 4 << 30;
+    // Refuse a rebuild of most inputs (a version bump) from their sizes,
+    // before reading gigabytes of them only to link in full.
+    let changed_bytes = recorded
+        .iter()
+        .zip(&checks)
+        .filter_map(|(note, (_, checked))| {
+            let (metadata, id) = checked.as_ref()?.1.as_ref()?.as_ref()?;
+            let time = bald_input_name::note_time(metadata);
+            (id.size != note.size || time.mtime_ns != note.mtime_ns || time.stamp != note.stamp).then_some(id.size)
+        })
+        .fold(0u64, u64::saturating_add);
+    if changed_bytes > BUDGET {
+        return Err(bald_relink_reason::Decline::new(
+            bald_relink_reason::Kind::Performance,
+            "more than 4 GiB of inputs changed",
+        )
+        .into());
+    }
+    // Which inputs changed by their stat, in order; then their bytes, read
+    // and hashed in parallel (a commit that touched a common header changes
+    // dozens of objects, which read one at a time took 0.3 s on Godot).
+    let mut candidates = Vec::new();
     for (note, (name, checked)) in recorded.iter().zip(checks) {
         let Some((path, stat)) = checked else {
             removed.push(name.into_owned());
@@ -390,8 +425,6 @@ fn patch(
         if id.size == note.size && stat_time.mtime_ns == note.mtime_ns && stat_time.stamp == note.stamp {
             continue;
         }
-        // Rebuilt Debug static libraries run to hundreds of MiB each.
-        const BUDGET: u64 = 4 << 30;
         budget = budget.saturating_add(id.size);
         if budget > BUDGET {
             return Err(bald_relink_reason::Decline::new(
@@ -400,35 +433,32 @@ fn patch(
             )
             .into());
         }
-        // Large inputs (rebuilt Debug libraries) are not hashed whole: the
-        // patches compare their objects' digests. They are read in parallel,
-        // a handle per thread, rather than mapped: hashing a mapped library
-        // faulted its pages in one by one, two thirds of that pass's time.
-        // One past 1 GiB is mapped, not to hold it all in memory.
         let entry = carried.as_mut().and_then(|carry| carry.inputs.remove(name.as_ref()));
         reused &= entry.as_ref().is_none_or(|entry| entry.0 == id);
-        let (data, time, digest) = if let Some((_, data, time, digest)) = entry.filter(|entry| entry.0 == id) {
-            (data, time, digest)
-        } else if id.size >= 4 << 20 {
-            let (file, time) = bald_input_cache_io::open_stable_patch_candidate(path, id)
-                .ok_or_else(|| format!("{path} changed while it was read"))?;
-            let data = if id.size > 1 << 30 {
-                // SAFETY: a read-only map of an input whose identity was just
-                // checked; the patch only reads it.
-                InputBytes::Mapped(unsafe { memmap2::Mmap::map(&file) }.map_err(|_| format!("cannot map {path}"))?)
-            } else {
-                let data = read_whole(&file, id.size)
-                    .filter(|_| bald_input_cache_io::stat_file(&file) == Some(id))
-                    .ok_or_else(|| format!("{path} changed while it was read"))?;
-                InputBytes::Owned(data)
-            };
-            (data, time, bald_input_fingerprint::UNKNOWN_CONTENT_HASH)
-        } else {
-            let (data, time) = read_stable_patch_candidate(path, id, BUDGET)
-                .ok_or_else(|| format!("{path} changed while it was read"))?;
-            let digest = probe_hash(&data);
-            (InputBytes::Owned(data), time, digest)
-        };
+        let entry = entry.filter(|entry| entry.0 == id).map(|(_, data, time, digest)| (data, time, digest));
+        candidates.push((note, name, path, id, entry));
+    }
+    // A GNU PE link with section GC patches only in place (see `replace`),
+    // which neither adds nor removes an input: say so before reading any.
+    if request.gnu_gc()
+        && (!removed.is_empty()
+            || churn_matches
+                && current.keys().any(|name| name.ends_with(".rcgu.o") && !old_direct.contains_key(name.as_str())))
+    {
+        return Err("the patch could change the GNU PE live section set".into());
+    }
+    let candidates: Vec<_> = {
+        use rayon::prelude::*;
+        candidates
+            .into_par_iter()
+            .map(|(note, name, path, id, entry)| {
+                let read = entry.map_or_else(|| bald_pe_relink_input::read(path, id, BUDGET), Ok);
+                (note, name, id, read)
+            })
+            .collect()
+    };
+    for (note, name, id, read) in candidates {
+        let (data, time, digest) = read?;
         let size = data.as_ref().len() as u64;
         repairs.push((note.size_field_offset, size.to_le_bytes().to_vec()));
         repairs.push((note.mtime_field_offset, time.mtime_ns.to_le_bytes().to_vec()));
@@ -440,6 +470,7 @@ fn patch(
             changed.insert(name.into_owned(), data);
         }
     }
+    timer.phase("pe-relink-read");
     // Proofs point into the carried bytes: only while all of them are kept.
     let carried = carried.filter(|carry| reused && carry.inputs.is_empty());
     if stats && carried.is_some() {
@@ -465,6 +496,26 @@ fn patch(
     renamed |= churned;
     if changed.is_empty() && removed.is_empty() {
         return Err("no input's contents changed".into());
+    }
+    bald_pe_relink_input::rebuild_resources(
+        &mut changed,
+        context.cache_read(),
+        context.cache_recorder(),
+        request.options,
+    )?;
+    // A patch of many changed inputs (a commit that changed a common
+    // header) can take longer than the full link it stands in for: decline
+    // it before reading the patch state. Not where links are compared
+    // (`BALD_INTERNAL_REPLACE_SPACING=0`): what a link does must not follow
+    // from how long another took.
+    if bald_env::replace_spacing() != bald_env::ReplaceSpacing::Off
+        && bald_pe_incr_files::Costs::read(context.cache_read()).patch_loses(changed.len())
+    {
+        return Err(bald_relink_reason::Decline::new(
+            bald_relink_reason::Kind::Performance,
+            format!("a full link is predicted faster than a patch of {} changed inputs", changed.len()),
+        )
+        .into());
     }
     // The full link's warnings that still hold, by each input's path.
     let path_of = |name: &str| current.get(name).copied().unwrap_or(name).to_owned();
@@ -500,6 +551,7 @@ fn patch(
     )?;
     let snapshot_path = patch_path(context.cache_read()).ok_or(CACHE)?;
     let (encoded, recorded) = bald_pe_incr_files::load(context.cache_read());
+    timer.phase("pe-relink-load");
     if loaded.code_root == [0; 16]
         || !(recorded.as_deref().and_then(bald_pe_incr_state::state::State::recorded_revision)
             == Some(loaded.code_root)
@@ -558,6 +610,7 @@ fn patch(
         Err(miss) => miss,
     };
     if churned
+        || request.gnu_gc()
         || request.options.auto_import
         || pseudo
         || matches!(
@@ -699,8 +752,6 @@ fn patch(
     )
 }
 
-/// Lay the changed objects out again (`bald_pe_incr`) when the in-place
-/// patch cannot apply, and commit the result.
 fn replace(
     mut c: Commit<'_, '_, '_, '_, '_>,
     changed: &std::collections::BTreeMap<String, InputBytes>,
@@ -717,6 +768,7 @@ fn replace(
     if !bald_env::pe_replace() {
         return Err("re-placing is off (BALD_INTERNAL_TEST_PE_REPLACE=0)".into());
     }
+    let started = std::time::Instant::now();
     // The full link drops these sections from, and applies `--wrap`'s
     // renames to, every object; the patch reads changed objects as they are.
     if !c.request.options.discard_sections.is_empty() || !c.request.wrap.is_empty() {
@@ -787,7 +839,7 @@ fn replace(
     } else {
         (uses_paths.iter().flatten())
             .map(|path| {
-                let file = bald_input_cache_io::open_regular(path, false).ok()?;
+                let file = bald_input_cache_io::open_regular::<false>(path).ok()?;
                 // SAFETY: a read-only map of a state file only Bald writes; it
                 // closes before the commit rewrites the file.
                 unsafe { memmap2::Mmap::map(&file) }.ok()
@@ -805,10 +857,13 @@ fn replace(
         uses: packed_uses.or_else(|| uses.as_deref().and_then(|uses| Some([&uses.first()?[..], &uses.get(1)?[..]]))),
         source_path: source_path.as_deref(),
         fixed_guid: !c.request.options.lld_link && c.request.gnu_build_id.and_then(GnuBuildId::guid).is_some(),
+        servers: &[],
     });
-    let narrow = bald_pe_incr_narrow::patch(&state, snapshot, changed, removed, &output, input.as_ref(), &mut |name| {
-        timer.phase(name)
-    });
+    let gc = c.request.gnu_gc();
+    let narrow =
+        bald_pe_incr_narrow::patch(&state, snapshot, changed, removed, (&output, gc), input.as_ref(), &mut |name| {
+            timer.phase(name)
+        });
     let mut next_snapshot = None;
     let patched = if let Some((patched, snapshot)) = narrow {
         if packed.is_some() {
@@ -818,6 +873,8 @@ fn replace(
             c.saves.push((path, snapshot));
         }
         Ok(patched)
+    } else if gc {
+        Err("the patch could change the GNU PE live section set".into())
     } else {
         let paths = std::cell::OnceCell::new();
         let resolve = |name: &str| {
@@ -910,6 +967,10 @@ fn replace(
     c.tails.push((state_path, (state_writes, len)));
     let committed = commit(&c, timer);
     drop(unmapping);
+    if matches!(committed, Ok(Ok(()))) {
+        let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        bald_pe_incr_files::note_patch(c.context.cache_read(), changed.len(), micros);
+    }
     committed
 }
 
@@ -933,34 +994,6 @@ impl Drop for Unmapping {
         if let Some(thread) = self.0.take() {
             // The thread only unmaps; the view is gone either way.
             let _ = thread.join();
-        }
-    }
-}
-
-/// The `size` bytes of `file`, read in parallel.
-fn read_whole(file: &std::fs::File, size: u64) -> Option<Vec<u8>> {
-    use rayon::prelude::*;
-    let mut data = vec![0u8; usize::try_from(size).ok()?];
-    let reads = bald_parallel_reads::ParallelReads::new(file);
-    (data.par_chunks_mut(1 << 20).enumerate())
-        .try_for_each(|(k, chunk)| reads.read_exact_at(chunk, (k << 20) as u64))
-        .ok()?;
-    Some(data)
-}
-
-/// A changed input: read whole, or mapped when past 1 GiB.
-enum InputBytes {
-    Owned(Vec<u8>),
-    Mapped(memmap2::Mmap),
-    Source(bald_input_cache_manifest::Source),
-}
-
-impl AsRef<[u8]> for InputBytes {
-    fn as_ref(&self) -> &[u8] {
-        match self {
-            InputBytes::Owned(bytes) => bytes,
-            InputBytes::Mapped(map) => map,
-            InputBytes::Source(source) => source.bytes(),
         }
     }
 }

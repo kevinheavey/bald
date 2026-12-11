@@ -164,7 +164,9 @@ pub fn discover<'a>(
                 // crtend's `.eh_frame` opens with the table's zero
                 // terminator: last, wherever its object falls among archive
                 // members (GNU ld keeps the command line's order).
-                if cn == b".eh_frame" && o.section_data(sh).starts_with(&[0, 0, 0, 0]) {
+                if cn == b".eh_frame"
+                    && (mingw_names && crtend(&o.name) || o.section_data(sh).starts_with(&[0, 0, 0, 0]))
+                {
                     key = u64::MAX;
                 }
                 let chars = if split {
@@ -339,6 +341,12 @@ pub fn discover<'a>(
     Discovered { outsecs, out_index, placements, contributions }
 }
 
+fn crtend(path: &str) -> bool {
+    let path = path.strip_suffix(')').and_then(|member| member.rsplit_once('(').map(|(_, name)| name)).unwrap_or(path);
+    let Some(stem) = path.strip_suffix(".o") else { return false };
+    stem.ends_with("crtend") || stem.as_bytes().split_last().is_some_and(|(_, stem)| stem.ends_with(b"crtend"))
+}
+
 /// GNU ld's default PE script places sections GCC names in the ELF style:
 /// the output section, and a sort key for the contribution (a name key, or
 /// one of the two below). `None` leaves the COFF `$` grouping to decide.
@@ -358,9 +366,9 @@ fn gnu_placement(name: &[u8], lld_link: bool) -> Option<(&'static [u8], u64)> {
         (b".text", if lld_link { key() } else { bald_pe_section_order::name_key(b".text") })
     } else if prefixed(b".gcc_except_table") || name == b".gcc_exc" {
         (b".text", LAST)
-    } else if name == b".ctor" || prefixed(b".ctors.") {
+    } else if !lld_link && (name == b".ctor" || prefixed(b".ctors.")) {
         (b".ctors", key())
-    } else if name == b".dtor" || prefixed(b".dtors.") {
+    } else if !lld_link && (name == b".dtor" || prefixed(b".dtors.")) {
         (b".dtors", key())
     } else if prefixed(b".eh_frame") {
         (b".eh_frame", INPUT_ORDER)

@@ -131,11 +131,10 @@ fn gnu_shared_protected_ifunc_address_binds_locally_on_other_targets() {
             failures.push(format!("{triple}: `tab[0]` must bind locally, not be a symbolic {word} prot:\n{relocs}"));
         }
     }
-    if let Some(cross) = Cross::glibc(
+    if let Some(cross) = Cross::glibc::<false>(
         "s390x-linux-gnu-",
         &["qemu-s390x-static", "qemu-s390x"],
         "/usr/s390x-linux-gnu",
-        false,
         "skipping the s390x run: no toolchain, sysroot or qemu-s390x",
     ) {
         std::fs::create_dir_all(cross.path("lib")).unwrap();

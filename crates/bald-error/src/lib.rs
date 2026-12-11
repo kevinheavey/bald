@@ -45,6 +45,12 @@ impl Diagnostic {
         Self { kind, offset: None, message, source: Some(anyhow::Error::new(cause)) }
     }
 
+    /// An invalid-input diagnostic whose cause remains available to [`caused_by`].
+    #[cold]
+    pub fn invalid_input_cause(cause: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::from_cause(ErrorKind::InvalidInput, cause)
+    }
+
     /// A symbol-resolution diagnostic: an undefined, duplicate or conflicting
     /// symbol in otherwise valid input.
     #[cold]
@@ -424,7 +430,7 @@ mod tests {
         let kind = ErrorKind::InvalidInput;
         let direct = super::categorize(kind, Cause);
         let boundary = Err::<(), _>(Cause).context("outer").with_kind(kind).unwrap_err();
-        let diagnostic = super::categorize(kind, Diagnostic::from_cause(kind, Cause));
+        let diagnostic = super::categorize(kind, Diagnostic::invalid_input_cause(Cause));
         let nested = Err::<(), _>(direct.into_anyhow()).context("again").with_kind(kind).unwrap_err();
         let typed = Err::<(), _>(super::categorize(kind, Cause)).context("typed").with_kind(kind).unwrap_err();
         for error in [boundary, diagnostic, nested, typed] {
@@ -437,7 +443,7 @@ mod tests {
     #[test]
     fn a_diagnostic_source_prints_once() {
         let kind = ErrorKind::InvalidInput;
-        let error = super::categorize(kind, Diagnostic::from_cause(kind, std::io::Error::other("cause")));
+        let error = super::categorize(kind, Diagnostic::invalid_input_cause(std::io::Error::other("cause")));
         assert_eq!(format!("{error:#}"), "cause");
         let error = super::categorize(kind, Diagnostic::from(message(kind, "inner")).context("include"));
         assert_eq!(format!("{error:#}"), "include: inner");

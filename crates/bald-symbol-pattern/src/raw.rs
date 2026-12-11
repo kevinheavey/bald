@@ -6,11 +6,11 @@ pub struct RawPattern {
     pub(crate) display: String,
 }
 impl RawPattern {
-    pub(super) fn new(mut bytes: Vec<u8>, lld: bool, literal: bool) -> Result<Self, &'static str> {
-        if lld && !literal {
+    pub(super) fn new<const LITERAL: bool>(mut bytes: Vec<u8>, lld: bool) -> Result<Self, &'static str> {
+        if lld && !LITERAL {
             bytes = bald_llvm_glob::normalize(&bytes)?.unwrap_or(bytes);
         }
-        let mut exact = literal || !bytes.iter().any(|b| matches!(b, b'*' | b'?' | b'[') || (!lld && *b == b'\\'));
+        let mut exact = LITERAL || !bytes.iter().any(|b| matches!(b, b'*' | b'?' | b'[') || (!lld && *b == b'\\'));
         if !exact && !lld {
             let mut unescaped = Vec::with_capacity(bytes.len());
             let mut i = 0;

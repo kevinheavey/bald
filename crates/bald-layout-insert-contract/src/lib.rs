@@ -281,7 +281,7 @@ pub fn empty_group_position(
         at + usize::from(after)
     } else if !script.lld && default_anchor(arch, anchor) {
         let rank =
-            anchor_order((arch, (!script.lld).then_some(script.z.now && !script.z.norelro)), anchor, after, 0, 0);
+            anchor_order::<0>((arch, (!script.lld).then_some(script.z.now && !script.z.norelro)), anchor, after, 0);
         return Some(
             order
                 .iter()
@@ -309,7 +309,7 @@ pub fn empty_group_position(
     };
     if !script.lld && after && default_anchor(arch, anchor) {
         let rank =
-            anchor_order((arch, (!script.lld).then_some(script.z.now && !script.z.norelro)), anchor, after, 0, 0);
+            anchor_order::<0>((arch, (!script.lld).then_some(script.z.now && !script.z.norelro)), anchor, after, 0);
         while order.get(at).is_some_and(|section| {
             let output = &outputs[*section];
             output.script_index().is_none()
@@ -429,9 +429,14 @@ pub fn duplicate_unwind(name: &[u8]) -> bool {
 }
 /// BEFORE inserts after the previous surviving output statement, ahead of
 /// the data-alignment assignment before a writable unwind description.
-pub fn anchor_order((arch, now): (Arch, Option<bool>), name: &[u8], after: bool, flags: u64, sh_type: u32) -> u16 {
+pub fn anchor_order<const SH_TYPE: u32>(
+    (arch, now): (Arch, Option<bool>),
+    name: &[u8],
+    after: bool,
+    flags: u64,
+) -> u16 {
     let flags = if duplicate_unwind(name) && !after { flags & !bald_elf_types::SHF_WRITE } else { flags };
-    target_order(arch, now, name, flags, sh_type)
+    target_order(arch, now, name, flags, SH_TYPE)
 }
 
 /// Default statement and side, following nested INSERT anchors.

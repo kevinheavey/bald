@@ -5,11 +5,10 @@ use bald_test_support_dynamic::preemption::{Reference, Target, check_preemptible
 use std::path::Path;
 
 fn setup() -> Option<Cross> {
-    Cross::glibc(
+    Cross::glibc::<false>(
         "sh4-linux-gnu-",
         &["qemu-sh4-static", "qemu-sh4"],
         "/usr/sh4-linux-gnu",
-        false,
         "skipping: no sh4-linux-gnu toolchain, sysroot or qemu-sh4",
     )
 }

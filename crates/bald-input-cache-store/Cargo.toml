@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "1.0.0"
+version = "2.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -24,7 +24,6 @@ bald-input-cache-prepare.workspace = true
 bald-input-cache-refresh.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-cache-types.workspace = true
-bald-large-folio-output.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-member-hashes.workspace = true
 bald-input-name.workspace = true
@@ -45,6 +44,9 @@ bald-fast-relink-cache = { path = "../bald-fast-relink-cache" }
 
 bald-env = { path = "../bald-env" }
 bald-input-storage = { path = "../bald-input-storage" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bald-large-folio-output.workspace = true
 
 [lints]
 workspace = true

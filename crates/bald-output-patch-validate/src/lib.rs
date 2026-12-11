@@ -255,7 +255,7 @@ pub fn validate_patch_plan<'a>(
         .collect();
     let post_writes = if !plan.code_rewrites.is_empty() {
         let (arch, executable) = patched_exec_ranges(map)?;
-        let writes = validate_writes(map, &sites, true, false, &executable)?;
+        let writes = validate_writes::<true>(map, &sites, false, &executable)?;
         for rewrite in &plan.code_rewrites {
             anyhow::ensure!(
                 matches!(
@@ -545,23 +545,22 @@ fn name_repairs(
     let (names, code): (Vec<_>, Vec<_>) =
         writes.iter().copied().partition(|write| write.target == bald_input_cache_patch::FieldTarget::SymbolName);
     let mut repairs = code_writes(map, &code)?;
-    let strings = code_writes_inner(map, &names, true)?;
+    let strings = code_writes_inner::<true>(map, &names)?;
     destinations.extend(strings.iter().map(|write| write.output.as_range()));
     repairs.extend(strings);
     Ok(repairs)
 }
 fn code_writes(map: &[u8], writes: &[bald_input_cache_patch::FieldWrite]) -> Result<Vec<ValidatedWrite>> {
-    code_writes_inner(map, writes, false)
+    code_writes_inner::<false>(map, writes)
 }
-fn code_writes_inner(
+fn code_writes_inner<const STRINGS: bool>(
     map: &[u8],
     writes: &[bald_input_cache_patch::FieldWrite],
-    strings: bool,
 ) -> Result<Vec<ValidatedWrite>> {
     if writes.is_empty() {
         return Ok(Vec::new());
     }
-    let executable = if strings {
+    let executable = if STRINGS {
         let (_, sections) = section_table(map)?;
         sections
             .iter()
@@ -584,16 +583,16 @@ fn code_writes_inner(
     } else {
         patched_exec_ranges(map)?.1
     };
-    validate_writes(map, writes, false, strings, &executable)
+    validate_writes::<false>(map, writes, STRINGS, &executable)
 }
 
-fn validate_writes(
+fn validate_writes<const OVERLAPS: bool>(
     map: &[u8],
     writes: &[bald_input_cache_patch::FieldWrite],
-    overlaps: bool,
     strings: bool,
     executable: &[(usize, usize)],
 ) -> Result<Vec<ValidatedWrite>> {
+    let overlaps = OVERLAPS;
     let mut result = Vec::with_capacity(writes.len());
     for write in writes {
         let width = usize::from(write.width);

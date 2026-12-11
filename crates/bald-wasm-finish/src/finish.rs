@@ -142,7 +142,7 @@ pub fn finish(input: Finish<'_, '_>) -> Result<Linked> {
                     for s in &object.symbols {
                         if s.kind == 0
                             && !s.undefined()
-                            && let Some(name) = s.name.strip_prefix("__real_").filter(|name| opts.wrap.contains(*name))
+                            && let Some(name) = s.name.strip_prefix("__real_").filter(|name| opts.wrap.contains(name))
                             && let Some(index) = (s.index as usize)
                                 .checked_sub(object.imports.len())
                                 .and_then(|ci| function_ids[oi].get(ci).copied().flatten())

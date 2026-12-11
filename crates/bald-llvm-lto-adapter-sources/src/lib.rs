@@ -3,8 +3,9 @@
 //! that builds or ships the helper gets them through a normal dependency.
 
 /// Each source file's name and text.
-pub const SOURCES: [(&str, &str); 6] = [
+pub const SOURCES: [(&str, &str); 7] = [
     ("abi.h", include_str!("abi.h")),
+    ("coff_prefix.h", include_str!("coff_prefix.h")),
     ("main.cpp", include_str!("main.cpp")),
     ("metadata.cpp", include_str!("metadata.cpp")),
     ("native.h", include_str!("native.h")),

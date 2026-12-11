@@ -112,11 +112,11 @@ fn write_dtp_tombstone(big_endian: bool, dst: &mut [u8], offset: usize, width: u
 /// tombstone as is) and in lld mode the `bias` lld's own relocate step
 /// subtracts after it (ppc's 0x8000).
 #[inline]
-pub fn dtp_base(layout: &RelocationLayout<'_, '_>, flags: u8, base: i64, bias: i64) -> i64 {
+pub fn dtp_base<const BIAS: i64>(layout: &RelocationLayout<'_, '_>, flags: u8, base: i64) -> i64 {
     if flags & DISCARDED == 0 {
         base
     } else if layout.lld {
-        bias
+        BIAS
     } else {
         0
     }

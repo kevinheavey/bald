@@ -4,9 +4,12 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "1.1.0"
+version = "1.4.0"
 edition.workspace = true
 rust-version.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 bald-chroot.workspace = true

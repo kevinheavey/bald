@@ -2,7 +2,6 @@ pub mod demand;
 pub mod expressions;
 pub mod group_input;
 pub mod input_ref;
-pub mod lookahead;
 pub mod roots;
 
 use bald_input_types::{FileId, GsymMeta, LazyRows, LoadedFile, ObjectFile, RawInput};
@@ -178,75 +177,87 @@ pub enum WhyReferrer {
     File(FileId),
 }
 
-/// Stable per-shard indices into an archive member's symbol summary.
-/// Count/scatter once instead of rescanning every symbol for every shard.
-pub struct DefinitionRoutes {
-    indices: Vec<usize>,
-    offsets: Vec<usize>,
+/// One archive definition as a name shard of the extraction table reads it:
+/// its name's confirm hash and length, and its row with `REAL` (a strong definition that upgrades
+/// COMMON) and `VERSIONED` (`foo@@V`) in the top bits.
+#[derive(Clone, Copy)]
+pub struct Route {
+    pub confirm: u64,
+    pub len: u32,
+    row: u32,
 }
 
-impl DefinitionRoutes {
-    pub fn for_input<'link>(file: &impl ExtractionInput<'link>, meta: &[GsymMeta], shards: usize) -> Self {
-        let syms = match file.extraction_view() {
-            ExtractionView::Summary { syms, lazy: true, .. } => syms,
-            ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => LazyRows::EMPTY,
-        };
-        Self::new(syms, meta, shards)
+impl Route {
+    const REAL: u32 = 1 << 31;
+    const VERSIONED: u32 = 1 << 30;
+    pub fn index(self) -> usize {
+        (self.row & !(Self::REAL | Self::VERSIONED)) as usize
     }
+    pub fn real(self) -> bool {
+        self.row & Self::REAL != 0
+    }
+    pub fn versioned(self) -> bool {
+        self.row & Self::VERSIONED != 0
+    }
+}
 
-    pub fn for_input_matching<'link>(
-        file: &impl ExtractionInput<'link>,
+/// A member's definitions by name shard, each shard's in symbol order,
+/// gathered once so the table's shards read them in order instead of each
+/// member's metadata at random (`mark` sees every definition's hash).
+pub struct Routes {
+    routes: Vec<Route>,
+    offsets: Box<[u32]>,
+}
+
+impl Routes {
+    pub fn new<'link, T: ExtractionInput<'link>>(
+        file: &T,
         meta: &[GsymMeta],
         shards: usize,
+        lld: bool,
         keep: &impl Fn(&GsymMeta) -> bool,
+        mark: &dyn Fn(u64),
     ) -> Self {
         let syms = match file.extraction_view() {
             ExtractionView::Summary { syms, lazy: true, .. } => syms,
             ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => LazyRows::EMPTY,
         };
-        Self::matching(syms, meta, shards, keep)
-    }
-
-    fn new(syms: LazyRows<'_>, meta: &[GsymMeta], shards: usize) -> Self {
-        Self::matching(syms, meta, shards, &|_| true)
-    }
-
-    fn matching(syms: LazyRows<'_>, meta: &[GsymMeta], shards: usize, keep: &impl Fn(&GsymMeta) -> bool) -> Self {
-        assert!(shards.is_power_of_two());
-        let mut counts = vec![0usize; shards];
-        // The scan records each row's kind in its metadata: read only that.
         let rows = syms.len().min(meta.len());
-        let is_definition = |index: usize| {
-            bald_input_types::LazyKind::of(syms, meta, index).is_some_and(bald_input_types::LazyKind::is_definition)
-        };
+        assert!(rows < 1 << 30, "archive member symbol count exceeds the route encoding");
+        let kind = |index: usize| bald_input_types::LazyKind::of(syms, meta, index);
+        let defines =
+            |index: usize, m: &GsymMeta| kind(index).is_some_and(bald_input_types::LazyKind::is_definition) && keep(m);
+        let mut counts = vec![0u32; shards + 1];
         for (index, m) in meta[..rows].iter().enumerate() {
-            if is_definition(index) && keep(m) {
-                counts[m.h as usize & (shards - 1)] += 1;
+            if defines(index, m) {
+                counts[(m.h as usize & (shards - 1)) + 1] += 1;
             }
         }
-        let mut offsets = vec![0usize; shards + 1];
         for shard in 0..shards {
-            offsets[shard + 1] = offsets[shard] + counts[shard];
+            counts[shard + 1] += counts[shard];
         }
-        let mut indices = vec![0; offsets[shards]];
-        counts.copy_from_slice(&offsets[..shards]);
+        let offsets: Box<[u32]> = counts.clone().into_boxed_slice();
+        let mut routes = vec![Route { confirm: 0, len: 0, row: 0 }; offsets[shards] as usize];
         for (index, m) in meta[..rows].iter().enumerate() {
-            if is_definition(index) && keep(m) {
-                let shard = m.h as usize & (shards - 1);
-                indices[counts[shard]] = index;
-                counts[shard] += 1;
+            if !defines(index, m) {
+                continue;
             }
+            mark(m.h);
+            // Only a strong data definition upgrades COMMON. A plugin claim
+            // of weak/common IR is not extraction.
+            let real = kind(index) == Some(bald_input_types::LazyKind::StrongDef)
+                && (lld || m.flags & GsymMeta::NON_DATA_DEFINITION == 0);
+            let versioned = m.flags & GsymMeta::DEFAULT_VERSION != 0;
+            let row = index as u32 | if real { Route::REAL } else { 0 } | if versioned { Route::VERSIONED } else { 0 };
+            let slot = &mut counts[m.h as usize & (shards - 1)];
+            routes[*slot as usize] = Route { confirm: m.c, len: m.len, row };
+            *slot += 1;
         }
-        Self { indices, offsets }
+        Self { routes, offsets }
     }
 
-    pub fn shard(&self, shard: usize) -> &[usize] {
-        &self.indices[self.offsets[shard]..self.offsets[shard + 1]]
-    }
-
-    /// The start of `shard`'s range, for walks that prefetch it ahead.
-    fn shard_start(&self, shard: usize) -> Option<&usize> {
-        self.offsets.get(shard)
+    pub fn shard(&self, shard: usize) -> &[Route] {
+        &self.routes[self.offsets[shard] as usize..self.offsets[shard + 1] as usize]
     }
 }
 
@@ -271,12 +282,24 @@ mod route_tests {
             LazySym::WeakUndef(b"v"),
         ];
         let meta = [1, 3, 2, 1, 0].map(|h| GsymMeta { len: 1, flags: 0, h, c: 0 });
+        let member = bald_input_types::MemberUnit {
+            grouped: false.into(),
+            has_deplibs: false,
+            name: "lib.a(m.o)",
+            archive_name_len: 5,
+            rank: 0,
+            read_until: 0.into(),
+            data: &[],
+            syms: LazyRows::Ready(&syms),
+            meta: &meta,
+        };
         for shards in [1, 2, 4, 8] {
-            let routes = DefinitionRoutes::new(LazyRows::Ready(&syms), &meta, shards);
+            let routes = Routes::new(&RawInput::Member(&member), &meta, shards, false, &|_| true, &|_| {});
             for shard in 0..shards {
                 let expected: Vec<_> =
                     [1, 2, 3].into_iter().filter(|&i| meta[i].h as usize & (shards - 1) == shard).collect();
-                assert_eq!(routes.shard(shard), expected);
+                let indices: Vec<_> = routes.shard(shard).iter().map(|route| route.index()).collect();
+                assert_eq!(indices, expected);
             }
         }
     }

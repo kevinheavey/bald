@@ -1,0 +1,423 @@
+use std::env;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Seek};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::OnceLock;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use tempfile::{TempDir, tempfile};
+
+#[derive(Debug)]
+pub(crate) struct Step<'a> {
+    args: &'a [&'a str],
+    env: &'static [(&'static str, &'static str)],
+    glob: &'static [usize],
+    status: Expected,
+    input: Option<&'static str>,
+    stdout: Option<(&'static str, bool)>,
+    stderr: Option<&'static str>,
+    merge: bool,
+}
+
+#[derive(Debug)]
+enum Expected {
+    Success,
+    Failure,
+    Crash,
+}
+
+pub(crate) fn cmd<'a>(args: &'a [&'a str]) -> Step<'a> {
+    Step { args, env: &[], glob: &[], status: Expected::Success, input: None, stdout: None, stderr: None, merge: false }
+}
+
+impl Step<'_> {
+    pub(crate) fn env(mut self, env: &'static [(&'static str, &'static str)]) -> Self {
+        self.env = env;
+        self
+    }
+
+    pub(crate) fn glob(mut self, args: &'static [usize]) -> Self {
+        self.glob = args;
+        self
+    }
+
+    pub(crate) fn fails(mut self) -> Self {
+        self.status = Expected::Failure;
+        self
+    }
+
+    pub(crate) fn crashes(mut self) -> Self {
+        self.status = Expected::Crash;
+        self
+    }
+
+    pub(crate) fn input(mut self, path: &'static str) -> Self {
+        self.input = Some(path);
+        self
+    }
+
+    pub(crate) fn output(mut self, path: &'static str) -> Self {
+        self.stdout = Some((path, false));
+        self
+    }
+
+    pub(crate) fn append(mut self, path: &'static str) -> Self {
+        self.stdout = Some((path, true));
+        self
+    }
+
+    pub(crate) fn error(mut self, path: &'static str) -> Self {
+        self.stderr = Some(path);
+        self
+    }
+
+    pub(crate) fn merge(mut self) -> Self {
+        self.merge = true;
+        self
+    }
+}
+
+struct Tools {
+    targets: Option<String>,
+    gnu_tar: bool,
+    non_root: bool,
+    python: String,
+}
+
+fn tool_output(name: &str, args: &[&str]) -> Option<String> {
+    let output = Command::new(name).args(args).output().ok()?;
+    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn tools() -> &'static Tools {
+    static TOOLS: OnceLock<Tools> = OnceLock::new();
+    TOOLS.get_or_init(|| Tools {
+        targets: tool_output("llvm-config", &["--version"])
+            .filter(|version| version.starts_with("23."))
+            .and_then(|_| tool_output("llvm-config", &["--targets-built"])),
+        gnu_tar: tool_output("tar", &["--version"]).is_some_and(|report| report.contains("GNU tar")),
+        python: tool_output(
+            if cfg!(windows) { "python" } else { "python3" },
+            &["-c", "import sys; print(sys.executable)"],
+        )
+        .map(|exe| exe.trim().replace('\\', "/"))
+        .unwrap_or_else(|| "python3".into()),
+        non_root: cfg!(windows) || tool_output("id", &["-u"]).is_some_and(|id| id.trim() != "0"),
+    })
+}
+
+fn feature(name: &str, targets: &str) -> bool {
+    let target = match name {
+        "aarch64" => "AArch64",
+        "arm" => "ARM",
+        "x86" => "X86",
+        "gnutar" => return tools().gnu_tar,
+        "clang" => return tool_output("clang", &["--version"]).is_some_and(|version| version.contains("version 23.")),
+        "non-root-user" => return tools().non_root,
+        "system-windows" => return cfg!(windows),
+        "system-netbsd" => return cfg!(target_os = "netbsd"),
+        // These describe the linker build, so the invocation must explicitly
+        // opt in when exercising a build with these features.
+        "diasdk" | "libxml2" | "manifest_tool" => {
+            return env::var("BALD_PE_LLD_FEATURES").is_ok_and(|value| value.split(',').any(|flag| flag == name));
+        }
+        _ => panic!("unknown LLD feature {name}"),
+    };
+    targets.split_whitespace().any(|item| item == target)
+}
+
+pub(crate) struct Case {
+    source: PathBuf,
+    fixtures: PathBuf,
+    coff: bool,
+    scratch: TempDir,
+    cwd: PathBuf,
+    temporary: PathBuf,
+    deadline: Instant,
+    reference: Option<PathBuf>,
+    stages: usize,
+}
+
+impl Case {
+    pub(crate) fn start(source: &str, requires: &[&str], unsupported: &[&str]) -> Option<Self> {
+        let Some(targets) = tools().targets.as_deref() else {
+            assert!(
+                env::var_os("BALD_REQUIRE_PE_LLD").is_none(),
+                "LLVM 23 tools (including llvm-config) must be on PATH"
+            );
+            eprintln!("skipping {source}: LLVM 23 tools are required");
+            return None;
+        };
+        if let Some(missing) = requires.iter().find(|name| !feature(name, targets)) {
+            eprintln!("skipping {source}: requires {missing}");
+            return None;
+        }
+        if let Some(present) = unsupported.iter().find(|name| feature(name, targets)) {
+            eprintln!("skipping {source}: unsupported with {present}");
+            return None;
+        }
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pe_upstream/lld/fixtures");
+        let coff = source.starts_with("COFF/");
+        let source = fixtures.join("lld/test").join(source);
+        assert!(source.is_file(), "missing LLVM fixture {}", source.display());
+        let scratch = tempfile::Builder::new().prefix("bald-pe-lld-").tempdir().unwrap();
+        let cwd = scratch.path().canonicalize().unwrap();
+        // Windows canonical paths have a verbatim prefix that COFF option
+        // parsing and archive filename normalization do not expect.
+        let cwd = PathBuf::from(cwd.to_string_lossy().trim_start_matches(r"\\?\"));
+        let temporary = cwd.join(format!("{}.tmp", source.file_name().unwrap().to_string_lossy()));
+        Some(Self {
+            source,
+            fixtures,
+            coff,
+            scratch,
+            cwd,
+            temporary,
+            deadline: Instant::now() + Duration::from_secs(180),
+            reference: env::var_os("BALD_PE_LLD_REFERENCE").map(|path| std::path::absolute(path).unwrap()),
+            stages: 0,
+        })
+    }
+
+    fn expand(&self, arg: &str) -> String {
+        let source_dir = self.source.parent().unwrap();
+        let temp = self.temporary.to_string_lossy().replace('\\', "/");
+        let dir = source_dir.to_string_lossy().replace('\\', "/");
+        let llvm = self.fixtures.join("llvm");
+        let basename = self.source.file_name().unwrap().to_string_lossy();
+        let substitute = [
+            ("%llvm_src_root", llvm.to_string_lossy().replace('\\', "/")),
+            ("%basename_t", basename.into_owned()),
+            ("%errc_ENOENT", "No such file or directory".into()),
+            ("%errc_EACCES", "Permission denied".into()),
+            ("%:t", colon_path(&temp)),
+            ("%:p", colon_path(&dir)),
+            ("%python", tools().python.clone()),
+            ("%/t", temp.clone()),
+            ("%s", self.source.to_string_lossy().replace('\\', "/")),
+            ("%p", dir.clone()),
+            ("%S", dir),
+            ("%T", self.scratch.path().to_string_lossy().replace('\\', "/")),
+            ("%t", temp),
+            ("%%", "%".into()),
+        ];
+
+        // Expand only the original argument. A substituted path can itself
+        // contain a percent sign or a space.
+        let mut value = String::new();
+        let mut rest = arg;
+        while let Some(start) = rest.find('%') {
+            value.push_str(&rest[..start]);
+            rest = &rest[start..];
+            if let Some((key, replacement)) = substitute.iter().find(|(key, _)| rest.starts_with(key)) {
+                value.push_str(replacement);
+                rest = &rest[key.len()..];
+            } else {
+                value.push('%');
+                rest = &rest[1..];
+            }
+        }
+        value.push_str(rest);
+        value
+    }
+
+    pub(crate) fn cd(&mut self, path: &str) {
+        let dir = self.cwd.join(self.expand(path));
+        assert!(dir.is_dir(), "cd: no directory {}", dir.display());
+        self.cwd = dir;
+    }
+
+    pub(crate) fn read(&self, path: &str) -> Vec<u8> {
+        fs::read(self.path(path)).unwrap_or_else(|error| panic!("reading {path}: {error}"))
+    }
+
+    pub(crate) fn path(&self, path: &str) -> PathBuf {
+        self.cwd.join(self.expand(path))
+    }
+
+    fn args(&self, step: &Step<'_>) -> Vec<String> {
+        step.args
+            .iter()
+            .enumerate()
+            .flat_map(|(index, arg)| {
+                let value = self.expand(arg);
+                if step.glob.contains(&index) { expand_glob(&self.cwd, value) } else { vec![value] }
+            })
+            .collect()
+    }
+
+    fn linker(&self, name: &str) -> PathBuf {
+        let from = self.reference.as_ref().map_or_else(
+            || PathBuf::from(env!("CARGO_BIN_EXE_bald")),
+            |dir| dir.join(format!("{name}{}", env::consts::EXE_SUFFIX)),
+        );
+        let path = self.scratch.path().join(format!("{name}{}", env::consts::EXE_SUFFIX));
+        if !path.exists() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&from, &path).unwrap();
+            #[cfg(not(unix))]
+            fs::copy(&from, &path).unwrap();
+        }
+        path
+    }
+
+    fn command(&self, args: &mut [String]) -> Command {
+        let executable = match args[0].as_str() {
+            "lld-link" | "LLD-LINK" => self.linker(&args[0]),
+            "ld.lld" => self.linker("ld.lld"),
+            "./lld-link" if cfg!(windows) => self.cwd.join("lld-link.exe"),
+            "cp" if args[1] == "lld-link" => {
+                args[1] = self.linker("lld-link").to_string_lossy().into_owned();
+                args[2].push_str(env::consts::EXE_SUFFIX);
+                PathBuf::from("cp")
+            }
+            executable => PathBuf::from(executable),
+        };
+        let mut command = Command::new(executable);
+        command
+            .args(&args[1..])
+            .current_dir(&self.cwd)
+            .env("LC_ALL", "C")
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .env("LLD_VERSION", "LLD 1.0")
+            .env("LLD_IN_TEST", if self.coff { "2" } else { "1" })
+            .env("BALD_CACHE", "0")
+            .env("BALD_THREADS", "1")
+            .env("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL", "0")
+            .env_remove("LINK")
+            .env_remove("_LINK_")
+            .env_remove("LIB")
+            .env_remove("LLD_REPRODUCE")
+            .env_remove("SOURCE_DATE_EPOCH");
+        command
+    }
+
+    pub(crate) fn run(&mut self, pipeline: &[Step<'_>]) {
+        self.run_pipeline(pipeline, false);
+    }
+
+    pub(crate) fn allow_failure(&mut self, pipeline: &[Step<'_>]) {
+        self.run_pipeline(pipeline, true);
+    }
+
+    fn run_pipeline(&mut self, pipeline: &[Step<'_>], allow_failure: bool) {
+        let mut input = None;
+        let mut failures = Vec::new();
+        let mut trace = Vec::new();
+        for step in pipeline {
+            self.stages += 1;
+            let mut args = self.args(step);
+            let mut command = self.command(&mut args);
+            for (key, value) in step.env {
+                command.env(key, self.expand(value));
+            }
+            if let Some(path) = step.input {
+                input = Some(File::open(self.cwd.join(self.expand(path))).unwrap());
+            }
+            command.stdin(input.take().map_or_else(Stdio::null, Stdio::from));
+
+            // Spool each pipeline stage so binary streams remain byte-exact,
+            // stderr can share stdout's descriptor, and no readers can deadlock.
+            let mut stdout = tempfile().unwrap();
+            let mut stderr = tempfile().unwrap();
+            let out = match step.stdout {
+                Some((path, append)) => self.redirect(path, append),
+                None => stdout.try_clone().unwrap(),
+            };
+            let err = if step.merge {
+                out.try_clone().unwrap()
+            } else if let Some(path) = step.stderr {
+                self.redirect(path, false)
+            } else {
+                stderr.try_clone().unwrap()
+            };
+            command.stdout(out).stderr(err);
+            let status = wait(&mut command, self.deadline);
+            let expected = match step.status {
+                Expected::Success => status.success(),
+                Expected::Failure => status.code().is_some_and(|code| {
+                    let bald_link = self.reference.is_none()
+                        && matches!(args[0].as_str(), "lld-link" | "LLD-LINK" | "./lld-link" | "ld.lld");
+                    code > 0 && !(bald_link && code == 101)
+                }),
+                Expected::Crash => status.code().is_none_or(|code| code < 0),
+            };
+            if !expected {
+                failures.push(format!("step {}: expected {:?}, got {status}", self.stages, step.status));
+            }
+            trace.push(format!("{args:?}\n{}{}", preview(&mut stdout), preview(&mut stderr)));
+            stdout.rewind().unwrap();
+            input = Some(stdout);
+        }
+        assert!(
+            failures.is_empty() || allow_failure,
+            "{}\n{}\n{}",
+            self.source.display(),
+            failures.join("\n"),
+            trace.join("\n")
+        );
+    }
+
+    fn redirect(&self, path: &str, append: bool) -> File {
+        if path == "/dev/null" {
+            return tempfile().unwrap();
+        }
+        let path = self.cwd.join(self.expand(path));
+        OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(append)
+            .truncate(!append)
+            .open(&path)
+            .unwrap_or_else(|err| panic!("redirect {}: {err}", path.display()))
+    }
+}
+
+fn colon_path(path: &str) -> String {
+    if cfg!(windows) { path.replacen(':', "", 1) } else { path.trim_start_matches('/').into() }
+}
+
+fn expand_glob(cwd: &Path, arg: String) -> Vec<String> {
+    // The imported cases only use wildcards in the final path component.
+    let path = Path::new(&arg);
+    let dir = path.parent().unwrap();
+    let pattern = path.file_name().unwrap().to_string_lossy();
+    let pattern = regex_lite::escape(&pattern).replace(r"\*", ".*").replace(r"\?", ".");
+    let pattern = regex_lite::Regex::new(&format!("^{pattern}$")).unwrap();
+    let mut matches: Vec<_> = fs::read_dir(cwd.join(dir))
+        .into_iter()
+        .flatten()
+        .map(|entry| entry.unwrap().file_name())
+        .filter(|name| pattern.is_match(&name.to_string_lossy()))
+        .map(|name| dir.join(name).to_string_lossy().into_owned())
+        .collect();
+    if matches.is_empty() {
+        matches.push(arg);
+    }
+    matches.sort();
+    matches
+}
+
+fn preview(file: &mut File) -> String {
+    file.rewind().unwrap();
+    let mut data = Vec::new();
+    file.take(8192).read_to_end(&mut data).unwrap();
+    String::from_utf8_lossy(&data).into_owned()
+}
+
+fn wait(command: &mut Command, deadline: Instant) -> ExitStatus {
+    let mut child = command.spawn().unwrap_or_else(|err| panic!("could not start {command:?}: {err}"));
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("time limit exceeded running {command:?}");
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}

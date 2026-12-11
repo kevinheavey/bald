@@ -84,6 +84,7 @@ pub struct PeArgs {
     /// SDK paths provisionally chosen before the first input supplies a machine.
     pub provisional_sysroot_dirs: Vec<PathBuf>,
     pub timestamp: u32,
+    pub timestamp_explicit: bool,
     /// lld-link's /DEBUG[:FULL|GHASH|NOGHASH]: write a PDB.
     pub debug: bool,
     /// lld-link's /DEBUG (but NODWARF): keep the inputs' DWARF sections.
@@ -169,6 +170,9 @@ pub struct PeArgs {
     pub section_alignment: u32,
     /// `--pdb FILE`: emit a PE CodeView record and the matching PDB file.
     pub pdb: Option<PathBuf>,
+    pub ifc_debug_records: bool,
+    pub ifc_maps: Vec<PathBuf>,
+    pub pdb_stripped: Option<PathBuf>,
     /// GNU ld's `--base-file FILE`: the base relocations' RVAs, as 64-bit
     /// little-endian words, for dlltool.
     pub base_file: Option<PathBuf>,
@@ -308,6 +312,7 @@ impl PeArgs {
             "4099" => 2,
             "4217" => 16,
             "importeddllmain" => 32,
+            code if code.eq_ignore_ascii_case("longsections") => 64,
             _ => 0,
         };
     }
@@ -327,6 +332,10 @@ impl PeArgs {
     #[inline]
     pub fn ignore_missing_debug(&self) -> bool {
         self.warning_flags & 2 != 0
+    }
+    #[inline]
+    pub fn warn_long_sections(&self) -> bool {
+        self.lld_link && !self.lld_mingw && !self.debug_dwarf_given && self.warning_flags & 64 == 0
     }
     #[inline]
     pub fn note_section_alignment(&mut self) {
@@ -407,6 +416,7 @@ impl Default for PeArgs {
             machine: None,
             provisional_sysroot_dirs: Vec::new(),
             timestamp: 0,
+            timestamp_explicit: false,
             debug: false,
             debug_dwarf: false,
             debug_symtab: false,
@@ -462,6 +472,9 @@ impl Default for PeArgs {
             file_alignment: 0x200,
             section_alignment: 0x1000,
             pdb: None,
+            ifc_debug_records: false,
+            ifc_maps: Vec::new(),
+            pdb_stripped: None,
             base_file: None,
             lld_map: None,
             map: None,

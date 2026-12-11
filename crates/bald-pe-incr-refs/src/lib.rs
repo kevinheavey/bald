@@ -80,6 +80,8 @@ impl<'a> RelocationOptions<'a> {
             si,
             unwind: unwind(object.section_name_at(si)),
             shared: None,
+            entry: Vec::new(),
+            retained: Vec::new(),
         })
     }
 }
@@ -94,6 +96,20 @@ pub struct SectionProof<'a, 's> {
     si: usize,
     unwind: bool,
     shared: Option<bool>,
+    /// What the section adds to its object's targets: they take its lock
+    /// once, when the proof is done, not once per relocation.
+    entry: Vec<u64>,
+    retained: Vec<u64>,
+}
+
+impl Drop for SectionProof<'_, '_> {
+    fn drop(&mut self) {
+        for (found, targets) in [(&mut self.entry, &self.targets.entry), (&mut self.retained, &self.targets.retained)] {
+            if !found.is_empty() {
+                targets[self.oi].lock().unwrap().append(found);
+            }
+        }
+    }
 }
 
 impl SectionProof<'_, '_> {
@@ -128,16 +144,15 @@ impl SectionProof<'_, '_> {
             if *shared {
                 // Independent objects must not serialize on the entry proof.
                 if code {
-                    let mut retained = self.targets.retained[self.oi].lock().unwrap();
-                    if retained.last() != Some(&target) {
-                        retained.push(target);
+                    if self.retained.last() != Some(&target) {
+                        self.retained.push(target);
                     }
                 } else {
                     self.targets.data[self.oi].store(true, std::sync::atomic::Ordering::Relaxed);
                 }
             }
         } else if code && has_addend(self.machine, relocation, self.source) {
-            self.targets.entry[self.oi].lock().unwrap().push(target);
+            self.entry.push(target);
         }
     }
 }

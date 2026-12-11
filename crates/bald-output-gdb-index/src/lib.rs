@@ -192,8 +192,10 @@ pub fn prepare_reusing<'a>(
     if sections.info.is_empty() {
         return Ok(None);
     }
-    let (info_units, type_units) =
-        rayon::join(|| units(sections.info, false, sections.endian), || units(sections.types, true, sections.endian));
+    let (info_units, type_units) = rayon::join(
+        || units::<false>(sections.info, sections.endian),
+        || units::<true>(sections.types, sections.endian),
+    );
     let info_units = info_units?;
     let type_units = type_units?;
 
@@ -481,7 +483,7 @@ mod tests {
         let mut truncated = Vec::new();
         truncated.extend_from_slice(&20u32.to_le_bytes());
         truncated.extend_from_slice(&[0; 8]);
-        assert!(units(&truncated, false, Endian::Little).err().unwrap().to_string().contains("extends past"));
+        assert!(units::<false>(&truncated, Endian::Little).err().unwrap().to_string().contains("extends past"));
 
         // A declared length that is smaller than the DWARF 4 unit header must
         // not let header reads bleed into the following unit.
@@ -490,7 +492,7 @@ mod tests {
         short_header.extend_from_slice(&4u16.to_le_bytes());
         short_header.extend_from_slice(&0u32.to_le_bytes());
         short_header.push(8);
-        assert!(units(&short_header, false, Endian::Little).err().unwrap().to_string().contains("section ends"));
+        assert!(units::<false>(&short_header, Endian::Little).err().unwrap().to_string().contains("section ends"));
     }
 
     #[test]
@@ -510,7 +512,7 @@ mod tests {
         info.extend_from_slice(&0u32.to_le_bytes());
         info.push(8);
         info.push(1);
-        let units = units(&info, false, Endian::Little).unwrap();
+        let units = units::<false>(&info, Endian::Little).unwrap();
         info.extend_from_slice(&0x1234u64.to_le_bytes());
         let sections = DebugSections { info: &info, abbrev: &abbrev, ..DebugSections::default() };
 

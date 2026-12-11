@@ -29,20 +29,43 @@ pub fn reserve(
     slotted: &FxHashSet<String>,
     scales: &[(Vec<u8>, u32)],
 ) {
-    let mut hot = vec![0u64; prepared.outsecs.len()];
-    for (object, placements) in objects.iter().zip(&prepared.placements) {
-        if !slotted.contains(&object.name) {
-            continue;
-        }
-        for (section, placement) in placements.iter().enumerate() {
-            if !placement.dropped
-                && !placement.folded
-                && object.sections[section].characteristics & bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
-            {
-                hot[placement.out.index()] += bald_pe_write_plan::incremental_slot(object, section);
-            }
-        }
-    }
+    // Over every placement of a large link's millions: in parallel.
+    use rayon::prelude::*;
+    let outputs = prepared.outsecs.len();
+    // Per output: the slotted objects' initialized slots, and the largest
+    // uninitialized contribution of any object. A first edit of an archive
+    // member moves one without a public definition (a static array) into
+    // the reserve: it must fit there.
+    let (hot, largest) = (objects.par_iter().zip(&prepared.placements))
+        .fold(
+            || (vec![0u64; outputs], vec![0u64; outputs]),
+            |(mut hot, mut largest), (object, placements)| {
+                let slotted = slotted.contains(&object.name);
+                for (section, placement) in placements.iter().enumerate() {
+                    if placement.dropped || placement.folded {
+                        continue;
+                    }
+                    let header = &object.sections[section];
+                    let out = placement.out.index();
+                    if header.characteristics & bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0 {
+                        if slotted {
+                            hot[out] += bald_pe_write_plan::incremental_slot(object, section);
+                        }
+                    } else {
+                        largest[out] = largest[out].max(u64::from(header.size_of_raw_data.max(header.virtual_size)));
+                    }
+                }
+                (hot, largest)
+            },
+        )
+        .reduce(
+            || (vec![0u64; outputs], vec![0u64; outputs]),
+            |(mut sum, mut most), (part, large)| {
+                sum.iter_mut().zip(part).for_each(|(sum, part)| *sum += part);
+                most.iter_mut().zip(large).for_each(|(most, large)| *most = (*most).max(large));
+                (sum, most)
+            },
+        );
     prepared.reserves = vec![(0, 0); prepared.outsecs.len()];
     let common_output = prepared.common_out.map(|id| prepared.canonical(id).index());
     for (index, outsec) in prepared.outsecs.iter_mut().enumerate() {
@@ -59,19 +82,25 @@ pub fn reserve(
         let alignment = outsec.align.max(1);
         let start = if virtual_tail { prefix } else { outsec.size }.next_multiple_of(alignment);
         let scale = scales.iter().find(|(name, _)| *name == outsec.name).map_or(1, |&(_, scale)| u64::from(scale));
-        let len = reserve_for(&outsec.name, hot[index], outsec.size, scale);
+        // Room for the largest uninitialized contribution to move with its
+        // growth (`place`'s for a large section), up to 16 MiB of file.
+        let uninitialized = match largest[index] {
+            0 => 0,
+            size => (size + (size / 16).max(4096)).min(16 << 20),
+        };
+        let len = (reserve_for(&outsec.name, hot[index], outsec.size, scale) + uninitialized).next_multiple_of(4096);
         prepared.reserves[index] = (start, len);
         if virtual_tail {
             let shift = (start + len - prefix).next_multiple_of(alignment);
             outsec.size += shift;
             outsec.initialized_size = Some(start + len);
-            for placements in &mut prepared.placements {
+            prepared.placements.par_iter_mut().for_each(|placements| {
                 for placement in placements {
                     if !placement.dropped && placement.out.index() == index && placement.off >= prefix {
                         placement.off += shift;
                     }
                 }
-            }
+            });
             if common_output == Some(index) {
                 for offset in prepared.common_place.values_mut() {
                     if *offset >= prefix {

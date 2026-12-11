@@ -259,6 +259,12 @@ impl<'link> Strategy<'link> {
         strategy
     }
 
+    /// Whether this link took the cold route a first link takes (see
+    /// [`speculative_cold`]): its output's next link is a full one that
+    /// prepares the cache, so nothing will patch this output.
+    pub fn defers_first(&self) -> bool {
+        self.first
+    }
     pub fn handles(&self, original: CacheHandles<'link>) -> CacheHandles<'link> {
         if self.first {
             // The inputs, for the null proof a link unchanged since takes,
@@ -429,8 +435,16 @@ impl<'link> Strategy<'link> {
     }
 }
 
-/// Why a link that keeps a relink cache unasked (the incremental layout and
-/// the cache both its defaults) defers its preparation as a cold link does,
+/// Why a link that keeps a relink cache unasked (the cache its default, and
+/// the incremental layout not asked for: on by default, off by default as
+/// for a release build or objects without debug information, or turned off.
+/// `--no-incremental`'s first links prepared caches nothing used, and took a
+/// clean Firedancer build 14% longer than the default's; a default link
+/// without the layout took 3-7% longer than `--no-incremental` on a
+/// 4,000-object C link) defers its preparation as a cold link does,
+/// except with no layout by default at all
+/// (`BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL=0`, how tests link as bald did
+/// before the layout was a default, preparing at once),
 /// recording only the inputs it read for a null proof, if it does. A cache
 /// pays only through a later link that finds this link's output where it
 /// left it, to patch in place:
@@ -452,10 +466,10 @@ impl<'link> Strategy<'link> {
 fn speculative_cold(cache: CacheCommit<'_>, args: &Args<'_>, format: InputFormat) -> Option<&'static str> {
     let unasked = cfg!(unix)
         && format == InputFormat::Elf
-        && args.elf.linking.incremental
+        && !(args.elf.linking.incremental && args.elf.linking.incremental_requested)
+        && (args.elf.linking.incremental_requested || bald_env::default_incremental())
         && !args.common.relocatable
         && args.common.chroot.is_none()
-        && !args.elf.linking.incremental_requested
         && matches!(bald_env::cache(args.common.cache.as_deref(), false), bald_env::CacheMode::Default);
     if !unasked {
         return None;
@@ -475,8 +489,14 @@ fn speculative_cold(cache: CacheCommit<'_>, args: &Args<'_>, format: InputFormat
 
 /// Whether the output is as its last link left it: by the identity its cache
 /// recorded, or a cold link's [`first_mark`]. `Some(None)` for its first link.
+/// An output a build renamed after linking (`<name>.tmp` to `<name>`) counts
+/// as kept while the renamed file is unchanged and small enough to copy
+/// back: the patch restores a copy of it (`bald_output_renamed`).
 fn previous_output_kept(cache: CacheCommit<'_>) -> Option<Option<bool>> {
-    let current = bald_input_cache_io::stat_path(cache.output_path()?).map(|(_, identity)| identity);
+    let output = cache.output_path()?;
+    let current = bald_input_cache_io::stat_path(output)
+        .map(|(_, identity)| identity)
+        .or_else(|| bald_output_renamed::previous_identity(output));
     // A cold link disowns the cache it found: the mark it left is newer.
     if let Some(loaded) =
         cache.read().loaded().map(|loaded| loaded.output().identity()).filter(|id| id.size != u64::MAX)

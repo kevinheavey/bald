@@ -46,7 +46,7 @@ impl Proof {
             });
         }
         let sides = SideOutputs::read(&requested)?;
-        let old = read_bounded(&proof_path(cache)?, 1 << 20)?;
+        let old = read_bounded::<{ 1 << 20 }>(&proof_path(cache)?)?;
         let intact = old == sides.proof();
         if intact && sides.all_missing() {
             return Some(Self {
@@ -109,13 +109,7 @@ impl Proof {
         }
         for (path, bytes) in self.maps.iter().filter(|(path, _)| self.restore.contains(path)) {
             if let Some(source) = bytes.source()
-                && bald_output_io::clone_artifact(
-                    path,
-                    source,
-                    request.output_transaction,
-                    bald_output_io::OutputMode::Regular,
-                )?
-                .is_some()
+                && bald_output_io::clone_artifact::<false>(path, source, request.output_transaction)?.is_some()
             {
                 continue;
             }
@@ -216,16 +210,16 @@ pub fn record(
     paths: &[PathBuf],
     maps: &[PathBuf],
     output: &Path,
-) -> anyhow::Result<()> {
+) {
     if !context.cache_read().is_enabled() || paths.is_empty() {
-        return Ok(());
+        return;
     }
     let Some(path) = proof_path(cache.read()) else {
-        return Ok(());
+        return;
     };
     if std::fs::remove_file(&path).is_err() && path.exists() {
         bald_input_cache_state::veto_null(context.cache_recorder());
-        return Ok(());
+        return;
     }
     let (paths, output, maps) = (paths.to_vec(), output.to_owned(), maps.to_vec());
     let args_hash = bald_input_cache_state::args_identity(cache.read()).map(|a| a.args_hash());
@@ -258,5 +252,4 @@ pub fn record(
             let _ = std::fs::remove_file(&path);
         }
     });
-    Ok(())
 }

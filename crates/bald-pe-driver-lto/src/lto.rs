@@ -47,6 +47,7 @@ pub struct Lto<'ctx, 'link> {
     thin_selected: rustc_hash::FxHashSet<(usize, u64)>,
     /// The link's inputs, whose bitcode decides which libLTO bald picks.
     link_inputs: Vec<&'link [u8]>,
+    whole_bitcode: bald_coff_archive::BitcodeMembers,
     wrap: Wrap,
     /// `/lldemit:llvm` or `/lldemit:asm`: the image's path, and once LTO
     /// has run, the files it emitted instead (see `crate::emit`).
@@ -234,6 +235,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             thin_deferred: FxHashMap::default(),
             thin_selected: Default::default(),
             link_inputs: Vec::new(),
+            whole_bitcode: Default::default(),
             wrap: Wrap::default(),
             output: PathBuf::new(),
             emitted: None,
@@ -250,10 +252,11 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         self
     }
     /// Inputs, archives included, select libLTO when none was named.
-    pub fn with_inputs(mut self, inputs: &[&'link [u8]]) -> Self {
+    pub fn with_inputs(mut self, inputs: &[&'link [u8]], whole_bitcode: bald_coff_archive::BitcodeMembers) -> Self {
         if self.library.is_none() {
             self.link_inputs = inputs.to_vec();
         }
+        self.whole_bitcode = whole_bitcode;
         self
     }
     /// The link's inputs, for reads made outside this state (in parallel).
@@ -311,8 +314,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         }
         Ok(found.path)
     }
-    /// Opens libLTO for the first bitcode file, `bytes` (perhaps a thin
-    /// archive member), and the rest of the link's inputs.
+    /// Open libLTO for the link on its first bitcode file.
     fn session(&mut self, bytes: &[u8]) -> Result<&Session> {
         Session::require_support()?;
         if self.session.is_none() {
@@ -324,9 +326,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                 self.find_library(producers)
                     .context("LLVM bitcode requires libLTO; pass --lto-library with the compiler's LTO library")?
             };
-            // Profile inputs affect code and recorded cache dependencies.
             bald_pe_lto_support::profiles(self.context, &mut self.tuning)?;
-            // The compiler library affects generated code and is a real cache dependency.
             mmap_input(self.context, &library)?;
             let session = Session::open_with_options(&library, &self.backend)?;
             mmap_input(self.context, session.runtime().image())?;
@@ -334,8 +334,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         }
         Ok(self.session.as_ref().unwrap())
     }
-    /// Distributed COFF ThinLTO keys use archive + member basename + decimal header offset.
-    /// Keep that compiler identity separate from stable diagnostic/cache names.
+    /// Embedded COFF members need unique IDs. Thin members are files.
     pub fn parse_archive(
         &mut self,
         name: String,
@@ -344,24 +343,36 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         archive_data: &[u8],
         offset: u64,
     ) -> Result<ParsedCoff<'link>> {
-        let identifier = if is_bitcode(bytes) && bald_pe_lto_support::index_only(&self.tuning) {
-            let member = bald_coff_archive::stored_member_name(archive_data, offset)?;
-            let member = std::str::from_utf8(member).context("ThinLTO archive member name is not UTF-8")?;
-            let mut member = member.rsplit(['/', '\\']).next().unwrap_or(member).to_owned();
-            if let Some(replacement) = self.tuning.thin_lto.as_ref().and_then(|thin| thin.suffix_replace.as_deref()) {
-                let (old, new) = replacement.split_once(';').context("invalid ThinLTO suffix replacement")?;
-                if let Some(stem) = member.strip_suffix(old) {
-                    member = format!("{stem}{new}");
-                }
-            }
-            Some(format!("{}{member}{offset}", archive.display()))
+        let identifier = if is_bitcode(bytes) {
+            Some(bald_coff_archive::bitcode_member_identifier(
+                archive,
+                archive_data,
+                offset,
+                self.suffix_replacement(),
+            )?)
         } else {
             None
         };
         self.parse_identifier(name, bytes, identifier)
     }
+
+    fn suffix_replacement(&self) -> Option<&str> {
+        self.tuning.thin_lto.as_ref().and_then(|thin| thin.suffix_replace.as_deref())
+    }
+
+    pub fn add_whole_bitcode(&mut self, archive_members: &mut bald_coff_archive::BitcodeMembers) {
+        if !archive_members.is_empty() {
+            self.whole_bitcode.extend(archive_members.drain());
+        }
+    }
+
     pub fn parse(&mut self, name: String, bytes: &'link [u8]) -> Result<ParsedCoff<'link>> {
-        self.parse_identifier(name, bytes, None)
+        let identifier = self
+            .whole_bitcode
+            .get(&(bytes.as_ptr() as usize, bytes.len()))
+            .map(|member| member.identifier(self.suffix_replacement()))
+            .transpose()?;
+        self.parse_identifier(name, bytes, identifier)
     }
     fn parse_identifier(
         &mut self,
@@ -382,17 +393,26 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         let key = (bytes.as_ptr() as usize, bytes.len());
         if !self.inputs.contains_key(&key) {
             let bitcode = bald_llvm_lto::native::NativeInput::named(bytes, name.clone()).with_identifier(identifier);
+            let index_only = bald_pe_lto_support::index_only(&self.tuning);
             let session = self.session(bytes)?;
-            let metadata = bitcode.metadata(session).map_err(|error| {
-                let version = session.runtime().version();
-                context_error(
-                    match bald_llvm_lto_adapter::discovery::too_new(version, bytes) {
-                        Some(why) => context_error(error, why),
-                        None => error,
-                    },
-                    format!("{name}: reading LLVM bitcode"),
-                )
-            })?;
+            let metadata = bitcode
+                .metadata(session)
+                .or_else(|error| {
+                    if index_only && let Some(metadata) = bitcode.minimized_metadata() {
+                        return Ok(metadata);
+                    }
+                    Err(error)
+                })
+                .map_err(|error| {
+                    let version = session.runtime().version();
+                    context_error(
+                        match bald_llvm_lto_adapter::discovery::too_new(version, bytes) {
+                            Some(why) => context_error(error, why),
+                            None => error,
+                        },
+                        format!("{name}: reading LLVM bitcode"),
+                    )
+                })?;
             let triple = std::str::from_utf8(&metadata.triple)?;
             ensure!(
                 triple.split('-').any(|part| part == "windows" || part == "win32"),
@@ -408,10 +428,10 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             let mut summary = if !self.comdats.gnu_ld {
                 match bald_pe_lto_support::symbols::ordered(bytes) {
                     Some(symbols) => summary_object(machine, linker_options, &symbols)?,
-                    None => summary_with_options(machine, metadata, linker_options, true)?,
+                    None => summary_with_options::<true>(machine, metadata, linker_options)?,
                 }
             } else {
-                summary_with_options(machine, metadata, linker_options, false)?
+                summary_with_options::<false>(machine, metadata, linker_options)?
             };
             if let Some(renamed) = bald_pe_command_symbols::rewrite(&summary, &self.wrap.renames) {
                 summary = renamed;
@@ -526,9 +546,15 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             for symbol in &object.symbols {
                 if symbol.section_number == 0
                     && symbol.value == 0
-                    && let Some(name) = object.symbol_name(symbol).strip_prefix(b"__imp_")
-                    && ir_definitions.contains(name)
+                    && let import = object.symbol_name(symbol)
+                    && let Some(name) = import.strip_prefix(b"__imp_")
                 {
+                    if ir_definitions.contains(import) {
+                        self.visible.insert(std::str::from_utf8(import)?.to_owned());
+                    }
+                    if !ir_definitions.contains(name) {
+                        continue;
+                    }
                     self.visible.insert(std::str::from_utf8(name)?.to_owned());
                     // Codegen may erase the import after resolving it locally.
                     if roots.filter.lld && (roots.auto_export || roots.export_all) {
@@ -616,7 +642,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                 modules.insert(input.summary.as_ptr() as usize, (module, strong));
             }
             self.comdats.strong =
-                bald_pe_lto_policy::select(&objects.iter().map(Arc::as_ref).collect::<Vec<_>>(), &modules)?;
+                bald_pe_lto_policy::select(&objects.iter().map(Arc::as_ref).collect::<Vec<_>>(), &modules);
             adapter.discarded_comdats.clone_from(&self.comdats.strong.rejected);
         }
         let mut compilation = session.native_link(&modules, options).with_adapter_options(adapter);
@@ -683,7 +709,6 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                     interposable: &self.wrap.visible,
                     linker_redefined: !self.wrap.visible.is_empty(),
                 },
-                false,
                 &mut select,
             )?
         };
@@ -724,19 +749,23 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     }
 }
 pub fn summary(machine: u16, metadata: &ModuleMetadata) -> Result<Vec<u8>> {
-    summary_for_linker(machine, metadata, false)
+    summary_for_linker::<false>(machine, metadata)
 }
 /// Model GNU's optional weak declarations or LLD's archive demand explicitly.
-pub fn summary_for_linker(machine: u16, metadata: &ModuleMetadata, lld: bool) -> Result<Vec<u8>> {
-    summary_with_options(machine, metadata, &metadata.linker_options, lld)
+pub fn summary_for_linker<const LLD: bool>(machine: u16, metadata: &ModuleMetadata) -> Result<Vec<u8>> {
+    summary_with_options::<LLD>(machine, metadata, &metadata.linker_options)
 }
-fn summary_with_options(machine: u16, metadata: &ModuleMetadata, linker_options: &[u8], lld: bool) -> Result<Vec<u8>> {
+fn summary_with_options<const LLD: bool>(
+    machine: u16,
+    metadata: &ModuleMetadata,
+    linker_options: &[u8],
+) -> Result<Vec<u8>> {
     let mut symbols = Vec::new();
     for (name, attributes) in &metadata.symbols {
         // LLD reads weak IR undefineds as ordinary archive demand; native
         // COFF weak externals and GNU links keep their existing policy.
         let definition = attributes & 0x700;
-        if attributes & 0x3800 == 0x800 || !lld && definition == 0x500 {
+        if attributes & 0x3800 == 0x800 || !LLD && definition == 0x500 {
             continue;
         }
         let section = if matches!(definition, 0x400 | 0x500 | 0x200) { 0i16 } else { 1 };

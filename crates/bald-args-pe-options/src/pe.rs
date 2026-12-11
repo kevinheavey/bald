@@ -74,10 +74,17 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
         "dll" => {
             no_value()?;
             state.common.pe_dll_option = Some("/dll");
-            state.common.mode.set_platform_shared(true);
+            state.common.mode.set_platform_shared::<true>();
         }
         "libpath" => state.input.lib_dirs.push(required()?.into()),
         "implib" => state.pe.out_implib = Some(required()?.into()),
+        "ifcmap" => state.pe.ifc_maps.push(required()?.into()),
+        "ifcdebugrecords" => {
+            if value.is_some_and(|value| !value.eq_ignore_ascii_case("no")) {
+                return Err(msg(format!("invalid value for {arg}")));
+            }
+            state.pe.ifc_debug_records = value.is_none();
+        }
         "pdb" => {
             state.pe.pdb = Some(value.ok_or_else(|| msg(format!("{arg} requires a value")))?.into());
         }
@@ -116,7 +123,7 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
         "osversion" => state.pe.os_version = version_pair(required()?)?,
         "version" => state.pe.image_version = version_pair(required()?)?,
         "base" => {
-            state.common.image_base = Some(bald_args_pe_values::numbers(required()?, false)?.0);
+            state.common.image_base = Some(bald_args_pe_values::numbers::<false>(required()?)?.0);
         }
         "stack" | "heap" => {
             use bald_args_state::pe_sizes::SizeField;
@@ -126,6 +133,7 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
         }
         "timestamp" | "rad_time_stamp" => {
             state.pe.timestamp = u32::try_from(number(required()?)?)?;
+            state.pe.timestamp_explicit = true;
             state.pe.repro = false;
         }
         "include" | "alternatename" | "defaultlib" | "section" | "merge" | "failifmismatch" => {
@@ -246,9 +254,9 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
         "dynamicbase" => state.pe.dynamic_base = Some(boolean(value)?),
         "align" => {
             state.pe.note_section_alignment();
-            state.pe.section_alignment = u32::try_from(bald_args_pe_values::numbers(required()?, false)?.0)?
+            state.pe.section_alignment = u32::try_from(bald_args_pe_values::numbers::<false>(required()?)?.0)?
         }
-        "filealign" => state.pe.file_alignment = u32::try_from(bald_args_pe_values::numbers(required()?, false)?.0)?,
+        "filealign" => state.pe.file_alignment = u32::try_from(bald_args_pe_values::numbers::<false>(required()?)?.0)?,
         "call-graph-ordering-file" => {
             bald_args_parse_c::optimization::call_graph_file(required()?, &mut state.common, &mut state.optimization)?
         }

@@ -39,7 +39,7 @@ pub fn exclusions(p: &mut Parser<'_>) -> Result<Vec<FilePattern>> {
     }
 }
 
-pub fn sort_group(p: &mut Parser<'_>, outer: SortWord, filename: bool) -> Result<SortGroup> {
+pub fn sort_group<const FILENAME: bool>(p: &mut Parser<'_>, outer: SortWord) -> Result<SortGroup> {
     let mut chain = vec![outer];
     p.expect("(")?;
     let mut depth = 1usize;
@@ -68,8 +68,8 @@ pub fn sort_group(p: &mut Parser<'_>, outer: SortWord, filename: bool) -> Result
             continue;
         }
         let quoted = p.peek() == Some(b'"');
-        let word = if filename { filename_token(p)?.into() } else { p.pattern_bytes()? };
-        if !filename && !quoted && word == "INPUT_SECTION_FLAGS" {
+        let word = if FILENAME { filename_token(p)?.into() } else { p.pattern_bytes()? };
+        if !FILENAME && !quoted && word == "INPUT_SECTION_FLAGS" {
             return Err("INPUT_SECTION_FLAGS must precede the file selector".into());
         }
         if !quoted && word == "EXCLUDE_FILE" {

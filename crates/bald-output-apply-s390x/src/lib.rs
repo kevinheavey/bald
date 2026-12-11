@@ -93,15 +93,15 @@ fn put(dst: &mut [u8], off: usize, width: usize, value: u64) {
     dst[off..off + width].copy_from_slice(&value.to_be_bytes()[8 - width..]);
 }
 
-fn get(dst: &[u8], off: usize, width: usize) -> u64 {
+fn get<const WIDTH: usize>(dst: &[u8], off: usize) -> u64 {
     let mut word = [0u8; 8];
-    word[8 - width..].copy_from_slice(&dst[off..off + width]);
+    word[8 - WIDTH..].copy_from_slice(&dst[off..off + WIDTH]);
     u64::from_be_bytes(word)
 }
 
 /// A 12-bit displacement in the low bits of a halfword.
 fn put12(dst: &mut [u8], off: usize, value: i64) {
-    let field = (get(dst, off, 2) & 0xf000) | (value as u64 & 0xfff);
+    let field = (get::<2>(dst, off) & 0xf000) | (value as u64 & 0xfff);
     put(dst, off, 2, field);
 }
 
@@ -109,7 +109,7 @@ fn put12(dst: &mut [u8], off: usize, value: i64) {
 /// last four bytes of an RXY/RSY instruction.
 fn put20(dst: &mut [u8], off: usize, value: i64) {
     let v = value as u64;
-    let field = (get(dst, off, 4) & 0xf000_00ff) | ((v & 0xfff) << 16) | (((v >> 12) & 0xff) << 8);
+    let field = (get::<4>(dst, off) & 0xf000_00ff) | ((v & 0xfff) << 16) | (((v >> 12) & 0xff) << 8);
     put(dst, off, 4, field);
 }
 
@@ -269,7 +269,7 @@ pub(crate) fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> any
             // knows relative to the PC: `larl %rN, sym` computes it instead
             // (0xc4n8 -> 0xc0n0), as mold does.
             if input.pc_relative_const && a == 2 && off >= 2 {
-                let op = get(dst, off - 2, 2);
+                let op = get::<2>(dst, off - 2);
                 let v = sa.wrapping_sub(p);
                 if op & 0xff0f == 0xc408 && v & 1 == 0 && fits_signed(v, 33) {
                     put(dst, off - 2, 2, 0xc000 | (op & 0x00f0));

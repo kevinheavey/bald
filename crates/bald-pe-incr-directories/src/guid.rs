@@ -3,7 +3,7 @@ use bald_pe_incr_tables::headers::{DIRECTORY_DEBUG, Headers};
 
 /// The file offset of the image's CodeView GUID (in its RSDS record).
 pub fn offset(image: &[u8], headers: &Headers) -> Option<usize> {
-    let (rva, size) = headers.directory(image, DIRECTORY_DEBUG)?;
+    let (rva, size) = headers.directory::<DIRECTORY_DEBUG>(image)?;
     let base = headers.file_offset(u64::from(rva))? as usize;
     (0..size as usize / 28).find_map(|i| {
         let entry = image.get(base + i * 28..base + i * 28 + 28)?;

@@ -120,7 +120,7 @@ where
                                     .or_insert((file_index, symbol_index));
                                 seed.ordered_dso.push(
                                     DefinitionSeed::new(target.as_match(lazy), Definition::Weak)
-                                        .ordered(symbol_index, true),
+                                        .ordered::<true>(symbol_index),
                                 );
                                 continue;
                             }
@@ -134,7 +134,7 @@ where
                             if lld {
                                 seed.ordered_dso.push(
                                     DefinitionSeed::new(target.as_match(lazy), Definition::None)
-                                        .ordered(symbol_index, true),
+                                        .ordered::<true>(symbol_index),
                                 );
                             }
                             if want_why {

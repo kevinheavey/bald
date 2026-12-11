@@ -38,7 +38,7 @@ pub fn load_members_with_anchors(
     order: &[OutputSectionId],
     anchors: &[i64],
 ) -> Result<LoadMembership> {
-    load_members(sc, outsecs, order, anchors, false)
+    load_members::<false>(sc, outsecs, order, anchors)
 }
 
 /// LLD places retained empty inputs at their LOAD's congruent file offset,
@@ -49,7 +49,7 @@ pub fn file_members_with_anchors(
     order: &[OutputSectionId],
     anchors: &[i64],
 ) -> Result<LoadMembership> {
-    let mut membership = load_members(sc, outsecs, order, anchors, true)?;
+    let mut membership = load_members::<true>(sc, outsecs, order, anchors)?;
     for (group, members) in membership.members.iter().enumerate() {
         if members.first().is_some_and(|&first| outsecs[first].size == 0)
             && members.iter().all(|&section| outsecs[section].size == 0)
@@ -64,15 +64,14 @@ pub fn file_members_with_anchors(
     Ok(membership)
 }
 
-fn load_members(
+fn load_members<const INCLUDE_EMPTY: bool>(
     sc: &Sections,
     outsecs: &[OutputSection],
     order: &[OutputSectionId],
     anchors: &[i64],
-    include_empty: bool,
 ) -> Result<LoadMembership> {
     let mut owners = vec![None; outsecs.len()];
-    let members = collect(sc, outsecs, order, anchors, include_empty, |section, assigned| {
+    let members = collect(sc, outsecs, order, anchors, INCLUDE_EMPTY, |section, assigned| {
         owners[section] = assigned
             .iter()
             .rev()

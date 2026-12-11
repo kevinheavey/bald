@@ -328,10 +328,10 @@ pub const fn rj(insn: u32) -> u32 {
     (insn >> 5) & 0x1f
 }
 
-/// Replace the first source register.
+/// Use the thread pointer (`$r2`) as the first source register.
 #[inline(always)]
-pub const fn with_rj(insn: u32, reg: u32) -> u32 {
-    (insn & !(0x1f << 5)) | ((reg & 0x1f) << 5)
+pub const fn with_tp_source(insn: u32) -> u32 {
+    (insn & !(0x1f << 5)) | (2 << 5)
 }
 
 /// 12-bit immediate in bits 21:10 (`addi`, `ld`, `ori`, `lu52i.d`).

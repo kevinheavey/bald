@@ -96,19 +96,18 @@ pub struct Cross {
 }
 
 impl Cross {
-    /// The harness for `<prefix>gcc` (and `<prefix>g++` when `cxx`), one of
+    /// The harness for `<prefix>gcc` (and `<prefix>g++` when `CXX`), one of
     /// `qemus`, and a sysroot with a static glibc; `None`, after printing
     /// `skip`, when the host lacks any of them.
-    pub fn glibc(
+    pub fn glibc<const CXX: bool>(
         prefix: &'static str,
         qemus: &[&'static str],
         sysroot: &'static str,
-        cxx: bool,
         skip: &str,
     ) -> Option<Cross> {
         let qemu = qemus.iter().copied().find(|qemu| available(qemu));
         let usable = available(&format!("{prefix}gcc"))
-            && (!cxx || available(&format!("{prefix}g++")))
+            && (!CXX || available(&format!("{prefix}g++")))
             && sysroot_path(sysroot).join("lib/libc.a").exists();
         match qemu.filter(|_| usable) {
             Some(qemu) => Some(Cross::new(prefix, sysroot, qemu)),

@@ -9,7 +9,7 @@ pub fn matches(pattern: &[u8], name: &[u8]) -> anyhow::Result<bool> {
     }
     #[cfg(unix)]
     if pattern.iter().any(|b| matches!(b, b'[' | b'\\')) {
-        return bald_locale_fnmatch::matches(pattern, name, libc::FNM_PERIOD);
+        return bald_locale_fnmatch::matches::<{ libc::FNM_PERIOD }>(pattern, name);
     }
     Ok(bald_symbol_pattern::matches_wildcard_bytes(pattern, name))
 }

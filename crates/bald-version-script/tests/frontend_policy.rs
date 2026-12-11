@@ -1,6 +1,20 @@
 use bald_version_script::{DynamicList, ExportVersion, VersionScript};
 
 #[test]
+fn lld_version_script_requires_quotes_around_special_symbol_bytes() {
+    for pattern in ["a@*", "café", "a:b*", "a[@]*", "a[:]"] {
+        let script = format!("V {{ global: {pattern}; local: *; }};");
+        assert!(VersionScript::parse_with(&script, true).is_err(), "{script}");
+        let quoted = format!("V {{ global: \"{pattern}\"; local: *; }};");
+        assert!(VersionScript::parse_with(&quoted, true).is_ok(), "{quoted}");
+    }
+    for pattern in ["ns::name", r"a/b\c~d=e+f", "1ab$cd.e", "a[!b-z]*", "a[::]"] {
+        let script = format!("V {{ global: {pattern}; local: *; }};");
+        assert!(VersionScript::parse_with(&script, true).is_ok(), "{script}");
+    }
+}
+
+#[test]
 fn unquoted_exact_escapes_and_attached_comments_follow_frontend() {
     for (pattern, gnu_name, lld_name) in [
         (r"f\oo", "foo", r"f\oo"),
@@ -32,26 +46,28 @@ fn lld_bracket_members_are_literal_bytes_and_invalid_globs_fail() {
             // A source-file grammar check must leave GNU acceptance intact.
             assert!(VersionScript::check_syntax(&text).is_ok());
         }
-        assert!(DynamicList::parse_file_for(&format!("{{ {pattern}; }};"), true).is_err());
+        assert!(DynamicList::parse_file_for::<true>(&format!("{{ {pattern}; }};")).is_err());
     }
 }
 
 #[test]
 fn dynamic_list_patterns_and_cpp_spelling_keep_frontend() {
-    for lld in [false, true] {
+    fn check_globs<const LLD: bool>() {
         for pattern in ["\"f*\"", "\"f?o\"", "\"f[o]o\""] {
             let mut list = DynamicList::default();
-            list.add_file_for(&format!("{{ {pattern}; }};"), lld).unwrap();
-            assert_eq!(list.matches(b"foo", false), lld);
+            list.add_file_for::<LLD>(&format!("{{ {pattern}; }};")).unwrap();
+            assert_eq!(list.matches(b"foo", false), LLD);
             assert_eq!(
-                DynamicList::parse_file_for(&format!("{{ {pattern}; }};"), lld).unwrap()[0].matches(b"foo"),
-                lld
+                DynamicList::parse_file_for::<LLD>(&format!("{{ {pattern}; }};")).unwrap()[0].matches(b"foo"),
+                LLD
             );
         }
         let mut list = DynamicList::default();
-        list.add_file_for("{ [[.f.]]oo; };", lld).unwrap();
-        assert_eq!(list.matches(b"foo", false), !lld);
+        list.add_file_for::<LLD>("{ [[.f.]]oo; };").unwrap();
+        assert_eq!(list.matches(b"foo", false), !LLD);
     }
+    check_globs::<false>();
+    check_globs::<true>();
     for (symbol, gnu, llvm) in [
         ("_Z1fDv4_i", "f(int __vector(4))", "f(int vector[4])"),
         ("_ZN2ns1fEv.cold", "ns::f() [clone .cold]", "ns::f() (.cold)"),
@@ -65,7 +81,7 @@ fn dynamic_list_patterns_and_cpp_spelling_keep_frontend() {
                 assert_eq!(script.classify(symbol.as_bytes()).is_some(), matches);
                 assert_eq!(script.classify_versioned(symbol.as_bytes(), b"V", false).unwrap().is_some(), matches);
                 let mut list = DynamicList::default();
-                list.add_file_for(&format!("{{ {pattern} }};"), lld).unwrap();
+                list.add_bytes_for(format!("{{ {pattern} }};").as_bytes(), lld).unwrap();
                 list.add_cpp_new();
                 assert_eq!(list.matches(symbol.as_bytes(), false), matches);
                 assert!(list.matches(b"_Znwm", false));

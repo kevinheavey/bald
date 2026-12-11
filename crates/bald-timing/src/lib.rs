@@ -75,17 +75,17 @@ const USAGE_SELF: i32 = 0;
 const USAGE_CHILDREN: i32 = -1;
 
 #[cfg(unix)]
-fn usage(who: i32) -> Usage {
+fn usage<const WHO: i32>() -> Usage {
     unsafe {
         let mut ru: libc::rusage = std::mem::zeroed();
-        libc::getrusage(who, &mut ru);
+        libc::getrusage(WHO, &mut ru);
         let t = |tv: libc::timeval| tv.tv_sec as f64 + tv.tv_usec as f64 * 1e-6;
         Usage { cpu_secs: t(ru.ru_utime) + t(ru.ru_stime), minor_faults: ru.ru_minflt }
     }
 }
 
 #[cfg(windows)]
-fn usage(who: i32) -> Usage {
+fn usage<const WHO: i32>() -> Usage {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
@@ -93,7 +93,7 @@ fn usage(who: i32) -> Usage {
     // Windows has no fork descendants in this process model. Keep the same
     // two-bucket interface so diagnostic collection adds no runtime branch to
     // the linker proper.
-    if who != USAGE_SELF {
+    if WHO != USAGE_SELF {
         return Usage::default();
     }
     unsafe {
@@ -122,11 +122,11 @@ fn usage(who: i32) -> Usage {
 
 /// Snapshot the current process's CPU and minor-fault counters.
 pub fn own_usage() -> Usage {
-    usage(USAGE_SELF)
+    usage::<USAGE_SELF>()
 }
 
 fn resource_usage() -> ResourceUsage {
-    ResourceUsage { own: usage(USAGE_SELF), children: usage(USAGE_CHILDREN) }
+    ResourceUsage { own: usage::<USAGE_SELF>(), children: usage::<USAGE_CHILDREN>() }
 }
 
 impl Timer {

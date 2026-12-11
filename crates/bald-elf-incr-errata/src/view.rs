@@ -16,13 +16,13 @@ impl<'a> Elf<'a> {
             _ => return None,
         };
         let mut elf = Self { bytes, be, headers: &[] };
-        if elf.u16(bytes, 58)? != 64 {
+        if elf.u16::<58>(bytes)? != 64 {
             return None;
         }
-        let at = usize::try_from(elf.u64(bytes, 40)?).ok()?;
+        let at = usize::try_from(elf.u64::<40>(bytes)?).ok()?;
         let first = bytes.get(at..at.checked_add(64)?)?;
-        let count = match elf.u16(bytes, 60)? {
-            0 => elf.u64(first, 32)?,
+        let count = match elf.u16::<60>(bytes)? {
+            0 => elf.u64::<32>(first)?,
             n => u64::from(n),
         };
         elf.headers = bytes.get(at..at.checked_add(usize::try_from(count).ok()?.checked_mul(64)?)?)?;
@@ -31,22 +31,22 @@ impl<'a> Elf<'a> {
     fn int<T: Int>(&self, b: &[u8], at: usize) -> Option<T> {
         if self.be { Endian::Big } else { Endian::Little }.read(b, at)
     }
-    fn u16(&self, b: &[u8], at: usize) -> Option<u16> {
-        self.int(b, at)
+    fn u16<const AT: usize>(&self, b: &[u8]) -> Option<u16> {
+        self.int(b, AT)
     }
     fn u32(&self, b: &[u8], at: usize) -> Option<u32> {
         self.int(b, at)
     }
-    fn u64(&self, b: &[u8], at: usize) -> Option<u64> {
-        self.int(b, at)
+    fn u64<const AT: usize>(&self, b: &[u8]) -> Option<u64> {
+        self.int(b, AT)
     }
     fn header(&self, index: usize) -> Option<&'a [u8]> {
         let at = index.checked_mul(64)?;
         self.headers.get(at..at.checked_add(64)?)
     }
     fn data(&self, header: &[u8]) -> Option<&'a [u8]> {
-        let at = usize::try_from(self.u64(header, 24)?).ok()?;
-        let len = usize::try_from(self.u64(header, 32)?).ok()?;
+        let at = usize::try_from(self.u64::<24>(header)?).ok()?;
+        let len = usize::try_from(self.u64::<32>(header)?).ok()?;
         self.bytes.get(at..at.checked_add(len)?)
     }
 }
@@ -58,7 +58,7 @@ pub fn mappings(bytes: &[u8]) -> Option<std::collections::BTreeMap<u32, Vec<(u64
         if elf.u32(h, 4)? != 2 {
             continue;
         }
-        if elf.u64(h, 56)? != 24 {
+        if elf.u64::<56>(h)? != 24 {
             return None;
         }
         let symbols = elf.data(h)?;
@@ -79,7 +79,7 @@ pub fn mappings(bytes: &[u8]) -> Option<std::collections::BTreeMap<u32, Vec<(u64
             let Some(code) = bald_aarch64_errata::mapping_symbol(name) else {
                 continue;
             };
-            let section = match elf.u16(s, 6)? {
+            let section = match elf.u16::<6>(s)? {
                 0xffff => elf.u32(elf.data(extended?)?, symbol.checked_mul(4)?)?,
                 n => u32::from(n),
             };
@@ -87,7 +87,7 @@ pub fn mappings(bytes: &[u8]) -> Option<std::collections::BTreeMap<u32, Vec<(u64
                 continue;
             }
             elf.header(section as usize)?;
-            out.entry(section).or_default().push((elf.u64(s, 8)?, code));
+            out.entry(section).or_default().push((elf.u64::<8>(s)?, code));
         }
     }
     for rows in out.values_mut() {
@@ -97,15 +97,15 @@ pub fn mappings(bytes: &[u8]) -> Option<std::collections::BTreeMap<u32, Vec<(u64
 }
 pub fn executable(bytes: &[u8], section: u32) -> Option<bool> {
     let elf = Elf::new(bytes)?;
-    Some(elf.u64(elf.header(section as usize)?, 8)? & 4 != 0)
+    Some(elf.u64::<8>(elf.header(section as usize)?)? & 4 != 0)
 }
 pub fn address(image: &[u8], offset: u64) -> Option<u64> {
     let elf = Elf::new(image)?;
     for h in elf.headers.as_chunks::<64>().0.iter() {
-        let base = elf.u64(h, 24)?;
-        let len = elf.u64(h, 32)?;
-        if elf.u64(h, 8)? & 4 != 0 && offset >= base && offset - base < len {
-            return elf.u64(h, 16)?.checked_add(offset - base);
+        let base = elf.u64::<24>(h)?;
+        let len = elf.u64::<32>(h)?;
+        if elf.u64::<8>(h)? & 4 != 0 && offset >= base && offset - base < len {
+            return elf.u64::<16>(h)?.checked_add(offset - base);
         }
     }
     None

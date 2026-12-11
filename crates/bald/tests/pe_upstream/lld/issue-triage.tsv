@@ -1,0 +1,330 @@
+upstream case	assessment	topic	evidence
+COFF/alias-implib.s	reporting	verbose-import	Successful alias import. The check requires LLD's lazy-archive trace.
+COFF/allow-unknown-debug-info.test	reporting	pdb-warnings	Unknown CodeView magic is ignored and the link succeeds. The warning is absent.
+COFF/alternatename-antidep.s	reporting	diagnostics	Both reject the undefined alternate target sym.
+COFF/alternatename-lib.s	bug	alternate-archive	Resolving a=aa pulls in an archive member with /DEFAULTLIB:b.lib. Bald leaves b undefined when b has a missing alternate target. Reference resolves b from that library.
+COFF/arm-thumb-branch20-error.s	gap	arm32	ARMNT input fails before thunk behavior can be tested.
+COFF/arm-thumb-thunks-multipass.s	gap	arm32	ARMNT input fails before thunk behavior can be tested.
+COFF/arm-thumb-thunks-pdb.s	gap	arm32	ARMNT input fails before thunk behavior can be tested.
+COFF/arm-thumb-thunks.s	gap	arm32	ARMNT input fails before thunk behavior can be tested.
+COFF/arm64-dynamicbase.s	gap	hybrid-arm64	Both reject ARM64 /DYNAMICBASE:NO. Later checks need ARM64EC and ARM64X.
+COFF/arm64-import2.test	layout	import-layout	Both branch calls and the independent import check pass. The disassembly differs at padding before the thunks.
+COFF/arm64-thunks.s	layout	arm64-thunks	The last thunk targets 0x140011030, the actual return instruction in Bald. LLD puts the return at 0x14001102c and uses a four-byte smaller immediate.
+COFF/arm64ec-altnames.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-codemap.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-cust-export-thunk.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-delayimport.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-entry-mangle.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-entry-thunk.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-export-thunks.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-exports.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-hybmp.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-import-range-ext.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-import.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-invalid-name.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-lib.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-loadcfg.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-patchable-thunks.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-pdb.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-range-thunks.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-reloc.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-thin-lib.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec-x86-sec.yaml	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64ec.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-altnames.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-buildid.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-comm.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-crt-sec.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-ctors-sec.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-delayimport.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-entry.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-export-all.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-export.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-guardcf.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-hybridobj.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-icf.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-import.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-incl.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-includeoptional.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-loadconfig.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-map.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-sameaddress.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-symtab.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-tls.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/arm64x-wrap.s	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/armnt-blx23t.test	gap	arm32	Requires ARMNT object support.
+COFF/armnt-branch24t.test	gap	arm32	Requires ARMNT object support.
+COFF/armnt-dynamicbase.test	gap	arm32	Requires ARMNT object support.
+COFF/armnt-entry-point.test	gap	arm32	Requires ARMNT object support.
+COFF/armnt-imports.test	gap	arm32	Requires ARMNT object support.
+COFF/armnt-mov32t-exec.test	gap	arm32	Requires ARMNT object support.
+COFF/armnt-movt32t.test	gap	arm32	Requires ARMNT object support.
+COFF/armnt-rel32.yaml	gap	arm32	Requires ARMNT object support.
+COFF/associative-comdat-empty.test	reporting	diagnostics	Both reject the malformed associative parent. Bald identifies the leaderless parent COMDAT.
+COFF/associative-comdat-order.test	unresolved	associative-order	Bald accepts a forward-association variant LLD rejects. Need to establish the association contract and retained-section behavior.
+COFF/autoimport-arm-code.s	gap	arm32	The provider requires ARMNT.
+COFF/autoimport-arm-data.s	gap	arm32	The provider requires ARMNT.
+COFF/autoimport-arm64-code.s	reporting	diagnostics	Both reject ARM64 instruction-form auto-import. Bald gives the relocation number and a workaround.
+COFF/autoimport-arm64ec-data.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/autoimport-arm64x-data.test	gap	hybrid-arm64	Requires ARM64EC or ARM64X.
+COFF/autoimport-gnu-implib.s	unresolved	autoimport-alias	Bald additionally publishes data as a symbol at the IAT slot. The effect on symbol-table consumers is unverified.
+COFF/autoimport-handler-func.s	reporting	diagnostics	Both report the required pseudo-relocation handler, forbidden pseudo-relocation, or unresolved import in the matching branch.
+COFF/autoimport-refptr.s	reporting	diagnostics	Both report the required pseudo-relocation handler, forbidden pseudo-relocation, or unresolved import in the matching branch.
+COFF/autoimport-x86.s	reporting	diagnostics	Both report the required pseudo-relocation handler, forbidden pseudo-relocation, or unresolved import in the matching branch.
+COFF/broken-arm-reloc.yaml	gap	arm32	The ARMNT relocation is never reached.
+COFF/build-id-sym.s	layout	debug-layout	__buildid is present at a different section-relative offset.
+COFF/cgprofile-bad-clusters.s	policy	profile-layout	LLD's call-graph ordering heuristic and resulting symbol addresses differ.
+COFF/cgprofile-err.s	reporting	diagnostics	Both reject malformed call-graph profiles.
+COFF/cgprofile-obj.s	policy	profile-layout	LLD's call-graph ordering heuristic and resulting symbol addresses differ.
+COFF/cgprofile-print.s	reporting	profile-report	The expected verbose call-graph ordering trace is absent.
+COFF/cl-gl.test	gap	msvc-gl	MSVC /GL is a documented unsupported object format.
+COFF/color-diagnostics.test	reporting	diagnostics	ANSI colors, labels, and wording differ for the unknown flag and invalid path.
+COFF/comdat-selection.s	reporting	diagnostics	Duplicate, unsupported selection, and mismatched COMDAT command statuses match.
+COFF/common-alignment.test	policy	reloc-overflow	AMD64 ADDR32 range checking rejects a 64-bit address that LLD truncates.
+COFF/common-replacement.s	reporting	verbose-symbols	Successful common replacement. The verbose trace differs.
+COFF/common.test	policy	reloc-overflow	AMD64 ADDR32 range checking rejects a 64-bit address that LLD truncates.
+COFF/conflict-mangled.test	reporting	diagnostic-priority	Both reject conflicting input. Bald reports missing subsystem first.
+COFF/conflict.test	reporting	diagnostic-priority	Both reject conflicting input. Bald reports missing subsystem first.
+COFF/could-not-open.test	reporting	diagnostics	Both reject the same missing first input.
+COFF/ctors_dtors_priority.s	bug	msvc-ctor-section	Bald strips second-dot .ctors.N and .dtors.N suffixes in lld-link mode. The MinGW table assertions pass, and the distinct MSVC section names are lost.
+COFF/cygwin-symbols.s	layout	cygwin-layout	The inspected data and BSS boundary values match Bald's own separate data/no-copy/BSS placement. LLD merges the no-copy data into .data.
+COFF/def-export-cpp.s	gap	librarian	Fixture setup uses the unsupported /LIB personality.
+COFF/delayimports-armnt.yaml	gap	arm32	Delay-import fixture requires ARMNT.
+COFF/delayimports-error.test	reporting	diagnostics	Both reject DLL data delay-loading. Bald uses the full library path.
+COFF/delayimports.test	layout	delay-layout	The delay import records exist. The checks pin name-table and unwind addresses.
+COFF/delayimporttables.yaml	layout	delay-layout	The delay import records exist. The checks pin name-table and unwind addresses.
+COFF/dependentflags.test	reporting	diagnostics	Invalid flags and short load-config warnings differ in text.
+COFF/deploadflag-cfg-short.s	reporting	diagnostics	Invalid flags and short load-config warnings differ in text.
+COFF/directives-unsupported.s	policy	unknown-directive	Bald rejects an unknown embedded .drectve option. LLD merely warns.
+COFF/driver.test	gap	librarian	The later /LIB /HELP command is unsupported. Earlier failures are diagnostics.
+COFF/dtlto/files.test	gap	distributed-thinlto	The distributed driver and remote-compiler options are unsupported.
+COFF/dtlto/options.test	gap	distributed-thinlto	The distributed driver and remote-compiler options are unsupported.
+COFF/duplicate-absolute.s	reporting	diagnostics	Both reject duplicates. Diagnostic priority, COMDAT details, or mangling differs.
+COFF/duplicate-cv.s	reporting	diagnostics	Both reject duplicates. Diagnostic priority, COMDAT details, or mangling differs.
+COFF/duplicate-dwarf.s	reporting	diagnostics	Both reject duplicates. Diagnostic priority, COMDAT details, or mangling differs.
+COFF/duplicate-imp-func.s	policy	shadowed-import	Compared both library orders independently. Bald binds the calls to the same local implementation and emits no DLL import in either image. LLD rejects one order.
+COFF/duplicate.test	reporting	diagnostics	Both reject the object/import-library duplicates.
+COFF/eh_frame_suffix_sorting.s	bug	eh-frame-terminator	The emitted .eh_frame payload is 03 42. The priority-suffixed 42 contribution lands after the crtend terminator 03.
+COFF/eh_frame_terminator.s	bug	eh-frame-terminator	Image bytes are 01 03 02. The crtend marker 03 precedes an archive member's 02 contribution.
+COFF/empty-section-decl.yaml	bug	coff-empty-section-rva	Bald resolves the declared empty .itest$4 to the beginning of .itest (RVA 0x1000). The ordered declaration belongs between .itest$2 and .itest$6, at reference RVA 0x100c. The next contribution also loses the alignment padding.
+COFF/empty-subsection.s	reporting	verbose-sections	The empty-subsection trace differs, without an unexpected command exit.
+COFF/entry-inference.test	gap	librarian	The later branch requires /LIB. Earlier missing-entry errors match in substance.
+COFF/entry-inference2.test	reporting	entry-trace	LLD's inferred-entry trace differs. The continued commands have expected exits.
+COFF/entry-inference3.test	reporting	entry-trace	LLD's inferred-entry trace differs. The continued commands have expected exits.
+COFF/entry-inference32.test	reporting	diagnostic-priority	The negative link fails earlier on SafeSEH, hiding the inference trace.
+COFF/entry-inference332.test	reporting	entry-trace	Inferred-entry logging or spelling differs.
+COFF/entry-inference4.test	reporting	entry-trace	Inferred-entry logging or spelling differs.
+COFF/entry-weak-external.s	bug	weak-entry-rva	With /FORCE:UNRESOLVED and a weak alias to an undefined name, Bald writes AddressOfEntryPoint 0xC0000000 outside all image sections. The valid weak-alias case and both reference links use 0x1000.
+COFF/error-limit.test	reporting	error-limit	Bald reports one missing input for default, /ERRORLIMIT:5 and /ERRORLIMIT:0. Reference reports 20, 5 and 22, respectively. This is a diagnostic collection gap on the file-open path.
+COFF/exdllcharacteristics.test	reporting	diagnostics	Both reject inadequate /functionpadmin under /hotpatchcompatible.
+COFF/export-armnt.yaml	gap	arm32	The provider object is ARMNT.
+COFF/export-deleting-dtor.s	reporting	export-trace	Verbose destructor export discovery differs. Commands exit as expected.
+COFF/export-limit.s	reporting	diagnostics	Both reject the export limit overflow.
+COFF/export.test	reporting	diagnostics	Duplicate-export warnings or invalid EXPORTAS diagnostics differ.
+COFF/export32.test	reporting	diagnostics	Duplicate-export warnings or invalid EXPORTAS diagnostics differ.
+COFF/exportas.test	reporting	diagnostics	Duplicate-export warnings or invalid EXPORTAS diagnostics differ.
+COFF/failifmismatch.test	reporting	diagnostics	Both reject the tested mismatch or malformed input.
+COFF/fatlto/fatlto-invalid-obj.test	reporting	diagnostics	Both reject the tested mismatch or malformed input.
+COFF/fatlto/fatlto-invalid.s	reporting	diagnostics	Both reject the tested mismatch or malformed input.
+COFF/fatlto/fatlto.test	bug	lto-subsystem	Linking bare x64 LLVM bitcode defining main fails with subsystem must be defined. The corresponding native/fat code routes get past subsystem inference.
+COFF/filename-casing.s	reporting	diagnostics	Link status checks match, including /FORCE success and invalid /functionpadmin. The failing comparisons are diagnostic text.
+COFF/force-multiple.test	reporting	diagnostics	Link status checks match, including /FORCE success and invalid /functionpadmin. The failing comparisons are diagnostic text.
+COFF/force-multipleres.test	reporting	diagnostics	Link status checks match, including /FORCE success and invalid /functionpadmin. The failing comparisons are diagnostic text.
+COFF/force.test	reporting	diagnostics	Link status checks match, including /FORCE success and invalid /functionpadmin. The failing comparisons are diagnostic text.
+COFF/functionpadmin.test	reporting	diagnostics	Link status checks match, including /FORCE success and invalid /functionpadmin. The failing comparisons are diagnostic text.
+COFF/gaps-fill.test	layout	arm64-padding	Bald uses brk in an alignment gap where LLD uses zero words.
+COFF/gc-dwarf-eh-arm64x.s	gap	hybrid-arm64	Requires ARM64X.
+COFF/gc-dwarf-eh.s	reporting	gc-trace	The expected discard trace is absent.
+COFF/gc-dwarf.s	reporting	gc-trace	The expected discard trace is absent.
+COFF/gfids-corrupt.s	reporting	diagnostics	Invalid Guard CF index warnings differ in text.
+COFF/gfids-relocations64.s	policy	reloc-overflow	A documented AMD64 ADDR32 range check blocks the later metadata or ICF assertion.
+COFF/giats.s	layout	guard-layout	Two delay-path GFIDs and one address-taken IAT entry are present, as expected. The table RVAs differ.
+COFF/gnu-weak.test	reporting	diagnostics	Both diagnose the weak duplicate or load-config alignment.
+COFF/guard-warnings.s	reporting	diagnostics	Both diagnose the weak duplicate or load-config alignment.
+COFF/guardcf-align.s	policy	reloc-overflow	A documented AMD64 ADDR32 range check blocks the later metadata or ICF assertion.
+COFF/help.test	reporting	help-banner	Bald prints its own lld-link help.
+COFF/icf-assoc-order.s	policy	reloc-overflow	A documented AMD64 ADDR32 range check blocks the later metadata or ICF assertion.
+COFF/icf-associative.test	reporting	icf-observability	Only the LLD fold trace fails. Independent relinks with /DEBUG:SYMTAB produce identical symbol-address groups for the nine fixtures, including each SAFEICF and ICF/NOICF branch.
+COFF/icf-circular.test	reporting	icf-observability	Only the LLD fold trace fails. Independent relinks with /DEBUG:SYMTAB produce identical symbol-address groups for the nine fixtures, including each SAFEICF and ICF/NOICF branch.
+COFF/icf-circular2.test	reporting	icf-observability	Only the LLD fold trace fails. Independent relinks with /DEBUG:SYMTAB produce identical symbol-address groups for the nine fixtures, including each SAFEICF and ICF/NOICF branch.
+COFF/icf-data.test	reporting	icf-observability	Only the LLD fold trace fails. Independent relinks with /DEBUG:SYMTAB produce identical symbol-address groups for the nine fixtures, including each SAFEICF and ICF/NOICF branch.
+COFF/icf-different-align.test	reporting	icf-observability	Only the LLD fold trace fails. Independent relinks with /DEBUG:SYMTAB produce identical symbol-address groups for the nine fixtures, including each SAFEICF and ICF/NOICF branch.
+COFF/icf-executable.s	reporting	icf-observability	Only the LLD fold trace fails. Independent relinks with /DEBUG:SYMTAB produce identical symbol-address groups for the nine fixtures, including each SAFEICF and ICF/NOICF branch.
+COFF/icf-local.test	reporting	icf-observability	Only the LLD fold trace fails. Independent relinks with /DEBUG:SYMTAB produce identical symbol-address groups for the nine fixtures, including each SAFEICF and ICF/NOICF branch.
+COFF/icf-safe.s	reporting	icf-observability	Only the LLD fold trace fails. Independent relinks with /DEBUG:SYMTAB produce identical symbol-address groups for the nine fixtures, including each SAFEICF and ICF/NOICF branch.
+COFF/icf-simple.test	reporting	icf-observability	Only the LLD fold trace fails. Independent relinks with /DEBUG:SYMTAB produce identical symbol-address groups for the nine fixtures, including each SAFEICF and ICF/NOICF branch.
+COFF/icf-vtables-itanium-i386.s	gap	icf-data	Bald keeps two identical i386 vtable data contributions at distinct addresses. This is a folding optimization gap without an incorrect relocation shown.
+COFF/icf-xdata-last.s	policy	reloc-overflow	A documented AMD64 ADDR32 range check blocks the later metadata or ICF assertion.
+COFF/ignore-many.test	reporting	diagnostics	Warning categories or import machine errors agree. Their presentation differs.
+COFF/implib-machine.s	reporting	diagnostics	Warning categories or import machine errors agree. Their presentation differs.
+COFF/imported-dllmain-i386.test	gap	librarian	Unsupported /LIB blocks the DllMain archive setup.
+COFF/imported-dllmain.test	gap	librarian	Unsupported /LIB blocks the DllMain archive setup.
+COFF/imports-gnu-autoexport.s	policy	reloc-overflow	AMD64 ADDR32 range checking blocks the GNU import-library fixtures.
+COFF/imports-gnu-only.s	policy	reloc-overflow	AMD64 ADDR32 range checking blocks the GNU import-library fixtures.
+COFF/imports-gnu.test	policy	reloc-overflow	AMD64 ADDR32 range checking blocks the GNU import-library fixtures.
+COFF/imports-static-lib.test	reporting	diagnostics	Both reject the absent import. Bald shows __imp_foo and suggests linking its import library.
+COFF/imports.test	layout	import-layout	The check pins LLD's call target VA. The other import-table checks pass.
+COFF/include.test	reporting	gc-trace	The failed comparisons require LLD's verbose retention/discard trace.
+COFF/include2.test	reporting	gc-trace	The failed comparisons require LLD's verbose retention/discard trace.
+COFF/includeoptional.yaml	reporting	gc-trace	The failed comparisons require LLD's verbose retention/discard trace.
+COFF/includeoptional2.yaml	reporting	diagnostics	Both reject undeffunc.
+COFF/incremental.test	unresolved	incremental-policy	Several incremental layout and warning decisions differ. Separate documented defaults from explicit option behavior.
+COFF/inferasanlibs.test	bug	bare-inferasanlibs	Bald accepts /INFERASANLIBS syntactically, then aborts for lack of a value. Reference links the input.
+COFF/invalid-entry.s	reporting	diagnostics	Both reject an empty /ENTRY:.
+COFF/invalid-input-pdb.ll	bug	explicit-type-server	Bald opens an unreferenced, explicitly listed invalid PDB and aborts /WX. No input object uses this PDB.
+COFF/invalid-obj.test	reporting	diagnostic-priority	Both reject malformed objects and report different errors first.
+COFF/invalid-section-number.test	reporting	diagnostic-priority	Both reject malformed objects and report different errors first.
+COFF/lib-module-asm.ll	gap	librarian	Unsupported /LIB is used during setup.
+COFF/libname-mingw.test	reporting	library-trace	The library-search trace differs. Continued link commands have expected exits.
+COFF/libpath.test	reporting	library-trace	The library-search trace differs. Continued link commands have expected exits.
+COFF/line-error.yaml	reporting	diagnostics	Both reject an undefined function. LLD emits more source context.
+COFF/link-dll-arm64ec.s	gap	hybrid-arm64	Direct DLL setup requires ARM64EC or ARM64X.
+COFF/link-dll-arm64x.s	gap	hybrid-arm64	Direct DLL setup requires ARM64EC or ARM64X.
+COFF/link-dll-i386.s	reporting	import-trace	The continued run gets through DLL imports and decoration branches. Trace or negative stdcall diagnostic wording differs.
+COFF/link-dll-stdcall.s	reporting	import-trace	The continued run gets through DLL imports and decoration branches. Trace or negative stdcall diagnostic wording differs.
+COFF/link-dll.s	reporting	import-trace	The continued run gets through DLL imports and decoration branches. Trace or negative stdcall diagnostic wording differs.
+COFF/linkenv.test	reporting	help-banner	LINK and _LINK_ reach the help route. The banner differs.
+COFF/linkrepro-manifest.test	bug	i386-imagebase-entry	/ENTRY:__ImageBase is changed to ___ImageBase and rejected. Reference accepts the synthetic symbol as specified.
+COFF/linkrepro-pdb.test	bug	repro-pdbstream	The link succeeds and captures the type-server PDB and Natvis input, but the reproduction tar omits the /PDBSTREAM:srcsrv file.
+COFF/linkrepro.test	layout	repro-format	Archive listing differs. Continued replay and artifact comparisons get through.
+COFF/linkreprofullpathrsp.test	bug	fullpath-rsp	/LINKREPROFULLPATHRSP emits archive(member) as a positional input path. Bald fails to replay its own response file because that filename does not exist.
+COFF/loadcfg-short.test	reporting	diagnostics	Both reject the same invalid load-config inputs.
+COFF/loadcfg-size.test	reporting	diagnostics	Both reject the same invalid load-config inputs.
+COFF/loadcfg-uninitialized.test	reporting	diagnostics	Both reject the same invalid load-config inputs.
+COFF/locally-imported-arm64.test	policy	one-past-entry	The entry RVA would be at the end of a four-byte input contribution. Bald rejects the one-past-end entry before the import-relocation check.
+COFF/locally-imported-arm64ec.test	gap	hybrid-arm64	Local import routes require ARM64EC or ARM64X.
+COFF/locally-imported-arm64x.s	gap	hybrid-arm64	Local import routes require ARM64EC or ARM64X.
+COFF/locally-imported.test	policy	one-past-entry	The entry RVA would be at the end of a four-byte input contribution. Bald rejects the one-past-end entry before the import-relocation check.
+COFF/locally-imported32.test	policy	one-past-entry	The entry RVA would be at the end of a four-byte input contribution. Bald rejects the one-past-end entry before the import-relocation check.
+COFF/long-section-name.test	unresolved	long-section-warnings	/IGNORE does not suppress Bald's long-section warnings. Establish the warning-code contract.
+COFF/lto-arm.ll	gap	arm32	The LLVM input is ARMNT.
+COFF/lto-arm64ec.ll	gap	hybrid-arm64	The LLVM input is ARM64EC or ARM64X.
+COFF/lto-arm64x.ll	gap	hybrid-arm64	The LLVM input is ARM64EC or ARM64X.
+COFF/lto-cache-errors.ll	policy	graceful-cache-error	Both reject the inaccessible cache. Bald returns an error instead of aborting.
+COFF/lto-cache-warnings.ll	environment	cache-warning-fixture	The fixture counts bytes from llvmcache-* files. Bald uses other names, so setup creates an invalid negative cache limit before checking the pruning warning.
+COFF/lto-cache.ll	unresolved	cache-entry-count	On-disk entry counts differ. Cache reuse and invalidation were not measured by the assertion.
+COFF/lto-cgo.ll	reporting	diagnostics	Both reject out-of-range optimization levels.
+COFF/lto-comdat.ll	layout	lto-layout	The call target addresses differ. The snapshot alone does not demonstrate a call to the wrong symbol.
+COFF/lto-directives.test	environment	llvm-version	Explicitly selecting LLVM 23 libLTO makes the link pass. Without the override, libLTO 22 was selected with a 23 helper.
+COFF/lto-emit-asm.ll	layout	lto-ir-snapshots	The emitted IR contains the expected definitions. Bald spells them define dso_local, which fails the exact LLD definition pattern.
+COFF/lto-emit-llvm.ll	layout	lto-ir-snapshots	The emitted IR contains the expected definitions. Bald spells them define dso_local, which fails the exact LLD definition pattern.
+COFF/lto-imp-prefix.ll	bug	lto-local-dllimport	A dllimport reference to a function defined in another bitcode input remains undefined after Bald code generation.
+COFF/lto-late-arm.ll	gap	arm32	The LLVM input is ARMNT.
+COFF/lto-late-personality.ll	policy	late-lto-extension	The emitted image links __C_specific_handler and x64 unwind info points to it. The reference rejects the late bitcode provider.
+COFF/lto-lazy-reference.ll	policy	preserve-input	Bald refuses to replace the input archive with an implicit import-library output.
+COFF/lto-new-pass-manager.ll	gap	lto-pass-debug	PE /OPT:ltodebugpassmanager is explicitly unsupported.
+COFF/lto-obj-path.ll	unresolved	lto-obj-path	t4.obj and each separately named LTO object exist. The additional a.exe.lto.obj artifact is missing. Determine whether a consumer requires this auxiliary file.
+COFF/lto-slp-vectorize-pm.ll	gap	lto-pass-debug	PE /OPT:ltodebugpassmanager is explicitly unsupported.
+COFF/lto.ll	reporting	lto-trace	The fixture expects verbose LTO output, while other assertions complete.
+COFF/machine.test	reporting	diagnostics	Both reject an input machine mismatch.
+COFF/manifestinput-error.test	environment	manifest-feature	The case assumes a linker built without a manifest merger. Bald has one and links the valid manifest.
+COFF/merge-data-bss.test	layout	data-bss-layout	Merged .data VirtualSize is 0x2015 instead of 0x2018. This is the logical extent before the final alignment padding.
+COFF/merge-resource-manifest.test	reporting	diagnostics	Both reject conflicting non-default resource manifests.
+COFF/merge-wowthk.s	gap	hybrid-arm64	Requires ARM64EC.
+COFF/merge.test	layout	section-order	Both output section names are present in reverse order from LLD. The chained merge and rejection commands complete.
+COFF/multiple-resource-objs.test	reporting	diagnostics	Both reject multiple resource objects.
+COFF/nodbgdirmerge.test	layout	debug-dir-routing	Both emit .cvinfo when /NODBGDIRMERGE is present and .rdata when omitted. The case pins the section number and layout of .cvinfo.
+COFF/nodefaultlib.test	reporting	diagnostics	Missing-file and unresolved-symbol wording differs. Command statuses match.
+COFF/opt.test	reporting	gc-trace	The /OPT:REF verbosity snapshot differs.
+COFF/options.test	reporting	diagnostics	Invalid swaprun and duplicate export ordinal wording differs.
+COFF/ordinals-override.test	reporting	diagnostics	Invalid swaprun and duplicate export ordinal wording differs.
+COFF/out.test	gap	librarian	The later output-path branch uses unsupported /LIB.
+COFF/pdata-arm64ec.test	gap	hybrid-arm64	Requires ARM64EC.
+COFF/pdb-comdat.test	layout	pdb-layout	The main S_PROCREF is present at a different symbol-record offset.
+COFF/pdb-empty-sec.s	unresolved	pdb-empty-public	A public label on an empty-section boundary is omitted. Need a debugger/format contract for publics with a zero section index.
+COFF/pdb-file-static.test	unresolved	pdb-file-static	The snapshot differs in S_FILESTATIC filename/index/flags representation. Verify decoded source name and flags.
+COFF/pdb-global-constants.test	layout	pdb-layout	Bar and both Foo constant records exist at different offsets/order.
+COFF/pdb-global-gc.yaml	layout	pdb-layout	Module and record order differs in the output snapshot.
+COFF/pdb-globals.test	layout	pdb-layout	Module and record order differs in the output snapshot.
+COFF/pdb-import-gc.yaml	layout	pdb-layout	Module and record order differs in the output snapshot.
+COFF/pdb-invalid-func-type-2.yaml	unresolved	malformed-debug-recovery	LLD tolerates malformed procedure type references. Bald aborts. The required recovery policy for those malformed records is unverified.
+COFF/pdb-invalid-func-type.yaml	unresolved	malformed-debug-recovery	LLD tolerates malformed procedure type references. Bald aborts. The required recovery policy for those malformed records is unverified.
+COFF/pdb-lib.s	layout	pdb-layout	Debug stream numbers and empty module representation differ.
+COFF/pdb-linker-module.test	layout	pdb-layout	Debug stream numbers and empty module representation differ.
+COFF/pdb-local-constants.test	layout	pdb-layout	g_const exists at a different global symbol record offset.
+COFF/pdb-publics-import.test	layout	pdb-import-module	Both emit the same 256-byte import module and the same import/thunk publics. The stream numbers differ (Bald 8 versus LLD 10).
+COFF/pdb-relative-source-lines.test	layout	pdb-layout	Remapped source paths appear in checksum records. Subsection/module layout differs from the snapshot.
+COFF/pdb-same-name.test	layout	pdb-layout	Remapped source paths appear in checksum records. Subsection/module layout differs from the snapshot.
+COFF/pdb-secrel-absolute.yaml	policy	reloc-overflow	The default-base image needs an out-of-range AMD64 REL32 to the absolute symbol. With /BASE:0x400000 both linkers emit the expected S_GDATA32 record with address 0003:0000.
+COFF/pdb-source-lines.test	layout	pdb-layout	C13 subsection order, record offsets, or LLVM-generated module names differ.
+COFF/pdb-symbol-types.yaml	layout	pdb-layout	C13 subsection order, record offsets, or LLVM-generated module names differ.
+COFF/pdb-thinlto.ll	layout	pdb-layout	C13 subsection order, record offsets, or LLVM-generated module names differ.
+COFF/pdb-type-server-corrupted.test	reporting	diagnostics	Both warn for the corrupt type server and complete the link.
+COFF/pdb-type-server-guid-collision-invalid.test	bug	pdb-guid-collision	Bald aborts on an out-of-range CodeView type index in same-GUID type-server collisions. Reference emits the PDB, including the fixture with two valid inputs.
+COFF/pdb-type-server-guid-collision-valid.test	bug	pdb-guid-collision	Bald aborts on an out-of-range CodeView type index in same-GUID type-server collisions. Reference emits the PDB, including the fixture with two valid inputs.
+COFF/pdb-type-server-invalid-signature.yaml	unresolved	malformed-debug-recovery	The later path-remapping branch gets past lookup but aborts on a CodeView type index. Verify which PDB supplies the failing index.
+COFF/pdb-type-server-missing.yaml	reporting	diagnostics	Both warn for missing or unreadable type-server PDBs. Wording differs.
+COFF/pdb-type-server-native-errors.yaml	reporting	diagnostics	Both warn for missing or unreadable type-server PDBs. Wording differs.
+COFF/pdb-type-server-simple.test	layout	pdb-layout	Stream numbers, records, or debug summaries differ in the dump. The failing snapshots alone do not establish live record loss.
+COFF/pdb-unknown-subsection.s	layout	pdb-layout	Stream numbers, records, or debug summaries differ in the dump. The failing snapshots alone do not establish live record loss.
+COFF/pdb-xfg-section.s	layout	pdb-layout	Stream numbers, records, or debug summaries differ in the dump. The failing snapshots alone do not establish live record loss.
+COFF/pdb.test	layout	pdb-layout	Stream numbers, records, or debug summaries differ in the dump. The failing snapshots alone do not establish live record loss.
+COFF/pdbpagesize.test	reporting	diagnostics	Both reject an invalid PDB page size.
+COFF/pdbstripped.test	policy	stripped-pdb	Bald implements /PDBSTRIPPED and writes a companion with the same GUID and age. Reference warns that it ignores the flag and emits only the full PDB.
+COFF/pending-comdat.s	reporting	diagnostics	Both reject the same undefined symbol in the pending-COMDAT negative case.
+COFF/pgo-pubs.s	gap	pgo-public-filter	Bald publishes an internal profile counter as a PDB public. LLD filters it. This is a metadata filtering gap without an incorrect bind.
+COFF/pgo-warn-mismatch.ll	bug	pgo-warning-control	/LTO-PGO-WARN-MISMATCH:NO still emits a hash-mismatch warning. The continued fixture fails its zero-line check.
+COFF/precomp-link-samename.test	reporting	pdb-summary	The precompiled debug or type-merging summary is missing. Commands exit as expected.
+COFF/precomp-link.test	bug	missing-pch-recovery	Bald aborts on the synthetic PCH /INCLUDE symbol when no precompiled CodeView provider is present. Reference links and drops the debug info with LNK4099.
+COFF/precomp-summary-fail.test	reporting	pdb-summary	The precompiled debug or type-merging summary is missing. Commands exit as expected.
+COFF/print-search-paths-arm64.s	unresolved	windows-toolchain-discovery	Printed search paths lack the expected Clang resource libraries. Check with a controlled Windows SDK/toolchain layout.
+COFF/print-search-paths.s	unresolved	windows-toolchain-discovery	Printed search paths lack the expected Clang resource libraries. Check with a controlled Windows SDK/toolchain layout.
+COFF/reloc-arm.test	gap	arm32	ARMNT input stops the relocation fixture.
+COFF/reloc-discarded-dwarf.s	bug	dwarf-discarded-reloc	A relocation in .debug_info against a local symbol in a discarded COMDAT causes Bald to abort a valid link.
+COFF/reloc-discarded-early2.s	reporting	diagnostics	Both reject ordinary relocations into discarded sections. Name display or demangling differs.
+COFF/reloc-discarded.s	reporting	diagnostics	Both reject ordinary relocations into discarded sections. Name display or demangling differs.
+COFF/reloc-oob.yaml	reporting	diagnostic-priority	Bald rejects the invalid i386 object at SafeSEH before testing the out-of-bounds relocation.
+COFF/reloc-undefined-weak.s	layout	weak-reloc-symbols	The unresolved weak reference is zero and has no base relocation. Bald retains an extra absolute __real_foo symbol in the COFF symbol table.
+COFF/reloc-x64.test	policy	reloc-overflow	Documented AMD64 ADDR32 range checking stops the link rather than truncating.
+COFF/resource.test	layout	resource-layout	The resource directory exists at a different file offset.
+COFF/responsefile.test	reporting	diagnostics	Invalid response quoting is rejected. Subsequent open errors use different wording.
+COFF/s_udt.s	layout	pdb-layout	Procedure/UDT record offsets differ in the snapshot.
+COFF/savetemps.ll	unresolved	lto-ir-snapshots	Saved IR exists but exact function-definition strings differ. Verify symbol linkage and semantics.
+COFF/secrel-absolute.s	reporting	diagnostics	Both reject SECREL to an absolute target.
+COFF/section-order.test	reporting	order-trace	The expected verbose section-order trace is absent.
+COFF/section-size.s	reporting	diagnostics	Both reject the PE section size overflow.
+COFF/sort-debug.test	layout	debug-section-order	.rmeta and other output sections are ordered differently across debug modes.
+COFF/string-tail-merge.s	policy	reloc-overflow	Documented AMD64 ADDR32 range checking stops the link rather than truncating.
+COFF/strtab.s	layout	coff-string-layout	The debug string offset differs because string-table packing differs.
+COFF/stub.test	reporting	diagnostics	Both reject invalid or truncated DOS stubs.
+COFF/subsystem-arm64x.test	gap	hybrid-arm64	Requires ARM64X.
+COFF/symtab.test	layout	import-layout	Symbol values pin LLD's import section placement. Command statuses match.
+COFF/thin-archive.s	gap	librarian	Unsupported /LIB is used to generate the input archive.
+COFF/thinlto-archivecollision.ll	bug	thinlto-member-identity	Same-basename ThinLTO archive inputs cause the LLVM helper to report more than one module per bitcode file. Reference links.
+COFF/thinlto-archives.ll	unresolved	thinlto-index-metadata	Archive/module identities differ in the resolution or index data. Verify that an external backend can use the emitted metadata.
+COFF/thinlto-index-only.ll	unresolved	thinlto-index-metadata	Archive/module identities differ in the resolution or index data. Verify that an external backend can use the emitted metadata.
+COFF/thinlto-object-suffix-replace.ll	bug	minimized-thinlto	Bald tries to load valid opt -thin-link-bitcode-file output as full bitcode and reports Invalid function record in index-only mode. The failure reproduces with explicit LLVM 23 libLTO. Reference writes the requested index.
+COFF/thinlto-prefix-replace.ll	reporting	diagnostics	Both reject invalid prefix replacement syntax.
+COFF/thinlto-whole-archives.ll	bug	thinlto-member-identity	Same-basename ThinLTO archive inputs cause the LLVM helper to report more than one module per bitcode file. Reference links.
+COFF/thinlto.ll	gap	librarian	Later archive setup needs /LIB. The earlier invalid-job-count error differs in text.
+COFF/thunk-replace.s	reporting	diagnostics	Both reject the negative duplicate import/object link. Bald omits LLD's prior replacement trace.
+COFF/time-trace.s	reporting	trace-schema	Bald produces a time trace with a link event. The LLD event name Read input files is absent.
+COFF/timestamp.test	bug	source-date-epoch-overflow	Bald silently falls back on an out-of-range SOURCE_DATE_EPOCH of 4294967296. Its positive timestamp handling and invalid explicit /TIMESTAMP rejection still work.
+COFF/tls.test	policy	truncated-tls-directory	The fixtures provide four initialized bytes for a 40-byte or 24-byte TLS directory. Bald validates that the full structure fits.
+COFF/tls32.test	policy	truncated-tls-directory	The fixtures provide four initialized bytes for a 40-byte or 24-byte TLS directory. Bald validates that the full structure fits.
+COFF/undefined-symbol-cv.s	reporting	undefined-diagnostics	Both reject undefined symbols. Demangling, reported-name priority, wording, or extra saved diagnostic artifacts differ.
+COFF/undefined-symbol-dwarf.s	reporting	undefined-diagnostics	Both reject undefined symbols. Demangling, reported-name priority, wording, or extra saved diagnostic artifacts differ.
+COFF/undefined-symbol-itanium-i386.s	reporting	undefined-diagnostics	Both reject undefined symbols. Demangling, reported-name priority, wording, or extra saved diagnostic artifacts differ.
+COFF/undefined-symbol-itanium.s	reporting	undefined-diagnostics	Both reject undefined symbols. Demangling, reported-name priority, wording, or extra saved diagnostic artifacts differ.
+COFF/undefined-symbol-lto.test	reporting	undefined-diagnostics	Both reject undefined symbols. Demangling, reported-name priority, wording, or extra saved diagnostic artifacts differ.
+COFF/undefined-symbol-multi.s	reporting	undefined-diagnostics	Both reject undefined symbols. Demangling, reported-name priority, wording, or extra saved diagnostic artifacts differ.
+COFF/undefined-symbol.s	reporting	undefined-diagnostics	Both reject undefined symbols. Demangling, reported-name priority, wording, or extra saved diagnostic artifacts differ.
+COFF/unresolved-lto-bitcode.ll	reporting	undefined-diagnostics	Both reject undefined symbols. Demangling, reported-name priority, wording, or extra saved diagnostic artifacts differ.
+COFF/unresolved-lto.ll	reporting	undefined-diagnostics	Both reject undefined symbols. Demangling, reported-name priority, wording, or extra saved diagnostic artifacts differ.
+COFF/vfsoverlay.test	reporting	diagnostics	The working VFS overlay links. Invalid or missing overlays are rejected with different diagnostics.
+COFF/visitedlibs.test	reporting	library-trace	LLD's verbose visited-library trace is absent.
+COFF/weak-antidep-chain.test	unresolved	anti-dependency-chain	Bald accepts a chained weak anti-dependency that LLD rejects. Establish the COFF/target contract and whether references are misbound.
+COFF/weak-external-cycle.test	unresolved	weak-cycle	Both reject the cycle. Bald reports intermediate unresolved names. Verify that no noncyclic reference is wrongly rejected.
+COFF/weak-external.test	unresolved	weak-resolution-map	Compare symbol values and relocated bytes independent of map formatting.
+COFF/weak-external3.test	unresolved	weak-resolution-map	Compare symbol values and relocated bytes independent of map formatting.
+COFF/weak-preference.test	reporting	diagnostics	Both reject the conflicting weak definition.
+COFF/wholearchive-implib.s	layout	import-layout	The import and symbol exist at a different lookup-table RVA.
+COFF/winsysroot.test	policy	winsysroot-inference	Bald correctly finds the x64 SDK library using the later object's machine. LLD expects to fail if the library appears first.
+COFF/wrap-dllimport.s	unresolved	wrap-dllimport	Verify the targets of the different thunk and wrapper relocations independent of disassembly layout.
+COFF/wrap-i386.s	unresolved	wrap-symtab	Relocation checks pass, but the synthetic __real_foo alias is present in the COFF symbol table. Establish the output symbol contract.
+COFF/wrap-lto-1.ll	unresolved	wrap-lto-flags	The resolution-log flags differ. Verify that final wrapper and real-symbol calls are correct.
+COFF/wrap-real-missing.s	reporting	diagnostics	Both reject the missing real symbol.
+COFF/wrap.s	unresolved	wrap-symtab	Relocation checks pass, but the synthetic __real_foo alias is present in the COFF symbol table. Establish the output symbol contract.
+MinGW/driver.test	gap	mingw-dry-run	MinGW ld.lld -### is unsupported. That blocks the translation, error-limit, and library search probes.
+MinGW/error-limit.test	gap	mingw-dry-run	MinGW ld.lld -### is unsupported. That blocks the translation, error-limit, and library search probes.
+MinGW/lib.test	gap	mingw-dry-run	MinGW ld.lld -### is unsupported. That blocks the translation, error-limit, and library search probes.

@@ -23,8 +23,12 @@ fn observe(z: &ZOptions, prior_mode: usize, override_on: bool) {
     for glibc in [false, z.pack_relative_relocs] {
         let expected = if glibc { Some([true, false, true]) } else { EXPECTED[prior_mode] };
         match z.packing_format.resolve(glibc) {
-            Ok(p) => assert!(expected == Some([p.relr, p.android, p.glibc])),
-            Err(value) => assert!(expected.is_none() && value == MODES[prior_mode]),
+            Ok(p) => {
+                assert!(expected == Some([p.relr, p.android, p.glibc]));
+            }
+            Err(value) => {
+                assert!(expected.is_none() && value == MODES[prior_mode]);
+            }
         }
     }
 }
@@ -61,8 +65,12 @@ fn lld_relocation_packing_transition() {
     let mut recognized = true;
     let mut warn = |_: &str| recognized = false;
     match token {
-        6 => assert!(handle_z_with_warning("pack-relative-relocs", &mut z, true, &mut warn).is_ok()),
-        7 => assert!(handle_z_with_warning("nopack-relative-relocs", &mut z, true, &mut warn).is_ok()),
+        6 => {
+            assert!(handle_z_with_warning("pack-relative-relocs", &mut z, true, &mut warn).is_ok());
+        }
+        7 => {
+            assert!(handle_z_with_warning("nopack-relative-relocs", &mut z, true, &mut warn).is_ok());
+        }
         _ => format(&mut z, token),
     }
     assert!(recognized);

@@ -150,10 +150,10 @@ pub fn append_data(
     }
     let index = image.sections.iter().position(|s| s.id == 11).ok_or("no DATA")?;
     let data = image.sections[index];
-    if !image.is_room(index + 1) || data.payload - data.start != 6 || image.section(12).is_some() {
+    if !image.is_room(index + 1) || data.payload - data.start != 6 || image.section::<12>().is_some() {
         return Err("DATA has no room after it".into());
     }
-    if image.section(5).is_none() {
+    if image.section::<5>().is_none() {
         return Err("new data needs a memory the module defines".into());
     }
     let room = image.sections[index + 1];

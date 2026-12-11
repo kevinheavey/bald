@@ -10,6 +10,22 @@ pub fn incremental_slot_of(size: u64) -> u64 {
     checked_incremental_slot(size).unwrap_or(size)
 }
 
+/// What an `/INCREMENTAL` PE link reserves for a section of code or
+/// initialized data of an object it gives no slots: the section, and past
+/// a MiB a quarter more, which a patch grows it into in place. Such
+/// sections (a translation table, embedded documentation) change a little
+/// at a time, and no reserve holds them: one of Godot's 18 MiB translation
+/// tables grew 11% in one sync. Resources (`resource`) get a quarter more
+/// at any size: a version bump rewrites the version resource, which a
+/// patch builds again.
+pub fn cold_slot_of(size: u64, eligible: bool, resource: bool) -> u64 {
+    match size {
+        _ if resource => (size + size / 4).next_multiple_of(16),
+        0x10_0000.. if eligible => (size + size / 4).next_multiple_of(4096),
+        _ => size,
+    }
+}
+
 /// Smallest rung covering size + 50% + 48, or None above the last rung.
 #[inline]
 pub fn checked_incremental_slot(size: u64) -> Option<u64> {
@@ -43,7 +59,7 @@ pub enum CodeLevel {
 }
 
 const LEVELS: [CodeLevel; 4] = [CodeLevel::Ladder, CodeLevel::Quarter, CodeLevel::Eighth, CodeLevel::Sixteenth];
-const _: () = assert!(bald_env::MAX_INCREMENTAL_CODE_LEVEL as usize == LEVELS.len() - 1);
+const _: () = core::assert!(bald_env::MAX_INCREMENTAL_CODE_LEVEL as usize == LEVELS.len() - 1);
 
 /// How a Mach-O `--incremental` layout slots atoms: the thousandths its
 /// DWARF frames grow by, and its code's room level.

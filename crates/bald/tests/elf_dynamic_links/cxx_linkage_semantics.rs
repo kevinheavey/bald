@@ -13,11 +13,10 @@ int main() { int a = libget(); int b = tl0++; int c = libget(); std::printf("%d 
 
 #[test]
 fn s390x_gnu_exported_executable_tls_keeps_symbolic_tpoff() {
-    let Some(mut c) = Cross::glibc(
+    let Some(mut c) = Cross::glibc::<true>(
         "s390x-linux-gnu-",
         &["qemu-s390x-static", "qemu-s390x"],
         "/usr/s390x-linux-gnu",
-        true,
         "skipping: no s390x-linux-gnu g++ / qemu-s390x / sysroot",
     ) else {
         return;

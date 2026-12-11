@@ -8,7 +8,7 @@ use bald_elf_abi::{Shdr, Sym};
 use bald_elf_types::{
     SHF_GROUP, SHN_COMMON, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX, STB_WEAK,
 };
-use bald_elf64_view::{Elf64View, SymbolTable};
+use bald_elf64_view::{Elf64View, SectionHeader, SymbolTable};
 use bald_input_elf32 as elf32;
 use bald_input_name::{NameHashKeys, c_str_hash2, name_bytes_hash, name_confirm};
 use bald_input_storage::LinkStorage;
@@ -121,7 +121,7 @@ pub fn retain_plugin_summary<'link>(
     count: usize,
     symbols: impl Iterator<Item = LazySym<'link>>,
 ) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
-    retain_summary_flags(storage, keys, count, symbols, GsymMeta::PLUGIN_IR_DEFINITION)
+    retain_summary_flags::<{ GsymMeta::PLUGIN_IR_DEFINITION }>(storage, keys, count, symbols)
 }
 
 /// Retain the IR summary API used by callers that do not distinguish plugin kinds.
@@ -141,7 +141,7 @@ pub fn retain_llvm_summary<'link>(
     count: usize,
     symbols: impl Iterator<Item = LazySym<'link>>,
 ) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
-    retain_summary_flags(storage, keys, count, symbols, GsymMeta::PLUGIN_IR_SOURCE)
+    retain_summary_flags::<{ GsymMeta::PLUGIN_IR_SOURCE }>(storage, keys, count, symbols)
 }
 
 /// LLVM's local visibility prevents shared providers from satisfying IR names.
@@ -192,16 +192,15 @@ pub fn retain_summary<'link>(
     count: usize,
     symbols: impl Iterator<Item = LazySym<'link>>,
 ) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
-    retain_summary_flags(storage, name_hash_keys, count, symbols, 0)
+    retain_summary_flags::<0>(storage, name_hash_keys, count, symbols)
 }
-fn retain_summary_flags<'link>(
+fn retain_summary_flags<'link, const DEFINITION_FLAGS: u32>(
     storage: &'link LinkStorage,
     name_hash_keys: &NameHashKeys,
     count: usize,
     symbols: impl Iterator<Item = LazySym<'link>>,
-    definition_flags: u32,
 ) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
-    retain_summary_rows(storage, name_hash_keys, count, symbols.map(|symbol| (symbol, 0)), definition_flags)
+    retain_summary_rows(storage, name_hash_keys, count, symbols.map(|symbol| (symbol, 0)), DEFINITION_FLAGS)
 }
 fn retain_summary_rows<'link>(
     storage: &'link LinkStorage,
@@ -331,7 +330,7 @@ pub fn scan_member_retained<'link>(
     name: &str,
     data: &'link [u8],
 ) -> Result<MemberScan<'link>> {
-    let mut scan = scan_member_impl(storage, name, data, true)?;
+    let mut scan = scan_member_impl::<true>(storage, name, data)?;
     if scan.is_lto && scan.has_object_only {
         scan = object_only::with_native_symbols(storage, name, data, scan)?;
     }
@@ -370,7 +369,7 @@ pub fn scan_raw_indexed_member<'link>(
 /// rather than its IR symbols. These rows must remain parallel to the ELF
 /// symbol table because full parsing can reuse them.
 pub fn scan_elf_member<'link>(storage: &'link LinkStorage, name: &str, data: &'link [u8]) -> Result<MemberScan<'link>> {
-    scan_member_impl(storage, name, data, false)
+    scan_member_impl::<false>(storage, name, data)
 }
 
 /// Whether an LTO input has no machine code to link without a plugin: LLVM
@@ -400,11 +399,10 @@ fn checked_elf64_view<'a>(name: &str, data: &'a [u8]) -> Result<Elf64View<'a>> {
     }
 }
 
-fn scan_member_impl<'link>(
+fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     storage: &'link LinkStorage,
     name: &str,
     data: &'link [u8],
-    prefer_lto_symbols: bool,
 ) -> Result<MemberScan<'link>> {
     validate_compact_object(name, data)?;
     let name_hash_keys = storage.name_hash().keys();
@@ -426,8 +424,6 @@ fn scan_member_impl<'link>(
         });
     }
     let view = checked_elf64_view(name, data)?;
-    let sparc_registers = view.machine() == bald_elf_types::EM_SPARCV9;
-    let shnum = view.section_count();
     let shstr = view.section_name_table();
     // A large name table is cold and its names are scattered: reading each
     // section's name costs a cache miss per section. Only a name starting
@@ -435,8 +431,11 @@ fn scan_member_impl<'link>(
     // where that text occurs in the table (tail-merged names included), so
     // find those offsets in one sequential pass and read no other name.
     let special_names: Option<Vec<usize>> = (shstr.len() >= 4096).then(|| {
-        let mut at: Vec<usize> =
-            memchr::memmem::find_iter(shstr, b".gnu").chain(memchr::memmem::find_iter(shstr, b".llvm")).collect();
+        // Built once: a searcher per member cost more than its search.
+        static FINDERS: std::sync::LazyLock<[memchr::memmem::Finder<'static>; 2]> =
+            std::sync::LazyLock::new(|| [memchr::memmem::Finder::new(b".gnu"), memchr::memmem::Finder::new(b".llvm")]);
+        let [gnu, llvm] = &*FINDERS;
+        let mut at: Vec<usize> = gnu.find_iter(shstr).chain(llvm.find_iter(shstr)).collect();
         at.sort_unstable();
         at
     });
@@ -472,7 +471,7 @@ fn scan_member_impl<'link>(
                     if let Some(lto_name) = gnu_name.strip_prefix(b"lto_") {
                         lto = true;
                         // `ld -r` can retain a symbol table for each LTO input.
-                        if prefer_lto_symbols
+                        if PREFER_LTO_SYMBOLS
                             && (lto_name.starts_with(b".symtab\0") || lto_name.starts_with(b".symtab."))
                             && let Some(range) = sh.file_range(data.len())
                         {
@@ -490,8 +489,7 @@ fn scan_member_impl<'link>(
             plain &= symtab_section.is_none();
             if symtab_section.is_none() {
                 symtab_section = Some((i, sh));
-                extended_indices =
-                    extended_indices.filter(|table: &bald_elf64_view::SectionHeader<'_>| table.link() as usize == i);
+                extended_indices = extended_indices.filter(|table: &SectionHeader<'_>| table.link() as usize == i);
             }
         }
         if sh.section_type() == SHT_SYMTAB_SHNDX
@@ -506,7 +504,7 @@ fn scan_member_impl<'link>(
     }
 
     if lto
-        && prefer_lto_symbols
+        && PREFER_LTO_SYMBOLS
         && !lto_symtabs.is_empty()
         && let Some(summary) = scan_gcc_lto_symbols(storage, name_hash_keys, &lto_symtabs)
     {
@@ -520,6 +518,37 @@ fn scan_member_impl<'link>(
         });
     }
 
+    let (symbols, metadata) = scan_native_symbols(
+        storage,
+        name,
+        data,
+        &view,
+        symtab_section,
+        extended_indices,
+        plain && !lto && !has_deplibs,
+    )?;
+    Ok(MemberScan {
+        has_deplibs,
+        has_object_only,
+        symbols,
+        metadata,
+        is_lto: lto,
+        summary_known: !lto || !PREFER_LTO_SYMBOLS,
+    })
+}
+
+fn scan_native_symbols<'link>(
+    storage: &'link LinkStorage,
+    name: &str,
+    data: &'link [u8],
+    view: &Elf64View<'link>,
+    symtab_section: Option<(usize, SectionHeader<'link>)>,
+    extended_indices: Option<SectionHeader<'link>>,
+    mut plain: bool,
+) -> Result<(LazyRows<'link>, &'link [GsymMeta])> {
+    let name_hash_keys = storage.name_hash().keys();
+    let sparc_registers = view.machine() == bald_elf_types::EM_SPARCV9;
+    let shnum = view.section_count();
     let mut syms = LazyRows::EMPTY;
     let mut meta: &'link [GsymMeta] = &[];
     if let Some((symtab_index, sh)) = symtab_section {
@@ -632,24 +661,13 @@ fn scan_member_impl<'link>(
                 first.flags |= GsymMeta::MEMBER_NAMES_HOLD_AT;
             }
         }
-        if plain
-            && !lto
-            && !has_deplibs
-            && let Some(first) = globals.first_mut()
-        {
+        if plain && let Some(first) = globals.first_mut() {
             first.flags |= GsymMeta::PLAIN_NATIVE_MEMBER;
         }
         meta = globals;
         syms = LazyRows::Deferred(source[0].write(LazyRowSource::new(storage, records, strtab, meta)));
     }
-    Ok(MemberScan {
-        has_deplibs,
-        has_object_only,
-        symbols: syms,
-        metadata: meta,
-        is_lto: lto,
-        summary_known: !lto || !prefer_lto_symbols,
-    })
+    Ok((syms, meta))
 }
 
 /// Cold BFD alignment repair; ordinary inputs use only the fused validation walk.

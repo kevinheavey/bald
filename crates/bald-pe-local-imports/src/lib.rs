@@ -61,6 +61,7 @@ fn local_imports<'a>(objects: &'a [CoffObject<'a>], prepared: &Prepared<'a>, imp
     }
     // Which of the candidates and their targets the inputs define.
     let wanted: FxHashSet<&[u8]> = (candidates.iter()).flat_map(|&name| [name, &name[b"__imp_".len()..]]).collect();
+    let lengths = bald_name_table::Lengths::of(wanted.iter().copied());
     let mut defined: FxHashSet<&[u8]> = FxHashSet::default();
     // The names lld-link's symbol table holds as undefined references; only
     // such a name can take its `/ALTERNATENAME`.
@@ -80,7 +81,7 @@ fn local_imports<'a>(objects: &'a [CoffObject<'a>], prepared: &Prepared<'a>, imp
                     continue;
                 }
                 let name = object.symbol_name(symbol);
-                if !wanted.contains(name) {
+                if !lengths.admits(name) || !wanted.contains(name) {
                     continue;
                 }
                 let live = match symbol.section_number {

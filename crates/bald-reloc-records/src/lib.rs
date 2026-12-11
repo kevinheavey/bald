@@ -3,6 +3,13 @@ pub mod iter;
 
 use bald_elf_abi::Rela;
 
+/// Borrow whole ELF64 RELA rows, including tables at unaligned file offsets.
+/// Callers interpret each field in the table's byte order.
+#[inline]
+pub fn rela_records(bytes: &[u8]) -> Option<&[Rela]> {
+    bytemuck::try_cast_slice(bytes).ok()
+}
+
 /// Exact for representable fields. Other valid records use full RELA storage.
 /// Twelve bytes: the type takes the low 12 bits of `info` (AArch64's largest,
 /// IRELATIVE, is 1032) and the symbol index the high 20.

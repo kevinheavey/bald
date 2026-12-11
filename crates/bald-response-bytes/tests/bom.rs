@@ -12,7 +12,9 @@ fn utf8_bom_is_transport_metadata_for_both_backends() {
     let plain = read(vec![b'x', byte], false, false).unwrap();
     let marked = read(vec![0xef, 0xbb, 0xbf, b'x', byte], false, false).unwrap();
     match (plain, marked) {
-        (Content::Text(a, ta), Content::Text(b, tb)) => assert!(a == b && ta == tb),
+        (Content::Text(a, ta), Content::Text(b, tb)) => {
+            assert!(a == b && ta == tb);
+        }
         (Content::Native(a), Content::Native(b)) => assert_eq!(a, b),
         _ => unreachable!("a BOM must preserve the choice of backend"),
     }

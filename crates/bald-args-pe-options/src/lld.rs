@@ -93,6 +93,7 @@ pub fn handle(
             no_value()?;
             pe.repro = true;
             pe.timestamp = 0;
+            pe.timestamp_explicit = true;
         }
         "functionpadmin" => {
             pe.function_pad_min = Some(match value {
@@ -192,7 +193,7 @@ pub fn handle(
                 return Err(msg(format!("nested {arg}")));
             }
             pending.in_lib = true;
-            state.input.groups.set_coff_lazy(true);
+            state.input.groups.set_coff_lazy::<true>();
         }
         "end-lib" => {
             no_value()?;
@@ -200,7 +201,7 @@ pub fn handle(
                 return Err(msg(format!("stray {arg}")));
             }
             pending.in_lib = false;
-            state.input.groups.set_coff_lazy(false);
+            state.input.groups.set_coff_lazy::<false>();
         }
         "aligncomm" => {
             let value = required()?;
@@ -220,10 +221,7 @@ pub fn handle(
                 }
             }
         }
-        "pdbstripped" => {
-            required()?;
-            diagnostics.warn(format_args!("ignoring /pdbstripped flag, it is not yet supported"));
-        }
+        "pdbstripped" => state.pe.pdb_stripped = Some(required()?.into()),
         "nodbgdirmerge" => {
             no_value()?;
             pe.no_dbg_dir_merge = true;
@@ -283,11 +281,20 @@ pub fn handle(
             bald_args_pe_compat::cache_policy(policy)?;
             pe.lto_tuning.cache_policy = Some(policy.to_owned());
         }
-        "lto-pgo-warn-mismatch" if value_lower.as_deref() == Some("no") => {}
+        "lto-pgo-warn-mismatch" => {
+            let disabled = value_lower.as_deref() == Some("no");
+            if !disabled {
+                no_value()?;
+            }
+            let options = &mut state.common.llvm_options;
+            options.retain(|option| option != "-no-pgo-warn-mismatch");
+            if disabled {
+                options.push("-no-pgo-warn-mismatch".into());
+            }
+        }
         // The default-library stream reads both from the command-line directives.
         "inferasanlibs" if value_lower.as_deref() == Some("no") => pe.directives.push("/inferasanlibs:no".into()),
         "fat-lto-objects" => pe.fat_lto_objects = flag()?,
-        "lto-pgo-warn-mismatch" => no_value()?,
         "defarm64native" => {
             required()?;
         }

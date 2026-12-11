@@ -50,7 +50,7 @@ impl DynShape {
                     } else if !decision.active && matches!(global.def, Definition::LinkerDefined) {
                         global.def = Definition::WeakUndef;
                         global.rank = RANK_UNDEF;
-                        global.value = bald_input_types::SymbolValue::ZERO;
+                        resolution.values.set(decision.global, bald_input_types::SymbolValue::ZERO);
                     }
                 }
             }

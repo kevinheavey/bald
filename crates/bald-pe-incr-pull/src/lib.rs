@@ -16,6 +16,7 @@ pub fn fresh_owner(name: String, digest: [u8; 16]) -> bald_pe_incr_model::Object
         digest,
         invariants: 0,
         discarded_comdats: 0,
+        contents_comdats: 0,
         has_directives: false,
         private_weak: false,
         section_flags: Default::default(),
@@ -199,6 +200,10 @@ pub fn next<'a>(
 /// when they read the library, even if an object later on the command line
 /// defines it, so such a reference can pull a member (`shadowed`).
 pub fn new_references(state: &State, objects: &[(usize, CoffObject<'_>)]) -> FxHashSet<u128> {
+    let importable = |key: u128| {
+        state.importable.names.binary_search_by_key(&key, |e| e.0).is_ok()
+            && !matches!(state.resolve_key(key), Some(bald_pe_incr_model::Resolved::Defined { .. }))
+    };
     let mut out = FxHashSet::default();
     for (index, object) in objects {
         for symbol in &object.symbols {
@@ -206,12 +211,13 @@ pub fn new_references(state: &State, objects: &[(usize, CoffObject<'_>)]) -> FxH
                 continue;
             }
             let key = name_key(object.symbol_name(symbol));
-            // A weak external's default is `needed`'s to handle.
-            if state.resolve_key(key).is_none() || state.weak_default(key) || out.contains(&key) {
+            // A weak external's default is `needed`'s to handle. A name whose
+            // first definer in the archives is an import member pulls only
+            // that member (`shadowed` passes it by), never an object.
+            if state.resolve_key(key).is_none() || state.weak_default(key) || out.contains(&key) || importable(key) {
                 continue;
             }
-            let known = bald_pe_incr_live_users::users(state, key)
-                .is_some_and(|users| users.objects.contains(&(*index as u32)));
+            let known = bald_pe_incr_live_users::uses(state, key, *index as u32) == Some(true);
             if !known {
                 out.insert(key);
             }

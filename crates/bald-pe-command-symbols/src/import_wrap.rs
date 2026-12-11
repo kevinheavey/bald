@@ -4,7 +4,7 @@ use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_coff_types::symbol_encoding::{append_strings, write_name};
-use bald_coff_types::{IMAGE_FILE_MACHINE_I386, IMAGE_SYM_CLASS_EXTERNAL};
+use bald_coff_types::{IMAGE_FILE_MACHINE_I386, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use rustc_hash::FxHashSet;
 
 /// LLD wraps the import address symbol as well as the direct function name.
@@ -35,8 +35,10 @@ pub fn objects<'a>(
                 .symbols
                 .iter()
                 .filter(|symbol| {
-                    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                        && (symbol.section_number != 0 || symbol.value != 0)
+                    (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                        && (symbol.section_number != 0 || symbol.value != 0))
+                        || (symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
+                            && object.symbol_name(symbol).starts_with(b"__imp_"))
                 })
                 .map(|symbol| object.symbol_name(symbol))
         })
@@ -73,10 +75,10 @@ pub fn objects<'a>(
     }
     Ok(out)
 }
-fn external_symbol(out: &mut Vec<u8>, strings: &mut Vec<u8>, name: &[u8], section: i16) -> Result<()> {
+fn external_symbol<const SECTION: i16>(out: &mut Vec<u8>, strings: &mut Vec<u8>, name: &[u8]) -> Result<()> {
     let mut record = [0; 18];
     write_name(&mut record, strings, name)?;
-    Le::put_at(&mut record, 12, section);
+    Le::put_at(&mut record, 12, SECTION);
     record[16] = IMAGE_SYM_CLASS_EXTERNAL;
     out.extend_from_slice(&record);
     Ok(())
@@ -105,8 +107,8 @@ fn pointer(machine: u16, slot: &[u8], target: &[u8]) -> Result<Vec<u8>> {
     };
     out[60 + word as usize + 8..].copy_from_slice(&kind.to_le_bytes());
     let mut strings = vec![0; 4];
-    external_symbol(&mut out, &mut strings, target, 0)?;
-    external_symbol(&mut out, &mut strings, slot, 1)?;
+    external_symbol::<0>(&mut out, &mut strings, target)?;
+    external_symbol::<1>(&mut out, &mut strings, slot)?;
     append_strings(&mut out, strings)?;
     Ok(out)
 }

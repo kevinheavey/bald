@@ -74,9 +74,8 @@ pub fn complete_link(
     }
     if let Some(fd) = done_fd {
         // Before the parent exits: a next link may start at once, and should
-        // not read this process's teardown threads as other work. They are
-        // as many as the link's workers, at most four for a short link.
-        bald_exiting::register(bald_execution::parallelism().clamp(1, 4));
+        // not read this process's teardown threads as other work.
+        bald_exiting::register();
         subprocess::notify_parent(fd)
             .map_err(|error| anyhow::Error::new(error).context("cannot signal completed link"))
             .with_kind(ErrorKind::Environment)?;

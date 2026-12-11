@@ -27,12 +27,12 @@ fn loader_notes_preserve_full_identity_and_reject_malformed_or_duplicate_cores()
     for big in [false, true] {
         let good = note(big, 16, false);
         assert_eq!(
-            notes::core(&good, big, false, 8, true).unwrap(),
+            notes::core_elf64(&good, big, 8, true).unwrap(),
             Some(CoreInfo { platform: 0x1234_5678_9abc_def0, version: 0xfedc_ba98_7654_3210 })
         );
         for bad in [note(big, 8, false), note(big, 16, true), good[..good.len() - 1].to_vec()] {
-            assert!(notes::core(&bad, big, false, 8, true).is_err());
+            assert!(notes::core_elf64(&bad, big, 8, true).is_err());
         }
-        assert_eq!(notes::core(&[], big, false, 8, true).unwrap(), None);
+        assert_eq!(notes::core_elf64(&[], big, 8, true).unwrap(), None);
     }
 }

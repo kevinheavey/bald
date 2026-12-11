@@ -31,6 +31,7 @@ bald-special-output.workspace = true
 bald-driver-reports.workspace = true
 bald-elf-types.workspace = true
 bald-pool.workspace = true
+bald-priced-inputs.workspace = true
 bald-jobserver.workspace = true
 bald-bumpalloc.workspace = true
 bald-memory-advice.workspace = true

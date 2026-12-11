@@ -1,6 +1,6 @@
 mod ordinary;
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SCN_CNT_UNINITIALIZED_DATA, align_of_characteristics};
+use bald_coff_types::align_of_characteristics;
 use bald_pe_incr_model::FIXED_RUN;
 use bald_pe_incr_ordered_state::{Owner, Proof, Row, tracked_group};
 use bald_pe_incr_refs::policy::fixed_position;
@@ -50,10 +50,8 @@ pub fn record(
                 let header = &object.sections[si];
                 let size = if hot[oi] {
                     bald_pe_write_plan::incremental_slot(object, si)
-                } else if header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-                    u64::from(header.size_of_raw_data.max(header.virtual_size))
                 } else {
-                    u64::from(header.size_of_raw_data)
+                    bald_pe_write_plan::cold_slot(object, si)
                 };
                 let fixed = fixed_position(name);
                 // Spare null entries have no source file to reload during reflow.

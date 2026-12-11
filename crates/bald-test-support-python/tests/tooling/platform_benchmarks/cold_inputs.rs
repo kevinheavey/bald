@@ -1,0 +1,147 @@
+use super::super::{python, run, workspace};
+
+#[test]
+#[ignore = "requires the validation Python toolchain"]
+fn cold_input_cli_requires_distinct_arm_names() {
+    let output = run(python().arg(workspace().join("scripts/bench-cold-inputs.py")).args([
+        "--inputs",
+        ".",
+        "--linker",
+        "a=/bin/true",
+        "--linker",
+        "a=/bin/false",
+    ]));
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("repeated"), "{output:?}");
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::fs;
+    use std::path::Path;
+
+    use serde_json::{Value, json};
+
+    use crate::{evaluate, executable, python, workspace};
+
+    fn is_tmpfs(path: &Path) -> bool {
+        evaluate(
+            r#"from pathlib import Path
+result = load_script("bench-cold-inputs.py").filesystem(Path(data))"#,
+            json!(path),
+        ) == "tmpfs"
+    }
+
+    #[test]
+    #[ignore = "requires the validation Python toolchain and Linux page-cache eviction"]
+    fn eviction_empties_the_page_cache() {
+        let directory = tempfile::tempdir_in(workspace().join("scripts")).unwrap();
+        let root = directory.path();
+        if is_tmpfs(root) {
+            eprintln!("skipping: tmpfs pages cannot be evicted");
+            return;
+        }
+        let nested = root.join("inputs/obj");
+        fs::create_dir_all(&nested).unwrap();
+        let data = nested.join("a.o");
+        let size = 4 << 20;
+        let mut state = 1_u64;
+        let bytes: Vec<_> = (0..size)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state as u8
+            })
+            .collect();
+        fs::write(&data, &bytes).unwrap();
+        fs::File::open(&data).unwrap().sync_all().unwrap();
+        assert_eq!(fs::read(&data).unwrap().len(), size);
+        let result = evaluate(
+            r#"from pathlib import Path
+cold = load_script("bench-cold-inputs.py")
+files = cold.input_files(Path(data))
+before = cold.resident(files)
+cold.evict(files)
+result = [list(map(str, files)), before, cold.resident(files), cold.MAX_RESIDENT_FRACTION]"#,
+            json!(root),
+        );
+        assert_eq!(result[0], json!([data]));
+        assert_eq!(result[1][1], size);
+        assert!(result[1][0].as_u64().unwrap() > 0);
+        let cached = result[2][0].as_f64().unwrap();
+        assert!(cached / size as f64 <= result[3].as_f64().unwrap(), "{result}");
+    }
+
+    #[test]
+    #[ignore = "requires the validation Python toolchain and Linux page-cache eviction"]
+    fn closed_stdio_descendants_finish_before_the_next_eviction() {
+        let directory = tempfile::tempdir_in(workspace().join("scripts")).unwrap();
+        let root = directory.path();
+        if is_tmpfs(root) {
+            eprintln!("skipping: tmpfs pages cannot be evicted");
+            return;
+        }
+        let inputs = root.join("inputs/fixture");
+        fs::create_dir_all(&inputs).unwrap();
+        for (name, bytes) in [("rsp", Vec::new()), ("payload", vec![b'x'; 1 << 20])] {
+            let path = inputs.join(name);
+            fs::write(&path, bytes).unwrap();
+            fs::File::open(path).unwrap().sync_all().unwrap();
+        }
+        let interpreter = python();
+        let linker = root.join("linker");
+        let script = r#"
+import mmap, os, pathlib, sys, time
+marker = pathlib.Path(__file__).with_name("active-child")
+if marker.exists():
+    stat = pathlib.Path(f"/proc/{marker.read_text()}/stat")
+    try:
+        state = stat.read_text().rsplit(")", 1)[1].split()[0]
+    except FileNotFoundError:
+        pass
+    else:
+        if state not in ("Z", "X"):
+            raise RuntimeError("previous linker child still alive")
+with open("payload", "rb") as file:
+    mapping = mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ)
+    if mapping[:] != b"x" * (1 << 20):
+        raise RuntimeError("wrong linker input")
+    child = os.fork()
+    if child == 0:
+        for fd in (0, 1, 2):
+            os.close(fd)
+        time.sleep(0.15)
+        os._exit(0)
+    marker.write_text(str(child))
+    pathlib.Path(sys.argv[sys.argv.index("-o") + 1]).write_bytes(b"linked")
+"#;
+        executable(&linker, &format!("#!{}\n{script}", interpreter.get_program().to_str().unwrap()));
+        let report = root.join("report.json");
+        let result = evaluate(
+            r#"from argparse import Namespace
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+cold = load_script("bench-cold-inputs.py")
+root, linker, report = data
+root = Path(root)
+args = Namespace(inputs=root/"inputs", arms={"first": linker, "second": linker},
+                 workload=["fixture"], rounds=2, output_root=root/"out", json=Path(report), fail_above=None)
+with patch.object(cold, "parse_args", return_value=args), patch.object(cold, "filesystem", return_value="ext4"), redirect_stdout(sys.stderr):
+    status = cold.main()
+result = [status, cold.MAX_RESIDENT_FRACTION]"#,
+            json!([root, linker, report]),
+        );
+        assert_eq!(result[0], 0);
+        let data: Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+        assert_eq!(data["schema"], "bald.cold-inputs.v2");
+        let case = &data["workloads"]["fixture"];
+        assert!(case["max_resident_fraction"].as_f64().unwrap() <= result[1].as_f64().unwrap());
+        let seconds = case["seconds"].as_object().unwrap();
+        assert_eq!(seconds.len(), 2);
+        for arm in ["first", "second"] {
+            assert_eq!(seconds[arm].as_array().unwrap().len(), 2);
+        }
+    }
+}

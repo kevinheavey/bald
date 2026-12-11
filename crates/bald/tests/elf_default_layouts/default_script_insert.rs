@@ -36,11 +36,10 @@ fn segments(text: &str) -> Vec<(String, u64, u64, String)> {
 /// both policies while keeping data out of the executable LOAD.
 #[test]
 fn gnu_ppc64_insert_script_preserves_binding_dependent_plt_protection() {
-    let Some(mut cross) = Cross::glibc(
+    let Some(mut cross) = Cross::glibc::<false>(
         "powerpc64le-linux-gnu-",
         &["qemu-ppc64le-static", "qemu-ppc64le"],
         "/usr/powerpc64le-linux-gnu",
-        false,
         "skipping: no powerpc64le-linux-gnu toolchain",
     ) else {
         return;

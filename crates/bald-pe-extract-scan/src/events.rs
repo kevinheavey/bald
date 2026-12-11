@@ -22,7 +22,10 @@ impl Reads {
             let event = if index < eager_count {
                 providers.event(definition_slots[index])
             } else {
-                providers.key(slots[index], objects[index].origin.load_order()).0
+                // A restart also replays members earlier passes loaded,
+                // which `slots` does not list: their rank is their archive.
+                let slot = slots.get(index).copied().unwrap_or(objects[index].origin.rank() as usize);
+                providers.key(slot, objects[index].origin.load_order()).0
             };
             definitions.extend(symbols.defined.iter().map(|&id| (event, id)));
         }

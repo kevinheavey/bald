@@ -25,8 +25,12 @@ pub fn selection(
     old: &FxHashMap<&[u8], &SectionState>,
     own: &rustc_hash::FxHashSet<u128>,
     state: &State,
+    leader_keys: Option<&[u128]>,
 ) -> Result<Vec<Option<bool>>, bald_relink_reason::Decline> {
     let n = object.sections.len();
+    // A leader's name key, from `leader_keys` when the caller hashed them.
+    let leader_key =
+        |si: usize, key: &[u8]| leader_keys.and_then(|keys| keys.get(si).copied()).unwrap_or_else(|| name_key(key));
     let mut keep = vec![None; n];
     for si in 0..n {
         if skipped(object, si) {
@@ -34,10 +38,10 @@ pub fn selection(
         }
         // Becoming a unique COMDAT changes duplicate policy. Revalidate even
         // if the definition's canonical entry is now a thunk to a moved body.
-        if let Some(Comdat::Leader { key, selection }) = roles[si]
+        if let Some(Comdat::Leader { key, selection, .. }) = roles[si]
             && selection == bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES
             && !old.contains_key(keys[si].as_slice())
-            && own.contains(&name_key(key))
+            && own.contains(&leader_key(si, key))
         {
             return Err(format!("{} changes a shared COMDAT's selection policy", object.name).into());
         }
@@ -47,9 +51,10 @@ pub fn selection(
             // A COMDAT stays its object's if it was before, under its own
             // name or as a plain definition rustc has since made one.
             Some(Comdat::Leader { key, .. }) => Some(
-                old.contains_key(keys[si].as_slice())
-                    || state.resolve(key).is_none()
-                    || own.contains(&bald_pe_incr_state::state::name_key(key)),
+                old.contains_key(keys[si].as_slice()) || {
+                    let k = leader_key(si, key);
+                    state.resolve_key(k).is_none() || own.contains(&k)
+                },
             ),
             _ => Some(true),
         };
@@ -71,4 +76,79 @@ pub fn selection(
         }
     }
     Ok(keep)
+}
+
+/// Whether the COMDAT section `si` the object discards, relocated as if it
+/// lay where the image's copy of its leader does (the leader at `rva`, and
+/// `leader_value` into the section), is the bytes the image holds there:
+/// the same code or data, referring to the same places. AMD64 only, and
+/// only for references the image already resolves: to the section itself
+/// and to names the image defines.
+pub fn same_copy<'i>(
+    state: &State,
+    object: &CoffObject<'_>,
+    si: usize,
+    (rva, leader_value): (u64, u32),
+    image: &dyn Fn(usize, usize) -> Option<std::borrow::Cow<'i, [u8]>>,
+) -> bool {
+    use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_SYM_CLASS_STATIC};
+    if object.header.machine != IMAGE_FILE_MACHINE_AMD64 || state.machine != IMAGE_FILE_MACHINE_AMD64 {
+        return false;
+    }
+    let header = &object.sections[si];
+    if header.characteristics & bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
+        return false;
+    }
+    let Some(start) = rva.checked_sub(u64::from(leader_value)) else { return false };
+    let mut bytes = object.section_data(header).to_vec();
+    if bytes.len() != header.size_of_raw_data as usize {
+        return false;
+    }
+    for reloc in object.relocs(si) {
+        let Some(target) = object.symbols.get(reloc.symbol.index()) else { return false };
+        let at = reloc.virtual_address as usize;
+        let address = if target.section_number == si as i32 + 1 {
+            start + u64::from(target.value)
+        } else if target.storage_class == IMAGE_SYM_CLASS_STATIC {
+            return false;
+        } else {
+            // A name the object defines elsewhere resolves where the image
+            // has it: the definition stays there, or a patch leaves a jump
+            // there to its new place. The image's copy refers to that address.
+            match state.resolve(object.symbol_name(target)) {
+                Some(
+                    bald_pe_incr_model::Resolved::Defined { rva, .. } | bald_pe_incr_model::Resolved::Address(rva),
+                ) => rva,
+                _ => return false,
+            }
+        };
+        let relocated = match reloc.rtype {
+            // ADDR64: the address, at the image base.
+            1 => bytes.get(at..at + 8).map(|b| {
+                let addend = u64::from_le_bytes(b.try_into().unwrap());
+                (address + state.image_base).wrapping_add(addend).to_le_bytes().to_vec()
+            }),
+            // ADDR32NB: the RVA.
+            3 => bytes.get(at..at + 4).map(|b| {
+                let addend = u32::from_le_bytes(b.try_into().unwrap());
+                (address as u32).wrapping_add(addend).to_le_bytes().to_vec()
+            }),
+            // REL32 to REL32_5: from the end of the field, plus that many bytes.
+            kind @ 4..=9 => bytes.get(at..at + 4).map(|b| {
+                let addend = u32::from_le_bytes(b.try_into().unwrap());
+                let from = start + at as u64 + 4 + u64::from(kind - 4);
+                (address.wrapping_sub(from) as u32).wrapping_add(addend).to_le_bytes().to_vec()
+            }),
+            _ => None,
+        };
+        let Some(relocated) = relocated else { return false };
+        bytes[at..at + relocated.len()].copy_from_slice(&relocated);
+    }
+    // The output that holds the image's copy, and the copy's file offset.
+    let end = start + bytes.len() as u64;
+    let Some(output) = state.outputs.iter().find(|o| o.rva != 0 && o.rva <= start && end <= o.rva + o.raw) else {
+        return false;
+    };
+    let Ok(at) = usize::try_from(output.file_off + (start - output.rva)) else { return false };
+    image(at, bytes.len()).is_some_and(|held| *held == *bytes)
 }

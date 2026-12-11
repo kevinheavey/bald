@@ -22,10 +22,12 @@ pub fn mangled_entry(entry: &str, i386: bool, cache: &bald_pe_extract_types::Ext
     let defined_eagerly = || {
         cache.object_slots.par_iter().any(|&slot| {
             let object = &cache.objects[&(slot, u64::MAX)];
-            object.symbols.iter().any(|symbol| {
-                ((symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0)
-                    || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL)
+            object.symbols.iter().enumerate().any(|(index, symbol)| {
+                let strong = symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0;
+                let weak = symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL;
+                (strong || weak)
                     && object.symbol_name(symbol) == entry.as_bytes()
+                    && (strong || weak_entry_defined(object, index, cache))
             })
         })
     };
@@ -62,6 +64,36 @@ pub fn mangled_entry(entry: &str, i386: bool, cache: &bald_pe_extract_types::Ext
     });
     found.map(|name| String::from_utf8_lossy(name).into_owned())
 }
+/// Only an alias that reaches a definition can suppress a mangled entry.
+#[cold]
+fn weak_entry_defined(
+    object: &bald_pe_extract_types::ParsedCoff<'_>,
+    index: usize,
+    cache: &bald_pe_extract_types::ExtractionCache<'_>,
+) -> bool {
+    let mut current = bald_coff_types::SymbolId::from_usize_unchecked(index);
+    // Local weak chains can cycle. The number of symbol records bounds them.
+    for _ in 0..object.symbols.len() {
+        let Some(target) = object.weak_fallback_index(current) else { return false };
+        let Some(symbol) = object.symbols.get(target.index()) else { return false };
+        if symbol.section_number != 0 {
+            return true;
+        }
+        if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+            let name = object.symbol_name(symbol);
+            return cache.objects.values().any(|candidate| {
+                candidate.symbols.iter().any(|symbol| {
+                    symbol.section_number != 0
+                        && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                        && candidate.symbol_name(symbol) == name
+                })
+            });
+        }
+        current = target;
+    }
+    false
+}
+
 /// The CRT startup an executable without /ENTRY gets, from which of `main`,
 /// `wmain`, `WinMain` and `wWinMain` it defines: GNU ld's own entries for
 /// `--subsystem native`, `posix` and `wince` (`gnu` is the subsystem in GNU
@@ -174,7 +206,7 @@ pub fn i386_entry(entry: &str, defaulted: bool, dll: bool, msvc: bool, lld_link:
         (true, true, _) if msvc => "__DllMainCRTStartup@12".to_owned(),
         (true, true, _) => "_DllMainCRTStartup@12".to_owned(),
         (false, _, false) => entry.to_owned(),
-        _ if entry.starts_with('?') => entry.to_owned(),
+        _ if entry.starts_with('?') || entry == "__ImageBase" => entry.to_owned(),
         _ => format!("_{entry}"),
     }
 }

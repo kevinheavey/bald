@@ -7,8 +7,8 @@ pub struct Budget {
     exhausted: bool,
 }
 impl Budget {
-    pub fn new(limit: u32) -> Self {
-        Self { depth: 0, limit, exhausted: false }
+    pub fn new<const LIMIT: u32>() -> Self {
+        Self { depth: 0, limit: LIMIT, exhausted: false }
     }
     pub fn enter(&mut self) -> bool {
         self.depth += 1;
@@ -22,17 +22,17 @@ impl Budget {
     pub fn leave(&mut self) {
         self.depth -= 1;
     }
-    pub fn enlarge(&mut self, limit: u32) {
-        self.limit = limit;
+    pub fn enlarge<const LIMIT: u32>(&mut self) {
+        self.limit = LIMIT;
     }
     pub fn exhausted(&self) -> bool {
         self.exhausted
     }
 }
 
-pub fn run<T: Send>(bytes: usize, work: impl FnOnce() -> T + Send) -> std::io::Result<T> {
+pub fn run<T: Send, const BYTES: usize>(work: impl FnOnce() -> T + Send) -> std::io::Result<T> {
     std::thread::scope(|scope| {
-        let handle = std::thread::Builder::new().stack_size(bytes).spawn_scoped(scope, work)?;
+        let handle = std::thread::Builder::new().stack_size(BYTES).spawn_scoped(scope, work)?;
         Ok(handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
     })
 }

@@ -338,6 +338,54 @@ fn a_quiet_edit_of_an_object_a_patch_moved_is_written_where_it_is() {
     }
 }
 
+/// At `-g` an edit of a constant changes the object's debug sections too
+/// (here the line numbers a `#line` gives, as a compiler's checksum of the
+/// source file does), by as many bytes. A patch laid the object out with
+/// its debug sections: the quiet edit writes them where it put them, so
+/// editing back gives the very image that patch made.
+#[test]
+fn a_quiet_edit_writes_the_debug_sections_where_they_are() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let flags: Vec<&str> = FLAGS.iter().copied().chain(["-g"]).collect();
+    let mut t = TestDir::new();
+    let value = |line: u32, body: &str| format!("#line {line}\nint value(int x) {{ return {body}; }}\n");
+    let inputs = [
+        t.obj("main.c", MAIN, &flags),
+        t.obj("value.c", &value(10, "x * 5"), &flags),
+        t.obj("greet.c", "const char *greet(void) { return \"hello\"; }\n", &flags),
+    ];
+    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let grown = value(10, "x * 5 + (x > 3 ? x * x : 7)");
+    let debug_line = |object: &std::path::Path| {
+        let dump = Command::new("readelf").args(["-W", "-x", ".debug_line"]).arg(object).output().unwrap();
+        String::from_utf8_lossy(&dump.stdout).into_owned()
+    };
+    // Laid out again, with everything asked of the image.
+    t.obj("value.c", &grown, &flags);
+    let before = debug_line(&t.path("value.o"));
+    let (_, log) = link(&t, &inputs, false);
+    assert!(log.contains("replace-scan"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    let placed = std::fs::read(t.path("out")).unwrap();
+    // Other code bytes and other line numbers: written where they are.
+    t.obj("value.c", &value(40, "x * 9 + (x > 3 ? x * x : 2)"), &flags);
+    assert_ne!(debug_line(&t.path("value.o")), before, "the edit changes no debug bytes");
+    let (_, log) = link(&t, &inputs, false);
+    assert!(!log.contains("replace-scan"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    let lines = Command::new("objdump").args(["--dwarf=decodedline"]).arg(t.path("out")).output().unwrap();
+    let rows = String::from_utf8_lossy(&lines.stdout).into_owned();
+    let at = |line: &str| rows.lines().any(|row| row.split_whitespace().take(2).eq(["value.c", line]));
+    assert!(at("40"), "the image's line table is not the edit's: {rows}");
+    // Back to the bytes the patch laid out: its image again, byte for byte.
+    t.obj("value.c", &grown, &flags);
+    let (_, log) = link(&t, &inputs, false);
+    assert!(!log.contains("replace-scan"), "{log}");
+    assert!(std::fs::read(t.path("out")).unwrap() == placed, "the quiet edits left other bytes");
+}
+
 /// Where a patch re-places, an `--incremental` link lays code out as a plain
 /// link does. A link no patch re-places (one that wraps a name, say) gives
 /// each function a slot to grow in, which is all a patch in place can use.
@@ -1188,8 +1236,8 @@ fn a_renamed_units_function_loses_its_last_use() {
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
 }
 
-/// One newly reached unchanged provider calls another; closure must grow
-/// through both before the changed code can be placed.
+/// A provider reached in one pass can call back into another dropped section
+/// of a partially retained provider, whose new dependency must also be found.
 #[test]
 fn newly_reached_providers_form_a_transitive_closure() {
     if !elf_x86_64_host() {
@@ -1197,17 +1245,33 @@ fn newly_reached_providers_form_a_transitive_closure() {
     }
     let mut t = TestDir::new();
     let main = t.obj("main.c", MAIN, FLAGS);
-    let first = t.obj("first.c", "int second(int); int first(int x) { return second(x) + 3; }\n", FLAGS);
-    let second = t.obj("second.c", "int second(int x) { return x * 7; }\n", FLAGS);
+    let first = t.obj(
+        "first.c",
+        "int second(int); int fourth(int);\n\
+         int keep(int x) { return x + 1; }\n\
+         int first(int x) { return second(x) + 3; }\n\
+         int third(int x) { return fourth(x) + 5; }\n",
+        FLAGS,
+    );
+    let second = t.obj("second.c", "int third(int); int second(int x) { return third(x) * 7; }\n", FLAGS);
+    let fourth = t.obj("fourth.c", "int fourth(int x) { return x - 2; }\n", FLAGS);
     let greet = "const char *greet(void) { return \"hi\"; }\n";
-    t.obj("lib.c", &format!("int value(int x) {{ return x; }}\n{greet}"), FLAGS);
-    let inputs = [main, t.path("lib.o"), first, second];
+    t.obj("lib.c", &format!("int keep(int); int value(int x) {{ return keep(x); }}\n{greet}"), FLAGS);
+    let inputs = [main, t.path("lib.o"), first, second, fourth];
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
-    t.obj("lib.c", &format!("int first(int); int value(int x) {{ return first(x); }}\n{greet}"), FLAGS);
+    t.obj(
+        "lib.c",
+        &format!("int keep(int); int first(int); int value(int x) {{ return keep(first(x)); }}\n{greet}"),
+        FLAGS,
+    );
     let (_, log) = link(&t, &inputs, false);
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
-    // Both providers are now in the image: this edit needs no provider walk.
-    t.obj("lib.c", &format!("int second(int); int value(int x) {{ return second(x) + 1; }}\n{greet}"), FLAGS);
+    // All providers are now in the image: this edit needs no provider walk.
+    t.obj(
+        "lib.c",
+        &format!("int keep(int); int second(int); int value(int x) {{ return keep(second(x)) + 1; }}\n{greet}"),
+        FLAGS,
+    );
     let (_, log) = link(&t, &inputs, false);
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
 }
@@ -4987,13 +5051,11 @@ fn a_name_another_object_hides_does_not_stop_an_edit() {
     }
 }
 
-/// A GNU link of a shared library leaves the address of a protected export
-/// to the loader, in the word or the slot that holds it, though calls go
-/// to it directly. A patch would give the address itself: an edit to an
-/// object that takes one links in full, and one that only calls it is
-/// re-placed.
+/// A GNU link of a shared library binds a protected export locally (GNU ld
+/// PR 33260), its address included: an edit to an object that takes one is
+/// re-placed, as one that only calls it is, and loads as a full link does.
 #[test]
-fn the_address_of_a_protected_export_takes_a_full_link() {
+fn the_address_of_a_protected_export_is_re_placed() {
     if !elf_x86_64_host() {
         return;
     }
@@ -5003,7 +5065,7 @@ fn the_address_of_a_protected_export_takes_a_full_link() {
         let table = if taken { "int (*const table[2])(int) = { kept, kept };\n" } else { "" };
         format!("{guarded} int kept(int x) {{ return x + 1; }}\n{table}int api(int x) {{ return {body}; }}\n")
     };
-    for (taken, verdict) in [(false, "replace"), (true, "full")] {
+    for taken in [false, true] {
         let mut t = TestDir::new();
         t.obj("lib.c", &lib(taken, "kept(x) * 2"), &pic);
         let inputs = [t.path("lib.o")];
@@ -5011,7 +5073,7 @@ fn the_address_of_a_protected_export_takes_a_full_link() {
         assert_eq!(route(&relink(&t, "libuse.so")), "full");
         t.obj("lib.c", &lib(taken, "kept(x) * 5 + (x > 3 ? kept(x + 2) * kept(x) : 3)"), &pic);
         let log = relink(&t, "libuse.so");
-        assert_eq!(route(&log), verdict, "{log}");
+        assert_eq!(route(&log), "replace", "{log}");
         relink(&t, "fresh.so");
         assert_loads_like(&t.path("libuse.so"), &t.path("fresh.so"));
     }
@@ -5261,11 +5323,11 @@ fn zero_filled_thread_locals_in_one_section_stay_where_they_are() {
     }
 }
 
-/// So does the address of one the edit adds, taken by another object than
-/// the one that defines it: that object sees a name that is not its own,
-/// and the image does not export it yet.
+/// So is the address of one the edit adds, taken by another object than the
+/// one that defines it, though that object sees a name not its own and the
+/// image does not export it yet.
 #[test]
-fn the_address_of_a_protected_export_an_edit_adds_takes_a_full_link() {
+fn the_address_of_a_protected_export_an_edit_adds_is_re_placed() {
     if !elf_x86_64_host() {
         return;
     }
@@ -5287,7 +5349,7 @@ fn the_address_of_a_protected_export_an_edit_adds_takes_a_full_link() {
     t.obj("def.c", &def(true), &pic);
     t.obj("user.c", &user(true), &pic);
     let log = relink(&t, "libuse.so");
-    assert!(log.contains("give the address of added, a protected export"), "{log}");
+    assert_eq!(route(&log), "replace", "{log}");
     relink(&t, "fresh.so");
     assert_loads_like(&t.path("libuse.so"), &t.path("fresh.so"));
 }
@@ -5983,4 +6045,153 @@ fn a_new_definition_only_collected_code_of_a_re_placed_object_names_is_patched()
     let (_, log) = link(&t, &inputs, false);
     assert!(!log.contains("was unresolved in unchanged code"), "{log}");
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
+/// A thread-local block's zero-filled tail (`.tbss`) takes no addresses:
+/// the data after it shares them. An edited object's data there keeps its
+/// place, so what reads it is not laid out again. (Firedancer's 700 KB of
+/// `.tbss` reached into `.data`, and every edit of a tile moved the tile's
+/// descriptor and so the whole tile table.)
+#[test]
+fn data_that_shares_tbss_addresses_keeps_its_place() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj(
+        "main.c",
+        "#include <stdio.h>\nextern int table[4]; int value(int x);\n\
+         int main(void) { printf(\"%d %d\\n\", table[2], value(3)); return 0; }\n",
+        FLAGS,
+    );
+    let lib = |k: i32| {
+        format!(
+            "__thread char block[1 << 20]; int table[4] = {{1, 2, 3, 4}};\n\
+             int value(int x) {{ block[x] = (char)x; return x * {k} + block[x] + table[0]; }}\n"
+        )
+    };
+    t.obj("lib.c", &lib(5), FLAGS);
+    let inputs = [main, t.path("lib.o")];
+    let table = |t: &TestDir| {
+        let symbols = bald_test_support_base::elf_tools::readelf_stdout(&["--syms", "-W"], &t.path("out"));
+        symbols
+            .lines()
+            .find(|line| line.ends_with(" table"))
+            .map(|line| line.split_whitespace().nth(1).unwrap().to_owned())
+    };
+    let (_, log) = link(&t, &inputs, false);
+    assert_eq!(route(&log), "full", "{log}");
+    let before = table(&t).expect("table");
+    // The layout says the table shares the block's addresses.
+    let (start, size) = {
+        let header = bald_test_support_base::elf_tools::readelf_stdout(&["-lW"], &t.path("out"));
+        let tls = header.lines().find(|line| line.trim_start().starts_with("TLS")).expect("TLS").to_owned();
+        let fields: Vec<&str> = tls.split_whitespace().collect();
+        (
+            u64::from_str_radix(fields[2].trim_start_matches("0x"), 16).unwrap(),
+            u64::from_str_radix(fields[5].trim_start_matches("0x"), 16).unwrap(),
+        )
+    };
+    let at = u64::from_str_radix(&before, 16).unwrap();
+    assert!(start < at && at < start + size, "table at {at:#x} is not among .tbss's {start:#x}+{size:#x}");
+    for k in [6, 7] {
+        t.obj("lib.c", &lib(k), FLAGS);
+        let (_, log) = link(&t, &inputs, false);
+        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        assert_eq!(table(&t).as_deref(), Some(before.as_str()), "the table moved: {log}");
+    }
+}
+
+/// An edited object's zero-filled data that no global names (static
+/// arrays) goes where it was, which the loader zeroes: it takes no new room.
+/// Firedancer's test_inflation_rewards.o has 34 MB of it, more than a patch
+/// segment has, and every edit of its code was linked in full.
+#[test]
+fn static_zero_filled_data_keeps_its_place() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj(
+        "main.c",
+        "#include <stdio.h>\nint value(int x);\nint main(void) { printf(\"%d\\n\", value(3)); return 0; }\n",
+        FLAGS,
+    );
+    let lib = |k: i32| {
+        format!(
+            "static char big[48 << 20];\n\
+             int value(int x) {{ big[x << 20] = (char)x; return x * {k} + big[x << 20]; }}\n"
+        )
+    };
+    t.obj("lib.c", &lib(5), FLAGS);
+    let inputs = [main, t.path("lib.o")];
+    let big = |t: &TestDir| {
+        let symbols = bald_test_support_base::elf_tools::readelf_stdout(&["--syms", "-W"], &t.path("out"));
+        symbols
+            .lines()
+            .find(|line| line.ends_with(" big"))
+            .map(|line| line.split_whitespace().nth(1).unwrap().to_owned())
+    };
+    let (_, log) = link(&t, &inputs, false);
+    assert_eq!(route(&log), "full", "{log}");
+    let before = big(&t).expect("big");
+    for k in [6, 7, 8] {
+        t.obj("lib.c", &lib(k), FLAGS);
+        let (_, log) = link(&t, &inputs, false);
+        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        assert_eq!(stdout(&t.path("out"), &[]), format!("{}\n", 3 * k + 3));
+        assert_eq!(big(&t).as_deref(), Some(before.as_str()), "the array moved: {log}");
+    }
+}
+
+/// An object between `--start-lib` and `--end-lib` is loaded only when a
+/// name it defines is asked for. An edit that stops asking for one of a
+/// lazily loaded logger's names is still patched while another loaded
+/// object asks for it: a full link loads the logger all the same. Once the
+/// edit drops the last request, the patch is refused, and the link in full
+/// leaves the logger out.
+#[test]
+fn a_dropped_request_another_loaded_object_still_makes_is_patched() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj(
+        "main.c",
+        "#include <stdio.h>\nint value(int x); int other(int x);\n\
+         int main(void) { printf(\"%d %d\\n\", value(3), other(3)); return 0; }\n",
+        FLAGS,
+    );
+    t.obj("logger.c", "int logged; void note(int x) { logged += x; }\n", FLAGS);
+    let lib = |calls: bool, k: i32| {
+        let call = if calls { "note(x);" } else { "" };
+        format!("void note(int x);\nint value(int x) {{ {call} return x * {k}; }}\n")
+    };
+    let other = |calls: bool| {
+        let call = if calls { "note(x);" } else { "" };
+        format!("void note(int x);\nint other(int x) {{ {call} return x + 1; }}\n")
+    };
+    t.obj("lib.c", &lib(true, 5), FLAGS);
+    t.obj("other.c", &other(true), FLAGS);
+    let lazy = |t: &TestDir| {
+        vec![
+            main.clone(),
+            "-Wl,--start-lib".into(),
+            t.path("lib.o"),
+            t.path("other.o"),
+            t.path("logger.o"),
+            "-Wl,--end-lib".into(),
+        ]
+    };
+    let inputs = lazy(&t);
+    let (_, log) = link(&t, &inputs, false);
+    assert_eq!(route(&log), "full", "{log}");
+    t.obj("lib.c", &lib(false, 6), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    // Now no loaded object asks for the logger.
+    t.obj("other.c", &other(false), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert!(log.contains("no longer asks for a name that may have had an input loaded"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "full");
 }

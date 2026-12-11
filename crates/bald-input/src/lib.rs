@@ -25,7 +25,7 @@ pub fn expand_inputs<'arg: 'link, 'link>(
     preceding: &mut [RawInput<'link>],
 ) -> bald_error_core::Result<Vec<RawInput<'link>>> {
     let base = bald_input_rank::rank_after(preceding);
-    expand_inputs_mode(input_context, inputs, lib_dirs, static_mode, false, Some(base), &[])
+    expand_inputs_mode(input_context, inputs, lib_dirs, static_mode, Lengths::unpriced(false), Some(base), &[])
         .map(|expanded| bald_input_dedup::without_preceding_dsos(expanded.units, preceding, input_context.lld()))
         .with_kind(ErrorKind::InvalidInput)
 }
@@ -35,7 +35,7 @@ pub fn expand_inputs_with_stats<'arg: 'link, 'link>(
     lib_dirs: &[PathBuf],
     static_mode: bool,
 ) -> bald_error_core::Result<ExpandedInputs<'link>> {
-    expand_inputs_mode(input_context, inputs, lib_dirs, static_mode, false, None, &[])
+    expand_inputs_mode(input_context, inputs, lib_dirs, static_mode, Lengths::unpriced(false), None, &[])
         .with_kind(ErrorKind::InvalidInput)
 }
 pub fn expand_inputs_known_lengths_with_stats<'arg: 'link, 'link>(
@@ -44,7 +44,8 @@ pub fn expand_inputs_known_lengths_with_stats<'arg: 'link, 'link>(
     lib_dirs: &[PathBuf],
     static_mode: bool,
 ) -> bald_error_core::Result<ExpandedInputs<'link>> {
-    expand_inputs_mode(input_context, inputs, lib_dirs, static_mode, true, None, &[]).with_kind(ErrorKind::InvalidInput)
+    expand_inputs_mode(input_context, inputs, lib_dirs, static_mode, Lengths::unpriced(true), None, &[])
+        .with_kind(ErrorKind::InvalidInput)
 }
 pub fn expand_inputs_with_format_events<'arg: 'link, 'link>(
     input_context: &InputContext<'link>,
@@ -54,7 +55,34 @@ pub fn expand_inputs_with_format_events<'arg: 'link, 'link>(
     known_lengths: bool,
     events: &[bald_script_types::OutputFormatEvent],
 ) -> bald_error_core::Result<ExpandedInputs<'link>> {
-    expand_inputs_mode(input_context, inputs, lib_dirs, static_mode, known_lengths, None, events)
+    expand_inputs_priced(input_context, inputs, lib_dirs, static_mode, known_lengths, events, &|_| None)
+}
+/// The sizes a link priced for its command inputs at startup, by index.
+pub type PricedSizes<'a> = dyn Fn(usize) -> Option<u64> + Sync + 'a;
+/// Whether to prefer reads of known length, and the sizes startup priced.
+#[derive(Clone, Copy)]
+struct Lengths<'s> {
+    prefer_known: bool,
+    priced: &'s PricedSizes<'s>,
+}
+impl Lengths<'_> {
+    fn unpriced(prefer_known: bool) -> Self {
+        Self { prefer_known, priced: &|_| None }
+    }
+}
+/// [`expand_inputs_with_format_events`], scheduling by the sizes `sizes`
+/// knows instead of stat'ing those inputs again.
+pub fn expand_inputs_priced<'arg: 'link, 'link>(
+    input_context: &InputContext<'link>,
+    inputs: &[Input<'arg>],
+    lib_dirs: &[PathBuf],
+    static_mode: bool,
+    known_lengths: bool,
+    events: &[bald_script_types::OutputFormatEvent],
+    sizes: &PricedSizes,
+) -> bald_error_core::Result<ExpandedInputs<'link>> {
+    let lengths = Lengths { prefer_known: known_lengths, priced: sizes };
+    expand_inputs_mode(input_context, inputs, lib_dirs, static_mode, lengths, None, events)
         .with_kind(ErrorKind::InvalidInput)
 }
 #[derive(Clone, Copy)]
@@ -84,6 +112,7 @@ struct ExpansionContext<'work, 'link> {
     libraries: &'work LibrarySearch<'work>,
     static_mode: bool,
     prefer_known_len: bool,
+    stat_len: Option<(&'work str, usize)>,
     dependency_group: (usize, usize),
     remap_position: usize,
     after_default: bool,
@@ -94,16 +123,16 @@ struct OpenedGroups<'link> {
     groups: Vec<Result<RawGroup<'link>>>,
     literal_bindings: Option<bald_input_script::registration::Bindings>,
 }
-
 fn open_groups<'arg: 'link, 'link>(
     input_context: &InputContext<'link>,
     inputs: &[Input<'arg>],
     lib_dirs: &[PathBuf],
     static_mode: bool,
-    prefer_known_len: bool,
+    lengths: Lengths<'_>,
     after: Option<u32>,
     serial: bool,
 ) -> Result<OpenedGroups<'link>> {
+    let Lengths { prefer_known: prefer_known_len, priced: sizes } = lengths;
     let ranks = bald_input_rank::scan_ranks(inputs, after.unwrap_or(0));
     let libraries = LibrarySearch::new(lib_dirs).with_target(library_target(input_context, inputs));
     let deferred_floor = std::sync::OnceLock::new();
@@ -119,6 +148,7 @@ fn open_groups<'arg: 'link, 'link>(
         libraries: &libraries,
         static_mode,
         prefer_known_len,
+        stat_len: None,
         dependency_group: (input_context.begin_dependency_batch(), 0),
         remap_position: 0,
         after_default: false,
@@ -141,7 +171,7 @@ fn open_groups<'arg: 'link, 'link>(
                 .collect(),
         )
     });
-    let expand_one = |index: usize| -> Result<RawGroup<'link>> {
+    let expand_one = |index: usize, stat_len| -> Result<RawGroup<'link>> {
         let input = (&inputs[index], &ranks[index]);
         if let InputKind::ScriptFile(file) = &input.0.kind
             && file.producer
@@ -152,6 +182,7 @@ fn open_groups<'arg: 'link, 'link>(
         let context = ExpansionContext {
             dependency_group: (context.dependency_group.0, index),
             remap_position: index,
+            stat_len,
             ..context
         };
         if input.binary {
@@ -164,11 +195,11 @@ fn open_groups<'arg: 'link, 'link>(
     // command order and avoid querying every file just to schedule the lane.
     let mut groups: Vec<Result<RawGroup<'link>>> =
         if serial || (rayon::current_thread_index().is_some() && rayon::current_num_threads() == 1) {
-            (0..inputs.len()).map(expand_one).collect()
+            (0..inputs.len()).map(|index| expand_one(index, None)).collect()
         } else if inputs.len() >= LARGEST_FIRST_INPUTS {
-            largest_first(inputs, &expand_one)
+            largest_first(input_context, inputs, &expand_one, sizes)
         } else {
-            (0..inputs.len()).into_par_iter().map(expand_one).collect()
+            (0..inputs.len()).into_par_iter().map(|index| expand_one(index, None)).collect()
         };
     let mut script_dirs = input_context.script_search_dirs();
     let mut memory = context.memory.cloned();
@@ -296,7 +327,6 @@ fn open_groups<'arg: 'link, 'link>(
     }
     Ok(OpenedGroups { ranks, groups, literal_bindings })
 }
-
 /// Read inputs up to LLD's output-option checks. Keep a result per input
 /// so the driver can report symbol donors at their original positions.
 #[cold]
@@ -305,22 +335,21 @@ pub fn rejected_elf_inputs<'arg: 'link, 'link>(
     inputs: &[Input<'arg>],
     directories: &[PathBuf],
 ) -> Result<Vec<Result<()>>> {
-    let opened = open_groups(context, inputs, directories, false, false, None, true)?;
+    let opened = open_groups(context, inputs, directories, false, Lengths::unpriced(false), None, true)?;
     Ok(opened.groups.into_iter().map(|group| group.map(drop)).collect())
 }
-
 fn expand_inputs_mode<'arg: 'link, 'link>(
     input_context: &InputContext<'link>,
     inputs: &[Input<'arg>],
     lib_dirs: &[PathBuf],
     static_mode: bool,
-    prefer_known_len: bool,
+    lengths: Lengths<'_>,
     after: Option<u32>,
     format_events: &[bald_script_types::OutputFormatEvent],
 ) -> Result<ExpandedInputs<'link>> {
     let collect_stats = after.is_none();
     let OpenedGroups { mut ranks, groups, literal_bindings } =
-        open_groups(input_context, inputs, lib_dirs, static_mode, prefer_known_len, after, false)?;
+        open_groups(input_context, inputs, lib_dirs, static_mode, lengths, after, false)?;
     let cap = groups.iter().map(|g| g.as_ref().map_or(0, RawGroup::len)).sum();
     let object_bytes = if collect_stats {
         groups.iter().fold(0u64, |bytes, group| bytes.saturating_add(group.as_ref().map_or(0, RawGroup::object_bytes)))
@@ -515,11 +544,11 @@ fn expand_input_script<'link>(
             .chain(parsed_dirs.borrow().iter().map(|dir| dir.join(name)))
             .find_map(|candidate| probe(context.input, candidate).ok())
             .unwrap_or_else(|| PathBuf::from(name));
-        included.borrow_mut().insert(name.as_os_str().to_owned(), std::sync::Arc::<Path>::from(found.as_path()));
         let text = mmap_input(context.input, &found)
             .map(|data| data.to_vec())
             .with_context(|| format!("cannot read INCLUDEd script {}", found.display()))
             .with_kind(ErrorKind::Environment)?;
+        included.borrow_mut().insert(name.as_os_str().to_owned(), (found, std::cell::OnceCell::new()));
         Ok(text)
     };
     if data.is_empty() && !input.script_applied && looks_like_object_name(path.as_path()) {
@@ -664,6 +693,8 @@ fn expand_input_script<'link>(
             effects.push(dir.clone());
         }
     };
+    let included = included.into_inner();
+    let script_in_sysroot = std::cell::OnceCell::new();
     let mut last = 0;
     for (index, mut entry) in script.inputs.into_iter().enumerate() {
         if base_context.input.lld() {
@@ -726,17 +757,18 @@ fn expand_input_script<'link>(
             let (path, identity) = searched_library(storage, &lib.to_string_lossy(), found, context.input.lld());
             (path, identity)
         } else {
-            let direct = context.input.script_input_path(path.as_path(), &entry.path);
+            let included =
+                entry.include.as_ref().filter(|_| context.input.lld()).and_then(|name| included.get(name.as_os_str()));
+            let direct = if let Some((included, inside)) = included {
+                context.input.script_input_path(included, &entry.path, inside)
+            } else {
+                context.input.script_input_path(path.as_path(), &entry.path, &script_in_sysroot)
+            };
             let mut searched = false;
             let resolved = if direct.is_absolute() {
                 probe(context.input, direct).unwrap_or_else(|path| path)
             } else {
-                let included = entry
-                    .include
-                    .as_ref()
-                    .filter(|_| context.input.lld())
-                    .and_then(|name| included.borrow().get(name.as_os_str()).cloned());
-                let parent = if let Some(included) = &included {
+                let parent = if let Some((included, _)) = included {
                     bald_script_text::script_parent(included)
                 } else {
                     input_parent
@@ -827,7 +859,7 @@ fn expand_input_script<'link>(
         scripts.push(ImplicitScript::default());
     }
     if (context.input.lld() && depth != 0
-        || depth == 0 && !input.script_applied && !nested_scripts && included.borrow().is_empty())
+        || depth == 0 && !input.script_applied && !nested_scripts && included.is_empty())
         && let Some(first) = scripts.first_mut()
     {
         first.replay_search_dirs = Some(if context.input.lld() { search_effects } else { script.search_dirs });
@@ -842,7 +874,7 @@ fn expand_path<'link>(
 ) -> Result<RawGroup<'link>> {
     if depth == 8 && !context.deep_stack {
         let context = ExpansionContext { deep_stack: true, ..*context };
-        return bald_stack_work::run(64 * 1024 * 1024, || expand_path(input, &context, depth, cursor))
+        return bald_stack_work::run::<_, { 64 * 1024 * 1024 }>(|| expand_path(input, &context, depth, cursor))
             .context("cannot allocate implicit-script expansion stack")?;
     }
     context.input.note_dependency_order(input.path.as_path(), context.dependency_group);
@@ -869,7 +901,8 @@ fn expand_path<'link>(
         bald_input_expansion_group::path::note_remap(context.input, path.as_path(), &mapped);
     }
     let load = if input.remapped || gnu_remap { bald_input_load::mmap_resolved_input } else { mmap_input_meta_mode };
-    let (data, time) = load(context.input, &mapped, context.prefer_known_len, named, context.remap_position)?;
+    let len = context.stat_len.filter(|&(stat, _)| depth == 0 && mapped.as_os_str() == stat).map(|(_, len)| len);
+    let (data, time) = load(context.input, &mapped, (context.prefer_known_len, len), named, context.remap_position)?;
     let file_path = path;
     let path = path.name(context.input.storage());
     if file_path.native() {
@@ -900,7 +933,7 @@ fn expand_path<'link>(
         Kind::Bitcode => {
             let storage = context.input.storage();
             let scan = scan_member_retained(storage, path, data)?;
-            Ok(RawGroup::One(lto_unit(storage, path, data, scan, false, (0, rank)), data.len() as u64))
+            Ok(RawGroup::One(lto_unit::<false>(storage, path, data, scan, (0, rank)), data.len() as u64))
         }
         Kind::Unknown => {
             let active = bald_input_script_depth::Active::default();
@@ -912,25 +945,35 @@ fn expand_path<'link>(
         }
     }
 }
-
 /// Start the largest inputs first. In command-line order, one huge library
 /// (Blender's libusd_ms.so: 106k exported symbols, one serial name map) can
 /// start last and finish alone; the many small inputs keep their order.
 const LARGEST_FIRST_INPUTS: usize = 64;
 const LARGE_INPUT_BYTES: u64 = 16 << 20;
-fn largest_first<'link, F>(inputs: &[Input], expand_one: &F) -> Vec<Result<RawGroup<'link>>>
+/// Sizes startup priced (`known`) spare a stat of each input here; one
+/// that finds a regular file passes its length on to the input's read.
+fn largest_first<'i, 'link, F>(
+    context: &InputContext<'_>,
+    inputs: &'i [Input],
+    expand_one: &F,
+    known: &PricedSizes,
+) -> Vec<Result<RawGroup<'link>>>
 where
-    F: Fn(usize) -> Result<RawGroup<'link>> + Sync,
+    F: Fn(usize, Option<(&'i str, usize)>) -> Result<RawGroup<'link>> + Sync,
 {
-    let size = |input: &Input| match &input.kind {
-        InputKind::File(path) => std::fs::metadata(&**path).map_or(0, |meta| meta.len()),
-        InputKind::NativeFile(_) | InputKind::ScriptFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => 0,
+    // A command input path and the regular-file length a stat found for it.
+    let size = |index: usize| match (&inputs[index].kind, known(index)) {
+        (InputKind::File(_), Some(bytes)) => (bytes, None),
+        (InputKind::File(path), None) => match bald_input_io::regular_file_len(&context.resolve(Path::new(&**path))) {
+            Ok(Some(len)) => (len, usize::try_from(len).ok().map(|len| (&**path, len))),
+            _ => (0, None),
+        },
+        _ => (0, None),
     };
-    let mut large: Vec<(u64, usize)> = (inputs.par_iter().enumerate())
-        .filter_map(|(index, input)| Some((size(input), index)).filter(|&(size, _)| size >= LARGE_INPUT_BYTES))
-        .collect();
+    let sizes: Vec<_> = (0..inputs.len()).into_par_iter().map(size).collect();
+    let mut large: Vec<_> = (0..sizes.len()).map(|i| (sizes[i].0, i)).filter(|l| l.0 >= LARGE_INPUT_BYTES).collect();
     if large.is_empty() {
-        return (0..inputs.len()).into_par_iter().map(expand_one).collect();
+        return sizes.into_par_iter().enumerate().map(|(index, (_, stat))| expand_one(index, stat)).collect();
     }
     large.sort_unstable_by_key(|&(size, index)| (std::cmp::Reverse(size), index));
     large.truncate(32);
@@ -940,16 +983,16 @@ where
     for &(_, index) in &large {
         early[index] = true;
     }
-    let (cells, early) = (&slots, &early);
+    let (cells, early, sizes) = (&slots, &early, &sizes);
     rayon::scope_fifo(|scope| {
         for &(_, index) in &large {
             scope.spawn_fifo(move |_| {
-                let _ = cells[index].set(expand_one(index));
+                let _ = cells[index].set(expand_one(index, sizes[index].1));
             });
         }
         scope.spawn_fifo(move |_| {
             (0..inputs.len()).into_par_iter().filter(|&index| !early[index]).for_each(|index| {
-                let _ = cells[index].set(expand_one(index));
+                let _ = cells[index].set(expand_one(index, sizes[index].1));
             });
         });
     });

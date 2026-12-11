@@ -1,4 +1,4 @@
-use bald_script_parse::{parse_linking_bytes_for, parse_linking_for, parse_with};
+use bald_script_parse::{parse, parse_linking_bytes_for, parse_linking_for};
 use bald_script_sections::{Command, SecCommand};
 
 #[test]
@@ -45,11 +45,11 @@ fn empty_feature_lists_preserve_prior_and_included_state() {
             let prefix = if enabled { "LD_FEATURE(\"SANE_EXPR\") " } else { "" };
             let text = format!("{prefix}LD_FEATURE(\"{empty}\") INCLUDE child SECTIONS {{ .data : {{ BYTE(1) }} }}");
             let load = |_: &std::path::Path| Ok(format!("LD_FEATURE(\"{empty}\")").into_bytes());
-            let script = parse_with(&text, Some(&load)).unwrap();
+            let script = parse_linking_for(&text, Some(&load), false, false).unwrap();
             assert_eq!(script.sections.unwrap().sane_expr(), enabled);
         }
     }
-    assert!(parse_with("LD_FEATURE(\"SANE_EXPR,UNKNOWN\")", None).is_err());
+    assert!(parse("LD_FEATURE(\"SANE_EXPR,UNKNOWN\")").is_err());
 }
 
 #[test]

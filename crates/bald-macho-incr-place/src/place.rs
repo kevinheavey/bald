@@ -138,7 +138,7 @@ pub fn prepare(
     if split.all {
         bald_macho_atoms::split_atoms(&mut objects);
     } else {
-        bald_macho_atoms::split_weak_functions(&mut objects, false, true);
+        bald_macho_atoms::split_weak_functions::<true>(&mut objects, false);
     }
     bald_macho_eh_prune::implicit::explicit_frame_pointers(&mut objects);
     let old: Vec<usize> = changed.iter().map(|object| object.index).collect();

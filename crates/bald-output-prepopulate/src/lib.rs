@@ -27,6 +27,13 @@ pub struct LayoutPrepopulate {
     reused: bool,
 }
 
+#[derive(Clone, Copy)]
+enum StartMode {
+    Reserved,
+    Deferred,
+    Sparse,
+}
+
 impl LayoutPrepopulate {
     pub fn streaming_supported(&self) -> bool {
         self.streaming_supported
@@ -42,7 +49,7 @@ impl LayoutPrepopulate {
         workers: usize,
         allow_tmpfs: bool,
     ) -> Result<Option<Self>> {
-        Self::start_impl(staging, path, (len, limit), workers, true, allow_tmpfs, false)
+        Self::start_impl(staging, path, (len, limit), workers, StartMode::Reserved, allow_tmpfs)
     }
 
     /// Reserve an output now but start faulting pages after `resume`.
@@ -54,7 +61,7 @@ impl LayoutPrepopulate {
         workers: usize,
         allow_tmpfs: bool,
     ) -> Result<Option<Self>> {
-        Self::start_impl(staging, path, span, workers, true, allow_tmpfs, true)
+        Self::start_impl(staging, path, span, workers, StartMode::Deferred, allow_tmpfs)
     }
 
     pub fn resume(&self) {
@@ -91,7 +98,7 @@ impl LayoutPrepopulate {
         if !cfg!(target_os = "linux") {
             return Ok(None);
         }
-        Self::start_impl(staging, path, (len, len), workers, false, true, false)
+        Self::start_impl(staging, path, (len, len), workers, StartMode::Sparse, true)
     }
 
     fn start_impl(
@@ -99,15 +106,12 @@ impl LayoutPrepopulate {
         path: &Path,
         (len, limit): (usize, usize),
         workers: usize,
-        reserve: bool,
+        mode: StartMode,
         allow_tmpfs: bool,
-        deferred: bool,
     ) -> Result<Option<Self>> {
         if bald_execution::embedded() || staging.prefers_fresh_sparse() {
             return Ok(None);
         }
-        #[cfg(not(target_os = "linux"))]
-        let _ = reserve;
         // Prepared at the working file, as `open_staged` opens it: an output
         // that may be reused is renamed there, else a fresh file is created.
         let Some(working) = staging.working_path(path) else {
@@ -125,35 +129,33 @@ impl LayoutPrepopulate {
                     return Ok(None);
                 };
                 if !bald_output_stage::reusable_handle(&file) || !staging.may_overwrite(&file) {
-                    return Self::fresh(staging, path, working, (len, limit), workers, reserve, allow_tmpfs, deferred);
+                    return Self::fresh(staging, path, working, (len, limit), workers, mode, allow_tmpfs);
                 }
                 let change = bald_output_stage::cleanup::WorkingFileGuard::new()?;
                 if std::fs::rename(path, &working).is_err() {
                     drop(change);
-                    return Self::fresh(staging, path, working, (len, limit), workers, reserve, allow_tmpfs, deferred);
+                    return Self::fresh(staging, path, working, (len, limit), workers, mode, allow_tmpfs);
                 }
                 staging.stage(path, &working);
                 drop(change);
                 (file, true)
             }
             _ => {
-                return Self::fresh(staging, path, working, (len, limit), workers, reserve, allow_tmpfs, deferred);
+                return Self::fresh(staging, path, working, (len, limit), workers, mode, allow_tmpfs);
             }
         };
-        Self::prepare(staging, path, working, file, reused, (len, limit), workers, reserve, allow_tmpfs, deferred)
+        Self::prepare(staging, path, working, file, reused, (len, limit), workers, mode, allow_tmpfs)
     }
 
     /// Prepare a fresh working file for `path`.
-    #[expect(clippy::too_many_arguments, reason = "the fresh output and its preparation policy stay explicit")]
     fn fresh(
         staging: &Staging,
         path: &Path,
         working: PathBuf,
         span: (usize, usize),
         workers: usize,
-        reserve: bool,
+        mode: StartMode,
         allow_tmpfs: bool,
-        deferred: bool,
     ) -> Result<Option<Self>> {
         let mut options = OpenOptions::new();
         options.read(true).write(true).create_new(true);
@@ -164,7 +166,7 @@ impl LayoutPrepopulate {
             Ok(file) => {
                 staging.stage(path, &working);
                 drop(change);
-                Self::prepare(staging, path, working, file, false, span, workers, reserve, allow_tmpfs, deferred)
+                Self::prepare(staging, path, working, file, false, span, workers, mode, allow_tmpfs)
             }
             Err(_) => Ok(None),
         }
@@ -179,12 +181,11 @@ impl LayoutPrepopulate {
         reused: bool,
         (len, limit): (usize, usize),
         workers: usize,
-        reserve: bool,
+        mode: StartMode,
         allow_tmpfs: bool,
-        deferred: bool,
     ) -> Result<Option<Self>> {
-        #[cfg(not(target_os = "linux"))]
-        let _ = reserve;
+        #[cfg(target_os = "linux")]
+        let reserve = !matches!(mode, StartMode::Sparse);
         let metadata = file.metadata()?;
         let identity = bald_output_stage::file_identity(&file, &metadata);
         let cleanup = || abandon(staging, path, &working, reused, identity);
@@ -195,10 +196,16 @@ impl LayoutPrepopulate {
         };
         // Writers fault a moderate fresh output in large folios faster than
         // preparation fills it page by page (see the crate's limit).
+        // Its blocks are still allocated here, beside input processing.
         if !reused
             && len <= bald_large_folio_output::UNPREPARED_MAX_BYTES
             && bald_large_folio_output::large_folios(&file)
         {
+            #[cfg(target_os = "linux")]
+            // As `bald_output_policy`'s late allocation: smaller outputs skip it.
+            if reserve && len >= 128 << 20 && hold_reservation(staging, &working, file, len) {
+                return Ok(None);
+            }
             cleanup();
             return Ok(None);
         }
@@ -287,7 +294,7 @@ impl LayoutPrepopulate {
         // large, ineligible output.
         let old_size = usize::try_from(metadata.len()).unwrap_or(usize::MAX);
         let compare = bald_output_compare_policy::enabled(old_size, reused);
-        let control = std::sync::Arc::new(if deferred && (!reused || reused_window) {
+        let control = std::sync::Arc::new(if matches!(mode, StartMode::Deferred) && (!reused || reused_window) {
             control.with_deferred_start()
         } else {
             control
@@ -349,6 +356,53 @@ impl LayoutPrepopulate {
     }
 }
 
+/// Where a fresh output at `path` will not be prepared: allocate its
+/// estimated `len` bytes on a thread of their own, for the output's open to
+/// take (see `bald_output_reservation`), instead of serially at that open.
+pub fn reserve_fresh(staging: &Staging, path: &Path, len: usize) {
+    #[cfg(target_os = "linux")]
+    {
+        if bald_execution::embedded() || staging.prefers_fresh_sparse() || std::fs::symlink_metadata(path).is_ok() {
+            return;
+        }
+        let Some(working) = staging.working_path(path) else {
+            return;
+        };
+        staging.clear_leftovers(path, &working);
+        let Ok(change) = bald_output_stage::cleanup::WorkingFileGuard::new() else {
+            return;
+        };
+        let Ok(file) = OpenOptions::new().read(true).write(true).create_new(true).mode(0o777).open(&working) else {
+            return;
+        };
+        staging.stage(path, &working);
+        drop(change);
+        let identity = file.metadata().ok().and_then(|md| bald_output_stage::file_identity(&file, &md));
+        if !prepopulate_supported_on_file_system(&file) || !hold_reservation(staging, &working, file, len) {
+            abandon(staging, path, &working, false, identity);
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (staging, path, len);
+}
+
+/// Allocate `file`'s first `len` bytes on a new thread and hold it for the
+/// output's open; false (`file` closed) if no thread could start.
+#[cfg(target_os = "linux")]
+fn hold_reservation(staging: &Staging, working: &Path, file: std::fs::File, len: usize) -> bool {
+    let requested = len as u64;
+    let len = libc::off_t::try_from(len).unwrap_or(0);
+    // SAFETY: a plain allocation request on an owned file descriptor.
+    let allocate = move || (unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, len) } == 0).then_some(file);
+    match std::thread::Builder::new().name("bald-reserve".into()).spawn(allocate) {
+        Ok(handle) => {
+            staging.reservation().hold(working, requested, handle);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 #[cfg(target_os = "linux")]
 const TMPFS_MAGIC: u64 = 0x0102_1994;
 
@@ -376,11 +430,10 @@ fn compact_preparation_workers(workers: usize, len: usize, reused: bool) -> usiz
         return workers;
     }
     let topology = bald_pool_topology::TopologySnapshot::current();
-    compact_worker_budget(
+    compact_worker_budget::<false>(
         workers,
         foreground,
         len,
-        reused,
         topology.logical_cpus(),
         topology.logical_per_core(),
         topology.performance_cores(),
@@ -388,16 +441,15 @@ fn compact_preparation_workers(workers: usize, len: usize, reused: bool) -> usiz
 }
 
 #[cfg(all(target_os = "linux", any(test, target_arch = "x86_64")))]
-fn compact_worker_budget(
+fn compact_worker_budget<const REUSED: bool>(
     workers: usize,
     foreground: usize,
     len: usize,
-    reused: bool,
     cpus: usize,
     siblings: usize,
     performance: Option<usize>,
 ) -> usize {
-    if !reused
+    if !REUSED
         && len <= 256 << 20
         && cpus == 8
         && siblings == 1
@@ -463,18 +515,18 @@ mod tests {
     fn background_budget_preserves_host_and_workload_boundaries() {
         for foreground in [1usize, 2, 4, 6, 8, 16] {
             for workers in [1usize, 2, 4, 8, 16, 32] {
-                let budget = |len, reused, cpus, siblings, performance| {
-                    super::compact_worker_budget(workers, foreground, len, reused, cpus, siblings, performance)
+                let budget = |len, cpus, siblings, performance| {
+                    super::compact_worker_budget::<false>(workers, foreground, len, cpus, siblings, performance)
                 };
                 let expected = if foreground + workers > 8 { workers.min(2) } else { workers };
-                assert_eq!(budget(256 << 20, false, 8, 1, None), expected);
-                assert_eq!(budget((256 << 20) + 1, false, 8, 1, None), workers);
-                assert_eq!(budget(64 << 20, true, 8, 1, None), workers);
+                assert_eq!(budget(256 << 20, 8, 1, None), expected);
+                assert_eq!(budget((256 << 20) + 1, 8, 1, None), workers);
+                assert_eq!(super::compact_worker_budget::<true>(workers, foreground, 64 << 20, 8, 1, None), workers);
                 for cpus in [1, 2, 4, 7, 9, 16, 24, 32, 48, 96] {
-                    assert_eq!(budget(64 << 20, false, cpus, 1, None), workers);
+                    assert_eq!(budget(64 << 20, cpus, 1, None), workers);
                 }
-                assert_eq!(budget(64 << 20, false, 8, 2, None), workers);
-                assert_eq!(budget(64 << 20, false, 8, 1, Some(8)), workers);
+                assert_eq!(budget(64 << 20, 8, 2, None), workers);
+                assert_eq!(budget(64 << 20, 8, 1, Some(8)), workers);
             }
         }
     }

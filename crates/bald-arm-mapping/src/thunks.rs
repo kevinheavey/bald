@@ -156,7 +156,7 @@ pub(super) fn target_names<'link>(
         .filter_map(|(index, global)| {
             // The few target addresses rule out nearly every global before
             // its (scattered) input symbol is read for its type.
-            let slot = slot(global.value()? & !1)?;
+            let slot = slot(global.value(resolution.values.get(GlobalId::from_usize_unchecked(index)))? & !1)?;
             let kind = match global.def {
                 Definition::Section(origin) => files[origin.file.index()].symbols[origin.sym.index()].sym_type(),
                 Definition::Absolute { sym_type, .. } => sym_type,

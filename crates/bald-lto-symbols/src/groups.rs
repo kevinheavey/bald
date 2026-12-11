@@ -65,11 +65,10 @@ impl<'link> Candidate<'link> {
     }
 }
 type Order<'a> = (&'a [usize], Option<&'a [bool]>, Option<&'a [u32]>, Option<&'a [usize]>);
-fn visit<'link>(
+fn visit<'link, const GROUPS: bool>(
     storage: &'link LinkStorage,
     raw: &[RawInput<'link>],
     order: Order<'_>,
-    groups: bool,
     call_members: &[bool],
     mut emit: impl FnMut(Candidate<'link>) -> Result<()>,
 ) -> Result<()> {
@@ -91,7 +90,7 @@ fn visit<'link>(
             }
             RawInput::Lto(unit) => {
                 let loaded = !unit.lazy || loaded == Some(true);
-                if groups
+                if GROUPS
                     && loaded
                     && unit.data.starts_with(b"\x7fELF")
                     && let Ok(object) = parse_object(storage, unit.name, unit.data)
@@ -137,11 +136,11 @@ pub fn select<'link: 'names, 'names, 'keys>(
             .contains(name)
     };
     if !claimed.iter().flat_map(|file| &file.symbols).any(|symbol| symbol.has_comdat) {
-        visit(storage, raw, order, false, call_members, |candidate| candidate.record(native, None, &mut preserve))?;
+        visit::<false>(storage, raw, order, call_members, |candidate| candidate.record(native, None, &mut preserve))?;
         return Ok(None);
     }
     let mut candidates = Vec::new();
-    visit(storage, raw, order, true, call_members, |candidate| {
+    visit::<true>(storage, raw, order, call_members, |candidate| {
         candidates.push(candidate);
         Ok(())
     })?;

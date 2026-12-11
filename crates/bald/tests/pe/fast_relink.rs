@@ -743,6 +743,55 @@ int other(void);int peer(void){return 39;}",
     equal_to_scratch(&t, &object, &extra);
 }
 
+/// An edit that adds only references to names the archives' first definer
+/// of is an import member, and definitions of names nothing else knows (a
+/// new string literal), leaves selection as it was: it patches without
+/// working the selection out again, as a full link would lay it out.
+#[test]
+fn new_import_references_and_literals_keep_the_recorded_selection() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let Some(kernel32) = t.import_lib("kernel32", &["GetTickCount", "GetCurrentProcessId"]) else {
+        return;
+    };
+    let peer = t.cc("peer.c", "int peer(void){return 39;}");
+    let archive = t.llvm_ar("peer.lib", &[&peer]);
+    // The directive makes the object's selection order-dependent.
+    let compile = |body: &str| {
+        let src = format!(
+            "#pragma comment(linker, \"/include:peer\")\nint peer(void);\
+             unsigned __stdcall GetTickCount(void);unsigned __stdcall GetCurrentProcessId(void);\
+             const char *volatile text;{body}"
+        );
+        t.cc_flags(X64, "entry(member).c", &src, &["-g", "-gcodeview"])
+    };
+    let object = compile("int entry(void){return peer()+3+(int)(GetCurrentProcessId()&0);}");
+    let extra = [archive.to_str().unwrap(), kernel32.to_str().unwrap()];
+    let relink = |object: &Path| {
+        let out =
+            incremental(&t, "app").arg("--stats").arg(object).args(extra).env_remove("BALD_CACHE").output().unwrap();
+        assert_ok(&out);
+        out
+    };
+    relink(&object);
+    assert_exit(&t, 42);
+    let object = compile(
+        "int entry(void){text=\"new literal\";return peer()+3+(int)(GetCurrentProcessId()&0)+(int)(GetTickCount()&0);}",
+    );
+    let out = relink(&object);
+    assert_patched(&out, "new import reference");
+    assert!(!stderr(&out).contains("pe-selection-replayed:"), "{}", stderr(&out));
+    assert!(!stderr(&out).contains("selection dependencies changed"), "{}", stderr(&out));
+    assert_exit(&t, 42);
+    // A re-placing patch keeps its reserves, so compare behaviour with a
+    // full link of the same inputs, not bytes.
+    drop_cache(&t);
+    assert_full(&relink(&object), "scratch");
+    assert_exit(&t, 42);
+}
+
 #[test]
 fn exact_match_debug_comdats_remain_protected() {
     if !tools() {
@@ -1761,6 +1810,131 @@ fn re_placing_refreshes_load_config_size_in_headers() {
     }
 }
 
+/// A large table no external name pins (a `static` array: Godot's
+/// translations) grows into the room the full link left past it, in place:
+/// no reserve holds it.
+#[test]
+fn a_large_static_table_grows_in_place() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let table = |len: u32, value: u32| {
+        t.cc(
+            "entry.s",
+            &format!(
+                ".text\n.globl entry\nentry: leaq table(%rip),%rax\nmovzbl {}(%rax),%eax\nretq\n\
+                 .section .rdata,\"dr\"\ntable: .fill {len},1,{value}\n",
+                len - 1
+            ),
+        )
+    };
+    let o = table(2 << 20, 3);
+    link_replacing(&t, &o, &[]);
+    table((2 << 20) + (200 << 10), 42);
+    assert_patched(&link_replacing(&t, &o, &[]), "a grown static table");
+    assert_exit(&t, 42);
+}
+
+/// A name in an empty section, which nothing refers to (the CRT's
+/// `memcpy_$fo$`), keeps no boundary: an object after it may grow.
+#[test]
+fn an_unreferenced_name_in_an_empty_section_keeps_no_boundary() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let marker = t.cc("marker.s", ".section .bss,\"bw\"\n.globl marker\nmarker:\n");
+    let code = |value: u32, bss: u32| {
+        t.cc(
+            "entry.s",
+            &format!(
+                ".text\n.globl entry\nentry: movl ${value},%eax\nretq\n\
+                 .section .bss,\"bw\"\n.globl buffer\nbuffer: .zero {bss}\n"
+            ),
+        )
+    };
+    let o = code(1, 4);
+    let entry = o.to_str().unwrap().to_owned();
+    link_replacing(&t, &marker, &[&entry]);
+    code(42, 12);
+    assert_patched(&link_replacing(&t, &marker, &[&entry]), "a grown .bss after an unreferenced marker");
+    assert_exit(&t, 42);
+
+    // One something refers to is where a full link puts it, at the start of
+    // what follows it: the code returns 42 only if it is.
+    let t = P::new();
+    let marker = t.cc("marker.s", ".section .bss,\"bw\"\n.globl marker\nmarker:\n");
+    let code = |value: u32, bss: u32| {
+        t.cc(
+            "entry.s",
+            &format!(
+                ".text\n.globl entry\nentry: leaq buffer(%rip),%rax\nleaq marker(%rip),%rcx\nsubq %rcx,%rax\n\
+                 addl ${value},%eax\nretq\n.section .bss,\"bw\"\n.globl buffer\nbuffer: .zero {bss}\n"
+            ),
+        )
+    };
+    let o = code(1, 4);
+    let entry = o.to_str().unwrap().to_owned();
+    link_replacing(&t, &marker, &[&entry]);
+    assert_exit(&t, 1);
+    code(42, 12);
+    link_replacing(&t, &marker, &[&entry]);
+    assert_exit(&t, 42);
+}
+
+/// A one-resource `.res` file: RCDATA 1, US English, holding `data`.
+fn resource_file(data: &[u8]) -> Vec<u8> {
+    let mut out = vec![0, 0, 0, 0, 32, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0];
+    out.resize(32, 0);
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&32u32.to_le_bytes());
+    for value in [0xffff, 10, 0xffff, 1] {
+        out.extend_from_slice(&u16::to_le_bytes(value));
+    }
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0x30u16.to_le_bytes());
+    out.extend_from_slice(&0x409u16.to_le_bytes());
+    out.extend_from_slice(&[0; 8]);
+    out.extend_from_slice(data);
+    out.resize(out.len().next_multiple_of(4), 0);
+    out
+}
+
+/// The bytes of an image's first resource, found through its resource
+/// directory as the loader does: type, name, language, data entry.
+fn first_resource(image: &Path) -> Vec<u8> {
+    let (root, size) = pe_data_directory(image, 2);
+    let tree = read_at_rva(image, u64::from(root), size as usize);
+    let mut at = 0usize;
+    for _ in 0..3 {
+        let entry = at + 16;
+        at = (Le::get_at::<u32>(&tree, entry + 4) & 0x7fff_ffff) as usize;
+    }
+    let (rva, len) = (Le::get_at::<u32>(&tree, at), Le::get_at::<u32>(&tree, at + 4));
+    read_at_rva(image, u64::from(rva), len as usize)
+}
+
+/// A version bump rewrites a `.res` input: the patch builds the resources
+/// again and lays them out as a changed object's.
+#[test]
+fn a_changed_res_input_patches() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let o = t.cc("entry.s", ".text\n.globl entry\nentry: movl $42,%eax\nretq\n");
+    let res = t.path("app.res");
+    fs::write(&res, resource_file(b"version 4.5.3")).unwrap();
+    let res = res.to_str().unwrap().to_owned();
+    link_replacing(&t, &o, &[&res]);
+    assert_eq!(first_resource(&t.path("app.exe")), b"version 4.5.3");
+    fs::write(&res, resource_file(b"version 4.5.4 candidate")).unwrap();
+    assert_patched(&link_replacing(&t, &o, &[&res]), "a changed .res input");
+    assert_eq!(first_resource(&t.path("app.exe")), b"version 4.5.4 candidate");
+    assert_exit(&t, 42);
+}
+
 /// Re-placing refuses COMDATs selected by contents and a damaged state.
 #[test]
 fn re_placing_refuses_content_comdats_and_damaged_state() {
@@ -1783,6 +1957,54 @@ fn re_placing_refuses_content_comdats_and_damaged_state() {
     let out = link_replacing(&t, &o, &[]);
     assert_full(&out, "exact-match COMDAT");
     assert!(stderr(&out).contains("selected by its contents"), "{}", stderr(&out));
+
+    // An edit that leaves such a COMDAT as it was (a C++ vtable with RTTI,
+    // say) leaves its selection as it was: it patches.
+    let t = P::new();
+    let code = |value: u32| {
+        t.cc(
+            "entry.s",
+            &format!(
+                ".text\n.globl entry\nentry: movl ${value},%eax\nretq\n.fill {value},1,0x90\n\
+                 .section .rdata,\"dr\",largest,table\n.globl table\ntable: .long 7\n"
+            ),
+        )
+    };
+    let o = code(1);
+    link_replacing(&t, &o, &[]);
+    code(42);
+    assert_patched(&link_replacing(&t, &o, &[]), "unchanged largest COMDAT");
+    assert_exit(&t, 42);
+
+    // Nor does it when the edit also discards a new copy of an ANY COMDAT
+    // an earlier object provides (an inline function the edit started to
+    // use): only that discard needs a proof.
+    let t = P::new();
+    let first = t.cc(
+        "first.s",
+        ".text\n.globl first\nfirst: retq\n\
+         .section .text$shared,\"xr\",discard,shared\n.globl shared\nshared: movl $5,%eax\nretq\n",
+    );
+    let code = |value: u32, shared: bool| {
+        let copy = if shared {
+            ".section .text$shared,\"xr\",discard,shared\n.globl shared\nshared: movl $5,%eax\nretq\n"
+        } else {
+            ""
+        };
+        t.cc(
+            "entry.s",
+            &format!(
+                ".text\n.globl entry\nentry: movl ${value},%eax\nretq\n.fill {value},1,0x90\n\
+                 .section .rdata,\"dr\",largest,table\n.globl table\ntable: .long 7\n{copy}"
+            ),
+        )
+    };
+    let o = code(1, false);
+    let entry = o.to_str().unwrap().to_owned();
+    link_replacing(&t, &first, &[&entry]);
+    code(42, true);
+    assert_patched(&link_replacing(&t, &first, &[&entry]), "largest COMDAT beside a new discard");
+    assert_exit(&t, 42);
 
     let t = P::new();
     let o = cv(&t, "entry.c", "int entry(void){return 42;}");
@@ -2916,6 +3138,68 @@ fn incremental_defaults_keep_unreferenced_sections_and_explicit_ref_rebuilds() {
             assert_patched(&out, "a call to a previously unused retained function");
         }
         assert_exit(&t, 43);
+    }
+}
+
+#[test]
+fn gnu_gc_patches_body_edits_and_rebuilds_when_reachability_changes() {
+    if !tools() {
+        return;
+    }
+    for (emulation, triple, mov, call, expected) in [
+        ("i386pe", "i686-w64-windows-gnu", "mov $VALUE, %eax", "call gc_unused", &[0xb8, 43, 0, 0, 0][..]),
+        ("i386pep", "x86_64-w64-windows-gnu", "mov $VALUE, %eax", "call gc_unused", &[0xb8, 43, 0, 0, 0][..]),
+        ("arm64pe", "aarch64-w64-windows-gnu", "mov w0, #VALUE", "bl gc_unused", &[0x60, 0x05, 0x80, 0x52][..]),
+    ] {
+        let t = P::new();
+        // Keep a large live contribution and an absolute relocation next to
+        // the edited instruction in the x64 case.
+        let live = if emulation == "i386pep" { ".quad gc_live\n.data\ngc_live: .fill 262144, 1, 0x69\n" } else { "" };
+        let object = |value: u32, reach_unused: bool| {
+            let body = mov.replace("VALUE", &value.to_string());
+            let call = if reach_unused { call } else { "" };
+            t.assemble(
+                "gc",
+                triple,
+                &format!(
+                    ".text\n.globl _start\n_start: {call}\n{body}\nret\n{live}\
+                     .section .text$unused,\"xr\"\n.globl gc_unused\ngc_unused: ret\n",
+                ),
+            )
+        };
+        let input = object(42, false);
+        let image = t.path("gc.exe");
+        let link = || {
+            let output = Command::new(bald_executable())
+                .args(["--no-fork", "-m", emulation, "-e", "_start", "--gc-sections", "--incremental", "--stats", "-o"])
+                .arg(&image)
+                .arg(&input)
+                .env_remove("BALD_CACHE")
+                .output()
+                .unwrap();
+            assert_ok(&output);
+            output
+        };
+        let has_unused = || readobj(&["--symbols"], &image).contains("Name: gc_unused");
+        assert_full(&link(), emulation);
+        let before = pe_section_bytes(&image, b".text");
+        assert!(!has_unused(), "{emulation} retained unused code");
+        assert!(null(&link()), "{emulation} missed exact replay");
+
+        object(43, false);
+        assert_patched(&link(), emulation);
+        let after = pe_section_bytes(&image, b".text");
+        assert!(after.starts_with(expected), "{emulation} patched the wrong bytes");
+        assert_eq!(&after[expected.len()..], &before[expected.len()..], "{emulation} changed unrelated code or data");
+        assert!(!has_unused(), "{emulation} restored dead code");
+        assert!(null(&link()), "{emulation} missed exact replay after patch");
+
+        object(43, true);
+        assert_full(&link(), emulation);
+        assert!(has_unused(), "{emulation} lost a newly live section");
+        object(43, false);
+        assert_full(&link(), emulation);
+        assert!(!has_unused(), "{emulation} retained a newly dead section");
     }
 }
 

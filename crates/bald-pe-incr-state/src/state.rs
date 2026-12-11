@@ -3,10 +3,9 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::{Cursor, write_blob as blob, write_usize as put};
-use bald_pe_incr_model::{FIXED_RUN, ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
-
 use bald_pe_incr_container::STATE_MAGIC as MAGIC;
-use bald_pe_incr_names::dynamic::{Binding, put_names, read_names};
+use bald_pe_incr_model::{FIXED_RUN, ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
+use bald_pe_incr_names::dynamic::{Added, Binding, put_names, read_names};
 use bald_pe_incr_state_codec::{
     put_binding_root, put_importable, put_indexes, read_binding_root, read_importable, read_indexes,
 };
@@ -43,6 +42,25 @@ impl SectionKeys {
     }
 }
 
+/// Objects' selection dependencies a patch worked out, by object index and
+/// the object's bytes.
+#[derive(Default)]
+pub struct SelectionDependencies(std::sync::Mutex<rustc_hash::FxHashMap<(usize, usize, usize), [u8; 16]>>);
+
+impl SelectionDependencies {
+    /// Object `oi`'s dependencies, whose bytes are `data`: `work` works them
+    /// out the first time.
+    pub fn get(&self, oi: usize, data: &[u8], work: impl FnOnce() -> [u8; 16]) -> [u8; 16] {
+        let key = (oi, data.as_ptr() as usize, data.len());
+        let lock = || self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(&dependencies) = lock().get(&key) {
+            return dependencies;
+        }
+        let dependencies = work();
+        *lock().entry(key).or_insert(dependencies)
+    }
+}
+
 pub struct State<'a> {
     /// Current authenticated object-qualified binding directory, if recorded.
     pub binding_root: [u8; 16],
@@ -76,10 +94,13 @@ pub struct State<'a> {
     pub names: bald_pe_incr_names::Names<'a>,
     pub roots: Option<Box<bald_pe_incr_roots::Roots<'a>>>,
     /// Sorted by key: names patches have defined since.
-    pub added: Vec<Binding>,
+    pub added: Added,
     /// Bit `i` set when `names[i]` is used other than by its definer: an
     /// object refers to it, or it is an entry point, export or alias.
     pub used: Vec<u64>,
+    /// Bit `i` set when `names[i]`'s kept definition is a COMDAT leader
+    /// selected by `IMAGE_COMDAT_SELECT_ANY`.
+    pub any_comdats: Vec<u64>,
     /// Sorted: the names each object patches laid out refers to now, and a
     /// `PATCHED` entry for each such object. What these objects refer to
     /// is here, not in `referencers` or `exporters`.
@@ -94,8 +115,14 @@ pub struct State<'a> {
     pub referencer_objects: Vec<u32>,
     /// The objects the patch under way lays out (not recorded).
     pub in_patch: rustc_hash::FxHashSet<usize>,
+    /// COMDATs new to the image that the patch under way keeps, with the
+    /// kept copy's selection (not recorded).
+    pub patch_comdats: rustc_hash::FxHashMap<u128, u8>,
     /// Their section keys, built once for the patch's steps (not recorded).
     pub section_keys: SectionKeys,
+    /// Their archive-selection dependencies, worked out once for the patch's
+    /// checks (`bald_pe_incr_selection_order`; not recorded).
+    pub selection_dependencies: SelectionDependencies,
     pub archives: Vec<(String, [u8; 16])>,
     /// For archives holding hot members: their imports/bitcode/provider-order digest
     /// and symbol index (`bald_pe_incr_archive::digest_and_selection`).
@@ -165,6 +192,10 @@ pub struct State<'a> {
     /// no longer pull the member in, nor export what it exports. Exports
     /// make names roots, so `referencers` lacks these.
     pub exporters: Vec<Exporter>,
+    /// Sorted: the COMDATs some copy of which a full link selected other
+    /// than by `IMAGE_COMDAT_SELECT_ANY` (by size or contents). For every
+    /// other name with copies, the first copy in input order is kept.
+    pub content_comdats: Vec<u128>,
     /// When the image's CodeView GUID is a hash of its inputs (no fixed
     /// `--build-id`): what the hash mixes after the objects' digests.
     pub guid_imports: Option<Vec<Vec<u8>>>,
@@ -173,9 +204,8 @@ pub struct State<'a> {
     /// first use (`owner_of`; not recorded).
     pub owners: std::sync::OnceLock<Vec<(u64, u64, u32)>>,
     /// The contributions of the objects the patch under way has laid out
-    /// so far, as (start, end, object), which `owners` predates (not
-    /// recorded).
-    pub placed_owners: Vec<(u64, u64, u32)>,
+    /// so far, which `owners` predates (not recorded).
+    pub placed: bald_pe_incr_placed::Placed,
 }
 
 impl<'proof> State<'proof> {
@@ -248,10 +278,8 @@ impl<'proof> State<'proof> {
     }
 
     pub fn resolve_key(&self, key: u128) -> Option<Resolved> {
-        self.added
-            .binary_search_by_key(&key, |row| row.key)
-            .ok()
-            .map(|at| self.added[at].resolved())
+        (self.added.get(key))
+            .map(|row| row.resolved())
             .or_else(|| self.names.search(key).ok().map(|at| self.names.at(at).1))
             .filter(|resolved| *resolved != Resolved::Gone)
     }
@@ -270,15 +298,13 @@ impl<'proof> State<'proof> {
     }
 
     pub fn weak_binding(&self, key: u128) -> bool {
-        self.added.binary_search_by_key(&key, |row| row.key).is_ok_and(|at| self.added[at].is_weak())
+        self.added.get(key).is_some_and(|row| row.is_weak())
     }
 
     /// Whether anything but its definer may use the name: conservatively
     /// true for names patches defined.
     fn is_used(&self, key: u128) -> bool {
-        if self.referenced.binary_search_by_key(&key, |r| r.0).is_ok()
-            || self.added.binary_search_by_key(&key, |entry| entry.key).is_ok()
-        {
+        if self.referenced.binary_search_by_key(&key, |r| r.0).is_ok() || self.added.contains(key) {
             return true;
         }
         match self.names.search(key) {
@@ -301,8 +327,7 @@ impl<'proof> State<'proof> {
     /// Whether the full link resolved the name to a weak external's
     /// default, which a member GNU ld pulls would override.
     pub fn weak_default(&self, key: u128) -> bool {
-        self.weak_defaults.binary_search(&key).is_ok()
-            && self.added.binary_search_by_key(&key, |entry| entry.key).map_or(true, |at| self.added[at].is_weak())
+        self.weak_defaults.binary_search(&key).is_ok() && self.added.get(key).is_none_or(|row| row.is_weak())
     }
 
     /// Whether a patch laid the object out since the full link: what it
@@ -327,7 +352,7 @@ impl<'proof> State<'proof> {
         if !self.is_used(key) {
             return true;
         }
-        let added = self.added.binary_search_by_key(&key, |entry| entry.key).is_ok();
+        let added = self.added.contains(key);
         let start = self.referenced.partition_point(|r| r.0 < key);
         let patched =
             self.referenced[start..].iter().take_while(|r| r.0 == key).all(|r| self.in_patch.contains(&(r.1 as usize)));
@@ -354,28 +379,31 @@ impl<'proof> State<'proof> {
                 let end = self.referencers.get(i + 1).map_or(self.referencer_objects.len(), |next| next.1 as usize);
                 self.referencer_objects[start..end].iter().all(retired)
             }
-            Err(_) => bald_pe_incr_dependencies::users(&self.overflow_users, at, self.objects.len())
-                .is_some_and(|users| (!users.rooted || self.root_covered(key)) && users.objects.iter().all(retired)),
+            Err(_) => {
+                (bald_pe_incr_dependencies::each_user(&self.overflow_users, at, self.objects.len(), |o| retired(&o)))
+                    .is_some_and(|rooted| rooted.is_some_and(|rooted| !rooted || self.root_covered(key)))
+            }
         }
     }
 
     /// Note where the patch under way laid an object out: `owner_of`
     /// answers by its new contributions, not its old ones.
     pub fn note_placed(&mut self, object: usize, detail: &ObjectDetail) {
-        self.placed_owners.retain(|o| o.2 as usize != object);
-        for s in detail.sections.iter().filter(|s| s.capacity != 0) {
-            let start = self.outputs[(s.out & !FIXED_RUN) as usize].rva + s.off;
-            (self.placed_owners).push((start, start + s.capacity.max(1), object as u32));
-        }
+        let outputs = &self.outputs;
+        self.placed.note(
+            object as u32,
+            (detail.sections.iter().filter(|s| s.capacity != 0)).map(|s| {
+                let start = outputs[(s.out & !FIXED_RUN) as usize].rva + s.off;
+                (start, start + s.capacity.max(1))
+            }),
+        );
     }
 
     /// The object whose contribution holds `rva` (of several starting
     /// there, the first).
     pub fn owner_of(&self, rva: u64) -> Option<usize> {
-        let placed = |object: u32| self.placed_owners.iter().any(|o| o.2 == object);
-        if let Some(owner) =
-            (self.placed_owners.iter()).filter(|o| (o.0..o.1).contains(&rva)).map(|o| o.2 as usize).min()
-        {
+        let placed = |object: u32| self.placed.contains(object);
+        if let Some(owner) = self.placed.owner(rva) {
             return Some(owner);
         }
         let owners = self.owners.get_or_init(|| {
@@ -412,18 +440,18 @@ impl<'proof> State<'proof> {
 
     /// Record a name a patch defines, or (`Gone`) stops defining.
     pub fn add(&mut self, key: u128, resolved: Resolved) {
-        self.add_binding(Binding::new(key, resolved, false));
+        self.add_binding(Binding::new::<false>(key, resolved));
+    }
+    /// `add` of each of `values` in turn.
+    pub fn add_all(&mut self, values: Vec<(u128, Resolved)>) {
+        values.into_iter().for_each(|(key, value)| self.add(key, value));
     }
     /// Updating a weak value does not turn it into a strong archive provider.
     pub fn add_weak(&mut self, key: u128, resolved: Resolved) {
-        self.add_binding(Binding::new(key, resolved, true));
+        self.add_binding(Binding::new::<true>(key, resolved));
     }
     fn add_binding(&mut self, binding: Binding) {
-        let at = self.added.partition_point(|entry| entry.key < binding.key);
-        match self.added.get(at) {
-            Some(entry) if entry.key == binding.key => self.added[at] = binding,
-            _ => self.added.insert(at, binding),
-        }
+        self.added.insert(binding);
     }
 
     /// The whole state, as a full link records it.
@@ -450,6 +478,10 @@ impl<'proof> State<'proof> {
         }
         put(&mut fixed, self.used.len());
         for word in &self.used {
+            fixed.extend_from_slice(&word.to_le_bytes());
+        }
+        put(&mut fixed, self.any_comdats.len());
+        for word in &self.any_comdats {
             fixed.extend_from_slice(&word.to_le_bytes());
         }
         put(&mut fixed, self.referencers.len());
@@ -499,6 +531,10 @@ impl<'proof> State<'proof> {
             for user in users.iter().flatten() {
                 fixed.extend_from_slice(&user.to_le_bytes());
             }
+        }
+        put(&mut fixed, self.content_comdats.len());
+        for key in &self.content_comdats {
+            fixed.extend_from_slice(&key.to_le_bytes());
         }
         blob(&mut fixed, self.guard.as_ref().map_or(&[], |guard| guard.proof.bytes()));
         blob(&mut fixed, self.ordered.as_ref().map_or(&[], |g| g.proof.bytes()));
@@ -554,7 +590,7 @@ impl<'proof> State<'proof> {
         }
         put(out, self.dependent_load_flags.map_or(0, |flags| usize::from(flags.get()) + 1));
         put(out, usize::from(self.exports_all));
-        put_names(out, &self.added);
+        put_names(out, &self.added.to_vec());
         put(out, self.referenced.len());
         for (key, object) in &self.referenced {
             out.extend_from_slice(&key.to_le_bytes());
@@ -572,6 +608,7 @@ impl<'proof> State<'proof> {
             out.extend_from_slice(&object.digest);
             out.extend_from_slice(&object.invariants.to_le_bytes());
             out.extend_from_slice(&object.discarded_comdats.to_le_bytes());
+            out.extend_from_slice(&object.contents_comdats.to_le_bytes());
             put(out, usize::from(object.has_directives) | (usize::from(object.private_weak) << 1));
             bald_pe_incr_refs::policy::write_flags(out, &object.section_flags);
             let Some(detail) = &object.detail else {
@@ -660,6 +697,8 @@ impl<'proof> State<'proof> {
         for _ in 0..fixed.count(8)? {
             used.push(u64::from_le_bytes(fixed.array::<8>()?));
         }
+        let any_comdats =
+            (0..fixed.count(8)?).map(|_| Some(u64::from_le_bytes(fixed.array::<8>()?))).collect::<Option<_>>()?;
         let mut referencers = Vec::new();
         let mut referencer_objects = Vec::new();
         for _ in 0..fixed.count(5)? {
@@ -708,6 +747,10 @@ impl<'proof> State<'proof> {
             };
             exporters.push((object, keys, users));
         }
+        let content_comdats = (0..fixed.count(16)?)
+            .map(|_| Some(u128::from_le_bytes(fixed.array::<16>()?)))
+            .collect::<Option<Vec<u128>>>()
+            .filter(|keys| keys.is_sorted())?;
         let guard_seed = fixed.blob()?;
         let ordered_seed = fixed.blob()?;
         // Absent from states recorded before it: they admit no pair.
@@ -764,12 +807,11 @@ impl<'proof> State<'proof> {
         }
         let dependent_load_flags = match c.num()? {
             0 => None,
-            // A snapshot that recorded an explicit zero may have cleared the object field
-            // or retained a spurious load-config warning. Rebuild it from the inputs.
+            // An explicitly recorded zero is stale (see NonZeroU16): rebuild from the inputs.
             flags => Some(std::num::NonZeroU16::new(u16::try_from(flags - 1).ok()?)?),
         };
         let exports_all = c.num()? != 0;
-        let added = read_names(&mut c)?;
+        let added = Added::from_sorted(read_names(&mut c)?);
         let mut referenced = Vec::new();
         for _ in 0..c.count(20)? {
             referenced.push((u128::from_le_bytes(c.array::<16>()?), u32::from_le_bytes(c.array::<4>()?)));
@@ -794,6 +836,7 @@ impl<'proof> State<'proof> {
             let digest = c.array::<16>()?;
             let invariants = u64::from_le_bytes(c.array::<8>()?);
             let discarded_comdats = u64::from_le_bytes(c.array::<8>()?);
+            let contents_comdats = u64::from_le_bytes(c.array::<8>()?);
             let flags = c.num()?;
             if flags > 3 {
                 return None;
@@ -839,6 +882,7 @@ impl<'proof> State<'proof> {
                 digest,
                 invariants,
                 discarded_comdats,
+                contents_comdats,
                 has_directives,
                 private_weak,
                 section_flags,
@@ -894,6 +938,7 @@ impl<'proof> State<'proof> {
         let binding_root = read_binding_root(&mut c)?;
         c.is_done().then_some(State {
             section_keys: SectionKeys::default(),
+            selection_dependencies: SelectionDependencies::default(),
             binding_root,
             guid_imports_updated,
             pseudo,
@@ -917,10 +962,12 @@ impl<'proof> State<'proof> {
             roots,
             added,
             used,
+            any_comdats,
             referenced,
             referencers,
             referencer_objects,
             in_patch: Default::default(),
+            patch_comdats: Default::default(),
             archives,
             indexes,
             updated_indexes,
@@ -942,9 +989,10 @@ impl<'proof> State<'proof> {
             local_imports,
             chain_names,
             exporters,
+            content_comdats,
             guid_imports,
             owners: Default::default(),
-            placed_owners: Vec::new(),
+            placed: Default::default(),
         })
     }
 }

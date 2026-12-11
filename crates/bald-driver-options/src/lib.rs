@@ -37,10 +37,8 @@ impl ProgramDriver {
             Some(Flavor::Macho) => Self::Macho,
             Some(Flavor::Elf) => Self::Elf,
             _ => match name(program).unwrap_or("") {
-                "ld.bfd" => Self::Gnu,
-                n if n.ends_with("-ld.bfd") => Self::Gnu,
-                "ld" | "ld.gold" => Self::Ld,
-                n if n.ends_with("-ld") || n.ends_with("ld.bfd") => Self::Ld,
+                n if n == "ld.bfd" || n.ends_with("-ld.bfd") => Self::Gnu,
+                n if matches!(n, "ld" | "ld.gold") || n.ends_with("-ld") || n.ends_with("ld.bfd") => Self::Ld,
                 _ => Self::Native,
             },
         }
@@ -79,16 +77,12 @@ pub struct Matched {
     /// A short joined option must reach the short-option parser unchanged.
     pub short_joined: bool,
 }
-
 impl Matched {
     /// GNU PE gives -lNAME priority over long options. MinGW's LLVM table
     /// decides whether the word matched the short option or a longer spelling.
     pub fn pe_library(self, driver: Driver, word: &str) -> Option<&str> {
-        if driver == Driver::GnuPe || (driver == Driver::Mingw && self.short_joined) {
-            word.strip_prefix("-l").filter(|name| !name.is_empty())
-        } else {
-            None
-        }
+        let pe = driver == Driver::GnuPe || (driver == Driver::Mingw && self.short_joined);
+        word.strip_prefix("-l").filter(|name| pe && !name.is_empty())
     }
 }
 
@@ -246,7 +240,15 @@ pub fn validate(driver: Driver, arg: &str) -> Option<Matched> {
         }
         return Some(Matched { short_joined: false });
     }
-    matched(driver, arg)
+    matched(driver, arg).or_else(|| {
+        if driver != Driver::Coff {
+            return None;
+        }
+        let option = arg.strip_prefix(['/', '-'])?;
+        let name = option.split_once(':').map_or(option, |(name, _)| name);
+        (name.eq_ignore_ascii_case("ifcmap") || name.eq_ignore_ascii_case("ifcdebugrecords"))
+            .then_some(Matched { short_joined: false })
+    })
 }
 
 /// Case-insensitive COFF '?' prefixes name the same option as '-' or '/'.

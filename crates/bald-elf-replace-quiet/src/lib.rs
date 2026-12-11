@@ -3,13 +3,18 @@
 //!
 //! Most of what a link reads of an object is not those bytes: its section
 //! headers, its symbols, its relocation records, its unwind and debug
-//! sections, its notes, and the instructions each relocation's value is
-//! written into, which a link may rewrite to another form. An edit that
-//! leaves all of that as it was (a changed constant, another string of the
-//! same length) has a link lay the object out as before, and write other
-//! bytes between the fields it relocates: a patch of an object that an
-//! earlier patch laid out again writes those bytes where the object is,
+//! sections' layout, its notes, and the instructions each relocation's
+//! value is written into, which a link may rewrite to another form. An edit
+//! that leaves all of that as it was (a changed constant, another string of
+//! the same length) has a link lay the object out as before, and write
+//! other bytes between the fields it relocates: a patch of an object that
+//! an earlier patch laid out again writes those bytes where the object is,
 //! and nothing else of the image.
+//!
+//! A re-placing patch copies an object's debug sections too, relocating
+//! their fields (`bald_elf_replace_debug::rewrite`), so the same holds of
+//! their bytes: at `-g` a changed constant changes `.debug_info`, and the
+//! source file's checksum in `.debug_line`, by as many bytes.
 
 use bald_elf_replace_elf::Elf;
 use bald_elf_types::{
@@ -23,7 +28,8 @@ pub struct Signature {
     pub hash: u64,
     /// Each section such an edit may change: its index, and the ranges of
     /// it that hold what a link relocates, in order, which stay as the
-    /// image has them.
+    /// image has them. A non-allocated one is a debug section
+    /// ([`copied_debug`]).
     pub sections: Vec<(usize, Vec<(usize, usize)>)>,
 }
 
@@ -39,6 +45,30 @@ const READ: [&[u8]; 8] = [
     b".sframe",
     b".gnu.warning",
 ];
+
+/// Whether the non-allocated section `name` of `kind` and `flags` is a debug
+/// section a re-placing patch copies and relocates field by field, and no
+/// more: not one it merges, compresses or reads (GNU mode keeps the live
+/// rows of a `.debug_loc` list that names a dropped section).
+pub fn copied_debug(name: &[u8], kind: u32, flags: u64) -> bool {
+    kind == SHT_PROGBITS
+        && flags & (SHF_ALLOC | SHF_MERGE | SHF_STRINGS | SHF_TLS | SHF_COMPRESSED) == 0
+        && matches!(
+            name,
+            b".debug_info"
+                | b".debug_abbrev"
+                | b".debug_line"
+                | b".debug_ranges"
+                | b".debug_rnglists"
+                | b".debug_loclists"
+                | b".debug_aranges"
+                | b".debug_str_offsets"
+                | b".debug_addr"
+                | b".debug_frame"
+                | b".debug_macro"
+                | b".debug_macinfo"
+        )
+}
 
 fn mix(hash: u64, word: u64) -> u64 {
     (hash ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(31)
@@ -81,17 +111,36 @@ pub fn signature(data: &[u8]) -> Option<Signature> {
             && section.flags & SHF_ALLOC != 0
             && section.flags & (SHF_MERGE | SHF_STRINGS | SHF_TLS | SHF_COMPRESSED) == 0
             && !READ.iter().any(|read| name.starts_with(read));
-        if !copied {
+        // A debug section's windows are its relocated fields alone; one
+        // whose records this cannot tell is hashed whole, as before.
+        let debug = !copied && copied_debug(name, section.kind, section.flags);
+        let debug_windows = || match tables[index] {
+            None => Some(Vec::new()),
+            Some(table) if elf.sections.get(table).is_some_and(|table| table.kind == SHT_RELA) => {
+                bald_input_fingerprint::relocation_windows(arch, elf.bytes(table)?, bytes.len(), false)
+            }
+            Some(_) => None,
+        };
+        let windows = if debug {
+            match debug_windows() {
+                Some(windows) => windows,
+                None => {
+                    hash = mix(hash, hashed(bytes));
+                    continue;
+                }
+            }
+        } else if !copied {
             hash = mix(hash, hashed(bytes));
             continue;
-        }
-        // (The records themselves are a section, and hashed as one.)
-        let windows = match tables[index] {
-            None => Vec::new(),
-            Some(table) if elf.sections.get(table).is_some_and(|table| table.kind == SHT_RELA) => {
-                bald_input_fingerprint::relocation_windows(arch, elf.bytes(table)?, bytes.len(), true)?
+        } else {
+            // (The records themselves are a section, and hashed as one.)
+            match tables[index] {
+                None => Vec::new(),
+                Some(table) if elf.sections.get(table).is_some_and(|table| table.kind == SHT_RELA) => {
+                    bald_input_fingerprint::relocation_windows(arch, elf.bytes(table)?, bytes.len(), true)?
+                }
+                Some(_) => return None,
             }
-            Some(_) => return None,
         };
         hash = mix(hash, windows.len() as u64);
         for &(start, end) in &windows {
@@ -110,7 +159,13 @@ mod tests {
     /// A relocatable x86-64 object: `.text` with one `R_X86_64_PC32` at
     /// offset 2, `.comment`, and the tables.
     fn object(text: &[u8; 8], comment: &[u8; 4]) -> Vec<u8> {
-        let names = b"\0.text\0.rela.text\0.comment\0.shstrtab\0";
+        object_with(text, (b".comment", 0x30, comment))
+    }
+
+    /// [`object`] with another third section: its name, flags and bytes.
+    fn object_with(text: &[u8; 8], (third, flags, bytes): (&[u8], u64, &[u8; 4])) -> Vec<u8> {
+        let names = [b"\0.text\0.rela.text\0".as_slice(), third, b"\0.shstrtab\0"].concat();
+        let shstrtab = 18 + third.len() as u64 + 1;
         let mut data = vec![0u8; 64];
         data[..8].copy_from_slice(b"\x7fELF\x02\x01\x01\0");
         data[16..20].copy_from_slice(&[1, 0, 0x3e, 0]);
@@ -125,8 +180,8 @@ mod tests {
         };
         add(1, 1, 6, text, 0, &mut data);
         add(7, 4, 0, &rela, 1 << 32, &mut data);
-        add(18, 1, 0x30, comment, 0, &mut data);
-        add(27, 3, 0, names, 0, &mut data);
+        add(18, 1, flags, bytes, 0, &mut data);
+        add(shstrtab, 3, 0, &names, 0, &mut data);
         let at = data.len() as u64;
         Le::put_at::<u64>(&mut data, 40, at);
         data[58..64].copy_from_slice(&[64, 0, 5, 0, 4, 0]);
@@ -152,5 +207,19 @@ mod tests {
         // Bytes the relocation writes, or of a section a link reads: another.
         assert_ne!(signature(&object(&[1, 2, 9, 0, 0, 0, 7, 8], b"abc\0")).unwrap().hash, base.hash);
         assert_ne!(signature(&object(&[1, 2, 0, 0, 0, 0, 7, 8], b"abd\0")).unwrap().hash, base.hash);
+    }
+
+    #[test]
+    fn a_debug_section_a_patch_copies_may_differ_where_nothing_relocates_it() {
+        let text = [1, 2, 0, 0, 0, 0, 7, 8];
+        let base = signature(&object_with(&text, (b".debug_info", 0, b"abcd"))).unwrap();
+        assert_eq!(base.sections.iter().map(|(index, _)| *index).collect::<Vec<_>>(), [1, 3]);
+        let other = signature(&object_with(&text, (b".debug_info", 0, b"abzd"))).unwrap();
+        assert_eq!(other.hash, base.hash);
+        // One a patch merges, or reads, is hashed whole.
+        let merged = |bytes| signature(&object_with(&text, (b".debug_str", 0x30, bytes))).unwrap();
+        assert_ne!(merged(b"abcd").hash, merged(b"abzd").hash);
+        let loc = |bytes| signature(&object_with(&text, (b".debug_loc", 0, bytes))).unwrap();
+        assert_ne!(loc(b"abcd").hash, loc(b"abzd").hash);
     }
 }

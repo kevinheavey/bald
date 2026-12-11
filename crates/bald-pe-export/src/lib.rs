@@ -76,20 +76,19 @@ pub struct Edata {
 /// through highest ordinal, followed by the lexically sorted name tables and
 /// their strings.
 pub fn plan(exports: &[Entry], dll_name: impl AsRef<[u8]>) -> bald_error_core::Result<Edata> {
-    plan_with(exports, dll_name, false)
+    plan_with::<false>(exports, dll_name)
 }
 
 /// [`plan`], letting the name table list a name more than once when
 /// `duplicate_names`, as GNU ld lists a `.def` file's `name == other`
 /// beside an export of `other`.
-pub fn plan_with(
+pub fn plan_with<const DUPLICATE_NAMES: bool>(
     exports: &[Entry],
     dll_name: impl AsRef<[u8]>,
-    duplicate_names: bool,
 ) -> bald_error_core::Result<Edata> {
     let dll_name = dll_name.as_ref();
     validate_strings(exports, dll_name)
-        .and_then(|()| plan_inner(exports, dll_name, duplicate_names, false))
+        .and_then(|()| plan_inner::<false>(exports, dll_name, DUPLICATE_NAMES))
         .map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
 }
 
@@ -97,7 +96,7 @@ pub fn plan_with(
 pub fn plan_lld(exports: &[Entry], dll_name: impl AsRef<[u8]>) -> bald_error_core::Result<Edata> {
     let dll_name = dll_name.as_ref();
     validate_strings(exports, dll_name)
-        .and_then(|()| plan_inner(exports, dll_name, false, true))
+        .and_then(|()| plan_inner::<true>(exports, dll_name, false))
         .map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
 }
 
@@ -113,7 +112,11 @@ fn validate_strings(exports: &[Entry], dll_name: &[u8]) -> DiagnosticResult<()> 
     Ok(())
 }
 
-fn plan_inner(exports: &[Entry], dll_name: &[u8], duplicate_names: bool, dll_first: bool) -> DiagnosticResult<Edata> {
+fn plan_inner<const DLL_FIRST: bool>(
+    exports: &[Entry],
+    dll_name: &[u8],
+    duplicate_names: bool,
+) -> DiagnosticResult<Edata> {
     let base_ordinal = exports.iter().map(|entry| entry.ordinal).min().unwrap_or(1);
     let max_ordinal = exports.iter().map(|entry| entry.ordinal).max().unwrap_or(base_ordinal);
     let function_count = if exports.is_empty() { 0 } else { usize::from(max_ordinal - base_ordinal) + 1 };
@@ -141,7 +144,7 @@ fn plan_inner(exports: &[Entry], dll_name: &[u8], duplicate_names: bool, dll_fir
     // tables cannot overflow. Every table size is even: the strings that
     // follow need no alignment.
     let dir_off = 0u64;
-    let eat_off = if dll_first { after_string(40, dll_name)? } else { 40 };
+    let eat_off = if DLL_FIRST { after_string(40, dll_name)? } else { 40 };
     let nameptr_off = eat_off + 4 * function_count as u64;
     let ord_off = nameptr_off + 4 * named.len() as u64;
     let mut cur = ord_off + 2 * named.len() as u64;
@@ -165,8 +168,8 @@ fn plan_inner(exports: &[Entry], dll_name: &[u8], duplicate_names: bool, dll_fir
             cur = after_string(cur, forwarder)?;
         }
     }
-    let dllname_off = if dll_first { 40 } else { cur };
-    if !dll_first {
+    let dllname_off = if DLL_FIRST { 40 } else { cur };
+    if !DLL_FIRST {
         cur = after_string(cur, dll_name)?;
     }
 

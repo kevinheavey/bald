@@ -24,7 +24,7 @@ pub(crate) fn permits(cache: CacheRead<'_>, snapshot: &Snapshot, file: &FileReco
     let Some(path) = cache.cache_path() else {
         return true;
     };
-    let Ok(file) = bald_input_cache_io::open_regular(&bald_macho_incr_state::path_beside(path), false) else {
+    let Ok(file) = bald_input_cache_io::open_regular::<false>(&bald_macho_incr_state::path_beside(path)) else {
         return true;
     };
     // SAFETY: state files are replaced by rename, preserving this read-only

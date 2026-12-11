@@ -3,11 +3,11 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_abi::Shdr;
 use bald_elf_types::{SHT_DYNSYM, SHT_GNU_VERNEED, SHT_GNU_VERSYM, SHT_STRTAB};
 
-fn u16_at(data: &[u8], at: usize) -> u16 {
-    Le::get_at::<u16>(data, at)
+fn u16_at<const AT: usize>(data: &[u8]) -> u16 {
+    Le::get_at::<u16>(data, AT)
 }
-fn u32_at(data: &[u8], at: usize) -> u32 {
-    Le::get_at::<u32>(data, at)
+fn u32_at<const AT: usize>(data: &[u8]) -> u32 {
+    Le::get_at::<u32>(data, AT)
 }
 fn bytes<'a>(data: &'a [u8], section: &Shdr) -> Result<&'a [u8]> {
     let start = usize::try_from(section.sh_offset)?;
@@ -35,21 +35,21 @@ fn verneed(file: &[u8], sections: &[Shdr], header: &Shdr) -> Result<()> {
     let mut at = 0usize;
     for ordinal in 0..header.sh_info {
         let need = record(data, at)?;
-        if u16_at(need, 0) != 1 {
+        if u16_at::<0>(need) != 1 {
             bail!("unsupported version dependency revision");
         }
-        string(strings, u32_at(need, 4))?;
-        let count = u16_at(need, 2);
-        let offset = u32_at(need, 8) as usize;
+        string(strings, u32_at::<4>(need))?;
+        let count = u16_at::<2>(need);
+        let offset = u32_at::<8>(need) as usize;
         if count != 0 && offset < 16 {
             bail!("invalid vn_aux offset {offset}");
         }
         let mut aux = at.checked_add(offset).context("vn_aux offset overflows")?;
         for index in 0..count {
             let entry = record(data, aux).context("invalid vn_aux/vna_next offset")?;
-            string(strings, u32_at(entry, 8))?;
+            string(strings, u32_at::<8>(entry))?;
             if index + 1 < count {
-                let next = u32_at(entry, 12) as usize;
+                let next = u32_at::<12>(entry) as usize;
                 if next < 16 {
                     bail!("invalid vna_next offset {next}");
                 }
@@ -57,7 +57,7 @@ fn verneed(file: &[u8], sections: &[Shdr], header: &Shdr) -> Result<()> {
             }
         }
         if ordinal + 1 < header.sh_info {
-            let next = u32_at(need, 12) as usize;
+            let next = u32_at::<12>(need) as usize;
             if next < 16 {
                 bail!("invalid vn_next offset {next}");
             }

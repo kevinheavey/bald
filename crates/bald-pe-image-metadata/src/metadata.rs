@@ -94,7 +94,7 @@ pub fn write_exports(
             key.bytes(name.as_slice());
             key.word(*rva);
         }
-        session.generate(bald_relink_reuse::PlanPhase::ExportMetadata, key.finish(), || {
+        session.generate_export_metadata(key.finish(), || {
             export::write(plan, section.rva + prepared.edata_offset, &rvas)
         })?
     } else {
@@ -171,7 +171,7 @@ pub fn exception_directory(
         key.finish()
     });
     if let Some((session, key)) = reuse.zip(key)
-        && session.reuse(key, records, false)
+        && session.reuse::<false>(key, records)
     {
         return Ok([section.rva, size]);
     }
@@ -225,12 +225,11 @@ pub fn type_sources<'a>(
         .collect()
 }
 
-pub struct PdbOutput {
+pub struct PdbOutput<'a> {
     pub bytes: Option<Vec<u8>>,
     pub patches: Vec<Vec<bald_pdb_model::C13Patch>>,
-    pub states: Vec<Vec<u8>>,
-    /// The use-count tables an incremental link keeps for re-placing patches.
-    pub uses: Option<[Vec<u8>; 2]>,
+    /// For an incremental link, what its patches need of the PDB.
+    pub incremental: Option<PdbRecord<'a>>,
     /// lld-link's LNK4099 warnings of modules linked without debug info.
     pub warnings: Vec<bald_pe_warning::Warning>,
     /// For an incremental link, per object, each input contribution's
@@ -239,26 +238,54 @@ pub struct PdbOutput {
     pub crcs: Vec<Vec<(usize, u32, [usize; 2])>>,
 }
 
+/// An incremental link's module type states and use-count tables
+/// (`pdb::Incremental`), by object.
+pub struct PdbRecord<'a> {
+    tables: pdb::Incremental<'a>,
+    /// Each PDB module's object.
+    objects: Vec<usize>,
+    count: usize,
+}
+
+impl PdbRecord<'_> {
+    /// Each object's module type state, empty for those patches do not change.
+    pub fn states(&self) -> Vec<Vec<u8>> {
+        let mut states = Vec::new();
+        let modules = self.tables.states();
+        if modules.iter().any(|state| !state.is_empty()) {
+            states.resize_with(self.count, Vec::new);
+            for (&object, state) in self.objects.iter().zip(modules) {
+                states[object] = state;
+            }
+        }
+        states
+    }
+
+    /// The use-count tables an incremental link keeps for re-placing patches.
+    pub fn uses(&self) -> [Vec<u8>; 2] {
+        self.tables.uses()
+    }
+}
+
 #[expect(clippy::too_many_arguments)]
-pub fn pdb(
-    objects: &[CoffObject<'_>],
+pub fn pdb<'a>(
+    objects: &'a [CoffObject<'a>],
     options: &bald_pe_write_plan::PeOptions,
-    prepared: &Prepared<'_>,
+    prepared: &Prepared<'a>,
     symbols: &Symbols<'_>,
     (imports, short_imports): (&ImportAddresses, &[ShortImport]),
     section_numbers: &[u16],
     image: &[u8],
     phase: &mut dyn FnMut(&str),
-    writer: Option<(&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>)>,
+    writer: Option<bald_pdb_model::OutputWriters<'_, '_>>,
     prepared_types: Option<pdb::PreparedTypes<'_>>,
     data_crcs: Option<&bald_pe_write_prepare::data_crcs::DataCrcs>,
-) -> Result<PdbOutput> {
+) -> Result<PdbOutput<'a>> {
     let Some(debug) = prepared.debug_plan.as_ref().filter(|debug| debug.has_pdb()) else {
         return Ok(PdbOutput {
             bytes: None,
             patches: Vec::new(),
-            states: Vec::new(),
-            uses: None,
+            incremental: None,
             warnings: Vec::new(),
             crcs: Vec::new(),
         });
@@ -411,6 +438,15 @@ pub fn pdb(
         })
         .collect();
     let grouped = grouped.into_iter().collect::<Result<Vec<_>>>()?;
+    // Where each PDB module's contributions start.
+    let starts: Vec<usize> = grouped
+        .iter()
+        .scan(0, |at, group| {
+            let start = *at;
+            *at += group.len();
+            Some(start)
+        })
+        .collect();
     let mut contributions = Vec::with_capacity(grouped.iter().map(Vec::len).sum());
     for group in grouped {
         contributions.extend(group);
@@ -432,7 +468,7 @@ pub fn pdb(
         groups: !options.gnu_symbols,
     });
     phase("pe-pdb-synthetic");
-    let (writer, size_hint) = writer.map_or((None, None), |(writer, hint)| (Some(writer), Some(hint)));
+    let size_hint = writer.as_ref().map(|writers| writers.size_hint);
     let build_options = pdb::BuildOptions {
         size_hint,
         publics: &linker_publics,
@@ -443,6 +479,7 @@ pub fn pdb(
         page_size: options.pdb_page_size,
         type_server_dir: options.type_server_dir.as_deref(),
         type_server_inputs: &options.type_server_inputs,
+        ifcs: options.ifcs.as_deref(),
         injected_sources: &options.natvis,
         named_streams: &options.pdb_streams,
         linker: options.pdb_environment.as_ref().map(|[cwd, exe, pdb, command]| bald_pdb_linker::Environment {
@@ -459,21 +496,25 @@ pub fn pdb(
         populate(&mut bytes)
     };
     let buffered = writer.is_none();
-    let writer: &mut bald_pdb_model::OutputWriter<'_> = match writer {
-        Some(writer) => writer,
-        None => &mut into_bytes,
+    let write = |full: &mut bald_pdb_model::OutputWriter<'_>,
+                 stripped: Option<&mut bald_pdb_model::OutputWriter<'_>>| {
+        pdb::write_pdb_with_prepared_types_timed(
+            debug.guid,
+            options.machine,
+            &mut modules,
+            image,
+            &contributions,
+            build_options,
+            prepared_types,
+            phase,
+            full,
+            stripped,
+        )
     };
-    let written = pdb::write_pdb_with_prepared_types_timed(
-        debug.guid,
-        options.machine,
-        &mut modules,
-        image,
-        &contributions,
-        build_options,
-        prepared_types,
-        phase,
-        writer,
-    )?;
+    let written = match writer {
+        Some(writers) => write(writers.full, writers.stripped),
+        None => write(&mut into_bytes, None),
+    }?;
     let output = buffered.then_some(bytes);
     // Patches and states remain indexed by input object, including omitted views.
     let mut patches = vec![Vec::new(); objects.len()];
@@ -485,33 +526,34 @@ pub fn pdb(
             patch.c13 = module.c13.len() + references - patch.c13;
         }
     }
-    let mut states = Vec::new();
-    if !written.incremental.is_empty() {
-        states.resize_with(objects.len(), Vec::new);
-        for (&object, state) in pdb_objects.iter().zip(written.incremental) {
-            states[object] = state;
-        }
-    }
-    let uses = written.uses;
-    // The contributions are by object and section, in order.
+    // The contributions are by object and section, in order: each module's
+    // from its start, over millions of sections, in parallel.
     let mut crcs = vec![Vec::new(); objects.len()];
     if !written.crc_positions.is_empty() {
-        let mut next = contributions.iter().zip(&written.crc_positions);
-        for &object in &pdb_objects {
-            let crcs = &mut crcs[object];
-            for index in 0..objects[object].sections.len() {
-                if contributes(object, index) {
-                    let (c, &at) = next.next().context("PDB contributions out of step")?;
-                    crcs.push((index, c.data_crc, at));
-                }
-            }
+        ensure!(written.crc_positions.len() == contributions.len(), "PDB contributions out of step");
+        let found: Vec<Vec<(usize, u32, [usize; 2])>> = (pdb_objects.par_iter().zip(&starts))
+            .map(|(&object, &start)| {
+                let mut at = start;
+                let sections = 0..objects[object].sections.len();
+                (sections.filter(|&index| contributes(object, index)))
+                    .map(|index| {
+                        at += 1;
+                        (index, contributions[at - 1].data_crc, written.crc_positions[at - 1])
+                    })
+                    .collect()
+            })
+            .collect();
+        for (&object, found) in pdb_objects.iter().zip(found) {
+            crcs[object] = found;
         }
     }
     // Millions of small allocations: free them on every worker.
     modules.into_par_iter().for_each(drop);
     drop(contributions);
     phase("pe-pdb-free-inputs");
-    Ok(PdbOutput { crcs, bytes: output, patches, states, uses, warnings: written.warnings })
+    let incremental =
+        written.incremental.map(|tables| PdbRecord { tables, objects: pdb_objects, count: objects.len() });
+    Ok(PdbOutput { crcs, bytes: output, patches, incremental, warnings: written.warnings })
 }
 
 pub fn exported_symbols(prepared: &Prepared<'_>, symbols: &Symbols<'_>, gnu: bool) -> Vec<ExportSymbol> {

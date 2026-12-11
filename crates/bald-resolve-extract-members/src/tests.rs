@@ -74,7 +74,7 @@ fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
     // Provider claims use only immutable metadata in ordered mode. Check
     // both a first-provider pick and a scan pick after state updates move
     // into the same walk, including strong/weak duplicates and COMMON.
-    let reference = QueueEntry::new(&table, table.entry_by_name(keys, b"many").unwrap(), false);
+    let reference = QueueEntry::new::<false>(&table, table.entry_by_name(keys, b"many").unwrap());
     for member in [0, 2] {
         table.reset_states();
         let mut original = Chosen::in_scan_order(&table, files.len());
@@ -92,7 +92,7 @@ fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
         .unwrap();
         assert_eq!(states(), original_states);
         for name in [b"unique".as_slice(), b"dup", b"many", b"common"] {
-            let entry = QueueEntry::new(&table, table.entry_by_name(keys, name).unwrap(), false);
+            let entry = QueueEntry::new::<false>(&table, table.entry_by_name(keys, name).unwrap());
             for next in 0..files.len() {
                 assert_eq!(original.admits(&table, &entry, next), fused.admits(&table, &entry, next));
             }
@@ -347,7 +347,7 @@ fn fused_walk_settles_a_forward_wrapped_self_reference() {
 fn gnu_definition_walk_skips_only_proven_unused_names() {
     use crate::symbols::{raise_and_record_definitions, raise_definitions};
     use bald_resolve_lazy_table::Definition;
-    use bald_resolve_lazy_table::build_lazy_table_query;
+    use bald_resolve_lazy_table::build_lazy_table_query_for_driver;
     use bald_resolve_queries::NameQueries;
     let context = NameHashContext::default();
     let keys = context.keys();
@@ -379,11 +379,12 @@ fn gnu_definition_walk_skips_only_proven_unused_names() {
     };
     let files = [LoadedFile::Lazy(&member)];
     let lazy_metadata = [(metadata.as_slice(), 16_386)];
-    let lazy = build_lazy_table_query(
+    let lazy = build_lazy_table_query_for_driver(
         keys,
         &files,
         &lazy_metadata,
         Some(|| Some(NameQueries::collect(keys, &files, &[], &|_| None))),
+        false,
     );
     assert!(lazy.filters_definitions());
     let shadows = DsoShadows::default();

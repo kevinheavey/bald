@@ -221,7 +221,7 @@ fn cached_conditional_truth_replays_its_observable_effects_once() {
         Box::new(Expr::Num(0)),
     );
     let fresh = Environment::new();
-    let expected = bald_script_expr::eval::eval_load_query(&expanded, &fresh, None, None, false).unwrap();
+    let expected = bald_script_expr::eval::eval_load_query::<false>(&expanded, &fresh, None, None).unwrap();
     let env = Environment::new();
     assert_eq!(evaluate(&root, &env, None, &|name| (name == b"dep").then_some(&dependency), &|| true), Some(expected));
     assert_eq!(*env.effects.borrow(), *fresh.effects.borrow());
@@ -232,7 +232,7 @@ fn cached_conditional_truth_replays_its_observable_effects_once() {
 fn literal_and_dependency_free_at_queries_do_not_request_a_graph_proof() {
     for expression in [Expr::Num(5), Expr::Align(None, Box::new(Expr::Num(256)))] {
         let expected =
-            bald_script_expr::eval::eval_load_query(&expression, &Environment::new(), None, None, false).unwrap();
+            bald_script_expr::eval::eval_load_query::<false>(&expression, &Environment::new(), None, None).unwrap();
         assert_eq!(
             evaluate(&expression, &Environment::new(), None, &|_| panic!("no dependency lookup"), &|| panic!(
                 "no graph proof"
@@ -313,7 +313,7 @@ fn dependency_effects_run_in_order_once_and_memo_values_follow_current_page_stat
         ],
     );
     let fresh = Environment::new();
-    let expected = bald_script_expr::eval::eval_load_query(&inlined, &fresh, None, None, false).unwrap();
+    let expected = bald_script_expr::eval::eval_load_query::<false>(&inlined, &fresh, None, None).unwrap();
     let env = Environment::new();
     assert_eq!(evaluate(&root, &env, None, &|name| (name == b"dep").then_some(&dependency), &|| false), Some(expected));
     assert_eq!(env.page.get(), fresh.page.get());

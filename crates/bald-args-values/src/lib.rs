@@ -924,7 +924,7 @@ pub fn set_error_limit(
     state: &mut bald_args_state::DiagnosticsState,
     diagnostics: &bald_args_diagnostics::Diagnostics,
 ) -> Result<()> {
-    let value = bald_args_spelling::numbers::llvm_signed(text, 10)
+    let value = bald_args_spelling::numbers::llvm_signed::<10>(text)
         .ok_or_else(|| msg(format!("--error-limit: number expected, but got {text}")))?;
     state.error_limit = value as usize;
     diagnostics.set_error_limit(state.error_limit);
@@ -940,15 +940,14 @@ pub fn check_save_temps_stage(stage: &str) -> Result<()> {
 }
 
 /// Apply GNU's positional strip mode without changing LLD's retain filter.
-pub fn retain_mode(
+pub fn retain_mode<const RETAINING: bool>(
     common: &mut bald_args_state::CommonState,
     link: &mut bald_args_state::ElfLinkState,
-    retaining: bool,
 ) {
     if common.mode.lld() {
         return;
     }
-    if retaining {
+    if RETAINING {
         common.strip_all = false;
         common.strip_debug = false;
     } else {
@@ -957,18 +956,18 @@ pub fn retain_mode(
 }
 
 /// LLD keeps independent paging flags; GNU selects one positional mode.
-pub fn magic_mode(layout: &mut ElfLayoutState, lld: bool, omagic: bool, enabled: bool) {
+pub fn magic_mode<const OMAGIC: bool, const ENABLED: bool>(layout: &mut ElfLayoutState, lld: bool) {
     use bald_args_elf::Magic;
     let mut o = layout.magic == Magic::OMagic;
-    if omagic {
-        o = enabled;
+    if OMAGIC {
+        o = ENABLED;
     } else {
-        layout.lld_nmagic = enabled;
+        layout.lld_nmagic = ENABLED;
     }
     layout.magic = if !lld {
-        if !enabled {
+        if !ENABLED {
             Magic::Normal
-        } else if omagic {
+        } else if OMAGIC {
             Magic::OMagic
         } else {
             Magic::NMagic

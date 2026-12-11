@@ -36,7 +36,7 @@ Each script's `--help` (or docstring) has its options.
 | Compare native PE linkers | `scripts/bench-pe.ps1` | Candidate/baseline Bald, RAD, LLD and MSVC link. |
 | Build the release linker | `scripts/build-release.sh` | Plain release build; PGO is off (see [pgo/README.md](../pgo/README.md)). |
 | Build a separate LLVM LTO helper | `cargo run --locked -p bald-lto-build -- --install-dir target/release` | Only for packaging or another SDK. |
-| Check `cargo install`ed linkers | `scripts/test-installed-linkers.sh <bin-dir> [--lto\|--no-lto]` | Links with each installed linker from outside the checkout. |
+| Check linkers installed by Cargo | `BALD_TEST_INSTALLED_LINKERS=/path/to/bin cargo test --locked -p bald-test-support-drivers --test installed_linkers -- --ignored` | Links from a temporary directory. Set `BALD_TEST_INSTALLED_LTO=llvm` for LLVM LTO, or `disabled` for builds without LTO. The default runs GCC LTO. |
 | Check standalone format binaries | `uv run --managed-python --script scripts/test-format-binaries.py target/release` | Build all five binaries first. |
 | Survey CLI contracts across drivers | `uv run --script scripts/difftest-cli.py target/release --work /tmp/bald-cli-audit` | Collects all findings; the work directory must be new and outside the checkout. See [CLI audit](#cli-audit). |
 | Build a reference linker | `scripts/build-reference-linker.sh wild\|mold` | Plain release build, so neither side uses PGO. |
@@ -59,6 +59,7 @@ Each script's `--help` (or docstring) has its options.
 | Diagnose a candidate on large C++ | `scripts/bench-article.py` | |
 | Cross-target ELF screens | `scripts/generate-cross-elf-corpus.py`, `scripts/bench-cross-elf.py` | |
 | Mach-O and PE links on Linux | `scripts/prepare-linux-cross.py WORK`, then `scripts/bench-linux-cross.py WORK/* --result R.json` | Synthetic dylibs/DLLs, ripgrep cross-compiled to arm64 macOS (stub libSystem, no SDK) and MinGW x86-64, seven real macOS links fetched from `captures-macos-arm64` (see [SDK-free Mach-O workloads](#sdk-free-mach-o-workloads)), and MSVC-target SQLite and zstd built against Wine's runtime libraries (no Microsoft files). Each workload is a self-contained directory; replays against the pinned LLD and checks exports/imports, without running the output. |
+| Mach-O and PE edit loops on Linux | `scripts/bench-linux-cross-relink.py WORK --result R.json` | Rebuilds ripgrep from WORK's source through cumulative edits (release and dev) and times each relink with Bald's default, `--incremental`, `--no-incremental` and the reference LLD; see [BENCHMARKS.md](../clanker-docs/BENCHMARKS.md#cross-link-edit-loops-on-linux). |
 | Synthetic benchmark | `scripts/bench.sh` | |
 | Section-ordering effects | `scripts/bench-section-ordering.py` | |
 | Real linked programs | `scripts/corpus-check.sh` | |
@@ -66,8 +67,8 @@ Each script's `--help` (or docstring) has its options.
 | LLVM's YAML parser | `scripts/difftest-llvm-yaml.py --compare`, or without it to rewrite `crates/bald-llvm-yaml/tests/llvm/cases.jsonl` | Needs clang++ and LLVM's libraries (`--llvm-config llvm-config-18`). |
 | GNU gold's suite | `scripts/difftest-gold-testsuite.py WORK --expect scripts/expectations/gold-testsuite/bald-passes.txt --semantic-expect scripts/expectations/gold-testsuite/semantic-passes.txt` | Needs GCC/G++, make, bison, flex, texinfo, zlib headers, llvm-dwarfdump and GDB. |
 | Apple's ld64 suite | `scripts/difftest-ld64-testsuite.py WORK --mode native --report-only` (macOS) or `--mode cross --expect scripts/expectations/ld64-cross/bald-passes.txt --assertions-expect scripts/expectations/ld64-cross/bald-assertions.txt` (Linux) | Cross mode uses pinned LLD as reference and does not claim the Apple Makefiles pass. |
-| RAD Linker's PE/COFF suite | `scripts/difftest-rad-testsuite.py WORK --report-only` | The manual RAD workflow checks both native baselines. On Windows each case must pass or satisfy a reviewed check for its diagnostic, PE output, PDB, or upstream skip. Unresolved failures fail the job and appear in `windows-failures.json`. |
-| Windows RAD tests under Wine | `scripts/difftest-rad-wine.py WORK --source RAD_CHECKOUT --reference RADLINK_EXE --bald BALD_PE_EXE --report-only` | [Toolchain setup and results](rad-wine.md). |
+| RAD Linker's PE/COFF suite | `cargo test --locked -p bald --test pe_rad` | Builds COFF fixtures in Rust and tests Bald directly. The `kernel32` loader check runs on x86-64 Windows and on x86-64 hosts with Wine on `PATH`. [Historical C suite results under Wine](rad-wine.md). |
+| Read Bald debug output with RAD | `cargo test --locked -p bald-test-support-drivers --test rad_reader rad_reads_elf -- --ignored` | Set `BALD_RAD_BINARY`, `BALD_RAD_READER`, and `BALD_RAD_WORK`. Select `rad_reads_pdb` for PE. The [RAD debugger compatibility workflow](../.github/workflows/deep-rad.yml) checks ELF on Linux and PDB on Windows. |
 | LLD's lit suite | `scripts/difftest-lld-lit.py run --suite llvm-project/lld/test --work DIR`, then `report --work DIR` | Needs `llvm-23-tools`. |
 | Check every output a test suite links | `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py cargo test -p bald` | Checks ELF, Mach-O and PE outputs (`elf_verify.py`, `macho_verify.py`, `pe_verify.py`). `BALD_VERIFY_LOG=FILE`, `BALD_VERIFY_SKIP=rule,...`. Only a build with the `test-hooks` feature reads the variable; `cargo test` turns it on. |
 | Fuzz symbol resolution | `scripts/fuzz-symbolized-elf.py`, `fuzz-symbolized-pe.py`, `fuzz-symbolized-macho.py` | Compares outputs by what each relocated word resolves to, so different layouts compare equal. |
@@ -79,7 +80,7 @@ Each script's `--help` (or docstring) has its options.
 | Check PE relocations | `scripts/verify-coff-relocs.py IMAGE MAP [ARCHIVE...]` | Link with `/lldmap:MAP /demangle:no`. |
 | Check relink crash recovery at every cache-write byte prefix | `scripts/test-relink-crash-prefixes.py BALD` | Linux x86-64, dynamically linked Bald, `cc`, and COFF-capable Clang. Compares recovered ELF and PE/PDB outputs with clean links. |
 | Check the ELF mapped-commit threshold and crash recovery | `scripts/test-relink-crash-prefixes.py --mapped target/ci-test/bald` | Build with `cargo build --locked --profile ci-test --no-default-features -p bald -p bald-fast-relink-commit --features bald-fast-relink-commit/mapped-crash-test`. On Linux x86-64 with `cc`, checks the 63-file positional control and every byte prefix of three selected stores in a 64-file mapped commit. |
-| Check relinks against full links | `scripts/test-riscv-relink.py BALD`, `scripts/test-wasm-relink.py BALD` | |
+| Check relinks against full links | `cargo test --locked -p bald-test-support-relink --test riscv_relaxation -- --ignored --nocapture`, `cargo test --locked -p bald-test-support-relink --test wasm_relink -- --ignored --nocapture` | Set `BALD_TEST_LINKER` to an absolute Bald path to override Cargo’s build. Set `BALD_RISCV_RELINK_FIRST_SEED`, `BALD_RISCV_RELINK_SEEDS`, and `BALD_RISCV_RELINK_CASES` to select cases. The WebAssembly test uses the corresponding `BALD_WASM_RELINK_*` variables and accepts `BALD_WASM_RELINK_DIRECTORY` to keep outputs. |
 | Check output determinism | `cargo test --release -p bald --test determinism -- --nocapture` | `BALD_DETERMINISM_LONG=1` for the long run, `BALD_DETERMINISM_KEEP=1` keeps case directories. |
 | Fuzz relinks | `BALD_RELINK_FUZZ_STEPS=40 cargo test --profile ci-test -p bald --test elf_relink_fuzz` (also `pe_`, `macho_`, `wasm_relink_fuzz`) | See [Relink fuzzing](#relink-fuzzing). |
 | Incremental fallback coverage | `scripts/test-incremental-fallbacks.py target/ci-test/bald --work /tmp/bald-fallbacks --rounds 2` | |
@@ -442,6 +443,8 @@ scripts/bench-build.py build --work-dir "$work/firedancer" \
   --cc "$(command -v clang)" --cxx "$(command -v clang++)"
 scripts/bench-build.py save --work-dir "$work/firedancer" \
   --output-dir /home/user/reference/bench/firedancer
+scripts/bench-build.py edits --source "$work/firedancer/source" \
+  --capture-dir "$work/firedancer/source"
 scripts/bench-build.py run --linker bald=target/release/bald \
   --linker mold=/home/user/reference/mold/target/release/mold --edits
 ```
@@ -449,6 +452,17 @@ scripts/bench-build.py run --linker bald=target/release/bald \
 The build needs the packages Firedancer's `./deps.sh check` names and Mold
 on PATH (its Makefile then selects `-fuse-ld=mold`; the shim keeps the
 recorded arguments). The saved corpus is 178 MiB.
+
+`edits` makes the edit loop real: for each of the three outputs it compiles
+five versions of one library source (a new log line, a reworded string, a
+same-size constant change, a new helper function, the original again) with
+the build's exact command into the corpus's `edits/`, and checks that the
+original compiles back to the corpus's object byte for byte. `--source` is a
+checkout of the pinned revision; `--capture-dir` is the directory the
+corpus's build ran in (its objects' debug paths name it), so a checkout
+elsewhere compiles with a `-ffile-prefix-map` to it. A published corpus has
+no `edits/`: its edit loop then flips one byte of the first own object's
+string data, which mostly changes merged sections real edits leave alone.
 
 ## Native Windows bootstrap
 

@@ -35,13 +35,13 @@ impl<'f, 'i> Overlay<'f, 'i> {
         let mapped = (cfg!(target_os = "macos") && file_len >= 1 << 20)
             .then(|| unsafe { memmap2::Mmap::map(file) }.ok())
             .flatten();
-        Self::with_map(file, limit, mapped, cfg!(target_os = "macos"))
+        Self::with_map::<{ cfg!(target_os = "macos") }>(file, limit, mapped)
     }
 
     /// An overlay reading the file through `mapped` where present.
-    /// `compare_unmapped` reads each whole page an unmapped write replaces,
+    /// `COMPARE_UNMAPPED` reads each whole page an unmapped write replaces,
     /// so rewriting identical bytes leaves the page unchanged.
-    pub fn with_map(file: &'f File, limit: u64, mapped: Option<memmap2::Mmap>, compare_unmapped: bool) -> Self {
+    pub fn with_map<const COMPARE_UNMAPPED: bool>(file: &'f File, limit: u64, mapped: Option<memmap2::Mmap>) -> Self {
         let file_len = mapped
             .as_ref()
             .map_or_else(|| file.metadata().map_or(0, |metadata| metadata.len()), |mapped| mapped.len() as u64);
@@ -50,7 +50,7 @@ impl<'f, 'i> Overlay<'f, 'i> {
             limit,
             file_len,
             mapped: mapped.map(std::sync::Arc::new),
-            compare_unmapped,
+            compare_unmapped: COMPARE_UNMAPPED,
             pages: BTreeMap::new(),
         }
     }
@@ -59,9 +59,9 @@ impl<'f, 'i> Overlay<'f, 'i> {
         self.file
     }
 
-    /// Let writes reach `limit`: the link-edit data, once it is rebuilt.
-    pub fn set_limit(&mut self, limit: u64) {
-        self.limit = limit;
+    /// Allow writes into the link-edit region after its layout is rebuilt.
+    pub fn allow_linkedit_writes(&mut self) {
+        self.limit = u64::MAX;
     }
 
     /// Page `index` as the patch leaves it, read from the file if it is
@@ -221,12 +221,9 @@ impl<'f, 'i> Overlay<'f, 'i> {
         Some(())
     }
 
-    /// `len` bytes at file offset `at`, as the file holds them before the
-    /// patch.
-    pub fn read_original(&self, at: u64, len: usize) -> Option<Vec<u8>> {
-        let mut bytes = vec![0; len];
-        read_exact_at(self.file, &mut bytes, at).ok()?;
-        Some(bytes)
+    /// Fill `bytes` from the predecessor file at offset `at`.
+    pub fn read_original(&self, at: u64, bytes: &mut [u8]) -> Option<()> {
+        read_exact_at(self.file, bytes, at).ok()
     }
 
     /// `len` bytes at file offset `at`, as the patch leaves them.
@@ -318,7 +315,7 @@ mod tests {
     fn untouched_ranges_are_those_with_no_loaded_page_within_the_file() {
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(&vec![7; 4 * PAGE as usize]).unwrap();
-        let mut overlay = Overlay::with_map(&file, 4 * PAGE, None, false);
+        let mut overlay = Overlay::with_map::<false>(&file, 4 * PAGE, None);
         overlay.write(PAGE + 5, b"x").unwrap();
         assert!(overlay.untouched(0, PAGE as usize));
         assert!(!overlay.untouched(PAGE - 1, 2));
@@ -336,7 +333,7 @@ mod tests {
         file.write_all(&bytes).unwrap();
         let map = Some(unsafe { memmap2::Mmap::map(&file) }.unwrap());
         for mapped in [None, map] {
-            let mut overlay = Overlay::with_map(&file, 4 * PAGE, mapped, false);
+            let mut overlay = Overlay::with_map::<false>(&file, 4 * PAGE, mapped);
             overlay.write(PAGE - 2, b"abcd").unwrap();
             let (at, len) = (PAGE - 10, 2 * PAGE as usize + 300);
             let peeked = overlay.peek(at, len).unwrap();

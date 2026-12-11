@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering;
 
 pub fn prevailing(claimed: &[ClaimedFile<'_>], resolutions: &Resolutions) -> FxHashMap<Vec<u8>, u8> {
     let mut names = FxHashMap::default();
-    for symbol in selected(claimed, resolutions, false) {
+    for symbol in selected::<false>(claimed, resolutions) {
         names.insert(symbol.name.clone(), symbol.kind);
         // Codegen emits the original @@ spelling, but its prevailing owner
         // also preempts native definitions of the plain lookup name.
@@ -28,14 +28,14 @@ pub fn prevailing(claimed: &[ClaimedFile<'_>], resolutions: &Resolutions) -> FxH
 /// A version script's globals do not export them, as for native members
 /// (LLD #91460 exported excluded bitcode members the script named).
 pub fn excluded(claimed: &[ClaimedFile<'_>], resolutions: &Resolutions) -> FxHashSet<Vec<u8>> {
-    selected(claimed, resolutions, true).map(|symbol| symbol.name.clone()).collect()
+    selected::<true>(claimed, resolutions).map(|symbol| symbol.name.clone()).collect()
 }
 
-fn selected<'a>(
+fn selected<'a, const EXCLUDED: bool>(
     claimed: &'a [ClaimedFile<'_>],
     resolutions: &'a Resolutions,
-    excluded: bool,
 ) -> impl Iterator<Item = &'a bald_lto_abi::PluginSym> {
+    let excluded = EXCLUDED;
     claimed
         .iter()
         .zip(&resolutions.values)

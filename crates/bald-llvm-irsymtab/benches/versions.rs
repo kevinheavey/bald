@@ -8,14 +8,14 @@ use std::{hint::black_box, time::Instant};
 fn identified() -> Vec<u8> {
     let mut block = Writer::default();
     block.bits(3, 3);
-    block.vbr(1, 6);
-    block.vbr(10, 6);
+    block.vbr::<6>(1);
+    block.vbr::<6>(10);
     for &b in b"LLVM23.1.4" {
-        block.vbr(u64::from(b), 6);
+        block.vbr::<6>(u64::from(b));
     }
     block.end();
     let mut file = Writer::bitcode();
-    file.block(13, &block.bytes);
+    file.block::<13>(&block.bytes);
     file.bytes
 }
 fn main() {

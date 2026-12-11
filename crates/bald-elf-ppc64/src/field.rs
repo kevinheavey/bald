@@ -29,8 +29,8 @@ pub fn write_prefixed<A: Abi>(b: &mut [u8], o: usize, (prefix, suffix): (u32, u3
     write32::<A>(b, o + 4, suffix);
 }
 /// Replace the bits of the instruction at `o` that `mask` selects.
-pub fn patch<A: Abi>(b: &mut [u8], o: usize, mask: u32, v: u32) {
-    write32::<A>(b, o, (read32::<A>(b, o) & !mask) | (v & mask));
+pub fn patch<A: Abi, const MASK: u32>(b: &mut [u8], o: usize, v: u32) {
+    write32::<A>(b, o, (read32::<A>(b, o) & !MASK) | (v & MASK));
 }
 /// Conditional branch displacement and an optional ISA v2 prediction hint.
 pub fn branch14<A: Abi>(b: &mut [u8], o: usize, v: i64, hint: Option<bool>) {

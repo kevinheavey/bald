@@ -70,7 +70,66 @@ pub(super) struct Seeds {
     pub boundaries: Vec<(u128, u32, u32)>,
     pub sizes: Vec<(u128, u32)>,
 }
+/// The names in empty sections nothing relocates against, through any chain
+/// of aliases, and no root of the link names (the CRT's `memcpy_$fo$`, in an
+/// empty `.bss`): their addresses are unused, and what follows them is no
+/// boundary to keep.
+fn unused(inputs: &Inputs<'_, '_>, candidates: &[Candidate]) -> rustc_hash::FxHashSet<u128> {
+    use rayon::prelude::*;
+    let p = inputs.prepared;
+    let aliases: Vec<(&[u8], &[u8])> = (p.alternate_by_source.iter().chain(&p.coff_weak_by_source))
+        .map(|(&from, &to)| (from, to))
+        .chain(p.directive_aliases.iter().chain(&p.weak_aliases).copied())
+        .collect();
+    // Each name an unowned candidate goes by, and the candidate's key.
+    let mut names: rustc_hash::FxHashMap<&[u8], u128> = rustc_hash::FxHashMap::default();
+    for candidate in candidates.iter().filter(|c| !c.owned) {
+        let object = &inputs.objects[candidate.owner as usize];
+        let mut reached = vec![object.symbol_name(&object.symbols[candidate.symbol as usize])];
+        let mut at = 0;
+        while let Some(&target) = reached.get(at) {
+            for &(from, to) in &aliases {
+                if to == target && !reached.contains(&from) {
+                    reached.push(from);
+                }
+            }
+            at += 1;
+        }
+        names.extend(reached.into_iter().map(|name| (name, candidate.name)));
+    }
+    let mut unused: rustc_hash::FxHashSet<u128> = names.values().copied().collect();
+    for (name, key) in &names {
+        if (inputs.rooted)(name) {
+            unused.remove(key);
+        }
+    }
+    let used: Vec<u128> = inputs
+        .objects
+        .par_iter()
+        .flat_map_iter(|object| {
+            let wanted: rustc_hash::FxHashMap<usize, u128> = (object.symbols.iter().enumerate())
+                .filter_map(|(i, symbol)| names.get(object.symbol_name(symbol)).map(|&key| (i, key)))
+                .collect();
+            let mut used = Vec::new();
+            if !wanted.is_empty() {
+                for si in 0..object.sections.len() {
+                    used.extend(object.relocs(si).filter_map(|reloc| wanted.get(&reloc.symbol.index()).copied()));
+                }
+            }
+            used
+        })
+        .collect();
+    for key in used {
+        unused.remove(&key);
+    }
+    unused
+}
+
 pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, roots: &mut Vec<Root>) -> Seeds {
+    if candidates.iter().any(|c| !c.owned) {
+        let unused = unused(inputs, &candidates);
+        candidates.retain(|c| !unused.contains(&c.name));
+    }
     if candidates.is_empty() {
         return Seeds { added: Vec::new(), boundaries: Vec::new(), sizes: Vec::new() };
     }

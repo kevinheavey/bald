@@ -165,8 +165,7 @@ pub fn rewrite(
         added.extend(entries);
         end = end.max(object_end);
     }
-    let (entries, end) =
-        bald_macho_unwind_write::complete_added(&inputs, entries, added, end).map_err(|error| error.to_string())?;
+    let (entries, end) = bald_macho_unwind_write::complete_added(&inputs, entries, added, end);
     let blob = bald_macho_unwind::encode(&entries, &personalities, end).map_err(|error| error.to_string())?;
     if blob.len() > section.size as usize {
         return Err("__unwind_info has no room left".into());

@@ -34,28 +34,25 @@ pub struct Plan<'input> {
     pub renamed: (NamePairs, NamePairs),
 }
 
-/// Retain member digests when a later general incremental patch may need
-/// to identify unchanged members without using plain output coordinates.
+/// Prove a patch that uses the old output coordinates directly.
 pub fn prove<'link>(
     context: &InputContext<'link>,
     cache_path: &Path,
     output: &Path,
     changes: &ForeignChanges,
-    retain_member_hashes: bool,
     early: Option<&EarlyBody<'_>>,
 ) -> Result<Plan<'link>, String> {
-    prove_or_return(context, cache_path, output, changes, retain_member_hashes, early).map_err(|(reason, _)| reason)
+    prove_or_return::<false>(context, cache_path, output, changes, early).map_err(|(reason, _)| reason)
 }
 
 /// As [`prove`], and a refusal returns the snapshot as it was decoded,
 /// which the general placer reads too: but for one the proof refuses past
 /// the changed files, which it may have renamed or signed.
-pub fn prove_or_return<'link>(
+pub fn prove_or_return<'link, const RETAIN_MEMBER_HASHES: bool>(
     context: &InputContext<'link>,
     cache_path: &Path,
     output: &Path,
     changes: &ForeignChanges,
-    retain_member_hashes: bool,
     early: Option<&EarlyBody<'_>>,
 ) -> Result<Plan<'link>, (String, Option<Box<Snapshot>>)> {
     let mut snapshot = bald_input_cache_io::read_regular(&path_beside(cache_path))
@@ -63,7 +60,7 @@ pub fn prove_or_return<'link>(
         .and_then(|bytes| Snapshot::decode(&bytes))
         .ok_or_else(|| (String::from("no patch snapshot"), None))?;
     let mut saved = bald_macho_patch_saved::Saved::default();
-    let proved = prove_with(context, output, changes, (retain_member_hashes, early), &mut snapshot, &mut saved);
+    let proved = prove_with(context, output, changes, (RETAIN_MEMBER_HASHES, early), &mut snapshot, &mut saved);
     proved.map_err(|reason| (reason, saved.restore(&mut snapshot).then(|| Box::new(snapshot))))
 }
 
@@ -167,7 +164,7 @@ fn patch_file<'link>(
     // The archive parser names members for the life of the link.
     let name: &'static str = Box::leak(changed.path.clone().into_boxed_str());
     let data: &'static [u8] = changed.data;
-    let members = bald_input_archive::parse_archive(context, name, data, false)
+    let members = bald_input_archive::parse_archive::<false>(context, name, data)
         .map_err(|_| String::from("a changed archive does not parse"))?;
     if members.len() != record.members.len() {
         return Err("a changed archive gained or lost members".into());

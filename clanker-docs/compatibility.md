@@ -364,16 +364,29 @@ Clang driver, `-C link-arg=-Wl,--build-id=sha1` requests that ID.
 See [measuring Cargo relinks](cargo-relink-benchmark.md) for a comparison
 on a particular filesystem or project.
 
-A link that is incremental
-only by default (no `--incremental`, `BALD_INCREMENTAL` or named cache)
+A link that does not ask for the incremental layout (no `--incremental`,
+`BALD_INCREMENTAL=1` or named cache), whether the layout is on by default,
+off by default (a release build, or objects without debug information), or
+turned off by `--no-incremental` or `BALD_INCREMENTAL=0`,
 prepares no cache on its output's first link: a build
-from scratch links most outputs once, and preparing a cache costs CPU. The
-output's next link prepares it, so the first relink after a clean build links
-in full and later ones patch. Nor does such a link prepare one when the
-output's last link left it moved or changed (a build that links to a temporary
-name and renames it, or strips it in place), as nothing could patch it;
+from scratch links most outputs once, and preparing a cache costs CPU. Nor
+does that first link leave room for patches, as nothing will patch its
+output, so it writes what `--no-incremental` writes. The
+output's next link prepares the cache (and leaves the room), so the first
+relink after a clean build links in full and later ones patch. Nor does such a link prepare one when the
+output's last link left it moved or changed (a build that moves it elsewhere,
+or strips it in place), as nothing could patch it;
 rustc's links, whose output is restored from a copy kept beside the cache,
-still do. A copy of a rustc-driven output is kept beside its cache only once a
+still do. So does a build that links to `<name>.tmp` and renames it to
+`<name>` (`-o $@.tmp && mv $@.tmp $@`): when `<name>` is still exactly the
+file the last link wrote (same size, modification time, inode and device),
+the next link puts it back at `<name>.tmp` and patches it there. An output
+of up to 4 MiB is copied back, leaving `<name>` as it was until the build
+renames over it. A larger one is moved back (copying firedancer-dev's 63 MB
+cost 150 ms against a 58 ms link in full), so `<name>` is missing while the
+link runs; a link that fails moves it back to `<name>` unless the patch had
+begun to write it, and then make relinks the missing target. A `<name>` with
+another hard link is never moved, and is linked in full. A copy of a rustc-driven output is kept beside its cache only once a
 link has found that output deleted (rustc deletes a binary Cargo also names
 under `target/<profile>/` before each link); that link links in full. Test
 binaries, which rustc leaves in place, keep no copy. Pass `--incremental` to
@@ -543,6 +556,12 @@ IR input that no plugin claims. Plugins are never ignored silently:
   `dllimport`-only imports; bald deliberately does not (nothing can reach
   them), so `.text` addresses differ from lld-link's.
 - **MinGW (GNU-style) links:**
+  - `--gc-sections` works with incremental layout. Fixed-layout edits can
+    patch the image when they preserve symbol and relocation relationships.
+    Other edits relink and recompute the live sections.
+  - A replacement `-T` script controls whether an import-free image contains
+    an `.idata` section. The default script and `INSERT` scripts retain GNU
+    ld's null import descriptor.
   - A DLL exports every global symbol when the code exports none
     (`--exclude-all-symbols` turns it off); the built-in exclusions are lld's
     MinGW lists, which differ from GNU ld's in a few names.
@@ -638,6 +657,13 @@ GNU-style PE scripts do not support `MEMORY`/`PHDRS`, separate load addresses
 or ICF.
 
 ### PDB
+
+When `/DEBUG` generates a PDB, `/PDBSTRIPPED:filename` also writes a
+public PDB with the same GUID and age. It retains public symbols, section
+information, the object list and contributions, and x86 FPO records. Private
+symbols, types, line records, embedded sources and custom named streams
+are omitted. An unchanged link can reuse both files. A changed link rebuilds
+the companion together with the full PDB.
 
 A missing type-server PDB gives LNK4099 and drops that object's debug info.
 Application-level debugger parity is not yet validated (see [Windows

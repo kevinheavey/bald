@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-resolve-lazy-buffers.workspace = true
 bald-resolve-lazy-providers.workspace = true
 bald-resolve-extract-members.workspace = true
+bald-resolve-extract-walks.workspace = true
 bald-resolve-extract-waiting.workspace = true
 bald-resolve-extract-queue.workspace = true
 bald-resolve-scan-order.workspace = true

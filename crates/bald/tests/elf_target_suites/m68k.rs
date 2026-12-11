@@ -3,11 +3,10 @@
 use bald_test_support_base::cross::{Cross, Ld};
 
 fn setup() -> Option<Cross> {
-    Cross::glibc(
+    Cross::glibc::<false>(
         "m68k-linux-gnu-",
         &["qemu-m68k-static", "qemu-m68k"],
         "/usr/m68k-linux-gnu",
-        false,
         "skipping: no m68k-linux-gnu toolchain, sysroot or qemu-m68k",
     )
 }

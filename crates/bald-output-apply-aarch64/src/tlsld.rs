@@ -70,7 +70,7 @@ pub fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> Error) -> 
             }
             Le::put_at::<u32>(dst, off, patch_adr(read32(dst, off), v));
         }
-        R_AARCH64_TLSLD_ADD_LO12_NC => patch_at(dst, off, 10, 12, (slot & 0xfff) as u32),
+        R_AARCH64_TLSLD_ADD_LO12_NC => patch_at::<10, 12>(dst, off, (slot & 0xfff) as u32),
         R_AARCH64_TLSLD_ADR_PREL21 => {
             let v = (slot as i64).wrapping_sub(p);
             if !(-(1 << 20)..(1 << 20)).contains(&v) {

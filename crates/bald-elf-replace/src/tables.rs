@@ -121,7 +121,7 @@ fn rela_dyn(
         writes.put(at + 8, value.to_le_bytes().to_vec());
         Ok(())
     };
-    let old = replaced(objects, false);
+    let old = replaced::<false>(objects);
     let in_old = |address: u64| old.contains(address);
     // The relative ones a link packs are in a table of their own.
     let relative = image.machine.ok_or("the image's machine is not re-placed")?.kinds().relative;

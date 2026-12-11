@@ -1,7 +1,10 @@
 //! Reading records back: each archive's record is read on first use and
 //! kept for the link, and a member's plan borrows its names from the
 //! member's bytes or the record's inline bytes.
-use crate::{ALTERNATE_NAMES, DEFINED, EXPORTS, INLINE, NO_DIRECTIVES, SEVERAL_DIRECTIVES, TABLE_SHIFT, file, header};
+use crate::{
+    ALTERNATE_NAMES, ANTI_DEPENDENCIES, DEFINED, EXPORTS, INLINE, NO_DIRECTIVES, SEVERAL_DIRECTIVES, TABLE_SHIFT, file,
+    header,
+};
 use bald_pe_extract_types::CachedArchive;
 use bald_pe_symbol_plan::{RecordedMembers, RecordedPlan, SymbolPlan};
 use std::borrow::Cow;
@@ -181,6 +184,9 @@ impl<'a> RecordedMembers<'a> for Recorded<'a> {
     fn plan(&self, paths: &[PathBuf], key: (usize, u64), data: &'a [u8]) -> Option<RecordedPlan<'a>> {
         let (bytes, start, table) = self.member(paths, key)?;
         let fields = fields(&mut Reader { bytes, at: start })?;
+        if fields.flags & ANTI_DEPENDENCIES != 0 {
+            return None;
+        }
         let mut names = Vec::with_capacity(fields.names);
         let mut defined = Vec::with_capacity(fields.names);
         let mut weak = Vec::new();
@@ -203,6 +209,7 @@ impl<'a> RecordedMembers<'a> for Recorded<'a> {
         let plan = SymbolPlan {
             names,
             defined,
+            symbols: Vec::new(),
             weak_indices: Vec::new(),
             alternate_names: fields.flags & ALTERNATE_NAMES != 0,
             exports: fields.flags & EXPORTS != 0,

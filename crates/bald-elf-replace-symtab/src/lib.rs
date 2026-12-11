@@ -67,7 +67,7 @@ pub fn rewrite(
     // Only the changed objects' are added.
     let mut added: Vec<u8> = Vec::new();
     let first_global = usize::try_from(section.info).map_err(|_| "bad .symtab")?;
-    let replaced_spans = replaced(objects, false);
+    let replaced_spans = replaced::<false>(objects);
     let in_old = |address: u64| replaced_spans.contains(address);
     // What other sections were folded into stays where it is, and is no
     // range of its object's. An unchanged object laid out again names it

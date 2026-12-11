@@ -97,11 +97,11 @@ impl<'a> Cursor<'a> {
         let len = usize::try_from(self.word()?).ok()?;
         String::from_utf8(self.take(len)?.to_vec()).ok()
     }
-    /// A count of items each at least `least` bytes long, checked against
+    /// A count of items each at least `MINIMUM` bytes long, checked against
     /// what is left before anything is allocated for them.
-    fn count(&mut self, least: usize) -> Option<usize> {
+    fn count<const MINIMUM: usize>(&mut self) -> Option<usize> {
         let count = usize::try_from(self.word()?).ok()?;
-        (count.checked_mul(least)? <= self.0.len()).then_some(count)
+        (count.checked_mul(MINIMUM)? <= self.0.len()).then_some(count)
     }
 }
 
@@ -156,17 +156,17 @@ impl State {
         let output = (input.word()?, input.word()?);
         let memory = (input.word()?, input.word()?);
         let replaced = input.word()? != 0;
-        let mut objects = Vec::with_capacity(input.count(32)?);
+        let mut objects = Vec::with_capacity(input.count::<32>()?);
         for _ in 0..objects.capacity() {
             let name = input.string()?;
-            let mut functions = Vec::with_capacity(input.count(16)?);
+            let mut functions = Vec::with_capacity(input.count::<16>()?);
             for _ in 0..functions.capacity() {
                 let name = input.string()?;
                 let flags = input.word()?;
                 let (local, weak, body) = (flags & 1 != 0, flags & 2 != 0, u32::try_from(flags >> 2).ok()?);
                 functions.push(Function { name, local, weak, body });
             }
-            let mut data = Vec::with_capacity(input.count(32)?);
+            let mut data = Vec::with_capacity(input.count::<32>()?);
             for _ in 0..data.capacity() {
                 let name = input.string()?;
                 let flags = input.word()?;
@@ -174,22 +174,22 @@ impl State {
                 let (local, read_only, weak) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
                 data.push(Data { name, local, read_only, weak, address, size });
             }
-            let mut customs = Vec::with_capacity(input.count(24)?);
+            let mut customs = Vec::with_capacity(input.count::<24>()?);
             for _ in 0..customs.capacity() {
                 customs.push(Custom { section: input.string()?, offset: input.word()?, len: input.word()? });
             }
-            let mut dead = Vec::with_capacity(input.count(8)?);
+            let mut dead = Vec::with_capacity(input.count::<8>()?);
             for _ in 0..dead.capacity() {
                 dead.push(input.string()?);
             }
             let mut unplaced = (Vec::new(), Vec::new());
             for chunks in [&mut unplaced.0, &mut unplaced.1] {
-                for _ in 0..input.count(8)? {
+                for _ in 0..input.count::<8>()? {
                     chunks.push(u32::try_from(input.word()?).ok()?);
                 }
             }
-            let interface = (0..input.count(8)?).map(|_| input.word()).collect::<Option<_>>()?;
-            let uses = (0..input.count(8)?).map(|_| input.string()).collect::<Option<_>>()?;
+            let interface = (0..input.count::<8>()?).map(|_| input.word()).collect::<Option<_>>()?;
+            let uses = (0..input.count::<8>()?).map(|_| input.string()).collect::<Option<_>>()?;
             objects.push(Object { name, functions, data, customs, dead, unplaced, interface, uses });
         }
         input.0.is_empty().then_some(Self { output, memory, replaced, objects })

@@ -33,6 +33,7 @@ struct State {
     /// See `Staging::reuse_in_place_only_when_unused`.
     only_when_unused: AtomicBool,
     fresh_sparse: AtomicBool,
+    reservation: bald_output_reservation::Reservation,
 }
 
 /// Why an existing inode cannot safely be reused for this output.
@@ -105,8 +106,12 @@ impl Staging {
     /// Before writing `path` at `working`, a name from `working_path`: put
     /// back a previous output that an earlier holder of the name, killed
     /// outright, had moved aside, if its place is empty, and remove that
-    /// holder's working file. No live link in this process holds the name.
+    /// holder's working file. No live link in this process holds the name,
+    /// but this link's own reservation of it (see `reservation`) is released:
+    /// a reserved file left open while its name was replaced would take the
+    /// output's writes and never be published.
     pub fn clear_leftovers(&self, path: &Path, working: &Path) {
+        self.reservation().release(working);
         crate::clear_leftovers_of(path, working);
     }
 
@@ -162,6 +167,11 @@ impl Staging {
 
     pub fn prefers_fresh_sparse(&self) -> bool {
         self.0.fresh_sparse.load(Ordering::Relaxed)
+    }
+
+    /// A fresh working file allocated ahead of the output's open.
+    pub fn reservation(&self) -> &bald_output_reservation::Reservation {
+        &self.0.reservation
     }
 
     /// Whether the opened existing output `file` may be overwritten in place.

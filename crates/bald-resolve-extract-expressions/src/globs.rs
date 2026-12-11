@@ -69,7 +69,7 @@ pub fn stage<'link, 'table, T: ExtractionInput<'link>>(
     for name in names {
         let name: &'link [u8] = storage.retain(name.clone().into_bytes());
         if let Some(entry) = lazy.entry_by_name(keys, name) {
-            queue.push(QueueEntry::new(lazy, entry, false));
+            queue.push(QueueEntry::new::<false>(lazy, entry));
             if want_why {
                 causes.push((name, WhyReferrer::CommandLine));
             }

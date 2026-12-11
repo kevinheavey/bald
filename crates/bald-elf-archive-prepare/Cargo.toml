@@ -18,7 +18,6 @@ bald-link-lto-plugin.workspace = true
 bald-elf-archive-reuse.workspace = true
 bald-elf-archive-patch.workspace = true
 bald-layout-bin-names.workspace = true
-bald-resolve-scan-order.workspace = true
 bald-output-prepopulate.workspace = true
 bald-resolve-extract-types.workspace = true
 anyhow.workspace = true

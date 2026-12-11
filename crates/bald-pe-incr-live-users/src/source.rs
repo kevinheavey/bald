@@ -119,7 +119,7 @@ fn directory(data: &[u8]) -> Option<BTreeMap<String, Option<Entry>>> {
             let name = if let Some(offset) = name.strip_prefix('/') {
                 let offset: usize = offset.trim_end_matches('/').trim().parse().ok()?;
                 let entry = names.get(offset..)?;
-                let end = bald_ar::long_name_end(entry, 0)?;
+                let end = bald_ar::long_name_end::<0>(entry)?;
                 std::str::from_utf8(&entry[..end]).ok()?
             } else {
                 name.trim_end_matches('/')

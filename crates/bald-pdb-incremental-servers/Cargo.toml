@@ -1,0 +1,22 @@
+[package]
+name = "bald-pdb-incremental-servers"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "2.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-codeview-incremental.workspace = true
+bald-codeview-types.workspace = true
+bald-pdb-incremental-state.workspace = true
+bald-pdb-msf.workspace = true
+bald-pdb-type-server.workspace = true
+bald-pdb-uses.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 use bald_coff::CoffObject;
 use bald_pe_incr_model::permission_routing_changed;
-use bald_pe_incr_place::place::{Layout, output_named};
+use bald_pe_incr_place::place::{Layout, pdata_output};
 use bald_pe_incr_refs::policy::{combined_flags, flags_preserved, section_flags};
 use bald_pe_incr_state::state::State;
 use std::collections::BTreeMap;
@@ -17,7 +17,7 @@ pub fn check(
     for ((index, object), layout) in objects.iter().zip(layouts) {
         let sections = layout.placed.iter().map(|p| (p.out, object.sections[p.section].characteristics));
         let pdata = layout.pdata.iter().filter_map(|&si| {
-            let out = output_named(state, b".pdata")?;
+            let out = pdata_output(state)?;
             Some((out, object.sections[si].characteristics))
         });
         let now = section_flags(sections.chain(pdata));

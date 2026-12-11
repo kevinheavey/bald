@@ -207,7 +207,7 @@ fn add_gdb_index_in_place(
         .map_err(|error| io_msg(error, format!("cannot open {} to add .gdb_index", output.display())))?;
     // SAFETY: this read-only mapping is never written through, and the index
     // is written only past every section body it reads (see
-    // `add_section_tail`). The linker owns the output, so no other writer can
+    // `add_gdb_index_tail`). The linker owns the output, so no other writer can
     // concurrently resize it.
     let image = unsafe { memmap2::MmapOptions::new().map(&file) }
         .map_err(|error| io_msg(error, format!("cannot map {} to build .gdb_index", output.display())))?;
@@ -228,7 +228,7 @@ fn add_gdb_index_in_place(
         }
     };
     let sources = index_sources(&image)?;
-    let mapped = debug_split::maps_address(&image, 0)?;
+    let mapped = debug_split::maps_zero_address(&image)?;
     let built = build_gdb_index(
         diagnostics,
         (&sources, mapped, format.endian),
@@ -253,7 +253,7 @@ fn add_gdb_index_in_place(
         }
         return Ok(());
     };
-    let tail = debug_split::add_section_tail(&image, GDB_INDEX_REPLACES, b".gdb_index", index.len())?;
+    let tail = debug_split::add_gdb_index_tail(&image, GDB_INDEX_REPLACES, index.len())?;
 
     let tail_len = tail.head.len() + tail.body_len + tail.rest.len();
     let length = tail
@@ -338,7 +338,7 @@ fn prepare_index_pages(
         return Ok(None);
     }
     // With an empty body this only locates the tail: the index starts there.
-    let at = debug_split::add_section_tail(image, GDB_INDEX_REPLACES, b".gdb_index", 0)?.at;
+    let at = debug_split::add_gdb_index_tail(image, GDB_INDEX_REPLACES, 0)?.at;
     // From the tail's own page: MADV_POPULATE_WRITE keeps the bytes before
     // it, and the index is then written through this mapping.
     let start = at / PAGE * PAGE;
@@ -427,7 +427,7 @@ pub fn post_process_debug(
     if add_gdb_index
         && let Some(index) = build_gdb_index(
             diagnostics,
-            (&index_sources(&image)?, debug_split::maps_address(&image, 0)?, Format::parse(&image)?.endian),
+            (&index_sources(&image)?, debug_split::maps_zero_address(&image)?, Format::parse(&image)?.endian),
             input_pubs,
             &|_| {},
             reuse,

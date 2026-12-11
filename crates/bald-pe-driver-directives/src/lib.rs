@@ -65,8 +65,11 @@ fn check<'o>(
     unsupported: &mut dyn FnMut(Vec<u8>, &'o String),
 ) -> Result<()> {
     if gnu && !bald_coff_types::SyntheticObject::from_options(&object.name) {
-        // Every `.drectve` section's options, as parsed with the object.
-        let sources = object.directive_sources();
+        // Every `.drectve` section's options, as parsed with the object:
+        // those GNU acts on, then those extraction set aside (one of the two
+        // holds every unsupported option).
+        let kept = object.directive_sources().filter(|_| object.has_non_gnu_directives());
+        let sources = kept.chain(object.non_gnu_directives());
         for source in sources.filter(|source| !source.name().is_empty() && !source.gnu_supported()) {
             // GNU ld quotes the option up to the next one, trailing
             // blanks included; the section's NUL padding ends it.
@@ -272,7 +275,12 @@ pub fn object_bytes<'a>(machine: u16, directives: impl IntoIterator<Item = &'a [
             directive = &restored;
             ensure!(!directive.contains(&0), "invalid NUL in PE directive");
         }
-        let colon = directive.iter().position(|&byte| byte == b':').context("directive requires a value")?;
+        let Some(colon) = directive.iter().position(|&byte| byte == b':') else {
+            ensure!(directive.eq_ignore_ascii_case(b"/inferasanlibs"), "directive requires a value");
+            data.extend_from_slice(directive);
+            data.push(b' ');
+            continue;
+        };
         let (key, value) = (&directive[..colon], &directive[colon + 1..]);
         ensure!(!key.contains(&b'"'), "invalid quote in PE directive key");
         data.extend_from_slice(key);

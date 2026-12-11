@@ -70,7 +70,11 @@ fn prepare_present(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Re
             if let Action::Topology { output, alignment, shape, .. } = rule.action {
                 let output = u32::from(output);
                 if bald_pe_incr_boundary_proof::shape(object, &roles, output, alignment, lookup) != shape {
-                    return Err("private boundary ordering or alignment residues changed".into());
+                    return Err(format!(
+                        "private boundary ordering or alignment residues changed in {} ({})",
+                        String::from_utf8_lossy(&state.outputs[output as usize].name),
+                        object.name
+                    ));
                 }
                 checked.insert(output);
             }

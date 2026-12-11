@@ -64,7 +64,7 @@ pub fn split(opts: AtomOptions<'_>, objects: &mut [MachoObject]) -> Split {
         && !large_arm64
     {
         let candidates = if opts.deduplicate_strings == Some(false) {
-            bald_macho_atoms::split_weak_functions(objects, opts.icf == IcfMode::Deduplicate, false);
+            bald_macho_atoms::split_weak_functions::<false>(objects, opts.icf == IcfMode::Deduplicate);
             Vec::new()
         } else {
             bald_macho_atoms::split_weak_functions_and_shared_strings(objects, opts.icf == IcfMode::Deduplicate)

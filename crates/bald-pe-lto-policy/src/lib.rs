@@ -56,10 +56,7 @@ impl Selection {
     }
 }
 /// `modules` maps each summary's address to its module and strong IR names.
-pub fn select(
-    objects: &[&CoffObject<'_>],
-    modules: &FxHashMap<usize, (usize, FxHashSet<Vec<u8>>)>,
-) -> Result<Selection> {
+pub fn select(objects: &[&CoffObject<'_>], modules: &FxHashMap<usize, (usize, FxHashSet<Vec<u8>>)>) -> Selection {
     let mut selection = Selection::default();
     let mut winners = FxHashMap::<Vec<u8>, (Option<usize>, String)>::default();
     for object in objects {
@@ -100,7 +97,7 @@ pub fn select(
             }
         }
     }
-    Ok(selection)
+    selection
 }
 
 /// IR references nothing defines before code generation, with their objects.

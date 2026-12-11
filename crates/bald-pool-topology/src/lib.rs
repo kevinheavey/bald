@@ -134,18 +134,21 @@ impl TopologySnapshot {
         }
     }
 
-    /// Run the whole link on one last-level-cache domain (see
-    /// [`bald_cache_domain::largest`]) while the host is otherwise idle: on
-    /// a Ryzen 9 7950X3D, its 96 MB-cache CCD with SMT linked rustc's driver
-    /// 7% faster, mid-sized Rust and C++ links 7-12%, small ones 3-13%. A
-    /// busy host keeps both dies for the links running beside this one.
-    /// Call before creating workers, which inherit the calling thread's mask.
+    /// Run the whole link on one last-level-cache domain (see [`bald_cache_domain::largest`]) while the host
+    /// is otherwise idle: on a Ryzen 9 7950X3D, its 96 MB-cache CCD with SMT linked rustc's driver 7% faster,
+    /// mid-sized Rust and C++ links 7-12%, small ones 3-13%. A busy host keeps both dies for the links running
+    /// beside this one; an earlier link's teardown does not make it busy (`bald_exiting`). A host too busy for
+    /// all allowed CPUs is too busy for any domain: check that before reading the cache topology (three sysfs
+    /// files per domain, ~10 us each). Call before creating workers, which inherit the calling thread's mask.
     pub fn prefer_cache_domain() {
         #[cfg(target_os = "linux")]
         if !bald_execution::embedded()
             && performance_cpu_mask().is_none()
-            && let Some(domain) = CpuMask::current().and_then(|current| largest_cache(&current))
-            && bald_cache_domain::quiet(domain.count() / 4)
+            && let Some(current) = CpuMask::current()
+            && let leaving = bald_exiting::tearing_down().unwrap_or(0)
+            && bald_cache_domain::quiet(current.count() / 4 + leaving)
+            && let Some(domain) = largest_cache(&current)
+            && bald_cache_domain::quiet(domain.count() / 4 + leaving)
         {
             domain.set_all_threads();
         }
@@ -243,7 +246,7 @@ pub fn usable_cpus() -> usize {
     if let Some(mask) = CpuMask::current() {
         return mask.count().min(cpu_budget()).max(1);
     }
-    cpu_budget()
+    bald_execution::allowed_cpus().min(cpu_budget()).max(1)
 }
 
 #[cfg(target_os = "macos")]
@@ -283,7 +286,9 @@ fn placed_topology() -> TopologySnapshot {
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn current_topology() -> TopologySnapshot {
-    TopologySnapshot::new(available_parallelism(), 1, None, PerformancePlacement::NotAttempted)
+    // Windows: the affinity mask's CPUs. Links confined to 16 of 48 CPUs ran
+    // 8-12% slower with std's count of every CPU, 48 workers, than with 16.
+    TopologySnapshot::new(bald_execution::allowed_cpus(), 1, None, PerformancePlacement::NotAttempted)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]

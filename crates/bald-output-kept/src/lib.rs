@@ -1,5 +1,5 @@
 use bald_elf_replace_kept::Kept;
-use bald_elf_types::{SHF_ALLOC, SHF_LINK_ORDER};
+use bald_elf_types::{SHF_ALLOC, is_gc_table};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_types::{Layout, SymtabPlan};
 use bald_resolve_types::GcParents;
@@ -13,14 +13,7 @@ fn chains_with_owners<T: AsRef<[u32]>>(
     owners: impl FnOnce() -> T,
 ) -> Option<Kept> {
     let sections = &layout.sections;
-    let identifier = |name: &[u8]| {
-        name.first().is_some_and(|first| first.is_ascii_alphabetic() || *first == b'_')
-            && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
-    };
-    // As `bald_elf_replace::collectable` tells a table in the image.
-    let tables: Vec<bool> = (sections.outsecs.iter())
-        .map(|out| out.flags & SHF_LINK_ORDER != 0 || out.flags & SHF_ALLOC != 0 && identifier(&out.name))
-        .collect();
+    let tables: Vec<bool> = sections.outsecs.iter().map(|out| is_gc_table(out.flags, &out.name)).collect();
     if !tables.contains(&true) {
         return Some(Kept::default());
     }

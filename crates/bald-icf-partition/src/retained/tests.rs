@@ -23,13 +23,12 @@ fn retained_refinement_matches_fresh_after_edits_with_colliding_hashes() {
         };
         let expected = crate::refine_classes(initial.clone(), |i| std::iter::once(targets[i]), |_, _| 0, equal);
         let session = Session::open_proven(read, bald_relink_reuse::ReuseStore::Scratch("test-icf")).unwrap();
-        let actual = super::refine(
+        let actual = super::refine_pe_components(
             initial.clone(),
             |i| std::iter::once(targets[i]),
             |_, _| 0,
             equal,
             Some(&session),
-            bald_relink_reuse::PlanPhase::Icf,
         );
         assert_eq!(actual, expected, "step {step}: {targets:?}");
         session.save();
@@ -60,18 +59,17 @@ fn component_positions_have_canonical_keys_and_reuse_classes() {
         classes[a] == classes[b]
     };
     let run = |session: &Session| {
-        super::refine(
+        super::refine_pe_components(
             vec![0, 0, 2, 2],
             |i| std::iter::once(targets[i]),
             |i, classes| u64::from(classes[i]),
             equal,
             Some(session),
-            bald_relink_reuse::PlanPhase::Icf,
         )
     };
     let mut key = Key::default();
     key.bytes(b"icf-component");
-    key.bytes(b"icf");
+    key.bytes(b"pe-icf-components");
     // Both components have the same canonical local graph, whose key words
     // are spelled out here independently of the implementation.
     for word in [2, 0, 0, 1, 1, 0, 0, 1, 0] {

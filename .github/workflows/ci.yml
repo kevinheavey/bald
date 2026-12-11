@@ -40,7 +40,7 @@ jobs:
       - name: Install pinned clone detector
         run: npm ci --prefix scripts --ignore-scripts --no-audit --no-fund
       - name: Check detector behavior and report stability
-        run: uv run --managed-python --script scripts/test-check-duplicates.py
+        run: cargo test --locked -p bald-test-support-python --test tooling guards::duplicates -- --ignored
       - name: Report copied and near-duplicated code
         run: |
           printf '%s\n' exact near | xargs -n 1 -P 2 \
@@ -61,8 +61,10 @@ jobs:
           cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked
           cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked --all-features
           cargo check --manifest-path third-party/wasmparser/Cargo.toml --locked --no-default-features
-          uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-oracle" --modules 2000
-          uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-rollback" --modules 200 --try-op
+          BALD_WASMPARSER_ORACLE_DIRECTORY="$RUNNER_TEMP/wasmparser-oracle" \
+            cargo test --locked -p bald-test-support-python --test wasmparser_oracle matches_upstream -- --ignored --exact --nocapture
+          BALD_WASMPARSER_ORACLE_DIRECTORY="$RUNNER_TEMP/wasmparser-rollback" \
+            cargo test --locked -p bald-test-support-python --test wasmparser_oracle matches_upstream_with_try_op_rollback -- --ignored --exact --nocapture
 
       - name: Native LTO prerequisites for the fuzz package
         if: ${{ !cancelled() }}

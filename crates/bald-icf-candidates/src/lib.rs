@@ -245,7 +245,7 @@ pub fn collect_candidates<'link>(
                 let lld_eligible = lld
                     && name != b".init"
                     && name != b".fini"
-                    && !is_c_identifier(name)
+                    && !bald_elf_types::is_c_identifier(name)
                     && s.sh_flags & SHF_LINK_ORDER == 0;
                 let text = s.sh_flags & SHF_EXECINSTR != 0
                     && (lld_eligible
@@ -413,9 +413,9 @@ impl GlobalTargets {
     }
 }
 
-fn encode_section(kind: u64, section: InputSectionId, is_section: bool) -> Option<u64> {
+fn encode_section<const KIND: u64>(section: InputSectionId, is_section: bool) -> Option<u64> {
     (section.section().get() < SECTION_LIMIT).then(|| {
-        kind << KIND_SHIFT
+        KIND << KIND_SHIFT
             | if is_section { IS_SECTION_SYMBOL } else { 0 }
             | u64::from(section.section().get()) << 32
             | u64::from(section.file().get())
@@ -449,9 +449,9 @@ fn resolve_global(context: &RelocationContext<'_>, id: usize) -> (u64, u64) {
     let tag = if let Some(candidate) = context.candidate_ids.get(target) {
         Some(KIND_CAND << KIND_SHIFT | candidate.index() as u64)
     } else if object.sections[section.index()].sh_flags & SHF_MERGE != 0 {
-        encode_section(KIND_MERGE, target, symbol.sym_type() == STT_SECTION)
+        encode_section::<KIND_MERGE>(target, symbol.sym_type() == STT_SECTION)
     } else {
-        encode_section(KIND_SECTION, target, false)
+        encode_section::<KIND_SECTION>(target, false)
     };
     // An uncacheable section index keeps its full identity in an unready tag.
     tag.map_or((!READY, value), |tag| (tag | READY, value))
@@ -811,10 +811,4 @@ pub fn build_candidate(
     let mut candidate = Cand { section, lsda, fdes, seed, targets: targets.into_vec() };
     finish(&mut candidate, name);
     Some(candidate)
-}
-
-/// lld keeps a section whose name a C program can spell (`__start_NAME`).
-fn is_c_identifier(name: &[u8]) -> bool {
-    name.first().is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
-        && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
 }

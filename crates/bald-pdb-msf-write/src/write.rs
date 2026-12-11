@@ -110,20 +110,20 @@ pub fn build_msf_with_block_size(streams: &[Vec<u8>], block_size: usize) -> Resu
 }
 
 pub fn write_msf(
-    streams: &[Vec<u8>],
+    streams: &[impl AsRef<[u8]>],
     block_size: Option<usize>,
     writer: &mut bald_pdb_model::OutputWriter<'_>,
 ) -> Result<()> {
     let block_size = match block_size {
         Some(size) => size,
-        None => choose_block_size(&streams.iter().map(Vec::len).collect::<Vec<_>>())?,
+        None => choose_block_size(&streams.iter().map(|stream| stream.as_ref().len()).collect::<Vec<_>>())?,
     };
     ensure!(BLOCK_SIZES.contains(&block_size), "unsupported PDB page size: {block_size}");
     let stream_count = u32::try_from(streams.len()).map_err(|e| int_context(e, "PDB stream count exceeds u32"))?;
     let stream_sizes: Vec<u32> = streams
         .iter()
         .map(|stream| {
-            let size = u32::try_from(stream.len()).map_err(|e| int_context(e, "PDB stream exceeds 4 GiB"))?;
+            let size = u32::try_from(stream.as_ref().len()).map_err(|e| int_context(e, "PDB stream exceeds 4 GiB"))?;
             ensure!(size != u32::MAX, "PDB stream size uses the absent-stream sentinel");
             Ok(size)
         })
@@ -131,7 +131,7 @@ pub fn write_msf(
     let mut next_block = 4u32; // superblock, two FPM blocks, directory map
     let mut stream_blocks = Vec::with_capacity(streams.len());
     for stream in streams {
-        let count = stream.len().div_ceil(block_size);
+        let count = stream.as_ref().len().div_ceil(block_size);
         let count = u32::try_from(count).map_err(|e| int_context(e, "PDB stream block count exceeds u32"))?;
         stream_blocks.push(allocate_blocks(&mut next_block, count, block_size)?);
     }
@@ -189,7 +189,7 @@ pub fn write_msf(
             let jobs: Vec<_> = streams
                 .iter()
                 .zip(&stream_blocks)
-                .flat_map(|(stream, blocks)| stream.chunks(block_size * 128).zip(blocks.chunks(128)))
+                .flat_map(|(stream, blocks)| stream.as_ref().chunks(block_size * 128).zip(blocks.chunks(128)))
                 .collect();
             let shared = bald_parallel_write::SharedMut::new(out);
             let write = |(stream, blocks): &(&[u8], &[u32])| {
@@ -232,6 +232,7 @@ pub fn write_msf(
             }
         } else {
             for (stream, blocks) in streams.iter().zip(&stream_blocks) {
+                let stream = stream.as_ref();
                 let mut first = 0;
                 while first < blocks.len() {
                     let mut end = first + 1;

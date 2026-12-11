@@ -243,13 +243,8 @@ fn parse_impl<'link, const LLD: bool>(
                     }
                     let bytes = bald_binary_read::slice_u64(data, shdr.sh_offset, shdr.sh_size)
                         .with_context(|| format!("{name}: bad relocation section"))?;
-                    if bytes.len() % size_of::<Rela>() != 0 {
-                        return Err(msg(format!("{name}: truncated RELA record")));
-                    }
-                    let relocations = match bytemuck::try_cast_slice(bytes) {
-                        Ok(relocations) => relocations,
-                        Err(_) => bytemuck::cast_slice(storage.with_arena(|arena| arena.aligned_copy(bytes))),
-                    };
+                    let relocations = bald_reloc_records::rela_records(bytes)
+                        .ok_or_else(|| msg(format!("{name}: truncated RELA record")))?;
                     (Relocations::Full(relocations), false)
                 }
                 SHT_CREL => {

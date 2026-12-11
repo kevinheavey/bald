@@ -7,8 +7,8 @@ pub(crate) struct File<'a> {
     sections: Vec<[u32; 10]>,
 }
 
-fn u16_at(bytes: &[u8], at: usize) -> Result<u16> {
-    match bytes.get(at..at + 2) {
+fn u16_at<const AT: usize>(bytes: &[u8]) -> Result<u16> {
+    match bytes.get(AT..AT + 2) {
         Some(b) => Ok(u16::from_le_bytes([b[0], b[1]])),
         None => bail!("truncated ELF file"),
     }
@@ -23,10 +23,10 @@ fn u32_at(bytes: &[u8], at: usize) -> Result<u32> {
 
 impl<'a> File<'a> {
     pub(crate) fn parse(bytes: &'a [u8]) -> Result<Self> {
-        if !bytes.starts_with(b"\x7fELF\x01\x01") || u16_at(bytes, 18)? != 40 {
+        if !bytes.starts_with(b"\x7fELF\x01\x01") || u16_at::<18>(bytes)? != 40 {
             bail!("not a little-endian 32-bit ARM ELF file");
         }
-        let (shoff, count) = (u32_at(bytes, 32)? as usize, u16_at(bytes, 48)? as usize);
+        let (shoff, count) = (u32_at(bytes, 32)? as usize, u16_at::<48>(bytes)? as usize);
         let mut sections = Vec::with_capacity(count);
         for k in 0..count {
             let mut header = [0u32; 10];
@@ -69,7 +69,7 @@ impl<'a> File<'a> {
                 st_size: u32_at(raw, 8)?.into(),
                 st_info: raw[12],
                 st_other: raw[13],
-                st_shndx: u16_at(raw, 14)?,
+                st_shndx: u16_at::<14>(raw)?,
             };
             symbols.push((Self::name(strings, sym.st_name), sym));
         }
@@ -103,17 +103,18 @@ impl Symbols {
     }
 
     /// A local symbol in `.gnu.sgstubs`, the generated object's first section.
-    pub(crate) fn push_veneer_local(&mut self, name: &[u8], kind: u8, value: u64, size: u64) {
-        self.push_bound(name, kind, 1, value, size);
+    pub(crate) fn push_veneer_local<const KIND: u8>(&mut self, name: &[u8], value: u64) {
+        let size = const { if KIND == super::STT_FUNC { super::VENEER_SIZE } else { 0 } };
+        self.push_bound::<1>(name, KIND, value, size);
     }
 
     pub(crate) fn push_undefined_global(&mut self, name: &[u8]) {
-        self.push_bound(name, 1 << 4, super::SHN_UNDEF, 0, 0);
+        self.push_bound::<{ super::SHN_UNDEF }>(name, 1 << 4, 0, 0);
     }
 
-    pub(crate) fn push_bound(&mut self, name: &[u8], info: u8, shndx: u16, value: u64, size: u64) {
+    pub(crate) fn push_bound<const SHNDX: u16>(&mut self, name: &[u8], info: u8, value: u64, size: u64) {
         let name = self.name(name);
-        self.entries.push([name, value as u32, size as u32, u32::from(info) | u32::from(shndx) << 16]);
+        self.entries.push([name, value as u32, size as u32, u32::from(info) | u32::from(SHNDX) << 16]);
     }
 
     fn table(&self) -> Vec<u8> {

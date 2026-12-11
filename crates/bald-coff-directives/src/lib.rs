@@ -117,6 +117,31 @@ static SPECIAL: [bool; 256] = {
     table
 };
 
+/// The bytes of `data` before its first separator, backslash or quote
+/// (`SPECIAL`): sixteen at a time where SSE2 (all of x86-64) compares them.
+#[inline]
+fn plain_len(data: &[u8]) -> usize {
+    let at = 0;
+    #[cfg(target_arch = "x86_64")]
+    let mut at = at;
+    #[cfg(target_arch = "x86_64")]
+    while at + 16 <= data.len() {
+        use core::arch::x86_64::{_mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128, _mm_set1_epi8};
+        // SAFETY: SSE2 is part of x86-64, and the load reads data[at..at + 16].
+        let mask = unsafe {
+            let bytes = _mm_loadu_si128(data.as_ptr().add(at).cast());
+            let is = |byte: u8| _mm_cmpeq_epi8(bytes, _mm_set1_epi8(byte as i8));
+            let blank = _mm_or_si128(_mm_or_si128(is(b' '), is(b'\t')), _mm_or_si128(is(b'\r'), is(b'\n')));
+            _mm_movemask_epi8(_mm_or_si128(blank, _mm_or_si128(is(0), _mm_or_si128(is(b'\\'), is(b'"'))))) as u32
+        };
+        if mask != 0 {
+            return at + mask.trailing_zeros() as usize;
+        }
+        at += 16;
+    }
+    at + data[at..].iter().position(|&byte| SPECIAL[usize::from(byte)]).unwrap_or(data.len() - at)
+}
+
 // The caller has checked the first byte is ordinary. Probe nearby delimiters
 // inline, reserving the dispatched search for longer plain spans.
 fn quoted_run(data: &[u8]) -> usize {
@@ -182,7 +207,7 @@ fn token(data: &[u8], start: usize) -> (usize, Cow<'_, [u8]>) {
     while at < data.len() {
         // Skip a plain run with one table lookup a byte: rustc's MinGW objects
         // carry megabytes of `-exclude-symbols:` tokens without quotes.
-        let plain = data[at..].iter().position(|&byte| SPECIAL[usize::from(byte)]).unwrap_or(data.len() - at);
+        let plain = plain_len(&data[at..]);
         if let Some(out) = &mut out {
             out.extend_from_slice(&data[at..at + plain]);
         }
@@ -230,6 +255,24 @@ fn token(data: &[u8], start: usize) -> (usize, Cow<'_, [u8]>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sixteen-byte scan stops where the byte-by-byte one does: at each
+    /// special byte in each position around the blocks, and at the end.
+    #[test]
+    fn plain_runs_end_where_the_table_says() {
+        let scalar = |data: &[u8]| data.iter().position(|&byte| SPECIAL[usize::from(byte)]).unwrap_or(data.len());
+        for len in 0..50 {
+            let plain: Vec<u8> = (0..len).map(|at| b'a' + (at % 26) as u8).collect();
+            assert_eq!(plain_len(&plain), scalar(&plain));
+            for at in 0..len {
+                for special in [b' ', b'\t', b'\r', b'\n', 0, b'\\', b'"', 0xff, b':'] {
+                    let mut data = plain.clone();
+                    data[at] = special;
+                    assert_eq!(plain_len(&data), scalar(&data), "{len} {at} {special}");
+                }
+            }
+        }
+    }
 
     fn parse(data: &[u8]) -> Vec<(Vec<u8>, Option<Vec<u8>>)> {
         directives(data).map(|d| (d.name().to_vec(), d.value().map(<[u8]>::to_vec))).collect()

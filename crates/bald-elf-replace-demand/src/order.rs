@@ -30,8 +30,7 @@ type Key = (u32, u64, u64);
 /// in: initializer arrays and their older kinds, and allocated sections
 /// named by an identifier.
 fn by_place(name: &[u8], section: &bald_elf_replace_elf::Section) -> bool {
-    let identifier = name.first().is_some_and(|first| first.is_ascii_alphabetic() || *first == b'_')
-        && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_');
+    let identifier = bald_elf_types::is_c_identifier(name);
     let array = matches!(section.kind, SHT_INIT_ARRAY | SHT_FINI_ARRAY | SHT_PREINIT_ARRAY)
         || [&b".ctors"[..], b".dtors", b".init", b".fini"].iter().any(|prefix| name.starts_with(prefix));
     section.size != 0 && (array || identifier && section.flags & SHF_ALLOC != 0)
@@ -70,8 +69,10 @@ pub fn unchanged(
     let mut requests: Vec<(Vec<Key>, Vec<Key>)> = Vec::new();
     let mut dropped: FxHashSet<Key> = FxHashSet::default();
     let mut interleaved = FxHashMap::default();
+    let mut current: FxHashMap<&str, Vec<Key>> = FxHashMap::default();
     for c in changed.iter().filter(|c| c.old.present.is_none()) {
         let now: Vec<Key> = crate::requests(&c.object).map(&key).collect();
+        current.insert(c.key.as_str(), now.clone());
         let defined = 1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK;
         let placed = state.and_then(|state| state.objects.iter().find(|object| object.key == c.key));
         let was: Vec<Key> = match (placed, entries.get(&c.key)) {
@@ -117,13 +118,11 @@ pub fn unchanged(
             !path.ends_with(')') && !eager.contains_key(key.as_str()) && !wanted.contains(key.as_str())
         })
     };
-    let drops = |entry: &bald_input_cache_format::EntryView<'_>| {
-        // A tentative definition (bit 8) loads an input as any other does.
-        entry.meta.iter().any(|m| m.flags & (1 << 20 | 256) != 0 && dropped.contains(&(m.len, m.h, m.c)))
-    };
-    if !dropped.is_empty() && recorded.par_iter().any(|&(path, entry)| drops(entry) && asked_for(path)) {
-        return Err("the edit no longer asks for a name that may have had an input loaded".into());
-    }
+    let patched =
+        |k: &str| state?.objects.iter().find(|o| o.key == k).map(|o| crate::strong_requests(o).map(key).collect());
+    let imported = || image.import_names().into_iter().map(key).collect();
+    let paths: Vec<(&[u8], _)> = recorded.iter().map(|&(&path, entry)| (path, entry)).collect();
+    bald_elf_replace_kept_loaded::dropped(&paths, &dropped, &asked_for, (&current, &patched, &stable), imported)?;
     // An object a patch has placed is recorded as it was: what it defines
     // now is in the patches' own record, which does not say where. One the
     // command line names outright is loaded whatever asks for it.

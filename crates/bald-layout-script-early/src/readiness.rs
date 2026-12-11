@@ -70,12 +70,12 @@ impl<'a> State<'a> {
             }
         }
     }
-    fn assignments(&mut self, commands: &'a [Command], opening: bool) {
+    fn assignments<const OPENING: bool>(&mut self, commands: &'a [Command]) {
         for command in commands {
             match command {
-                Command::Assign(assignment) => self.assign(assignment, opening),
-                Command::Output(output) => self.body(&output.body, opening),
-                Command::Assert(expression, _) if !opening => {
+                Command::Assign(assignment) => self.assign(assignment, OPENING),
+                Command::Output(output) => self.body(&output.body, OPENING),
+                Command::Assert(expression, _) if !OPENING => {
                     self.expression(expression);
                 }
                 Command::Assert(..) | Command::Discard(_) => {}
@@ -258,8 +258,8 @@ fn prove<'a>(
     }
     // open_input_bfds; then lang_do_assignments(lang_mark_phase). The latter
     // visits DATA/ASSERT too, while neither evaluates section VMA/AT headers.
-    state.assignments(script.commands(), true);
-    state.assignments(script.commands(), false);
+    state.assignments::<true>(script.commands());
+    state.assignments::<false>(script.commands());
     // Exactly the marking and allocation visits; no arbitrary convergence or
     // chain-length cap. Repeating to a fixpoint would accept the invalid chain.
     for allocating in [false, true] {

@@ -71,15 +71,15 @@ impl ImageBuf {
         }
     }
 
-    /// Grow with `value` bytes, or shrink, to `new_len`.
-    pub fn resize(&mut self, new_len: usize, value: u8) {
+    /// Grow with `VALUE` bytes, or shrink, to `new_len`.
+    pub fn resize<const VALUE: u8>(&mut self, new_len: usize) {
         let old = self.len();
         if new_len <= old {
             self.truncate(new_len);
             return;
         }
         self.grow_to(new_len);
-        self[old..new_len].fill(value);
+        self[old..new_len].fill(VALUE);
     }
 
     pub fn extend_from_slice(&mut self, bytes: &[u8]) {
@@ -109,14 +109,27 @@ impl ImageBuf {
     /// cut to the image's length (its view stays readable up to it), or a heap
     /// image written into `fallback` when mapping failed or a layout retry
     /// discarded the mapping. False when the caller still needs to write it.
-    pub fn publish_to(&self, fallback: Option<&std::fs::File>) -> std::io::Result<bool> {
-        use std::io::Write as _;
+    pub fn publish_to(&mut self, fallback: Option<&std::fs::File>) -> std::io::Result<bool> {
+        use std::io::{Seek as _, Write as _};
         let len = u64::try_from(self.len()).map_err(std::io::Error::other)?;
+        let already_in_file = self.is_mapped();
+        #[cfg(windows)]
+        if let Storage::Mapped { map, len, file } = &self.storage {
+            if *len == map.len() {
+                return Ok(true);
+            }
+            // Windows refuses to truncate a file with an open mapped section.
+            // Retain the image bytes for the caller, then release the view.
+            self.storage = Storage::Heap(map[..*len].to_vec(), Some(file.try_clone()?));
+        }
         let file = match &self.storage {
             Storage::Mapped { file, .. } => file,
             Storage::Heap(bytes, own) => {
-                let Some(file) = own.as_ref().or(fallback) else { return Ok(false) };
-                (&*file).write_all(bytes)?;
+                let Some(mut file) = own.as_ref().or(fallback) else { return Ok(false) };
+                if !already_in_file {
+                    file.rewind()?;
+                    file.write_all(bytes)?;
+                }
                 file
             }
         };
@@ -168,7 +181,7 @@ mod tests {
             buf[2] = 7;
             buf.extend_from_slice(b"abc");
             buf.truncate(9);
-            buf.resize(12, 5);
+            buf.resize::<5>(12);
             buf.extend_from_slice(&[1; 60]);
         }
         assert!(!mapped.is_mapped(), "growing past the room moves to the heap");
@@ -181,7 +194,7 @@ mod tests {
         let file = std::fs::OpenOptions::new().read(true).write(true).truncate(true).open(&dir).unwrap();
         within = ImageBuf::mapped(file, 4, 16);
         let mut within = within.unwrap();
-        within.resize(10, 9);
+        within.resize::<9>(10);
         assert!(within.is_mapped());
         assert_eq!(&within[..], &[0, 0, 0, 0, 9, 9, 9, 9, 9, 9]);
         assert!(within.publish_to(None).unwrap());
@@ -189,6 +202,9 @@ mod tests {
         let file = std::fs::OpenOptions::new().read(true).write(true).open(&dir).unwrap();
         assert_eq!(file.metadata().unwrap().len(), 10);
         assert_eq!(within[9], 9);
+        within[0] = 7;
+        assert!(within.publish_to(None).unwrap());
+        assert_eq!(std::fs::read(&dir).unwrap(), &*within);
         std::fs::remove_file(&dir).unwrap();
     }
 }

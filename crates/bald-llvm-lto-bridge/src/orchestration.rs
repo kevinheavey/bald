@@ -51,7 +51,7 @@ pub fn compile<'a>(
                 }
                 let part = probe_request(request, i);
                 let probe = compiler.inputs([(part.modules[0].identifier, modules[i].bytes)])?;
-                let plan = native_resolutions(&part, &probe.files, true)?;
+                let plan = native_resolutions::<true>(&part, &probe.files)?;
                 for bytes in probe.compile(&part, &plan)? {
                     objects.push((i, bytes));
                 }
@@ -90,7 +90,7 @@ pub fn compile<'a>(
         }
         // Rewriting may change both symbol order and membership. Resolve against
         // fresh LLVM metadata, never against the pre-selection snapshot.
-        native_resolutions(request, &inputs.files, false)?
+        native_resolutions::<false>(request, &inputs.files)?
     };
     let mut resolutions = resolutions;
     if request.settings[0] & request_data::LINKER_REDEFINED != 0 {
@@ -105,10 +105,10 @@ pub fn compile<'a>(
     }
     inputs.compile(request, &resolutions)
 }
-fn native_resolutions(request: &Request<'_>, files: &[native::File<'_>], probe: bool) -> Result<Vec<Vec<u8>>> {
+fn native_resolutions<const PROBE: bool>(request: &Request<'_>, files: &[native::File<'_>]) -> Result<Vec<Vec<u8>>> {
     let mut result = vec![vec![]; files.len()];
     native::plan(
-        if probe {
+        if PROBE {
             2
         } else if request.settings[0] & request_data::NATIVE_PREVAILING != 0 {
             3

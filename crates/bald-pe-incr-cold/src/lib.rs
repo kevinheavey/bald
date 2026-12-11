@@ -12,7 +12,37 @@ use bald_pe_incr_refs::policy::fixed_position;
 use bald_pe_incr_state::state::State;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>) -> Result<Cold, String> {
+/// The image's defined names by recorded owner and by address, for
+/// `detail`: built once for a patch's first-edited objects, rather than
+/// scanning every name for each of them.
+pub struct NameIndex {
+    by_owner: FxHashMap<u32, Vec<usize>>,
+    by_rva: Vec<(u64, usize)>,
+}
+
+impl NameIndex {
+    pub fn new(state: &State) -> Self {
+        use rayon::prelude::*;
+        let defined: Vec<(u64, usize, Option<u32>)> = (0..state.names.len())
+            .into_par_iter()
+            .filter_map(|index| match state.names.at(index).1 {
+                Resolved::Defined { rva, .. } => Some((rva, index, state.names.owner(index))),
+                Resolved::Absolute(_) | Resolved::Address(_) | Resolved::Gone => None,
+            })
+            .collect();
+        let mut by_owner: FxHashMap<u32, Vec<usize>> = FxHashMap::default();
+        for &(_, index, owner) in &defined {
+            if let Some(owner) = owner {
+                by_owner.entry(owner).or_default().push(index);
+            }
+        }
+        let mut by_rva: Vec<(u64, usize)> = defined.into_iter().map(|(rva, index, _)| (rva, index)).collect();
+        by_rva.par_sort_unstable();
+        Self { by_owner, by_rva }
+    }
+}
+
+pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>, names: &NameIndex) -> Result<Cold, String> {
     let ordered: Vec<_> =
         state.ordered.as_ref().into_iter().flat_map(|g| &g.previous).filter(|r| r.owner as usize == oi).collect();
     let ordered_key = |key: &[u8]| ordered.iter().any(|r| r.key == key);
@@ -78,7 +108,7 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>) -> Result<Cold,
         if boundary_keys.contains(&key) {
             return Some(oi);
         }
-        if state.added.binary_search_by_key(&key, |row| row.key).is_ok() {
+        if state.added.contains(key) {
             return None;
         }
         known_index.or_else(|| state.names.search(key).ok()).and_then(|at| state.names.owner(at)).map(|o| o as usize)
@@ -197,8 +227,19 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>) -> Result<Cold,
             }
         }
     }
-    // Every name the image has, so scanned in parallel, in order.
-    let gone: Vec<(u128, u64)> = (0..state.names.len())
+    // The names the test below can keep: those the object owns, by record,
+    // boundary or ordered group, and those in its runs. In order.
+    let mut candidates: Vec<usize> = names.by_owner.get(&(oi as u32)).cloned().unwrap_or_default();
+    let named =
+        boundary_keys.iter().chain(ordered_owners.iter().filter(|&(_, &owner)| owner == oi).map(|(key, _)| key));
+    candidates.extend(named.filter_map(|&key| state.names.search(key).ok()));
+    for &(_, start, end) in &runs {
+        let from = names.by_rva.partition_point(|&(rva, _)| rva < start);
+        candidates.extend(names.by_rva[from..].iter().take_while(|&&(rva, _)| rva < end).map(|&(_, index)| index));
+    }
+    candidates.sort_unstable();
+    candidates.dedup();
+    let gone: Vec<(u128, u64)> = candidates
         .into_par_iter()
         .filter_map(|index| {
             let (key, resolved) = state.names.at(index);
@@ -249,11 +290,13 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>) -> Result<Cold,
     type Named = Vec<(u128, u64)>;
     let (given_up, gone): (Named, Named) = gone.into_par_iter().partition(|&(key, _)| !state.movable(key));
     // A COMDAT this object provided must keep its place to stay its own.
+    // In an ordered group (`.tls$`, `.rdata$r`), its row records that.
     let misplaced = roles.par_iter().enumerate().find_map_first(|(si, role)| match role {
         Some(Comdat::Leader { key, .. })
             if let Some(Resolved::Defined { rva, .. }) = state.resolve(key)
                 && run_of(rva).is_some()
-                && starts.get(&si).copied().flatten().is_none() =>
+                && starts.get(&si).copied().flatten().is_none()
+                && section_ordered[si].is_none() =>
         {
             Some(key)
         }

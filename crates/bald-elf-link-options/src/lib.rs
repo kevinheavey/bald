@@ -461,7 +461,9 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
         && (args.elf.layout.execstack != Some(true) || args.elf.linking.z_flags.nognustack)
         && let Some(first) = files.iter().position(|file| file.section_features.stack_note() == Some(true))
     {
-        report_executable_stacks(&files[first..], diagnostics, args.elf.linking.noinhibit_exec)?;
+        let stacks = files[first..].iter().filter(|file| file.section_features.stack_note() == Some(true));
+        let names = stacks.map(|file| file.name.to_string());
+        bald_elf_error_policy::report_executable_stacks(names, diagnostics, args.elf.linking.noinhibit_exec)?;
     }
     // GNU partial links reduce input notes even with explicit stack flags.
     let mut gnu_stack = (!args.elf.linking.ld_lld && (relocatable || args.elf.layout.execstack.is_none())).then(|| {
@@ -709,26 +711,6 @@ fn machine_mismatch(kind: &str, name: &str, machine: u16, elf32: bool, big_endia
     )
 }
 
-#[cold]
-fn report_executable_stacks(files: &[FileRef<'_>], diagnostics: &Diagnostics, keep_output: bool) -> Result<()> {
-    if keep_output && diagnostics.silenced() {
-        return Ok(());
-    }
-    let messages = files
-        .iter()
-        .filter(|file| file.section_features.stack_note() == Some(true))
-        .map(|file| format!("{}: requires an executable stack, but -z execstack is not specified", file.name))
-        .collect();
-    if !keep_output {
-        anyhow::bail!("{}", diagnostics.apply_error_limit(messages).join("\n"));
-    }
-    let messages = if diagnostics.warnings_are_errors() { diagnostics.apply_error_limit(messages) } else { messages };
-    for message in messages {
-        diagnostics.warn(format_args!("{message}"));
-    }
-    Ok(())
-}
-
 /// Join `-rpath` values, falling back to GNU `LD_RUN_PATH`.
 pub fn output_rpath(args: &LinkArgs<'_, '_>) -> Option<String> {
     let lld = args.elf.linking.ld_lld;
@@ -751,10 +733,16 @@ fn validate_file_merge_strings(file: &FileRef<'_>) -> Result<()> {
     // The parse-time classes carry SHF_MERGE: read only merge sections'
     // headers, not every one of a function-sections object's thousands.
     let classes = (file.sec_class.len() == file.sections.len()).then_some(file.sec_class);
-    for (index, section) in file.sections.iter().enumerate() {
-        if classes.is_some_and(|classes| !classes[index].merge()) {
-            continue;
+    // Scan the one-byte classes, not the headers: a header is read only for
+    // a merge section.
+    let candidates: Box<dyn Iterator<Item = usize>> = match classes {
+        Some(classes) => {
+            Box::new(classes.iter().enumerate().filter(|(_, class)| class.merge()).map(|(index, _)| index))
         }
+        None => Box::new(0..file.sections.len()),
+    };
+    for index in candidates {
+        let section = &file.sections[index];
         if section.sh_flags & SHF_MERGE == 0
             || section.sh_size == 0
             || section.sh_type == SHT_NOBITS

@@ -98,7 +98,7 @@ fn deferred_opening_keeps_actual_reads_and_late_extern_cause_suppression() {
         state.extracted(before, &[LazySym::StrongUndef(b"x")], &[Some(entry)]);
         let cause: &[u8] = b"script cause";
         state.note_cause(0, cause.as_ptr() as usize);
-        let mut queued = QueueEntry::new(&lazy, entry, false);
+        let mut queued = QueueEntry::new::<false>(&lazy, entry);
         assert!(state.allows(lazy.order(), &queued, Some(cause)));
         assert_eq!(state.next, 0);
         queued.after_provider = true;

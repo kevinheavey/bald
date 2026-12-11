@@ -4,12 +4,20 @@ use std::borrow::Cow;
 
 /// Each `__imp_` name's bare spelling and slot, as `(public, slot)` pairs.
 pub fn aliases(names: &mut ArchiveNames<'_>) -> Vec<(usize, usize)> {
+    aliases_paired(names, &[])
+}
+
+/// [`aliases`], given some `__imp_` IDs' bare IDs (`usize::MAX`: unknown).
+pub fn aliases_paired(names: &mut ArchiveNames<'_>, bare_of: &[usize]) -> Vec<(usize, usize)> {
     // Intern bare spellings up front, including names first referenced by
     // a lazy member, so selecting members needs no additional symbol scans.
     // The lookups, one per import of every import library, run in parallel.
     let looked: Vec<_> = (names.import_names().collect::<Vec<_>>().into_par_iter())
         .map(|(slot, name)| {
             let public = &name[6..];
+            if let Some(&bare) = bare_of.get(slot).filter(|&&bare| bare != usize::MAX) {
+                return (slot, name, 0, Some(bare)); // Paired: no hash needed.
+            }
             let hash = ArchiveNames::hash(public);
             (slot, name, hash, names.lookup_hashed(public, hash))
         })

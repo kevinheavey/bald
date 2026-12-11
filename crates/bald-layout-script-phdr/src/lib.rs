@@ -190,8 +190,8 @@ pub fn phdr_count(
     outsecs: &[OutputSection],
     order: &[OutputSectionId],
     arch: bald_elf_types::Arch,
-) -> Result<u64> {
-    Ok(sc.phdrs().len() as u64 + implicit_phdrs(sc, outsecs, order, arch).len() as u64)
+) -> u64 {
+    sc.phdrs().len() as u64 + implicit_phdrs(sc, outsecs, order, arch).len() as u64
 }
 
 fn implicit_phdrs(
@@ -445,11 +445,11 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             delta(&outsecs[pair[0]]) == delta(&outsecs[pair[1]])
         });
         if let Some(e) = &d.at {
-            paddr = phdr_expr::evaluate(e, &env, false, ehdr_size(arch), Some(sc), Some(&warnings))
+            paddr = phdr_expr::evaluate::<false>(e, &env, ehdr_size(arch), Some(sc), Some(&warnings))
                 .map_err(|m| bald_error::implementation::message(format!("PHDRS AT: {m}")))?;
         }
         if let Some(e) = &d.flags {
-            flags = phdr_expr::evaluate(e, &env, true, ehdr_size(arch), Some(sc), Some(&warnings))
+            flags = phdr_expr::evaluate::<true>(e, &env, ehdr_size(arch), Some(sc), Some(&warnings))
                 .map_err(|m| bald_error::implementation::message(format!("PHDRS FLAGS: {m}")))?
                 as u32;
         } else if (secs.is_empty() && d.p_type == PT_PHDR) || d.filehdr || d.phdrs {
@@ -694,7 +694,7 @@ pub fn validate_relocatable_flags(
     }
     let warnings = RefCell::new(Vec::new());
     let headers_size = ehdr_size(arch);
-    bases::with_env(sc, outsecs, symbols, objsyms, headers_size, page, true, |env| {
+    bases::with_env::<_, true>(sc, outsecs, symbols, objsyms, headers_size, page, |env| {
         for declaration in sc.phdrs() {
             if let Some(expression) = &declaration.flags {
                 phdr_expr::evaluate_partial_flags(expression, env, headers_size, Some(sc), Some(&warnings))

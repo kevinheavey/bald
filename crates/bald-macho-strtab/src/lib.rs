@@ -102,13 +102,12 @@ impl<'s> Pending<'s> {
 
 /// `intern_hashed`, placing a new string after the pending ones instead of
 /// copying it now: the same offsets, in the same order.
-pub fn intern_deferred<'s>(
+pub fn intern_deferred<'s, const RECORD: bool>(
     strtab: &[u8],
     names: &mut InternedNames,
     pending: &mut Pending<'s>,
     name: &'s [u8],
     hash: u64,
-    record: bool,
 ) -> Result<u32> {
     if let Some(offset) = names.find(hash, name, |start, len| pending.bytes(strtab, start, len)) {
         return Ok(offset);
@@ -119,7 +118,7 @@ pub fn intern_deferred<'s>(
     u32::try_from(end).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
     pending.end = end;
     pending.strings.push((offset, name));
-    if record {
+    if RECORD {
         names.insert(hash, offset, name_len);
     }
     Ok(offset)
@@ -170,7 +169,7 @@ mod tests {
         for _ in 0..10 {
             assert_eq!(intern_hashed(&mut bytes, &mut names, &[0], 0).unwrap(), 1);
             let mut pending = super::Pending::new(bytes.len());
-            assert_eq!(super::intern_deferred(&bytes, &mut names, &mut pending, &[0], 0, true).unwrap(), 1);
+            assert_eq!(super::intern_deferred::<true>(&bytes, &mut names, &mut pending, &[0], 0).unwrap(), 1);
         }
         assert_eq!(names.primary.capacity(), capacity);
     }

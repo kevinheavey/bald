@@ -14,37 +14,38 @@ use bald_pe_security as security;
 use bald_pe_write_exports::ExportOptions;
 use bald_pe_write_headers::{HeaderInputs, write_headers};
 use bald_pe_write_plan::{ImageTarget, ImageWriter, LinkOutput, PeOptions, PendingRecord, Recorded};
-use bald_pe_write_prepare::{PrepareOptions, SyntheticOptions, prepare_timed};
+use bald_pe_write_prepare::{PrepareOptions, prepare_timed};
+use bald_pe_write_types::SyntheticOptions;
 use parallel::alongside_image;
 /// Link without a PDB writer; optionally write bounded images while recording the next patch.
 pub fn link_with_pdb_timed<'a>(
     objects: &'a [CoffObject<'a>],
-    imports: &[ShortImport],
+    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
     image_writer: Option<(&ImageWriter<'_>, usize)>,
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, imports, opts, Some(timer), None, (image_writer, None), 12, 0)
+    link_output(objects, (imports, names), opts, Some(timer), None, (image_writer, None), 12, 0)
 }
 /// Link without a PDB writer, building the image in the output file `target` maps.
 pub fn link_into_output_timed<'a>(
     objects: &'a [CoffObject<'a>],
-    imports: &[ShortImport],
+    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
     target: &ImageTarget<'_>,
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, imports, opts, Some(timer), None, (None, Some(target)), 12, 0)
+    link_output(objects, (imports, names), opts, Some(timer), None, (None, Some(target)), 12, 0)
 }
 /// Link while writing the PDB through a caller-owned output transaction.
 pub fn link_with_pdb_output_timed<'a>(
     objects: &'a [CoffObject<'a>],
-    imports: &[ShortImport],
+    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
-    pdb: (&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>),
+    pdb: bald_pdb_model::OutputWriters<'_, '_>,
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, imports, opts, Some(timer), Some(pdb), (None, None), 12, 0)
+    link_output(objects, (imports, names), opts, Some(timer), Some(pdb), (None, None), 12, 0)
 }
 /// Write bounded images and PDBs to distinct destinations; the caller writes larger images later.
 /// Both writers finish before return, including on failure, so rollback is safe.
@@ -80,24 +81,32 @@ fn background_pool(sources: &[bald_pdb_model::TypeSource<'_>]) -> Option<rayon::
     .ok()
 }
 
-pub fn link_with_outputs_timed<'a>(
+pub fn link_with_outputs_timed<'a, const MAX_IMAGE_BYTES: usize>(
     objects: &'a [CoffObject<'a>],
-    imports: &[ShortImport],
+    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
-    pdb: (&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>),
+    pdb: bald_pdb_model::OutputWriters<'_, '_>,
     image_writer: &ImageWriter<'_>,
-    max_image_bytes: usize,
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, imports, opts, Some(timer), Some(pdb), (Some((image_writer, max_image_bytes)), None), 12, 0)
+    link_output(
+        objects,
+        (imports, names),
+        opts,
+        Some(timer),
+        Some(pdb),
+        (Some((image_writer, MAX_IMAGE_BYTES)), None),
+        12,
+        0,
+    )
 }
 #[expect(clippy::too_many_arguments, reason = "bounded script layout convergence")]
 fn link_output<'a>(
     objects: &'a [CoffObject<'a>],
-    imports: &[ShortImport],
+    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     mut timer: Option<&mut bald_timing::Timer>,
-    pdb_writer: Option<(&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>)>,
+    pdb_writer: Option<bald_pdb_model::OutputWriters<'_, '_>>,
     (image_writer, image_target): (Option<(&ImageWriter<'_>, usize)>, Option<&ImageTarget<'_>>),
     reloc_size: u64,
     attempt: usize,
@@ -111,7 +120,11 @@ fn link_output<'a>(
         !(opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64 && (opts.fixed || !opts.dynamic_base)),
         "/FIXED and /DYNAMICBASE:NO are not compatible with ARM64"
     );
+    let section_overrides = section_attributes::Overrides::collect(objects)?;
+    let gnu_default_layout =
+        opts.gnu_ld && opts.script_sections.as_ref().is_none_or(|script| !script.inserts.is_empty());
     let prepare_options = PrepareOptions {
+        gnu_default_layout,
         script_sections: opts.script_sections.as_ref(),
         image_base: opts.image_base,
         command_absolute_values: &opts.command_absolute_values,
@@ -200,9 +213,11 @@ fn link_output<'a>(
             force_unresolved: opts.force_unresolved,
             section_layout: &opts.section_layout,
         },
+        names,
     };
-    // Type graphs need no output addresses. Overlap their merge with COMDAT, GC and layout planning for substantial PDB links, joining before either
-    // result is consumed. Error selection still prefers section planning.
+    // Type graphs need no output addresses. Overlap their merge with COMDAT, GC and layout planning, joining
+    // before either result is consumed. Error selection still prefers section planning. Small links gain too:
+    // SQLite's MSVC link (240 KB of types) merged them in 1.1 ms after planning, all of it on the critical path.
     let type_sources = if opts.pdb_path.is_some() && rayon::current_num_threads() > 1 {
         // Of the objects the PDB has modules for (`pdb_hidden_objects`).
         let hidden = bald_pe_write_types::pdb_hidden_objects(objects.iter().map(|o| o.name.as_str()));
@@ -210,11 +225,9 @@ fn link_output<'a>(
     } else {
         Vec::new()
     };
-    // A /Zi object embeds only its LF_TYPESERVER2 reference (signature 4, then
-    // a record of kind 0x1515): its types are in the compiler PDB it names.
-    let parallel_types = type_sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add)
-        >= 32 * 1024 * 1024
-        || type_sources.iter().any(|source| source.types.get(6..8) == Some(&[0x15, 0x15]));
+    // A /Zi object's types are only its LF_TYPESERVER2 reference: they too
+    // are read and merged beside planning, from the compiler PDB it names.
+    let parallel_types = type_sources.iter().any(|source| !source.types.is_empty());
     // The PDB's GUID hashes every input whole (`codeview_guid_and_digests`), first-touching most
     // mapped input pages. Section planning needs it only once COMDAT, GC and ICF planning are done,
     // so a large link works it out beside them (`bald_pe_guid::ahead`).
@@ -235,22 +248,25 @@ fn link_output<'a>(
                     &type_sources,
                     opts.type_server_dir.as_deref(),
                     &opts.type_server_inputs,
+                    opts.ifcs.as_deref(),
                 )
             };
             let (types, sections) = match background_pool(&type_sources) {
                 Some(pool) => bald_execution::threads::scope(|scope| {
                     let types = scope.spawn(|| pool.install(merge));
-                    let sections = prepare_timed(objects, imports, prepare_options, &mut phase);
+                    let sections = prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase);
                     if !types.is_finished() {
                         bald_execution::raise_lowered_threads();
                     }
                     (types.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), sections)
                 }),
-                None => rayon::join(merge, || prepare_timed(objects, imports, prepare_options, &mut phase)),
+                None => rayon::join(merge, || {
+                    prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase)
+                }),
             };
             (sections?, Some(types?))
         } else {
-            (prepare_timed(objects, imports, prepare_options, &mut phase)?, None)
+            (prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase)?, None)
         })
     })?;
     drop(identity);
@@ -259,7 +275,9 @@ fn link_output<'a>(
     bald_pe_guid_policy::apply(prepared.debug_plan.as_mut(), opts);
     bald_pe_gnu_symbols::reserve(&mut prepared, objects, opts);
     let mut security = security::reserve(objects, &mut prepared, opts)?;
-    let record_candidate = prepared.native_candidate(opts, objects);
+    // A patch can introduce new output sections, which would have to consult
+    // the original directives. Exact relinks still reuse the output.
+    let record_candidate = !section_overrides.has_alignment() && prepared.native_candidate(opts, objects);
     let pseudo_relocs = pseudo_reloc::reserve(objects, &mut prepared, opts, record_candidate)?;
     // Recorded state names objects; members read lazily may share a name.
     let record_candidate = record_candidate && !pseudo_relocs.loader() && {
@@ -274,8 +292,6 @@ fn link_output<'a>(
     }
     // Keep constructor tables after the pseudo-relocation range in .rdata.
     // Late merges preserve reserved list sentinels and their symbol coordinates.
-    let gnu_default_layout =
-        opts.gnu_ld && opts.script_sections.as_ref().is_none_or(|script| !script.inserts.is_empty());
     if gnu_default_layout {
         prepared.deferred_merges.push((b".CRT", b".rdata"));
         for name in [b".ctors".as_slice(), b".dtors"] {
@@ -323,13 +339,24 @@ fn link_output<'a>(
         }
     }
     phase("pe-security-reserve");
-    let image_layout = script::layout(
+    let reloc_alignment = section_overrides.apply_alignment(&mut prepared.outsecs);
+    let mut image_layout = script::layout(
         &mut prepared,
         bald_pe_write_headers::pe_offset_for(opts.dos_stub.as_deref(), opts.gnu_ld),
         opts.replan.as_deref(),
         opts,
         objects,
     )?;
+    if section_overrides.has_alignment() && (!opts.section_starts.is_empty() || opts.script_sections.is_some()) {
+        section_overrides.check_explicit_addresses(&prepared.outsecs)?;
+    }
+    if let Some(alignment) = reloc_alignment {
+        anyhow::ensure!(
+            image_layout.explicit_reloc.is_none_or(|rva| rva.is_multiple_of(alignment)),
+            "PE relocation section address is not a multiple of /SECTION ALIGN"
+        );
+        image_layout.reloc_alignment = alignment;
+    }
     refresh_native_imports(objects, &mut prepared);
     // Resolved symbols keep borrowing the names, as the next patch's
     // deferred record may: only /FORCE:UNRESOLVED lists any to keep.
@@ -371,6 +398,20 @@ fn link_output<'a>(
         }
     }
     phase("pe-symbols");
+    let entry_definition = symbols.definitions.get(opts.entry.as_bytes());
+    if let Some((object, symbol)) = entry_definition.and_then(|definition| definition.source()) {
+        let object = &objects[object];
+        let symbol = &object.symbols[symbol];
+        let section = &object.sections[symbol.section_number as usize - 1];
+        let offset = if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_SECTION { 0 } else { symbol.value };
+        anyhow::ensure!(
+            offset < section.size_of_raw_data.max(section.virtual_size),
+            bald_error::resolution(format!(
+                "{}: entry symbol `{}` is outside its defining section",
+                object.name, opts.entry
+            ))
+        );
+    }
     // Room for the COFF symbol table appended last: at most every input's
     // symbol records and strings. Growing the full image copies all of it.
     let symbol_room = if opts.coff_symbols {
@@ -386,7 +427,6 @@ fn link_output<'a>(
     bald_pe_write_prepare::zero_code_storage(&mut file, objects, &prepared)?;
     let mut section_numbers = layout::section_numbers(&prepared)?;
     phase("pe-image-copy");
-    let entry_definition = symbols.definitions.get(opts.entry.as_bytes());
     // A patch that defines an executable's missing entry would leave the entry point at its fallback: record no re-placing state, so the
     // relink is in full. A DLL's entry is optional (none under /NOENTRY); a patch that defines a missing one links in full (`missing_entry`).
     let record = record_candidate
@@ -435,7 +475,16 @@ fn link_output<'a>(
             drop(file);
             drop(symbols);
             drop(prepared);
-            return link_output(objects, imports, opts, timer, pdb_writer, (image_writer, None), actual, attempt + 1);
+            return link_output(
+                objects,
+                (imports, names),
+                opts,
+                timer,
+                pdb_writer,
+                (image_writer, None),
+                actual,
+                attempt + 1,
+            );
         }
     }
     let reloc_layout = bald_pe_debug_layout::finish(
@@ -482,7 +531,7 @@ fn link_output<'a>(
     // leaves alone: an image with any relinks in full.
     let sentinels = !relocated.absolute_sections.is_empty();
     let exception_directory = metadata::exception_directory(&mut file, &prepared, opts.replan.as_deref())?;
-    section_attributes::apply(objects, &mut prepared.outsecs)?;
+    section_overrides.apply_permissions(&mut prepared.outsecs);
     let (tls_directory, tls_alignments) = metadata::tls(&mut file, objects, &prepared, &symbols, i386, record)?;
     let entry_definition = symbols.definitions.get(opts.entry.as_bytes());
     let entry_rva = match entry_definition
@@ -492,6 +541,7 @@ fn link_output<'a>(
         Some(rva) => rva,
         None if opts.dll && opts.gnu_dll_only => layout::fallback_entry(&prepared, opts, &mut warnings)?,
         None if opts.dll && !opts.require_entry => layout::numeric_entry(opts).unwrap_or(0),
+        None if opts.force_unresolved && opts.entry_fallback.is_none() => 0,
         None if opts.dll => return Err(bald_error::resolution(format!("undefined symbol: {}", opts.entry))),
         None => layout::fallback_entry(&prepared, opts, &mut warnings)?,
     };
@@ -615,11 +665,13 @@ fn link_output<'a>(
         (section.file_off + def.rva - section.rva) as usize
     });
     let pseudo_state = if record { pseudo_relocs.snapshot(&prepared, pseudo_owned)? } else { None };
-    let (patches, states, crcs) =
-        (std::mem::take(&mut pdb.patches), std::mem::take(&mut pdb.states), std::mem::take(&mut pdb.crcs));
+    let (patches, crcs) = (std::mem::take(&mut pdb.patches), std::mem::take(&mut pdb.crcs));
+    // The PDB's module states and use counts are the next patch's alone:
+    // worked out with the rest of its state.
+    let tables = pdb.incremental.take();
     let (recorded, pending_record): (Recorded, Option<PendingRecord<'a>>) = if defer {
-        let uses = pdb.uses.take();
         let pending = move |opts: &PeOptions, imports: &[ShortImport], file: &[u8]| {
+            let states = tables.as_ref().map_or_else(Vec::new, metadata::PdbRecord::states);
             let inputs = record_inputs(
                 objects,
                 imports,
@@ -637,10 +689,12 @@ fn link_output<'a>(
                 (file, protected, pseudo_state),
                 pdb,
             );
-            Recorded { incremental, uses: state.as_ref().and(uses), state }
+            let uses = state.as_ref().and(tables.as_ref()).map(metadata::PdbRecord::uses);
+            Recorded { incremental, uses, state }
         };
         (Recorded::default(), Some(Box::new(pending)))
     } else {
+        let states = tables.as_ref().map_or_else(Vec::new, metadata::PdbRecord::states);
         let (incremental, state) = snapshot(
             recorded,
             (objects, imports, opts),
@@ -649,7 +703,8 @@ fn link_output<'a>(
             (&file, protected, pseudo_state),
             (&patches, &states, &crcs),
         );
-        (Recorded { incremental, uses: state.as_ref().and(pdb.uses.take()), state }, None)
+        let uses = state.as_ref().and(tables.as_ref()).map(metadata::PdbRecord::uses);
+        (Recorded { incremental, uses, state }, None)
     };
     phase("pe-incremental-record");
     Ok(LinkOutput {

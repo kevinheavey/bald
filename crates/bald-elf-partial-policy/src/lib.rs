@@ -199,10 +199,10 @@ fn root_key<'a>(name: &'a [u8], wrap: &std::collections::HashSet<&[u8]>) -> (&'a
         (name, false)
     }
 }
-fn root_use<'a>(uses: &mut RootUses<'a>, remaining: &mut usize, key: (&'a [u8], bool), bits: u8) {
+fn root_use<'a, const BITS: u8>(uses: &mut RootUses<'a>, remaining: &mut usize, key: (&'a [u8], bool)) {
     if let Some(seen) = uses.get_mut(&key) {
         let before = *seen;
-        *seen |= bits;
+        *seen |= BITS;
         if before != 3 && *seen == 3 {
             *remaining -= 1;
         }
@@ -224,21 +224,21 @@ fn wrapped_used_roots<'a>(
     let mut remaining = uses.len();
     for (name, defined) in symbols {
         let key = root_key(name, &wrapped);
-        root_use(&mut uses, &mut remaining, key, 1);
+        root_use::<1>(&mut uses, &mut remaining, key);
         if let Some(at) = name.windows(2).position(|bytes| bytes == b"@@") {
-            root_use(&mut uses, &mut remaining, (&name[..at], false), 1);
+            root_use::<1>(&mut uses, &mut remaining, (&name[..at], false));
             if defined {
-                root_use(&mut uses, &mut remaining, (&name[..at], false), 2);
-                root_use(&mut uses, &mut remaining, (&name[..at], true), 2);
+                root_use::<2>(&mut uses, &mut remaining, (&name[..at], false));
+                root_use::<2>(&mut uses, &mut remaining, (&name[..at], true));
             }
         }
         if defined {
-            root_use(&mut uses, &mut remaining, key, 2);
-            root_use(&mut uses, &mut remaining, (name, true), 2);
+            root_use::<2>(&mut uses, &mut remaining, key);
+            root_use::<2>(&mut uses, &mut remaining, (name, true));
         } else if !wrapped.contains(name) {
-            root_use(&mut uses, &mut remaining, key, 2);
+            root_use::<2>(&mut uses, &mut remaining, key);
             if key.1 {
-                root_use(&mut uses, &mut remaining, (key.0, false), 2);
+                root_use::<2>(&mut uses, &mut remaining, (key.0, false));
             }
         }
         if remaining == 0 {

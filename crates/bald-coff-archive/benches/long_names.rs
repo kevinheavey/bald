@@ -10,7 +10,8 @@ fn main() {
     let fields: Vec<_> = case.split('-').collect();
     let count: usize = fields[2].parse().unwrap();
     let length: usize = fields[3].parse().unwrap();
-    let fallback = if fields[1] == "native" { b'\n' } else { 0 };
+    let find_end =
+        if fields[1] == "native" { long_name_end::<b'\n'> as fn(&[u8]) -> Option<usize> } else { long_name_end::<0> };
     let mut table = Vec::new();
     let mut names = Vec::new();
     let mut offsets = Vec::new();
@@ -35,7 +36,7 @@ fn main() {
     assert_eq!(parsed.members.len(), count + 1);
     assert_eq!(parsed.names.len(), count + 1);
     for (i, &offset) in offsets.iter().enumerate() {
-        assert_eq!(long_name_end(&table[offset..], fallback), Some(length));
+        assert_eq!(find_end(&table[offset..]), Some(length));
         assert_eq!(parsed.names[i + 1], names[i]);
     }
     let fingerprint = parsed
@@ -55,7 +56,7 @@ fn main() {
                 sum += if fields[1] == "native" {
                     gnu_member_name(b"/0", &table[offset..]).unwrap().len()
                 } else {
-                    long_name_end(&table[offset..], 0).unwrap()
+                    long_name_end::<0>(&table[offset..]).unwrap()
                 };
             }
             black_box(sum);

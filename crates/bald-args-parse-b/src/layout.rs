@@ -89,8 +89,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("--error-limit=") => {
             bald_args_values::set_error_limit(&s["--error-limit=".len()..], state.diagnostics, diagnostics)?
         }
-        "--no-allow-multiple-definition" => state.elf_link.z.multiple_definitions.set_long_option(false),
-        "--no-nmagic" => bald_args_values::magic_mode(state.elf_layout, state.common.mode.lld(), false, false),
+        "--no-allow-multiple-definition" => state.elf_link.z.multiple_definitions.set_long_option::<false>(),
+        "--no-nmagic" => bald_args_values::magic_mode::<false, false>(state.elf_layout, state.common.mode.lld()),
         "--dependent-libraries" => state.elf_link.dependent_libraries = true,
         "--no-dependent-libraries" => state.elf_link.dependent_libraries = false,
         "--gnu-unique" => state.elf_link.gnu_unique = true,

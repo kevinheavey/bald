@@ -50,24 +50,22 @@ fn scenario(seed: u64, members: usize, symbols: usize) -> (Vec<Member>, Vec<(usi
     (out, seeds)
 }
 
-fn run(scenario: &(Vec<Member>, Vec<(usize, bool)>), names: &[Vec<u8>], threshold: usize) -> Outcome {
-    run_mode(scenario, names, threshold, None, true)
+fn run<const THRESHOLD: usize>(scenario: &(Vec<Member>, Vec<(usize, bool)>), names: &[Vec<u8>]) -> Outcome {
+    run_mode::<THRESHOLD>(scenario, names, None, true)
 }
 
-fn run_mode(
+fn run_mode<const THRESHOLD: usize>(
     scenario: &(Vec<Member>, Vec<(usize, bool)>),
     names: &[Vec<u8>],
-    threshold: usize,
     omit_lld_causes: Option<bool>,
     command_line_causes: bool,
 ) -> Outcome {
-    run_referrers(scenario, names, threshold, omit_lld_causes, command_line_causes, None)
+    run_referrers::<THRESHOLD>(scenario, names, omit_lld_causes, command_line_causes, None)
 }
 
-fn run_referrers(
+fn run_referrers<const THRESHOLD: usize>(
     scenario: &(Vec<Member>, Vec<(usize, bool)>),
     names: &[Vec<u8>],
-    threshold: usize,
     omit_lld_causes: Option<bool>,
     command_line_causes: bool,
     referrers: Option<&[usize]>,
@@ -125,7 +123,7 @@ fn run_referrers(
     let mut queue: Vec<QueueEntry> = seeds
         .iter()
         .filter_map(|&(symbol, after_provider)| {
-            entry(symbol).map(|entry| QueueEntry { after_provider, ..QueueEntry::new(&table, entry, false) })
+            entry(symbol).map(|entry| QueueEntry { after_provider, ..QueueEntry::new::<false>(&table, entry) })
         })
         .collect();
     let mut causes: Vec<(&[u8], WhyReferrer)> = seeds
@@ -153,7 +151,7 @@ fn run_referrers(
         chosen.order = DrainOrder::LldDepthFirst;
         chosen.lld_omit_member_causes = omit;
     }
-    drain_with_threshold(
+    drain_with_threshold::<THRESHOLD, _, _, _>(
         &member_symbols,
         &|_: &[u8]| None,
         true,
@@ -177,7 +175,6 @@ fn run_referrers(
             });
             order.push((member, cause));
         },
-        threshold,
     )
     .unwrap();
     (live, order)
@@ -189,8 +186,8 @@ fn speculative_drains_match_the_serial_drain() {
         let symbols = 400 + (seed as usize % 7) * 150;
         let names: Vec<Vec<u8>> = (0..symbols).map(|index| format!("symbol_{index}").into_bytes()).collect();
         let scenario = scenario(seed, 300 + seed as usize * 13, symbols);
-        let serial = run(&scenario, &names, usize::MAX);
-        let speculative = run(&scenario, &names, 0);
+        let serial = run::<{ usize::MAX }>(&scenario, &names);
+        let speculative = run::<0>(&scenario, &names);
         assert!(serial.1.len() > 10, "seed {seed} extracts too little to test");
         assert_eq!(serial, speculative, "seed {seed}");
     }
@@ -200,8 +197,8 @@ fn speculative_drains_match_the_serial_drain() {
 fn earlier_member_reference_supplies_the_archive_map_reason_for_a_root() {
     let names = vec![b"f1".to_vec(), b"f2".to_vec(), b"f3".to_vec()];
     let scenario = (vec![vec![(2, 0), (0, 1)], vec![(2, 1), (2, 2)]], vec![(0, false), (2, false)]);
-    let serial = run(&scenario, &names, usize::MAX);
-    let threshold_zero = run(&scenario, &names, 0);
+    let serial = run::<{ usize::MAX }>(&scenario, &names);
+    let threshold_zero = run::<0>(&scenario, &names);
     assert_eq!(serial.1, vec![(0, Some((0, None))), (1, Some((1, Some(0))))]);
     assert_eq!(serial, threshold_zero);
 }
@@ -211,8 +208,8 @@ fn object_causes_keep_speculative_selection_order_and_reasons() {
     for seed in 0..40 {
         let names: Vec<Vec<u8>> = (0..400).map(|i| format!("object_name_{i}").into_bytes()).collect();
         let scenario = scenario(seed, 300, names.len());
-        let serial = run_mode(&scenario, &names, usize::MAX, None, false);
-        let speculative = run_mode(&scenario, &names, 0, None, false);
+        let serial = run_mode::<{ usize::MAX }>(&scenario, &names, None, false);
+        let speculative = run_mode::<0>(&scenario, &names, None, false);
         assert!(serial.1.len() > 10, "seed {seed} extracts too little");
         assert_eq!(serial, speculative, "seed {seed}");
     }
@@ -223,8 +220,8 @@ fn lld_cause_reporting_does_not_change_recursive_selection_or_order() {
     for seed in 0..40 {
         let names: Vec<Vec<u8>> = (0..400).map(|i| format!("name_{i}").into_bytes()).collect();
         let scenario = scenario(seed, 300, names.len());
-        let with_causes = run_mode(&scenario, &names, usize::MAX, Some(false), true);
-        let without_causes = run_mode(&scenario, &names, usize::MAX, Some(true), true);
+        let with_causes = run_mode::<{ usize::MAX }>(&scenario, &names, Some(false), true);
+        let without_causes = run_mode::<{ usize::MAX }>(&scenario, &names, Some(true), true);
         assert_eq!(with_causes.0, without_causes.0, "seed {seed}");
         assert_eq!(
             with_causes.1.iter().map(|v| v.0).collect::<Vec<_>>(),
@@ -238,8 +235,8 @@ fn lld_cause_reporting_does_not_change_recursive_selection_or_order() {
 fn single_definition_generated_reference_retains_its_physical_referrer() {
     let names = vec![b"first".to_vec(), b"second".to_vec()];
     let scenario = (vec![vec![(2, 0), (0, 1)], vec![(2, 1)], vec![]], vec![(0, false), (1, false)]);
-    let serial = run_referrers(&scenario, &names, usize::MAX, None, false, Some(&[2, 2]));
-    let speculative = run_referrers(&scenario, &names, 0, None, false, Some(&[2, 2]));
+    let serial = run_referrers::<{ usize::MAX }>(&scenario, &names, None, false, Some(&[2, 2]));
+    let speculative = run_referrers::<0>(&scenario, &names, None, false, Some(&[2, 2]));
     assert_eq!(serial.1, vec![(0, Some((0, Some(2)))), (1, Some((1, Some(0))))]);
     assert_eq!(serial, speculative);
 }
@@ -248,8 +245,8 @@ fn single_definition_generated_reference_retains_its_physical_referrer() {
 fn common_upgrade_supplies_the_archive_map_reason_before_an_existing_root() {
     let names = vec![b"first".to_vec(), b"common".to_vec(), b"root".to_vec()];
     let scenario = (vec![vec![(2, 0), (3, 1)], vec![(2, 1), (2, 2)]], vec![(0, false), (2, false)]);
-    let serial = run(&scenario, &names, usize::MAX);
-    let speculative = run(&scenario, &names, 0);
+    let serial = run::<{ usize::MAX }>(&scenario, &names);
+    let speculative = run::<0>(&scenario, &names);
     assert_eq!(serial.1, vec![(0, Some((0, None))), (1, Some((1, Some(0))))]);
     assert_eq!(serial, speculative);
 }
@@ -290,8 +287,8 @@ fn skipping_repeated_lld_references_does_not_change_selection_or_order() {
             referrers.sort_unstable();
         }
         // Reporting causes takes every reference up; omitting them skips repeats.
-        let all = run_referrers(&scenario, &names, usize::MAX, Some(false), false, Some(&referrers));
-        let skipping = run_referrers(&scenario, &names, usize::MAX, Some(true), false, Some(&referrers));
+        let all = run_referrers::<{ usize::MAX }>(&scenario, &names, Some(false), false, Some(&referrers));
+        let skipping = run_referrers::<{ usize::MAX }>(&scenario, &names, Some(true), false, Some(&referrers));
         assert!(all.1.len() > 10, "seed {seed} extracts too little to test");
         assert!(all.1.len() < members, "seed {seed} extracts everything");
         assert_eq!(all.0, skipping.0, "seed {seed}");
@@ -300,5 +297,29 @@ fn skipping_repeated_lld_references_does_not_change_selection_or_order() {
             skipping.1.iter().map(|v| v.0).collect::<Vec<_>>(),
             "seed {seed}"
         );
+    }
+}
+
+#[test]
+fn lld_split_member_walks_match_the_symbol_walk_with_commons() {
+    // Without causes, the LLD drain raises an extracted member's definitions
+    // before checking its references (`bald_resolve_extract_walks`).
+    for seed in 0..40 {
+        let names: Vec<Vec<u8>> = (0..400).map(|i| format!("name_{i}").into_bytes()).collect();
+        let (mut members, seeds) = scenario(seed, 300, names.len());
+        for (index, member) in members.iter_mut().enumerate() {
+            for (at, symbol) in member.iter_mut().enumerate() {
+                if symbol.0 != 0 && (index + at) % 3 == 0 {
+                    symbol.0 = 3;
+                }
+            }
+        }
+        let scenario = (members, seeds);
+        let symbol_walk = run_mode::<{ usize::MAX }>(&scenario, &names, Some(false), true);
+        let split_walk = run_mode::<{ usize::MAX }>(&scenario, &names, Some(true), true);
+        assert!(symbol_walk.1.len() > 10, "seed {seed} extracts too little to test");
+        assert_eq!(symbol_walk.0, split_walk.0, "seed {seed}");
+        let order = |outcome: &Outcome| outcome.1.iter().map(|v| v.0).collect::<Vec<_>>();
+        assert_eq!(order(&symbol_walk), order(&split_walk), "seed {seed}");
     }
 }

@@ -1,5 +1,6 @@
 use super::relro_matrix::prerequisites;
 use super::*;
+use bald_test_support_dynamic::loader_probe::{Lookup, check};
 
 #[test]
 fn terminal_relro_with_large_pages_can_be_loaded() {
@@ -46,21 +47,5 @@ fn terminal_relro_with_large_pages_can_be_loaded() {
             .any(|load| load.0 <= relro.0 && relro.1 <= load.1),
         "RELRO must fit its mapping:\n{headers}"
     );
-    std::fs::write(
-        t.path("probe.c"),
-        r#"
-#include <dlfcn.h>
-#include <stdio.h>
-int main(int argc, char **argv) {
-    (void)argc;
-    void *lib = dlopen(argv[1], RTLD_NOW);
-    if (!lib) { fprintf(stderr, "%s\n", dlerror()); return 1; }
-    int (*score)(void) = (int (*)(void))dlsym(lib, "score");
-    return !score || score() != 42;
-}
-"#,
-    )
-    .unwrap();
-    checked(Command::new("gcc").current_dir(t.dir.path()).args(["probe.c", "-ldl", "-o", "probe"]));
-    checked(Command::new(t.path("probe")).arg(t.path("libscore.so")));
+    check(&t, &t.path("libscore.so"), "score", Lookup::IntFunction(42));
 }

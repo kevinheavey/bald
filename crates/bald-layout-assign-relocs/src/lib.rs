@@ -270,7 +270,7 @@ pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutpu
                                 .is_some_and(|tp| tp.out_sec == DROPPED)
                             && (si < obj.first_global || {
                                 let gidx = resolution.file_globals[fi][si - obj.first_global];
-                                resolution.globals[gidx.index()].value() == Some(0)
+                                resolution.globals[gidx.index()].value(resolution.values.get(gidx)) == Some(0)
                             }));
                     if discarded
                         || rebuilt
@@ -408,12 +408,11 @@ pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutpu
                                     || values[fi][si].get(symbol_flags[fi][si]).unwrap_or(0),
                                     |(section, offset)| outsecs[section].addr + offset,
                                 ) as i64;
-                                match gotpcrel_reach(
+                                match gotpcrel_reach::<0>(
                                     kind,
                                     pic,
                                     absolute || !lld,
                                     (symbol, addend, (sec_addr + p.offset + r_offset) as i64),
-                                    0,
                                 ) {
                                     GotReach::PcRelative => {
                                         rtype = R_X86_64_PC32;

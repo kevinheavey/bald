@@ -111,8 +111,8 @@ impl Veneer<'_> {
     }
 }
 
-fn ldm(base: u32, wback: bool, list: u32, db: bool) -> u32 {
-    (if db { 0xe910_0000 } else { 0xe890_0000 }) | u32::from(wback) << 21 | base << 16 | (list & 0xffff)
+fn ldm<const WBACK: bool, const DB: bool>(base: u32, list: u32) -> u32 {
+    (if DB { 0xe910_0000 } else { 0xe890_0000 }) | u32::from(WBACK) << 21 | base << 16 | (list & 0xffff)
 }
 
 fn mov(rd: u32, rm: u32) -> u32 {
@@ -185,16 +185,16 @@ fn split(v: &mut Veneer<'_>, insn: u32, back: u64) -> Option<bool> {
     let branch_back = |v: &mut Veneer<'_>| if restore_pc { true } else { v.branch(back) };
     if !db {
         if wback {
-            v.wide(ldm(rn, true, low, false));
-            v.wide(ldm(rn, true, high, false));
+            v.wide(ldm::<true, false>(rn, low));
+            v.wide(ldm::<true, false>(rn, high));
         } else {
             let mut ri = rn;
             if high & 1 << rn == 0 {
                 ri = spare(high, rn);
                 v.narrow(mov(ri, rn));
             }
-            v.wide(ldm(ri, true, low, false));
-            v.wide(ldm(ri, false, high, false));
+            v.wide(ldm::<true, false>(ri, low));
+            v.wide(ldm::<false, false>(ri, high));
         }
         return Some(branch_back(v));
     }
@@ -203,25 +203,25 @@ fn split(v: &mut Veneer<'_>, insn: u32, back: u64) -> Option<bool> {
         (false, false, false) => {
             let ri = spare(low, rn);
             v.narrow(mov(ri, rn));
-            v.wide(ldm(ri, true, high, true));
-            v.wide(ldm(ri, false, low, true));
+            v.wide(ldm::<true, true>(ri, high));
+            v.wide(ldm::<false, true>(ri, low));
         }
         (true, false, false) => {
-            v.wide(ldm(rn, true, high, true));
-            v.wide(ldm(rn, true, low, true));
+            v.wide(ldm::<true, true>(rn, high));
+            v.wide(ldm::<true, true>(rn, low));
         }
         (false, true, false) => {
             let ri = spare(high, rn);
             v.wide(sub(ri, rn, size));
-            v.wide(ldm(ri, true, low, false));
-            v.wide(ldm(ri, false, high, false));
+            v.wide(ldm::<true, false>(ri, low));
+            v.wide(ldm::<false, false>(ri, high));
         }
         (true, true, false) => {
             let ri = spare(high, rn);
             v.wide(sub(rn, rn, size));
             v.narrow(mov(ri, rn));
-            v.wide(ldm(ri, true, low, false));
-            v.wide(ldm(ri, false, high, false));
+            v.wide(ldm::<true, false>(ri, low));
+            v.wide(ldm::<false, false>(ri, high));
         }
         (false, false, true) => {
             let mut ri = rn;
@@ -229,14 +229,14 @@ fn split(v: &mut Veneer<'_>, insn: u32, back: u64) -> Option<bool> {
                 ri = spare(low, rn);
                 v.narrow(mov(ri, rn));
             }
-            v.wide(ldm(ri, true, high, true));
-            v.wide(ldm(ri, false, low, true));
+            v.wide(ldm::<true, true>(ri, high));
+            v.wide(ldm::<false, true>(ri, low));
         }
         (false, true, true) => {
             let ri = if high & 1 << rn == 0 { spare(high, rn) } else { rn };
             v.wide(sub(ri, rn, size));
-            v.wide(ldm(ri, true, low, false));
-            v.wide(ldm(ri, false, high, false));
+            v.wide(ldm::<true, false>(ri, low));
+            v.wide(ldm::<false, false>(ri, high));
             return Some(true);
         }
         (true, _, true) => return None,

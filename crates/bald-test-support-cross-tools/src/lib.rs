@@ -4,11 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub fn aarch64_glibc() -> Option<Cross> {
-    Cross::glibc(
+    Cross::glibc::<false>(
         "aarch64-linux-gnu-",
         &["qemu-aarch64-static", "qemu-aarch64"],
         "/usr/aarch64-linux-gnu",
-        false,
         "skipping: no aarch64 cross toolchain, sysroot or qemu",
     )
 }

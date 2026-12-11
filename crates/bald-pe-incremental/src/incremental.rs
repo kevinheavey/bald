@@ -288,9 +288,7 @@ fn record_object(
         write_slot(out, &slot);
     }
     write_debug(out, &debug);
-    let broad = inputs
-        .1
-        .is_none_or(|hot| hot.contains(&object.name))
+    let broad = (!(options.gnu_ld && options.gc_sections) && inputs.1.is_none_or(|hot| hot.contains(&object.name)))
         .then(|| {
             advanced::record(
                 oi,
@@ -373,7 +371,7 @@ impl Plan {
     }
 }
 pub fn prepare<D: AsRef<[u8]>>(encoded: &[u8], changed: &BTreeMap<String, D>, image: &[u8]) -> Result<Plan, Miss> {
-    prepare_impl(encoded, changed, image, false)
+    prepare_impl::<_, false>(encoded, changed, image, None)
 }
 
 /// Plan only edits that preserve every input contribution and reported symbol.
@@ -382,17 +380,29 @@ pub fn prepare_fixed_geometry<D: AsRef<[u8]>>(
     changed: &BTreeMap<String, D>,
     image: &[u8],
 ) -> Result<Plan, Miss> {
-    prepare_impl(encoded, changed, image, true)
+    prepare_impl::<_, true>(encoded, changed, image, None)
 }
 
-fn prepare_impl<D: AsRef<[u8]>>(
+/// Use the image digest the narrow writer's page overlay computes, which
+/// `digest` computes when first called: only once every changed object's
+/// proof holds, as most declines need no hash of the whole image.
+pub fn prepare_gc<D: AsRef<[u8]>>(
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     image: &[u8],
-    fixed_geometry: bool,
+    digest: &dyn Fn() -> [u8; 16],
+) -> Result<Plan, Miss> {
+    prepare_impl::<_, true>(encoded, changed, image, Some(digest))
+}
+
+fn prepare_impl<D: AsRef<[u8]>, const FIXED_GEOMETRY: bool>(
+    encoded: &[u8],
+    changed: &BTreeMap<String, D>,
+    image: &[u8],
+    digest: Option<&dyn Fn() -> [u8; 16]>,
 ) -> Result<Plan, Miss> {
     let mut touched = Vec::new();
-    prepare_recorded(encoded, changed, image, fixed_geometry, &mut touched)
+    prepare_recorded(encoded, changed, image, digest, FIXED_GEOMETRY, &mut touched)
         .map_err(|decline| Miss { changed: touched, ..decline.into() })
 }
 
@@ -400,6 +410,7 @@ fn prepare_recorded<D: AsRef<[u8]>>(
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     image: &[u8],
+    image_digest: Option<&dyn Fn() -> [u8; 16]>,
     fixed_geometry: bool,
     touched: &mut Vec<String>,
 ) -> Result<Plan, bald_relink_reason::Decline> {
@@ -417,10 +428,10 @@ fn prepare_recorded<D: AsRef<[u8]>>(
     {
         return Err("the output's debug GUID differs from the snapshot".into());
     }
+    // Whether the output is the image the snapshot describes is checked
+    // once its objects' proofs hold: a hash of the whole image costs more
+    // than the proofs that decline most edits.
     let image_hash = cur.array::<16>().ok_or(CORRUPT)?;
-    if image_hash != bald_pe_incr_image::image::digest(image) {
-        return Err("the output changed since the last link".into());
-    }
     let generation = cur.array::<16>().ok_or(CORRUPT)?;
     let fixed_guid = cur.flag().ok_or(CORRUPT)?;
     let mut snapshot = MAGIC.to_vec();
@@ -474,6 +485,9 @@ fn prepare_recorded<D: AsRef<[u8]>>(
     let mut advanced = Vec::new();
     let mut state_ranges = Vec::new();
     let mut seen = rustc_hash::FxHashSet::default();
+    let entry = std::cell::OnceCell::new();
+    let entry_at =
+        || *entry.get_or_init(|| bald_pe_incr_tables::headers::Headers::parse(image)?.entry_file_offset(image));
     // A changed object the last link did not record in detail.
     let mut cold = None;
     // The leading objects of the command line's directives have no PDB
@@ -534,12 +548,18 @@ fn prepare_recorded<D: AsRef<[u8]>>(
         let object = data
             .map(|data| CoffObject::parse(name, data).map_err(|_| format!("{name} no longer parses as a COFF object")))
             .transpose()?
-            .filter(|object| coff_content_digest(object) != digest);
-        if let Some(object) = object {
+            .and_then(|object| {
+                let next = coff_content_digest(&object);
+                (next != digest).then_some((object, next))
+            });
+        if let Some((object, next)) = object {
+            if bald_pe_comdat::has_autortfm_prefix(&object) {
+                return Err(format!("{name} has an AutoRTFM COMDAT that requires selection").into());
+            }
             if module == usize::MAX {
                 return Err(format!("{name} is one of the linker's own objects").into());
             }
-            digest = coff_content_digest(&object);
+            digest = next;
             touched.push(name.to_owned());
             let next_geometry = report_geometry(&object);
             if fixed_geometry && next_geometry != geometry {
@@ -555,8 +575,8 @@ fn prepare_recorded<D: AsRef<[u8]>>(
                         .iter()
                         .any(|s| object.sections.get(s.section).is_none_or(|h| h.size_of_raw_data as usize != s.len)))
             {
-                let patch =
-                    advanced::prepare(module, &object, &broad, image).map_err(|why| format!("{name}: {why}"))?;
+                let patch = advanced::prepare(module, &object, &broad, image, &entry_at)
+                    .map_err(|why| format!("{name}: {why}"))?;
                 writes.extend(patch.writes);
                 broad = patch.encoded;
                 advanced.push(patch.change);
@@ -584,10 +604,22 @@ fn prepare_recorded<D: AsRef<[u8]>>(
                     }
                 }
                 for slot in &mut slots {
-                    let mut bytes =
-                        object.section_data(object.sections.get(slot.section).ok_or_else(unreadable)?).to_vec();
+                    let data = object.section_data(object.sections.get(slot.section).ok_or_else(unreadable)?);
+                    // A GC patch keeps the contribution length and padding.
+                    // Avoid allocating a write for unchanged, unrelocated data.
+                    if image_digest.is_some()
+                        && slot.windows.is_empty()
+                        && data.len() == slot.len
+                        && image.get(slot.output..slot.output + slot.len) == Some(data)
+                    {
+                        continue;
+                    }
+                    let mut bytes = data.to_vec();
                     if guid_offset != usize::MAX && bytes.len() != slot.len {
                         return Err(format!("{name}: a section changed size").into());
+                    }
+                    if advanced::removes_entry(slot.output, slot.len, bytes.len(), &entry_at) {
+                        return Err(format!("{name}: the entry symbol is outside its defining section").into());
                     }
                     slot.len = bytes.len();
                     let length = bytes.len();
@@ -643,6 +675,9 @@ fn prepare_recorded<D: AsRef<[u8]>>(
     }
     if let Some(path) = changed.keys().find(|path| !seen.contains(path.as_str()) && !rebuilt.contains(&path.as_str())) {
         return Err(format!("{path} is not an object or archive of the last link").into());
+    }
+    if image_hash != image_digest.map_or_else(|| bald_pe_incr_image::image::digest(image), |digest| digest()) {
+        return Err("the output changed since the last link".into());
     }
     let count = cur.count(8).ok_or(CORRUPT)?;
     put(&mut snapshot, count);

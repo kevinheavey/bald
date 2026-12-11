@@ -52,12 +52,14 @@ pub fn pdb_names(objects: &[CoffObject<'_>], paths: &[PathBuf], source_base: Opt
         Some(base) => bald_pe_write_types::pdb_absolute_path(base, path),
         None => bald_pe_write_types::pdb_working_path(path),
     };
-    objects
-        .iter()
-        .map(|object| match member_name(&object.name, &inputs) {
+    // In parallel, each thread making an archive's path absolute once:
+    // serially, Chromium's 44,000 objects took ~30 ms.
+    (objects.par_iter())
+        .map_init(FxHashMap::<&str, String>::default, |archives, object| match member_name(&object.name, &inputs) {
             Some(member) => {
                 let archive = &object.name[..object.name.len() - member.len() - 2];
-                (member.to_owned(), absolute(archive))
+                let path = archives.entry(archive).or_insert_with(|| absolute(archive)).clone();
+                (member.to_owned(), path)
             }
             None => {
                 let path = absolute(&object.name);

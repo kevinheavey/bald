@@ -52,7 +52,7 @@ pub fn selected(total: usize, largest: usize) -> bool {
         if inherited != Some(8) {
             return false;
         }
-        class(total, largest, workers, shape, inherited, bald_pool_topology::cache::shared_last_level_bytes())
+        class::<8>(total, largest, shape, inherited, bald_pool_topology::cache::shared_last_level_bytes())
     }
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     {
@@ -61,17 +61,16 @@ pub fn selected(total: usize, largest: usize) -> bool {
     }
 }
 #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
-fn class(
+fn class<const WORKERS: usize>(
     total: usize,
     largest: usize,
-    workers: usize,
     topology: (usize, usize, Option<usize>),
     inherited: Option<usize>,
     cache: Option<usize>,
 ) -> bool {
     largest >= 32_768
         && total <= 1 << 20
-        && workers == 8
+        && WORKERS == 8
         && topology == (8, 1, None)
         && inherited == Some(8)
         && cache.is_some_and(|bytes| (16 << 20..=32 << 20).contains(&bytes))
@@ -93,13 +92,20 @@ pub fn hashes(keys: &NameHashKeys, libraries: &[&SharedObject<'_>]) -> Vec<Vec<(
 }
 #[cfg(test)]
 mod tests {
+    use super::class;
+
     #[test]
     fn bounded_compact_route_preserves_other_resources() {
-        let class = super::class;
-        assert!(class(200_000, 100_000, 8, (8, 1, None), Some(8), Some(16 << 20)));
-        for workers in [1, 2, 4, 6, 16, 32] {
-            assert!(!class(200_000, 100_000, workers, (8, 1, None), Some(8), Some(16 << 20)));
+        assert!(class::<8>(200_000, 100_000, (8, 1, None), Some(8), Some(16 << 20)));
+        fn rejects_workers<const WORKERS: usize>() {
+            assert!(!class::<WORKERS>(200_000, 100_000, (8, 1, None), Some(8), Some(16 << 20)));
         }
+        rejects_workers::<1>();
+        rejects_workers::<2>();
+        rejects_workers::<4>();
+        rejects_workers::<6>();
+        rejects_workers::<16>();
+        rejects_workers::<32>();
         for (total, largest, topology, inherited, cache) in [
             (200_000, 32_767, (8, 1, None), Some(8), Some(16 << 20)),
             ((1 << 20) + 1, 100_000, (8, 1, None), Some(8), Some(16 << 20)),
@@ -111,7 +117,7 @@ mod tests {
             (200_000, 100_000, (8, 1, None), Some(8), Some(8 << 20)),
             (200_000, 100_000, (8, 1, None), Some(8), Some(96 << 20)),
         ] {
-            assert!(!class(total, largest, 8, topology, inherited, cache));
+            assert!(!class::<8>(total, largest, topology, inherited, cache));
         }
     }
 }

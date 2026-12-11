@@ -23,13 +23,12 @@ pub struct Program<'a> {
     pub sizes: FxHashMap<OutputSectionId, (u64, u64)>,
     pub data: Vec<(OutputSectionId, u64, Vec<u8>)>,
 }
-pub fn run<'a>(
+pub fn run<'a, const STRICT: bool>(
     p: &Prepared<'_>,
     objects: &[CoffObject<'_>],
     opts: &'a PeOptions,
     symbols: Option<&Symbols<'_>>,
     headers: u64,
-    strict: bool,
 ) -> Result<Program<'a>> {
     let script = opts.script_sections.as_ref().context("missing PE script")?;
     let mut script_names = FxHashSet::default();
@@ -90,7 +89,7 @@ pub fn run<'a>(
         let final_pass = pass == limit - 1;
         // A strict walk reports evaluation errors once values settle, or
         // on its last pass; earlier passes may see values still moving.
-        let validate = strict && (settled || final_pass);
+        let validate = STRICT && (settled || final_pass);
         let mut program = Program {
             assignments: Vec::new(),
             starts: Vec::new(),
@@ -222,7 +221,7 @@ pub fn run<'a>(
                                     let next =
                                         next.checked_sub(start).context("PE script dot is before section start")?;
                                     ensure!(next >= cursor, "PE script dot exceeds planned section storage");
-                                    if strict {
+                                    if STRICT {
                                         padding(&mut program, id, cursor, next, &fill);
                                     }
                                     cursor = next;
@@ -339,7 +338,7 @@ pub fn run<'a>(
                                 ranges.sort_unstable();
                                 end = cursor;
                                 for (off, finish) in ranges {
-                                    if off > end && strict {
+                                    if STRICT && off > end {
                                         padding(&mut program, id, end, off, &fill);
                                     }
                                     end = end.max(finish);
@@ -376,7 +375,7 @@ pub fn run<'a>(
             }
         }
         if values == previous {
-            if strict && !settled {
+            if STRICT && !settled {
                 settled = true;
                 continue;
             }

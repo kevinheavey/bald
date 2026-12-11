@@ -7,11 +7,10 @@ use bald_test_support_base::elf_libc::bald_as_ld;
 use std::process::Command;
 
 fn riscv64() -> Option<Cross> {
-    let mut t = Cross::glibc(
+    let mut t = Cross::glibc::<false>(
         "riscv64-linux-gnu-",
         &["qemu-riscv64-static", "qemu-riscv64"],
         "/usr/riscv64-linux-gnu",
-        false,
         "skipping: no riscv64 cross toolchain, sysroot or qemu",
     )?;
     t.env.push(("BALD_CACHE", "0".to_string()));

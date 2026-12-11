@@ -20,7 +20,7 @@ fn base_key(object: &CoffObject<'_>, role: Option<Comdat<'_>>, si: usize, ordina
     let name = object.section_name_at(si);
     let mut key = name.to_vec();
     match role {
-        Some(Comdat::Leader { key: leader, selection }) => {
+        Some(Comdat::Leader { key: leader, selection, .. }) => {
             key.extend_from_slice(if selection == bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES {
                 b"\0u\0"
             } else {

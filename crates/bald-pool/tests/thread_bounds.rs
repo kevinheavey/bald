@@ -70,6 +70,15 @@ fn environment_requests_obey_the_same_bound_and_explicit_precedence() {
         assert_eq!(threads(environment, None), MAX_THREADS);
         assert_eq!(threads(environment, Some(2)), 2);
         assert!(bald_pool::explicit_wide_route(environment, Some(2), 2000, Some(5 << 20)).is_none());
+        assert_eq!(
+            bald_pool::full_input_single_workers_for_output(
+                environment,
+                Some(8 << 30),
+                1_000,
+                std::path::Path::new("unused"),
+            ),
+            None
+        );
         let route = bald_pool::explicit_wide_route(environment, None, 2000, Some(5 << 20)).unwrap();
         assert_eq!(route.post_workers, MAX_THREADS);
         return;

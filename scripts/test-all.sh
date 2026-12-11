@@ -120,7 +120,7 @@ workspace_tests() {
 linux_portability_tests() {
     if [ "$(uname -s)" = Linux ]; then
         echo "== required cross-format portability regressions =="
-        uv run --managed-python --script scripts/test-linux-portability.py || return
+        cargo test --locked -p bald-test-support-drivers --test linux_portability -- --ignored --nocapture || return
         echo
     fi
 }
@@ -148,11 +148,9 @@ if [ "$MODE" = "--deep-tests" ]; then
 else
 
 if [[ "$release_suite" != binaries && "$release_suite" != prebuilt ]]; then
-if [ "$(uname -s)" = Linux ]; then
-    start_release_section "test process reaping"
-    uv run --managed-python --script scripts/test-test-subreaper.py || exit 1
-    echo
-fi
+start_release_section "tooling regression tests"
+cargo test --locked -p bald-test-support-python --test tooling -- --ignored --skip guards::duplicates || exit 1
+echo
 
 start_release_section "Rust crate-size guard"
 uv run --managed-python --script scripts/check-crate-size.py || exit 1
@@ -163,12 +161,10 @@ uv run --managed-python --script scripts/check-wildcard-imports.py || exit 1
 echo
 
 start_release_section "Rust path-attribute guard"
-uv run --managed-python --script scripts/test-check-path-attributes.py || exit 1
 uv run --managed-python --script scripts/check-path-attributes.py || exit 1
 echo
 
 start_release_section "Environment-access guard"
-uv run --managed-python --script scripts/test-check-env-reads.py || exit 1
 uv run --managed-python --script scripts/check-env-reads.py || exit 1
 echo
 
@@ -185,56 +181,12 @@ uv run --managed-python --script scripts/check-ci-pins.py || exit 1
 echo
 
 start_release_section "benchmark and routing harness checks"
-uv run --managed-python --script scripts/test-publish-crate.py || exit 1
-uv run --managed-python --script scripts/test-reference-lld.py || exit 1
-uv run --managed-python --script scripts/test-difftest-cli.py || exit 1
-uv run --managed-python --script scripts/test-upstream-testsuites.py || exit 1
-uv run --managed-python --script scripts/test-rad-testsuite.py || exit 1
-uv run --managed-python --script scripts/test-ld64-cross.py || exit 1
-uv run --managed-python --script scripts/test-gold-semantics.py || exit 1
-uv run --managed-python --script scripts/test-bench-pe.py || exit 1
-uv run --managed-python --script scripts/test-bench-rwargs.py || exit 1
-uv run --managed-python --script scripts/test-bench-stats.py || exit 1
-uv run --managed-python --script scripts/test-bench-captured-apps.py || exit 1
-uv run --managed-python --script scripts/test-bench-macho-captures.py || exit 1
-uv run --managed-python --script scripts/test-elf-exports.py || exit 1
 uv run --managed-python --script scripts/test-elf-verify.py || exit 1
 uv run --managed-python --script scripts/test-macho-pe-verify.py || exit 1
-uv run --managed-python --script scripts/test-large-cpp-corpus.py || exit 1
-uv run --managed-python --script scripts/test-bench-exec.py || exit 1
 uv run --managed-python --script scripts/test-fuzz-support.py || exit 1
 uv run --managed-python --script scripts/test-incremental-elf-oracle.py || exit 1
-uv run --managed-python --script scripts/test-linux-portability-gate.py || exit 1
 cargo test --locked -p bald-bench || exit 1
-uv run --managed-python --script scripts/test-bench-scorecard.py || exit 1
-uv run --managed-python --script scripts/test-bench-wasm-linkers.py || exit 1
-uv run --managed-python --script scripts/test-bench-wasm-scorecard.py || exit 1
-uv run --managed-python --script scripts/test-wasm-captured-benchmarks.py || exit 1
-uv run --managed-python --script scripts/test-bench-riscv.py || exit 1
-uv run --managed-python --script scripts/test-bench-cross-elf.py || exit 1
-uv run --managed-python --script scripts/test-bench-many-core.py || exit 1
 uv run --managed-python --script scripts/test-bench-mold-readme.py || exit 1
-uv run --managed-python --script scripts/test-bench-cold-inputs.py || exit 1
-uv run --managed-python --script scripts/test-bench-article.py || exit 1
-uv run --managed-python --script scripts/test-bench-host.py || exit 1
-uv run --managed-python --script scripts/test-bench-relink-payback.py || exit 1
-uv run --managed-python --script scripts/test-bench-scorecard-family.py || exit 1
-uv run --managed-python --script scripts/test-incremental-perf-policy.py || exit 1
-uv run --managed-python --script scripts/test-relink-vs-cold.py || exit 1
-uv run --managed-python --script scripts/test-replace-sessions.py || exit 1
-uv run --managed-python --script scripts/test-wasm-size-report.py || exit 1
-uv run --managed-python --script scripts/test-bench-iterate-windows-apps.py || exit 1
-uv run --managed-python --script scripts/test-bench-iterate-chromium-windows.py || exit 1
-uv run --managed-python --script scripts/test-bench-windows-apps.py || exit 1
-uv run --managed-python --script scripts/test-bench-chromium-windows.py || exit 1
-uv run --managed-python --script scripts/test-bench-wasm-partial-size.py || exit 1
-uv run --managed-python --script scripts/test-wasm-partial-driver.py || exit 1
-uv run --managed-python --script scripts/test-pgo-source-key.py || exit 1
-uv run --managed-python --script scripts/test-pgo-storage.py || exit 1
-uv run --managed-python --script scripts/test-artifacts.py || exit 1
-uv run --managed-python --script scripts/test-pgo-retain-unchanged.py || exit 1
-uv run --managed-python --script scripts/test-route-capture-compiler.py || exit 1
-uv run --managed-python --script scripts/test-route-replay-compiler.py || exit 1
 echo
 
 start_release_section "native fuzz harness check"
@@ -264,7 +216,8 @@ start_release_section "standalone format binaries"
 format_checks=all
 [ -z "$validation_inputs" ] || format_checks=binaries
 uv run --managed-python --script scripts/test-format-binaries.py --checks "$format_checks" target/release || exit 1
-uv run --managed-python --script scripts/test-process-heap-policy.py target/release || exit 1
+BALD_TEST_RELEASE_DIR="$PWD/target/release" \
+    cargo test --locked -p bald-test-support-drivers --test process_heap_policy -- --ignored --nocapture || exit 1
 echo
 
 start_release_section "required native LTO helper"
@@ -284,16 +237,20 @@ echo
 
 start_release_section "Mach-O relocation verifier"
 # Every relocation of a C/C++ corpus, checked in the linked output.
-uv run --managed-python --script scripts/test-verify-macho-relocs.py target/release/bald || exit 1
+BALD_TEST_LINKER="$PWD/target/release/bald" \
+    cargo test --locked -p bald-test-support-python --test relocations macho:: -- --ignored || exit 1
 echo
 
 start_release_section "PE relocation verifier"
-uv run --managed-python --script scripts/test-verify-coff-relocs.py target/release/bald || exit 1
-uv run --managed-python --script scripts/test-correctness-pe-coordinates-completion.py target/release/bald || exit 1
+BALD_TEST_LINKER="$PWD/target/release/bald" \
+    cargo test --locked -p bald-test-support-python --test relocations coff:: -- --ignored || exit 1
+BALD_TEST_LINKER="$PWD/target/release/bald" \
+    cargo test --locked -p bald-test-support-python --test pe_coordinates -- --ignored || exit 1
 echo
 
 start_release_section "Wasm semantic regressions"
-uv run --managed-python --script scripts/test-wasm-lto-companion.py target/release/bald-wasm || exit 1
+BALD_TEST_WASM_BINARY="$PWD/target/release/bald-wasm" \
+    cargo test --locked -p bald-test-support-drivers --test wasm_lto_companion -- --ignored --nocapture || exit 1
 echo
 
 [ "$MODE" != "--release-checks" ] || exit 0

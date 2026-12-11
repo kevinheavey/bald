@@ -172,7 +172,7 @@ fn small_raw_generation_changes_preserve_private_normal_bytes() {
     let storage = LinkStorage::new();
     let context = context(&storage);
     let raw = read_raw(&context, &path).unwrap();
-    let (normal, _) = bald_input_load::mmap_input_meta_mode(&context, &path, true, true, 0).unwrap();
+    let (normal, _) = bald_input_load::mmap_input_meta_mode(&context, &path, (true, None), true, 0).unwrap();
     // Advance the filesystem ctime tick before restoring the old mtime.
     std::thread::sleep(std::time::Duration::from_millis(20));
     original.write_all_at(b"edited", 0).unwrap();

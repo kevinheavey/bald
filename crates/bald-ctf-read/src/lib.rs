@@ -146,22 +146,23 @@ impl State<'_> {
             .context("CTF aggregate expanded byte limit exceeded")?;
         let external = if h.flags & 8 != 0 { self.context.dynamic_strings } else { self.context.strings };
         let symbols = if h.flags & 8 != 0 { self.context.dynamic_symbols } else { self.context.symbols };
-        let mut strings = Strings::new(h.section(7)?, external, self.strings_left)?;
+        let mut strings = Strings::new(h.section::<7>()?, external, self.strings_left)?;
         let parent = if h.parent_name == 0 { None } else { Some(strings.get(h.parent_name)?) };
         let parent_label = strings.get(h.parent_label)?;
         let cu_name = strings.get(h.cu_name)?;
         let mut types =
-            read_types(h.section(6)?, h.endian, h.version, &mut strings, self.types_left, &mut self.refs_left)?;
+            read_types(h.section::<6>()?, h.endian, h.version, &mut strings, self.types_left, &mut self.refs_left)?;
         self.types_left -= types.len();
         let labels = self
-            .pairs(h.section(0)?, &h, &mut strings)?
+            .pairs(h.section::<0>()?, &h, &mut strings)?
             .into_iter()
             .map(|b| Label { name: b.name, last_type: b.ty })
             .collect();
-        let variables = self.pairs(h.section(5)?, &h, &mut strings)?;
-        let objects = self.bindings(h.section(1)?, h.section(3)?, SymbolKind::Object, symbols, &h, &mut strings)?;
+        let variables = self.pairs(h.section::<5>()?, &h, &mut strings)?;
+        let objects =
+            self.bindings(h.section::<1>()?, h.section::<3>()?, SymbolKind::Object, symbols, &h, &mut strings)?;
         let functions = if h.flags & 2 != 0 {
-            self.bindings(h.section(2)?, h.section(4)?, SymbolKind::Function, symbols, &h, &mut strings)?
+            self.bindings(h.section::<2>()?, h.section::<4>()?, SymbolKind::Function, symbols, &h, &mut strings)?
         } else {
             self.legacy_functions(&h, symbols, &mut strings, &mut types, parent.is_some())?
         };
@@ -177,7 +178,7 @@ impl State<'_> {
         types: &mut Vec<Type>,
         child: bool,
     ) -> Result<Vec<Binding>> {
-        let mut c = Cursor::new(h.section(2)?, h.endian);
+        let mut c = Cursor::new(h.section::<2>()?, h.endian);
         let mut ids = Vec::new();
         while c.remaining() != 0 {
             self.refs_left = self.refs_left.checked_sub(1).context("CTF reference limit exceeded")?;
@@ -219,7 +220,7 @@ impl State<'_> {
             types.try_reserve(1).context("allocating CTF synthetic function types")?;
             types.push(Type { name: Vec::new(), root: false, kind: Kind::Function { returns, args, variadic } });
         }
-        let index = h.section(4)?;
+        let index = h.section::<4>()?;
         let mut names = Cursor::new(index, h.endian);
         ensure!(
             index.is_empty()
@@ -238,7 +239,7 @@ impl State<'_> {
                         h.version == 1
                             && position + 1 == id_count
                             && ty.0 == 0
-                            && h.section(2)?.len().is_multiple_of(4),
+                            && h.section::<2>()?.len().is_multiple_of(4),
                         "CTF legacy function table requires matching ELF symbols"
                     );
                     break;

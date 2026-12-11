@@ -1,0 +1,25 @@
+[package]
+name = "bald-pe-auto-import-aliases"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "2.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+rustc-hash.workspace = true
+bald-binary-read.workspace = true
+bald-coff.workspace = true
+bald-coff-archive.workspace = true
+bald-coff-directive-option.workspace = true
+bald-coff-types.workspace = true
+bald-pe-extract-types.workspace = true
+
+[dev-dependencies]
+bald-pe-command-symbols = { path = "../bald-pe-command-symbols" }
+
+[lints]
+workspace = true

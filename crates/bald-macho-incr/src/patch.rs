@@ -44,7 +44,7 @@ pub fn patch(
     let cache_path = request.cache.cache_path().ok_or("no relink cache")?;
     let state_path = bald_macho_incr_state::path_beside(cache_path);
     let snapshot_path = bald_macho_patch_snapshot::path_beside(cache_path);
-    let state_file = match bald_input_cache_io::open_regular(&state_path, false) {
+    let state_file = match bald_input_cache_io::open_regular::<false>(&state_path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             // Some derived layouts retain only the ordinary snapshot. It
@@ -153,17 +153,40 @@ pub fn patch(
         changed_objects(request.context, &state, &snapshot, changes)?;
     // An edit large enough that patching would not beat a full link links in full, which also restores the reserves.
     let changed_bytes: u64 = changed.iter().map(|object| object.data.len() as u64).sum();
-    if !bald_performance_policy::macho::PRODUCTION.incremental_patch_pays(changed_bytes, state.object_bytes)
-        && !(changed.len() == 1
-            && bald_macho_incr_data::pays(changed[0].data)
-            && changes.files.iter().all(|input| input.read_time.is_some()))
-    {
+    // Object bytes are mostly debug information in a build with it, which a
+    // patch never places: the share of the image's placed code the changed
+    // objects held decides as well. A Rust release edit rewrites most of the
+    // crate's codegen units, under new `.llvm.` names. (Plain data, however
+    // much of it, is only copied.)
+    let policy = bald_performance_policy::macho::PRODUCTION;
+    let code = |flags: u32| flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0;
+    let placed: u64 = (0..state.section_count())
+        .map(|index| state.section(index))
+        .filter(|section| code(section.flags))
+        .map(|section| section.cursor)
+        .sum();
+    let changed_placed: u64 = (changed.iter())
+        .filter(|object| object.index < state.object_count())
+        .flat_map(|object| state.atoms(object.index))
+        .filter(|atom| code(atom.section_attrs))
+        .map(|atom| atom.slot.max(atom.size))
+        .sum();
+    let data_only = changed.len() == 1
+        && bald_macho_incr_data::pays(changed[0].data)
+        && changes.files.iter().all(|input| input.read_time.is_some());
+    if !data_only && !policy.incremental_patch_pays(changed_bytes, state.object_bytes) {
         return Err(bald_relink_reason::Decline::new(
             bald_relink_reason::Kind::Performance,
             format!(
                 "the edit changes {changed_bytes} of {} object bytes, more than a patch pays for",
                 state.object_bytes
             ),
+        ));
+    }
+    if !data_only && !policy.incremental_patch_pays_placed(changed_placed, placed) {
+        return Err(bald_relink_reason::Decline::new(
+            bald_relink_reason::Kind::Performance,
+            format!("the edit replaces {changed_placed} of {placed} bytes of placed code, more than a patch pays for"),
         ));
     }
     let maybe_dense =

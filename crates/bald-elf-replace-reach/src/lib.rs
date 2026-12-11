@@ -11,7 +11,6 @@
 
 pub mod archive;
 pub mod input;
-pub mod walk;
 use bald_binary_read::endian::{ByteOrder, Le};
 use std::path::{Path, PathBuf};
 

@@ -46,7 +46,7 @@ impl AutoExportFilter<'_> {
         if !self.no_default_excludes && self.lld && !crate::default_allows(object, symbol, self.i386) {
             let eager =
                 self.lld && object.ends_with(')') && self.eager_members.is_some_and(|members| members.contains(object));
-            if !eager || !crate::default_allows_for(object, symbol, self.i386, true) {
+            if !eager || !crate::default_allows_for::<true>(object, symbol, self.i386) {
                 return false;
             }
         }

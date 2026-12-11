@@ -249,7 +249,7 @@ mod tests {
 
     fn section(number: u16) -> Vec<u8> {
         let mut out = Vec::new();
-        let record = begin_symbol_record(&mut out, S_SECTION);
+        let record = begin_symbol_record::<S_SECTION>(&mut out);
         push16(&mut out, number);
         out.extend_from_slice(&[12, 0]);
         for value in [0x1000 * u32::from(number), 0x100, 0x6000_0020] {

@@ -1,9 +1,7 @@
 #![cfg(kani)]
 use bald_elf_replace_elf::{Rela, Symbol};
-use bald_elf_replace_reach::{
-    input::edge,
-    walk::{bounded::Three, walk},
-};
+use bald_elf_replace_reach::input::edge;
+use bald_gc_edges::walk::{bounded::Three, walk};
 
 /// File 0 owns sections A and B. File 1 owns C. Each has up to two
 /// relocation edges. Local symbols resolve within the originating file,

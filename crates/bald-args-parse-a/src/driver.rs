@@ -28,7 +28,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 Some((_, value)) => value,
                 None => next(s)?,
             };
-            if bald_args_spelling::numbers::llvm_signed(value, 10).is_none() {
+            if bald_args_spelling::numbers::llvm_signed::<10>(value).is_none() {
                 bail!("{s}: number expected, but got '{value}'");
             }
         }
@@ -69,7 +69,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "-framework" | "-weak_framework" if macho => {
             let kind = InputKind::Framework(next(arg)?.to_string());
-            state.input.inputs.push(Input { weak: arg == "-weak_framework", ..state.input.input(kind, false) });
+            state.input.inputs.push(Input { weak: arg == "-weak_framework", ..state.input.input::<false>(kind) });
         }
         "-b" | "--format" => set_input_format(&mut state, next(arg)?)?,
         s if s.starts_with("--format=") => set_input_format(&mut state, &s[9..])?,
@@ -87,13 +87,13 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "-s" | "--strip-all" => {
             state.common.strip_all = true;
-            bald_args_values::retain_mode(state.common, state.elf_link, false);
+            bald_args_values::retain_mode::<false>(state.common, state.elf_link);
         }
         // GNU ld and lld keep one strip mode: a later -S undoes -s. ld64
         // ignores its obsolete -s anyway.
         "-S" | "--strip-debug" => {
             state.common.strip_debug = true;
-            bald_args_values::retain_mode(state.common, state.elf_link, false);
+            bald_args_values::retain_mode::<false>(state.common, state.elf_link);
             state.common.strip_all &= state.macho.ld64_syntax;
         }
         "--no-fork" | "-no-fork" => state.common.fork = false,
@@ -143,11 +143,11 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // A library whose absence at runtime is tolerated.
         "-weak_library" if macho => {
             let kind = InputKind::File(next("-weak_library")?.into());
-            state.input.inputs.push(Input { weak: true, ..state.input.input(kind, false) });
+            state.input.inputs.push(Input { weak: true, ..state.input.input::<false>(kind) });
         }
         s if macho && s.starts_with("-weak-l") => {
             let kind = InputKind::Lib(s["-weak-l".len()..].to_string());
-            state.input.inputs.push(Input { weak: true, ..state.input.input(kind, false) });
+            state.input.inputs.push(Input { weak: true, ..state.input.input::<false>(kind) });
         }
         // Deprecated in ld64, which links these as -l, a path and
         // -framework would, warning.
@@ -232,7 +232,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 Some(path) => InputKind::NativeFile(path),
                 None => InputKind::File(value.into()),
             };
-            state.input.inputs.push(Input { whole_archive: true, ..state.input.input(kind, false) });
+            state.input.inputs.push(Input { whole_archive: true, ..state.input.input::<false>(kind) });
         }
         _ => return Ok(ParseAction::Unrecognized),
     }
@@ -257,7 +257,7 @@ fn set_threads(common: &mut CommonState, value: &str) -> Result<()> {
     } else {
         Grammar::BaseZero
     };
-    common.threads = Threads::parse(value, grammar, bald_pool_policy::MAX_THREADS).ok_or_else(|| {
+    common.threads = Threads::parse::<{ bald_pool_policy::MAX_THREADS }>(value, grammar).ok_or_else(|| {
         anyhow::anyhow!("--threads: expected a count in 1..={}, got {value}", bald_pool_policy::MAX_THREADS)
     })?;
     Ok(())
@@ -271,7 +271,7 @@ fn just_symbols_or_rpath(value: String, rpath: bool, state: &mut State<'_, '_>) 
     {
         state.common.rpath.push(value);
     } else if !state.common.mode.lld() && bald_args_script::r_is_archive(root, &value, &mut state.common.aux_hash) {
-        let mut input = state.input.input(InputKind::File(value.into()), true);
+        let mut input = state.input.input::<true>(InputKind::File(value.into()));
         input.binary = false;
         state.input.inputs.push(input);
     } else {

@@ -28,6 +28,15 @@ work show here and nowhere else.
   three outputs four times each with an edited object, the next step of an
   edit loop. A round's outputs must run: unit tests and `firedancer-dev
   --version`.
+* `edits` compiles real source edits for the edit loop into
+  `CORPUS/edits`: for each edited output, one library source file gets a
+  new log line, a reworded string, a same-size constant change, a new
+  helper function, then its original text back, each compiled with the
+  build's exact command (`make -nB`) from a checkout of the pinned
+  revision. The unedited compile must reproduce the corpus's object byte
+  for byte. With `CORPUS/edits.json` present, `--edits` relinks those
+  steps in order; without it, it flips one byte of the object's string
+  data, which mostly changes merged sections that real edits leave alone.
 
 Linux only; `run` needs a writable cgroup v2 hierarchy (root).
 """
@@ -41,6 +50,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import statistics
 import subprocess
@@ -61,6 +71,15 @@ CHECKS = (
 # The edit loop's outputs: Firedancer's main binary and a mid and a small test.
 EDITED = ("bin/firedancer-dev", "unit-test/test_inflation_rewards", "unit-test/test_fd_cert")
 EDITS_PER_OUTPUT = 4
+# The library source `edits` changes for each edited output: the replay
+# tile's 860 KB object, and two small ones. Each output takes the object
+# directly, not from an archive.
+EDIT_SOURCES = {
+    "bin/firedancer-dev": "src/discof/replay/fd_replay_tile.c",
+    "unit-test/test_inflation_rewards": "src/flamenco/rewards/fd_rewards.c",
+    "unit-test/test_fd_cert": "src/choreo/votor/fd_cert.c",
+}
+OBJECT_DIR = "build/linux/clang/x86_64/18.1.3/obj"
 
 
 def sha256(path: Path) -> str:
@@ -169,6 +188,83 @@ def build_relative(argv: list[str]) -> str:
     return f"{path.parent.name}/{path.name}"
 
 
+# --- edits ------------------------------------------------------------------
+
+def edit_steps(text: str) -> list[tuple[str, str]]:
+    """The edit loop's source versions of one file: each adds a statement at
+    the top of its first function, then the original comes back."""
+    lines = text.split("\n")
+    start = next(i for i, line in enumerate(lines)
+                 if re.match(r"^[a-z_]\w*\(", line) and not line.startswith(("if", "for", "while")))
+    body = next(i for i in range(start, len(lines)) if re.search(r"\)\s*\{\s*$", lines[i]))
+
+    def edited(statement: str, helper: bool = False) -> str:
+        out = list(lines)
+        out.insert(body + 1, f"  {statement}")
+        if helper:
+            # Above the function's return type, which Firedancer writes on its own line.
+            out.insert(start - 1 if start and lines[start - 1].strip() else start, "static int __attribute__((noinline)) bench_edit_helper( int x ) { return x * 3 + 1; }")
+        return "\n".join(out)
+
+    return [
+        ("grow", edited('FD_LOG_DEBUG(( "bench edit %d", 1 ));')),
+        ("string", edited('FD_LOG_DEBUG(( "bench edit, reworded %d", 1 ));')),
+        ("tweak", edited('FD_LOG_DEBUG(( "bench edit, reworded %d", 7 ));')),
+        ("newfn", edited('FD_LOG_DEBUG(( "bench edit, reworded %d", bench_edit_helper( 7 ) ));', helper=True)),
+        ("revert", text),
+    ]
+
+
+def compile_command(source: Path, target: str, capture: str) -> list[str]:
+    """The build's command for `target`, with debug paths as the capture's."""
+    dry = subprocess.run(["make", "-nB", f"MACHINE={MACHINE}", target], cwd=source, check=True,
+                         capture_output=True, text=True).stdout
+    line = next(line for line in dry.splitlines() if line.startswith("clang ") and f"-o {target}" in line)
+    argv = shlex.split(line.split(" && ")[0])
+    # Drop the dependency-file options (-MD and the rest up to -c).
+    argv = argv[:argv.index("-MD")] + argv[argv.index("-c"):]
+    if source.resolve() != Path(capture):
+        argv.insert(1, f"-ffile-prefix-map={source.resolve()}={capture}")
+    return argv
+
+
+def edits(args: argparse.Namespace) -> None:
+    corpus = Corpus(args.corpus)
+    if corpus.edits is not None:
+        raise SystemExit(f"{args.corpus}/edits.json already exists")
+    revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=args.source, check=True,
+                              capture_output=True, text=True).stdout.strip()
+    if revision != REVISION:
+        raise SystemExit(f"{args.source} is at {revision}, not {REVISION}")
+    by_output = {link["output"]: link for link in corpus.links}
+    record = {}
+    for output, source_file in EDIT_SOURCES.items():
+        target = f"{OBJECT_DIR}/{source_file.removeprefix('src/').removesuffix('.c')}.o"
+        if target not in by_output[output]["argv"]:
+            raise SystemExit(f"{output} does not take {target} directly")
+        command = compile_command(args.source, target, args.capture_dir)
+        original = (args.source / source_file).read_text()
+        steps = []
+        try:
+            for name, text in edit_steps(original):
+                relative = f"edits/{Path(output).name}/{len(steps)}-{name}.o"
+                destination = args.corpus / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                (args.source / source_file).write_text(text)
+                argv = list(command)
+                argv[argv.index("-o") + 1] = str(destination)
+                subprocess.run(argv, cwd=args.source, check=True)
+                steps.append([name, relative])
+        finally:
+            (args.source / source_file).write_text(original)
+        if (args.corpus / steps[-1][1]).read_bytes() != (corpus.tree / target).read_bytes():
+            raise SystemExit(f"recompiling {source_file} does not reproduce the corpus's {target}: "
+                             "check --capture-dir and the compiler")
+        record[output] = {"object": target, "source": source_file, "steps": steps}
+        print(f"{output}: {len(steps)} steps of {source_file}")
+    (args.corpus / "edits.json").write_text(json.dumps(record, indent=1) + "\n")
+
+
 # --- run --------------------------------------------------------------------
 
 class Corpus:
@@ -178,6 +274,8 @@ class Corpus:
         self.tree = root / "tree"
         self.links = data["links"]
         self.system = data["system_inputs"]
+        edits = root / "edits.json"
+        self.edits = json.loads(edits.read_text()) if edits.exists() else None
 
     def changed_system_inputs(self) -> list[str]:
         return [path for path, digest in self.system.items()
@@ -273,11 +371,34 @@ def check_outputs(work: Path) -> None:
 
 
 def edit_loop(corpus: Corpus, linker: str, cpus: str, work: Path, tag: str) -> dict:
-    """Relink each edited output EDITS_PER_OUTPUT times, each time with one
-    byte of its first own object's string data changed."""
+    """Relink each edited output once per step of the corpus's real edits;
+    without them, EDITS_PER_OUTPUT times, each time with one byte of its
+    first own object's string data changed."""
     by_output = {link["output"]: link for link in corpus.links}
     env = linker_env(work / "xdg")
     times = {}
+    if corpus.edits:
+        for name, record in corpus.edits.items():
+            link, own = by_output[name], record["object"]
+            # The edited object keeps one path, replaced as a compiler's -o does.
+            copy = work / "edited" / Path(name).name / Path(own).name
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(corpus.tree / own, copy)
+            final = work / "out" / name
+            samples = []
+            for _, relative in record["steps"]:
+                shutil.copyfile(corpus.root / relative, f"{copy}.new")
+                os.replace(f"{copy}.new", copy)
+                cgroup = Cgroup(f"bench-build-{os.getpid()}-{tag}-edit")
+                try:
+                    start = time.perf_counter()
+                    link_once(linker, corpus.argv(link, Path(f"{final}.tmp"), {own: str(copy)}),
+                              corpus.tree, env, cpus, final)
+                    samples.append(time.perf_counter() - start)
+                finally:
+                    cgroup.close()
+            times[name] = samples
+        return times
     for name in EDITED:
         link = by_output[name]
         relative, _ = link_inputs(link["argv"], corpus.tree)
@@ -379,6 +500,12 @@ def main() -> None:
     save_parser = commands.add_parser("save", help="copy the recorded links' inputs into a corpus")
     for option in ("--work-dir", "--output-dir"):
         save_parser.add_argument(option, type=absolute_path, required=True)
+    edits_parser = commands.add_parser("edits", help="compile real source edits for the edit loop")
+    edits_parser.add_argument("--corpus", type=absolute_path, default=Path("/home/user/reference/bench/firedancer"))
+    edits_parser.add_argument("--source", type=absolute_path, required=True,
+                              help="a checkout of the pinned revision (e.g. the build's work-dir/source)")
+    edits_parser.add_argument("--capture-dir", required=True,
+                              help="the directory the corpus's build ran in, which its debug paths name")
     run_parser = commands.add_parser("run", help="replay the corpus's clean build under each linker")
     run_parser.add_argument("--corpus", type=absolute_path, default=Path("/home/user/reference/bench/firedancer"))
     run_parser.add_argument("--linker", action="append", required=True, metavar="NAME=PATH",
@@ -391,7 +518,7 @@ def main() -> None:
     run_parser.add_argument("--work-dir", type=absolute_path, default=Path("/var/tmp/bench-build"))
     run_parser.add_argument("--json", type=absolute_path)
     args = parser.parse_args()
-    {"build": build, "save": save, "run": run}[args.command](args)
+    {"build": build, "save": save, "edits": edits, "run": run}[args.command](args)
 
 
 if __name__ == "__main__":

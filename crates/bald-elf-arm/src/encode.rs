@@ -5,18 +5,18 @@
 use crate::Field;
 
 #[inline]
-fn bit(v: u32, n: u32) -> u32 {
-    (v >> n) & 1
+fn bit<const N: u32>(v: u32) -> u32 {
+    (v >> N) & 1
 }
 
 #[inline]
-fn bits(v: u32, hi: u32, lo: u32) -> u32 {
-    (v >> lo) & ((1u32 << (hi - lo + 1)) - 1)
+fn bits<const HI: u32, const LO: u32>(v: u32) -> u32 {
+    (v >> LO) & ((1u32 << (HI - LO + 1)) - 1)
 }
 
 #[inline]
-fn sign_extend(v: u32, width: u32) -> i64 {
-    let shift = 64 - width;
+fn sign_extend<const WIDTH: u32>(v: u32) -> i64 {
+    let shift = 64 - WIDTH;
     ((v as u64) << shift) as i64 >> shift
 }
 
@@ -26,35 +26,35 @@ pub(crate) fn read(field: Field, word: u32) -> i64 {
     match field {
         Field::None => 0,
         Field::Word => word as i32 as i64,
-        Field::Prel31 => sign_extend(word, 31),
-        Field::ArmBranch => sign_extend(word & 0x00ff_ffff, 24) << 2,
-        Field::ArmMov => sign_extend((bits(word, 19, 16) << 12) | bits(word, 11, 0), 16),
+        Field::Prel31 => sign_extend::<31>(word),
+        Field::ArmBranch => sign_extend::<24>(word & 0x00ff_ffff) << 2,
+        Field::ArmMov => sign_extend::<16>((bits::<19, 16>(word) << 12) | bits::<11, 0>(word)),
         Field::ThumbBranch25 => {
-            let s = bit(lo, 10);
-            let i1 = 1 ^ bit(hi, 13) ^ s;
-            let i2 = 1 ^ bit(hi, 11) ^ s;
-            let v = (s << 24) | (i1 << 23) | (i2 << 22) | (bits(lo, 9, 0) << 12) | (bits(hi, 10, 0) << 1);
-            sign_extend(v, 25)
+            let s = bit::<10>(lo);
+            let i1 = 1 ^ bit::<13>(hi) ^ s;
+            let i2 = 1 ^ bit::<11>(hi) ^ s;
+            let v = (s << 24) | (i1 << 23) | (i2 << 22) | (bits::<9, 0>(lo) << 12) | (bits::<10, 0>(hi) << 1);
+            sign_extend::<25>(v)
         }
         Field::ThumbBranch21 => {
-            let v = (bit(lo, 10) << 20)
-                | (bit(hi, 11) << 19)
-                | (bit(hi, 13) << 18)
-                | (bits(lo, 5, 0) << 12)
-                | (bits(hi, 10, 0) << 1);
-            sign_extend(v, 21)
+            let v = (bit::<10>(lo) << 20)
+                | (bit::<11>(hi) << 19)
+                | (bit::<13>(hi) << 18)
+                | (bits::<5, 0>(lo) << 12)
+                | (bits::<10, 0>(hi) << 1);
+            sign_extend::<21>(v)
         }
         Field::ThumbMov => {
-            let v = (bits(lo, 3, 0) << 12) | (bit(lo, 10) << 11) | (bits(hi, 14, 12) << 8) | bits(hi, 7, 0);
-            sign_extend(v, 16)
+            let v = (bits::<3, 0>(lo) << 12) | (bit::<10>(lo) << 11) | (bits::<14, 12>(hi) << 8) | bits::<7, 0>(hi);
+            sign_extend::<16>(v)
         }
-        Field::ThumbBranch12 => sign_extend(lo & 0x7ff, 11) << 1,
-        Field::ThumbBranch9 => sign_extend(lo & 0xff, 8) << 1,
+        Field::ThumbBranch12 => sign_extend::<11>(lo & 0x7ff) << 1,
+        Field::ThumbBranch9 => sign_extend::<8>(lo & 0xff) << 1,
         // An address byte: the addend is the byte the assembler left, as
         // lld reads it.
         Field::ThumbImm8 => i64::from(lo & 0xff),
-        Field::Half => sign_extend(lo, 16),
-        Field::Byte => sign_extend(word & 0xff, 8),
+        Field::Half => sign_extend::<16>(lo),
+        Field::Byte => sign_extend::<8>(word & 0xff),
         Field::Pc(pc) => pc.read(word),
     }
 }
@@ -67,27 +67,27 @@ pub fn write(field: Field, word: u32, val: u32) -> u32 {
         Field::None => word,
         Field::Word => val,
         Field::Prel31 => (word & 0x8000_0000) | (val & 0x7fff_ffff),
-        Field::ArmBranch => (word & 0xff00_0000) | bits(val, 25, 2),
-        Field::ArmMov => (word & 0xfff0_f000) | (bits(val, 15, 12) << 16) | bits(val, 11, 0),
+        Field::ArmBranch => (word & 0xff00_0000) | bits::<25, 2>(val),
+        Field::ArmMov => (word & 0xfff0_f000) | (bits::<15, 12>(val) << 16) | bits::<11, 0>(val),
         Field::ThumbBranch25 => {
-            let s = bit(val, 24);
-            let j1 = (1 ^ bit(val, 23)) ^ s;
-            let j2 = (1 ^ bit(val, 22)) ^ s;
+            let s = bit::<24>(val);
+            let j1 = (1 ^ bit::<23>(val)) ^ s;
+            let j2 = (1 ^ bit::<22>(val)) ^ s;
             thumb(
-                (lo & 0xf800) | (s << 10) | bits(val, 21, 12),
-                (hi & 0xd000) | (j1 << 13) | (j2 << 11) | bits(val, 11, 1),
+                (lo & 0xf800) | (s << 10) | bits::<21, 12>(val),
+                (hi & 0xd000) | (j1 << 13) | (j2 << 11) | bits::<11, 1>(val),
             )
         }
         Field::ThumbBranch21 => thumb(
-            (lo & 0xfbc0) | (bit(val, 20) << 10) | bits(val, 17, 12),
-            (hi & 0xd000) | (bit(val, 18) << 13) | (bit(val, 19) << 11) | bits(val, 11, 1),
+            (lo & 0xfbc0) | (bit::<20>(val) << 10) | bits::<17, 12>(val),
+            (hi & 0xd000) | (bit::<18>(val) << 13) | (bit::<19>(val) << 11) | bits::<11, 1>(val),
         ),
         Field::ThumbMov => thumb(
-            (lo & 0xfbf0) | (bit(val, 11) << 10) | bits(val, 15, 12),
-            (hi & 0x8f00) | (bits(val, 10, 8) << 12) | bits(val, 7, 0),
+            (lo & 0xfbf0) | (bit::<11>(val) << 10) | bits::<15, 12>(val),
+            (hi & 0x8f00) | (bits::<10, 8>(val) << 12) | bits::<7, 0>(val),
         ),
-        Field::ThumbBranch12 => (word & 0xffff_f800) | bits(val, 11, 1),
-        Field::ThumbBranch9 => (word & 0xffff_ff00) | bits(val, 8, 1),
+        Field::ThumbBranch12 => (word & 0xffff_f800) | bits::<11, 1>(val),
+        Field::ThumbBranch9 => (word & 0xffff_ff00) | bits::<8, 1>(val),
         Field::ThumbImm8 => (word & 0xffff_ff00) | (val & 0xff),
         Field::Half => val & 0xffff,
         Field::Byte => val & 0xff,

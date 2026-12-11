@@ -40,7 +40,7 @@ fn copied_members_finish_the_exact_captured_composition_after_input_changes() {
             let snapshot = data.clone();
             let expected = probe_hash(&snapshot);
             let copied_member = twox_hash::XxHash3_128::oneshot(&snapshot[member.clone()]);
-            let proof = Proof::capture(&data, &body, 64).expect("bounded physical member");
+            let proof = Proof::capture::<64>(&data, &body).expect("bounded physical member");
             assert_eq!(proof.range(), member);
             // Publication follows the bytes actually copied, even after the
             // mapped input's headers, other members and body have changed.
@@ -63,9 +63,9 @@ fn copied_members_finish_the_exact_captured_composition_after_input_changes() {
 #[test]
 fn only_a_whole_raw_member_with_the_required_suffix_can_be_fused() {
     let (data, body, member) = fixture((4 << 20) + 113, false);
-    assert!(Proof::capture(&data, &body, 65).is_none());
-    assert!(Proof::capture(&data, &(member.start - 1..body.end), 64).is_none());
-    assert!(Proof::capture(&data, &(body.start..data.len() + 1), 0).is_none());
-    assert!(Proof::capture(&data, &(body.end..body.start), 0).is_none());
-    assert!(Proof::capture(&data[..data.len() - 1], &body, 64).is_none());
+    assert!(Proof::capture::<65>(&data, &body).is_none());
+    assert!(Proof::capture::<64>(&data, &(member.start - 1..body.end)).is_none());
+    assert!(Proof::capture::<0>(&data, &(body.start..data.len() + 1)).is_none());
+    assert!(Proof::capture::<0>(&data, &(body.end..body.start)).is_none());
+    assert!(Proof::capture::<64>(&data[..data.len() - 1], &body).is_none());
 }

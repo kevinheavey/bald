@@ -6,7 +6,7 @@ use bald_elf_driver_inputs::expand_inputs;
 use bald_elf_driver_state::TwoStagePlan;
 use bald_elf_estimate::InputEstimate;
 #[cfg(test)]
-use bald_elf_estimate::{archive_rescue_estimate, is_small_dynamic_link};
+use bald_elf_estimate::archive_rescue_estimate;
 use bald_elf_finish::finish_link_expanded;
 use bald_elf_memory::{build_route_pool, compact_wide_arena, defer_layout_prepopulate, start_layout_prepopulate};
 use bald_elf_prepare::prepare_link_expanded;
@@ -374,7 +374,8 @@ fn link_full<'arg: 'link, 'link>(
         || prepopulate_full_link(input_context, args, output_transaction, runtime, input_estimate, workers);
     let deferred = defer_layout_prepopulate(args.common.inputs.len());
     let mut layout_prepopulate = if deferred { None } else { start_preparation()? };
-    let mut expanded = expand_inputs(input_context, args, input_estimate.prefer_known_len)?;
+    let sizes = |index| runtime.primed_sizes.and_then(|primed| primed.priced(&args.common.inputs, index));
+    let mut expanded = expand_inputs(input_context, args, input_estimate.prefer_known_len, &sizes)?;
     if deferred {
         layout_prepopulate = start_preparation()?;
     }
@@ -556,7 +557,8 @@ fn link_full_two_stage<'arg: 'link, 'link>(
         let compact_arena = compact_wide_arena
             .then(|| bald_input_storage::CompactArena::install_current_pool(input_context.storage()))
             .flatten();
-        let expanded = expand_inputs(input_context, args, input_estimate.prefer_known_len);
+        let sizes = |index| runtime.primed_sizes.and_then(|primed| primed.priced(&args.common.inputs, index));
+        let expanded = expand_inputs(input_context, args, input_estimate.prefer_known_len, &sizes);
         (compact_arena, expanded)
     });
     let mut expanded = expanded?;

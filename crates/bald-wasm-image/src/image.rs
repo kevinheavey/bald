@@ -234,13 +234,12 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
                 "function-offset relocation in compressed code is unsupported"
             );
             let patched = patcher.patch(oi, chunk, None, &code_offsets)?;
-            let (bytes, mut location) = bald_wasm_segments::segments::rewrite_code(
+            let (bytes, mut location) = bald_wasm_segments::segments::rewrite_code::<true>(
                 &objects[oi],
                 ci,
                 &patched,
                 |di| passive_ids[&(oi, di)],
                 |ei| element_ids[&(oi, ei)],
-                true,
             )?;
             offset.clear();
             uint(&mut offset, bytes.len().try_into()?);

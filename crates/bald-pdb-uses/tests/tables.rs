@@ -231,3 +231,22 @@ fn invalid_moves_report_errors_and_keep_partial_updates() {
         assert_eq!(apply(types, &type_writes), type_file([9; 16], &after), "{message}");
     }
 }
+
+/// Modules naming one compiler PDB share its map: each counts, as if each
+/// had a copy, up to saturation.
+#[test]
+fn shared_maps_count_once_per_module() {
+    use bald_pdb_uses::uses::count_types;
+    let server = Map { records: map([0, 1, 1, 3]).records, id_start: Some(4) };
+    let own = map([1, 2]);
+    let mut maps = vec![server.clone(), own.clone(), server.clone(), Map::default(), Map::default()];
+    let copies = |maps: &[Map]| {
+        let copied: Vec<Map> =
+            maps.iter().map(|m| Map { records: m.records.to_vec().into(), id_start: m.id_start }).collect();
+        count_types(&copied, 5)
+    };
+    assert_eq!(count_types(&maps, 5), [2, 5, 1, 2, 0]);
+    assert_eq!(count_types(&maps, 5), copies(&maps));
+    maps.extend(std::iter::repeat_n(server, 70_000));
+    assert_eq!(count_types(&maps, 5), [u16::MAX, u16::MAX, 1, u16::MAX, 0]);
+}

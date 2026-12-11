@@ -46,9 +46,9 @@ fn source_binding_and_format_changes_miss_and_successful_hits_survive_publicatio
     assert!(next.probe(key(b"elf", b"jump", 42)).is_none());
     assert!(next.probe(key(b"pe", b"call", 42)).is_none());
     let mut wrong = [0u8; 2];
-    assert!(!next.reuse(a, &mut wrong, true));
+    assert!(!next.reuse::<true>(a, &mut wrong));
     let mut output = [0u8; 9];
-    assert!(next.reuse(a, &mut output, true));
+    assert!(next.reuse::<true>(a, &mut output));
     assert_eq!(&output, b"relocated");
     assert_eq!(next.relocated.load(Ordering::Relaxed), 1);
     next.save();
@@ -130,14 +130,12 @@ fn generated_metadata_skips_the_builder_and_never_retains_errors() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("reuse");
     let first = session(path.clone(), Store::default());
-    let bytes = first.generate(crate::PlanPhase::ExportMetadata, [1; 16], || Ok::<_, ()>(b"encoded".to_vec())).unwrap();
+    let bytes = first.generate_export_metadata([1; 16], || Ok::<_, ()>(b"encoded".to_vec())).unwrap();
     assert_eq!(&*bytes, b"encoded");
-    assert!(first.generate(crate::PlanPhase::ExportMetadata, [2; 16], || Err::<Vec<u8>, _>("failed")).is_err());
+    assert!(first.generate_export_metadata([2; 16], || Err::<Vec<u8>, _>("failed")).is_err());
     first.save();
     let second = session(path.clone(), Store::open(&path, [7; 16]).unwrap());
-    let bytes = second
-        .generate::<()>(crate::PlanPhase::ExportMetadata, [1; 16], || panic!("a hit must skip generation"))
-        .unwrap();
+    let bytes = second.generate_export_metadata::<()>([1; 16], || panic!("a hit must skip generation")).unwrap();
     assert_eq!(&*bytes, b"encoded");
     assert!(second.probe([2; 16]).is_none());
 }
@@ -151,7 +149,7 @@ fn enclosing_plan_hit_preserves_nested_plans_for_a_later_geometry_edit() {
     first.record([2; 16], b"child");
     first.save();
     let second = session(path.clone(), Store::open(&path, [7; 16]).unwrap());
-    assert!(second.reuse([1; 16], &mut [0; 6], false));
+    assert!(second.reuse::<false>([1; 16], &mut [0; 6]));
     second.save();
     assert_eq!(second.retained.load(Ordering::Relaxed), 107);
     let entries = Store::open(&path, [7; 16]).unwrap();
@@ -248,7 +246,7 @@ fn concurrent_mixed_recording_keeps_one_entry_per_key() {
 }
 
 #[test]
-fn cached_words_rebuild_invalid_widths_and_preserve_full_values() {
+fn icf_candidate_cache_rebuilds_invalid_widths_and_preserves_full_values() {
     let tmp = tempfile::tempdir().unwrap();
     for width in [7, 8, 9] {
         let path = tmp.path().join(format!("word-{width}"));
@@ -259,7 +257,7 @@ fn cached_words_rebuild_invalid_widths_and_preserve_full_values() {
         let second = session(path.clone(), Store::open(&path, [7; 16]).unwrap());
         let built = std::cell::Cell::new(false);
         assert_eq!(
-            second.cached_word(crate::PlanPhase::Layout, key, || {
+            second.cached_icf_candidate(key, || {
                 built.set(true);
                 u64::MAX
             }),
@@ -268,7 +266,7 @@ fn cached_words_rebuild_invalid_widths_and_preserve_full_values() {
         assert_eq!(built.get(), width != 8);
         second.save();
         let third = session(path.clone(), Store::open(&path, [7; 16]).unwrap());
-        assert_eq!(third.cached_word(crate::PlanPhase::Layout, key, || panic!("rebuilt a valid word")), u64::MAX);
+        assert_eq!(third.cached_icf_candidate(key, || panic!("rebuilt a valid word")), u64::MAX);
     }
 }
 

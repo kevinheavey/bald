@@ -135,8 +135,8 @@ impl<'a> Stream<'a> {
     }
 
     /// Fail, with a diagnostic, at a collection nested deeper than `depth`.
-    pub fn with_max_depth(mut self, depth: usize) -> Self {
-        self.max_depth = depth;
+    pub fn with_max_depth<const DEPTH: usize>(mut self) -> Self {
+        self.max_depth = DEPTH;
         self
     }
 

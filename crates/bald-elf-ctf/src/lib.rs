@@ -183,17 +183,17 @@ fn dynamic_metadata<'a>(file: FileRef<'a>, limits: Limits, names_left: &mut usiz
     ensure!(data.len() / stride <= limits.max_references, "too many dynamic symbols for CTF");
     let mut symbols = Vec::with_capacity(data.len() / stride);
     for row in data.chunks_exact(stride) {
-        let name = word(row, 0, big)? as usize;
+        let name = word::<0>(row, big)? as usize;
         let tail = strings.get(name..).context("CTF dynamic symbol name is out of bounds")?;
         let end = tail.iter().position(|&byte| byte == 0).context("CTF dynamic symbol name is unterminated")?;
         charge_name(names_left, &tail[..end])?;
         let (info, shndx, value) = if elf32 {
-            (row[12], half(row, 14, big)?, u64::from(word(row, 4, big)?))
+            (row[12], half::<14>(row, big)?, u64::from(word::<4>(row, big)?))
         } else {
-            let lo = word(row, 8, big)?;
-            let hi = word(row, 12, big)?;
+            let lo = word::<8>(row, big)?;
+            let hi = word::<12>(row, big)?;
             let value = if big { (u64::from(lo) << 32) | u64::from(hi) } else { u64::from(lo) | (u64::from(hi) << 32) };
-            (row[4], half(row, 6, big)?, value)
+            (row[4], half::<6>(row, big)?, value)
         };
         symbols.push(Symbol {
             name: &tail[..end],
@@ -205,12 +205,12 @@ fn dynamic_metadata<'a>(file: FileRef<'a>, limits: Limits, names_left: &mut usiz
     Ok(Dynamic { strings: Some(strings), symbols })
 }
 
-fn word(bytes: &[u8], at: usize, big: bool) -> Result<u32> {
-    let value: [u8; 4] = bytes.get(at..at + 4).context("truncated CTF ELF symbol")?.try_into()?;
+fn word<const AT: usize>(bytes: &[u8], big: bool) -> Result<u32> {
+    let value: [u8; 4] = bytes.get(AT..AT + 4).context("truncated CTF ELF symbol")?.try_into()?;
     Ok(if big { u32::from_be_bytes(value) } else { u32::from_le_bytes(value) })
 }
-fn half(bytes: &[u8], at: usize, big: bool) -> Result<u16> {
-    let value: [u8; 2] = bytes.get(at..at + 2).context("truncated CTF ELF symbol")?.try_into()?;
+fn half<const AT: usize>(bytes: &[u8], big: bool) -> Result<u16> {
+    let value: [u8; 2] = bytes.get(AT..AT + 2).context("truncated CTF ELF symbol")?.try_into()?;
     Ok(if big { u16::from_be_bytes(value) } else { u16::from_le_bytes(value) })
 }
 

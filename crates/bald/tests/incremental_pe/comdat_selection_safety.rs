@@ -354,3 +354,206 @@ fn native_archive_additions_refresh_future_import_choices() {
         }
     }
 }
+
+/// Objects that each hold a copy of one ANY COMDAT rename it together, as
+/// every object including a revision header renames its string on each
+/// commit: the patch keeps the first copy in input order, as a full link
+/// does, while the old name's discarded copies go.
+#[test]
+fn renaming_a_shared_comdat_together_keeps_the_first_copy() {
+    if !tools() {
+        return;
+    }
+    for &triple in TARGETS {
+        let target = Target(triple);
+        let t = P::new();
+        let entry = target.object(
+            &t,
+            "entry.s",
+            &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"),
+        );
+        // The first object also exports the copy's address, as data.
+        let copy = |object: &str, name: &str, value| {
+            let pointer = if object == "first" {
+                format!(
+                    ".data
+.globl {}
+{}: {} {}
+",
+                    target.name("pointer"),
+                    target.name("pointer"),
+                    target.word(),
+                    target.name(name)
+                )
+            } else {
+                String::new()
+            };
+            target.object(
+                &t,
+                &format!("{object}.s"),
+                &(target.function(&format!("{object}_body"), value, None)
+                    + &target.function(name, value, Some("discard"))
+                    + &pointer),
+            )
+        };
+        let first = copy("first", "one", 1);
+        let second = copy("second", "one", 2);
+        let inputs = [&entry as &Path, &first, &second];
+        assert_ok(&link(&t, &inputs, false, "pointer,DATA"));
+        copy("first", "two", 1);
+        copy("second", "two", 2);
+        let output = link(&t, &inputs, false, "pointer,DATA");
+        assert_ok(&output);
+        assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+        assert_ok(&link(&t, &inputs, true, "pointer,DATA"));
+        assert_eq!(pointer_value(&target, &image(&t, false)), pointer_value(&target, &image(&t, true)));
+        copy("first", "three", 1);
+        copy("second", "three", 2);
+        let output = link(&t, &inputs, false, "pointer,DATA");
+        assert_ok(&output);
+        assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+        assert_ok(&link(&t, &inputs, true, "pointer,DATA"));
+        assert_eq!(pointer_value(&target, &image(&t, false)), pointer_value(&target, &image(&t, true)));
+    }
+}
+
+/// A new ANY copy of a COMDAT another object selects as LARGEST merges
+/// into that selection in a full link, so the bigger copy wins.
+#[test]
+fn a_new_any_copy_of_a_largest_comdat_selects_as_a_full_link_does() {
+    if !tools() {
+        return;
+    }
+    for &triple in TARGETS {
+        let target = Target(triple);
+        let t = P::new();
+        let entry = target.object(
+            &t,
+            "entry.s",
+            &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"),
+        );
+        let provider = target.object(&t, "provider.s", &target.function("foo", 41, Some("largest")));
+        let edited = |extra: &str| target.object(&t, "edited.s", &(target.function("other", 0, None) + extra));
+        // A copy padded past the provider's, which wins by size.
+        let bigger = target.function("foo", 42, Some("discard")) + ".space 64\n";
+        let edited_path = edited("");
+        let inputs = [&entry as &Path, &provider, &edited_path];
+        assert_ok(&link(&t, &inputs, false, "foo"));
+        edited(&bigger);
+        assert_ok(&link(&t, &inputs, false, "foo"));
+        assert_ok(&link(&t, &inputs, true, "foo"));
+        assert_eq!(function_value(&target, &image(&t, false), "foo"), function_value(&target, &image(&t, true), "foo"));
+    }
+}
+
+/// An earlier object newly holding a copy of a COMDAT a later one provides
+/// takes it over in a full link. When the copies are alike, code and the
+/// places they refer to, an AMD64 patch keeps the later one in place.
+#[test]
+fn an_earlier_identical_copy_patches_on_amd64() {
+    if !tools() {
+        return;
+    }
+    let target = Target("x86_64-pc-windows-msvc");
+    let t = P::new();
+    let entry =
+        target.object(&t, "entry.s", &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"));
+    // `foo` calls `bar`: its copies carry a relocation to it.
+    let foo = ".section .text$foo,\"xr\",discard,foo\n.globl foo\nfoo: call bar\nmov $41,%eax\nret\n";
+    let edited = |with_copy: bool| {
+        target.object(&t, "edited.s", &(target.function("other", 0, None) + if with_copy { foo } else { "" }))
+    };
+    let provider = target.object(&t, "provider.s", &(target.function("bar", 7, None) + foo));
+    let edited_path = edited(false);
+    let inputs = [&entry as &Path, &edited_path, &provider];
+    assert_ok(&link(&t, &inputs, false, "foo"));
+    edited(true);
+    let output = link(&t, &inputs, false, "foo");
+    assert_ok(&output);
+    assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+    assert_ok(&link(&t, &inputs, true, "foo"));
+    let code = |fresh: bool| {
+        let image = image(&t, fresh);
+        read_at_rva(&image, export(&image, "foo"), 10)
+    };
+    // Each image's `foo` calls its own `bar` and returns 41.
+    assert_eq!(code(false)[5..], code(true)[5..]);
+}
+
+/// The same when the copies call a function the earlier object defines
+/// itself: the image's copy calls it where the image has it.
+#[test]
+fn an_earlier_identical_copy_calling_its_own_object_patches() {
+    if !tools() {
+        return;
+    }
+    let target = Target("x86_64-pc-windows-msvc");
+    let t = P::new();
+    let entry =
+        target.object(&t, "entry.s", &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"));
+    let foo = ".section .text$foo,\"xr\",discard,foo\n.globl foo\nfoo: call helper\nmov $41,%eax\nret\n";
+    let edited = |with_copy: bool| {
+        target.object(&t, "edited.s", &(target.function("helper", 3, None) + if with_copy { foo } else { "" }))
+    };
+    let provider = target.object(&t, "provider.s", foo);
+    let edited_path = edited(false);
+    let inputs = [&entry as &Path, &edited_path, &provider];
+    assert_ok(&link(&t, &inputs, false, "foo"));
+    edited(true);
+    let output = link(&t, &inputs, false, "foo");
+    assert_ok(&output);
+    assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+    assert_ok(&link(&t, &inputs, true, "foo"));
+    let code = |fresh: bool| {
+        let image = image(&t, fresh);
+        read_at_rva(&image, export(&image, "foo"), 10)
+    };
+    assert_eq!(code(false)[5..], code(true)[5..]);
+}
+
+/// A COMDAT one patch added stays known as ANY: a later patch giving
+/// another object a copy of it, as a version bump's string and then an
+/// edit that prints it do, discards that copy for the first.
+#[test]
+fn a_copy_of_a_comdat_an_earlier_patch_added_patches() {
+    if !tools() {
+        return;
+    }
+    for &triple in TARGETS {
+        let target = Target(triple);
+        let t = P::new();
+        let entry = target.object(
+            &t,
+            "entry.s",
+            &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"),
+        );
+        let literal = |object: &str| {
+            format!(
+                ".section .rdata$v,\"dr\",discard,{v}\n.globl {v}\n{v}: .long 7\n.data\n.globl {p}\n{p}: {w} {v}\n",
+                v = target.name("version"),
+                p = target.name(&format!("{object}_pointer")),
+                w = target.word()
+            )
+        };
+        let object = |name: &str, with: bool| {
+            target.object(
+                &t,
+                &format!("{name}.s"),
+                &(target.function(&format!("{name}_body"), 1, None)
+                    + &if with { literal(name) } else { String::new() }),
+            )
+        };
+        let first = object("first", false);
+        let second = object("second", false);
+        let inputs = [&entry as &Path, &first, &second];
+        assert_ok(&link(&t, &inputs, false, "first_body"));
+        object("first", true);
+        let output = link(&t, &inputs, false, "first_body");
+        assert_ok(&output);
+        assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+        object("second", true);
+        let output = link(&t, &inputs, false, "first_body");
+        assert_ok(&output);
+        assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+    }
+}

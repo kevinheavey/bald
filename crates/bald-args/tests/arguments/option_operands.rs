@@ -84,7 +84,9 @@ fn pe_drivers_keep_the_entire_joined_library_operand() {
             .iter()
             .filter_map(|input| match &input.kind {
                 InputKind::Lib(name) => Some(name.as_str()),
-                _ => None,
+                InputKind::File(_) | InputKind::NativeFile(_) | InputKind::ScriptFile(_) | InputKind::Framework(_) => {
+                    None
+                }
             })
             .collect();
         assert_eq!(libraries, ["arge-address-aware", "eading-underscore", "to-library=provider", "-m"]);

@@ -31,7 +31,7 @@ fn read_heap(reader: &mut Reader<'_>) -> Result<Option<(u32, bool)>> {
 impl<F: FnMut(Operand) -> Result<()>, const INTERFACE: bool, const TABLES: bool> Scan<'_, F, INTERFACE, TABLES> {
     // Locals accept a broader grammar than Bald's packed object types; that
     // codec still handles scalars and ordinary abbreviations.
-    pub(super) fn value(&mut self, local: bool) -> Result<()> {
+    pub(super) fn value<const LOCAL: bool>(&mut self) -> Result<()> {
         let first = *self.reader.bytes.get(self.reader.pos).ok_or_else(|| anyhow::anyhow!("missing value type"))?;
         match first {
             0x7b..=0x7f | 0x69..=0x74 => {
@@ -51,14 +51,15 @@ impl<F: FnMut(Operand) -> Result<()>, const INTERFACE: bool, const TABLES: bool>
                         ensure!(index < 1 << 20, "reference type index too large");
                     }
                 } else {
-                    self.heap(local, false)?;
+                    self.heap::<false>(LOCAL)?;
                 }
             }
             _ => bail!("invalid value type"),
         }
         Ok(())
     }
-    pub(super) fn heap(&mut self, local: bool, unhandled: bool) -> Result<()> {
+    pub(super) fn heap<const UNHANDLED: bool>(&mut self, local: bool) -> Result<()> {
+        let unhandled = UNHANDLED;
         let start = self.reader.pos;
         if let Some((index, exact)) = read_heap(&mut self.reader)? {
             if exact {

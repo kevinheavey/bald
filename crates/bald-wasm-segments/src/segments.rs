@@ -378,7 +378,7 @@ pub fn rewrite_code_keeping_dwarf<'b>(
     element_index: impl FnMut(usize) -> u32,
 ) -> Result<(Cow<'b, [u8]>, crate::compress::Location)> {
     let original = object.code[ci].bytes;
-    let (body, location) = rewrite_code(object, ci, original, data_index, element_index, false)?;
+    let (body, location) = rewrite_code::<false>(object, ci, original, data_index, element_index)?;
     anyhow::ensure!(
         body.len() == original.len() || !retained_dwarf,
         "{}: function {}: segment index growth ({} -> {} bytes) with retained DWARF is unsupported; use --strip-debug",
@@ -392,14 +392,14 @@ pub fn rewrite_code_keeping_dwarf<'b>(
 
 /// Rewrite segment indices in their original coordinates. Accept every valid
 /// ULEB width; preserve padding when possible and track growth when necessary.
-pub fn rewrite_code<'b>(
+pub fn rewrite_code<'b, const COMPRESS: bool>(
     object: &crate::object::Object<'_>,
     ci: usize,
     bytes: &'b [u8],
     mut data_index: impl FnMut(usize) -> u32,
     mut element_index: impl FnMut(usize) -> u32,
-    compress: bool,
 ) -> Result<(Cow<'b, [u8]>, crate::compress::Location)> {
+    let compress = COMPRESS;
     let mut edits = vec![];
     for (refs, element) in [(object.code_data_refs.get(ci), false), (object.code_element_refs.get(ci), true)] {
         for &(offset, index) in refs.into_iter().flatten() {

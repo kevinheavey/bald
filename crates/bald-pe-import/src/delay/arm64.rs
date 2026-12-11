@@ -14,18 +14,18 @@ pub(super) fn resolver() -> (Vec<u8>, usize, usize) {
     (words.into_iter().flat_map(u32::to_le_bytes).collect(), 48, 56)
 }
 
-pub(super) fn address(bytes: &mut [u8], at: usize, rva: u64, target: u64, register: u32) -> Result<()> {
+pub(super) fn address<const REGISTER: u32>(bytes: &mut [u8], at: usize, rva: u64, target: u64) -> Result<()> {
     let page = (target >> 12) as i64 - ((rva + at as u64) >> 12) as i64;
     ensure!((-(1 << 20)..1 << 20).contains(&page), "ARM64 delay import target exceeds ADRP range");
-    let adrp = patch_adr(0x90000000 | register, page);
-    let add = patch_field(0x91000000 | register << 5 | register, 10, 12, target as u32);
+    let adrp = patch_adr(0x90000000 | REGISTER, page);
+    let add = patch_field(0x91000000 | REGISTER << 5 | REGISTER, 10, 12, target as u32);
     Le::put_at::<u32>(bytes, at, adrp);
     Le::put_at::<u32>(bytes, at + 4, add);
     Ok(())
 }
 
 pub(super) fn thunk(bytes: &mut [u8], at: usize, rva: u64, slot: u64, resolver: u64) -> Result<()> {
-    address(bytes, at, rva, slot, 17)?;
+    address::<17>(bytes, at, rva, slot)?;
     let delta = resolver as i64 - (rva + at as u64 + 8) as i64;
     ensure!(delta % 4 == 0 && (-(1 << 27)..1 << 27).contains(&delta), "ARM64 delay resolver exceeds branch range");
     let branch = patch_field(0x14000000, 0, 26, (delta >> 2) as u32);

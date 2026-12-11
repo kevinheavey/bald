@@ -34,10 +34,10 @@ env:
 
 jobs:
   build-linker:
-    if: inputs.shard == 'all'
+    if: contains(fromJSON('["all","arm","powerpc"]'), inputs.shard)
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
-    container:
+    container: &grid_container
       image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
       # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
       # job the root powers it has through sudo on the runner itself; /tmp is
@@ -52,10 +52,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
-      - name: Install LLVM build prerequisites
-        run: |
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y clang llvm llvm-dev
+        with:
+          packages: clang llvm llvm-dev
       - name: Build the debug linker
         run: cargo build --locked -p bald
       - name: Archive the debug linker
@@ -67,18 +65,20 @@ jobs:
           if-no-files-found: error
           overwrite: true
           compression-level: 0
-          retention-days: 30
+          retention-days: ${{ inputs.shard == 'all' && 30 || 1 }}
 
   reloc-grid:
     needs: build-linker
-    if: ${{ !cancelled() && (needs.build-linker.result == 'success' || (inputs.shard != 'all' && needs.build-linker.result == 'skipped')) }}
+    if: ${{ !cancelled() && (needs.build-linker.result == 'success' || needs.build-linker.result == 'skipped') }}
     name: Relocation grid (${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
         shard: >-
           ${{ fromJSON(inputs.shard == 'all' &&
-              '["x86","arm","riscv","powerpc","loongarch","s390x","sparc","m68k-sh4"]' ||
+              '["x86-64","arm-32","arm-64","arm-be","riscv","powerpc-be","powerpc-le","loongarch","s390x","sparc","m68k-sh4"]' ||
+              inputs.shard == 'arm' && '["arm-32","arm-64","arm-be"]' ||
+              inputs.shard == 'powerpc' && '["powerpc-be","powerpc-le"]' ||
               format('[{0}]', toJSON(inputs.shard))) }}
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
@@ -96,73 +96,145 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/pinned-ubuntu
       - name: Select grid toolchains and architectures
+        id: grid
         env:
           GRID_SHARD: ${{ matrix.shard }}
+          FULL_GRID: ${{ inputs.shard == 'all' }}
+          BUILD_LOCALLY: ${{ needs.build-linker.result == 'skipped' }}
         run: |
           case "$GRID_SHARD" in
             x86) arches=x86_64,i386; triples='x86-64-linux-gnu i686-linux-gnu' ;;
-            arm) arches=aarch64,arm,aarch64_be,armeb; triples='aarch64-linux-gnu arm-linux-gnueabihf' ;;
+            x86-64) arches=x86_64; triples='x86-64-linux-gnu' ;;
+            arm-32) arches=arm; triples='arm-linux-gnueabihf' ;;
+            arm-64) arches=aarch64; triples='aarch64-linux-gnu' ;;
+            arm-be) arches=aarch64_be,armeb; triples='aarch64-linux-gnu arm-linux-gnueabihf' ;;
             riscv) arches=riscv64,riscv32; triples='riscv64-linux-gnu' ;;
-            powerpc) arches=ppc64le,ppc64,ppc32; triples='powerpc64le-linux-gnu powerpc64-linux-gnu powerpc-linux-gnu' ;;
+            powerpc-be) arches=ppc32,ppc64; triples='powerpc-linux-gnu powerpc64-linux-gnu' ;;
+            powerpc-le) arches=ppc64le; triples='powerpc64le-linux-gnu' ;;
             loongarch) arches=loongarch64; triples='loongarch64-linux-gnu' ;;
             s390x) arches=s390x; triples='s390x-linux-gnu' ;;
             sparc) arches=sparc64; triples='sparc64-linux-gnu' ;;
             m68k-sh4) arches=m68k,sh4; triples='m68k-linux-gnu sh4-linux-gnu' ;;
             *) exit 1 ;;
           esac
+          # i386 fits alongside m68k/SH4 on a full run. Keep its results
+          # separate so direct dispatches and family artifacts keep their scope.
+          if [[ "$FULL_GRID" == true && "$GRID_SHARD" == m68k-sh4 ]]; then
+            triples+=' i686-linux-gnu'
+          fi
           echo "GRID_ARCHES=$arches" >> "$GITHUB_ENV"
           echo "RELOC_GRID_TRIPLES=$triples" >> "$GITHUB_ENV"
-      - name: Install grid toolchains
-        env:
-          GRID_SHARD: ${{ matrix.shard }}
-          BUILD_LOCALLY: ${{ inputs.shard != 'all' }}
-        run: |
           packages=(clang llvm)
           if [[ "$BUILD_LOCALLY" == true ]]; then
             packages+=(llvm-dev)
           fi
-          if [[ "$GRID_SHARD" == x86 ]]; then
-            sudo dpkg --add-architecture i386
-            packages+=(libc6-dev:i386)
-          else
+          if [[ " $triples " == *" i686-linux-gnu "* ]]; then
+            # The amd64 multilib package supplies the native 32-bit libc and loader.
+            packages+=(libc6-dev-i386)
+            echo "RELOC_GRID_LIBDIR_I386=/usr/lib32" >> "$GITHUB_ENV"
+          fi
+          if [[ "$GRID_SHARD" != x86 && "$GRID_SHARD" != x86-64 ]]; then
             packages+=(qemu-user-static)
           fi
           case "$GRID_SHARD" in
-            arm) packages+=(gcc-aarch64-linux-gnu) ;;
+            arm-64|arm-be) packages+=(gcc-aarch64-linux-gnu) ;;
             riscv) packages+=(gcc-riscv64-linux-gnu) ;;
           esac
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y "${packages[@]}"
+          echo "packages=${packages[*]}" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          packages: ${{ steps.grid.outputs.packages }}
       - name: Build the debug linker
-        if: inputs.shard != 'all'
+        if: needs.build-linker.result == 'skipped'
         run: cargo build --locked -p bald
       - uses: actions/download-artifact@v8
-        if: inputs.shard == 'all'
+        if: needs.build-linker.result == 'success'
         with:
           name: reloc-grid-bald
           path: ${{ runner.temp }}
       - name: Extract the debug linker
-        if: inputs.shard == 'all'
+        if: needs.build-linker.result == 'success'
         run: |
           mkdir -p target/debug
           tar -xf "$RUNNER_TEMP/reloc-grid-bald.tar.zst" -C target/debug
       - name: Fetch GNU binutils 2.44 and cross sysroots
+        id: fetch
         env:
           RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid
         run: scripts/reloc-grid/fetch-binutils.sh
       - name: Relocation grid
         env:
+          GRID_SHARD: ${{ matrix.shard }}
           RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid
         run: |
           export RELOC_GRID_LLD="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld"
-          scripts/reloc-grid/run.sh --arch "$GRID_ARCHES" --fail-on-untriaged
+          # The big-endian cases borrow triage from their little-endian twins.
+          # Gate them in the family report once both sets of results exist.
+          flags=(--fail-on-untriaged)
+          if [[ "$GRID_SHARD" == *-be ]]; then flags=(); fi
+          scripts/reloc-grid/run.sh --arch "$GRID_ARCHES" "${flags[@]}"
       - name: Preserve grid report
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: reloc-grid-${{ matrix.shard }}
-          path: |
-            ${{ runner.temp }}/reloc-grid/results/report.txt
-            ${{ runner.temp }}/reloc-grid/results/*.jsonl
+          retention-days: ${{ (startsWith(matrix.shard, 'arm-') || startsWith(matrix.shard, 'powerpc-') || matrix.shard == 'x86-64') && 1 || 0 }}
+          # Pass one directory so the runner translates the whole path into the container.
+          path: ${{ runner.temp }}/reloc-grid/results/
+          if-no-files-found: error
+
+      - name: Run the i386 grid
+        if: ${{ !cancelled() && inputs.shard == 'all' && matrix.shard == 'm68k-sh4' && steps.fetch.outcome == 'success' }}
+        env:
+          RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid-i386
+          RELOC_GRID_BINUTILS: ${{ runner.temp }}/reloc-grid/binutils-2.44
+        run: scripts/reloc-grid/run.sh --arch i386 --fail-on-untriaged
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() && inputs.shard == 'all' && matrix.shard == 'm68k-sh4' }}
+        with:
+          name: reloc-grid-x86-32
+          path: ${{ runner.temp }}/reloc-grid-i386/results/
+          if-no-files-found: error
+          retention-days: 1
+
+  family-report:
+    name: Relocation report (${{ matrix.family }})
+    needs: [build-linker, reloc-grid]
+    if: ${{ !cancelled() && needs.build-linker.result == 'success' && needs.reloc-grid.result != 'skipped' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        family: ${{ fromJSON(inputs.shard == 'all' && '["x86","arm","powerpc"]' || format('[{0}]', toJSON(inputs.shard))) }}
+    runs-on: ubuntu-24.04
+    container: *grid_container
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-ubuntu
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: reloc-grid-${{ matrix.family }}-*
+          path: ${{ runner.temp }}/grid-parts
+      - name: Rebuild the family report from its architecture results
+        shell: bash
+        env:
+          GRID_FAMILY: ${{ matrix.family }}
+          RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid
+        run: |
+          mkdir -p "$RELOC_GRID_WORK/results"
+          cp "$RUNNER_TEMP"/grid-parts/*/*.{jsonl,meta.json} "$RELOC_GRID_WORK/results/"
+          case "$GRID_FAMILY" in
+            x86) GRID_ARCHES=x86_64,i386 ;;
+            arm) GRID_ARCHES=aarch64,arm,aarch64_be,armeb ;;
+            powerpc) GRID_ARCHES=ppc64le,ppc64,ppc32 ;;
+            *) exit 1 ;;
+          esac
+          IFS=, read -ra arches <<< "$GRID_ARCHES"
+          for arch in "${arches[@]}"; do test -s "$RELOC_GRID_WORK/results/$arch.jsonl"; done
+          python3 scripts/reloc-grid/grid.py report --arch "$GRID_ARCHES" --fail-on-untriaged
+      - name: Preserve the family report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reloc-grid-${{ matrix.family }}
+          path: ${{ runner.temp }}/reloc-grid/results/

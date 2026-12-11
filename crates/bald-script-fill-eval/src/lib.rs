@@ -18,7 +18,7 @@ pub struct FillEnv<'a> {
     pub missing_regions: Option<&'a RefCell<Vec<bald_script_name::Name>>>,
 }
 impl FillEnv<'_> {
-    fn region(&self, name: &[u8], origin: bool) -> Option<u64> {
+    fn region<const ORIGIN: bool>(&self, name: &[u8]) -> Option<u64> {
         if !self.lld {
             if let Some(missing) = self.missing_regions
                 && !self.regions.iter().any(|region| region.name == name)
@@ -27,9 +27,9 @@ impl FillEnv<'_> {
             {
                 missing.borrow_mut().push(name.into());
             }
-            return Some(if origin { 0 } else { u64::MAX });
+            return Some(if ORIGIN { 0 } else { u64::MAX });
         }
-        region_value(self.regions, self.aliases, &self.active, self, name, origin)
+        region_value(self.regions, self.aliases, &self.active, self, name, ORIGIN)
     }
 }
 /// The ORIGIN (`origin`) or LENGTH of the last region named `name`, or
@@ -74,10 +74,10 @@ impl BaseEnv for FillEnv<'_> {
         Some(1)
     }
     fn region_origin(&self, name: &[u8]) -> Option<u64> {
-        self.region(name, true)
+        self.region::<true>(name)
     }
     fn region_length(&self, name: &[u8]) -> Option<u64> {
-        self.region(name, false)
+        self.region::<false>(name)
     }
     fn max_page_size(&self) -> u64 {
         if self.lld { 0 } else { self.pages.0.unwrap_or(0) }
@@ -381,14 +381,14 @@ impl BaseEnv for TypeEnv<'_> {
         self.pages.1
     }
     fn region_origin(&self, name: &[u8]) -> Option<u64> {
-        self.region(name, true)
+        self.region::<true>(name)
     }
     fn region_length(&self, name: &[u8]) -> Option<u64> {
-        self.region(name, false)
+        self.region::<false>(name)
     }
 }
 impl TypeEnv<'_> {
-    fn region(&self, name: &[u8], origin: bool) -> Option<u64> {
-        region_value(self.regions, self.aliases, &self.active, self, name, origin)
+    fn region<const ORIGIN: bool>(&self, name: &[u8]) -> Option<u64> {
+        region_value(self.regions, self.aliases, &self.active, self, name, ORIGIN)
     }
 }

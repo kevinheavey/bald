@@ -116,7 +116,7 @@ fn search<'link>(
             if let Some(value) = bald_env::get(variable)
                 && !value.is_empty()
             {
-                environment.extend(bald_input_file_name::split_paths(&value, paths::HOST_LIST_SEPARATOR));
+                environment.extend(bald_input_file_name::split_paths::<{ paths::HOST_LIST_SEPARATOR }>(&value));
             }
         }
     }
@@ -350,7 +350,17 @@ impl<'link> Search<'_, 'link> {
         let basename = file.file_name().unwrap_or_default().to_string_lossy();
         let (parsed, fresh) = match self.line_copy(file) {
             Some(library) => (Ok(library), false),
-            None => (SharedObject::parse(context.storage(), label.into_owned(), &basename, data, false), true),
+            None => (
+                SharedObject::parse_with_policy(
+                    context.storage(),
+                    label.into_owned(),
+                    basename.as_bytes(),
+                    data,
+                    false,
+                    false,
+                ),
+                true,
+            ),
         };
         let Ok(mut library) = parsed else {
             return Ok(self.unusable(file));

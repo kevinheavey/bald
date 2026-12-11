@@ -4,23 +4,11 @@ use bald_script_parse_top::TopParser;
 use bald_script_types::{IncludeLoader, Script};
 
 pub fn parse(text: &str) -> bald_error_core::Result<Script> {
-    parse_with(text, None)
+    parse_linking_bytes_for(text.as_bytes(), None, false, false)
 }
 
-pub fn parse_with(text: &str, load: Option<&IncludeLoader<'_>>) -> bald_error_core::Result<Script> {
-    parse_linking(text, load, false)
-}
-
-/// Parse a script with the link's options so far: `linker_version` says
-/// whether `--enable-linker-version` came before it.
-pub fn parse_linking(
-    text: &str,
-    load: Option<&IncludeLoader<'_>>,
-    linker_version: bool,
-) -> bald_error_core::Result<Script> {
-    parse_linking_for(text, load, linker_version, false)
-}
-
+/// Parse a script with the link's options so far. The `linker_version` flag
+/// records whether `--enable-linker-version` came before it.
 pub fn parse_linking_for(
     text: &str,
     load: Option<&IncludeLoader<'_>>,
@@ -36,7 +24,7 @@ pub fn parse_linking_bytes_for(
     linker_version: bool,
     lld: bool,
 ) -> bald_error_core::Result<Script> {
-    parse_linking_bytes_with_pages(text, load, linker_version, lld, (None, None), 0x1000)
+    parse_linking_bytes_with_pages(text, load, linker_version, lld, (None, None))
 }
 
 pub fn parse_linking_bytes_with_pages(
@@ -45,29 +33,8 @@ pub fn parse_linking_bytes_with_pages(
     linker_version: bool,
     lld: bool,
     pages: (Option<u64>, Option<u64>),
-    default_max_page_size: u64,
 ) -> bald_error_core::Result<Script> {
-    parse_linking_bytes_with_memory(text, load, linker_version, lld, pages, default_max_page_size, None)
-}
-
-fn parse_linking_bytes_with_memory(
-    text: &[u8],
-    load: Option<&IncludeLoader<'_>>,
-    linker_version: bool,
-    lld: bool,
-    pages: (Option<u64>, Option<u64>),
-    default_max_page_size: u64,
-    memory: Option<&bald_script_types::memory::Memory>,
-) -> bald_error_core::Result<Script> {
-    parse_linking_bytes_with_context(
-        text,
-        load,
-        linker_version,
-        lld,
-        pages,
-        default_max_page_size,
-        Context { memory, ..Default::default() },
-    )
+    parse_linking_bytes_with_context(text, load, linker_version, lld, pages, 0x1000, Context::default())
 }
 
 /// Explicit scripts share a class namespace across the whole command line.
@@ -197,14 +164,14 @@ fn parse_with_inner(
 
 #[cfg(test)]
 mod tests {
-    use super::parse_with;
+    use super::{parse, parse_linking_for};
     use bald_error_core::ErrorKind;
 
     #[test]
     fn include_loader_category_survives_parser_context() {
         let load =
             |_path: &std::path::Path| Err(bald_error::message(ErrorKind::Environment, "include storage unavailable"));
-        let error = parse_with("INCLUDE child.ld", Some(&load)).unwrap_err();
+        let error = parse_linking_for("INCLUDE child.ld", Some(&load), false, false).unwrap_err();
 
         assert_eq!(bald_error::kind(&error), ErrorKind::Environment);
         assert_eq!(error.to_string(), "include storage unavailable");
@@ -212,7 +179,7 @@ mod tests {
 
     #[test]
     fn include_without_loader_is_unsupported() {
-        let error = parse_with("INCLUDE child.ld", None).unwrap_err();
+        let error = parse("INCLUDE child.ld").unwrap_err();
 
         assert_eq!(bald_error::kind(&error), ErrorKind::UnsupportedFeature);
     }

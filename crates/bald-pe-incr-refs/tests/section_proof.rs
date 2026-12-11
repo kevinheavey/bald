@@ -56,6 +56,8 @@ fn mixed_references_preserve_private_code_data_and_external_obligations() {
                     expected.data_objects = vec![1];
                 }
                 expected.normalize();
+                // A proof hands its targets over when it is done.
+                drop(proof);
                 assert_eq!(targets.into_targets(), expected, "{machine} {depth} {mode:?}");
             }
         }

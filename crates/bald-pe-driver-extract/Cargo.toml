@@ -9,7 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-binary-read.workspace = true
+bald-pe-extract-queue.workspace = true
+bald-pe-extract-member.workspace = true
 bald-error-core.workspace = true
 bald-coff-directive-option.workspace = true
 bald-pe-warning.workspace = true
@@ -30,9 +31,6 @@ bald-pe-library-index.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
-
-[dev-dependencies]
-bald-pe-command-symbols = { path = "../bald-pe-command-symbols" }
 
 [lints]
 workspace = true

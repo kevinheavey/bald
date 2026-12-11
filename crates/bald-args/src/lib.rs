@@ -108,7 +108,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     let version = || {
         bald_driver_options::info::version(program).unwrap_or_else(|| {
             if program.is_some_and(names_lld_link_or_ld64) {
-                bald_args_gnu_defaults::lld_version(false)
+                bald_args_gnu_defaults::lld_version::<false>()
             } else {
                 bald_args_gnu_defaults::version(syntax || elf_lld)
             }
@@ -122,7 +122,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
         }
         if matches!(request, PrintRequest::Version) {
             if selected_driver == Driver::Coff && driver == Driver::Native {
-                return bald_args_gnu_defaults::lld_version(false);
+                return bald_args_gnu_defaults::lld_version::<false>();
             }
             return version();
         }
@@ -194,7 +194,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             let mut other_banner = None;
             let banner = pending.unwrap_or(&mut other_banner);
             if let ControlFlow::Break(version) = short_version(&state, elf_banner, version, linking.then_some(banner)) {
-                if let Some(probe) = probe_wasm.as_deref_mut() {
+                if let Some(probe) = probe_wasm {
                     *probe = elf_banner && driver == Driver::Native;
                 }
                 return Ok(ControlFlow::Break(version));

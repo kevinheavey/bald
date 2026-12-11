@@ -1,13 +1,11 @@
-//! Outputs are written under a working name beside their final path and
-//! renamed into place once complete, so the final path only ever names a
-//! whole file: the previous output, the new one, or (when the previous
-//! output's storage was reused for the new one) nothing. A link killed
-//! outright, even by SIGKILL, cannot leave a torn file there.
+//! Outputs are written under a working name beside their final path and renamed into place once
+//! complete, so the final path only ever names a whole file: the previous output, the new one, or
+//! (when the previous output's storage was reused for the new one) nothing. A link killed outright,
+//! even by SIGKILL, cannot leave a torn file there.
 //!
-//! Publishing never renames over an existing file. On ext4 that forces the
-//! new file's data to disk inside the rename (`auto_da_alloc`): measured at
-//! 0.01-2.9 s per link. A swap (`RENAME_EXCHANGE`, `RENAME_SWAP`) or moving
-//! the old file aside first costs microseconds.
+//! Publishing never renames over an existing file. On ext4 that forces the new file's data to disk
+//! inside the rename (`auto_da_alloc`): measured at 0.01-2.9 s per link. A swap (`RENAME_EXCHANGE`,
+//! `RENAME_SWAP`) or moving the old file aside first costs microseconds.
 
 pub mod cleanup;
 pub mod staging;
@@ -15,13 +13,11 @@ pub mod staging;
 use bald_output_rename::rename;
 use std::path::{Path, PathBuf};
 
-/// The working file of `path` for the link process `pid`, or for the first
-/// of several links of `path` in one process: `.<name>.bald-<pid>` beside
-/// it, so links racing on one output each write their own, and the fork
-/// parent can name its child's without scanning the directory. A link and
-/// its parent both killed outright leave it behind, as mold leaves its
-/// `.<name>.<pid>`. `None` for a path without a file name. See
-/// `staging::Staging::working_path`.
+/// The working file of `path` for the link process `pid`, or for the first of several links of
+/// `path` in one process: `.<name>.bald-<pid>` beside it, so links racing on one output each write
+/// their own, and the fork parent can name its child's without scanning the directory. A link and its
+/// parent both killed outright leave it behind, as mold leaves its `.<name>.<pid>`. `None` for a path
+/// without a file name. See `staging::Staging::working_path`.
 pub fn working_path_of(path: &Path, pid: u32) -> Option<PathBuf> {
     suffixed(path, &format!(".bald-{pid}"))
 }
@@ -105,11 +101,28 @@ pub fn publish(working: &Path, path: &Path) -> std::io::Result<Option<PathBuf>> 
         }
         Ok(_) => {}
     }
-    if exchange(working, path).is_ok() {
-        return Ok(Some(working.to_owned()));
+    // Another link may move `path` aside between the check above and the
+    // exchange or rename below: with the working file still here, it is then
+    // simply renamed into place.
+    let vanished = |error: &std::io::Error| {
+        error.kind() == std::io::ErrorKind::NotFound && std::fs::symlink_metadata(working).is_ok()
+    };
+    match exchange(working, path) {
+        Ok(()) => return Ok(Some(working.to_owned())),
+        Err(error) if vanished(&error) => {
+            rename(working, path)?;
+            return Ok(None);
+        }
+        Err(_) => {}
     }
     let aside = aside_path(path, working).ok_or_else(|| std::io::Error::other("output has no file name"))?;
-    rename(path, &aside)?;
+    if let Err(error) = rename(path, &aside) {
+        if !vanished(&error) {
+            return Err(error);
+        }
+        rename(working, path)?;
+        return Ok(None);
+    }
     if let Err(error) = rename(working, path) {
         let _ = rename(&aside, path);
         return Err(error);

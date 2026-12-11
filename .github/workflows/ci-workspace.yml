@@ -103,22 +103,20 @@ jobs:
         if: runner.os == 'Linux' && matrix.suite == 'linker'
         # These small crates compile faster as one codegen unit each. Cargo still builds crates in parallel.
         run: echo 'CARGO_PROFILE_CI_TEST_CODEGEN_UNITS=1' >> "$GITHUB_ENV"
-      - name: Restore compiler cache
-        id: compiler-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ runner.temp }}/${{ env.SCCACHE_SUBDIR }}
-          key: bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
-          restore-keys: |
-            bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
-            ${{ matrix.suite == 'linker' && format('bald-linker-sccache-v1-{0}-{1}-', runner.os, runner.arch) || '' }}
-      - name: Start compiler cache
-        id: start-cache
+      - name: Configure macOS test builds
+        id: macos-build
+        if: runner.os == 'macOS'
         run: |
-          # Use the runner's path inside the container and start outside the test subreaper.
-          export SCCACHE_DIR="$RUNNER_TEMP/$SCCACHE_SUBDIR"
-          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
-          sccache --start-server
+          # A stable driver path lets Cargo reuse the linked harnesses on the next runner.
+          ln -sf "$(dirname "$(rustc --print target-libdir)")/bin/rust-lld" "$RUNNER_TEMP/ld64.lld"
+          config="$RUNNER_TEMP/macos-$TEST_SUITE.toml"
+          cat > "$config" <<EOF
+          [profile.ci-test]
+          codegen-units = 1
+          [target.aarch64-apple-darwin]
+          rustflags = ["-Clink-arg=-fuse-ld=$RUNNER_TEMP/ld64.lld"]
+          EOF
+          echo "digest=$(shasum -a 256 < "$config" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Prepare the test build directory and find its snapshot
         id: test-build
         if: runner.os == 'macOS' || matrix.suite == 'workspace'
@@ -126,6 +124,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_BRANCH: ${{ github.event.repository.default_branch }}
           MACOS_BUILD_CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/actions/pinned-macos/action.yml') }}
+          MACOS_CARGO_CONFIG: ${{ steps.macos-build.outputs.digest }}
           BUILD_CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', format('.github/actions/pinned-{0}/action.yml', runner.os == 'macOS' && 'macos' || 'ubuntu'), 'scripts/ci/run-workspace-tests.sh') }}
         run: |
           # Cargo creates CARGO_TARGET_TMPDIR when compiling integration tests.
@@ -137,7 +136,7 @@ jobs:
             # v1 stores tracked sources and target/ci-test in a tar.zst archive.
             # For an incompatible format, bump v1 and drop the legacy fallback.
             macos_stamp() {
-              printf '%s\n' "$ImageVersion" "$RUNNER_TEMP" "$HOME" "$DEVELOPER_DIR" "$1" | shasum -a 256 | cut -d' ' -f1
+              printf '%s\n' "$ImageVersion" "$RUNNER_TEMP" "$HOME" "$DEVELOPER_DIR" "$1$MACOS_CARGO_CONFIG" | shasum -a 256 | cut -d' ' -f1
             }
             names=("macos-$TEST_SUITE-$RUNNER_ARCH-v1-$(macos_stamp "$MACOS_BUILD_CONFIG")"
                    "macos-$TEST_SUITE-$RUNNER_ARCH-$(macos_stamp "$BUILD_CONFIG")")
@@ -196,6 +195,27 @@ jobs:
       - name: Discard incomplete test build
         if: steps.download-build.outcome == 'failure'
         run: rm -f "$RUNNER_TEMP/bald-test-build.tar.zst"
+      - name: Restore compiler cache
+        id: compiler-cache
+        # A current macOS workspace snapshot already contains the reusable compiler outputs.
+        # Keep the separate compiler cache for cold builds and older snapshot formats.
+        if: >-
+          runner.os != 'macOS' || matrix.suite != 'workspace' || steps.download-build.outcome != 'success' ||
+          steps.test-build.outputs.restore-name != steps.test-build.outputs.name
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/${{ env.SCCACHE_SUBDIR }}
+          key: bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            ${{ matrix.suite == 'linker' && format('bald-linker-sccache-v1-{0}-{1}-', runner.os, runner.arch) || '' }}
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          # Use the runner's path inside the container and start outside the test subreaper.
+          export SCCACHE_DIR="$RUNNER_TEMP/$SCCACHE_SUBDIR"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Workspace crates
         id: workspace-tests
         if: matrix.suite == 'workspace'
@@ -204,40 +224,24 @@ jobs:
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
         run: |
           # SDK tests launch their own Cargo with a restricted PATH.
-          bash scripts/ci/run-workspace-tests.sh --workspace --exclude bald --config 'build.rustc-wrapper="sccache"'
+          config=(--config 'build.rustc-wrapper="sccache"')
+          if [[ "$RUNNER_OS" == macOS ]]; then config+=(--config "$RUNNER_TEMP/macos-workspace.toml"); fi
+          bash scripts/ci/run-workspace-tests.sh --workspace --exclude bald "${config[@]}"
       - name: Linker executable and integration tests
         id: linker-tests
         if: matrix.suite == 'linker'
         run: |
           export RUSTC_WRAPPER=sccache
-          targets=()
-          if [[ -n "$LINKER_SHARD" ]]; then
-            selection=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
-          import json
-          from pathlib import Path
-          import sys
-
-          package = next(package for package in json.load(sys.stdin)["packages"] if package["name"] == "bald")
-          first_shard = set(Path(".github/linker-test-shard-1.txt").read_text().splitlines())
-          for target in package["targets"]:
-              kind = target["kind"]
-              if target["doctest"] or (target["test"] and kind not in (["bin"], ["test"])):
-                  sys.exit(f"Unsupported linker test target: {target}")
-              if target["test"] and (target["name"] in first_shard) == (sys.argv[1] == "1"):
-                  print("--bin" if kind == ["bin"] else "--test")
-                  print(target["name"])
-          ' "$LINKER_SHARD")
-            if [[ -z "$selection" ]]; then
-              echo "No linker test targets selected for shard $LINKER_SHARD" >&2
-              exit 1
-            fi
-            while IFS= read -r arg; do targets+=("$arg"); done <<< "$selection"
-          fi
           # The bald package contains the test harnesses and a thin driver. Its linker libraries
           # keep their own optimization levels.
-          bash scripts/ci/run-workspace-tests.sh -p bald \
-            --config 'profile.ci-test.package.bald.opt-level=0' \
-            --config 'profile.ci-test.package.bald.debug=0' "${targets[@]}"
+          args=(-p bald --config 'profile.ci-test.package.bald.opt-level=0'
+                --config 'profile.ci-test.package.bald.debug=0')
+          if [[ "$RUNNER_OS" == macOS ]]; then args+=(--config "$RUNNER_TEMP/macos-linker.toml"); fi
+          if [[ -n "$LINKER_SHARD" ]]; then
+            selection=$(python3 scripts/ci/linker-test-targets.py "$LINKER_SHARD")
+            while IFS= read -r arg; do args+=("$arg"); done <<< "$selection"
+          fi
+          bash scripts/ci/run-workspace-tests.sh "${args[@]}"
       - name: Save test build
         if: >-
           ${{ !cancelled() && (steps.workspace-tests.outputs.snapshot == 'true' || steps.linker-tests.outputs.snapshot == 'true' ||
@@ -254,7 +258,7 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.shard == '1' }}
         env:
           RUSTC_WRAPPER: sccache
-        run: uv run --managed-python --script scripts/test-linux-portability.py
+        run: cargo test --locked -p bald-test-support-drivers --test linux_portability -- --ignored --nocapture
       - name: Stop compiler cache and report statistics
         id: compiler-stats
         if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
@@ -269,7 +273,7 @@ jobs:
           fi
           sccache --stop-server || true
       - name: Save compiler cache
-        if: ${{ !cancelled() && matrix.shard != '2' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        if: ${{ !cancelled() && matrix.shard != '2' && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/${{ env.SCCACHE_SUBDIR }}

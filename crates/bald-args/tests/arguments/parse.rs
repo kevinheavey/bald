@@ -96,7 +96,12 @@ fn lld_named_programs_report_lld() {
         let ControlFlow::Break(text) = outcome else {
             panic!("{program} --version linked");
         };
-        assert_eq!(text, bald_args_gnu_defaults::lld_version(gnu_compatible), "{program}");
+        let expected_version = if gnu_compatible {
+            bald_args_gnu_defaults::lld_version::<true>()
+        } else {
+            bald_args_gnu_defaults::lld_version::<false>()
+        };
+        assert_eq!(text, expected_version, "{program}");
     }
 }
 

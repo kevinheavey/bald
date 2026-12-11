@@ -5,11 +5,26 @@ use rustc_hash::FxHashSet;
 type Member = (usize, u64);
 
 pub fn extend<F, S>(
+    state: IdState,
+    reads: Reads,
+    definer: impl FnMut(usize) -> Option<Member>,
+    load: F,
+    schedule: impl FnMut(Member, usize) -> u64,
+) -> Result<(FxHashSet<Member>, IdState)>
+where
+    F: FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
+    S: SymbolIds,
+{
+    extend_with_retry(state, reads, definer, load, schedule, |_, _| None)
+}
+
+pub fn extend_with_retry<F, S>(
     mut state: IdState,
     mut reads: Reads,
     mut definer: impl FnMut(usize) -> Option<Member>,
     mut load: F,
     mut schedule: impl FnMut(Member, usize) -> u64,
+    mut retry: impl FnMut(usize, Member) -> Option<Member>,
 ) -> Result<(FxHashSet<Member>, IdState)>
 where
     F: FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
@@ -34,7 +49,7 @@ where
                 reads.references.pop().map(|(_, id, force)| (id, force))
             });
             members.add_roots(&mut state, roots, &mut definer, &mut schedule)?;
-        } else if !members.step(&mut state, &mut definer, &mut load, &mut schedule)? {
+        } else if !members.step_with_retry(&mut state, &mut definer, &mut load, &mut schedule, &mut retry)? {
             break;
         }
     }

@@ -10,7 +10,6 @@ pub struct Objects<'link> {
 pub struct Metadata<'link> {
     pub insertion_symbols:
         Vec<(&'link str, &'link [bald_input_types::LazySym<'link>], &'link [bald_input_types::GsymMeta])>,
-    pub reads: Option<Box<bald_lto_extraction_history::reads::ReadOrder<'link>>>,
     pub ir: Option<Box<bald_lto_abi::IrFacts>>,
     /// End of the original scan, where compiler-added references are first read.
     pub library_rescan: Option<usize>,

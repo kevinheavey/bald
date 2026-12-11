@@ -43,7 +43,8 @@ pub fn merge(
 ) -> Result<Vec<GnuProperty>> {
     let Target { x86, aarch64, lld } = target;
     anyhow::ensure!(aarch64 || cet.pauth_report == CetReport::None, "-z pauth-report only supported on AArch64");
-    let riscv = files.iter().any(|file| file.e_machine == bald_elf_types::EM_RISCV);
+    // These passes touch every object's cold record: spread them.
+    let riscv = files.par_iter().any(|file| file.e_machine == bald_elf_types::EM_RISCV);
     let mut merged = Merged::default();
     // Virtual COMMON blocks, appended after the objects, carry no notes.
     let virtual_files = (files.iter().rev()).take_while(|file| file.common_storage.is_some()).count();
@@ -57,7 +58,7 @@ pub fn merge(
         file.e_machine == 0 && file.comdat_groups.is_empty() && !file.section_features.just_symbols()
     };
     let member = |file: &&FileRef<'_>| has_code(file) || (!lld && blob(file));
-    let code_files = files.iter().filter(member).count();
+    let code_files = files.par_iter().filter(member).count();
     // Per-file feature bits, only when a report asks who lacks them.
     let (feature, reports) =
         if riscv && lld { (0xc000_0000, riscv_reports(cet)) } else { feature_reports(cet, x86, aarch64, lld) };

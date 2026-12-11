@@ -134,7 +134,7 @@ pub fn handle(arg: &str, original: &str, build_id: &mut BuildId) -> Result<bool>
     }
     if let Some(option) = arg.strip_prefix("--plugin-opt=").or_else(|| arg.strip_prefix("-plugin-opt=")) {
         let known = option.starts_with('-')
-            || option.ends_with("lto-wrapper")
+            || bald_args_state::is_gcc_lto_wrapper(option)
             || matches!(option, "emit-asm" | "emit-llvm" | "disable-verify" | "save-temps" | "thinlto")
             || ["O", "mcpu=", "jobs=", "cache-dir=", "cache-policy=", "lto-partitions=", "lto-wrapper="]
                 .iter()

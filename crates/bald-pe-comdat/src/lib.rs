@@ -14,6 +14,8 @@ use bald_coff_types::{
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
+mod autortfm;
+
 /// A COMDAT section's role: a selectable leader keyed by its leader symbol, or
 /// a section associated with another (kept iff the parent is kept).
 #[derive(Clone, Copy)]
@@ -31,6 +33,7 @@ pub enum Comdat<'a> {
     Leader {
         key: &'a [u8],
         selection: u8,
+        autortfm: bool,
     },
     Associative {
         parent: InputSectionId,
@@ -69,12 +72,12 @@ pub fn lto_roles<'a>(objects: &'a [CoffObject<'_>], probes: &[usize]) -> Result<
             let Some(section) = usize::try_from(target.section_number).ok().and_then(|n| n.checked_sub(1)) else {
                 continue;
             };
-            if let Some(Comdat::Leader { key, selection }) = roles[index][section]
+            if let Some(Comdat::Leader { key, selection, autortfm }) = roles[index][section]
                 && selection != IMAGE_COMDAT_SELECT_NODUPLICATES
                 && key == object.symbol_name(target)
                 && key.starts_with(b".weak.")
             {
-                roles[index][section] = Some(Comdat::Leader { key: object.symbol_name(symbol), selection });
+                roles[index][section] = Some(Comdat::Leader { key: object.symbol_name(symbol), selection, autortfm });
             }
         }
     }
@@ -176,8 +179,9 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
                 });
                 (leaders[sidx].0 != u32::MAX).then(|| &o.symbols[leaders[sidx].0 as usize])
             };
-            let key = if let Some(leader) = leader {
-                o.symbol_name(leader)
+            let (key, autortfm) = if let Some(leader) = leader {
+                let autortfm = selection == IMAGE_COMDAT_SELECT_ANY && autortfm::has_prefix(o, sidx, leader);
+                (o.symbol_name(leader), autortfm)
             } else if o.symbols.get(leader_idx).is_some_and(|leader| {
                 leader.section_number as usize == sidx + 1
                     && matches!(leader.storage_class, IMAGE_SYM_CLASS_STATIC | bald_coff_types::IMAGE_SYM_CLASS_LABEL)
@@ -196,14 +200,14 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
                 // function.
                 name if name.starts_with(b".gnu.linkonce.") || name.contains(&b'$') && !name.starts_with(b".text$")
             ) {
-                o.section_name_at(sidx)
+                (o.section_name_at(sidx), false)
             } else {
                 bail!("{}: COMDAT section {} has no external leader symbol", o.name, sidx + 1);
             };
             if key.is_empty() {
                 bail!("{}: COMDAT section {} has an empty key", o.name, sidx + 1);
             }
-            info[sidx] = Some(Comdat::Leader { key, selection });
+            info[sidx] = Some(Comdat::Leader { key, selection, autortfm });
         } else {
             return Err(bald_error::unsupported(format!(
                 "{}: COMDAT section {} has unsupported selection {}",
@@ -267,7 +271,7 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
             *role = Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(parent) });
         } else if role.is_none() && gnu_fragment {
             // GNU ld's link-once rule: one section of each name survives.
-            *role = Some(Comdat::Leader { key: name, selection: 2 });
+            *role = Some(Comdat::Leader { key: name, selection: 2, autortfm: false });
         }
     }
     for (section, (header, role)) in o.sections.iter().zip(&info).enumerate() {
@@ -283,11 +287,22 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
     Ok(info)
 }
 
+/// Recognize an AutoRTFM prefix even when LTO already selected the COMDAT.
+pub fn has_autortfm_prefix(object: &CoffObject<'_>) -> bool {
+    autortfm::in_object(object)
+}
+
 #[derive(Clone, Copy)]
 struct ComdatWinner {
     input: InputSectionRef,
     selection: u8,
+    autortfm: bool,
+    mixed: bool,
 }
+
+// Internal to the candidate map. Tagged copies take the slow path, leaving
+// ordinary ANY comparisons at two selection checks and no section reads.
+const AUTORTFM_ANY: u8 = u8::MAX;
 
 fn merge_comdat(
     previous: &mut ComdatWinner,
@@ -513,14 +528,17 @@ fn select_comdats_policy(
                 .iter()
                 .enumerate()
                 .filter_map(|(section, role)| {
-                    let Some(Comdat::Leader { key, selection }) = role else {
+                    let Some(Comdat::Leader { key, selection, autortfm }) = role else {
                         return None;
                     };
+                    let autortfm = !mingw && *autortfm;
                     Some((
                         *key,
                         ComdatWinner {
                             input: InputSectionRef::from_indices_unchecked(object, section),
-                            selection: *selection,
+                            selection: if autortfm { AUTORTFM_ANY } else { *selection },
+                            autortfm,
+                            mixed: false,
                         },
                     ))
                 })
@@ -533,7 +551,8 @@ fn select_comdats_policy(
     let forced = std::sync::Mutex::new(Vec::new());
     let force = force_multiple.is_some();
     let displaced_inputs = std::sync::Mutex::new(Vec::new());
-    let winners = names::NameMap::from_groups(&groups, |previous, candidate| {
+    let preferences = std::sync::Mutex::new(Vec::new());
+    let mut winners = names::NameMap::from_groups(&groups, |previous, mut candidate| {
         if gnu.is_some()
             && previous.selection != IMAGE_COMDAT_SELECT_NODUPLICATES
             && candidate.selection != IMAGE_COMDAT_SELECT_NODUPLICATES
@@ -561,8 +580,25 @@ fn select_comdats_policy(
         if previous.selection == IMAGE_COMDAT_SELECT_ANY && candidate.selection == IMAGE_COMDAT_SELECT_ANY {
             return;
         }
+        if previous.selection == AUTORTFM_ANY {
+            previous.selection = IMAGE_COMDAT_SELECT_ANY;
+        }
+        if candidate.selection == AUTORTFM_ANY {
+            candidate.selection = IMAGE_COMDAT_SELECT_ANY;
+            if previous.selection == IMAGE_COMDAT_SELECT_ANY && !previous.autortfm && !previous.mixed {
+                let (oi, si) = (candidate.input.object().index(), candidate.input.section().index());
+                let Some(Comdat::Leader { key, .. }) = info[oi][si] else { unreachable!() };
+                preferences.lock().unwrap().push((key, candidate));
+                previous.autortfm = true;
+            }
+        }
+        if previous.selection == IMAGE_COMDAT_SELECT_ANY && candidate.selection == IMAGE_COMDAT_SELECT_ANY {
+            return;
+        }
         let old_input = previous.input;
-        if let Err(failure) = merge_comdat(previous, candidate, objects, info, mingw) {
+        let merged = merge_comdat(previous, candidate, objects, info, mingw);
+        previous.mixed = true;
+        if let Err(failure) = merged {
             let position = (candidate.input.object().index(), candidate.input.section().index());
             if force {
                 forced.lock().unwrap().push((position, failure.to_string()));
@@ -579,6 +615,13 @@ fn select_comdats_policy(
     });
     if let Some((_, error)) = error.into_inner().unwrap() {
         return Err(error);
+    }
+    // Resolve the AutoRTFM tie only for groups whose candidates were all ANY.
+    // An ensuing LARGEST promotion must still compare against the input-order winner.
+    for (key, preferred) in preferences.into_inner().unwrap() {
+        if winners.get(key).is_some_and(|winner| !winner.mixed) {
+            winners.insert(key, preferred);
+        }
     }
     if let Some(warnings) = gnu.or(force_multiple) {
         let mut forced = forced.into_inner().unwrap();

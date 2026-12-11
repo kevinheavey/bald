@@ -107,9 +107,9 @@ pub(crate) enum Lexical {
 
 // Scan delimiters outside quoted YAML scalars. A doubled single quote and
 // backslash-escaped double quote stay inside their scalar.
-fn tbd_delimiters(text: &str, records: bool) -> impl Iterator<Item = usize> + '_ {
+fn tbd_delimiters<const RECORDS: bool>(text: &str) -> impl Iterator<Item = usize> + '_ {
     let bytes = text.as_bytes();
-    let carriage_returns = records && memchr::memchr(b'\r', bytes).is_some();
+    let carriage_returns = RECORDS && memchr::memchr(b'\r', bytes).is_some();
     let mut offset = 0;
     let mut lexical = Lexical::Plain;
     let mut depth = 0usize;
@@ -123,7 +123,7 @@ fn tbd_delimiters(text: &str, records: bool) -> impl Iterator<Item = usize> + '_
                 memchr::memchr2(b'"', b'\\', tail)
             } else if lexical == Lexical::Quoted(Quote::Single) {
                 memchr::memchr(b'\'', tail)
-            } else if records {
+            } else if RECORDS {
                 // Retain the next structural byte across scalar delimiters
                 // so repeated quotes or hashes never rescan the suffix.
                 let at = match structure_at {
@@ -165,13 +165,13 @@ fn tbd_delimiters(text: &str, records: bool) -> impl Iterator<Item = usize> + '_
             match byte {
                 b'\'' => lexical = Lexical::Quoted(Quote::Single),
                 b'"' => lexical = Lexical::Quoted(Quote::Double),
-                b'#' if records && (at == 0 || bytes[at - 1].is_ascii_whitespace()) => {
+                b'#' if RECORDS && (at == 0 || bytes[at - 1].is_ascii_whitespace()) => {
                     lexical = Lexical::Comment;
                     return Some(at);
                 }
-                b'[' if records => depth += 1,
-                b']' if records => depth = depth.saturating_sub(1),
-                b'\n' | b'\r' if records => {
+                b'[' if RECORDS => depth += 1,
+                b']' if RECORDS => depth = depth.saturating_sub(1),
+                b'\n' | b'\r' if RECORDS => {
                     lexical = Lexical::Plain;
                     if byte == b'\r' && bytes.get(offset) == Some(&b'\n') {
                         offset += 1;
@@ -180,7 +180,7 @@ fn tbd_delimiters(text: &str, records: bool) -> impl Iterator<Item = usize> + '_
                         return Some(at);
                     }
                 }
-                b',' if !records => return Some(at),
+                b',' if !RECORDS => return Some(at),
                 _ => {}
             }
         }
@@ -191,7 +191,7 @@ fn tbd_delimiters(text: &str, records: bool) -> impl Iterator<Item = usize> + '_
 #[inline]
 pub fn tbd_list(value: &str) -> impl Iterator<Item = &str> {
     let inner = value.trim().strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).unwrap_or(value);
-    let mut delimiters = tbd_delimiters(inner, false);
+    let mut delimiters = tbd_delimiters::<false>(inner);
     let unquoted = memchr::memchr2(b'\'', b'"', inner.as_bytes()).is_none();
     let mut start = 0;
     let mut done = false;
@@ -216,7 +216,7 @@ pub fn tbd_list(value: &str) -> impl Iterator<Item = &str> {
 }
 
 fn raw_records(text: &str) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
-    let mut delimiters = tbd_delimiters(text, true);
+    let mut delimiters = tbd_delimiters::<true>(text);
     let mut start = 0;
     let mut done = false;
     let mut filtered: Option<String> = None;

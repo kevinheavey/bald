@@ -227,7 +227,7 @@ pub fn collect(
             || roots.dynamic_list.is_some_and(|list| list.matches(global.name(), true)))
             && matches!(global.visibility(), 0 | 3)
             && roots.version_script.is_none_or(|script| {
-                script.classify_global(&resolution.globals, id.index(), global.name(), true).is_some()
+                script.classify_global::<_, true>(&resolution.globals, id.index(), global.name()).is_some()
             });
         let kept = roots.script.is_some_and(|script| {
             let source = file.origin.source(file.name);

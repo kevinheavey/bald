@@ -90,7 +90,7 @@ pub fn copy(
                 if out.sparse {
                     contents.push((output_index, destination.clone()));
                 }
-                out.copy(destination, &bytes, false);
+                out.copy::<false>(destination, &bytes);
                 if record && deletions.total(InputSectionId::from_usize_unchecked(file_index, section_index)) == 0 {
                     jobs.push(bald_input_cache_types::SectionCopyRecord::new(
                         SectionId::from_usize_unchecked(section_index),
@@ -145,7 +145,7 @@ pub fn copy(
                     .context("partial merge fragment exceeds input")?;
                 let offset = add(offsets[index], u64::from(fragment.out_off), "partial merge fragment")?;
                 let range = output_range(out.len(), offset, source.len(), "partial merge fragment")?;
-                out.copy(range, source, false);
+                out.copy::<false>(range, source);
                 if outsecs[index].flags & SHF_EXECINSTR != 0 {
                     code.push((index, u64::from(fragment.out_off), u64::from(fragment.out_off) + source.len() as u64));
                 }
@@ -157,7 +157,7 @@ pub fn copy(
         for write in group.writes() {
             let offset = add(base, u64::from(write.out_off), "partial merge write")?;
             let range = output_range(out.len(), offset, write.bytes().len(), "partial merge contents")?;
-            out.copy(range, write.bytes(), false);
+            out.copy::<false>(range, write.bytes());
             if outsecs[group.outsec.index()].flags & SHF_EXECINSTR != 0 {
                 code.push((
                     group.outsec.index(),

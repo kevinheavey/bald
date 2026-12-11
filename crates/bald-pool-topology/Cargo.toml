@@ -16,9 +16,13 @@ workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-cache-domain.workspace = true
+bald-exiting.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_Threading"] }

@@ -121,11 +121,10 @@ fn lld_script_section_after_addressed_successor_of_removed_section_resumes_after
 /// `.rodata` word is settled correctly.
 #[test]
 fn s390x_gnu_writable_pc_relative_word_to_copy_relocated_object_binds_to_the_copy() {
-    let Some(mut cross) = Cross::glibc(
+    let Some(mut cross) = Cross::glibc::<false>(
         "s390x-linux-gnu-",
         &["qemu-s390x-static", "qemu-s390x"],
         "/usr/s390x-linux-gnu",
-        false,
         "skipping: no s390x-linux-gnu toolchain",
     ) else {
         return;

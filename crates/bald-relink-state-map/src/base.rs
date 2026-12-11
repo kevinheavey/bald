@@ -3,7 +3,7 @@
 use crate::{Id, empty, id};
 use bald_cache_codec::{Cursor, write_usize};
 use bald_relink_reuse::Session;
-pub(crate) fn initial(session: &Session, mut items: Vec<(u128, Vec<u8>)>, page: usize) -> Option<Id> {
+pub(crate) fn initial<const PAGE: usize>(session: &Session, mut items: Vec<(u128, Vec<u8>)>) -> Option<Id> {
     if items.is_empty() {
         return Some(empty());
     }
@@ -13,8 +13,8 @@ pub(crate) fn initial(session: &Session, mut items: Vec<(u128, Vec<u8>)>, page: 
     }
     let total = items.iter().try_fold(0usize, |n, (_, v)| n.checked_add(v.len()))?;
     let encoded = 17usize.checked_add(items.len().checked_mul(32)?)?.checked_add(total)?;
-    if encoded > page {
-        return crate::pages::initial(session, items, page);
+    if encoded > PAGE {
+        return crate::pages::initial(session, items, PAGE);
     }
     flat(session, &items, total)
 }

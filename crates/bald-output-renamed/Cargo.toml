@@ -1,0 +1,22 @@
+[package]
+name = "bald-output-renamed"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-input-cache-io.workspace = true
+bald-input-name.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

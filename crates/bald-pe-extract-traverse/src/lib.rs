@@ -1,21 +1,16 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use bald_archive_extract as archive_extract;
-use bald_coff as coff;
 use bald_coff_archive as coff_archive;
-use rayon::prelude::*;
 use std::borrow::Cow;
 use std::sync::Arc;
 
 use bald_pe_driver_lto::lto;
 use bald_pe_extract_scan::command_line;
 use bald_pe_extract_types::{
-    ArchiveSymbols, ExportRoots, ExtractionCache, ParsedCoff, PlannedSymbols, cached_archive_symbols,
-    cached_archive_symbols_all,
+    ArchiveSymbols, ExportRoots, ExtractionCache, ParsedCoff, cached_archive_symbols, cached_archive_symbols_all,
 };
-use bald_pe_selection_facts::replay;
 mod export_roots;
 use bald_pe_extract_scan::providers as gnu;
-mod runtime;
 pub struct Input<'ctx, 'lto, 'a> {
     pub paths: &'ctx [std::path::PathBuf],
     pub datas: &'ctx [&'a [u8]],
@@ -31,9 +26,11 @@ pub struct Input<'ctx, 'lto, 'a> {
     pub library_indexes: &'ctx mut rustc_hash::FxHashMap<usize, bald_pe_library_index::LibraryIndex>,
     /// `/FORCE:MULTIPLE`: lld-link accepts a duplicate, so no fetch is banned.
     pub force_multiple: bool,
-    /// Set to a GNU walk's end state, to continue with auto-import's object.
-    pub resume: &'ctx mut Option<Box<bald_pe_extract_resume::Snapshot<'a>>>,
+    /// Set to a GNU walk's end state, to continue with auto-import's object,
+    /// and to an lld-link walk's checkpoint, for the next round to resume.
+    pub resume: (&'ctx mut Option<Box<bald_pe_extract_resume::Snapshot<'a>>>, &'ctx mut Option<LldResume<'a>>),
 }
+type LldResume<'a> = Box<bald_pe_extract_member::walk::Resume<'a>>;
 pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>)> {
     let Input {
         paths,
@@ -47,7 +44,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         requesters,
         library_indexes,
         force_multiple,
-        resume,
+        resume: (resume, lld_resume),
     } = input;
     let ExtractionCache {
         names,
@@ -71,6 +68,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         active_alias_targets,
         aliases,
         provider_candidates,
+        provider_entries,
         import_aliases,
         replay: recorded_members,
         ..
@@ -174,20 +172,30 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         .filter(|(_, by)| by == "<command line>" || by == "/INFERASANLIBS")
         .map(|&(slot, _)| slot)
         .collect();
+    let read = bald_pe_extract_queue::ReadLibraries::new(archives.keys().map(|&slot| paths[slot].as_path()));
     let parsed = |object: &ParsedCoff<'a>,
                   symbols: &Arc<ArchiveSymbols>,
                   names: &mut bald_pe_extract_types::names::ArchiveNames<'a>| {
-        bald_pe_extract_scan::queue::Parsed {
+        bald_pe_extract_queue::Parsed {
             symbols: symbols.clone(),
             libraries: queued_by(&object.name),
-            alternates: bald_pe_extract_scan::queue::alternates(object, symbols, |name| names.intern(name)),
+            alternates: bald_pe_extract_queue::alternates(object, symbols, |name| names.intern(name)),
+            anti_dependencies: symbols
+                .weak_indices
+                .iter()
+                .filter_map(|&index| {
+                    let symbol = bald_coff_types::SymbolId::from_usize_unchecked(index);
+                    (object.weak_search(symbol) == Some(bald_coff_types::IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY))
+                        .then(|| names.intern(object.symbol_name_at(symbol)))
+                })
+                .collect(),
+            requests_unloaded: !exports.gnu && read.named_by(object),
         }
     };
-    let mut replay: rustc_hash::FxHashMap<(usize, u64), Arc<bald_pe_extract_scan::queue::Parsed>> = Default::default();
+    let mut replay: rustc_hash::FxHashMap<(usize, u64), Arc<bald_pe_extract_queue::Parsed>> = Default::default();
     for (index, (loc, object)) in retained_native_members.iter().enumerate() {
         replay.insert(*loc, Arc::new(parsed(object, &summaries[eager_count + index], names)));
     }
-    let fresh: std::cell::RefCell<Option<bald_pe_extract_scan::queue::Parsed>> = Default::default();
     // Each object's member location, and the last pass's selection: a pass
     // replays the queue, so its members, not every pass's, are the result.
     let mut object_locs: Vec<Option<(usize, u64)>> = vec![None; objects.len()];
@@ -200,13 +208,13 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     let mut gnu = exports
         .gnu
         .then(|| {
-            let candidates = gnu::Providers::cached_candidates(provider_candidates, archives, ar_index);
+            let candidates = gnu::Providers::cached_candidates(provider_candidates, archives.len(), provider_entries);
             gnu::Providers::new(paths, scan_groups, candidates, names, &summaries[..eager_count], &definition_slots)
         })
         .transpose()?;
     if let Some(gnu) = &mut gnu {
         if exports.auto_import {
-            let aliases = gnu::Providers::cached_aliases(import_aliases, names);
+            let aliases = gnu::Providers::cached_aliases(import_aliases, names, archives);
             gnu.auto_imports(aliases, ar_index);
         }
         gnu.restore_events(gnu_member_events);
@@ -287,14 +295,14 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         passes += 1;
         if !runtime_checked
             && lto.has_ir()
-            && let Some(roots) = runtime::roots(paths, archives, names, ar_index, lto, &objects)?
+            && let Some(roots) = bald_pe_extract_runtime::roots(paths, archives, names, ar_index, lto, &objects)?
         {
             runtime_checked = true;
             runtime_roots = roots;
         }
         let mut eager = bald_archive_providers::Symbols::default();
-        // A selected short-import member defines both its public spelling and
-        // the `__imp_` IAT spelling for subsequent fixpoint rounds.
+        // A GNU data import records its IAT spelling in both slots; code
+        // imports also supply the public thunk.
         for &(public, indirect) in &import_ids {
             eager.defined.extend([public, indirect]);
         }
@@ -384,178 +392,65 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 .collect();
             (names.symbol_count(), eager_parsed, defined, stage_two, lto_output)
         });
+        // The last round's checkpoint, where its loads are still this round's.
+        let (walk_base, import_base) = (objects.len(), imports.len());
+        let first =
+            passes == 1 && !exports.gnu && !lto.has_ir() && rewrite_member.is_none() && !bald_env::pe_resume_disabled();
+        let mut held = bald_pe_extract_member::walk::WalkMut {
+            objects: &mut objects,
+            summaries: &mut summaries,
+            locs: &mut object_locs,
+            imports: &mut imports,
+            import_ids: &mut import_ids,
+            claims: &mut archive_claims,
+            members: &mut loaded_archive_members,
+            replay: &mut replay,
+        };
+        // A test build walks a resumed round afresh too, from the state before it.
+        let mut before = (bald_env::test_hooks() && first).then(|| held.state());
+        let lld_from = lld_resume.take_if(|_| first).and_then(|resume| {
+            let kept = |loc| cached_objects.contains_key(&loc);
+            resume.resume(&mut held, requesters, kept, |object, symbols| parsed(object, symbols, names))
+        });
         let recorded =
             recorded_members.as_deref().filter(|_| !exports.gnu && !lto.has_ir() && rewrite_member.is_none());
-        let load = |loc: (usize, u64), reason: &usize, frontier: &archive_extract::Frontier<'_>| {
-            archive_claims.insert(*reason);
-            if !loaded_archive_members.insert(loc) {
-                return Ok(Arc::new(ArchiveSymbols { defined: vec![*reason], ..Default::default() }));
-            }
-            if let Some(loads) = &mut loads {
-                let import = matches!(archives[&loc.0].member(loc.1), Some(coff_archive::Member::Import(_)));
-                loads.load(loc, *reason, frontier, import);
-            }
-            if rayon::current_num_threads() > 1
-                && !cached_objects.contains_key(&loc)
-                && archives.get(&loc.0).and_then(|archive| archive.member(loc.1)).is_some_and(|member| {
-                    matches!(member, coff_archive::Member::Coff(_))
-                        || thin_ahead && matches!(member, coff_archive::Member::Thin(_))
-                })
-                && speculated.insert(loc)
-            {
-                let seeds =
-                    std::iter::once(loc).chain(frontier.pending().filter_map(|id| ar_index.get(id).copied().flatten()));
-                let mut level: Vec<_> = seeds.filter(|&key| key == loc || speculated.insert(key)).collect();
-                // Parse, level by level and in parallel, what selection
-                // can reach from here: members the pending names pull,
-                // then members their references pull, skipping names
-                // already defined. Selection, symbol interning and
-                // directive order remain serial. Errors in speculative
-                // members are ignored here; a selected malformed member
-                // is parsed normally below and reports the diagnostic.
-                let known = &*names;
-                let loaded = &loaded_archive_members;
-                while !level.is_empty() {
-                    let parsed: Vec<_> = level
-                        .par_iter()
-                        .filter(|&&key| !cached_objects.contains_key(&key))
-                        .filter_map(|&key| {
-                            let (name, bytes, thin) =
-                                speculative_member(archives, paths, key, thin_ahead, context, *rewrite_member)?;
-                            // A recorded member replays its facts instead.
-                            let replayable = recorded.filter(|_| thin.is_none() && !archives[&key.0].lazy_object);
-                            let link = (&*archives, paths);
-                            let (object, planned) =
-                                match replay::prepare(replayable, link, key, name.clone(), bytes).ok()? {
-                                    Some(replay::Prepared { object, plan, ids, weak }) => {
-                                        (object, PlannedSymbols::from_plan(plan, weak, ids, known))
-                                    }
-                                    None => {
-                                        let mut object = coff::CoffObject::parse(name, bytes).ok()?;
-                                        if exports.gnu {
-                                            object.retain_gnu_directives();
-                                        }
-                                        let planned = PlannedSymbols::new(&object, known, exports.gnu);
-                                        (object, planned)
-                                    }
-                                };
-                            let mut next: Vec<_> = planned
-                                .known_references()
-                                .filter(|&id| !frontier.is_defined(id))
-                                .filter_map(|id| ar_index.get(id).copied().flatten())
-                                .filter(|member| !loaded.contains(member))
-                                .collect();
-                            next.sort_unstable();
-                            next.dedup();
-                            Some((key, Arc::new(object), planned, next, thin))
-                        })
-                        .collect();
-                    level.clear();
-                    for (key, object, planned, next, thin) in parsed {
-                        if let Some((path, raw, deferred)) = thin {
-                            lto.adopt_thin(path, raw, deferred);
-                        }
-                        cached_objects.insert(key, object);
-                        symbol_cache.planned.insert(key, planned);
-                        level.extend(next.into_iter().filter(|&key| speculated.insert(key)));
-                    }
-                }
-            }
-            let member = archives[&loc.0].member(loc.1);
-            let (bytes, thin_path) = match member {
-                Some(coff_archive::Member::Coff(bytes)) => (bytes, None),
-                Some(coff_archive::Member::Import(bytes)) => {
-                    // Import libraries take part in the same lazy, ordered
-                    // archive resolution as object members, so the first
-                    // archive's index picks the DLL when two import
-                    // libraries export the same name.
-                    let mut import = coff_archive::parse_short_import(bytes)?;
-                    import.library = bald_input_file_name::of_path(&paths[loc.0]).into_owned();
-                    import.member = (loc.0, loc.1);
-                    let public = names.intern(import.name.as_slice());
-                    let indirect = names.intern_owned([b"__imp_".as_slice(), import.name.as_slice()].concat());
-                    imports.push(import);
-                    import_ids.push((public, indirect));
-                    return Ok(Arc::new(ArchiveSymbols {
-                        defined: vec![*reason, public, indirect],
-                        ..Default::default()
-                    }));
-                }
-                // Each default-library round selects the same members again:
-                // a parsed one read before needs neither its path nor bytes.
-                Some(coff_archive::Member::Thin(_))
-                    if cached_objects.contains_key(&loc) && lto.thin_selected_before(loc) =>
-                {
-                    (&[][..], None)
-                }
-                Some(coff_archive::Member::Thin(_)) => {
-                    let (path, _) = archives[&loc.0].thin_member(&paths[loc.0], loc.1).context("thin member")?;
-                    let bytes = lto.load_thin(&path).with_context(|| {
-                        format!("cannot read thin archive member {} from {}", path.display(), paths[loc.0].display())
-                    })?;
-                    let bytes = rewrite_member.and_then(|rewrite| rewrite(bytes)).unwrap_or(bytes);
-                    (bytes, Some(path))
-                }
-                Some(coff_archive::Member::Meta) | None => anyhow::bail!(
-                    "{}: archive index names missing member at {:#x}",
-                    bald_input_file_name::of_path(&paths[loc.0]),
-                    loc.1
-                ),
-            };
-            let length = if archives[&loc.0].lazy_object {
-                0
-            } else {
-                u32::try_from(bald_input_file_name::of_path(&paths[loc.0]).len())?
-            };
-            let rank = u32::try_from(loc.0)?;
-            let arrival = gnu.as_ref().map_or(0, |gnu| gnu.loaded(frontier.event()));
-            let object = if let Some(object) = cached_objects.get_mut(&loc) {
-                set_origin(object, length, rank, arrival);
-                object.clone()
-            } else {
-                let name = match thin_path {
-                    Some(_) => archives[&loc.0].thin_member(&paths[loc.0], loc.1).context("thin member")?.1,
-                    None => archives[&loc.0].object_name(&paths[loc.0], loc.1),
-                };
-                let archive = &archives[&loc.0];
-                let recorded = recorded.filter(|_| thin_path.is_none() && !archive.lazy_object);
-                let link = (&*archives, paths);
-                let mut object = match replay::member(recorded, link, (loc, name.clone()), bytes, names, symbol_cache)?
-                {
-                    Some(object) => Arc::new(object),
-                    None if archive.lazy_object => lto.parse(name, bytes)?,
-                    None => lto.parse_archive(name, bytes, &paths[loc.0], datas[loc.0], loc.1)?,
-                };
-                set_origin(&mut object, length, rank, arrival);
-                cached_objects.insert(loc, object.clone());
-                object
-            };
-            let symbols = cached_archive_symbols(&object, loc, names, symbol_cache, exports.gnu);
-            if !exports.gnu && !symbols.weak_indices.is_empty() {
-                // A newly loaded weak alias replaces a lazy name, preventing
-                // later references from queuing its earlier archive provider.
-                symbols.weak_ids.get_or_init(|| {
-                    symbols.weak_indices.iter().map(|&i| names.intern(object.symbol_name(&object.symbols[i]))).collect()
-                });
-            }
-            let selected = symbols.clone();
-            if let Some(gnu) = &gnu {
-                gnu.references_at(&symbols, loc.0, frontier.event());
-            }
-            *fresh.borrow_mut() = Some(parsed(&object, &symbols, names));
-            object_locs.push(Some(loc));
-            summaries.push(symbols);
-            objects.push(object);
-            Ok(selected)
+        let inputs = bald_pe_extract_member::Inputs {
+            archives,
+            paths,
+            datas,
+            context,
+            thin_ahead,
+            rewrite: *rewrite_member,
+            recorded,
+            definers: ar_index,
+            gnu: gnu.as_ref(),
+            gnu_mode: exports.gnu,
+        };
+        let mut caches = bald_pe_extract_member::Caches {
+            objects: cached_objects,
+            symbols: symbol_cache,
+            names,
+            lto,
+            speculated: &mut speculated,
+            loads: loads.as_mut(),
         };
         let (_, mut live_state) = if let Some(gnu) = &gnu {
-            bald_pe_extract_scan::walk::extend(state, gnu_reads.unwrap(), definer, load, |loc, id| {
-                gnu.arrival(id, loc.0)
-            })
+            let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
+                let load = bald_pe_extract_member::load(&mut held, (&inputs, &mut caches), loc, *reason, frontier)?;
+                Ok(load.symbols().clone())
+            };
+            bald_pe_extract_scan::walk::extend_with_retry(
+                state,
+                gnu_reads.unwrap(),
+                definer,
+                load,
+                |loc, id| gnu.arrival(id, loc.0),
+                |name, member| gnu.direct_after_import(name, member, ar_index),
+            )
         } else {
             let (symbol_count, eager_parsed, queue_defined, stage_two, lto_output) =
                 queue_inputs.expect("lld-link mode prepares its queue");
-            use bald_pe_extract_scan::queue;
+            use bald_pe_extract_queue as queue;
             let defaults: rustc_hash::FxHashSet<usize> = requesters.iter().map(|&(slot, _)| slot).collect();
             let mut steps: Vec<(usize, queue::Step<'_>)> = (0..eager_count)
                 .map(|i| {
@@ -575,21 +470,37 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 fallbacks: true,
                 banned: &banned,
             };
-            let mut load = load;
-            let replay = &mut replay;
-            let fresh = &fresh;
             let archives = &*archives;
             let lookups = (|slot| library_indexes.get(&slot), |slot, at: usize| archives[&slot].index[at].0);
-            let outcome = queue::walk_with_optional(walk, &optional, lookups, |loc, reason: &usize, frontier: &_| {
-                if let Some(known) = replay.get(&loc) {
-                    return Ok(known.clone());
+            let mut taken = None;
+            let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
+                let step = (loc, *reason, frontier);
+                let (entry, new) = bald_pe_extract_member::queue_load(&mut held, (&inputs, &mut caches), parsed, step)?;
+                if first && new && entry.requests_unloaded && taken.is_none() {
+                    let view = held.view((walk_base, import_base), requesters.len());
+                    taken = Some(bald_pe_extract_member::walk::Loaded::new(view));
                 }
-                let symbols = load(loc, reason, frontier)?;
-                let loaded =
-                    Arc::new(fresh.borrow_mut().take().unwrap_or(queue::Parsed { symbols, ..Default::default() }));
-                replay.insert(loc, loaded.clone());
-                Ok(loaded)
-            })?;
+                Ok(entry)
+            };
+            let shadow = (bald_env::test_hooks() && lld_from.is_some()).then(|| walk.clone());
+            let (outcome, checkpoint) = queue::walk_with_optional(walk, &optional, lookups, load, lld_from)?;
+            if let (Some(walk), Some(before)) = (shadow, before.as_mut()) {
+                // The same selection and state as walking afresh, or the checkpoint missed state.
+                let mut fresh = before.walk();
+                let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
+                    let step = (loc, *reason, frontier);
+                    Ok(bald_pe_extract_member::queue_load(&mut fresh, (&inputs, &mut caches), parsed, step)?.0)
+                };
+                let (walked, _) = queue::walk_with_optional(walk, &optional, lookups, load, None)?;
+                let mut differs = held.differs(&fresh);
+                differs.extend(queue::outcome_differs(&outcome, &walked));
+                anyhow::ensure!(differs.is_empty(), "a resumed selection walk differs: {}", differs.join(", "));
+            }
+            if first {
+                *lld_resume = checkpoint
+                    .zip(taken)
+                    .map(|(checkpoint, loaded)| Box::new(bald_pe_extract_member::walk::Resume { checkpoint, loaded }));
+            }
             missing_definers.extend(outcome.missed);
             // Where lld-link would report a duplicate (LLD #31950), leave the
             // member out and run the pass again: links it accepts never do.
@@ -609,15 +520,13 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             previous_state = None;
             continue;
         }
-        // Both public and IAT spellings of a selected short import enter the
-        // queue's definition set immediately, just like ordinary COFF symbols.
         // Decorated exports and directive aliases can require another pass.
 
         // A normal archive walk may have selected the first IR input. Run
         // its speculative roots before any LTO/code generation is allowed.
         if !runtime_checked
             && lto.has_ir()
-            && let Some(roots) = runtime::roots(paths, archives, names, ar_index, lto, &objects)?
+            && let Some(roots) = bald_pe_extract_runtime::roots(paths, archives, names, ar_index, lto, &objects)?
         {
             runtime_checked = true;
             runtime_roots = roots;
@@ -629,7 +538,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         // Exports are resolved only after the inputs and their references.
         for (object, symbols) in objects.iter().zip(&summaries).skip(export_scanned) {
             if symbols.exports {
-                for target in object.export_directives(false).filter_map(bald_pe_symbol_plan::coff_local_export_target)
+                for target in
+                    object.export_directives_in::<false>().filter_map(bald_pe_symbol_plan::coff_local_export_target)
                 {
                     export_roots.push((names.intern(target), Cow::Owned(target.to_vec())));
                 }
@@ -758,44 +668,4 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     }
     phase("pe-archive-extract");
     Ok((objects, imports))
-}
-
-/// A member's name and bytes for a speculative parse, named as its load
-/// names it; for a thin member (read only when `thin`), also its path and
-/// unrewritten bytes, which its load then takes rather than read it again,
-/// and the dependency notes that load makes.
-type Speculated<'a> = (String, &'a [u8], Option<(std::path::PathBuf, &'a [u8], Vec<std::path::PathBuf>)>);
-
-fn speculative_member<'a>(
-    archives: &rustc_hash::FxHashMap<usize, bald_pe_extract_types::CachedArchive<'a>>,
-    paths: &[std::path::PathBuf],
-    key: (usize, u64),
-    thin: bool,
-    context: &bald_input_load::InputContext<'a>,
-    rewrite: Option<&bald_pe_extract_types::MemberRewrite<'a>>,
-) -> Option<Speculated<'a>> {
-    let archive = archives.get(&key.0)?;
-    match archive.member(key.1)? {
-        coff_archive::Member::Coff(bytes) => Some((archive.object_name(&paths[key.0], key.1), bytes, None)),
-        coff_archive::Member::Thin(_) if thin => {
-            let (path, name) = archive.thin_member(&paths[key.0], key.1)?;
-            let (raw, deferred) = context.dependency_ledger().deferring(|| bald_input_load::mmap_input(context, &path));
-            let raw = raw.ok()?;
-            Some((name, rewrite.and_then(|rewrite| rewrite(raw)).unwrap_or(raw), Some((path, raw, deferred))))
-        }
-        coff_archive::Member::Thin(_) | coff_archive::Member::Import(_) | coff_archive::Member::Meta => None,
-    }
-}
-
-fn set_origin(object: &mut ParsedCoff<'_>, length: u32, rank: u32, arrival: u32) {
-    if object.origin.archive_name_len() != length
-        || object.origin.rank() != rank
-        || arrival != 0 && object.origin.load_order() != arrival
-    {
-        let mut origin = object.origin.with_archive_name_len(length).with_rank(rank);
-        if arrival != 0 {
-            origin = origin.with_load_order(arrival, true);
-        }
-        Arc::make_mut(object).origin = origin;
-    }
 }

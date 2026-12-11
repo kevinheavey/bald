@@ -22,7 +22,6 @@ bald-pe-driver-types.workspace = true
 bald-input-name.workspace = true
 bald-pe-extract-types.workspace = true
 bald-pe-symbol-plan.workspace = true
-bald-timing.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

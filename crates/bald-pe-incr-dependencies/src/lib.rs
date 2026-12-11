@@ -51,6 +51,23 @@ pub fn encode(mut groups: Vec<(u32, bool, Vec<u32>)>) -> Vec<u8> {
 /// Lookup touches the small directory and only this name's owner group.
 /// Missing or malformed data never proves that a binding may move.
 pub fn users(bytes: &[u8], name: u32, object_count: usize) -> Option<Users> {
+    let mut objects = Vec::new();
+    let rooted = each_user(bytes, name, object_count, |object| {
+        objects.push(object);
+        true
+    })?;
+    rooted.map(|rooted| Users { rooted, objects })
+}
+
+/// Whether `name`'s users are rooted, if `each` holds for every one of them
+/// (`Some(None)` at the first it does not, before decoding the rest: a
+/// widely used name has thousands); `None` if they cannot be read.
+pub fn each_user(
+    bytes: &[u8],
+    name: u32,
+    object_count: usize,
+    mut each: impl FnMut(u32) -> bool,
+) -> Option<Option<bool>> {
     if bytes.get(..8)? != MAGIC {
         return None;
     }
@@ -89,7 +106,6 @@ pub fn users(bytes: &[u8], name: u32, object_count: usize) -> Option<Users> {
     if count == 0 && !rooted || count > rest.len() {
         return None;
     }
-    let mut objects = Vec::with_capacity(count);
     let mut previous = 0u32;
     for index in 0..count {
         let delta = num(&mut rest)?;
@@ -100,10 +116,12 @@ pub fn users(bytes: &[u8], name: u32, object_count: usize) -> Option<Users> {
         if object as usize >= object_count {
             return None;
         }
-        objects.push(object);
+        if !each(object) {
+            return Some(None);
+        }
         previous = object;
     }
-    rest.is_empty().then_some(Users { rooted, objects })
+    rest.is_empty().then_some(Some(rooted))
 }
 
 fn put(out: &mut Vec<u8>, mut value: u32) {

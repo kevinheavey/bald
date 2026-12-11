@@ -33,8 +33,8 @@ mod tests;
 
 /// Set bits `lsb..lsb + width` of the instruction at `off` to `value`.
 #[inline(always)]
-pub(crate) fn patch_at(dst: &mut [u8], off: usize, lsb: u32, width: u32, value: u32) {
-    Le::put_at::<u32>(dst, off, patch(read32(dst, off), lsb, width, value));
+pub(crate) fn patch_at<const LSB: u32, const WIDTH: u32>(dst: &mut [u8], off: usize, value: u32) {
+    Le::put_at::<u32>(dst, off, patch(read32(dst, off), LSB, WIDTH, value));
 }
 
 /// Encode a CONDBR19 or TSTBR14 displacement, preserving opcode bits.
@@ -96,7 +96,7 @@ fn load_literal(dst: &mut [u8], off: usize, v: i64, err: &dyn Fn(&str) -> Error)
     if v & 3 != 0 || !(-(1 << 20)..(1 << 20)).contains(&v) {
         return Err(err("GOT slot out of a literal load's ±1MB range"));
     }
-    patch_at(dst, off, 5, 19, (v >> 2) as u32);
+    patch_at::<5, 19>(dst, off, (v >> 2) as u32);
     Ok(())
 }
 
@@ -106,7 +106,7 @@ fn load_slot(dst: &mut [u8], off: usize, slot: u64, err: &dyn Fn(&str) -> Error)
     if slot & 7 != 0 {
         return Err(err("GOT load address is not 8-byte aligned"));
     }
-    patch_at(dst, off, 10, 12, ((slot & 0xfff) >> 3) as u32);
+    patch_at::<10, 12>(dst, off, ((slot & 0xfff) >> 3) as u32);
     Ok(())
 }
 
@@ -246,7 +246,7 @@ pub fn apply_with_mode<const BE: bool>(
             if !(-(1 << 20)..(1 << 20)).contains(&v) {
                 return Err(err("LD_PREL_LO19 out of ±1MB range"));
             }
-            patch_at(dst, off, 5, 19, (v >> 2) as u32);
+            patch_at::<5, 19>(dst, off, (v >> 2) as u32);
         }
         // ADRP: 4KB-page offset from P's page. _NC skips the range check.
         R_AARCH64_ADR_PREL_PG_HI21 | R_AARCH64_ADR_PREL_PG_HI21_NC => {
@@ -319,14 +319,14 @@ pub fn apply_with_mode<const BE: bool>(
             if !(0..(1i64 << 24)).contains(&v) {
                 return Err(err("TLS offset out of 24-bit range"));
             }
-            patch_at(dst, off, 10, 12, ((v >> 12) & 0xfff) as u32);
+            patch_at::<10, 12>(dst, off, ((v >> 12) & 0xfff) as u32);
         }
         R_AARCH64_TLSLE_ADD_TPREL_LO12 | R_AARCH64_TLSLE_ADD_TPREL_LO12_NC => {
             let v = sa.wrapping_sub(tp);
             if rtype == R_AARCH64_TLSLE_ADD_TPREL_LO12 && !(0..(1i64 << 12)).contains(&v) {
                 return Err(err("TLS offset out of 12-bit range"));
             }
-            patch_at(dst, off, 10, 12, (v & 0xfff) as u32);
+            patch_at::<10, 12>(dst, off, (v & 0xfff) as u32);
         }
         // The same offset built by MOVZ/MOVN and MOVK (`-mtls-size=32/48`).
         // As AAELF64 has it the checked forms are signed: a negative offset
@@ -359,7 +359,7 @@ pub fn apply_with_mode<const BE: bool>(
             if v & ((1 << scale) - 1) != 0 {
                 return Err(err("TLS offset is not aligned for the access"));
             }
-            patch_at(dst, off, 10, 12, ((v & 0xfff) >> scale) as u32);
+            patch_at::<10, 12>(dst, off, ((v & 0xfff) >> scale) as u32);
         }
         // TLS general-dynamic (TLSDESC). A shared library keeps the four
         // instructions, pointing them at the 16-byte descriptor the loader
@@ -413,7 +413,7 @@ pub fn apply_with_mode<const BE: bool>(
         R_AARCH64_TLSDESC_ADD_LO12 => {
             if shared {
                 let slot = slot_or("internal error: no TLSDESC slot")?;
-                patch_at(dst, off, 10, 12, (slot & 0xfff) as u32);
+                patch_at::<10, 12>(dst, off, (slot & 0xfff) as u32);
             } else {
                 Le::put_at::<u32>(dst, off, 0xd503_201f); // nop
             }
@@ -435,11 +435,11 @@ pub fn apply_with_mode<const BE: bool>(
             if v >= 1 << 15 || v & 0x7 != 0 {
                 return Err(err("GOT slot beyond the 15-bit page-relative range"));
             }
-            patch_at(dst, off, 10, 12, (v >> 3) as u32);
+            patch_at::<10, 12>(dst, off, (v >> 3) as u32);
         }
         // ADD / LDST: 12-bit unsigned low bits, scaled by the access size.
         R_AARCH64_ADD_ABS_LO12_NC | R_AARCH64_LDST8_ABS_LO12_NC => {
-            patch_at(dst, off, 10, 12, (sa & 0xfff) as u32);
+            patch_at::<10, 12>(dst, off, (sa & 0xfff) as u32);
         }
         R_AARCH64_LDST16_ABS_LO12_NC
         | R_AARCH64_LDST32_ABS_LO12_NC
@@ -455,7 +455,7 @@ pub fn apply_with_mode<const BE: bool>(
             if sa & (alignment - 1) != 0 {
                 return Err(err(&format!("load/store address is not {alignment}-byte aligned")));
             }
-            patch_at(dst, off, 10, 12, ((sa & 0xfff) >> scale) as u32);
+            patch_at::<10, 12>(dst, off, ((sa & 0xfff) >> scale) as u32);
         }
         // B / BL: 26-bit word offset from P (±128MB).
         R_AARCH64_JUMP26 | R_AARCH64_CALL26 => {
@@ -463,7 +463,7 @@ pub fn apply_with_mode<const BE: bool>(
             if !(-(1 << 27)..(1 << 27)).contains(&v) {
                 return Err(err("branch target out of ±128MB range"));
             }
-            patch_at(dst, off, 0, 26, (v >> 2) as u32);
+            patch_at::<0, 26>(dst, off, (v >> 2) as u32);
         }
         // Both short branches start their word-scaled immediate at bit 5.
         // One dispatch path keeps mixed CONDBR19/TSTBR14 streams predictable.
@@ -477,22 +477,22 @@ pub fn apply_with_mode<const BE: bool>(
             if rtype == R_AARCH64_MOVW_UABS_G0 && sa as u64 >= 1 << 16 {
                 return Err(err("out of unsigned 16-bit range for MOVW_UABS_G0"));
             }
-            patch_at(dst, off, 5, 16, (sa & 0xffff) as u32);
+            patch_at::<5, 16>(dst, off, (sa & 0xffff) as u32);
         }
         R_AARCH64_MOVW_UABS_G1 | R_AARCH64_MOVW_UABS_G1_NC => {
             if rtype == R_AARCH64_MOVW_UABS_G1 && sa as u64 >= 1 << 32 {
                 return Err(err("out of unsigned 32-bit range for MOVW_UABS_G1"));
             }
-            patch_at(dst, off, 5, 16, ((sa >> 16) & 0xffff) as u32);
+            patch_at::<5, 16>(dst, off, ((sa >> 16) & 0xffff) as u32);
         }
         R_AARCH64_MOVW_UABS_G2 | R_AARCH64_MOVW_UABS_G2_NC => {
             if rtype == R_AARCH64_MOVW_UABS_G2 && sa as u64 >= 1 << 48 {
                 return Err(err("out of unsigned 48-bit range for MOVW_UABS_G2"));
             }
-            patch_at(dst, off, 5, 16, ((sa >> 32) & 0xffff) as u32);
+            patch_at::<5, 16>(dst, off, ((sa >> 32) & 0xffff) as u32);
         }
         R_AARCH64_MOVW_UABS_G3 => {
-            patch_at(dst, off, 5, 16, ((sa >> 48) & 0xffff) as u32);
+            patch_at::<5, 16>(dst, off, ((sa >> 48) & 0xffff) as u32);
         }
         // Signed MOVW slices, of S + A or of S + A - P: a checked form (and
         // PREL_G3, whose top slice cannot overflow) writes MOVZ or MOVN by

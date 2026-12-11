@@ -674,10 +674,13 @@ fn link_inner(
             output_transaction.reuse_in_place_only_when_unused();
         }
         let (file, _) = bald_output_io::open_output(output, output_transaction)?;
-        // Only a reused file needs emptying: on ext4 (auto_da_alloc), a file
-        // truncated to zero flushes on close, synchronously.
-        if file.metadata().is_ok_and(|metadata| metadata.len() != 0) {
-            file.set_len(0).with_context(|| format!("cannot truncate output file {}", output.display()))?;
+        // Only a reused file needs emptying, so that the room the writer
+        // skips reads as zeros. To one byte, which the header overwrites,
+        // not to zero: on ext4 (auto_da_alloc), a file truncated to zero
+        // flushes on close, synchronously (ripgrep's 10.5 MB incremental
+        // image: 10-14 ms).
+        if file.metadata().is_ok_and(|metadata| metadata.len() > 1) {
+            file.set_len(1).with_context(|| format!("cannot truncate output file {}", output.display()))?;
         }
         file
     };

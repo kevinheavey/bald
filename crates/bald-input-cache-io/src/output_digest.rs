@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const _: () = assert!(OUTPUT_DIGEST_LEN == bald_output_digest::DIGEST_LEN);
+const _: () = core::assert!(OUTPUT_DIGEST_LEN == bald_output_digest::DIGEST_LEN);
 
 /// What one link learns of its output's digest, kept in its cache session.
 #[derive(Default)]

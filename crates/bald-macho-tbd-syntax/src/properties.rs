@@ -66,7 +66,7 @@ const MAX_DEPTH: usize = 128;
 /// LLVM ends without a diagnostic leaves the next document no root, which
 /// fails the stub as it fails LLVM's YAMLIO.
 fn documents(text: &str) -> Result<Vec<(Arc<Node>, u32)>> {
-    let mut stream = Stream::new(text).with_max_depth(MAX_DEPTH);
+    let mut stream = Stream::new(text).with_max_depth::<MAX_DEPTH>();
     let mut documents = Vec::new();
     while stream.next_document() {
         let root = stream.root();

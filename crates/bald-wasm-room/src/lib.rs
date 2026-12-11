@@ -90,10 +90,6 @@ fn room(kind: Kind, size: usize) -> usize {
     }
 }
 
-fn room_size(size: usize) -> usize {
-    room(Kind::Grown, size)
-}
-
 #[derive(Clone, Copy)]
 enum Kind {
     Prefix,
@@ -142,11 +138,11 @@ fn push_room(out: &mut Vec<u8>, size: usize) {
 
 /// Copy section `s` with its size field, and for DATA the count that
 /// starts the payload, padded to five bytes.
-fn push_padded(out: &mut Vec<u8>, image: &[u8], s: Section, counted: bool) -> Option<()> {
+fn push_padded<const COUNTED: bool>(out: &mut Vec<u8>, image: &[u8], s: Section) -> Option<()> {
     let mut body = s.payload;
-    let count = if counted { Some(u32::try_from(uleb(image, &mut body)?).ok()?) } else { None };
+    let count = if COUNTED { Some(u32::try_from(uleb(image, &mut body)?).ok()?) } else { None };
     let rest = image.get(body..s.end)?;
-    let size = rest.len() + if counted { 5 } else { 0 };
+    let size = rest.len() + const { if COUNTED { 5 } else { 0 } };
     out.push(s.id);
     out.extend(padded(u32::try_from(size).ok()?));
     if let Some(count) = count {
@@ -179,29 +175,29 @@ pub fn reserve(image: &[u8]) -> Option<Vec<u8>> {
                 // CODE's count stays as it is: debug info and other code
                 // offsets count from the payload's start, the count included.
                 let before = out.len();
-                push_padded(&mut out, image, s, false)?;
-                let room = code_room(out.len() - before);
-                push_room(&mut out, room);
+                push_padded::<false>(&mut out, image, s)?;
+                let spare = code_room(out.len() - before);
+                push_room(&mut out, spare);
                 // A module with no data gets an empty DATA, for a patch to
                 // add segments to.
                 if !sections.iter().any(|s| s.id == 11) {
                     out.push(11);
                     out.extend(padded(5));
                     out.extend(padded(0));
-                    push_room(&mut out, room_size(5));
+                    push_room(&mut out, room(Kind::Grown, 5));
                 }
             }
             11 => {
-                push_padded(&mut out, image, s, true)?;
+                push_padded::<true>(&mut out, image, s)?;
                 push_room(&mut out, room(Kind::Grown, s.end - s.payload));
             }
             0 => match custom_name(image, s)?.0 {
                 b".debug_info" | b".debug_str" => {
-                    push_padded(&mut out, image, s, false)?;
+                    push_padded::<false>(&mut out, image, s)?;
                     push_room(&mut out, room(Kind::Grown, s.end - s.payload));
                 }
                 name if name.starts_with(b".debug_") => {
-                    push_padded(&mut out, image, s, false)?;
+                    push_padded::<false>(&mut out, image, s)?;
                     push_room(&mut out, room(Kind::Appended, s.end - s.payload));
                 }
                 _ => out.extend_from_slice(&image[s.start..s.end]),

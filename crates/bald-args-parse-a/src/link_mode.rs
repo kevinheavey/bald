@@ -13,7 +13,7 @@ pub fn apply(state: &mut State<'_, '_>, arg: &str) -> Result<bool, &'static str>
             state.input.link_static = true;
             state.macho.static_executable = !state.common.mode.relocatable();
             if state.macho.static_executable && (state.macho.ld64_syntax || state.macho.output_option.is_some()) {
-                state.common.mode.set_platform_shared(false);
+                state.common.mode.set_platform_shared::<false>();
                 state.macho.bundle = false;
             }
         }

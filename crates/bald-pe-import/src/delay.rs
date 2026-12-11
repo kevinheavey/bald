@@ -33,8 +33,8 @@ struct Import {
     entry: super::ImportPlan,
     thunk: u64,
 }
-pub fn plan(needed: &[Needed], arm64: bool, i386: bool) -> Result<Plan> {
-    plan_with_guard(needed, arm64, i386, false)
+pub fn plan<const ARM64: bool, const I386: bool>(needed: &[Needed]) -> Result<Plan> {
+    plan_with_guard(needed, ARM64, I386, false)
 }
 /// CFG call targets, including synthetic load thunks, occupy 16-byte slots.
 pub fn plan_with_guard(needed: &[Needed], arm64: bool, i386: bool, guard_cf: bool) -> Result<Plan> {
@@ -233,8 +233,8 @@ pub fn write(
         let start = dll.resolver as usize;
         text[start..start + resolver.len()].copy_from_slice(&resolver);
         if plan.arm64 {
-            arm64::address(&mut text, start + desc_patch, text_rva, data_rva + dll.descriptor, 0)?;
-            arm64::address(&mut text, start + helper_patch, text_rva, helper_rva, 2)?;
+            arm64::address::<0>(&mut text, start + desc_patch, text_rva, data_rva + dll.descriptor)?;
+            arm64::address::<2>(&mut text, start + helper_patch, text_rva, helper_rva)?;
         } else if plan.i386 {
             // push offset descriptor: an address, moved with the image.
             put32(&mut text, start + desc_patch, image_base + data_rva + dll.descriptor)?;

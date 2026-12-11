@@ -176,7 +176,8 @@ impl OutputMode {
         }
     }
 
-    pub fn set_platform_shared(&mut self, shared: bool) {
+    pub fn set_platform_shared<const SHARED: bool>(&mut self) {
+        let shared = SHARED;
         self.platform().requests.shared = shared;
     }
 

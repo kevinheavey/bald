@@ -66,14 +66,15 @@ fn output<'n>(
 }
 
 /// The debug contributions a patch empties: an unchanged object keeps its
-/// own as they are.
-fn gone(old: &Old) -> &[(Vec<u8>, u64, u64)] {
-    if old.present.is_some() { &[] } else { &old.debug }
+/// own as they are. (The state records an object's others too, where a
+/// quiet edit of it writes: `bald_elf_replace_again`.)
+fn gone(old: &Old) -> impl Iterator<Item = &(Vec<u8>, u64, u64)> {
+    let all = if old.present.is_some() { &[][..] } else { &old.debug };
+    all.iter().filter(|(name, _, _)| RECORDED.contains(&name.as_slice()))
 }
 
 /// Rewrite the image's debug sections for `objects`, laid out by `plan`.
-/// Returns each object's new `.debug_info` and `.debug_aranges`
-/// contributions.
+/// Returns each object's new contributions, in its sections' order.
 pub fn rewrite(
     image: &Image<'_>,
     state: &mut State,
@@ -105,7 +106,7 @@ pub fn rewrite(
         }
         sections.push(own);
     }
-    let emptied = objects.iter().any(|(_, old)| !gone(old).is_empty());
+    let emptied = objects.iter().any(|(_, old)| gone(old).next().is_some());
     if !emptied && sections.iter().all(Vec::is_empty) {
         return Ok(vec![Vec::new(); objects.len()]);
     }
@@ -223,10 +224,7 @@ pub fn rewrite(
             let (o, start) = starts[k][j];
             let mut bytes = (object.elf.bytes(i)).ok_or("a debug section is malformed")?.to_vec();
             relocate(object, i, &mut bytes, &resolve, tls, lld, dead_reloc)?;
-            let name = object.section_name(i);
-            if RECORDED.contains(&name) {
-                own.push((name.to_vec(), start, bytes.len() as u64));
-            }
+            own.push((object.section_name(i).to_vec(), start, bytes.len() as u64));
             writes.put(outputs[o].offset + start, bytes);
         }
         recorded.push(own);

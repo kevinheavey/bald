@@ -10,12 +10,12 @@ fn success(command: &mut Command) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-fn exported_code(image: &Path, name: &str, bin: &Path, size: usize) -> Vec<u8> {
+fn exported_code<const SIZE: usize>(image: &Path, name: &str, bin: &Path) -> [u8; SIZE] {
     let text = success(Command::new(bin.join("llvm-readobj")).arg("--coff-exports").arg(image));
     let block =
         text.split("Export {").find(|block| block.lines().any(|line| line.trim() == format!("Name: {name}"))).unwrap();
     let rva = block.lines().find_map(|line| line.trim().strip_prefix("RVA: 0x")).unwrap();
-    read_at_rva(image, u64::from_str_radix(rva, 16).unwrap(), size).to_vec()
+    read_at_rva(image, u64::from_str_radix(rva, 16).unwrap(), SIZE).try_into().unwrap()
 }
 
 pub fn check(bald: &Path) {
@@ -87,7 +87,7 @@ pub fn check(bald: &Path) {
         let generated = capi(&[increment.clone(), answer], &[b"answer"]);
         let image = path("basic.dll");
         success(&mut link(&generated, &image));
-        assert_eq!(exported_code(&image, "answer", &bin, 6), [0xb8, 42, 0, 0, 0, 0xc3], "{mode}");
+        assert_eq!(exported_code::<6>(&image, "answer", &bin), [0xb8, 42, 0, 0, 0, 0xc3], "{mode}");
 
         let group = compile(
             "group",
@@ -116,8 +116,8 @@ pub fn check(bald: &Path) {
         // the final native link selects the larger group, which returns 13.
         // This is evidence against using this C API as an unconditional PE
         // fallback, rather than an expected behavior for Bald's LTO driver.
-        assert_eq!(exported_code(&image, "group", &bin, 1), [0x90], "{mode}");
-        assert_eq!(exported_code(&image, "answer", &bin, 6), [0xb8, 43, 0, 0, 0, 0xc3], "{mode}");
+        assert_eq!(exported_code::<1>(&image, "group", &bin), [0x90], "{mode}");
+        assert_eq!(exported_code::<6>(&image, "answer", &bin), [0xb8, 43, 0, 0, 0, 0xc3], "{mode}");
         let image = path("helper.dll");
         let mut objects = vec![native];
         objects.extend(ir);
@@ -131,6 +131,6 @@ pub fn check(bald: &Path) {
         );
         // The resolution helper removes the rejected IR body before it can
         // be inlined. answer then jumps to the native winner returning 13.
-        assert_eq!(exported_code(&image, "answer", &bin, 1), [0xe9], "{mode}");
+        assert_eq!(exported_code::<1>(&image, "answer", &bin), [0xe9], "{mode}");
     }
 }

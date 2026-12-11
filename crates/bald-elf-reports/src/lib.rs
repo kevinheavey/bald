@@ -4,7 +4,8 @@ pub mod symbol_trace;
 use anyhow::{Context, Result};
 use bald_input_origin::{Origin, Source};
 use bald_input_types as input;
-use bald_resolve_extract_types::{WhyExtract, WhyReferrer};
+use bald_resolve_extract_types::{ExtractionInput, ExtractionView, WhyExtract, WhyReferrer};
+use bald_resolve_scan_order::ScanOrder;
 use bald_resolve_types::{Definition, Resolution};
 
 /// A unit's name with the provenance that splits archive from member.
@@ -56,26 +57,60 @@ pub struct ExtractionReports<'a> {
 /// `--warn-backrefs`, worded and filtered as lld does: the
 /// `--warn-backrefs-exclude` globs match the extracted member's name.
 /// Warn for each member an input's reference extracted from an archive GNU
-/// ld would have passed for good (`backward`), unless the member's
-/// definition is weak (`weak`): a traditional linker would leave the
+/// ld would have passed for good, unless the member's
+/// definition is weak: a traditional linker would leave the
 /// reference undefined. Nor when an archive member or `--start-lib` object
-/// after the referrer defines the symbol too (`later`): lld drops the
+/// after the referrer defines the symbol too: lld drops the
 /// pending warning on seeing that lazy definition, as a traditional linker
 /// would extract it instead.
-pub fn warn_backward_references<'a>(
+///
+/// Final extraction indexes later providers only when a warning needs the
+/// lookup. Pre-codegen reporting scans on demand without allocating an index.
+pub fn warn_backward_references<'a, 'link, const INDEX_LATER: bool>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     why: &[WhyExtract],
-    backward: &dyn Fn(input::FileId, input::FileId) -> bool,
-    weak: &dyn Fn(input::FileId, &[u8]) -> bool,
-    later: &dyn Fn(input::FileId, &[u8]) -> bool,
+    inputs: &[impl ExtractionInput<'link>],
     name_of: &dyn Fn(input::FileId) -> Source<'a>,
 ) {
+    let order = ScanOrder::new(inputs);
     let exclude = diagnostics.backrefs_exclude().unwrap_or_default();
+    let mut latest = None;
     for record in why {
         let WhyReferrer::File(referrer) = record.referrer else {
             continue;
         };
-        if !backward(record.member, referrer) || weak(record.member, record.symbol) || later(referrer, record.symbol) {
+        let referrer_index = referrer.index();
+        if !order.backward(record.member.index(), referrer_index) {
+            continue;
+        }
+        if let ExtractionView::Summary { syms, .. } = inputs[record.member.index()].extraction_view()
+            && syms.iter().any(|symbol| matches!(symbol, input::LazySym::Def(name) if *name == record.symbol))
+        {
+            continue;
+        }
+        let later = if INDEX_LATER {
+            latest
+                .get_or_insert_with(|| {
+                    let mut latest = rustc_hash::FxHashMap::<&[u8], usize>::default();
+                    for (index, unit) in inputs.iter().enumerate() {
+                        for name in lazy_definitions(unit.extraction_view()) {
+                            let best = latest.entry(name).or_insert(index);
+                            if order.backward(*best, index) {
+                                *best = index;
+                            }
+                        }
+                    }
+                    latest
+                })
+                .get(record.symbol)
+                .is_some_and(|&index| order.backward(referrer_index, index))
+        } else {
+            inputs.iter().enumerate().any(|(index, unit)| {
+                order.backward(referrer_index, index)
+                    && lazy_definitions(unit.extraction_view()).any(|name| name == record.symbol)
+            })
+        };
+        if later {
             continue;
         }
         // LLD globs the member's native name, not the link-internal encoding.
@@ -90,6 +125,14 @@ pub fn warn_backward_references<'a>(
             ));
         }
     }
+}
+
+fn lazy_definitions<'link>(view: ExtractionView<'_, 'link>) -> impl Iterator<Item = &'link [u8]> {
+    let symbols = if let ExtractionView::Summary { syms, lazy: true, .. } = view { syms.rows() } else { &[] };
+    symbols.iter().filter_map(|symbol| match *symbol {
+        input::LazySym::Def(name) | input::LazySym::StrongDef(name) | input::LazySym::Common(name) => Some(name),
+        input::LazySym::StrongUndef(_) | input::LazySym::WeakUndef(_) => None,
+    })
 }
 
 /// GNU ld's opening map section: each extracted archive member, then the

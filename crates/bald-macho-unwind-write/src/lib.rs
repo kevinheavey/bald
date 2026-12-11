@@ -100,7 +100,7 @@ pub fn write_unwind_info(out: &mut [u8], inputs: &UnwindInfoInputs<'_>) -> Resul
         objects.par_iter().enumerate().map(|(oi, _)| object_entries(inputs, oi)).collect::<Result<Vec<_>>>()?;
     let end_off = per_object.iter().map(|(_, end)| *end).max().unwrap_or(0);
     let entries: Vec<UnwindEntry> = per_object.into_iter().flat_map(|(entries, _)| entries).collect();
-    let (entries, end_off) = complete_entries(inputs, entries, end_off)?;
+    let (entries, end_off) = complete_entries(inputs, entries, end_off);
     let blob = encode(&entries, &personalities, end_off)?;
     let section = out_secs.get(unwind_sec.index()).context("Mach-O unwind output-section index is out of range")?;
     let off =
@@ -158,7 +158,7 @@ fn complete_entries(
     inputs: &UnwindInfoInputs<'_>,
     mut entries: Vec<UnwindEntry>,
     mut end_off: u32,
-) -> Result<(Vec<UnwindEntry>, u32)> {
+) -> (Vec<UnwindEntry>, u32) {
     // A function's own entry wins over the end of the one before it.
     // Folded functions share an address and each kept its own record; the
     // encoder needs strictly increasing offsets, and equivalent code has
@@ -180,7 +180,7 @@ fn complete_entries(
             entries = merge(entries, added);
         }
     }
-    Ok(finish(entries, end_off))
+    finish(entries, end_off)
 }
 
 /// As [`complete_entries`] of `kept` followed by `added`, where `kept`,
@@ -191,7 +191,7 @@ pub fn complete_added(
     kept: Vec<UnwindEntry>,
     mut added: Vec<UnwindEntry>,
     mut end_off: u32,
-) -> Result<(Vec<UnwindEntry>, u32)> {
+) -> (Vec<UnwindEntry>, u32) {
     let mut covered: Vec<u32> = (added.iter()).filter(|entry| !is_empty(entry)).map(|entry| entry.func_off).collect();
     covered.sort_unstable();
     let kept_covers = |func_off: u32| {
@@ -200,7 +200,7 @@ pub fn complete_added(
     add_dwarf_entries(inputs, &mut added, &mut end_off, |func_off| {
         covered.binary_search(&func_off).is_ok() || kept_covers(func_off)
     });
-    Ok(finish(merge(kept, added), end_off))
+    finish(merge(kept, added), end_off)
 }
 
 /// `kept`, sorted, and `added`, in the order a stable sort of the two

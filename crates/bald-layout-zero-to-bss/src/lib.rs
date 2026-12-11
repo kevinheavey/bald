@@ -31,7 +31,7 @@ pub fn split_nobits(core: &mut BinCore<'_>, files: &[FileRef<'_>], deletions: &D
     let mut mixed = vec![false; secs.len()];
     for (out, _, _, _, nobits) in placed() {
         let sec = &secs[out];
-        if nobits && !sec.is_nobits() && !is_c_identifier(&sec.name) {
+        if nobits && !sec.is_nobits() && !bald_elf_types::is_c_identifier(&sec.name) {
             mixed[out.index()] = true;
         }
     }
@@ -71,8 +71,4 @@ pub fn split_nobits(core: &mut BinCore<'_>, files: &[FileRef<'_>], deletions: &D
         placement.offset = sec.size;
         sec.size += size;
     }
-}
-
-fn is_c_identifier(name: &[u8]) -> bool {
-    name.first().is_some_and(|b| !b.is_ascii_digit()) && name.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_')
 }

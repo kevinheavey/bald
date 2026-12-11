@@ -14,6 +14,8 @@ pub struct Inputs<'r, 'a> {
     pub import_thunks: &'r rustc_hash::FxHashMap<BString, u64>,
     pub entry: &'r str,
     pub image: &'r [u8],
+    /// Whether the entry point, an export or a forced symbol names a name.
+    pub rooted: &'r (dyn Fn(&[u8]) -> bool + Sync),
 }
 use bald_pe_incr_ordered_state::symbol_key as name_key;
 use bald_pe_incr_roots::{Action, Root, Roots};
@@ -23,7 +25,7 @@ fn number(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 fn export_slot(image: &[u8], headers: &Headers, ordinal: u16) -> Option<u32> {
-    let (directory, size) = headers.directory(image, 0)?;
+    let (directory, size) = headers.directory::<0>(image)?;
     if directory == 0 || size < 40 {
         return None;
     }

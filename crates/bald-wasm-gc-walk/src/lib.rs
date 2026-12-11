@@ -109,7 +109,7 @@ pub fn walk<'ctx, 'a>(prepared: Prepared<'ctx, 'a>) -> Result<Live<'a>> {
         let s = &selection.objects[r.0].symbols[r.1];
         s.name
             .strip_prefix("__wrap_")
-            .filter(|name| opts.wrap.contains(*name))
+            .filter(|name| opts.wrap.contains(name))
             .and_then(|name| selection.defs.get(format!("__real_{name}").as_str()).copied())
             .filter(|&alias| {
                 !s.undefined() && alias.0 == r.0 && selection.objects[alias.0].symbols[alias.1].index == s.index

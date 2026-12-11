@@ -2,9 +2,9 @@
 use crate::pauth::{CoreInfo, PROPERTY};
 use anyhow::Result;
 
-pub fn core(data: &[u8], big: bool, elf32: bool, align: u64, lld: bool) -> Result<Option<CoreInfo>> {
+pub fn core_elf64(data: &[u8], big: bool, align: u64, lld: bool) -> Result<Option<CoreInfo>> {
     let mut core = None;
-    for (kind, bytes) in bald_elf_property_read::read_checked(data, big, elf32, align, lld, |_, _| true)
+    for (kind, bytes) in bald_elf_property_read::read_checked(data, big, false, align, lld, |_, _| true)
         .map_err(|error| bald_error::implementation::message(error.message))?
     {
         if kind != PROPERTY {

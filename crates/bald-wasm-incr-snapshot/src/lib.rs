@@ -191,7 +191,7 @@ impl Snapshot {
         }
         let output = OutputStamp::from_words(words);
         let code_offsets = input.flag()?;
-        let offsets = input.list(40, |input| {
+        let offsets = input.list::<40, _>(|input| {
             let mut words = [0; 5];
             for word in &mut words {
                 *word = input.word()?;
@@ -201,11 +201,11 @@ impl Snapshot {
         if !offsets.windows(2).all(|w| w[0].body <= w[1].body) {
             return None;
         }
-        let customs = input.list(8, Cursor::word)?;
+        let customs = input.list::<8, _>(Cursor::word)?;
         if !customs.windows(2).all(|w| w[0] < w[1]) {
             return None;
         }
-        let files = input.list(24, |input| {
+        let files = input.list::<24, _>(|input| {
             let path = input.string()?;
             let kind = match input.word()? {
                 0 => FileKind::Object,
@@ -213,14 +213,14 @@ impl Snapshot {
                 2 => FileKind::Opaque,
                 _ => return None,
             };
-            let members = input.list(32, |input| {
+            let members = input.list::<32, _>(|input| {
                 let name = input.string()?;
                 let content = input.word()?;
                 let kind = match input.word()? {
                     0 => MemberKind::Unlinked { definitions: input.word()? },
                     1 => {
                         let structure = input.word()?;
-                        let bindings = input.list(24, |input| {
+                        let bindings = input.list::<24, _>(|input| {
                             Some((
                                 input.flag()?,
                                 u32::try_from(input.word()?).ok()?,
@@ -232,7 +232,7 @@ impl Snapshot {
                         }
                         let segments = bald_wasm_incr_state::segments::Plan(bindings);
                         let code = read_code(input)?;
-                        let data = input.list(16, read_chunk)?;
+                        let data = input.list::<16, _>(read_chunk)?;
                         MemberKind::Linked(ObjectRecord { structure, segments, code, data })
                     }
                     _ => return None,
@@ -271,7 +271,7 @@ pub fn follow(path: &std::path::Path, before: OutputStamp, after: OutputStamp, r
         return;
     }
     let followed = (|| -> Option<()> {
-        let mut file = bald_input_cache_io::open_regular(path, true).ok()?;
+        let mut file = bald_input_cache_io::open_regular::<true>(path).ok()?;
         let mut head = [0u8; 48];
         file.read_exact(&mut head).ok()?;
         let mut words = [0u64; 5];

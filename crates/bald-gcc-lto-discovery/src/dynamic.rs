@@ -23,8 +23,8 @@ impl Reader<'_> {
     fn int<T: Int>(&self, at: usize) -> Option<T> {
         if self.big { Endian::Big } else { Endian::Little }.read(self.data, at)
     }
-    fn u16(&self, at: usize) -> Option<u16> {
-        self.int(at)
+    fn u16<const AT: usize>(&self) -> Option<u16> {
+        self.int(AT)
     }
     fn u32(&self, at: usize) -> Option<u32> {
         self.int(at)
@@ -54,8 +54,11 @@ pub fn read(data: &[u8]) -> Option<Dynamic<'_>> {
         _ => return None,
     };
     let r = Reader { data, wide, big };
-    let (phoff, phentsize, phnum) =
-        if wide { (r.u64(32)?, r.u16(54)?, r.u16(56)?) } else { (u64::from(r.u32(28)?), r.u16(42)?, r.u16(44)?) };
+    let (phoff, phentsize, phnum) = if wide {
+        (r.u64(32)?, r.u16::<54>()?, r.u16::<56>()?)
+    } else {
+        (u64::from(r.u32(28)?), r.u16::<42>()?, r.u16::<44>()?)
+    };
     let phoff = usize::try_from(phoff).ok()?;
     // (type, offset, vaddr, filesz)
     let header = |index: usize| -> Option<(u32, u64, u64, u64)> {

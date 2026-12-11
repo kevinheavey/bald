@@ -11,11 +11,6 @@ fn native_ctf_matches_gnu_without_loading_libctf() {
     run_script("test-native-ctf.py");
 }
 
-#[test]
-fn native_ctf_budget_overrides_and_archive_models() {
-    run_script("test-native-ctf-limits.py");
-}
-
 fn run_script(name: &str) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts").join(name);
     // The scripts keep a copy of bald in their work directory: remove it

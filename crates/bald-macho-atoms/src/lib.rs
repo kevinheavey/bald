@@ -141,14 +141,14 @@ fn distribute_relocations(relocs: Vec<RelocationInfo>, pieces: &[(u64, u64, usiz
 ///
 /// Runs for dead stripping or full ICF.
 pub fn split_atoms(objects: &mut [MachoObject]) {
-    objects.par_iter_mut().for_each(|object| split_object(object, None, false, None));
+    objects.par_iter_mut().for_each(|object| split_object::<false>(object, None, None));
 }
 
 /// Full code folding needs code atoms, but can borrow intact exception
 /// tables. Avoid their data fragments when no stripping, ordering or patch
 /// slots require them; weak table definitions still receive normal atoms.
 pub fn split_icf_atoms(objects: &mut [MachoObject]) {
-    objects.par_iter_mut().for_each(|object| split_object(object, None, true, None));
+    objects.par_iter_mut().for_each(|object| split_object::<true>(object, None, None));
 }
 
 /// Cut only around weak functions: each weak definition in a code section
@@ -157,9 +157,9 @@ pub fn split_icf_atoms(objects: &mut [MachoObject]) {
 ///
 /// With `unexported`, local and hidden functions get atoms too, for
 /// deduplication, which folds whatever no other image can see.
-pub fn split_weak_functions(objects: &mut [MachoObject], unexported: bool, literals: bool) {
-    let mode = Narrow { unexported, literals };
-    objects.par_iter_mut().for_each(|object| split_object(object, Some(mode), false, None));
+pub fn split_weak_functions<const LITERALS: bool>(objects: &mut [MachoObject], unexported: bool) {
+    let mode = Narrow { unexported, literals: LITERALS };
+    objects.par_iter_mut().for_each(|object| split_object::<false>(object, Some(mode), None));
 }
 
 /// `split_weak_functions` with every C string, for a link that neither
@@ -176,7 +176,7 @@ pub fn split_weak_functions_and_shared_strings(objects: &mut [MachoObject], unex
     let shared = shared_strings(objects);
     (objects.par_iter_mut().zip(&shared))
         .map(|(object, shared)| {
-            split_object(object, Some(mode), false, Some(shared));
+            split_object::<false>(object, Some(mode), Some(shared));
             may_fold(object, shared)
         })
         .collect()
@@ -288,7 +288,7 @@ impl Narrow {
     }
 }
 
-fn split_object(obj: &mut MachoObject, narrow: Option<Narrow>, keep_lsda: bool, shared: Option<&[Vec<bool>]>) {
+fn split_object<const KEEP_LSDA: bool>(obj: &mut MachoObject, narrow: Option<Narrow>, shared: Option<&[Vec<bool>]>) {
     let subsections = obj.flags & MH_SUBSECTIONS_VIA_SYMBOLS != 0;
     // ld64 allocates large zero-fill symbols individually even without
     // subsections_via_symbols, so small data stays within RIP-relative reach.
@@ -314,7 +314,7 @@ fn split_object(obj: &mut MachoObject, narrow: Option<Narrow>, keep_lsda: bool, 
     {
         return;
     }
-    let mut old = std::mem::take(&mut obj.sections);
+    let old = std::mem::take(&mut obj.sections);
 
     // A section-based relocation names its target by SECTION INDEX, and
     // splitting renumbers every section after the first one it cuts (both
@@ -330,7 +330,7 @@ fn split_object(obj: &mut MachoObject, narrow: Option<Narrow>, keep_lsda: bool, 
                 || (!subsections
                     && !(sec.is_zerofill() && sec.size > i32::MAX as u64)
                     && !matches!(sec.sect_type(), 0x2 | S_4BYTE_LITERALS | S_8BYTE_LITERALS | S_16BYTE_LITERALS))
-                || (keep_lsda && sec.in_segment(bald_macho_types::Segment::Text) && sec.sectname == "__gcc_except_tab")
+                || (KEEP_LSDA && sec.in_segment(bald_macho_types::Segment::Text) && sec.sectname == "__gcc_except_tab")
                 // A malformed field crossing a descriptor boundary is valid
                 // at section scope. Keep that scope when atomizing TLV data.
                 || (sec.sect_type() == bald_macho_types::S_THREAD_LOCAL_VARIABLES
@@ -339,7 +339,7 @@ fn split_object(obj: &mut MachoObject, narrow: Option<Narrow>, keep_lsda: bool, 
                     }))
         })
         .collect();
-    if keep_lsda {
+    if KEEP_LSDA {
         for (index, symbol) in obj.symbols.iter().enumerate() {
             if symbol.is_defined_sect() && symbol.is_weak_def() {
                 let section = obj.sym_sect[index].index();
@@ -350,6 +350,17 @@ fn split_object(obj: &mut MachoObject, narrow: Option<Narrow>, keep_lsda: bool, 
         }
     }
 
+    split_prepared_sections(obj, narrow, shared, old, keep_whole, large_bss);
+}
+
+fn split_prepared_sections(
+    obj: &mut MachoObject,
+    narrow: Option<Narrow>,
+    shared: Option<&[Vec<bool>]>,
+    mut old: Vec<MachoSection>,
+    keep_whole: Vec<bool>,
+    large_bss: bool,
+) {
     // Cut points per old section: where a symbol starts, or, for C strings,
     // after each terminator. Interior string symbols do not create cuts.
     let mut cuts: Vec<Vec<u64>> = vec![Vec::new(); old.len()];

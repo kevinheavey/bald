@@ -101,8 +101,8 @@ impl ExtractionPolicy {
     }
 
     #[inline]
-    pub fn lazy_shards(self, definitions: usize, wide_shards: usize) -> usize {
-        if definitions >= self.lazy_shard_min_definitions { wide_shards } else { 1 }
+    pub fn lazy_shards<const WIDE_SHARDS: usize>(self, definitions: usize) -> usize {
+        if definitions >= self.lazy_shard_min_definitions { WIDE_SHARDS } else { 1 }
     }
 
     #[inline]

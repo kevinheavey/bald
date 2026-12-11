@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-dynamic.workspace = true
 bald-ppc64-save-restore.workspace = true
 bald-elf-arm.workspace = true
 bald-aarch64-memtag.workspace = true

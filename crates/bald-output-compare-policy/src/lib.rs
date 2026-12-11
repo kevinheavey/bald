@@ -22,9 +22,8 @@ pub fn enabled(len: usize, reused: bool) -> bool {
             return false;
         }
         let topology = bald_pool_topology::TopologySnapshot::current();
-        class(
+        class::<true>(
             len,
-            reused,
             workers,
             (topology.logical_cpus(), topology.logical_per_core(), topology.performance_cores()),
             inherited,
@@ -38,9 +37,8 @@ pub fn enabled(len: usize, reused: bool) -> bool {
     }
 }
 #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
-fn class(
+fn class<const REUSED: bool>(
     len: usize,
-    reused: bool,
     workers: usize,
     topology: (usize, usize, Option<usize>),
     inherited: Option<usize>,
@@ -53,15 +51,16 @@ fn class(
     // Preparation and writing both use sixteen workers on the full SMT mask.
     let smt = workers == 16 && topology == (32, 2, None) && inherited == Some(32);
     let limit = if compact { MAX_COMPACT_IMAGE } else { MAX_IMAGE };
-    reused && (128 << 20..limit).contains(&len) && (compact || smt)
+    REUSED && (128 << 20..limit).contains(&len) && (compact || smt)
 }
 #[cfg(test)]
 mod tests {
+    use super::class;
+
     #[test]
     fn smt_comparison_requires_the_full_matching_resource_class() {
-        let class = super::class;
         for len in [128 << 20, 555 << 20, super::MAX_IMAGE - 1] {
-            assert!(class(len, true, 16, (32, 2, None), Some(32), None));
+            assert!(class::<true>(len, 16, (32, 2, None), Some(32), None));
         }
         for (workers, topology, inherited) in [
             (8, (32, 2, None), Some(32)),
@@ -72,26 +71,25 @@ mod tests {
             (16, (32, 2, None), Some(16)),
             (16, (32, 2, None), None),
         ] {
-            assert!(!class(555 << 20, true, workers, topology, inherited, None));
+            assert!(!class::<true>(555 << 20, workers, topology, inherited, None));
         }
-        assert!(!class(127 << 20, true, 16, (32, 2, None), Some(32), None));
-        assert!(!class(super::MAX_IMAGE, true, 16, (32, 2, None), Some(32), None));
-        assert!(!class(555 << 20, false, 16, (32, 2, None), Some(32), None));
+        assert!(!class::<true>(127 << 20, 16, (32, 2, None), Some(32), None));
+        assert!(!class::<true>(super::MAX_IMAGE, 16, (32, 2, None), Some(32), None));
+        assert!(!class::<false>(555 << 20, 16, (32, 2, None), Some(32), None));
     }
 
     #[test]
     fn other_resource_classes_keep_the_ordinary_writer() {
-        let class = super::class;
-        assert!(class(128 << 20, true, 8, (8, 1, None), Some(8), Some(16 << 20)));
-        assert!(!class(128 << 20, true, 4, (8, 1, None), Some(8), Some(16 << 20)));
-        assert!(!class(128 << 20, true, 6, (8, 1, None), Some(8), Some(16 << 20)));
+        assert!(class::<true>(128 << 20, 8, (8, 1, None), Some(8), Some(16 << 20)));
+        assert!(!class::<true>(128 << 20, 4, (8, 1, None), Some(8), Some(16 << 20)));
+        assert!(!class::<true>(128 << 20, 6, (8, 1, None), Some(8), Some(16 << 20)));
         for cache in [1 << 20, 8 << 20, (16 << 20) - 1, (32 << 20) + 1] {
-            assert!(!class(128 << 20, true, 8, (8, 1, None), Some(8), Some(cache)));
+            assert!(!class::<true>(128 << 20, 8, (8, 1, None), Some(8), Some(cache)));
         }
-        assert!(class(128 << 20, true, 8, (8, 1, None), Some(8), Some(32 << 20)));
+        assert!(class::<true>(128 << 20, 8, (8, 1, None), Some(8), Some(32 << 20)));
         for len in [257 << 20, 524 << 20, (1 << 30) - 1] {
-            assert!(class(len, true, 8, (8, 1, None), Some(8), Some(16 << 20)));
-            assert!(!class(len, true, 4, (8, 1, None), Some(8), Some(16 << 20)));
+            assert!(class::<true>(len, 8, (8, 1, None), Some(8), Some(16 << 20)));
+            assert!(!class::<true>(len, 4, (8, 1, None), Some(8), Some(16 << 20)));
         }
         for (len, reused, workers, topology, inherited, cache) in [
             (127 << 20, true, 8, (8, 1, None), Some(8), Some(16 << 20)),
@@ -108,7 +106,12 @@ mod tests {
             (128 << 20, true, 8, (8, 1, None), Some(8), None),
             (128 << 20, true, 8, (8, 1, None), Some(8), Some(64 << 20)),
         ] {
-            assert!(!class(len, reused, workers, topology, inherited, cache));
+            let enabled = if reused {
+                class::<true>(len, workers, topology, inherited, cache)
+            } else {
+                class::<false>(len, workers, topology, inherited, cache)
+            };
+            assert!(!enabled);
         }
     }
 
@@ -116,7 +119,7 @@ mod tests {
     #[cfg(target_pointer_width = "64")]
     fn large_images_use_the_existing_bounded_writer() {
         for len in [1 << 30, 2 << 30, 5 << 30, (8 << 30) - 1] {
-            assert!(super::class(len, true, 8, (8, 1, None), Some(8), Some(16 << 20)));
+            assert!(super::class::<true>(len, 8, (8, 1, None), Some(8), Some(16 << 20)));
         }
     }
     #[test]
@@ -124,9 +127,9 @@ mod tests {
     fn giant_extension_requires_compact_resources_and_reused_output() {
         for len in [8 << 30, 10 << 30, 12 << 30, super::MAX_COMPACT_IMAGE - 1] {
             for cache in [16 << 20, 32 << 20] {
-                assert!(super::class(len, true, 8, (8, 1, None), Some(8), Some(cache)));
+                assert!(super::class::<true>(len, 8, (8, 1, None), Some(8), Some(cache)));
             }
-            assert!(!super::class(len, false, 8, (8, 1, None), Some(8), Some(16 << 20)));
+            assert!(!super::class::<false>(len, 8, (8, 1, None), Some(8), Some(16 << 20)));
             for (workers, topology, inherited, cache) in [
                 (4, (8, 1, None), Some(8), Some(16 << 20)),
                 (16, (32, 2, None), Some(32), None),
@@ -135,10 +138,10 @@ mod tests {
                 (8, (8, 1, None), Some(16), Some(16 << 20)),
                 (8, (8, 1, None), Some(8), Some(64 << 20)),
             ] {
-                assert!(!super::class(len, true, workers, topology, inherited, cache));
+                assert!(!super::class::<true>(len, workers, topology, inherited, cache));
             }
         }
-        assert!(!super::class(super::MAX_COMPACT_IMAGE, true, 8, (8, 1, None), Some(8), Some(16 << 20)));
-        assert!(!super::class(super::MAX_IMAGE, true, 16, (32, 2, None), Some(32), None));
+        assert!(!super::class::<true>(super::MAX_COMPACT_IMAGE, 8, (8, 1, None), Some(8), Some(16 << 20)));
+        assert!(!super::class::<true>(super::MAX_IMAGE, 16, (32, 2, None), Some(32), None));
     }
 }

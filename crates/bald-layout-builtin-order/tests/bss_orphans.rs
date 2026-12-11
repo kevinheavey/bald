@@ -1,6 +1,6 @@
 use bald_elf_types::{EM_RISCV, EM_X86_64, SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 use bald_layout_builtin_order::sort;
-use bald_layout_merge_types::OutputSectionId;
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_section_init::empty_section;
 
 #[test]
@@ -12,11 +12,11 @@ fn insert_order_preserves_nobits_orphan_encounter_order_after_bss() {
     }
     for inputs in [[0, 1, 2], [1, 0, 2]] {
         let mut order = inputs.map(OutputSectionId::from_usize_unchecked);
-        sort(&sections, &mut order, false, Some(false), EM_X86_64);
+        sort::<false>(&sections, &mut order, Some(false), EM_X86_64);
         assert_eq!(order.map(OutputSectionId::index), [2, inputs[0], inputs[1]]);
         // A small-BSS backend still places its real .sbss statement before .bss.
         let mut order = inputs.map(OutputSectionId::from_usize_unchecked);
-        sort(&sections, &mut order, false, Some(false), EM_RISCV);
+        sort::<false>(&sections, &mut order, Some(false), EM_RISCV);
         assert_eq!(order.map(OutputSectionId::index), [0, 2, 1]);
     }
 }
@@ -30,7 +30,7 @@ fn x86_insert_places_orphan_sdata_after_data_but_before_data1() {
     }
     for (machine, expected) in [(EM_X86_64, [2, 0, 1]), (EM_RISCV, [2, 1, 0])] {
         let mut order = [0, 1, 2].map(OutputSectionId::from_usize_unchecked);
-        sort(&sections, &mut order, false, Some(false), machine);
+        sort::<false>(&sections, &mut order, Some(false), machine);
         assert_eq!(order.map(OutputSectionId::index), expected);
     }
 }
@@ -44,14 +44,16 @@ fn eager_aarch64_ifunc_slots_follow_the_got_anchor() {
     }
     sections[0].size = 0x2000;
     sections[1].size = 8;
-    for lld in [false, true] {
+    fn check<const LLD: bool>(sections: &[OutputSection]) {
         let mut order = [0, 1].map(OutputSectionId::from_usize_unchecked);
-        sort(&sections, &mut order, lld, None, bald_elf_types::EM_AARCH64);
+        sort::<LLD>(sections, &mut order, None, bald_elf_types::EM_AARCH64);
         assert_eq!(order.map(OutputSectionId::index), [1, 0]);
         let mut ordinary = [0, 1].map(OutputSectionId::from_usize_unchecked);
-        sort(&sections, &mut ordinary, lld, None, EM_X86_64);
+        sort::<LLD>(sections, &mut ordinary, None, EM_X86_64);
         assert_eq!(ordinary.map(OutputSectionId::index), [0, 1]);
     }
+    check::<false>(&sections);
+    check::<true>(&sections);
 }
 
 #[test]
@@ -63,7 +65,7 @@ fn ppc64_eager_insert_moves_only_the_default_slot_table_ahead_of_got() {
     }
     for (insert, expected) in [(None, [0, 2, 1, 3]), (Some(false), [0, 2, 1, 3]), (Some(true), [0, 1, 2, 3])] {
         let mut order = [3, 2, 1, 0].map(OutputSectionId::from_usize_unchecked);
-        sort(&sections, &mut order, false, insert, bald_elf_types::EM_PPC64);
+        sort::<false>(&sections, &mut order, insert, bald_elf_types::EM_PPC64);
         assert_eq!(order.map(OutputSectionId::index), expected, "{insert:?}");
     }
 }

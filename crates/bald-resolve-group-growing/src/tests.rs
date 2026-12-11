@@ -20,7 +20,7 @@ fn complete_names_remain_distinct_through_colliding_table_growth() {
 fn closed_queries_prune_unused_definitions_without_losing_renamed_weak_history() {
     use bald_input_name::name_bytes_hash;
     use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
-    use bald_resolve_lazy_table::build_lazy_table_query;
+    use bald_resolve_lazy_table::build_lazy_table_query_for_driver;
     use bald_resolve_queries::NameQueries;
     struct Input<'a> {
         symbols: &'a [LazySym<'a>],
@@ -58,11 +58,12 @@ fn closed_queries_prune_unused_definitions_without_losing_renamed_weak_history()
     let files = [Input { symbols: &symbols, metadata: &metadata }];
     let rename = |name: &[u8]| (name == b"weak").then_some(b"__wrap_weak".as_slice());
     let roots = ["kept".into()];
-    let lazy = build_lazy_table_query(
+    let lazy = build_lazy_table_query_for_driver(
         keys,
         &files,
         &[(metadata.as_slice(), 16_386)],
         Some(|| Some(NameQueries::collect(keys, &files, &roots, &rename))),
+        false,
     );
     assert!(lazy.filters_definitions());
     let absent = metadata[..16_384].iter().position(|meta| !lazy.may_query(meta.c)).unwrap();

@@ -62,7 +62,8 @@ jobs:
           tar -xzf cargo-semver-checks.tar.gz -C "${CARGO_HOME:-$HOME/.cargo}/bin" cargo-semver-checks
           cargo semver-checks --version
       - name: Test the release gate
-        run: uv run --managed-python --script scripts/test-publish-crate.py
+        run: |
+          cargo test --locked -p bald-test-support-python --test tooling publication:: -- --ignored
       - name: Check the selected release and package
         env:
           PACKAGE: ${{ inputs.package }}

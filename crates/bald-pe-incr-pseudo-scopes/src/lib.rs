@@ -6,8 +6,8 @@ fn hash(bytes: &[u8]) -> [u8; 16] {
     twox_hash::XxHash3_128::oneshot(bytes).to_le_bytes()
 }
 
-fn word(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
+fn word<const AT: usize>(bytes: &[u8]) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(AT..AT.checked_add(4)?)?.try_into().ok()?))
 }
 fn key(bytes: &[u8]) -> u128 {
     u128::from_le_bytes(bytes[..16].try_into().unwrap())
@@ -21,9 +21,9 @@ pub struct View<'a> {
 }
 impl<'a> View<'a> {
     pub fn parse(bytes: &'a [u8]) -> Option<Self> {
-        let owners = word(bytes, 4)? as usize;
-        let keys = word(bytes, 8)? as usize;
-        let edges = word(bytes, 12)? as usize;
+        let owners = word::<4>(bytes)? as usize;
+        let keys = word::<8>(bytes)? as usize;
+        let edges = word::<12>(bytes)? as usize;
         let v = Self { bytes, owners, keys, edges };
         let owner_end = 16usize.checked_add(owners.checked_mul(OWNER)?)?;
         let keys_end = owner_end.checked_add(keys.checked_mul(NAME)?)?;
@@ -34,9 +34,10 @@ impl<'a> View<'a> {
         let mut previous = None;
         let mut cursor = 0;
         for row in bytes[16..owner_end].as_chunks::<OWNER>().0 {
-            let owner = word(row, 0)?;
-            let count = word(row, 8)?;
-            if owner >= v.count() || previous.is_some_and(|old| old >= owner) || word(row, 4)? != cursor || count == 0 {
+            let owner = word::<0>(row)?;
+            let count = word::<8>(row)?;
+            if owner >= v.count() || previous.is_some_and(|old| old >= owner) || word::<4>(row)? != cursor || count == 0
+            {
                 return None;
             }
             cursor = cursor.checked_add(count)?;
@@ -49,8 +50,8 @@ impl<'a> View<'a> {
         let mut cursor = 0;
         for row in bytes[owner_end..keys_end].as_chunks::<NAME>().0 {
             let id = key(row);
-            let count = word(row, 20)?;
-            if previous.is_some_and(|old| old >= id) || word(row, 16)? != cursor || count == 0 {
+            let count = word::<20>(row)?;
+            if previous.is_some_and(|old| old >= id) || word::<16>(row)? != cursor || count == 0 {
                 return None;
             }
             cursor = cursor.checked_add(count)?;
@@ -64,7 +65,7 @@ impl<'a> View<'a> {
         16 + self.owners * OWNER + self.keys * NAME
     }
     pub fn count(self) -> u32 {
-        word(self.bytes, 0).unwrap()
+        word::<0>(self.bytes).unwrap()
     }
     pub fn encoded(self) -> &'a [u8] {
         self.bytes
@@ -74,12 +75,12 @@ impl<'a> View<'a> {
             return None;
         }
         let rows = self.bytes[16..16 + self.owners * OWNER].as_chunks::<OWNER>().0;
-        let Ok(at) = rows.binary_search_by_key(&owner, |row| word(row, 0).unwrap()) else {
+        let Ok(at) = rows.binary_search_by_key(&owner, |row| word::<0>(row).unwrap()) else {
             return Some(Vec::new());
         };
         let row = &rows[at];
-        let first = word(row, 4)? as usize;
-        let count = word(row, 8)? as usize;
+        let first = word::<4>(row)? as usize;
+        let count = word::<8>(row)? as usize;
         let base = 16 + self.owners * OWNER + self.keys * NAME;
         let bytes = &self.bytes[base + first * 16..base + (first + count) * 16];
         if hash(bytes) != row[12..28] {
@@ -95,8 +96,8 @@ impl<'a> View<'a> {
             return Some(Vec::new());
         };
         let row = &rows[at];
-        let first = word(row, 16)? as usize;
-        let count = word(row, 20)? as usize;
+        let first = word::<16>(row)? as usize;
+        let count = word::<20>(row)? as usize;
         let base = base + self.keys * NAME + self.edges * 16;
         let bytes = &self.bytes[base + first * 4..base + (first + count) * 4];
         if hash(bytes) != row[24..40] {
@@ -114,7 +115,7 @@ impl<'a> View<'a> {
         let rows = self.bytes[16..16 + self.owners * OWNER].as_chunks::<OWNER>().0;
         let mut scopes = BTreeMap::new();
         for row in rows {
-            let owner = word(row, 0)?;
+            let owner = word::<0>(row)?;
             if !updates.contains_key(&owner) {
                 scopes.insert(owner, self.owner(owner)?);
             }

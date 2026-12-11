@@ -327,12 +327,9 @@ pub fn section<'a>(data: &'a [u8], name: &[u8]) -> Result<Option<(&'a [u8], u64)
     Ok(None)
 }
 
-/// Whether an allocated section of a written image covers `address`.
-pub fn maps_address(data: &[u8], address: u64) -> Result<bool> {
-    Ok(parse(data)?
-        .shdrs
-        .iter()
-        .any(|sh| sh.sh_flags & SHF_ALLOC != 0 && sh.sh_addr <= address && address - sh.sh_addr < sh.sh_size))
+/// Whether an allocated section of a written image covers address zero.
+pub fn maps_zero_address(data: &[u8]) -> Result<bool> {
+    Ok(parse(data)?.shdrs.iter().any(|sh| sh.sh_flags & SHF_ALLOC != 0 && sh.sh_addr == 0 && sh.sh_size != 0))
 }
 
 /// Rewrite an image with one non-allocated section added and, optionally,
@@ -377,17 +374,14 @@ pub struct SectionTail {
     pub section_names: u16,
 }
 
-/// Plan an in-place addition of one non-allocated section.
+/// Plan an in-place addition of the non-allocated `.gdb_index` section.
 ///
 /// Allocated content and all existing non-allocated section bodies stay at
 /// their current offsets. The old section-header table is replaced by the new
 /// body, a fresh section-name table, and a fresh header table. Sections named
 /// in `drop_names` become anonymous `SHT_NULL` holes so every other section
 /// index, and therefore every cross-reference, remains stable.
-pub fn add_section_tail(data: &[u8], drop_names: &[&[u8]], name: &[u8], body_len: usize) -> Result<SectionTail> {
-    if name.contains(&0) {
-        bail!("ELF extra-section name contains a NUL byte");
-    }
+pub fn add_gdb_index_tail(data: &[u8], drop_names: &[&[u8]], body_len: usize) -> Result<SectionTail> {
     let image = parse(data)?;
     let format = image.format;
     let old_shoff = format.word(data, format.shoff_at()).context("truncated ELF header")?;
@@ -441,8 +435,7 @@ pub fn add_section_tail(data: &[u8], drop_names: &[&[u8]], name: &[u8], body_len
         shstrtab.push(0);
     }
     let extra_name = u32::try_from(shstrtab.len()).map_err(|e| int_context(e, "ELF section-name table exceeds u32"))?;
-    shstrtab.extend_from_slice(name);
-    shstrtab.push(0);
+    shstrtab.extend_from_slice(b".gdb_index\0");
     let shstrtab_name =
         u32::try_from(shstrtab.len()).map_err(|e| int_context(e, "ELF section-name table exceeds u32"))?;
     shstrtab.extend_from_slice(b".shstrtab\0");
@@ -699,10 +692,10 @@ mod tests {
         // both the new body and the untouched original string table readable.
         let elf = add_section(&minimal_elf(1, 0), &[], b".old", b"old body").unwrap();
         let old_shoff = read_u64_le(&elf, 40).unwrap();
-        let tail = add_section_tail(&elf, &[b".old"], b".new", b"new body".len()).unwrap();
+        let tail = add_gdb_index_tail(&elf, &[b".old"], b"new body".len()).unwrap();
         assert_eq!(tail.at, old_shoff);
         let rewritten = apply_tail(elf, tail, b"new body");
         assert_eq!(section(&rewritten, b".old").unwrap(), None);
-        assert_eq!(section(&rewritten, b".new").unwrap().map(|(bytes, _)| bytes), Some(&b"new body"[..]));
+        assert_eq!(section(&rewritten, b".gdb_index").unwrap().map(|(bytes, _)| bytes), Some(&b"new body"[..]));
     }
 }

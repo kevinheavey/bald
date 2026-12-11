@@ -3,6 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_dynamic::loader_probe::{Lookup, check};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -237,10 +238,7 @@ fn absolute_defsym_overrides_default_version_export() {
         assert_eq!(columns[6], "ABS", "{symbols}");
     }
     // Also check the runtime loader's ordinary, unversioned lookup.
-    let probe = t.path("probe");
-    std::fs::write(t.path("probe.c"), "#include <dlfcn.h>\n#include <stdint.h>\nint main(int argc,char **argv){void *h=dlopen(argv[1],RTLD_NOW);return !h || (uintptr_t)dlsym(h,\"foo\")!=123;}\n").unwrap();
-    output_ok(Command::new("cc").arg(t.path("probe.c")).args(["-ldl", "-o"]).arg(&probe), "build dlopen probe");
-    output_ok(Command::new(probe).arg(t.path("out")), "absolute symbol lookup");
+    check(&t, &t.path("out"), "foo", Lookup::Absolute(123));
 }
 
 #[test]

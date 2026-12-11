@@ -13,6 +13,7 @@ rayon.workspace = true
 bald-arithmetic.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
+bald-coff-directive-option.workspace = true
 bald-pe-comdat.workspace = true
 bald-pe-section-plan.workspace = true
 bald-pe-write-plan.workspace = true

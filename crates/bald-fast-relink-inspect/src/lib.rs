@@ -8,6 +8,8 @@ use bald_input_name::{MetadataIdentity, NoteTime};
 use bald_input_patch_bytes::InputBytes;
 use bald_performance_policy::fast_relink::{InspectionRoute, PRODUCTION as FAST_RELINK_POLICY, PatchBackend};
 
+mod proven;
+
 pub struct Inspection<P> {
     pub repairs: Vec<CacheMtimeRepair>,
     pub patch_files: Vec<P>,
@@ -94,7 +96,11 @@ fn unchanged(check: &FileCheck<'_>, observed: Option<MetadataIdentity>) -> Optio
     if !cfg!(target_os = "linux") || check.chash == UNKNOWN_CONTENT_HASH || before.size != check.size || wide {
         return None;
     }
-    PIECE.with_borrow_mut(|piece| {
+    // The in-place proof and then the re-placing patch's prove one relink.
+    if let Some(time) = proven::recall(check, before) {
+        return Some(time);
+    }
+    let time = PIECE.with_borrow_mut(|piece| {
         // A single small object needs only its own bytes of scratch. Keep larger
         // storage on the thread for subsequent inputs in a rebuild.
         let needed = before.size.clamp(1, 256 << 10) as usize;
@@ -108,7 +114,9 @@ fn unchanged(check: &FileCheck<'_>, observed: Option<MetadataIdentity>) -> Optio
             hash.write(bytes);
         })?;
         (!archive && hash.finish() == check.chash).then_some(time)
-    })
+    })?;
+    proven::note(check, before, time);
+    Some(time)
 }
 
 fn resize_fits(candidate: &Candidate<'_, '_>, data: &[u8], reads: Reads<'_>) -> bool {

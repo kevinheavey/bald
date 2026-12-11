@@ -31,7 +31,7 @@ pub fn hash() -> Option<u64> {
             let mut notes = unsafe {
                 std::slice::from_raw_parts(bias.checked_add(header.p_vaddr)? as *const u8, header.p_memsz as usize)
             };
-            while let (Some(name), Some(desc), Some(kind)) = (word(notes, 0), word(notes, 4), word(notes, 8)) {
+            while let (Some(name), Some(desc), Some(kind)) = (word::<0>(notes), word::<4>(notes), word::<8>(notes)) {
                 let at = 12 + name.next_multiple_of(4);
                 let id = notes.get(at..at.checked_add(desc)?)?;
                 if kind == NT_GNU_BUILD_ID as usize && notes.get(12..12 + name) == Some(b"GNU\0") && !id.is_empty() {
@@ -50,6 +50,6 @@ pub fn hash() -> Option<u64> {
 }
 
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-fn word(bytes: &[u8], at: usize) -> Option<usize> {
-    Some(u32::from_ne_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize)
+fn word<const AT: usize>(bytes: &[u8]) -> Option<usize> {
+    Some(u32::from_ne_bytes(bytes.get(AT..AT + 4)?.try_into().ok()?) as usize)
 }

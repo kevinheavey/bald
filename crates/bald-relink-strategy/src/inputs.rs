@@ -70,7 +70,7 @@ pub(super) fn checksum(data: &[u8]) -> u64 {
 /// both identities before release and verifies the policy's original scope.
 pub(super) fn rebind(history: &Path, expected: u64, before: u64, after: u64) -> Option<Vec<u8>> {
     let mut data = Vec::new();
-    bald_input_cache_io::open_regular(&path(history), false)
+    bald_input_cache_io::open_regular::<false>(&path(history))
         .ok()?
         .take((MAX_LEN + 1) as u64)
         .read_to_end(&mut data)

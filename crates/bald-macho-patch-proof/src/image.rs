@@ -32,8 +32,8 @@ fn u32_le(bytes: &[u8], at: usize) -> Option<usize> {
     Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize)
 }
 
-fn u32_be(bytes: &[u8], at: usize) -> Option<usize> {
-    Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize)
+fn u32_be<const AT: usize>(bytes: &[u8]) -> Option<usize> {
+    Some(u32::from_be_bytes(bytes.get(AT..AT + 4)?.try_into().ok()?) as usize)
 }
 
 impl OutputImage {
@@ -83,16 +83,16 @@ impl OutputImage {
         // One SuperBlob holding one CodeDirectory, as bald signs.
         let mut blob = [0u8; 20];
         file.read_exact_at(&mut blob, code_limit as u64).ok()?;
-        if u32_be(&blob, 0)? != 0xfade_0cc0 || u32_be(&blob, 12)? != 0 {
+        if u32_be::<0>(&blob)? != 0xfade_0cc0 || u32_be::<12>(&blob)? != 0 {
             return None;
         }
-        let directory = code_limit + u32_be(&blob, 16)?;
+        let directory = code_limit + u32_be::<16>(&blob)?;
         let mut header = [0u8; 40];
         file.read_exact_at(&mut header, directory as u64).ok()?;
         let sha256_pages = header[36] == 32 && header[37] == 2 && header[39] as usize == PAGE.trailing_zeros() as usize;
-        if u32_be(&header, 0)? != 0xfade_0c02
-            || u32_be(&header, 24)? != 0
-            || u32_be(&header, 32)? != code_limit
+        if u32_be::<0>(&header)? != 0xfade_0c02
+            || u32_be::<24>(&header)? != 0
+            || u32_be::<32>(&header)? != code_limit
             || !sha256_pages
         {
             return None;
@@ -102,8 +102,8 @@ impl OutputImage {
             uuid,
             symtab: symtab?,
             code_limit,
-            slots_at: directory + u32_be(&header, 16)?,
-            slots: u32_be(&header, 28)?,
+            slots_at: directory + u32_be::<16>(&header)?,
+            slots: u32_be::<28>(&header)?,
         })
     }
 }
@@ -119,7 +119,7 @@ impl<'a, 'input> Pages<'a, 'input> {
         // SAFETY: a read-only view of the validated source inode, held
         // until publication, as for the linker's mapped inputs.
         let mapped = (image.code_limit >= 1 << 20).then(|| unsafe { memmap2::Mmap::map(file) }.ok()).flatten();
-        Self { overlay: Overlay::with_map(file, image.code_limit as u64, mapped, true), borrow_inputs }
+        Self { overlay: Overlay::with_map::<true>(file, image.code_limit as u64, mapped), borrow_inputs }
     }
 
     /// Put `bytes` at file offset `at`, which must lie in the signed prefix.
@@ -188,11 +188,11 @@ impl<'a, 'input> Pages<'a, 'input> {
             // use the global executor; embedded calls stay in their own pool.
             bald_execution::threads::scope(|scope| {
                 let hashing = scope.spawn(hash_pages);
-                if !bald_execution::embedded()
+                if let Some(early) = early
+                    && !bald_execution::embedded()
                     && image.code_limit > 2 << 20
                     && image.code_limit <= 32 << 20
                     && changed.iter().map(|(_, b)| b.len()).sum::<usize>() > image.code_limit / 4
-                    && let Some(early) = early
                 {
                     let untouched_zero = bald_macho_sign::pages::zero_ranges(original, image.code_limit as u64)
                         .into_iter()

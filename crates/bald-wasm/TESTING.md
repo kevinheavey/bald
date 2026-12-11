@@ -14,7 +14,8 @@ cargo test -p bald-wasm
 cargo build --profile ci-test -p bald -p bald-wasm
 cargo run --locked -p bald-lto-build --
 cargo test -p bald --test wasm_links
-uv run --managed-python --script scripts/test-wasm-lto-companion.py target/ci-test/bald-wasm
+BALD_TEST_WASM_BINARY="$PWD/target/ci-test/bald-wasm" \
+  cargo test --locked -p bald-test-support-drivers --test wasm_lto_companion -- --ignored --nocapture
 ```
 
 The wasm tests require Clang, `llvm-ar`, `llvm-dwarfdump` and Node
@@ -25,7 +26,7 @@ the test checks Bald alone. LTO tests need the helper beside the binary or
 `BALD_LTO_ADAPTER`; they skip otherwise. `BALD_WASM_ARGS` is passed to every
 invocation of the binary.
 
-Also run `scripts/test-wasm-relink.py` with a binary argument.
+Run the seeded relink checks with `cargo test --locked -p bald-test-support-relink --test wasm_relink -- --ignored --nocapture`. Set `BALD_TEST_LINKER` to test a specific Bald binary.
 
 ## GC and typed references
 
@@ -43,24 +44,37 @@ the extension's contract.
 
 ```sh
 rustup target add wasm32-wasip1 wasm32-unknown-unknown
-uv run --managed-python --script scripts/test-wasm-toolchains.py --linker target/release/bald-wasm --sysroot /usr
-uv run --managed-python --script scripts/test-wasm-emscripten.py --linker target/release/bald-wasm --sdk /path/to/activated/emsdk
+BALD_TEST_WASM_BINARY="$PWD/target/release/bald-wasm" BALD_TEST_WASI_SYSROOT=/usr \
+  cargo test --locked -p bald-test-support-drivers --test wasm_toolchains -- --ignored
+BALD_TEST_EMSDK=/path/to/activated/emsdk BALD_TEST_WASM_LINKERS="$PWD/target/release/bald-wasm" \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance static_runtime -- --ignored
 ```
 
-Both accept `--partial` to link through an intermediate relocatable object.
-`test-wasm-toolchains.py` also takes `--resource-dir` and `--wasmtime PATH`
-(runs each output under Wasmtime as well as Node); set `RUSTUP_TOOLCHAIN` to
-test another Rust release. The Emscripten harness substitutes the linker
-through `EM_LLVM_ROOT` and runs the output in Node.
+The Rust tests run direct links and links through an intermediate relocatable
+object. Set `BALD_TEST_WASI_RESOURCE_DIR` for an external Clang resource directory,
+`BALD_TEST_WASMTIME` to also check the outputs under Wasmtime, or
+`BALD_TEST_WASM_RUST_TOOLCHAIN` to select another Rust release. The Emscripten
+suite substitutes the linker through `EM_LLVM_ROOT` and runs both direct and
+partial links in Node. The memory64 cases require Node 23 or later. Set
+`NODE` to select a runtime, and `BALD_EMSCRIPTEN_LINK_MODES=direct` or `partial` to
+select one route, or set `BALD_EMSCRIPTEN_CASES` to a comma-separated list of
+case names such as `cpp,exceptions_memory64,pthread_tls`. Supply both linker
+entry points in `BALD_TEST_WASM_LINKERS` using the host's path-list separator.
 
 Compiler-driven LTO needs a package built against the SDK's LLVM revision
 ([LTO.md](LTO.md#matching-llvm-sdks)):
 
 ```sh
-uv run --managed-python --script scripts/test-wasm-emscripten.py --sdk /path/to/activated/emsdk \
-  --linker /path/to/installation/bin/bald-wasm --lto thin \
-  --instructions /tmp/emscripten-thin.json --samples 3
+BALD_TEST_EMSDK=/path/to/activated/emsdk BALD_TEST_WASM_LINKERS=/path/to/installation/bin/bald-wasm \
+  BALD_EMSCRIPTEN_LTO_MODES=thin BALD_EMSCRIPTEN_INSTRUCTIONS=/tmp/emscripten-thin.json \
+  BALD_EMSCRIPTEN_SAMPLES=3 \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance static_runtime -- --ignored
 ```
+
+Use `BALD_EMSCRIPTEN_LTO_MODES=full,thin` to run both LTO modes. An instruction
+report requires one linker, one build mode, and direct linking. Set
+`BALD_EMSCRIPTEN_LINKER_THREADS` to pass the same linker thread limit to both
+arms of the measurement.
 
 `scripts/test-wasm-sqlite.py --sdk /path/to/emsdk --linker /path/to/bald-wasm
 --directory DIR` runs SQLite native, debug and LTO checks.
@@ -68,14 +82,21 @@ uv run --managed-python --script scripts/test-wasm-emscripten.py --sdk /path/to/
 ## Dynamic linking
 
 ```sh
-uv run --managed-python --script scripts/test-wasm-dylink.py --sdk /path/to/emsdk --linker target/release/bald-wasm
-uv run --managed-python --script scripts/test-wasm-dylink.py --main-linker --partial --sdk /path/to/emsdk --linker target/release/bald-wasm
-uv run --managed-python --script scripts/test-wasm-dylink-tls.py --sdk /path/to/emsdk --linker target/release/bald-wasm
-uv run --managed-python --script scripts/test-wasm-startup-path.py --sdk /path/to/emsdk \
-  --linker target/release/bald-wasm --report /tmp/startup.json
+export BALD_TEST_EMSDK=/path/to/activated/emsdk
+export BALD_TEST_WASM_LINKERS="$PWD/target/release/bald-wasm"
+cargo test --locked -p bald-test-support-python --test wasm_acceptance dynamic_linking -- --ignored
+cargo test --locked -p bald-test-support-python --test wasm_acceptance dynamic_tls -- --ignored
+BALD_EMSCRIPTEN_STARTUP_REPORT=/tmp/startup.json \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance startup_dependency_search -- --ignored
 ```
 
-`--main-linker` links the main executable with bald instead of the SDK.
+The dynamic linking and TLS suites cover both host linkers, both link routes,
+and both address widths for each Bald entry point supplied. Set
+`BALD_EMSCRIPTEN_HOST_LINKERS` to `sdk` or `bald` and
+`BALD_EMSCRIPTEN_LINK_MODES` to `direct` or `partial` to narrow the matrix.
+`BALD_EMSCRIPTEN_TLS_SCENARIOS` accepts a comma-separated list of `local`,
+`symbolic`, `dependency`, and `symbolic-dependency`. Set
+`BALD_EMSCRIPTEN_DIRECTORY` to choose where logs and fixtures are retained.
 
 ## Package acceptance
 
@@ -83,8 +104,8 @@ Run against the LLVM 18 compiler or a matching SDK Clang after building a
 package ([LTO.md](LTO.md#toolchain-packages)):
 
 ```sh
-uv run --managed-python --script scripts/test-wasm-package.py --package /path/to/new-bald-installation \
-  --clang /path/to/matching/clang
+BALD_TEST_WASM_PACKAGE=/path/to/new-bald-installation CLANG=/path/to/matching/clang \
+  cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
 sudo uv run --managed-python --script scripts/test-wasm-package-isolated.py \
   --package /path/to/new-bald-installation --clang /path/to/matching/clang
 ```
@@ -144,13 +165,32 @@ and `_soft=true`.
 ## Generated resolution cases
 
 ```sh
-uv run --managed-python --script scripts/test-wasm-resolution-stress.py \
-  --clang /path/to/wasi-sdk-33/bin/clang --ar /path/to/wasi-sdk-33/bin/llvm-ar \
-  --reference /path/to/wasi-sdk-33/bin/wasm-ld \
-  --backend /tmp/bald-wasi33/lib/bald/wasm-lto \
-  --linker /tmp/bald-wasi33/bin/bald-wasm --linker /tmp/bald-wasi33/bin/bald \
-  --node /path/to/node --directory /tmp/wasm-resolution --seeds 8
+CLANG=/path/to/wasi-sdk-33/bin/clang LLVM_AR=/path/to/wasi-sdk-33/bin/llvm-ar \
+  BALD_TEST_WASM_REFERENCE=/path/to/wasi-sdk-33/bin/wasm-ld \
+  BALD_TEST_WASM_BACKEND=/tmp/bald-wasi33/lib/bald/wasm-lto \
+  BALD_TEST_WASM_LINKERS=/tmp/bald-wasi33/bin/bald-wasm:/tmp/bald-wasi33/bin/bald \
+  NODE=/path/to/node BALD_WASM_RESOLUTION_DIRECTORY=/tmp/wasm-resolution \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance seeded_archive -- --ignored --nocapture
 ```
+
+Set `BALD_WASM_RESOLUTION_SEEDS` to change the corpus size. The default is
+eight seeds. Linker paths in `BALD_TEST_WASM_LINKERS` use the host's PATH
+separator.
+
+## WASI Rust application
+
+```sh
+BALD_TEST_WASM_REFERENCE=/path/to/wasm-ld BALD_TEST_WASMTIME=/path/to/wasmtime \
+  BALD_TEST_WASM_LINKERS=/path/to/bald-wasm:/path/to/bald NODE=/path/to/node \
+  BALD_WASM_APP_DIRECTORY=/tmp/wasm-rust-application \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance pulldown -- --ignored --nocapture
+```
+
+The test checks the pinned pulldown-cmark CLI in Node and Wasmtime.
+`BALD_WASM_APP_ARCHIVE` selects a local copy of the pinned crate.
+`BALD_WASM_APP_OFFLINE=1` disables network access for Cargo, and
+`BALD_WASM_APP_MODES` selects a comma-separated subset of
+`native,debug,unoptimized,full,thin`.
 
 ## Malformed inputs
 

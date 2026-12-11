@@ -1,0 +1,566 @@
+case	outcome	reason
+COFF/alias-implib.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/align.s	pass	-
+COFF/allow-unknown-debug-info.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/alternatename-alias.s	pass	-
+COFF/alternatename-antidep.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
+COFF/alternatename-lib.s	pass	-
+COFF/alternatename-lto.ll	pass	-
+COFF/alternatename.test	pass	-
+COFF/ar-comdat.test	pass	-
+COFF/arm-thumb-branch20-error.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 16
+COFF/arm-thumb-thunks-multipass.s	ignored	Step 2: expected success, got exit status: 1; FileCheck VERBOSE at fixture line 7
+COFF/arm-thumb-thunks-pdb.s	ignored	Step 2: expected success, got exit status: 1; FileCheck VERBOSE at fixture line 5
+COFF/arm-thumb-thunks.s	ignored	Step 2: expected success, got exit status: 1; FileCheck VERBOSE at fixture line 8
+COFF/arm64-delayimport.yaml	pass	-
+COFF/arm64-dynamicbase.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 14
+COFF/arm64-import2.test	ignored	FileCheck step 6: AFTER at fixture line 21
+COFF/arm64-localimport-align.s	pass	-
+COFF/arm64-magic.yaml	pass	-
+COFF/arm64-relocs-imports.test	pass	-
+COFF/arm64-thunks.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/arm64ec-altnames.s	ignored	Step 7: expected success, got exit status: 1
+COFF/arm64ec-codemap.test	ignored	Step 13: expected success, got exit status: 1
+COFF/arm64ec-cust-export-thunk.s	ignored	Step 6: expected success, got exit status: 1
+COFF/arm64ec-delayimport.test	ignored	Step 8: expected success, got exit status: 1
+COFF/arm64ec-entry-mangle.test	ignored	Step 13: expected success, got exit status: 1
+COFF/arm64ec-entry-thunk.s	ignored	Step 5: expected success, got exit status: 1
+COFF/arm64ec-export-thunks.test	ignored	Step 8: expected success, got exit status: 1
+COFF/arm64ec-exports.s	ignored	Step 5: expected success, got exit status: 1
+COFF/arm64ec-hybmp.s	ignored	Step 4: expected success, got exit status: 1; FileCheck FUNC-NON-COMDAT at fixture line 25
+COFF/arm64ec-import-range-ext.test	ignored	Step 5: expected success, got exit status: 1
+COFF/arm64ec-import.test	ignored	Step 10: expected success, got exit status: 1
+COFF/arm64ec-invalid-name.s	ignored	Step 4: expected success, got exit status: 1; FileCheck CHECK at fixture line 7
+COFF/arm64ec-lib.test	ignored	Step 19: expected success, got exit status: 1
+COFF/arm64ec-loadcfg.s	ignored	Step 3: expected success, got exit status: 1
+COFF/arm64ec-patchable-thunks.test	ignored	Step 7: expected success, got exit status: 1
+COFF/arm64ec-pdb.test	ignored	Step 6: expected success, got exit status: 1
+COFF/arm64ec-range-thunks.s	ignored	Step 8: expected success, got exit status: 1; FileCheck VERBOSE at fixture line 17
+COFF/arm64ec-reloc.test	ignored	Step 4: expected success, got exit status: 1
+COFF/arm64ec-thin-lib.s	ignored	Step 12: expected success, got exit status: 1
+COFF/arm64ec-x86-sec.yaml	ignored	Step 3: expected success, got exit status: 1
+COFF/arm64ec.test	ignored	Step 7: expected success, got exit status: 1
+COFF/arm64x-altnames.s	ignored	Step 7: expected success, got exit status: 1; FileCheck ERR-NATIVE at fixture line 17
+COFF/arm64x-buildid.s	ignored	Step 3: expected success, got exit status: 1
+COFF/arm64x-comm.s	ignored	Step 3: expected success, got exit status: 1
+COFF/arm64x-crt-sec.s	ignored	Step 6: expected success, got exit status: 1
+COFF/arm64x-ctors-sec.s	ignored	Step 8: expected success, got exit status: 1
+COFF/arm64x-delayimport.test	ignored	Step 10: expected success, got exit status: 1
+COFF/arm64x-entry.test	ignored	Step 12: expected success, got exit status: 1
+COFF/arm64x-export-all.s	ignored	Step 5: expected success, got exit status: 1
+COFF/arm64x-export.test	ignored	Step 10: expected success, got exit status: 1
+COFF/arm64x-guardcf.s	ignored	Step 11: expected success, got exit status: 1
+COFF/arm64x-hybridobj.s	ignored	Step 11: expected success, got exit status: 1
+COFF/arm64x-icf.s	ignored	Step 4: expected success, got exit status: 1
+COFF/arm64x-import.test	ignored	Step 24: expected success, got exit status: 1
+COFF/arm64x-incl.s	ignored	Step 9: expected success, got exit status: 1
+COFF/arm64x-includeoptional.s	ignored	Step 6: expected success, got exit status: 1
+COFF/arm64x-loadconfig.s	ignored	Step 9: expected success, got exit status: 1; FileCheck WARN-LOADCFG at fixture line 14
+COFF/arm64x-map.s	ignored	Step 4: expected success, got exit status: 1
+COFF/arm64x-sameaddress.test	ignored	Step 10: expected success, got exit status: 1
+COFF/arm64x-symtab.s	ignored	Step 15: expected success, got exit status: 1; FileCheck UNDEF at fixture line 23
+COFF/arm64x-tls.s	ignored	Step 10: expected success, got exit status: 1
+COFF/arm64x-wrap.s	ignored	Step 8: expected success, got exit status: 1
+COFF/armnt-blx23t.test	ignored	Step 4: expected success, got exit status: 1
+COFF/armnt-branch24t.test	ignored	Step 4: expected success, got exit status: 1
+COFF/armnt-dynamicbase.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 3
+COFF/armnt-entry-point.test	ignored	Step 2: expected success, got exit status: 1
+COFF/armnt-imports.test	ignored	Step 2: expected success, got exit status: 1
+COFF/armnt-mov32t-exec.test	ignored	Step 4: expected success, got exit status: 1
+COFF/armnt-movt32t.test	ignored	Step 4: expected success, got exit status: 1
+COFF/armnt-rel32.yaml	ignored	Step 4: expected success, got exit status: 1
+COFF/associative-comdat-empty.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 5
+COFF/associative-comdat-mingw-i386.s	pass	-
+COFF/associative-comdat-mingw-weak.s	pass	-
+COFF/associative-comdat-mingw.s	pass	-
+COFF/associative-comdat-order.test	ignored	Step 3: expected failure, got exit status: 0
+COFF/associative-comdat.s	pass	-
+COFF/autoimport-arm-code.s	ignored	Step 3: expected success, got exit status: 1
+COFF/autoimport-arm-data.s	ignored	Step 3: expected success, got exit status: 1
+COFF/autoimport-arm64-code.s	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
+COFF/autoimport-arm64-data.s	pass	-
+COFF/autoimport-arm64ec-data.test	ignored	Step 5: expected success, got exit status: 1
+COFF/autoimport-arm64x-data.test	ignored	Step 7: expected success, got exit status: 1
+COFF/autoimport-debug.s	pass	-
+COFF/autoimport-gc.s	pass	-
+COFF/autoimport-gnu-implib.s	ignored	FileCheck step 11: SYMBOLS-NOT at fixture line 24
+COFF/autoimport-handler-func.s	ignored	Step 6: expected success, got exit status: 1; FileCheck ERR at fixture line 12
+COFF/autoimport-list-ptrs.s	pass	-
+COFF/autoimport-lto.ll	pass	-
+COFF/autoimport-nowarn.s	pass	-
+COFF/autoimport-refptr.s	ignored	Step 15: expected success, got exit status: 1; FileCheck NO-AUTOIMPORT at fixture line 46
+COFF/autoimport-warn.s	pass	-
+COFF/autoimport-x86.s	ignored	Step 8: expected success, got exit status: 1; FileCheck DISABLED at fixture line 52
+COFF/base.test	pass	-
+COFF/baserel-sort.yaml	pass	-
+COFF/baserel.test	pass	-
+COFF/broken-arm-reloc.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 20
+COFF/bss-shared-no-merge.test	pass	-
+COFF/build-id-sym.s	ignored	FileCheck step 4: CHECK-NEXT at fixture line 9
+COFF/cfguard-off-instrumented.s	pass	-
+COFF/cfguard-weak-undef.s	pass	-
+COFF/cgprofile-bad-clusters.s	ignored	FileCheck step 11: CHECK at fixture line 53
+COFF/cgprofile-err.s	ignored	Step 4: expected success, got exit status: 1; FileCheck CHECK at fixture line 8
+COFF/cgprofile-icf.s	pass	-
+COFF/cgprofile-obj.s	ignored	FileCheck step 11: CG-OBJ-OF-NEXT at fixture line 52
+COFF/cgprofile-print.s	ignored	FileCheck pipeline differs at step 7 (expected success, got exit status: 2)
+COFF/cgprofile-txt.s	pass	-
+COFF/checksum.test	pass	-
+COFF/cl-gl.test	ignored	FileCheck step 2: CHECK at fixture line 6
+COFF/code-merge.s	pass	-
+COFF/color-diagnostics.test	ignored	Step 2: expected success, got exit status: 1; FileCheck COLOR at fixture line 9
+COFF/combined-resources.test	pass	-
+COFF/comdat-drectve.s	pass	-
+COFF/comdat-gcc-compatibility-size.test	pass	-
+COFF/comdat-gcc-compatibility.s	pass	-
+COFF/comdat-jumptable.s	pass	-
+COFF/comdat-selection-associative-largest.s	pass	-
+COFF/comdat-selection.s	ignored	Step 27: expected success, got exit status: 1; FileCheck ONEONE at fixture line 31
+COFF/comdat-weak.test	pass	-
+COFF/common-alignment.test	ignored	Step 2: expected success, got exit status: 1
+COFF/common-dedup.ll	pass	-
+COFF/common-replacement.s	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
+COFF/common.test	ignored	Step 2: expected success, got exit status: 1
+COFF/conflict-mangled.test	ignored	FileCheck step 4: CHECK at fixture line 12
+COFF/conflict.test	ignored	Step 4: expected success, got exit status: 1; FileCheck OBJ at fixture line 10
+COFF/constant-export.test	pass	-
+COFF/constant.test	pass	-
+COFF/could-not-open.test	ignored	Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 3
+COFF/crt-chars.test	pass	-
+COFF/crt-dyn-initializer-order.test	pass	-
+COFF/ctors_dtors_priority.s	pass	-
+COFF/cygwin-symbols.s	ignored	FileCheck step 5: DATANOBSS-NEXT at fixture line 74
+COFF/debug-dwarf.test	pass	-
+COFF/debug-fastlink.test	pass	-
+COFF/debug-reloc.s	pass	-
+COFF/debug.test	pass	-
+COFF/def-export-cpp.s	ignored	Step 4: expected success, got exit status: 1
+COFF/def-export-stdcall.s	pass	-
+COFF/def-name.test	pass	-
+COFF/default-alignment.test	pass	-
+COFF/defparser.test	pass	-
+COFF/delayimports-armnt.yaml	ignored	Step 2: expected success, got exit status: 1
+COFF/delayimports-error.test	ignored	FileCheck step 6: CHECK at fixture line 11
+COFF/delayimports.test	ignored	FileCheck step 3: IMPORT-NEXT at fixture line 13
+COFF/delayimports32.test	pass	-
+COFF/delayimporttables.yaml	ignored	FileCheck step 9: CHECK-NEXT at fixture line 18
+COFF/dependentflags.test	ignored	Step 15: expected success, got exit status: 1; FileCheck FAIL-NOARG at fixture line 34
+COFF/deploadflag-cfg-short.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 5
+COFF/deploadflag-cfg-x64.s	pass	-
+COFF/directives-unsupported.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 7
+COFF/directives.s	pass	-
+COFF/discard-section.test	pass	-
+COFF/dll.test	pass	-
+COFF/dllexport-mingw.s	pass	-
+COFF/dllexport.s	pass	-
+COFF/dllimport-gc.test	pass	-
+COFF/driver-opt.s	pass	-
+COFF/driver-windows.test	gated	requires system-windows
+COFF/driver.test	ignored	FileCheck step 2: MISSING at fixture line 3
+COFF/dtlto/files.test	ignored	Step 10: expected success, got exit status: 1
+COFF/dtlto/options.test	ignored	Step 5: expected success, got exit status: 1; FileCheck COMPILER at fixture line 23
+COFF/duplicate-absolute-same.s	pass	-
+COFF/duplicate-absolute.s	ignored	Step 5: expected success, got exit status: 1; FileCheck CHECK at fixture line 7
+COFF/duplicate-cv.s	ignored	Step 4: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
+COFF/duplicate-dwarf.s	ignored	Step 4: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
+COFF/duplicate-imp-func.s	ignored	Step 10: expected failure, got exit status: 0
+COFF/duplicate.test	ignored	Step 5: expected success, got exit status: 1; FileCheck CHECK-ALPHA at fixture line 7
+COFF/edata.s	pass	-
+COFF/eh_frame_suffix_sorting.s	pass	-
+COFF/eh_frame_terminator.s	pass	-
+COFF/empty-section-decl.yaml	ignored	FileCheck MAP differs after the section bytes match
+COFF/empty-subsection.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/entry-drectve.test	pass	-
+COFF/entry-inference-mingw.s	pass	-
+COFF/entry-inference.test	ignored	FileCheck step 4: MAIN at fixture line 30
+COFF/entry-inference2.test	ignored	FileCheck step 3: CHECK at fixture line 5
+COFF/entry-inference3.test	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
+COFF/entry-inference32.test	ignored	FileCheck step 3: CHECK at fixture line 5
+COFF/entry-inference332.test	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
+COFF/entry-inference4.test	ignored	FileCheck step 4: WINMAIN at fixture line 29
+COFF/entry-mangled.test	pass	-
+COFF/entry-weak-external.s	pass	-
+COFF/entrylib.ll	pass	-
+COFF/error-limit.test	ignored	Step 2: expected success, got exit status: 1; FileCheck DEFAULT at fixture line 4
+COFF/exclude-all.s	pass	-
+COFF/exclude-symbols-embedded.s	pass	-
+COFF/exclude-symbols.s	pass	-
+COFF/exdllcharacteristics.test	ignored	Step 45: expected success, got exit status: 1; FileCheck CHECKHOTPATCHNOT at fixture line 138
+COFF/export-alias.test	pass	-
+COFF/export-all-conflict.test	pass	-
+COFF/export-all-lto.ll	pass	-
+COFF/export-all.s	pass	-
+COFF/export-arm64.yaml	pass	-
+COFF/export-armnt.yaml	ignored	Step 2: expected success, got exit status: 1
+COFF/export-deleting-dtor.s	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
+COFF/export-exe.test	pass	-
+COFF/export-imp.test	pass	-
+COFF/export-limit.s	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 8
+COFF/export-stdcall.s	pass	-
+COFF/export-thunk.test	pass	-
+COFF/export-tricky-names.s	pass	-
+COFF/export-weak-alias.s	pass	-
+COFF/export.test	ignored	FileCheck step 22: CHECK6 at fixture line 65
+COFF/export32.test	ignored	FileCheck step 30: CHECK6 at fixture line 79
+COFF/exportas.test	ignored	Step 40: expected success, got exit status: 1; FileCheck ERR1 at fixture line 77
+COFF/failifmismatch.test	ignored	Step 5: expected success, got exit status: 1; FileCheck CHECK at fixture line 22
+COFF/fatlto/fatlto-invalid-obj.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
+COFF/fatlto/fatlto-invalid.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
+COFF/fatlto/fatlto.test	pass	-
+COFF/filealign.test	pass	-
+COFF/filename-casing.s	ignored	Step 4: expected success, got exit status: 1; FileCheck OBJECT at fixture line 10
+COFF/filetype.test	pass	-
+COFF/fixed.test	pass	-
+COFF/force-multiple.test	ignored	FileCheck step 4: ERROR at fixture line 13
+COFF/force-multipleres.test	ignored	Step 8: expected success, got exit status: 1; FileCheck ERR at fixture line 21
+COFF/force.test	ignored	FileCheck step 3: ERROR at fixture line 7
+COFF/functionpadmin.test	ignored	Step 17: expected success, got exit status: 1; FileCheck FAIL at fixture line 74
+COFF/gaps-fill.test	ignored	FileCheck step 6: CHECK-ARM64 at fixture line 11
+COFF/gc-dwarf-eh-arm64x.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
+COFF/gc-dwarf-eh.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/gc-dwarf.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/gfids-corrupt.s	ignored	Step 3: expected success, got exit status: 1; FileCheck ERRS at fixture line 6
+COFF/gfids-export.s	pass	-
+COFF/gfids-fallback.s	pass	-
+COFF/gfids-gc.s	pass	-
+COFF/gfids-icf.s	pass	-
+COFF/gfids-relocations32.s	pass	-
+COFF/gfids-relocations64.s	ignored	Step 2: expected success, got exit status: 1
+COFF/giats.s	ignored	FileCheck step 9: DELAY-CHECK at fixture line 40
+COFF/gnu-weak.test	ignored	Step 4: expected success, got exit status: 1; FileCheck DEFAULT-ERROR at fixture line 5
+COFF/guard-ehcont.s	pass	-
+COFF/guard-longjmp.s	pass	-
+COFF/guard-warnings.s	ignored	Step 24: expected success, got exit status: 1; FileCheck WARN_ALIGN2 at fixture line 41
+COFF/guardcf-align.s	ignored	Step 4: expected success, got exit status: 1
+COFF/guardcf-lto.ll	pass	-
+COFF/guardcf-thunk.s	pass	-
+COFF/guardcf.test	pass	-
+COFF/header-size.s	pass	-
+COFF/heap.test	pass	-
+COFF/hello32.test	pass	-
+COFF/help.test	ignored	Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 3
+COFF/icf-assoc-order.s	ignored	Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 9
+COFF/icf-associative.test	ignored	FileCheck step 3: CHECK at fixture line 6
+COFF/icf-circular.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/icf-circular2.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/icf-data.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/icf-different-align.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/icf-executable.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/icf-local.test	ignored	FileCheck pipeline differs at step 5 (expected success, got exit status: 2)
+COFF/icf-pdata.s	pass	-
+COFF/icf-safe.s	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
+COFF/icf-simple.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/icf-vtables-itanium-i386.s	ignored	FileCheck step 4: CHECK-NEXT at fixture line 9
+COFF/icf-vtables-itanium.s	pass	-
+COFF/icf-vtables.s	pass	-
+COFF/icf-xdata-last.s	ignored	Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
+COFF/icf-xdata.s	pass	-
+COFF/ignore-many.test	ignored	Step 5: expected success, got exit status: 1; FileCheck WARNINGS at fixture line 11
+COFF/ignore4217.yaml	pass	-
+COFF/implib-machine.s	ignored	Step 7: expected success, got exit status: 1; FileCheck ERR32 at fixture line 9
+COFF/implib-name-mingw.test	pass	-
+COFF/implib-name.test	pass	-
+COFF/import_weak_alias.test	pass	-
+COFF/imported-dllmain-i386.test	ignored	Step 7: expected success, got exit status: 1
+COFF/imported-dllmain.test	ignored	Step 7: expected success, got exit status: 1
+COFF/imports-gnu-autoexport.s	ignored	Step 6: expected success, got exit status: 1
+COFF/imports-gnu-only.s	ignored	Step 7: expected success, got exit status: 1
+COFF/imports-gnu.test	ignored	Step 6: expected success, got exit status: 1
+COFF/imports-mangle.test	pass	-
+COFF/imports-ordinal-only.s	pass	-
+COFF/imports-static-lib-indirect.test	pass	-
+COFF/imports-static-lib.test	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
+COFF/imports.test	ignored	FileCheck step 3: TEXT-NEXT at fixture line 22
+COFF/include-lto.ll	pass	-
+COFF/include.test	ignored	FileCheck step 4: CHECK1 at fixture line 16
+COFF/include2.test	ignored	FileCheck pipeline differs at step 10 (expected success, got exit status: 2)
+COFF/includeoptional-export.s	pass	-
+COFF/includeoptional.yaml	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
+COFF/includeoptional2.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
+COFF/incremental.test	ignored	Step 9: expected success, got exit status: 1; FileCheck WARN-REF at fixture line 96
+COFF/inferasanlibs-drectve.s	pass	-
+COFF/inferasanlibs.test	ignored	Bald supports /INFERASANLIBS and emits no unsupported-option warning
+COFF/info-sec.s	pass	-
+COFF/internal.test	pass	-
+COFF/invalid-debug-type.test	pass	-
+COFF/invalid-debug.test	pass	-
+COFF/invalid-entry.s	ignored	Step 5: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
+COFF/invalid-input-pdb.ll	pass	-
+COFF/invalid-obj.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
+COFF/invalid-section-number.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
+COFF/largeaddressaware.test	pass	-
+COFF/lib-module-asm.ll	ignored	Step 3: expected success, got exit status: 1
+COFF/lib.test	pass	-
+COFF/libcall-archive.ll	pass	-
+COFF/libname-mingw.test	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
+COFF/libpath.test	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
+COFF/line-error.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
+COFF/link-dll-arm64ec.s	ignored	Step 5: expected success, got exit status: 1
+COFF/link-dll-arm64x.s	ignored	Step 8: expected success, got exit status: 1
+COFF/link-dll-i386.s	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
+COFF/link-dll-stdcall.s	ignored	Step 10: expected success, got exit status: 1; FileCheck ERROR-DAG at fixture line 86
+COFF/link-dll.s	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
+COFF/linkenv.test	ignored	Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
+COFF/linkrepro-manifest.test	gated	requires manifest_tool (passes when enabled)
+COFF/linkrepro-pdb.test	ignored	FileCheck LIST expects LLD tar entry order
+COFF/linkrepro-res.test	pass	-
+COFF/linkrepro-thin-archives.s	pass	-
+COFF/linkrepro.test	ignored	FileCheck step 28: LIST at fixture line 74
+COFF/linkreprofullpathrsp.test	pass	-
+COFF/loadcfg-short.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 3
+COFF/loadcfg-size.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 3
+COFF/loadcfg-uninitialized.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 3
+COFF/loadcfg.ll	pass	-
+COFF/loadcfg.test	pass	-
+COFF/loadcfg32.test	pass	-
+COFF/locally-imported-arm64.test	ignored	Step 2: expected success, got exit status: 1
+COFF/locally-imported-arm64ec.test	ignored	Step 6: expected success, got exit status: 1
+COFF/locally-imported-arm64x.s	ignored	Step 3: expected success, got exit status: 1; FileCheck WARN at fixture line 7
+COFF/locally-imported-warn-multiple.s	pass	-
+COFF/locally-imported.test	ignored	Step 2: expected success, got exit status: 1; FileCheck WARN at fixture line 6
+COFF/locally-imported32.test	ignored	Step 2: expected success, got exit status: 1
+COFF/long-section-name.test	pass	-
+COFF/lto-arm.ll	ignored	Step 2: expected success, got exit status: 1
+COFF/lto-arm64ec.ll	ignored	Step 3: expected success, got exit status: 1
+COFF/lto-arm64x.ll	ignored	Step 6: expected success, got exit status: 1
+COFF/lto-cache-errors.ll	ignored	Step 6: expected crash, got exit status: 1; FileCheck CHECK at fixture line 12
+COFF/lto-cache-warnings.ll	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
+COFF/lto-cache.ll	ignored	Step 8: upstream counts a flat cache directory
+COFF/lto-cgo.ll	ignored	Step 21: expected success, got exit status: 1; FileCheck ERROR-O4 at fixture line 19
+COFF/lto-chkstk.ll	pass	-
+COFF/lto-comdat-samesize.ll	pass	-
+COFF/lto-comdat.ll	ignored	FileCheck step 26: TEXT-01-NEXT at fixture line 56
+COFF/lto-cpu-string.ll	pass	-
+COFF/lto-debug-fission.ll	pass	-
+COFF/lto-debug-pass-arguments.ll	pass	-
+COFF/lto-directives.test	ignored	Step 1: expected success, got exit status: 1
+COFF/lto-dllimport.ll	pass	-
+COFF/lto-emit-asm.ll	ignored	FileCheck step 6: OPT at fixture line 18
+COFF/lto-emit-llvm.ll	ignored	FileCheck step 6: CHECK at fixture line 8
+COFF/lto-icf.ll	pass	-
+COFF/lto-imp-prefix.ll	pass	-
+COFF/lto-late-arm.ll	ignored	Step 6: expected success, got exit status: 1
+COFF/lto-late-personality.ll	ignored	Step 7: expected failure, got exit status: 0
+COFF/lto-lazy-reference.ll	ignored	Step 7: expected success, got exit status: 1
+COFF/lto-libcall-archive-bitcode.test	pass	-
+COFF/lto-linker-opts.ll	pass	-
+COFF/lto-new-pass-manager.ll	ignored	Step 2: expected success, got exit status: 1; FileCheck ENABLED at fixture line 5
+COFF/lto-new-symbol.ll	pass	-
+COFF/lto-obj-path.ll	ignored	Step 14: expected success, got exit status: 2
+COFF/lto-opt-level.ll	pass	-
+COFF/lto-parallel.ll	pass	-
+COFF/lto-reloc-model.ll	pass	-
+COFF/lto-sample-profile.ll	pass	-
+COFF/lto-slp-vectorize-pm.ll	ignored	Step 2: expected success, got exit status: 1
+COFF/lto-weak-undefined.ll	pass	-
+COFF/lto.ll	ignored	FileCheck pipeline differs at step 16 (expected success, got exit status: 2)
+COFF/machine.test	ignored	FileCheck step 17: INCOMPAT at fixture line 30
+COFF/manifest-uac.test	gated	requires libxml2 (passes when enabled)
+COFF/manifest.test	pass	-
+COFF/manifestinput-error.test	ignored	Step 2: expected failure, got exit status: 0
+COFF/manifestinput-nowarning.test	gated	requires manifest_tool
+COFF/manifestinput.test	gated	requires manifest_tool (passes with libxml2)
+COFF/map.test	pass	-
+COFF/merge-00cfg.s	pass	-
+COFF/merge-bss-text-filealign1.test	pass	-
+COFF/merge-data-bss.test	ignored	FileCheck step 4: CHECK-NEXT at fixture line 7
+COFF/merge-resource-manifest.test	ignored	Step 22: expected success, got exit status: 1; FileCheck ERROR at fixture line 61
+COFF/merge-wowthk.s	ignored	Step 4: expected success, got exit status: 1
+COFF/merge.test	ignored	FileCheck step 4: CHECK at fixture line 24
+COFF/mixed-resource-obj.yaml	pass	-
+COFF/multiple-resource-objs.test	ignored	Step 5: expected success, got exit status: 1; FileCheck TWOOBJ at fixture line 8
+COFF/no-idata.s	pass	-
+COFF/no-ipi-stream.test	pass	-
+COFF/nodbgdirmerge.test	ignored	FileCheck step 6: CHECKNOTMERGED-NEXT at fixture line 13
+COFF/nodefaultlib.test	ignored	FileCheck step 5: CHECK1 at fixture line 23
+COFF/noentry.test	pass	-
+COFF/noimplib.test	pass	-
+COFF/noseh.s	pass	-
+COFF/opt.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/options.test	ignored	Step 66: expected success, got exit status: 1; FileCheck SWAPERR1 at fixture line 81
+COFF/order-i386.test	pass	-
+COFF/order.test	pass	-
+COFF/ordinals-override.test	ignored	Step 19: expected success, got exit status: 1; FileCheck DUPLICATED at fixture line 45
+COFF/out.test	ignored	Step 6: expected success, got exit status: 1
+COFF/output-chars.test	pass	-
+COFF/pdata-arm64-bad.yaml	pass	-
+COFF/pdata-arm64.yaml	pass	-
+COFF/pdata-arm64ec.test	ignored	Step 7: expected success, got exit status: 1
+COFF/pdb-comdat.test	ignored	FileCheck step 7: CHECK-NEXT at fixture line 44
+COFF/pdb-debug-f.s	pass	-
+COFF/pdb-empty-sec.s	ignored	FileCheck step 4: CHECK-NEXT at fixture line 10
+COFF/pdb-exe-path-dots.test	pass	-
+COFF/pdb-file-static.test	ignored	FileCheck step 5: CHECK-NEXT at fixture line 46
+COFF/pdb-framedata.yaml	pass	-
+COFF/pdb-global-constants.test	ignored	FileCheck step 5: CHECK at fixture line 23
+COFF/pdb-global-gc.yaml	ignored	FileCheck step 5: CHECK-NEXT at fixture line 25
+COFF/pdb-global-hashes.test	pass	-
+COFF/pdb-globals-dia-func-collision3.test	gated	requires diasdk
+COFF/pdb-globals-dia-vfunc-collision.test	gated	requires diasdk
+COFF/pdb-globals-dia-vfunc-collision2.test	gated	requires diasdk
+COFF/pdb-globals-dia-vfunc-simple.test	gated	requires diasdk
+COFF/pdb-globals.test	ignored	FileCheck step 4: CHECK-NEXT at fixture line 23
+COFF/pdb-heapsite.yaml	pass	-
+COFF/pdb-import-gc.yaml	ignored	FileCheck step 4: CHECK-NEXT at fixture line 23
+COFF/pdb-inlinees-extrafiles.s	pass	-
+COFF/pdb-inlinees.s	pass	-
+COFF/pdb-invalid-func-type-2.yaml	ignored	Step 3: FileCheck expects LLD procedure item warning
+COFF/pdb-invalid-func-type.yaml	ignored	Step 4: FileCheck expects LLD PDB symbol record offsets
+COFF/pdb-lib.s	ignored	FileCheck step 8: CHECK-NEXT at fixture line 16
+COFF/pdb-linker-module.test	ignored	FileCheck step 4: MODS-NEXT at fixture line 8
+COFF/pdb-local-constants.test	ignored	FileCheck step 4: CHECK at fixture line 16
+COFF/pdb-natvis.test	gated	requires diasdk
+COFF/pdb-none.test	pass	-
+COFF/pdb-options.test	pass	-
+COFF/pdb-procid-remapping.test	pass	-
+COFF/pdb-publics-hashes.s	pass	-
+COFF/pdb-publics-import.test	ignored	FileCheck step 6: CHECK-LABEL at fixture line 15
+COFF/pdb-relative-source-lines.test	ignored	FileCheck step 8: CHECK at fixture line 57
+COFF/pdb-safeseh.yaml	pass	-
+COFF/pdb-same-name.test	ignored	FileCheck step 10: RAW-NEXT at fixture line 18
+COFF/pdb-scopes.test	pass	-
+COFF/pdb-secrel-absolute.yaml	ignored	Step 2: expected success, got exit status: 1
+COFF/pdb-source-lines.test	ignored	FileCheck step 6: CHECK-NEXT at fixture line 67
+COFF/pdb-symbol-types.yaml	ignored	FileCheck step 4: CHECK-NEXT at fixture line 19
+COFF/pdb-thinlto.ll	ignored	FileCheck step 9: CHECK at fixture line 32
+COFF/pdb-thunk.yaml	pass	-
+COFF/pdb-tpi-aligned-records.test	pass	-
+COFF/pdb-tpi-hash-size.test	pass	-
+COFF/pdb-type-server-corrupted.test	ignored	Step 7: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
+COFF/pdb-type-server-guid-collision-invalid.test	pass	-
+COFF/pdb-type-server-guid-collision-valid.test	pass	-
+COFF/pdb-type-server-invalid-signature.yaml	ignored	Step 3: FileCheck expects LLD type-server signature diagnostic
+COFF/pdb-type-server-missing.yaml	ignored	Step 4: expected success, got exit status: 1; FileCheck WARN at fixture line 13
+COFF/pdb-type-server-native-errors.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 7
+COFF/pdb-type-server-simple.test	ignored	FileCheck pipeline differs at step 7 (expected success, got exit status: 2)
+COFF/pdb-unknown-subsection.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/pdb-xfg-section.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/pdb.test	ignored	FileCheck step 8: RAW-NEXT at fixture line 127
+COFF/pdb_char8_t.ll	pass	-
+COFF/pdbaltpath.test	pass	-
+COFF/pdbpagesize.test	ignored	Step 3: expected success, got exit status: 1; FileCheck INVALID at fixture line 7
+COFF/pdbstream.test	pass	-
+COFF/pdbstripped.test	ignored	FileCheck pipeline differs at step 5 (expected success, got exit status: 2)
+COFF/pending-comdat.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 7
+COFF/pgo-pubs.s	ignored	FileCheck step 4: CHECK-NOT at fixture line 14
+COFF/pgo-warn-mismatch.ll	pass	-
+COFF/precomp-ghash.test	pass	-
+COFF/precomp-link-samename.test	ignored	FileCheck pipeline differs at step 2 (expected success, got exit status: 2)
+COFF/precomp-link.test	ignored	FileCheck SUMMARY expects LLD PDB counters
+COFF/precomp-summary-fail.test	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
+COFF/print-search-paths-arm64.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK-NEXT at fixture line 14
+COFF/print-search-paths.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK-NEXT at fixture line 9
+COFF/relative_search_paths.test	pass	-
+COFF/reloc-arm.test	ignored	Step 2: expected success, got exit status: 1
+COFF/reloc-discarded-dwarf.s	pass	-
+COFF/reloc-discarded-early.s	pass	-
+COFF/reloc-discarded-early2.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
+COFF/reloc-discarded.s	ignored	Step 5: expected success, got exit status: 1; FileCheck CHECK at fixture line 14
+COFF/reloc-oob.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
+COFF/reloc-undefined-weak.s	ignored	Step 8: expected success, got exit status: 1
+COFF/reloc-x64-add32.s	pass	-
+COFF/reloc-x64.test	ignored	Step 2: expected success, got exit status: 1
+COFF/reloc-x86.test	pass	-
+COFF/resource-objs.test	pass	-
+COFF/resource.test	ignored	FileCheck step 5: RESOURCE_INFO-NEXT at fixture line 17
+COFF/responsefile.test	ignored	Step 7: expected success, got exit status: 1; FileCheck INVRSP at fixture line 10
+COFF/rsds.test	pass	-
+COFF/s_udt.s	ignored	FileCheck step 4: CHECK-NEXT at fixture line 31
+COFF/safeseh-diag-feat.test	pass	-
+COFF/safeseh-md.s	pass	-
+COFF/safeseh-no.s	pass	-
+COFF/safeseh-notable.s	pass	-
+COFF/safeseh.s	pass	-
+COFF/savetemps-colon.ll	pass	-
+COFF/savetemps.ll	ignored	FileCheck step 12: CHECK at fixture line 21
+COFF/secidx-absolute.s	pass	-
+COFF/secrel-absolute.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 7
+COFF/secrel-common.s	pass	-
+COFF/section-order.test	ignored	FileCheck pipeline differs at step 8 (expected success, got exit status: 2)
+COFF/section-size.s	ignored	Step 8: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
+COFF/section.test	pass	-
+COFF/sectionlayout.test	pass	-
+COFF/seh-comdat.test	pass	-
+COFF/seh.test	pass	-
+COFF/sort-debug.test	ignored	FileCheck step 4: CHECK at fixture line 17
+COFF/stack-drectve.s	pass	-
+COFF/stack.test	pass	-
+COFF/start-lib-cmd-diagnostics.ll	pass	-
+COFF/start-lib.ll	pass	-
+COFF/stdcall-alias.s	pass	-
+COFF/string-tail-merge.s	ignored	Step 2: expected success, got exit status: 1
+COFF/strtab-size.s	pass	-
+COFF/strtab.s	ignored	FileCheck step 5: CHECK-NEXT at fixture line 14
+COFF/stub.test	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK2 at fixture line 27
+COFF/subsystem-arm64x.test	ignored	Step 8: expected success, got exit status: 1
+COFF/subsystem-drectve.test	pass	-
+COFF/subsystem-inference-mingw.s	pass	-
+COFF/subsystem-inference-weak-external.s	pass	-
+COFF/subsystem-inference.test	pass	-
+COFF/subsystem-inference2.test	pass	-
+COFF/subsystem-inference32.test	pass	-
+COFF/subsystem.test	pass	-
+COFF/symbolizer-inline.s	pass	-
+COFF/symbolizer-line-numbers.s	pass	-
+COFF/symtab-DefinedSynthetic.s	pass	-
+COFF/symtab-gc.s	pass	-
+COFF/symtab.test	ignored	FileCheck step 4: CHECK-NEXT at fixture line 19
+COFF/thin-archive.s	ignored	Step 3: expected success, got exit status: 1
+COFF/thinlto-archivecollision.ll	pass	-
+COFF/thinlto-archives.ll	ignored	FileCheck step 9: CHECK at fixture line 15
+COFF/thinlto-emit-imports.ll	pass	-
+COFF/thinlto-index-file-object-prefix-replace.ll	pass	-
+COFF/thinlto-index-only.ll	pass	-
+COFF/thinlto-mangled.ll	pass	-
+COFF/thinlto-module-order.ll	pass	-
+COFF/thinlto-object-suffix-replace.ll	ignored	FileCheck ERR1 expects the LLD diagnostic spelling after indexes match
+COFF/thinlto-prefix-replace.ll	ignored	Step 8: expected success, got exit status: 1; FileCheck ERR at fixture line 19
+COFF/thinlto-whole-archives.ll	ignored	FileCheck CHECK expects LLD resolution flags after the link passes
+COFF/thinlto.ll	ignored	Step 18: expected success, got exit status: 1; FileCheck BAD-JOBS at fixture line 17
+COFF/thunk-replace.s	ignored	Step 5: expected success, got exit status: 1; FileCheck CHECK at fixture line 8
+COFF/time-trace.s	ignored	FileCheck step 5: CHECK at fixture line 34
+COFF/timestamp.test	ignored	FileCheck ERROR expects the LLD diagnostic spelling for an out-of-range /TIMESTAMP
+COFF/tls-alignment-32.ll	pass	-
+COFF/tls-alignment-64.ll	pass	-
+COFF/tls-used-gc.s	pass	-
+COFF/tls.test	ignored	Step 2: expected success, got exit status: 1
+COFF/tls32.test	ignored	Step 2: expected success, got exit status: 1
+COFF/tls_suffix_sorting.s	pass	-
+COFF/undefined-symbol-cv.s	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 13
+COFF/undefined-symbol-dwarf.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 5
+COFF/undefined-symbol-itanium-i386.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 13
+COFF/undefined-symbol-itanium.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 11
+COFF/undefined-symbol-lto.test	ignored	Step 7: expected success, got exit status: 1; FileCheck CHECK at fixture line 9
+COFF/undefined-symbol-multi.s	ignored	Step 17: expected success, got exit status: 1; FileCheck CHECK at fixture line 22
+COFF/undefined-symbol.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 12
+COFF/unresolved-lto-bitcode.ll	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 14
+COFF/unresolved-lto.ll	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 14
+COFF/unwind.test	pass	-
+COFF/used-lto.ll	pass	-
+COFF/version.test	pass	-
+COFF/vfsoverlay.test	ignored	Step 7: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
+COFF/visitedlibs.test	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
+COFF/weak-antidep-chain.test	ignored	Step 11: FileCheck expects LLD undefined symbol diagnostic
+COFF/weak-antidep.test	pass	-
+COFF/weak-external-cycle.test	ignored	Step 6: expected success, got exit status: 1; FileCheck ERR at fixture line 10
+COFF/weak-external.test	ignored	FileCheck step 5: CHECK-NEXT at fixture line 10
+COFF/weak-external2.test	pass	-
+COFF/weak-external3.test	ignored	FileCheck step 4: CHECK1-NEXT at fixture line 11
+COFF/weak-lazy.s	pass	-
+COFF/weak-override.ll	pass	-
+COFF/weak-preference.test	ignored	Step 5: expected success, got exit status: 1; FileCheck ERR at fixture line 9
+COFF/wholearchive-implib.s	ignored	FileCheck step 6: CHECK-NEXT at fixture line 15
+COFF/wholearchive.s	pass	-
+COFF/winsysroot.test	ignored	Step 14: expected success, got exit status: 1; FileCheck UNKNOWNLIB at fixture line 36
+COFF/wrap-dllimport.s	pass	-
+COFF/wrap-i386.s	ignored	FileCheck step 10: SYM3-NOT at fixture line 33
+COFF/wrap-import.ll	pass	-
+COFF/wrap-lto-1.ll	ignored	FileCheck step 4: RESOLS at fixture line 15
+COFF/wrap-lto-2.ll	pass	-
+COFF/wrap-real-missing.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 11
+COFF/wrap-with-archive.s	pass	-
+COFF/wrap.s	ignored	FileCheck step 13: SYM3-NOT at fixture line 35
+COFF/wx.s	pass	-
+MinGW/driver.test	ignored	Step 1: expected success, got exit status: 1; FileCheck X86 at fixture line 2
+MinGW/error-limit.test	ignored	Step 1: expected success, got exit status: 1
+MinGW/lib.test	ignored	Step 4: expected success, got exit status: 1; FileCheck LIB1 at fixture line 4

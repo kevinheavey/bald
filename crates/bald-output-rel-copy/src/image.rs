@@ -16,12 +16,12 @@ impl Image {
     /// Source contributions are compared as units; encoded tables use small
     /// records so a single changed symbol does not dirty the whole table.
     #[inline]
-    pub fn copy(&mut self, range: Range<usize>, source: &[u8], table: bool) {
+    pub fn copy<const TABLE: bool>(&mut self, range: Range<usize>, source: &[u8]) {
         if !self.sparse {
             self.map[range].copy_from_slice(source);
             return;
         }
-        if !table {
+        if !TABLE {
             if self.map[range.clone()] == *source {
                 self.retained += source.len();
             } else {
@@ -121,7 +121,7 @@ mod tests {
         let mut image = Image::new(map, true);
         let mut source = [0x55; 192];
         source[80] = 0x77;
-        image.copy(32..224, &source, true);
+        image.copy::<true>(32..224, &source);
         assert_eq!(image[112], 0x77);
         assert_eq!(image.retained, 128);
         assert_eq!(image.written, 64);

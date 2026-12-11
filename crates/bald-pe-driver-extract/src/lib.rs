@@ -3,7 +3,8 @@ use bald_coff_archive as coff_archive;
 use bald_pe_driver_lto::lto;
 use bald_pe_extract_types::{ExportRoots, ExtractionCache, ParsedCoff};
 use std::path::{Path, PathBuf};
-pub mod auto_import;
+use std::sync::Arc;
+
 pub mod import_wrap;
 pub mod stdcall;
 pub mod wrapping;
@@ -20,6 +21,8 @@ pub struct Fallbacks<'a> {
     /// The last GNU walk, which the next round continues if it only adds
     /// the auto-import object and the driver hands back its result.
     pub gnu_resume: Option<Box<bald_pe_extract_resume::Snapshot<'a>>>,
+    /// The last lld-link walk's checkpoint, which the next round resumes.
+    pub lld_resume: Option<Box<bald_pe_extract_member::walk::Resume<'a>>>,
 }
 impl<'a> Fallbacks<'a> {
     /// Keep a round's result for the next to continue, instead of walking
@@ -28,6 +31,32 @@ impl<'a> Fallbacks<'a> {
         if let Some(walk) = &mut self.gnu_resume {
             walk.hand_back(objects, imports);
         }
+    }
+}
+
+/// End extraction, keeping only its name table, to which the selected
+/// objects' symbols' name IDs refer.
+pub fn finish<'a>(cache: ExtractionCache<'a>, _: Fallbacks<'a>) -> Arc<dyn bald_coff::SymbolNames + 'a> {
+    let ExtractionCache { names, .. } = cache;
+    Arc::new(Finished { names })
+}
+
+/// Extraction's finished name table, with its names' hashes by ID.
+struct Finished<'a> {
+    names: bald_pe_extract_types::names::ArchiveNames<'a>,
+}
+impl bald_coff::SymbolNames for Finished<'_> {
+    fn table(&self) -> u64 {
+        self.names.table()
+    }
+    fn count(&self) -> usize {
+        self.names.symbol_count()
+    }
+    fn lookup(&self, name: &[u8]) -> Option<usize> {
+        self.names.lookup(name)
+    }
+    fn hash(&self, id: usize) -> Option<u64> {
+        self.names.hash_of(id)
     }
 }
 
@@ -78,7 +107,7 @@ pub fn extract_coff_inputs<'a>(
                 requesters: &fallbacks.requesters,
                 library_indexes: &mut fallbacks.library_indexes,
                 force_multiple: fallbacks.force_multiple,
-                resume: &mut fallbacks.gnu_resume,
+                resume: (&mut fallbacks.gnu_resume, &mut fallbacks.lld_resume),
             })?
         }
     };
@@ -140,13 +169,21 @@ pub fn add_next_pe_default_libraries<'a>(
     read: impl Fn(&Path) -> Result<&'a [u8]>,
 ) -> Result<bool> {
     let mut added = false;
-    while let Some((path, source, whole)) =
+    while let Some((path, source, mode)) =
         bald_pe_driver_paths::next_pe_default_library(objects, cache, dirs, suppress_all, lld_link, recorder)?
     {
-        let data = read(&path)
-            .map_err(|e| e.context(format!("cannot read default library {} requested by {source}", path.display())))?;
-        requested.push((paths.len(), source));
-        cache.add((paths, datas), (path, data, whole), origins)?;
+        let data = if mode == bald_pe_driver_paths::LibraryMode::Promote
+            && let Some(slot) = paths.iter().position(|input| *input == path)
+        {
+            datas[slot]
+        } else {
+            read(&path).map_err(|e| {
+                e.context(format!("cannot read default library {} requested by {source}", path.display()))
+            })?
+        };
+        if let Some(slot) = cache.add((paths, datas), (path, data, mode), origins)? {
+            requested.push((slot, source));
+        }
         added = true;
     }
     Ok(added)

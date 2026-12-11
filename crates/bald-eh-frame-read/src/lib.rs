@@ -173,12 +173,18 @@ pub const fn records(bytes: &[u8], endian: Endian) -> Records<'_> {
     Records { bytes, offset: 0, failed: false, big: matches!(endian, Endian::Big) }
 }
 
+/// Read a little-endian record at a section-relative offset.
+#[inline]
+pub fn entry_at(bytes: &[u8], offset: usize) -> Option<Result<Entry<'_>, Error>> {
+    Records { bytes, offset, failed: false, big: false }.next()
+}
+
 impl<'a> Iterator for Records<'a> {
     type Item = Result<Entry<'a>, Error>;
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        if self.failed || self.offset == self.bytes.len() {
+        if self.failed || self.offset >= self.bytes.len() {
             return None;
         }
         let start = self.offset;

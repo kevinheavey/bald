@@ -84,8 +84,9 @@ impl<'a> Cursor<'a> {
         let size = self.word()?;
         self.take(size)
     }
-    pub fn rows(&mut self, count: usize, width: usize) -> Result<&'a [u8]> {
-        self.take(count.checked_mul(width).context("CTF proof count overflow")?)
+    pub fn rows<const WIDTH: usize>(&mut self, count: usize) -> Result<&'a [[u8; WIDTH]]> {
+        let bytes = self.take(count.checked_mul(WIDTH).context("CTF proof count overflow")?)?;
+        Ok(bytes.as_chunks::<WIDTH>().0)
     }
     pub fn end(self) -> Result<()> {
         ensure!(self.at == self.data.len(), "CTF proof trailing bytes");

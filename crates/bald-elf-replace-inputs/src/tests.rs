@@ -53,11 +53,11 @@ fn reference_queries_keep_weak_uses_and_ignore_definitions_without_building_the_
     assert_eq!(used, expected);
     assert!(tables.lookup.get().is_none());
     let strong = [b"wanted".to_vec()].into_iter().collect();
-    assert_eq!(tables.reference_strength(&names, &FxHashSet::default(), true).unwrap(), strong);
+    assert_eq!(tables.reference_strength::<true>(&names, &FxHashSet::default()).unwrap(), strong);
     // Definition/selection consumers can still request every global later.
     assert_eq!(tables.named(name_hash(b"defined")).count(), 2);
     assert!(tables.lookup.get().is_some());
-    assert_eq!(tables.reference_strength(&names, &FxHashSet::default(), true).unwrap(), strong);
+    assert_eq!(tables.reference_strength::<true>(&names, &FxHashSet::default()).unwrap(), strong);
     assert_eq!(tables.references(&names, &FxHashSet::default()).unwrap(), expected);
 }
 #[test]
@@ -125,8 +125,8 @@ fn unresolved_names_do_not_stop_archive_provider_selection() {
         strtab: &strings,
         first_global: 1,
     });
-    let selected = super::selection::selected(&tables, &[], true).unwrap();
+    let selected = super::selection::selected::<true>(&tables, &[]).unwrap();
     assert_eq!(selected, [1].into_iter().collect());
     tables.named(name_hash(b"wanted")).count();
-    assert_eq!(super::selection::selected(&tables, &[], false).unwrap(), selected);
+    assert_eq!(super::selection::selected::<false>(&tables, &[]).unwrap(), selected);
 }

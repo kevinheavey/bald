@@ -194,7 +194,7 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
         state.pe.os_version = state.pe.subsystem_version;
     }
     if state.pe.fixed && state.pe.dynamic_base == Some(true) {
-        return Err(crate::conflicts::Conflict::Relocation.error(state));
+        return Err(bald_args_pe_conflicts::Conflict::Relocation.error(state));
     }
     if state.pe.lld_link && !state.elf_link.incremental_explicit {
         // link.exe: /INCREMENTAL with /DEBUG, unless /OPT:REF or /OPT:ICF
@@ -212,7 +212,7 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     if !state.pe.order.is_empty() {
         if !state.optimization.call_graph_order.is_empty() {
             // lld-link stops on a malformed stack or heap size before reading the order files.
-            return Err(crate::conflicts::Conflict::Ordering.error(state));
+            return Err(bald_args_pe_conflicts::Conflict::Ordering.error(state));
         }
         state.optimization.call_graph_profile_sort = bald_call_graph_types::CallGraphProfileSort::None;
     }
@@ -239,6 +239,9 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
         state.pe.pdb = Some(name.into());
     } else if state.pe.debug && state.pe.pdb.is_none() || unnamed {
         state.pe.pdb = Some(side_output("pdb"));
+    }
+    if state.pe.pdb.is_none() {
+        state.pe.pdb_stripped = None;
     }
     // lld-link: a map without a file name goes beside the output, as `.map`.
     for map in [&mut state.pe.lld_map, &mut state.pe.map].into_iter().flatten() {

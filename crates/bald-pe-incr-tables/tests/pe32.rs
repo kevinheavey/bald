@@ -29,6 +29,6 @@ fn directory_offsets_follow_optional_header_magic() {
         let headers = Headers::parse(&image).unwrap();
         assert_eq!(headers.pe32, magic == 0x10b);
         assert_eq!(headers.directory_at(5), at);
-        assert_eq!(headers.directory(&image, 5), Some((0x5000, 24)));
+        assert_eq!(headers.directory::<5>(&image), Some((0x5000, 24)));
     }
 }

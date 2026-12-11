@@ -37,12 +37,12 @@ fn prefix(key: u128, bit: u8) -> u128 {
 /// Full links publish a compact flat directory, without building a tree node
 /// or a separate allocation for every unmodified contribution.
 pub fn initial(session: &Session, items: Vec<(u128, Vec<u8>)>) -> Option<Id> {
-    base::initial(session, items, pages::SIZE)
+    base::initial::<{ pages::SIZE }>(session, items)
 }
 
 /// Small pages for directories read through narrow transformation frontiers.
 pub fn initial_local(session: &Session, items: Vec<(u128, Vec<u8>)>) -> Option<Id> {
-    base::initial(session, items, 4 << 10)
+    base::initial::<{ 4 << 10 }>(session, items)
 }
 
 pub struct Tree<'a> {

@@ -229,8 +229,8 @@ pub fn write(
         // stub's address plus 12, and `bx ip` enters ARM state.
         Branch::Blx => {
             let offset = target.wrapping_sub(stub_address + 12) as u32;
-            put(&mut code, 0, mov16(0xf240, offset & 0xffff), false);
-            put(&mut code, 4, mov16(0xf2c0, offset >> 16), false);
+            put(&mut code, 0, mov16::<0xf240>(offset & 0xffff), false);
+            put(&mut code, 4, mov16::<0xf2c0>(offset >> 16), false);
             code[8..12].copy_from_slice(&[0xfc, 0x44, 0x60, 0x47]);
             true
         }
@@ -247,9 +247,9 @@ pub fn write(
     true
 }
 
-/// The Thumb-2 `movw ip, #imm` (`first` 0xf240) or `movt ip, #imm` (0xf2c0).
-fn mov16(first: u32, imm: u32) -> (u16, u16) {
-    let first = first | ((imm >> 11) & 1) << 10 | (imm >> 12) & 0xf;
+/// The Thumb-2 `movw ip, #imm` (`FIRST` 0xf240) or `movt ip, #imm` (0xf2c0).
+fn mov16<const FIRST: u32>(imm: u32) -> (u16, u16) {
+    let first = FIRST | ((imm >> 11) & 1) << 10 | (imm >> 12) & 0xf;
     let second = ((imm >> 8) & 7) << 12 | 12 << 8 | imm & 0xff;
     (first as u16, second as u16)
 }

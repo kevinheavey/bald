@@ -493,7 +493,7 @@ pub fn apply_script_order(
                 ci,
             ),
             None if (reserves || !lld && sc.insert().is_some() && (os.addr.is_some() || os.align.is_some()) && os.body.iter().any(|c| matches!(c, SecCommand::Assign(a) if !a.is_dot()))) && own_orphan.is_none() => {
-                let sh_type = if relocatable && os.name.starts_with(".note") {
+                let sh_type = if relocatable && os.name.as_bytes().starts_with(b".note") {
                     bald_elf_types::SHT_NOTE
                 } else if lld {
                     empty_output_type(os.name.as_bytes())
@@ -718,7 +718,7 @@ pub fn apply_script_order(
                 | u8::from(os.noload)
                 | (u8::from(kept_inputs) << 1)
                 | property_input_policy
-                | (u8::from(os.name.starts_with(".note")) << 5),
+                | (u8::from(os.name.as_bytes().starts_with(b".note")) << 5),
             memory_eligible,
             zero_contents: false, // A non-allocated NOLOAD section keeps its bytes.
             out_sec: idx,

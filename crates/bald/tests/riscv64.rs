@@ -2427,11 +2427,10 @@ fn shared_library_pcrel_pairs_address_an_ifunc_through_one_target() {
 /// definition share an address, and the call reaches the strong one.
 #[test]
 fn mold_1784_relaxation_keeps_a_default_version_alias_on_its_definition() {
-    let Some(t) = Cross::glibc(
+    let Some(t) = Cross::glibc::<false>(
         "riscv64-linux-gnu-",
         &["qemu-riscv64-static", "qemu-riscv64"],
         "/usr/riscv64-linux-gnu",
-        false,
         "skipping: no riscv64-linux-gnu toolchain, sysroot or qemu-riscv64",
     ) else {
         return;

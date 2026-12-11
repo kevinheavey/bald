@@ -3556,3 +3556,44 @@ fn lld_got_descriptions_are_writable_even_when_empty() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn lld_roots_absolute_inputs_in_symlinked_sysroot_scripts() {
+    if !x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    t.compile("start.s", ".globl _start\n_start: ret\n", &[]);
+    let root = t.path("sysroot");
+    let libdir = root.join("lib");
+    std::fs::create_dir_all(&libdir).unwrap();
+    std::fs::copy(&t.objects[0], libdir.join("bald-sysroot-start.o")).unwrap();
+    let body = write_file(&t, "backing.ld", "INPUT(/lib/bald-sysroot-start.o)\n");
+    let script = libdir.join("libstaged.so");
+    std::os::unix::fs::symlink(&body, &script).unwrap();
+    let lld = bald_as(t.dir.path(), "ld.lld");
+    let output = t.path("out");
+    for args in [
+        vec![script.as_path().as_os_str()],
+        vec![std::ffi::OsStr::new("-L"), libdir.as_os_str(), std::ffi::OsStr::new("-lstaged")],
+    ] {
+        output_ok(
+            Command::new(&lld).args(args).arg("--sysroot").arg(&root).arg("-o").arg(&output),
+            "staged sysroot script",
+        );
+    }
+
+    let outside = write_file(&t, "outside.ld", format!("INCLUDE {}\n", script.display()));
+    output_ok(
+        Command::new(&lld).arg(&outside).arg("--sysroot").arg(&root).arg("-o").arg(&output),
+        "included sysroot script",
+    );
+
+    // A layout script is parsed before the rest of the command line.
+    std::fs::write(&body, "INPUT(/lib/bald-sysroot-start.o)\nSECTIONS { .text : { *(.text) } }\n").unwrap();
+    output_ok(
+        Command::new(&lld).arg("-T").arg(&script).arg("--sysroot").arg(&root).arg("-o").arg(&output),
+        "staged sysroot layout script",
+    );
+}

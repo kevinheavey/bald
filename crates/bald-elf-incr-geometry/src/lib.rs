@@ -47,9 +47,13 @@ pub struct Current {
     pub slots: FxHashMap<String, FxHashMap<SectionId, u64>>,
 }
 pub fn current(cache: CacheRead<'_>, path: &str, file: &PatchFile) -> Option<Current> {
-    current_with_slots(cache, path, file, false)
+    current_with_slots::<false>(cache, path, file)
 }
-pub fn current_with_slots(cache: CacheRead<'_>, path: &str, file: &PatchFile, collect_slots: bool) -> Option<Current> {
+pub fn current_with_slots<const COLLECT_SLOTS: bool>(
+    cache: CacheRead<'_>,
+    path: &str,
+    file: &PatchFile,
+) -> Option<Current> {
     let loaded = cache.loaded()?;
     let mut positions = FxHashMap::default();
     let mut slots = FxHashMap::default();
@@ -62,14 +66,14 @@ pub fn current_with_slots(cache: CacheRead<'_>, path: &str, file: &PatchFile, co
                 continue;
             };
             let object = decode_patch_blob(entry.patch)?;
-            if collect_slots {
+            if COLLECT_SLOTS {
                 slots.insert((*name).to_owned(), padded_slots(&object));
             }
             positions.insert((*name).to_owned(), object.jobs);
         }
     } else {
         let object = decode_patch_blob(loaded.index.get(path.as_bytes())?.patch)?;
-        if collect_slots {
+        if COLLECT_SLOTS {
             slots.insert(String::new(), padded_slots(&object));
         }
         positions.insert(String::new(), object.jobs);

@@ -27,6 +27,12 @@ pub struct Headers {
 }
 
 impl Headers {
+    pub fn entry_file_offset(&self, image: &[u8]) -> Option<usize> {
+        let rva = read_u32_le(image, self.optional + 16)?;
+        (rva != 0).then_some(())?;
+        usize::try_from(self.file_offset(u64::from(rva))?).ok()
+    }
+
     pub fn parse(image: &[u8]) -> Option<Headers> {
         let pe = read_u32_le(image, 0x3c)? as usize;
         if image.get(pe..pe + 4)? != b"PE\0\0" {
@@ -83,8 +89,8 @@ impl Headers {
         self.optional + if self.pe32 { 96 } else { 112 } + index * 8
     }
 
-    pub fn directory(&self, image: &[u8], index: usize) -> Option<(u32, u32)> {
-        let at = self.directory_at(index);
+    pub fn directory<const INDEX: usize>(&self, image: &[u8]) -> Option<(u32, u32)> {
+        let at = self.directory_at(INDEX);
         Some((read_u32_le(image, at)?, read_u32_le(image, at + 4)?))
     }
 

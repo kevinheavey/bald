@@ -2,7 +2,9 @@
 use bald_macho_strtab::{InternedNames, Pending, commit_pending, intern_deferred, intern_hashed};
 use std::{hint::black_box, time::Instant};
 
-fn batch(case: &str, inputs: &[(Vec<u8>, u64)]) -> (Vec<u8>, u64) {
+type Batch = fn(&str, &[(Vec<u8>, u64)]) -> (Vec<u8>, u64);
+
+fn batch<const RECORD: bool>(case: &str, inputs: &[(Vec<u8>, u64)]) -> (Vec<u8>, u64) {
     let mut bytes = vec![0];
     let mut names = InternedNames::default();
     if !case.ends_with("growth") {
@@ -12,10 +14,8 @@ fn batch(case: &str, inputs: &[(Vec<u8>, u64)]) -> (Vec<u8>, u64) {
     if case.starts_with("deferred") {
         let mut pending = Pending::new(bytes.len());
         for (name, hash) in inputs {
-            offsets = offsets.wrapping_add(
-                intern_deferred(&bytes, &mut names, &mut pending, name, *hash, case != "deferred_unrecorded").unwrap()
-                    as u64,
-            );
+            offsets = offsets
+                .wrapping_add(intern_deferred::<RECORD>(&bytes, &mut names, &mut pending, name, *hash).unwrap() as u64);
         }
         commit_pending(&mut bytes, pending);
     } else {
@@ -53,6 +53,7 @@ fn main() {
             (name, hash)
         })
         .collect();
+    let batch: Batch = if case == "deferred_unrecorded" { batch::<false> } else { batch::<true> };
     let (bytes, offsets) = batch(case, &inputs);
     let fingerprint = bytes.iter().fold(offsets, |h, &b| h.wrapping_mul(0x100000001b3).wrapping_add(u64::from(b)));
     let length = bytes.len();

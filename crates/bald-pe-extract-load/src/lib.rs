@@ -1,5 +1,5 @@
 mod equal;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use bald_coff as coff;
 use bald_coff_archive as coff_archive;
 use bald_input_storage::par_collect_ok;
@@ -35,6 +35,7 @@ pub fn prepare<'a>(
         completed,
         rewrite_member,
         same_bytes,
+        provider_entries: (entries, last_entry, provider_repeats),
         ..
     } = cache;
     // Every existing definer stays first in the append-only archive index.
@@ -62,13 +63,16 @@ pub fn prepare<'a>(
             if !coff_archive::is_archive(data) {
                 return (None, None);
             }
-            match candidate.filter(|&first| datas[first] == data) {
+            // A repeated path is usually mapped once: the same bytes, without
+            // comparing megabytes of them.
+            match candidate.filter(|&first| std::ptr::eq(datas[first], data) || datas[first] == data) {
                 Some(first) => (None, Some(first)),
                 None => (Some(index_archive(data, *rewrite_member)), None),
             }
         })
         .unzip();
-    let mut parsed: Vec<(usize, Indexed<'a>, bool)> = Vec::new();
+    // A repeat shares its first occurrence's index, not a copy of it.
+    let mut parsed: Vec<(usize, Shared<'a>, bool)> = Vec::new();
     // Each parsed archive's position in `parsed`, and the repeat's source.
     let mut parsed_at = rustc_hash::FxHashMap::default();
     let mut repeat_of = Vec::new();
@@ -83,7 +87,9 @@ pub fn prepare<'a>(
         } else if let Some(archive) = archive {
             parsed_at.insert(i, parsed.len());
             repeat_of.push(None);
-            parsed.push((i, archive?, false));
+            let (index, sorted, members) =
+                archive.with_context(|| format!("{}: cannot read archive", paths[i].display()))?;
+            parsed.push((i, (Arc::new(index), sorted, members), false));
         } else if lazy.get(i).copied().unwrap_or(false) && (coff::is_coff(d) || bald_llvm_lto::is_bitcode(d)) {
             // A `/START-LIB` object: an archive of one member, indexed by its
             // external definitions, as lld-link indexes lazy objects.
@@ -109,7 +115,7 @@ pub fn prepare<'a>(
                 vec![(0, coff_archive::Member::Coff(d))],
                 vec![std::borrow::Cow::Borrowed("")],
             );
-            parsed.push((i, (index, false, members), true));
+            parsed.push((i, (Arc::new(index), false, members), true));
         } else if coff::is_coff(d) {
             object_slots.push(i);
         } else if bald_llvm_lto::is_bitcode(d) {
@@ -128,16 +134,25 @@ pub fn prepare<'a>(
     let mut ids = names.intern_all(batch).into_iter();
     ar_index.resize(ar_index.len().max(names.symbol_count()), None);
     definer_ranks.resize(ar_index.len(), 0);
-    let mut ids_of: Vec<Vec<usize>> = Vec::with_capacity(parsed.len());
+    let mut ids_of: Vec<Arc<Vec<usize>>> = Vec::with_capacity(parsed.len());
     for ((_, (index, ..), _), repeat) in parsed.iter().zip(&repeat_of) {
         let index_ids = match repeat {
             Some(at) => ids_of[*at].clone(),
-            None => ids.by_ref().take(index.len()).collect(),
+            None => Arc::new(ids.by_ref().take(index.len()).collect()),
         };
         ids_of.push(index_ids);
     }
-    for ((i, (index, sorted_index, members), lazy_object), index_ids) in parsed.into_iter().zip(ids_of) {
-        for (rank, (&(_, off), &id)) in index.iter().zip(&index_ids).enumerate() {
+    last_entry.resize(ar_index.len(), usize::MAX);
+    let firsts: Vec<usize> = parsed.iter().map(|&(i, ..)| i).collect();
+    for (((i, (index, sorted_index, members), lazy_object), index_ids), repeat) in
+        parsed.into_iter().zip(ids_of).zip(&repeat_of)
+    {
+        // A repeat provides what its first occurrence does: GNU candidates
+        // derive its entries, so record only that it repeats.
+        if let Some(at) = repeat {
+            provider_repeats.entry(firsts[*at]).or_default().push(i);
+        }
+        for (rank, (&(_, off), &id)) in index.iter().zip(index_ids.iter()).enumerate() {
             if ar_index[id].is_none() {
                 unchanged = unchanged && !missing_definers.contains(&id);
                 ar_index[id] = Some((i, off));
@@ -145,6 +160,10 @@ pub fn prepare<'a>(
             } else if lto.gnu_ld() {
                 // A later provider can replace a GNU backward-reference fallback.
                 unchanged = false;
+                if repeat.is_none() && ar_index[id].is_some_and(|first| first.0 != i) && last_entry[id] != i {
+                    last_entry[id] = i;
+                    entries.push((id, (i, off)));
+                }
             }
         }
         archives.insert(i, CachedArchive { members, lazy_object, index, index_ids, sorted_index });
@@ -229,6 +248,8 @@ pub fn prepare<'a>(
 /// An archive's symbol index, whether a sorted second linker member follows,
 /// and its members.
 type Indexed<'a> = (coff_archive::SymbolIndex<'a>, bool, coff_archive::Members<'a>);
+/// [`Indexed`], its index shared with the library's repeats.
+type Shared<'a> = (Arc<coff_archive::SymbolIndex<'a>>, bool, coff_archive::Members<'a>);
 
 /// `data`'s symbol index, with members read as extraction pulls them in, as
 /// lld reads an archive. Rewritten members (`MemberRewrite`) are walked and

@@ -185,7 +185,8 @@ pub fn stat_path(path: &std::path::Path) -> Option<(std::fs::Metadata, MetadataI
 /// `write`), if it is a regular file. Opening or reading a FIFO there would
 /// wait for a writer that never comes, so the open does not wait and
 /// anything but a file is refused.
-pub fn open_regular(path: &std::path::Path, write: bool) -> std::io::Result<std::fs::File> {
+pub fn open_regular<const WRITE: bool>(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let write = WRITE;
     let mut options = std::fs::OpenOptions::new();
     options.read(true).write(write);
     #[cfg(unix)]
@@ -196,7 +197,7 @@ pub fn open_regular(path: &std::path::Path, write: bool) -> std::io::Result<std:
 
 pub fn read_regular(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut open_regular(path, false)?, &mut bytes)?;
+    std::io::Read::read_to_end(&mut open_regular::<false>(path)?, &mut bytes)?;
     Ok(bytes)
 }
 
@@ -562,12 +563,12 @@ mod regular_tests {
         let file = dir.join("file");
         std::fs::write(&file, b"state").unwrap();
         assert_eq!(read_regular(&file).unwrap(), b"state");
-        assert!(open_regular(&file, true).is_ok());
+        assert!(open_regular::<true>(&file).is_ok());
         let fifo = dir.join("fifo");
         let made = std::process::Command::new("mkfifo").arg(&fifo).status().is_ok_and(|status| status.success());
         if made {
             assert!(read_regular(&fifo).is_err());
-            assert!(open_regular(&fifo, true).is_err());
+            assert!(open_regular::<true>(&fifo).is_err());
         }
         assert!(read_regular(std::path::Path::new("/dev/null")).is_err());
         std::fs::remove_dir_all(&dir).unwrap();

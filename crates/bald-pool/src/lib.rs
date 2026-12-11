@@ -139,8 +139,7 @@ pub fn resolve_request(
     requested: Option<usize>,
 ) -> (bald_env::WorkerConfig, Option<usize>) {
     let environment = if requested.is_some() { bald_env::WorkerConfig::default() } else { environment };
-    let requested =
-        requested.filter(|&n| n == 1 || std::thread::available_parallelism().map_or(true, |cpus| n < cpus.get()));
+    let requested = requested.filter(|&n| n == 1 || n < bald_pool_topology::usable_cpus());
     (environment, requested)
 }
 
@@ -174,7 +173,7 @@ fn serial_input_sample(
     workers: Option<usize>,
     inputs: &[bald_args_common::Input],
 ) -> Option<(bald_elf_estimate::PrimedSizes, u64)> {
-    (workers == Some(1)).then(|| bald_elf_estimate::PrimedSizes::prefix(inputs, 64, 1 << 20))
+    (workers == Some(1)).then(|| bald_elf_estimate::PrimedSizes::prefix::<64, { 1 << 20 }>(inputs))
 }
 
 fn advise_serial_pages(bytes: u64) {
@@ -197,18 +196,18 @@ impl StartupPricing {
         Self { primed, serial_bytes }
     }
 
+    /// Keeps the sizes it prices: layout prepopulation prices many of the
+    /// same inputs again.
     pub fn estimate(
-        &self,
+        &mut self,
         inputs: &[bald_args_common::Input],
         archive_rescue: bool,
     ) -> bald_elf_estimate::InputEstimate {
-        bald_elf_estimate::input_bytes_estimate_with_sizes(inputs, archive_rescue, self.primed.as_ref())
+        bald_elf_estimate::input_bytes_estimate_recording(inputs, archive_rescue, &mut self.primed)
     }
 
     pub fn price_all(&mut self, inputs: &[bald_args_common::Input]) -> u64 {
-        if let Some(all) = bald_elf_estimate::prime_input_sizes(inputs) {
-            self.primed = Some(all);
-        }
+        bald_elf_estimate::prime_remaining_sizes(inputs, &mut self.primed);
         inputs
             .iter()
             .map(|input| bald_elf_estimate::input_size_estimate(self.primed.as_ref(), input))
@@ -360,23 +359,6 @@ pub fn large_expansion_workers(
     PRODUCTION.large_expansion(current, bytes, TopologySnapshot::current().physical_cores())
 }
 
-/// Select a single pool from the full census already priced for large non-GC
-/// inputs. None denotes that this more expensive census was not collected.
-fn full_input_single_workers(
-    environment: bald_env::WorkerConfig,
-    requested: Option<usize>,
-    bytes: Option<u64>,
-    inputs: usize,
-) -> Option<usize> {
-    if !allows_automatic_route(environment, requested) {
-        return None;
-    }
-    let bytes = bytes?;
-    PRODUCTION.full_input_single_pool(bytes, inputs, usize::MAX)?;
-    compact_smt_workers(bytes)
-        .or_else(|| PRODUCTION.full_input_single_pool(bytes, inputs, TopologySnapshot::current().physical_cores()))
-}
-
 // Keep one worker per physical core without removing its SMT sibling from
 // the scheduler's choices. Large links on a 16-core SMT host repay that
 // flexibility; forcing the first sibling of every core slows their front end.
@@ -415,19 +397,22 @@ fn reused_medium_single_workers(bytes: u64, inputs: usize, output: &std::path::P
 /// Explicit controls and unpriced or fresh outputs retain their existing route.
 pub fn full_input_single_workers_for_output(
     environment: bald_env::WorkerConfig,
-    requested: Option<usize>,
     bytes: Option<u64>,
     inputs: usize,
     output: &std::path::Path,
 ) -> Option<usize> {
-    if allows_automatic_route(environment, requested)
-        && let Some(workers) = bytes.and_then(|bytes| reused_medium_single_workers(bytes, inputs, output))
-    {
+    if environment.configured() {
+        return None;
+    }
+    let bytes = bytes?;
+    if let Some(workers) = reused_medium_single_workers(bytes, inputs, output) {
         return Some(workers);
     }
-    let original = full_input_single_workers(environment, requested, bytes, inputs)?;
+    PRODUCTION.full_input_single_pool(bytes, inputs, usize::MAX)?;
+    let original = compact_smt_workers(bytes)
+        .or_else(|| PRODUCTION.full_input_single_pool(bytes, inputs, TopologySnapshot::current().physical_cores()))?;
     #[cfg(all(target_os = "linux", target_arch = "aarch64", target_endian = "little"))]
-    if let Some(workers) = bald_performance_policy::pool::arm_fresh_single_workers(bytes?, inputs, original)
+    if let Some(workers) = bald_performance_policy::pool::arm_fresh_single_workers(bytes, inputs, original)
         && !output.try_exists().unwrap_or(true)
     {
         return Some(workers);
@@ -674,6 +659,9 @@ pub fn build_seeded(
         builder
     };
     if use_caller {
+        // As `bald_execution::build` does: a stage thread's parallel calls
+        // would otherwise start a global pool a worker per CPU wide.
+        bald_execution::bound_global_pool(builder.get_num_threads());
         let pool = builder.use_current_thread().build()?;
         // Rayon's caller-owned lane does not run the start handler.
         if let Some(seed) = seed {
@@ -816,14 +804,10 @@ mod tests {
     }
 
     #[test]
-    fn full_input_single_pool_preserves_user_worker_choices() {
+    fn full_input_single_pool_requires_a_census() {
         let automatic = bald_env::WorkerConfig::default();
-        for requested in [0, 1, 4, 16, 32, 96] {
-            for bytes in [768 << 20, 2 << 30, 8 << 30] {
-                assert_eq!(super::full_input_single_workers(automatic, Some(requested), Some(bytes), 1_000), None);
-            }
-        }
-        assert_eq!(super::full_input_single_workers(automatic, None, None, 1_000), None);
+        let output = std::path::Path::new("unused");
+        assert_eq!(super::full_input_single_workers_for_output(automatic, None, 1_000, output), None);
     }
 
     #[test]
@@ -894,7 +878,8 @@ mod tests {
             // A caller-owned Rayon registry belongs to this thread's lifetime.
             std::thread::spawn(move || {
                 let storage = bald_input_storage::LinkStorage::new();
-                let seed = bald_input_storage::CompactArenaSeed::reserve_with_block(storage.clone(), 4, 512 * 1024);
+                let seed =
+                    bald_input_storage::CompactArenaSeed::reserve_with_block::<{ 512 * 1024 }>(storage.clone(), 4);
                 let pool = super::build_seeded(
                     rayon::ThreadPoolBuilder::new().num_threads(4),
                     seed,

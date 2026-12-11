@@ -23,9 +23,9 @@ fn write(image: &mut Image<'_>, at: usize, bytes: &[u8]) -> Result<(), String> {
     }
     Ok(())
 }
-fn directory(image: &mut Image<'_>, headers: &Headers, index: usize, rva: u64, len: u32) -> Result<(), String> {
+fn directory<const INDEX: usize>(image: &mut Image<'_>, headers: &Headers, rva: u64, len: u32) -> Result<(), String> {
     let rva = u32::try_from(rva).map_err(|_| "loader directory RVA exceeds u32")?;
-    write(image, headers.directory_at(index), &[rva.to_le_bytes(), len.to_le_bytes()].concat())
+    write(image, headers.directory_at(INDEX), &[rva.to_le_bytes(), len.to_le_bytes()].concat())
 }
 /// As the full writer checks load-config Size, refuse to read a following
 /// contribution through a newly edited metadata object's declared extent.
@@ -93,9 +93,9 @@ pub fn rewrite(
             let flags = (read32(image, field)? & !bald_coff_types::IMAGE_SCN_ALIGN_MASK) | bits;
             write(image, field, &flags.to_le_bytes())?;
         }
-        directory(image, headers, 9, rva, len as u32)?;
+        directory::<9>(image, headers, rva, len as u32)?;
     } else {
-        directory(image, headers, 9, 0, 0)?;
+        directory::<9>(image, headers, 0, 0)?;
     }
     let config = state.load_config();
     let size = if let Some(rva) = config {
@@ -116,6 +116,6 @@ pub fn rewrite(
             write(image, at + field, &flags.get().to_le_bytes())?;
         }
     }
-    directory(image, headers, 10, config.unwrap_or(0), size)?;
+    directory::<10>(image, headers, config.unwrap_or(0), size)?;
     Ok(())
 }

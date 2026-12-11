@@ -78,12 +78,12 @@ pub fn parse_phdrs(parser: &mut Parser<'_>, acc: &mut Acc) -> Result<()> {
                 return Err("PHDRS: expected unquoted segment type".into());
             }
             let name = parser.word()?;
-            phdr_type(&name, true).ok_or_else(|| format!("PHDRS: unknown segment type `{name}`"))?
+            phdr_type::<true>(&name).ok_or_else(|| format!("PHDRS: unknown segment type `{name}`"))?
         } else {
             match parser.expr()? {
                 Expr::Sym(name) => std::str::from_utf8(name.as_bytes())
                     .ok()
-                    .and_then(|name| phdr_type(name, false))
+                    .and_then(phdr_type::<false>)
                     .ok_or_else(|| format!("PHDRS: unknown segment type `{name}`"))?,
                 mut expression => {
                     phdr_constant(&mut expression, parser.st.pages)?;
@@ -145,7 +145,7 @@ fn phdr_constant(expression: &mut Expr, pages: (Option<u64>, Option<u64>)) -> Re
                 phdr_constant(b, pages)?;
                 phdr_value(b, pages)?
             };
-            *expression = Expr::Num(bald_script_operators::eval(*op, x, y, false)?);
+            *expression = Expr::Num(bald_script_operators::eval::<false>(*op, x, y)?);
         }
         Expr::Bin(_, a, b) | Expr::Max(a, b) | Expr::Min(a, b) | Expr::Align(Some(a), b) => {
             phdr_constant(a, pages)?;
@@ -166,7 +166,7 @@ fn phdr_constant(expression: &mut Expr, pages: (Option<u64>, Option<u64>)) -> Re
                     phdr_constant(value, pages)?;
                     phdr_value(value, pages)?
                 };
-                x = bald_script_operators::eval(*op, x, y, false)?;
+                x = bald_script_operators::eval::<false>(*op, x, y)?;
             }
             *expression = Expr::Num(x);
         }

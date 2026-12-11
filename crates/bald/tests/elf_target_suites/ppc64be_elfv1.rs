@@ -12,11 +12,10 @@ use bald_test_support_base::elf_tools::read_at_va;
 const SYSROOT: &str = "/usr/powerpc64-linux-gnu";
 
 fn setup() -> Option<Cross> {
-    let mut t = Cross::glibc(
+    let mut t = Cross::glibc::<false>(
         "powerpc64-linux-gnu-",
         &["qemu-ppc64-static", "qemu-ppc64"],
         SYSROOT,
-        false,
         "skipping: no powerpc64-linux-gnu toolchain, sysroot or qemu-ppc64",
     )?;
     t.trailing_args = &["-L."];

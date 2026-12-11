@@ -234,6 +234,32 @@ impl<'a> SymbolTable<'a> {
     }
 }
 
+/// Read the ELF64 table, including a count stored in section zero.
+#[inline]
+pub fn section_records(
+    data: &[u8],
+    offset: usize,
+    count: u16,
+) -> Result<FixedRecordTable<'_, ELF64_SECTION_HEADER_SIZE>, Error> {
+    let count = if count == 0 && offset != 0 {
+        let first =
+            FixedRecord::<ELF64_SECTION_HEADER_SIZE>::at(data, offset).ok_or(Error::ExtendedSectionCountMissing)?;
+        usize::try_from(first.u64_le::<32>()).map_err(|_| Error::SectionCountTooLarge)?
+    } else {
+        usize::from(count)
+    };
+    FixedRecordTable::new(data, offset, count).ok_or(Error::SectionHeadersOutOfBounds)
+}
+
+#[inline]
+pub fn section_name_index(headers: FixedRecordTable<'_, ELF64_SECTION_HEADER_SIZE>, encoded: u16) -> usize {
+    if encoded == SHN_XINDEX {
+        headers.get(0).map_or(0, |first| first.u32_le::<40>() as usize)
+    } else {
+        usize::from(encoded)
+    }
+}
+
 /// A checked ELF64 little-endian header and its section-name table.
 #[derive(Clone, Copy)]
 pub struct Elf64View<'a> {
@@ -275,23 +301,9 @@ impl<'a> Elf64View<'a> {
         if (shoff == 0 && encoded_count != 0) || (shoff != 0 && shoff < 64) {
             return Err(Error::SectionHeadersOutOfBounds);
         }
-        let section_count = if encoded_count == 0 && shoff != 0 {
-            let first =
-                FixedRecord::<ELF64_SECTION_HEADER_SIZE>::at(data, shoff).ok_or(Error::ExtendedSectionCountMissing)?;
-            let count = first.u64_le::<32>();
-            usize::try_from(count).map_err(|_| Error::SectionCountTooLarge)?
-        } else {
-            encoded_count as usize
-        };
-        let section_headers =
-            FixedRecordTable::new(data, shoff, section_count).ok_or(Error::SectionHeadersOutOfBounds)?;
-
-        let encoded_name_index = header.u16_le::<0x3e>();
-        let section_name_index = if encoded_name_index == SHN_XINDEX {
-            section_headers.get(0).map(|first| first.u32_le::<40>() as usize).unwrap_or(0)
-        } else {
-            encoded_name_index as usize
-        };
+        let section_headers = section_records(data, shoff, encoded_count)?;
+        let section_count = section_headers.len();
+        let section_name_index = section_name_index(section_headers, header.u16_le::<0x3e>());
         let section_names = if section_name_index == 0 {
             &b"\0"[..]
         } else {

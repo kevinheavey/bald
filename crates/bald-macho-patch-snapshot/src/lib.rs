@@ -227,10 +227,10 @@ impl Snapshot {
                 index => Some(Some(usize::try_from(index).ok()?)),
             })
             .collect::<Option<Vec<_>>>()?;
-        let files = input.list(24, |input| {
+        let files = input.list::<24, _>(|input| {
             let path = input.string()?;
             let archive = input.word()? != 0;
-            let members = input.list(49, |input| {
+            let members = input.list::<49, _>(|input| {
                 let name = input.string()?;
                 let content = input.word()?;
                 let fingerprint = input.word()?;
@@ -254,7 +254,7 @@ impl Snapshot {
                     }
                     1 => {
                         let structure = std::num::NonZeroU64::new(input.word()?);
-                        let sections = input.list(32, |input| {
+                        let sections = input.list::<32, _>(|input| {
                             let content = input.word()?;
                             let windows = input.word()?;
                             let patchable = input.word()? != 0;

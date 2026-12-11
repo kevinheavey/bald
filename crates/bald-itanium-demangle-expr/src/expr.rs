@@ -90,7 +90,7 @@ fn expression_2(p: &mut Parser<'_>) -> R<Id> {
             if p.peek() == 0 || p.peek_next() == 0 {
                 return None;
             }
-            let list = exprlist(p, b'E')?;
+            let list = exprlist::<b'E'>(p)?;
             Some(p.add(Kind::InitializerList, ty, Some(list)))
         }
         _ => operator_expression(p),
@@ -112,7 +112,7 @@ fn unresolved_name(p: &mut Parser<'_>) -> R<Id> {
     {
         p.unresolved_spelling = UnresolvedSpelling::CurrentUsed;
         // libiberty goes on without a scope when the prefix fails.
-        let prefix = p.prefix(false);
+        let prefix = p.prefix::<false>();
         p.check(b'E');
         prefix
     } else {
@@ -191,7 +191,7 @@ fn operator_expression(p: &mut Parser<'_>) -> R<Id> {
             // pp_ and mm_ are the prefix spellings.
             let suffix = matches!(code, Some("pp" | "mm")) && !p.check(b'_');
             let operand = if node.kind == Kind::Cast && p.check(b'_') {
-                exprlist(p, b'E')?
+                exprlist::<b'E'>(p)?
             } else if code == Some("sP") {
                 p.template_args_1()?
             } else {
@@ -212,7 +212,7 @@ fn operator_expression(p: &mut Parser<'_>) -> R<Id> {
                 expression_1(p)?
             };
             let right = if code == "cl" {
-                exprlist(p, b'E')?
+                exprlist::<b'E'>(p)?
             } else if matches!(code, "dt" | "pt") {
                 let (c, next) = (p.peek(), p.peek_next());
                 if (c == b'g' && next == b's') || (c == b's' && next == b'r') {
@@ -243,13 +243,13 @@ fn operator_expression(p: &mut Parser<'_>) -> R<Id> {
                 second = Some(expression_1(p)?);
                 third = Some(expression_1(p)?);
             } else if matches!(code, "nw" | "na") {
-                first = Some(exprlist(p, b'_')?);
+                first = Some(exprlist::<b'_'>(p)?);
                 second = Some(p.ty()?);
                 third = if p.check(b'E') {
                     None
                 } else if p.peek() == b'p' && p.peek_next() == b'i' {
                     p.pos += 2;
-                    Some(exprlist(p, b'E')?)
+                    Some(exprlist::<b'E'>(p)?)
                 } else if p.peek() == b'i' && p.peek_next() == b'l' {
                     Some(expression_1(p)?)
                 } else {
@@ -266,14 +266,14 @@ fn operator_expression(p: &mut Parser<'_>) -> R<Id> {
     }
 }
 
-fn exprlist(p: &mut Parser<'_>, terminator: u8) -> R<Id> {
-    if p.check(terminator) {
+fn exprlist<const TERMINATOR: u8>(p: &mut Parser<'_>) -> R<Id> {
+    if p.check(TERMINATOR) {
         return Some(p.add(Kind::ArgList, None, None));
     }
     let mut items = Vec::new();
     loop {
         items.push(expression_1(p)?);
-        if p.check(terminator) {
+        if p.check(TERMINATOR) {
             break;
         }
     }
@@ -288,7 +288,7 @@ pub(crate) fn expr_primary(p: &mut Parser<'_>) -> R<Id> {
         return None;
     }
     let ret = if matches!(p.peek(), b'_' | b'Z') {
-        mangled_name(p, false)?
+        mangled_name::<false>(p)?
     } else {
         let ty = p.ty()?;
         let node = *p.tree.node(ty);

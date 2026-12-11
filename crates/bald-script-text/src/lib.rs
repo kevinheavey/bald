@@ -106,6 +106,7 @@ pub fn sysroot_input_path(
     chroot: Option<&std::path::Path>,
     script: &std::path::Path,
     input: &std::path::Path,
+    (lld, inside): (bool, &std::cell::OnceCell<bool>),
 ) -> std::path::PathBuf {
     use std::path::Path;
     if let Some(tail) = sysroot_tail(input) {
@@ -113,15 +114,35 @@ pub fn sysroot_input_path(
     }
     if input.is_absolute()
         && let Some(root) = root
+        && *inside.get_or_init(|| script_is_in_sysroot(root, chroot, script, lld))
     {
-        let inside = bald_chroot::resolve(chroot, script)
-            .canonicalize()
-            .ok()
-            .zip(bald_chroot::resolve(chroot, root).canonicalize().ok())
-            .is_some_and(|(script, root)| script.starts_with(root));
-        if inside {
-            return root.join(input.strip_prefix("/").unwrap_or(input));
-        }
+        return root.join(input.strip_prefix("/").unwrap_or(input));
     }
     input.to_path_buf()
+}
+
+/// LLD checks the named script's ancestors, including when a staging
+/// symlink points out of the sysroot. GNU checks the resolved script itself.
+#[cold]
+fn script_is_in_sysroot(
+    root: &std::path::Path,
+    chroot: Option<&std::path::Path>,
+    script: &std::path::Path,
+    lld: bool,
+) -> bool {
+    if lld && root.as_os_str().is_empty() {
+        return false;
+    }
+    let Ok(root) = bald_chroot::resolve(chroot, root).canonicalize() else {
+        return false;
+    };
+    let script = bald_chroot::resolve(chroot, script);
+    if lld {
+        script
+            .ancestors()
+            .take_while(|path| !path.as_os_str().is_empty())
+            .any(|path| path.canonicalize().is_ok_and(|path| path == root))
+    } else {
+        script.canonicalize().is_ok_and(|path| path.starts_with(root))
+    }
 }

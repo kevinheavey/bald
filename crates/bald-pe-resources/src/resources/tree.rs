@@ -10,7 +10,8 @@ use bald_coff::CoffObject;
 use super::coff::Resource;
 use bald_pe_resource_values::names::Name;
 
-pub(super) fn has_resources(object: &CoffObject<'_>) -> bool {
+/// Whether an object holds resources of its own (a `cvtres` object).
+pub fn has_resources(object: &CoffObject<'_>) -> bool {
     root(object).is_some()
 }
 

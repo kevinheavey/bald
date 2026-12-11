@@ -537,10 +537,12 @@ impl DependentLibraries {
         }
     }
 }
+/// `sizes` are those startup priced for `args`' command inputs, by index.
 pub fn expand_inputs<'arg: 'link, 'link>(
     input_context: &InputContext<'link>,
     args: &bald_args_elf::LinkArgs<'_, 'arg>,
     known_lengths: bool,
+    sizes: &bald_input::PricedSizes,
 ) -> bald_error_core::Result<ExpandedInputs<'link>> {
     input_context.script_format.configure_modes(&args.elf.script.input_format_events);
     input_context.script_format.configure(
@@ -556,20 +558,9 @@ pub fn expand_inputs<'arg: 'link, 'link>(
     // LLD's -static is positional, just like -Bstatic. Keep the leading
     // switch separately for plugin policy and GNU's static-output selection.
     let static_mode = static_output(args);
-    let expanded = if args.elf.linking.ld_lld && !args.elf.script.format_events.is_empty() {
-        bald_input::expand_inputs_with_format_events(
-            input_context,
-            inputs,
-            lib_dirs,
-            static_mode,
-            known_lengths,
-            &args.elf.script.format_events,
-        )
-    } else if known_lengths {
-        bald_input::expand_inputs_known_lengths_with_stats(input_context, inputs, lib_dirs, static_mode)
-    } else {
-        bald_input::expand_inputs_with_stats(input_context, inputs, lib_dirs, static_mode)
-    }?;
+    let events = if args.elf.linking.ld_lld { &args.elf.script.format_events[..] } else { &[] };
+    let expanded =
+        bald_input::expand_inputs_priced(input_context, inputs, lib_dirs, static_mode, known_lengths, events, sizes)?;
     bald_parallel_write::set_prefetch_ahead(
         bald_performance_policy::input::PRODUCTION.prefetch_ahead(expanded.object_bytes),
     );

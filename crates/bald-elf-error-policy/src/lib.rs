@@ -36,3 +36,25 @@ pub fn check_filtees(
         (false, true, _) => Err("-f may not be used without -shared"),
     }
 }
+
+/// LLD reports every input requiring an executable stack, up to its error limit.
+#[cold]
+pub fn report_executable_stacks(
+    names: impl Iterator<Item = String>,
+    diagnostics: &Diagnostics,
+    keep_output: bool,
+) -> anyhow::Result<()> {
+    if keep_output && diagnostics.silenced() {
+        return Ok(());
+    }
+    let messages = names.map(|name| format!("{name}: requires an executable stack, but -z execstack is not specified"));
+    let messages = messages.collect();
+    if !keep_output {
+        anyhow::bail!("{}", diagnostics.apply_error_limit(messages).join("\n"));
+    }
+    let messages = if diagnostics.warnings_are_errors() { diagnostics.apply_error_limit(messages) } else { messages };
+    for message in messages {
+        diagnostics.warn(format_args!("{message}"));
+    }
+    Ok(())
+}

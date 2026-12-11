@@ -727,8 +727,9 @@ pub fn pack_file<'link>(
 }
 
 // Binning rewrites a file's class table into its placements in place.
-const _: () =
-    assert!(size_of::<Placement>() == size_of::<PackedClass>() && align_of::<Placement>() == align_of::<PackedClass>());
+const _: () = core::assert!(
+    size_of::<Placement>() == size_of::<PackedClass>() && align_of::<Placement>() == align_of::<PackedClass>()
+);
 
 pub struct FileBin<'link> {
     pub classes: &'link mut [PackedClass],

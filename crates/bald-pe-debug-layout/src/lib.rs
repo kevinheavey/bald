@@ -112,7 +112,7 @@ fn insert(
     result.image_end = aligned_size(rva, prepared.sect_align)?;
     u32::try_from(result.image_end).map_err(|e| int_context(e, "PE debug image exceeds 32-bit format"))?;
     u32::try_from(offset).map_err(|e| int_context(e, "PE debug file exceeds 32-bit format"))?;
-    file.resize(usize::try_from(offset).map_err(|e| int_context(e, "PE debug file exceeds usize"))?, 0);
+    file.resize::<0>(usize::try_from(offset).map_err(|e| int_context(e, "PE debug file exceeds usize"))?);
     for definition in symbols.definitions.values_mut() {
         definition.rva += shifts[definition.out.index()];
     }

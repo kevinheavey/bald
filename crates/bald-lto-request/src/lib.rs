@@ -32,6 +32,8 @@ pub const SAVE_MACHO_OBJECTS: u32 = 16384;
 pub const STAGE_WASM_TEMPS: u32 = 131072;
 /// The thread field caps the backend default strategy (zero means uncapped).
 pub const BACKEND_DEFAULT_THREADS: u32 = 524288;
+pub const NO_PGO_WARN_MISMATCH: u32 = 1 << 20;
+pub const CACHE_PROFILE_NAMESPACE: u32 = 1 << 21;
 pub const CS_PROFILE_GENERATE: u32 = 8192;
 pub const STRING_COUNT: usize = 13;
 const DISCARDED_COMDATS: u32 = 4096;
@@ -79,6 +81,8 @@ pub fn encode(config: &Config<'_>, modules: &[Module<'_>]) -> Result<Vec<u8>> {
                 | SAVE_MACHO_OBJECTS
                 | STAGE_WASM_TEMPS
                 | BACKEND_DEFAULT_THREADS
+                | NO_PGO_WARN_MISMATCH
+                | CACHE_PROFILE_NAMESPACE
                 | CS_PROFILE_GENERATE
                 | PRESERVE_RELOCATION_MODEL
                 | NATIVE_PREVAILING

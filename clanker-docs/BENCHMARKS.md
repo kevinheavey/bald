@@ -414,6 +414,35 @@ Windows stopped spinning unless other programs keep the machine busy
 | Blender 4.5.3 | 1.173 s | 2.22 [2.20, 2.25] | 2.05 [2.03, 2.07] |
 | O3DE | 1.716 s | 2.34 [2.33, 2.35] | 2.16 [2.14, 2.17] |
 
+Desktop settings, 2026-12-10, Bald 8927f9034b, same host
+(`scripts/bench-windows-apps.py --bald-no-large-pages`, 8 rounds, every
+output validated): desktop scheduler quanta (`Win32PrioritySeparation`
+0x26), Defender real-time protection on with no exclusions for the inputs,
+tools or outputs, and Bald without large pages as a non-elevated terminal
+runs it. RAD needs the lock-memory privilege for its large-pages mode too,
+so "RAD" is what a desktop gets from it:
+
+| Program | Bald, no large pages | Bald | RAD/Bald no large pages | RAD large pages/Bald no large pages |
+|---|---:|---:|---:|---:|
+| SQLite 3.50.4 | 38.0 ms | 34.0 ms | 2.10 | 2.53 |
+| ripgrep 15.1.0 | 121 ms | 102 ms | 1.46 | 1.49 |
+| Godot 4.4.1 | 0.909 s | 0.678 s | 1.49 | 1.33 |
+| Clang 22.1.8 | 0.752 s | 0.563 s | 1.96 | 1.78 |
+| LLD 22.1.8 | 0.485 s | 0.364 s | 1.86 | 1.68 |
+| Blender 4.5.3 | 1.408 s | 1.159 s | 1.84 | 1.71 |
+| O3DE | 2.269 s | 1.758 s | 1.74 | 1.60 |
+
+Bald without large pages beat both RAD modes in every round (its slowest
+round against RAD's faster mode: 0.76 of RAD's time, Godot). The desktop
+settings themselves moved the large links by under 3% against the
+server-settings snapshot above (Bald dab69bf46c), for Bald and RAD alike;
+Bald's short SQLite and ripgrep links were 10% slower. Losing large pages is the desktop's real cost: 1.22-1.36 times on
+Godot, Clang, LLD and Blender, the same under server settings (12 rounds,
+Bald 8927f9034b), and wider than on 2026-12-09 (1.17-1.29) because links
+with large pages have since got faster. Validation retried a sharing
+violation 12 times while the scanner still held a fresh image; no link
+failed.
+
 Chromium's `chrome.dll` (pinned revision, monolithic full-debug build, 23,844
 inputs) replayed with `scripts/bench-chromium-windows.py`: 2026-12-08, the
 same EPYC 9254 host, Bald deb938fd0, one warmup and six balanced rounds per
@@ -696,6 +725,69 @@ New incremental coverage may justify a small cold setup cost above the usual
 newly patchable cases, warm benefit, profile); there is no blanket allowance.
 `scripts/incremental_perf_policy.py REPORT.json` classifies such ratios (exit
 0 pass, 1 regression, 2 cold setup review).
+
+### Cross-link edit loops on Linux
+
+`scripts/bench-linux-cross-relink.py WORK --result R.json` times Mach-O and
+MinGW relinks after source edits. WORK is a `scripts/prepare-linux-cross.py`
+directory; the script rebuilds ripgrep from its source with Cargo (release,
+the full-link workload's profile, and dev) through cumulative edits of
+`crates/core/main.rs` and records each build's link as an edit workload
+(`<workload>-edits`, `<workload>-dev-edits`; `--edits DIR` puts them
+elsewhere). Each step renames the rewritten objects into place and relinks
+the same output; the arms are Bald's default, `--incremental`,
+`--no-incremental` (all with the cache on) and the reference LLD, and each
+Bald sample keeps its `--stats` outcome (patched, or in full and why).
+
+First results (2026-12-11, EPYC 9454P, 24 pinned CPUs of a busy host,
+medians of 5 rounds, ms; "before" is `8b26d38f12`):
+
+| Workload, step | Bald default before | after | `--no-incremental` | LLD |
+|---|---:|---:|---:|---:|
+| Mach-O release, edits (patched) | 62.6-63.4 | 41.7-42.9 | 34-36 | 72-74 |
+| Mach-O release, added function (declined: `__const` full) | 72-73 | 65-67 | 35-38 | 75 |
+| Mach-O dev, edits (patched) | 20.8-21.6 | 22.5 | 11-69 | 157-174 |
+| Mach-O dev, added function (CGU set changed) | 88-90 | 81-93 | 65-69 | 167-170 |
+| MinGW release (`-O1`: full links), `--incremental` | 77-81 | 55-61 | 41-44 | 127-142 |
+| MinGW dev, edits (declined: `--gc-sections`) | 115-141 | 71-80 | 59-60 | 201-219 |
+
+Rust release edits change nearly every codegen unit of the crate (ThinLTO's
+`.llvm.<hash>` names move), so a Mach-O patch replaces most of the program
+and still loses to a full link. Dev builds patch in ~22 ms. An edit that
+changes rustc's set of codegen units fails the positional rename proof
+(`the cached input manifest is invalid or incompatible`) and links in
+full; MinGW patches with `--gc-sections` decline unless the narrow patch
+applies.
+
+Second pass (2026-12-11, same host and harness, medians of 3 rounds, ms;
+"before" is `c7d7ae860d`; `--no-incremental` is after, and gained too: its
+Mach-O dev full links took 58-61 ms before):
+
+| Workload, step | Bald default before | after | `--no-incremental` | LLD |
+|---|---:|---:|---:|---:|
+| Mach-O release, edits | 39.2-39.5 | 34.0-34.8 | 27 | 68-73 |
+| Mach-O release, added function, revert | 50-59 | 34.1-35.0 | 27 | 69-74 |
+| Mach-O dev, edits (patched) | 22.3-23.8 | 21.8-22.5 | 12-48 | 161-169 |
+| Mach-O dev, added function, revert | 86-93 | 58-61 | 47-48 | 167-169 |
+| MinGW release, default (full links) | 34.4-34.9 | 34.4-35.2 | 34-37 | 126-141 |
+| MinGW dev, edits | 67-76 | 65-71 | 57-60 | 184-214 |
+
+A full Mach-O link on Linux writes over the previous output's file; it
+used to empty it to zero bytes, which on ext4 (`auto_da_alloc`) flushes
+the file synchronously when it is closed (10-14 ms for ripgrep's 10.5 MB
+incremental image). It now truncates to one byte, which the header
+overwrites. A Mach-O patch whose changed objects held more than 15% of the
+image's placed code now declines before placement, so release edits link
+in full at once. The rest of the gap to `--no-incremental` is the
+incremental layout itself: a 70% larger image (code slots, reserves) to
+lay out, hash and write, ~7 ms on the release link. MinGW GC patches now
+check the image digest after their per-object proofs, and decline before
+reading anything when codegen units were added or removed; what is left is
+the fast-relink probe (~3.5 ms, which null relinks need), reading the
+changed inputs and the incremental full link's replanning records. Making
+Rust MinGW edits patchable needs a re-placing patch that proves the GNU GC
+live set; Mach-O codegen-unit churn needs the probe and the patch to accept
+added and removed loose objects, as the PE patch does (`churn_args_hash`).
 
 The relink fuzzers double as a latency screen:
 `BALD_RELINK_FUZZ_TIMING=FILE` records each step's cached and cache-disabled

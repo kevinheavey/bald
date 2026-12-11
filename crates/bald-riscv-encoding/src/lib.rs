@@ -126,6 +126,41 @@ pub fn stubs_reach(stubs: u64, slots: u64, count: u64) -> bool {
     [first, last].iter().all(|&v| i32::try_from(v.wrapping_add(0x800)).is_ok())
 }
 
+/// Apply a byte or six-bit label relocation, retaining the top bits for SET6/SUB6.
+#[inline(always)]
+pub fn label8(kind: u32, prior: u8, value: u8) -> u8 {
+    use bald_elf_types::{R_RISCV_ADD8, R_RISCV_SET6, R_RISCV_SET8, R_RISCV_SUB8};
+    match kind {
+        R_RISCV_ADD8 => prior.wrapping_add(value),
+        R_RISCV_SUB8 => prior.wrapping_sub(value),
+        R_RISCV_SET8 => value,
+        R_RISCV_SET6 => (prior & 0xc0) | (value & 0x3f),
+        _ => (prior & 0xc0) | (prior.wrapping_sub(value) & 0x3f),
+    }
+}
+
+/// Apply the halfword relocation selected by the caller.
+#[inline(always)]
+pub fn label16(kind: u32, prior: u16, value: u16) -> u16 {
+    use bald_elf_types::{R_RISCV_ADD16, R_RISCV_SUB16};
+    match kind {
+        R_RISCV_ADD16 => prior.wrapping_add(value),
+        R_RISCV_SUB16 => prior.wrapping_sub(value),
+        _ => value,
+    }
+}
+
+/// Apply the word relocation selected by the caller.
+#[inline(always)]
+pub fn label32(kind: u32, prior: u32, value: u32) -> u32 {
+    use bald_elf_types::{R_RISCV_ADD32, R_RISCV_SUB32};
+    match kind {
+        R_RISCV_ADD32 => prior.wrapping_add(value),
+        R_RISCV_SUB32 => prior.wrapping_sub(value),
+        _ => value,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

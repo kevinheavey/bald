@@ -46,8 +46,8 @@ fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'d
     let Some(table) = symtab else {
         return Ok(None);
     };
-    let symbols_end = array_bounds(data, table.symoff as usize, table.nsyms as usize, 16, "symbol table")?;
-    let strings_end = array_bounds(data, table.stroff as usize, table.strsize as usize, 1, "string table")?;
+    let symbols_end = array_bounds::<16>(data, table.symoff as usize, table.nsyms as usize, "symbol table")?;
+    let strings_end = array_bounds::<1>(data, table.stroff as usize, table.strsize as usize, "string table")?;
     let strings = &data[table.stroff as usize..strings_end];
     validate_string_table(name, strings, "string table")?;
     let mut result = ArchiveSymbols { defined: Vec::new(), undefined: Vec::new() };

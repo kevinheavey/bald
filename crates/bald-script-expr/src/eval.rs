@@ -236,10 +236,10 @@ impl<'a> Evaluator<'a> {
                 _ => None,
             };
             if let Some(base) = base {
-                return Ok(Val { value: bald_script_operators::eval(op, l.value, r.value, false)?, base });
+                return Ok(Val { value: bald_script_operators::eval::<false>(op, l.value, r.value)?, base });
             }
             let (l, mut r) = self.unify(located(l), located(r));
-            let value = bald_script_operators::eval(op, l.value, r.value, false)?;
+            let value = bald_script_operators::eval::<false>(op, l.value, r.value)?;
             if op.is_comparison() {
                 return Ok(Val { value, base: Base::Number });
             }
@@ -248,7 +248,7 @@ impl<'a> Evaluator<'a> {
             }
             return Ok(Val { value, base: r.base });
         }
-        let value = bald_script_operators::eval(op, l.value, r.value, true)?;
+        let value = bald_script_operators::eval::<true>(op, l.value, r.value)?;
         let base = match op {
             BinOp::Add | BinOp::And | BinOp::Or | BinOp::Xor => match (l.base, r.base) {
                 (
@@ -567,16 +567,15 @@ impl<'a> Evaluator<'a> {
     }
 }
 fn evaluate(e: &Expr, env: &dyn Env, section: Option<&SectionRef>) -> Result<(u64, SymbolSection), Error> {
-    evaluate_with(e, env, section, false)
+    evaluate_with::<false>(e, env, section)
 }
-fn evaluate_with(
+fn evaluate_with<const DOT: bool>(
     e: &Expr,
     env: &dyn Env,
     section: Option<&SectionRef>,
-    dot: bool,
 ) -> Result<(u64, SymbolSection), Error> {
     let mut evaluator = Evaluator::new(env, section);
-    evaluator.dot_assignment = dot;
+    evaluator.dot_assignment = DOT;
     let v = evaluator.eval(e)?;
     if evaluator.invalid {
         let Some(name) = env.assignment_name() else {
@@ -611,16 +610,15 @@ pub fn eval_in_section(
 }
 /// GNU LOADADDR makes its AT result absolute in the caller's scope;
 /// arithmetic that already produced a plain number receives no VMA.
-pub fn eval_load_query(
+pub fn eval_load_query<const TRUTH: bool>(
     e: &Expr,
     env: &dyn Env,
     scope: Option<&SectionRef>,
     known: Option<Conditions<'_>>,
-    truth: bool,
 ) -> bald_error_core::Result<u64> {
     let mut evaluator = Evaluator::new(env, scope);
     evaluator.conditions = known;
-    if truth {
+    if TRUTH {
         return evaluator.scalar_expr(e).map(|value| u64::from(value != 0)).map_err(malformed);
     }
     let value = evaluator.eval(e).map_err(malformed)?;
@@ -642,5 +640,5 @@ pub fn eval_dot(
     env: &dyn Env,
     section: Option<&SectionRef>,
 ) -> bald_error_core::Result<(u64, SymbolSection)> {
-    evaluate_with(e, env, section, true).map_err(malformed)
+    evaluate_with::<true>(e, env, section).map_err(malformed)
 }

@@ -2,7 +2,7 @@
 """Acceptance-test driver: insert a bald partial link before the final link.
 
 BALD_REAL_LINKER selects the backend. This is a test harness for the compiler
-argument forms used by test-wasm-toolchains.py and test-wasm-emscripten.py.
+argument forms used by the Wasm toolchain and Emscripten tests.
 """
 import os
 from pathlib import Path

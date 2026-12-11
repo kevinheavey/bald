@@ -37,7 +37,7 @@ fn serial_and_parallel_merges_preserve_order_causes_and_held_libraries() {
             .map(|index| {
                 let count = if index == 1 { 1 } else { count };
                 FileSeed {
-                    queue: vec![QueueEntry::new(&lazy, entries[index], false); count],
+                    queue: vec![QueueEntry::new::<false>(&lazy, entries[index]); count],
                     names: vec![names[index]; count],
                     as_needed: index == 1,
                     ..FileSeed::default()
@@ -92,7 +92,7 @@ fn expression_at_a_dso_boundary_is_queued_independently_of_its_held_references()
     };
     let lazy = build_lazy_table(keys, &[LoadedFile::Lazy(&member)], &[(&metadata, 1)]);
     let entry = lazy.entry_by_name(keys, b"hook").unwrap();
-    let ordinary = QueueEntry::new(&lazy, entry, false);
+    let ordinary = QueueEntry::new::<false>(&lazy, entry);
     let expression = QueueEntry { expression: true, ..ordinary };
     let shadows = DsoShadows::default();
     for keep_library in [false, true] {

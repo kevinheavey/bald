@@ -58,11 +58,11 @@ pub enum ScriptSearch {
 
 impl ScriptSearch {
     /// Collect the lookahead on the first explicit command script, then reuse it.
-    pub fn for_explicit_script<'a>(
+    pub fn for_explicit_script(
         self,
-        cache: &'a std::cell::OnceCell<Vec<std::path::PathBuf>>,
+        cache: &std::cell::OnceCell<Vec<std::path::PathBuf>>,
         collect: impl FnOnce() -> Vec<std::path::PathBuf>,
-    ) -> &'a [std::path::PathBuf] {
+    ) -> &[std::path::PathBuf] {
         match self {
             Self::AtExplicitScript => cache.get_or_init(collect),
             Self::BeforeParsing | Self::ParsedDirectories => &[],
@@ -96,7 +96,7 @@ impl ParserDriver {
             Driver::GnuPe => Self::GnuPe(match emulation {
                 Emulation::I386Pe => GnuPeTable::I386,
                 Emulation::I386Pep => GnuPeTable::Amd64,
-                _ => GnuPeTable::Unspecified,
+                Emulation::Other | Emulation::Pe => GnuPeTable::Unspecified,
             }),
             // A flavor-bearing alias can also end in -ld.bfd.
             Driver::Elf => Self::Elf { bfd_semantics: program.is_some_and(bald_args_spelling::names_ld_bfd) },
@@ -146,7 +146,14 @@ impl ParserDriver {
         match self {
             Self::GnuPe(GnuPeTable::I386) => Some(true),
             Self::GnuPe(GnuPeTable::Amd64) => Some(false),
-            _ => None,
+            Self::Native
+            | Self::Gnu
+            | Self::Ld
+            | Self::GnuPe(GnuPeTable::Unspecified)
+            | Self::Elf { .. }
+            | Self::Macho { .. }
+            | Self::Coff { .. }
+            | Self::Mingw => None,
         }
     }
 }
@@ -226,7 +233,10 @@ pub fn header_switch(arg: &str, pe: &mut PeArgs) -> bool {
         "--no-bind" | "--disable-no-bind" => pe.allow_bind = arg != "--no-bind",
         "--wdmdriver" | "--disable-wdmdriver" => pe.driver_wdm = arg == "--wdmdriver",
         "--forceinteg" | "--disable-forceinteg" => pe.integrity_check = arg == "--forceinteg",
-        "--no-insert-timestamp" => pe.timestamp = 0,
+        "--no-insert-timestamp" => {
+            pe.timestamp = 0;
+            pe.timestamp_explicit = true;
+        }
         "--no-default-excludes" => pe.no_default_excludes = true,
         // i386's start of the range, read as strtoul(VALUE, NULL, 0).
         _ if arg.starts_with("--enable-auto-image-base=") => {
@@ -234,15 +244,22 @@ pub fn header_switch(arg: &str, pe: &mut PeArgs) -> bool {
             pe.auto_image_base_start = Some(strtoul(&arg["--enable-auto-image-base=".len()..]));
         }
         // GNU ld's default; Bald's own writes zero, for reproducible links.
-        "--insert-timestamp" => pe.timestamp = now(),
+        "--insert-timestamp" => {
+            pe.timestamp = now();
+            pe.timestamp_explicit = true;
+        }
         _ => return false,
     }
     true
 }
 
-/// LLD uses a strict unsigned decimal epoch when the environment supplies it.
-pub fn source_date_epoch() -> Option<u32> {
-    bald_env::get_string(bald_env::Var::SourceDateEpoch)?.parse().ok()
+/// LLD validates the epoch as a 32-bit unsigned integer.
+pub fn source_date_epoch() -> Result<u32, String> {
+    let Some(epoch) = bald_env::get(bald_env::Var::SourceDateEpoch) else { return Ok(0) };
+    let epoch = epoch.to_string_lossy();
+    bald_args_spelling::numbers::llvm_unsigned(&epoch, 0)
+        .and_then(|value| u32::try_from(value).ok())
+        .ok_or_else(|| format!("invalid SOURCE_DATE_EPOCH timestamp: {epoch}.  Expected 32-bit integer"))
 }
 
 /// The time to stamp: `SOURCE_DATE_EPOCH` as GNU ld reads it (strtoll,

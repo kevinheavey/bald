@@ -137,8 +137,6 @@ pub struct Global<'link> {
     /// `strong_ref()` encodes it: 0 none, 1 forced, 2 expression, else file + 3.
     strong: u32,
     pub def: Definition,
-    /// Absolute address, filled in after layout.
-    pub value: SymbolValue,
     pub rank: u8,
     /// Low nibble: ELF type. Bits 4–6: archive visibility; bit 7: settled IR COMMON provider.
     pub undef_type: u8,
@@ -205,7 +203,7 @@ pub const fn tls_mismatch(tls: u8, definition_is_tls: bool) -> bool {
 }
 
 // Definition-history and TLS state must not enlarge this hot table.
-const _: [(); 56] = [(); std::mem::size_of::<Global<'static>>()];
+const _: [(); 48] = [(); std::mem::size_of::<Global<'static>>()];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StrongReference {
@@ -236,12 +234,66 @@ pub enum PositionalHistory {
     },
 }
 
-const _: () = assert!(std::mem::size_of::<PositionalHistory>() == 12);
+const _: () = core::assert!(std::mem::size_of::<PositionalHistory>() == 12);
+
+/// Each global's address, filled in after layout: a column beside the
+/// `Global`s rather than a field of theirs, so resolution writes and reads
+/// 48-byte records (56 with it: stage-gc x16 +1.6 ms and Zed debug +13.6 ms
+/// for 16 more bytes). Every global's value is zero until set.
+#[derive(Default)]
+pub struct GlobalValues(Vec<SymbolValue>);
+
+impl GlobalValues {
+    #[inline]
+    pub fn get(&self, id: GlobalId) -> SymbolValue {
+        self.0.get(id.index()).copied().unwrap_or(SymbolValue::ZERO)
+    }
+
+    #[inline]
+    pub fn set(&mut self, id: GlobalId, value: SymbolValue) {
+        if id.index() >= self.0.len() {
+            self.cover(id.index() + 1);
+        }
+        self.0[id.index()] = value;
+    }
+
+    /// Room for `globals` values, zero-filled by fresh pages where it grows.
+    pub fn cover(&mut self, globals: usize) {
+        if globals > self.0.len() {
+            let mut grown: Vec<SymbolValue> = bytemuck::zeroed_vec(globals.max(self.0.len() * 2));
+            grown[..self.0.len()].copy_from_slice(&self.0);
+            self.0 = grown;
+        }
+    }
+
+    /// The values set so far: past its end, every value is zero.
+    #[inline]
+    pub fn as_slice(&self) -> &[SymbolValue] {
+        &self.0
+    }
+
+    /// Back to zero for every global from `globals` on, as for globals
+    /// popped off the table that a later intern could append again.
+    pub fn clear_from(&mut self, globals: usize) {
+        if let Some(tail) = self.0.get_mut(globals..) {
+            tail.fill(SymbolValue::ZERO);
+        }
+    }
+
+    /// Every global's value, `globals` of them, for a pass that writes them
+    /// in order beside the `Global`s.
+    pub fn all_mut(&mut self, globals: usize) -> &mut [SymbolValue] {
+        self.cover(globals);
+        &mut self.0[..globals]
+    }
+}
 
 impl<'link> Global<'link> {
+    /// The address `value` (its entry in `GlobalValues`) gives this global,
+    /// unless every reference must have relaxed away.
     #[inline]
-    pub fn value(&self) -> Option<u64> {
-        (!matches!(self.def, Definition::DeferredUndef)).then(|| self.value.resolved_value())
+    pub fn value(&self, value: SymbolValue) -> Option<u64> {
+        (!matches!(self.def, Definition::DeferredUndef)).then(|| value.resolved_value())
     }
 
     #[inline]
@@ -280,7 +332,6 @@ impl<'link> Global<'link> {
             name_len,
             strong: 0,
             def: Definition::WeakUndef,
-            value: SymbolValue::ZERO,
             rank: RANK_UNDEF,
             undef_type: STT_NOTYPE,
             visibility: 0,
@@ -292,11 +343,12 @@ impl<'link> Global<'link> {
         }
     }
 
+    /// `value` is this global's entry in `GlobalValues`.
     #[inline]
-    pub fn is_undefined_weak(&self) -> bool {
+    pub fn is_undefined_weak(&self, value: SymbolValue) -> bool {
         match self.def {
             Definition::WeakUndef => true,
-            Definition::Dynamic { weak: true, .. } => self.value.resolved_value() == 0,
+            Definition::Dynamic { weak: true, .. } => value.resolved_value() == 0,
             Definition::Section(_)
             | Definition::Common { .. }
             | Definition::LinkerDefined
@@ -309,8 +361,8 @@ impl<'link> Global<'link> {
 
     /// A genuinely weak unresolved target, excluding waived strong references.
     #[inline]
-    pub fn is_unbound_weak(&self) -> bool {
-        self.strong_ref().is_none() && self.is_undefined_weak()
+    pub fn is_unbound_weak(&self, value: SymbolValue) -> bool {
+        self.strong_ref().is_none() && self.is_undefined_weak(value)
     }
 
     /// Earliest strong input or forced reference, for positional DSO selection.
@@ -476,6 +528,8 @@ pub struct Resolution<'link> {
     /// Key material shared with parse-time metadata and this link's cache.
     pub name_hash_keys: &'link NameHashKeys,
     pub globals: Vec<Global<'link>>,
+    /// Each global's address, filled in after layout.
+    pub values: GlobalValues,
     /// For each file, maps (symbol index - first_global) to a global index.
     pub file_globals: Vec<&'link mut [GlobalId]>,
     /// Every global by name (see `NameIndex`).
@@ -722,14 +776,14 @@ pub fn intern_alias(shards: &mut NameIndex<'_>, keys: &NameHashKeys, name: &[u8]
 /// section of that name. Returns the section name.
 pub fn start_stop_target(name: &[u8]) -> Option<&[u8]> {
     let sec = name.strip_prefix(b"__start_").or_else(|| name.strip_prefix(b"__stop_"))?;
-    c_identifier(sec)
+    bald_elf_types::is_c_identifier(sec).then_some(sec)
 }
 
 /// `__phys_start_SECNAME` / `__phys_stop_SECNAME`: under
 /// `--physical-image-base`, the bounds of that section's load image.
 pub fn phys_start_stop_target(name: &[u8]) -> Option<&[u8]> {
     let sec = name.strip_prefix(b"__phys_start_").or_else(|| name.strip_prefix(b"__phys_stop_"))?;
-    c_identifier(sec)
+    bald_elf_types::is_c_identifier(sec).then_some(sec)
 }
 
 /// `.startof.SECNAME` / `.sizeof.SECNAME` (GNU ld's `lang_init_startof_sizeof`):
@@ -737,15 +791,6 @@ pub fn phys_start_stop_target(name: &[u8]) -> Option<&[u8]> {
 pub fn startof_sizeof_target(name: &[u8]) -> Option<&[u8]> {
     let sec = name.strip_prefix(b".startof.").or_else(|| name.strip_prefix(b".sizeof."))?;
     (!sec.is_empty()).then_some(sec)
-}
-
-fn c_identifier(sec: &[u8]) -> Option<&[u8]> {
-    let mut bytes = sec.iter();
-    let first = bytes.next()?;
-    if !(first.is_ascii_alphabetic() || *first == b'_') {
-        return None;
-    }
-    bytes.all(|b| b.is_ascii_alphanumeric() || *b == b'_').then_some(sec)
 }
 
 /// The part of a `__start_`/`__stop_` name after the prefix, whatever it is.

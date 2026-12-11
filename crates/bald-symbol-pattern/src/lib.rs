@@ -49,7 +49,7 @@ impl Pattern {
         if let Ok(text) = std::str::from_utf8(bytes) {
             return if lld { Self::parse_lld(text) } else { Ok(Self::parse(text)) };
         }
-        Ok(Self::Raw(Box::new(raw::RawPattern::new(bytes.to_vec(), lld, false)?)))
+        Ok(Self::Raw(Box::new(raw::RawPattern::new::<false>(bytes.to_vec(), lld)?)))
     }
     /// GNU section selectors use FNM_NOESCAPE; LLVM selectors unescape even
     /// literal patterns, unlike version/symbol names.
@@ -84,7 +84,7 @@ impl Pattern {
     pub fn exact_bytes(bytes: &[u8]) -> Self {
         match std::str::from_utf8(bytes) {
             Ok(text) => Self::Exact(text.into()),
-            Err(_) => Self::Raw(Box::new(raw::RawPattern::new(bytes.to_vec(), false, true).unwrap())),
+            Err(_) => Self::Raw(Box::new(raw::RawPattern::new::<true>(bytes.to_vec(), false).unwrap())),
         }
     }
     pub fn exact_name(&self) -> Option<&[u8]> {

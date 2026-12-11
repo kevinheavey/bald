@@ -18,16 +18,16 @@ fn matching_ignores_the_environment_locale_and_restores_the_thread() {
     let api = api::get().unwrap();
     let previous = unsafe { (api.uselocale)(std::ptr::null_mut()) };
     // Bytes, not characters: `é` is two of them in every locale.
-    assert!(!matches(b"f?", "fé".as_bytes(), 0).unwrap());
-    assert!(matches(b"f??", "fé".as_bytes(), 0).unwrap());
-    assert!(!matches(b"[[=e=]]", "é".as_bytes(), 0).unwrap());
-    assert!(!matches(b"[[:alpha:]]?", "é".as_bytes(), 0).unwrap());
-    assert!(matches(b"*.[[:alpha:]]", b"input.o", 0).unwrap());
-    assert!(matches(b"*.[!a-n]", b"input.o", 0).unwrap());
+    assert!(!matches::<0>(b"f?", "fé".as_bytes()).unwrap());
+    assert!(matches::<0>(b"f??", "fé".as_bytes()).unwrap());
+    assert!(!matches::<0>(b"[[=e=]]", "é".as_bytes()).unwrap());
+    assert!(!matches::<0>(b"[[:alpha:]]?", "é".as_bytes()).unwrap());
+    assert!(matches::<0>(b"*.[[:alpha:]]", b"input.o").unwrap());
+    assert!(matches::<0>(b"*.[!a-n]", b"input.o").unwrap());
     assert_eq!(unsafe { (api.uselocale)(std::ptr::null_mut()) }, previous);
-    assert!(matches(b"bad\0pattern", b"name", 0).is_err());
-    assert!(matches(b"*", b"bad\0name", 0).is_err());
+    assert!(matches::<0>(b"bad\0pattern", b"name").is_err());
+    assert!(matches::<0>(b"*", b"bad\0name").is_err());
     let long = vec![b'a'; 4096];
-    assert!(matches(&long, &long, 0).unwrap());
-    assert!(!matches(&long, b"a", 0).unwrap());
+    assert!(matches::<0>(&long, &long).unwrap());
+    assert!(!matches::<0>(&long, b"a").unwrap());
 }

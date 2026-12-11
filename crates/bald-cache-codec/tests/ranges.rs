@@ -3,7 +3,7 @@ use bald_cache_codec::{Cursor, write_u64};
 
 // Original ranges implementation, using the unchanged checked scalar API.
 fn original(cursor: &mut Cursor<'_>, limit: usize) -> Option<Vec<(usize, usize)>> {
-    cursor.list(16, |c| {
+    cursor.list::<16, _>(|c| {
         let start = c.num()?;
         let end = c.num()?;
         if start > end || end > limit {

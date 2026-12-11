@@ -77,7 +77,8 @@ pub struct Image<'a> {
 }
 
 impl<'a> Image<'a> {
-    pub fn section(&self, id: u8) -> Option<Section> {
+    pub fn section<const ID: u8>(&self) -> Option<Section> {
+        let id = ID;
         self.sections.iter().copied().find(|s| s.id == id)
     }
 

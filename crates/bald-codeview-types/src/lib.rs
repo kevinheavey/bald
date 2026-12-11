@@ -456,6 +456,21 @@ pub struct Merged {
     pub ids: Records,
     /// Modules whose compiler PDB cannot be used, and why: they have no debug information.
     pub unusable: Vec<(usize, String)>,
+    /// Per module, the compiler PDB its map is of, if any; modules naming
+    /// one PDB share its facts. Empty if no module names one.
+    pub servers: Vec<Option<Arc<ServerFacts>>>,
+}
+
+/// A compiler PDB a merge read, as re-placing patches recognize it again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerFacts {
+    /// Where the merge read it.
+    pub path: String,
+    pub guid: [u8; 16],
+    /// Its TPI records, IPI records and converted source names
+    /// (`bald_pdb_type_server::type_server::Facts`).
+    pub counts: [usize; 3],
+    pub digest: [u8; 16],
 }
 
 pub fn merge_records(
@@ -494,13 +509,40 @@ pub fn merge_records_seeded(
     ipi: &mut Table,
     prefix: &[Index],
 ) -> Result<Vec<Index>> {
-    let dependency = |value: u32, space: Space| {
-        (value - FIRST) as usize + if space == Space::Id { id_start.unwrap_or(0) } else { 0 }
-    };
     let mut map = vec![MergeState::Unseen; records.len()];
     for (slot, &index) in map.iter_mut().zip(prefix) {
         *slot = MergeState::Merged(index);
     }
+    merge_from(records, references, id_start, tpi, ipi, map)
+}
+
+/// `merge_records`, of only the records `known` has no index for: the rest
+/// are merged already, at its indices. A grown compiler PDB's new records
+/// are merged so, beside those an earlier link merged.
+pub fn merge_records_known(
+    records: &[Record<'_>],
+    references: &[Reference],
+    id_start: Option<usize>,
+    tpi: &mut Table,
+    ipi: &mut Table,
+    known: &[Option<Index>],
+) -> Result<Vec<Index>> {
+    ensure!(known.len() == records.len(), "known type indices do not match the records");
+    let map = known.iter().map(|index| index.map_or(MergeState::Unseen, MergeState::Merged)).collect();
+    merge_from(records, references, id_start, tpi, ipi, map)
+}
+
+fn merge_from(
+    records: &[Record<'_>],
+    references: &[Reference],
+    id_start: Option<usize>,
+    tpi: &mut Table,
+    ipi: &mut Table,
+    mut map: Vec<MergeState>,
+) -> Result<Vec<Index>> {
+    let dependency = |value: u32, space: Space| {
+        (value - FIRST) as usize + if space == Space::Id { id_start.unwrap_or(0) } else { 0 }
+    };
     // Explicit DFS supports non-topological inputs without recursive
     // call-stack growth or repeated whole-stream retry passes.
     let mut stack = Vec::new();

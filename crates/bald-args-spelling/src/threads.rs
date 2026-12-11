@@ -27,10 +27,10 @@ impl Threads {
         Self(Selection::Count(workers))
     }
 
-    pub fn parse(value: &str, grammar: Grammar, max: usize) -> Option<Self> {
+    pub fn parse<const MAX: usize>(value: &str, grammar: Grammar) -> Option<Self> {
         let radix = if matches!(grammar, Grammar::Decimal) { 10 } else { 0 };
         let workers = usize::try_from(llvm_unsigned(value, radix)?).ok()?;
-        if !(1..=max).contains(&workers) {
+        if !(1..=MAX).contains(&workers) {
             return None;
         }
         if matches!(grammar, Grammar::ElfLld) && llvm_unsigned(value, 10).and_then(|n| u32::try_from(n).ok()).is_none()

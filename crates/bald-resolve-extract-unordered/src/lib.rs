@@ -394,7 +394,7 @@ where
     // member to price this gate cost a small link (musl's libc.a) 11%.
     let end = live.len();
     let exposed = || exposed_drain(summaries, end, queue.len());
-    if !settle(lazy, chosen, members, rename, want_why, (queue, causes), live, 0, plan, on_extract, exposed)? {
+    if !settle(lazy, chosen, members, rename, want_why, (queue, causes), live, plan, on_extract, exposed)? {
         return Ok(false);
     }
     chosen.start_drain(queue.len());
@@ -404,7 +404,7 @@ where
     Ok(true)
 }
 
-/// Settle `queue[head..]` as lld's ordered drain would, loading members in
+/// Settle the root queue as lld's ordered drain would, loading members in
 /// load-time order. Returns false, having changed nothing, when it cannot
 /// prove the result is lld's.
 #[expect(clippy::too_many_arguments, reason = "the drain's state, passed through unchanged")]
@@ -416,7 +416,6 @@ fn settle<'a, 'link, 'table, M, R, E>(
     want_why: bool,
     (queue, causes): (&[QueueEntry<'table>], &[Cause<'link>]),
     live: &mut [bool],
-    head: usize,
     (read_definitions, mut early): (&[ReadDefinition<'table>], Option<&mut (dyn FnMut(usize) + '_)>),
     on_extract: &mut E,
     exposed: impl FnOnce() -> bool,
@@ -433,7 +432,7 @@ where
         || !chosen.lld_order()
         || !(chosen.lld_omit_member_causes || chosen.causal_only)
         || lazy.has_default_guards()
-        || queue[head..].iter().any(|entry| entry.upgrade_common && lazy.order().upgrades_commons())
+        || queue.iter().any(|entry| entry.upgrade_common && lazy.order().upgrades_commons())
     {
         return Ok(false);
     }
@@ -469,7 +468,9 @@ where
     let met = |entry: EntryRef<'table>, local: bool| {
         if local { entry.regular_state(lazy) } else { entry.definition_state(lazy) }.is_defined()
     };
-    let roots: Vec<(usize, Reference<'table>)> = (queue.par_iter().enumerate().skip(head))
+    let roots: Vec<(usize, Reference<'table>)> = queue
+        .par_iter()
+        .enumerate()
         .filter(|(_, entry)| !entry.upgrade_common)
         .filter_map(|(position, entry)| {
             let provider = entry.member?.index();
@@ -488,7 +489,7 @@ where
         })
         .collect();
     // Every popped reference advances lld's read point; roots all pop.
-    let roots_end = (head..queue.len()).map(taken_up).max();
+    let roots_end = (0..queue.len()).map(taken_up).max();
     let time: Vec<AtomicUsize> = (0..end).map(|_| AtomicUsize::new(UNLOADED)).collect();
     let live_before: &[bool] = live;
     // Each member's strong references, resolved on its first walk.

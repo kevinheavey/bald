@@ -99,28 +99,48 @@ fn gnu_singleton_import_address_table_lies_in_a_writable_section() {
 /// GNU ld scans the import library at its position, while `s` is still
 /// undefined: auto-import finds `__imp_s` and extracts the member, so the image
 /// imports `s` from `d.dll` (and needs that DLL at load time), even though the
-/// later object's definition is the one the program binds. With the object
-/// first GNU imports nothing.
+/// later object's definition is the one the program binds, including when
+/// the object still needs to be extracted from an archive.
 #[test]
 fn gnu_import_library_member_extracted_before_a_later_definition_stays_imported() {
-    if !mingw() {
+    if !mingw() || !has("llvm-ar") || !has("llvm-nm") {
         return;
     }
     let t = P::new();
     gcc(&t, "d", "__declspec(dllexport) int s[1] = {7};\n");
     gcc(&t, "m", "extern int s[];\nint start(void) { return s[0]; }\n");
     gcc(&t, "o", "int s[1] = {5};\n");
+    t.llvm_ar("libo.a", &[&t.path("o.o")]);
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
     let dll_linker = reference().map(Path::to_path_buf).unwrap_or_else(|| bald.clone());
     link(&t, &dll_linker, &["-shared", "-e", "0", "d.o", "-o", "d.dll", "--out-implib=libd.dll.a"]);
+    let mut libraries = vec!["libd.dll.a"];
+    if has("llvm-dlltool") {
+        std::fs::write(t.path("short.def"), "LIBRARY d.dll\nEXPORTS\n  s DATA\n").unwrap();
+        run(Command::new("llvm-dlltool").current_dir(t.dir.path()).args([
+            "-m",
+            "i386:x86-64",
+            "-d",
+            "short.def",
+            "-l",
+            "short.a",
+        ]));
+        libraries.push("short.a");
+    }
     let expected = [("d.dll".to_owned(), "s".to_owned())];
     let check = |linker: &Path, out: &str| {
-        link(&t, linker, &["-e", "start", "m.o", "libd.dll.a", "o.o", "-o", out]);
-        assert_eq!(
-            imported(&t.path(out)),
-            expected,
-            "{out}: GNU ld extracts the import member for the still-undefined `s` and keeps its import"
-        );
+        for &library in &libraries {
+            for provider in ["o.o", "libo.a"] {
+                link(&t, linker, &["-e", "start", "m.o", library, provider, "-o", out]);
+                let image = t.path(out);
+                assert_eq!(imported(&image), expected, "{out} ({library}, {provider}) keeps the import of s");
+                let symbols = run(Command::new("llvm-nm").args(["--defined-only", "--format=posix"]).arg(image));
+                assert!(
+                    symbols.lines().any(|line| line.starts_with("s D ")),
+                    "{out} ({library}, {provider}) defines s:\n{symbols}"
+                );
+            }
+        }
     };
     if let Some(reference) = reference() {
         check(reference, "ref.exe");

@@ -1,3 +1,4 @@
+mod asan;
 pub mod binary;
 pub mod inputs;
 pub mod overlay;
@@ -152,12 +153,21 @@ struct ResolvedLibrary {
     found: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LibraryMode {
+    Lazy,
+    Whole,
+    Promote,
+}
+
 #[derive(Default)]
 pub struct DefaultLibraryCache {
+    pub whole_bitcode: bald_coff_archive::BitcodeMembers,
     pub mingw: bool,
     overlay: Option<bald_vfs_overlay::Overlay>,
     loaded: bald_input_probe::CanonicalSet,
     loaded_names: FxHashSet<Vec<u8>>,
+    asan_archives: bald_pe_asan_libs::Archives,
     resolved: FxHashMap<Vec<u8>, ResolvedLibrary>,
     /// Whether a command-line `/DEFAULTLIB` has been loaded.
     command_line_read: bool,
@@ -167,40 +177,50 @@ impl DefaultLibraryCache {
         Self { overlay, ..Default::default() }
     }
 
-    /// Mark a default library loaded and append it. A whole one also
-    /// contributes each of its objects, as [`inputs::expand_whole_archives`] would.
+    /// Append a new library and return its input slot. A whole archive contributes
+    /// each of its objects, including when an existing ASan thunk is made whole.
     pub fn add<'a>(
         &mut self,
         (paths, datas): (&mut Vec<PathBuf>, &mut Vec<&'a [u8]>),
-        (path, data, whole): (PathBuf, &'a [u8], bool),
+        (path, data, mode): (PathBuf, &'a [u8], LibraryMode),
         origins: &mut FxHashMap<PathBuf, u32>,
-    ) -> Result<()> {
-        self.mark_loaded(&path);
+    ) -> Result<Option<usize>> {
+        let whole = mode != LibraryMode::Lazy;
+        if mode == LibraryMode::Promote {
+            self.asan_archives.promote(&path);
+        } else {
+            self.mark_loaded(&path, whole);
+        }
         let (mut new_paths, mut new_datas) = (vec![path], vec![data]);
-        let mode = inputs::InputMode { whole, ..Default::default() };
-        let thin = |member: &Path| bail!("thin member {} of an inferred library", member.display());
         let mut resources = Vec::new();
-        let groups = &mut Default::default();
         inputs::expand_whole_archives(
             &mut new_paths,
             &mut new_datas,
-            vec![mode],
-            (origins, groups),
+            vec![inputs::InputMode { whole, ..Default::default() }],
+            (origins, &mut Default::default(), &mut self.whole_bitcode),
             &mut resources,
-            thin,
+            |member| bail!("thin member {} of an inferred library", member.display()),
         )?;
         if let Some((member, _)) = resources.first() {
             bail!("{}: a resource in an inferred library is not supported", member.display());
         }
+        if mode == LibraryMode::Promote {
+            // Keep the archive's original slot and append only its eager members.
+            new_paths.pop();
+            new_datas.pop();
+        }
+        let slot = (mode != LibraryMode::Promote).then(|| paths.len() + new_paths.len() - 1);
         paths.append(&mut new_paths);
         datas.append(&mut new_datas);
-        Ok(())
+        Ok(slot)
     }
 
-    pub fn mark_loaded(&mut self, path: &Path) {
+    pub fn mark_loaded(&mut self, path: &Path, whole: bool) {
         self.loaded.insert(path);
         if let Some(name) = path.file_name() {
-            self.loaded_names.insert(name.as_encoded_bytes().to_ascii_lowercase());
+            let name = name.as_encoded_bytes().to_ascii_lowercase();
+            self.asan_archives.record(path, &name, whole);
+            self.loaded_names.insert(name);
         }
     }
     fn resolve(
@@ -218,12 +238,8 @@ impl DefaultLibraryCache {
     }
 }
 
-/// Return the next new default library requested by the live objects, and
-/// whether to link all of its members. This is
-/// deliberately a stream evaluation rather than a set reduction: LLD/link.exe
-/// load `foo` for `/DEFAULTLIB:foo /NODEFAULTLIB:foo`, but suppress it when the
-/// two directives appear in the opposite order. `/INFERASANLIBS` libraries
-/// follow every requested library, as [`bald_pe_asan_libs`] describes.
+/// Select the next library in directive order. A suppression only applies
+/// to later requests for that library, including ASan inference.
 pub fn next_pe_default_library(
     objects: &[ParsedCoff<'_>],
     cache: &mut DefaultLibraryCache,
@@ -231,7 +247,7 @@ pub fn next_pe_default_library(
     suppress_all: bool,
     lld_link: bool,
     recorder: bald_input_cache_state::CacheRecorder<'_>,
-) -> Result<Option<(PathBuf, String, bool)>> {
+) -> Result<Option<(PathBuf, String, LibraryMode)>> {
     // GNU ld ignores MSVC's default-library directives.
     if !lld_link {
         return Ok(None);
@@ -245,16 +261,18 @@ pub fn next_pe_default_library(
     let mut command_line: Vec<&[u8]> = Vec::new();
     let mut from_objects = None;
     let mut asan = bald_pe_asan_libs::Inference::default();
-    // Every round reads every object's directives; only these kinds matter
-    // here, picked out in parallel (serially, ~80 ms of Chromium's rounds).
+    let mut checked_asan = None;
     use bald_coff_directive_option::DirectiveOption::{DefaultLib, DisallowLib, InferAsanLibs, NoDefaultLib};
+    // Most archive members have no directives. Keep the scan proportional
+    // to the objects that can request or suppress a library.
+    let objects: Vec<_> = objects.iter().filter(|object| object.directives().len() != 0).collect();
     let relevant = |option: &[u8]| [DefaultLib, NoDefaultLib, DisallowLib, InferAsanLibs].iter().any(|k| k.is(option));
     let directives: Vec<Vec<_>> =
         objects.par_iter().map(|object| object.directives().filter(|d| relevant(d.0)).collect()).collect();
     let mut recent: [&[u8]; 4] = [&[]; 4]; // Names `select` already took or refused.
-    'objects: for (object, directives) in objects.iter().zip(&directives) {
+    'objects: for (object, object_directives) in objects.iter().zip(&directives) {
         let deferred = object.name == COMMAND_LINE;
-        for &(option, value) in directives {
+        for &(option, value) in object_directives {
             asan.observe(option, value, deferred, object.header.machine);
             if NoDefaultLib.is(option) || DisallowLib.is(option) {
                 let Some(name) = value else {
@@ -302,13 +320,16 @@ pub fn next_pe_default_library(
             recent.rotate_right(1);
             recent[0] = name;
         }
-        // link.exe adds the runtime once it knows the CRT, before it searches
-        // the libraries the CRT names: the static thunk replaces their `free`.
-        if asan.requested()
-            && let Some(found) =
-                infer_asan(&asan, cache, &mut visited_names, (dirs, recorder), (suppress_all, &suppressed))?
-        {
-            return Ok(Some(found));
+        // Add the thunk before searching the CRT's dependencies. Check once
+        // per inference state: the set of loaded libraries is fixed in this round.
+        if !suppress_all && asan.requested() && checked_asan != Some(asan) {
+            checked_asan = Some(asan);
+            if !asan.has_default_requests(&cache.loaded_names, directives.iter().flatten().copied())
+                && let Some(found) =
+                    asan::infer(&asan, cache, &mut visited_names, (dirs, recorder), (suppress_all, &suppressed))?
+            {
+                return Ok(Some(found));
+            }
         }
     }
     if from_objects.is_none() || cache.command_line_read {
@@ -316,32 +337,15 @@ pub fn next_pe_default_library(
             let request = Request { name, source: COMMAND_LINE, suppress_all, suppressed: &suppressed };
             if let Some(found) = request.select(cache, &mut visited_names, dirs, recorder)? {
                 cache.command_line_read = true;
-                return Ok(Some((found.0, found.1, false)));
+                return Ok(Some((found.0, found.1, LibraryMode::Lazy)));
             }
         }
     }
     if from_objects.is_some() {
-        return Ok(from_objects.map(|(path, source)| (path, source, false)));
+        return Ok(from_objects.map(|(path, source)| (path, source, LibraryMode::Lazy)));
     }
-    // Every object's directives were read: none named a new library.
-    infer_asan(&asan, cache, &mut visited_names, (dirs, recorder), (suppress_all, &suppressed))
-}
-
-/// The next `/INFERASANLIBS` library not yet loaded, if any.
-fn infer_asan(
-    asan: &bald_pe_asan_libs::Inference,
-    cache: &mut DefaultLibraryCache,
-    visited_names: &mut FxHashSet<Vec<u8>>,
-    (dirs, recorder): (&[PathBuf], bald_input_cache_state::CacheRecorder<'_>),
-    (suppress_all, suppressed): (bool, &FxHashSet<Vec<u8>>),
-) -> Result<Option<(PathBuf, String, bool)>> {
-    for (name, whole) in asan.libraries(&cache.loaded_names) {
-        let request = Request { name: name.as_bytes(), source: bald_pe_asan_libs::SOURCE, suppress_all, suppressed };
-        if let Some((path, source)) = request.select(cache, visited_names, dirs, recorder)? {
-            return Ok(Some((path, source, whole)));
-        }
-    }
-    Ok(None)
+    // All ordinary default-library requests have been processed.
+    asan::infer(&asan, cache, &mut visited_names, (dirs, recorder), (suppress_all, &suppressed))
 }
 
 /// The name the driver gives the object holding command-line directives.
@@ -393,26 +397,5 @@ impl Request<'_> {
             bail!("{}: cannot find default library `{}`", self.source, String::from_utf8_lossy(name));
         }
         Ok(Some((library.path, self.source.to_owned())))
-    }
-}
-
-/// Retarget SDK paths once a regular command-line input supplies the machine.
-/// Only paths added by the SDK policy participate; user /LIBPATHs stay exact.
-pub fn retarget_sysroot(dirs: &mut [PathBuf], provisional: &[PathBuf], machine: u16) {
-    let (arch, legacy) = match machine {
-        0x14c => ("x86", ""),
-        0xaa64 => ("arm64", "arm64"),
-        _ => return,
-    };
-    for dir in dirs.iter_mut().filter(|dir| provisional.contains(dir)) {
-        let replacement = match dir.file_name().and_then(|name| name.to_str()) {
-            Some("x64") => arch,
-            Some("amd64") => legacy,
-            _ => continue,
-        };
-        dir.pop();
-        if !replacement.is_empty() {
-            dir.push(replacement);
-        }
     }
 }

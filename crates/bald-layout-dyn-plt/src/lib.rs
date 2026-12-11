@@ -180,7 +180,7 @@ pub fn configure_plt_relocations(
     let got_plt = outsecs.get_payload_sec(table_name, SHF_ALLOC | SHF_WRITE, SHT_PROGBITS);
     let section = &mut outsecs.secs[got_plt];
     section.flags |= SHF_ALLOC | SHF_WRITE;
-    section.inputs.set_lazy_binding_slots(true);
+    section.inputs.set_lazy_binding_slots::<true>();
     if gnu_ppc {
         // A script's `.plt : { *(.plt) }` made it with the flags other
         // targets' `.plt` has; ppc64's holds data, not code.
@@ -215,8 +215,8 @@ pub fn configure_plt_relocations(
     }
 }
 
-/// x86's backend reserves its loader words when a script selects GOT/PLT
-/// storage, even without call entries. No PLT code or relocation tags exist.
+/// Reserve the loader's GOT/PLT words without call entries. No PLT code or
+/// relocation tags exist.
 #[cold]
 pub fn configure_reserved_got_plt(
     outsecs: &mut OutSecs,
@@ -239,6 +239,9 @@ pub fn configure_reserved_got_plt(
     section.flags |= SHF_ALLOC | SHF_WRITE;
     let payload_alignment = arch.word_size();
     section.size = arch.got_plt_reserved() * arch.word_size();
+    if gnu && arch == Arch::X86_64 {
+        section.entsize = payload_alignment;
+    }
     section.set_generated_alignment(payload_alignment);
     Some(id)
 }

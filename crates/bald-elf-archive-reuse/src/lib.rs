@@ -86,7 +86,7 @@ impl Plan {
         }
         self.session.save();
         if stats {
-            self.session.report_phase("archive-closure");
+            self.session.report_archive_closure();
         }
     }
 }

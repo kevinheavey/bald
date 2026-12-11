@@ -1,6 +1,6 @@
 use crate::{MapLayout, canonical_ifunc, contribution, extra_symbols, symbol_name, thunks};
 use bald_elf_types::{STT_FILE, STT_SECTION, STT_TLS};
-use bald_input_types::{FileId, FileRef, InputSectionId};
+use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId};
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashMap;
 use std::io::Write;
@@ -63,7 +63,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
     }
     let mut symbols = symbols(files, resolution, layout, &row_of);
     symbols.sort_by_key(|symbol| (symbol.row, symbol.value));
-    let extras = extra_symbols(files, resolution, layout, true);
+    let extras = extra_symbols::<true>(files, resolution, layout);
     let thunks = thunks(layout);
     let mut out = Vec::with_capacity(128 * (rows.len() + symbols.len() + layout.order.len() + 1));
     let _ = writeln!(out, "{:>width$} {:>width$} {:>8} {:>5} Out     In      Symbol", "VMA", "LMA", "Size", "Align");
@@ -109,7 +109,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
                     1,
                 );
                 out.extend_from_slice(b"                ");
-                out.extend_from_slice(&symbol_name(symbol.name, demangle, true));
+                out.extend_from_slice(&symbol_name::<true>(symbol.name, demangle));
                 out.push(b'\n');
                 symbol_index += 1;
             }
@@ -132,16 +132,17 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             }
             prefix(&mut out, width, extra.value, extra.value, extra.size, 1);
             out.extend_from_slice(b"                ");
-            out.extend_from_slice(&symbol_name(extra.name, demangle, true));
+            out.extend_from_slice(&symbol_name::<true>(extra.name, demangle));
             out.push(b'\n');
         }
     }
     if let Some(script) = layout.script {
         for assign in script.symbol_assignments() {
-            let Some(global) = resolution.lookup(assign.name.as_bytes()) else { continue };
-            prefix(&mut out, width, global.value.resolved_value(), global.value.resolved_value(), 0, 1);
+            let Some(id) = resolution.lookup_idx(assign.name.as_bytes()) else { continue };
+            let (global, value) = (&resolution.globals[id.index()], resolution.values.get(id).resolved_value());
+            prefix(&mut out, width, value, value, 0, 1);
             out.extend_from_slice(b"                ");
-            out.extend_from_slice(&symbol_name(global.name(), demangle, true));
+            out.extend_from_slice(&symbol_name::<true>(global.name(), demangle));
             out.push(b'\n');
         }
     }
@@ -185,9 +186,10 @@ fn symbols<'a>(
             rows.push(SymbolRow { row, value, size: symbol_size(layout, id, symbol.st_value, symbol.st_size), name });
         }
     }
-    for global in &resolution.globals {
+    for (id, global) in resolution.globals.iter().enumerate() {
         let Definition::Section(origin) = global.def else { continue };
-        if canonical_ifunc(files, layout, global) {
+        let assigned = resolution.values.get(GlobalId::from_usize_unchecked(id));
+        if canonical_ifunc(files, layout, (global, assigned)) {
             continue;
         }
         let object = files[origin.file.index()];
@@ -198,12 +200,11 @@ fn symbols<'a>(
         rows.push(SymbolRow {
             row,
             value: if symbol.sym_type() == STT_TLS {
-                global
-                    .value
+                assigned
                     .resolved_value()
                     .wrapping_sub(layout.full.and_then(|full| full.synthetic.tls).map_or(0, |tls| tls.vaddr))
             } else {
-                global.value.resolved_value()
+                assigned.resolved_value()
             },
             size: symbol_size(layout, id, symbol.st_value, symbol.st_size),
             name: global.name(),

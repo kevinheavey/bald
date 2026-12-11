@@ -8,9 +8,51 @@ struct Entry<'a, V> {
     hash: u64,
     name: &'a [u8],
     value: V,
+    /// Not removed: only iteration reads this, as the table holds live entries.
+    live: bool,
+    /// The name's ID in the map's name table (`NONE` without one).
+    id: u32,
 }
+const NONE: u32 = u32::MAX;
+/// Position bits of a packed entry location; the shard is above them.
+const POSITION: u32 = 27;
+/// A shard's entries stay where they were added; its table holds the
+/// positions of the live ones.
+struct Shard<'a, V> {
+    table: HashTable<u32>,
+    entries: Vec<Entry<'a, V>>,
+}
+impl<'a, V> Shard<'a, V> {
+    fn with_capacity(capacity: usize) -> Self {
+        Self { table: HashTable::with_capacity(capacity), entries: Vec::with_capacity(capacity) }
+    }
+    fn find(&self, hash: u64, name: &[u8]) -> Option<usize> {
+        let entries = &self.entries;
+        let found = self.table.find(hash, |&at| entries[at as usize].name == name);
+        found.map(|&at| at as usize)
+    }
+    fn push(&mut self, entry: Entry<'a, V>) {
+        let at = u32::try_from(self.entries.len()).expect("fewer than 2^32 names per shard");
+        let hash = entry.hash;
+        self.entries.push(entry);
+        let entries = &self.entries;
+        self.table.insert_unique(hash, at, |&at| entries[at as usize].hash);
+    }
+    fn live(&self) -> impl Iterator<Item = &Entry<'a, V>> {
+        self.entries.iter().filter(|entry| entry.live)
+    }
+}
+/// A name, its ID in the link's name table where known, and its value.
+pub type IdItem<'a, V> = (&'a [u8], Option<u32>, V);
 pub struct NameMap<'a, V> {
-    shards: Vec<HashTable<Entry<'a, V>>>,
+    shards: Vec<Shard<'a, V>>,
+    ids: Option<Ids<'a>>,
+}
+/// Each name ID's entry, for a map built from the link's name table: every
+/// live entry whose name the table holds is here.
+struct Ids<'a> {
+    names: &'a (dyn bald_coff::SymbolNames + 'a),
+    at: Vec<u32>,
 }
 fn shard(hash: u64) -> usize {
     (hash >> 59) as usize
@@ -19,25 +61,71 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
     pub fn from_groups(groups: &[Vec<(&'a [u8], V)>], merge: impl Fn(&mut V, V) + Sync) -> Self {
         Self::build(groups, merge, hash)
     }
+    /// `from_groups` for definitions whose names `names`, the link's name
+    /// table, may hold, each with its ID there where known: such a name is
+    /// hashed by the table, and the map finds its entry by ID (`get_at`).
+    pub fn from_groups_with_ids(
+        groups: &[Vec<IdItem<'a, V>>],
+        names: &'a (dyn bald_coff::SymbolNames + 'a),
+        merge: impl Fn(&mut V, V) + Sync,
+    ) -> Self {
+        let mut map = Self::build_with(groups, merge, |&(name, id, value)| {
+            let id = id.map(|id| id as usize).or_else(|| names.lookup(name));
+            let hash = id.and_then(|id| names.hash(id)).unwrap_or_else(|| hash(name));
+            (name, hash, id.map_or(NONE, |id| id as u32), value)
+        });
+        let mut at = vec![NONE; names.count()];
+        for (index, shard) in map.shards.iter().enumerate() {
+            for (position, entry) in shard.entries.iter().enumerate() {
+                if let Some(slot) = at.get_mut(entry.id as usize) {
+                    *slot = ((index as u32) << POSITION) | position as u32;
+                }
+            }
+        }
+        map.ids = Some(Ids { names, at });
+        map
+    }
+    /// The identity of the name table whose IDs `get_at` takes, if any.
+    pub fn id_table(&self) -> Option<u64> {
+        self.ids.as_ref().map(|ids| ids.names.table())
+    }
+    /// `get(name)`, by `id`, `name`'s ID in the `id_table`, where given.
+    pub fn get_at(&self, id: Option<usize>, name: &[u8]) -> Option<&V> {
+        match (&self.ids, id) {
+            (Some(ids), Some(id)) => {
+                let at = *ids.at.get(id)?;
+                (at != NONE).then(|| {
+                    &self.shards[(at >> POSITION) as usize].entries[(at & ((1 << POSITION) - 1)) as usize].value
+                })
+            }
+            _ => self.get(name),
+        }
+    }
     fn build(
         groups: &[Vec<(&'a [u8], V)>],
         merge: impl Fn(&mut V, V) + Sync,
         hash: impl Fn(&[u8]) -> u64 + Sync,
     ) -> Self {
+        Self::build_with(groups, merge, |&(name, value)| (name, hash(name), NONE, value))
+    }
+    fn build_with<T: Sync>(
+        groups: &[Vec<T>],
+        merge: impl Fn(&mut V, V) + Sync,
+        key: impl Fn(&T) -> (&'a [u8], u64, u32, V) + Sync,
+    ) -> Self {
         let count: usize = groups.iter().map(Vec::len).sum();
         if count < 16384 || rayon::current_num_threads() == 1 {
-            let mut table: HashTable<Entry<'a, V>> = HashTable::with_capacity(count);
+            let mut shard = Shard::with_capacity(count);
             for group in groups {
-                for &(name, value) in group {
-                    let hash = hash(name);
-                    if let Some(previous) = table.find_mut(hash, |old| old.name == name) {
-                        merge(&mut previous.value, value);
-                    } else {
-                        table.insert_unique(hash, Entry { hash, name, value }, |entry| entry.hash);
+                for item in group {
+                    let (name, hash, id, value) = key(item);
+                    match shard.find(hash, name) {
+                        Some(at) => merge(&mut shard.entries[at].value, value),
+                        None => shard.push(Entry { hash, name, value, live: true, id }),
                     }
                 }
             }
-            return Self { shards: vec![table] };
+            return Self { shards: vec![shard], ids: None };
         }
         let shards = SHARDS;
         // Coarse indexed batches limit temporary allocations, and retain object
@@ -50,9 +138,9 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
                 let capacity = batch.iter().map(Vec::len).sum::<usize>().div_ceil(shards);
                 let mut buckets: [Vec<Entry<'a, V>>; SHARDS] = std::array::from_fn(|_| Vec::with_capacity(capacity));
                 for group in batch {
-                    for &(name, value) in group {
-                        let hash = hash(name);
-                        buckets[shard(hash) & (shards - 1)].push(Entry { hash, name, value });
+                    for item in group {
+                        let (name, hash, id, value) = key(item);
+                        buckets[shard(hash) & (shards - 1)].push(Entry { hash, name, value, live: true, id });
                     }
                 }
                 buckets
@@ -62,21 +150,21 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
             .into_par_iter()
             .map(|index| {
                 let capacity: usize = batches.iter().map(|batch| batch[index].len()).sum();
-                let mut table: HashTable<Entry<'a, V>> = HashTable::with_capacity(capacity);
+                let mut shard = Shard::with_capacity(capacity);
                 for batch in &batches {
                     for &entry in &batch[index] {
-                        if let Some(previous) = table.find_mut(entry.hash, |old| old.name == entry.name) {
-                            merge(&mut previous.value, entry.value);
-                        } else {
-                            table.insert_unique(entry.hash, entry, |entry| entry.hash);
+                        match shard.find(entry.hash, entry.name) {
+                            Some(at) => merge(&mut shard.entries[at].value, entry.value),
+                            None => shard.push(entry),
                         }
                     }
                 }
-                table
+                shard
             })
             .collect();
-        Self { shards }
+        NameMap { shards, ids: None }
     }
+
     /// Reuse partitioning and cached name hashes when a later stage changes
     /// definition values. Each input key is already unique within its shard.
     pub fn filter_map<T: Copy + Send + Sync>(self, map: impl Fn(V) -> Option<T> + Sync) -> NameMap<'a, T> {
@@ -84,77 +172,92 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
             .shards
             .into_par_iter()
             .map(|source| {
-                let mut table = HashTable::with_capacity(source.len());
-                for entry in source.iter() {
+                let mut shard = Shard::with_capacity(source.table.len());
+                for entry in source.live() {
                     if let Some(value) = map(entry.value) {
-                        table.insert_unique(entry.hash, Entry { hash: entry.hash, name: entry.name, value }, |entry| {
-                            entry.hash
-                        });
+                        shard.push(Entry { hash: entry.hash, name: entry.name, value, live: true, id: entry.id });
                     }
                 }
-                table
+                shard
             })
             .collect();
-        NameMap { shards }
+        NameMap { shards, ids: None }
     }
 
     pub fn get(&self, name: &[u8]) -> Option<&V> {
         self.get_hashed(name, hash(name))
     }
     fn get_hashed(&self, name: &[u8], hash: u64) -> Option<&V> {
-        self.shards[shard(hash) & (self.shards.len() - 1)]
-            .find(hash, |entry| entry.name == name)
-            .map(|entry| &entry.value)
+        let shard = &self.shards[shard(hash) & (self.shards.len() - 1)];
+        shard.find(hash, name).map(|at| &shard.entries[at].value)
     }
     pub fn len(&self) -> usize {
-        self.shards.iter().map(HashTable::len).sum()
+        self.shards.iter().map(|shard| shard.table.len()).sum()
     }
     pub fn is_empty(&self) -> bool {
-        self.shards.iter().all(HashTable::is_empty)
+        self.shards.iter().all(|shard| shard.table.is_empty())
     }
     pub fn contains_key(&self, name: &[u8]) -> bool {
         self.get(name).is_some()
     }
     pub fn insert(&mut self, name: &'a [u8], value: V) {
-        self.insert_with(name, value, true);
+        self.insert_with::<true>(name, value);
     }
     pub fn insert_if_absent(&mut self, name: &'a [u8], value: V) {
-        self.insert_with(name, value, false);
+        self.insert_with::<false>(name, value);
     }
     /// Remove a section-backed binding superseded by a command-line absolute.
     pub fn remove(&mut self, name: &[u8]) -> Option<V> {
         let hash = hash(name);
         let index = shard(hash) & (self.shards.len() - 1);
-        self.shards[index].find_entry(hash, |entry| entry.name == name).ok().map(|entry| entry.remove().0.value)
+        let Shard { table, entries } = &mut self.shards[index];
+        let found = table.find_entry(hash, |&at| entries[at as usize].name == name);
+        let entry = &mut entries[found.ok()?.remove().0 as usize];
+        entry.live = false;
+        if let Some(slot) = self.ids.as_mut().and_then(|ids| ids.at.get_mut(entry.id as usize)) {
+            *slot = NONE;
+        }
+        Some(entry.value)
     }
-    fn insert_with(&mut self, name: &'a [u8], value: V, replace: bool) {
+    fn insert_with<const REPLACE: bool>(&mut self, name: &'a [u8], value: V) {
         let hash = hash(name);
         let index = shard(hash) & (self.shards.len() - 1);
-        let table = &mut self.shards[index];
-        if let Some(entry) = table.find_mut(hash, |entry| entry.name == name) {
-            if replace {
-                entry.value = value;
+        let shard = &mut self.shards[index];
+        match shard.find(hash, name) {
+            Some(at) => {
+                if REPLACE {
+                    shard.entries[at].value = value;
+                }
             }
-        } else {
-            table.insert_unique(hash, Entry { hash, name, value }, |entry| entry.hash);
+            None => {
+                // A new name the table holds joins the ID index.
+                let id = self.ids.as_ref().and_then(|ids| ids.names.lookup(name)).map_or(NONE, |id| id as u32);
+                let position = shard.entries.len() as u32;
+                shard.push(Entry { hash, name, value, live: true, id });
+                if let Some(slot) = self.ids.as_mut().and_then(|ids| ids.at.get_mut(id as usize)) {
+                    *slot = ((index as u32) << POSITION) | position;
+                }
+            }
         }
     }
     pub fn par_values(&self) -> impl ParallelIterator<Item = &V> {
-        self.shards.par_iter().flat_map_iter(|shard| shard.iter().map(|entry| &entry.value))
+        self.shards.par_iter().flat_map_iter(|shard| shard.live().map(|entry| &entry.value))
     }
     /// Every name with its value, in no particular order.
     pub fn par_iter(&self) -> impl ParallelIterator<Item = (&'a [u8], &V)> {
-        self.shards.par_iter().flat_map_iter(|shard| shard.iter().map(|entry| (entry.name, &entry.value)))
+        self.shards.par_iter().flat_map_iter(|shard| shard.live().map(|entry| (entry.name, &entry.value)))
     }
     /// Every name with its value, without entering the worker pool.
     pub fn entries(&self) -> impl Iterator<Item = (&'a [u8], &V)> {
-        self.shards.iter().flat_map(|shard| shard.iter().map(|entry| (entry.name, &entry.value)))
+        self.shards.iter().flat_map(|shard| shard.live().map(|entry| (entry.name, &entry.value)))
     }
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
-        self.shards.iter_mut().flat_map(|shard| shard.iter_mut().map(|entry| &mut entry.value))
+        self.shards
+            .iter_mut()
+            .flat_map(|shard| shard.entries.iter_mut().filter(|entry| entry.live).map(|entry| &mut entry.value))
     }
     pub fn values(&self) -> impl Iterator<Item = &V> {
-        self.shards.iter().flat_map(|shard| shard.iter().map(|entry| &entry.value))
+        self.shards.iter().flat_map(|shard| shard.live().map(|entry| &entry.value))
     }
 }
 
@@ -175,6 +278,49 @@ mod tests {
             mapped.insert(b"synthetic", 42);
             assert_eq!(mapped.get(b"synthetic"), Some(&42));
         }
+    }
+
+    struct Table(Vec<Vec<u8>>);
+    impl bald_coff::SymbolNames for Table {
+        fn table(&self) -> u64 {
+            7
+        }
+        fn count(&self) -> usize {
+            self.0.len()
+        }
+        fn lookup(&self, name: &[u8]) -> Option<usize> {
+            self.0.iter().position(|known| known == name)
+        }
+        fn hash(&self, id: usize) -> Option<u64> {
+            self.0.get(id).map(|name| hash(name))
+        }
+    }
+
+    #[test]
+    fn id_lookups_follow_inserts_and_removals() {
+        let known: Vec<Vec<u8>> = (0..40).map(|i| format!("known-{i}").into_bytes()).collect();
+        let table = Table(known.clone());
+        let extra = b"not-in-table".to_vec();
+        let groups = vec![
+            (0..20).map(|i| (known[i].as_slice(), (i % 3 == 0).then_some(i as u32), i)).collect::<Vec<_>>(),
+            vec![(known[5].as_slice(), Some(5), 99), (extra.as_slice(), None, 7)],
+        ];
+        let mut map = NameMap::from_groups_with_ids(&groups, &table, |_, _| {});
+        let agree = |map: &NameMap<'_, usize>| {
+            for (id, name) in known.iter().enumerate() {
+                assert_eq!(map.get_at(Some(id), name), map.get(name), "{id}");
+            }
+            assert_eq!(map.get_at(None, &extra), Some(&7));
+        };
+        agree(&map);
+        map.insert(&known[30], 30);
+        map.insert_if_absent(&known[3], 1000);
+        map.insert(&known[4], 44);
+        map.remove(&known[6]);
+        agree(&map);
+        assert_eq!(map.get_at(Some(4), &known[4]), Some(&44));
+        assert_eq!(map.get_at(Some(6), &known[6]), None);
+        assert_eq!(map.id_table(), Some(7));
     }
 
     #[test]

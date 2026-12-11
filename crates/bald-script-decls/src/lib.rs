@@ -62,22 +62,22 @@ const _: [(); 2] = [(); std::mem::size_of::<MemoryAttributes>()];
 
 impl MemoryAttributes {
     pub fn parse(text: &str) -> Result<Self, bald_error::Diagnostic> {
-        Self::parse_for(text, false)
+        Self::parse_for::<false>(text)
     }
 
-    pub fn parse_for(text: &str, lld: bool) -> Result<Self, bald_error::Diagnostic> {
+    pub fn parse_for<const LLD: bool>(text: &str) -> Result<Self, bald_error::Diagnostic> {
         let mut accept = 0u8;
         let mut reject = 0u8;
         let mut inverted = false;
         for ch in text.bytes() {
             // GNU rejection sticks after the first `!`; LLD toggles each time.
             if ch == b'!' {
-                inverted = !lld || !inverted;
+                inverted = !LLD || !inverted;
                 continue;
             }
             let bit = match ch.to_ascii_lowercase() {
                 b'r' => MEMORY_READ_ONLY,
-                b'w' if lld => MEMORY_LLD_WRITABLE,
+                b'w' if LLD => MEMORY_LLD_WRITABLE,
                 b'w' => MEMORY_WRITABLE,
                 b'x' => MEMORY_EXECUTABLE,
                 b'a' => MEMORY_ALLOCATABLE,
@@ -96,7 +96,7 @@ impl MemoryAttributes {
                 accept |= bit;
             }
         }
-        if text.is_empty() || !lld && accept == 0 && reject == 0 {
+        if text.is_empty() || !LLD && accept == 0 && reject == 0 {
             return Err("MEMORY attribute list is empty".into());
         }
         Ok(Self { accept, reject })

@@ -13,9 +13,10 @@ use anyhow::{Context, Result, ensure};
 use bald_pdb_model::Module;
 use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use bald_codeview_types::{
-    FIRST, Index, Map, Merged, Record, Space, Table, cstring_end, is_precompiled_end, merge_records,
+    FIRST, Index, Map, Merged, Record, ServerFacts, Space, Table, cstring_end, is_precompiled_end, merge_records,
     merge_records_seeded, parse_record, record_iter, u32_at,
 };
 
@@ -45,6 +46,19 @@ pub fn merge_sources_with_servers_timed(
     inputs: &[([u8; 16], PathBuf)],
     phase: &mut dyn FnMut(&str),
 ) -> Result<Merged> {
+    merge_sources_with_ifc_timed(modules, output_dir, inputs, None, phase)
+}
+
+pub fn merge_sources_with_ifc_timed(
+    modules: &[bald_pdb_model::TypeSource<'_>],
+    output_dir: Option<&Path>,
+    inputs: &[([u8; 16], PathBuf)],
+    ifcs: Option<&bald_pdb_type_server::ifc::Inputs>,
+    phase: &mut dyn FnMut(&str),
+) -> Result<Merged> {
+    if let Some(ifcs) = ifcs {
+        return merge_sequential::<true>(modules, output_dir, inputs, Some(ifcs));
+    }
     // A /Zi object embeds only its type-server reference: the types it adds
     // are in the server PDB, so embedded bytes do not measure the work.
     let large = || {
@@ -57,7 +71,7 @@ pub fn merge_sources_with_servers_timed(
     {
         #[cfg(test)]
         {
-            let scalar = merge_sequential(modules, output_dir, inputs)?;
+            let scalar = merge_sequential::<false>(modules, output_dir, inputs, None)?;
             assert_eq!(merged.types.bytes, scalar.types.bytes);
             assert_eq!(merged.ids.bytes, scalar.ids.bytes);
             for (parallel, scalar) in merged.maps.iter().zip(&scalar.maps) {
@@ -67,21 +81,24 @@ pub fn merge_sources_with_servers_timed(
         }
         return Ok(merged);
     }
-    merge_sequential(modules, output_dir, inputs)
+    merge_sequential::<false>(modules, output_dir, inputs, None)
 }
 
-fn merge_sequential(
+fn merge_sequential<const IFC: bool>(
     modules: &[bald_pdb_model::TypeSource<'_>],
     output_dir: Option<&Path>,
     inputs: &[([u8; 16], PathBuf)],
+    ifcs: Option<&bald_pdb_type_server::ifc::Inputs>,
 ) -> Result<Merged> {
+    let mut ifcs = ifcs.map(bald_pdb_type_server::ifc::Resolutions::new);
     let mut tpi = Table::default();
     let mut ipi = Table::default();
     let plan = precomp::Plan::new(modules)?;
     let mut maps = vec![Map::default(); modules.len()];
     // Microsoft CRT PDBs use a sentinel GUID, so identity alone is not a cache
     // key. Retain the resolved path and validate every dependency's GUID/age.
-    let mut servers: FxHashMap<PathBuf, ([u8; 16], u32, Map)> = FxHashMap::default();
+    let mut servers: FxHashMap<PathBuf, ([u8; 16], u32, Map, Arc<ServerFacts>)> = FxHashMap::default();
+    let mut facts = vec![None; modules.len()];
     let mut resolutions = Resolutions::default();
     let mut unusable = Vec::new();
     for index in plan.order(modules.len()) {
@@ -94,8 +111,9 @@ fn merge_sequential(
             if let Some(dependency) = Dependency::parse(module.types)? {
                 let map = (|| -> Result<Map> {
                     let path = resolutions.resolve(&dependency, module.name, output_dir, inputs)?;
-                    if let Some((guid, age, map)) = servers.get(&path) {
+                    if let Some((guid, age, map, server)) = servers.get(&path) {
                         dependency.validate(*guid, *age)?;
+                        facts[index] = Some(server.clone());
                         return Ok(map.clone());
                     }
                     let server = Server::load(&path)?;
@@ -105,7 +123,14 @@ fn merge_sequential(
                     let start = server.types.len();
                     let values = merge_records(&records, &references, Some(start), &mut tpi, &mut ipi)?;
                     let map = Map { records: values.into(), id_start: Some(start) };
-                    servers.insert(path, (server.guid, server.age, map.clone()));
+                    let server_facts = Arc::new(ServerFacts {
+                        path: path.to_string_lossy().into_owned(),
+                        guid: server.guid,
+                        counts: server.facts.counts,
+                        digest: server.facts.digest,
+                    });
+                    facts[index] = Some(server_facts.clone());
+                    servers.insert(path, (server.guid, server.age, map.clone(), server_facts));
                     Ok(map)
                 })();
                 // As lld-link and link.exe (LNK4099), link it without.
@@ -124,10 +149,15 @@ fn merge_sequential(
                 .iter()
                 .map(|index| Record { bytes: &[], refs_start: 0, refs_len: 0, space: index.space })
                 .collect();
+            let mut ifc_indices = Vec::new();
             let mut has_end = false;
             for bytes in record_iter(raw) {
                 let bytes = bytes?;
-                if is_precompiled_end(bytes) {
+                if IFC && bald_pdb_type_server::ifc::is_placeholder(bytes) {
+                    let index = ifcs.as_mut().expect("IFC inputs").resolve(bytes, &mut tpi, &mut ipi)?;
+                    ifc_indices.push((records.len(), index));
+                    records.push(Record { bytes: &[], refs_start: 0, refs_len: 0, space: index.space });
+                } else if is_precompiled_end(bytes) {
                     ensure!(!has_end, "multiple LF_ENDPRECOMP records");
                     ensure!(bytes.len() == 8, "invalid LF_ENDPRECOMP record");
                     has_end = true;
@@ -136,11 +166,29 @@ fn merge_sequential(
                     records.push(parse_record(bytes, &mut references)?);
                 }
             }
+            if !ifc_indices.is_empty() {
+                let mut known = vec![None; records.len()];
+                for (slot, &index) in known.iter_mut().zip(prefix) {
+                    *slot = Some(index);
+                }
+                for (slot, index) in ifc_indices {
+                    known[slot] = Some(index);
+                }
+                return Ok(Map::embedded(bald_codeview_types::merge_records_known(
+                    &records,
+                    &references,
+                    None,
+                    &mut tpi,
+                    &mut ipi,
+                    &known,
+                )?));
+            }
             Ok(Map::embedded(merge_records_seeded(&records, &references, None, &mut tpi, &mut ipi, prefix)?))
         })()
         .with_context(|| format!("{}: merging CodeView types", module.name))?;
         maps[index] = result;
     }
     unusable.sort_unstable();
-    Ok(Merged { maps, types: tpi.records, ids: ipi.records, unusable })
+    let servers = if facts.iter().any(Option::is_some) { facts } else { Vec::new() };
+    Ok(Merged { maps, types: tpi.records, ids: ipi.records, unusable, servers })
 }

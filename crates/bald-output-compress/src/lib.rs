@@ -94,12 +94,11 @@ pub fn compress_sections<'link>(
     for &index in &candidates {
         wanted[index] = true;
     }
-    let Ok((all_jobs, spans)) = build_jobs(
+    let Ok((all_jobs, spans)) = build_jobs::<false>(
         storage,
         cache::CacheRecorder::disabled(),
         files,
         JobLayout { only: Some(&wanted), ..layout.jobs },
-        false,
         false,
     ) else {
         return Ok(Vec::new());

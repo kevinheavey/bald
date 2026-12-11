@@ -91,8 +91,8 @@ pub const TABLES: [usize; 6] = [0, 1, 5, 6, 10, 13];
 /// More entries than any real table has: a malformed one stops here.
 const LIMIT: usize = 1 << 24;
 
-fn u16_of(bytes: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([bytes[at], bytes[at + 1]])
+fn u16_of<const AT: usize>(bytes: &[u8]) -> u16 {
+    u16::from_le_bytes([bytes[AT], bytes[AT + 1]])
 }
 
 fn u32_of(bytes: &[u8], at: usize) -> u32 {
@@ -106,10 +106,10 @@ impl<'a> Image<'a> {
         if &head[..4] != b"PE\0\0" {
             return None;
         }
-        let count = usize::from(u16_of(&head, 6));
-        let optional_size = usize::from(u16_of(&head, 20));
+        let count = usize::from(u16_of::<6>(&head));
+        let optional_size = usize::from(u16_of::<20>(&head));
         let optional = bytes.bytes(pe + 24, optional_size)?;
-        let pe32plus = u16_of(&optional, 0) == 0x20b;
+        let pe32plus = u16_of::<0>(&optional) == 0x20b;
         let (base, dirs_at) = if pe32plus {
             (Le::read::<u64>(&optional, 24)?, 112)
         } else {
@@ -421,13 +421,13 @@ impl<'a> Image<'a> {
 
 /// `chunks` as `module`'s contributions, each with its output section's
 /// characteristics, as lld-link records chunks that are not input sections.
-pub fn contributions(image: &Image<'_>, chunks: &[Chunk], module: u16) -> Vec<Contribution> {
+pub fn contributions<const MODULE: u16>(image: &Image<'_>, chunks: &[Chunk]) -> Vec<Contribution> {
     chunks
         .iter()
         .filter_map(|chunk| {
             let (section, offset, characteristics) = image.place(chunk.rva)?;
             Some(Contribution {
-                module,
+                module: MODULE,
                 section,
                 offset,
                 size: u32::try_from(chunk.size).ok()?,

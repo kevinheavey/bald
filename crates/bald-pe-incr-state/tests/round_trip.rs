@@ -54,6 +54,7 @@ fn fixture() -> State<'static> {
                 digest: [2; 16],
                 invariants: 0x1234,
                 discarded_comdats: 0x5678,
+                contents_comdats: 0x9abc,
                 has_directives: true,
                 private_weak: false,
                 section_flags: bald_pe_incr_refs::policy::section_flags(
@@ -77,6 +78,7 @@ fn fixture() -> State<'static> {
                 digest: [3; 16],
                 invariants: 0,
                 discarded_comdats: 0,
+                contents_comdats: 0,
                 has_directives: false,
                 private_weak: false,
                 section_flags: Default::default(),
@@ -97,13 +99,16 @@ fn fixture() -> State<'static> {
         spare_used: 8,
         moved: Default::default(),
         vacated: Vec::new(),
-        added: Vec::new(),
+        added: Default::default(),
         used: vec![0b10],
+        any_comdats: vec![0b1],
         referenced: vec![(5, 1)],
         referencers: vec![(1, 0)],
         referencer_objects: vec![3],
         in_patch: Default::default(),
+        patch_comdats: Default::default(),
         section_keys: Default::default(),
+        selection_dependencies: Default::default(),
         rest_at: 0,
         rest_capacity: 0,
         stand_ins: vec![(7, 1)],
@@ -113,6 +118,7 @@ fn fixture() -> State<'static> {
         local_imports: vec![(12, 0), (12, u32::MAX)],
         chain_names: vec![(4, 0, 1), (4, u32::MAX, 0)],
         exporters: vec![(1, vec![4, 6], None), (0, vec![8], Some(vec![2, 3]))],
+        content_comdats: vec![5, 13],
         guid_imports_updated: false,
         guid_imports: Some(vec![
             0x8664u16.to_le_bytes().to_vec(),
@@ -124,7 +130,7 @@ fn fixture() -> State<'static> {
             0u16.to_le_bytes().to_vec(),
         ]),
         owners: Default::default(),
-        placed_owners: Vec::new(),
+        placed: Default::default(),
     }
 }
 
@@ -167,6 +173,7 @@ fn state_round_trips() {
     assert_eq!(State::recorded_revision(&encoded), Some(state.revision));
     assert_eq!(decoded.code, state.code);
     assert_eq!(decoded.objects[0].discarded_comdats, 0x5678);
+    assert_eq!(decoded.objects[0].contents_comdats, 0x9abc);
     assert!(decoded.exports_all);
     assert_eq!(decoded.resolve(b"missing"), None,);
     // A patch's tail, spliced over the old one, decodes to its state.

@@ -313,7 +313,7 @@ fn rollback_does_not_restore_a_replaced_backup() {
     let output = dir.path("backup-owner");
     std::fs::write(&output, b"predecessor").unwrap();
     let transaction = OutputTransaction::default();
-    bald_output_io::write_fresh_file(&output, b"candidate", &transaction, OutputMode::Regular).unwrap();
+    bald_output_io::write_fresh_file::<false>(&output, b"candidate", &transaction).unwrap();
     transaction.publish().unwrap();
     let backup = std::fs::read_dir(output.parent().unwrap())
         .unwrap()

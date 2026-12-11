@@ -246,7 +246,7 @@ impl CdSort {
             chains,
             edges,
             total_samples,
-            far_distance_factor: distance.powf(-DISTANCE_POWER),
+            far_distance_factor: bald_libm::pow(distance, -DISTANCE_POWER),
             distance_factors: [const { Cell::new(None) }; 128],
         }
     }
@@ -358,7 +358,7 @@ impl CdSort {
     fn frequency_cost(&self, count: f64, size: u64) -> f64 {
         let total = self.total_samples as f64;
         let page_samples = (count / size as f64) * CACHE_SIZE;
-        count * if page_samples >= total { 0.0 } else { (1.0 - page_samples / total).powf(CACHE_ENTRIES) }
+        count * if page_samples >= total { 0.0 } else { bald_libm::pow(1.0 - page_samples / total, CACHE_ENTRIES) }
     }
 
     fn distance_factor(&self, distance: u64) -> f64 {
@@ -366,7 +366,7 @@ impl CdSort {
         if let Some(cached) = cell.and_then(Cell::get) {
             return cached;
         }
-        let value = (if distance == 0 { 0.1 } else { distance as f64 }).powf(-DISTANCE_POWER);
+        let value = bald_libm::pow(if distance == 0 { 0.1 } else { distance as f64 }, -DISTANCE_POWER);
         if let Some(cell) = cell {
             cell.set(Some(value));
         }

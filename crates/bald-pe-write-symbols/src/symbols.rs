@@ -17,6 +17,7 @@ pub struct SymbolPlan<'a> {
     pub directive_aliases: Vec<(&'a [u8], &'a [u8])>,
     pub alternate_by_source: FxHashMap<&'a [u8], &'a [u8]>,
     pub weak_aliases: Vec<(&'a [u8], &'a [u8])>,
+    pub blocked_anti_aliases: Vec<(&'a [u8], &'a [u8])>,
     pub local_weak: Vec<bald_pe_weak::Alias<'a>>,
     pub coff_weak_by_source: FxHashMap<&'a [u8], &'a [u8]>,
     pub ctor_list_out: Option<OutputSectionId>,
@@ -37,6 +38,7 @@ pub fn plan<'a>(
     imports: &[ShortImport],
     stdcall: bald_pe_write_types::StdcallExports,
     (prefer_nonzero_weak, mingw_driver, leading_underscore, gnu_ld, msvc_weak, strict_msvc_absolutes): Flags,
+    names: bald_coff::Names<'a>,
 ) -> Result<SymbolPlan<'a>> {
     let bald_pe_symbol_declarations::Definitions {
         mut defined,
@@ -52,6 +54,7 @@ pub fn plan<'a>(
         !stdcall.msvc || stdcall.mingw,
         mingw_driver,
         leading_underscore,
+        names,
     );
     if let Some(script) = script {
         for command in script.commands() {
@@ -122,6 +125,7 @@ pub fn plan<'a>(
     } else {
         Default::default()
     };
+    let mut blocked_anti_aliases = Vec::new();
     if !gnu_ld {
         let imported = std::cell::OnceCell::new();
         // A data import defines only its `__imp_` name.
@@ -137,12 +141,16 @@ pub fn plan<'a>(
                 .flatten()
                 .collect::<FxHashSet<Vec<u8>>>()
         };
-        choices.stop_anti_chains(&mut directive_aliases, |name| {
-            defined.contains_key(name)
-                || absolute_names.contains(name)
-                || name == b"__ImageBase"
-                || imported.get_or_init(imported_names).contains(name)
-        });
+        choices.stop_anti_chains_and_report(
+            &mut directive_aliases,
+            |name| {
+                defined.contains_key(name)
+                    || absolute_names.contains(name)
+                    || name == b"__ImageBase"
+                    || imported.get_or_init(imported_names).contains(name)
+            },
+            |name, target| blocked_anti_aliases.push((name, target)),
+        );
         // An import library defines its names, so no alias of one applies.
         if !directive_aliases.is_empty() && !imports.is_empty() {
             let imported = imported.get_or_init(imported_names);
@@ -174,6 +182,7 @@ pub fn plan<'a>(
         directive_aliases,
         alternate_by_source,
         weak_aliases,
+        blocked_anti_aliases,
         local_weak,
         coff_weak_by_source,
         ctor_list_out,
@@ -211,7 +220,7 @@ fn synthesize_runtime_list<'a>(
 ) -> Option<OutputSectionId> {
     // As in GNU ld's script, the linker's list takes precedence over an
     // input's definition (libgcc's `_ctors.o` defines one in `.bss`).
-    let index = output_section(sections, section_name, width, true);
+    let index = output_section::<true>(sections, section_name, width);
     // Referencing GNU's list symbol requests a single sentinel-terminated
     // array. Coalesce its input variants explicitly, rather than synthesizing
     // an empty canonical array alongside the actual read-only contributions.
@@ -295,7 +304,7 @@ fn allocate_commons<'a>(
         }
     }
 
-    let index = output_section(sections, common_name, 1, false);
+    let index = output_section::<false>(sections, common_name, 1);
     let output = &mut sections.outsecs[index.index()];
     output.chars |= IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
     // Commons merged into initialized data remain file-backed zeros.
@@ -334,11 +343,15 @@ pub fn common_alignments<'a>(objects: &'a [CoffObject<'a>]) -> Result<FxHashMap<
 }
 
 /// Looks up `name`, creating an empty output section if it does not exist.
-fn output_section<'a>(sections: &mut SectionPlan<'a>, name: &'a [u8], align: u64, has_raw: bool) -> OutputSectionId {
+fn output_section<'a, const HAS_RAW: bool>(
+    sections: &mut SectionPlan<'a>,
+    name: &'a [u8],
+    align: u64,
+) -> OutputSectionId {
     if let Some(&index) = sections.out_index.get(name) {
         return index;
     }
-    let data = if has_raw { IMAGE_SCN_CNT_INITIALIZED_DATA } else { IMAGE_SCN_CNT_UNINITIALIZED_DATA };
+    let data = if HAS_RAW { IMAGE_SCN_CNT_INITIALIZED_DATA } else { IMAGE_SCN_CNT_UNINITIALIZED_DATA };
     let index = OutputSectionId::from_usize_unchecked(sections.outsecs.len());
     sections.outsecs.push(OutSec {
         name: name.to_vec(),
@@ -347,7 +360,7 @@ fn output_section<'a>(sections: &mut SectionPlan<'a>, name: &'a [u8], align: u64
         size: 0,
         rva: 0,
         file_off: 0,
-        has_raw,
+        has_raw: HAS_RAW,
         initialized_size: None,
     });
     sections.out_index.insert(name, index);

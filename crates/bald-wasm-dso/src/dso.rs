@@ -93,7 +93,7 @@ impl Library {
                 }
                 4 => {
                     for _ in 0..reader.u32()? {
-                        interface::table(&mut reader, true)?;
+                        interface::table::<true>(&mut reader)?;
                         tables += 1;
                     }
                 }

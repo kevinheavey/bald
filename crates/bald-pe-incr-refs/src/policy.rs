@@ -193,7 +193,7 @@ pub fn discarded_comdats_digest(
         .iter()
         .enumerate()
         .filter_map(|(si, role)| match role {
-            Some(bald_pe_comdat::Comdat::Leader { key, selection }) if dropped(si) && resolved(key) => {
+            Some(bald_pe_comdat::Comdat::Leader { key, selection, .. }) if dropped(si) && resolved(key) => {
                 Some((*key, *selection))
             }
             _ => None,
@@ -224,6 +224,71 @@ pub fn discarded_comdats_digest(
     bytes.push(0);
     for name in names {
         write_blob(&mut bytes, name);
+    }
+    (twox_hash::XxHash3_128::oneshot(&bytes) as u64).max(1)
+}
+
+/// [`discarded_comdats_digest`], mixed with the object's COMDATs a full link
+/// selects by their contents (largest, same size, exact match: C++ vtables
+/// with RTTI, among others): each one's selection, key, size and bytes. With
+/// every other object as it was, those unchanged leave every such choice as
+/// it was; an object without them keeps the plain digest.
+pub fn comdat_selection_digest(
+    object: &CoffObject<'_>,
+    roles: &[Option<bald_pe_comdat::Comdat<'_>>],
+    dropped: impl Fn(usize) -> bool,
+    resolved: impl Fn(&[u8]) -> bool,
+) -> u64 {
+    match contents_comdats_digest(object, roles) {
+        0 => discarded_comdats_digest(object, roles, dropped, resolved),
+        contents => {
+            let mut bytes = discarded_comdats_digest(object, roles, dropped, resolved).to_le_bytes().to_vec();
+            bytes.extend_from_slice(&contents.to_le_bytes());
+            (twox_hash::XxHash3_128::oneshot(&bytes) as u64).max(1)
+        }
+    }
+}
+
+/// `comdat_selection_digest` and `contents_comdats_digest` of an object a
+/// patch lays out, the COMDATs `dropped` gives discarded.
+pub fn comdat_digests(
+    object: &CoffObject<'_>,
+    roles: &[Option<bald_pe_comdat::Comdat<'_>>],
+    dropped: impl Fn(usize) -> bool,
+) -> (u64, u64) {
+    (comdat_selection_digest(object, roles, dropped, |_| true), contents_comdats_digest(object, roles))
+}
+
+/// The object's COMDATs a full link selects by their contents: each one's
+/// selection, key, size and bytes; 0 if it has none.
+pub fn contents_comdats_digest(object: &CoffObject<'_>, roles: &[Option<bald_pe_comdat::Comdat<'_>>]) -> u64 {
+    let mut chosen: Vec<_> = roles
+        .iter()
+        .enumerate()
+        .filter_map(|(si, role)| match role {
+            Some(bald_pe_comdat::Comdat::Leader { key, selection, .. })
+                if !matches!(
+                    *selection,
+                    bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES
+                ) =>
+            {
+                let header = object.sections.get(si)?;
+                let contents = twox_hash::XxHash3_128::oneshot(object.section_data(header));
+                Some((*key, *selection, header.size_of_raw_data, contents))
+            }
+            _ => None,
+        })
+        .collect();
+    if chosen.is_empty() {
+        return 0;
+    }
+    chosen.sort_unstable();
+    let mut bytes = Vec::new();
+    for (key, selection, size, contents) in chosen {
+        bytes.push(selection);
+        write_blob(&mut bytes, key);
+        bytes.extend_from_slice(&size.to_le_bytes());
+        bytes.extend_from_slice(&contents.to_le_bytes());
     }
     (twox_hash::XxHash3_128::oneshot(&bytes) as u64).max(1)
 }

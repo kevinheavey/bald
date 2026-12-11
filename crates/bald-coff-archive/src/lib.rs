@@ -3,6 +3,7 @@ use bald_ar::{ARCHIVE_MAGIC, THIN_MAGIC};
 use bald_binary_read::FixedRecord;
 use bald_error::implementation::integer_context as int_context;
 use bstr::{BStr, BString, ByteSlice};
+use std::path::{Path, PathBuf};
 
 const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 const IMAGE_FILE_MACHINE_ARM64: u16 = 0xAA64;
@@ -58,6 +59,64 @@ pub enum Member<'a> {
     Meta,
 }
 
+/// Eager bitcode members retain their compiler identity after whole-archive expansion.
+pub type BitcodeMembers = rustc_hash::FxHashMap<(usize, usize), BitcodeMember>;
+
+pub enum BitcodeMember {
+    Embedded { archive: PathBuf, name: String, offset: u64 },
+    Thin(PathBuf),
+}
+
+impl BitcodeMember {
+    pub fn from_archive(archive: &Path, data: &[u8], offset: u64) -> Result<Self> {
+        let name = bitcode_name(data, offset)?;
+        if data.starts_with(THIN_MAGIC) {
+            Ok(Self::Thin(thin_bitcode_path(archive, name)))
+        } else {
+            Ok(Self::Embedded { archive: archive.to_owned(), name: name.to_owned(), offset })
+        }
+    }
+
+    pub fn identifier(&self, suffix: Option<&str>) -> Result<String> {
+        match self {
+            Self::Thin(path) => thin_bitcode_identifier(path),
+            Self::Embedded { archive, name, offset } => embedded_bitcode_identifier(archive, name, *offset, suffix),
+        }
+    }
+}
+
+pub fn bitcode_member_identifier(archive: &Path, data: &[u8], offset: u64, suffix: Option<&str>) -> Result<String> {
+    let name = bitcode_name(data, offset)?;
+    if data.starts_with(THIN_MAGIC) {
+        // A distributed backend opens the thin member as a loose file.
+        return thin_bitcode_identifier(&thin_bitcode_path(archive, name));
+    }
+    embedded_bitcode_identifier(archive, name, offset, suffix)
+}
+
+fn bitcode_name(data: &[u8], offset: u64) -> Result<&str> {
+    std::str::from_utf8(stored_member_name(data, offset)?).context("ThinLTO archive member name is not UTF-8")
+}
+
+fn thin_bitcode_path(archive: &Path, name: &str) -> PathBuf {
+    archive.parent().unwrap_or_else(|| Path::new(".")).join(name)
+}
+
+fn thin_bitcode_identifier(path: &Path) -> Result<String> {
+    Ok(path.to_str().context("ThinLTO archive member path is not UTF-8")?.to_owned())
+}
+
+fn embedded_bitcode_identifier(archive: &Path, name: &str, offset: u64, suffix: Option<&str>) -> Result<String> {
+    let member = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    if let Some(replacement) = suffix {
+        let (old, new) = replacement.split_once(';').context("invalid ThinLTO suffix replacement")?;
+        if let Some(stem) = member.strip_suffix(old) {
+            return Ok(format!("{}{stem}{new}{offset}", archive.display()));
+        }
+    }
+    Ok(format!("{}{member}{offset}", archive.display()))
+}
+
 #[derive(Clone)]
 pub struct Archive<'a> {
     pub members: Vec<(u64, Member<'a>)>,
@@ -85,13 +144,13 @@ impl<'a> Archive<'a> {
         let mut long_names = &[][..];
         let mut linker = Linker::Read { index: &mut index, seen: &mut linker_member_seen, sorted: &mut sorted_index };
         // The leading linker and long-name members, then the rest.
-        let prefix = walk(data, ARCHIVE_MAGIC.len(), data.len(), thin, &mut long_names, &mut linker, true)?
+        let prefix = walk::<true>(data, ARCHIVE_MAGIC.len(), data.len(), thin, &mut long_names, &mut linker)?
             .expect("a serial walk reads linker members");
         let Walked { mut members, mut names, next, at_eof } = prefix;
         if !at_eof && next < data.len() {
             let rest = match (!thin).then(|| walk_in_chunks(data, next, long_names, &linker)).flatten() {
                 Some(rest) => rest,
-                None => walk(data, next, data.len(), thin, &mut long_names, &mut linker, false)?
+                None => walk::<false>(data, next, data.len(), thin, &mut long_names, &mut linker)?
                     .expect("a serial walk reads linker members"),
             };
             members.extend(rest.members);
@@ -170,7 +229,7 @@ impl<'a> Members<'a> {
         }
         let at = usize::try_from(offset).ok().filter(|&at| at >= ARCHIVE_MAGIC.len() && at < self.data.len())?;
         let walked =
-            walk(self.data, at, at + 1, self.thin, &mut { self.long_names }, &mut Linker::Refuse, false).ok()??;
+            walk::<false>(self.data, at, at + 1, self.thin, &mut { self.long_names }, &mut Linker::Refuse).ok()??;
         let ((read, member), name) = walked.members.into_iter().zip(walked.names).next()?;
         (read == offset && !matches!(member, Member::Meta)).then_some((member, name))
     }
@@ -192,7 +251,7 @@ impl<'a> Archive<'a> {
         let thin = data.starts_with(THIN_MAGIC);
         let mut long_names = &[][..];
         let mut linker = Linker::Read { index: &mut index, seen: &mut seen, sorted: &mut sorted_index };
-        walk(data, ARCHIVE_MAGIC.len(), data.len(), thin, &mut long_names, &mut linker, true)?;
+        walk::<true>(data, ARCHIVE_MAGIC.len(), data.len(), thin, &mut long_names, &mut linker)?;
         if index.is_empty() {
             let archive = Archive::parse(data)?;
             return Ok((archive.index, archive.sorted_index, Members::walked(archive.members, archive.names)));
@@ -260,7 +319,8 @@ fn walk_in_chunks<'a>(
         .into_par_iter()
         .map(|i| {
             let stop = starts.get(i + 1).copied().unwrap_or(data.len());
-            let walked = walk(data, starts[i], stop, false, &mut { long_names }, &mut Linker::Refuse, false).ok()??;
+            let walked =
+                walk::<false>(data, starts[i], stop, false, &mut { long_names }, &mut Linker::Refuse).ok()??;
             let continues = i + 1 == starts.len() || (walked.next == stop && !walked.at_eof);
             continues.then_some(walked)
         })
@@ -278,14 +338,13 @@ fn walk_in_chunks<'a>(
 /// Read the members from `off` while they start before `stop`, or, with
 /// `leading`, only the linker and long-name members before the first other
 /// one. `None` when a `Linker::Refuse` walk meets such a member.
-fn walk<'a>(
+fn walk<'a, const LEADING: bool>(
     data: &'a [u8],
     mut off: usize,
     stop: usize,
     thin: bool,
     long_names: &mut &'a [u8],
     linker: &mut Linker<'_, 'a>,
-    leading: bool,
 ) -> Result<Option<Walked<'a>>> {
     let mut members = Vec::new();
     let mut names = Vec::new();
@@ -328,7 +387,7 @@ fn walk<'a>(
             name,
             "__.SYMDEF" | "__.SYMDEF SORTED" | "__.SYMDEF_64" | "__.SYMDEF_64 SORTED" | "/" | "/SYM64/" | "" | "//"
         ) || name == "/<ECSYMBOLS>/";
-        if leading && !leading_member {
+        if LEADING && !leading_member {
             break;
         }
         let member = if leading_member {
@@ -356,7 +415,7 @@ fn walk<'a>(
                 let offset: usize =
                     offset.trim_end_matches('/').trim().parse().context("invalid thin archive name offset")?;
                 let entry = long_names.get(offset..).context("thin archive name offset is out of bounds")?;
-                let end = bald_ar::long_name_end(entry, 0).context("unterminated thin archive member name")?;
+                let end = bald_ar::long_name_end::<0>(entry).context("unterminated thin archive member name")?;
                 &entry[..end]
             } else {
                 let field = header.name_field().trim_ascii_end();
@@ -477,7 +536,7 @@ fn member_name<'a>(field: &'a [u8], long_names: &'a [u8]) -> Option<&'a [u8]> {
         None => std::str::from_utf8(offset).ok()?.trim().parse::<usize>().ok()?,
     };
     let entry = long_names.get(offset..)?;
-    let end = bald_ar::long_name_end(entry, 0)?;
+    let end = bald_ar::long_name_end::<0>(entry)?;
     Some(&entry[..end])
 }
 

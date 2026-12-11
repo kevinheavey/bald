@@ -42,10 +42,30 @@ impl Cardinality {
             .map(|&r| f64::from_bits((1023 - u64::from(r)) << 52))
             .sum();
         let estimate = (0.7213 / (1.0 + 1.079 / 512.0)) * 512.0 * 512.0 / sum;
-        let estimate = if estimate <= 2.5 * 512.0 && zero != 0 { 512.0 * (512.0 / zero as f64).ln() } else { estimate };
+        let estimate = if estimate <= 2.5 * 512.0 && zero != 0 { 512.0 * ln(512.0 / zero as f64) } else { estimate };
         // Leave room for estimator error; the table still grows on demand.
         (estimate * 1.1).ceil() as usize
     }
+}
+/// The natural logarithm of `x` in [1, 512], to a few ulps. `f64::ln` would
+/// make every glibc start of the linker load libm.so.6 (~80 us of CPU before
+/// `main`); a test checks every capacity it decides against `f64::ln`'s.
+fn ln(x: f64) -> f64 {
+    debug_assert!((1.0..=512.0).contains(&x));
+    // x = m * 2^e with m in [sqrt(1/2), sqrt(2)), then
+    // ln(m) = 2 atanh(s) = 2 (s + s^3/3 + s^5/5 + ...) with s = (m-1)/(m+1).
+    let bits = x.to_bits();
+    let mut exponent = ((bits >> 52) & 0x7ff) as i32 - 1023;
+    let mut m = f64::from_bits((bits & ((1 << 52) - 1)) | (1023 << 52));
+    if m > std::f64::consts::SQRT_2 {
+        m *= 0.5;
+        exponent += 1;
+    }
+    let s = (m - 1.0) / (m + 1.0);
+    let s2 = s * s;
+    // |s| <= 0.172, so the 13th odd term is below 2^-60.
+    let series = (1..=12).rev().fold(0.0, |sum, k| (sum + 1.0 / f64::from(2 * k + 1)) * s2);
+    f64::from(exponent) * std::f64::consts::LN_2 + 2.0 * s * (1.0 + series)
 }
 #[cfg(test)]
 mod tests {
@@ -104,6 +124,16 @@ mod tests {
             assert_eq!(Cardinality::from_registers(registers).capacity(), reference(&registers));
             registers[0] = 0;
             assert_eq!(Cardinality::from_registers(registers).capacity(), reference(&registers));
+        }
+        // The logarithm only decides capacities with zero registers; check
+        // every count of them at every estimate the correction applies to.
+        for zero in 1..=512 {
+            assert_eq!(
+                (512.0 * super::ln(512.0 / zero as f64) * 1.1).ceil(),
+                (512.0 * (512.0 / zero as f64).ln() * 1.1).ceil(),
+                "{zero} zero registers"
+            );
+            assert!((super::ln(512.0 / zero as f64) - (512.0 / zero as f64).ln()).abs() <= 32.0 * f64::EPSILON);
         }
         let mut seed = 0x9e37_79b9_7f4a_7c15u64;
         for case in 0..1024 {

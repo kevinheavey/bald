@@ -57,7 +57,7 @@ fn outside_sections_never_ask() {
     assert_eq!(eval_data(&e, &env).unwrap(), 0x1018);
     assert_eq!(eval_in_section(&e, &env, None).unwrap().0, 0x1018);
     assert_eq!(eval_dot(&e, &env, None).unwrap().0, 0x1018);
-    assert_eq!(eval_load_query(&e, &env, None, None, false).unwrap(), 0x1018);
+    assert_eq!(eval_load_query::<false>(&e, &env, None, None).unwrap(), 0x1018);
     assert_eq!(env.asked.get(), 0);
 }
 

@@ -10,6 +10,8 @@ type at a label `rt<n>_<NAME>` and post_assemble() rewrites it
 (cellkit.retype). The GOT10/13/22 forms are assembled with `-K PIC`.
 """
 
+from functools import partial
+
 import cellkit as K
 from cellkit import (ABS_VALUE, DATA_S, FUNC_S, MISC, NARROW_T, NEAR_F, TLS, TLS_LOCAL, expr,
                      is_dso, kind_of)
@@ -104,7 +106,7 @@ IE_TL_LOC = ("    sethi %tie_hi22(tl_loc), %l1\n    add %l1, %tie_lo10(tl_loc), 
              "    ldx [%l7 + %l1], %l1, %tie_ldx(tl_loc)\n    add %g7, %l1, %l1, %tie_add(tl_loc)\n")
 
 
-def field_cell(t, sym, a, place):
+def field_cell(t, sym, a, place, same_image_word=False):
     width, signed, rk = FIELD[t]
     pre = ""
     ld = LOAD[(width, signed)]
@@ -113,6 +115,14 @@ def field_cell(t, sym, a, place):
     body = [pcaddr("%l0", "site").rstrip("\n"), f"    {ld} [%l0], %o0"]
     if rk != "none":
         body += [li64("%o1", a).rstrip("\n"), "    sub %o0, %o1, %o0"]
+    if same_image_word:
+        # A 32-bit field gives only the low bits of S+A. In this small
+        # image S is within 2 GiB of the site. Recover it from the signed
+        # low-word difference, including when S+A crosses a 4 GiB boundary.
+        body += ["    sub %o0, %l0, %o0", "    sra %o0, 0, %o0", "    add %l0, %o0, %o0"]
+    elif t in ("32", "UA32") and sym == "wu":
+        # Removing a negative addend from an unsigned word can carry into bit 32.
+        body.append("    srl %o0, 0, %o0")
     expected, fin = None, ""
     if rk in ("abs", "pltabs"):
         fin, expected = finisher(sym)
@@ -289,7 +299,10 @@ def cell_source(c):
             "    ldx [%l7 + %o1], %o1", f"    sllx %o1, {shift}, %o1", f"    srlx %o1, {shift}, %o1",
             "    cmp %o0, %o1", "    clr %o0", "    move %xcc, 1, %o0", *EPILOGUE,
         ]
-    source, expected = K.observe_source(c, field_cell, insn_cell, PROLOGUE, epilogue, SAME_OBJECT_DEFS,
+    same_image_word = (c["rtype"] in ("32", "UA32") and c["out"] in ("pie", "shared")
+                       and not c.get("ipos") and not is_dso(c["sym"]) and c["sym"] not in ("abs_sym", "wu"))
+    field = partial(field_cell, same_image_word=same_image_word)
+    source, expected = K.observe_source(c, field, insn_cell, PROLOGUE, epilogue, SAME_OBJECT_DEFS,
                                         align="    .balign 8")
     return source, 1 if narrow_object else expected
 

@@ -140,7 +140,7 @@ pub fn pack(kind: PreparedFixupKind, next: u64) -> DiagnosticResult<u64> {
         // checked downcast and, before that, silently changes what RTTI means.
         PreparedFixupKind::Rebase { target } => {
             let high8 = (target >> 56) & 0xFF;
-            rebase_target_fits(target, 36)?;
+            rebase_target_fits::<36>(target)?;
             (target & 0xF_FFFF_FFFF) | (high8 << 36) | (next << 51)
         }
         PreparedFixupKind::Bind { record, addend } => {
@@ -152,15 +152,15 @@ pub fn pack(kind: PreparedFixupKind, next: u64) -> DiagnosticResult<u64> {
     })
 }
 
-/// A rebase target is a runtime offset with `bits` low bits and, outside
+/// A rebase target is a runtime offset with `BITS` low bits and, outside
 /// an authenticated slot, a top-byte tag: anything between is lost, as for
 /// a pointer below the image base, whose offset wraps.
-fn rebase_target_fits(target: u64, bits: u32) -> DiagnosticResult<()> {
+fn rebase_target_fits<const BITS: u32>(target: u64) -> DiagnosticResult<()> {
     let between = target & ((1 << 56) - 1);
-    if between >> bits != 0 {
+    if between >> BITS != 0 {
         return Err(unsupported(format!(
             "chained rebase target {target:#x} does not fit the pointer format's \
-             {bits}-bit offset"
+             {BITS}-bit offset"
         )));
     }
     Ok(())
@@ -176,7 +176,7 @@ pub fn pack_arm64e(kind: PreparedFixupKind, auth: Option<Auth>, next: u64) -> Di
         // arm64e keeps 43 low bits and the same top byte, at 43.
         (PreparedFixupKind::Rebase { target }, None) => {
             let high8 = (target >> 56) & 0xFF;
-            rebase_target_fits(target, 43)?;
+            rebase_target_fits::<43>(target)?;
             (target & 0x7FF_FFFF_FFFF) | (high8 << 43) | tail
         }
         (PreparedFixupKind::Bind { record, addend }, None) => {

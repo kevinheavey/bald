@@ -145,10 +145,10 @@ impl OutputSection {
             .filter(|id| id.get() & (1 << 31) != 0)
             .map(|id| OutputSectionId::from_usize_unchecked(((id.get() & !(1 << 31)) - 1) as usize))
     }
-    pub fn combine_with(&mut self, host: OutputSectionId, tail: bool) {
+    pub fn combine_with<const TAIL: bool>(&mut self, host: OutputSectionId) {
         assert!(host.index() < (1 << 31) - 1);
         self.script_command = std::num::NonZeroU32::new((host.index() as u32 + 1) | (1 << 31));
-        self.inputs.set_combined_tail(tail);
+        self.inputs.set_combined_tail(TAIL);
         self.script_name_primary = false;
     }
     pub fn ignores_input_contents(&self) -> bool {
@@ -577,7 +577,7 @@ impl<'link> FragMap<'link> {
         frags: &'link [MergeFrag],
         compact_bucket: bool,
     ) -> Self {
-        Self::with_owner(storage, outsec, frags, compact_bucket, true)
+        Self::with_owner::<true>(storage, outsec, frags, compact_bucket)
     }
 
     pub fn alias(
@@ -586,22 +586,21 @@ impl<'link> FragMap<'link> {
         frags: &'link [MergeFrag],
         compact_bucket: bool,
     ) -> Self {
-        Self::with_owner(storage, outsec, frags, compact_bucket, false)
+        Self::with_owner::<false>(storage, outsec, frags, compact_bucket)
     }
 
-    fn with_owner(
+    fn with_owner<const WHOLE_OWNER: bool>(
         storage: &'link LinkStorage,
         outsec: OutputSectionId,
         frags: &'link [MergeFrag],
         compact_bucket: bool,
-        whole_owner: bool,
     ) -> Self {
         assert!(!frags.is_empty(), "fragment maps require a fragment");
         FragMap {
             outsec,
             frags: std::cell::UnsafeCell::new(frags),
             lazy: None,
-            whole_owner,
+            whole_owner: WHOLE_OWNER,
             compact_bucket,
             bucket: LinkBucket::new(storage),
         }

@@ -83,7 +83,7 @@ pub fn evaluate<'a>(
         return Some(*value);
     }
     if !expression.any(&|node| matches!(node, Expr::LoadAddr(_))) {
-        return bald_script_expr::eval::eval_load_query(expression, env, scope, None, false).ok();
+        return bald_script_expr::eval::eval_load_query::<false>(expression, env, scope, None).ok();
     }
     let stable = stable() && !env.lld();
     let mut stack = vec![Frame::new(expression, key(expression, env), stable)];
@@ -127,7 +127,7 @@ pub fn evaluate<'a>(
                         effects: RefCell::default(),
                         page: Cell::new(current_key.1),
                     };
-                    let Ok(value) = bald_script_expr::eval::eval_load_query(
+                    let Ok(value) = bald_script_expr::eval::eval_load_query::<true>(
                         condition,
                         &context,
                         scope,
@@ -137,7 +137,6 @@ pub fn evaluate<'a>(
                                 value
                             })
                         }),
-                        true,
                     ) else {
                         break 'frames;
                     };
@@ -163,7 +162,8 @@ pub fn evaluate<'a>(
                 value
             })
         };
-        let result = bald_script_expr::eval::eval_load_query(current, &context, scope, stable.then_some(known), false);
+        let result =
+            bald_script_expr::eval::eval_load_query::<false>(current, &context, scope, stable.then_some(known));
         if let Some((dependency, dependency_key)) = context.missing.get() {
             if !active.insert(identity(dependency)) {
                 break;

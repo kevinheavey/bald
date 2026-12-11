@@ -2,19 +2,18 @@
 use crate::archive::ordered::{Binding, Member};
 use bald_elf_replace_object::Object;
 use bald_elf_types::{
-    EM_X86_64, R_X86_64_PC32, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS, STB_GLOBAL,
-    STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT,
+    EM_X86_64, R_X86_64_PC32, SHF_ALLOC, SHF_EXECINSTR, SHF_GNU_RETAIN, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS,
+    STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT,
 };
-const SHF_GNU_RETAIN: u64 = 0x20_0000;
 
 /// The supported sections have ordinary script placement, and each nonempty
 /// one is checked separately for a name witnessing its previous presence.
 /// Unwind records may refer back to code only through FDE initial locations.
-pub fn ordinary(object: &Object<'_>, properties: bool) -> bool {
+pub fn ordinary<const PROPERTIES: bool>(object: &Object<'_>) -> bool {
     if object.elf.header.machine != EM_X86_64 || !object.groups.is_empty() {
         return false;
     }
-    if properties
+    if PROPERTIES
         && !object.elf.find(b".note.GNU-stack").is_some_and(|i| object.elf.sections[i].flags & SHF_EXECINSTR == 0)
     {
         return false;
@@ -22,7 +21,7 @@ pub fn ordinary(object: &Object<'_>, properties: bool) -> bool {
     let mut seen_property = false;
     for (index, section) in object.elf.sections.iter().enumerate().filter(|(i, _)| object.allocated(*i)) {
         let name = object.section_name(index);
-        if properties
+        if PROPERTIES
             && name == b".note.gnu.property"
             && section.kind == SHT_NOTE
             && section.flags == SHF_ALLOC

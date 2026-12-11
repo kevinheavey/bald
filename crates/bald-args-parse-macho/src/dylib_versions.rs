@@ -26,7 +26,7 @@ impl<'a> Target<'a> {
     pub fn for_driver(self, driver: Driver) -> Self {
         match self {
             Self::Inputs(..) if driver != Driver::Native => Self::Options,
-            target => target,
+            target @ (Self::Options | Self::Inputs(..) | Self::Macho) => target,
         }
     }
 

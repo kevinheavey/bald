@@ -48,17 +48,17 @@ fn weak_evidence_never_overrides_concrete_loose_or_archive_headers() {
     for (control, expected) in [(elf, InputFormat::Elf), (coff, InputFormat::Coff), (macho, InputFormat::Macho)] {
         let object = dir.path().join("valid.o");
         std::fs::write(&object, &control).unwrap();
-        for (_index, bytes) in weak.iter().enumerate() {
+        for (index, bytes) in weak.iter().enumerate() {
             let suspect = dir.path().join("suspect");
             std::fs::write(&suspect, bytes).unwrap();
             for paths in [vec![suspect.clone(), object.clone()], vec![object.clone(), suspect.clone()]] {
-                assert_eq!(discover(&paths), Some(expected), "weak case {_index}");
-                assert_eq!(discover(&paths), Some(expected), "repeat {_index}");
+                core::assert_eq!(discover(&paths), Some(expected), "weak case {index}");
+                core::assert_eq!(discover(&paths), Some(expected), "repeat {index}");
             }
             for members in [vec![bytes.clone(), control.clone()], vec![control.clone(), bytes.clone()]] {
                 let library = dir.path().join("input.a");
                 std::fs::write(&library, archive(&members)).unwrap();
-                assert_eq!(discover(&[library]), Some(expected), "archive {_index}");
+                assert_eq!(discover(&[library]), Some(expected), "archive {index}");
             }
         }
     }

@@ -116,7 +116,7 @@ fn rebuild(
     plan: &Plan,
     writes: &mut Writes,
 ) -> Result<(u64, u64), String> {
-    let code = replaced(objects, true);
+    let code = replaced::<true>(objects);
     let old_code = |address: u64| code.contains(address);
     // A first patch reads the image's records once: they are the original
     // copy, and the moved one has each record where they have it.
@@ -281,20 +281,20 @@ fn update(
     Ok(sizes)
 }
 
-fn entry_address(entry: &[u8; 8], k: usize, base: u64) -> u64 {
-    let relative = i32::from_le_bytes([entry[k], entry[k + 1], entry[k + 2], entry[k + 3]]);
+fn entry_address<const FIELD: usize>(entry: &[u8; 8], base: u64) -> u64 {
+    let relative = i32::from_le_bytes([entry[FIELD], entry[FIELD + 1], entry[FIELD + 2], entry[FIELD + 3]]);
     base.wrapping_add_signed(i64::from(relative))
 }
 
 /// The search table is sorted by function PC. Its matching FDEs form
 /// one run, even when several records start at the same address.
 fn retired_rows(entries: &[[u8; 8]], at: u64, start: u64, size: u64) -> impl Iterator<Item = (usize, u64)> + '_ {
-    let first = entries.partition_point(|entry| entry_address(entry, 0, at) < start);
+    let first = entries.partition_point(|entry| entry_address::<0>(entry, at) < start);
     entries[first..]
         .iter()
         .enumerate()
-        .take_while(move |(_, entry)| entry_address(entry, 0, at).wrapping_sub(start) < size)
-        .map(move |(i, entry)| (first + i, entry_address(entry, 4, at)))
+        .take_while(move |(_, entry)| entry_address::<0>(entry, at).wrapping_sub(start) < size)
+        .map(move |(i, entry)| (first + i, entry_address::<4>(entry, at)))
 }
 
 /// Keep the unaffected FDE rows and merge the new ones in PC order.
@@ -318,7 +318,8 @@ fn merge_table(
         Some([begin[0], begin[1], begin[2], begin[3], record[0], record[1], record[2], record[3]])
     };
     for (index, entry) in entries.iter().enumerate() {
-        while let Some(new) = added.next_if(|&new| new < (entry_address(entry, 0, at), entry_address(entry, 4, at))) {
+        while let Some(new) = added.next_if(|&new| new < (entry_address::<0>(entry, at), entry_address::<4>(entry, at)))
+        {
             write(&encoded(new)?);
         }
         if gone.next_if_eq(&index).is_none() {

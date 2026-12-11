@@ -33,10 +33,9 @@ pub struct Plan {
 /// `imports_changed` means a runtime IAT field may differ from its old value.
 /// Allocation returns a proved, disjoint reserve or in-place extension; ordinary body updates
 /// call neither it nor `iat`, and decode no unrelated owner's source rows.
-pub fn prepare(
+pub fn prepare<const IMPORTS_CHANGED: bool>(
     view: View<'_>,
     replacements: &BTreeMap<u32, Vec<Site>>,
-    imports_changed: bool,
     mut allocate: impl FnMut(u32) -> Option<Table>,
     iat: impl FnMut(u128) -> Option<u32>,
 ) -> Result<Update, Miss> {
@@ -44,7 +43,7 @@ pub fn prepare(
         return Err(Miss::Ledger);
     }
     let mut used = view.table.used;
-    let mut changed = imports_changed;
+    let mut changed = IMPORTS_CHANGED;
     for (&owner, rows) in replacements {
         if owner == u32::MAX {
             return Err(Miss::Ledger);
@@ -97,7 +96,8 @@ pub fn prepare(
 impl Plan {
     /// Actual symbol bindings, retaining section/absolute class. Callers prove
     /// the old bindings and replay their exact consumers before publication.
-    pub fn bindings(&self, previous: bool) -> Vec<(u128, Resolved)> {
+    pub fn bindings<const PREVIOUS: bool>(&self) -> Vec<(u128, Resolved)> {
+        let previous = PREVIOUS;
         let table = if previous { self.previous } else { self.table };
         let start = u64::from(table.rva);
         let end = start + 12 + u64::from(table.used) * 12;
