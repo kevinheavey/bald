@@ -1102,3 +1102,84 @@ fn gnu_pe_option_semantics() {
     ]));
     assert_eq!(field("a.dll", "ImageBase"), "64d80000");
 }
+
+/// The `AddressOfEntryPoint` of the PE image at `path`.
+fn entry_point(path: &std::path::Path) -> u32 {
+    let bytes = std::fs::read(path).unwrap();
+    let pe = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
+    u32::from_le_bytes(bytes[pe + 40..pe + 44].try_into().unwrap())
+}
+
+/// i386 DLL objects for the stdcall-fixup tests: a cdecl
+/// `_DllMainCRTStartup`, and a stdcall `_sc@8`. `None` when the tools are
+/// missing.
+fn i386_fixup_dll() -> Option<(P, std::path::PathBuf)> {
+    let gcc = "i686-w64-mingw32-gcc";
+    let Some(reference) = bald_test_support_pe::pe::reference_mingw_ld() else {
+        eprintln!("skipping: no MinGW GNU ld");
+        return None;
+    };
+    if !available(gcc) {
+        eprintln!("skipping: {gcc} not installed");
+        return None;
+    }
+    let t = P::new();
+    compile(
+        &t,
+        gcc,
+        "fix.c",
+        "__declspec(dllexport) int ex1(void) { return 1; }\n\
+         int __stdcall sc(int a, int b) { return a + b; }\n\
+         int DllMainCRTStartup(void *a, unsigned b, void *c) { return 1; }\n",
+        &["-O1"],
+    );
+    Some((t, reference))
+}
+
+/// GNU ld never makes its default i386 DLL entry, `_DllMainCRTStartup@12`,
+/// an undefined reference, so a cdecl `_DllMainCRTStartup` does not satisfy
+/// it by stdcall fixup and the DLL has no entry point. Bald fixed the
+/// default entry up to the cdecl function, with fixup warnings. (An
+/// explicit `--entry=_DllMainCRTStartup@12` is fixed up by both.)
+#[test]
+fn i386_default_dll_entry_takes_no_stdcall_fixup() {
+    let Some((t, reference)) = i386_fixup_dll() else { return };
+    for fixup in [&[][..], &["--enable-stdcall-fixup"]] {
+        let mut gnu = Command::new(&reference);
+        run(gnu.current_dir(t.dir.path()).args(["-m", "i386pe", "-shared", "-o", "gnu.dll", "fix.o"]).args(fixup));
+        let out = Command::new(bald_executable())
+            .current_dir(t.dir.path())
+            .args(["-m", "i386pe", "-shared", "-o", "bald.dll", "fix.o"])
+            .args(fixup)
+            .output()
+            .unwrap();
+        assert_ok(&out);
+        assert_eq!(entry_point(&t.path("gnu.dll")), 0, "{fixup:?}");
+        assert_eq!(entry_point(&t.path("bald.dll")), 0, "{fixup:?}: {}", stderr(&out));
+        assert!(!stderr(&out).contains("_DllMainCRTStartup"), "{fixup:?}: {}", stderr(&out));
+    }
+}
+
+/// A `.def` export resolved only by stdcall fixup (`sc` to `_sc@8`) keeps
+/// its declared internal name in GNU's `--output-def`: `sc @2`, where Bald
+/// wrote `sc = sc@8 @2`. The export tables already match.
+#[test]
+fn output_def_keeps_names_resolved_by_stdcall_fixup() {
+    let Some((t, reference)) = i386_fixup_dll() else { return };
+    std::fs::write(t.path("fix.def"), "EXPORTS\n  ex1\n  sc\n").unwrap();
+    let args = |name: &str| {
+        ["-m", "i386pe", "fix.o", "fix.def", "--entry=_DllMainCRTStartup", "--enable-stdcall-fixup", "-shared"]
+            .into_iter()
+            .map(str::to_owned)
+            .chain(["-o".into(), format!("{name}/fix.dll"), "--output-def".into(), format!("{name}/fix.def")])
+            .collect::<Vec<_>>()
+    };
+    for name in ["gnu", "bald"] {
+        std::fs::create_dir_all(t.path(name)).unwrap();
+    }
+    run(Command::new(&reference).current_dir(t.dir.path()).args(args("gnu")));
+    run(Command::new(bald_executable()).current_dir(t.dir.path()).args(args("bald")));
+    let gnu = std::fs::read_to_string(t.path("gnu/fix.def")).unwrap();
+    let bald = std::fs::read_to_string(t.path("bald/fix.def")).unwrap();
+    assert_eq!(bald, gnu);
+}

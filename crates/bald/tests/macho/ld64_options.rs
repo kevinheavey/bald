@@ -2282,3 +2282,23 @@ fn unknown_undefined_treatment_falls_back_to_error() {
     assert!(!output.status.success(), "{error}");
     assert!(error.contains("defaulting to 'error'") && error.contains("_foo"), "{error}");
 }
+
+/// ld64 and ld64.lld look for an absolute input that is not a `.o` under
+/// each `-syslibroot` in turn and take the first that exists, as a plain
+/// input or a `-force_load` value; Bald opened the path as written ("cannot
+/// open /bald-reroot/libfoo.a").
+#[test]
+fn absolute_inputs_are_found_under_syslibroot() {
+    let Some(sdk) = tools_and_sdk() else { return };
+    let t = Md::new();
+    let main = t.cc("main.c", "int foo(void); int main(void) { return foo(); }");
+    let foo = t.cc("foo.c", "int foo(void) { return 42; }");
+    std::fs::create_dir_all(t.path("root/bald-reroot")).unwrap();
+    t.archive("root/bald-reroot/libfoo.a", &[&foo]);
+    let root = t.path("root");
+    let root = root.to_str().unwrap();
+    for input in [&["/bald-reroot/libfoo.a"][..], &["-force_load", "/bald-reroot/libfoo.a"]] {
+        let flags = [&base(&sdk)[..], &["-syslibroot", root], input].concat();
+        t.link_to_ok("a.out", &[&main], &flags);
+    }
+}
