@@ -8,6 +8,7 @@ edition.workspace = true
 rust-version.workspace = true
 [dependencies]
 memmap2.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 [lints]
 workspace = true

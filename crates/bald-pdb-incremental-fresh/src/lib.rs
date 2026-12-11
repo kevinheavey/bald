@@ -36,9 +36,12 @@ pub fn merge(graphs: &[&[u8]], tpi: &mut Table, ipi: &mut Table) -> Result<Optio
     let shift = |space: Space| -> Result<u32> {
         u32::try_from(base[usize::from(space == Space::Id)]).context("PDB type index overflow")
     };
-    for (records, table) in [(&merged.types, &mut *tpi), (&merged.ids, &mut *ipi)] {
-        append(records, table, &shift)?;
-    }
+    bald_par::temp_root(|par| -> Result<()> {
+        for (records, table) in [(&merged.types, &mut *tpi), (&merged.ids, &mut *ipi)] {
+            append(par, records, table, &shift)?;
+        }
+        Ok(())
+    })?;
     // A graph's records follow the earlier graphs': its last is the
     // greatest new index any map so far names.
     let mut end = base;
@@ -63,10 +66,15 @@ pub fn merge(graphs: &[&[u8]], tpi: &mut Table, ipi: &mut Table) -> Result<Optio
 
 /// Append `records`, merged from nothing, to `table`: each reference to a
 /// merged record moves past the table's records.
-fn append(records: &Records, table: &mut Table, shift: &(dyn Fn(Space) -> Result<u32> + Sync)) -> Result<()> {
+fn append(
+    par: &bald_par::Par,
+    records: &Records,
+    table: &mut Table,
+    shift: &(dyn Fn(Space) -> Result<u32> + Sync),
+) -> Result<()> {
     use rayon::prelude::*;
-    let moved: Vec<Vec<u8>> = (0..records.len())
-        .into_par_iter()
+    let moved: Vec<Vec<u8>> = par
+        .into_iter(0..records.len())
         .map(|i| {
             let bytes = records.get(i).context("short merged type stream")?;
             let mut references = Vec::new();

@@ -731,6 +731,7 @@ pub fn write_auxiliary(
 
 type ExidxOffsets = Vec<(u64, Option<u64>)>;
 
+#[expect(clippy::disallowed_types, reason = "Phase A: unconverted: takes a public std Mutex, over serial work")]
 pub fn write_auxiliary_remapped(
     out: &mut [u8],
     arch: Arch,

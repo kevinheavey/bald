@@ -210,6 +210,14 @@ pub fn section_names(outsecs: &[OutputSection], order: &[OutputSectionId], symbo
 }
 
 pub fn write_tail(request: TailRequest<'_, '_>, tail: &mut [u8]) -> Result<Option<Vec<DigestPartial>>> {
+    bald_par::temp_root(|par| write_tail_in(par, request, tail))
+}
+
+fn write_tail_in(
+    par: &bald_par::Par,
+    request: TailRequest<'_, '_>,
+    tail: &mut [u8],
+) -> Result<Option<Vec<DigestPartial>>> {
     let TailRequest {
         layout,
         symbols:
@@ -489,9 +497,9 @@ pub fn write_tail(request: TailRequest<'_, '_>, tail: &mut [u8]) -> Result<Optio
             }
             Ok(())
         };
-        let (locals, globals) = rayon::join(
-            || local_units.par_iter().with_max_len(max_units).try_for_each(write_unit),
-            || global_units.par_iter().with_max_len(1).try_for_each(write_unit),
+        let (locals, globals) = par.join(
+            |par| par.iter(local_units).with_max_len(max_units).try_for_each(write_unit),
+            |par| par.iter(global_units).with_max_len(1).try_for_each(write_unit),
         );
         locals?;
         globals?;
@@ -808,8 +816,8 @@ pub fn write_tail(request: TailRequest<'_, '_>, tail: &mut [u8]) -> Result<Optio
     tail_chunk
         .checked_add(digest_chunk_count.saturating_sub(1))
         .ok_or_else(|| missing("tail chunk count overflows usize"))?;
-    let partials: Vec<DigestPartial> = digest_tail
-        .par_chunks(DIGEST_CHUNK)
+    let partials: Vec<DigestPartial> = par
+        .chunks(digest_tail, DIGEST_CHUNK)
         .enumerate()
         .map(|(k, chunk)| {
             // The complete chunk range was checked once above, keeping

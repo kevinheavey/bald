@@ -620,7 +620,7 @@ impl RetainedBuildId {
             self.partials[0] = chunk(0);
         }
         let chunks = file.len().div_ceil(DIGEST_CHUNK);
-        self.partials.par_extend((keep..chunks).into_par_iter().map(chunk));
+        bald_par::temp_root(|par| par.extend(&mut self.partials, par.into_iter(keep..chunks).map(chunk)));
         digest_finish(&self.partials, file.len())[..self.len].to_vec()
     }
 }

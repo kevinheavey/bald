@@ -150,33 +150,34 @@ fn compress_impl(
         return Ok(None);
     }
     // Each section's replacement bytes, compressed in parallel.
-    let compressed: Vec<Option<Vec<u8>>> = sections
-        .par_iter()
-        .enumerate()
-        .map(|(index, section)| -> Result<Option<Vec<u8>>> {
-            if !eligible(index, section) {
-                return Ok(None);
-            }
-            let Some(ch_type) = scheme(name_of(section)) else {
-                return Ok(None);
-            };
-            let data = contents(section)?;
-            let stream = if ch_type == bald_elf_types::ELFCOMPRESS_ZSTD {
-                compression.zstd(data)
-            } else {
-                compression.zlib(data, bald_debug_compress::ZLIB_LEVEL)
-            };
-            // Elf64_Chdr: type, reserved, size, alignment; Elf32_Chdr has
-            // no reserved word.
-            let chdr = if format.class64 { 24 } else { 12 };
-            let mut blob = vec![0u8; chdr];
-            format.write(&mut blob, 0, 4, u64::from(ch_type));
-            format.write(&mut blob, chdr - 2 * word, word, section.size);
-            format.write(&mut blob, chdr - word, word, section.align);
-            blob.extend_from_slice(&stream);
-            Ok(((blob.len() as u64) < section.size).then_some(blob))
-        })
-        .collect::<Result<_>>()?;
+    let compressed: Vec<Option<Vec<u8>>> = bald_par::temp_root(|par| {
+        par.iter(&sections)
+            .enumerate()
+            .map(|(index, section)| -> Result<Option<Vec<u8>>> {
+                if !eligible(index, section) {
+                    return Ok(None);
+                }
+                let Some(ch_type) = scheme(name_of(section)) else {
+                    return Ok(None);
+                };
+                let data = contents(section)?;
+                let stream = if ch_type == bald_elf_types::ELFCOMPRESS_ZSTD {
+                    compression.zstd(data)
+                } else {
+                    compression.zlib(data, bald_debug_compress::ZLIB_LEVEL)
+                };
+                // Elf64_Chdr: type, reserved, size, alignment; Elf32_Chdr has
+                // no reserved word.
+                let chdr = if format.class64 { 24 } else { 12 };
+                let mut blob = vec![0u8; chdr];
+                format.write(&mut blob, 0, 4, u64::from(ch_type));
+                format.write(&mut blob, chdr - 2 * word, word, section.size);
+                format.write(&mut blob, chdr - word, word, section.align);
+                blob.extend_from_slice(&stream);
+                Ok(((blob.len() as u64) < section.size).then_some(blob))
+            })
+            .collect::<Result<_>>()
+    })?;
     if compressed.iter().all(Option::is_none) {
         return Ok(None);
     }

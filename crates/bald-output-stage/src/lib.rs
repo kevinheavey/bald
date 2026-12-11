@@ -176,7 +176,7 @@ pub fn umask() -> u32 {
     if let Some(mask) = bald_execution::mask() {
         return mask;
     }
-    static UMASK: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    static UMASK: bald_par::Once<u32> = bald_par::Once::new();
     *UMASK.get_or_init(|| {
         #[cfg(target_os = "linux")]
         if let Some(mask) = std::fs::read_to_string("/proc/self/status").ok().and_then(|status| {

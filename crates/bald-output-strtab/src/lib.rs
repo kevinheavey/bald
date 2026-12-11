@@ -38,24 +38,24 @@ pub fn write(
             gather(units, lo, unsafe { std::slice::from_raw_parts_mut((base + lo) as *mut u8, hi - lo) });
         }
     }
-    let partials = chunks
-        .clone()
-        .into_par_iter()
-        .map(|chunk| {
-            let lo = chunk * DIGEST_CHUNK - offset;
-            STAGING.with(|cell| {
-                let mut staging = cell.borrow_mut();
-                staging.resize(DIGEST_CHUNK / 16, 0);
-                let bytes: &mut [u8] = bytemuck::cast_slice_mut(staging.as_mut_slice());
-                gather(units, lo, bytes);
-                let partial = hash.then(|| digest_chunk_partial(chunk, bytes));
-                // SAFETY: a whole chunk of `strings`, disjoint from every other
-                // task's, at a 1 MiB file offset of a page-aligned mapping.
-                unsafe { stream((base + lo) as *mut u8, bytes) };
-                partial
+    let partials = bald_par::temp_root(|par| {
+        par.into_iter(chunks.clone())
+            .map(|chunk| {
+                let lo = chunk * DIGEST_CHUNK - offset;
+                STAGING.with(|cell| {
+                    let mut staging = cell.borrow_mut();
+                    staging.resize(DIGEST_CHUNK / 16, 0);
+                    let bytes: &mut [u8] = bytemuck::cast_slice_mut(staging.as_mut_slice());
+                    gather(units, lo, bytes);
+                    let partial = hash.then(|| digest_chunk_partial(chunk, bytes));
+                    // SAFETY: a whole chunk of `strings`, disjoint from every other
+                    // task's, at a 1 MiB file offset of a page-aligned mapping.
+                    unsafe { stream((base + lo) as *mut u8, bytes) };
+                    partial
+                })
             })
-        })
-        .collect::<Vec<_>>();
+            .collect::<Vec<_>>()
+    });
     (chunks, partials.into_iter().flatten().collect())
 }
 

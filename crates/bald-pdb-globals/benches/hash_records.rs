@@ -17,7 +17,7 @@ fn main() {
     };
     let iterations: usize = args.get(2).map(|s| s.parse().unwrap()).unwrap_or(10);
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    pool.install(|| {
+    bald_test_support_par::install(&pool, |_| {
         let names: Vec<_> = (0..count)
             .map(|i| {
                 let mut name = format!("symbol_{:016x}", i * 7919).into_bytes();

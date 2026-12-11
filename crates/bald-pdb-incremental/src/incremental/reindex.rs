@@ -138,6 +138,7 @@ fn inlinees(bytes: &mut [u8], map: &Map) -> Result<()> {
 }
 
 pub(super) fn modules(
+    par: &bald_par::Par,
     reader: &crate::msf::Reader<'_>,
     dbi: &[u8],
     reindex: &Reindex,
@@ -162,8 +163,7 @@ pub(super) fn modules(
         at = b.checked_add(3).context("DBI alignment overflow")? & !3;
     }
     ensure!(at == end, "invalid DBI module table");
-    modules
-        .into_par_iter()
+    par.into_iter(modules)
         .map(|(stream, symbols, c13)| {
             let mut data = reader.stream(stream)?.context("missing retained module")?;
             let line_end = symbols.checked_add(c13).context("module size overflow")?;

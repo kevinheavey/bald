@@ -12906,6 +12906,7 @@ dependencies = [
  "bald-output-stage",
  "bald-output-unmap",
  "bald-output-windows-map",
+ "bald-par",
  "bald-rayon",
  "bald-special-output",
  "libc",
@@ -12928,6 +12929,7 @@ dependencies = [
  "bald-layout-types",
  "bald-layout-unloaded",
  "bald-output-build",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "rustc-hash",
@@ -13023,14 +13025,17 @@ dependencies = [
  "bald-input-patch-spans",
  "bald-output-bytes",
  "bald-output-patch-validate",
+ "bald-par",
  "bald-rayon",
  "bald-test-support-base",
+ "bald-test-support-par",
 ]
 
 [[package]]
 name = "bald-output-patch-write"
 version = "2.0.0"
 dependencies = [
+ "bald-par",
  "bald-rayon",
  "libc",
  "memmap2",
@@ -13058,6 +13063,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-types",
  "bald-output-section-bits",
+ "bald-par",
  "bald-riscv-encoding",
  "bald-test-support-output-section",
  "bytemuck",
@@ -13086,6 +13092,7 @@ name = "bald-output-populate"
 version = "1.0.0"
 dependencies = [
  "bald-execution",
+ "bald-par",
  "libc",
  "memmap2",
  "tempfile",
@@ -13115,8 +13122,10 @@ dependencies = [
  "bald-output-policy",
  "bald-output-populate",
  "bald-output-prepopulate",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-test-support-par",
  "libc",
  "memmap2",
  "tempfile",
@@ -13152,7 +13161,9 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-section-init",
  "bald-layout-types",
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "bytemuck",
  "memmap2",
  "tempfile",
@@ -13235,6 +13246,7 @@ dependencies = [
  "bald-debug-compress",
  "bald-elf-types",
  "bald-input-cache-state",
+ "bald-par",
  "bald-rayon",
  "bald-relink-reuse",
 ]
@@ -13351,8 +13363,10 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-arch-dynamic",
  "bald-elf-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -13369,6 +13383,7 @@ version = "1.1.0"
 dependencies = [
  "bald-input-cache-io",
  "bald-input-name",
+ "bald-par",
  "libc",
  "tempfile",
 ]
@@ -13378,6 +13393,7 @@ name = "bald-output-reservation"
 version = "2.0.0"
 dependencies = [
  "bald-input-name",
+ "bald-par",
  "libc",
  "tempfile",
  "windows-sys",
@@ -13402,6 +13418,7 @@ dependencies = [
  "bald-output-renamed",
  "bald-output-spare",
  "bald-output-stat",
+ "bald-par",
  "bald-retained-build-id",
  "libc",
  "memmap2",
@@ -13442,6 +13459,7 @@ dependencies = [
  "bald-input-name",
  "bald-output-rename",
  "bald-output-reservation",
+ "bald-par",
  "libc",
  "tempfile",
  "windows-sys",
@@ -13462,6 +13480,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-execution",
  "bald-output-digest",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bytemuck",
@@ -13535,6 +13554,7 @@ dependencies = [
  "bald-output-digest",
  "bald-output-strtab",
  "bald-output-tail-compare",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bytemuck",
@@ -13557,7 +13577,9 @@ dependencies = [
  "bald-execution",
  "bald-output-digest",
  "bald-output-policy",
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "libc",
  "memmap2",
  "tempfile",
@@ -13588,7 +13610,9 @@ dependencies = [
 name = "bald-parallel-write"
 version = "2.0.0"
 dependencies = [
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -13637,6 +13661,7 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-input-file-name",
+ "bald-par",
  "bald-pdb-index",
  "bald-pdb-linker",
  "bald-pdb-model",
@@ -13653,10 +13678,12 @@ dependencies = [
  "bald-bumpalloc",
  "bald-codeview-types",
  "bald-error",
+ "bald-par",
  "bald-pdb-index",
  "bald-pdb-model",
  "bald-pdb-uses",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -13670,6 +13697,7 @@ dependencies = [
  "bald-codeview-reindex",
  "bald-codeview-types",
  "bald-error",
+ "bald-par",
  "bald-pdb-globals",
  "bald-pdb-incremental-edits",
  "bald-pdb-incremental-fresh",
@@ -13695,6 +13723,7 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-par",
  "bald-pdb-dbi",
  "bald-pdb-linker",
  "bald-pdb-model",
@@ -13712,6 +13741,7 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-codeview-types",
+ "bald-par",
  "bald-pdb-incremental-servers",
  "bald-pdb-model",
  "bald-pdb-type-parallel",
@@ -13760,6 +13790,7 @@ dependencies = [
  "bald-cache-codec",
  "bald-codeview-incremental",
  "bald-codeview-types",
+ "bald-par",
  "bald-pdb-model",
  "bald-rayon",
  "mold-mimalloc-sys",
@@ -13773,9 +13804,11 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-codeview-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-pdb-model",
  "bald-rayon",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]

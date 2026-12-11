@@ -3,8 +3,9 @@
 #[test]
 fn barrier_controlled_alias_claims_survive_failure_and_publication() {
     use bald_output_stage::staging::Staging;
+    use bald_par::Barrier;
     use std::os::unix::fs::symlink;
-    use std::sync::{Arc, Barrier};
+    use std::sync::Arc;
 
     let directory = tempfile::tempdir().unwrap();
     let alias = directory.path().join("alias");

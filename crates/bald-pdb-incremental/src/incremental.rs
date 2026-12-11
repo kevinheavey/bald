@@ -71,9 +71,12 @@ pub fn prepare(
     replacing: Replacing<'_>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Update, String> {
-    prepare_checked(pdb, guid, changes, sections, page_size, replacing, phase).map_err(|error| format!("{error:#}"))
+    bald_par::temp_root(|par| prepare_checked(par, pdb, guid, changes, sections, page_size, replacing, phase))
+        .map_err(|error| format!("{error:#}"))
 }
+#[expect(clippy::too_many_arguments, reason = "`prepare`'s arguments and its `Par`")]
 fn prepare_checked(
+    par: &bald_par::Par,
     (bytes, file): (&[u8], Option<&std::fs::File>),
     guid: [u8; 16],
     changes: &[Change<'_>],
@@ -228,8 +231,7 @@ fn prepare_checked(
             Some(_) if fresh.iter().any(Option::is_some) => Vec::new(),
             Some((tpi, ipi)) => {
                 use rayon::prelude::*;
-                (0..changes.len())
-                    .into_par_iter()
+                par.into_iter(0..changes.len())
                     .map(|i| {
                         if !embedded.contains(&i) {
                             return Ok(None);
@@ -412,7 +414,7 @@ fn prepare_checked(
     // Each changed module's stream, in parallel: a commit that changed a
     // header rebuilds dozens.
     use rayon::prelude::*;
-    let mut updates = (changes.par_iter().zip(&states))
+    let mut updates = (par.iter(changes).zip(&states))
         .map(|(change, state)| Ok((change, crate::build_module_stream(&change.input, &names, &state.map, &types[1])?)))
         .collect::<Result<Vec<_>>>()?;
     let module_end = 64usize.checked_add(u32_at(&dbi, 24)? as usize).context("DBI overflow")?;
@@ -433,14 +435,14 @@ fn prepare_checked(
     let names_ascii = uses.as_ref().is_some_and(Uses::names_ascii);
     let mut psi_ascii = names_ascii;
     if let Some(repair) = &reindexed {
-        streams.extend(reindex::modules(&reader, &dbi, repair, &types[1], &mut global)?);
+        streams.extend(reindex::modules(par, &reader, &dbi, repair, &types[1], &mut global)?);
     }
     phase("pe-patch-module-symbols");
     let mut module_streams = Vec::with_capacity(updates.len());
     // Each change's module, its DBI record, stream and old bytes, and then
     // its procedures' new offsets, patched in one pass over the global
     // records for every module (hundreds of MiB, once per patch).
-    let prior = (updates.par_iter())
+    let prior = (par.iter(&updates))
         .map(|(change, _)| {
             let module = index_of(change.module)?;
             let at = bald_pdb_incremental_edits::edits::module_record(&dbi, module)?;
@@ -455,7 +457,7 @@ fn prepare_checked(
         .collect::<Result<Vec<_>>>()?;
     let mut jobs = Vec::new();
     let mut job_of = Vec::with_capacity(updates.len());
-    let patches: Vec<_> = (updates.par_iter().zip(&prior))
+    let patches: Vec<_> = (par.iter(&updates).zip(&prior))
         .map(|((_, built), (_, _, _, old_size, old))| {
             crate::index::procedure_patches(old, *old_size, &built.bytes, built.symbols_size)
         })

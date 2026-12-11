@@ -7,7 +7,7 @@ use std::os::unix::fs::MetadataExt as _;
 fn explicit_sparse_output_keeps_unwritten_pages_unallocated() {
     for workers in [1, 4] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-        pool.install(|| {
+        bald_test_support_par::install(&pool, |_| {
             let file = tempfile::NamedTempFile::new().unwrap();
             file.as_file().set_len(64 << 20).unwrap();
             let allocated = file.as_file().metadata().unwrap().blocks();

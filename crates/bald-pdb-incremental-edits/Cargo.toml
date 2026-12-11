@@ -17,6 +17,7 @@ hashbrown.workspace = true
 bald-codeview-types.workspace = true
 bald-pdb-model.workspace = true
 bald-pdb-sections.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 twox-hash.workspace = true

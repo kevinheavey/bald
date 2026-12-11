@@ -636,12 +636,12 @@ fn addr_to_offset(outsecs: &[OutputSection], addr: u64) -> Option<usize> {
 /// places are copied data or GOT slots that other writers fill at the same
 /// time, so the addends are stored after them (`apply`), not beside them.
 #[derive(Default)]
-pub struct RelAddends(std::sync::Mutex<Vec<(usize, u32)>>);
+pub struct RelAddends(bald_par::Mutex<Vec<(usize, u32)>>);
 
 impl RelAddends {
     /// Store the addends; run after every writer of section contents.
     pub fn apply(self, out: &mut [u8], arch: Arch) {
-        let addends = self.0.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let addends = self.0.into_inner();
         for (at, addend) in addends {
             if at + 4 <= out.len() {
                 bald_elf_byteorder::write(out, at, 4, arch.big_endian(), addend.into());
@@ -677,7 +677,7 @@ pub fn put_reloc(
         {
             // An i386 TLS descriptor's argument is its second word.
             let at = at + 4 * usize::from(arch == Arch::X86 && r.rtype() == R_386_TLS_DESC);
-            addends.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push((at, r.r_addend as u32));
+            addends.0.with(|addends| addends.push((at, r.r_addend as u32)));
         }
     }
     Ok(())

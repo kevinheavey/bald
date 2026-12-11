@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-output-reservation.workspace = true
 bald-output-rename.workspace = true
 libc.workspace = true
