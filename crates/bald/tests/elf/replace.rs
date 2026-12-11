@@ -41,6 +41,9 @@ const LINK: &[&str] = &["-pie", "-Wl,--incremental", "-Wl,--gc-sections", "-Wl,-
 fn link(t: &TestDir, inputs: &[std::path::PathBuf], cold: bool) -> (std::path::PathBuf, String) {
     let image = t.path(if cold { "fresh" } else { "out" });
     let mut command = driver(t, "cc");
+    // Match Cargo's comparison environment when running this test binary
+    // directly. The spacing tests below opt into the production policy.
+    command.env("BALD_INTERNAL_REPLACE_SPACING", "0");
     command.args(LINK).arg("-o").arg(&image).args(inputs);
     command.env("BALD_CACHE", if cold { "0".into() } else { t.path("cache") });
     let out = command.output().unwrap();
