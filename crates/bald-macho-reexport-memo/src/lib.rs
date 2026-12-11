@@ -19,15 +19,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 // The cells' initializers are the public methods' callers' closures, which
-// need not be `Send`, so `bald_par::Once` cannot take them yet. Each one
-// only probes the filesystem, opens and parses a stub: `bald-macho-dylib`
-// and `bald-macho-tbd-cache` do no parallel work, so no initializer waits
-// on a pool while another caller waits on its cell.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: initializers come from public methods without a Send bound; they reach no parallel work"
-)]
-type OnceLock<T> = std::sync::OnceLock<T>;
+// must be `Send`: none can start parallel work while others wait on the cell.
+type OnceLock<T> = bald_par::Once<T>;
 
 /// What a dylib search depends on besides the install name. Only absolute
 /// install names are memoized: `@rpath` and friends depend on the library
@@ -102,7 +95,7 @@ impl Memo {
         &self,
         context: &Context,
         install_name: &str,
-        locate: impl FnOnce() -> Option<Located>,
+        locate: impl FnOnce() -> Option<Located> + Send,
     ) -> Option<Arc<Located>> {
         once(&self.located, context, install_name, locate)
     }
@@ -132,7 +125,7 @@ impl Memo {
     /// that finds the parse under way waits for it, so `parse` must not
     /// wait on this memo. A failed parse is not shared: each caller parses
     /// again and reports its own error.
-    pub fn stub<E>(&self, stub: Stub, parse: impl Fn() -> Result<MachoDylib, E>) -> Result<MachoDylib, E> {
+    pub fn stub<E: Send>(&self, stub: Stub, parse: impl Fn() -> Result<MachoDylib, E> + Sync) -> Result<MachoDylib, E> {
         let cell = self.stubs.with(|stubs| stubs.entry(stub).or_default().clone());
         let mut failed = None;
         let parsed = cell.get_or_init(|| parse().map_err(|error| failed = Some(error)).ok());
@@ -157,7 +150,12 @@ impl Memo {
     }
 
     /// Whether `install_name` exists outside the stub that inlines it.
-    pub fn external(&self, context: &Context, install_name: &str, search: impl FnOnce() -> External) -> Arc<External> {
+    pub fn external(
+        &self,
+        context: &Context,
+        install_name: &str,
+        search: impl FnOnce() -> External + Send,
+    ) -> Arc<External> {
         once(&self.external, context, install_name, || Some(search())).expect("an external search always answers")
     }
 }
@@ -187,11 +185,11 @@ pub fn replay(cache: CacheRecorder<'_>, missing: Option<&bald_par::Mutex<Vec<Pat
 
 /// Compute an entry at most once; a concurrent caller for the same key waits
 /// for the first instead of repeating its search.
-fn once<T>(
+fn once<T: Send + Sync>(
     table: &Table<T>,
     context: &Context,
     install_name: &str,
-    compute: impl FnOnce() -> Option<T>,
+    compute: impl FnOnce() -> Option<T> + Send,
 ) -> Option<Arc<T>> {
     let key = (context.clone(), install_name.to_owned());
     let cell = table.with(|table| Arc::clone(table.entry(key).or_default()));
@@ -216,9 +214,9 @@ mod tests {
     #[test]
     fn a_search_runs_once_per_context_and_name() {
         let memo = Memo::default();
-        let runs = std::cell::Cell::new(0);
+        let runs = std::sync::atomic::AtomicUsize::new(0);
         let search = || {
-            runs.set(runs.get() + 1);
+            runs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             External {
                 misses: vec![PathBuf::from("/sdk/missing.tbd")],
                 found: Some(PathBuf::from("/sdk/libA.tbd")),
@@ -227,11 +225,11 @@ mod tests {
         };
         assert!(memo.external(&context(), "/usr/lib/libA.dylib", search).found.is_some());
         assert!(memo.external(&context(), "/usr/lib/libA.dylib", search).found.is_some());
-        assert_eq!(runs.get(), 1);
+        assert_eq!(runs.load(std::sync::atomic::Ordering::Relaxed), 1);
         let other = Context { no_default_search: true, ..context() };
         memo.external(&other, "/usr/lib/libA.dylib", search);
         memo.external(&context(), "/usr/lib/libB.dylib", search);
-        assert_eq!(runs.get(), 3);
+        assert_eq!(runs.load(std::sync::atomic::Ordering::Relaxed), 3);
     }
 
     #[test]
@@ -243,19 +241,19 @@ mod tests {
             arch: Some("arm64".to_owned()),
             metadata_only: false,
         };
-        let runs = std::cell::Cell::new(0);
+        let runs = std::sync::atomic::AtomicUsize::new(0);
         let parse = || -> Result<MachoDylib, ()> {
-            runs.set(runs.get() + 1);
+            runs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Ok(MachoDylib::default())
         };
         assert!(memo.input::<()>(input.clone(), false, || Err(())).is_err());
         memo.input(input.clone(), true, parse).unwrap();
         memo.input(Input { metadata_only: true, ..input.clone() }, false, parse).unwrap();
-        assert_eq!(runs.get(), 2);
+        assert_eq!(runs.load(std::sync::atomic::Ordering::Relaxed), 2);
         memo.input(input.clone(), false, parse).unwrap();
-        assert_eq!(runs.get(), 2);
+        assert_eq!(runs.load(std::sync::atomic::Ordering::Relaxed), 2);
         memo.input(input, false, parse).unwrap();
-        assert_eq!(runs.get(), 3);
+        assert_eq!(runs.load(std::sync::atomic::Ordering::Relaxed), 3);
     }
 
     #[test]
@@ -267,18 +265,18 @@ mod tests {
             arch: Some("arm64-macos".to_owned()),
             metadata_only: false,
         };
-        let runs = std::cell::Cell::new(0);
+        let runs = std::sync::atomic::AtomicUsize::new(0);
         let parse = || -> Result<MachoDylib, ()> {
-            runs.set(runs.get() + 1);
+            runs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Ok(MachoDylib { install_name: "/Foundation".into(), ..MachoDylib::default() })
         };
         assert_eq!(memo.stub(stub.clone(), parse).unwrap().install_name, "/Foundation");
         assert_eq!(memo.stub(stub.clone(), parse).unwrap().install_name, "/Foundation");
-        assert_eq!(runs.get(), 1);
+        assert_eq!(runs.load(std::sync::atomic::Ordering::Relaxed), 1);
         let failed = Stub { len: 65, ..stub };
         let fail = || -> Result<MachoDylib, usize> {
-            runs.set(runs.get() + 1);
-            Err(runs.get())
+            runs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Err(runs.load(std::sync::atomic::Ordering::Relaxed))
         };
         assert_eq!(memo.stub(failed.clone(), fail).err(), Some(2));
         assert_eq!(memo.stub(failed, fail).err(), Some(3));
@@ -300,13 +298,13 @@ mod tests {
     #[test]
     fn an_unlocated_name_is_remembered_as_unlocated() {
         let memo = Memo::default();
-        let runs = std::cell::Cell::new(0);
+        let runs = std::sync::atomic::AtomicUsize::new(0);
         let locate = || {
-            runs.set(runs.get() + 1);
+            runs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             None
         };
         assert!(memo.located(&context(), "/usr/lib/libA.dylib", locate).is_none());
         assert!(memo.located(&context(), "/usr/lib/libA.dylib", locate).is_none());
-        assert_eq!(runs.get(), 1);
+        assert_eq!(runs.load(std::sync::atomic::Ordering::Relaxed), 1);
     }
 }
