@@ -643,7 +643,7 @@ fn select_comdats_policy(
 
     if winners.len() >= 16384 && rayon::current_num_threads() > 1 {
         let rows: Vec<_> = kept.iter_mut().map(|row| bald_parallel_write::SharedMut::new(row)).collect();
-        winners.par_values().for_each(|winner| {
+        winners.par_values(par).for_each(|winner| {
             // SAFETY: each section supplies exactly one leader key, so winners
             // have distinct input-section identities. All indices came from
             // the corresponding info rows used to allocate `kept` above.

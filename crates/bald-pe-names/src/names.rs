@@ -248,20 +248,12 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
             }
         }
     }
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "Phase A: unconverted: returns a parallel iterator; takes a Par in Phase B"
-    )]
-    pub fn par_values(&self) -> impl ParallelIterator<Item = &V> {
-        self.shards.par_iter().flat_map_iter(|shard| shard.live().map(|entry| &entry.value))
+    pub fn par_values(&self, par: &bald_par::Par) -> impl ParallelIterator<Item = &V> {
+        par.iter(&self.shards).flat_map_iter(|shard| shard.live().map(|entry| &entry.value))
     }
     /// Every name with its value, in no particular order.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "Phase A: unconverted: returns a parallel iterator; takes a Par in Phase B"
-    )]
-    pub fn par_iter(&self) -> impl ParallelIterator<Item = (&'a [u8], &V)> {
-        self.shards.par_iter().flat_map_iter(|shard| shard.live().map(|entry| (entry.name, &entry.value)))
+    pub fn par_iter(&self, par: &bald_par::Par) -> impl ParallelIterator<Item = (&'a [u8], &V)> {
+        par.iter(&self.shards).flat_map_iter(|shard| shard.live().map(|entry| (entry.name, &entry.value)))
     }
     /// Every name with its value, without entering the worker pool.
     pub fn entries(&self) -> impl Iterator<Item = (&'a [u8], &V)> {

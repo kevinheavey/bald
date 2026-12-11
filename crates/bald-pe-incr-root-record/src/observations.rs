@@ -51,7 +51,7 @@ pub fn collect<'a, R: Send>(
         }
         rows
     } else {
-        definitions.par_iter().map_with(Batch::new(observed), visit).collect()
+        bald_par::temp_root(|par| definitions.par_iter(par).map_with(Batch::new(observed), visit).collect())
     }
 }
 

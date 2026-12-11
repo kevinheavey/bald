@@ -168,7 +168,7 @@ pub fn append(
         table.strings.push(0);
     }
     if inputs.symbols {
-        symbols(inputs, &mut table);
+        bald_par::temp_root(|par| symbols(par, inputs, &mut table));
     }
     if inputs.tail_merge_strings {
         let (strings, offsets) = bald_coff_tail_merge::merge_strings(&table.strings);
@@ -219,7 +219,7 @@ fn long_section_name(offset: usize) -> Vec<u8> {
 
 /// The inputs' named symbols where they stand in the image, then the
 /// linker's: its own definitions, absolute values and import entries.
-fn symbols<'a>(inputs: &'a Inputs<'_>, table: &mut Table<'_>) {
+fn symbols<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>, table: &mut Table<'_>) {
     const IMAGE_SYM_ABSOLUTE: i16 = -1;
     const FUNCTION: u16 = 0x20;
     let mut aliases = FxHashSet::default();
@@ -325,7 +325,8 @@ fn symbols<'a>(inputs: &'a Inputs<'_>, table: &mut Table<'_>) {
             })
             .collect()
     });
-    if aliases.is_empty() && inputs.alias_publics.is_empty() && paired_imports(inputs, table, referenced.as_ref()) {
+    if aliases.is_empty() && inputs.alias_publics.is_empty() && paired_imports(par, inputs, table, referenced.as_ref())
+    {
         return;
     }
     let mut linker: Vec<LinkerSymbol<'a>> = weak_symbols;
@@ -347,7 +348,7 @@ fn symbols<'a>(inputs: &'a Inputs<'_>, table: &mut Table<'_>) {
     }
     let synthetic: Vec<(&[u8], Def)> = inputs
         .definitions
-        .par_iter()
+        .par_iter(par)
         // Input records above require a matching Some(source) definition.
         // These unique, source-less definitions therefore cannot be listed yet.
         .filter(|(name, definition)| definition.source().is_none() && !aliases.contains(name))
@@ -514,7 +515,12 @@ fn lld_inputs<'a>(inputs: &'a Inputs<'_>, table: &mut Table<'_>, aliases: &mut F
 
 // Paired thunk/IAT namespaces share one bytewise bare-name order.
 // Complete eligibility checks precede every output-table write.
-fn paired_imports(inputs: &Inputs<'_>, table: &mut Table<'_>, referenced: Option<&FxHashSet<&[u8]>>) -> bool {
+fn paired_imports(
+    par: &bald_par::Par,
+    inputs: &Inputs<'_>,
+    table: &mut Table<'_>,
+    referenced: Option<&FxHashSet<&[u8]>>,
+) -> bool {
     if inputs.import_thunks.is_empty()
         || inputs.import_slots.len() != inputs.import_thunks.len()
         || table.retain.is_some()
@@ -607,7 +613,8 @@ fn paired_imports(inputs: &Inputs<'_>, table: &mut Table<'_>, referenced: Option
     }
     pairs.sort_unstable_by(|a, b| a.prefix.cmp(&b.prefix).then_with(|| a.name.cmp(b.name)));
     let mut ordinary = Vec::<LinkerSymbol<'_>>::new();
-    for (name, definition) in inputs.definitions.par_iter().filter(|(_, d)| d.source().is_none()).collect::<Vec<_>>() {
+    for (name, definition) in inputs.definitions.par_iter(par).filter(|(_, d)| d.source().is_none()).collect::<Vec<_>>()
+    {
         let number = inputs.section_numbers[definition.out.index()] as i16;
         let (base, number) = if number != 0 {
             (inputs.outsecs[definition.out.index()].rva, number)
@@ -856,7 +863,9 @@ mod tests {
             };
             let references = FxHashSet::default();
             assert_eq!(
-                paired_imports(&inputs, &mut probe, inputs.referenced_only.then_some(&references)),
+                bald_par::temp_root(|par| {
+                    paired_imports(par, &inputs, &mut probe, inputs.referenced_only.then_some(&references))
+                }),
                 matches!(case, 0 | 7 | 8 | 11),
                 "case {case}"
             );

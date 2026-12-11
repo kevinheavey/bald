@@ -50,11 +50,13 @@ pub fn record(
     let mut linker = Vec::new();
     let mut absolute = Vec::new();
     if flags & 1 != 0 {
-        linker = definitions
-            .par_iter()
-            .filter(|(_, definition)| definition.source().is_none())
-            .map(|(name, _)| name_key(name))
-            .collect();
+        linker = bald_par::temp_root(|par| {
+            definitions
+                .par_iter(par)
+                .filter(|(_, definition)| definition.source().is_none())
+                .map(|(name, _)| name_key(name))
+                .collect()
+        });
         linker.extend(direct);
         absolute.extend(source_absolute);
     } else if flags & 8 != 0 {
