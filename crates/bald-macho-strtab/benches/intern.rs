@@ -17,7 +17,7 @@ fn batch<const RECORD: bool>(case: &str, inputs: &[(Vec<u8>, u64)]) -> (Vec<u8>,
             offsets = offsets
                 .wrapping_add(intern_deferred::<RECORD>(&bytes, &mut names, &mut pending, name, *hash).unwrap() as u64);
         }
-        commit_pending(&mut bytes, pending);
+        bald_test_support_par::par(|par| commit_pending(par, &mut bytes, pending));
     } else {
         for (name, hash) in inputs {
             offsets = offsets.wrapping_add(intern_hashed(&mut bytes, &mut names, name, *hash).unwrap() as u64);

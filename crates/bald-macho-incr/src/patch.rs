@@ -813,11 +813,14 @@ pub fn patch(
             }
         };
         bald_output_clone::warm(&retained_output);
-        bald_output_clone::cleanup::with_retention(
-            context.mac_cleanup_executor(),
-            || bald_output_retain::retain(&retained_output, &retained_cache),
-            record,
-        );
+        bald_par::temp_root(|par| {
+            bald_output_clone::cleanup::with_retention(
+                par,
+                context.mac_cleanup_executor(),
+                || bald_output_retain::retain(&retained_output, &retained_cache),
+                record,
+            )
+        });
     });
     Ok(())
 }

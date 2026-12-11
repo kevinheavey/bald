@@ -33,7 +33,7 @@ fn direct_and_deferred_names_share_append_offsets() {
             };
             assert_eq!(actual.unwrap(), offset);
         }
-        commit_pending(&mut bytes, pending);
+        bald_test_support_par::par(|par| commit_pending(par, &mut bytes, pending));
         assert_eq!(bytes, b"\0a\0bb\0ccc\0dd\0dd\0e\0");
         assert_eq!(direct(&mut bytes, &mut names, b"ccc"), 6);
         assert_eq!(direct(&mut bytes, &mut names, b"e"), 16);
@@ -61,7 +61,7 @@ fn committed_batches_read_back_every_offset() {
                 offsets
                     .push((name, intern_deferred::<true>(&bytes, &mut names, &mut pending, name, hash(name)).unwrap()));
             }
-            commit_pending(&mut bytes, pending);
+            bald_test_support_par::par(|par| commit_pending(par, &mut bytes, pending));
         }
         // 317 distinct names, each stored once with its NUL.
         assert_eq!(bytes.len(), 1 + (0..317).map(|i| format!("symbol_{i}").len() + 1).sum::<usize>());

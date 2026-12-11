@@ -115,70 +115,72 @@ fn fresh_executable(path: &Path) -> io::Result<Ready> {
     Ok(ready)
 }
 
-pub struct Pending(Option<std::sync::mpsc::Receiver<io::Result<Option<Ready>>>>);
+type Cloned = io::Result<Option<Ready>>;
+type CloneJob = Box<dyn FnOnce() -> Cloned + Send>;
+type ClaimSlot = std::sync::Arc<bald_par::Mutex<Option<CloneJob>>>;
+
+/// An executable inode being prepared on the pool. Whoever claims the job
+/// first runs it: a worker, or the waiter when no worker has started it (a
+/// one-worker pool, or several concurrent library links, must not wait on a
+/// queued clone). So a waiter never runs other queued jobs, and finishing or
+/// dropping needs no `Par`.
+pub struct Pending(Option<(ClaimSlot, std::sync::mpsc::Receiver<Cloned>)>);
 
 impl Pending {
     /// Prepare an executable inode in the background.
     pub fn start(
+        par: &bald_par::Par,
         source: Option<&File>,
         path: PathBuf,
         staging: bald_output_stage::staging::Staging,
     ) -> io::Result<Self> {
         let source = source.map(File::try_clone).transpose()?;
         let (send, receive) = std::sync::mpsc::sync_channel(1);
-        // Phase B: `start` takes the caller's `Par`.
-        bald_par::temp_root(|par| {
-            par.spawn(move |_| {
-                let result = match source {
-                    Some(source) => copy::<true>(&source, &path),
-                    None => fresh_executable(&path).map(Some),
-                }
-                .map(|ready| {
-                    ready.map(|mut ready| {
-                        // Keep the working name claimed until this copy is adopted or
-                        // deleted, even when the original transaction drops first.
-                        ready._staging = Some(staging);
-                        ready
-                    })
-                });
-                let _ = send.send(result);
-            });
+        let job: CloneJob = Box::new(move || {
+            match source {
+                Some(source) => copy::<true>(&source, &path),
+                None => fresh_executable(&path).map(Some),
+            }
+            .map(|ready| {
+                ready.map(|mut ready| {
+                    // Keep the working name claimed until this copy is adopted or
+                    // deleted, even when the original transaction drops first.
+                    ready._staging = Some(staging);
+                    ready
+                })
+            })
         });
-        Ok(Self(Some(receive)))
+        let slot = std::sync::Arc::new(bald_par::Mutex::new(Some(job)));
+        let claim = std::sync::Arc::clone(&slot);
+        par.spawn(move |_| {
+            if let Some(job) = claim.with(Option::take) {
+                let _ = send.send(job());
+            }
+        });
+        Ok(Self(Some((slot, receive))))
     }
 
-    pub fn finish(mut self) -> io::Result<Option<Ready>> {
-        wait(self.0.take().expect("unconsumed clone job"))
+    pub fn finish(mut self) -> Cloned {
+        let (slot, receive) = self.0.take().expect("unconsumed clone job");
+        wait(&slot, receive)
     }
 }
 
 impl Drop for Pending {
     fn drop(&mut self) {
-        if let Some(receive) = self.0.take() {
+        if let Some((slot, receive)) = self.0.take() {
             // A declined proof still waits for and removes its private clone.
-            let _ = wait(receive);
+            let _ = wait(&slot, receive);
         }
     }
 }
 
-fn wait(receive: std::sync::mpsc::Receiver<io::Result<Option<Ready>>>) -> io::Result<Option<Ready>> {
-    bald_par::temp_root(|par| {
-        loop {
-            match receive.try_recv() {
-                Ok(result) => return result,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    return Err(io::Error::other("output clone worker stopped"));
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    // A one-worker pool, or several concurrent library links, must
-                    // be able to run queued clones while waiting for their own.
-                    if par.yield_now().is_none() {
-                        std::thread::yield_now();
-                    }
-                }
-            }
-        }
-    })
+fn wait(slot: &bald_par::Mutex<Option<CloneJob>>, receive: std::sync::mpsc::Receiver<Cloned>) -> Cloned {
+    if let Some(job) = slot.with(Option::take) {
+        return job();
+    }
+    // A worker is running it: it needs nothing from this thread.
+    receive.recv().unwrap_or_else(|_| Err(io::Error::other("output clone worker stopped")))
 }
 
 /// Apply one complete patch to an unmodified private copy of `source`, on

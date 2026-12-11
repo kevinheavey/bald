@@ -210,6 +210,7 @@ impl LinkeditLayout {
     /// the signature space.
     pub fn append(
         &self,
+        par: &bald_par::Par,
         image: &mut Vec<u8>,
         base: usize,
         payload: &LinkeditPayload<'_>,
@@ -219,7 +220,7 @@ impl LinkeditLayout {
         let mut pieces = self.pieces(payload);
         pieces.sort_by_key(|&(offset, _)| offset);
         image.reserve(file_end.saturating_sub(image.len()));
-        if bald_par::temp_root(|par| append_parallel(par, image, base, &pieces, file_end))? {
+        if append_parallel(par, image, base, &pieces, file_end)? {
             return Ok(());
         }
         for (offset, bytes) in pieces {
@@ -399,41 +400,41 @@ pub fn write_around_holes(
 /// while taking the `page_hashes` of `hash`.
 #[cfg(unix)]
 pub fn write_and_hash(
+    par: &bald_par::Par,
     file: &std::fs::File,
     pieces: &[(usize, &[u8])],
     write: std::ops::Range<usize>,
     hash: std::ops::Range<usize>,
 ) -> std::io::Result<Vec<[u8; 32]>> {
     use std::os::unix::fs::FileExt as _;
-    let (written, hashes) = bald_par::temp_root(|par| {
-        par.join(
-            |_| -> std::io::Result<()> {
-                let mut at = write.start;
-                for &(offset, piece) in pieces {
-                    let start = offset.max(write.start);
-                    let end = (offset + piece.len()).min(write.end);
-                    if start >= end {
-                        continue;
-                    }
-                    if at < start {
-                        file.write_all_at(&gather(&[], at..start), at as u64)?;
-                    }
-                    file.write_all_at(&piece[start - offset..end - offset], start as u64)?;
-                    at = end;
+    let (written, hashes) = par.join(
+        |_| -> std::io::Result<()> {
+            let mut at = write.start;
+            for &(offset, piece) in pieces {
+                let start = offset.max(write.start);
+                let end = (offset + piece.len()).min(write.end);
+                if start >= end {
+                    continue;
                 }
-                if at < write.end {
-                    file.write_all_at(&gather(&[], at..write.end), at as u64)?;
+                if at < start {
+                    file.write_all_at(&gather(&[], at..start), at as u64)?;
                 }
-                Ok(())
-            },
-            |par| page_hashes(par, pieces, hash),
-        )
-    });
+                file.write_all_at(&piece[start - offset..end - offset], start as u64)?;
+                at = end;
+            }
+            if at < write.end {
+                file.write_all_at(&gather(&[], at..write.end), at as u64)?;
+            }
+            Ok(())
+        },
+        |par| page_hashes(par, pieces, hash),
+    );
     written.map(|()| hashes)
 }
 
 #[cfg(not(unix))]
 pub fn write_and_hash(
+    _: &bald_par::Par,
     _: &std::fs::File,
     _: &[(usize, &[u8])],
     _: std::ops::Range<usize>,
