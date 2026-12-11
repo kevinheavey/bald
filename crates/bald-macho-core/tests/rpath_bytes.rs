@@ -11,7 +11,7 @@ fn rpath_reservation_and_writer_agree_at_every_byte_and_alignment() {
     let path: [u8; 16] = kani::any();
     let len = usize::from(kani::any::<u8>() % 17);
     let expected_size = ((13 + len).div_ceil(8)) * 8;
-    let size = bald_macho_core::command_string_size(len, 12, "rpath").unwrap_or_else(|error| {
+    let size = bald_macho_core::command_string_size::<12>(len, "rpath").unwrap_or_else(|error| {
         std::mem::forget(error);
         panic!("a small runtime path was rejected");
     });

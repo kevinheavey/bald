@@ -36,7 +36,7 @@ pub fn single_error(mut errors: Vec<anyhow::Error>) -> anyhow::Error {
 
 pub fn discard_error(_: &mut anyhow::Error) {}
 
-pub fn interpret(state: &mut State<'_, '_>, path: &str, _: bool) -> anyhow::Result<()> {
+pub fn interpret<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> anyhow::Result<()> {
     step(&mut state.common.aux_hash, path, true)
 }
 

@@ -170,7 +170,8 @@ def main() -> int:
     for crate in selected:
         print(f"::group::kani {crate}" if github else f"== kani {crate}", flush=True)
         start = time.monotonic()
-        command = ["cargo", "kani", "--tests", "-Z", "stubbing", *flags, "-p", crate]
+        # The loop-bound runs choose their own output format, which --jobs cannot share.
+        command = ["cargo", "kani", "--tests", "-Z", "stubbing", "-p", crate]
         if crate == "bald-args-pe-options":
             rc = verify_with_loop_bounds([*command, "-Z", "restrict-vtable", "--solver", "minisat"],
                                          dict(env, CARGO_BUILD_JOBS="1"), cbmc_args=("--object-bits", "12", "--arrays-uf-never"))
@@ -184,7 +185,7 @@ def main() -> int:
                 print(error, file=sys.stderr)
                 rc = 1
         else:
-            rc = subprocess.run(command, cwd=ROOT, env=env).returncode
+            rc = subprocess.run([*command, *flags], cwd=ROOT, env=env).returncode
         results.append((crate, rc, time.monotonic() - start))
         if github:
             print("::endgroup::", flush=True)

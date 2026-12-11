@@ -71,13 +71,15 @@ fn check_alias_step(alias: &str) {
 }
 
 #[kani::proof]
-#[kani::unwind(4)]
+// memcmp walks the eight-byte alias names.
+#[kani::unwind(9)]
 fn a_real_alias_requires_a_present_symbol_or_a_previously_selected_original() {
     check_alias_step("__real_x");
 }
 
 #[kani::proof]
-#[kani::unwind(4)]
+// memcmp walks the eight-byte alias names.
+#[kani::unwind(9)]
 fn a_wrapper_alias_requires_a_present_symbol_or_a_previously_selected_original() {
     check_alias_step("__wrap_x");
 }

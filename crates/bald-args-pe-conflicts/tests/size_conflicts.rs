@@ -1,14 +1,9 @@
 #![cfg(kani)]
 
 // The executable survey covers conversion of the selected report to anyhow.
-#[allow(dead_code)]
-mod conflicts {
-    include!("../src/conflicts.rs");
-}
-
 use bald_args_pe::PeArgs;
+use bald_args_pe_conflicts::{Conflict, Report};
 use bald_args_state::pe_sizes::{SizeErrors, SizeField};
-use conflicts::{Conflict, Report};
 use std::mem::ManuallyDrop;
 
 // The decision returns the original numeric error or a literal diagnostic.

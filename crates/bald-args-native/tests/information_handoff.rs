@@ -104,7 +104,7 @@ fn only_positional_files_make_elf_short_version_continue() {
             }
             1 => {
                 positional = true;
-                let input = state.input.input(InputKind::NativeFile(std::path::PathBuf::new()), true);
+                let input = state.input.input::<true>(InputKind::NativeFile(std::path::PathBuf::new()));
                 state.input.inputs.push(input);
             }
             2 => {

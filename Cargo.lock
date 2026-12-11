@@ -666,6 +666,7 @@ name = "bald-args-pe-conflicts"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-pe",
  "bald-args-state",
 ]
 

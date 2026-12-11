@@ -69,10 +69,14 @@ fn first_object_and_explicit_out_determine_pe_image_and_import_library_names() {
     use std::mem::ManuallyDrop;
     let mut state = ManuallyDrop::new(ParseState::default());
     let (native_first, dll, driver, explicit, no_implib): (bool, bool, bool, bool, bool) = kani::any();
-    let native = state.input.input(InputKind::NativeFile(OsStr::from_bytes(b"d/n\xff.obj").into()), true);
-    let text = state.input.input(InputKind::File("d/text.obj".into()), true);
+    let native = state.input.input::<true>(InputKind::NativeFile(OsStr::from_bytes(b"d/n\xff.obj").into()));
+    let text = state.input.input::<true>(InputKind::File("d/text.obj".into()));
     state.input.inputs = if native_first { vec![native, text] } else { vec![text, native] };
-    state.common.mode.set_platform_shared(dll);
+    if dll {
+        state.common.mode.set_platform_shared::<true>();
+    } else {
+        state.common.mode.set_platform_shared::<false>();
+    }
     state.pe.driver = driver;
     state.pe.no_implib = no_implib;
     if explicit {

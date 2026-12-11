@@ -17,7 +17,11 @@ pub fn check_address_step<const EVENT: u8>() {
     state.pe.large_address_aware = large;
     state.pe.high_entropy_va = entropy;
     state.pe.nx_compat = nx;
-    state.common.mode.set_platform_shared(dll);
+    if dll {
+        state.common.mode.set_platform_shared::<true>();
+    } else {
+        state.common.mode.set_platform_shared::<false>();
+    }
     state.common.pe_dll_option = dll.then_some("/dll");
     state.common.image_base = base;
     let diag = Diagnostics::default();
