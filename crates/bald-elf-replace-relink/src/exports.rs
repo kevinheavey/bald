@@ -100,7 +100,8 @@ impl Policy {
                 .collect()
         };
         let defined: Vec<(Vec<u8>, bool)> = changed.iter().flat_map(added).collect();
-        let known = image.globals(&defined.iter().map(|(name, _)| name.as_slice()).collect());
+        let known =
+            bald_par::temp_root(|par| image.globals(par, &defined.iter().map(|(name, _)| name.as_slice()).collect()));
         let new = defined.into_iter().filter(|(name, data)| !known.contains_key(name) && self.exports(name, *data));
         let new: Vec<Vec<u8>> = new.map(|(name, _)| name).collect();
         // A name the image holds as a local was hidden by another object's

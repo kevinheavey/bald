@@ -35,8 +35,8 @@ fn main() {
         assert_eq!(codec, "zstd");
     }
     let run = || match level {
-        Some(level) => zlib(black_box(&data), level),
-        None => zstd(black_box(&data)),
+        Some(level) => bald_test_support_par::par(|par| zlib(par, black_box(&data), level)),
+        None => bald_test_support_par::par(|par| zstd(par, black_box(&data))),
     };
     let encoded = run();
     let size = encoded.len();

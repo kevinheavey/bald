@@ -278,7 +278,9 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     if want_why {
         policy.push_str("|causes");
     }
-    let closure = bald_elf_archive_reuse::Plan::open(cache.read(), population.units(), policy.as_bytes());
+    let closure = bald_par::temp_root(|par| {
+        bald_elf_archive_reuse::Plan::open(par, cache.read(), population.units(), policy.as_bytes())
+    });
     let retained = closure.as_ref().and_then(|plan| plan.load(storage, population.units().len()));
     let mut why_records = Vec::new();
     let mut replayed = false;

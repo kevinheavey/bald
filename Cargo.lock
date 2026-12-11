@@ -2992,6 +2992,7 @@ dependencies = [
  "bald-posix-glob",
  "bald-rayon",
  "bald-script-text",
+ "bald-test-support-par",
  "rustc-hash",
  "tempfile",
 ]
@@ -3073,6 +3074,7 @@ dependencies = [
  "bald-output-patch",
  "bald-output-populate",
  "bald-output-unmap",
+ "bald-par",
  "bald-relink-reuse",
  "bald-resolve-types",
  "bald-symbol-pattern",

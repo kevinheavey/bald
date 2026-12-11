@@ -91,15 +91,20 @@ fn names() -> FxHashSet<&'static [u8]> {
 fn copied_data_is_a_definition_with_an_imported_version() {
     let bytes = fixture();
     let image = Image::parse(&bytes).unwrap();
-    let symbol = image.globals(&names())[b"datum".as_slice()].unwrap();
+    let symbol = bald_test_support_par::par(|par| image.globals(par, &names()))[b"datum".as_slice()].unwrap();
     assert_eq!((symbol.value, symbol.size), (0x4008, 8));
     assert_eq!(
-        image.import_version(image.copied_imports(&names()).unwrap()[b"datum".as_slice()].index).unwrap(),
+        image
+            .import_version(
+                bald_test_support_par::par(|par| image.copied_imports(par, &names())).unwrap()[b"datum".as_slice()]
+                    .index
+            )
+            .unwrap(),
         Some(b"V1".as_slice())
     );
-    assert!(image.import_names().contains(b"datum".as_slice()));
-    assert_eq!(image.imports(&names())[b"datum".as_slice()].address, 0x4008);
-    assert_eq!(image.globals(&names())[b"datum".as_slice()], Some(symbol));
+    assert!(bald_test_support_par::par(|par| image.import_names(par)).contains(b"datum".as_slice()));
+    assert_eq!(bald_test_support_par::par(|par| image.imports(par, &names()))[b"datum".as_slice()].address, 0x4008);
+    assert_eq!(bald_test_support_par::par(|par| image.globals(par, &names()))[b"datum".as_slice()], Some(symbol));
 }
 
 #[test]
@@ -115,7 +120,11 @@ fn unproved_decorated_symbols_do_not_become_aliases() {
         } else {
             Le::put_at::<u64>(&mut bytes, start, replacement);
         }
-        assert!(Image::parse(&bytes).unwrap().globals(&names()).get(b"datum".as_slice()).is_none_or(Option::is_none));
+        assert!(
+            bald_test_support_par::par(|par| Image::parse(&bytes).unwrap().globals(par, &names()))
+                .get(b"datum".as_slice())
+                .is_none_or(Option::is_none)
+        );
     }
 }
 
@@ -126,8 +135,8 @@ fn invalid_copy_destination_declines_instead_of_exposing_a_definition() {
     let at = elf.sections[elf.find(b".rela.dyn").unwrap()].offset as usize;
     Le::put_at::<u64>(&mut bytes, at, 0x4010u64);
     let image = Image::parse(&bytes).unwrap();
-    assert!(image.copied_imports(&names()).is_err());
-    assert!(image.globals(&names()).is_empty());
+    assert!(bald_test_support_par::par(|par| image.copied_imports(par, &names())).is_err());
+    assert!(bald_test_support_par::par(|par| image.globals(par, &names())).is_empty());
 }
 
 #[test]
@@ -138,7 +147,7 @@ fn required_version_must_match_the_decorated_definition() {
     bytes[at] = b'2';
     let image = Image::parse(&bytes).unwrap();
     assert_eq!(image.import_version(1).unwrap(), Some(b"V2".as_slice()));
-    assert!(image.globals(&names()).is_empty());
+    assert!(bald_test_support_par::par(|par| image.globals(par, &names())).is_empty());
 }
 
 #[test]
@@ -154,5 +163,8 @@ fn duplicate_decorated_definitions_remain_ambiguous() {
     let at = 64 + index * SECTION_SIZE;
     bytes[at..at + SECTION_SIZE].copy_from_slice(&section.encode());
     bytes.extend(symbols);
-    assert_eq!(Image::parse(&bytes).unwrap().globals(&names())[b"datum".as_slice()], None);
+    assert_eq!(
+        bald_test_support_par::par(|par| Image::parse(&bytes).unwrap().globals(par, &names()))[b"datum".as_slice()],
+        None
+    );
 }

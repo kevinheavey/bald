@@ -123,7 +123,7 @@ pub fn unchanged(
         };
         let patched =
             |k: &str| state?.objects.iter().find(|o| o.key == k).map(|o| crate::strong_requests(o).map(key).collect());
-        let imported = || image.import_names().into_iter().map(key).collect();
+        let imported = || bald_par::temp_root(|par| image.import_names(par)).into_iter().map(key).collect();
         let paths: Vec<(&[u8], _)> = recorded.iter().map(|&(&path, entry)| (path, entry)).collect();
         bald_elf_replace_kept_loaded::dropped(
             par,
@@ -269,7 +269,7 @@ pub fn unchanged(
                 return Err(ORDERED.into());
             }
             // Not loaded, it would export nothing.
-            if !image.exports(&names.iter().map(Vec::as_slice).collect()).is_empty() {
+            if !bald_par::temp_root(|par| image.exports(par, &names.iter().map(Vec::as_slice).collect())).is_empty() {
                 return Err("the edit changes what it asks of an input whose names the image exports".into());
             }
         }

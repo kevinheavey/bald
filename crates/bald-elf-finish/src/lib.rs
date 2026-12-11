@@ -66,7 +66,7 @@ pub fn finish_link_expanded<'link>(
     let version_args = bald_elf_partial_policy::version_exports(storage, args.elf, &mut files)?;
     let local_args = version_args.as_ref().map(|elf| LinkArgs { common: args.common, elf });
     let args = local_args.as_ref().unwrap_or(args);
-    bald_elf_needed::bind_weak(&files, &needed.libraries, &mut dsos, &mut dso_indices);
+    bald_par::temp_root(|par| bald_elf_needed::bind_weak(par, &files, &needed.libraries, &mut dsos, &mut dso_indices));
     let typed = bald_script_page_types::resolve(args.elf, &files, &dsos)?;
     let args = &LinkArgs { common: args.common, elf: typed.as_deref().unwrap_or(args.elf) };
     let script_warnings = bald_elf_diagnostics::script_warnings(args.elf, diagnostics);
@@ -156,8 +156,11 @@ pub fn finish_link_expanded<'link>(
         && args.common.icf == bald_args_common::IcfArg::None;
     let target = files.iter().find_map(|f| bald_elf_types::Arch::from_ident(f.e_machine, f.elf32, f.big_endian));
     let omit_pubnames = bald_elf_link_options::omit_gnu_pubnames(args, target.unwrap_or(bald_elf_types::Arch::X86_64));
-    let early_live_file_bytes = exact_early_liveness
-        .then(|| memory::live_output_bytes(&files, &discarded, omit_pubnames, dropped_bytes.as_deref()));
+    let early_live_file_bytes = exact_early_liveness.then(|| {
+        bald_par::temp_root(|par| {
+            memory::live_output_bytes(par, &files, &discarded, omit_pubnames, dropped_bytes.as_deref())
+        })
+    });
     let image_lower_bound = args.common.icf == bald_args_common::IcfArg::None
         && args.elf.layout.compress_debug == Default::default()
         && !(args.common.strip_debug || args.common.strip_all)
@@ -673,15 +676,19 @@ pub fn finish_link_expanded<'link>(
         } else if image_lower_bound {
             let pubnames = args.elf.diagnostics.gdb_index && omit_pubnames;
             let merged = pre_core.as_ref().map_or(0, |pre| pre.merged_bytes());
-            prepared.grow_to(|| memory::live_image_lower_bound(&files, &discarded, pubnames, merged));
+            prepared.grow_to(|| {
+                bald_par::temp_root(|par| memory::live_image_lower_bound(par, &files, &discarded, pubnames, merged))
+            });
         }
-        let live =
-            early_live_file_bytes.unwrap_or_else(|| memory::live_output_bytes(&files, &discarded, omit_pubnames, None));
+        let live = early_live_file_bytes.unwrap_or_else(|| {
+            bald_par::temp_root(|par| memory::live_output_bytes(par, &files, &discarded, omit_pubnames, None))
+        });
         prepared.settle_at(PRODUCTION.prepopulate_after_gc(live));
     }
     let price_sparse = layout_prepopulate.is_none() && automatic_sparse_candidate;
     let live_file_bytes: u64 = if price_sparse {
-        early_live_file_bytes.unwrap_or_else(|| memory::live_file_section_bytes(&files, &discarded))
+        early_live_file_bytes
+            .unwrap_or_else(|| bald_par::temp_root(|par| memory::live_file_section_bytes(par, &files, &discarded)))
     } else {
         0
     };
@@ -710,12 +717,15 @@ pub fn finish_link_expanded<'link>(
     let reservation = output_transaction.staging().reservation();
     if reservation.requested().is_some() {
         let live = early_live_file_bytes.or(price_sparse.then_some(live_file_bytes));
-        let live = live.unwrap_or_else(|| memory::live_file_section_bytes(&files, &discarded));
+        let live =
+            live.unwrap_or_else(|| bald_par::temp_root(|par| memory::live_file_section_bytes(par, &files, &discarded)));
         reservation.grow(memory::unmerged_image_lower_bound(&files, live, full_symtab) as u64 * 4 / 3);
     }
     // Under the image bound's conditions nothing shrinks the image after layout sizes it.
     let keeps = !args.common.strip_all && !args.common.discard_locals;
-    let symbol_tail = || memory::symbol_tail_lower_bound(keeps, &files, &discarded, &resolution.globals);
+    let symbol_tail = || {
+        bald_par::temp_root(|par| memory::symbol_tail_lower_bound(par, keeps, &files, &discarded, &resolution.globals))
+    };
     let data_end = layout_prepopulate.as_ref().filter(|_| image_lower_bound).map(|p| p.data_end_hook(symbol_tail()));
     opts.image.data_end = data_end.as_deref();
     opts.dynamic.required_providers = required.providers();

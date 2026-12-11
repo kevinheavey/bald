@@ -224,7 +224,7 @@ pub fn transitions<'s>(
         // could load defines the name: a reference that comes before it in
         // the link would have a full link take a member that does from an
         // archive between them, and bind to that one.
-        let globals = image.globals(&names.iter().map(Vec::as_slice).collect());
+        let globals = bald_par::temp_root(|par| image.globals(par, &names.iter().map(Vec::as_slice).collect()));
         let weak: FxHashSet<&[u8]> = (globals.iter())
             .filter(|(_, symbol)| symbol.is_some_and(|symbol| symbol.binding() == STB_WEAK))
             .map(|(name, _)| name.as_slice())

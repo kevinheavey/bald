@@ -1,6 +1,7 @@
 use bald_input_cache_state::{CacheRead, args_identity};
 use bald_input_storage::LinkStorage;
 use bald_input_types::LazySym;
+use bald_par::ParIteratorExt;
 use bald_relink_reuse::{Key, Session};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, WhyExtract};
 use rayon::prelude::ParallelIterator as _;
@@ -21,7 +22,12 @@ pub struct Plan {
     key: [u8; 16],
 }
 impl Plan {
-    pub fn open<'link>(cache: CacheRead<'_>, units: &[impl ExtractionInput<'link>], policy: &[u8]) -> Option<Self> {
+    pub fn open<'link>(
+        par: &bald_par::Par,
+        cache: CacheRead<'_>,
+        units: &[impl ExtractionInput<'link>],
+        policy: &[u8],
+    ) -> Option<Self> {
         if units
             .iter()
             .all(|unit| unit.archive_name_len() == 0 && matches!(unit.extraction_view(), ExtractionView::Object(_)))
@@ -53,7 +59,7 @@ impl Plan {
         }
         // Each unit's facts hash on its own worker: one serial pass over
         // every archive symbol cost more than half the extraction it skips.
-        let units: Vec<[u8; 16]> = bald_par::temp_root(|par| par.iter(units).map(unit_key).collect::<Option<_>>())?;
+        let units: Vec<[u8; 16]> = par.iter(units).map_par(unit_key).collect::<Option<_>>()?;
         key.word(units.len() as u64);
         for unit in &units {
             key.bytes(unit);
@@ -96,7 +102,7 @@ fn hashed(named: &bald_input_types::GsymMeta, name: &[u8]) -> bool {
     named.len as usize == name.len() && (named.h != 0 || named.c != 0)
 }
 
-fn unit_key<'link>(unit: &impl ExtractionInput<'link>) -> Option<[u8; 16]> {
+fn unit_key<'link>(par: &bald_par::Par, unit: &impl ExtractionInput<'link>) -> Option<[u8; 16]> {
     // Sized for the unit's symbols: growing it copied a large object's key
     // several times over.
     let symbols = match unit.extraction_view() {
@@ -180,7 +186,7 @@ fn unit_key<'link>(unit: &impl ExtractionInput<'link>) -> Option<[u8; 16]> {
             // different order can only miss. Sorting the thousands of
             // libc definitions cost more than the extraction it skips.
             key.word(dso.defs.len() as u64);
-            for (name, symbol) in bald_par::temp_root(|par| dso.defs.iter(par)) {
+            for (name, symbol) in dso.defs.iter(par) {
                 key.compact_bytes(name);
                 key.word(u64::from(symbol.weak));
                 key.word(symbol.sym_type as u64);

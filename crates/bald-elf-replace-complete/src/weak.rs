@@ -21,7 +21,7 @@ pub(crate) fn copies_still_read(
     named: &dyn Fn(&str, &[u8]) -> bool,
 ) -> Result<(), String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
-    for name in image.copied_names()? {
+    for name in bald_par::temp_root(|par| image.copied_names(par))? {
         for c in changed.iter().filter(|c| c.old.present.is_none() && named(&c.key, name)) {
             let reads = (0..c.object.elf.sections.len()).any(|section| {
                 let writable = c.object.elf.sections[section].flags & SHF_WRITE != 0;
@@ -66,7 +66,7 @@ pub(crate) fn shadowed(
             && image.localized_provenance(name) != Some(false)
             && !(symbol.kind() != bald_elf_types::STT_TLS && own(symbol.value))
     };
-    let symbols = image.symbols().ok_or("the image symbols are unreadable")?;
+    let symbols = bald_par::temp_root(|par| image.symbols(par)).ok_or("the image symbols are unreadable")?;
     match par.iter(symbols).find_first(shadow) {
         Some(symbol) => {
             let name = String::from_utf8_lossy(image.elf.symbol_name(table, *symbol).unwrap_or_default());

@@ -54,6 +54,7 @@ struct Search<'s, 'link> {
 /// libraries' undefined references. `--allow-shlib-undefined` (a shared
 /// library's default) has GNU ld skip them.
 pub fn load<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     args: &LinkArgs<'_, '_>,
     dsos: &[&SharedObject<'link>],
@@ -62,13 +63,14 @@ pub fn load<'link>(
     if args.elf.linking.ld_lld || !check && !dsos.iter().any(|dso| dso.copy_needed) {
         return Ok(NeededLibraries::default());
     }
-    search(input_context, args, dsos, |dso| check || dso.copy_needed, |dso| !dso.as_needed)
+    search(par, input_context, args, dsos, |dso| check || dso.copy_needed, |dso| !dso.as_needed)
 }
 /// `--copy-dt-needed-entries`: what the shared libraries read under it
 /// need, transitively, found as GNU ld finds them for [`load`]. They join
 /// the link after its inputs, `--as-needed`, binding its references and
 /// needed only if they do (GNU ld's DT_NEEDED class of library).
 pub fn copied<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     args: &LinkArgs<'_, '_>,
     dsos: &[&SharedObject<'link>],
@@ -77,7 +79,7 @@ pub fn copied<'link>(
     let retained = |dso: &SharedObject<'link>| {
         dsos.iter().position(|other| std::ptr::eq(*other, dso)).is_some_and(|index| kept[index])
     };
-    let found = search(input_context, args, dsos, |dso| dso.copy_needed && retained(dso), retained)?;
+    let found = search(par, input_context, args, dsos, |dso| dso.copy_needed && retained(dso), retained)?;
     let mut libraries = found.libraries;
     for library in &mut libraries {
         library.as_needed = true;
@@ -88,6 +90,7 @@ pub fn copied<'link>(
 /// Look for the DT_NEEDED entries of the libraries `seed` picks, and of
 /// what they load.
 fn search<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     args: &LinkArgs<'_, '_>,
     dsos: &[&SharedObject<'link>],
@@ -192,12 +195,12 @@ fn search<'link>(
                         native.as_deref().map_or_else(|| PathBuf::from(&dso.name), Path::to_path_buf)
                     });
                 let hit = match set_aside {
-                    Some(path) => search.try_in(Path::new(""), &path, true)?,
+                    Some(path) => search.try_in(par, Path::new(""), &path, true)?,
                     None => None,
                 };
                 let hit = match hit {
                     Some(hit) => Some(hit),
-                    None => search.find(&file, parent_path, &runpath)?,
+                    None => search.find(par, &file, parent_path, &runpath)?,
                 };
                 match hit {
                     Some(Hit::Loaded(index)) => Found::Loaded(index),
@@ -232,27 +235,27 @@ impl<'link> Search<'_, 'link> {
     /// GNU ld's search for one entry: twice, the first time passing over a
     /// library that looks built against other versions of the libraries on
     /// the line.
-    fn find(&mut self, name: &Path, by: &Path, runpath: &[u8]) -> Result<Option<Hit<'link>>> {
+    fn find(&mut self, par: &bald_par::Par, name: &Path, by: &Path, runpath: &[u8]) -> Result<Option<Hit<'link>>> {
         for force in [false, true] {
             let mut lists = vec![self.rpath_link.clone(), self.rpath.clone()];
             lists.push(self.environment.clone());
             lists.push(paths::native_list(runpath, &self.sysroot)?);
             for list in &lists {
-                if let Some(found) = self.search_list(list, name, by, force)? {
+                if let Some(found) = self.search_list(par, list, name, by, force)? {
                     return Ok(Some(found));
                 }
             }
             if self.ld_so_conf.is_none() {
-                self.ld_so_conf = Some(paths::ld_so_conf(self.input_context, &self.sysroot)?);
+                self.ld_so_conf = Some(paths::ld_so_conf(par, self.input_context, &self.sysroot)?);
             }
             // Borrowed search lists cannot survive the mutable probe update.
             for dir in self.ld_so_conf.clone().unwrap_or_default() {
-                if let Some(found) = self.search_dir(&dir, name, by, force)? {
+                if let Some(found) = self.search_dir(par, &dir, name, by, force)? {
                     return Ok(Some(found));
                 }
             }
             for dir in self.search_dirs.clone() {
-                if let Some(found) = self.search_dir(&dir, name, by, force)? {
+                if let Some(found) = self.search_dir(par, &dir, name, by, force)? {
                     return Ok(Some(found));
                 }
             }
@@ -262,21 +265,35 @@ impl<'link> Search<'_, 'link> {
     /// `ldelf_search_needed`: each directory of a colon-separated list, an
     /// empty one meaning the name as it is; an absolute name is tried as it
     /// is whatever the list.
-    fn search_list(&mut self, list: &[PathBuf], name: &Path, by: &Path, force: bool) -> Result<Option<Hit<'link>>> {
+    fn search_list(
+        &mut self,
+        par: &bald_par::Par,
+        list: &[PathBuf],
+        name: &Path,
+        by: &Path,
+        force: bool,
+    ) -> Result<Option<Hit<'link>>> {
         if name.as_os_str().as_encoded_bytes().first() == Some(&b'/') {
-            return self.try_in(Path::new(""), name, force);
+            return self.try_in(par, Path::new(""), name, force);
         }
         if list.is_empty() {
             return Ok(None);
         }
         for dir in list {
-            if let Some(found) = self.search_dir(dir, name, by, force)? {
+            if let Some(found) = self.search_dir(par, dir, name, by, force)? {
                 return Ok(Some(found));
             }
         }
         Ok(None)
     }
-    fn search_dir(&mut self, dir: &Path, name: &Path, by: &Path, force: bool) -> Result<Option<Hit<'link>>> {
+    fn search_dir(
+        &mut self,
+        par: &bald_par::Par,
+        dir: &Path,
+        name: &Path,
+        by: &Path,
+        force: bool,
+    ) -> Result<Option<Hit<'link>>> {
         let file = paths::expand_native(
             dir.join(name),
             || {
@@ -286,11 +303,11 @@ impl<'link> Search<'_, 'link> {
             },
             self.lib,
         )?;
-        self.try_in(file.parent().unwrap_or(Path::new("")), &file, force)
+        self.try_in(par, file.parent().unwrap_or(Path::new("")), &file, force)
     }
     /// `ldelf_try_needed`: a shared library for the output's target, which
     /// the first pass takes only if `compatible`.
-    fn try_in(&mut self, dir: &Path, file: &Path, force: bool) -> Result<Option<Hit<'link>>> {
+    fn try_in(&mut self, par: &bald_par::Par, dir: &Path, file: &Path, force: bool) -> Result<Option<Hit<'link>>> {
         match self.probes.remove(file) {
             Some(Probe::Unusable) => {
                 self.probes.insert(file.to_owned(), Probe::Unusable);
@@ -314,7 +331,7 @@ impl<'link> Search<'_, 'link> {
         }
         let context = self.input_context;
         paths::note_native(context, file);
-        let Ok(data) = bald_par::temp_root(|par| mmap_input(par, context, file)) else {
+        let Ok(data) = mmap_input(par, context, file) else {
             // A library that appears here later changes what the link reads.
             bald_input_cache_state::note_miss(context.cache_recorder(), file);
             if !dir.as_os_str().is_empty() && !self.dirs.contains_key(dir) {
@@ -339,9 +356,7 @@ impl<'link> Search<'_, 'link> {
             }
         }
         let data = if bald_input_elf32::needs_transcoding(data) {
-            match bald_par::temp_root(|par| {
-                bald_input_elf32::transcode(par, context.storage(), &file.to_string_lossy(), data)
-            }) {
+            match bald_input_elf32::transcode(par, context.storage(), &file.to_string_lossy(), data) {
                 Ok(data) => data,
                 Err(_) => return Ok(self.unusable(file)),
             }
@@ -353,7 +368,7 @@ impl<'link> Search<'_, 'link> {
         let (parsed, fresh) = match self.line_copy(file) {
             Some(library) => (Ok(library), false),
             None => (
-                bald_par::temp_root(|par| {
+                {
                     SharedObject::parse_with_policy(
                         par,
                         context.storage(),
@@ -363,7 +378,7 @@ impl<'link> Search<'_, 'link> {
                         false,
                         false,
                     )
-                }),
+                },
                 true,
             ),
         };
@@ -468,6 +483,7 @@ impl<'link> Search<'_, 'link> {
 }
 /// Add weak-only indirect providers without producing direct dependencies.
 pub fn bind_weak<'link>(
+    par: &bald_par::Par,
     files: &[bald_input_types::FileRef<'link>],
     libraries: &[SharedObject<'link>],
     dsos: &mut Vec<SharedObject<'link>>,
@@ -493,7 +509,7 @@ pub fn bind_weak<'link>(
             (library, bounds)
         })
         .collect();
-    let providers = bald_par::temp_root(|par| weak_providers(par, files, &libraries));
+    let providers = weak_providers(par, files, &libraries);
     for provider in providers {
         indices.push(indices.iter().copied().max().unwrap_or(0).saturating_add(1));
         dsos.push(provider);

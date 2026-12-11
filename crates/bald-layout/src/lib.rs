@@ -325,12 +325,15 @@ fn compute_retry<'link>(
         thunk_layout(diagnostics, cache, plan, resolution, (layout, long), &mut retained, &patches, hints.clone())?;
     let errata = errata::settled(errata, retry.cortex_a8, layout.target.arm_v7a);
     if !errata.any() {
-        bald_arm_mapping::map_stubs(
-            &mut layout,
-            plan.build_inputs.storage,
-            (files, resolution),
-            !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
-        );
+        bald_par::temp_root(|par| {
+            bald_arm_mapping::map_stubs(
+                par,
+                &mut layout,
+                plan.build_inputs.storage,
+                (files, resolution),
+                !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
+            )
+        });
         return Ok(layout);
     }
     while patches.scan(files, ErrataLayout::of(&layout, resolution), errata)? {
@@ -373,12 +376,15 @@ fn compute_retry<'link>(
     }
     let view = ErrataLayout::of(&layout, resolution);
     layout.relocations.erratum_patches = patches.resolve(files, view, errata.a53_843419_adr)?;
-    bald_arm_mapping::map_stubs(
-        &mut layout,
-        plan.build_inputs.storage,
-        (files, resolution),
-        !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
-    );
+    bald_par::temp_root(|par| {
+        bald_arm_mapping::map_stubs(
+            par,
+            &mut layout,
+            plan.build_inputs.storage,
+            (files, resolution),
+            !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
+        )
+    });
     Ok(layout)
 }
 #[derive(Clone, Copy, PartialEq, Eq)]

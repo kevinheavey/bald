@@ -34,5 +34,6 @@ rayon.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 tempfile.workspace = true
 bald-input-storage = { path = "../bald-input-storage" }

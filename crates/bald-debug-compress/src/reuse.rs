@@ -45,13 +45,11 @@ impl<'link> Cache<'link> {
             .get_or_init(|| self.configuration.and_then(|(cache, kind)| Session::open_proven(cache, kind)))
             .as_ref()
     }
-    pub fn zlib(&self, data: &[u8], level: u8) -> Vec<u8> {
-        bald_par::temp_root(|par| {
-            let Some(session) = self.for_data(data) else {
-                return super::zlib_in(par, data, level);
-            };
-            Self::cached_zlib(par, data, level, session)
-        })
+    pub fn zlib(&self, par: &bald_par::Par, data: &[u8], level: u8) -> Vec<u8> {
+        let Some(session) = self.for_data(data) else {
+            return super::zlib(par, data, level);
+        };
+        Self::cached_zlib(par, data, level, session)
     }
     #[inline(never)]
     fn cached_zlib(par: &Par, data: &[u8], level: u8, session: &Session) -> Vec<u8> {
@@ -85,13 +83,11 @@ impl<'link> Cache<'link> {
         out.extend_from_slice(&adler.to_be_bytes());
         out
     }
-    pub fn zstd(&self, data: &[u8]) -> Vec<u8> {
-        bald_par::temp_root(|par| {
-            let Some(session) = self.for_data(data) else {
-                return super::zstd_in(par, data);
-            };
-            Self::cached_zstd(par, data, session)
-        })
+    pub fn zstd(&self, par: &bald_par::Par, data: &[u8]) -> Vec<u8> {
+        let Some(session) = self.for_data(data) else {
+            return super::zstd(par, data);
+        };
+        Self::cached_zstd(par, data, session)
     }
     #[inline(never)]
     fn cached_zstd(par: &Par, data: &[u8], session: &Session) -> Vec<u8> {
