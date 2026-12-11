@@ -41,6 +41,14 @@ fn count(f: impl FnOnce()) -> (usize, usize) {
     (ALLOCS.load(Ordering::Relaxed), REALLOCS.load(Ordering::Relaxed))
 }
 fn main() {
+    // cargo nextest lists a binary's tests (`--list`), then runs each by name:
+    // this harness is one test.
+    if std::env::args().any(|arg| arg == "--list") {
+        if !std::env::args().any(|arg| arg == "--ignored") {
+            println!("main: test");
+        }
+        return;
+    }
     // A standalone harness avoids counting test-runner allocations on other
     // threads. Fixture construction, cloning, formatting and drops are uncounted.
     let wrap = vec!["foo".to_owned()];

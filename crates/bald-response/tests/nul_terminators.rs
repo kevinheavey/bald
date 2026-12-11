@@ -21,6 +21,14 @@ fn named(path: &std::path::Path) -> String {
 }
 
 fn main() {
+    // cargo nextest lists a binary's tests (`--list`), then runs each by name:
+    // this harness is one test.
+    if std::env::args().any(|arg| arg == "--list") {
+        if !std::env::args().any(|arg| arg == "--ignored") {
+            println!("main: test");
+        }
+        return;
+    }
     if std::env::var_os("BALD_RESPONSE_NUL_CHILD").is_some() {
         let arguments = Arguments::load().unwrap();
         let actual: Vec<_> = arguments.iter().collect();
