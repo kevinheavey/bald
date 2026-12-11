@@ -2,8 +2,12 @@
 //! external name pins (a `static` table), and padding. A section a patch
 //! lays out with no old slot takes the smallest such gap that holds it
 //! before the reserve: a large table rebuilt a little at a time would not
-//! fit there. It takes a quarter more than it needs, and the rest stays a
-//! gap for the next (a resource directory and its data share one).
+//! fit there. One of 256 bytes or more takes a quarter more than it needs
+//! to grow into; a smaller one (unwind records, a few bytes each and tens of
+//! thousands in a Debug object) takes only its size, as the gaps are its
+//! object's old footprint, which an edit that moves everything fills again.
+//! The rest stays a gap for the next (a resource directory and its data
+//! share one), which aligns its own start.
 use bald_pe_incr_model::{OutputState, Pinned, SectionState};
 
 /// A gap's key: one no section's matches.
@@ -12,8 +16,9 @@ pub fn key(rva: u64) -> Vec<u8> {
 }
 
 pub struct Gaps {
-    /// By capacity.
-    gaps: Vec<SectionState>,
+    /// By output, each by capacity: a first edit of a Debug object takes
+    /// gaps for tens of thousands of sections.
+    gaps: rustc_hash::FxHashMap<u32, Vec<SectionState>>,
     /// What sections left of the gaps they took.
     split: Vec<SectionState>,
 }
@@ -27,9 +32,11 @@ impl Gaps {
             let start = outputs.get(s.out as usize).map_or(0, |o| o.rva + s.off);
             pinned.iter().any(|pin| (start..start + s.capacity).contains(&pin.rva))
         };
-        let mut gaps: Vec<SectionState> =
-            sections.iter().filter(|s| s.key.starts_with(b"\0cold\0") && !holds_pin(s)).cloned().collect();
-        gaps.sort_unstable_by_key(|s| s.capacity);
+        let mut gaps: rustc_hash::FxHashMap<u32, Vec<SectionState>> = Default::default();
+        for gap in sections.iter().filter(|s| s.key.starts_with(b"\0cold\0") && !holds_pin(s)) {
+            gaps.entry(gap.out).or_default().push(gap.clone());
+        }
+        gaps.values_mut().for_each(|gaps| gaps.sort_by_key(|s| s.capacity));
         Gaps { gaps, split: Vec::new() }
     }
 
@@ -43,22 +50,26 @@ impl Gaps {
         size: u64,
         holds: impl Fn(u64, u64) -> bool,
     ) -> Option<(u64, u64, Vec<u8>)> {
-        let at = self.gaps.iter().position(|gap| {
-            let base = rva + gap.off;
-            let start = base.next_multiple_of(align);
-            let capacity = (base + gap.capacity).saturating_sub(start);
-            gap.out == out && size <= capacity && holds(start, capacity)
-        })?;
-        let gap = self.gaps.remove(at);
+        let gaps = self.gaps.get_mut(&out)?;
+        // No smaller gap holds it.
+        let from = gaps.partition_point(|gap| gap.capacity < size);
+        let at = from
+            + gaps[from..].iter().position(|gap| {
+                let base = rva + gap.off;
+                let start = base.next_multiple_of(align);
+                let capacity = (base + gap.capacity).saturating_sub(start);
+                size <= capacity && holds(start, capacity)
+            })?;
+        let gap = gaps.remove(at);
         let base = rva + gap.off;
         let (start, end) = (base.next_multiple_of(align), base + gap.capacity);
-        let capacity = (size + size / 4).next_multiple_of(16).min(end - start);
+        let capacity = (size + if size < 256 { 0 } else { size / 4 }).min(end - start);
         if start + capacity < end {
             let len = end - start - capacity;
             let rest =
                 SectionState { key: key(start + capacity), out, off: start + capacity - rva, len, capacity: len };
-            let at = self.gaps.partition_point(|gap| gap.capacity < rest.capacity);
-            self.gaps.insert(at, rest.clone());
+            let at = gaps.partition_point(|gap| gap.capacity < rest.capacity);
+            gaps.insert(at, rest.clone());
             self.split.push(rest);
         }
         Some((start - rva, capacity, gap.key))
@@ -66,7 +77,7 @@ impl Gaps {
 
     /// The largest gap left in `out`.
     pub fn largest(&self, out: u32) -> Option<u64> {
-        self.gaps.iter().filter(|gap| gap.out == out).map(|gap| gap.capacity).max()
+        self.gaps.get(&out)?.iter().map(|gap| gap.capacity).max()
     }
 
     /// What no section took of a split gap, which stays the object's: those
@@ -113,5 +124,18 @@ mod tests {
         let rest: Vec<_> = gaps.rest(|key| key == super::key(0x1140).as_slice()).collect();
         assert_eq!(rest.len(), 1);
         assert_eq!((rest[0].off, rest[0].capacity), (0xb40, 0x4c0));
+    }
+
+    /// Small records (unwind data) take their size, each aligned as it
+    /// needs: a gap their old copies left holds them again.
+    #[test]
+    fn small_records_refill_their_gap() {
+        let gap = SectionState { key: key(0x1000), out: 1, off: 0, len: 0x40, capacity: 0x40 };
+        let mut gaps = Gaps::new(&[gap], &[], &[]);
+        let mut taken = Vec::new();
+        while let Some((off, capacity, _)) = gaps.take((1, 0x1000), 4, 9, |_, _| true) {
+            taken.push((off, capacity));
+        }
+        assert_eq!(taken, [(0, 9), (12, 9), (24, 9), (36, 9), (48, 9)]);
     }
 }

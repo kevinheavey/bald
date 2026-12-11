@@ -23,6 +23,8 @@ pub struct Output<'a, 'c> {
     /// them to a retry that reads the same output.
     pub chunks: std::sync::Arc<std::sync::OnceLock<Vec<u128>>>,
     pub(crate) cache: bald_input_cache_state::CacheRead<'c>,
+    /// The changed objects' bytes past which a full link is faster.
+    pub budget: Option<u64>,
 }
 
 impl<'a, 'c> Output<'a, 'c> {
@@ -38,6 +40,7 @@ impl<'a, 'c> Output<'a, 'c> {
             proved: Default::default(),
             cache,
             chunks: Default::default(),
+            budget: None,
         }
     }
 }

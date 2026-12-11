@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 /// Why the changed objects cannot be found, and changed archive members
 /// the next full link should record in detail.
 pub struct Refusal {
+    pub kind: bald_relink_reason::Kind,
     pub cause: bald_relink_reason::Cause,
     pub reason: String,
     pub cold: Vec<String>,
@@ -15,14 +16,24 @@ pub struct Refusal {
 
 impl From<String> for Refusal {
     fn from(reason: String) -> Self {
-        Refusal { cause: bald_relink_reason::Cause::Other, reason, cold: Vec::new() }
+        Refusal {
+            kind: bald_relink_reason::Kind::Proof,
+            cause: bald_relink_reason::Cause::Other,
+            reason,
+            cold: Vec::new(),
+        }
     }
 }
 
 impl Refusal {
     /// `path`, a rebuilt archive, may now select different members.
     fn reselects(reason: String, cold: Vec<String>) -> Self {
-        Refusal { cause: bald_relink_reason::Cause::ArchiveMayReselect, reason, cold }
+        Refusal {
+            kind: bald_relink_reason::Kind::Proof,
+            cause: bald_relink_reason::Cause::ArchiveMayReselect,
+            reason,
+            cold,
+        }
     }
 }
 
@@ -57,12 +68,14 @@ impl Proved {
 }
 
 /// The changed objects, by index in `state.objects`, with their new bytes,
-/// and the records of rebuilt archives whose index changed.
+/// and the records of rebuilt archives whose index changed. More than
+/// `budget` bytes of them link faster in full
+/// (`bald_pe_incr_files::Costs::changed_budget`).
 pub fn changed_objects<'d, D: AsRef<[u8]>>(
     state: &State,
     changed: &'d BTreeMap<String, D>,
     selected: Option<&bald_pe_incr_selection::Selected>,
-    proved: &Proved,
+    (proved, budget): (&Proved, Option<u64>),
 ) -> Result<Expanded<'d>, Refusal> {
     let selected = selected.filter(|proof| proof.matches(state, changed));
     let mut bytes: BTreeMap<String, &'d [u8]> = BTreeMap::new();
@@ -186,6 +199,19 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
             }
         })
         .collect::<Result<Vec<_>, String>>()?;
+    let bytes: u64 = found.iter().map(|(_, data)| data.len() as u64).sum();
+    if budget.is_some_and(|budget| bytes > budget) {
+        return Err(Refusal {
+            kind: bald_relink_reason::Kind::Performance,
+            cause: bald_relink_reason::Cause::Other,
+            reason: format!(
+                "a full link is predicted faster than a patch of {} changed objects ({} MiB)",
+                found.len(),
+                bytes >> 20
+            ),
+            cold: Vec::new(),
+        });
+    }
     if selected.is_some_and(|proof| !proof.objects_match(state, &found)) {
         return Err("frontend selection bytes changed before patch preparation".to_owned().into());
     }
