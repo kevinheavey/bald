@@ -1,18 +1,26 @@
 //! The last output of a build that links to `<name>.tmp` and then renames
 //! it to `<name>` (Firedancer's `-o $@.tmp && mv $@.tmp $@`). The rename
 //! keeps the file's whole identity, so the file at `<name>` is still the
-//! output a relink cache describes while the build leaves it alone, and a
-//! copy of it at `<name>.tmp` can be patched.
+//! output a relink cache describes while the build leaves it alone.
+//!
+//! A small one is copied back to `<name>.tmp` and the copy patched: the
+//! build's file is untouched until the build renames over it. A larger one
+//! is moved back instead, and patched where it is: copying, checking and
+//! digesting firedancer-dev's 63 MB took 150 ms against a 58 ms link in
+//! full. `<name>` is then missing while the link runs; a link that fails
+//! puts it back, unless the patch had begun to write it ([`put_back`]).
 
 use bald_input_name::MetadataIdentity;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
-/// The largest renamed output a link copies back to patch. Copying, checking
-/// and digesting the copy costs about a millisecond per 1.5 MB; past a few
-/// MB that is a good part of a link in full, and Firedancer's larger edited
-/// outputs (16 and 63 MB) then declined their patches (a full patch segment,
-/// too much to move) after paying it: 35 ms an edit, not 19.
+/// The largest renamed output copied back to patch; a larger one is moved.
+/// Copying costs about a millisecond per 1.5 MB, little against a link of
+/// a few MB.
 pub const MAX_BYTES: u64 = 4 << 20;
+
+/// The renamed output this process moved back, `(output, previous, identity)`.
+static MOVED: Mutex<Option<(PathBuf, PathBuf, MetadataIdentity)>> = Mutex::new(None);
 
 /// Where the build renamed the last output linked as `output`: `<name>` for
 /// `<name>.tmp`, `None` for any other output name.
@@ -22,20 +30,31 @@ pub fn previous(output: &Path) -> Option<PathBuf> {
 }
 
 /// The identity of the file the last output was renamed to, while `output`
-/// is gone and that file is small enough to copy back.
+/// is gone and that file can be copied back (small enough) or moved back
+/// (no other name for it would see the patch).
 pub fn previous_identity(output: &Path) -> Option<MetadataIdentity> {
     if cfg!(windows) || std::fs::symlink_metadata(output).is_ok() {
         return None;
     }
     let (metadata, identity) = bald_input_cache_io::stat_path(&previous(output)?)?;
-    (metadata.is_file() && identity.size <= MAX_BYTES).then_some(identity)
+    (metadata.is_file() && (identity.size <= MAX_BYTES || single_link(&metadata))).then_some(identity)
 }
 
-/// Copy the renamed last output back to `output`, which must be gone, if it
+#[cfg(unix)]
+fn single_link(metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    metadata.nlink() == 1
+}
+
+#[cfg(not(unix))]
+fn single_link(_: &std::fs::Metadata) -> bool {
+    false
+}
+
+/// Put the renamed last output back at `output`, which must be gone, if it
 /// is exactly `expected` (size, modification time, inode and device: the
-/// same file, renamed). The build's own name keeps its file until the build
-/// renames the patched output over it, so a failed patch leaves it as it
-/// was. Not on Windows, whose copies elsewhere are hard links a patch would
+/// same file, renamed): a copy of a small one, the file itself otherwise.
+/// Not on Windows, whose copies elsewhere are hard links a patch would
 /// write through.
 pub fn restore(output: &Path, expected: MetadataIdentity) -> bool {
     if previous_identity(output) != Some(expected) {
@@ -44,11 +63,60 @@ pub fn restore(output: &Path, expected: MetadataIdentity) -> bool {
     let Some(previous) = previous(output) else {
         return false;
     };
+    if expected.size > MAX_BYTES {
+        return moved(&previous, output, expected);
+    }
     let copied = copy(&previous, output, expected);
     if !copied {
         let _ = std::fs::remove_file(output);
     }
     copied
+}
+
+/// Move `previous` to `output`, noting it for [`put_back`].
+fn moved(previous: &Path, output: &Path, expected: MetadataIdentity) -> bool {
+    let mut noted = MOVED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Linux refuses to replace an existing `output`; elsewhere it was checked gone.
+    if !rename_new(previous, output) {
+        return false;
+    }
+    *noted = Some((output.to_owned(), previous.to_owned(), expected));
+    true
+}
+
+/// A link of `output` that failed: put back the file [`restore`] moved
+/// there, while it is still as it was and its old name is free. True if it
+/// did; the caller removes `output` otherwise.
+pub fn put_back(output: &Path) -> bool {
+    // The file at `output` must be the one moved, as it was: the same name,
+    // however spelled.
+    let noted = MOVED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+    let Some((_, previous, expected)) = noted else {
+        return false;
+    };
+    let unchanged = bald_input_cache_io::stat_path(output).is_some_and(|(_, identity)| identity == expected);
+    unchanged && rename_new(output, &previous)
+}
+
+/// Rename `from` to `to` only if `to` does not exist.
+fn rename_new(from: &Path, to: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+        let (Ok(from), Ok(to)) =
+            (std::ffi::CString::new(from.as_os_str().as_bytes()), std::ffi::CString::new(to.as_os_str().as_bytes()))
+        else {
+            return false;
+        };
+        // SAFETY: two NUL-terminated paths, relative to the working directory.
+        unsafe {
+            libc::renameat2(libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), libc::RENAME_NOREPLACE) == 0
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        std::fs::symlink_metadata(to).is_err() && std::fs::rename(from, to).is_ok()
+    }
 }
 
 #[cfg(unix)]
@@ -212,11 +280,26 @@ mod tests {
     }
 
     #[test]
-    fn a_large_renamed_output_is_not_copied() {
+    fn a_large_renamed_output_is_moved_back_and_put_back_if_unwritten() {
+        use super::put_back;
         let dir = tempfile::tempdir().unwrap();
         let (tmp, app) = (dir.path().join("big.tmp"), dir.path().join("big"));
         std::fs::File::create(&tmp).unwrap().set_len(MAX_BYTES + 1).unwrap();
+        let expected = bald_input_cache_io::stat_path(&tmp).unwrap().1;
         std::fs::rename(&tmp, &app).unwrap();
+        // Another name for it would see the patch: neither moved nor copied.
+        std::fs::hard_link(&app, dir.path().join("other")).unwrap();
         assert_eq!(previous_identity(&tmp), None);
+        std::fs::remove_file(dir.path().join("other")).unwrap();
+        assert!(restore(&tmp, expected));
+        assert!(!app.exists() && bald_input_cache_io::stat_path(&tmp).unwrap().1 == expected);
+        // A failed link that wrote nothing puts it back.
+        assert!(put_back(&tmp));
+        assert!(!tmp.exists() && bald_input_cache_io::stat_path(&app).unwrap().1 == expected);
+        // One whose patch had begun to write it does not.
+        assert!(restore(&tmp, expected));
+        std::fs::OpenOptions::new().append(true).open(&tmp).unwrap().set_len(MAX_BYTES + 2).unwrap();
+        assert!(!put_back(&tmp));
+        assert!(tmp.exists() && !app.exists());
     }
 }

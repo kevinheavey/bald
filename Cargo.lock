@@ -1229,6 +1229,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-snapshots",
  "bald-input-storage",
+ "bald-output-renamed",
  "bald-special-output",
  "libc",
  "memchr",

@@ -211,7 +211,7 @@ fn run(
     let cache_paths = bald_cache_path_policy::native(&parsed, &cache_mode)
         .map_err(|error| CliFailure::categorized(ErrorKind::InvalidInvocation, error, 1))?;
     let mut failure_cleanup = bald_cache_path_policy::FailedOutput::new(
-        (!lld && redirect.is_none()).then_some(named_output.as_path()),
+        (named_output.as_path(), !lld && redirect.is_none()),
         &cache_mode,
     );
     let hash_arguments = !matches!(cache_mode, bald_env::CacheMode::Disabled);

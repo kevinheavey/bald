@@ -145,13 +145,42 @@ fn a_build_that_renames_its_tmp_output_still_patches_a_copy() {
     let full = link(&t, &["entry.o", "pad.o"]);
     assert!(!full.contains("patch-link"), "{full}");
     assert_eq!(run(&t.path("app.tmp")).status.code(), Some(44));
-    // Past the copy limit, the output's links defer the cache as for any
-    // output moved away.
+    // Past the copy limit the renamed file itself is moved back and patched:
+    // the build's name is free while the link runs.
     std::fs::remove_dir_all(t.path("app.tmp.bald-cache.d")).unwrap();
     std::fs::remove_file(t.path("app.tmp")).unwrap();
     t.compile("big.s", ".data\n.globl big\nbig: .zero 8388608\n", &[]);
+    t.compile("entry.s", &entry(45), &["-g"]);
     link(&t, &["entry.o", "big.o"]);
     rename(&t);
-    let big = link(&t, &["entry.o", "big.o"]);
-    assert!(big.contains("deferred (its last output was moved or changed)") && !cache(&t), "{big}");
+    let prepared = link(&t, &["entry.o", "big.o"]);
+    assert!(!prepared.contains("deferred") && cache(&t), "{prepared}");
+    rename(&t);
+    t.compile("entry.s", &entry(46), &["-g"]);
+    let moved = link(&t, &["entry.o", "big.o"]);
+    assert!(moved.contains("patch-link"), "{moved}");
+    assert!(!t.path("app").exists(), "the renamed file was moved back to be patched");
+    assert_eq!(run(&t.path("app.tmp")).status.code(), Some(46));
+    rename(&t);
+    // A link that fails puts back the file it moved, as it was.
+    let before = std::fs::read(t.path("app")).unwrap();
+    t.compile("entry.s", &format!("{}call nowhere\n", entry(47)), &["-g"]);
+    let failed = Command::new(bald_executable())
+        .current_dir(t.dir.path())
+        .args(["--no-fork", "--stats", "-o", "app.tmp", "entry.o", "big.o"])
+        .env_remove("BALD_CACHE")
+        .env_remove("BALD_INCREMENTAL")
+        .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+        .output()
+        .unwrap();
+    assert!(!failed.status.success(), "{}", String::from_utf8_lossy(&failed.stderr));
+    assert!(!t.path("app.tmp").exists());
+    assert_eq!(std::fs::read(t.path("app")).unwrap(), before, "the failed link put the old output back");
+    // Another name for it would see a patch: it is linked in full instead.
+    t.compile("entry.s", &entry(47), &["-g"]);
+    std::fs::hard_link(t.path("app"), t.path("installed")).unwrap();
+    let linked = link(&t, &["entry.o", "big.o"]);
+    assert!(!linked.contains("patch-link"), "{linked}");
+    assert_eq!(std::fs::read(t.path("installed")).unwrap(), before, "the other name still has the old output");
+    assert_eq!(run(&t.path("app.tmp")).status.code(), Some(47));
 }

@@ -377,13 +377,15 @@ output's last link left it moved or changed (a build that moves it elsewhere,
 or strips it in place), as nothing could patch it;
 rustc's links, whose output is restored from a copy kept beside the cache,
 still do. So does a build that links to `<name>.tmp` and renames it to
-`<name>` (`-o $@.tmp && mv $@.tmp $@`), for outputs of up to 4 MiB: when
-`<name>` is still exactly the file the last link wrote (same size,
-modification time, inode and device), the next link copies it to
-`<name>.tmp` and patches the copy, leaving `<name>` as it was until the
-build renames over it. Larger renamed outputs link in full: copying them
-cost about as much as a patch saves, and Firedancer's larger edited outputs
-declined their patches anyway. A copy of a rustc-driven output is kept beside its cache only once a
+`<name>` (`-o $@.tmp && mv $@.tmp $@`): when `<name>` is still exactly the
+file the last link wrote (same size, modification time, inode and device),
+the next link puts it back at `<name>.tmp` and patches it there. An output
+of up to 4 MiB is copied back, leaving `<name>` as it was until the build
+renames over it. A larger one is moved back (copying firedancer-dev's 63 MB
+cost 150 ms against a 58 ms link in full), so `<name>` is missing while the
+link runs; a link that fails moves it back to `<name>` unless the patch had
+begun to write it, and then make relinks the missing target. A `<name>` with
+another hard link is never moved, and is linked in full. A copy of a rustc-driven output is kept beside its cache only once a
 link has found that output deleted (rustc deletes a binary Cargo also names
 under `target/<profile>/` before each link); that link links in full. Test
 binaries, which rustc leaves in place, keep no copy. Pass `--incremental` to
