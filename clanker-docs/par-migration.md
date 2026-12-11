@@ -165,6 +165,13 @@ private helper that returned a guard takes a closure instead.
 - Finish a crate's `Cargo.toml` (the `bald-par` dependency) before
   linting anything that depends on it.
 
+- `flat_map(|x| x.par_iter()..)` becomes
+  `.map_par(|par, x| par.iter(..)..).flatten()`.
+- Swapping `x.par_iter()` for `par.iter(..)` can leave
+  `IntoParallelRefIterator as _`-style imports unused, a hard error here.
+- A public function that other crates call from inside parallel closures
+  still gets a `temp_root` in Phase A; Phase B gives it a `par` parameter.
+
 ## Rules
 
 - Do not change any public signature, and do not edit crates outside your
