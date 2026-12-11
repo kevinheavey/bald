@@ -6,17 +6,13 @@ use bald_elf_types::{SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX};
 use std::sync::atomic::AtomicBool;
 
 #[derive(Default)]
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: public fields other crates lock and initialize directly"
-)]
 pub struct ParsePolicy {
     /// Each archive's symbol-table names, NUL-terminated, as the address and
     /// length of their copy in the link storage's arena, then the address and
     /// count of the non-empty names' `(offset, length)` spans in that copy;
     /// or, for a GNU index not yet read, its bytes' address and length, its
     /// width, `usize::MAX - 1`, and the reader to run on first use.
-    pub archive_symbols: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, [usize; 5]>>>,
+    pub archive_symbols: bald_par::Once<bald_par::Mutex<std::collections::HashMap<String, [usize; 5]>>>,
     pub gc_names: AtomicBool,
     pub dependent_libraries: AtomicBool,
     /// Some input defines a global `STT_GNU_IFUNC` symbol.
@@ -24,19 +20,19 @@ pub struct ParsePolicy {
     pub lld: AtomicBool,
     pub relocatable_lto: AtomicBool,
     pub relocatable_output: AtomicBool,
-    pub native_names: std::sync::OnceLock<std::sync::Mutex<Vec<bald_input_origin::native::Registration>>>,
+    pub native_names: bald_par::Once<bald_par::Mutex<Vec<bald_input_origin::native::Registration>>>,
     /// The link's name classifier (its version script's), applied to each
     /// defined global while parse has its name in cache.
-    pub name_classes: std::sync::OnceLock<NameClassifier>,
+    pub name_classes: bald_par::Once<NameClassifier>,
     /// An implicit VERSION block changed the classifier after input parsing.
     pub stale_name_classes: AtomicBool,
     /// The link's section placement classifier, applied to each named
     /// section while parse has its header and name in cache, with the
     /// keep-text-prefix setting it was built for.
-    pub section_hints: std::sync::OnceLock<(bool, SectionHinter)>,
+    pub section_hints: bald_par::Once<(bool, SectionHinter)>,
     /// The archive-name table keys extraction resolved for each lazy
     /// member's global rows (see `bald_resolve_name_keys`).
-    pub name_keys: std::sync::Mutex<NameKeys>,
+    pub name_keys: bald_par::Mutex<NameKeys>,
 }
 
 /// Archive-name table keys by member: each member's global metadata

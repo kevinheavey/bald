@@ -10,29 +10,17 @@ const UNREAD: usize = usize::MAX - 1;
 impl LinkStorage {
     /// Register only native names; ordinary links never initialize this table.
     pub fn note_native_name(&self, name: &str, bytes: Vec<u8>, archive_len: usize) {
-        self.parse
-            .native_names
-            .get_or_init(Default::default)
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(bald_input_origin::native::register(name, bytes, archive_len));
+        let registration = bald_input_origin::native::register(name, bytes, archive_len);
+        self.parse.native_names.get_or_init(Default::default).with(|names| names.push(registration));
     }
     pub fn note_thin_member(&self, name: &str, bytes: Vec<u8>, archive_len: usize, path: Vec<u8>) {
-        self.parse
-            .native_names
-            .get_or_init(Default::default)
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(bald_input_origin::native::register_thin_member(name, bytes, archive_len, path));
+        let registration = bald_input_origin::native::register_thin_member(name, bytes, archive_len, path);
+        self.parse.native_names.get_or_init(Default::default).with(|names| names.push(registration));
     }
     /// Preserve an archive's physical coordinate without changing its display name.
     pub fn note_lto_archive_member(&self, name: &str, archive_len: usize, offset: usize) {
-        self.parse
-            .native_names
-            .get_or_init(Default::default)
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(bald_input_origin::native::register_lto_member(name, archive_len, offset));
+        let registration = bald_input_origin::native::register_lto_member(name, archive_len, offset);
+        self.parse.native_names.get_or_init(Default::default).with(|names| names.push(registration));
     }
     #[inline]
     pub fn has_native_name(&self, name: &str) -> bool {
@@ -63,7 +51,8 @@ impl LinkStorage {
             let indexed = u32::try_from(len).is_ok();
             [bytes.as_ptr() as usize, len, spans.as_ptr() as usize, if indexed { spans.len() } else { usize::MAX }, 0]
         });
-        self.parse.archive_symbols.get_or_init(Default::default).lock().unwrap().insert(path.to_owned(), stored);
+        let path = path.to_owned();
+        self.parse.archive_symbols.get_or_init(Default::default).with(|map| map.insert(path, stored));
     }
     /// Note a GNU index (`body`, 64-bit when `wide`) without reading it:
     /// only links whose symbol order is observable read the names, with
@@ -71,7 +60,8 @@ impl LinkStorage {
     /// the whole link.
     pub fn note_archive_index<'link>(&'link self, path: &str, body: &'link [u8], wide: bool, read: GnuIndexReader) {
         let entry = [body.as_ptr() as usize, body.len(), usize::from(wide), UNREAD, read as usize];
-        self.parse.archive_symbols.get_or_init(Default::default).lock().unwrap().insert(path.to_owned(), entry);
+        let path = path.to_owned();
+        self.parse.archive_symbols.get_or_init(Default::default).with(|map| map.insert(path, entry));
     }
     /// An archive's recorded index entry, reading a deferred GNU index now;
     /// `None` for an index that does not read, as if never noted. The map
@@ -79,7 +69,7 @@ impl LinkStorage {
     /// thread waiting on them may run one that asks for an index too.
     fn archive_entry(&self, par: &bald_par::Par, path: &str) -> Option<[usize; 4]> {
         let map = self.parse.archive_symbols.get()?;
-        let entry = *map.lock().unwrap().get(path)?;
+        let entry = map.with(|map| map.get(path).copied())?;
         if entry[3] != UNREAD {
             return Some([entry[0], entry[1], entry[2], entry[3]]);
         }
@@ -93,18 +83,18 @@ impl LinkStorage {
             )
         };
         let read = read(body, entry[2] != 0).map(|(names, run)| self.index_spans(par, &names, run));
-        let mut map = map.lock().unwrap();
-        match read {
+        let path = path.to_owned();
+        map.with(|map| match read {
             // Another reader may have finished first; both read the same.
             Some(entry) => {
-                map.insert(path.to_owned(), entry);
+                map.insert(path, entry);
                 Some([entry[0], entry[1], entry[2], entry[3]])
             }
             None => {
-                map.remove(path);
+                map.remove(&path);
                 None
             }
-        }
+        })
     }
     /// `names`, which with their NULs fill `run` exactly, as spans of `run`.
     fn index_spans(&self, par: &bald_par::Par, names: &[&[u8]], run: &[u8]) -> [usize; 5] {
