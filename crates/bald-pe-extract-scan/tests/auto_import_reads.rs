@@ -37,7 +37,10 @@ fn selected(local_slot: usize, enabled: bool) -> Vec<u64> {
     )
     .unwrap();
     if enabled {
-        providers.auto_imports(&bald_pe_extract_types::auto_import::aliases(&mut names), &index);
+        providers.auto_imports(
+            &bald_test_support_par::par(|par| bald_pe_extract_types::auto_import::aliases(par, &mut names)),
+            &index,
+        );
     }
     let reads =
         Reads::new(&providers, &summaries, (&slots, &[], &slots, 2), &Symbols::default(), &[(public, false)], &[]);
@@ -106,7 +109,10 @@ fn archive_providers(import_slot: usize, direct_slot: usize, reference_slot: usi
         &slots,
     )
     .unwrap();
-    providers.auto_imports(&bald_pe_extract_types::auto_import::aliases(&mut names), &index);
+    providers.auto_imports(
+        &bald_test_support_par::par(|par| bald_pe_extract_types::auto_import::aliases(par, &mut names)),
+        &index,
+    );
     let reads =
         Reads::new(&providers, &summaries, (&slots, &[], &slots, 1), &Symbols::default(), &[(public, false)], &[]);
     let mut selected = Vec::new();

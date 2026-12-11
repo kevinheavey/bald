@@ -92,7 +92,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     // must not clone and rehash every long C++ name in the corpus.
     let keyed: Vec<_> =
         objects.iter().zip(object_slots.iter()).map(|(object, &slot)| (object.as_ref(), (slot, u64::MAX))).collect();
-    let mut summaries = cached_archive_symbols_all(&keyed, names, symbol_cache, exports.gnu);
+    let mut summaries =
+        bald_par::temp_root(|par| cached_archive_symbols_all(par, &keyed, names, symbol_cache, exports.gnu));
     let eager_count = summaries.len();
     let slots: Cow<'_, [usize]> = if retained_native_members.is_empty() {
         Cow::Borrowed(object_slots)

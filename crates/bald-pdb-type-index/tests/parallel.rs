@@ -17,9 +17,9 @@ fn fixture(count: u32) -> (Vec<u8>, Vec<u8>) {
 }
 
 /// Block offsets only speed the walk up: the result is the serial walk's.
-fn compare(bytes: &[u8], hashes: &[u8]) {
+fn compare(par: &bald_par::Par, bytes: &[u8], hashes: &[u8]) {
     let expected = Records::from_stream(bytes.to_vec());
-    let actual = records(bytes.to_vec(), hashes);
+    let actual = records(par, bytes.to_vec(), hashes);
     match (expected, actual) {
         (Ok(expected), Ok(actual)) => {
             assert_eq!(actual.offsets, expected.offsets);
@@ -34,11 +34,11 @@ fn compare(bytes: &[u8], hashes: &[u8]) {
 fn parallel_table_matches_the_serial_record_walk() {
     for threads in [1, 4] {
         let pool = ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-        bald_test_support_par::install(&pool, |_| {
+        bald_test_support_par::install(&pool, |par| {
             for count in [0, 1, 2, 32, 1000, 20_000] {
                 let (bytes, hashes) = fixture(count);
-                compare(&bytes, &hashes);
-                assert_eq!(records(bytes, &hashes).unwrap().offsets.len(), count as usize);
+                compare(par, &bytes, &hashes);
+                assert_eq!(records(par, bytes, &hashes).unwrap().offsets.len(), count as usize);
             }
         });
     }
@@ -47,7 +47,7 @@ fn parallel_table_matches_the_serial_record_walk() {
 #[test]
 fn damaged_block_metadata_falls_back_to_the_serial_walk() {
     let pool = ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-    bald_test_support_par::install(&pool, |_| {
+    bald_test_support_par::install(&pool, |par| {
         let (bytes, hashes) = fixture(2000);
         for (at, values) in [
             (4, vec![0, 55, 57]),
@@ -60,7 +60,7 @@ fn damaged_block_metadata_falls_back_to_the_serial_walk() {
             for value in values {
                 let mut damaged = bytes.clone();
                 Le::put_at::<u32>(&mut damaged, at, value);
-                compare(&damaged, &hashes);
+                compare(par, &damaged, &hashes);
             }
         }
         let start = u32_at(&bytes, 40).unwrap() as usize;
@@ -68,19 +68,19 @@ fn damaged_block_metadata_falls_back_to_the_serial_walk() {
             for value in [0, 1, 7, u32::MAX] {
                 let mut damaged = hashes.clone();
                 Le::put_at::<u32>(&mut damaged, at, value);
-                compare(&bytes, &damaged);
+                compare(par, &bytes, &damaged);
             }
         }
         for at in [56, 57, 68, 69] {
             for value in [0, 1, 255] {
                 let mut damaged = bytes.clone();
                 damaged[at] = value;
-                compare(&damaged, &hashes);
+                compare(par, &damaged, &hashes);
             }
         }
         for len in [0, 4, 55, 56, 57, bytes.len() - 1] {
-            compare(&bytes[..len], &hashes);
+            compare(par, &bytes[..len], &hashes);
         }
-        compare(&bytes, &[]);
+        compare(par, &bytes, &[]);
     });
 }

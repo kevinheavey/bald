@@ -221,10 +221,12 @@ fn build_file_info(modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
         std::hash::Hash::hash(source.as_bytes(), &mut hasher);
         (std::hash::Hasher::finish(&hasher), source.as_bytes())
     }
-    let candidates: Vec<(u64, &[u8])> = bald_par::temp_root(|par| {
-        par.iter(modules).flat_map_iter(|module| module.sources.iter().map(hashed)).collect()
+    let (candidates, first) = bald_par::temp_root(|par| {
+        let candidates: Vec<(u64, &[u8])> =
+            par.iter(modules).flat_map_iter(|module| module.sources.iter().map(hashed)).collect();
+        let first = bald_pdb_index::index::first_occurrences(par, &candidates);
+        (candidates, first)
     });
-    let first = bald_pdb_index::index::first_occurrences(&candidates);
     let mut name_bytes = Vec::new();
     let mut offsets = vec![0u32; candidates.len()];
     let mut unique = 0usize;

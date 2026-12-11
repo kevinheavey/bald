@@ -6,11 +6,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Diagnose incompatible weak defaults from different objects, taking strong
 /// definitions and the active linker's order-dependent search rules into account.
-pub fn definitions(objects: &[CoffObject<'_>], msvc: bool, live: impl Fn(usize, usize) -> bool + Sync) -> Vec<Warning> {
-    bald_par::temp_root(|par| definitions_in(par, objects, msvc, live))
-}
-
-fn definitions_in(
+pub fn definitions(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     msvc: bool,

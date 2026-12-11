@@ -172,16 +172,12 @@ fn bucket_sort<'e>(par: &bald_par::Par, order: &[(u32, &'e Entry<'e>, bool)]) ->
     sorted
 }
 
-pub fn hash_stream(entries: &[Entry<'_>]) -> Result<Vec<u8>> {
-    Ok(hash_stream_ascii(entries)?.0)
+pub fn hash_stream(par: &bald_par::Par, entries: &[Entry<'_>]) -> Result<Vec<u8>> {
+    Ok(hash_stream_ascii(par, entries)?.0)
 }
 
 /// [`hash_stream`], and whether every entry's name is ASCII.
-pub fn hash_stream_ascii(entries: &[Entry<'_>]) -> Result<(Vec<u8>, bool)> {
-    bald_par::temp_root(|par| hash_stream_ascii_in(par, entries))
-}
-
-fn hash_stream_ascii_in(par: &bald_par::Par, entries: &[Entry<'_>]) -> Result<(Vec<u8>, bool)> {
+pub fn hash_stream_ascii(par: &bald_par::Par, entries: &[Entry<'_>]) -> Result<(Vec<u8>, bool)> {
     let mut order: Vec<_> = par.iter(entries).map(|e| (hash_string_v1(e.name) % 4096, e, e.name.is_ascii())).collect();
     if order.len() >= 1 << 16 && rayon::current_num_threads() > 1 {
         order = bucket_sort(par, &order);
@@ -297,11 +293,7 @@ pub fn scope_free_records(records: &[u8]) -> Result<Vec<GlobalRecord<'_>>> {
 /// exact even when hashes collide. Shards by hash bits the shards' own
 /// tables neither index by (low bits) nor tag slots with (top seven), and
 /// visits each shard's candidates in input order.
-pub fn first_occurrences(candidates: &[(u64, &[u8])]) -> Vec<u32> {
-    bald_par::temp_root(|par| first_occurrences_in(par, candidates))
-}
-
-fn first_occurrences_in(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Vec<u32> {
+pub fn first_occurrences(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Vec<u32> {
     const SHARDS: usize = 64;
     let shard = |hash: u64| (hash >> 40) as usize % SHARDS;
     let chunk = candidates.len().div_ceil(4 * rayon::current_num_threads()).max(1 << 14);
@@ -332,17 +324,6 @@ fn first_occurrences_in(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Vec
 }
 
 pub fn build(
-    modules: &[Module<'_>],
-    linker_publics: &[PublicSymbol<'_>],
-    streams: &[Vec<u8>],
-    sizes: &[u32],
-    module_globals: &[Vec<u8>],
-    phase: &mut dyn FnMut(&str),
-) -> Result<Streams> {
-    bald_par::temp_root(|par| build_in(par, modules, linker_publics, streams, sizes, module_globals, phase))
-}
-
-fn build_in(
     par: &bald_par::Par,
     modules: &[Module<'_>],
     linker_publics: &[PublicSymbol<'_>],
@@ -388,7 +369,7 @@ fn build_in(
             scope_free.iter().chain(selected.iter().filter(dedup)).map(|entry| (entry.hash, entry.record))
         })
         .collect();
-    let first = first_occurrences_in(par, &candidates);
+    let first = first_occurrences(par, &candidates);
     drop(candidates);
     // Lay the records out in module order: each module's candidates, bytes
     // and records are counted in parallel, prefix sums place the modules,
@@ -533,7 +514,7 @@ fn build_in(
         }
     });
     phase("pe-pdb-global-records");
-    let (hash, publics_ascii) = hash_stream_ascii_in(par, &public_entries)?;
+    let (hash, publics_ascii) = hash_stream_ascii(par, &public_entries)?;
     phase("pe-pdb-public-index");
     let mut psi = vec![0; 28];
     Le::put_at::<u32>(&mut psi, 0, u32::try_from(hash.len())?);
@@ -549,7 +530,7 @@ fn build_in(
     (par.chunks_mut(&mut psi[start..], 4).zip(&address_map))
         .for_each(|(slot, &(_, _, _, offset))| slot.copy_from_slice(&offset.to_le_bytes()));
     phase("pe-pdb-address-index");
-    let (globals, globals_ascii) = hash_stream_ascii_in(par, &globals)?;
+    let (globals, globals_ascii) = hash_stream_ascii(par, &globals)?;
     phase("pe-pdb-global-index");
     Ok(Streams {
         records,
@@ -665,7 +646,10 @@ mod tests {
         let mut stream = 4u32.to_le_bytes().to_vec();
         stream.extend_from_slice(&udt);
         let size = stream.len() as u32;
-        let indexes = build(&[module], &[], &[stream], &[size], &[Vec::new()], &mut |_| {}).unwrap();
+        let indexes = bald_test_support_par::par(|par| {
+            build(par, &[module], &[], &[stream], &[size], &[Vec::new()], &mut |_| {})
+        })
+        .unwrap();
         let output = records(&indexes.records).unwrap();
         assert_eq!(output.len(), 2);
         assert_eq!(u16_at(output[0], 2).unwrap(), 0x110e);
@@ -687,7 +671,7 @@ mod tests {
         let candidates: Vec<(u64, &[u8])> = (records.iter().chain(records.iter().rev()))
             .map(|record| (u64::from(u32::from_le_bytes(*record) % 1000), record.as_slice()))
             .collect();
-        let first = first_occurrences(&candidates);
+        let first = bald_test_support_par::par(|par| first_occurrences(par, &candidates));
         for (at, &owner) in first.iter().enumerate() {
             let expected = if at < records.len() { at } else { 2 * records.len() - 1 - at };
             assert_eq!(owner as usize, expected);
@@ -707,7 +691,8 @@ mod tests {
         let streams = vec![stream.clone(), stream];
         let sizes: Vec<_> = streams.iter().map(|s| s.len() as u32).collect();
         let globals = vec![[udt.clone(), constant].concat(), [other, udt.clone()].concat()];
-        let indexes = build(&[], &[], &streams, &sizes, &globals, &mut |_| {}).unwrap();
+        let indexes =
+            bald_test_support_par::par(|par| build(par, &[], &[], &streams, &sizes, &globals, &mut |_| {})).unwrap();
         let output = records(&indexes.records).unwrap();
         // Each distinct record appears once; procedures still get references.
         assert_eq!(
@@ -762,7 +747,10 @@ mod tests {
         }
         let streams = vec![first, second];
         let sizes = streams.iter().map(|stream| stream.len() as u32).collect::<Vec<_>>();
-        let indexes = build(&[], &[], &streams, &sizes, &[Vec::new(), Vec::new()], &mut |_| {}).unwrap();
+        let indexes = bald_test_support_par::par(|par| {
+            build(par, &[], &[], &streams, &sizes, &[Vec::new(), Vec::new()], &mut |_| {})
+        })
+        .unwrap();
         let output = records(&indexes.records).unwrap();
         assert_eq!(
             output.iter().map(|record| u16_at(record, 2).unwrap()).collect::<Vec<_>>(),
@@ -784,7 +772,7 @@ mod tests {
     #[test]
     fn case_collisions_keep_offset_zero_and_wire_bucket_offsets() {
         let entries = [Entry { name: b"foo", offset: 64 }, Entry { name: b"Foo", offset: 0 }];
-        let hash = hash_stream(&entries).unwrap();
+        let hash = bald_test_support_par::par(|par| hash_stream(par, &entries)).unwrap();
         assert_eq!(u32_at(&hash, 8).unwrap(), 16);
         assert_eq!(u32_at(&hash, 12).unwrap(), 520);
         assert_eq!(u32_at(&hash, 16).unwrap(), 1); // offset zero, on disk one

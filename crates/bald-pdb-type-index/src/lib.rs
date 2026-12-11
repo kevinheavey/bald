@@ -7,8 +7,8 @@ use rayon::prelude::*;
 
 /// `Records::from_stream`, indexed in parallel when `hashes` (the stream's
 /// hash stream) has block offsets that agree with the records.
-pub fn records(bytes: Vec<u8>, hashes: &[u8]) -> Result<Records> {
-    match offsets(&bytes, hashes) {
+pub fn records(par: &bald_par::Par, bytes: Vec<u8>, hashes: &[u8]) -> Result<Records> {
+    match offsets(par, &bytes, hashes) {
         Some(offsets) => {
             let mut bytes = bytes;
             bytes[..56].fill(0);
@@ -20,7 +20,7 @@ pub fn records(bytes: Vec<u8>, hashes: &[u8]) -> Result<Records> {
 
 /// Each record's offset in the stream, or none when the header or block
 /// offsets don't describe the records exactly, or only one worker is available.
-fn offsets(bytes: &[u8], hashes: &[u8]) -> Option<Vec<u32>> {
+fn offsets(par: &bald_par::Par, bytes: &[u8], hashes: &[u8]) -> Option<Vec<u32>> {
     let field = |at| u32_at(bytes, at).ok();
     if field(4)? != 56 || field(8)? != FIRST || bytes.len() > u32::MAX as usize {
         return None;
@@ -69,17 +69,15 @@ fn offsets(bytes: &[u8], hashes: &[u8]) -> Option<Vec<u32>> {
             (start, end, block)
         })
         .collect();
-    bald_par::temp_root(|par| {
-        par.into_iter(blocks).try_for_each(|(start, end, offsets)| {
-            let mut at = start;
-            let mut written = 0;
-            for record in record_iter(payload.get(start..end)?) {
-                offsets.get_mut(written)?.write(u32::try_from(56 + at).ok()?);
-                at += record.ok()?.len();
-                written += 1;
-            }
-            (written == offsets.len() && at == end).then_some(())
-        })
+    par.into_iter(blocks).try_for_each(|(start, end, offsets)| {
+        let mut at = start;
+        let mut written = 0;
+        for record in record_iter(payload.get(start..end)?) {
+            offsets.get_mut(written)?.write(u32::try_from(56 + at).ok()?);
+            at += record.ok()?.len();
+            written += 1;
+        }
+        (written == offsets.len() && at == end).then_some(())
     })?;
     // SAFETY: the monotonic pairs partition 0..count into disjoint slices.
     // Every worker filled its entire slice before returning Some(()), and
@@ -112,16 +110,16 @@ mod tests {
             }
             let (stream, hashes) = bald_codeview_types::stream(par, built, 9).unwrap();
             let serial = Records::from_stream(stream.clone()).unwrap();
-            let parallel = records(stream.clone(), &hashes).unwrap();
+            let parallel = records(par, stream.clone(), &hashes).unwrap();
             assert_eq!(parallel.offsets, serial.offsets);
             assert_eq!(parallel.bytes, serial.bytes);
-            assert!(offsets(&stream, &hashes).is_some());
+            assert!(offsets(par, &stream, &hashes).is_some());
             // Offsets that disagree with the records fall back to the walk.
             let mut wrong = hashes.clone();
             let at = u32_at(&stream, 40).unwrap() as usize + 12;
             wrong[at] ^= 4;
-            assert!(offsets(&stream, &wrong).is_none());
-            assert_eq!(records(stream, &wrong).unwrap().offsets, serial.offsets);
+            assert!(offsets(par, &stream, &wrong).is_none());
+            assert_eq!(records(par, stream, &wrong).unwrap().offsets, serial.offsets);
         });
     }
 }

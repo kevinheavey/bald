@@ -40,7 +40,7 @@ fn main() {
         let names: Vec<_> = (0..count).map(|i| format!("scope::{i}")).collect();
         let entries: Vec<_> =
             names.iter().enumerate().map(|(i, n)| Entry { name: n.as_bytes(), offset: (i * 4) as u32 }).collect();
-        let bytes = hash_stream(&entries).unwrap();
+        let bytes = bald_test_support_par::par(|par| hash_stream(par, &entries)).unwrap();
         let mut times = [Vec::new(), Vec::new()];
         for pair in 0..31 {
             for side in [pair % 2, 1 - pair % 2] {

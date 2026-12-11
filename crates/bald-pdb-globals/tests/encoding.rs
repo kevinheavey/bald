@@ -65,13 +65,13 @@ fn full_and_incremental_hash_records_match_scalar_wire_format() {
             })
             .collect();
         let expected = scalar_stream(&entries);
-        assert_eq!(hash_stream(&entries).unwrap(), expected);
+        assert_eq!(bald_test_support_par::par(|par| hash_stream(par, &entries)).unwrap(), expected);
         assert_eq!(GlobalsHash::parse(&expected).unwrap().encode().unwrap(), expected);
     }
     let empty = scalar_stream(&[]);
-    assert_eq!(hash_stream(&[]).unwrap(), empty);
+    assert_eq!(bald_test_support_par::par(|par| hash_stream(par, &[])).unwrap(), empty);
     assert_eq!(GlobalsHash::parse(&empty).unwrap().encode().unwrap(), empty);
-    assert!(hash_stream(&[Entry { name: b"bad", offset: u32::MAX }]).is_err());
+    assert!(bald_test_support_par::par(|par| hash_stream(par, &[Entry { name: b"bad", offset: u32::MAX }])).is_err());
     // A valid one-based wire offset becomes u32::MAX - 1 in memory.
     let mut invalid = scalar_stream(&[Entry { name: b"bad", offset: 0 }]);
     invalid[16..20].fill(0);

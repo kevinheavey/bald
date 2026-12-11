@@ -94,15 +94,15 @@ fn allocate_runs(next: &mut u32, count: u32, block_size: u32) -> Result<Vec<u32>
     Ok(blocks)
 }
 
-pub fn build_msf(streams: &[Vec<u8>]) -> Result<Vec<u8>> {
+pub fn build_msf(par: &bald_par::Par, streams: &[Vec<u8>]) -> Result<Vec<u8>> {
     let sizes: Vec<usize> = streams.iter().map(Vec::len).collect();
     let block_size = choose_block_size(&sizes)?;
-    build_msf_with_block_size(streams, block_size)
+    build_msf_with_block_size(par, streams, block_size)
 }
 
-pub fn build_msf_with_block_size(streams: &[Vec<u8>], block_size: usize) -> Result<Vec<u8>> {
+pub fn build_msf_with_block_size(par: &bald_par::Par, streams: &[Vec<u8>], block_size: usize) -> Result<Vec<u8>> {
     let mut output = Vec::new();
-    write_msf(streams, Some(block_size), &mut |size, populate| {
+    write_msf(par, streams, Some(block_size), &mut |size, populate| {
         output.resize(size, 0);
         populate(&mut output)
     })?;
@@ -110,6 +110,7 @@ pub fn build_msf_with_block_size(streams: &[Vec<u8>], block_size: usize) -> Resu
 }
 
 pub fn write_msf(
+    par: &bald_par::Par,
     streams: &[impl AsRef<[u8]>],
     block_size: Option<usize>,
     writer: &mut bald_pdb_model::OutputWriter<'_>,
@@ -208,30 +209,28 @@ pub fn write_msf(
                     first = end;
                 }
             };
-            bald_par::temp_root(|par| {
-                if cfg!(windows) {
-                    // Bound mapped-page fault concurrency on Windows. More writers
-                    // can spend substantially more CPU time contending in the
-                    // kernel; a 9950X (32 threads) copies Debug clang's 1.1 GB PDB
-                    // fastest with 8, and a 7700X (16) O3DE's 1.2 GB one with 8,
-                    // not 4. Writers take contiguous grains, eight per writer, as
-                    // they finish rather than one equal byte share each: a share
-                    // whose pages fault slowly (in Chromium's 6.8 GB PDB) left two
-                    // writers copying alone for half the write. Grains, not single
-                    // jobs, keep each writer's faults in its own page tables:
-                    // interleaved 1 MiB jobs slowed Clang's write by half.
-                    let writers = (rayon::current_num_threads() / 2).clamp(4, 8);
-                    let grains = balanced_batches(jobs.iter().map(|(stream, _)| stream.len()), writers * 8);
-                    let next = std::sync::atomic::AtomicUsize::new(0);
-                    par.into_iter(0..writers).for_each(|_| {
-                        while let Some(grain) = grains.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                            jobs[grain.clone()].iter().for_each(write);
-                        }
-                    });
-                } else {
-                    par.iter(&jobs).for_each(write);
-                }
-            });
+            if cfg!(windows) {
+                // Bound mapped-page fault concurrency on Windows. More writers
+                // can spend substantially more CPU time contending in the
+                // kernel; a 9950X (32 threads) copies Debug clang's 1.1 GB PDB
+                // fastest with 8, and a 7700X (16) O3DE's 1.2 GB one with 8,
+                // not 4. Writers take contiguous grains, eight per writer, as
+                // they finish rather than one equal byte share each: a share
+                // whose pages fault slowly (in Chromium's 6.8 GB PDB) left two
+                // writers copying alone for half the write. Grains, not single
+                // jobs, keep each writer's faults in its own page tables:
+                // interleaved 1 MiB jobs slowed Clang's write by half.
+                let writers = (rayon::current_num_threads() / 2).clamp(4, 8);
+                let grains = balanced_batches(jobs.iter().map(|(stream, _)| stream.len()), writers * 8);
+                let next = std::sync::atomic::AtomicUsize::new(0);
+                par.into_iter(0..writers).for_each(|_| {
+                    while let Some(grain) = grains.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                        jobs[grain.clone()].iter().for_each(write);
+                    }
+                });
+            } else {
+                par.iter(&jobs).for_each(write);
+            }
         } else {
             for (stream, blocks) in streams.iter().zip(&stream_blocks) {
                 let stream = stream.as_ref();
@@ -442,7 +441,9 @@ mod tests {
         for (i, page) in stream.chunks_mut(block_size).enumerate() {
             Le::put_at(page, 0, i as u32);
         }
-        let pdb = build_msf_with_block_size(&[stream.clone(), vec![]], block_size).unwrap();
+        let pdb =
+            bald_test_support_par::par(|par| build_msf_with_block_size(par, &[stream.clone(), vec![]], block_size))
+                .unwrap();
         let read = |at| Le::get_at::<u32>(&pdb, at) as usize;
         assert_eq!(read(32), block_size);
         assert_eq!(read(40) * block_size, pdb.len());

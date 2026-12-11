@@ -28,7 +28,10 @@ fn retained_ranges_match_independent_full_page_membership() {
         for grow in [false, true] {
             for ranges in &shapes {
                 let original = vec![7; block * 12 + 17];
-                let file = build_msf_with_block_size(&[original.clone(), vec![3; 21]], block).unwrap();
+                let file = bald_test_support_par::par(|par| {
+                    build_msf_with_block_size(par, &[original.clone(), vec![3; 21]], block)
+                })
+                .unwrap();
                 let reader = Reader::new(&file).unwrap();
                 let replacement = vec![9; original.len() + usize::from(grow) * block];
                 let mut expected = replacement.clone();

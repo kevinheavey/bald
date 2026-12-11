@@ -9,7 +9,7 @@ fn main() {
     let iterations: usize = args.get(3).map(|s| s.parse().unwrap()).unwrap_or(100);
     let block = 4096;
     let streams: Vec<_> = (0..count).map(|i| vec![(i % 251) as u8; size]).collect();
-    let file = build_msf_with_block_size(&streams, block).unwrap();
+    let file = bald_test_support_par::par(|par| build_msf_with_block_size(par, &streams, block)).unwrap();
     let reader = Reader::new(&file).unwrap();
     let updates = BTreeMap::from([(0, vec![0xa5; size + block + 19])]);
     let run = || reader.grow_streams(black_box(&updates), Some(block as u32)).unwrap().unwrap();

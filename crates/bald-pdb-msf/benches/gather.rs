@@ -45,10 +45,10 @@ fn main() {
     let block: usize = parts[2].parse().unwrap();
     let iterations: usize = args.get(2).map(|s| s.parse().unwrap()).unwrap_or(40);
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    bald_test_support_par::install(&pool, |_| {
+    bald_test_support_par::install(&pool, |par| {
         let bytes: Vec<_> = (0..size).map(|i| (i * 73 + (i / block) * 13 + i / 251) as u8).collect();
         let streams = vec![bytes];
-        let mut file = build_msf_with_block_size(&streams, block).unwrap();
+        let mut file = build_msf_with_block_size(par, &streams, block).unwrap();
         if parts[3] == "scattered" {
             scatter(&mut file, block);
         }

@@ -58,7 +58,7 @@ pub struct Definitions<'a> {
 type Groups<'a> = [Vec<(&'a [u8], Option<u32>, Definition)>];
 
 impl<'a> Definitions<'a> {
-    fn from_groups(groups: &Groups<'a>, table: bald_coff::Names<'_>) -> Self {
+    fn from_groups(par: &bald_par::Par, groups: &Groups<'a>, table: bald_coff::Names<'_>) -> Self {
         let alternatives = bald_par::Mutex::new(Vec::<Vec<Definition>>::new());
         let merge = |old: &mut Definition, new: Definition| {
             if *old == new {
@@ -93,7 +93,7 @@ impl<'a> Definitions<'a> {
                 named
             })
             .collect();
-        let names = bald_pe_names::names::NameMap::from_groups(&named, merge);
+        let names = bald_pe_names::names::NameMap::from_groups(par, &named, merge);
         Self { by_id, names, alternatives: alternatives.into_inner() }
     }
 
@@ -133,6 +133,7 @@ impl<'a> Definitions<'a> {
 
     pub fn into_icf<T: Copy + Send + Sync>(
         self,
+        par: &bald_par::Par,
         kept: &[Vec<bool>],
         map: impl Fn(Definition) -> T + Sync,
     ) -> bald_pe_names::names::NameMap<'a, T> {
@@ -147,11 +148,11 @@ impl<'a> Definitions<'a> {
             Self::first_live(candidates, kept).map(&map)
         };
         if by_id.is_empty() {
-            return names.filter_map(icf);
+            return names.filter_map(par, icf);
         }
         let named = by_id.into_iter().flatten().chain(names.entries().map(|(name, &definition)| (name, definition)));
         let pairs = named.filter_map(|(name, definition)| Some((name, icf(definition)?))).collect();
-        bald_pe_names::names::NameMap::from_groups(&[pairs], |_, _| {})
+        bald_pe_names::names::NameMap::from_groups(par, &[pairs], |_, _| {})
     }
 
     #[cfg(test)]
@@ -308,7 +309,7 @@ fn retain_reachable_in<'a>(
             }
         }
     }
-    let mut definitions = Definitions::from_groups(&definition_groups, options.names);
+    let mut definitions = Definitions::from_groups(par, &definition_groups, options.names);
     for (name, definition) in local_weak {
         definitions.insert_if_absent(name, definition, options.names);
     }
@@ -824,7 +825,7 @@ mod tests {
         bytes[90] = 3;
         Le::put_at(&mut bytes, 92, 4u32);
         let bindings = Bindings {
-            definitions: Definitions::from_groups(&[], None),
+            definitions: bald_test_support_par::par(|par| Definitions::from_groups(par, &[], None)),
             weak: FxHashMap::default(),
             alternate: FxHashMap::default(),
             imports: FxHashSet::default(),
@@ -851,13 +852,16 @@ mod tests {
         let target = InputSectionRef::from_indices_unchecked(2, 3);
         let other = InputSectionRef::from_indices_unchecked(4, 5);
         let mut bindings = Bindings {
-            definitions: Definitions::from_groups(
-                &[vec![
-                    (b"target".as_slice(), None, Definition::Section(target, 0)),
-                    (b"other".as_slice(), None, Definition::Section(other, 0)),
-                ]],
-                None,
-            ),
+            definitions: bald_test_support_par::par(|par| {
+                Definitions::from_groups(
+                    par,
+                    &[vec![
+                        (b"target".as_slice(), None, Definition::Section(target, 0)),
+                        (b"other".as_slice(), None, Definition::Section(other, 0)),
+                    ]],
+                    None,
+                )
+            }),
             weak: [(b"alias".as_slice(), b"target".as_slice())].into_iter().collect(),
             alternate: [(b"alias".as_slice(), b"other".as_slice()), (b"import".as_slice(), b"target".as_slice())]
                 .into_iter()
@@ -868,14 +872,17 @@ mod tests {
         };
         assert_eq!(bindings.resolve(b"alias"), Some(target));
         assert_eq!(bindings.resolve(b"import"), None);
-        bindings.definitions = Definitions::from_groups(
-            &[vec![
-                (b"target".as_slice(), None, Definition::Section(target, 0)),
-                (b"other".as_slice(), None, Definition::Section(other, 0)),
-                (b"alias".as_slice(), None, Definition::Section(other, 0)),
-            ]],
-            None,
-        );
+        bindings.definitions = bald_test_support_par::par(|par| {
+            Definitions::from_groups(
+                par,
+                &[vec![
+                    (b"target".as_slice(), None, Definition::Section(target, 0)),
+                    (b"other".as_slice(), None, Definition::Section(other, 0)),
+                    (b"alias".as_slice(), None, Definition::Section(other, 0)),
+                ]],
+                None,
+            )
+        });
         assert_eq!(bindings.resolve(b"alias"), Some(other));
         bindings.alternate.insert(b"cycle1", b"cycle2");
         bindings.alternate.insert(b"cycle2", b"cycle1");

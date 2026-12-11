@@ -14016,6 +14016,7 @@ dependencies = [
  "bald-pdb-msf",
  "bald-pdb-msf-write",
  "bald-pdb-sections",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -14046,6 +14047,7 @@ dependencies = [
  "bald-par",
  "bald-pdb-model",
  "bald-rayon",
+ "bald-test-support-par",
  "mold-mimalloc-sys",
  "rustc-hash",
 ]
@@ -14130,6 +14132,7 @@ dependencies = [
  "bald-par",
  "bald-pdb-model",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -14221,6 +14224,7 @@ dependencies = [
  "bald-codeview-types",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "mold-mimalloc-sys",
  "rustc-hash",
 ]
@@ -14393,6 +14397,7 @@ dependencies = [
  "bald-pe-resolve-target",
  "bald-pe-write-plan",
  "bald-pe-write-types",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -14499,6 +14504,7 @@ dependencies = [
  "bald-par",
  "bald-pe-gnu-directives",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -14945,7 +14951,9 @@ dependencies = [
  "bald-archive-extract",
  "bald-archive-providers",
  "bald-coff",
+ "bald-par",
  "bald-pe-extract-types",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -14963,6 +14971,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-load",
  "bald-llvm-lto",
+ "bald-par",
  "bald-pe-driver-lto",
  "bald-pe-extract-member",
  "bald-pe-extract-queue",
@@ -15195,6 +15204,7 @@ dependencies = [
  "bald-pe-write-types",
  "bald-rayon",
  "bald-relink-reuse",
+ "bald-test-support-par",
  "bstr",
  "rustc-hash",
 ]
@@ -16341,6 +16351,7 @@ dependencies = [
  "bald-cache-codec",
  "bald-coff",
  "bald-coff-types",
+ "bald-par",
  "bald-pdb-incremental",
  "bald-pdb-incremental-state",
  "bald-pdb-model",
@@ -16567,6 +16578,7 @@ dependencies = [
  "bald-pdb-uses",
  "bald-pe-warning",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -16616,6 +16628,7 @@ dependencies = [
  "bald-pe-write-reloc",
  "bald-pe-write-types",
  "bald-rayon",
+ "bald-test-support-par",
  "bald-test-support-pe-prepared",
  "bstr",
  "rustc-hash",
@@ -16724,6 +16737,7 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-names",
  "bald-pe-write-plan",
+ "bald-test-support-par",
  "bstr",
  "rustc-hash",
 ]
@@ -16855,6 +16869,7 @@ dependencies = [
  "bald-rayon",
  "bald-relink-reuse",
  "bald-script-sections",
+ "bald-test-support-par",
  "bstr",
  "rustc-hash",
 ]
@@ -17357,6 +17372,7 @@ dependencies = [
  "bald-pe-write-types",
  "bald-rayon",
  "bald-script-sections",
+ "bald-test-support-par",
  "bstr",
  "rustc-hash",
 ]

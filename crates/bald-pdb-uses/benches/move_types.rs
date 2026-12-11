@@ -32,7 +32,7 @@ fn main() {
     for count in &mut counts {
         *count = if layout == "hot" { u16::MAX } else { (*count).max(1) };
     }
-    let [type_file, global_file] = encode([7; 16], &counts, &[], false);
+    let [type_file, global_file] = bald_test_support_par::par(|par| encode(par, [7; 16], &counts, &[], false));
     let run = || {
         let mut uses = Uses::decode(black_box(&type_file), black_box(&global_file), &[7; 16]).unwrap();
         let gone = uses.move_types(black_box(old), black_box(new), black_box(len)).unwrap();

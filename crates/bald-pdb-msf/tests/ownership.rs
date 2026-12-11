@@ -67,7 +67,7 @@ fn repeated_growth_shrink_and_reuse_preserve_physical_ownership() {
             [block - 1, block, block + 3, block + 4, block + 5, block + 6, block + 7].map(|v| v as u32)
         );
         let mut expected = vec![vec![17; pages * block + 3], vec![23; block + 1]];
-        let mut file = build_msf_with_block_size(&expected, block).unwrap();
+        let mut file = bald_test_support_par::par(|par| build_msf_with_block_size(par, &expected, block)).unwrap();
         assert_eq!(ownership(&file, block), expected);
         for (stream, size) in
             [(0, block / 2), (1, pages * block), (0, block * 3 + 7), (1, 0), (3, block + 19), (3000, 3)]

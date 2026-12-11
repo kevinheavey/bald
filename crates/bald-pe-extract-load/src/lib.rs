@@ -133,7 +133,7 @@ pub fn prepare<'a>(
         .filter(|(_, repeat)| repeat.is_none())
         .flat_map(|((_, (index, ..), _), _)| index.iter().map(|&(name, _)| std::borrow::Cow::Borrowed(name)))
         .collect();
-    let mut ids = names.intern_all(batch).into_iter();
+    let mut ids = bald_par::temp_root(|par| names.intern_all(par, batch)).into_iter();
     ar_index.resize(ar_index.len().max(names.symbol_count()), None);
     definer_ranks.resize(ar_index.len(), 0);
     let mut ids_of: Vec<Arc<Vec<usize>>> = Vec::with_capacity(parsed.len());

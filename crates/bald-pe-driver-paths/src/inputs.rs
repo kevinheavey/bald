@@ -21,7 +21,7 @@ pub fn deduplicate_objects(
     modes: &mut Vec<InputMode>,
     duplicates: &[(usize, usize)],
 ) -> rustc_hash::FxHashMap<usize, usize> {
-    let aliases = bald_pe_input_policy::identity_aliases(paths, data);
+    let aliases = bald_par::temp_root(|par| bald_pe_input_policy::identity_aliases(par, paths, data));
     let extra = aliases.duplicates;
     if duplicates.is_empty() && extra.is_empty() {
         return aliases.contents;

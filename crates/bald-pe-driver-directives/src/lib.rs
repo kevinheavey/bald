@@ -8,6 +8,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 /// expensive replay per previously ignored switch.
 /// lld-link refuses a bare token (an empty name); GNU ld warns and skips it.
 pub fn validate(
+    par: &bald_par::Par,
     objects: &[bald_coff::CoffObject<'_>],
     gnu: bool,
     native_msvc: bool,
@@ -26,15 +27,14 @@ pub fn validate(
         // (serially, 20 ms of Chromium's link): the first object's error
         // wins, and each unsupported option names its first object.
         use rayon::prelude::*;
-        let found: Vec<Result<Unsupported<'_>>> = bald_par::temp_root(|par| {
-            par.iter(objects)
-                .map(|object| {
-                    let mut found = Vec::new();
-                    check(object, gnu, native_msvc, diagnostics, &mut |lower, name| found.push((lower, name)))?;
-                    Ok(found)
-                })
-                .collect()
-        });
+        let found: Vec<Result<Unsupported<'_>>> = par
+            .iter(objects)
+            .map(|object| {
+                let mut found = Vec::new();
+                check(object, gnu, native_msvc, diagnostics, &mut |lower, name| found.push((lower, name)))?;
+                Ok(found)
+            })
+            .collect();
         for found in found {
             for (lower, name) in found? {
                 unsupported.entry(lower).or_insert(name);
@@ -365,7 +365,10 @@ mod tests {
             -subsystem:console /stack:0x400000 /RELEASE";
         let bytes = directive_object(0x8664, data).unwrap();
         let parsed = bald_coff::CoffObject::parse("pragma.obj", &bytes).unwrap();
-        validate(std::slice::from_ref(&parsed), false, false, &bald_args_diagnostics::Diagnostics::default()).unwrap();
+        bald_test_support_par::par(|par| {
+            validate(par, std::slice::from_ref(&parsed), false, false, &bald_args_diagnostics::Diagnostics::default())
+        })
+        .unwrap();
         let settings = image_settings([&parsed]).unwrap();
         assert_eq!(
             settings,
@@ -388,9 +391,15 @@ mod tests {
         let bytes = directive_object(0x8664, b"foo.lib /include:x").unwrap();
         let parsed = bald_coff::CoffObject::parse("bare.obj", &bytes).unwrap();
         let objects = std::slice::from_ref(&parsed);
-        let error = validate(objects, false, false, &bald_args_diagnostics::Diagnostics::default()).unwrap_err();
+        let error = bald_test_support_par::par(|par| {
+            validate(par, objects, false, false, &bald_args_diagnostics::Diagnostics::default())
+        })
+        .unwrap_err();
         assert_eq!(error.to_string(), "foo.lib is not allowed in .drectve (bare.obj)");
-        validate(objects, true, false, &bald_args_diagnostics::Diagnostics::default()).unwrap();
+        bald_test_support_par::par(|par| {
+            validate(par, objects, true, false, &bald_args_diagnostics::Diagnostics::default())
+        })
+        .unwrap();
     }
 
     #[test]
@@ -421,7 +430,10 @@ mod tests {
         let bytes = object(0x8664, &["-exclude-symbols:a,b".into()]).unwrap();
         let parsed = bald_coff::CoffObject::parse("rust.o", &bytes).unwrap();
         let objects = [parsed];
-        validate(&objects, false, false, &bald_args_diagnostics::Diagnostics::default()).unwrap();
+        bald_test_support_par::par(|par| {
+            validate(par, &objects, false, false, &bald_args_diagnostics::Diagnostics::default())
+        })
+        .unwrap();
         let mut symbols = vec!["cli".to_owned()];
         excluded_symbols(&objects, &mut symbols);
         assert_eq!(symbols, ["cli", "a", "b"]);

@@ -5,7 +5,7 @@ use bald_pe_write_symbols::imports;
 use rustc_hash::FxHashMap;
 
 fn plan(gnu: bool, direct: bool, slot: bool, count: usize) -> anyhow::Result<usize> {
-    let mut defined = NameMap::from_groups(&[], |_, _| {});
+    let mut defined = bald_test_support_par::par(|par| NameMap::from_groups(par, &[], |_, _| {}));
     defined.insert(if slot { b"__imp_t" } else { b"t" }, ());
     let available: Vec<_> = (0..count)
         .map(|index| ShortImport {

@@ -36,13 +36,13 @@ fn main() {
     let entries: Vec<_> =
         names.iter().enumerate().map(|(i, name)| Entry { name: name.as_bytes(), offset: i as u32 * 4 }).collect();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    bald_test_support_par::install(&pool, |_| {
-        let expected = hash_stream(&entries).unwrap();
+    bald_test_support_par::install(&pool, |par| {
+        let expected = hash_stream(par, &entries).unwrap();
         let fingerprint = expected.iter().fold(0u64, |h, &b| h.wrapping_mul(31).wrapping_add(b.into()));
         let mut elapsed = Duration::ZERO;
         for _ in 0..iterations {
             let start = Instant::now();
-            let output = hash_stream(black_box(&entries)).unwrap();
+            let output = hash_stream(par, black_box(&entries)).unwrap();
             elapsed += start.elapsed();
             assert_eq!(output, expected);
             black_box(output);

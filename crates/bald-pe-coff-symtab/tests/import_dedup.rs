@@ -24,7 +24,9 @@ fn resolved_import_is_written_at_its_first_input_name_once() {
     let objects = [CoffObject::parse("main.obj", &raw).unwrap()];
     let text = OutputSectionId::from_usize_unchecked(0);
     let data = OutputSectionId::from_usize_unchecked(1);
-    let defs = NameMap::from_groups(&[vec![(b"main".as_slice(), Def::from_input(0x1000, text, 0, 0))]], |_, _| {});
+    let defs = bald_test_support_par::par(|par| {
+        NameMap::from_groups(par, &[vec![(b"main".as_slice(), Def::from_input(0x1000, text, 0, 0))]], |_, _| {})
+    });
     let sections = [(b".text".to_vec(), 0x60000020, 0x1000, 32), (b".idata".to_vec(), 0xc0000040, 0x2000, 16)].map(
         |(name, chars, rva, size)| OutSec {
             name,
