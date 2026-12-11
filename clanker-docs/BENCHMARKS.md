@@ -546,8 +546,8 @@ See the [Windows runbook](../scripts/windows-perf.md).
 
 ### Mach-O
 
-2026-12-03, Apple M4 (4P+6E, APFS), macOS 26.1 with SDK 26.1. Bald is the
-release build of `68366dbe15`. The other linkers are Apple
+2026-12-11, Apple M4 (4P+6E, APFS), macOS 26.1 with SDK 26.1. Bald is the
+release build of `03c6b3468b`. The other linkers are Apple
 `ld` 1230.1 and Homebrew `ld64.lld` 23.1.0. Each row used identical inputs
 and link arguments across linkers, with `-O2` for the LLVM links. We removed
 the output before each sample, disabled Bald's cache and incremental layout,
@@ -559,19 +559,19 @@ table from the published captures.
 
 | Program | Bald | Apple `ld` | `ld64.lld` 23.1.0 |
 |---|---:|---:|---:|
-| clang 21 | 137 ms | 1.51 [1.49, 1.53] | 2.08 [2.05, 2.09] |
-| lld 21 | 82 ms | 1.44 [1.44, 1.48] | 2.06 [2.05, 2.09] |
-| opt 21 | 74 ms | 1.48 [1.45, 1.50] | 2.12 [2.07, 2.15] |
-| libLLVM.dylib 21 | 90 ms | 1.35 [1.34, 1.35] | 2.17 [2.15, 2.18] |
-| swift-format, release (SwiftPM) | 74 ms | 1.53 [1.53, 1.55] | 2.31 [2.30, 2.32] |
-| ruff, debug | 92 ms | 1.56 [1.45, 1.60] | 2.69 [2.50, 2.72] |
-| ruff, release (ThinLTO) | 58 ms | 1.74 [1.72, 1.76] | 2.58 [2.53, 2.60] |
-| typst, debug | 133 ms | 1.71 [1.68, 1.73] | 2.92 [2.89, 2.95] |
-| typst, release (ThinLTO) | 48 ms | 1.64 [1.61, 1.66] | 2.35 [2.30, 2.37] |
-| rust-analyzer, debug | 233 ms | 1.59 [1.58, 1.60] | 3.22 [3.19, 3.23] |
-| rust-analyzer, release | 65 ms | 1.81 [1.74, 1.85] | 2.86 [2.80, 2.88] |
-| ripgrep, debug | 28 ms | 1.87 [1.78, 1.92] | 2.83 [2.70, 2.85] |
-| ripgrep, release | 16 ms | 2.01 [1.97, 2.04] | 2.56 [2.50, 2.57] |
+| clang 21 | 138 ms | 1.51 [1.48, 1.53] | 2.09 [2.04, 2.14] |
+| lld 21 | 83 ms | 1.43 [1.41, 1.50] | 2.05 [2.01, 2.11] |
+| opt 21 | 75 ms | 1.44 [1.42, 1.48] | 2.08 [2.05, 2.14] |
+| libLLVM.dylib 21 | 91 ms | 1.33 [1.31, 1.36] | 2.17 [2.11, 2.23] |
+| swift-format, release (SwiftPM) | 73 ms | 1.54 [1.52, 1.54] | 2.33 [2.31, 2.35] |
+| ruff, debug | 88 ms | 1.60 [1.58, 1.62] | 2.81 [2.78, 2.83] |
+| ruff, release (ThinLTO) | 56 ms | 1.80 [1.77, 1.82] | 2.68 [2.67, 2.71] |
+| typst, debug | 134 ms | 1.73 [1.70, 1.76] | 2.93 [2.90, 2.98] |
+| typst, release (ThinLTO) | 47 ms | 1.62 [1.60, 1.65] | 2.35 [2.31, 2.38] |
+| rust-analyzer, debug | 233 ms | 1.60 [1.59, 1.62] | 3.23 [3.21, 3.26] |
+| rust-analyzer, release | 65 ms | 1.82 [1.75, 1.85] | 2.90 [2.86, 2.93] |
+| ripgrep, debug | 28 ms | 1.85 [1.84, 1.89] | 2.86 [2.84, 2.94] |
+| ripgrep, release | 15 ms | 2.11 [2.09, 2.15] | 2.76 [2.71, 2.78] |
 
 The LLVM 21.1.0, rust-analyzer (`3332931`), and ripgrep 15.2.0 rows use
 October captures. We rebuilt the other inputs from SwiftFormat 602.0.0
@@ -581,7 +581,7 @@ The [September scorecard](https://github.com/kevinheavey/bald/blob/b205f7ac01053
 has different input captures and cannot be used to calculate a
 release-to-release speedup.
 
-A separate check on the larger Bald 1.0.0 debug build is not in the table.
+A separate 2026-12-03 check on the larger Bald 1.0.0 debug build is not in the table.
 Medians of 5 runs were 1.09 s for Bald, 1.44 s for Apple `ld` and 2.61 s
 for `ld64.lld`, and every output ran.
 
