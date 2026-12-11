@@ -37,7 +37,7 @@ pub struct DynamicOutputOptions<'a> {
 
 #[derive(Clone, Copy)]
 pub struct DynamicOptions<'a> {
-    pub required_providers: Option<&'a std::sync::Mutex<Vec<bald_input_types::DsoId>>>,
+    pub required_providers: Option<&'a bald_par::Mutex<Vec<bald_input_types::DsoId>>>,
     pub scan: bald_layout_dyn_scan::ScanOptions<'a>,
     pub selection: bald_layout_dyn_select::SelectionOptions<'a>,
     pub info: bald_layout_dyn_info::DynInfoOptions<'a>,
@@ -51,9 +51,11 @@ impl DynamicOptions<'_> {
     /// A second layout replaces the first pass's --as-needed decisions.
     pub fn record_required_providers(&self, used: impl Iterator<Item = bald_input_types::DsoId>) {
         if let Some(providers) = self.required_providers {
-            let mut ids = providers.lock().unwrap();
-            ids.clear();
-            ids.extend(used);
+            let used: Vec<_> = used.collect();
+            providers.with(|ids| {
+                ids.clear();
+                ids.extend(used);
+            });
         }
     }
 }

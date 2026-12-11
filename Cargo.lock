@@ -7431,6 +7431,7 @@ dependencies = [
  "bald-layout-dyn-info",
  "bald-layout-dyn-scan",
  "bald-layout-dyn-select",
+ "bald-par",
  "bald-script-sections",
 ]
 
@@ -7823,6 +7824,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-control",
  "bald-layout-dyn-common",
+ "bald-par",
  "bald-script-early",
  "bald-script-name",
  "bald-script-sections",
