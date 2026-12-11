@@ -27,11 +27,7 @@ struct Carry {
     chunks: Option<(bald_input_name::MetadataIdentity, Chunks)>,
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: bald-pe-incr's public replay::Output::chunks is a std OnceLock"
-)]
-type Chunks = std::sync::Arc<std::sync::OnceLock<Vec<u128>>>;
+type Chunks = std::sync::Arc<bald_par::Once<Vec<u128>>>;
 
 static CARRY: bald_par::Mutex<Option<Carry>> = bald_par::Mutex::new(None);
 
