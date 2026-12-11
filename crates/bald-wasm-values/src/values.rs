@@ -222,11 +222,16 @@ fn resolve_entry<T: ResolutionValue>(entry: &Cell<T>, compute: impl FnOnce() -> 
 impl ResolutionCache {
     /// Resolve independent symbol ranges once before the serial graph walk.
     /// Mutable ranges are disjoint; readers retain the same memoized policy.
-    pub fn prefill(&mut self, pool: &rayon::ThreadPool, compute: impl Fn(Ref) -> Ref + Sync) -> Vec<Ref> {
-        bald_par::temp_root(|par| match self {
+    pub fn prefill(
+        &mut self,
+        par: &bald_par::Par,
+        pool: &rayon::ThreadPool,
+        compute: impl Fn(Ref) -> Ref + Sync,
+    ) -> Vec<Ref> {
+        match self {
             Self::Narrow(entries) => prefill_resolution(par, entries, pool, compute),
             Self::Wide(entries) => prefill_resolution(par, entries, pool, compute),
-        })
+        }
     }
     pub fn set(&self, r: Ref, value: Ref) {
         match self {
@@ -356,9 +361,11 @@ mod tests {
                 cache = frozen.thaw();
                 // Frozen misses do not modify shared memoization.
                 assert_eq!(cache.resolve((1, 0), || (1, 2)), (1, 2));
-                cache.prefill(&pool, |r| {
-                    assert!(![(1, 0), (1, 8192), (2, 1)].contains(&r));
-                    r
+                bald_test_support_par::par(|par| {
+                    cache.prefill(par, &pool, |r| {
+                        assert!(![(1, 0), (1, 8192), (2, 1)].contains(&r));
+                        r
+                    })
                 });
                 cache.set((2, 1), (2, 1));
                 let frozen = cache.freeze();
@@ -402,9 +409,11 @@ mod tests {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
             let mut cache = super::ResolutionCache::new(lengths);
             cache.set((2, 0), (2, 0));
-            cache.prefill(&pool, |r| {
-                assert_ne!(r, (2, 0), "selected definitions need no lookup");
-                expected(r)
+            bald_test_support_par::par(|par| {
+                cache.prefill(par, &pool, |r| {
+                    assert_ne!(r, (2, 0), "selected definitions need no lookup");
+                    expected(r)
+                })
             });
             for (object, length) in lengths.into_iter().enumerate() {
                 for item in 0..length {
@@ -451,9 +460,11 @@ mod alias_prefill_tests {
                 let compute = |r: Ref| {
                     if r.0 == 1 && r.1.is_multiple_of(997) { (2, r.1 % 9) } else { r }
                 };
-                let actual = cache.prefill(&pool, |r| {
-                    assert_ne!(r, (1, 3));
-                    compute(r)
+                let actual = bald_test_support_par::par(|par| {
+                    cache.prefill(par, &pool, |r| {
+                        assert_ne!(r, (1, 3));
+                        compute(r)
+                    })
                 });
                 let expected: Vec<_> = lengths
                     .into_iter()
@@ -462,7 +473,10 @@ mod alias_prefill_tests {
                     .filter(|&r| r == (1, 3) || compute(r) != r)
                     .collect();
                 assert_eq!(actual, expected, "wide={wide}, threads={threads}");
-                assert_eq!(cache.prefill(&pool, |_| panic!("already filled")), expected);
+                assert_eq!(
+                    bald_test_support_par::par(|par| cache.prefill(par, &pool, |_| panic!("already filled"))),
+                    expected
+                );
                 for (oi, len) in lengths.into_iter().enumerate() {
                     for si in 0..len {
                         let r = (oi, si);

@@ -370,8 +370,8 @@ fn write_pdb_in<'a>(
     let (section_contributions, order) = sections::contributions(&all_contributions, &section_headers, module_count)?;
     drop(all_contributions);
     let section_map = sections::map(&section_headers)?;
-    let (type_stream, type_hashes) = bald_codeview_types::stream(merged.types, hash_index)?;
-    let (id_stream, id_hashes) = bald_codeview_types::stream(merged.ids, id_hash_index)?;
+    let (type_stream, type_hashes) = bald_codeview_types::stream(par, merged.types, hash_index)?;
+    let (id_stream, id_hashes) = bald_codeview_types::stream(par, merged.ids, id_hash_index)?;
     let mut streams = vec![
         Vec::new(),
         Vec::new(), // named streams are assigned after all payloads exist.
@@ -510,6 +510,7 @@ fn write_pdb_in<'a>(
     if let (Some(writer), Some(dbi)) = (stripped_writer, stripped_dbi) {
         let global = usize::from(global_index);
         stripped::write(
+            par,
             guid,
             modules,
             &dbi,

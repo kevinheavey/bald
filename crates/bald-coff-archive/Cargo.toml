@@ -25,6 +25,7 @@ bald-par.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-bumpalloc = { path = "../bald-bumpalloc" }
 bald-test-support-codecs = { path = "../bald-test-support-codecs" }
 

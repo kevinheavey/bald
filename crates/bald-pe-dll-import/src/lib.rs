@@ -318,7 +318,8 @@ mod tests {
         let imports = import_library(&image).unwrap().unwrap();
         assert_eq!(imports.name, "t.dll");
         assert_eq!(imports.exports, ["run", "value"]);
-        let archive = bald_coff_archive::Archive::parse(&imports.archive).unwrap();
+        let archive =
+            bald_test_support_par::par(|par| bald_coff_archive::Archive::parse(par, &imports.archive)).unwrap();
         let index: Vec<&[u8]> = archive.index.iter().map(|(symbol, _)| *symbol).collect();
         assert!(index.contains(&b"run".as_slice()));
         assert!(index.contains(&b"__imp_value".as_slice()));
@@ -348,7 +349,8 @@ mod tests {
 
     fn import_types(image: &[u8]) -> Vec<(String, u16, u16)> {
         let imports = import_library(image).unwrap().unwrap();
-        let archive = bald_coff_archive::Archive::parse(&imports.archive).unwrap();
+        let archive =
+            bald_test_support_par::par(|par| bald_coff_archive::Archive::parse(par, &imports.archive)).unwrap();
         archive
             .members
             .iter()

@@ -128,7 +128,7 @@ pub fn external_paths(state: &State<'_>, paths: &[&str]) -> bool {
         let Some(source) = bald_input_cache_manifest::read(path) else {
             return false;
         };
-        let Ok(archive) = bald_coff_archive::Archive::parse(source.bytes()) else {
+        let Ok(archive) = bald_par::temp_root(|par| bald_coff_archive::Archive::parse(par, source.bytes())) else {
             return false;
         };
         if bald_pe_incr_archive::digest(&archive) != Some(*expected) {

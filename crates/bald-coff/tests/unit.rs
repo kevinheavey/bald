@@ -109,7 +109,10 @@ fn bigobj_keeps_wide_sections_auxiliary_records_and_borrowed_names() {
     assert_eq!(object.symbol_name_at(SymbolId::from_u32(2)), &long[..long.len() - 1]);
     assert_eq!(object.symbol_name_at(SymbolId::from_u32(3)), b"weak");
     let archive = archive_member("big.obj/", &bytes, bytes.len());
-    assert!(matches!(Archive::parse(&archive).unwrap().members[0].1, bald_coff_archive::Member::Coff(_)));
+    assert!(matches!(
+        bald_test_support_par::par(|par| Archive::parse(par, &archive)).unwrap().members[0].1,
+        bald_coff_archive::Member::Coff(_)
+    ));
     for end in [28, 55, symtab, symtab + 99] {
         assert!(CoffObject::parse("truncated", &bytes[..end]).is_err());
     }
@@ -234,7 +237,7 @@ fn caches_directives_with_quoted_values() {
 #[test]
 fn rejects_truncated_archive_member() {
     let bytes = archive_member("one/", b"short", 10);
-    let error = Archive::parse(&bytes).err().unwrap().to_string();
+    let error = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).err().unwrap().to_string();
     assert!(error.contains("extends past end"), "{error}");
 }
 
@@ -245,7 +248,7 @@ fn rejects_unterminated_archive_symbol_index() {
     body.extend_from_slice(&8u32.to_be_bytes());
     body.extend_from_slice(b"symbol");
     let bytes = archive_member("/", &body, body.len());
-    let error = Archive::parse(&bytes).err().unwrap().to_string();
+    let error = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).err().unwrap().to_string();
     assert!(error.contains("not NUL-terminated"), "{error}");
 }
 
@@ -263,6 +266,6 @@ fn archived_gl_objects_are_members_not_bad_imports() {
     let mut anonymous = short_import(IMPORT_NAME_EXPORTAS, b"x\0y.dll\0");
     Le::put_at::<u16>(&mut anonymous, 4, 1);
     let archive = archive_member("gl.obj/", &anonymous, anonymous.len());
-    let parsed = Archive::parse(&archive).unwrap();
+    let parsed = bald_test_support_par::par(|par| Archive::parse(par, &archive)).unwrap();
     assert!(matches!(parsed.members[0].1, bald_coff_archive::Member::Coff(_)));
 }

@@ -154,7 +154,7 @@ pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<(Prepared<'ctx, 
         .filter(|pool| {
             pool.current_num_threads() > 1 && objects.iter().map(|o| o.symbols.len()).sum::<usize>() >= 16 * 1024
         })
-        .map(|pool| resolution_cache.prefill(pool, |r| resolve(&objects, &defs, r)));
+        .map(|pool| bald_par::temp_root(|par| resolution_cache.prefill(par, pool, |r| resolve(&objects, &defs, r))));
     let mut ctors_used = false;
     for (i, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
         for (si, s) in o.symbols.iter().enumerate() {

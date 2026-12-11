@@ -820,19 +820,15 @@ pub fn hash_value(bytes: &[u8]) -> Result<u32> {
     Ok(type_hash(bytes)? % 0x3ffff)
 }
 
-pub fn stream(records: Records, hash_stream: u16) -> Result<(Vec<u8>, Vec<u8>)> {
-    stream_after(records, hash_stream, 0, &[])
+pub fn stream(par: &bald_par::Par, records: Records, hash_stream: u16) -> Result<(Vec<u8>, Vec<u8>)> {
+    stream_after(par, records, hash_stream, 0, &[])
 }
 
 /// `stream` for records that only appended to the first `kept` of a type
 /// stream whose hash stream (as `stream` writes it) was `old_hashes`: the
 /// kept records' hash values and offsets carry over, and only the appended
 /// ones are hashed.
-pub fn stream_after(records: Records, hash_stream: u16, kept: usize, old_hashes: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
-    bald_par::temp_root(|par| stream_after_in(par, records, hash_stream, kept, old_hashes))
-}
-
-fn stream_after_in(
+pub fn stream_after(
     par: &bald_par::Par,
     records: Records,
     hash_stream: u16,
@@ -977,10 +973,12 @@ mod stream_tests {
 
     #[test]
     fn appended_streams_keep_old_hashes_and_match_a_full_rebuild() {
-        let (_, old_hashes) = stream(records(2000), 7).unwrap();
-        let full = stream(records(3500), 7).unwrap();
-        assert_eq!(stream_after(records(3500), 7, 2000, &old_hashes).unwrap(), full);
-        // Hashes that do not belong to the kept records are recomputed.
-        assert_eq!(stream_after(records(3500), 7, 2000, &old_hashes[..12]).unwrap(), full);
+        bald_test_support_par::par(|par| {
+            let (_, old_hashes) = stream(par, records(2000), 7).unwrap();
+            let full = stream(par, records(3500), 7).unwrap();
+            assert_eq!(stream_after(par, records(3500), 7, 2000, &old_hashes).unwrap(), full);
+            // Hashes that do not belong to the kept records are recomputed.
+            assert_eq!(stream_after(par, records(3500), 7, 2000, &old_hashes[..12]).unwrap(), full);
+        });
     }
 }

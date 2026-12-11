@@ -38,7 +38,7 @@ pub fn run() {
     let run =
         || write_named(black_box(dll.as_bytes()), black_box(&members), black_box(&names), black_box(&symbols)).unwrap();
     let output = run();
-    let archive = Archive::parse(&output).unwrap();
+    let archive = bald_test_support_par::par(|par| Archive::parse(par, &output)).unwrap();
     let parsed_members: Vec<_> = archive
         .members
         .iter()

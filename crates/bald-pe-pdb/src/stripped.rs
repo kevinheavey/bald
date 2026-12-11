@@ -29,7 +29,9 @@ pub(super) fn dbi(machine: u16, dbi_modules: &[DbiModule<'_>], extra: DbiExtra<'
     )
 }
 
+#[expect(clippy::too_many_arguments, reason = "the stripped PDB's parts, and the link's Par")]
 pub(super) fn write(
+    par: &bald_par::Par,
     guid: [u8; 16],
     modules: &[Module<'_>],
     dbi: &[u8],
@@ -39,7 +41,7 @@ pub(super) fn write(
     writer: &mut OutputWriter<'_>,
 ) -> Result<()> {
     let info = info_stream(guid, &[("/names".into(), 6)])?;
-    let (empty_types, _) = bald_codeview_types::stream(Default::default(), u16::MAX)?;
+    let (empty_types, _) = bald_codeview_types::stream(par, Default::default(), u16::MAX)?;
     let globals = bald_pdb_index::index::hash_stream(&[])?;
 
     // The full /names table also holds source paths and private names. Copy
