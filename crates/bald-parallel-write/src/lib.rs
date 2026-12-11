@@ -15,34 +15,32 @@ union SeededOnceSlot<S: Copy, T: Copy> {
 /// A once-initialized value that overwrites its cold seed's storage with the
 /// result, avoiding a seed pointer in hot records.
 pub struct SeededOnce<S: Copy, T: Copy> {
-    #[expect(
-        clippy::disallowed_types,
-        reason = "Phase A: unconverted: the public `get_or_init` takes a builder that need not be `Send`, which \
-                  `bald_par::Once` requires; its one user (merge radix maps) fills on scoped std threads, not Rayon"
-    )]
-    once: std::sync::Once,
+    once: bald_par::Once<()>,
     slot: std::cell::UnsafeCell<SeededOnceSlot<S, T>>,
 }
 
 impl<S: Copy, T: Copy> SeededOnce<S, T> {
     #[inline]
     pub const fn new(seed: S) -> Self {
-        #[expect(clippy::disallowed_types, reason = "Phase A: unconverted: see the `once` field")]
-        let once = std::sync::Once::new();
+        let once = bald_par::Once::new();
         Self { once, slot: std::cell::UnsafeCell::new(SeededOnceSlot { seed }) }
     }
 
     #[inline]
     pub fn get(&self) -> Option<T> {
-        self.once.is_completed().then(|| {
+        self.once.get().is_some().then(|| {
             // SAFETY: completion publishes the initialized `value` member.
             unsafe { (*self.slot.get()).value }
         })
     }
 
     #[inline]
-    pub fn get_or_init(&self, build: impl FnOnce(S) -> T) -> T {
-        self.once.call_once(|| {
+    pub fn get_or_init(&self, build: impl FnOnce(S) -> T + Send) -> T
+    where
+        S: Send + Sync,
+        T: Send + Sync,
+    {
+        self.once.get_or_init(|| {
             // SAFETY: before the initializer completes, `new`'s seed is the
             // active member. `Once` admits exactly one initializer.
             let seed = unsafe { (*self.slot.get()).seed };
