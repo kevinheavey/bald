@@ -32,7 +32,7 @@ pub(crate) fn permits(cache: CacheRead<'_>, snapshot: &Snapshot, file: &FileReco
     let Ok(bytes) = (unsafe { memmap2::Mmap::map(&file) }) else {
         return true;
     };
-    let Some(state) = StateView::parse(&bytes) else {
+    let Some(state) = bald_par::temp_root(|par| StateView::parse(par, &bytes)) else {
         return true;
     };
     if state.uuid != snapshot.uuid

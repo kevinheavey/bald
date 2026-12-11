@@ -32,7 +32,7 @@ pub fn load<'link>(
         .bundle_loader
         .as_ref()
         .map(|path| {
-            let data = bald_input_load::mmap_input(input_context, path)
+            let data = bald_par::temp_root(|par| bald_input_load::mmap_input(par, input_context, path))
                 .with_context(|| format!("cannot read -bundle_loader {}", path.display()))?;
             bald_macho_dylib::parse_loader_bytes(&path.display().to_string(), data, target.0, target.1)
                 .map_err(bald_error_core::Error::into_anyhow)
@@ -541,7 +541,7 @@ fn load_resolved_input<'link>(
     (objc_load, arch_errors_fatal): (bool, bool),
     diagnostics: &bald_args_diagnostics::Diagnostics,
 ) -> Result<LoadedInput<'link>> {
-    let data = mmap_input_meta(input_context, path)?.0;
+    let data = bald_par::temp_root(|par| mmap_input_meta(par, input_context, path))?.0;
     let name = bald_input_file_name::of_path(path);
     // ld64 and ld64.lld skip, warning, an input with no code for the target
     // (unless -arch_errors_fatal); its definitions are then missing.

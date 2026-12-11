@@ -25,13 +25,16 @@ fn driver_policy_classifies_function_common_providers_before_partitioning() {
             };
             let files = [LoadedFile::Lazy(&member)];
             for lld in [false, true] {
-                let table = build_lazy_table_query_for_driver(
-                    context.keys(),
-                    &files,
-                    &[(&meta, count)],
-                    None::<fn() -> Option<NameQueries>>,
-                    lld,
-                );
+                let table = bald_test_support_par::par(|par| {
+                    build_lazy_table_query_for_driver(
+                        par,
+                        context.keys(),
+                        &files,
+                        &[(&meta, count)],
+                        None::<fn() -> Option<NameQueries>>,
+                        lld,
+                    )
+                });
                 let entry = table.entry_by_name(context.keys(), b"xa").unwrap();
                 assert_eq!(entry.state_and_members(&table).2.is_some(), lld || flags == 0);
             }

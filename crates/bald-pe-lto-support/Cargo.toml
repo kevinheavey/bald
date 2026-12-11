@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-llvm-irsymtab.workspace = true
 bald-input-load.workspace = true
 bald-lto-profile.workspace = true

@@ -29,7 +29,7 @@ pub fn profiles(context: &bald_input_load::InputContext<'_>, tuning: &mut Tuning
         *path = context.resolve(&context.remap_path(path)).into_owned();
     }
     profile.fingerprint = Some(bald_lto_profile::fingerprint(profile, |path| {
-        Ok(bald_sha256::sha256(bald_input_load::mmap_input(context, path)?))
+        Ok(bald_sha256::sha256(bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, path))?))
     })?);
     Ok(())
 }

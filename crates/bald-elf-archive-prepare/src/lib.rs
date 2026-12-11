@@ -435,6 +435,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         options.roots.ld_lld,
     );
     bald_elf_reports::symbol_trace::report(
+        par,
         &population.units()[start..start + count],
         &live[start..start + count],
         options.trace_symbols,

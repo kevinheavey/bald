@@ -59,7 +59,7 @@ pub(super) fn load(cache: &Path, loaded: &Loaded<'_>) -> Vec<(String, u64)> {
 /// image has. Two members of one name are told apart by neither's hash.
 pub(super) fn noted(cache: &Path, loaded: &Loaded<'_>) -> Vec<(String, u64)> {
     let scope = [&loaded.generation[..], CacheHeader::output_identity_patch(loaded.output()).bytes()].concat();
-    bald_input_member_hashes::load_agreed(cache, &scope, bald_elf_replace_old::stable)
+    bald_par::temp_root(|par| bald_input_member_hashes::load_agreed(par, cache, &scope, bald_elf_replace_old::stable))
 }
 
 #[test]

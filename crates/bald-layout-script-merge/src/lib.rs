@@ -51,7 +51,9 @@ pub struct Policy<'a> {
     /// Store a string that ends another as that one's tail (GNU ld; lld at -O2).
     pub tails: bool,
 }
+#[expect(clippy::too_many_arguments, reason = "the merge inputs and the Par its merges run on")]
 pub fn plan<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     outsecs: &mut [OutputSection],
@@ -63,7 +65,7 @@ pub fn plan<'link>(
     if policy.script.is_none() {
         return Ok(Vec::new());
     }
-    bald_par::temp_root(|par| plan_in(par, storage, files, outsecs, plans, placements, first_map, policy))
+    plan_in(par, storage, files, outsecs, plans, placements, first_map, policy)
 }
 
 #[expect(clippy::too_many_arguments, reason = "plan's arguments and the Par its merges run on")]

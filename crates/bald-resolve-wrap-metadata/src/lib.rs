@@ -7,6 +7,7 @@ use bald_resolve_types::{
 };
 
 pub fn apply<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     wrap: &[String],
     file_globals: &[&mut [GlobalId]],
@@ -15,7 +16,7 @@ pub fn apply<'link>(
     globals: &mut Vec<Global<'link>>,
 ) {
     let wrapped: rustc_hash::FxHashSet<_> = wrap.iter().map(|n| n.as_bytes()).collect();
-    let undefined = bald_par::temp_root(|par| Undefined::find(par, files, &wrapped, file_globals, globals));
+    let undefined = Undefined::find(par, files, &wrapped, file_globals, globals);
     let mut original_bindings = rustc_hash::FxHashMap::default();
     for (file_index, (file, found)) in files.iter().zip(&undefined).enumerate() {
         for &offset in &found.wrapped {
@@ -124,7 +125,9 @@ impl Undefined {
 }
 
 /// Copy real-alias binding only after option roots have been installed.
+#[expect(clippy::too_many_arguments, reason = "the binding inputs and the Par their scan runs on")]
 pub fn transfer<'a>(
+    par: &bald_par::Par,
     files: &[FileRef],
     shared_references: impl Iterator<Item = (&'a [u8], bool)>,
     wrap: &[String],
@@ -135,7 +138,7 @@ pub fn transfer<'a>(
 ) {
     let wrapped: rustc_hash::FxHashSet<_> = wrap.iter().map(|n| n.as_bytes()).collect();
     let mut references = rustc_hash::FxHashMap::default();
-    let found = bald_par::temp_root(|par| real_references(par, files, &wrapped));
+    let found = real_references(par, files, &wrapped);
     for (index, found) in found.into_iter().enumerate() {
         for (name, strong) in found {
             let (reference, regular) = references.entry(name).or_insert((None, 1u8));

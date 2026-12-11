@@ -46,13 +46,13 @@ fn unchanged_pages_and_partial_extents_match_full_signing() {
         tail.resize(length - PAGE, 37);
         tail[PAGE + 17] ^= 1;
         assert_eq!(
-            reuse.page_hashes(&tail, PAGE),
+            bald_test_support_par::par(|par| reuse.page_hashes(par, &tail, PAGE)),
             bald_test_support_par::par(|par| bald_macho_sign::page_hashes(par, &tail))
         );
     }
     assert!(reuse.reused() > 0);
     assert_eq!(
-        reuse.page_hashes(&image[3..limit], 3),
+        bald_test_support_par::par(|par| reuse.page_hashes(par, &image[3..limit], 3)),
         bald_test_support_par::par(|par| bald_macho_sign::page_hashes(par, &image[3..limit]))
     );
 }
@@ -75,7 +75,7 @@ fn later_source_edits_cannot_supply_cached_hashes() {
     let mut tail = image[PAGE..16 * PAGE + 31].to_vec();
     tail[0] = 99;
     assert_eq!(
-        reuse.page_hashes(&tail, PAGE),
+        bald_test_support_par::par(|par| reuse.page_hashes(par, &tail, PAGE)),
         bald_test_support_par::par(|par| bald_macho_sign::page_hashes(par, &tail))
     );
     assert_eq!(reuse.reused(), 0);

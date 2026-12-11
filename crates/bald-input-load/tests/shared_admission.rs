@@ -38,9 +38,12 @@ fn admission_and_full_loading_share_one_generation_across_threads_and_aliases() 
             let jobs: Vec<_> = (0..16)
                 .map(|_| {
                     scope.spawn(|| {
-                        let bytes =
-                            if raw_first { read_raw(&context, &path) } else { mmap_host_input(&context, &path) }
-                                .unwrap();
+                        let bytes = if raw_first {
+                            read_raw(&context, &path)
+                        } else {
+                            bald_test_support_par::par(|par| mmap_host_input(par, &context, &path))
+                        }
+                        .unwrap();
                         assert_eq!(&bytes[..5], b"input");
                         bytes.as_ptr() as usize
                     })
@@ -54,18 +57,24 @@ fn admission_and_full_loading_share_one_generation_across_threads_and_aliases() 
         } else {
             assert_eq!(context.dependencies().as_slice(), std::slice::from_ref(&path));
         }
-        let normal = mmap_host_input(&context, &path).unwrap();
+        let normal = bald_test_support_par::par(|par| mmap_host_input(par, &context, &path)).unwrap();
         assert_eq!(normal.as_ptr() as usize, pointers[0]);
         assert_eq!(read_raw(&context, &alias).unwrap().as_ptr(), normal.as_ptr());
         assert_eq!(context.dependencies().as_slice(), std::slice::from_ref(&path));
-        assert_eq!(mmap_host_input(&context, &alias).unwrap().as_ptr(), normal.as_ptr());
+        assert_eq!(
+            bald_test_support_par::par(|par| mmap_host_input(par, &context, &alias)).unwrap().as_ptr(),
+            normal.as_ptr()
+        );
         assert_eq!(context.dependencies(), [path.clone(), alias.clone()]);
         // A changed size is a new opened generation; the old map remains owned.
         file.set_len(2 << 20).unwrap();
         let grown = read_raw(&context, &path).unwrap();
         assert_eq!(grown.len(), 2 << 20);
         assert_ne!(grown.as_ptr(), normal.as_ptr());
-        assert_eq!(mmap_host_input(&context, &path).unwrap().as_ptr(), grown.as_ptr());
+        assert_eq!(
+            bald_test_support_par::par(|par| mmap_host_input(par, &context, &path)).unwrap().as_ptr(),
+            grown.as_ptr()
+        );
         let other = dir.path().join("other");
         input(&other, b"other", 2 << 20);
         let distinct = read_raw(&context, &other).unwrap();
@@ -87,7 +96,7 @@ fn atomic_replacement_with_the_same_length_and_mtime_is_a_new_generation() {
     let replacement = dir.path().join("replacement");
     input(&replacement, b"after!", 1 << 20).set_modified(modified).unwrap();
     std::fs::rename(replacement, &path).unwrap();
-    let after = mmap_host_input(&context, &path).unwrap();
+    let after = bald_test_support_par::par(|par| mmap_host_input(par, &context, &path)).unwrap();
     assert_ne!(before.as_ptr(), after.as_ptr());
     assert_eq!(&before[..6], b"before");
     assert_eq!(&after[..6], b"after!");
@@ -133,7 +142,8 @@ fn small_raw_aliases_share_without_reusing_normal_input_bytes() {
             std::fs::hard_link(&path, &alias).unwrap();
             let storage = LinkStorage::new();
             let context = context(&storage);
-            let before = normal_first.then(|| mmap_host_input(&context, &path).unwrap());
+            let before =
+                normal_first.then(|| bald_test_support_par::par(|par| mmap_host_input(par, &context, &path)).unwrap());
             let pointers = std::thread::scope(|scope| {
                 let jobs: Vec<_> = (0..16)
                     .map(|index| {
@@ -151,10 +161,11 @@ fn small_raw_aliases_share_without_reusing_normal_input_bytes() {
             });
             assert!(pointers.iter().all(|&ptr| ptr == pointers[0]));
             assert_eq!(context.dependencies().len(), usize::from(normal_first));
-            let normal = before.unwrap_or_else(|| mmap_host_input(&context, &path).unwrap());
+            let normal = before
+                .unwrap_or_else(|| bald_test_support_par::par(|par| mmap_host_input(par, &context, &path)).unwrap());
             assert_ne!(normal.as_ptr() as usize, pointers[0]);
             assert_eq!(normal[0], b'i');
-            let normal_alias = mmap_host_input(&context, &alias).unwrap();
+            let normal_alias = bald_test_support_par::par(|par| mmap_host_input(par, &context, &alias)).unwrap();
             assert_ne!(normal_alias.as_ptr() as usize, pointers[0]);
             assert_eq!(context.dependencies(), [path, alias]);
         }
@@ -172,7 +183,10 @@ fn small_raw_generation_changes_preserve_private_normal_bytes() {
     let storage = LinkStorage::new();
     let context = context(&storage);
     let raw = read_raw(&context, &path).unwrap();
-    let (normal, _) = bald_input_load::mmap_input_meta_mode(&context, &path, (true, None), true, 0).unwrap();
+    let (normal, _) = bald_test_support_par::par(|par| {
+        bald_input_load::mmap_input_meta_mode(par, &context, &path, (true, None), true, 0)
+    })
+    .unwrap();
     // Advance the filesystem ctime tick before restoring the old mtime.
     std::thread::sleep(std::time::Duration::from_millis(20));
     original.write_all_at(b"edited", 0).unwrap();
@@ -225,7 +239,7 @@ fn small_raw_sharing_cannot_supply_transcoded_bytes_or_input_notes() {
         let before = raw_first.then(|| read_raw(&context, &path).unwrap());
         assert!(context.dependencies().is_empty());
         assert!(context.cache_read().recorded_inputs().is_empty());
-        let (normal, _) = mmap_input_meta(&context, &path).unwrap();
+        let (normal, _) = bald_test_support_par::par(|par| mmap_input_meta(par, &context, &path)).unwrap();
         assert_eq!(normal[bald_elf_types::EI_DATA], bald_elf_types::ELFDATA2LSB);
         assert_eq!(normal[bald_elf_types::EI_TRANSCODED_MSB], bald_elf_types::ELFDATA2MSB);
         assert_eq!(&normal[16..18], &1u16.to_le_bytes());

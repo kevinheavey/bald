@@ -35,7 +35,9 @@ impl<'link> ExtractionInput<'link> for Member<'link> {
 #[test]
 fn dense_flags_and_pass_growth_match_the_original_tracker() {
     let context = NameHashContext::default();
-    let lazy = bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(context.keys(), &[], &[]);
+    let lazy = bald_test_support_par::par(|par| {
+        bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(par, context.keys(), &[], &[])
+    });
     let keys = context.keys();
     let names: [&[u8]; 3] = [b"a", b"b", b"c"];
     let order = ScanOrder::new(&[Input("one(a)"), Input("two(b)")]);
@@ -128,7 +130,9 @@ fn parallel_eager_lookup_preserves_equal_visit_event_order() {
                 })
                 .collect();
             let dense = DensePasses::new(par, keys, query_names(keys, names), events.clone(), &[]);
-            let lazy = bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(keys, &[], &[]);
+            let lazy = bald_test_support_par::par(|par| {
+                bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(par, keys, &[], &[])
+            });
             let mut original = GroupPasses { eager: events.clone(), ..Default::default() };
             let mut growing = GrowingPasses::new(keys, events.clone(), &[], &lazy);
             let mut visit = order.read(0);

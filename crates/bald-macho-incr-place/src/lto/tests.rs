@@ -4,30 +4,32 @@ use bald_macho_incr_changed::Changed;
 use bald_macho_incr_state::{GlobalState, IncrState, ObjectState, StateView};
 
 fn recorded(referenced: bool) -> Vec<u8> {
-    IncrState {
-        optional_dylibs: Vec::new(),
-        uuid: [0; 16],
-        strings_used: 0,
-        object_bytes: 0,
-        has_weak_exports: false,
-        has_weak_dylib_exports: false,
-        sections: Vec::new(),
-        globals: vec![GlobalState { name: "_ir".into(), addr: 0, definer: None, flags: GlobalState::LTO }],
-        imports: Vec::new(),
-        local_got: Vec::new(),
-        local_symbol_slots: Default::default(),
-        objects: vec![ObjectState {
-            name: "native.o".into(),
-            commons: 0,
-            atoms: Vec::new(),
-            refs: if referenced { vec!["_ir".into()] } else { Vec::new() },
-            selector_refs: Default::default(),
-            weak_refs: Vec::new(),
-            dead_refs: Vec::new(),
-            weak_copies: Vec::new(),
-        }],
-    }
-    .encode()
+    bald_test_support_par::par(|par| {
+        IncrState {
+            optional_dylibs: Vec::new(),
+            uuid: [0; 16],
+            strings_used: 0,
+            object_bytes: 0,
+            has_weak_exports: false,
+            has_weak_dylib_exports: false,
+            sections: Vec::new(),
+            globals: vec![GlobalState { name: "_ir".into(), addr: 0, definer: None, flags: GlobalState::LTO }],
+            imports: Vec::new(),
+            local_got: Vec::new(),
+            local_symbol_slots: Default::default(),
+            objects: vec![ObjectState {
+                name: "native.o".into(),
+                commons: 0,
+                atoms: Vec::new(),
+                refs: if referenced { vec!["_ir".into()] } else { Vec::new() },
+                selector_refs: Default::default(),
+                weak_refs: Vec::new(),
+                dead_refs: Vec::new(),
+                weak_copies: Vec::new(),
+            }],
+        }
+        .encode(par)
+    })
 }
 
 fn object(name: &[u8], kind: u8) -> Vec<u8> {
@@ -60,7 +62,7 @@ fn object(name: &[u8], kind: u8) -> Vec<u8> {
 #[test]
 fn native_edits_preserve_ir_resolution_only_when_their_source_facts_agree() {
     let old = recorded(true);
-    let state = StateView::parse(&old).unwrap();
+    let state = bald_test_support_par::par(|par| StateView::parse(par, &old)).unwrap();
     let changed = [Changed { index: 0, name: "native.o".into(), data: &[] }];
     let same = object(b"_ir", 1);
     let same = bald_macho_input::parse_bytes("native.o".into(), &same).unwrap();
@@ -70,7 +72,7 @@ fn native_edits_preserve_ir_resolution_only_when_their_source_facts_agree() {
     assert!(check(&state, &changed, &[unrelated], &[]).is_err(), "last native IR reference disappeared");
     assert!(check(&state, &[], &[], &[0]).is_err());
     let old = recorded(false);
-    let state = StateView::parse(&old).unwrap();
+    let state = bald_test_support_par::par(|par| StateView::parse(par, &old)).unwrap();
     let unrelated = object(b"_other", 1);
     let unrelated = bald_macho_input::parse_bytes("native.o".into(), &unrelated).unwrap();
     assert!(check(&state, &changed, &[unrelated], &[]).is_ok(), "unrelated names remain incremental");

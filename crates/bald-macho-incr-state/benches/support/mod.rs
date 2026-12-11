@@ -139,8 +139,8 @@ pub fn run() {
     let width = parts[1].parse().unwrap();
     let iterations: usize = args[2].parse().unwrap();
     let state = fixture(count, width, parts[2]);
-    let expected = state.encode();
-    let view = StateView::parse(&expected).unwrap();
+    let expected = bald_test_support_par::par(|par| state.encode(par));
+    let view = bald_test_support_par::par(|par| StateView::parse(par, &expected)).unwrap();
     assert_eq!(view.object_count(), count);
     {
         let mut globals: Vec<_> = state.globals.iter().collect();
@@ -188,11 +188,13 @@ pub fn run() {
     let fingerprint = checksum(&expected);
     let length = expected.len();
     let begin = Instant::now();
-    for _ in 0..iterations {
-        black_box(black_box(&state).encode());
-    }
+    bald_test_support_par::par(|par| {
+        for _ in 0..iterations {
+            black_box(black_box(&state).encode(par));
+        }
+    });
     let ns = begin.elapsed().as_nanos();
-    assert_eq!(state.encode(), expected);
+    assert_eq!(bald_test_support_par::par(|par| state.encode(par,)), expected);
     println!(
         "{{\"case\":\"{case}\",\"iterations\":{iterations},\"ns\":{ns},\"fingerprint\":{fingerprint},\"length\":{length}}}"
     );

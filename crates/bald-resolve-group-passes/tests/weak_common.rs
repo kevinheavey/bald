@@ -31,7 +31,7 @@ fn weak_definitions_and_references_do_not_invent_new_group_demand() {
             Input("lib.a(common.o)", &[LazySym::Common(b"x")], true),
         ];
         let keys = NameHashContext::default();
-        let lazy = build_lazy_table(keys.keys(), &files, &[(&[][..], 0); 3]);
+        let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys.keys(), &files, &[(&[][..], 0); 3]));
         assert!(!lazy.order().needs_group_tracking());
         assert!(lazy.order().grouped(1));
         let mut tracker = GroupTracking::default();

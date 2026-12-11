@@ -19,7 +19,7 @@ pub struct BoundInputs<'a, 'link> {
     pub dynamic_references: &'a mut Vec<GlobalId>,
 }
 impl Pending {
-    pub fn apply(self, inputs: BoundInputs<'_, '_>) {
+    pub fn apply(self, par: &bald_par::Par, inputs: BoundInputs<'_, '_>) {
         if self.0.is_empty() {
             return;
         }
@@ -83,6 +83,6 @@ impl Pending {
             }
             seen.insert(*id)
         });
-        bald_par::temp_root(|par| aliases.apply(par, (globals, values), file_globals, tls_candidates, files));
+        aliases.apply(par, (globals, values), file_globals, tls_candidates, files);
     }
 }

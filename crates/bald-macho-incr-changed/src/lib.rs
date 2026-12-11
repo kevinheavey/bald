@@ -106,7 +106,7 @@ pub fn check_archive_imports(
         let data = if let Some(changed) = changes.files.iter().find(|c| c.path == current) {
             changed.data
         } else {
-            bald_input_load::mmap_input(context, std::path::Path::new(current))
+            bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, std::path::Path::new(current)))
                 .map_err(|_| "an archive's current providers cannot be read")?
         };
         let path = context.storage().retain(file.path.clone());

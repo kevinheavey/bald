@@ -13,6 +13,6 @@ pub fn load(
         return Ok(None);
     }
     let types = objects.iter().filter(|object| !object.lto_summary).map(CoffObject::codeview_types);
-    let ifcs = Inputs::load(&args.ifc_maps, types, |path| mmap_input(context, path))?;
+    let ifcs = Inputs::load(&args.ifc_maps, types, |path| bald_par::temp_root(|par| mmap_input(par, context, path)))?;
     Ok((!ifcs.is_empty()).then(|| Arc::new(ifcs)))
 }

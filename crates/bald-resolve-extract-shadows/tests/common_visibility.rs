@@ -56,7 +56,7 @@ fn common_displacement_observes_visibility_at_each_archive_boundary() {
         }
         files.push(input(keys, Some(LazySym::Def(b"var")), false, true));
         let metadata: Vec<_> = files.iter().map(|f| (f.metadata, if f.lazy { f.symbols.len() } else { 0 })).collect();
-        let table = build_lazy_table(keys, &files, &metadata);
+        let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &metadata));
         let key = table.entry_by_name(keys, b"var").unwrap().key();
         let mut commons = Commons::default();
         commons.define(
@@ -86,7 +86,7 @@ fn a_later_hidden_weak_definition_does_not_retroactively_reopen_an_archive() {
         input(keys, Some(LazySym::Def(b"var")), true, false),
     ];
     let metadata: Vec<_> = files.iter().map(|f| (f.metadata, if f.lazy { f.symbols.len() } else { 0 })).collect();
-    let table = build_lazy_table(keys, &files, &metadata);
+    let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &metadata));
     let key = table.entry_by_name(keys, b"var").unwrap().key();
     let mut commons = Commons::default();
     commons.define(key, 1, false);
@@ -111,7 +111,7 @@ fn conditional_shared_data_displaces_only_a_common_already_read() {
             files.swap(1, 2);
         }
         let metadata: Vec<_> = files.iter().map(|f| (f.metadata, if f.lazy { f.symbols.len() } else { 0 })).collect();
-        let table = build_lazy_table(keys, &files, &metadata);
+        let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &metadata));
         let key = table.entry_by_name(keys, b"var").unwrap().key();
         let mut commons = Commons::default();
         commons.define(key, if earlier_common { 2 } else { 1 }, true);

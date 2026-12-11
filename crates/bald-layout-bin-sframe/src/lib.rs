@@ -34,7 +34,7 @@ pub fn merge(
     if inputs.is_empty() {
         return Ok(None);
     }
-    let plan = match bald_sframe::plan(files, placements, &inputs, relocation)? {
+    let plan = match bald_par::temp_root(|par| bald_sframe::plan(par, files, placements, &inputs, relocation))? {
         Ok(plan) => plan,
         Err(reason) => {
             anyhow::bail!("cannot merge .sframe: {reason}");

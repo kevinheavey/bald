@@ -17,7 +17,7 @@ fn query(context: &InputContext<'_>, plugin: Option<&str>) -> Option<(FxHashSet<
     let parent = Path::new(plugin?).parent()?;
     let path = parent.join(if cfg!(windows) { "LTO.dll" } else { "libLTO.so" });
     let library = DynamicLibrary::loaded(&path)?;
-    mmap_input(context, &path).ok()?;
+    bald_par::temp_root(|par| mmap_input(par, context, &path)).ok()?;
     type Version = unsafe extern "C" fn() -> *const c_char;
     // LLVM 19 returns runtime symbols from a destroyed temporary vector.
     // Decline its optional hints and keep the existing target-aware fallback.

@@ -24,7 +24,7 @@ fn accepted_default_waits_for_rhs_without_suppressing_expression_archive_demand(
         meta: &metadata,
     };
     let files = [LoadedFile::Lazy(&member)];
-    let lazy = build_lazy_table(keys, &files, &[(metadata.as_slice(), 1)]);
+    let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(metadata.as_slice(), 1)]));
     let definitions = [(b"fallback".to_vec(), 0, true)];
     let values = [Provide {
         name: "fallback".into(),
@@ -81,7 +81,7 @@ fn earlier_accepted_default_rhs_activates_the_later_default_without_a_tracked_re
         meta: &metadata,
     };
     let files = [LoadedFile::Lazy(&member)];
-    let lazy = build_lazy_table(keys, &files, &[(metadata.as_slice(), 2)]);
+    let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(metadata.as_slice(), 2)]));
     let definitions = [(b"handler".to_vec(), 0, true), (b"fallback".to_vec(), 0, true)];
     let provide = |name: &str, target: &str| Provide {
         name: name.into(),

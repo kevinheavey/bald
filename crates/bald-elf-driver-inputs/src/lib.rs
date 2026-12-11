@@ -654,7 +654,7 @@ mod just_symbols_tests {
         let storage = LinkStorage::new();
         let context = InputContext::new(&storage, CacheHandles::new(None).recorder(), false, false, None);
         // The small-input reader transcodes before donor construction sees it.
-        let staged = mmap_input(&context, &path).unwrap();
+        let staged = bald_test_support_par::par(|par| mmap_input(par, &context, &path)).unwrap();
         assert_eq!(staged[5], 1);
         assert_eq!(staged[bald_elf_types::EI_TRANSCODED_MSB], 2);
         let file = super::donors::object(&context, path.to_str().unwrap(), true, None).unwrap().unwrap();

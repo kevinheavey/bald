@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-macho-dylib-search.workspace = true
 bald-macho-dylib-directives.workspace = true
 bald-macho-stub-prepare.workspace = true
@@ -31,6 +32,7 @@ rustc-hash.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-bumpalloc = { path = "../bald-bumpalloc" }
 bald-input-storage = { path = "../bald-input-storage" }
 

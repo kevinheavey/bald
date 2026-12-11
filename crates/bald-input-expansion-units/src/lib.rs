@@ -203,7 +203,7 @@ pub fn binary_input<'link>(
     rank: u32,
     position: usize,
 ) -> Result<RawGroup<'link>> {
-    let data = mmap_input_at(input_context, path.as_path(), position)?;
+    let data = bald_par::temp_root(|par| mmap_input_at(par, input_context, path.as_path(), position))?;
     let storage = input_context.storage();
     // The file's bytes are mapped behind the headers, not copied.
     let obj = mapped_binary_object(storage, path.as_path(), data)

@@ -64,14 +64,14 @@ fn states_round_trip_and_reject_truncation() {
     state.local_symbol_slots.push(local_slots::LocalSlot { object: 0, slot: 0x2000 });
     state.local_symbol_slots.push(local_slots::LocalSlot { object: 0, slot: 0x2008 });
     assert_eq!(state.local_symbol_slots.len(), 2, "adjacent same-owner cells share one run");
-    let bytes = state.encode();
-    let view = StateView::parse(&bytes).unwrap();
-    let refreshed = view.encode_with_uuid([9; 16]);
-    let next = StateView::parse(&refreshed).unwrap();
+    let bytes = bald_test_support_par::par(|par| state.encode(par));
+    let view = bald_test_support_par::par(|par| StateView::parse(par, &bytes)).unwrap();
+    let refreshed = bald_test_support_par::par(|par| view.encode_with_uuid(par, [9; 16]));
+    let next = bald_test_support_par::par(|par| StateView::parse(par, &refreshed)).unwrap();
     assert_eq!(next.uuid, [9; 16]);
     assert_eq!(&refreshed[..8], &bytes[..8]);
     assert_eq!(&refreshed[24..refreshed.len() - 16], &bytes[24..bytes.len() - 16]);
-    assert_eq!(next.encode_with_uuid(view.uuid), bytes);
+    assert_eq!(bald_test_support_par::par(|par| next.encode_with_uuid(par, view.uuid)), bytes);
     assert!(view.has_weak_dylib_exports);
     assert!(view.has_weak_exports);
     assert!(view.has_lto_definitions);
@@ -103,8 +103,8 @@ fn states_round_trip_and_reject_truncation() {
     assert!(!view.has_weak_import_refs);
     assert_eq!(view.import_ref_strengths(0).collect::<Vec<_>>(), [(0, false)]);
     state.objects[0].weak_refs.push("_printf".into());
-    let weak_bytes = state.encode();
-    let weak_view = StateView::parse(&weak_bytes).unwrap();
+    let weak_bytes = bald_test_support_par::par(|par| state.encode(par));
+    let weak_view = bald_test_support_par::par(|par| StateView::parse(par, &weak_bytes)).unwrap();
     assert!(weak_view.has_weak_import_refs);
     assert!(weak_view.has_weak_dylib_exports);
     assert_eq!(weak_view.import_users(0), 1);
@@ -113,31 +113,31 @@ fn states_round_trip_and_reject_truncation() {
     assert_eq!(view.weak_copies(0).collect::<Vec<_>>(), [(0, true)]);
     assert_eq!(view.weak_copy_counts(0), (1, 0));
     for cut in 0..bytes.len() {
-        assert!(StateView::parse(&bytes[..cut]).is_none());
+        assert!(bald_test_support_par::par(|par| StateView::parse(par, &bytes[..cut])).is_none());
     }
     state.objects[0].weak_refs.clear();
     state.objects[0].selector_refs = selector_refs::SelectorRefs::from_values(std::iter::once(0x2000));
     state.imports[0].objc =
         Some(objc_slots::ObjcSlot { stub: 0x2000, selref: 0x3000, string: 0x4000, span: 16, users: 1 + (1u64 << 32) });
-    let selector_bytes = state.encode();
-    let selectors = StateView::parse(&selector_bytes).unwrap();
+    let selector_bytes = bald_test_support_par::par(|par| state.encode(par));
+    let selectors = bald_test_support_par::par(|par| StateView::parse(par, &selector_bytes)).unwrap();
     let slot = selectors.objc_slots().next().unwrap();
     assert_eq!(
         (slot.stub, slot.selref, slot.string, slot.span, slot.users),
         (0x2000, 0x3000, 0x4000, 16, 1 + (1u64 << 32))
     );
     assert_eq!(selectors.selector_refs(0).collect::<Vec<_>>(), [0x2000]);
-    let before = state.encode();
+    let before = bald_test_support_par::par(|par| state.encode(par));
     let held = selectors.import_at(0);
     state.imports[0].objc = held.objc;
     state.objects[0].selector_refs = selector_refs::SelectorRefs::copy_from(selectors.encoded_selector_refs(0));
-    assert_eq!(state.encode(), before, "retained selector metadata is stable");
+    assert_eq!(bald_test_support_par::par(|par| state.encode(par,)), before, "retained selector metadata is stable");
     assert_eq!(selector_bytes.len(), bytes.len() + 8, "selector metadata uses the existing import row");
     assert!(selectors.encoded_selector_refs(1).is_empty(), "new objects have no prior selector dependencies");
     // Any flipped bit is caught, not read as another state.
     for at in 0..bytes.len() {
         let mut flipped = bytes.clone();
         flipped[at] ^= 0x10;
-        assert!(StateView::parse(&flipped).is_none(), "byte {at}");
+        assert!(bald_test_support_par::par(|par| StateView::parse(par, &flipped)).is_none(), "byte {at}");
     }
 }

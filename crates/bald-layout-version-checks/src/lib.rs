@@ -197,6 +197,7 @@ pub fn undeclared(
 }
 
 pub fn check(
+    par: &Par,
     script: &VersionScript,
     resolution: &Resolution<'_>,
     files: &[FileRef<'_>],
@@ -230,28 +231,24 @@ pub fn check(
         let patterns: Vec<(usize, usize)> = (0..script.nodes.len())
             .flat_map(|node| (0..script.global_count(node)).map(move |pattern| (node, pattern)))
             .collect();
-        bald_par::temp_root(|par| {
-            par.iter(&patterns)
-                .with_min_len(1024)
-                .filter_map(|&(node, pattern)| script.exact_global(node, pattern))
-                .collect()
-        })
+        par.iter(&patterns)
+            .with_min_len(1024)
+            .filter_map(|&(node, pattern)| script.exact_global(node, pattern))
+            .collect()
     } else {
         Vec::new()
     };
     let expected: Expected<'_> = if script.lld || strict {
         use std::borrow::Cow;
-        bald_par::temp_root(|par| {
-            let names: Vec<Cow<'_, [u8]>> = (par.iter(&exact).with_min_len(1024))
-                .flat_map_iter(|&(name, version, _)| {
-                    let versioned = version.into_iter().flat_map(move |version| {
-                        [[name, b"@", version.as_ref()].concat(), [name, b"@@", version.as_ref()].concat()]
-                    });
-                    std::iter::once(Cow::Borrowed(name)).chain(versioned.map(Cow::Owned))
-                })
-                .collect();
-            Expected::new(par, names, LazyDefinition::Absent as u8)
-        })
+        let names: Vec<Cow<'_, [u8]>> = (par.iter(&exact).with_min_len(1024))
+            .flat_map_iter(|&(name, version, _)| {
+                let versioned = version.into_iter().flat_map(move |version| {
+                    [[name, b"@", version.as_ref()].concat(), [name, b"@@", version.as_ref()].concat()]
+                });
+                std::iter::once(Cow::Borrowed(name)).chain(versioned.map(Cow::Owned))
+            })
+            .collect();
+        Expected::new(par, names, LazyDefinition::Absent as u8)
     } else {
         Expected::default()
     };
@@ -349,54 +346,52 @@ pub fn check(
     // names are all defined by loaded objects (a Rust dylib exports
     // hundreds of thousands) never scans the lazy definitions.
     if !expected.is_empty() {
-        let needed = versioned_possible
-            || bald_par::temp_root(|par| {
-                par.iter(&exact).with_min_len(1024).any(|&(name, _, _)| {
-                    resolution
-                        .lookup_idx(name)
-                        .is_none_or(|id| !defined(resolution.globals[id.index()].def) || explicit(id, name))
-                })
-            });
+        let needed = versioned_possible || {
+            par.iter(&exact).with_min_len(1024).any(|&(name, _, _)| {
+                resolution
+                    .lookup_idx(name)
+                    .is_none_or(|id| !defined(resolution.globals[id.index()].def) || explicit(id, name))
+            })
+        };
         if needed && answers.get().is_none() {
-            bald_par::temp_root(|par| expected_definitions(pair, &expected, Some(par)));
+            expected_definitions(pair, &expected, Some(par));
             let _ = answers.set(());
         }
     }
-    let verdicts: Vec<Verdict> = bald_par::temp_root(|par| {
-        par.iter(&exact)
-            .with_min_len(256)
-            .map_par(|par, &(name, version, assigned)| {
-                let live = resolution.lookup_idx(name);
-                if script.lld
-                    && (live.is_some_and(|id| explicit(id, name))
-                        || (live.is_none_or(|id| !defined(resolution.globals[id.index()].def))
-                            || !assigned
-                            || version.is_none())
-                            && versioned_possible
-                            && lazy_definition(par, name) == LazyDefinition::Versioned)
-                {
-                    return Verdict::Defined;
-                }
-                if script.lld && version.is_none() && plain(par, name) && script.classify(name).is_none() {
-                    return Verdict::Anonymous;
-                }
-                if script.lld && !assigned && plain(par, name) {
-                    return Verdict::Reassigned;
-                }
-                let versioned = |par: &Par, separator: &[u8]| {
-                    version.is_some_and(|version| has(par, &[name, separator, version.as_ref()].concat()))
-                };
-                if strict
-                    && !(assigned && (if script.lld { has(par, name) } else { plain(par, name) }))
-                    && !versioned(par, b"@")
-                    && !versioned(par, b"@@")
-                {
-                    return Verdict::Missing;
-                }
-                Verdict::Defined
-            })
-            .collect()
-    });
+    let verdicts: Vec<Verdict> = par
+        .iter(&exact)
+        .with_min_len(256)
+        .map_par(|par, &(name, version, assigned)| {
+            let live = resolution.lookup_idx(name);
+            if script.lld
+                && (live.is_some_and(|id| explicit(id, name))
+                    || (live.is_none_or(|id| !defined(resolution.globals[id.index()].def))
+                        || !assigned
+                        || version.is_none())
+                        && versioned_possible
+                        && lazy_definition(par, name) == LazyDefinition::Versioned)
+            {
+                return Verdict::Defined;
+            }
+            if script.lld && version.is_none() && plain(par, name) && script.classify(name).is_none() {
+                return Verdict::Anonymous;
+            }
+            if script.lld && !assigned && plain(par, name) {
+                return Verdict::Reassigned;
+            }
+            let versioned = |par: &Par, separator: &[u8]| {
+                version.is_some_and(|version| has(par, &[name, separator, version.as_ref()].concat()))
+            };
+            if strict
+                && !(assigned && (if script.lld { has(par, name) } else { plain(par, name) }))
+                && !versioned(par, b"@")
+                && !versioned(par, b"@@")
+            {
+                return Verdict::Missing;
+            }
+            Verdict::Defined
+        })
+        .collect();
     for (&(name, version, _), verdict) in exact.iter().zip(verdicts) {
         match verdict {
             Verdict::Defined => {}
@@ -432,38 +427,36 @@ pub fn check(
     if cpp {
         let versions: FxHashMap<_, _> =
             script.nodes.iter().enumerate().filter_map(|(i, n)| n.name().map(|name| (name.as_ref(), i))).collect();
-        let found: Vec<(&[u8], Option<usize>)> = bald_par::temp_root(|par| {
-            (par.iter(&resolution.globals).enumerate())
-                .filter(|(_, g)| defined(g.def))
-                .filter_map(|(index, global)| {
-                    let at = global.name().iter().position(|&b| b == b'@');
-                    let base = at.map_or(global.name(), |at| &global.name()[..at]);
-                    // Undefined-version checks use the same frontend identity as
-                    // export selection, including explicit .symver definitions.
-                    let demangled = if script.lld { bald_demangle::llvm(base) } else { bald_demangle::gnu(base) };
-                    let name = *exact.get(demangled.as_ref().map_or(base, |name| name.as_bytes()))?;
-                    // A sentinel keeps the collected row the same size as an
-                    // ordinary assignment and avoids classifying explicit aliases.
-                    let node = if script.lld
-                        && (at.is_some()
-                            || explicit(bald_input_types::GlobalId::from_usize_unchecked(index), global.name()))
-                    {
-                        Some(usize::MAX)
-                    } else if let Some(at) = at {
-                        let version = &global.name()[at..];
-                        let start = version.iter().position(|&b| b != b'@').unwrap_or(version.len());
-                        versions.get(&version[start..]).copied()
-                    } else {
-                        match script.classify_global::<_, true>(&resolution.globals, index, global.name()) {
-                            Some(ExportVersion::Node(node)) => Some(node),
-                            Some(ExportVersion::Base) if script.nodes[0].name.is_none() => Some(0),
-                            _ => None,
-                        }
-                    };
-                    Some((name, node))
-                })
-                .collect()
-        });
+        let found: Vec<(&[u8], Option<usize>)> = (par.iter(&resolution.globals).enumerate())
+            .filter(|(_, g)| defined(g.def))
+            .filter_map(|(index, global)| {
+                let at = global.name().iter().position(|&b| b == b'@');
+                let base = at.map_or(global.name(), |at| &global.name()[..at]);
+                // Undefined-version checks use the same frontend identity as
+                // export selection, including explicit .symver definitions.
+                let demangled = if script.lld { bald_demangle::llvm(base) } else { bald_demangle::gnu(base) };
+                let name = *exact.get(demangled.as_ref().map_or(base, |name| name.as_bytes()))?;
+                // A sentinel keeps the collected row the same size as an
+                // ordinary assignment and avoids classifying explicit aliases.
+                let node = if script.lld
+                    && (at.is_some()
+                        || explicit(bald_input_types::GlobalId::from_usize_unchecked(index), global.name()))
+                {
+                    Some(usize::MAX)
+                } else if let Some(at) = at {
+                    let version = &global.name()[at..];
+                    let start = version.iter().position(|&b| b != b'@').unwrap_or(version.len());
+                    versions.get(&version[start..]).copied()
+                } else {
+                    match script.classify_global::<_, true>(&resolution.globals, index, global.name()) {
+                        Some(ExportVersion::Node(node)) => Some(node),
+                        Some(ExportVersion::Base) if script.nodes[0].name.is_none() => Some(0),
+                        _ => None,
+                    }
+                };
+                Some((name, node))
+            })
+            .collect();
         for (name, node) in found {
             if node == Some(usize::MAX) {
                 versioned_cpp.insert(name);
@@ -566,7 +559,7 @@ pub fn check(
                 if let Some(global) = script.exact_global_node(name)
                     && node.name().is_some()
                     && script.exact_local_node(name) == Some(index)
-                    && bald_par::temp_root(|par| plain(par, name))
+                    && plain(par, name)
                     && let Some(diagnostics) = diagnostics
                 {
                     let version = label(script.nodes[global].name());
@@ -581,7 +574,7 @@ pub fn check(
                         String::from_utf8_lossy(name)
                     ));
                 }
-                let has = |name: &[u8]| bald_par::temp_root(|par| has(par, name));
+                let has = |name: &[u8]| has(par, name);
                 if strict && !has(name) && !versioned_local(script, node, name, &has) {
                     report_missing(name, Some(b"local".as_bstr()))?;
                 }

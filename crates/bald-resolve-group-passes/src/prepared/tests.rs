@@ -30,7 +30,9 @@ fn seeded_wrapped_references_keep_group_rescans_with_short_metadata() {
         h: bald_input_name::name_bytes_hash(name),
         c: bald_input_name::name_confirm(keys, name),
     });
-    let lazy = bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(keys, &[], &[]);
+    let lazy = bald_test_support_par::par(|par| {
+        bald_resolve_lazy_table::build_lazy_table::<bald_input_types::LoadedFile<'_>>(par, keys, &[], &[])
+    });
     let rename = |name: &[u8]| (name == b"foo").then_some(b"__wrap_foo".as_slice());
     for length in 0..=metadata.len() {
         let files = [Eager(&symbols, &metadata[..length]), Eager(&[], &[])];
@@ -80,7 +82,9 @@ fn prepared_references_and_definitions_preserve_group_pass_decisions() {
     let other = [LazySym::StrongDef(b"d"), LazySym::StrongUndef(b"c")];
     let files = [Member("one(a)", &symbols, &[]), Member("two(b)", &other, &[])];
     let order = ScanOrder::new(&files);
-    let lazy = bald_resolve_lazy_table::build_lazy_table(context.keys(), &files, &[(&[], 0), (&[], 0)]);
+    let lazy = bald_test_support_par::par(|par| {
+        bald_resolve_lazy_table::build_lazy_table(par, context.keys(), &files, &[(&[], 0), (&[], 0)])
+    });
     for root in [None, Some("a"), Some("b")] {
         for length in 0..=symbols.len() {
             let roots: Vec<_> = root.into_iter().map(bald_script_name::Name::from).collect();
@@ -122,7 +126,9 @@ fn wrapped_undefined_names_grow_dense_and_prepared_passes() {
         c: bald_input_name::name_confirm(keys, b"foo"),
     }];
     let files = [Member("one(a)", &symbols, &metadata), Member("two(b)", &[], &[])];
-    let lazy = bald_resolve_lazy_table::build_lazy_table(keys, &files, &[(&[], 0), (&[], 0)]);
+    let lazy = bald_test_support_par::par(|par| {
+        bald_resolve_lazy_table::build_lazy_table(par, keys, &files, &[(&[], 0), (&[], 0)])
+    });
     let rename = |name: &[u8]| (name == b"foo").then_some(b"__wrap_foo".as_slice());
     let names = bald_resolve_group_queries::collect(&files, &lazy, keys, &rename);
     let order = ScanOrder::new(&files);

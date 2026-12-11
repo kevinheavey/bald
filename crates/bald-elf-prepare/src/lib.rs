@@ -78,7 +78,7 @@ pub fn prepare_link_expanded<'link>(
     // types. Capture their views now, materializing names only if used
     // (clanker-docs/output-order-policy.md); other links retain input order.
     let mut lld_symbol_names = if linking.ld_lld && ranks_observable {
-        bald_symbol_insertion_names::deferred::capture(input_context.storage(), &raw)
+        bald_par::temp_root(|par| bald_symbol_insertion_names::deferred::capture(par, input_context.storage(), &raw))
     } else {
         Default::default()
     };

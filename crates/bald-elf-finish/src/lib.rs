@@ -110,7 +110,7 @@ pub fn finish_link_expanded<'link>(
                 bald_join::join(
                     par,
                     serial,
-                    |_| dedup_comdats(storage, &files, args.elf.linking.ld_lld),
+                    |par| dedup_comdats(par, storage, &files, args.elf.linking.ld_lld),
                     |_| {
                         let keyed = !args.elf.output_kind.is_shared();
                         resolve_phase1(storage, &files, &args.elf.dynamic.wrap, args.elf.linking.ld_lld, keyed)
@@ -328,7 +328,9 @@ pub fn finish_link_expanded<'link>(
     bald_elf_partial_policy::validate(args, &resolution, &undefined, arch)?;
     resolution.lazy_definitions = lazy_definitions;
     resolution.lazy_default_versions = lazy_default_versions;
-    lld_symbol_names.materialize_for_link(input_context.storage(), &dsos, &files, &resolution);
+    bald_par::temp_root(|par| {
+        lld_symbol_names.materialize_for_link(par, input_context.storage(), &dsos, &files, &resolution)
+    });
     let rank_plan = (args.elf.linking.ld_lld && !lld_symbol_names.parts.is_empty()).then(|| {
         bald_symbol_insertion::plan(
             &resolution,
@@ -342,12 +344,17 @@ pub fn finish_link_expanded<'link>(
     });
     let mut replayed = None;
     if let Some(comdat_discarded) = &comdat_discarded {
-        bald_elf_reports::dependencies::print_dependencies(bald_elf_reports::dependencies::DependencyInputs {
-            files: &files,
-            dsos: &dsos,
-            resolution: &resolution,
-            comdat_discarded,
-            diagnostics,
+        bald_par::temp_root(|par| {
+            bald_elf_reports::dependencies::print_dependencies(
+                par,
+                bald_elf_reports::dependencies::DependencyInputs {
+                    files: &files,
+                    dsos: &dsos,
+                    resolution: &resolution,
+                    comdat_discarded,
+                    diagnostics,
+                },
+            )
         })?;
     }
     let mut apply_post_resolution = || {
@@ -423,14 +430,17 @@ pub fn finish_link_expanded<'link>(
         let merge_aligned = post_resolution::align_icf_members(&mut files, &icf_folds, align_icf);
         let edited = edit_stabs && bald_elf_section_edits::stabs::discard(&mut files, &discarded, &resolution)?;
         let added = if common_storage {
-            bald_layout_common_storage::materialize_all(
-                storage,
-                args.elf.script.script_sections.as_deref(),
-                &mut files,
-                &mut resolution,
-                &mut discarded,
-                args.elf.linking.sort_common,
-            )?
+            bald_par::temp_root(|par| {
+                bald_layout_common_storage::materialize_all(
+                    par,
+                    storage,
+                    args.elf.script.script_sections.as_deref(),
+                    &mut files,
+                    &mut resolution,
+                    &mut discarded,
+                    args.elf.linking.sort_common,
+                )
+            })?
         } else {
             Vec::new()
         };

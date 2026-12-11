@@ -191,7 +191,7 @@ fn extract_archive_members_in<'link>(
                 let mut key = bald_relink_reuse::Key::default();
                 key.bytes(b"macho-archive-closure");
                 key.bytes(&serde_json::to_vec(&read_order).unwrap());
-                key.bytes_chunked(&names, |name| name.bytes);
+                key.bytes_chunked(par, &names, |name| name.bytes);
                 key.hashed(&definers);
                 key.hashed(&object_ids);
                 key.hashed(&roots);

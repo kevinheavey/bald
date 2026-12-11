@@ -314,7 +314,7 @@ impl<'link> Search<'_, 'link> {
         }
         let context = self.input_context;
         paths::note_native(context, file);
-        let Ok(data) = mmap_input(context, file) else {
+        let Ok(data) = bald_par::temp_root(|par| mmap_input(par, context, file)) else {
             // A library that appears here later changes what the link reads.
             bald_input_cache_state::note_miss(context.cache_recorder(), file);
             if !dir.as_os_str().is_empty() && !self.dirs.contains_key(dir) {

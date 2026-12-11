@@ -105,7 +105,7 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
         input_names.push(bald_input_file_name::of_path(path));
         let input = match preloaded.as_mut() {
             Some(inputs) => inputs.next().expect("I/O failures stop the loader"),
-            None => bald_input_load::mmap_input(context, path),
+            None => bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, path)),
         };
         let bytes = input.or_else(|error| {
             flush!()?;
@@ -170,7 +170,7 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
         if thin || bytes.starts_with(bald_ar::ARCHIVE_MAGIC) {
             let imports = path.with_extension("imports");
             if imports.is_file() {
-                let bytes = bald_input_load::mmap_input(context, &imports)?;
+                let bytes = bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, &imports))?;
                 for name in std::str::from_utf8(bytes)?.lines().map(str::trim).filter(|s| !s.is_empty()) {
                     stubs.entry(name.to_owned()).or_default();
                 }

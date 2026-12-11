@@ -110,7 +110,9 @@ impl<'a> Expansion<'_, 'a> {
         let parent = path.parent().unwrap_or(Path::new(""));
         let load = |name: &Path| -> bald_error_core::Result<Vec<u8>> {
             let found = self.find(name, parent).with_kind(ErrorKind::Environment)?;
-            mmap_input(self.context, &found).map(|bytes| bytes.to_vec()).with_kind(ErrorKind::Environment)
+            bald_par::temp_root(|par| mmap_input(par, self.context, &found))
+                .map(|bytes| bytes.to_vec())
+                .with_kind(ErrorKind::Environment)
         };
         let mut script = bald_input_script::parse(data, Some(&load))
             .with_context(|| format!("{}: invalid linker script", path.display()))?
@@ -135,7 +137,7 @@ impl<'a> Expansion<'_, 'a> {
         let base = bald_args_common::fresh_groups(script.inputs.iter().map(|i| i.group).max().unwrap_or(0));
         for input in script.inputs {
             let found = self.find(&input.path, parent)?;
-            let bytes = mmap_input(self.context, &found)?;
+            let bytes = bald_par::temp_root(|par| mmap_input(par, self.context, &found))?;
             self.file(
                 found,
                 bytes,

@@ -32,7 +32,7 @@ fn route_filter_collisions_still_require_keyed_name_identity() {
         meta: &metadata,
     }];
     let files = members.each_ref().map(LoadedFile::Lazy);
-    let table = build_lazy_table(keys, &files, &[(&metadata, 1)]);
+    let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&metadata, 1)]));
     assert!(table.may_contain(hash));
     let hit = table.find_name(keys, &first).unwrap();
     raise_definition_state(hit.state, Definition::Real);

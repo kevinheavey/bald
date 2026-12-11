@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 pub fn read(context: &bald_input_load::InputContext<'_>, path: Option<&Path>) -> Result<Option<Overlay>> {
     path.map(|path| {
-        let bytes = bald_input_load::mmap_input(context, path)?;
+        let bytes = bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, path))?;
         Overlay::parse(std::str::from_utf8(bytes).context("VFS overlay is not UTF-8")?, path)
             .with_context(|| format!("reading VFS overlay {}", path.display()))
     })

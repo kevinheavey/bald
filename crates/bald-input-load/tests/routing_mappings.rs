@@ -33,7 +33,10 @@ fn only_a_disabled_recorder_consumes_routing_bytes_and_dependencies_survive() {
         });
         let handles = CacheHandles::new(cache.as_ref());
         let context = InputContext::new(&storage, handles.recorder(), true, false, None).with_opened(inputs);
-        assert_eq!(mmap_input(&context, &path).unwrap(), [if recording { 2 } else { 1 }; 64]);
+        assert_eq!(
+            bald_test_support_par::par(|par| mmap_input(par, &context, &path)).unwrap(),
+            [if recording { 2 } else { 1 }; 64]
+        );
         assert_eq!(context.dependencies(), [path]);
     }
 }
@@ -51,7 +54,9 @@ fn a_preopened_named_output_is_still_rejected() {
     let context = InputContext::new(&storage, handles.recorder(), false, false, None)
         .with_opened(inputs)
         .with_output(OutputFile::existing(&path));
-    let error = mmap_input_meta_mode(&context, &path, (true, None), true, 0).err().unwrap();
+    let error = bald_test_support_par::par(|par| mmap_input_meta_mode(par, &context, &path, (true, None), true, 0))
+        .err()
+        .unwrap();
     assert!(error.to_string().contains("output file"), "{error:#}");
 }
 
@@ -70,7 +75,7 @@ fn input_only_routing_mapping_freezes_racy_generations_before_consumption() {
             .unwrap();
     let handles = CacheHandles::new(Some(&session)).inputs_only();
     let context = InputContext::new(&storage, handles.recorder(), false, false, None).with_opened(inputs);
-    let consumed = mmap_input(&context, &path).unwrap();
+    let consumed = bald_test_support_par::par(|par| mmap_input(par, &context, &path)).unwrap();
     assert_eq!(consumed, [3; 64]);
     let notes = context.cache_read().recorded_inputs();
     assert_eq!(notes.len(), 1);

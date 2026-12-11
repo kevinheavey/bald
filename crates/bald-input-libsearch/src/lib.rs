@@ -304,7 +304,7 @@ impl<'a> LibrarySearch<'a> {
         if input_context.cache_recorder().captures_inputs() {
             cache::mark_cache_stale(input_context.cache_recorder());
             for dependency in std::iter::once(path).chain(dependencies.iter().map(PathBuf::as_path)) {
-                if bald_input_load::mmap_input(input_context, dependency).is_err() {
+                if bald_par::temp_root(|par| bald_input_load::mmap_input(par, input_context, dependency)).is_err() {
                     cache::note_miss(input_context.cache_recorder(), dependency);
                 }
             }

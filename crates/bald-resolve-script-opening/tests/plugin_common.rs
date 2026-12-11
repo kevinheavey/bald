@@ -35,7 +35,7 @@ fn a_provisional_plugin_common_does_not_close_an_ordinary_conditional_default() 
         [(true, common.as_slice(), true), (false, common.as_slice(), false), (true, strong.as_slice(), false)]
     {
         let files = [Input { symbols: &weak, plugin: true }, Input { symbols: definition, plugin }];
-        let lazy = build_lazy_table(keys, &files, &[]);
+        let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[]));
         let mut state = State::new(
             keys,
             &files,

@@ -107,6 +107,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     let lazy_metadata = collect_lazy_metadata(files, pre);
     let filter_queries = ld_lld || (definitions.is_empty() && forced.is_empty() && lto.count == 0);
     let mut lazy = build_lazy_table_query_for_driver(
+        par,
         name_hash_keys,
         files,
         &lazy_metadata,

@@ -63,7 +63,7 @@ fn common_history_keeps_all_provider_members_and_skips_unrelated_archives() {
                 .enumerate()
                 .map(|(index, meta)| (meta.as_slice(), usize::from(index != 4 || has_common)))
                 .collect();
-            let lazy = build_lazy_table(keys, &files, &counts);
+            let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &counts));
             let resolved: Vec<Vec<_>> = metadata
                 .iter()
                 .map(|meta| meta.iter().map(|meta| lazy.entry(meta.h, meta.c, meta.len as usize)).collect())

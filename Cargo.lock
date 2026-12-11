@@ -2204,6 +2204,7 @@ dependencies = [
  "bald-layout-script-state",
  "bald-layout-types",
  "bald-output-section-bits",
+ "bald-par",
  "bald-resolve-types",
  "bald-script-env",
  "bald-script-expr",
@@ -5625,6 +5626,7 @@ dependencies = [
  "bald-macho-fat",
  "bald-macho-read",
  "bald-macho-types",
+ "bald-par",
  "bald-performance-policy",
  "tempfile",
 ]
@@ -5723,6 +5725,7 @@ dependencies = [
  "bald-script-text",
  "bald-script-types",
  "bald-special-output",
+ "bald-test-support-par",
  "bald-wrap-rename",
  "libc",
  "memmap2",
@@ -5931,6 +5934,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-load",
  "bald-input-name",
+ "bald-par",
  "tempfile",
 ]
 
@@ -8339,6 +8343,7 @@ dependencies = [
  "bald-rayon",
  "bald-script-parse",
  "bald-script-sections",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
  "memchr",
  "rustc-hash",
@@ -9135,6 +9140,7 @@ dependencies = [
  "bald-lto-extraction-history",
  "bald-lto-index",
  "bald-lto-symbols",
+ "bald-par",
  "bald-resolve-extract-types",
  "bald-script-name",
  "rustc-hash",
@@ -10629,6 +10635,8 @@ dependencies = [
  "bald-macho-stub-prepare",
  "bald-macho-tbd-syntax",
  "bald-macho-types",
+ "bald-par",
+ "bald-test-support-par",
  "mold-mimalloc-sys",
  "rustc-hash",
 ]
@@ -10736,6 +10744,7 @@ dependencies = [
  "bald-rayon",
  "bald-relink-reason",
  "bald-symbol-pattern",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -10833,6 +10842,7 @@ dependencies = [
  "bald-macho-incr-slots-state",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
  "twox-hash",
 ]
@@ -14879,6 +14889,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-input-load",
  "bald-output-io",
+ "bald-par",
  "bald-pdb-type-server",
  "bald-pe-definition-types",
  "bald-pe-driver-directives",
@@ -16543,6 +16554,7 @@ dependencies = [
  "bald-llvm-lto-adapter",
  "bald-llvm-lto-types",
  "bald-lto-profile",
+ "bald-par",
  "bald-sha256",
  "rustc-hash",
 ]
@@ -17792,6 +17804,7 @@ dependencies = [
  "bald-rayon",
  "bald-relink-store",
  "bald-running-build-id",
+ "bald-test-support-par",
  "tempfile",
  "twox-hash",
 ]
@@ -18507,6 +18520,7 @@ dependencies = [
  "bald-resolve-map-walk",
  "bald-resolve-scan-order",
  "bald-script-name",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -18551,6 +18565,7 @@ dependencies = [
  "bald-resolve-lazy-table",
  "bald-resolve-scan-order",
  "bald-resolve-types",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -18790,6 +18805,7 @@ dependencies = [
  "bald-resolve-lazy-table",
  "bald-resolve-types",
  "bald-script-name",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -19056,6 +19072,7 @@ dependencies = [
  "bald-resolve-scan-order",
  "bald-script-expr",
  "bald-script-name",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 

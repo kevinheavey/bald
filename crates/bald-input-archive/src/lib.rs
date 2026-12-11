@@ -295,8 +295,10 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bo
             let member_path = archive_parent.join(bald_script_text::native_path(raw_name).map_err(|e| anyhow!(e))?);
             let opened = match nested_origin(&hdr[..16]) {
                 Some(origin) => nested_member(context, &member_path, origin, archive_name, position),
-                None => bald_input_load::mmap_archive_member(context, &member_path, Some(size), position)
-                    .map(|(data, _)| data),
+                None => bald_par::temp_root(|par| {
+                    bald_input_load::mmap_archive_member(par, context, &member_path, Some(size), position)
+                })
+                .map(|(data, _)| data),
             };
             let data = match opened {
                 Ok(data) => data,
@@ -399,7 +401,7 @@ fn nested_member<'link>(
     archive_name: &str,
     position: usize,
 ) -> Result<&'link [u8]> {
-    let nested = bald_input_load::mmap_archive_member(context, path, None, position)
+    let nested = bald_par::temp_root(|par| bald_input_load::mmap_archive_member(par, context, path, None, position))
         .with_context(|| format!("{archive_name}: thin archive member"))?
         .0;
     if !nested.starts_with(ARCHIVE_MAGIC) {

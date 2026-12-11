@@ -552,7 +552,7 @@ fn expand_input_script<'link>(
             .chain(parsed_dirs.borrow().iter().map(|dir| dir.join(name)))
             .find_map(|candidate| probe(context.input, candidate).ok())
             .unwrap_or_else(|| PathBuf::from(name));
-        let text = mmap_input(context.input, &found)
+        let text = bald_par::temp_root(|par| mmap_input(par, context.input, &found))
             .map(|data| data.to_vec())
             .with_context(|| format!("cannot read INCLUDEd script {}", found.display()))
             .with_kind(ErrorKind::Environment)?;
@@ -908,7 +908,9 @@ fn expand_path<'link>(
     }
     let load = if input.remapped || gnu_remap { bald_input_load::mmap_resolved_input } else { mmap_input_meta_mode };
     let len = context.stat_len.filter(|&(stat, _)| depth == 0 && mapped.as_os_str() == stat).map(|(_, len)| len);
-    let (data, time) = load(context.input, &mapped, (context.prefer_known_len, len), named, context.remap_position)?;
+    let (data, time) = bald_par::temp_root(|par| {
+        load(par, context.input, &mapped, (context.prefer_known_len, len), named, context.remap_position)
+    })?;
     let file_path = path;
     let path = path.name(context.input.storage());
     if file_path.native() {

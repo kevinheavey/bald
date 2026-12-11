@@ -54,7 +54,7 @@ fn member_local_references_require_regular_definitions_at_queue_pop() {
     ];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&references[..], 1), (&provided[..], 2)];
-    let mut lazy = build_lazy_table(keys, &files, &lazy_metadata);
+    let mut lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     lazy.choose_as_lld();
     let shadows = DsoShadows::default();
     let rename = |_: &[u8]| None;
@@ -72,7 +72,7 @@ fn member_local_references_require_regular_definitions_at_queue_pop() {
     let local = lazy.entry_by_name(keys, b"local").unwrap();
     let plain = lazy.entry_by_name(keys, b"plain").unwrap();
     for shared_already_read in [false, true] {
-        lazy.reset_states();
+        bald_test_support_par::par(|par| lazy.reset_states(par));
         if shared_already_read {
             for entry in [local, plain] {
                 raise_definition_state(entry.shared_state(&lazy), Definition::Real);
