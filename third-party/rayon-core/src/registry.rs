@@ -1096,6 +1096,8 @@ impl WorkerThread {
     }
 
     pub(super) fn yield_now(&self) -> Yield {
+        // Yielding runs other queued jobs, as a waiting `join` does.
+        check_not_blocking();
         match self.find_work() {
             Some(job) => unsafe {
                 self.execute(job);
@@ -1106,6 +1108,8 @@ impl WorkerThread {
     }
 
     pub(super) fn yield_local(&self) -> Yield {
+        // Yielding runs other queued jobs, as a waiting `join` does.
+        check_not_blocking();
         match self.take_local_job() {
             Some(job) => unsafe {
                 self.execute(job);
