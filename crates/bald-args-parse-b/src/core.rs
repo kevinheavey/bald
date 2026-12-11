@@ -78,9 +78,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.elf_link.ignore_unresolved.push(s["--ignore-unresolved-symbol=".len()..].to_string())
         }
         "--default-symver" => state.elf_link.default_symver = true,
-        "-d" if state.common.mode.lld() => {}
+        "-d" if state.common.mode.lld() && !state.common.gold_or_mold => {}
         "-d" | "-dc" | "-dp" | "--dc" | "--dp" | "--define-common" => {
-            if state.common.mode.lld() {
+            if state.common.mode.lld() && !state.common.gold_or_mold {
                 return Err(msg(format!("unknown argument: {arg}")));
             }
             state.elf_link.force_common = true
@@ -352,6 +352,7 @@ fn emulation(state: &mut State<'_, '_>, emulation: &str) {
             return;
         }
     };
+    state.common.generic_ppc = emulation == "elf32ppc";
     state.optimization.arm.bare_metal = selected.bare_metal;
     if let Some(machine) = selected.pe_machine {
         state.pe.machine = Some(machine);
@@ -372,6 +373,9 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
             }
             _ => {}
         }
+    }
+    if state.common.gold_or_mold && matches!(value, "nodump" | "loadfltr" | "execstack-if-needed") {
+        return bald_args_values::handle_z(diagnostics, value, &mut link.z, false);
     }
     if lld && state.optimization.memtag.z_keyword(value)? {
         return Ok(());

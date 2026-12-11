@@ -25,7 +25,7 @@ pub fn parse_options<'arg>(
     script_remap: Option<bald_args_elf::InputRemap>,
     requested_incremental: Option<bool>,
     rejected: Option<&mut Option<bald_args_native::rejected::RejectedElfInputs<'arg>>>,
-    (words, target): (&[&'arg str], Target<'_>),
+    (words, target, program): (&[&'arg str], Target<'_>, Option<&std::ffi::OsStr>),
 ) -> Result<OptionsOutcome<'arg>> {
     let driver = selected.grammar();
     let syntax = selected.elf_lld_syntax();
@@ -52,6 +52,8 @@ pub fn parse_options<'arg>(
         state.common.reproduce = bald_env::get(bald_env::Var::LldReproduce).map(PathBuf::from);
     }
     state.common.cross_driver_options = driver == Driver::Native;
+    state.common.gold_or_mold =
+        !pe_gnu && matches!(driver, Driver::Ld | Driver::Native) && bald_args_native::gold_or_mold(program);
     state.macho.ld64_syntax = driver == Driver::Macho;
     state.pe.lld_link = driver == Driver::Coff;
     state.pe.lld_mingw = driver == Driver::Mingw;
@@ -125,6 +127,11 @@ pub fn parse_options<'arg>(
         }
         if arg == "--personality" || arg.starts_with("--personality=") {
             bail!("--personality was removed; start with --flavor ld.bfd or --flavor ld.lld");
+        }
+        if state.common.gold_or_mold && matches!(arg, "--icf" | "--spare-program-headers") {
+            let value = bald_args_values::required_value(argv, arg)?;
+            retry = Some((Some(format!("{arg}={value}")), source));
+            continue;
         }
         let Some(option) = bald_driver_options::validate(driver, arg) else {
             let native_name = state.input.native_argv.separate_path_value(source).map_err(anyhow::Error::msg)?;
