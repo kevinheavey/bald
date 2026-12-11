@@ -140,39 +140,40 @@ impl Patches {
         } else {
             bald_aarch64_errata::STUB_SIZE
         };
-        let found = files
-            .par_iter()
-            .enumerate()
-            .map(|(file, obj)| {
-                if errata.ppc_got {
-                    Ok(bald_reloc_scan_ppc32::protected::sites(
-                        obj,
-                        file,
-                        layout.resolution,
-                        layout.flags,
-                        layout.placements[file],
-                        |section| layout.folded(file, section),
-                    )?
-                    .into_iter()
-                    .map(|(section, offset, global)| Site::of(PatchKind::PpcGot(global), file, section, offset))
-                    .collect())
-                } else if errata.arm() {
-                    let mut sites = Vec::new();
-                    if errata.cortex_a8 {
-                        sites.extend(scan_file_a8(file, obj, layout)?);
+        let found = bald_par::temp_root(|par| {
+            par.iter(files)
+                .enumerate()
+                .map(|(file, obj)| {
+                    if errata.ppc_got {
+                        Ok(bald_reloc_scan_ppc32::protected::sites(
+                            obj,
+                            file,
+                            layout.resolution,
+                            layout.flags,
+                            layout.placements[file],
+                            |section| layout.folded(file, section),
+                        )?
+                        .into_iter()
+                        .map(|(section, offset, global)| Site::of(PatchKind::PpcGot(global), file, section, offset))
+                        .collect())
+                    } else if errata.arm() {
+                        let mut sites = Vec::new();
+                        if errata.cortex_a8 {
+                            sites.extend(scan_file_a8(file, obj, layout)?);
+                        }
+                        if errata.v4bx_interworking {
+                            sites.extend(scan_file_v4bx(file, obj, layout)?);
+                        }
+                        if errata.vfp11 != Vfp11Fix::None || errata.stm32l4xx != Stm32l4xxFix::None {
+                            sites.extend(scan_file_loads(file, obj, layout, errata)?);
+                        }
+                        Ok(sites)
+                    } else {
+                        scan_file(file, obj, layout, errata.a53_843419, full)
                     }
-                    if errata.v4bx_interworking {
-                        sites.extend(scan_file_v4bx(file, obj, layout)?);
-                    }
-                    if errata.vfp11 != Vfp11Fix::None || errata.stm32l4xx != Stm32l4xxFix::None {
-                        sites.extend(scan_file_loads(file, obj, layout, errata)?);
-                    }
-                    Ok(sites)
-                } else {
-                    scan_file(file, obj, layout, errata.a53_843419, full)
-                }
-            })
-            .collect::<Result<Vec<_>>>()?;
+                })
+                .collect::<Result<Vec<_>>>()
+        })?;
         let known = self.sites.len();
         for site in found.into_iter().flatten() {
             if self.sites[..known].binary_search(&site).is_err() {
@@ -203,7 +204,7 @@ impl Patches {
         sites.sort_unstable();
         let mut outputs: Vec<OutputSectionId> = sites.iter().map(|&(output, ..)| output).collect();
         outputs.dedup();
-        let last = last_sections(files, layout, &outputs);
+        let last = bald_par::temp_root(|par| last_sections(par, files, layout, &outputs));
         // A stub group at the end must stay well inside the branch range
         // after later layouts move it by other stubs and thunk islands.
         let reach = (range - range / 8).unsigned_abs();
@@ -333,16 +334,18 @@ impl Patches {
             positions.push(position);
             shifts.push(shifts.last().unwrap() + bytes);
         }
-        bin.placements.par_iter_mut().for_each(|placements| {
-            for placement in placements.iter_mut() {
-                let Some(output) = placement.out_sec.output_section() else {
-                    continue;
-                };
-                let Some((_, positions, shifts)) = sections.iter().find(|(o, ..)| *o == output) else {
-                    continue;
-                };
-                placement.offset += shifts[positions.partition_point(|&p| p <= placement.offset)];
-            }
+        bald_par::temp_root(|par| {
+            par.iter_mut(&mut bin.placements).for_each(|placements| {
+                for placement in placements.iter_mut() {
+                    let Some(output) = placement.out_sec.output_section() else {
+                        continue;
+                    };
+                    let Some((_, positions, shifts)) = sections.iter().find(|(o, ..)| *o == output) else {
+                        continue;
+                    };
+                    placement.offset += shifts[positions.partition_point(|&p| p <= placement.offset)];
+                }
+            })
         });
     }
 
@@ -467,6 +470,7 @@ fn arm_stub_name(kind: PatchKind) -> &'static str {
 /// Per output section, the end offset and identity of the input section
 /// ending last.
 fn last_sections(
+    par: &bald_par::Par,
     files: &[FileRef],
     layout: ErrataLayout<'_, '_>,
     outputs: &[OutputSectionId],
@@ -480,9 +484,7 @@ fn last_sections(
         }
         left
     };
-    layout
-        .placements
-        .par_iter()
+    par.iter(layout.placements)
         .enumerate()
         .map(|(file, placements)| {
             let mut last = vec![None; outputs.len()];

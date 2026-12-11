@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-gnu-section-policy.workspace = true
 bald-input-types.workspace = true
 rustc-hash.workspace = true

@@ -106,7 +106,7 @@ fn scan_globals<'g, T: Send>(
     classify: impl Fn((usize, &'g bald_resolve_types::Global)) -> Option<T> + Sync + Send,
 ) -> Vec<T> {
     if bald_performance_policy::symbols::PRODUCTION.parallel_export_scan(globals.len()) {
-        globals.par_iter().enumerate().filter_map(classify).collect()
+        bald_par::temp_root(|par| par.iter(globals).enumerate().filter_map(classify).collect())
     } else {
         globals.iter().enumerate().filter_map(classify).collect()
     }
@@ -153,10 +153,12 @@ pub fn drop_unneeded_exports(
             let names: Vec<&[u8]> = (kept.libraries(dsos, needed).into_iter())
                 .flat_map(|dso| bald_dynamic::export_candidate_names(std::slice::from_ref(dso), &[]))
                 .collect();
-            let found: Vec<GlobalId> = (names.par_iter())
-                .filter_map(|name| resolution.lookup_idx(name))
-                .map(|gidx| exported_spelling(files, resolution, gidx))
-                .collect();
+            let found: Vec<GlobalId> = bald_par::temp_root(|par| {
+                (par.iter(&names))
+                    .filter_map(|name| resolution.lookup_idx(name))
+                    .map(|gidx| exported_spelling(files, resolution, gidx))
+                    .collect()
+            });
             found.into_iter().collect()
         };
         let mut index = 0;

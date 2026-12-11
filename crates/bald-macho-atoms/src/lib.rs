@@ -141,14 +141,14 @@ fn distribute_relocations(relocs: Vec<RelocationInfo>, pieces: &[(u64, u64, usiz
 ///
 /// Runs for dead stripping or full ICF.
 pub fn split_atoms(objects: &mut [MachoObject]) {
-    objects.par_iter_mut().for_each(|object| split_object::<false>(object, None, None));
+    bald_par::temp_root(|par| par.iter_mut(objects).for_each(|object| split_object::<false>(object, None, None)));
 }
 
 /// Full code folding needs code atoms, but can borrow intact exception
 /// tables. Avoid their data fragments when no stripping, ordering or patch
 /// slots require them; weak table definitions still receive normal atoms.
 pub fn split_icf_atoms(objects: &mut [MachoObject]) {
-    objects.par_iter_mut().for_each(|object| split_object::<true>(object, None, None));
+    bald_par::temp_root(|par| par.iter_mut(objects).for_each(|object| split_object::<true>(object, None, None)));
 }
 
 /// Cut only around weak functions: each weak definition in a code section
@@ -159,7 +159,7 @@ pub fn split_icf_atoms(objects: &mut [MachoObject]) {
 /// deduplication, which folds whatever no other image can see.
 pub fn split_weak_functions<const LITERALS: bool>(objects: &mut [MachoObject], unexported: bool) {
     let mode = Narrow { unexported, literals: LITERALS };
-    objects.par_iter_mut().for_each(|object| split_object::<false>(object, Some(mode), None));
+    bald_par::temp_root(|par| par.iter_mut(objects).for_each(|object| split_object::<false>(object, Some(mode), None)));
 }
 
 /// `split_weak_functions` with every C string, for a link that neither
@@ -173,13 +173,15 @@ pub fn split_weak_functions<const LITERALS: bool>(objects: &mut [MachoObject], u
 /// twice: no other atom can have the same bytes as one of the rest.
 pub fn split_weak_functions_and_shared_strings(objects: &mut [MachoObject], unexported: bool) -> Vec<Vec<u32>> {
     let mode = Narrow { unexported, literals: true };
-    let shared = shared_strings(objects);
-    (objects.par_iter_mut().zip(&shared))
-        .map(|(object, shared)| {
-            split_object::<false>(object, Some(mode), Some(shared));
-            may_fold(object, shared)
-        })
-        .collect()
+    bald_par::temp_root(|par| {
+        let shared = shared_strings(par, objects);
+        (par.iter_mut(objects).zip(&shared))
+            .map(|(object, shared)| {
+                split_object::<false>(object, Some(mode), Some(shared));
+                may_fold(object, shared)
+            })
+            .collect()
+    })
 }
 
 /// The atoms of `object` that hold the start of a string `shared` marks.
@@ -214,14 +216,14 @@ fn may_fold(object: &MachoObject, shared: &[Vec<bool>]) -> Vec<u32> {
 /// Per object and section, for each C string of a byte-aligned C string
 /// section, whether another string in the link may have the same bytes.
 /// Strings are compared by hash: a collision only costs an extra cut.
-fn shared_strings(objects: &[MachoObject]) -> Vec<Vec<Vec<bool>>> {
+fn shared_strings(par: &bald_par::Par, objects: &[MachoObject]) -> Vec<Vec<Vec<bool>>> {
     use std::hash::Hasher;
     let hash = |bytes: &[u8]| {
         let mut hasher = rustc_hash::FxHasher::default();
         hasher.write(bytes);
         hasher.finish()
     };
-    let hashes: Vec<Vec<Vec<u64>>> = (objects.par_iter())
+    let hashes: Vec<Vec<Vec<u64>>> = (par.iter(objects))
         .map(|object| {
             (object.sections.iter())
                 .map(|section| {
@@ -235,13 +237,13 @@ fn shared_strings(objects: &[MachoObject]) -> Vec<Vec<Vec<bool>>> {
         })
         .collect();
     let mut sorted: Vec<u64> = hashes.iter().flatten().flatten().copied().collect();
-    sorted.par_sort_unstable();
+    par.sort_unstable(&mut sorted);
     let twice = |hash: u64| {
         let at = sorted.partition_point(|&other| other < hash);
         sorted.get(at + 1) == Some(&hash)
     };
     // Every C string counts, but only a byte-aligned section keeps runs.
-    (objects.par_iter().zip(&hashes))
+    (par.iter(objects).zip(&hashes))
         .map(|(object, sections)| {
             (object.sections.iter().zip(sections))
                 .map(|(_, strings)| strings.iter().map(|&hash| twice(hash)).collect())

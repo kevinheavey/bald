@@ -124,22 +124,24 @@ pub fn compile(
 /// change afterwards; without a request libLTO keeps its defaults.
 fn set_level(handle: &DynamicLibrary, options: CompileOptions<'_>) -> Result<()> {
     type Set = unsafe extern "C" fn(*const *const c_char, c_int);
-    static LEVEL: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    static LEVEL: bald_par::Mutex<Option<String>> = bald_par::Mutex::new(None);
     let Some(level) = options.backend.iter().rfind(|arg| matches!(arg.as_str(), "-O0" | "-O1" | "-O2" | "-O3")) else {
         return Ok(());
     };
-    let mut set = LEVEL.lock().map_err(|_| anyhow::anyhow!("LTO optimization level poisoned"))?;
-    match set.as_deref() {
-        Some(previous) if previous == level => return Ok(()),
-        Some(previous) => bail!("libLTO already optimizes this process at {previous}; it cannot switch to {level}"),
-        None => {}
-    }
+    // Looked up before taking the lock: the library handle stays on this thread.
     let set_options = symbol!(handle, "lto_set_debug_options", Set);
-    let argument = CString::new(level.as_str())?;
-    // SAFETY: libLTO parses the one terminated argument during the call.
-    unsafe { set_options(&argument.as_ptr(), 1) };
-    *set = Some(level.clone());
-    Ok(())
+    LEVEL.with(|set| {
+        match set.as_deref() {
+            Some(previous) if previous == level => return Ok(()),
+            Some(previous) => bail!("libLTO already optimizes this process at {previous}; it cannot switch to {level}"),
+            None => {}
+        }
+        let argument = CString::new(level.as_str())?;
+        // SAFETY: libLTO parses the one terminated argument during the call.
+        unsafe { set_options(&argument.as_ptr(), 1) };
+        *set = Some(level.clone());
+        Ok(())
+    })
 }
 
 /// Modules sharing a pipeline, and the names they need.
@@ -206,8 +208,7 @@ fn inspect(lib: &Lib, module: &[u8]) -> Result<Inspected> {
 type DiagnosticHandler = unsafe extern "C" fn(u32, *const c_char, *mut c_void);
 type SetDiagnostic = unsafe extern "C" fn(LtoCodeGen, DiagnosticHandler, *mut c_void);
 
-#[derive(Default)]
-struct Diagnostics(std::sync::Mutex<Vec<String>>);
+struct Diagnostics(bald_par::Mutex<Vec<String>>);
 
 unsafe extern "C" fn diagnostic(severity: u32, message: *const c_char, context: *mut c_void) {
     if message.is_null() || context.is_null() {
@@ -217,7 +218,8 @@ unsafe extern "C" fn diagnostic(severity: u32, message: *const c_char, context: 
     let (message, diagnostics) =
         unsafe { (std::ffi::CStr::from_ptr(message).to_string_lossy(), &*context.cast::<Diagnostics>()) };
     if severity == 0 {
-        diagnostics.0.lock().unwrap_or_else(|e| e.into_inner()).push(message.into_owned());
+        let message = message.into_owned();
+        diagnostics.0.with(|errors| errors.push(message));
     } else {
         use std::io::Write;
         let _ = writeln!(std::io::stderr(), "LTO: {message}");
@@ -252,7 +254,7 @@ fn compile_full(
     // SAFETY: a fresh generator, owned by the guard below.
     let raw = unsafe { create() };
     ensure!(!raw.is_null(), "libLTO could not create a code generator: {}", lib.err());
-    let diagnostics = Diagnostics::default();
+    let diagnostics = Diagnostics(bald_par::Mutex::new(Vec::new()));
     let generator = Owned { raw, dispose };
     set_cpu::<false>(handle, raw, options)?;
     // SAFETY: the state outlives the generator and synchronizes callback threads.
@@ -273,7 +275,7 @@ fn compile_full(
         }
         let mut len = 0usize;
         let buffer = compile(generator.raw, &mut len);
-        let errors = diagnostics.0.lock().unwrap_or_else(|e| e.into_inner());
+        let errors = diagnostics.0.with(std::mem::take);
         ensure!(errors.is_empty(), "LTO code generation failed: {}", errors.join("\n"));
         ensure!(!buffer.is_null(), "LTO code generation failed: {}", lib.err());
         // The buffer belongs to the generator; copy it before disposal.

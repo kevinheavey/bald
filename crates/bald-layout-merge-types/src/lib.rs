@@ -327,12 +327,14 @@ impl<'link> MergeWritePlan<'link> {
     /// `clone`, copying each group's writes on the pool.
     pub fn par_clone(&self) -> Self {
         use rayon::prelude::*;
-        let groups = self.groups.iter().map(|group| MergeWriteGroup {
-            outsec: group.outsec,
-            writes: group.writes.par_iter().copied().collect(),
-            contiguous: group.contiguous,
-        });
-        Self { groups: groups.collect() }
+        bald_par::temp_root(|par| {
+            let groups = self.groups.iter().map(|group| MergeWriteGroup {
+                outsec: group.outsec,
+                writes: par.iter(&group.writes).copied().collect(),
+                contiguous: group.contiguous,
+            });
+            Self { groups: groups.collect() }
+        })
     }
 
     #[inline]
@@ -478,9 +480,9 @@ impl<'link> MergeWritePlanBuilder<'link> {
 /// lookups read only the radix; the owner already retains all of its arrays.
 type LinkBucket<'link> = SeededOnce<&'link LinkStorage, PreparedOffsetMap<'link>>;
 
-const _: [(); std::mem::size_of::<std::sync::OnceLock<PreparedOffsetMap<'static>>>()] =
+const _: [(); std::mem::size_of::<bald_par::Once<PreparedOffsetMap<'static>>>()] =
     [(); std::mem::size_of::<LinkBucket<'static>>()];
-const _: [(); std::mem::align_of::<std::sync::OnceLock<PreparedOffsetMap<'static>>>()] =
+const _: [(); std::mem::align_of::<bald_par::Once<PreparedOffsetMap<'static>>>()] =
     [(); std::mem::align_of::<LinkBucket<'static>>()];
 
 /// A fragment table whose final pass (expanding scan-order dedup results, or
@@ -492,8 +494,8 @@ pub struct LazyFrags<'link> {
     /// The table's fragment 0, known before the table is finished: section
     /// symbols name offset zero and must not force the whole table.
     first: Option<MergeFrag>,
-    frags: std::sync::OnceLock<FinishedFrags<'link>>,
-    finish: std::sync::Mutex<Option<FinishFrags<'link>>>,
+    frags: bald_par::Once<FinishedFrags<'link>>,
+    finish: bald_par::Mutex<Option<FinishFrags<'link>>>,
 }
 
 /// A finished table, and its radix when the pass that finished it built one.
@@ -518,7 +520,7 @@ impl<'link> LazyFrags<'link> {
         first: Option<MergeFrag>,
         finish: impl FnOnce() -> FinishedFrags<'link> + Send + 'link,
     ) -> Self {
-        Self { len, first, frags: std::sync::OnceLock::new(), finish: std::sync::Mutex::new(Some(Box::new(finish))) }
+        Self { len, first, frags: bald_par::Once::new(), finish: bald_par::Mutex::new(Some(Box::new(finish))) }
     }
 
     #[inline]
@@ -528,8 +530,8 @@ impl<'link> LazyFrags<'link> {
 
     fn finished(&self) -> FinishedFrags<'link> {
         *self.frags.get_or_init(|| {
-            let finish = self.finish.lock().unwrap().take();
-            // `OnceLock` admits one initializer, which takes the only closure.
+            let finish = self.finish.with(Option::take);
+            // `Once` admits one initializer, which takes the only closure.
             // If it panics, a retry must not publish an empty table: lookups
             // rely on a nonempty table when making unchecked accesses.
             finish.expect("merge fragment initializer previously failed")()

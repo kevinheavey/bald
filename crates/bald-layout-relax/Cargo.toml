@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 memchr.workspace = true
 bald-reloc-records.workspace = true
 bald-layout-placement.workspace = true

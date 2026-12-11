@@ -8,6 +8,7 @@ repository.workspace = true
 description.workspace = true
 include.workspace = true
 [dependencies]
+bald-par.workspace = true
 anyhow.workspace = true
 bald-got-types.workspace = true
 bald-input-types.workspace = true

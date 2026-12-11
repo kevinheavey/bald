@@ -30,33 +30,36 @@ pub fn dense_imports(per_file: &[bald_reloc_scan::ScanResult], globals: usize) -
     if references < DENSE || rayon::current_num_threads() == 1 {
         return None;
     }
-    let kinds: Vec<AtomicU16> = (0..globals).into_par_iter().map(|_| AtomicU16::new(0)).collect();
-    // Chunks of files, in order, list the globals they reference first,
-    // while setting each global's kind bits once; a serial pass over those
-    // short lists then keeps each global's first chunk.
-    let chunk = per_file.len().div_ceil(rayon::current_num_threads()).max(16);
-    let chunk_firsts: Vec<Vec<GlobalId>> = per_file
-        .par_chunks(chunk)
-        .map(|scans| {
-            let mut seen = vec![0u64; globals.div_ceil(64)];
-            let mut firsts = Vec::new();
-            for scan in scans {
-                for &(gidx, kind) in &scan.imports {
-                    let index = gidx.index();
-                    let bit = bit(kind);
-                    if kinds[index].load(Ordering::Relaxed) & bit == 0 {
-                        kinds[index].fetch_or(bit, Ordering::Relaxed);
-                    }
-                    let word = &mut seen[index / 64];
-                    if *word & (1 << (index % 64)) == 0 {
-                        *word |= 1 << (index % 64);
-                        firsts.push(gidx);
+    let (kinds, chunk_firsts) = bald_par::temp_root(|par| {
+        let kinds: Vec<AtomicU16> = par.into_iter(0..globals).map(|_| AtomicU16::new(0)).collect();
+        // Chunks of files, in order, list the globals they reference first,
+        // while setting each global's kind bits once; a serial pass over those
+        // short lists then keeps each global's first chunk.
+        let chunk = per_file.len().div_ceil(rayon::current_num_threads()).max(16);
+        let chunk_firsts: Vec<Vec<GlobalId>> = par
+            .chunks(per_file, chunk)
+            .map(|scans| {
+                let mut seen = vec![0u64; globals.div_ceil(64)];
+                let mut firsts = Vec::new();
+                for scan in scans {
+                    for &(gidx, kind) in &scan.imports {
+                        let index = gidx.index();
+                        let bit = bit(kind);
+                        if kinds[index].load(Ordering::Relaxed) & bit == 0 {
+                            kinds[index].fetch_or(bit, Ordering::Relaxed);
+                        }
+                        let word = &mut seen[index / 64];
+                        if *word & (1 << (index % 64)) == 0 {
+                            *word |= 1 << (index % 64);
+                            firsts.push(gidx);
+                        }
                     }
                 }
-            }
-            firsts
-        })
-        .collect();
+                firsts
+            })
+            .collect();
+        (kinds, chunk_firsts)
+    });
     let mut seen = vec![0u64; globals.div_ceil(64)];
     let mut order = Vec::new();
     for gidx in chunk_firsts.into_iter().flatten() {

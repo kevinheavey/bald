@@ -3,6 +3,7 @@ use bald_input_types::FileRef;
 use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_records::Veneer;
+use bald_par::ParIteratorExt;
 use bald_reloc_scan_ppc64::calls::{thunk_slots, thunk_slots_bound};
 use bald_veneer_bins::{Call, FileWalk, Origin, call_chunks};
 use bald_veneer_boundaries::BoundarySearch;
@@ -107,57 +108,59 @@ impl Islands {
         let mut outputs: Vec<OutputSectionId> = self.sections.iter().map(|s| s.output).chain(pad_outputs).collect();
         outputs.sort_unstable();
         outputs.dedup();
-        for output in outputs {
-            let thunks = self.sections.iter().find(|section| section.output == output);
-            let mut prefix = vec![0u64];
-            for (_, bytes) in thunks.iter().flat_map(|s| s.spans(self.stride)) {
-                prefix.push(prefix.last().copied().unwrap() + bytes);
-            }
-            let pads = self.pads.section(output);
-            let total = prefix.last().copied().unwrap() + pads.map_or(0, |pads| pads.total());
-            if total == 0 {
-                continue;
-            }
-            // Island offsets are aligned to the granule; so must be the section.
-            if let Some(section) = thunks.filter(|section| section.granule > 4 && prefix.last() != Some(&0)) {
-                let align = &mut bin.outsecs.secs[output].align;
-                *align = (*align).max(section.granule);
-            }
-            let groups = thunks.iter().flat_map(|s| s.spans(self.stride));
-            let mut scripted = true;
-            for (i, (position, bytes)) in groups.enumerate() {
-                let anchor = thunks.and_then(|s| s.anchors[i]);
-                scripted &= bytes == 0
-                    || if let Some(anchor) = anchor {
-                        bin.insert_at_input(output, anchor, bytes)
-                    } else {
-                        bin.insert_in_script(output, position, bytes)
-                    };
-            }
-            for (position, bytes) in pads.iter().flat_map(|pads| pads.groups()) {
-                scripted &= bytes == 0 || bin.insert_before_input(output, position, bytes);
-            }
-            bin.placements.par_iter_mut().for_each(|placements| {
-                for placement in placements.iter_mut() {
-                    if placement.out_sec.output_section() != Some(output) {
-                        continue;
-                    }
-                    let offset = placement.offset;
-                    if let Some(section) = thunks {
-                        let groups = section.positions.partition_point(|&p| p <= offset);
-                        placement.offset += prefix[groups];
-                    }
-                    placement.offset += pads.map_or(0, |pads| pads.shift(offset, true));
+        bald_par::temp_root(|par| {
+            for output in outputs {
+                let thunks = self.sections.iter().find(|section| section.output == output);
+                let mut prefix = vec![0u64];
+                for (_, bytes) in thunks.iter().flat_map(|s| s.spans(self.stride)) {
+                    prefix.push(prefix.last().copied().unwrap() + bytes);
                 }
-            });
-            if scripted {
-                continue;
+                let pads = self.pads.section(output);
+                let total = prefix.last().copied().unwrap() + pads.map_or(0, |pads| pads.total());
+                if total == 0 {
+                    continue;
+                }
+                // Island offsets are aligned to the granule; so must be the section.
+                if let Some(section) = thunks.filter(|section| section.granule > 4 && prefix.last() != Some(&0)) {
+                    let align = &mut bin.outsecs.secs[output].align;
+                    *align = (*align).max(section.granule);
+                }
+                let groups = thunks.iter().flat_map(|s| s.spans(self.stride));
+                let mut scripted = true;
+                for (i, (position, bytes)) in groups.enumerate() {
+                    let anchor = thunks.and_then(|s| s.anchors[i]);
+                    scripted &= bytes == 0
+                        || if let Some(anchor) = anchor {
+                            bin.insert_at_input(output, anchor, bytes)
+                        } else {
+                            bin.insert_in_script(output, position, bytes)
+                        };
+                }
+                for (position, bytes) in pads.iter().flat_map(|pads| pads.groups()) {
+                    scripted &= bytes == 0 || bin.insert_before_input(output, position, bytes);
+                }
+                par.iter_mut(&mut bin.placements).for_each(|placements| {
+                    for placement in placements.iter_mut() {
+                        if placement.out_sec.output_section() != Some(output) {
+                            continue;
+                        }
+                        let offset = placement.offset;
+                        if let Some(section) = thunks {
+                            let groups = section.positions.partition_point(|&p| p <= offset);
+                            placement.offset += prefix[groups];
+                        }
+                        placement.offset += pads.map_or(0, |pads| pads.shift(offset, true));
+                    }
+                });
+                if scripted {
+                    continue;
+                }
+                let size = bin.outsecs.secs[output].size;
+                let padding =
+                    thunks.and_then(|section| section.positions.last()).map_or(0, |&last| last.saturating_sub(size));
+                bin.outsecs.secs[output].size += total + padding;
             }
-            let size = bin.outsecs.secs[output].size;
-            let padding =
-                thunks.and_then(|section| section.positions.last()).map_or(0, |&last| last.saturating_sub(size));
-            bin.outsecs.secs[output].size += total + padding;
-        }
+        });
     }
     fn thunk_shift(&self, output: OutputSectionId, offset: u64) -> u64 {
         (self.sections.iter().find(|section| section.output == output))
@@ -289,9 +292,11 @@ pub fn plan(
     skip_near: bool,
     stub_ends: &[(OutputSectionId, u64, u64)],
 ) -> anyhow::Result<Option<Plan>> {
-    plan_spaced(files, layout, range, wide_range, range, skip_near, stub_ends)
+    bald_par::temp_root(|par| plan_spaced(par, files, layout, range, wide_range, range, skip_near, stub_ends))
 }
+#[expect(clippy::too_many_arguments, reason = "the planning inputs and the Par the planning runs on")]
 fn plan_spaced(
+    par: &bald_par::Par,
     files: &[FileRef],
     layout: VeneerLayout<'_, '_>,
     range: i64,
@@ -304,8 +309,8 @@ fn plan_spaced(
         return Err(bald_error::internal("aarch64 branch range must be positive"));
     }
     let near_limit = if skip_near { (range as u64) - ((range as u64) >> NEAR_SLACK_SHIFT) } else { 0 };
-    let walked = (0..files.len())
-        .into_par_iter()
+    let walked = par
+        .into_iter(0..files.len())
         .map(|file_idx| -> anyhow::Result<FileWalk> {
             let mut walk = FileWalk {
                 count: 0,
@@ -327,7 +332,7 @@ fn plan_spaced(
     let short_range = layout.conditional_range();
     if spacing > short_range && walked.iter().any(|walk| walk.short) {
         let branches = if layout.ppc64.is_some() { range } else { short_range };
-        return plan_spaced(files, layout, branches, wide_range, short_range, skip_near, stub_ends);
+        return plan_spaced(par, files, layout, branches, wide_range, short_range, skip_near, stub_ends);
     }
     let mut bases = Vec::with_capacity(files.len() + 1);
     let mut total = 0usize;
@@ -347,8 +352,8 @@ fn plan_spaced(
         return Err(bald_error::unsupported("more than 4 billion aarch64 branch relocations"));
     }
     // Calls keep file-relative indices; binning adds each file's base.
-    let by_file: Vec<Vec<Call>> = walked
-        .into_par_iter()
+    let by_file: Vec<Vec<Call>> = par
+        .into_iter(walked)
         .map(|mut walk| {
             if layout.arm.is_some() {
                 walk.far
@@ -378,7 +383,7 @@ fn plan_spaced(
     let margin = REAL_THUNK_MARGIN.min(range / 2);
     let leading_reach = range - margin;
     // Zeroed in parallel to spread page faults.
-    let mut planned_routes: Vec<u32> = (0..total).into_par_iter().map(|_| 0).collect();
+    let mut planned_routes: Vec<u32> = par.into_iter(0..total).map(|_| 0).collect();
     let mut groups = Vec::new();
     let mut unwind = Vec::new();
     let mut sections = Vec::new();
@@ -474,8 +479,8 @@ fn plan_spaced(
                 };
                 let batch = bins.between(output, lower, batch_end);
                 let chunk = batch.len().div_ceil(rayon::current_num_threads()).max(1 << 14);
-                let (needed_calls, keys): (Vec<Vec<u32>>, Vec<FxHashSet<u64>>) = batch
-                    .par_chunks(chunk)
+                let (needed_calls, keys): (Vec<Vec<u32>>, Vec<FxHashSet<u64>>) = par
+                    .chunks(batch, chunk)
                     .map(|part| {
                         let mut needed = Vec::new();
                         let mut keys = FxHashSet::default();
@@ -556,7 +561,7 @@ fn plan_spaced(
                 groups.push(island);
                 let id = groups.len() as u32;
                 let routes = bald_parallel_write::SharedMut::new(&mut planned_routes);
-                needed_calls.par_iter().flatten().for_each(|&index| {
+                par.iter(&needed_calls).flatten().for_each(|&index| {
                     // SAFETY: disjoint batches contain each call index once.
                     unsafe { routes.write(index as usize, id) };
                 });
@@ -607,6 +612,7 @@ struct RoutedGroup {
 /// branch relocation of `layout`; `None` if one skipped as near left the
 /// range.
 fn walk_parts(
+    par: &bald_par::Par,
     files: &[FileRef],
     layout: VeneerLayout<'_, '_>,
     range: i64,
@@ -615,8 +621,7 @@ fn walk_parts(
     let bases = &plan.bases;
     let total = bases.last().copied().unwrap_or(0);
     let size = total.div_ceil(rayon::current_num_threads()).max(1 << 14);
-    call_chunks(bases, size)
-        .into_par_iter()
+    par.into_iter(call_chunks(bases, size))
         .map(|chunk| -> anyhow::Result<Option<Buckets>> {
             let mut buckets = vec![Vec::new(); plan.groups.len()];
             let mut failure: Option<anyhow::Result<()>> = None;
@@ -701,6 +706,7 @@ fn far_bases(plan: &Plan, layout: VeneerLayout<'_, '_>, islands: &Islands, range
 /// [`walk_parts`] for the far branches alone, each found again in `layout`
 /// from its origin.
 fn far_parts(
+    par: &bald_par::Par,
     files: &[FileRef],
     layout: VeneerLayout<'_, '_>,
     range: i64,
@@ -717,8 +723,7 @@ fn far_parts(
     }
     let total = bases.last().copied().unwrap_or(0);
     let size = total.div_ceil(rayon::current_num_threads()).max(1 << 14);
-    call_chunks(bases, size)
-        .into_par_iter()
+    par.into_iter(call_chunks(bases, size))
         .map(|chunk| -> anyhow::Result<Option<Buckets>> {
             let mut buckets = vec![Vec::new(); plan.groups.len()];
             for file_idx in chunk {
@@ -781,6 +786,16 @@ pub fn route(
     plan: &Plan,
     islands: &Islands,
 ) -> anyhow::Result<Option<Route>> {
+    bald_par::temp_root(|par| route_in(par, files, layout, range, plan, islands))
+}
+fn route_in(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    layout: VeneerLayout<'_, '_>,
+    range: i64,
+    plan: &Plan,
+    islands: &Islands,
+) -> anyhow::Result<Option<Route>> {
     let range = if layout.ppc64.is_some() { range } else { range.min(plan.islands.range) };
     let bases = &plan.bases;
     let total = bases.last().copied().unwrap_or(0);
@@ -788,8 +803,8 @@ pub fn route(
         return Err(bald_error::internal("aarch64 thunk plan lost its branch relocation counts"));
     }
     let parts = match far_bases(plan, layout, islands, range) {
-        Some(far_bases) => far_parts(files, layout, range, (plan, islands), &far_bases)?,
-        None => walk_parts(files, layout, range, plan)?,
+        Some(far_bases) => far_parts(par, files, layout, range, (plan, islands), &far_bases)?,
+        None => walk_parts(par, files, layout, range, plan)?,
     };
     let Some(mut parts) = parts else {
         return Ok(None);
@@ -802,8 +817,8 @@ pub fn route(
             }
         }
     }
-    let groups: Vec<RoutedGroup> = by_group
-        .into_par_iter()
+    let groups: Vec<RoutedGroup> = par
+        .into_iter(by_group)
         .zip(&plan.groups)
         .map(|(parts, &island)| RoutedGroup { island, targets: first_use_targets(&parts), parts })
         .collect();
@@ -845,11 +860,11 @@ pub fn finalize(
         return Err(bald_error::internal("aarch64 veneer redirects were finalized twice"));
     }
     let pads = islands.pad_addresses(outsecs);
-    let groups = route
-        .groups
-        .par_iter()
-        .map(|group| group_routes(outsecs, placements, islands, group, range, &pads, route.ppc64))
-        .collect::<Vec<_>>();
+    let groups = bald_par::temp_root(|par| {
+        par.iter(&route.groups)
+            .map_par(|par, group| group_routes(par, outsecs, placements, islands, group, range, &pads, route.ppc64))
+            .collect::<Vec<_>>()
+    });
     let mut redirects = Vec::with_capacity(groups.len());
     let mut aliased = Vec::new();
     for (group, routed) in groups.into_iter().zip(&route.groups) {
@@ -881,7 +896,9 @@ pub fn finalize(
 }
 /// A group's targets take slots in order of their first branch; a veneer to
 /// a target in `pads` branches to its pad instead.
+#[expect(clippy::too_many_arguments, reason = "the group's inputs and the Par its redirects are built on")]
 fn group_routes(
+    par: &bald_par::Par,
     outsecs: &[OutputSection],
     placements: &[&mut [bald_layout_placement::Placement]],
     islands: &Islands,
@@ -906,9 +923,12 @@ fn group_routes(
     let slots: FxHashMap<u64, u64> =
         (group.targets.iter().copied()).zip(offsets.iter().map(|offset| base + offset)).collect();
     // One part can hold a million branches: split within parts.
-    let redirects: Vec<(u64, u64)> =
-        group.parts.par_iter().flat_map(|part| part.par_iter().map(|&(site, target)| (site, slots[&target]))).collect();
-    if let Some(&(site, address)) = redirects.par_iter().find_first(|&&(site, address)| !in_range(site, address, range))
+    let redirects: Vec<(u64, u64)> = par
+        .iter(&group.parts)
+        .map_par(|par, part| par.iter(part).map(|&(site, target)| (site, slots[&target])))
+        .flatten()
+        .collect();
+    if let Some(&(site, address)) = par.iter(&redirects).find_first(|&&(site, address)| !in_range(site, address, range))
     {
         return Err(bald_error::internal(format!(
             "aarch64 veneer at {address:#x} is out of range of the branch at {site:#x}"
