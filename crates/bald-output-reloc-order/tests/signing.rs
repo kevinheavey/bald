@@ -14,7 +14,7 @@ fn signing_resolvers_follow_the_slots_they_can_read_for_both_data_orders() {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
         }
-        sort(&mut bytes, arch, &[], true, true);
+        bald_test_support_par::par(|par| sort(par, &mut bytes, arch, &[], true, true));
         let kinds: Vec<_> = bytes.as_chunks::<24>().0.iter().map(|row| Le::get_at::<u64>(row, 8) as u32).collect();
         assert_eq!(kinds, [1027, 1042, 1041, 257, 1044, 1032]);
     }

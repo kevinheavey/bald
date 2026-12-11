@@ -162,7 +162,7 @@ pub fn close_at_exit(file: std::fs::File) {
 /// Discarding bounded chunks from two threads measured faster than one
 /// unmap of the whole range (godot: 18 -> 10 ms); more threads contend on
 /// the file's dirty-page lock that every written page takes here.
-pub fn discard_pages(out: &mut [u8]) {
+pub fn discard_pages(par: &bald_par::Par, out: &mut [u8]) {
     #[cfg(target_os = "linux")]
     {
         const CHUNK: usize = 16 << 20;
@@ -194,31 +194,31 @@ pub fn discard_pages(out: &mut [u8]) {
         // A pool worker needs no new stack: spawning a thread maps one,
         // which waits for the first chunk's advice to release the mmap lock.
         if WORKERS.min(chunks) > 1 {
-            bald_par::temp_root(|par| par.join(|_| discard(), |_| discard()));
+            par.join(|_| discard(), |_| discard());
         } else {
             discard();
         }
     }
     #[cfg(not(target_os = "linux"))]
-    let _ = out;
+    let _ = (par, out);
 }
 
 /// Drop a fresh output's translations before unmapping it, when the policy
 /// expects that to beat unmapping it. Every written page takes the file's
 /// dirty-page lock here, so more than two workers only contend on it (as for
 /// [`discard_pages`]).
-pub fn discard_fresh_pages(out: &mut [u8], streaming_write: bool) -> bool {
+pub fn discard_fresh_pages(par: &bald_par::Par, out: &mut [u8], streaming_write: bool) -> bool {
     #[cfg(target_os = "linux")]
     if bald_output_policy::output::PRODUCTION.parallel_page_discard(
         out.len(),
         rayon::current_num_threads(),
         streaming_write,
     ) {
-        discard_pages(out);
+        discard_pages(par, out);
         return true;
     }
     #[cfg(not(target_os = "linux"))]
-    let _ = (out, streaming_write);
+    let _ = (par, out, streaming_write);
     false
 }
 
@@ -230,6 +230,7 @@ pub fn discard_fresh_pages(out: &mut [u8], streaming_write: bool) -> bool {
 /// boundary. All writers to the first `count` complete digest chunks must
 /// have joined. No advice may extend into any concurrent writer's range.
 pub unsafe fn digest_mapped_prefix(
+    par: &bald_par::Par,
     data: &[u8],
     count: usize,
     discard: bool,
@@ -247,40 +248,38 @@ pub unsafe fn digest_mapped_prefix(
     };
     if !discard {
         let chunk = bald_output_digest::DIGEST_CHUNK;
-        return bald_par::temp_root(|par| {
-            par.chunks(&data[..(count * chunk).min(data.len())], chunk)
-                .enumerate()
-                .map(|(index, bytes)| partial(index, bytes))
-                .collect()
-        });
+        return par
+            .chunks(&data[..(count * chunk).min(data.len())], chunk)
+            .enumerate()
+            .map(|(index, bytes)| partial(index, bytes))
+            .collect();
     }
     #[cfg(target_os = "linux")]
     {
         const GROUP: usize = 16;
         let chunk = bald_output_digest::DIGEST_CHUNK;
         assert!(count <= data.len() / chunk);
-        let batches: Vec<Vec<_>> = bald_par::temp_root(|par| {
-            par.chunks(&data[..count * chunk], GROUP * chunk)
-                .enumerate()
-                .map(|(batch, bytes)| {
-                    let partials = bytes
-                        .chunks(chunk)
-                        .enumerate()
-                        .map(|(index, bytes)| partial(batch * GROUP + index, bytes))
-                        .collect();
-                    // SAFETY: the caller proved this completed shared-file prefix;
-                    // groups are page-aligned and do not overlap other groups.
-                    unsafe {
-                        libc::madvise(bytes.as_ptr() as *mut libc::c_void, bytes.len(), libc::MADV_DONTNEED);
-                    }
-                    partials
-                })
-                .collect()
-        });
+        let batches: Vec<Vec<_>> = par
+            .chunks(&data[..count * chunk], GROUP * chunk)
+            .enumerate()
+            .map(|(batch, bytes)| {
+                let partials = bytes
+                    .chunks(chunk)
+                    .enumerate()
+                    .map(|(index, bytes)| partial(batch * GROUP + index, bytes))
+                    .collect();
+                // SAFETY: the caller proved this completed shared-file prefix;
+                // groups are page-aligned and do not overlap other groups.
+                unsafe {
+                    libc::madvise(bytes.as_ptr() as *mut libc::c_void, bytes.len(), libc::MADV_DONTNEED);
+                }
+                partials
+            })
+            .collect();
         batches.into_iter().flatten().collect()
     }
     #[cfg(not(target_os = "linux"))]
-    bald_par::temp_root(|par| bald_output_digest::digest_partials(par, data, 0, count))
+    bald_output_digest::digest_partials(par, data, 0, count)
 }
 
 #[cfg(test)]
@@ -323,7 +322,7 @@ mod tests {
     fn written_bytes_survive_chunked_discard() {
         let (dir, _file, mut map) = mapped_pattern("bald-discard", 40 << 20, 239);
         let path = dir.join("out");
-        super::discard_pages(&mut map);
+        bald_test_support_par::par(|par| super::discard_pages(par, &mut map));
         assert!(map.iter().enumerate().all(|(i, &b)| b == (i % 239) as u8));
         drop(map);
         let bytes = std::fs::read(&path).unwrap();
@@ -348,7 +347,11 @@ mod digest_discard_tests {
         assert_eq!(zero, [2, 3]);
         for discard in [false, true] {
             // SAFETY: completed shared-file prefix; no other writer exists.
-            assert_eq!(unsafe { super::digest_mapped_prefix(&map, 6, discard, &zero) }, reference);
+            let seen = bald_test_support_par::par(|par| {
+                // SAFETY: as above.
+                unsafe { super::digest_mapped_prefix(par, &map, 6, discard, &zero) }
+            });
+            assert_eq!(seen, reference);
         }
         assert_eq!(bald_output_digest::whole_chunks(&[(0, 9 * chunk as u64)], 6), [0, 1, 2, 3, 4, 5]);
     }
@@ -367,9 +370,9 @@ mod digest_discard_tests {
             bald_test_support_par::par(|par| bald_output_digest::digest_partials(par, &expected, 0, prefix));
         for workers in [1, 8] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-            let seen = bald_test_support_par::install(&pool, |_| {
+            let seen = bald_test_support_par::install(&pool, |par| {
                 // SAFETY: completed shared-file prefix; no other writer exists.
-                unsafe { super::digest_mapped_prefix(&map, prefix, true, &[]) }
+                unsafe { super::digest_mapped_prefix(par, &map, prefix, true, &[]) }
             });
             assert_eq!(seen, reference);
             assert_eq!(&*map, expected);
@@ -377,7 +380,9 @@ mod digest_discard_tests {
         // The content-hash build ID is patched after prefix advice in a link.
         map[17..37].fill(0x73);
         expected[17..37].fill(0x73);
-        super::discard_pages(&mut map[prefix * bald_output_digest::DIGEST_CHUNK..]);
+        bald_test_support_par::par(|par| {
+            super::discard_pages(par, &mut map[prefix * bald_output_digest::DIGEST_CHUNK..])
+        });
         drop(map);
         assert_eq!(std::fs::read(file.path()).unwrap(), expected);
     }

@@ -10428,6 +10428,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-retain",
  "bald-output-stat",
+ "bald-par",
  "bald-performance-policy",
  "bald-relink-reason",
  "memmap2",
@@ -11486,6 +11487,7 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
 ]
 
@@ -12540,6 +12542,7 @@ dependencies = [
  "bald-output-stage",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "libc",
  "memmap2",
  "tempfile",
@@ -13732,6 +13735,7 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-test-support-par",
  "bytemuck",
  "libc",
 ]

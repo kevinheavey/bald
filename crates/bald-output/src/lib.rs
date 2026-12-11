@@ -472,7 +472,7 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
                             .collect()
                     } else {
                         // SAFETY: joined content writers; prefix owns complete shared-file pages.
-                        unsafe { digest_mapped_prefix(content, boundary_chunk, compare_reused, &zero_chunks) }
+                        unsafe { digest_mapped_prefix(par, content, boundary_chunk, compare_reused, &zero_chunks) }
                     }
                 });
                 (content_res, dyn_eh_res, partials)
@@ -995,11 +995,13 @@ fn write_inner(
     if tail_follows || teardown_after_release && !defer_close {
         return Ok(Some(bald_output_unmap::discard_in_background(map)));
     }
-    if !reused {
-        bald_output_unmap::discard_fresh_pages(out, streaming_write);
-    } else if !discarded_content {
-        bald_output_unmap::discard_pages(out);
-    }
+    bald_par::temp_root(|par| {
+        if !reused {
+            bald_output_unmap::discard_fresh_pages(par, out, streaming_write);
+        } else if !discarded_content {
+            bald_output_unmap::discard_pages(par, out);
+        }
+    });
     drop(map);
     if defer_close {
         bald_output_unmap::close_at_exit(file);
