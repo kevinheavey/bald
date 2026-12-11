@@ -39,13 +39,14 @@ pub fn unchanged(image: &Image<'_>, shelf: &Shelf<'_, '_, '_>, changed: &[Change
     let whole: Vec<&Changed<'_>> = changed.iter().filter(|c| c.old.present.is_none()).collect();
     let wanted: FxHashSet<&str> = whole.iter().map(|c| c.key.as_str()).collect();
     let recorded: Vec<_> = shelf.loaded.index.iter().collect();
-    let entries: FxHashMap<String, _> = recorded
-        .par_iter()
-        .filter_map(|&(key, entry)| {
-            let key = bald_elf_replace_old::stable(std::str::from_utf8(key).ok()?);
-            wanted.contains(key.as_str()).then_some((key, entry))
-        })
-        .collect();
+    let entries: FxHashMap<String, _> = bald_par::temp_root(|par| {
+        par.iter(&recorded)
+            .filter_map(|&(key, entry)| {
+                let key = bald_elf_replace_old::stable(std::str::from_utf8(key).ok()?);
+                wanted.contains(key.as_str()).then_some((key, entry))
+            })
+            .collect()
+    });
     let (mut before, mut now): (FxHashSet<Key>, FxHashSet<Key>) = Default::default();
     for c in &whole {
         let asks = |(i, symbol): (usize, &bald_elf_replace_elf::Symbol)| {

@@ -315,7 +315,9 @@ pub fn patch(
         (imports, &options_unimported),
         &mut writes,
     )?;
-    let tables = tables::rewrite(image, &mut state, first, &objects, &plan, &applied, exported.as_ref(), &mut writes)?;
+    let tables = bald_par::temp_root(|par| {
+        tables::rewrite(par, image, &mut state, first, &objects, &plan, &applied, exported.as_ref(), &mut writes)
+    })?;
     let debug = bald_elf_replace_debug::rewrite::rewrite(
         image,
         &mut state,
@@ -330,10 +332,12 @@ pub fn patch(
     state.imports.extend(imports.iter().map(|import| import.name.clone()));
     // Each record on a core of its own: one is of all an object's bytes
     // (its signature), and an edit of mold changes 42 objects.
-    use rayon::iter::{IndexedParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
-    let records = (changed.par_iter().zip(debug).enumerate())
-        .map(|(k, (changed, debug))| apply::record(changed, &plan, k, debug, machine.stub_size()));
-    let mut records: Vec<_> = records.collect();
+    use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
+    let mut records: Vec<_> = bald_par::temp_root(|par| {
+        (par.iter(changed).zip(debug).enumerate())
+            .map(|(k, (changed, debug))| apply::record(changed, &plan, k, debug, machine.stub_size()))
+            .collect()
+    });
     // A renamed input's record is found by its new name from now on; one
     // left under either name would describe what is no longer there.
     for (record, changed) in records.iter_mut().zip(changed) {

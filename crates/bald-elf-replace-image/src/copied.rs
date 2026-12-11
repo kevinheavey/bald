@@ -1,6 +1,7 @@
 use super::{Image, Import};
 use bald_elf_replace_elf::{Rela, Symbol};
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_RELA, STB_LOCAL, STT_OBJECT};
+use bald_par::Par;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub(super) struct Definition<'a> {
@@ -21,57 +22,67 @@ impl<'a> Image<'a> {
         let tables = self.elf.sections.iter().enumerate().filter(|(_, section)| dynamic(section));
         tables.flat_map(|(i, _)| self.elf.relas_of(i, copy)).collect()
     }
-    pub(super) fn copy_definitions(&self) -> Result<&[Definition<'a>], String> {
-        bald_elf_replace_elf::made(&self.copied, || {
-            let copy = self.machine.unwrap_or(bald_elf_replace_arch::Machine::X86_64).kinds().copy;
-            let relocations = self.copy_relocations(copy);
-            if relocations.is_empty() {
-                return Ok(Vec::new());
-            }
-            let table = self.dynsym.ok_or("COPY relocations have no dynamic symbols")?;
-            let symbols = self.elf.symbols(table).ok_or("unreadable COPY symbols")?;
-            let mut definitions = Vec::new();
-            let mut names = FxHashSet::default();
-            for r in &relocations {
-                let symbol = *symbols.get(r.sym as usize).ok_or("invalid COPY symbol")?;
-                let section = self.elf.sections.get(symbol.shndx as usize);
-                if !symbol.in_section()
-                    || symbol.binding() == STB_LOCAL
-                    || symbol.kind() != STT_OBJECT
-                    || symbol.value != r.offset
-                    || section.is_none_or(|s| {
-                        s.flags & (SHF_ALLOC | SHF_WRITE) != SHF_ALLOC | SHF_WRITE
-                            || symbol.value < s.addr
-                            || symbol
-                                .value
-                                .checked_add(symbol.size)
-                                .is_none_or(|end| s.addr.checked_add(s.size).is_none_or(|limit| end > limit))
-                    })
-                {
-                    return Err("invalid COPY definition".into());
+    pub(super) fn copy_definitions(&self, par: &Par) -> Result<&[Definition<'a>], String> {
+        // Read outside the cell: the relocations may be read on every core.
+        self.copied
+            .get_or_init(par, |_| {
+                let copy = self.machine.unwrap_or(bald_elf_replace_arch::Machine::X86_64).kinds().copy;
+                let relocations = self.copy_relocations(copy);
+                if relocations.is_empty() {
+                    return Ok(Vec::new());
                 }
-                let name = self.elf.symbol_name(table, symbol).ok_or("bad COPY name")?;
-                if name.is_empty() || !names.insert(name) {
-                    return Err("ambiguous COPY definitions".into());
+                let table = self.dynsym.ok_or("COPY relocations have no dynamic symbols")?;
+                let symbols = self.elf.symbols(table).ok_or("unreadable COPY symbols")?;
+                let mut definitions = Vec::new();
+                let mut names = FxHashSet::default();
+                for r in &relocations {
+                    let symbol = *symbols.get(r.sym as usize).ok_or("invalid COPY symbol")?;
+                    let section = self.elf.sections.get(symbol.shndx as usize);
+                    if !symbol.in_section()
+                        || symbol.binding() == STB_LOCAL
+                        || symbol.kind() != STT_OBJECT
+                        || symbol.value != r.offset
+                        || section.is_none_or(|s| {
+                            s.flags & (SHF_ALLOC | SHF_WRITE) != SHF_ALLOC | SHF_WRITE
+                                || symbol.value < s.addr
+                                || symbol
+                                    .value
+                                    .checked_add(symbol.size)
+                                    .is_none_or(|end| s.addr.checked_add(s.size).is_none_or(|limit| end > limit))
+                        })
+                    {
+                        return Err("invalid COPY definition".into());
+                    }
+                    let name = self.elf.symbol_name(table, symbol).ok_or("bad COPY name")?;
+                    if name.is_empty() || !names.insert(name) {
+                        return Err("ambiguous COPY definitions".into());
+                    }
+                    definitions.push(Definition { name, index: r.sym, symbol });
                 }
-                definitions.push(Definition { name, index: r.sym, symbol });
-            }
-            Ok(definitions)
-        })
-        .as_deref()
-        .map_err(Clone::clone)
+                Ok(definitions)
+            })
+            .as_deref()
+            .map_err(Clone::clone)
     }
 
     /// The names of the shared-library variables the image holds copies of.
     pub fn copied_names(&self) -> Result<Vec<&'a [u8]>, String> {
-        Ok(self.copy_definitions()?.iter().map(|definition| definition.name).collect())
+        Ok(bald_par::temp_root(|par| self.copy_definitions(par))?.iter().map(|definition| definition.name).collect())
     }
 
     /// These definitions still import DSO data: retain version and last-use
     /// checks even though their relocation targets are executable addresses.
     pub fn copied_imports(&self, names: &FxHashSet<&[u8]>) -> Result<FxHashMap<Vec<u8>, Import>, String> {
+        bald_par::temp_root(|par| self.copied_imports_in(par, names))
+    }
+
+    pub(super) fn copied_imports_in(
+        &self,
+        par: &Par,
+        names: &FxHashSet<&[u8]>,
+    ) -> Result<FxHashMap<Vec<u8>, Import>, String> {
         let mut found = FxHashMap::default();
-        for d in self.copy_definitions()? {
+        for d in self.copy_definitions(par)? {
             if names.contains(d.name) {
                 found.insert(d.name.to_vec(), Import { index: d.index, address: d.symbol.value, ..Import::default() });
             }
@@ -79,11 +90,17 @@ impl<'a> Image<'a> {
         Ok(found)
     }
 
-    pub(super) fn add_copied_globals(&self, names: &FxHashSet<&[u8]>, found: &mut FxHashMap<Vec<u8>, Option<Symbol>>) {
+    pub(super) fn add_copied_globals(
+        &self,
+        par: &Par,
+        names: &FxHashSet<&[u8]>,
+        found: &mut FxHashMap<Vec<u8>, Option<Symbol>>,
+    ) {
         if found.len() == names.len() {
             return;
         }
-        let (Some(table), Some(symbols), Ok(definitions)) = (self.symtab, self.symbols(), self.copy_definitions())
+        let (Some(table), Some(symbols), Ok(definitions)) =
+            (self.symtab, self.symbols_in(par), self.copy_definitions(par))
         else {
             return;
         };

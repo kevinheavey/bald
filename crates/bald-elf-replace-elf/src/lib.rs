@@ -158,16 +158,18 @@ impl Writes {
     /// at a time).
     pub fn store_in(&self, file: &mut [u8]) -> std::io::Result<()> {
         let (base, length) = (file.as_mut_ptr() as usize, file.len());
-        self.store(&|bytes, at| {
-            let end = usize::try_from(at).ok().and_then(|at| at.checked_add(bytes.len()));
-            if end.is_none_or(|end| end > length) {
-                return Err(std::io::Error::other("a write is past the end of the output"));
-            }
-            // SAFETY: the range is inside `file`, which this call borrows
-            // alone; `store` hands ranges that overlap to one thread, in
-            // their order, and the others to one thread each.
-            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), (base + at as usize) as *mut u8, bytes.len()) };
-            Ok(())
+        bald_par::temp_root(|par| {
+            self.store(par, &|bytes, at| {
+                let end = usize::try_from(at).ok().and_then(|at| at.checked_add(bytes.len()));
+                if end.is_none_or(|end| end > length) {
+                    return Err(std::io::Error::other("a write is past the end of the output"));
+                }
+                // SAFETY: the range is inside `file`, which this call borrows
+                // alone; `store` hands ranges that overlap to one thread, in
+                // their order, and the others to one thread each.
+                unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), (base + at as usize) as *mut u8, bytes.len()) };
+                Ok(())
+            })
         })
     }
 
@@ -175,8 +177,12 @@ impl Writes {
     /// image writes a hundred megabytes, most of it in a few pieces no
     /// other write touches: those go on every core, some megabytes each,
     /// and the ones that overlap after them, in their order.
-    fn store(&self, put: &(dyn Fn(&[u8], u64) -> std::io::Result<()> + Sync)) -> std::io::Result<()> {
-        use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+    fn store(
+        &self,
+        par: &bald_par::Par,
+        put: &(dyn Fn(&[u8], u64) -> std::io::Result<()> + Sync),
+    ) -> std::io::Result<()> {
+        use rayon::iter::ParallelIterator as _;
         const PIECE: usize = 2 << 20;
         let mut by_place: Vec<usize> = (0..self.bytes.len()).collect();
         by_place.sort_unstable_by_key(|&i| self.bytes[i].0);
@@ -203,7 +209,7 @@ impl Writes {
         if pieces.iter().map(|(_, piece)| piece.len()).sum::<usize>() < 2 * PIECE {
             pieces.iter().try_for_each(|(at, piece)| put(piece, *at))?;
         } else {
-            pieces.par_iter().try_for_each(|(at, piece)| put(piece, *at))?;
+            par.iter(&pieces).try_for_each(|(at, piece)| put(piece, *at))?;
         }
         let met = self.bytes.iter().zip(&alone).filter(|(_, alone)| !**alone);
         met.into_iter().try_for_each(|((at, bytes), _)| put(bytes, *at))
@@ -220,17 +226,17 @@ fn writes_that_meet_are_stored_in_their_order() {
     writes.put(100, vec![3; 8]);
     writes.put((6 << 20) + 40, vec![4; 4]);
     writes.put(8 << 20, big);
-    let file = std::sync::Mutex::new(vec![0u8; 14 << 20]);
+    let file = bald_par::Mutex::new(vec![0u8; 14 << 20]);
     let put = |bytes: &[u8], at: u64| {
-        file.lock().unwrap()[at as usize..at as usize + bytes.len()].copy_from_slice(bytes);
+        file.with(|file| file[at as usize..at as usize + bytes.len()].copy_from_slice(bytes));
         Ok(())
     };
-    writes.store(&put).unwrap();
+    bald_test_support_par::par(|par| writes.store(par, &put)).unwrap();
     let mut expected = vec![0u8; 14 << 20];
     for (at, bytes) in &writes.bytes {
         expected[*at as usize..*at as usize + bytes.len()].copy_from_slice(bytes);
     }
-    assert!(*file.lock().unwrap() == expected);
+    assert!(file.into_inner() == expected);
 }
 
 /// `cell`'s value, which `make` makes if it has none yet. The value is made
@@ -522,7 +528,7 @@ impl<'a> Elf<'a> {
 
     /// The symbols of table `index`, extended section indices resolved.
     pub fn symbols(&self, index: usize) -> Option<Vec<Symbol>> {
-        use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
+        use rayon::iter::ParallelIterator as _;
         let table = self.bytes(index)?;
         let count = table.len() / SYMBOL_SIZE;
         let read = |i: usize| {
@@ -545,7 +551,7 @@ impl<'a> Elf<'a> {
                 Symbol::default()
             })
         };
-        let symbols: Vec<Symbol> = (0..count).into_par_iter().map(or_note).collect();
+        let symbols: Vec<Symbol> = bald_par::temp_root(|par| par.into_iter(0..count).map(or_note).collect());
         (!failed.into_inner()).then_some(symbols)
     }
 
@@ -560,19 +566,19 @@ impl<'a> Elf<'a> {
         if self.sections.get(index)?.kind == bald_elf_types::SHT_CREL {
             return Some(bald_elf_crel::decode(table).ok()?.into_iter().map(Rela::from).collect());
         }
-        use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+        use rayon::iter::ParallelIterator as _;
         let rows = bald_reloc_records::rela_records(table.as_chunks::<RELA_SIZE>().0.as_flattened())?;
         // A position-independent image has millions of dynamic relocations.
         if rows.len() < 1 << 16 {
             return Some(rows.iter().copied().map(Rela::from_le).collect());
         }
-        Some(rows.par_iter().copied().map(Rela::from_le).collect())
+        Some(bald_par::temp_root(|par| par.iter(rows).copied().map(Rela::from_le).collect()))
     }
 
     /// The records of `SHT_RELA` section `index` whose type is `kind`, in
     /// their order, with no other decoded.
     pub fn relas_of(&self, index: usize, kind: u32) -> Vec<Rela> {
-        use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+        use rayon::iter::ParallelIterator as _;
         let table = self.bytes(index).unwrap_or_default();
         let rows =
             bald_reloc_records::rela_records(table.as_chunks::<RELA_SIZE>().0.as_flattened()).unwrap_or_default();
@@ -580,7 +586,7 @@ impl<'a> Elf<'a> {
         if rows.len() < 1 << 16 {
             return rows.iter().filter(of_kind).copied().map(Rela::from_le).collect();
         }
-        rows.par_iter().filter(of_kind).copied().map(Rela::from_le).collect()
+        bald_par::temp_root(|par| par.iter(rows).filter(of_kind).copied().map(Rela::from_le).collect())
     }
 
     /// The file offset of loaded address `vaddr`, if a `PT_LOAD` maps it
@@ -595,7 +601,8 @@ impl<'a> Elf<'a> {
 
 #[cfg(test)]
 mod made_tests {
-    use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
+    use bald_par::ParIteratorExt as _;
+    use rayon::iter::ParallelIterator as _;
 
     /// Every core asks at once for a value whose maker works on every core.
     /// Made inside the cell, that waits for ever now and then.
@@ -603,10 +610,11 @@ mod made_tests {
     fn a_value_made_on_every_core_is_asked_for_by_every_core() {
         for _ in 0..200 {
             let cell = std::sync::OnceLock::new();
-            let sums: Vec<u64> = (0..64u64)
-                .into_par_iter()
-                .map(|_| *super::made(&cell, || (0..50_000u64).into_par_iter().map(|n| n % 7).sum()))
-                .collect();
+            let sums: Vec<u64> = bald_test_support_par::par(|par| {
+                par.into_iter(0..64u64)
+                    .map_par(|par, _| *super::made(&cell, || par.into_iter(0..50_000u64).map(|n| n % 7).sum()))
+                    .collect()
+            });
             assert!(sums.iter().all(|&sum| sum == sums[0]));
         }
     }

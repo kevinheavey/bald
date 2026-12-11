@@ -245,7 +245,7 @@ fn place(
     let image: &[u8] = &map;
     // Null archive edits recover no old owner, so they never load this proof.
     // Every real cache owner shares one generation-checked lazy result.
-    let hidden_call_proof = std::sync::OnceLock::new();
+    let hidden_call_proof = bald_par::Once::new();
     let load_hidden_calls =
         || hidden_call_proof.get_or_init(|| bald_elf_replace_state::calls::read(cache_path, &loaded.generation));
     let has_hidden_calls = || load_hidden_calls().as_ref().is_ok_and(|proof| !proof.is_empty());

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-build-id-ledger.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-image.workspace = true

@@ -28,12 +28,13 @@ fn tls_runtime(object: &Object<'_>, index: usize) -> bool {
 }
 type Missing = (Vec<Vec<u8>>, Vec<(Vec<u8>, bool)>);
 fn missing<'a>(
+    par: &bald_par::Par,
     image: &Image<'_>,
     changed: &[Changed<'a>],
     reach: &mut Reach<'a>,
     asked: &FxHashSet<Vec<u8>>,
 ) -> Missing {
-    reach.extend(changed);
+    reach.extend(par, changed);
     let defined = &reach.defined;
     let mut dropped: Vec<Vec<u8>> = (changed.iter())
         .flat_map(|c| c.old.globals.keys())
@@ -83,7 +84,7 @@ impl<'a> Reach<'a> {
         });
     }
 
-    fn extend(&mut self, changed: &[Changed<'a>]) {
+    fn extend(&mut self, par: &bald_par::Par, changed: &[Changed<'a>]) {
         let start = std::mem::replace(&mut self.read, changed.len());
         self.roots.resize(changed.len(), Vec::new());
         self.live.resize(changed.len(), Vec::new());
@@ -102,7 +103,7 @@ impl<'a> Reach<'a> {
             }
         }
         type Read<'a> = (usize, Vec<&'a [u8]>, Vec<(&'a [u8], usize)>);
-        let read: Vec<Read<'a>> = (changed[start..].par_iter().enumerate())
+        let read: Vec<Read<'a>> = (par.iter(&changed[start..]).enumerate())
             .filter(|(_, c)| c.old.present.is_some())
             .map(|(at, c)| {
                 let (mut defines, mut absent) = (Vec::new(), Vec::new());
@@ -130,10 +131,10 @@ impl<'a> Reach<'a> {
                 }
             }
         }
-        self.walk(changed, queue, grown);
+        self.walk(par, changed, queue, grown);
     }
 
-    fn walk(&mut self, changed: &[Changed<'a>], mut queue: Vec<&'a [u8]>, mut grown: Vec<usize>) {
+    fn walk(&mut self, par: &bald_par::Par, changed: &[Changed<'a>], mut queue: Vec<&'a [u8]>, mut grown: Vec<usize>) {
         loop {
             for name in queue.drain(..) {
                 for &(at, section) in self.definers.get(name).into_iter().flatten() {
@@ -149,7 +150,7 @@ impl<'a> Reach<'a> {
                 return;
             }
             let roots = &self.roots;
-            let walked: Vec<_> = (grown.par_iter())
+            let walked: Vec<_> = (par.iter(&grown))
                 .map(|&at| {
                     let c = &changed[at];
                     let object = &c.object;
@@ -235,121 +236,126 @@ pub fn complete<'a>(
     let mut wanted = FxHashSet::default();
     let mut asked: FxHashSet<Vec<u8>> = FxHashSet::default();
     let mut reach = Reach::default();
-    loop {
-        let (dropped, needed) = missing(image, &changed, &mut reach, &asked);
-        let fresh: FxHashSet<Vec<u8>> = (dropped.iter().chain(needed.iter().map(|(n, _)| n)))
-            .filter(|name| !asked.contains(*name))
-            .cloned()
-            .collect();
-        if fresh.is_empty() {
-            return Ok(Completed { changed, unused, wanted });
-        }
-        // A patch that rebuilds the dynamic symbol table drops them there.
-        let exported =
-            if unexports { FxHashSet::default() } else { image.exports(&dropped.iter().map(Vec::as_slice).collect()) };
-        if let Some(name) = exported.iter().next() {
-            return Err(format!("the image exports {}, which goes", lossy(name)));
-        }
-        asked.extend(fresh.iter().cloned());
-        let keys: FxHashSet<String> = changed.iter().map(|c| c.key.clone()).collect();
-        // Names that go which nothing else names, defined or not, are used
-        // by nothing: the cache's records say so, with no input read.
-        if needed.iter().all(|(name, _)| !fresh.contains(name)) && shelf.named(&fresh, &keys).is_empty() {
-            unused.extend(fresh);
-            continue;
-        }
-        let skip: FxHashSet<usize> = changed.iter().map(|c| c.object.identity).collect();
-        // Read for these names alone, unless every object's are read already.
-        let narrowed = std::cell::OnceCell::new();
-        let tables = shelf.asked(tables, &narrowed, &fresh);
-        let (seen, held) = shelf.scan(tables, &fresh, &skip);
-        let candidates: FxHashSet<Vec<u8>> =
-            seen.defined.iter().filter(|(_, i)| !held[**i].selected).map(|(name, _)| name.clone()).collect();
-        if candidates.iter().any(|name| seen.competing.contains(name)) {
-            return Err("competing archive providers need command-line resolution".into());
-        }
-        if !candidates.is_empty() && !shelf.others.dsos(&candidates)?.defined.is_empty() {
-            return Err("archive and DSO providers need command-line resolution".into());
-        }
-        let mut pulled: Vec<usize> = Vec::new();
-        let state_uses = std::cell::OnceCell::new();
-        for name in dropped.iter().filter(|name| fresh.contains(*name)) {
-            if let Some(input) = &seen.incomplete {
-                return Err(format!("{} goes, and {input} is unreadable", lossy(name)));
+    bald_par::temp_root(|par| {
+        loop {
+            let (dropped, needed) = missing(par, image, &changed, &mut reach, &asked);
+            let fresh: FxHashSet<Vec<u8>> = (dropped.iter().chain(needed.iter().map(|(n, _)| n)))
+                .filter(|name| !asked.contains(*name))
+                .cloned()
+                .collect();
+            if fresh.is_empty() {
+                return Ok(Completed { changed, unused, wanted });
             }
-            if seen.defined.get(name).is_some_and(|&i| held[i].selected) {
-                return Err(format!("{} goes, and an unchanged definition would replace it", lossy(name)));
+            // A patch that rebuilds the dynamic symbol table drops them there.
+            let exported = if unexports {
+                FxHashSet::default()
+            } else {
+                image.exports(&dropped.iter().map(Vec::as_slice).collect())
+            };
+            if let Some(name) = exported.iter().next() {
+                return Err(format!("the image exports {}, which goes", lossy(name)));
             }
-            if !seen.used.contains(name)
-                && !state_uses.get_or_init(|| uses_in_state(state, &keys)).contains(name.as_slice())
-            {
-                unused.insert(name.clone());
+            asked.extend(fresh.iter().cloned());
+            let keys: FxHashSet<String> = changed.iter().map(|c| c.key.clone()).collect();
+            // Names that go which nothing else names, defined or not, are used
+            // by nothing: the cache's records say so, with no input read.
+            if needed.iter().all(|(name, _)| !fresh.contains(name)) && shelf.named(&fresh, &keys).is_empty() {
+                unused.extend(fresh);
                 continue;
             }
-            // Still used: what defines it now takes its place, as rustc moves
-            // an item to a new codegen unit.
-            let Some(&index) = seen.defined.get(name) else {
-                return Err(format!("{} goes, and an unchanged object uses it", lossy(name)));
-            };
-            if !pulled.contains(&index) {
-                pulled.push(index);
+            let skip: FxHashSet<usize> = changed.iter().map(|c| c.object.identity).collect();
+            // Read for these names alone, unless every object's are read already.
+            let narrowed = std::cell::OnceCell::new();
+            let tables = shelf.asked(tables, &narrowed, &fresh);
+            let (seen, held) = shelf.scan(tables, &fresh, &skip);
+            let candidates: FxHashSet<Vec<u8>> =
+                seen.defined.iter().filter(|(_, i)| !held[**i].selected).map(|(name, _)| name.clone()).collect();
+            if candidates.iter().any(|name| seen.competing.contains(name)) {
+                return Err("competing archive providers need command-line resolution".into());
             }
-        }
-        for (name, weak) in needed.iter().filter(|(name, _)| fresh.contains(name)) {
-            if let Some(input) = &seen.incomplete {
-                return Err(format!("{} is newly used, and {input} is unreadable", lossy(name)));
+            if !candidates.is_empty() && !shelf.others.dsos(&candidates)?.defined.is_empty() {
+                return Err("archive and DSO providers need command-line resolution".into());
             }
-            // No object defines it: a shared library must, which
-            // `transitions` finds out with the other binding changes.
-            if !weak && !seen.defined.contains_key(name) {
-                wanted.insert(name.clone());
+            let mut pulled: Vec<usize> = Vec::new();
+            let state_uses = std::cell::OnceCell::new();
+            for name in dropped.iter().filter(|name| fresh.contains(*name)) {
+                if let Some(input) = &seen.incomplete {
+                    return Err(format!("{} goes, and {input} is unreadable", lossy(name)));
+                }
+                if seen.defined.get(name).is_some_and(|&i| held[i].selected) {
+                    return Err(format!("{} goes, and an unchanged definition would replace it", lossy(name)));
+                }
+                if !seen.used.contains(name)
+                    && !state_uses.get_or_init(|| uses_in_state(state, &keys)).contains(name.as_slice())
+                {
+                    unused.insert(name.clone());
+                    continue;
+                }
+                // Still used: what defines it now takes its place, as rustc moves
+                // an item to a new codegen unit.
+                let Some(&index) = seen.defined.get(name) else {
+                    return Err(format!("{} goes, and an unchanged object uses it", lossy(name)));
+                };
+                if !pulled.contains(&index) {
+                    pulled.push(index);
+                }
             }
-            // A weak reference does not select an archive member.
-            if let Some(&index) = seen.defined.get(name)
-                && (held[index].selected || !weak)
-                && !pulled.contains(&index)
-            {
-                pulled.push(index);
+            for (name, weak) in needed.iter().filter(|(name, _)| fresh.contains(name)) {
+                if let Some(input) = &seen.incomplete {
+                    return Err(format!("{} is newly used, and {input} is unreadable", lossy(name)));
+                }
+                // No object defines it: a shared library must, which
+                // `transitions` finds out with the other binding changes.
+                if !weak && !seen.defined.contains_key(name) {
+                    wanted.insert(name.clone());
+                }
+                // A weak reference does not select an archive member.
+                if let Some(&index) = seen.defined.get(name)
+                    && (held[index].selected || !weak)
+                    && !pulled.contains(&index)
+                {
+                    pulled.push(index);
+                }
             }
-        }
-        if pulled.is_empty() {
-            return Ok(Completed { changed, unused, wanted });
-        }
-        // Past this, laying out what an edit reaches costs more than a full
-        // link (scripts/bench-replace-sessions.py measures where).
-        if changed.len() + pulled.len() > MOST_OBJECTS {
-            return Err(format!(
-                "the edit reaches more than {MOST_OBJECTS} objects ({} changed, {} more), \
+            if pulled.is_empty() {
+                return Ok(Completed { changed, unused, wanted });
+            }
+            // Past this, laying out what an edit reaches costs more than a full
+            // link (scripts/bench-replace-sessions.py measures where).
+            if changed.len() + pulled.len() > MOST_OBJECTS {
+                return Err(format!(
+                    "the edit reaches more than {MOST_OBJECTS} objects ({} changed, {} more), \
                  which a full link places sooner",
-                changed.len(),
-                pulled.len()
-            ));
-        }
-        let more = pulled.iter().map(|&index| held[index].data.len());
-        bald_elf_replace_moves::sooner_bytes((image, loaded), "the edit", (more, &changed))?;
-        for index in pulled {
-            let held = &held[index];
-            let key = stable(&held.key);
-            if keys.contains(&key) {
-                continue;
+                    changed.len(),
+                    pulled.len()
+                ));
             }
-            // Only what the image lacks is added: the rest stays where it is.
-            // A member the link did not select is laid out whole.
-            let object = Object::parse_in(held.data, &shelf.copies)?;
-            let old = match state.and_then(|s| from_state(s, &key)) {
-                Some(old) => old,
-                None if held.selected => from_cache(loaded, image, state, &held.key, Some(&object), held.data)?,
-                None => Old::default(),
-            };
-            changed.push(Changed {
-                key,
-                rekey: None,
-                hash: bald_input_fingerprint::probe_hash(held.data),
-                object,
-                old,
-            });
+            let more = pulled.iter().map(|&index| held[index].data.len());
+            bald_elf_replace_moves::sooner_bytes((image, loaded), "the edit", (more, &changed))?;
+            for index in pulled {
+                let held = &held[index];
+                let key = stable(&held.key);
+                if keys.contains(&key) {
+                    continue;
+                }
+                // Only what the image lacks is added: the rest stays where it is.
+                // A member the link did not select is laid out whole.
+                let object = Object::parse_in(held.data, &shelf.copies)?;
+                let old = match state.and_then(|s| from_state(s, &key)) {
+                    Some(old) => old,
+                    None if held.selected => from_cache(loaded, image, state, &held.key, Some(&object), held.data)?,
+                    None => Old::default(),
+                };
+                changed.push(Changed {
+                    key,
+                    rekey: None,
+                    hash: bald_input_fingerprint::probe_hash(held.data),
+                    object,
+                    old,
+                });
+            }
         }
-    }
+    })
 }
 /// What [`transitions`] finds.
 pub struct Bindings {
@@ -421,7 +427,7 @@ pub fn transitions<'s>(
     let before: FxHashSet<&[u8]> = changed.iter().flat_map(|c| c.old.globals.keys().map(Vec::as_slice)).collect();
     new.retain(|name| !known.contains_key(name) && !before.contains(name.as_slice()));
     if localizes {
-        weak::shadowed(image, changed, &new)?;
+        bald_par::temp_root(|par| weak::shadowed(par, image, changed, &new))?;
     }
     visible.retain(|name| new.contains(name));
     if let gc::Collection::Archive(selection) = gc {
@@ -580,7 +586,7 @@ pub fn transitions<'s>(
         let elf = &image.elf;
         let has =
             |symbol: &bald_elf_replace_elf::Symbol| elf.symbol_name(table, *symbol).filter(|n| unbound.contains(n));
-        let named: FxHashSet<&[u8]> = symbols.par_iter().filter_map(has).collect();
+        let named: FxHashSet<&[u8]> = bald_par::temp_root(|par| par.iter(&symbols).filter_map(has).collect());
         unbound.retain(|name| !named.contains(name));
         if !unbound.is_empty() && weak::published(image, table, &symbols, changed, &unbound)? {
             let weak = |name: &[u8]| NewImport {

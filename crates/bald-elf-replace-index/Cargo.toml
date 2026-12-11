@@ -9,12 +9,14 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-types.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-elf-replace-copies.workspace = true
 bald-elf-replace-reloc.workspace = true
 

@@ -9,9 +9,10 @@
 //! names what is in it (an object compiled without a section for each
 //! variable has them all in one). The link notes each one's place here.
 
+use bald_par::Mutex;
 use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 const MAGIC: &[u8; 8] = b"BALDZERO";
 const ENTRY: usize = 24;
@@ -81,15 +82,15 @@ pub fn load(cache: &Path, generation: &[u8; 16]) {
 
 pub fn load_with_empty(cache: &Path, generation: &[u8; 16], known_empty: bool) {
     let record = if known_empty { Some(Zeroed::default()) } else { read(cache, generation) }.map(Arc::new);
-    let mut read = READ.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    read.retain(|(of, _)| of != generation);
-    read.push((*generation, record));
+    READ.with(|read| {
+        read.retain(|(of, _)| of != generation);
+        read.push((*generation, record));
+    });
 }
 
 /// The record [`load`] read for `generation`, if there was one.
 pub fn of(generation: &[u8; 16]) -> Option<Arc<Zeroed>> {
-    let read = READ.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    read.iter().find(|(of, _)| of == generation).and_then(|(_, record)| record.clone())
+    READ.with(|read| read.iter().find(|(of, _)| of == generation).and_then(|(_, record)| record.clone()))
 }
 
 #[cfg(test)]

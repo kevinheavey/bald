@@ -74,7 +74,7 @@ fn rebuilt_parallel_table_matches_function_buckets_with_shared_pcs() {
     }
     let frames = parse(&bytes).unwrap();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-    let output = pool.install(|| header(&bytes, &frames, FRAME, HEADER)).unwrap();
+    let output = bald_test_support_par::install(&pool, |_| header(&bytes, &frames, FRAME, HEADER)).unwrap();
     let word = |at| i32::from_le_bytes(output[at..at + 4].try_into().unwrap()) as i64;
     assert_eq!(output[..4], [1, 0x1b, 3, 0x3b]);
     assert_eq!((HEADER + 4).wrapping_add_signed(word(4)), FRAME);

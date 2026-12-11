@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-args-diagnostics.workspace = true
 rayon.workspace = true
 bald-layout-merge-types.workspace = true
