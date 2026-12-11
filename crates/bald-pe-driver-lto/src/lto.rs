@@ -647,7 +647,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         }
         let mut compilation = session.native_link(&modules, options).with_adapter_options(adapter);
         let worker = compilation.adapter(self.worker.as_deref(), self.context.verbose(), |path| {
-            bald_input_probe::record_file_probe(self.context, path)
+            bald_par::temp_root(|par| bald_input_probe::record_file_probe(par, self.context, path))
         })?;
         for object in objects {
             let address = object.data.as_ptr() as usize;

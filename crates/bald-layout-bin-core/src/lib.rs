@@ -49,15 +49,18 @@ pub fn bin_core<'link>(
     // each header and name in cache; a second walk only re-misses them.
     let settled = opts.script.is_none() && pre.as_ref().is_some_and(|pre| pre.contracts_agree(opts.naming()));
     if opts.mode.lld() && !settled {
-        bald_elf_section_contracts::validate_lld(
-            files,
-            discarded,
-            opts.script,
-            opts.mode.relocatable(),
-            opts.keep_text_section_prefix,
-            opts.mode.merge_sections(),
-            diagnostics,
-        )?;
+        bald_par::temp_root(|par| {
+            bald_elf_section_contracts::validate_lld(
+                par,
+                files,
+                discarded,
+                opts.script,
+                opts.mode.relocatable(),
+                opts.keep_text_section_prefix,
+                opts.mode.merge_sections(),
+                diagnostics,
+            )
+        })?;
     }
     let total_sections: usize = files.iter().map(|object| object.sections.len()).sum();
     let parallel = bald_performance_policy::merge::PRODUCTION.parallel_bin(total_sections);

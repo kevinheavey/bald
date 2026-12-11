@@ -109,8 +109,9 @@ fn build_reusing_in<'a>(
             })
         })
         .collect();
-    let (classes, class_count) =
-        partition(nodes.len(), |i| seeds[i], |a, b| base(a) == base(b) && relocs(a).eq(relocs(b)));
+    let (classes, class_count) = bald_par::temp_root(|par| {
+        partition(par, nodes.len(), |i| seeds[i], |a, b| base(a) == base(b) && relocs(a).eq(relocs(b)))
+    });
     phase("pe-icf-base");
     if class_count == nodes.len() {
         return None;

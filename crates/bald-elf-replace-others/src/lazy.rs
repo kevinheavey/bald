@@ -9,8 +9,8 @@ impl Others<'_, '_, '_> {
     /// An unselected start-lib object or thin member can precede the old
     /// provider: its extraction and binding need command-line resolution.
     /// Thin indices are small and read without mapping their member files.
-    pub fn lazy_defines(&self, names: &FxHashSet<Vec<u8>>) -> Result<bool, String> {
-        if !self.loose_defining(&|name| names.contains(name))?.is_empty() {
+    pub fn lazy_defines(&self, par: &bald_par::Par, names: &FxHashSet<Vec<u8>>) -> Result<bool, String> {
+        if !self.loose_defining(par, &|name| names.contains(name))?.is_empty() {
             return Ok(true);
         }
         // The cache already identifies thin containers. Do not open those

@@ -32,7 +32,7 @@ use parallel::parallel_map;
 /// Filesystems whose mtime moves at writeback settle in teardown, after the
 /// sync they need; if `releasing` frees the build first, teardown holds the
 /// output to the digest taken here (see `output_digest::confirm`).
-pub fn settle_output_before_release(cache: CacheCommit<'_>, releasing: bool) {
+pub fn settle_output_before_release(par: &bald_par::Par, cache: CacheCommit<'_>, releasing: bool) {
     if fast_relink_committed(cache.read()) {
         return;
     }
@@ -41,13 +41,13 @@ pub fn settle_output_before_release(cache: CacheCommit<'_>, releasing: bool) {
     };
     if mtime_moves_at_writeback_at(out) {
         if releasing && let Some(digests) = output_digests(cache.read()) {
-            digests.release(bald_par::temp_root(|par| take(par, out, build_id_at(cache), Some(digests))));
+            digests.release(take(par, out, build_id_at(cache), Some(digests)));
         }
     } else if touch_modified(out).is_ok()
         && let Some(stat) = bald_output_stat::stat_output(out)
         && stat.metadata.is_file()
     {
-        let identity = sealed(cache, out, stat.cache_identity());
+        let identity = sealed(par, cache, out, stat.cache_identity());
         record_settled_output(cache, identity);
     }
 }
@@ -57,9 +57,14 @@ pub fn settle_output_before_release(cache: CacheCommit<'_>, releasing: bool) {
 /// one of the digest's length, or else the digest of the bytes it wrote, or
 /// a hash of the output. Taken where the identity settles, or the digest
 /// taken at an earlier release if it holds.
-fn sealed(cache: CacheCommit<'_>, out: &Path, identity: CacheOutputIdentity) -> CacheOutputIdentity {
+fn sealed(
+    par: &bald_par::Par,
+    cache: CacheCommit<'_>,
+    out: &Path,
+    identity: CacheOutputIdentity,
+) -> CacheOutputIdentity {
     let digests = output_digests(cache.read());
-    bald_par::temp_root(|par| match digests.and_then(|digests| digests.released()) {
+    match digests.and_then(|digests| digests.released()) {
         Some(released) => {
             let confirmed = confirm(par, identity, out, released);
             if digests.is_some_and(bald_input_cache_io::output_digest::OutputDigests::required)
@@ -71,7 +76,7 @@ fn sealed(cache: CacheCommit<'_>, out: &Path, identity: CacheOutputIdentity) -> 
             }
         }
         None => seal(par, identity, out, build_id_at(cache), digests),
-    })
+    }
 }
 
 /// Where this link wrote a content-hash build ID of the digest's length.
@@ -108,12 +113,12 @@ pub fn settle_output_best_effort(cache: CacheCommit<'_>) {
 /// The output identity to record: the one settled before release, or else
 /// the output's identity after settling it now, which later callers reuse
 /// rather than settle (and so move) the output again.
-pub fn output_identity(cache: CacheCommit<'_>, out: &Path) -> Option<CacheOutputIdentity> {
+pub fn output_identity(par: &bald_par::Par, cache: CacheCommit<'_>, out: &Path) -> Option<CacheOutputIdentity> {
     settled_output(cache.read()).or_else(|| {
         settle_output_best_effort(cache);
         let identity = bald_output_stat::stat_output(out)
             .filter(|stat| stat.metadata.is_file())
-            .map(|stat| sealed(cache, out, stat.cache_identity()))?;
+            .map(|stat| sealed(par, cache, out, stat.cache_identity()))?;
         record_settled_output(cache, identity);
         Some(identity)
     })
@@ -122,7 +127,7 @@ pub fn output_identity(cache: CacheCommit<'_>, out: &Path) -> Option<CacheOutput
 /// Record the freshly written output's identity in the cache header. Runs
 /// in the teardown child after every successful full link; when persistence
 /// is about to rewrite the whole cache this is redundant but harmless.
-pub fn finalize_output_best_effort(cache: CacheCommit<'_>) {
+pub fn finalize_output_best_effort(par: &bald_par::Par, cache: CacheCommit<'_>) {
     if fast_relink_committed(cache.read()) {
         return;
     }
@@ -134,7 +139,7 @@ pub fn finalize_output_best_effort(cache: CacheCommit<'_>) {
     let Some(file) = cache.read().loaded().and_then(|loaded| open_loaded_cache(cache_path, loaded.file)) else {
         return;
     };
-    if let Some(identity) = output_identity(cache, out) {
+    if let Some(identity) = output_identity(par, cache, out) {
         let patch = CacheHeader::output_identity_patch(identity);
         let _ = write_at(&file, patch.bytes(), patch.offset() as u64);
     }
@@ -303,9 +308,9 @@ pub fn record<'link>(cache: CacheRecorder<'link>, input: &ParsedFileRecord<'link
 ///
 /// Foreground persistence skips hashing large, settled inputs. Racy inputs
 /// still get a digest so an unchanged link can prove their contents.
-pub fn persist_best_effort(cache: FinalizedCache<'_>, foreground: bool) {
+pub fn persist_best_effort(par: &bald_par::Par, cache: FinalizedCache<'_>, foreground: bool) {
     let (cache, pending) = cache.into_parts();
-    if try_persist(cache, pending, foreground).is_err() {
+    if try_persist(par, cache, pending, foreground).is_err() {
         disown_output_best_effort(cache);
     }
 }
@@ -348,7 +353,12 @@ struct EntryPlan<'r, 'link> {
     patch_len: usize,
 }
 
-fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground: bool) -> std::io::Result<()> {
+fn try_persist(
+    par: &bald_par::Par,
+    cache: CacheCommit<'_>,
+    pending: PendingCacheData<'_>,
+    foreground: bool,
+) -> std::io::Result<()> {
     let (Some(path), Some(output_path), Some(name_hash_keys)) =
         (cache.cache_path(), cache.output_path(), cache.name_hash_keys())
     else {
@@ -364,7 +374,7 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
     // whose cache remains structurally reusable and therefore is not
     // rewritten below.
     set_recent_fast_relink_best_effort(cache, false);
-    let out_stat = output_identity(cache, output_path);
+    let out_stat = output_identity(par, cache, output_path);
     let Some(arguments) = args_identity(read) else {
         return Ok(());
     };

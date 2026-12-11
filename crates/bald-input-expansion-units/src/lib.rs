@@ -75,7 +75,7 @@ fn lazy_scanned_unit_at<'link>(
     (indexed, mut scan): (Option<(&bald_input_archive::index::Index<'link>, usize)>, MemberScan<'link>),
 ) -> RawInput<'link> {
     if let Some((index, offset)) = indexed {
-        let names = index.names(offset);
+        let names = bald_par::temp_root(|par| index.names(par, offset));
         let definition = |symbol: &&bald_input_types::LazySym<'_>| {
             matches!(
                 symbol,

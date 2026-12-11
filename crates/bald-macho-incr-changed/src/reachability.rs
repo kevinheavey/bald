@@ -71,7 +71,10 @@ pub fn retained(
         if file.archive {
             let name = context.storage().retain(path.to_owned());
             let thin = data.starts_with(bald_ar::THIN_MAGIC);
-            let members = bald_input_archive::parse_archive_at_path(context, name, Path::new(path), data, thin).ok()?;
+            let members = bald_par::temp_root(|par| {
+                bald_input_archive::parse_archive_at_path(par, context, name, Path::new(path), data, thin)
+            })
+            .ok()?;
             for member in members {
                 let old = previous.get(member.name).copied().unwrap_or(member.name);
                 units.push((member.name, member.data, indices.get(old).copied(), false));

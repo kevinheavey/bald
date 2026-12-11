@@ -26,6 +26,7 @@ rustc-hash.workspace = true
 memchr.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-binary-read.workspace = true
 bald-input-storage = { path = "../bald-input-storage" }
 tempfile.workspace = true

@@ -102,7 +102,7 @@ impl PreClass<'_> {
         let Some(files) = self.per_file.iter().map(|file| file.contracts).collect::<Option<Vec<_>>>() else {
             return false;
         };
-        bald_elf_section_contracts::agree(&files)
+        bald_par::temp_root(|par| bald_elf_section_contracts::agree(par, &files))
     }
 }
 

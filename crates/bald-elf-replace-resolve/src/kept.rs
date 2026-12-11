@@ -90,7 +90,9 @@ pub fn names<'o>(objects: &[(&'o Object<'_>, &Old)], plan: &Plan, unnamed: &FxHa
             &bald_elf_replace_settle::Kept {
                 keep: &|k, roots| {
                     let skip = |section| !laid_for_use(k, section);
-                    Ok(bald_elf_replace_live::live(objects[k].0, roots.iter().copied(), &skip, &|_| true))
+                    Ok(bald_par::temp_root(|par| {
+                        bald_elf_replace_live::live(par, objects[k].0, roots.iter().copied(), &skip, &|_| true)
+                    }))
                 },
                 sections: &|k| objects[k].0.elf.sections.len(),
                 has: &|marked: &Vec<bool>, section| marked[section],

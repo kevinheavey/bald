@@ -2,11 +2,7 @@
 
 /// The GNU armap's names, in index order, and the run of bytes they and
 /// their NULs fill.
-pub fn gnu(data: &[u8], wide: bool) -> Option<(Vec<&[u8]>, &[u8])> {
-    bald_par::temp_root(|par| gnu_in(par, data, wide))
-}
-
-pub(crate) fn gnu_in<'a>(par: &bald_par::Par, data: &'a [u8], wide: bool) -> Option<(Vec<&'a [u8]>, &'a [u8])> {
+pub fn gnu<'a>(par: &bald_par::Par, data: &'a [u8], wide: bool) -> Option<(Vec<&'a [u8]>, &'a [u8])> {
     let width = if wide { 8 } else { 4 };
     let mut count = 0usize;
     for &byte in data.get(..width)? {
@@ -113,7 +109,7 @@ fn bsd_endian(data: &[u8], little: bool) -> Option<Vec<&[u8]>> {
 }
 #[cfg(test)]
 mod tests {
-    use super::{bsd, gnu, gnu_in};
+    use super::{bsd, gnu};
     use bald_binary_read::endian::{ByteOrder, Le};
     #[test]
     fn gnu_widths_preserve_index_order_and_reject_truncation() {
@@ -127,11 +123,11 @@ mod tests {
                 }
             }
             bytes.extend(b"second\0first\0");
-            let (names, run) = gnu(&bytes, wide).unwrap();
+            let (names, run) = bald_test_support_par::par(|par| gnu(par, &bytes, wide)).unwrap();
             assert_eq!(names, [b"second".to_vec(), b"first".to_vec()]);
             assert_eq!(run, b"second\0first\0");
             bytes.pop();
-            assert!(gnu(&bytes, wide).is_none());
+            assert!(bald_test_support_par::par(|par| gnu(par, &bytes, wide)).is_none());
         }
     }
     #[test]
@@ -150,14 +146,14 @@ mod tests {
         }
         bytes.extend(b"tail");
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-        let (found, run) = bald_test_support_par::install(&pool, |par| gnu_in(par, &bytes, false)).unwrap();
+        let (found, run) = bald_test_support_par::install(&pool, |par| gnu(par, &bytes, false)).unwrap();
         assert_eq!(found.len(), count);
         assert!(found.iter().zip(&names).all(|(found, name)| *found == name.as_slice()));
         assert_eq!(run.as_ptr() as usize - bytes.as_ptr() as usize, start);
         assert_eq!(run.len(), names[..count].iter().map(|name| name.len() + 1).sum::<usize>());
         let short = (names.len() as u32 + 1).to_be_bytes();
         bytes[..4].copy_from_slice(&short);
-        assert!(bald_test_support_par::install(&pool, |par| gnu_in(par, &bytes, false)).is_none());
+        assert!(bald_test_support_par::install(&pool, |par| gnu(par, &bytes, false)).is_none());
     }
     #[test]
     fn bsd_rows_sharing_a_long_string_stay_linear() {

@@ -5,7 +5,9 @@ use bald_input_expansion_group::RawGroup;
 use bald_input_load::InputContext;
 use bald_input_types::RawInput;
 use std::path::Path;
+#[expect(clippy::too_many_arguments, reason = "the library's inputs and the Par its parse runs on")]
 pub fn expand_shared_object<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     path: (&'link str, Option<&'link Path>),
     dso_name: Option<&'link [u8]>,
@@ -19,7 +21,7 @@ pub fn expand_shared_object<'link>(
     if static_mode {
         bail!("attempted static link of dynamic object `{path}`");
     }
-    let mut dso = bald_par::temp_root(|par| {
+    let mut dso = {
         let data = if elf32::needs_transcoding(data) { elf32::transcode(par, storage, path, data)? } else { data };
         bald_dynamic::SharedObject::parse_with_policy(
             par,
@@ -30,7 +32,7 @@ pub fn expand_shared_object<'link>(
             as_needed,
             context.lld(),
         )
-    })?;
+    }?;
     if !context.lld() && !dso.has_section_headers() {
         bail!("{path}: file in wrong format (no section headers)");
     }

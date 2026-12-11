@@ -20,8 +20,9 @@ pub fn expand<'link>(
     (source_path, position): (&Path, usize),
 ) -> Result<RawGroup<'link>> {
     let storage = input_context.storage();
-    let archive::ExpandedArchive { members, member_bytes, member_spans, index } =
+    let archive::ExpandedArchive { members, member_bytes, member_spans, index } = bald_par::temp_root(|par| {
         archive::parse_archive_at_path_with_stats(
+            par,
             input_context,
             path,
             source_path,
@@ -29,7 +30,8 @@ pub fn expand<'link>(
             thin,
             position,
             !input_context.lld() && !whole_archive,
-        )?;
+        )
+    })?;
     if let Some(reports) = input_context.archive_reports() {
         // lld counts the members it can load: relocatable ELF and bitcode.
         let loadable = |member: &&archive::Member<'_>| {
@@ -88,15 +90,18 @@ pub fn expand<'link>(
                     .or_else(|| member.name.strip_prefix(path)?.strip_prefix('(')?.strip_suffix(')'))
                     .unwrap_or(member.name);
                 let data = storage.with_arena(|arena| arena.aligned_copy(member.data));
-                let RawGroup::One(RawInput::Dso(mut dso), _) = bald_input_shared::expand_shared_object(
-                    input_context,
-                    (member.name, None),
-                    Some(fallback.as_bytes()),
-                    (!whole_archive, copy_needed),
-                    data,
-                    false,
-                    (rank, true),
-                )?
+                let RawGroup::One(RawInput::Dso(mut dso), _) = bald_par::temp_root(|par| {
+                    bald_input_shared::expand_shared_object(
+                        par,
+                        input_context,
+                        (member.name, None),
+                        Some(fallback.as_bytes()),
+                        (!whole_archive, copy_needed),
+                        data,
+                        false,
+                        (rank, true),
+                    )
+                })?
                 else {
                     unreachable!("shared expansion returns one DSO")
                 };
@@ -123,7 +128,7 @@ pub fn expand<'link>(
             );
         }
         if missing {
-            let names = index.as_ref().unwrap().names(offset);
+            let names = bald_par::temp_root(|par| index.as_ref().unwrap().names(par, offset));
             let (syms, meta) = bald_input_scan::retain_summary(
                 storage,
                 storage.name_hash().keys(),
@@ -186,7 +191,10 @@ pub fn expand<'link>(
             let pending = pending::prepare(par, storage, members, member_spans, index, rlib, min_len)?;
             let proven = pending::certify(index, &pending);
             if !proven {
-                anyhow::ensure!(index.validate().is_some(), "{path}: malformed GNU archive index");
+                anyhow::ensure!(
+                    bald_par::temp_root(|par| index.validate(par)).is_some(),
+                    "{path}: malformed GNU archive index"
+                );
             }
             if rayon::current_num_threads() == 1 {
                 pending

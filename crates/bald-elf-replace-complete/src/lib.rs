@@ -159,7 +159,9 @@ impl<'a> Reach<'a> {
                     let object = &c.object;
                     let mut sorted = roots[at].clone();
                     sorted.sort_unstable();
-                    let live = bald_elf_replace_live::live(object, sorted, &|i| present(c, i), &|_| true);
+                    let live = bald_par::temp_root(|par| {
+                        bald_elf_replace_live::live(par, object, sorted, &|i| present(c, i), &|_| true)
+                    });
                     let mut found = Vec::new();
                     for section in (0..live.len()).filter(|&i| live[i] && self.live[at].get(i) != Some(&true)) {
                         for rela in object.applied_relocations_of(par, section) {
@@ -276,7 +278,9 @@ pub fn complete<'a>(
             if candidates.iter().any(|name| seen.competing.contains(name)) {
                 return Err("competing archive providers need command-line resolution".into());
             }
-            if !candidates.is_empty() && !shelf.others.dsos(&candidates)?.defined.is_empty() {
+            if !candidates.is_empty()
+                && !bald_par::temp_root(|par| shelf.others.dsos(par, &candidates))?.defined.is_empty()
+            {
                 return Err("archive and DSO providers need command-line resolution".into());
             }
             let mut pulled: Vec<usize> = Vec::new();
@@ -514,7 +518,7 @@ pub fn transitions<'s>(
     if queried.is_empty() {
         return Ok(Bindings { bounds_unused: unused, imports: Vec::new(), unimported });
     }
-    let dsos = shelf.others.dsos(&queried)?;
+    let dsos = bald_par::temp_root(|par| shelf.others.dsos(par, &queried))?;
     let strong = |name: &[u8]| {
         changed.iter().filter(|c| c.old.present.is_none() || wanted.contains(name)).any(|c| {
             (c.object.symbols.iter().enumerate()).any(|(i, s)| {

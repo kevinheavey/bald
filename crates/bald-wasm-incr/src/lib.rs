@@ -179,8 +179,10 @@ fn patch_file(
             }
             // The link named members for its whole life; so does this.
             let name: &'static str = Box::leak(changed.path.clone().into_boxed_str());
-            let members = bald_input_archive::parse_archive_with_unique_names_serial(context, name, changed.data)
-                .map_err(|_| String::from("a changed archive does not parse"))?;
+            let members = bald_par::temp_root(|par| {
+                bald_input_archive::parse_archive_with_unique_names_serial(par, context, name, changed.data)
+            })
+            .map_err(|_| String::from("a changed archive does not parse"))?;
             if members.len() != record.members.len() {
                 return Err("a changed archive gained or lost members".into());
             }

@@ -249,7 +249,7 @@ pub fn read<'a>(
     let mut properties = image.elf.find(b".note.gnu.property").is_some();
     for (i, (key, object)) in all.iter().enumerate() {
         if selected[i] || old.contains(key.as_str()) {
-            if !plain[i] || !ordinary::<true>(object) {
+            if !plain[i] || !bald_par::temp_root(|par| ordinary::<true>(par, object)) {
                 return None;
             }
             properties |= object.elf.find(b".note.gnu.property").is_some();
@@ -377,7 +377,9 @@ impl<'a> Selection<'a> {
         let whole: FxHashSet<_> = changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()).collect();
         for input in self.population.inputs.iter().filter(|i| !whole.contains(i.key.as_str())) {
             let object = bald_par::temp_root(|par| Object::parse(par, input.bytes))?;
-            bald_elf_replace_reach::input::check_new_definitions(&object, &input.live, names)?;
+            bald_par::temp_root(|par| {
+                bald_elf_replace_reach::input::check_new_definitions(par, &object, &input.live, names)
+            })?;
         }
         Ok(())
     }

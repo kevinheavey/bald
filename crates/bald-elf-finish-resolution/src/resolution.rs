@@ -135,7 +135,9 @@ pub fn run<'link>(
             bald_layout_bin_names::bind_linker_file(sections, first.origin.source(first.name));
         }
         if !late_constraints {
-            bald_elf_script_constraints::decide(sections, files, resolve.synthetic, resolve.relocatable, None);
+            bald_par::temp_root(|par| {
+                bald_elf_script_constraints::decide(par, sections, files, resolve.synthetic, resolve.relocatable, None)
+            });
         }
     }
     let overlap_gc = gc.enabled
@@ -501,13 +503,16 @@ pub fn run<'link>(
         )?;
     }
     if late_constraints && let Some(script) = resolve.script {
-        bald_elf_script_constraints::decide(
-            script,
-            files,
-            resolve.synthetic,
-            resolve.relocatable,
-            Some((&discarded, &resolution)),
-        );
+        bald_par::temp_root(|par| {
+            bald_elf_script_constraints::decide(
+                par,
+                script,
+                files,
+                resolve.synthetic,
+                resolve.relocatable,
+                Some((&discarded, &resolution)),
+            )
+        });
         bald_script_rejected::retain_actual(script, &mut resolution);
         bald_script_rejected::restore_late(&mut resolution, dsos, resolve.shared && !resolve.relocatable);
         bald_gc_start_stop::unbracket_script(

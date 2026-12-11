@@ -13,13 +13,16 @@ mod tests {
                 }
             }
             bytes.extend(b"second\0first\0second\0");
-            let index = Index::parse(&bytes, wide).unwrap();
-            assert_eq!(index.names(100), [b"second".as_slice(), b"second".as_slice()]);
-            assert_eq!(index.names(80), [b"first".as_slice()]);
-            assert!(index.names(10).is_empty());
-            assert!(index.raw_names(100).is_none());
+            let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, wide)).unwrap();
+            assert_eq!(
+                bald_test_support_par::par(|par| index.names(par, 100)),
+                [b"second".as_slice(), b"second".as_slice()]
+            );
+            assert_eq!(bald_test_support_par::par(|par| index.names(par, 80)), [b"first".as_slice()]);
+            assert!(bald_test_support_par::par(|par| index.names(par, 10)).is_empty());
+            assert!(bald_test_support_par::par(|par| index.raw_names(par, 100)).is_none());
             bytes.pop();
-            assert!(Index::parse(&bytes, wide).is_none());
+            assert!(bald_test_support_par::par(|par| Index::parse(par, &bytes, wide)).is_none());
         }
     }
 }
@@ -51,16 +54,22 @@ mod runs_tests {
                 data.push(0);
                 expected.push(name);
             }
-            let index = Index::parse(&data, wide).unwrap();
-            let (raw, count) = index.raw_names(64).unwrap();
+            let index = bald_test_support_par::par(|par| Index::parse(par, &data, wide)).unwrap();
+            let (raw, count) = bald_test_support_par::par(|par| index.raw_names(par, 64)).unwrap();
             assert_eq!(count, 80);
             assert_eq!(raw.iter().filter(|&&byte| byte == 0).count(), count);
-            assert_eq!(index.raw_names(10), Some((b"".as_slice(), 0)));
-            assert!(index.is_empty(10));
-            assert_eq!(index.names(64), expected[..80].iter().map(Vec::as_slice).collect::<Vec<_>>());
-            assert_eq!(index.names(128), expected[80..].iter().map(Vec::as_slice).collect::<Vec<_>>());
+            assert_eq!(bald_test_support_par::par(|par| index.raw_names(par, 10)), Some((b"".as_slice(), 0)));
+            assert!(bald_test_support_par::par(|par| index.is_empty(par, 10)));
+            assert_eq!(
+                bald_test_support_par::par(|par| index.names(par, 64)),
+                expected[..80].iter().map(Vec::as_slice).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                bald_test_support_par::par(|par| index.names(par, 128)),
+                expected[80..].iter().map(Vec::as_slice).collect::<Vec<_>>()
+            );
             data.pop();
-            assert!(Index::parse(&data, wide).is_none());
+            assert!(bald_test_support_par::par(|par| Index::parse(par, &data, wide)).is_none());
         }
     }
 }
@@ -85,9 +94,12 @@ fn eager_names_preserve_all_alignments_high_bytes_and_truncation() {
             }
             let end = bytes.len();
             bytes.extend(b"unterminated");
-            let index = Index::parse(&bytes[padding..], wide).unwrap();
-            assert_eq!(index.names(64), names.iter().map(Vec::as_slice).collect::<Vec<_>>());
-            assert!(Index::parse(&bytes[padding..end - 1], wide).is_none());
+            let index = bald_test_support_par::par(|par| Index::parse(par, &bytes[padding..], wide)).unwrap();
+            assert_eq!(
+                bald_test_support_par::par(|par| index.names(par, 64)),
+                names.iter().map(Vec::as_slice).collect::<Vec<_>>()
+            );
+            assert!(bald_test_support_par::par(|par| Index::parse(par, &bytes[padding..end - 1], wide)).is_none());
         }
     }
 }
@@ -113,7 +125,7 @@ fn repeated_offsets_stop_at_every_chunk_boundary_and_preserve_reappearing_member
                     bytes.extend(name);
                     bytes.push(0);
                 }
-                let index = Index::parse(&bytes, wide).unwrap();
+                let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, wide)).unwrap();
                 for offset in [64, 128] {
                     let expected: Vec<_> = offsets
                         .iter()
@@ -121,10 +133,10 @@ fn repeated_offsets_stop_at_every_chunk_boundary_and_preserve_reappearing_member
                         .filter(|(at, _)| **at == offset)
                         .map(|(_, name)| name.as_slice())
                         .collect();
-                    assert_eq!(index.names(offset as usize), expected);
+                    assert_eq!(bald_test_support_par::par(|par| index.names(par, offset as usize)), expected);
                 }
                 bytes.pop();
-                assert!(Index::parse(&bytes, wide).is_none());
+                assert!(bald_test_support_par::par(|par| Index::parse(par, &bytes, wide)).is_none());
             }
         }
     }

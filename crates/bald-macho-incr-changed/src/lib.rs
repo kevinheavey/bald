@@ -111,9 +111,10 @@ pub fn check_archive_imports(
         };
         let path = context.storage().retain(file.path.clone());
         let thin = data.starts_with(bald_ar::THIN_MAGIC);
-        let members =
-            bald_input_archive::parse_archive_at_path(context, path, std::path::Path::new(current), data, thin)
-                .map_err(|_| "an archive's current providers cannot be parsed")?;
+        let members = bald_par::temp_root(|par| {
+            bald_input_archive::parse_archive_at_path(par, context, path, std::path::Path::new(current), data, thin)
+        })
+        .map_err(|_| "an archive's current providers cannot be parsed")?;
         for member in members {
             let defined = bald_macho_input::archive::scan_archive_symbols(member.name, member.data)
                 .map_err(|_| "an archive's current symbols cannot be read")?;
@@ -263,7 +264,7 @@ fn changed_objects_in(
             return Err("a changed archive is no longer an archive".into());
         }
         let name: &'static str = Box::leak(changed.path.clone().into_boxed_str());
-        let members = bald_input_archive::parse_archive::<false>(context, name, data)
+        let members = bald_par::temp_root(|par| bald_input_archive::parse_archive::<false>(par, context, name, data))
             .map_err(|_| "a changed archive does not parse")?;
         // Members match by codegen unit (`bald_rustc_unit_name`): a rustc
         // rebuild renames only its per-invocation component. Others match

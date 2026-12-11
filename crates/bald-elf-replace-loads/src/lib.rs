@@ -61,7 +61,7 @@ pub fn stands<'a>(
                 symbols.into_iter().filter_map(move |s| Some(image.elf.symbol_name(table, s)?.to_vec()))
             });
             let names: FxHashSet<Vec<u8>> = names.chain([name.to_vec()]).collect();
-            let _ = memo.dsos.set(shelf.others.dsos(&names)?);
+            let _ = memo.dsos.set(bald_par::temp_root(|par| shelf.others.dsos(par, &names))?);
             memo.dsos.get().ok_or("the shared libraries are not told")?
         }
     };

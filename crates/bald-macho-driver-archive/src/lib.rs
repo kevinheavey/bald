@@ -314,7 +314,8 @@ pub fn load_archive<'link>(
 ) -> Result<LoadedInput<'link>> {
     let thin = data.starts_with(bald_ar::THIN_MAGIC);
     let name = input_context.storage().retain(bald_input_file_name::of_path(path).into_owned()).as_str();
-    let mut members = archive::parse_archive_at_path(input_context, name, path, data, thin)?;
+    let mut members =
+        bald_par::temp_root(|par| archive::parse_archive_at_path(par, input_context, name, path, data, thin))?;
     let mut has_bitcode = false;
     members.retain(|member| {
         let bitcode = bald_llvm_lto::is_bitcode(member.data);

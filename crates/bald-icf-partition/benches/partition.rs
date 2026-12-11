@@ -41,19 +41,22 @@ fn main() {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
     bald_test_support_par::install(&pool, |_| {
         let run = || {
-            partition(
-                count,
-                |i| {
-                    if shape == "work" {
-                        let mut hash = rustc_hash::FxHasher::default();
-                        hash.write(black_box(&payloads[i]));
-                        hash.finish()
-                    } else {
-                        black_box(&hashes)[i]
-                    }
-                },
-                |a, b| black_box(&keys)[a] == keys[b],
-            )
+            bald_test_support_par::par(|par| {
+                partition(
+                    par,
+                    count,
+                    |i| {
+                        if shape == "work" {
+                            let mut hash = rustc_hash::FxHasher::default();
+                            hash.write(black_box(&payloads[i]));
+                            hash.finish()
+                        } else {
+                            black_box(&hashes)[i]
+                        }
+                    },
+                    |a, b| black_box(&keys)[a] == keys[b],
+                )
+            })
         };
         let (output, classes) = run();
         let expected: Vec<_> = (0..count)

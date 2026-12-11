@@ -207,7 +207,21 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
             )]
             let members = if let Some(pool) = archive_pool.as_ref() {
                 bald_par::Par::install(pool, |_| {
-                    bald_input_archive::parse_archive_with_unique_names_at_path::<true>(
+                    bald_par::temp_root(|par| {
+                        bald_input_archive::parse_archive_with_unique_names_at_path::<true>(
+                            par,
+                            context,
+                            archive_name,
+                            path,
+                            bytes,
+                            thin,
+                        )
+                    })
+                })
+            } else {
+                bald_par::temp_root(|par| {
+                    bald_input_archive::parse_archive_with_unique_names_at_path::<false>(
+                        par,
                         context,
                         archive_name,
                         path,
@@ -215,14 +229,6 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
                         thin,
                     )
                 })
-            } else {
-                bald_input_archive::parse_archive_with_unique_names_at_path::<false>(
-                    context,
-                    archive_name,
-                    path,
-                    bytes,
-                    thin,
-                )
             };
             let mut members = members.or_else(|error| {
                 flush!()?;

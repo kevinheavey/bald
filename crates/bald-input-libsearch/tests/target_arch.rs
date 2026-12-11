@@ -48,7 +48,10 @@ fn lld_selects_first_library_without_gnu_architecture_skipping() {
     for lld in [false, true] {
         let context = InputContext::new(&storage, Default::default(), false, false, None).with_lld(lld);
         let search = LibrarySearch::new(&dirs).with_target(Some(target));
-        assert_eq!(search.find(&context, "foo", false).unwrap(), dirs[usize::from(!lld)].join("libfoo.so"));
+        assert_eq!(
+            bald_test_support_par::par(|par| search.find(par, &context, "foo", false)).unwrap(),
+            dirs[usize::from(!lld)].join("libfoo.so")
+        );
     }
 }
 
@@ -80,11 +83,23 @@ fn gnu_target_probes_keep_logical_paths_and_search_past_open_errors() {
     let context = InputContext::new(&storage, Default::default(), false, false, None).with_chroot(Some(root.path()));
     let search = LibrarySearch::new(&dirs).with_target(Some(target));
     for _ in 0..70 {
-        assert_eq!(search.find(&context, "foo", false).unwrap(), dirs[2].join("libfoo.so"));
-        assert_eq!(search.find(&context, "loop", false).unwrap(), dirs[2].join("libloop.a"));
-        assert!(search.find(&context, "missing", false).is_err());
         assert_eq!(
-            search.find_native(&context, std::ffi::OsStr::from_bytes(b"nu\xff"), false).unwrap(),
+            bald_test_support_par::par(|par| search.find(par, &context, "foo", false)).unwrap(),
+            dirs[2].join("libfoo.so")
+        );
+        assert_eq!(
+            bald_test_support_par::par(|par| search.find(par, &context, "loop", false)).unwrap(),
+            dirs[2].join("libloop.a")
+        );
+        assert!(bald_test_support_par::par(|par| search.find(par, &context, "missing", false)).is_err());
+        assert_eq!(
+            bald_test_support_par::par(|par| search.find_native(
+                par,
+                &context,
+                std::ffi::OsStr::from_bytes(b"nu\xff"),
+                false
+            ))
+            .unwrap(),
             dirs[2].join(native)
         );
     }
@@ -104,5 +119,10 @@ fn missing_native_library_stops_after_the_default_directories() {
         .with_sysroot(Some(root.path()));
     let search = LibrarySearch::new(&[]);
     let name = std::ffi::OsStr::from_bytes(b"missing\xff");
-    assert!(search.find_native(&context, name, false).unwrap_err().to_string().contains("cannot find -lmissing"));
+    assert!(
+        bald_test_support_par::par(|par| search.find_native(par, &context, name, false))
+            .unwrap_err()
+            .to_string()
+            .contains("cannot find -lmissing")
+    );
 }

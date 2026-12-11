@@ -689,7 +689,15 @@ fn liveness(
                     .elf
                     .find(b".eh_frame")
                     .map(|index| {
-                        bald_elf_replace_live::select(object, index, &|section| live.get(section) == Some(&true), pic)
+                        bald_par::temp_root(|par| {
+                            bald_elf_replace_live::select(
+                                par,
+                                object,
+                                index,
+                                &|section| live.get(section) == Some(&true),
+                                pic,
+                            )
+                        })
                     })
                     .transpose()?;
                 Ok((live, eh))
@@ -745,7 +753,16 @@ fn liveness(
                     let local = symbol.binding() == bald_elf_types::STB_LOCAL || !symbol.in_section();
                     local || definitions[k].defined.contains_key(object.symbol_name(at))
                 };
-                bald_elf_replace_live::with_unwind(object, (&discarded[k], &present), roots.to_vec(), &follows, pic)
+                bald_par::temp_root(|par| {
+                    bald_elf_replace_live::with_unwind(
+                        par,
+                        object,
+                        (&discarded[k], &present),
+                        roots.to_vec(),
+                        &follows,
+                        pic,
+                    )
+                })
             },
             sections: &|k| objects[k].0.elf.sections.len(),
             has: &|live: &Live, section| live.0[section],
@@ -980,12 +997,15 @@ fn lay_out(
     plan.defined.push(names);
     // Their unwind records are the image's already.
     let eh = match eh_section.filter(|_| !verify.is_empty() && eh.is_some()) {
-        Some(index) => Some(bald_elf_replace_live::select(
-            object,
-            index,
-            &|section| live[section] && !verify.contains(&section),
-            image.pie,
-        )?),
+        Some(index) => Some(bald_par::temp_root(|par| {
+            bald_elf_replace_live::select(
+                par,
+                object,
+                index,
+                &|section| live[section] && !verify.contains(&section),
+                image.pie,
+            )
+        })?),
         None => eh,
     };
     Ok(Laid { live, address, targets: Vec::new(), eh, eh_section, verify })

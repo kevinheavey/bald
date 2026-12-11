@@ -80,7 +80,9 @@ pub fn compute<'link>(
     let kept = KeptBin::default();
     let mut layout = compute_impl(diagnostics, cache, inputs, resolution, pre, (None, &kept)).with_kind(malformed)?;
     let mut far = rustc_hash::FxHashSet::default();
-    while extend_far_targets(files, resolution, &layout, script, relax, &mut far).with_kind(malformed)? {
+    while bald_par::temp_root(|par| extend_far_targets(par, files, resolution, &layout, script, relax, &mut far))
+        .with_kind(malformed)?
+    {
         drop(layout);
         layout =
             compute_impl(diagnostics, cache, inputs, resolution, None, (Some(&far), &kept)).with_kind(malformed)?;

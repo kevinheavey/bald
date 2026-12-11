@@ -96,8 +96,9 @@ pub fn fast_relink_declining<'arg: 'r, 'link: 'r, 'r>(
             }
             let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
             let output = map_output().as_deref().unwrap_or_default();
-            let file = inspect::build_patch_file(loaded, output, check, data, hash, mtime)
-                .ok_or(FastRelinkMiss::PatchProofFailed)?;
+            let file =
+                bald_par::temp_root(|par| inspect::build_patch_file(par, loaded, output, check, data, hash, mtime))
+                    .ok_or(FastRelinkMiss::PatchProofFailed)?;
             if !allow_deferred_routes && !file.route_changes.is_empty() {
                 // An unhandled numeric route declines the byte patch, not a CET
                 // state proof. Structural re-placement can prove it independently.
@@ -363,7 +364,9 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
     )
     .ok_or(FastRelinkMiss::InputProofFailed)?;
     let file_count = manifest.files.len();
-    let inspected = inspect::inspect(loaded, &candidates, file_count, manifest.rename.is_some(), reads, build);
+    let inspected = bald_par::temp_root(|par| {
+        inspect::inspect(par, loaded, &candidates, file_count, manifest.rename.is_some(), reads, build)
+    });
     let inspection = match inspected {
         Ok(inspection) => inspection,
         Err(miss) => {

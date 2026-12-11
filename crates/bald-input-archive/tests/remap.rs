@@ -36,7 +36,8 @@ fn remapped_native_archive_parent_owns_thin_members_without_chaining() {
         let context =
             InputContext::new(&storage, Default::default(), false, false, Some(Box::new(remap))).with_lld(lld);
         let data = storage.retain(bytes.clone());
-        let members = parse_archive::<true>(&context, "logical.a", data).unwrap();
+        let members =
+            bald_test_support_par::par(|par| parse_archive::<true>(par, &context, "logical.a", data)).unwrap();
         assert_eq!(members.len(), 1);
         assert_eq!(members[0].data, &[1, 2, 3]);
     }

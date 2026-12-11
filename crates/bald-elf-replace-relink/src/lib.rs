@@ -375,7 +375,7 @@ fn place(
         bald_elf_replace_imports::visibility(loaded, &input.key, &object, keys, &mut visibility);
         changed.push(Changed { key: input.key, rekey: input.rekey, hash: input.hash, object, old: input.old });
     }
-    let provided = shelf.others.script_names()?;
+    let provided = bald_par::temp_root(|par| shelf.others.script_names(par))?;
     for c in &changed {
         for (i, symbol) in c.object.symbols.iter().enumerate() {
             let name = c.object.symbol_name(i);
@@ -633,7 +633,7 @@ fn place(
             && attempt.changes.churn.is_none();
         closure = closure.include(names, ordinary, &attempt.required, &parsed, &mut changed, (&shelf, &tables))?;
     };
-    shelf.others.none_wanted(&patched.unexported)?;
+    bald_par::temp_root(|par| shelf.others.none_wanted(par, &patched.unexported))?;
     bald_elf_replace_needed::unchanged(&parsed, &shelf, &changed)?;
     if !attempt.lld {
         let ctf_inputs: Vec<_> = changed.iter().map(|input| (input.key.as_str(), input.object.elf.data)).collect();

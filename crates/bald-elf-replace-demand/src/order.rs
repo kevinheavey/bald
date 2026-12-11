@@ -261,7 +261,7 @@ pub fn unchanged(
             Ok(Some((elf.sections.iter().enumerate().any(placed), symbols.iter().filter_map(visible).collect())))
         };
         let named = |name: &[u8]| lengths.contains(&(name.len() as u32)) && differing.contains(&key(name));
-        let unloaded = shelf.others.loose_defining(&named)?;
+        let unloaded = bald_par::temp_root(|par| shelf.others.loose_defining(par, &named))?;
         for (placed, names) in
             par.iter(&unloaded).map_par(loose).collect::<Result<Vec<_>, String>>()?.into_iter().flatten()
         {

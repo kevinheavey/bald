@@ -48,7 +48,9 @@ fn recording(change: impl FnOnce(&Path), probe: Option<String>, private: bool) -
     if let Some(probe) = probe {
         note_miss(handles.recorder(), Path::new(&probe));
     }
-    bald_input_cache_store::settle_output_before_release(handles.commit(), false);
+    bald_test_support_par::par(|par| {
+        bald_input_cache_store::settle_output_before_release(par, handles.commit(), false)
+    });
     change(dir.path());
     let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
     let published = bald_relink_null::publish::publish(finalized).is_ok();

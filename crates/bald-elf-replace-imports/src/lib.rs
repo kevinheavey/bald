@@ -356,7 +356,7 @@ impl Visibility {
         // or is one a GNU link wrote local with its visibility cleared:
         // `kept` asks the other objects whether they hide it still.
         wanted.retain(|&(_, _, _, visibility)| !matches!(visibility, 1 | 2));
-        let dsos = shelf.others.dsos(&freed)?;
+        let dsos = bald_par::temp_root(|par| shelf.others.dsos(par, &freed))?;
         if !wanted.is_empty() || !dsos.undefined.is_empty() || !dsos.defined.is_empty() {
             return Err(refused());
         }
@@ -472,13 +472,17 @@ fn named_still(
         });
     // Its class and byte order, and its machine.
     let kind = |data: &[u8]| Some((data.get(4..6)?.to_vec(), data.get(18..20)?.to_vec()));
-    if now || recorded || placed || shelf.others.script_names()?.iter().any(|name| wanted(name)) {
+    if now
+        || recorded
+        || placed
+        || bald_par::temp_root(|par| shelf.others.script_names(par))?.iter().any(|name| wanted(name))
+    {
         return Ok(true);
     }
     // A shared library that names it would bind to the definition, or have
     // the link export it. One whose names cannot be read may. A library of
     // another machine is one the link's search passed over.
-    for (_, data) in shelf.others.all()? {
+    for (_, data) in bald_par::temp_root(|par| shelf.others.all(par))? {
         let library = data.filter(|data| {
             data.starts_with(b"\x7fELF") && data.get(16..18) == Some(&[3, 0]) && kind(data) == kind(image.elf.data)
         });

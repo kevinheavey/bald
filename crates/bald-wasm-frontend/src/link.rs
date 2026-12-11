@@ -150,7 +150,9 @@ pub fn link(
         {
             reuse.report_with(opts.archive_order_reuse.as_deref());
         }
-        bald_input_cache_store::settle_output_before_release(cache.commit(), done.is_some());
+        bald_par::temp_root(|par| {
+            bald_input_cache_store::settle_output_before_release(par, cache.commit(), done.is_some())
+        });
         if let Some(fd) = done {
             let _ = bald_subprocess::notify_parent(fd);
         }

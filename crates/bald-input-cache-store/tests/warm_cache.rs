@@ -67,8 +67,8 @@ impl Links {
                 veto_null(handles.recorder());
             }
             let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
-            persist_best_effort(finalized, true);
-            finalize_output_best_effort(handles.commit());
+            bald_test_support_par::par(|par| persist_best_effort(par, finalized, true));
+            bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
         });
     }
 
@@ -127,7 +127,7 @@ fn a_cache_never_vouches_for_an_output_whose_recording_failed() {
         drop(finish_recording(handles.commit(), Vec::new()).unwrap());
         assert!(finish_recording(handles.commit(), Vec::new()).is_err());
         disown_output_best_effort(handles.commit());
-        finalize_output_best_effort(handles.commit());
+        bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
     });
     assert_eq!(links.stored().0, 0);
 }
@@ -143,8 +143,8 @@ fn racy_large_inputs_always_record_a_content_digest() {
         links.link(|handles| {
             note_input::<RACY>(handles.recorder(), "large.o", data, NoteTime { mtime_ns: 10, stamp: 1 });
             let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
-            persist_best_effort(finalized, true);
-            finalize_output_best_effort(handles.commit());
+            bald_test_support_par::par(|par| persist_best_effort(par, finalized, true));
+            bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
         });
         links.link(|handles| {
             let loaded = handles.recorder().read().loaded().unwrap();
@@ -177,8 +177,8 @@ fn teardown_hashes_the_rooted_source_instead_of_its_host_shadow() {
     let handles = CacheHandles::new(session.as_ref());
     note_input::<false>(handles.recorder(), logical.to_str().unwrap(), contents, time);
     let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
-    persist_best_effort(finalized, true);
-    finalize_output_best_effort(handles.commit());
+    bald_test_support_par::par(|par| persist_best_effort(par, finalized, true));
+    bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
     links.link(|handles| {
         let loaded = handles.recorder().read().loaded().unwrap();
         let notes = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off).unwrap();
@@ -243,7 +243,7 @@ fn racy_mapped_inputs_keep_the_digest_of_the_foreground_read() {
         writer.write_all(&vec![99; old.len()]).unwrap();
         assert_ne!(&mapped[..], old);
         let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
-        persist_best_effort(finalized, false);
+        bald_test_support_par::par(|par| persist_best_effort(par, finalized, false));
     });
     links.link(|handles| {
         let loaded = handles.recorder().read().loaded().unwrap();
@@ -291,8 +291,8 @@ fn immutable_reads_keep_original_hashes_and_mutable_reads_reject_later_generatio
                 file.write_all_at(&[9; 32], 0).unwrap();
                 file.set_modified(metadata.modified().unwrap() + std::time::Duration::from_secs(1)).unwrap();
                 let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
-                persist_best_effort(finalized, true);
-                finalize_output_best_effort(handles.commit());
+                bald_test_support_par::par(|par| persist_best_effort(par, finalized, true));
+                bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
             }
             links.link(|handles| {
                 let loaded = handles.recorder().read().loaded().unwrap();
@@ -376,8 +376,8 @@ fn private_reads_do_not_inherit_a_digest_from_before_the_read() {
         );
         record(handles.recorder(), &parsed(3 + generation as u32, false)).unwrap();
         let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
-        persist_best_effort(finalized, false);
-        finalize_output_best_effort(handles.commit());
+        bald_test_support_par::par(|par| persist_best_effort(par, finalized, false));
+        bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
     }
     links.link(|handles| {
         let loaded = handles.recorder().read().loaded().unwrap();
@@ -455,7 +455,9 @@ fn declined_compact_proof_publishes_a_complete_primary_binding_once() {
         b"input",
         bald_input_generation_note::path_note(&input, &metadata),
     );
-    persist_best_effort(finish_recording(handles.commit(), Vec::new()).unwrap(), true);
+    bald_test_support_par::par(|par| {
+        persist_best_effort(par, finish_recording(handles.commit(), Vec::new()).unwrap(), true)
+    });
     assert_eq!(std::fs::read(&compact).unwrap(), b"leave this prospective record alone");
     let storage = LinkStorage::new();
     let fresh = open_for_output(&storage, &CacheMode::Path(primary), &out, 7, 8, 0, true).unwrap();

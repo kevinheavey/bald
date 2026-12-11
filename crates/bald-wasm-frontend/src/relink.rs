@@ -290,13 +290,13 @@ pub fn finish<'a>(
     let direct =
         if bald_input_cache_state::needs_direct_inputs(cache) { direct_inputs(opts, argv) } else { Vec::new() };
     match bald_input_cache_state::finish_recording(cache, direct) {
-        Ok(finalized) => {
-            bald_input_cache_store::persist_best_effort(finalized.with_dependency_order(dependencies), true)
-        }
+        Ok(finalized) => bald_par::temp_root(|par| {
+            bald_input_cache_store::persist_best_effort(par, finalized.with_dependency_order(dependencies), true)
+        }),
         // No rewrite is stored: the old cache must not take this output.
         Err(_) => bald_input_cache_store::disown_output_best_effort(cache),
     }
-    bald_input_cache_store::finalize_output_best_effort(cache);
+    bald_par::temp_root(|par| bald_input_cache_store::finalize_output_best_effort(par, cache));
 }
 
 /// After the cache is stored: the snapshot a later link patches from, or

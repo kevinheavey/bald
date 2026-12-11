@@ -77,7 +77,7 @@ impl<'link> Others<'_, '_, 'link> {
     /// shared libraries, objects it loads only when asked for), each where
     /// it is now and mapped. A large link has thousands: they are opened
     /// together.
-    pub fn all(&self) -> Result<&[Mapped<'link>], String> {
+    pub fn all(&self, par: &bald_par::Par) -> Result<&[Mapped<'link>], String> {
         if self.read.get().is_none() {
             let notes = DecodedCacheNotes::decode(self.loaded.notes, self.loaded.notes_off)
                 .ok_or("the input manifest is unreadable")?;
@@ -126,7 +126,7 @@ impl<'link> Others<'_, '_, 'link> {
                 .filter(|_| renamed.is_empty() && gone.is_empty() && !paths.iter().any(|path| changed.contains(path)))
                 .map(|cache| (cache, kinds::key(noted.iter(), outright.keys().map(String::as_str))));
             let known = kept.and_then(|(cache, key)| kinds::read(cache, key, paths.len()));
-            let read: Vec<Option<Result<Mapped<'link>, String>>> = bald_par::temp_root(|par| match &known {
+            let read: Vec<Option<Result<Mapped<'link>, String>>> = match &known {
                 Some(kinds) => (par.iter(&paths).zip(kinds))
                     .map(|(&path, kind)| match kind {
                         kinds::Kind::Loose => Some(Err(path.to_owned())),
@@ -135,7 +135,7 @@ impl<'link> Others<'_, '_, 'link> {
                     })
                     .collect(),
                 None => par.iter(&paths).map(|&path| read(path)).collect(),
-            });
+            };
             if let Some((cache, key)) = kept.filter(|_| known.is_none()) {
                 let kind = |one: &Option<Result<_, _>>| match one {
                     Some(Ok(_)) => kinds::Kind::Mapped,
@@ -158,13 +158,17 @@ impl<'link> Others<'_, '_, 'link> {
     /// that surely define no name `defines` holds of: a large link has
     /// thousands it never loaded, and each is asked through its symbol
     /// table alone, read from its file.
-    pub fn loose_defining(&self, defines: &(dyn Fn(&[u8]) -> bool + Sync)) -> Result<Vec<Mapped<'link>>, String> {
-        self.all()?;
+    pub fn loose_defining(
+        &self,
+        par: &bald_par::Par,
+        defines: &(dyn Fn(&[u8]) -> bool + Sync),
+    ) -> Result<Vec<Mapped<'link>>, String> {
+        self.all(par)?;
         let paths = self.read.get().map_or(&[][..], |(_, loose)| loose.as_slice());
         let context = self.context;
         let machine = self.machine;
         let may = |path: &&String| defines_none(path, machine, defines) != Some(true);
-        Ok(bald_par::temp_root(|par| par.iter(paths).filter(may).map(|path| mapped(context, path)).collect()))
+        Ok(par.iter(paths).filter(may).map(|path| mapped(context, path)).collect())
     }
     /// Where the input the cache records at `cached` is now: rustc names a
     /// session's codegen units anew.
@@ -176,9 +180,9 @@ impl<'link> Others<'_, '_, 'link> {
         mapped(self.context, path)
     }
     /// Script definitions are conditional bindings, not object-owned pins.
-    pub fn script_names(&self) -> Result<FxHashSet<Vec<u8>>, String> {
+    pub fn script_names(&self, par: &bald_par::Par) -> Result<FxHashSet<Vec<u8>>, String> {
         let mut names = FxHashSet::default();
-        for (path, data) in self.all()? {
+        for (path, data) in self.all(par)? {
             let data = data.ok_or_else(|| format!("script dependency {path} is unreadable"))?;
             // Non-script dependencies (loader configuration, archives, DSOs)
             // cannot introduce PROVIDE bindings. Avoid parsing their syntax.
@@ -199,19 +203,19 @@ impl<'link> Others<'_, '_, 'link> {
     }
     /// Fail if a shared library uses one of `names`, which the image stops
     /// exporting: a full link fails for it.
-    pub fn none_wanted(&self, names: &[Vec<u8>]) -> Result<(), String> {
+    pub fn none_wanted(&self, par: &bald_par::Par, names: &[Vec<u8>]) -> Result<(), String> {
         if names.is_empty() {
             return Ok(());
         }
-        match self.dsos(&names.iter().cloned().collect())?.undefined.iter().next() {
+        match self.dsos(par, &names.iter().cloned().collect())?.undefined.iter().next() {
             Some(name) => Err(format!("a shared library uses {}, which goes", String::from_utf8_lossy(name))),
             None => Ok(()),
         }
     }
     /// DSOs already mapped for this link; malformed tables force a cold link.
-    pub fn dsos(&self, names: &FxHashSet<Vec<u8>>) -> Result<bald_elf_replace_dso::Facts, String> {
+    pub fn dsos(&self, par: &bald_par::Par, names: &FxHashSet<Vec<u8>>) -> Result<bald_elf_replace_dso::Facts, String> {
         let mut facts = bald_elf_replace_dso::Facts::default();
-        for (path, data) in self.all()? {
+        for (path, data) in self.all(par)? {
             let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
             // Told from the objects by its header alone: there are thousands.
             if data.get(16..18) != Some(&bald_elf_types::ET_DYN.to_le_bytes()[..]) {
@@ -221,7 +225,7 @@ impl<'link> Others<'_, '_, 'link> {
             if data.get(18..20) != Some(&self.machine.to_le_bytes()[..]) {
                 continue;
             }
-            if let Some(found) = bald_par::temp_root(|par| bald_elf_replace_dso::scan(par, data, names))? {
+            if let Some(found) = bald_elf_replace_dso::scan(par, data, names)? {
                 for (name, version) in found.defined {
                     if facts.defined.get(&name).is_some_and(|previous| previous != &version) {
                         facts.alternatives.entry(name).or_default().push(version);

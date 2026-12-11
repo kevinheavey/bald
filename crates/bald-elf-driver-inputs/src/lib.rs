@@ -504,7 +504,7 @@ impl DependentLibraries {
                 input.kind = dependent_library_kind(
                     std::mem::take(name),
                     |path| bald_input_libsearch::probe(input_context, path.into()).is_ok(),
-                    |spec| search.find(input_context, spec, link_static).is_ok(),
+                    |spec| bald_par::temp_root(|par| search.find(par, input_context, spec, link_static)).is_ok(),
                 );
             }
             if verbose {
