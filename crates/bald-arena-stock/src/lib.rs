@@ -8,8 +8,9 @@
 //! faults take only the per-VMA lock, while populate holds mmap_lock for the
 //! whole block and stalls every input mmap.
 
+use bald_par::{Mutex, Once};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, Once, PoisonError};
 
 /// Every stocked block has this size; arena blocks grow to the same size.
 pub const SIZE: usize = 32 << 20;
@@ -18,7 +19,7 @@ const HUGE: usize = 2 << 20;
 
 static READY: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 static ACTIVE: AtomicBool = AtomicBool::new(false);
-static START: Once = Once::new();
+static START: Once<()> = Once::new();
 
 #[cfg(not(unix))]
 fn populated_block() -> Option<usize> {
@@ -67,7 +68,7 @@ pub fn stock(threads: usize, blocks: usize) {
     if threads == 0 || blocks == 0 {
         return;
     }
-    START.call_once(|| {
+    START.get_or_init(|| {
         ACTIVE.store(true, Ordering::Release);
         let remaining = Arc::new(AtomicUsize::new(blocks));
         for index in 0..threads {
@@ -83,7 +84,7 @@ pub fn stock(threads: usize, blocks: usize) {
                         break;
                     }
                     let Some(addr) = populated_block() else { return };
-                    READY.lock().unwrap_or_else(PoisonError::into_inner).push(addr);
+                    READY.with(|ready| ready.push(addr));
                 }
             });
         }
@@ -96,5 +97,5 @@ pub fn take() -> Option<usize> {
     if !ACTIVE.load(Ordering::Acquire) {
         return None;
     }
-    READY.lock().unwrap_or_else(PoisonError::into_inner).pop()
+    READY.with(|ready| ready.pop())
 }

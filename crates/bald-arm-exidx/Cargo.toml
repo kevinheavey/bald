@@ -23,6 +23,10 @@ bald-layout-placement.workspace = true
 bald-arm-exidx-elide.workspace = true
 bald-layout-script-types.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

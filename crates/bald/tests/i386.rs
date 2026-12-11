@@ -9,7 +9,7 @@ use bald_test_support_dynamic::preemption::{Reference, Target, check_preemptible
 /// container may have the compiler's 32-bit support and a kernel without
 /// IA32 emulation, and a test that cannot run its output is not this suite.
 fn tools() -> bool {
-    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static OK: bald_par::Once<bool> = bald_par::Once::new();
     *OK.get_or_init(|| {
         let dir = match tempfile::tempdir() {
             Ok(d) => d,

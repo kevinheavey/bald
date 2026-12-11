@@ -3,10 +3,12 @@ use bald_elf_types::{Arch, STT_FUNC};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId};
 use bald_layout_types::Layout;
+use bald_par::Par;
 use bald_resolve_types::Resolution;
 
 #[cold]
 pub(super) fn symbols<'link>(
+    par: &Par,
     layout: &Layout<'link>,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
@@ -29,11 +31,11 @@ pub(super) fn symbols<'link>(
     let indices = bald_layout_segments::header_indices(outsecs, &layout.sections.order);
     use rayon::prelude::*;
     let veneers = &layout.relocations.veneers;
-    let mut targets = super::thunks::Targets::new(veneers.par_iter().map(|veneer| veneer.target & !1).collect());
+    let mut targets = super::thunks::Targets::new(par, par.iter(veneers).map(|veneer| veneer.target & !1).collect());
     let pads: Vec<_> = (veneers.iter().filter(|veneer| veneer.target & 1 != 0))
         .map(|veneer| (veneer.address, veneer.target & !1))
         .collect();
-    super::thunks::target_names(&mut targets, layout, files, resolution);
+    super::thunks::target_names(par, &mut targets, layout, files, resolution);
     // A range veneer targets the pad, but keeps its function's spelling.
     for (address, target) in pads {
         let name = targets.get(&target).copied().flatten();
@@ -43,7 +45,7 @@ pub(super) fn symbols<'link>(
     }
     // Millions of veneers: name chunks in parallel; each is its own run of
     // symbols, in veneer order, so they need no joining.
-    (layout.relocations.veneers.par_chunks(1 << 13))
+    (par.chunks(&layout.relocations.veneers, 1 << 13))
         .map(|veneers| {
             let mut strings = Vec::new();
             let mut records = Vec::new();

@@ -5,17 +5,34 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// The tests time links and write large inputs, so they run one at a time.
-static SERIAL: Mutex<()> = Mutex::new(());
+/// The tests time links and write large inputs, so they run one at a time:
+/// whether one is running, and the wait for its end.
+static SERIAL: (bald_par::Mutex<bool>, bald_par::Condvar) = (bald_par::Mutex::new(false), bald_par::Condvar::new());
+
+/// A test's turn to run, given back when dropped (also when a test fails).
+struct Turn;
+
+impl Turn {
+    fn take() -> Self {
+        SERIAL.1.wait_while(&SERIAL.0, |busy| *busy, |busy| *busy = true);
+        Turn
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        SERIAL.0.with(|busy| *busy = false);
+        SERIAL.1.notify_one();
+    }
+}
 
 /// A scratch directory, removed when dropped (also when a test fails), and
 /// the test's turn to run.
 struct Scratch {
     dir: PathBuf,
-    _turn: MutexGuard<'static, ()>,
+    _turn: Turn,
 }
 
 impl std::ops::Deref for Scratch {
@@ -38,7 +55,7 @@ impl Drop for Scratch {
 }
 
 fn scratch(name: &str) -> Scratch {
-    let turn = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let turn = Turn::take();
     let dir = std::env::temp_dir().join(format!("bald-audit34-scale-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

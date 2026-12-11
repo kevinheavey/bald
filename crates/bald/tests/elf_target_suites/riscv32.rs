@@ -160,7 +160,7 @@ const TLS_DESC_C: &str = "extern __thread int tls_desc_var;\n\
 /// Can this host compile RV32 (clang's RISC-V backend, including TLS
 /// descriptors)? Running the output additionally needs qemu.
 fn compiler() -> bool {
-    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static OK: bald_par::Once<bool> = bald_par::Once::new();
     *OK.get_or_init(|| {
         let Ok(probe) = tempfile::tempdir() else {
             return false;

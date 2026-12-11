@@ -16,7 +16,7 @@ fn cross() -> Option<(&'static str, &'static str)> {
 }
 
 fn tools() -> bool {
-    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static OK: bald_par::Once<bool> = bald_par::Once::new();
     *OK.get_or_init(|| {
         // A clang executable can be present without the RISC-V backend (the
         // native LLVM-MinGW distribution is one such build). Probe the exact

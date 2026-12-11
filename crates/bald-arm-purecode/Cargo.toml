@@ -14,6 +14,7 @@ bald-elf-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-placement.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

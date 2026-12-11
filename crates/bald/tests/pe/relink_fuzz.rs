@@ -131,10 +131,10 @@ impl Pe {
             return None;
         }
         let wine = cfg!(windows) || available("wine");
-        static WINE_STARTUP: std::sync::Once = std::sync::Once::new();
+        static WINE_STARTUP: bald_par::Once<()> = bald_par::Once::new();
         if wine && !cfg!(windows) {
             // Keep one Wine server up between successive fixture runs.
-            WINE_STARTUP.call_once(|| {
+            WINE_STARTUP.get_or_init(|| {
                 let _ = Command::new("wineserver")
                     .arg("-p30")
                     .stdin(Stdio::null())

@@ -33,10 +33,16 @@ fn concurrent_readers_always_observe_complete_images() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("cache");
     publish(&path, &[3; 8192]).unwrap();
-    let start = std::sync::Barrier::new(2);
+    // A two-thread barrier: each arrives, then waits for both.
+    let (arrived, both) = (bald_par::Mutex::new(0u32), bald_par::Condvar::new());
+    let start = || {
+        arrived.with(|count| *count += 1);
+        both.notify_all();
+        both.wait_while(&arrived, |count| *count < 2, |_| ());
+    };
     std::thread::scope(|scope| {
         let reader = scope.spawn(|| {
-            start.wait();
+            start();
             for _ in 0..1000 {
                 let bytes = std::fs::read(&path).unwrap();
                 assert_eq!(bytes.len(), 8192);
@@ -44,7 +50,7 @@ fn concurrent_readers_always_observe_complete_images() {
                 assert!(bytes.iter().all(|&byte| byte == bytes[0]));
             }
         });
-        start.wait();
+        start();
         for generation in 0..100 {
             publish(&path, &[if generation % 2 == 0 { 7 } else { 3 }; 8192]).unwrap();
         }

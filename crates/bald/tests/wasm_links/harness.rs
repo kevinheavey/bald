@@ -3,6 +3,7 @@
 //! linked modules its tests share.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
+use bald_par::Once;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
@@ -13,7 +14,6 @@ use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
 
 pub(crate) const BALD: Linker = Linker::Bald;
 pub(crate) const LLD: Linker = Linker::Lld;
@@ -101,7 +101,7 @@ pub(crate) fn tool_in(mut command: Command, args: &[&str], cwd: Option<&Path>) -
 /// Node's flags for memory64 modules, and the memory descriptor and initial
 /// size it accepts for an imported memory64.
 fn memory64() -> &'static (Vec<&'static str>, String, String) {
-    static MEMORY64: OnceLock<(Vec<&'static str>, String, String)> = OnceLock::new();
+    static MEMORY64: Once<(Vec<&'static str>, String, String)> = Once::new();
     MEMORY64.get_or_init(|| {
         let flags = if tool("node", &["--v8-options"]).stdout.contains("--experimental-wasm-memory64") {
             vec!["--experimental-wasm-memory64"]
@@ -221,7 +221,7 @@ impl W {
 
     /// `new`, when `tools` also exist.
     pub(crate) fn with(tools: &[&str]) -> Option<W> {
-        static MISSING: OnceLock<Option<&'static str>> = OnceLock::new();
+        static MISSING: Once<Option<&'static str>> = Once::new();
         let missing = MISSING.get_or_init(|| ["clang", "llvm-ar", "node"].into_iter().find(|tool| !available(tool)));
         if let Some(tool) = missing.or_else(|| tools.iter().copied().find(|tool| !available(tool))) {
             eprintln!("skipping: {tool} not available");
@@ -410,13 +410,20 @@ impl W {
         let saved = self.path("side-module.wasm");
         std::fs::copy(path, &saved).unwrap();
         // Every loader uses the same wasm32 host function, including when the side module is wasm64.
-        static HOST_CALLBACK: OnceLock<Vec<u8>> = OnceLock::new();
+        static HOST_CALLBACK: Once<Vec<u8>> = Once::new();
         let host = self.path("host-callback.wasm");
-        let bytes = HOST_CALLBACK.get_or_init(|| {
-            let helper = self.obj("host_callback", "int callback(int x) { return x*2; }", &[]);
-            self.run_ok(LLD, &argv(&[&"--no-entry", &"--export=callback", &helper, &"-o", &host]));
-            read(&host)
-        });
+        // Built outside the cell: the harness is not `Sync`, so the build
+        // cannot be its initializer. Tests that race both build it; the
+        // first stored copy wins.
+        let bytes = match HOST_CALLBACK.get() {
+            Some(bytes) => bytes,
+            None => {
+                let helper = self.obj("host_callback", "int callback(int x) { return x*2; }", &[]);
+                self.run_ok(LLD, &argv(&[&"--no-entry", &"--export=callback", &helper, &"-o", &host]));
+                let _ = HOST_CALLBACK.set(read(&host));
+                HOST_CALLBACK.wait()
+            }
+        };
         std::fs::write(&host, bytes).unwrap();
         let table64 = indirect_table_is_64(&saved);
         let js = SHARED_LOADER
@@ -805,13 +812,13 @@ fn llvm_major(tool: &str) -> u32 {
 
 /// The major version of the clang on PATH.
 pub(crate) fn clang_major() -> u32 {
-    static MAJOR: OnceLock<u32> = OnceLock::new();
+    static MAJOR: Once<u32> = Once::new();
     *MAJOR.get_or_init(|| llvm_major("clang"))
 }
 
 /// The major version of the reference wasm-ld.
 pub(crate) fn lld_major() -> u32 {
-    static MAJOR: OnceLock<u32> = OnceLock::new();
+    static MAJOR: Once<u32> = Once::new();
     *MAJOR.get_or_init(|| llvm_major(reference_lld_path(Flavor::WasmLd).to_str().unwrap()))
 }
 

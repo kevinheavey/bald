@@ -9,7 +9,7 @@ use std::process::{Command, Output};
 struct Project(tempfile::TempDir);
 
 fn tools() -> bool {
-    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static AVAILABLE: bald_par::Once<bool> = bald_par::Once::new();
     let available = *AVAILABLE.get_or_init(have_arm64_clang);
     if !available {
         eprintln!("skipping: clang cannot assemble arm64 Mach-O");

@@ -5,6 +5,7 @@
 //! a position that its order is consistent with (an address, a file offset),
 //! distributing the items into position ranges is parallel throughout, and
 //! the small ranges then sort independently.
+use bald_par::{Par, ParIteratorExt};
 use rayon::prelude::*;
 use std::mem::MaybeUninit;
 
@@ -24,12 +25,15 @@ pub fn sort_by_position<T: Ord + Copy + Send + Sync>(items: &mut Vec<T>, positio
             return;
         }
     }
-    if n < DIRECT || rayon::current_num_threads() == 1 {
-        items.par_sort_unstable();
-        return;
-    }
-    let sorted = distribute(items, &position, |range| range.sort_unstable(), |range| range.par_sort_unstable());
-    *items = sorted;
+    bald_par::temp_root(|par| {
+        if n < DIRECT || rayon::current_num_threads() == 1 {
+            par.sort_unstable(items);
+            return;
+        }
+        let sorted =
+            distribute(par, items, &position, |range| range.sort_unstable(), |par, range| par.sort_unstable(range));
+        *items = sorted;
+    });
 }
 
 /// Layout groups preserve local order but interleave widely separated addresses.
@@ -91,23 +95,33 @@ fn serial_ranges<T: Ord + Copy>(items: &[T], position: &impl Fn(&T) -> u64) -> O
 
 /// Sort `items` ascending by `key`, whose values order them completely.
 pub fn sort_slice_by_key<T: Copy + Send + Sync>(items: &mut [T], key: impl Fn(&T) -> u64 + Sync) {
-    if items.len() < DIRECT || rayon::current_num_threads() == 1 {
-        items.par_sort_unstable_by_key(&key);
-        return;
-    }
-    let sorted =
-        distribute(items, &key, |range| range.sort_unstable_by_key(&key), |range| range.par_sort_unstable_by_key(&key));
-    let chunk = items.len().div_ceil(rayon::current_num_threads() * 4);
-    items.par_chunks_mut(chunk).zip(sorted.par_chunks(chunk)).for_each(|(items, sorted)| items.copy_from_slice(sorted));
+    bald_par::temp_root(|par| {
+        if items.len() < DIRECT || rayon::current_num_threads() == 1 {
+            par.sort_unstable_by_key(items, &key);
+            return;
+        }
+        let sorted = distribute(
+            par,
+            items,
+            &key,
+            |range| range.sort_unstable_by_key(&key),
+            |par, range| par.sort_unstable_by_key(range, &key),
+        );
+        let chunk = items.len().div_ceil(rayon::current_num_threads() * 4);
+        par.chunks_mut(items, chunk)
+            .zip(par.chunks(&sorted, chunk))
+            .for_each(|(items, sorted)| items.copy_from_slice(sorted));
+    });
 }
 
 /// `items` distributed into position ranges, each then sorted by `sort`,
 /// or by `large_sort` if it is much larger than the rest.
 fn distribute<T: Copy + Send + Sync>(
+    par: &Par,
     items: &[T],
     position: &(impl Fn(&T) -> u64 + Sync),
     sort: impl Fn(&mut [T]) + Sync,
-    large_sort: impl Fn(&mut [T]) + Sync,
+    large_sort: impl Fn(&Par, &mut [T]) + Sync,
 ) -> Vec<T> {
     let n = items.len();
     // About a thousand items per bucket, split at sampled positions: a few
@@ -122,8 +136,8 @@ fn distribute<T: Copy + Send + Sync>(
         splitters.partition_point(|&splitter| splitter <= at)
     };
     let chunk = n.div_ceil(rayon::current_num_threads() * 4);
-    let mut counts: Vec<Vec<usize>> = items
-        .par_chunks(chunk)
+    let mut counts: Vec<Vec<usize>> = par
+        .chunks(items, chunk)
         .map(|chunk| {
             let mut counts = vec![0; buckets];
             for item in chunk {
@@ -149,7 +163,7 @@ fn distribute<T: Copy + Send + Sync>(
     // every index exactly once before `sorted` is read.
     unsafe { sorted.set_len(n) };
     let destination = sorted.as_mut_ptr() as usize;
-    items.par_chunks(chunk).zip(counts.par_iter_mut()).for_each(|(chunk, next)| {
+    par.chunks(items, chunk).zip(par.iter_mut(&mut counts)).for_each(|(chunk, next)| {
         for item in chunk {
             let slot = &mut next[bucket(item)];
             // SAFETY: the prefix sums give each chunk a disjoint run of
@@ -172,9 +186,9 @@ fn distribute<T: Copy + Send + Sync>(
     // A bucket of many equal positions can still be large: sort those with
     // rayon's own parallel sort instead.
     let large = 8 * n / buckets;
-    ranges.into_par_iter().for_each(|range| {
+    par.into_iter(ranges).for_each_par(|par, range| {
         if range.len() > large {
-            large_sort(range);
+            large_sort(par, range);
         } else {
             sort(range);
         }
@@ -185,6 +199,7 @@ fn distribute<T: Copy + Send + Sync>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bald_test_support_par::install;
 
     #[test]
     fn single_thread_group_permutations_preserve_full_tuple_order() {
@@ -195,7 +210,7 @@ mod tests {
                     (0..count).map(|i| (base + (i % 5) * count + i / 15, (count - i) % 17, i as u32)).collect();
                 let mut expected = items.clone();
                 expected.sort_unstable();
-                pool.install(|| sort_by_position(&mut items, |item| item.0));
+                install(&pool, |_| sort_by_position(&mut items, |item| item.0));
                 assert_eq!(items, expected);
             }
         }
@@ -203,7 +218,7 @@ mod tests {
             let mut items: Vec<_> = (0..20_000u64).map(|i| (i % range, 20_000 - i)).collect();
             let mut expected = items.clone();
             expected.sort_unstable();
-            pool.install(|| sort_by_position(&mut items, |item| item.0));
+            install(&pool, |_| sort_by_position(&mut items, |item| item.0));
             assert_eq!(items, expected);
         }
     }
@@ -217,7 +232,7 @@ mod tests {
         let mut expected = items.clone();
         expected.sort_unstable();
         let reads = AtomicUsize::new(0);
-        pool.install(|| {
+        install(&pool, |_| {
             sort_by_position(
                 &mut items,
                 |item| {

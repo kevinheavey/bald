@@ -1,10 +1,10 @@
+use bald_par::Once;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::OnceLock;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/elf_llvmgold/fixtures");
 
@@ -16,7 +16,7 @@ pub(super) struct Case {
 
 impl Case {
     pub(super) fn new(source: &str, tools: &[&str]) -> Option<Self> {
-        static PLUGIN: OnceLock<Option<PathBuf>> = OnceLock::new();
+        static PLUGIN: Once<Option<PathBuf>> = Once::new();
         let Some(plugin) = PLUGIN.get_or_init(clang_llvmgold_path).as_deref() else {
             eprintln!("skipping {source}: clang's LLVMgold.so is unavailable");
             return None;

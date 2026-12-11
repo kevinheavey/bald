@@ -4,10 +4,12 @@ use bald_got_types::GotTarget;
 use bald_input_storage::LinkStorage;
 use bald_input_types::FileRef;
 use bald_layout_types::Layout;
+use bald_par::Par;
 use bald_resolve_types::Resolution;
 
 #[cold]
 pub(super) fn symbols<'link>(
+    par: &Par,
     layout: &Layout<'link>,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
@@ -75,11 +77,12 @@ pub(super) fn symbols<'link>(
     }
     if !layout.relocations.veneers.is_empty() {
         let mut targets = super::thunks::Targets::new(
+            par,
             (layout.relocations.veneers.iter())
                 .map(|veneer| if ppc32 { veneer.target } else { bald_elf_ppc64::thunk_parts(veneer.target).0 })
                 .collect(),
         );
-        super::thunks::target_names(&mut targets, layout, files, resolution);
+        super::thunks::target_names(par, &mut targets, layout, files, resolution);
         // TOC callers branch to a function's local entry, past the prologue.
         // Only PPC64 veneer links need this additional sparse-name pass.
         if !ppc32 && layout.target.arch != Arch::Ppc64V1 {

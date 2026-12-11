@@ -1,5 +1,5 @@
 use bald_cache_metadata_types::{BuildIdRecord, CacheInvariantError, OutputMetadataKind};
-use std::sync::Mutex;
+use bald_par::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -57,14 +57,15 @@ impl OutputMetadata {
         &self,
         finished: &AtomicBool,
         kind: OutputMetadataKind,
-        set: impl FnOnce(&mut OutputMetadataSnapshot) -> bool,
+        set: impl FnOnce(&mut OutputMetadataSnapshot) -> bool + Send,
     ) -> Result<(), CacheInvariantError> {
-        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        ensure_recording(finished)?;
-        if set(&mut state) {
-            return Err(CacheInvariantError::DuplicateOutputMetadata(kind));
-        }
-        Ok(())
+        self.state.with(|state| {
+            ensure_recording(finished)?;
+            if set(state) {
+                return Err(CacheInvariantError::DuplicateOutputMetadata(kind));
+            }
+            Ok(())
+        })
     }
 
     pub fn record_build_id(&self, finished: &AtomicBool, record: BuildIdRecord) -> Result<(), CacheInvariantError> {
@@ -86,11 +87,11 @@ impl OutputMetadata {
     /// The link gave each `.text` section a slot to grow in. Unsaid, a patch
     /// takes the image to have none and keeps every section's size.
     pub fn record_text_slots(&self) {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).text_slots = true;
+        self.state.with(|state| state.text_slots = true);
     }
 
     pub fn snapshot(&self) -> OutputMetadataSnapshot {
-        *self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state.with(|state| *state)
     }
 }
 

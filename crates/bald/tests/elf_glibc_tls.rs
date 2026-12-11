@@ -1,6 +1,7 @@
 //! TLS model selection and loader tests adapted from glibc's ELF suite.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
+use bald_par::Once;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::{bald_as_ld, glibc_static_available};
 use bald_test_support_base::elf_tools::readelf_stdout;
@@ -8,7 +9,6 @@ use bald_test_support_dynamic::driver::with_bald;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
 
 fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let image = t.path(name);
@@ -42,8 +42,8 @@ fn drive(t: &TestDir, case: &str, static_driver: bool) {
 }
 
 fn drive_tunable(t: &TestDir, case: &str, static_driver: bool, tunable: &str) {
-    static DYNAMIC: OnceLock<TestDir> = OnceLock::new();
-    static STATIC: OnceLock<TestDir> = OnceLock::new();
+    static DYNAMIC: Once<TestDir> = Once::new();
+    static STATIC: Once<TestDir> = Once::new();
     let cache = if static_driver { &STATIC } else { &DYNAMIC };
     let driver = cache.get_or_init(|| build_driver(static_driver)).path("driver");
     output_ok(
