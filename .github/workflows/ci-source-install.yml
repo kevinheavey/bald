@@ -64,7 +64,12 @@ jobs:
       - name: Link with the installed linkers
         working-directory: ${{ runner.temp }}
         run: |
-          "$GITHUB_WORKSPACE/scripts/test-installed-linkers.sh" "$RUNNER_TEMP/bald/bin" --no-lto
+          (
+            cd "$GITHUB_WORKSPACE"
+            BALD_TEST_INSTALLED_LINKERS="$RUNNER_TEMP/bald/bin" BALD_TEST_INSTALLED_LTO=disabled \
+              cargo test --locked -p bald-test-support-drivers \
+                --test installed_linkers -- --ignored
+          )
           printf 'BC\300\336' >bitcode.o
           if "$RUNNER_TEMP/bald/bin/bald-wasm" --no-entry bitcode.o -o out.wasm 2>lto.log; then
             exit 1
@@ -111,6 +116,7 @@ jobs:
           done
           if grep -q "without an embedded LTO helper" install.log; then exit 1; fi
       - name: Link and LTO with the installed linkers
-        working-directory: ${{ runner.temp }}
         run: |
-          "$GITHUB_WORKSPACE/scripts/test-installed-linkers.sh" "$RUNNER_TEMP/bald/bin" --lto
+          BALD_TEST_INSTALLED_LINKERS="$RUNNER_TEMP/bald/bin" BALD_TEST_INSTALLED_LTO=llvm \
+            cargo test --locked -p bald-test-support-drivers \
+              --test installed_linkers -- --ignored
