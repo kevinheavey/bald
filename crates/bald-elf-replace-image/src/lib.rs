@@ -297,14 +297,20 @@ impl<'a> Image<'a> {
         let (Some(resolve), Some(table), Some(symbols)) = (&self.localized, self.symtab, self.symbols()) else {
             return;
         };
-        let mut asked = self.asked.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Not held while names resolve or imports are read, on every core: a
+        // worker waiting there may take another query, which would wait on
+        // it forever. Overlapping queries record the same answers.
+        let asked = || self.asked.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // A name the image imports is no definition of its own.
         let imported = made(&self.imported, || self.import_names());
-        let fresh: Vec<&[u8]> = (names.iter().copied())
-            .filter(|name| !found.contains_key(*name) && !asked.contains_key(*name) && !imported.contains(name))
-            .collect();
+        let fresh: Vec<&[u8]> = {
+            let asked = asked();
+            (names.iter().copied())
+                .filter(|name| !found.contains_key(*name) && !asked.contains_key(*name) && !imported.contains(name))
+                .collect()
+        };
+        let mut answers: Vec<(Vec<u8>, Option<Symbol>)> = fresh.iter().map(|name| (name.to_vec(), None)).collect();
         if !fresh.is_empty() {
-            asked.extend(fresh.iter().map(|name| (name.to_vec(), None)));
             let mut places: FxHashMap<u64, Vec<Vec<u8>>> = FxHashMap::default();
             for (name, address) in resolve(&fresh) {
                 places.entry(address).or_default().push(name);
@@ -317,8 +323,16 @@ impl<'a> Image<'a> {
                     wanted.iter().find(|wanted| wanted.as_slice() == name)
                 });
                 if let Some(name) = name {
-                    asked.insert(name.clone(), Some(symbol));
+                    answers.push((name.clone(), Some(symbol)));
                 }
+            }
+        }
+        let mut asked = asked();
+        // In order: a name's placeholder, then its definitions, the last winning.
+        for (name, symbol) in answers {
+            match symbol {
+                Some(_) => _ = asked.insert(name, symbol),
+                None => _ = asked.entry(name).or_insert(None),
             }
         }
         for name in names {
