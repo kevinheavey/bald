@@ -91,13 +91,15 @@ fn hash(file: &File, len: u64, digest: bald_input_cache_format::OutputDigest) ->
     let at = usize::try_from(digest.build_id_at()?).ok()?;
     let end = at.checked_add(20)?;
     (end <= len).then_some(())?;
-    bald_output_digest::digest_reading(len, at..end, |buffer, offset| {
-        if file.read_exact_at(buffer, offset).is_err() {
-            return false;
-        }
-        let offset = offset as usize;
-        let (start, stop) = (at.max(offset), end.min(offset + buffer.len()));
-        start >= stop || buffer[start - offset..stop - offset] == digest.bytes()[start - at..stop - at]
+    bald_par::temp_root(|par| {
+        bald_output_digest::digest_reading(par, len, at..end, |buffer, offset| {
+            if file.read_exact_at(buffer, offset).is_err() {
+                return false;
+            }
+            let offset = offset as usize;
+            let (start, stop) = (at.max(offset), end.min(offset + buffer.len()));
+            start >= stop || buffer[start - offset..stop - offset] == digest.bytes()[start - at..stop - at]
+        })
     })
 }
 pub fn refresh(output: &Path, kept: &Path, expected: CacheOutputIdentity) -> bool {

@@ -6,7 +6,7 @@ fn empty_inputs_and_nonempty_zero_sized_values_keep_their_semantics() {
     for parts in
         [Vec::<Vec<u32>>::new(), vec![Vec::new(), Vec::new()], vec![Vec::with_capacity(8), Vec::with_capacity(16)]]
     {
-        let flattened = par_flatten(parts);
+        let flattened = bald_test_support_par::par(|par| par_flatten(par, parts));
         assert!(flattened.is_empty());
         assert_eq!(flattened.capacity(), 0);
     }
@@ -17,7 +17,8 @@ fn empty_inputs_and_nonempty_zero_sized_values_keep_their_semantics() {
             DROPS.fetch_add(1, Ordering::Relaxed);
         }
     }
-    let values = par_flatten(vec![(0..17).map(|_| Marker).collect(), Vec::new()]);
+    let values =
+        bald_test_support_par::par(|par| par_flatten(par, vec![(0..17).map(|_| Marker).collect(), Vec::new()]));
     assert_eq!(values.len(), 17);
     assert_eq!(DROPS.load(Ordering::Relaxed), 0);
     drop(values);
@@ -27,5 +28,5 @@ fn empty_inputs_and_nonempty_zero_sized_values_keep_their_semantics() {
 #[test]
 fn overflowing_zero_sized_lengths_are_still_rejected() {
     let parts = vec![Vec::from([(); usize::MAX]), vec![()]];
-    assert!(std::panic::catch_unwind(|| par_flatten(parts)).is_err());
+    assert!(std::panic::catch_unwind(|| bald_test_support_par::par(|par| par_flatten(par, parts))).is_err());
 }

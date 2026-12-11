@@ -214,7 +214,10 @@ pub fn signed_page_hashes(
         None => (image, Vec::new()),
     };
     let (mut hashes, tail) = bald_par::temp_root(|par| {
-        par.join(|_| bald_macho_sign::page_hashes(head), |_| bald_macho_sign::page_hashes(signed_linkedit))
+        par.join(
+            |par| bald_macho_sign::page_hashes(par, head),
+            |par| bald_macho_sign::page_hashes(par, signed_linkedit),
+        )
     });
     hashes.extend(early_hashes);
     hashes.extend(tail);
@@ -257,9 +260,9 @@ pub fn emit(
                     let (written, hashes) = bald_par::temp_root(|par| {
                         par.join(
                             |_| bald_macho_linkedit::write_around_holes(file, tail, split as u64, holes),
-                            |_| {
+                            |par| {
                                 signature_reuse.map_or_else(
-                                    || bald_macho_sign::page_hashes(tail),
+                                    || bald_macho_sign::page_hashes(par, tail),
                                     |reuse| reuse.page_hashes(tail, split),
                                 )
                             },

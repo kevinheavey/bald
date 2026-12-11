@@ -60,8 +60,11 @@ impl Reuse {
     /// `base` is the aligned file offset of the already final image tail. A
     /// changed extent or any predecessor mutation takes the ordinary SHA path.
     pub fn page_hashes(&self, bytes: &[u8], base: usize) -> Vec<[u8; 32]> {
+        bald_par::temp_root(|par| self.page_hashes_in(par, bytes, base))
+    }
+    fn page_hashes_in(&self, par: &bald_par::Par, bytes: &[u8], base: usize) -> Vec<[u8; 32]> {
         if !base.is_multiple_of(PAGE) || !self.unchanged() {
-            return bald_macho_sign::page_hashes(bytes);
+            return bald_macho_sign::page_hashes(par, bytes);
         }
         // Do not fault every predecessor page when the body was replaced.
         // Sampling only declines reuse; every reused page still compares fully.
@@ -73,19 +76,18 @@ impl Reuse {
                 base.checked_add(start).and_then(|at| self.cached(&bytes[start..end], at)).is_some()
             })
         {
-            return bald_macho_sign::page_hashes(bytes);
+            return bald_macho_sign::page_hashes(par, bytes);
         }
-        let pages: Vec<_> = bald_par::temp_root(|par| {
-            par.chunks(bytes, PAGE)
-                .enumerate()
-                .map(|(index, page)| {
-                    let old = base.checked_add(index * PAGE).and_then(|at| self.cached(page, at));
-                    old.map_or_else(|| (bald_macho_sign::code_page_hash(page), false), |hash| (hash, true))
-                })
-                .collect()
-        });
+        let pages: Vec<_> = par
+            .chunks(bytes, PAGE)
+            .enumerate()
+            .map(|(index, page)| {
+                let old = base.checked_add(index * PAGE).and_then(|at| self.cached(page, at));
+                old.map_or_else(|| (bald_macho_sign::code_page_hash(page), false), |hash| (hash, true))
+            })
+            .collect();
         if !self.unchanged() {
-            return bald_macho_sign::page_hashes(bytes);
+            return bald_macho_sign::page_hashes(par, bytes);
         }
         self.reused.fetch_add(pages.iter().filter(|(_, reused)| *reused).count(), Ordering::Relaxed);
         pages.into_iter().map(|(hash, _)| hash).collect()

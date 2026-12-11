@@ -14,10 +14,12 @@ rust-version.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-atomic-write.workspace = true
+bald-par.workspace = true
 bald-input-cache-format.workspace = true
 bald-output-digest.workspace = true
 bald-input-name.workspace = true

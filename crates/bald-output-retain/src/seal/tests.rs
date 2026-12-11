@@ -10,7 +10,7 @@ fn cargo_uplifts_retain_exact_bytes_but_same_mtime_edits_cannot() {
         let mut bytes = vec![0x53; len];
         let at = 123;
         bytes[at..at + 20].fill(0);
-        let digest = bald_output_digest::digest_parts(&[&bytes]);
+        let digest = bald_test_support_par::par(|par| bald_output_digest::digest_parts(par, &[&bytes]));
         bytes[at..at + 20].copy_from_slice(&digest);
         std::fs::write(&source, &bytes).unwrap();
         let seal = capture_at(&source, at as u64).unwrap();

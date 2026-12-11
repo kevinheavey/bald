@@ -63,6 +63,7 @@ fn retain_in(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<Sec
         total += sections.len();
     }
     let sections = bald_parallel_write::par_flatten(
+        par,
         par.iter(&*per_file)
             .enumerate()
             .map(|(file, sections)| {

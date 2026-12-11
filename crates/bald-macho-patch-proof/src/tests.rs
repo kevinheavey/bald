@@ -78,7 +78,7 @@ fn private_body_writes_overlap_hashing_and_leave_only_uuid_and_signature_repairs
         if reserve {
             original[limit / 2..].fill(0);
         }
-        let slots = bald_macho_sign::page_hashes(&original);
+        let slots = bald_test_support_par::par(|par| bald_macho_sign::page_hashes(par, &original));
         original.extend_from_slice(slots.as_flattened());
         let mut source = tempfile::tempfile().unwrap();
         source.write_all(&original).unwrap();
@@ -150,7 +150,7 @@ fn unsigned_page_hashes_survive_successive_plain_patches() {
         slots: bytes.len() / page,
     };
     assert!(Pages::new(&source, &image, true).sign(&image, None, &mut Vec::new()).is_none());
-    let mut cached = bald_macho_sign::page_hashes(&bytes);
+    let mut cached = bald_test_support_par::par(|par| bald_macho_sign::page_hashes(par, &bytes));
     for (at, replacement) in [(page + 17, vec![2; 19]), (2 * page + 11, vec![3; 13])] {
         let mut overlay = Pages::new(&source, &image, true);
         overlay.write_input(at, &replacement).unwrap();
@@ -159,7 +159,9 @@ fn unsigned_page_hashes_survive_successive_plain_patches() {
         assert!(signed.writes.iter().all(|(at, data)| at + data.len() <= image.code_limit));
         bytes[at..at + replacement.len()].copy_from_slice(&replacement);
         bytes[64..80].fill(0);
-        let expected_uuid = bald_macho_finish_emit::uuid_from_page_hashes(&bald_macho_sign::page_hashes(&bytes));
+        let expected_uuid = bald_macho_finish_emit::uuid_from_page_hashes(&bald_test_support_par::par(|par| {
+            bald_macho_sign::page_hashes(par, &bytes)
+        }));
         assert_eq!(signed.uuid, expected_uuid);
         bytes[64..80].copy_from_slice(&expected_uuid);
         let mut published = vec![0; image.code_limit];
@@ -170,7 +172,7 @@ fn unsigned_page_hashes_survive_successive_plain_patches() {
         }
         assert_eq!(published, bytes);
         cached = signed.unsigned_hashes.expect("unsigned hashes must reach the next snapshot");
-        assert_eq!(cached, bald_macho_sign::page_hashes(&published));
+        assert_eq!(cached, bald_test_support_par::par(|par| bald_macho_sign::page_hashes(par, &published)));
         source.rewind().unwrap();
         source.write_all(&published).unwrap();
         image.uuid = expected_uuid;

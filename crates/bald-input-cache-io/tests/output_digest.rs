@@ -158,7 +158,10 @@ fn a_written_digest_is_recorded_without_reading_the_output() {
     let path = scratch("written", &bytes);
     let digests = OutputDigests::default();
     let parts = [&bytes[..100], &bytes[100..(2 << 20) + 1], &bytes[(2 << 20) + 1..]];
-    digests.record_written(bytes.len() as u64, bald_output_digest::digest_parts(&parts));
+    digests.record_written(
+        bytes.len() as u64,
+        bald_test_support_par::par(|par| bald_output_digest::digest_parts(par, &parts)),
+    );
     let read_back = seal(identity_at(&path, COARSE), &path, None, None);
     let noted = seal(identity_at(&path, COARSE), &path, None, Some(&digests));
     assert_eq!(noted, read_back);
@@ -244,7 +247,7 @@ fn reading_the_output_proves_what_mapping_it_did() {
         let build_id = (len >= OUTPUT_DIGEST_LEN).then_some(at);
         if let Some(at) = build_id {
             bytes[at..at + OUTPUT_DIGEST_LEN].fill(0);
-            let id = bald_output_digest::build_id_digest(&bytes);
+            let id = bald_test_support_par::par(|par| bald_output_digest::build_id_digest(par, &bytes));
             bytes[at..at + OUTPUT_DIGEST_LEN].copy_from_slice(&id);
         }
         let path = scratch(&format!("read-{len}"), &bytes);
@@ -255,7 +258,8 @@ fn reading_the_output_proves_what_mapping_it_did() {
                 let zeroed = digest.build_id_at().map_or(0..0, |at| at as usize..at as usize + OUTPUT_DIGEST_LEN);
                 let bytes = std::fs::read(path).unwrap();
                 bytes.len() as u64 == recorded.identity().size
-                    && bald_output_digest::digest_zeroing(&bytes, zeroed) == digest.bytes()
+                    && bald_test_support_par::par(|par| bald_output_digest::digest_zeroing(par, &bytes, zeroed))
+                        == digest.bytes()
             };
             assert!(mapped(&path));
             assert_eq!(matches(recorded, &path, None), mapped(&path));
@@ -274,7 +278,7 @@ fn reading_the_output_proves_what_mapping_it_did() {
 fn build_id_image(at: usize, modulus: usize) -> (Vec<u8>, [u8; OUTPUT_DIGEST_LEN]) {
     let mut bytes: Vec<u8> = (0..(3 * 4096).max(at + OUTPUT_DIGEST_LEN + 100)).map(|i| (i % modulus) as u8).collect();
     bytes[at..at + OUTPUT_DIGEST_LEN].fill(0);
-    let id = bald_output_digest::build_id_digest(&bytes);
+    let id = bald_test_support_par::par(|par| bald_output_digest::build_id_digest(par, &bytes));
     bytes[at..at + OUTPUT_DIGEST_LEN].copy_from_slice(&id);
     (bytes, id)
 }

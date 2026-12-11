@@ -68,7 +68,7 @@ impl OutputDigests {
     pub fn note_written(&self, path: &Path, parts: &[&[u8]]) {
         if self.required() || needed_at(path) {
             let size = parts.iter().map(|part| part.len() as u64).sum();
-            self.record_written(size, bald_output_digest::digest_parts(parts));
+            self.record_written(size, bald_par::temp_root(|par| bald_output_digest::digest_parts(par, parts)));
         }
     }
 
@@ -84,8 +84,10 @@ impl OutputDigests {
             let len = usize::try_from(file.metadata().ok()?.len()).ok()?;
             let old = usize::try_from(*size).ok()?;
             let reads = bald_parallel_reads::ParallelReads::new(&file);
-            let digest = bald_output_digest::digest_updating(&mut partials.clone(), old, len, dirty, |buffer, at| {
-                reads.read_exact_at(buffer, at).is_ok()
+            let digest = bald_par::temp_root(|par| {
+                bald_output_digest::digest_updating(par, &mut partials.clone(), old, len, dirty, |buffer, at| {
+                    reads.read_exact_at(buffer, at).is_ok()
+                })
             })?;
             Some((len as u64, digest))
         });
@@ -295,18 +297,20 @@ fn partials_of(
     }
     let len = usize::try_from(size).ok()?;
     let reads = bald_parallel_reads::ParallelReads::new(file);
-    bald_output_digest::partials_reading(len, zeroed.clone(), |buffer, at| {
-        if reads.read_exact_at(buffer, at).is_err() {
-            return false;
-        }
-        // The digest excludes its own descriptor. Check that descriptor too,
-        // using the bytes already read, before the hasher zeros them. Handle
-        // IDs straddling digest chunks without another file read.
-        let start = zeroed.start.max(at as usize);
-        let end = zeroed.end.min(at as usize + buffer.len());
-        start >= end
-            || expected_id.is_none_or(|id| {
-                buffer[start - at as usize..end - at as usize] == id[start - zeroed.start..end - zeroed.start]
-            })
+    bald_par::temp_root(|par| {
+        bald_output_digest::partials_reading(par, len, zeroed.clone(), |buffer, at| {
+            if reads.read_exact_at(buffer, at).is_err() {
+                return false;
+            }
+            // The digest excludes its own descriptor. Check that descriptor too,
+            // using the bytes already read, before the hasher zeros them. Handle
+            // IDs straddling digest chunks without another file read.
+            let start = zeroed.start.max(at as usize);
+            let end = zeroed.end.min(at as usize + buffer.len());
+            start >= end
+                || expected_id.is_none_or(|id| {
+                    buffer[start - at as usize..end - at as usize] == id[start - zeroed.start..end - zeroed.start]
+                })
+        })
     })
 }
