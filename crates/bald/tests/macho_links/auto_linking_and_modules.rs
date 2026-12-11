@@ -154,3 +154,27 @@ fn objc_flag_does_not_load_members_of_auto_linked_archives() {
         );
     }
 }
+
+/// One `LC_LINKER_OPTION` can carry several options (`.linker_option
+/// "-lfoo", "-lbar"`); ld64 and ld64.lld take every one of them. Bald took
+/// only the first, so `_bar_sym` (exported only by libbar) was undefined.
+#[test]
+fn every_option_of_a_linker_option_command_is_auto_linked() {
+    if !have_tools() {
+        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
+        return;
+    }
+    let t = Md::new();
+    let libs = t.path("libs");
+    write_stub(&libs, "libfoo.tbd", "/usr/lib/libfoo.dylib", "_foo_sym");
+    write_stub(&libs, "libbar.tbd", "/usr/lib/libbar.dylib", "_bar_sym");
+    let main = t.compile(
+        &["clang", "-target", &target("arm64")],
+        "multi.s",
+        ".linker_option \"-lfoo\", \"-lbar\"\n.text\n.globl _main\n_main:\n  adrp x0, _bar_sym@GOTPAGE\n  ret\n",
+        &[],
+    );
+    let dir = format!("-L{}", libs.display());
+    let (_, out) = link(&t, "multi", "arm64", &[&main], &[&dir]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
