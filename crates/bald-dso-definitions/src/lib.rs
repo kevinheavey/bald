@@ -21,7 +21,7 @@ use rayon::slice::ParallelSlice;
 use rustc_hash::FxHashMap;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Copy)]
@@ -243,7 +243,7 @@ struct Source<'link> {
     /// Whether the library is exact (see the crate docs).
     exact: OnceLock<bool>,
     /// Set once every record a walk can yield has been filled.
-    filled: OnceLock<()>,
+    filled: AtomicBool,
     /// The key list, its lifetime erased as for `Definitions::map`.
     list: OnceLock<KeyList<'static>>,
 }
@@ -261,18 +261,25 @@ impl<'link> Source<'link> {
 
     /// Fill every record the key list names before a full walk, in parallel:
     /// a walk then reads them instead of filling each one serially.
+    ///
+    /// Not under a `OnceLock`: while a worker waits for its share of the
+    /// fill, Rayon may hand it another walk of the same library, which would
+    /// wait on the lock that worker holds, forever. Walks that overlap fill
+    /// together instead; `record` writes each record once and waits only
+    /// for a write already under way, which never waits on anything.
     fn fill(&self) {
-        self.filled.get_or_init(|| {
-            let symbols = &self.list().symbols;
-            if symbols.len() < 4096 {
-                return;
-            }
+        if self.filled.load(Ordering::Acquire) {
+            return;
+        }
+        let symbols = &self.list().symbols;
+        if symbols.len() >= 4096 {
             symbols.par_chunks(1024).for_each(|chunk| {
                 for &index in chunk {
                     self.record(index as usize);
                 }
             });
-        });
+        }
+        self.filled.store(true, Ordering::Release);
     }
 
     fn record(&self, index: usize) -> &&'link DsoSym<'link> {
@@ -463,7 +470,7 @@ impl<'link> Definitions<'link> {
             storage,
             any,
             exact: OnceLock::new(),
-            filled: OnceLock::new(),
+            filled: AtomicBool::new(false),
             list: OnceLock::from(list),
         };
         Definitions { map: OnceLock::new(), source: Some(Arc::new(source)), edited: false, confirms: OnceLock::new() }
