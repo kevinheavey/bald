@@ -34,7 +34,7 @@ fn compare(bytes: &[u8], hashes: &[u8]) {
 fn parallel_table_matches_the_serial_record_walk() {
     for threads in [1, 4] {
         let pool = ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-        pool.install(|| {
+        bald_test_support_par::install(&pool, |_| {
             for count in [0, 1, 2, 32, 1000, 20_000] {
                 let (bytes, hashes) = fixture(count);
                 compare(&bytes, &hashes);
@@ -47,7 +47,7 @@ fn parallel_table_matches_the_serial_record_walk() {
 #[test]
 fn damaged_block_metadata_falls_back_to_the_serial_walk() {
     let pool = ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-    pool.install(|| {
+    bald_test_support_par::install(&pool, |_| {
         let (bytes, hashes) = fixture(2000);
         for (at, values) in [
             (4, vec![0, 55, 57]),

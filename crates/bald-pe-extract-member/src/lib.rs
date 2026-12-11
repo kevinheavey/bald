@@ -117,50 +117,53 @@ pub fn load<'a>(
         // normally below and reports the diagnostic.
         let known = &*caches.names;
         let loaded = &*walk.members;
-        while !level.is_empty() {
-            let cached = &*caches.objects;
-            let parsed: Vec<_> = level
-                .par_iter()
-                .filter(|&&key| !cached.contains_key(&key))
-                .filter_map(|&key| {
-                    let (name, bytes, thin) = speculative_member(archives, paths, key, thin_ahead, context, rewrite)?;
-                    // A recorded member replays its facts instead.
-                    let replayable = recorded.filter(|_| thin.is_none() && !archives[&key.0].lazy_object);
-                    let (object, planned) =
-                        match replay::prepare(replayable, (archives, paths), key, name.clone(), bytes).ok()? {
-                            Some(replay::Prepared { object, plan, ids, weak }) => {
-                                (object, PlannedSymbols::from_plan(plan, weak, ids, known))
-                            }
-                            None => {
-                                let mut object = coff::CoffObject::parse(name, bytes).ok()?;
-                                if gnu_mode {
-                                    object.retain_gnu_directives();
+        bald_par::temp_root(|par| {
+            while !level.is_empty() {
+                let cached = &*caches.objects;
+                let parsed: Vec<_> = par
+                    .iter(&level)
+                    .filter(|&&key| !cached.contains_key(&key))
+                    .filter_map(|&key| {
+                        let (name, bytes, thin) =
+                            speculative_member(archives, paths, key, thin_ahead, context, rewrite)?;
+                        // A recorded member replays its facts instead.
+                        let replayable = recorded.filter(|_| thin.is_none() && !archives[&key.0].lazy_object);
+                        let (object, planned) =
+                            match replay::prepare(replayable, (archives, paths), key, name.clone(), bytes).ok()? {
+                                Some(replay::Prepared { object, plan, ids, weak }) => {
+                                    (object, PlannedSymbols::from_plan(plan, weak, ids, known))
                                 }
-                                let planned = PlannedSymbols::new(&object, known, gnu_mode);
-                                (object, planned)
-                            }
-                        };
-                    let mut next: Vec<_> = planned
-                        .known_references()
-                        .filter(|&id| !frontier.is_defined(id))
-                        .filter_map(|id| definers.get(id).copied().flatten())
-                        .filter(|member| !loaded.contains(member))
-                        .collect();
-                    next.sort_unstable();
-                    next.dedup();
-                    Some((key, Arc::new(object), planned, next, thin))
-                })
-                .collect();
-            level.clear();
-            for (key, object, planned, next, thin) in parsed {
-                if let Some((path, raw, deferred)) = thin {
-                    caches.lto.adopt_thin(path, raw, deferred);
+                                None => {
+                                    let mut object = coff::CoffObject::parse(name, bytes).ok()?;
+                                    if gnu_mode {
+                                        object.retain_gnu_directives();
+                                    }
+                                    let planned = PlannedSymbols::new(&object, known, gnu_mode);
+                                    (object, planned)
+                                }
+                            };
+                        let mut next: Vec<_> = planned
+                            .known_references()
+                            .filter(|&id| !frontier.is_defined(id))
+                            .filter_map(|id| definers.get(id).copied().flatten())
+                            .filter(|member| !loaded.contains(member))
+                            .collect();
+                        next.sort_unstable();
+                        next.dedup();
+                        Some((key, Arc::new(object), planned, next, thin))
+                    })
+                    .collect();
+                level.clear();
+                for (key, object, planned, next, thin) in parsed {
+                    if let Some((path, raw, deferred)) = thin {
+                        caches.lto.adopt_thin(path, raw, deferred);
+                    }
+                    caches.objects.insert(key, object);
+                    caches.symbols.planned.insert(key, planned);
+                    level.extend(next.into_iter().filter(|&key| caches.speculated.insert(key)));
                 }
-                caches.objects.insert(key, object);
-                caches.symbols.planned.insert(key, planned);
-                level.extend(next.into_iter().filter(|&key| caches.speculated.insert(key)));
             }
-        }
+        });
     }
     let (bytes, thin_path) = match member {
         Some(coff_archive::Member::Coff(bytes)) => (bytes, None),

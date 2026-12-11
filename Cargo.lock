@@ -13873,10 +13873,12 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-par",
  "bald-parallel-reads",
  "bald-pdb-model",
  "bald-pdb-msf-write",
  "bald-rayon",
+ "bald-test-support-par",
  "twox-hash",
 ]
 
@@ -13887,9 +13889,11 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-error",
+ "bald-par",
  "bald-parallel-write",
  "bald-pdb-model",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -13900,6 +13904,7 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-par",
  "bald-pdb-model",
  "bald-rayon",
 ]
@@ -13913,8 +13918,10 @@ dependencies = [
  "bald-codeview-types",
  "bald-error",
  "bald-input-file-name",
+ "bald-par",
  "bald-pdb-model",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -13925,7 +13932,9 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-codeview-types",
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -13954,10 +13963,12 @@ dependencies = [
  "bald-codeview-types",
  "bald-error",
  "bald-graph-components",
+ "bald-par",
  "bald-parallel-write",
  "bald-pdb-model",
  "bald-pdb-type-server",
  "bald-rayon",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -13984,6 +13995,7 @@ dependencies = [
  "bald-binary-read",
  "bald-bumpalloc",
  "bald-codeview-types",
+ "bald-par",
  "bald-rayon",
  "mold-mimalloc-sys",
  "rustc-hash",
@@ -14071,6 +14083,7 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",
+ "bald-test-support-par",
  "bstr",
  "rustc-hash",
 ]
@@ -14084,6 +14097,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
+ "bald-par",
  "bald-parallel-write",
  "bald-pe-names",
  "bald-pe-warning",
@@ -14117,6 +14131,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
+ "bald-par",
  "bald-pe-write-plan",
  "bald-rayon",
  "rustc-hash",
@@ -14191,6 +14206,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-directive-option",
  "bald-coff-types",
+ "bald-par",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-types",
@@ -14227,6 +14243,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-load",
  "bald-output-io",
+ "bald-par",
  "bald-pe-driver-entry",
  "bald-pe-driver-finish",
  "bald-pe-driver-load",
@@ -14252,6 +14269,7 @@ dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-input-file-name",
+ "bald-par",
  "bald-pe-gnu-directives",
  "bald-rayon",
 ]
@@ -14266,6 +14284,7 @@ dependencies = [
  "bald-coff-types",
  "bald-input-load",
  "bald-output-io",
+ "bald-par",
  "bald-pe-auto-export",
  "bald-pe-definition",
  "bald-pe-driver-types",
@@ -14293,6 +14312,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-file-name",
  "bald-input-load",
+ "bald-par",
  "bald-pe-driver-directives",
  "bald-pe-driver-lto",
  "bald-pe-driver-paths",
@@ -14329,6 +14349,7 @@ dependencies = [
  "bald-input-probe",
  "bald-output-early-map",
  "bald-output-io",
+ "bald-par",
  "bald-pdb-model",
  "bald-pe-auto-export",
  "bald-pe-auto-import-aliases",
@@ -14425,6 +14446,7 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-lto-cache-dir",
  "bald-lto-runtime-symbols",
+ "bald-par",
  "bald-pe-auto-export",
  "bald-pe-command-symbols",
  "bald-pe-driver-directives",
@@ -14457,6 +14479,7 @@ dependencies = [
  "bald-input-script",
  "bald-input-storage",
  "bald-llvm-lto",
+ "bald-par",
  "bald-pe-asan-libs",
  "bald-pe-binary-input",
  "bald-pe-driver-directives",
@@ -14497,6 +14520,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-output-retain",
+ "bald-par",
  "bald-pe-driver-relink-commit",
  "bald-pe-driver-types",
  "bald-pe-incr",
@@ -14614,6 +14638,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-llvm-lto",
+ "bald-par",
  "bald-pe-driver-lto",
  "bald-pe-extract-types",
  "bald-rayon",
@@ -14630,6 +14655,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-input-file-name",
  "bald-input-load",
+ "bald-par",
  "bald-pe-driver-lto",
  "bald-pe-extract-queue",
  "bald-pe-extract-resume",
@@ -14736,11 +14762,13 @@ dependencies = [
  "bald-input-name",
  "bald-llvm-lto-types",
  "bald-name-table",
+ "bald-par",
  "bald-pe-definition",
  "bald-pe-driver-lto",
  "bald-pe-export-request",
  "bald-pe-symbol-plan",
  "bald-rayon",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
  "memchr",
  "rustc-hash",
@@ -14812,6 +14840,7 @@ name = "bald-pe-gnu-symbols"
 version = "1.0.0"
 dependencies = [
  "bald-coff",
+ "bald-par",
  "bald-pe-image-layout",
  "bald-pe-image-metadata",
  "bald-pe-write-plan",
@@ -14839,6 +14868,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
  "bald-execution",
+ "bald-par",
 ]
 
 [[package]]
@@ -14858,6 +14888,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-icf-partition",
+ "bald-par",
  "bald-pe-comdat",
  "bald-pe-icf-types",
  "bald-pe-write-types",
@@ -14871,6 +14902,7 @@ name = "bald-pe-icf-refine"
 version = "1.0.0"
 dependencies = [
  "bald-icf-partition",
+ "bald-par",
  "bald-pe-icf-types",
  "bald-pe-write-types",
  "bald-rayon",
@@ -14884,6 +14916,7 @@ version = "1.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-pe-comdat",
  "bald-pe-icf-types",
@@ -14905,6 +14938,7 @@ name = "bald-pe-image-buf"
 version = "2.0.0"
 dependencies = [
  "bald-output-stage",
+ "bald-par",
  "memmap2",
 ]
 
@@ -14918,6 +14952,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-layout-sequence",
+ "bald-par",
  "bald-pe-directory-merge",
  "bald-pe-image-buf",
  "bald-pe-names",
@@ -14945,6 +14980,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-input-file-name",
+ "bald-par",
  "bald-pdb-linker",
  "bald-pdb-model",
  "bald-pe-export",
@@ -14960,6 +14996,7 @@ dependencies = [
  "bald-pe-write-types",
  "bald-rayon",
  "bald-relink-reuse",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -14973,6 +15010,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-output-bytes",
+ "bald-par",
  "bald-parallel-write",
  "bald-pe-gnu-reach",
  "bald-pe-image-layout",
@@ -15052,6 +15090,7 @@ dependencies = [
  "bald-coff-types",
  "bald-input-cache-manifest",
  "bald-input-cache-state",
+ "bald-par",
  "bald-parallel-reads",
  "bald-pe-incr-absolute",
  "bald-pe-incr-budget",

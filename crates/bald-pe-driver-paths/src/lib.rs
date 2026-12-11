@@ -127,7 +127,7 @@ pub fn load_unique_inputs<'a>(
             })
         })
         .collect();
-    let loaded = par_collect_ok(unique.par_iter().map(|path| load(path)))?;
+    let loaded = bald_par::temp_root(|par| par_collect_ok(par.iter(&unique).map(|path| load(path))))?;
     // Reuse the existing path index rather than hash every input a second
     // time. Only repeated paths need duplicate tracking storage.
     let mut duplicates = Vec::new();
@@ -267,8 +267,9 @@ pub fn next_pe_default_library(
     // to the objects that can request or suppress a library.
     let objects: Vec<_> = objects.iter().filter(|object| object.directives().len() != 0).collect();
     let relevant = |option: &[u8]| [DefaultLib, NoDefaultLib, DisallowLib, InferAsanLibs].iter().any(|k| k.is(option));
-    let directives: Vec<Vec<_>> =
-        objects.par_iter().map(|object| object.directives().filter(|d| relevant(d.0)).collect()).collect();
+    let directives: Vec<Vec<_>> = bald_par::temp_root(|par| {
+        par.iter(&objects).map(|object| object.directives().filter(|d| relevant(d.0)).collect()).collect()
+    });
     let mut recent: [&[u8]; 4] = [&[]; 4]; // Names `select` already took or refused.
     'objects: for (object, object_directives) in objects.iter().zip(&directives) {
         let deferred = object.name == COMMAND_LINE;

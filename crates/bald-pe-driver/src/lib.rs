@@ -83,11 +83,13 @@ fn link_inner<'link>(
         if request.retry_archive_selection && loaded.objects.iter().any(bald_coff::CoffObject::is_light) {
             timer.phase("pe-selection-declined");
             use rayon::prelude::*;
-            loaded.objects.par_iter_mut().filter(|object| object.is_light()).try_for_each(|object| {
-                let mut full = bald_coff::CoffObject::parse(object.name.clone(), object.data)?;
-                full.origin = object.origin;
-                *object = full;
-                Ok::<_, bald_error_core::Error>(())
+            bald_par::temp_root(|par| {
+                par.iter_mut(&mut loaded.objects).filter(|object| object.is_light()).try_for_each(|object| {
+                    let mut full = bald_coff::CoffObject::parse(object.name.clone(), object.data)?;
+                    full.origin = object.origin;
+                    *object = full;
+                    Ok::<_, bald_error_core::Error>(())
+                })
             })?;
             timer.phase("pe-selection-reparse");
         }

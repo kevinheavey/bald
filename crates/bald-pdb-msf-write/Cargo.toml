@@ -15,6 +15,10 @@ anyhow.workspace = true
 bald-parallel-write.workspace = true
 bald-pdb-model.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [[bench]]
 name = "pages"

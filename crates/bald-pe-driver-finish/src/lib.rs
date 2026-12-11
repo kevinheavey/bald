@@ -13,7 +13,7 @@ use bald_pe_write_link::{
 };
 use bald_pe_write_plan::{PeOptions, SUBSYSTEM_CONSOLE};
 use bstr::BString;
-use rayon::iter::{IntoParallelRefMutIterator as _, ParallelIterator as _};
+use rayon::iter::ParallelIterator as _;
 mod lld_options;
 use bald_pe_definition_types::override_sizes;
 const MAX_DETAILED_LOOSE_OBJECTS: usize = 4096;
@@ -107,12 +107,14 @@ pub fn finish<'link>(
             .extend(definition.excluded_symbols.iter().map(|name| bald_input_file_name::encode(name).into_owned()));
     }
     if pe_args.lld_link || ld_lld {
-        objects.par_iter_mut().for_each(|object| {
-            for section in 0..object.sections.len() {
-                if object.sections[section].characteristics & bald_coff_types::IMAGE_SCN_LNK_INFO != 0 {
-                    object.discard_section(section);
+        bald_par::temp_root(|par| {
+            par.iter_mut(&mut objects).for_each(|object| {
+                for section in 0..object.sections.len() {
+                    if object.sections[section].characteristics & bald_coff_types::IMAGE_SCN_LNK_INFO != 0 {
+                        object.discard_section(section);
+                    }
                 }
-            }
+            })
         });
     }
     let output_name =
@@ -330,6 +332,10 @@ pub fn finish<'link>(
                 .map(|object| object.name.clone())
                 .collect()
         }),
+        #[expect(
+            clippy::disallowed_types,
+            reason = "Phase A: unconverted: bald-pe-write-plan's public PeOptions::incremental_archives is a std Mutex"
+        )]
         incremental_archives: archive_receiver.map(std::sync::Mutex::new),
         incremental_reserve_scales: if incremental { relink_files::reserve_scales(input_context) } else { Vec::new() },
         entry,
@@ -544,11 +550,11 @@ pub fn finish<'link>(
         && pe_args.pdb.is_none()
         && !bald_special_output::names_stdout(output)
         && !bald_special_output::is_special(output);
-    let image_file = std::sync::Mutex::new(None);
+    let image_file = bald_par::Mutex::new(None);
     let map_output = |len: usize, room: usize| {
         let file = bald_output_io::create_artifact(output, output_transaction).ok()?;
         let image = file.try_clone().ok().and_then(|view| bald_pe_image_buf::ImageBuf::mapped(view, len, room));
-        *image_file.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(file);
+        image_file.with(|image_file| *image_file = Some(file));
         image
     };
     // Compiler PDBs are read during PDB writing: record them for the cache
@@ -561,16 +567,17 @@ pub fn finish<'link>(
         // Chromium's 23,844 objects, none of which names a compiler PDB).
         let searches: Vec<Result<Vec<std::path::PathBuf>>> = {
             use rayon::prelude::*;
-            objects
-                .par_iter()
-                .map(|object| {
-                    let types = object.codeview_types()?;
-                    if types.is_empty() {
-                        return Ok(Vec::new());
-                    }
-                    bald_pe_pdb::type_server_search_paths(types, &object.name, opts.type_server_dir.as_deref())
-                })
-                .collect()
+            bald_par::temp_root(|par| {
+                par.iter(&objects)
+                    .map(|object| {
+                        let types = object.codeview_types()?;
+                        if types.is_empty() {
+                            return Ok(Vec::new());
+                        }
+                        bald_pe_pdb::type_server_search_paths(types, &object.name, opts.type_server_dir.as_deref())
+                    })
+                    .collect()
+            })
         };
         for search in searches {
             for path in search? {
@@ -775,7 +782,7 @@ pub fn finish<'link>(
                 .with_context(|| format!("cannot create import library {}", path.display()))?;
         }
     }
-    let image_file = image_file.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let image_file = image_file.into_inner();
     let published = linked.image.publish_to(image_file.as_ref());
     if !published.with_context(|| format!("cannot write {}", output.display()))?
         && (!overlap_image || mapped_output || linked.image.len() > MAX_PARALLEL_IMAGE_BYTES)
