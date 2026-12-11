@@ -362,6 +362,12 @@ pub fn transcoded_hybrid_workers(
     TopologySnapshot::reopen_efficiency_cores()
 }
 
+/// [`transcoded_hybrid_workers`] from the start of an automatic two-stage
+/// link, whose expansion then runs on every core too.
+pub fn transcoded_hybrid_start() -> Option<usize> {
+    TopologySnapshot::reopen_efficiency_cores()
+}
+
 const TRANSCODED_HYBRID_BYTES: u64 = 256 << 20;
 
 pub fn large_expansion_workers(
