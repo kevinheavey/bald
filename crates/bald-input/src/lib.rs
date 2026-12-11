@@ -103,11 +103,7 @@ struct ExpansionPath<'link> {
 }
 /// The cell `bald_input_libsearch::check_input_format` takes; its
 /// initializer reads one file head.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: bald_input_libsearch::check_input_format's public parameter"
-)]
-type FormatFallback = std::sync::OnceLock<String>;
+type FormatFallback = bald_par::Once<String>;
 struct ExpansionContext<'work, 'link> {
     active: Option<&'work bald_input_script_depth::Active>,
     deep_stack: bool,

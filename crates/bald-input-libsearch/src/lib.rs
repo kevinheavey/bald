@@ -473,12 +473,11 @@ pub fn library_target(input_context: &InputContext<'_>, inputs: &[Input<'_>]) ->
 
 /// A searched GNU input script must name the current target in every format
 /// declaration. Top-level positional files retain their separate no-op policy.
-#[expect(clippy::disallowed_types, reason = "Phase A: unconverted: a public parameter; bald-input passes its own cell")]
 pub fn check_input_format(
     script: &bald_script_types::Script,
     context: &bald_input_load::InputContext<'_>,
     inputs: &[bald_args_common::Input<'_>],
-    inferred: &std::sync::OnceLock<String>,
+    inferred: &bald_par::Once<String>,
 ) -> Result<()> {
     if context.lld() || script.output_formats.is_empty() {
         return Ok(());
