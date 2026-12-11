@@ -19240,6 +19240,7 @@ dependencies = [
  "bald-test-support-base",
  "bald-test-support-drivers",
  "bald-test-support-host-tools",
+ "bald-test-support-relink-program",
  "libc",
  "serde_json",
  "tempfile",

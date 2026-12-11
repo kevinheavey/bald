@@ -1,4 +1,5 @@
 """Pinned, unmodified WASI applications and retained final-link inputs."""
+import json
 from pathlib import Path
 import sys
 
@@ -19,9 +20,10 @@ def add_application(builder, name, folder, application, *, flags=(), language='C
 
 
 def rust_applications(builder, cargo):
-    pulldown = load_script('test-wasm-rust-application.py')
-    builder.track(pulldown.__file__)
-    sources = [('pulldown-cmark', pulldown.URL, pulldown.SHA256, 'pulldown-cmark'),
+    pin = ROOT / 'fixtures/wasm-compat/pulldown-cmark.json'
+    builder.track(pin)
+    pulldown = json.loads(pin.read_text())
+    sources = [('pulldown-cmark', pulldown['url'], pulldown['sha256'], 'pulldown-cmark'),
                ('ripgrep', f'https://codeload.github.com/BurntSushi/ripgrep/tar.gz/{RIPGREP_COMMIT}',
                 RIPGREP_SHA256, 'rg')]
     for application, url, digest, binary in sources:

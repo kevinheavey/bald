@@ -68,8 +68,8 @@ jobs:
         run: bash build.sh clang debug radbin
       - name: Read Bald ELF debug information with RAD
         run: |
-          uv run --managed-python --script scripts/test-rad-debug-reader.py "$RUNNER_TEMP/rad-readers" \
-            --format elf --bald target/release/bald --radbin rad-source/build/radbin
+          BALD_RAD_WORK="$RUNNER_TEMP/rad-readers" BALD_RAD_BINARY=target/release/bald BALD_RAD_READER=rad-source/build/radbin \
+            cargo test --locked -p bald-test-support-drivers --test rad_reader rad_reads_elf -- --ignored
       - name: Preserve RAD ELF dump
         if: always()
         uses: actions/upload-artifact@v7
@@ -112,7 +112,10 @@ jobs:
         shell: pwsh
         run: |
           . .\scripts\windows-env.ps1 -Quiet
-          uv run --managed-python --script scripts/test-rad-debug-reader.py "$env:RUNNER_TEMP/rad-readers" --format pdb --bald target/ci-test/bald-pe.exe --radbin rad-source/build/radbin.exe
+          $env:BALD_RAD_WORK = "$env:RUNNER_TEMP/rad-readers"
+          $env:BALD_RAD_BINARY = "target/ci-test/bald-pe.exe"
+          $env:BALD_RAD_READER = "rad-source/build/radbin.exe"
+          cargo test --locked -p bald-test-support-drivers --test rad_reader rad_reads_pdb -- --ignored
           exit $LASTEXITCODE
       - name: Preserve RAD PDB dump
         if: always()
