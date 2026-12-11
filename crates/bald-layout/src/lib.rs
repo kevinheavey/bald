@@ -287,13 +287,16 @@ fn compute_retry<'link>(
                 let plt = bald_veneer_calls::SharedPlt::of(resolution, layout);
                 let entry = plt.map(|plt| move |file, global| plt.entry(&layout.sections.outsecs, file, global));
                 let entry = entry.as_ref().map(|entry| entry as &(dyn Fn(_, _) -> _ + Sync));
-                relax::plan_layout(
-                    (files, resolution),
-                    layout,
-                    (retry.pinned, retry.relax),
-                    entry,
-                    plan.build_inputs.folds,
-                )
+                bald_par::temp_root(|par| {
+                    relax::plan_layout(
+                        par,
+                        (files, resolution),
+                        layout,
+                        (retry.pinned, retry.relax),
+                        entry,
+                        plan.build_inputs.folds,
+                    )
+                })
             },
         );
     }

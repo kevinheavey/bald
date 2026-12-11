@@ -14,24 +14,26 @@ use bald_resolve_types::{Definition, Global, Resolution};
 
 /// Only these records consult relocation liveness during GC-only filtering.
 /// Imports already in .dynsym are listed independently of this bitmap.
-pub fn gc_relocation_candidates(resolution: &Resolution, dynsym: Option<&bald_layout_types::DynsymMap>) -> Vec<bool> {
+pub fn gc_relocation_candidates(
+    par: &bald_par::Par,
+    resolution: &Resolution,
+    dynsym: Option<&bald_layout_types::DynsymMap>,
+) -> Vec<bool> {
     // Every global: 5 ms serially on Chrome.
-    bald_par::temp_root(|par| {
-        (par.iter(&resolution.globals).enumerate().with_min_len(4096))
-            .map(|(index, global)| match global.def {
-                Definition::WeakUndef | Definition::DeferredUndef => true,
-                Definition::Dynamic { source, .. } => {
-                    source.dso().is_none()
-                        || dynsym.is_some_and(|map| map.get(GlobalId::from_usize_unchecked(index)).is_none())
-                }
-                Definition::Section(_)
-                | Definition::Common { .. }
-                | Definition::LinkerDefined
-                | Definition::Absolute { .. }
-                | Definition::DiscardedCommon { .. } => false,
-            })
-            .collect()
-    })
+    (par.iter(&resolution.globals).enumerate().with_min_len(4096))
+        .map(|(index, global)| match global.def {
+            Definition::WeakUndef | Definition::DeferredUndef => true,
+            Definition::Dynamic { source, .. } => {
+                source.dso().is_none()
+                    || dynsym.is_some_and(|map| map.get(GlobalId::from_usize_unchecked(index)).is_none())
+            }
+            Definition::Section(_)
+            | Definition::Common { .. }
+            | Definition::LinkerDefined
+            | Definition::Absolute { .. }
+            | Definition::DiscardedCommon { .. } => false,
+        })
+        .collect()
 }
 
 pub type NamedSymbol<'link> = (Sym, &'link [u8]);
@@ -57,6 +59,7 @@ fn discarded_section(obj: &ObjectFile<'_>, shndx: usize) -> anyhow::Error {
 /// Losing COMDAT-only declarations also need this to distinguish live uses
 /// from undefined names left behind by discarded groups.
 pub fn relocation_globals(
+    par: &bald_par::Par,
     files: &[FileRef],
     placements: &[&mut [Placement]],
     resolution: &Resolution,
@@ -64,7 +67,7 @@ pub fn relocation_globals(
     candidates: Option<Vec<bool>>,
 ) -> Result<Vec<bool>> {
     let filter = candidates.as_deref();
-    let per_file: Vec<Vec<GlobalId>> = bald_par::temp_root(|par| {
+    let per_file: Vec<Vec<GlobalId>> = {
         par_collect_ok(
             par,
             par.iter(files).enumerate().map(|(fi, obj)| -> Result<_> {
@@ -117,7 +120,7 @@ pub fn relocation_globals(
                 Ok(named)
             }),
         )
-    })?;
+    }?;
     let mut needed = match candidates {
         Some(mut wanted) => {
             wanted.fill(false);
@@ -135,6 +138,7 @@ pub fn relocation_globals(
 
 #[inline]
 pub fn collect_global_records<'link, T, F, P>(
+    par: &bald_par::Par,
     (globals, values): (&mut [Global<'link>], &mut [bald_input_types::SymbolValue]),
     swept: &[u64],
     symbols_per_task: usize,
@@ -163,51 +167,49 @@ where
             prefetch(global, stage);
         }
     };
-    bald_par::temp_root(|par| {
-        let chunks = par.chunks_mut(globals, run).zip(par.chunks_mut(values, run));
-        chunks.enumerate().for_each(|(chunk_index, (chunk, values))| {
-            let base = chunk_index * run;
+    let chunks = par.chunks_mut(globals, run).zip(par.chunks_mut(values, run));
+    chunks.enumerate().for_each(|(chunk_index, (chunk, values))| {
+        let base = chunk_index * run;
+        if ahead_on {
+            for (index, global) in chunk.iter().enumerate().take(FARTHEST) {
+                prefetch(base + index, global, PrefetchStage::Object);
+            }
+            for (index, global) in chunk.iter().enumerate().take(FAR) {
+                prefetch(base + index, global, PrefetchStage::Symbol);
+            }
+            for (index, global) in chunk.iter().enumerate().take(NEAR) {
+                prefetch(base + index, global, PrefetchStage::Placement);
+            }
+        }
+        for index in 0..chunk.len() {
             if ahead_on {
-                for (index, global) in chunk.iter().enumerate().take(FARTHEST) {
-                    prefetch(base + index, global, PrefetchStage::Object);
+                if let Some(ahead) = chunk.get(index + FARTHEST) {
+                    prefetch(base + index + FARTHEST, ahead, PrefetchStage::Object);
                 }
-                for (index, global) in chunk.iter().enumerate().take(FAR) {
-                    prefetch(base + index, global, PrefetchStage::Symbol);
+                if let Some(ahead) = chunk.get(index + FAR) {
+                    prefetch(base + index + FAR, ahead, PrefetchStage::Symbol);
                 }
-                for (index, global) in chunk.iter().enumerate().take(NEAR) {
-                    prefetch(base + index, global, PrefetchStage::Placement);
+                if let Some(ahead) = chunk.get(index + NEAR) {
+                    prefetch(base + index + NEAR, ahead, PrefetchStage::Placement);
                 }
             }
-            for index in 0..chunk.len() {
-                if ahead_on {
-                    if let Some(ahead) = chunk.get(index + FARTHEST) {
-                        prefetch(base + index + FARTHEST, ahead, PrefetchStage::Object);
-                    }
-                    if let Some(ahead) = chunk.get(index + FAR) {
-                        prefetch(base + index + FAR, ahead, PrefetchStage::Symbol);
-                    }
-                    if let Some(ahead) = chunk.get(index + NEAR) {
-                        prefetch(base + index + NEAR, ahead, PrefetchStage::Placement);
-                    }
-                }
-                if swept(base + index) {
-                    // SAFETY: chunks partition the globals, so each index is
-                    // written exactly once.
-                    unsafe { out.write(base + index, None) };
-                    continue;
-                }
-                let record = match resolve(base + index, (&mut chunk[index], &mut values[index])) {
-                    Ok(record) => record,
-                    Err(e) => {
-                        err.with(|slot| *slot = Some(e));
-                        None
-                    }
-                };
+            if swept(base + index) {
                 // SAFETY: chunks partition the globals, so each index is
                 // written exactly once.
-                unsafe { out.write(base + index, record) };
+                unsafe { out.write(base + index, None) };
+                continue;
             }
-        });
+            let record = match resolve(base + index, (&mut chunk[index], &mut values[index])) {
+                Ok(record) => record,
+                Err(e) => {
+                    err.with(|slot| *slot = Some(e));
+                    None
+                }
+            };
+            // SAFETY: chunks partition the globals, so each index is
+            // written exactly once.
+            unsafe { out.write(base + index, record) };
+        }
     });
     // SAFETY: every slot was written above.
     let records = unsafe { records.assume_init() };
@@ -240,6 +242,7 @@ pub enum PrefetchStage {
 /// symbols, their origins and how many are local.
 #[inline]
 pub fn compact_global_records<'link, T, F, L>(
+    par: &bald_par::Par,
     records: &[Option<T>],
     order: &[usize],
     record_origins: bool,
@@ -257,13 +260,13 @@ where
         let positions = c * CCHUNK..((c + 1) * CCHUNK).min(len);
         positions.filter_map(move |p| records[if order.is_empty() { p } else { order[p] }].as_ref())
     };
-    let counts: Vec<(usize, usize)> = bald_par::temp_root(|par| {
+    let counts: Vec<(usize, usize)> = {
         par.into_iter(0..len.div_ceil(CCHUNK))
             .map(|c| {
                 chunk(c).fold((0, 0), |(present, locals), record| (present + 1, locals + usize::from(local(record))))
             })
             .collect()
-    });
+    };
     let n_locals: usize = counts.iter().map(|&(_, locals)| locals).sum();
     let mut starts: Vec<(usize, usize)> = Vec::with_capacity(counts.len());
     let (mut local_at, mut global_at) = (0usize, n_locals);
@@ -277,28 +280,26 @@ where
     let mut origins = UninitVec::<CachedSymbolOrigin>::new(if record_origins { n_globals } else { 0 });
     let sym_out = syms.writer();
     let origin_out = origins.writer();
-    bald_par::temp_root(|par| {
-        par.iter(&starts).enumerate().for_each(|(c, &(mut local_at, mut global_at))| {
-            for entry in chunk(c) {
-                let is_local = local(entry);
-                let i = if is_local {
-                    local_at += 1;
-                    local_at - 1
-                } else {
-                    global_at += 1;
-                    global_at - 1
-                };
-                let (sym, origin) = split(*entry, is_local);
-                // SAFETY: i stays inside this chunk's reserved runs, and the
-                // runs are disjoint.
-                unsafe {
-                    sym_out.write(i, sym);
-                    if record_origins {
-                        origin_out.write(i, origin);
-                    }
+    par.iter(&starts).enumerate().for_each(|(c, &(mut local_at, mut global_at))| {
+        for entry in chunk(c) {
+            let is_local = local(entry);
+            let i = if is_local {
+                local_at += 1;
+                local_at - 1
+            } else {
+                global_at += 1;
+                global_at - 1
+            };
+            let (sym, origin) = split(*entry, is_local);
+            // SAFETY: i stays inside this chunk's reserved runs, and the
+            // runs are disjoint.
+            unsafe {
+                sym_out.write(i, sym);
+                if record_origins {
+                    origin_out.write(i, origin);
                 }
             }
-        });
+        }
     });
     // SAFETY: every symbol slot was initialized exactly once above; origins
     // has the same property when enabled and is empty otherwise.

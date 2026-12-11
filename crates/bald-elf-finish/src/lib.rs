@@ -913,13 +913,16 @@ pub fn finish_link_expanded<'link>(
     let collect_pubs = || {
         bald_elf_link_options::omit_gnu_pubnames(args, arch)
             .then(|| {
-                bald_output_gdb_inputs::collect(
-                    &files,
-                    &discarded,
-                    &layout.symbols.values,
-                    &layout.symbols.symbol_flags,
-                    arch,
-                )
+                bald_par::temp_root(|par| {
+                    bald_output_gdb_inputs::collect(
+                        par,
+                        &files,
+                        &discarded,
+                        &layout.symbols.values,
+                        &layout.symbols.symbol_flags,
+                        arch,
+                    )
+                })
             })
             .transpose()
     };

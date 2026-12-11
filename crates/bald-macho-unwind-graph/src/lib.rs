@@ -36,15 +36,15 @@ impl NamedEdges {
     }
 }
 
-pub fn add_lsda_edges(objects: &[MachoObject], edges: &mut RaggedTable<Vec<AtomId>>) {
-    let _ = add_edges(objects, edges);
+pub fn add_lsda_edges(par: &bald_par::Par, objects: &[MachoObject], edges: &mut RaggedTable<Vec<AtomId>>) {
+    let _ = add_edges(par, objects, edges);
 }
 
 /// Index local and symbolic unwind dependencies in one record walk.
-pub fn add_edges(objects: &[MachoObject], edges: &mut RaggedTable<Vec<AtomId>>) -> NamedEdges {
+pub fn add_edges(par: &bald_par::Par, objects: &[MachoObject], edges: &mut RaggedTable<Vec<AtomId>>) -> NamedEdges {
     use rayon::prelude::*;
     let rows: Vec<&mut [Vec<AtomId>]> = edges.iter_mut().collect();
-    let mut rows: Vec<Option<NamedRow>> = bald_par::temp_root(|par| {
+    let mut rows: Vec<Option<NamedRow>> = {
         par.into_iter(rows)
             .zip(objects)
             .enumerate()
@@ -56,7 +56,7 @@ pub fn add_edges(objects: &[MachoObject], edges: &mut RaggedTable<Vec<AtomId>>) 
                 named
             })
             .collect()
-    });
+    };
     if rows.iter().all(Option::is_none) {
         rows.clear();
     }

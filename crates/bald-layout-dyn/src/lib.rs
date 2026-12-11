@@ -189,15 +189,18 @@ pub fn build_dynamic_shape(
     {
         DynamicMetadataState::Disabled(preemptible)
     } else {
-        let mut selection = bald_layout_dyn_select::select_dynamic_inputs(
-            files,
-            dsos,
-            access.get(),
-            opts.selection,
-            &import_flags,
-            &import_order,
-            &naked_dynamic_imports,
-        )?;
+        let mut selection = bald_par::temp_root(|par| {
+            bald_layout_dyn_select::select_dynamic_inputs(
+                par,
+                files,
+                dsos,
+                access.get(),
+                opts.selection,
+                &import_flags,
+                &import_order,
+                &naked_dynamic_imports,
+            )
+        })?;
         opts.record_required_providers(selection.used_dsos.iter().copied());
         if !opts.output.lld {
             provide_overrides = bald_resolve_defsym::provides::retained(

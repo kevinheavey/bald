@@ -24,17 +24,14 @@ const PCREL: u8 = 0x10;
 ///
 /// Runs after atom splitting, so the target is named by the atom that
 /// holds it.
-pub fn explicit_frame_pointers(objects: &mut [MachoObject]) {
-    bald_par::temp_root(|par| {
-        par.iter_mut(objects).for_each(|object| {
-            let Some(index) =
-                (object.sections.iter()).position(|s| s.is_section(bald_macho_types::SectionKind::EhFrame))
-            else {
-                return;
-            };
-            let (added, _) = implicit_pairs(object, index);
-            object.sections[index].relocs.extend(added);
-        });
+pub fn explicit_frame_pointers(par: &bald_par::Par, objects: &mut [MachoObject]) {
+    par.iter_mut(objects).for_each(|object| {
+        let Some(index) = (object.sections.iter()).position(|s| s.is_section(bald_macho_types::SectionKind::EhFrame))
+        else {
+            return;
+        };
+        let (added, _) = implicit_pairs(object, index);
+        object.sections[index].relocs.extend(added);
     });
 }
 

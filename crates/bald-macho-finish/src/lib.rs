@@ -204,7 +204,9 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
         par.in_place_scope(|par, scope| {
             let replan = context.replan;
             let export = &mut export;
-            scope.spawn(move |_, _| *export = Some(bald_macho_dyld::encode_exports_reusing(exports, replan)));
+            scope.spawn(move |_, _| {
+                *export = Some(bald_par::temp_root(|par| bald_macho_dyld::encode_exports_reusing(par, exports, replan)))
+            });
             (|| -> Result<_> {
                 // Planning the dyld blobs reads only the layout, so it runs while
                 // the image is relocated and its unwind info written; only the

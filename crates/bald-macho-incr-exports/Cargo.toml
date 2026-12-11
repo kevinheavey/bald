@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-symbol-pattern.workspace = true
 bald-macho-incr-refs.workspace = true
@@ -23,6 +24,9 @@ rustc-hash.workspace = true
 [[bench]]
 name = "lookup"
 harness = false
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

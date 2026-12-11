@@ -121,7 +121,7 @@ pub fn rewrite(request: &Request<'_>) -> Result<Option<Vec<u8>>, String> {
             .filter(|export| touched.contains(export.name))
             .map(|export| Export { name: export.name, ..*export }),
     );
-    Ok(Some(bald_macho_dyld::encode_exports(exports)))
+    Ok(Some(bald_par::temp_root(|par| bald_macho_dyld::encode_exports(par, exports))))
 }
 
 /// Whether the encoded exports require MH_WEAK_DEFINES.

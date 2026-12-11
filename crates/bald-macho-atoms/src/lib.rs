@@ -140,15 +140,15 @@ fn distribute_relocations(relocs: Vec<RelocationInfo>, pieces: &[(u64, u64, usiz
 /// and splitting would be a miscompile rather than an optimization.
 ///
 /// Runs for dead stripping or full ICF.
-pub fn split_atoms(objects: &mut [MachoObject]) {
-    bald_par::temp_root(|par| par.iter_mut(objects).for_each(|object| split_object::<false>(object, None, None)));
+pub fn split_atoms(par: &bald_par::Par, objects: &mut [MachoObject]) {
+    par.iter_mut(objects).for_each(|object| split_object::<false>(object, None, None));
 }
 
 /// Full code folding needs code atoms, but can borrow intact exception
 /// tables. Avoid their data fragments when no stripping, ordering or patch
 /// slots require them; weak table definitions still receive normal atoms.
-pub fn split_icf_atoms(objects: &mut [MachoObject]) {
-    bald_par::temp_root(|par| par.iter_mut(objects).for_each(|object| split_object::<true>(object, None, None)));
+pub fn split_icf_atoms(par: &bald_par::Par, objects: &mut [MachoObject]) {
+    par.iter_mut(objects).for_each(|object| split_object::<true>(object, None, None));
 }
 
 /// Cut only around weak functions: each weak definition in a code section
@@ -157,9 +157,9 @@ pub fn split_icf_atoms(objects: &mut [MachoObject]) {
 ///
 /// With `unexported`, local and hidden functions get atoms too, for
 /// deduplication, which folds whatever no other image can see.
-pub fn split_weak_functions<const LITERALS: bool>(objects: &mut [MachoObject], unexported: bool) {
+pub fn split_weak_functions<const LITERALS: bool>(par: &bald_par::Par, objects: &mut [MachoObject], unexported: bool) {
     let mode = Narrow { unexported, literals: LITERALS };
-    bald_par::temp_root(|par| par.iter_mut(objects).for_each(|object| split_object::<false>(object, Some(mode), None)));
+    par.iter_mut(objects).for_each(|object| split_object::<false>(object, Some(mode), None));
 }
 
 /// `split_weak_functions` with every C string, for a link that neither
@@ -171,17 +171,19 @@ pub fn split_weak_functions<const LITERALS: bool>(objects: &mut [MachoObject], u
 ///
 /// Returns, per object, the C string atoms holding a string that occurs
 /// twice: no other atom can have the same bytes as one of the rest.
-pub fn split_weak_functions_and_shared_strings(objects: &mut [MachoObject], unexported: bool) -> Vec<Vec<u32>> {
+pub fn split_weak_functions_and_shared_strings(
+    par: &bald_par::Par,
+    objects: &mut [MachoObject],
+    unexported: bool,
+) -> Vec<Vec<u32>> {
     let mode = Narrow { unexported, literals: true };
-    bald_par::temp_root(|par| {
-        let shared = shared_strings(par, objects);
-        (par.iter_mut(objects).zip(&shared))
-            .map(|(object, shared)| {
-                split_object::<false>(object, Some(mode), Some(shared));
-                may_fold(object, shared)
-            })
-            .collect()
-    })
+    let shared = shared_strings(par, objects);
+    (par.iter_mut(objects).zip(&shared))
+        .map(|(object, shared)| {
+            split_object::<false>(object, Some(mode), Some(shared));
+            may_fold(object, shared)
+        })
+        .collect()
 }
 
 /// The atoms of `object` that hold the start of a string `shared` marks.
@@ -779,7 +781,7 @@ mod tests {
             obj
         };
         let mut objects = [object([0, 0]), object([0, 8])];
-        split_atoms(&mut objects);
+        bald_test_support_par::par(|par| split_atoms(par, &mut objects));
 
         let unchanged = &objects[0];
         assert_eq!(unchanged.sections.len(), 1);
@@ -840,7 +842,8 @@ mod tests {
             object(data(strings[2]), strings[2], 0),
             object(data(strings[3]), strings[3], 4),
         ];
-        let candidates = split_weak_functions_and_shared_strings(&mut objects, false);
+        let candidates =
+            bald_test_support_par::par(|par| split_weak_functions_and_shared_strings(par, &mut objects, false));
         // Only the atoms holding "bb" may fold; the rest are unique.
         assert_eq!(candidates, [vec![1], vec![1], vec![], vec![]]);
         assert_eq!(sizes(&objects[0]), [3, 3, 6]);

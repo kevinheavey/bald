@@ -28,7 +28,7 @@ fn unexpected_framing_and_short_records_are_left_unchanged() {
     for bytes in [vec![], vec![0; 4], vec![1, 0, 0, 0], [u32::MAX.to_le_bytes(), [0; 4]].concat()] {
         let relocs = vec![RelocationInfo { r_address: 8, r_info: 2 }, RelocationInfo { r_address: 16, r_info: 1 }];
         let mut objects = [object(bytes.clone(), relocs, CPU_TYPE_ARM64, 4)];
-        prune_eh_frame(&mut objects, |atom| atom.section().index() % 2 == 1);
+        bald_test_support_par::par(|par| prune_eh_frame(par, &mut objects, |atom| atom.section().index() % 2 == 1));
         let section = &objects[0].sections[0];
         assert_eq!(objects[0].section_bytes(section), bytes);
         let coordinates: Vec<_> = section.relocs.iter().map(|r| (r.r_address, r.r_info)).collect();
@@ -51,7 +51,7 @@ fn repairs_offsets_and_back_pointers() {
         RelocationInfo { r_address: 56, r_info: 2 | (3 << 25) },
     ];
     let mut objects = [object(bytes, relocs, CPU_TYPE_X86_64, 3)];
-    prune_eh_frame(&mut objects, |atom| atom.section().index() == 1);
+    bald_test_support_par::par(|par| prune_eh_frame(par, &mut objects, |atom| atom.section().index() == 1));
     let section = &objects[0].sections[0];
     let bytes = objects[0].section_bytes(section);
     assert_eq!(bytes.len(), 48);
@@ -65,7 +65,7 @@ fn repairs_offsets_and_back_pointers() {
 fn orphan_cie_and_personality_relocation_are_removed() {
     let bytes = [12u32.to_le_bytes().as_slice(), &[0; 12], &[0; 4]].concat();
     let mut objects = [object(bytes, vec![RelocationInfo { r_address: 8, r_info: 0 }], CPU_TYPE_ARM64, 2)];
-    prune_eh_frame(&mut objects, |_| false);
+    bald_test_support_par::par(|par| prune_eh_frame(par, &mut objects, |_| false));
     let section = &objects[0].sections[0];
     assert_eq!(objects[0].section_bytes(section), &[0; 4]);
     assert!(section.relocs.is_empty());
@@ -78,6 +78,6 @@ fn malformed_surviving_cie_pointer_preserves_input_for_validation() {
     bytes.extend_from_slice(&u32::MAX.to_le_bytes());
     bytes.extend_from_slice(&[0; 8]);
     let mut objects = [object(bytes.clone(), Vec::new(), CPU_TYPE_ARM64, 2)];
-    prune_eh_frame(&mut objects, |_| true);
+    bald_test_support_par::par(|par| prune_eh_frame(par, &mut objects, |_| true));
     assert_eq!(objects[0].section_bytes(&objects[0].sections[0]), bytes);
 }

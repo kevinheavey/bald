@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-macho-rel-debug.workspace = true
 bald-symbol-pattern.workspace = true
 bald-macho-partial-reuse.workspace = true

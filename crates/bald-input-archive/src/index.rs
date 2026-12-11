@@ -65,7 +65,6 @@ impl<'a> Index<'a> {
         if let Some(members) = self.names.get() {
             return members.as_ref();
         }
-        // Phase B: the public readers take the caller's `Par`.
         self.names
             .get_or_init(par, |par| {
                 let (names, _) = super::insertion::gnu(par, self.data, self.wide)?;

@@ -251,9 +251,13 @@ struct NodeSize {
     total: usize,
 }
 
-pub fn encode_exports_reusing(exports: Vec<Export<'_>>, reuse: Option<&bald_relink_reuse::Session>) -> Vec<u8> {
+pub fn encode_exports_reusing(
+    par: &bald_par::Par,
+    exports: Vec<Export<'_>>,
+    reuse: Option<&bald_relink_reuse::Session>,
+) -> Vec<u8> {
     let Some(session) = reuse else {
-        return encode_exports(exports);
+        return encode_exports(par, exports);
     };
     let mut key = bald_relink_reuse::Key::default();
     key.bytes(b"macho-export-trie");
@@ -270,16 +274,16 @@ pub fn encode_exports_reusing(exports: Vec<Export<'_>>, reuse: Option<&bald_reli
         }
     }
     session
-        .generate_export_metadata(key.finish(), || Ok::<_, std::convert::Infallible>(encode_exports(exports)))
+        .generate_export_metadata(key.finish(), || Ok::<_, std::convert::Infallible>(encode_exports(par, exports)))
         .unwrap()
         .to_vec()
 }
 
-pub fn encode_exports(exports: Vec<Export<'_>>) -> Vec<u8> {
+pub fn encode_exports(par: &bald_par::Par, exports: Vec<Export<'_>>) -> Vec<u8> {
     if exports.is_empty() {
         return Vec::new();
     }
-    bald_par::temp_root(|par| encode_exports_in(par, exports))
+    encode_exports_in(par, exports)
 }
 
 fn encode_exports_in(par: &bald_par::Par, exports: Vec<Export<'_>>) -> Vec<u8> {
@@ -512,18 +516,37 @@ mod tests {
 
     #[test]
     fn export_trie_nonempty_and_padded() {
-        let blob = encode_exports(vec![
-            Export { name: b"_foo", addr: 0x1000, weak: false, thread_local: false, absolute: false, reexport: None },
-            Export {
-                name: b"_foobar",
-                addr: 0x2000,
-                weak: false,
-                thread_local: false,
-                absolute: false,
-                reexport: None,
-            },
-            Export { name: b"_baz", addr: 0x3000, weak: false, thread_local: false, absolute: false, reexport: None },
-        ]);
+        let blob = bald_test_support_par::par(|par| {
+            encode_exports(
+                par,
+                vec![
+                    Export {
+                        name: b"_foo",
+                        addr: 0x1000,
+                        weak: false,
+                        thread_local: false,
+                        absolute: false,
+                        reexport: None,
+                    },
+                    Export {
+                        name: b"_foobar",
+                        addr: 0x2000,
+                        weak: false,
+                        thread_local: false,
+                        absolute: false,
+                        reexport: None,
+                    },
+                    Export {
+                        name: b"_baz",
+                        addr: 0x3000,
+                        weak: false,
+                        thread_local: false,
+                        absolute: false,
+                        reexport: None,
+                    },
+                ],
+            )
+        });
         assert!(!blob.is_empty());
         assert_eq!(blob.len() % 8, 0);
     }
@@ -597,7 +620,7 @@ mod tests {
                 reexport: None,
             })
             .collect();
-        let mut decoded = decode_trie(&encode_exports(exports));
+        let mut decoded = decode_trie(&bald_test_support_par::par(|par| encode_exports(par, exports)));
         decoded.sort();
         let mut expected: Vec<(Vec<u8>, u64, u64)> = names
             .iter()

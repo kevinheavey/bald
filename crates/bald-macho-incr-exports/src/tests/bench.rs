@@ -78,7 +78,7 @@ fn decode_bench() {
                 )
             })
             .collect();
-        let trie = encode_exports(exports);
+        let trie = bald_test_support_par::par(|par| encode_exports(par, exports));
         let mut output = decode(&trie).unwrap();
         let mut fingerprint = 0u64;
         for (name, (flags, value)) in &output {

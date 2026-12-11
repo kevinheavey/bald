@@ -140,7 +140,9 @@ pub struct SelectionOptions<'a> {
     pub unresolved: UnresolvedPolicy,
     pub lld: bool,
 }
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn select_dynamic_inputs<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     dsos: &[bald_dynamic::SharedObject<'link>],
     resolution: &Resolution<'link>,
@@ -149,8 +151,16 @@ pub fn select_dynamic_inputs<'link>(
     import_order: &[GlobalId],
     naked_dynamic_imports: &[GlobalId],
 ) -> Result<DynamicSelection> {
-    let NeededSelection { used_dsos, dso_identities, archive_order } =
-        selection::select_needed(files, dsos, resolution, options, import_flags, import_order, naked_dynamic_imports)?;
+    let NeededSelection { used_dsos, dso_identities, archive_order } = selection::select_needed(
+        par,
+        files,
+        dsos,
+        resolution,
+        options,
+        import_flags,
+        import_order,
+        naked_dynamic_imports,
+    )?;
     let mut loader_scope = bald_layout_dyn_loader::loader_scope(
         dsos,
         resolution,
@@ -175,7 +185,7 @@ pub fn select_dynamic_inputs<'link>(
         }
         loader_scope.retained_dsos.sort_by_key(|id| ranks[id.index()]);
     }
-    let effective_dynamic = bald_par::temp_root(|par| {
+    let effective_dynamic = {
         let retained = &loader_scope.retained_dsos;
         metadata::effective_dynamic(
             par,
@@ -187,7 +197,7 @@ pub fn select_dynamic_inputs<'link>(
             retained,
             options,
         )
-    });
+    };
     Ok(DynamicSelection {
         archive_order,
         used_dsos,

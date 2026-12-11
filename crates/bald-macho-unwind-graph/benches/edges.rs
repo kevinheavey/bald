@@ -90,7 +90,7 @@ fn main() {
             let mut edges: RaggedTable<Vec<AtomId>> =
                 RaggedTable::from_fn([objects[0].sections.len()], |_, _| Vec::new());
             let start = Instant::now();
-            add_lsda_edges(black_box(&objects), black_box(&mut edges));
+            bald_test_support_par::par(|par| add_lsda_edges(par, black_box(&objects), black_box(&mut edges)));
             elapsed += start.elapsed();
             fingerprint = 0;
             total = 0;

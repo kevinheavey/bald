@@ -7159,6 +7159,7 @@ dependencies = [
  "bald-layout-errata",
  "bald-layout-options",
  "bald-layout-orphan-diagnostics",
+ "bald-par",
  "bald-reloc-scan",
  "bald-resolve-types",
  "bald-script-sections",
@@ -7347,6 +7348,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-types",
  "bald-layout-types",
+ "bald-par",
  "bald-pauth-data",
  "bald-pauth-relr",
  "bald-reloc",
@@ -9773,6 +9775,7 @@ dependencies = [
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "memchr",
  "rustc-hash",
 ]
@@ -10602,7 +10605,9 @@ dependencies = [
  "bald-macho-incr-place",
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
+ "bald-par",
  "bald-symbol-pattern",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -11386,6 +11391,7 @@ dependencies = [
  "bald-macho-rel-support",
  "bald-macho-rel-symbols",
  "bald-macho-types",
+ "bald-par",
  "bald-ragged-table",
  "bald-relink-reuse",
  "bald-symbol-pattern",
@@ -13114,6 +13120,7 @@ dependencies = [
  "bald-output-gdb-units",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "gimli",
  "rustc-hash",
 ]
@@ -18429,6 +18436,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-dyn-select",
  "bald-lto-abi",
+ "bald-par",
  "bald-resolve-types",
  "rustc-hash",
 ]

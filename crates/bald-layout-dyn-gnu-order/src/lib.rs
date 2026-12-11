@@ -35,11 +35,7 @@ pub struct DynsymTables<'a> {
 /// emitted with more than one bucket, stable-sort the hashed tail by bucket.
 /// Sorting hashes every name, so it leaves `hashes` filled for the hash
 /// tables' writer (the SysV hash only if `.hash` is emitted too).
-pub fn order(tables: DynsymTables<'_>, gnu_hash_emitted: bool, sysv_hash_emitted: bool) {
-    bald_par::temp_root(|par| order_in(par, tables, gnu_hash_emitted, sysv_hash_emitted));
-}
-
-fn order_in(par: &Par, tables: DynsymTables<'_>, gnu_hash_emitted: bool, sysv_hash_emitted: bool) {
+pub fn order(par: &Par, tables: DynsymTables<'_>, gnu_hash_emitted: bool, sysv_hash_emitted: bool) {
     let DynsymTables { dynstr, dynsyms, name_offsets, hashes, map, aliases, versym, symoffset } = tables;
     let globals = dynsyms.len();
     for (position, alias) in aliases.iter_mut().enumerate() {
