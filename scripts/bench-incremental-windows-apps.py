@@ -175,6 +175,9 @@ def main():
                         help="Run each incremental link's output on the app's fixture (Godot only)")
     parser.add_argument('--fixtures', type=Path, default=Path(r'D:\bald-workloads\fixtures'))
     parser.add_argument('--jobs', type=int, default=os.cpu_count())
+    parser.add_argument('--capture', type=Path,
+                        help="The link capture to replay (default: the app's own); a commit series far from the "
+                             "captured source needs one captured at its base")
     parser.add_argument('--evidence', type=Path,
                         default=Path(os.environ.get('USERPROFILE', '.')) / 'bald-results/incremental-apps')
     args = parser.parse_args()
@@ -185,7 +188,8 @@ def main():
     source = root / app['source']
     build = root / app['build']
     sources = args.sources or app['sources']
-    manifest = json.loads((root / f'{args.app}-capture/capture.json').read_text(encoding='utf-8'))
+    capture = args.capture or root / f'{args.app}-capture/capture.json'
+    manifest = json.loads(capture.read_text(encoding='utf-8'))
     directory = args.evidence / datetime.now(timezone.utc).strftime(f'{args.app}-%Y%m%d-%H%M%S')
     directory.mkdir(parents=True)
     log = directory / 'build.log'
