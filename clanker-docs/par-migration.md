@@ -124,6 +124,24 @@ private helper that returned a guard takes a closure instead.
   `#[expect(clippy::disallowed_methods, reason = "Phase A: unconverted: <why>")]`
   (or `disallowed_types`), and goes in the report.
 
+- Run clippy one crate at a time: with several `-p` flags, a crate that
+  fails hides the batch crates that depend on it. A crate's tests, benches
+  and bins are reported only once its lib is clean.
+- Put `temp_root` around the branch that runs in parallel, not a serial
+  fallback too: it panics inside a blocking section even when the work
+  would have run serially.
+- A callback API that gives its closures no `Par` (`bald_join::join`, a boxed
+  callback called later): a `temp_root` inside the closure, for Phase B.
+- A lock held across a callback that does parallel work: take what the
+  callback needs out of the lock, call it, then lock again to store the
+  result (overlapping callers may both compute; the result must not
+  depend on who wins).
+- A process-wide serializer whose turn spans parallel work (the LTO plugin
+  session, LLVM's set-up) is a `bald_par::Turnstile`, with a comment saying
+  why no task of the holder's work can wait for it.
+- `Definitions::iter` and other walks that fill in parallel cannot run
+  inside a `Once` initializer or `Mutex::with`: fill first, or use `RaceOnce`.
+
 ## Rules
 
 - Do not change any public signature, and do not edit crates outside your
