@@ -372,7 +372,7 @@ impl AlignArena {
     /// continue to fill. The page holding its start was advised by the
     /// previous filled buffer, if one ended there.
     #[inline]
-    #[expect(clippy::mut_from_ref, reason = "alloc reserves a fresh disjoint range")]
+    #[cfg_attr(target_os = "linux", expect(clippy::mut_from_ref, reason = "alloc reserves a fresh disjoint range"))]
     pub fn alloc_filled<'link>(&self, storage: &'link StorageOwner, len: usize) -> &'link mut [u8] {
         let data = self.alloc(storage, len);
         #[cfg(target_os = "linux")]
