@@ -2393,6 +2393,32 @@ fn pdb_publics(pdb: &Path) -> Vec<String> {
     names
 }
 
+/// A cold archive member's zero-filled global gains an initializer: its
+/// old place, freed, lies in the zero-filled tail of `.data`, so the new
+/// initialized section goes to the reserve, which has file bytes.
+#[test]
+fn a_cold_member_initializing_a_zero_filled_global_patches() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let peer = |body: &str| cv(&t, "peer.c", body);
+    let other = t.cc("other.c", "int other(void){return 1;}");
+    let lib = |peer: &Path| t.llvm_ar("peer.lib", &[peer, &other]);
+    let main = cv(
+        &t,
+        "entry.c",
+        "int peer(void);extern unsigned peer_data[7];int entry(void){return peer()+(int)peer_data[1];}",
+    );
+    let archive = lib(&peer("unsigned peer_data[7];int peer(void){return 40+(int)peer_data[0];}"));
+    let extra = [archive.to_str().unwrap()];
+    link_replacing(&t, &main, &extra);
+    assert_exit(&t, 40);
+    lib(&peer("unsigned peer_data[7]={1u,2u,3u,4u,5u,6u,7u};int peer(void){return 40+(int)peer_data[0];}"));
+    assert_patched(&link_replacing(&t, &main, &extra), "a zero-filled global gains an initializer");
+    assert_exit(&t, 43);
+}
+
 /// A cold archive member's zero-filled global turns read-only, its user
 /// edited too: its new section belongs in `.rdata`, not in the `.bss` run
 /// the global's old address lies in, which has no file bytes.
