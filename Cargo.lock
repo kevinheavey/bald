@@ -7396,6 +7396,7 @@ dependencies = [
  "bald-layout-types",
  "bald-output-dyn-records",
  "bald-output-dyn-relocs",
+ "bald-par",
  "bald-pauth-data",
  "bald-resolve-types",
  "bald-script-relocation-inputs",
@@ -10907,6 +10908,7 @@ dependencies = [
  "bald-macho-types",
  "bald-macho-unwind",
  "bald-macho-unwind-write",
+ "bald-par",
  "memmap2",
  "rustc-hash",
  "tempfile",
@@ -11139,6 +11141,7 @@ dependencies = [
  "bald-par",
  "bald-ragged-table",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -11328,6 +11331,7 @@ dependencies = [
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -11619,6 +11623,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-symbol-pattern",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -13170,6 +13175,7 @@ dependencies = [
  "bald-output-gdb-index",
  "bald-output-gdb-inputs",
  "bald-output-gdb-units",
+ "bald-par",
  "bald-relink-reuse",
 ]
 
@@ -13605,6 +13611,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-relink-reuse",
+ "bald-test-support-par",
 ]
 
 [[package]]

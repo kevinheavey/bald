@@ -83,12 +83,15 @@ pub fn split(par: &bald_par::Par, opts: AtomOptions<'_>, objects: &mut [MachoObj
                 Folds::default()
             } else {
                 let candidates = Some(candidates.as_slice());
-                bald_macho_literal_fold::fold_literals_routed(
-                    objects,
-                    opts.separate_cstring_literals,
-                    opts.routing,
-                    candidates,
-                )
+                bald_par::temp_root(|par| {
+                    bald_macho_literal_fold::fold_literals_routed(
+                        par,
+                        objects,
+                        opts.separate_cstring_literals,
+                        opts.routing,
+                        candidates,
+                    )
+                })
             },
             unwind_edges: None,
         };
@@ -110,15 +113,18 @@ pub fn split(par: &bald_par::Par, opts: AtomOptions<'_>, objects: &mut [MachoObj
             if opts.deduplicate_strings == Some(false) {
                 Folds::default()
             } else {
-                bald_macho_literal_fold::fold_literals_routed(
-                    objects,
-                    opts.separate_cstring_literals,
-                    opts.routing,
-                    None,
-                )
+                bald_par::temp_root(|par| {
+                    bald_macho_literal_fold::fold_literals_routed(
+                        par,
+                        objects,
+                        opts.separate_cstring_literals,
+                        opts.routing,
+                        None,
+                    )
+                })
             }
         },
-        |_| opts.dead_strip.then(|| bald_macho_live::unwind_edges(objects)),
+        |_| opts.dead_strip.then(|| bald_par::temp_root(|par| bald_macho_live::unwind_edges(par, objects))),
     );
     Split { literal_folds, unwind_edges }
 }
@@ -184,15 +190,18 @@ pub fn plan(
                         all: dylib && !listed,
                         exported: if listed && (dylib || opts.exported.is_some()) { Some(&exported) } else { None },
                     };
-                    Some(bald_macho_live::compute_rooted(
-                        objects_view,
-                        &roots,
-                        globals,
-                        (names, object_names),
-                        edges,
-                        !opts.why_live.is_empty(),
-                        opts.aliases,
-                    ))
+                    Some(bald_par::temp_root(|par| {
+                        bald_macho_live::compute_rooted(
+                            par,
+                            objects_view,
+                            &roots,
+                            globals,
+                            (names, object_names),
+                            edges,
+                            !opts.why_live.is_empty(),
+                            opts.aliases,
+                        )
+                    }))
                 }
                 None if !opts.dead_strip => bald_par::temp_root(|par| {
                     bald_macho_coalesce::coalesce_with_aliases(par, objects_view, names, object_names, opts.aliases)

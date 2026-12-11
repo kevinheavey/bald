@@ -835,7 +835,7 @@ mod tests {
             let unwind = &mut objects[0].sections[2];
             unwind.size = record_count * 32;
             unwind.relocs.retain(|r| (r.r_address as u64) < unwind.size);
-            let live = bald_macho_live::compute(&objects, &[], false);
+            let live = bald_test_support_par::par(|par| bald_macho_live::compute(par, &objects, &[], false));
             let count = record_count as usize;
             let stripped_count = count - usize::from(count >= 2);
             for (filter, expected) in [(None, count), (Some(&live), stripped_count)] {

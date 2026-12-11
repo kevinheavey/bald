@@ -24,5 +24,6 @@ bald-ragged-table.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-macho-section-name.workspace = true
 bald-binary-read.workspace = true

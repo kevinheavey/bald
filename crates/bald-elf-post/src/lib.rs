@@ -135,7 +135,7 @@ fn build_gdb_index<'a>(
     if !no_pubs && let Some(nested) = nested(&sections, image, storage)? {
         let mut pubs = rust::pubs(&sections, input_pubs)?;
         push_nested(&mut pubs, nested);
-        return Ok(bald_output_gdb_index::prepare(&sections, Some(&pubs), size_hint)?
+        return Ok(bald_par::temp_root(|par| bald_output_gdb_index::prepare(par, &sections, Some(&pubs), size_hint))?
             .map(bald_output_gdb_reuse::Payload::Fresh));
     }
     bald_output_gdb_reuse::prepare(&sections, input_pubs, size_hint, reuse)

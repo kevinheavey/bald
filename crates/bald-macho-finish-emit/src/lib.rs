@@ -414,33 +414,38 @@ fn emit_parts(
                 .context("cannot write the output's link-edit data")
             })
         });
-        let symtab = build_symtab(&SymtabInputs {
-            folded: options.symbols.folded,
-            out_secs: &sections,
-            sec_order: &section_order,
-            placements,
-            objects,
-            names,
-            object_names,
-            common_syms: common,
-            import_syms: &import_symbols,
-            import_ordinal: &import_ordinals,
-            weak_imports,
-            weak_def_imports,
-            objc_stubs,
-            globals,
-            hidden_weak,
-            header_symbol: mode.header_symbol(),
-            base,
-            discard_locals: options.symbols.discard_locals,
-            debug_map: options.symbols.debug_map,
-            ast_paths: options.symbols.ast_paths,
-            exported: options.symbols.exported,
-            unexported: options.symbols.unexported,
-            aliases: options.symbols.aliases,
-            oso_prefix: options.symbols.oso_prefix,
-            local_symbols: (options.commands.header.local_symbols.as_ref())
-                .map(|(keep, patterns)| (*keep, patterns.as_slice())),
+        let symtab = bald_par::temp_root(|par| {
+            build_symtab(
+                par,
+                &SymtabInputs {
+                    folded: options.symbols.folded,
+                    out_secs: &sections,
+                    sec_order: &section_order,
+                    placements,
+                    objects,
+                    names,
+                    object_names,
+                    common_syms: common,
+                    import_syms: &import_symbols,
+                    import_ordinal: &import_ordinals,
+                    weak_imports,
+                    weak_def_imports,
+                    objc_stubs,
+                    globals,
+                    hidden_weak,
+                    header_symbol: mode.header_symbol(),
+                    base,
+                    discard_locals: options.symbols.discard_locals,
+                    debug_map: options.symbols.debug_map,
+                    ast_paths: options.symbols.ast_paths,
+                    exported: options.symbols.exported,
+                    unexported: options.symbols.unexported,
+                    aliases: options.symbols.aliases,
+                    oso_prefix: options.symbols.oso_prefix,
+                    local_symbols: (options.commands.header.local_symbols.as_ref())
+                        .map(|(keep, patterns)| (*keep, patterns.as_slice())),
+                },
+            )
         });
         let BuiltSymtab { nlists, strtab, import_index, nlocal, ndef } = symtab?;
         let map = options.map.then(|| {

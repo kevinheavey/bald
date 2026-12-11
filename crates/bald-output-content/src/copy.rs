@@ -281,11 +281,14 @@ pub(super) fn run<'a>(
     // A fresh write checks each job against its source as it copies it; the
     // reused-output comparison reads sources itself, so it is checked first.
     let check_sources = request.mode.reused || request.mode.compare_reused;
-    validate_jobs(
-        request.plan.jobs,
-        check_sources.then_some((request.inputs.files, request.inputs.layout.relocation.deletions)),
-        output_len,
-    )?;
+    bald_par::temp_root(|par| {
+        validate_jobs(
+            par,
+            request.plan.jobs,
+            check_sources.then_some((request.inputs.files, request.inputs.layout.relocation.deletions)),
+            output_len,
+        )
+    })?;
     validate_spans(request.plan.jobs, request.plan.spans, request.inputs.layout.relocation.outsecs, output_len)?;
     if request.mode.reused {
         validate_reused_gaps(

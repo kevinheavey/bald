@@ -68,7 +68,7 @@ pub fn read_pubs(section: &[u8], endian: Endian) -> Result<Vec<PubUnit<'_>>> {
 #[cfg(test)]
 /// Build the `.gdb_index` payload, or `None` when there is no DWARF to index.
 fn build(sections: &DebugSections<'_>, input_pubs: Option<&InputPubs<'_>>) -> Result<Option<Vec<u8>>> {
-    Ok(prepare(sections, input_pubs, &|_| {})?.map(Index::into_vec))
+    bald_test_support_par::par(|par| Ok(prepare(par, sections, input_pubs, &|_| {})?.map(|index| index.into_vec(par))))
 }
 
 /// A planned `.gdb_index`: its exact size is known, and [`Index::write`]
@@ -95,9 +95,9 @@ impl Index<'_> {
     }
 
     #[cfg(test)]
-    fn into_vec(self) -> Vec<u8> {
+    fn into_vec(self, par: &bald_par::Par) -> Vec<u8> {
         let mut out = vec![0u8; self.size];
-        self.write(&mut out);
+        self.write(par, &mut out);
         out
     }
 
@@ -127,7 +127,7 @@ impl Index<'_> {
     }
 
     /// Serialize into `out`, exactly [`Self::len`] bytes, whatever it held.
-    pub fn write(self, out: &mut [u8]) {
+    pub fn write(self, par: &bald_par::Par, out: &mut [u8]) {
         let Index { units, address_batches, symbols, plan, sym_offset, pool_offset, size, main } = self;
         assert_eq!(out.len(), size, ".gdb_index buffer has the wrong size");
         let (units_out, rest) = out.split_at_mut(units.len());
@@ -154,24 +154,21 @@ impl Index<'_> {
             address_parts.push((part, batch));
             remaining = rest;
         }
-        // Phase B: `write` takes the caller's `Par`.
-        bald_par::temp_root(|par| {
-            par.join(
-                |par| {
-                    par.into_iter(address_parts).for_each(|(part, batch)| {
-                        for (entry, (low, high, cu)) in part.as_chunks_mut::<20>().0.iter_mut().zip(batch) {
-                            Le::put_at::<u64>(entry, 0, *low);
-                            Le::put_at::<u64>(entry, 8, *high);
-                            entry[16..].copy_from_slice(&cu.to_le_bytes());
-                        }
-                    })
-                },
-                |par| table::write(par, &plan, &symbols, table_out, pool_out),
-            );
-            // Long CU vectors live on the heap; freeing a few million of them on
-            // the returning thread took 5 ms of libmergedlo debug's serial tail.
-            par.into_iter(symbols).with_min_len(4096).for_each(drop);
-        });
+        par.join(
+            |par| {
+                par.into_iter(address_parts).for_each(|(part, batch)| {
+                    for (entry, (low, high, cu)) in part.as_chunks_mut::<20>().0.iter_mut().zip(batch) {
+                        Le::put_at::<u64>(entry, 0, *low);
+                        Le::put_at::<u64>(entry, 8, *high);
+                        entry[16..].copy_from_slice(&cu.to_le_bytes());
+                    }
+                })
+            },
+            |par| table::write(par, &plan, &symbols, table_out, pool_out),
+        );
+        // Long CU vectors live on the heap; freeing a few million of them on
+        // the returning thread took 5 ms of libmergedlo debug's serial tail.
+        par.into_iter(symbols).with_min_len(4096).for_each(drop);
     }
 }
 
@@ -180,20 +177,22 @@ impl Index<'_> {
 /// ending with the exact size, so the caller can prepare the output pages
 /// the index will be written to.
 pub fn prepare<'a>(
+    par: &bald_par::Par,
     sections: &DebugSections<'a>,
     input_pubs: Option<&InputPubs<'a>>,
     size_hint: &(dyn Fn(usize) + Sync),
 ) -> Result<Option<Index<'a>>> {
-    prepare_reusing(sections, input_pubs, size_hint, None)
+    prepare_reusing(par, sections, input_pubs, size_hint, None)
 }
 /// Reuse per-unit analysis when the complete serialized index changes.
 pub fn prepare_reusing<'a>(
+    par: &bald_par::Par,
     sections: &DebugSections<'a>,
     input_pubs: Option<&InputPubs<'a>>,
     size_hint: &(dyn Fn(usize) + Sync),
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<Option<Index<'a>>> {
-    bald_par::temp_root(|par| prepare_in(par, sections, input_pubs, size_hint, reuse))
+    prepare_in(par, sections, input_pubs, size_hint, reuse)
 }
 
 fn prepare_in<'a>(
@@ -366,10 +365,16 @@ mod tests {
     fn version9_main_shortcut_preserves_tables_and_initializes_all_bytes() {
         let info = [8, 0, 0, 0, 4, 0, 0, 0, 0, 0, 8, 0];
         let sections = DebugSections { info: &info, ..DebugSections::default() };
-        let base = prepare(&sections, None, &|_| {}).unwrap().unwrap().into_vec();
-        let index = prepare(&sections, None, &|_| {}).unwrap().unwrap().with_rust_main(b"app::entry").unwrap();
+        let base = bald_test_support_par::par(|par| {
+            bald_test_support_par::par(|par| prepare(par, &sections, None, &|_| {})).unwrap().unwrap().into_vec(par)
+        });
+        let index = bald_test_support_par::par(|par| prepare(par, &sections, None, &|_| {}))
+            .unwrap()
+            .unwrap()
+            .with_rust_main(b"app::entry")
+            .unwrap();
         let mut encoded = vec![0xff; index.len()];
-        index.write(&mut encoded);
+        bald_test_support_par::par(|par| index.write(par, &mut encoded));
         let word = |bytes: &[u8], at| Le::get_at::<u32>(bytes, at) as usize;
         assert_eq!(word(&encoded, 0), 9);
         for at in [4, 8, 12, 16] {
@@ -470,9 +475,9 @@ mod tests {
         let without_sections = DebugSections { info: &info, ..DebugSections::default() };
         assert_eq!(build(&without_sections, Some(&input)).unwrap().unwrap(), index);
         // A reused output's pages hold old bytes: every byte must be written.
-        let planned = prepare(&sections, None, &|_| {}).unwrap().unwrap();
+        let planned = bald_test_support_par::par(|par| prepare(par, &sections, None, &|_| {})).unwrap().unwrap();
         let mut stale = vec![0xff; planned.len()];
-        planned.write(&mut stale);
+        bald_test_support_par::par(|par| planned.write(par, &mut stale));
         assert_eq!(stale, index);
         let word = |at| Le::get_at::<u32>(&index, at) as usize;
         let pool = word(20);

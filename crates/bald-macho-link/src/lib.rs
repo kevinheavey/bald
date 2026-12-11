@@ -424,7 +424,9 @@ pub fn link<'link>(
         bald_macho_core::add_incremental_sections(&mut out_secs);
     }
     let thunks = if arch == bald_macho_core::Arch::Arm64 {
-        bald_macho_thunks::plan(&objects, &object_names, &mut out_secs, &mut placements)?
+        bald_par::temp_root(|par| {
+            bald_macho_thunks::plan(par, &objects, &object_names, &mut out_secs, &mut placements)
+        })?
     } else {
         bald_macho_thunks::BranchThunks::default()
     };

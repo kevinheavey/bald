@@ -9,11 +9,10 @@ pub struct SymbolMetadata {
     pub global_bytes: Vec<usize>,
 }
 
-pub fn symbol_metadata(symtab: &SymtabPlan<'_>, serial: bool) -> SymbolMetadata {
+pub fn symbol_metadata(par: &bald_par::Par, symtab: &SymtabPlan<'_>, serial: bool) -> SymbolMetadata {
     let n_locals = symtab.local_chunks.iter().map(|chunk| chunk.len()).sum();
     let local_size = |chunk: &bald_layout_types::SymChunk<'_>| chunk.iter().map(|(_, name)| name.len() + 1).sum();
-    // Phase B: `symbol_metadata` takes the caller's `Par`.
-    let (local_bytes, global_chunk, global_bytes) = bald_par::temp_root(|par| {
+    let (local_bytes, global_chunk, global_bytes) = {
         let local_bytes = if serial {
             symtab.local_chunks.iter().map(local_size).collect()
         } else {
@@ -28,7 +27,7 @@ pub fn symbol_metadata(symtab: &SymtabPlan<'_>, serial: bool) -> SymbolMetadata 
             .map(|chunk| chunk.iter().map(|(_, name)| name.len() + 1).sum())
             .collect();
         (local_bytes, global_chunk, global_bytes)
-    });
+    };
     SymbolMetadata { n_locals, local_bytes, global_chunk, global_bytes }
 }
 
@@ -100,16 +99,6 @@ pub fn owner<T>(
 /// extents sections were folded into, and the `.symtab` entries of the
 /// symbols the folded sections define.
 pub fn folds<'link>(
-    files: &[bald_input_types::FileRef<'link>],
-    symtab: &SymtabPlan<'link>,
-    placements: &[&mut [bald_layout_placement::Placement]],
-    outsecs: &[bald_layout_merge_types::OutputSection],
-    folded: &bald_folded_sections::FoldedSections,
-) -> (Vec<(u64, u64)>, Vec<u32>, Vec<bald_elf_replace_folds::Named>) {
-    bald_par::temp_root(|par| folds_in(par, files, symtab, placements, outsecs, folded))
-}
-
-fn folds_in<'link>(
     par: &Par,
     files: &[bald_input_types::FileRef<'link>],
     symtab: &SymtabPlan<'link>,

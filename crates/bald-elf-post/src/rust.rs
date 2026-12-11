@@ -87,7 +87,7 @@ pub(super) fn supplement<'a>(
         super::push_nested(&mut pubs, nested);
     }
     // No retained plan can omit these additional string-section dependencies.
-    let mut index = bald_output_gdb_index::prepare(sections, Some(&pubs), hint)?
+    let mut index = bald_par::temp_root(|par| bald_output_gdb_index::prepare(par, sections, Some(&pubs), hint))?
         .context("Rust supplement has no compilation units")?;
     if let Some(main) = main {
         index = index.with_rust_main(&main)?;

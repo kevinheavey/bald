@@ -274,13 +274,16 @@ pub fn write_content(request: ContentRequest<'_, '_>, output: &mut [u8]) -> Resu
                 let copy_run = copy::run(par, &copy, chunks.as_ref(), gate.as_ref(), &copy_error, output_view)?;
                 got::write(output, copy.inputs.resolution, copy.inputs.layout.got())?;
                 if copy.inputs.layout.merge_writes.is_empty() {
-                    merge::write_discovered(
-                        output_view,
-                        copy.inputs.files,
-                        copy.inputs.layout.merge_inputs,
-                        copy.inputs.layout.relocation.merge,
-                        copy.inputs.layout.relocation.outsecs,
-                    )?;
+                    bald_par::temp_root(|par| {
+                        merge::write_discovered(
+                            par,
+                            output_view,
+                            copy.inputs.files,
+                            copy.inputs.layout.merge_inputs,
+                            copy.inputs.layout.relocation.merge,
+                            copy.inputs.layout.relocation.outsecs,
+                        )
+                    })?;
                 } else if !copy_run.overlapped_merge() {
                     copy::write_retained_merge(
                         par,

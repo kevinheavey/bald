@@ -81,7 +81,16 @@ fn reached_names_expand_once_without_consuming_unreached_names() {
     // such as dylib exports. They must not introduce any roots.
     names.intern_unchecked(b"imported_only");
     for root in [b"entry".as_slice(), b"shared".as_slice()] {
-        let live = compute_with_edges(&objects, &[root], false, (&names, &object_names), unwind_edges(&objects));
+        let live = bald_test_support_par::par(|par| {
+            compute_with_edges(
+                par,
+                &objects,
+                &[root],
+                false,
+                (&names, &object_names),
+                bald_test_support_par::par(|par| unwind_edges(par, &objects)),
+            )
+        });
         // "shared" is defined in sections 3 and 2 here and once in the
         // other object; only the definition resolution chooses, the
         // first (section 3), is reached through the name.
@@ -93,9 +102,17 @@ fn reached_names_expand_once_without_consuming_unreached_names() {
         assert!(!taken_name(b"unused"));
         assert_eq!(live.sections[1], [false, false]);
     }
-    let live = compute(&objects, &[], false);
+    let live = bald_test_support_par::par(|par| compute(par, &objects, &[], false));
     assert!(live.sections.iter().flatten().all(|&value| !value));
-    let live =
-        compute_with_edges(&objects, &[b"imported_only"], false, (&names, &object_names), unwind_edges(&objects));
+    let live = bald_test_support_par::par(|par| {
+        compute_with_edges(
+            par,
+            &objects,
+            &[b"imported_only"],
+            false,
+            (&names, &object_names),
+            bald_test_support_par::par(|par| unwind_edges(par, &objects)),
+        )
+    });
     assert!(live.sections.iter().flatten().all(|&value| !value));
 }
