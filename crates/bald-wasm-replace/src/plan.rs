@@ -207,9 +207,10 @@ pub fn plan<'a>(
     for placing in &mut placings {
         for di in 0..placing.object.data.len() {
             let chunk = &placing.object.data[di];
-            let read_only = placing.object.data_names.get(di).is_some_and(|n| n.starts_with(".rodata"));
-            if placing.segments[di].is_none() && read_only && chunk.relocs.is_empty() {
-                let at = old.constants.get(chunk.bytes).copied();
+            if placing.segments[di].is_none()
+                && let Some(constant) = bald_wasm_replace_old::ReusableConstant::of(&placing.object, di)
+            {
+                let at = old.constant(constant);
                 placing.segments[di] = at.filter(|&at| claimed.claim(at, chunk.bytes.len() as u64));
             }
         }
@@ -282,12 +283,12 @@ pub fn plan<'a>(
                 0 => {
                     let ci = (s.index as usize).checked_sub(object.imports.len());
                     if let Some(body) = ci.and_then(|ci| placing.bodies.get(ci).copied().flatten()) {
-                        bald_wasm_replace_check::bind(&mut resolver.functions, s.name, body.index(), !s.weak());
+                        bald_wasm_replace_check::bind(&mut resolver.functions, s, body.index());
                     }
                 }
                 1 => {
                     if let Some(base) = placing.segments.get(s.index as usize).copied().flatten() {
-                        bald_wasm_replace_check::bind(&mut resolver.data, s.name, base + s.offset, !s.weak());
+                        bald_wasm_replace_check::bind(&mut resolver.data, s, base + s.offset);
                     }
                 }
                 _ => {}

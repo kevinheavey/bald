@@ -21,13 +21,28 @@ pub struct Old<'s> {
     /// Local data of the replaced inputs, by name.
     pub local_data: HashMap<&'s str, Option<u64>>,
     /// Read-only constants of the replaced inputs, by their bytes.
-    pub constants: HashMap<&'s [u8], u64>,
+    constants: HashMap<&'s [u8], u64>,
     /// The replaced inputs' named data, which successors may keep the places of.
     pub room: bald_wasm_replace_image::DataRoom,
     pub replaced: HashSet<usize>,
 }
 
+/// Bytes can identify a replacement only for relocation-free read-only data.
+#[repr(transparent)]
+pub struct ReusableConstant<'a>(&'a [u8]);
+
+impl<'a> ReusableConstant<'a> {
+    pub fn of(object: &bald_wasm_object::object::Object<'a>, segment: usize) -> Option<Self> {
+        let chunk = object.data.get(segment)?;
+        (chunk.relocs.is_empty() && object.data_names.get(segment)?.starts_with(".rodata")).then_some(Self(chunk.bytes))
+    }
+}
+
 impl<'s> Old<'s> {
+    pub fn constant(&self, constant: ReusableConstant<'_>) -> Option<u64> {
+        self.constants.get(constant.0).copied()
+    }
+
     pub fn of(state: &'s State, replaced: &HashSet<&str>, image: &Image<'s>) -> Self {
         let mut old = Old {
             functions: HashMap::new(),
@@ -84,4 +99,15 @@ impl<'s> Old<'s> {
         old.room = bald_wasm_replace_image::DataRoom::new(room);
         old
     }
+}
+
+#[test]
+fn byte_matching_requires_a_relocation_free_constant() {
+    use bald_wasm_object::object::{Chunk, Object};
+    let mut object = Object { data: vec![Chunk::new(b"hello", 0)], data_names: vec![".data"], ..Object::default() };
+    assert!(ReusableConstant::of(&object, 0).is_none());
+    object.data_names[0] = ".rodata.str1.1";
+    assert_eq!(ReusableConstant::of(&object, 0).unwrap().0, b"hello");
+    object.data[0].relocs = 0..1;
+    assert!(ReusableConstant::of(&object, 0).is_none());
 }

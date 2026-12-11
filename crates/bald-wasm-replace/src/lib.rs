@@ -7,6 +7,7 @@ mod dwarf;
 pub mod pull;
 
 use bald_wasm_object::object::{Object, Reloc};
+use bald_wasm_replace_check::BindingStrength;
 use bald_wasm_replace_check::indices::{BodyIndex, FunctionIndex, Placement, TableSlot, TypeIndex};
 use bald_wasm_replace_image::Image;
 use bald_wasm_replace_old::Old;
@@ -43,8 +44,8 @@ struct Resolver<'i, 'a> {
     /// whether a strong definition: these win over the old definitions,
     /// which are theirs if anyone's, but a weak one over none an
     /// unchanged input has ([`bind`]).
-    functions: HashMap<String, (BodyIndex, bool)>,
-    data: HashMap<String, (u64, bool)>,
+    functions: HashMap<String, (BodyIndex, BindingStrength)>,
+    data: HashMap<String, (u64, BindingStrength)>,
     /// Types and table entries the patch adds, in order.
     new_types: Vec<Vec<u8>>,
     new_table: Vec<u32>,

@@ -4,6 +4,7 @@
 //! and only the chunks the patch comes to use are placed anew.
 use crate::{Old, Placing};
 use bald_wasm_object::object::Object;
+use bald_wasm_replace_check::indices::ChunkRef;
 use bald_wasm_replace_image::Image;
 use bald_wasm_replace_state::State;
 use hashbrown::HashMap;
@@ -23,9 +24,6 @@ pub(crate) struct Pull {
     pub record: Option<usize>,
     pub name: String,
 }
-
-/// A chunk of a placing: (placing, is data, index).
-type ChunkRef = (usize, bool, usize);
 
 /// A pulled object's placing, its live chunks where its record has them.
 fn placing<'a>(
@@ -87,12 +85,7 @@ fn placing<'a>(
 /// Where a defined name is among the placings: the first definition.
 fn define(defs: &mut HashMap<String, ChunkRef>, p: usize, object: &Object<'_>) {
     for s in object.symbols.iter().filter(|s| !s.undefined() && !s.local() && !s.name.is_empty()) {
-        let chunk = match s.kind {
-            0 => (s.index as usize).checked_sub(object.imports.len()).map(|ci| (p, false, ci)),
-            1 => Some((p, true, s.index as usize)),
-            _ => None,
-        };
-        if let Some(chunk) = chunk {
+        if let Some(chunk) = ChunkRef::defined(p, s, object.imports.len()) {
             defs.entry(s.name.to_owned()).or_insert(chunk);
         }
     }
@@ -117,23 +110,24 @@ pub(crate) fn pull<'a>(
     let mut work = Vec::new();
     for (p, placing) in placings.iter().enumerate() {
         define(&mut defs, p, &placing.object);
-        work.extend((0..placing.object.code.len()).map(|ci| (p, false, ci)));
-        work.extend((0..placing.object.data.len()).map(|di| (p, true, di)));
+        work.extend((0..placing.object.code.len()).map(|ci| ChunkRef::Code(p, ci)));
+        work.extend((0..placing.object.data.len()).map(|di| ChunkRef::Data(p, di)));
     }
     let records: HashMap<&str, usize> = (state.objects.iter().enumerate()).map(|(o, r)| (r.name.as_str(), o)).collect();
     let mut pulled: hashbrown::HashSet<String> = hashbrown::HashSet::new();
-    while let Some((p, is_data, c)) = work.pop() {
+    while let Some(current) = work.pop() {
+        let p = current.object();
         let object = &placings[p].object;
-        let chunk = if is_data { &object.data[c] } else { &object.code[c] };
+        let chunk = match current {
+            ChunkRef::Data(_, i) => &object.data[i],
+            ChunkRef::Code(_, i) => &object.code[i],
+        };
         let mut uses = Vec::new();
         let mut missing = None;
         for r in object.relocs(chunk).iter().filter(|r| !matches!(r.kind, 6 | 8 | 9)) {
             let Some(s) = object.symbols.get(r.index()) else { continue };
             match (s.kind, s.undefined()) {
-                (0, false) => {
-                    uses.extend((s.index as usize).checked_sub(object.imports.len()).map(|ci| (p, false, ci)))
-                }
-                (1, false) => uses.push((p, true, s.index as usize)),
+                (_, false) => uses.extend(ChunkRef::defined(p, s, object.imports.len())),
                 (0 | 1, true) => {
                     let import = object.imports.get(s.index as usize).filter(|_| s.kind == 0);
                     if import.is_some_and(|i| image.imports.contains_key(&(i.module, i.name))) {
@@ -192,30 +186,29 @@ pub(crate) fn pull<'a>(
             }
             placings.push(added);
             define(&mut defs, at, &placings[at].object);
-            work.push((p, is_data, c));
+            work.push(current);
         }
-        for (q, data, ci) in uses {
-            let placing = &mut placings[q];
+        for target in uses {
+            let placing = &mut placings[target.object()];
             let Some(pull) = &placing.pulled else { continue };
-            let (wanted, placed) = match data {
-                true => (&mut placing.want.1[ci], placing.segments[ci].is_some()),
-                false => (&mut placing.want.0[ci], placing.bodies[ci].is_some()),
+            let (wanted, placed) = match target {
+                ChunkRef::Data(_, ci) => (&mut placing.want.1[ci], placing.segments[ci].is_some()),
+                ChunkRef::Code(_, ci) => (&mut placing.want.0[ci], placing.bodies[ci].is_some()),
             };
             if *wanted || placed {
                 continue;
             }
             // A loaded input's chunk without a place must be one it left out.
-            if let Some(record) = pull.record.map(|o| &state.objects[o]) {
-                let unplaced = if data { &record.unplaced.1 } else { &record.unplaced.0 };
-                if unplaced.binary_search(&(ci as u32)).is_err() {
-                    return Err(format!("a chunk of {} has no place the state knows", pull.name));
-                }
+            if pull.record.is_some_and(|o| !target.unplaced(&state.objects[o])) {
+                return Err(format!("a chunk of {} has no place the state knows", pull.name));
             }
-            if data && (placing.object.data_passive[ci] || placing.object.data[ci].tls) {
+            if let ChunkRef::Data(_, ci) = target
+                && (placing.object.data_passive[ci] || placing.object.data[ci].tls)
+            {
                 return Err(format!("{} has passive or thread-local data", pull.name));
             }
             *wanted = true;
-            work.push((q, data, ci));
+            work.push(target);
         }
     }
     Ok(())

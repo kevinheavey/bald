@@ -10950,6 +10950,7 @@ dependencies = [
 name = "bald-macho-patch-snapshot"
 version = "1.0.0"
 dependencies = [
+ "bald-address-domains",
  "bald-atomic-write",
  "bald-binary-read",
  "bald-cache-codec",
@@ -21222,6 +21223,7 @@ dependencies = [
 name = "bald-wasm-replace-old"
 version = "1.0.0"
 dependencies = [
+ "bald-wasm-object",
  "bald-wasm-replace-image",
  "bald-wasm-replace-state",
  "hashbrown 0.15.5",
