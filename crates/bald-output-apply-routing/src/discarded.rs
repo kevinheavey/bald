@@ -84,16 +84,24 @@ pub fn check(
     offset: u64,
 ) -> Result<bool> {
     let section = job.section.section().index();
-    let ignored = gnu_ignored(obj.section_name(&obj.sections[section]));
+    let name = obj.section_name(&obj.sections[section]);
+    let ignored = gnu_ignored(name);
+    // An exception table outside any group (GCC 14 puts some COMDAT
+    // functions' call-site tables in the shared `.gcc_except_table` on
+    // LoongArch) refers to a losing copy only from that copy's own call-site
+    // records: label differences, as ADD/SUB pairs relaxation needs, inside
+    // data no kept FDE points at. ld.lld refuses them; no output depends on
+    // the values, so every mode writes zero as GNU ld does. Global symbols
+    // still resolve to the kept copy (`discarded_target`).
+    let dead_call_sites = name == b".gcc_except_table" && symbol < obj.first_global;
     let recovered = layout.symbol_flags[job.section.file().index()][symbol]
         & bald_input_types::symbol_flags::RECOVER_DISCARDED
         != 0;
-    if (layout.lld || !ignored)
+    if (layout.lld && !dead_call_sites || !ignored)
         && let Err(error) = crate::discarded_target(obj, section, symbol, offset, recovered)
     {
         // ld.lld refuses these references, so LLD mode does too, but GNU ld
-        // drops them from these sections (GCC 14's LoongArch exception
-        // tables need that); say which mode links them.
+        // drops them from these sections; say which mode links them.
         let error = if layout.lld && ignored {
             bald_error::implementation::message(format!(
                 "{error}\n>>> GNU ld accepts this; start with --flavor ld.bfd or run as ld.bfd to link as it does"
@@ -107,7 +115,9 @@ pub fn check(
             return Err(error);
         }
     }
-    Ok(crate::opd_tombstone(obj, section) || !layout.lld && (ignored || recovered && symbol < obj.first_global))
+    Ok(crate::opd_tombstone(obj, section)
+        || dead_call_sites
+        || !layout.lld && (ignored || recovered && symbol < obj.first_global))
 }
 /// After absolute/DTPREL tombstone stores, LLD evaluates other fields with S=0.
 #[cold]
