@@ -340,6 +340,17 @@ pub trait ParIteratorExt: ParallelIterator {
         self.map(move |item| f(&Par::new(), item))
     }
 
+    /// `map_init`: per-split scratch from `init`, indexed when the
+    /// iterator was.
+    #[inline]
+    fn map_init_par<T, R: Send, Init: Fn() -> T + Sync + Send>(
+        self,
+        init: Init,
+        f: impl Fn(&Par, &mut T, Self::Item) -> R + Sync + Send,
+    ) -> rayon::iter::MapInit<Self, Init, impl Fn(&mut T, Self::Item) -> R + Sync + Send> {
+        self.map_init(init, move |state, item| f(&Par::new(), state, item))
+    }
+
     #[inline]
     fn filter_map_par<R: Send>(
         self,

@@ -157,6 +157,14 @@ private helper that returned a guard takes a closure instead.
 - The guide's rule wins over AGENTS.md's pre-commit list here: check your
   crates with `cargo clippy --no-deps -p <crate>`, never the workspace.
 
+- `map_init` whose closure starts parallel work: `.map_init_par(init,
+  |par, scratch, item| ..)` (indexed when the input is).
+- A slice behind an `Arc<Vec<_>>`: `par.iter(x.as_slice())`.
+- `#[expect(clippy::disallowed_types)]` also takes on a struct field and on
+  a struct-literal field initializer.
+- Finish a crate's `Cargo.toml` (the `bald-par` dependency) before
+  linting anything that depends on it.
+
 ## Rules
 
 - Do not change any public signature, and do not edit crates outside your
