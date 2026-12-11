@@ -9,7 +9,7 @@ pub fn with_retention<R: Send>(
     let _ = pool;
     #[cfg(target_os = "macos")]
     if let Some(pool) = pool {
-        return pool.install(|| rayon::join(retain, record).1);
+        return bald_par::temp_root(|par| par.install_in(pool, |par| par.join(|_| retain(), |_| record()).1));
     }
     retain();
     record()

@@ -83,7 +83,7 @@ fn a_large_private_clone_applies_unaligned_writes_and_rejects_out_of_bounds_writ
 
 #[test]
 fn prepared_copies_complete_in_a_single_worker_pool() {
-    rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| {
+    bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap(), |_par| {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("app");
         std::fs::write(&path, b"old image").unwrap();

@@ -23,18 +23,18 @@ pub fn patch(request: &PatchRequest<'_, '_, '_>, changes: &ForeignChanges) -> Re
     let cache_path = request.cache.cache_path().ok_or("no relink cache")?;
     #[cfg(target_os = "macos")]
     {
-        let prepared = std::sync::Mutex::new(None);
+        let prepared = bald_par::Mutex::new(None);
         let plan = {
             let early = |file: &std::fs::File, writes: &[(usize, &[u8])]| {
                 let Some(ready) = prepare_dense(request, file, writes) else {
                     return false;
                 };
-                *prepared.lock().unwrap_or_else(|e| e.into_inner()) = Some(ready);
+                prepared.with(|prepared| *prepared = Some(ready));
                 true
             };
             bald_macho_patch_proof::prove(request.context, cache_path, request.output, changes, Some(&early))?
         };
-        commit_prepared(request, changes, plan, prepared.into_inner().unwrap_or_else(|e| e.into_inner()))
+        commit_prepared(request, changes, plan, prepared.into_inner())
     }
     #[cfg(not(target_os = "macos"))]
     {
