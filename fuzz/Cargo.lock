@@ -1472,7 +1472,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-spaced"
-version = "1.2.0"
+version = "2.0.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-io",

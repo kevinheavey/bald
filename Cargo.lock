@@ -158,7 +158,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-aarch64-pauth-got"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-pauth",
@@ -1097,7 +1097,7 @@ dependencies = [
 
 [[package]]
 name = "bald-bb-jumps"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-branch-chain",
@@ -1156,7 +1156,7 @@ dependencies = [
 
 [[package]]
 name = "bald-branch-chain"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -3907,7 +3907,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-spaced"
-version = "1.2.0"
+version = "2.0.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-io",
@@ -6120,7 +6120,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-assign-relocs"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-got-relax",
@@ -6794,7 +6794,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-builtin-step"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-args-elf",
@@ -7065,7 +7065,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-dyn-info"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -7212,7 +7212,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-dyn-scan"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-memtag",
@@ -7660,7 +7660,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-relax-loongarch64"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-loongarch",
@@ -8151,7 +8151,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-state"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -11550,7 +11550,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-aarch64-auth"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -11576,7 +11576,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-aarch64-site"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -11613,7 +11613,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-arm-site"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -11678,7 +11678,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-i386"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -11695,7 +11695,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-inspection"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -11708,7 +11708,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-loongarch64"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -11732,7 +11732,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-m68k"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-m68k",
@@ -11743,7 +11743,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-merge"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -11765,7 +11765,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-ppc32"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -11835,7 +11835,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-routing"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-comdat-twins",
@@ -11870,7 +11870,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-s390x"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -11886,7 +11886,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-sh4"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -11957,7 +11957,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-x86-64"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -11979,7 +11979,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-x86-64-errors"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-error-policy",
@@ -12001,7 +12001,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-build"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -12161,7 +12161,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-content-tables"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-memtag",
@@ -12206,7 +12206,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-debug-relocs"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -13324,7 +13324,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pauth-relr"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-auth-relr",
@@ -16732,7 +16732,7 @@ dependencies = [
 
 [[package]]
 name = "bald-ppc64-calls"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -16873,7 +16873,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-lazy-capture"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-elf64-view",
@@ -17063,7 +17063,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-recovery"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -17148,7 +17148,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-arm"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -17167,7 +17167,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-eh-x86-64"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-eh-frame-live",
@@ -17181,7 +17181,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-i386"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -17203,7 +17203,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-loongarch64"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -17241,7 +17241,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-m68k"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -17259,7 +17259,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-ppc32"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -17282,7 +17282,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-ppc64"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-dso-aliases",
@@ -17307,7 +17307,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-riscv64"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -17326,7 +17326,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-s390x"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -17344,7 +17344,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-sh4"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -17360,7 +17360,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-sparc64"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -17398,7 +17398,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-x86-64"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
