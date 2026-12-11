@@ -22,11 +22,12 @@ pub fn prepare(
     affected: impl Iterator<Item = u128>,
     cache: bald_input_cache_state::CacheRead<'_>,
     pending: &mut Option<bald_pe_incr_source_state::Pending>,
+    placed_definition: impl Fn(u32, u128) -> Option<bool>,
 ) -> Result<Plan, Decline> {
     if state.pseudo.is_none() {
         return Ok(Plan::default());
     }
-    prepare_present(state, affected, cache, pending)
+    prepare_present(state, affected, cache, pending, placed_definition)
 }
 
 #[inline(never)]
@@ -35,6 +36,7 @@ fn prepare_present(
     affected: impl Iterator<Item = u128>,
     cache: bald_input_cache_state::CacheRead<'_>,
     pending: &mut Option<bald_pe_incr_source_state::Pending>,
+    placed_definition: impl Fn(u32, u128) -> Option<bool>,
 ) -> Result<Plan, Decline> {
     let affected: BTreeSet<_> = affected.collect();
     if affected.is_empty() || state.pseudo.is_none() {
@@ -55,7 +57,8 @@ fn prepare_present(
             bases.extend(aliases.rows().filter(|a| a.import == key).map(|a| a.base));
         }
     }
-    let ordered_imports = bald_pe_incr_absolute::import_order::required(state, &bases, cache, pending)?;
+    let ordered_imports =
+        bald_pe_incr_absolute::import_order::required(state, &bases, cache, pending, placed_definition)?;
     let used =
         |key| scopes.users(key).ok_or("unreadable auto-import reverse source scope").map(|users| !users.is_empty());
     let mut owned = BTreeMap::new();

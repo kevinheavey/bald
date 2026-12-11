@@ -517,6 +517,11 @@ fn finish(
         auto_scope_changes.into_iter().chain(auto_definitions.keys()),
         tables.cache,
         &mut tables.absolute.pending,
+        |owner, base| {
+            objects.iter().zip(&layouts).find_map(|((index, _), layout)| {
+                (*index == owner as usize).then(|| layout.detail.pinned.iter().any(|pin| pin.key == base))
+            })
+        },
     )?;
     bald_pe_incr_directories::retire::imports(&mut state, tables.headers, &mut image, &auto_lifecycle.retired_slots)?;
     tables.retired.extend(auto_lifecycle.retired_slots.iter().map(|&(key, _)| key));
