@@ -327,10 +327,14 @@ pub fn patch_procedure_references(
     modules: &[(usize, bald_pdb_index::index::ProcedurePatches<'_>)],
     hash: &GlobalsHash,
 ) -> Vec<bool> {
-    modules
-        .iter()
+    // Each module's references are found in parallel (a header change
+    // patches dozens of modules); a module's own records are its alone.
+    use rayon::prelude::*;
+    let found: Vec<Option<Vec<(usize, u32)>>> = modules
+        .par_iter()
         .map(|(module, patches)| {
-            let Ok(imod) = u16::try_from(module + 1) else { return false };
+            let imod = u16::try_from(module + 1).ok()?;
+            let global: &[u8] = global;
             let mut writes = Vec::with_capacity(patches.len());
             for (&old, &(new, name, procedure)) in patches {
                 let kind = if procedure == 0x110f { 0x1127 } else { 0x1125 };
@@ -343,9 +347,16 @@ pub fn patch_procedure_references(
                         })
                     })
                     .collect();
-                let [offset] = found[..] else { return false };
+                let [offset] = found[..] else { return None };
                 writes.push((offset as usize + 8, new));
             }
+            Some(writes)
+        })
+        .collect();
+    found
+        .into_iter()
+        .map(|writes| {
+            let Some(writes) = writes else { return false };
             for (at, new) in writes {
                 Le::put_at::<u32>(global, at, new);
             }
