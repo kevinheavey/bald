@@ -177,7 +177,7 @@ fn discards_hold(
         // and refers to the same places.
         kept_any
             && owner.is_some_and(|owner| {
-                owner < oi || owner > oi && bald_pe_incr_select::same_copy(state, object, si, key, rva, keep, image)
+                owner < oi || owner > oi && bald_pe_incr_select::same_copy(state, object, si, key, rva, image)
             })
     })
 }

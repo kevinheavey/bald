@@ -77,15 +77,13 @@ pub fn selection(
 /// lay where the image's copy of its leader `key` does (at `rva`), is the
 /// bytes the image holds there: the same code or data, referring to the
 /// same places. AMD64 only, and only for references the image already
-/// resolves: to the section itself, to names the image defines, and to
-/// names the object's other discarded copies define.
+/// resolves: to the section itself and to names the image defines.
 pub fn same_copy<'i>(
     state: &State,
     object: &CoffObject<'_>,
     si: usize,
     key: &[u8],
     rva: u64,
-    keep: &[Option<bool>],
     image: &dyn Fn(usize, usize) -> Option<std::borrow::Cow<'i, [u8]>>,
 ) -> bool {
     use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_SYM_CLASS_STATIC};
@@ -116,11 +114,9 @@ pub fn same_copy<'i>(
         } else if target.storage_class == IMAGE_SYM_CLASS_STATIC {
             return false;
         } else {
-            // A name another of the object's sections defines resolves to
-            // the image's copy only if this object's copy is discarded too.
-            if target.section_number > 0 && keep.get(target.section_number as usize - 1) != Some(&Some(false)) {
-                return false;
-            }
+            // A name the object defines elsewhere resolves where the image
+            // has it: the definition stays there, or a patch leaves a jump
+            // there to its new place. The image's copy refers to that address.
             match state.resolve(object.symbol_name(target)) {
                 Some(
                     bald_pe_incr_model::Resolved::Defined { rva, .. } | bald_pe_incr_model::Resolved::Address(rva),
