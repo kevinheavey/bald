@@ -560,7 +560,7 @@ fn weak_providers<'link>(
         .iter()
         .map(|&(library, _)| {
             let defs =
-                library.defs.iter().filter(|(name, _)| weak.contains(*name)).map(|(&name, &symbol)| (name, symbol));
+                library.defs.iter(par).filter(|(name, _)| weak.contains(*name)).map(|(&name, &symbol)| (name, symbol));
             let mut provider = library.with_defs(defs.collect());
             provider.indirect = true;
             provider.as_needed = true;

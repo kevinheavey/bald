@@ -204,7 +204,8 @@ impl<'link> Candidates<'link> {
             }
         };
         if !walked {
-            guarded = (dso.defs.iter().zip(slots))
+            guarded = bald_par::temp_root(|par| dso.defs.iter(par))
+                .zip(slots)
                 .filter(|&((&name, symbol), &slot)| accepts(name, symbol, slot))
                 .map(|((&name, &symbol), &slot)| (name, symbol, slot))
                 .collect();

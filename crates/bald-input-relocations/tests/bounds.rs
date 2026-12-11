@@ -18,38 +18,40 @@ fn leb(bytes: &mut Vec<u8>, mut value: u64, signed: bool) {
 }
 
 fn checked(rows: &[Rela], compact: bool, machine: u16, symbols: usize) -> Result<(), String> {
-    let mut bytes = vec![0; 32];
-    Le::put_at::<u16>(&mut bytes, 18, machine);
-    if compact {
-        leb(&mut bytes, (rows.len() as u64) << 3 | 4, false);
-        let (mut offset, mut symbol) = (0u64, 0u32);
-        for row in rows {
-            let delta = row.r_offset.wrapping_sub(offset);
-            bytes.push(((delta & 15) << 3) as u8 | 1 | if delta >= 16 { 128 } else { 0 });
-            if delta >= 16 {
-                leb(&mut bytes, delta >> 4, false);
+    bald_test_support_par::par(|par| {
+        let mut bytes = vec![0; 32];
+        Le::put_at::<u16>(&mut bytes, 18, machine);
+        if compact {
+            leb(&mut bytes, (rows.len() as u64) << 3 | 4, false);
+            let (mut offset, mut symbol) = (0u64, 0u32);
+            for row in rows {
+                let delta = row.r_offset.wrapping_sub(offset);
+                bytes.push(((delta & 15) << 3) as u8 | 1 | if delta >= 16 { 128 } else { 0 });
+                if delta >= 16 {
+                    leb(&mut bytes, delta >> 4, false);
+                }
+                leb(&mut bytes, row.sym().wrapping_sub(symbol) as i32 as i64 as u64, true);
+                (offset, symbol) = (row.r_offset, row.sym());
             }
-            leb(&mut bytes, row.sym().wrapping_sub(symbol) as i32 as i64 as u64, true);
-            (offset, symbol) = (row.r_offset, row.sym());
+        } else {
+            bytes.extend_from_slice(bytemuck::cast_slice(rows));
         }
-    } else {
-        bytes.extend_from_slice(bytemuck::cast_slice(rows));
-    }
-    let mut sections: Vec<Shdr> = vec![bytemuck::Zeroable::zeroed(); 4];
-    sections[1].sh_type = SHT_PROGBITS;
-    sections[1].sh_flags = SHF_ALLOC;
-    sections[1].sh_size = 8;
-    sections[2].sh_type = SHT_SYMTAB;
-    sections[3].sh_type = if compact { SHT_CREL } else { SHT_RELA };
-    sections[3].sh_link = 2;
-    sections[3].sh_info = 1;
-    sections[3].sh_entsize = size_of::<Rela>() as u64;
-    sections[3].sh_offset = 32;
-    sections[3].sh_size = (bytes.len() - 32) as u64;
-    let storage = LinkStorage::new();
-    parse(&storage, "bounds.o", &bytes, &sections, (symbols, Some(&sections[2])), 1)
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+        let mut sections: Vec<Shdr> = vec![bytemuck::Zeroable::zeroed(); 4];
+        sections[1].sh_type = SHT_PROGBITS;
+        sections[1].sh_flags = SHF_ALLOC;
+        sections[1].sh_size = 8;
+        sections[2].sh_type = SHT_SYMTAB;
+        sections[3].sh_type = if compact { SHT_CREL } else { SHT_RELA };
+        sections[3].sh_link = 2;
+        sections[3].sh_info = 1;
+        sections[3].sh_entsize = size_of::<Rela>() as u64;
+        sections[3].sh_offset = 32;
+        sections[3].sh_size = (bytes.len() - 32) as u64;
+        let storage = LinkStorage::new();
+        parse(par, &storage, "bounds.o", &bytes, &sections, (symbols, Some(&sections[2])), 1)
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    })
 }
 
 #[test]

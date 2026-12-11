@@ -45,7 +45,8 @@ fn aliased_be64_library() -> Vec<u8> {
 fn aliased_library_sections_do_not_multiply_the_partial_image() {
     let data = aliased_be64_library();
     let storage = LinkStorage::new();
-    let image = bald_input_be64::transcode(&storage, "aliased.so", &data).unwrap();
+    let image =
+        bald_test_support_par::par(|par| bald_input_be64::transcode(par, &storage, "aliased.so", &data)).unwrap();
     assert!(
         image.len() <= 4 * data.len(),
         "a {}-byte big-endian library transcoded to a {}-byte image",
@@ -64,7 +65,8 @@ fn aliased_dynamic_tables_are_swapped_once() {
     Be::put_at(&mut data, 64, 1u64);
     Be::put_at::<u64>(&mut data, 72, 0x12345678u64);
     let storage = LinkStorage::new();
-    let image = bald_input_be64::transcode(&storage, "aliased.so", &data).unwrap();
+    let image =
+        bald_test_support_par::par(|par| bald_input_be64::transcode(par, &storage, "aliased.so", &data)).unwrap();
     let shoff = Le::get_at::<u64>(image, 40) as usize;
     let first = Le::get_at::<u64>(image, shoff + 64 + 24);
     for i in 1..=ALIASES {
@@ -86,6 +88,7 @@ fn distinct_overlapping_sections_cannot_amplify_storage() {
         Be::put_at(&mut data, at + 32, (BLOB - ALIASES) as u64);
     }
     let storage = LinkStorage::new();
-    let error = bald_input_be64::transcode(&storage, "overlap.so", &data).unwrap_err();
+    let error =
+        bald_test_support_par::par(|par| bald_input_be64::transcode(par, &storage, "overlap.so", &data)).unwrap_err();
     assert!(error.to_string().contains("overlapping sections"));
 }

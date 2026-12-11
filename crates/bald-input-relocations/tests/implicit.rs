@@ -3,35 +3,38 @@ use bald_elf_abi::Shdr;
 use bald_input_storage::LinkStorage;
 
 fn decode(machine: u16, kind: u32, field: &[u8], big: bool, offset: u64, symbols: u32) -> anyhow::Result<i64> {
-    let storage = LinkStorage::new();
-    storage.validate_lld_inputs(true);
-    let mut data = vec![0; 64];
-    Le::put_at::<u16>(&mut data, 18, machine);
-    data[14] = if big { 2 } else { 0 };
-    Le::put_at::<u64>(&mut data, 32, offset);
-    Le::put_at::<u64>(&mut data, 40, (1u64 << 32) | u64::from(kind));
-    data[48..48 + field.len()].copy_from_slice(field);
-    let mut headers: [Shdr; 4] = bytemuck::Zeroable::zeroed();
-    headers[1].sh_type = bald_elf_types::SHT_SYMTAB;
-    headers[2].sh_type = bald_elf_types::SHT_PROGBITS;
-    headers[2].sh_offset = 48;
-    headers[2].sh_size = field.len() as u64;
-    headers[3].sh_type = bald_elf_types::SHT_REL;
-    headers[3].sh_offset = 32;
-    headers[3].sh_size = 16;
-    headers[3].sh_entsize = 16;
-    headers[3].sh_info = 2;
-    headers[3].sh_link = 1;
-    let parsed = bald_input_relocations::parse_with_mode(
-        &storage,
-        "test",
-        &data,
-        &headers,
-        (symbols as usize, Some(&headers[1])),
-        1,
-        true,
-    )?;
-    Ok(parsed.relas.get(2).at(0).r_addend)
+    bald_test_support_par::par(|par| {
+        let storage = LinkStorage::new();
+        storage.validate_lld_inputs(true);
+        let mut data = vec![0; 64];
+        Le::put_at::<u16>(&mut data, 18, machine);
+        data[14] = if big { 2 } else { 0 };
+        Le::put_at::<u64>(&mut data, 32, offset);
+        Le::put_at::<u64>(&mut data, 40, (1u64 << 32) | u64::from(kind));
+        data[48..48 + field.len()].copy_from_slice(field);
+        let mut headers: [Shdr; 4] = bytemuck::Zeroable::zeroed();
+        headers[1].sh_type = bald_elf_types::SHT_SYMTAB;
+        headers[2].sh_type = bald_elf_types::SHT_PROGBITS;
+        headers[2].sh_offset = 48;
+        headers[2].sh_size = field.len() as u64;
+        headers[3].sh_type = bald_elf_types::SHT_REL;
+        headers[3].sh_offset = 32;
+        headers[3].sh_size = 16;
+        headers[3].sh_entsize = 16;
+        headers[3].sh_info = 2;
+        headers[3].sh_link = 1;
+        let parsed = bald_input_relocations::parse_with_mode(
+            par,
+            &storage,
+            "test",
+            &data,
+            &headers,
+            (symbols as usize, Some(&headers[1])),
+            1,
+            true,
+        )?;
+        Ok(parsed.relas.get(2).at(0).r_addend)
+    })
 }
 #[test]
 fn fields_follow_machine_width_sign_and_byte_order() {

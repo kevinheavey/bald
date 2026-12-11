@@ -13,7 +13,7 @@ pub(super) fn filter(
 ) {
     let mut slot = 0;
     for (library, dso) in dsos.iter().chain(needed).enumerate() {
-        for (&name, symbol) in &dso.defs {
+        for (&name, symbol) in bald_par::temp_root(|par| dso.defs.iter(par)) {
             let current = slot;
             slot += 1;
             let Some(version) = symbol.version else {

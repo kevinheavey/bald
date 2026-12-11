@@ -85,7 +85,7 @@ pub(super) fn visit<'link, T: ExtractionInput<'link>>(
                         output(format_args!("{}: reference to {}", dso.name, String::from_utf8_lossy(reference.name)));
                     }
                 }
-                let mut matches: Vec<_> = (dso.defs.iter())
+                let mut matches: Vec<_> = bald_par::temp_root(|par| dso.defs.iter(par))
                     .filter(|(name, _)| names.contains(**name) && !commons.contains_key(**name))
                     .collect();
                 matches.sort_unstable_by_key(|(name, symbol)| (**symbol as *const _ as usize, **name));

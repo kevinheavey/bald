@@ -521,7 +521,7 @@ pub fn collect_dso_definitions<'link, 'table>(
             record(target, name, None);
         }
     } else {
-        for (&name, &symbol) in &dso.defs {
+        for (&name, &symbol) in bald_par::temp_root(|par| dso.defs.iter(par)) {
             if let Some(target) = lazy.entry_by_name(name_hash_keys, name) {
                 record(target, name, Some(symbol));
             }

@@ -53,7 +53,7 @@ fn parallel_grouping_preserves_names_units_flags_and_stale_entries() {
     for threads in [1, 4] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
         assert_eq!(
-            bald_test_support_par::install(&pool, |_| collect(units.as_slice(), &cus, &types)).unwrap(),
+            bald_test_support_par::install(&pool, |par| collect(par, units.as_slice(), &cus, &types)).unwrap(),
             expected
         );
     }
@@ -63,7 +63,7 @@ fn parallel_grouping_preserves_names_units_flags_and_stale_entries() {
 fn oversized_unit_index_is_rejected() {
     let units = vec![vec![Pub { name: b"x", flags: 0, unit_offset: 3 }]];
     let cus = [(3, 0x0100_0000)].into_iter().collect();
-    assert!(collect(units.as_slice(), &cus, &FxHashMap::default()).is_err());
+    assert!(bald_test_support_par::par(|par| collect(par, units.as_slice(), &cus, &FxHashMap::default())).is_err());
 }
 
 #[test]

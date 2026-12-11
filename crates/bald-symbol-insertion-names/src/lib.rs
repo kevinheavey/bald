@@ -220,8 +220,8 @@ pub fn names<'a>(storage: &'a bald_input_storage::LinkStorage, raw: &[RawInput<'
         at += len;
     }
     bald_par::temp_root(|par| {
-        (par.into_iter(slots).zip(counts).zip(par.iter(raw).zip(sources)).enumerate()).for_each(
-            |(position, ((slot, count), (unit, source)))| {
+        (par.into_iter(slots).zip(counts).zip(par.iter(raw).zip(sources)).enumerate()).for_each_par(
+            |par, (position, ((slot, count), (unit, source)))| {
                 let position = u32::try_from(position).expect("fewer than 2^32 inputs");
                 let mut written = 0;
                 let mut put = |name: Name<'a>| {
@@ -241,7 +241,7 @@ pub fn names<'a>(storage: &'a bald_input_storage::LinkStorage, raw: &[RawInput<'
                     (Pending::Counted(_), RawInput::Dso(dso), Source::Own) => {
                         let mut symbols: Vec<_> = dso
                             .defs
-                            .iter()
+                            .iter(par)
                             .map(|(&name, symbol)| (dso.definition_index(symbol), name, Insertion::Defined))
                             .chain(
                                 dso.refs

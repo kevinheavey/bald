@@ -43,11 +43,7 @@ impl Plan {
 
 /// Size the table as lld does, so both produce the same slots for the same
 /// symbols, deduplicate each CU vector, and assign every pool offset.
-pub fn plan(symbols: &mut [(&[u8], CuVector)]) -> Result<Plan> {
-    bald_par::temp_root(|par| plan_in(par, symbols))
-}
-
-fn plan_in(par: &Par, symbols: &mut [(&[u8], CuVector)]) -> Result<Plan> {
+pub fn plan(par: &Par, symbols: &mut [(&[u8], CuVector)]) -> Result<Plan> {
     let count = u32::try_from(symbols.len()).map_err(|e| int_context(e, ".gdb_index has too many symbols"))?;
     let table_size = table_size(symbols.len())?;
     let mask = u32::try_from(table_size - 1).map_err(|e| int_context(e, ".gdb_index hash table exceeds u32 slots"))?;
@@ -204,11 +200,7 @@ fn prefix_sums(par: &Par, len: usize, size: impl Fn(usize) -> u64 + Sync) -> Res
 
 /// Serialize the slot table into `table` and the constant pool into `pool`,
 /// both exactly sized by the plan, overwriting every byte.
-pub fn write(plan: &Plan, symbols: &[(&[u8], CuVector)], table: &mut [u8], pool: &mut [u8]) {
-    bald_par::temp_root(|par| write_in(par, plan, symbols, table, pool));
-}
-
-fn write_in(par: &Par, plan: &Plan, symbols: &[(&[u8], CuVector)], table: &mut [u8], pool: &mut [u8]) {
+pub fn write(par: &Par, plan: &Plan, symbols: &[(&[u8], CuVector)], table: &mut [u8], pool: &mut [u8]) {
     let Plan { slots, vector_starts, vector_offsets, name_starts, canonical } = plan;
     let vector_total = *vector_starts.last().unwrap_or(&0) as usize;
     let name_offset = |i: usize| (vector_total + name_starts[i] as usize) as u32;

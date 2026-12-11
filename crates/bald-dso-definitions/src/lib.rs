@@ -16,7 +16,7 @@ use bald_dso_gnu_hash::Lookup;
 use bald_elf_abi::{Shdr, Sym};
 use bald_elf_types::{STB_WEAK, STT_COMMON, STT_FUNC, STT_GNU_IFUNC, STT_OBJECT, VER_NDX_GLOBAL, VERSYM_HIDDEN};
 use bald_input_storage::LinkStorage;
-use bald_par::Once;
+use bald_par::{Once, Par};
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
 use std::mem::MaybeUninit;
@@ -173,7 +173,7 @@ impl<'link> KeyListBuilder<'link> {
 
     /// Every base key in symbol order, then every versioned key in symbol
     /// order: the order one builder pushing every run would produce.
-    fn finish(mut self, storage: &'link LinkStorage) -> KeyList<'link> {
+    fn finish(mut self, par: &Par, storage: &'link LinkStorage) -> KeyList<'link> {
         let later = std::mem::take(&mut self.later);
         let runs: Vec<KeyListBuilder<'link>> = std::iter::once(self).chain(later).collect();
         let runs: Vec<Run<'link>> = runs
@@ -213,7 +213,7 @@ impl<'link> KeyListBuilder<'link> {
                 }
             };
             if runs.len() > 1 {
-                bald_par::temp_root(|par| par.iter(&runs).zip(par.into_iter(slots)).for_each(fill));
+                par.iter(&runs).zip(par.into_iter(slots)).for_each(fill);
             } else {
                 runs.iter().zip(slots).for_each(fill);
             }
@@ -263,21 +263,19 @@ impl<'link> Source<'link> {
     ///
     /// A race cell, which never waits: walks that overlap fill together, and
     /// `record` writes each record once.
-    fn fill(&self) {
+    fn fill(&self, par: &Par) {
         if self.filled.get().is_some() {
             return;
         }
-        bald_par::temp_root(|par| {
-            self.filled.get_or_init(par, |par| {
-                let symbols = &self.list().symbols;
-                if symbols.len() >= 4096 {
-                    par.chunks(symbols, 1024).for_each(|chunk| {
-                        for &index in chunk {
-                            self.record(index as usize);
-                        }
-                    });
-                }
-            });
+        self.filled.get_or_init(par, |par| {
+            let symbols = &self.list().symbols;
+            if symbols.len() >= 4096 {
+                par.chunks(symbols, 1024).for_each(|chunk| {
+                    for &index in chunk {
+                        self.record(index as usize);
+                    }
+                });
+            }
         });
     }
 
@@ -440,7 +438,9 @@ impl<'link> Definitions<'link> {
     /// Definitions answered from `lookup`, with `records` (one per dynsym entry,
     /// uninitialised) holding the records a lookup or walk fills in. `any` says
     /// whether the library has a definition the map would hold.
+    #[expect(clippy::too_many_arguments, reason = "a parsed library's tables, and the `Par` that joins its key runs")]
     pub fn lazy(
+        par: &Par,
         storage: &'link LinkStorage,
         lookup: Lookup<'link>,
         records: &'link mut [MaybeUninit<DsoSym<'link>>],
@@ -450,7 +450,7 @@ impl<'link> Definitions<'link> {
         keys: KeyListBuilder<'link>,
     ) -> Self {
         let count = records.len();
-        let list = keys.finish(storage);
+        let list = keys.finish(par, storage);
         // SAFETY: only the lifetime changes; see `cell`.
         let list = unsafe { std::mem::transmute::<KeyList<'link>, KeyList<'static>>(list) };
         let states = (0..count).map(|_| AtomicU8::new(0)).collect();
@@ -498,21 +498,19 @@ impl<'link> Definitions<'link> {
     /// [`Definitions::keys`] order, computed once for the link's passes
     /// that hash every definition. None while another link's keys hold it.
     #[track_caller]
-    pub fn confirms(&self, keys: &bald_input_name::NameHashKeys) -> Option<&[u64]> {
+    pub fn confirms(&self, par: &Par, keys: &bald_input_name::NameHashKeys) -> Option<&[u64]> {
         // A race cell: overlapping askers hash the same keys and keep the
         // first answer.
         let cached = match self.confirms.get() {
             Some(cached) => cached,
-            None => bald_par::temp_root(|par| {
-                self.confirms.get_or_init(par, |par| {
-                    let hash = |name: &&[u8]| bald_input_name::name_confirm(keys, name);
-                    let hashes = match self.key_slice() {
-                        Some(names) if names.len() >= 1024 => par.iter(names).with_min_len(256).map(hash).collect(),
-                        Some(names) => names.iter().map(hash).collect(),
-                        None => self.keys().map(hash).collect(),
-                    };
-                    Confirms { keys: keys_identity(keys), hashes }
-                })
+            None => self.confirms.get_or_init(par, |par| {
+                let hash = |name: &&[u8]| bald_input_name::name_confirm(keys, name);
+                let hashes = match self.key_slice() {
+                    Some(names) if names.len() >= 1024 => par.iter(names).with_min_len(256).map(hash).collect(),
+                    Some(names) => names.iter().map(hash).collect(),
+                    None => self.keys().map(hash).collect(),
+                };
+                Confirms { keys: keys_identity(keys), hashes }
             }),
         };
         (cached.keys == keys_identity(keys)).then_some(&cached.hashes[..])
@@ -630,10 +628,27 @@ impl<'link> Definitions<'link> {
     /// Every key and record: in symbol order for an exact library, else in
     /// the map's order.
     #[track_caller]
-    pub fn iter(&self) -> Iter<'_, 'link> {
+    pub fn iter(&self, par: &Par) -> Iter<'_, 'link> {
+        self.walk(Some(par))
+    }
+
+    /// [`Definitions::iter`] without the parallel fill: each record is
+    /// filled as the walk reaches it. For a walk inside a blocking section
+    /// (a cell initializer, a lock), after an `iter` outside it filled them.
+    #[track_caller]
+    pub fn iter_serial(&self) -> Iter<'_, 'link> {
+        self.walk(None)
+    }
+
+    /// [`Definitions::iter`]; with `par`, an exact library's records are
+    /// filled in parallel first.
+    #[track_caller]
+    fn walk(&self, par: Option<&Par>) -> Iter<'_, 'link> {
         match self.exact() {
             Some(source) => {
-                source.fill();
+                if let Some(par) = par {
+                    source.fill(par);
+                }
                 let list = source.list();
                 let edited = self.edited.then(|| self.map());
                 Iter(Walk::List { source, keys: list.keys.iter().zip(list.symbols.iter()), edited })
@@ -651,13 +666,15 @@ impl<'link> Definitions<'link> {
     #[track_caller]
     pub fn keys(&self) -> impl Iterator<Item = &&'link [u8]> + '_ {
         let listed = self.exact().filter(|_| !self.edited).map(|source| source.list().keys.iter());
-        let walked = listed.is_none().then(|| self.iter().map(|(key, _)| key));
+        // Without the fill: an edited library's walk reads the map, not
+        // the records, and the map's walk fills nothing.
+        let walked = listed.is_none().then(|| self.walk(None).map(|(key, _)| key));
         listed.into_iter().flatten().chain(walked.into_iter().flatten())
     }
 
     #[track_caller]
-    pub fn values(&self) -> impl Iterator<Item = &&'link DsoSym<'link>> + '_ {
-        self.iter().map(|(_, value)| value)
+    pub fn values<'a>(&'a self, par: &Par) -> impl Iterator<Item = &'a &'link DsoSym<'link>> + use<'a, 'link> {
+        self.iter(par).map(|(_, value)| value)
     }
 
     /// For an exact, unedited library: keys `range` of its key list (see
@@ -706,33 +723,25 @@ impl<'link> Definitions<'link> {
     /// [`Definitions::iter`] in parallel, in the same order where it matters
     /// (indexed for an exact library).
     #[track_caller]
-    pub fn par_iter(&self) -> impl ParallelIterator<Item = (&&'link [u8], &&'link DsoSym<'link>)> + '_ {
+    pub fn par_iter<'a>(
+        &'a self,
+        par: &Par,
+    ) -> impl ParallelIterator<Item = (&'a &'link [u8], &'a &'link DsoSym<'link>)> + use<'a, 'link> {
         match self.exact().filter(|_| !self.edited) {
             Some(source) => {
-                source.fill();
+                source.fill(par);
                 let list = source.list();
-                bald_par::temp_root(|par| {
-                    rayon::iter::Either::Left(
-                        par.iter(&list.keys)
-                            .zip(par.iter(&list.symbols))
-                            .map(|(key, &symbol)| (key, source.record(symbol as usize))),
-                    )
-                })
+                rayon::iter::Either::Left(
+                    par.iter(&list.keys)
+                        .zip(par.iter(&list.symbols))
+                        .map(|(key, &symbol)| (key, source.record(symbol as usize))),
+                )
             }
             None => {
-                let all = self.iter().collect::<Vec<_>>();
-                bald_par::temp_root(|par| rayon::iter::Either::Right(par.into_iter(all)))
+                let all = self.iter(par).collect::<Vec<_>>();
+                rayon::iter::Either::Right(par.into_iter(all))
             }
         }
-    }
-}
-
-impl<'a, 'link> IntoIterator for &'a Definitions<'link> {
-    type Item = (&'a &'link [u8], &'a &'link DsoSym<'link>);
-    type IntoIter = Iter<'a, 'link>;
-    #[track_caller]
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
     }
 }
 

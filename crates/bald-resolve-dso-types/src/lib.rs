@@ -59,7 +59,8 @@ fn may_change_type(files: &[FileRef<'_>], libraries: &[&SharedObject<'_>]) -> bo
         return false;
     }
     for library in libraries {
-        if incompatible_types(native, library.defs.values().map(|symbol| symbol.sym_type)) {
+        if incompatible_types(native, bald_par::temp_root(|par| library.defs.values(par)).map(|symbol| symbol.sym_type))
+        {
             return true;
         }
     }
@@ -156,7 +157,7 @@ pub fn finish_with_warnings(
 fn allocate_shared_commons(resolution: &mut Resolution<'_>, dsos: &[SharedObject<'_>]) {
     let mut allocated = false;
     for (index, dso) in dsos.iter().enumerate().filter(|(_, dso)| dso.has_common_definitions()) {
-        for (&name, symbol) in dso.defs.iter().filter(|(_, symbol)| symbol.is_common()) {
+        for (&name, symbol) in bald_par::temp_root(|par| dso.defs.iter(par)).filter(|(_, symbol)| symbol.is_common()) {
             let Some(id) = resolution.lookup_idx(name) else { continue };
             let global = &mut resolution.globals[id.index()];
             if matches!(global.def, Definition::Dynamic { source, .. } if source.dso().is_some_and(|source| source.index() == index))
@@ -296,11 +297,11 @@ fn apply<'a>(
         .zip(&offsets)
         .map_par(|par, (&library, &offset)| {
             if library.defs.len() < PARALLEL_DEFINITIONS {
-                return (library.defs.iter().enumerate())
+                return (library.defs.iter(par).enumerate())
                     .filter_map(|(ordinal, (&name, symbol))| judge(offset, ordinal, name, symbol))
                     .collect();
             }
-            let defs: Vec<_> = library.defs.iter().collect();
+            let defs: Vec<_> = library.defs.iter(par).collect();
             (par.iter(&defs).with_min_len(PARALLEL_DEFINITIONS / 4).enumerate())
                 .filter_map(|(ordinal, &(&name, symbol))| judge(offset, ordinal, name, symbol))
                 .collect()

@@ -180,7 +180,7 @@ fn unit_key<'link>(unit: &impl ExtractionInput<'link>) -> Option<[u8; 16]> {
             // different order can only miss. Sorting the thousands of
             // libc definitions cost more than the extraction it skips.
             key.word(dso.defs.len() as u64);
-            for (name, symbol) in &dso.defs {
+            for (name, symbol) in bald_par::temp_root(|par| dso.defs.iter(par)) {
                 key.compact_bytes(name);
                 key.word(u64::from(symbol.weak));
                 key.word(symbol.sym_type as u64);

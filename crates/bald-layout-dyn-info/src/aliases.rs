@@ -146,7 +146,7 @@ pub(super) fn build_copy_aliases<'link>(
                 }
                 ordinal += 1;
             }) {
-                for (ordinal, (&name, &symbol)) in source.defs.iter().enumerate() {
+                for (ordinal, (&name, &symbol)) in bald_par::temp_root(|par| source.defs.iter(par)).enumerate() {
                     consider(addresses, ordinal, name, symbol);
                 }
             }

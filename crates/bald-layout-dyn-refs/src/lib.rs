@@ -63,11 +63,13 @@ pub fn check_excluded_references(
         kept.iter().any(|other| other.defs.contains_key(name))
             || compatible
                 .get_or_init(|| {
-                    kept.iter()
-                        .flat_map(|dso| dso.defs.iter())
-                        .filter(|(_, symbol)| symbol.first_version)
-                        .map(|(&name, _)| name.split(|&byte| byte == b'@').next().unwrap_or(name))
-                        .collect::<FxHashSet<_>>()
+                    bald_par::temp_root(|par| {
+                        kept.iter()
+                            .flat_map(|dso| dso.defs.iter(par))
+                            .filter(|(_, symbol)| symbol.first_version)
+                            .map(|(&name, _)| name.split(|&byte| byte == b'@').next().unwrap_or(name))
+                            .collect::<FxHashSet<_>>()
+                    })
                 })
                 .contains(name)
     };

@@ -26,11 +26,13 @@ impl<'link> StrongAliases<'link> {
         if cell.get().is_none() {
             // A walk first fills the library's records, in parallel: here,
             // since the cell's initializer (which others wait on) cannot.
-            let _ = source.defs.iter();
+            bald_par::temp_root(|par| {
+                let _ = source.defs.iter(par);
+            });
         }
         let index = cell.get_or_init(|| {
             let mut index = Index::default();
-            for (&name, &candidate) in &source.defs {
+            for (&name, &candidate) in source.defs.iter_serial() {
                 let lookup_key = candidate.version.is_some_and(|version| {
                     name.len() > version.len()
                         && name[name.len() - version.len() - 1] == b'@'

@@ -346,11 +346,7 @@ fn sections(plan: &Plan, data: &[u8]) -> Vec<Section> {
 }
 
 /// Transcode a big-endian 64-bit object or shared library.
-pub fn transcode<'link>(storage: &'link LinkStorage, name: &str, data: &[u8]) -> Result<&'link [u8]> {
-    bald_par::temp_root(|par| transcode_in(par, storage, name, data))
-}
-
-fn transcode_in<'link>(par: &Par, storage: &'link LinkStorage, name: &str, data: &[u8]) -> Result<&'link [u8]> {
+pub fn transcode<'link>(par: &Par, storage: &'link LinkStorage, name: &str, data: &[u8]) -> Result<&'link [u8]> {
     let plan = plan(par, name, data)?;
     if plan.e_type == ET_DYN {
         let keep = keeps(&sections(&plan, data), plan.shstrndx, Partial::Library);
@@ -480,16 +476,12 @@ fn spliced<'link>(par: &Par, storage: &'link LinkStorage, plan: &Plan, data: &[u
 /// table, strings and any LTO symbol table, nothing more. Every member of
 /// an archive is scanned, and only the ones the link extracts are parsed
 /// (and transcoded in full) afterwards.
-pub fn summary<'link>(storage: &'link LinkStorage, name: &str, data: &[u8]) -> Result<&'link [u8]> {
-    bald_par::temp_root(|par| summary_in(par, storage, name, data))
-}
-
-fn summary_in<'link>(par: &Par, storage: &'link LinkStorage, name: &str, data: &[u8]) -> Result<&'link [u8]> {
+pub fn summary<'link>(par: &Par, storage: &'link LinkStorage, name: &str, data: &[u8]) -> Result<&'link [u8]> {
     let plan = plan(par, name, data)?;
     // A ppc64 object's full transcoding adds a symbol (`.TOC.`), and the
     // summary's rows must match the table the parser sees.
     if plan.e_type != ET_REL || plan.machine == EM_PPC64 {
-        return transcode_in(par, storage, name, data);
+        return transcode(par, storage, name, data);
     }
     let keep = keeps(&sections(&plan, data), plan.shstrndx, Partial::Summary);
     partial::<false>(par, storage, &plan, data, &keep)
@@ -507,7 +499,7 @@ pub struct InPlace {
 impl InPlace {
     /// The object in `buf`, if it is one; anything else — another kind of
     /// file, or a malformed one — is for `transcode` to handle or diagnose.
-    pub fn new(buf: &[u8]) -> Option<InPlace> {
+    pub fn new(par: &Par, buf: &[u8]) -> Option<InPlace> {
         if buf.len() < EHDR
             || buf[..4] != ELF_MAGIC
             || buf[4] != ELFCLASS64
@@ -516,7 +508,7 @@ impl InPlace {
         {
             return None;
         }
-        let plan = bald_par::temp_root(|par| plan(par, "", buf)).ok()?;
+        let plan = plan(par, "", buf).ok()?;
         let room = if plan.machine == EM_PPC64 {
             bald_input_ppc64_opd::growth_bound(&plan.headers, plan.shstrndx, buf)
         } else {
@@ -532,11 +524,11 @@ impl InPlace {
     #[cfg(test)]
     /// Transcode the file in `buf[..len]`, with `room` bytes of zeroes after
     /// it; returns the image's length.
-    fn apply(self, buf: &mut [u8], len: usize) -> usize {
-        self.apply_for(buf, len, true, false)
+    fn apply(self, par: &Par, buf: &mut [u8], len: usize) -> usize {
+        self.apply_for(par, buf, len, true, false)
     }
-    pub fn apply_for(self, buf: &mut [u8], len: usize, code_aliases: bool, lld: bool) -> usize {
-        bald_par::temp_root(|par| swap_image(par, &mut buf[..len], &self.plan));
+    pub fn apply_for(self, par: &Par, buf: &mut [u8], len: usize, code_aliases: bool, lld: bool) -> usize {
+        swap_image(par, &mut buf[..len], &self.plan);
         if self.plan.machine != EM_PPC64 {
             return len;
         }
@@ -555,11 +547,11 @@ impl InPlace {
 /// `InPlace`), when it keeps its size. Returns whether it did; when not,
 /// the bytes are untouched.
 #[cfg(test)]
-fn transcode_in_place(buf: &mut [u8]) -> bool {
-    match InPlace::new(buf) {
+fn transcode_in_place(par: &Par, buf: &mut [u8]) -> bool {
+    match InPlace::new(par, buf) {
         Some(job) if job.room() == 0 => {
             let len = buf.len();
-            job.apply(buf, len);
+            job.apply(par, buf, len);
             true
         }
         _ => false,
@@ -691,29 +683,31 @@ mod tests {
 
     #[test]
     fn library_retains_loader_property_bytes_outside_any_section() {
-        let mut data = object(ET_DYN);
-        let offset = data.len();
-        data.extend_from_slice(b"loader note");
-        let phoff = data.len().next_multiple_of(8);
-        data.resize(phoff + PHDR, 0);
-        Be::put_at(&mut data, 32, phoff as u64);
-        Be::put_at(&mut data, 54, PHDR as u16);
-        Be::put_at(&mut data, 56, 1u16);
-        Be::put_at::<u32>(&mut data, phoff, bald_elf_types::PT_GNU_PROPERTY);
-        Be::put_at(&mut data, phoff + 8, offset as u64);
-        Be::put_at(&mut data, phoff + 32, 11u64);
-        Be::put_at(&mut data, phoff + 48, 8u64);
-        let storage = LinkStorage::new();
-        let image = transcode(&storage, "library.so", &data).unwrap();
-        let header: Ehdr = bytemuck::pod_read_unaligned(&image[..EHDR]);
-        assert!(header.e_phnum == 1);
-        let at = header.e_phoff as usize;
-        let program: bald_elf_abi::Phdr = bytemuck::pod_read_unaligned(&image[at..at + PHDR]);
-        assert!(program.p_type == bald_elf_types::PT_GNU_PROPERTY);
-        let start = program.p_offset as usize;
-        assert_eq!(&image[start..start + program.p_filesz as usize], b"loader note");
-        Be::put_at::<u64>(&mut data, phoff + 32, u64::MAX);
-        assert!(transcode(&storage, "bad-library.so", &data).is_err());
+        bald_test_support_par::par(|par| {
+            let mut data = object(ET_DYN);
+            let offset = data.len();
+            data.extend_from_slice(b"loader note");
+            let phoff = data.len().next_multiple_of(8);
+            data.resize(phoff + PHDR, 0);
+            Be::put_at(&mut data, 32, phoff as u64);
+            Be::put_at(&mut data, 54, PHDR as u16);
+            Be::put_at(&mut data, 56, 1u16);
+            Be::put_at::<u32>(&mut data, phoff, bald_elf_types::PT_GNU_PROPERTY);
+            Be::put_at(&mut data, phoff + 8, offset as u64);
+            Be::put_at(&mut data, phoff + 32, 11u64);
+            Be::put_at(&mut data, phoff + 48, 8u64);
+            let storage = LinkStorage::new();
+            let image = transcode(par, &storage, "library.so", &data).unwrap();
+            let header: Ehdr = bytemuck::pod_read_unaligned(&image[..EHDR]);
+            assert!(header.e_phnum == 1);
+            let at = header.e_phoff as usize;
+            let program: bald_elf_abi::Phdr = bytemuck::pod_read_unaligned(&image[at..at + PHDR]);
+            assert!(program.p_type == bald_elf_types::PT_GNU_PROPERTY);
+            let start = program.p_offset as usize;
+            assert_eq!(&image[start..start + program.p_filesz as usize], b"loader note");
+            Be::put_at::<u64>(&mut data, phoff + 32, u64::MAX);
+            assert!(transcode(par, &storage, "bad-library.so", &data).is_err());
+        })
     }
 
     fn section(image: &[u8], i: usize) -> Shdr {
@@ -729,61 +723,67 @@ mod tests {
 
     #[test]
     fn in_place_matches_the_copy_and_leaves_what_it_declines() {
-        let storage = LinkStorage::new();
-        let data = object(ET_REL);
-        let copied = transcode(&storage, "t.o", &data).unwrap();
-        let mut buf = data.clone();
-        assert!(transcode_in_place(&mut buf));
-        assert_eq!(buf, copied);
-        let sym: Sym = bytemuck::pod_read_unaligned(&bytes(&buf, 3)[24..48]);
-        assert_eq!(({ sym.st_name }, { sym.st_value }), (1, 0x1234));
-        // A library, or a file whose tables run past its end, stays as is.
-        let mut library = object(ET_DYN);
-        assert!(!transcode_in_place(&mut library));
-        assert_eq!(library, object(ET_DYN));
-        let mut cut = data[..data.len() - SHDR].to_vec();
-        assert!(!transcode_in_place(&mut cut));
-        assert_eq!(cut, data[..data.len() - SHDR]);
+        bald_test_support_par::par(|par| {
+            let storage = LinkStorage::new();
+            let data = object(ET_REL);
+            let copied = transcode(par, &storage, "t.o", &data).unwrap();
+            let mut buf = data.clone();
+            assert!(transcode_in_place(par, &mut buf));
+            assert_eq!(buf, copied);
+            let sym: Sym = bytemuck::pod_read_unaligned(&bytes(&buf, 3)[24..48]);
+            assert_eq!(({ sym.st_name }, { sym.st_value }), (1, 0x1234));
+            // A library, or a file whose tables run past its end, stays as is.
+            let mut library = object(ET_DYN);
+            assert!(!transcode_in_place(par, &mut library));
+            assert_eq!(library, object(ET_DYN));
+            let mut cut = data[..data.len() - SHDR].to_vec();
+            assert!(!transcode_in_place(par, &mut cut));
+            assert_eq!(cut, data[..data.len() - SHDR]);
+        })
     }
 
     /// Two headers naming the same relocation bytes: both read them once
     /// converted, not swapped back by a second pass.
     #[test]
     fn aliased_tables_are_converted_once() {
-        let mut data = object(ET_REL);
-        let shoff = Be::get_at::<u64>(&data, 40) as usize;
-        let (rela, alias) = (shoff + 2 * SHDR, shoff + 4 * SHDR);
-        let name = data[alias..alias + 4].to_vec();
-        data.copy_within(rela..rela + SHDR, alias);
-        data[alias..alias + 4].copy_from_slice(&name);
-        let storage = LinkStorage::new();
-        let copied = transcode(&storage, "t.o", &data).unwrap();
-        let mut in_place = data.clone();
-        assert!(transcode_in_place(&mut in_place));
-        for image in [copied, &in_place[..]] {
-            for i in [2, 4] {
-                let rela: bald_elf_abi::Rela = bytemuck::pod_read_unaligned(bytes(image, i));
-                assert_eq!(({ rela.r_offset }, { rela.r_info }), (2, (1 << 32) | 20), "section {i}");
+        bald_test_support_par::par(|par| {
+            let mut data = object(ET_REL);
+            let shoff = Be::get_at::<u64>(&data, 40) as usize;
+            let (rela, alias) = (shoff + 2 * SHDR, shoff + 4 * SHDR);
+            let name = data[alias..alias + 4].to_vec();
+            data.copy_within(rela..rela + SHDR, alias);
+            data[alias..alias + 4].copy_from_slice(&name);
+            let storage = LinkStorage::new();
+            let copied = transcode(par, &storage, "t.o", &data).unwrap();
+            let mut in_place = data.clone();
+            assert!(transcode_in_place(par, &mut in_place));
+            for image in [copied, &in_place[..]] {
+                for i in [2, 4] {
+                    let rela: bald_elf_abi::Rela = bytemuck::pod_read_unaligned(bytes(image, i));
+                    assert_eq!(({ rela.r_offset }, { rela.r_info }), (2, (1 << 32) | 20), "section {i}");
+                }
             }
-        }
+        })
     }
 
     #[test]
     fn partial_images_carry_only_their_readers_tables() {
-        let storage = LinkStorage::new();
-        let data = object(ET_REL);
-        let full = transcode(&storage, "t.o", &data).unwrap();
-        let summary = summary(&storage, "t.o", &data).unwrap();
-        assert!(summary.len() < full.len());
-        // The symbol table and its strings are exactly the full image's.
-        for i in [3, 4, 5] {
-            assert_eq!(bytes(summary, i), bytes(full, i), "section {i}");
-        }
-        // Code and relocations keep their headers but no bytes.
-        for i in [1, 2] {
-            let h = section(summary, i);
-            assert_eq!(({ h.sh_offset }, { h.sh_size }), (0, 0));
-            assert_eq!({ h.sh_type }, { section(full, i).sh_type });
-        }
+        bald_test_support_par::par(|par| {
+            let storage = LinkStorage::new();
+            let data = object(ET_REL);
+            let full = transcode(par, &storage, "t.o", &data).unwrap();
+            let summary = summary(par, &storage, "t.o", &data).unwrap();
+            assert!(summary.len() < full.len());
+            // The symbol table and its strings are exactly the full image's.
+            for i in [3, 4, 5] {
+                assert_eq!(bytes(summary, i), bytes(full, i), "section {i}");
+            }
+            // Code and relocations keep their headers but no bytes.
+            for i in [1, 2] {
+                let h = section(summary, i);
+                assert_eq!(({ h.sh_offset }, { h.sh_size }), (0, 0));
+                assert_eq!({ h.sh_type }, { section(full, i).sh_type });
+            }
+        })
     }
 }

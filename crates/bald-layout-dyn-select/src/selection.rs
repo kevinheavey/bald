@@ -270,7 +270,7 @@ fn collect_history_events<'link>(
                     .iter(&dso.refs)
                     .filter(|reference| reference.kind == DsoRefKind::Strong)
                     .filter_map(|reference| consider(reference.name));
-                let defs = dso.defs.par_iter().filter_map(|(name, _)| consider(name));
+                let defs = dso.defs.par_iter(par).filter_map(|(name, _)| consider(name));
                 refs.chain(defs)
             })
             .flatten()
@@ -378,8 +378,8 @@ fn mark_referenced_dso_definitions(
         }
         let defined: Vec<GlobalId> = par
             .iter(dsos)
-            .flat_map(|dso| {
-                dso.defs.par_iter().filter_map(|(&name, _)| {
+            .map_par(|par, dso| {
+                dso.defs.par_iter(par).filter_map(|(&name, _)| {
                     if !filter.may_contain(name) {
                         return None;
                     }
@@ -387,6 +387,7 @@ fn mark_referenced_dso_definitions(
                     referenced[global_index.index()].then_some(global_index)
                 })
             })
+            .flatten()
             .collect();
         relevant.extend(defined);
     }
@@ -450,7 +451,7 @@ fn walk_occurrences<'link>(
                 let hit = |(name, symbol): (&&[u8], &&bald_dso_definitions::DsoSym<'_>)| {
                     state.unresolved.get(name).is_some_and(|d| answers(d, symbol, state.common_providers.get(name)))
                 };
-                if large { dso.defs.par_iter().any(hit) } else { dso.defs.iter().any(hit) }
+                if large { dso.defs.par_iter(par).any(hit) } else { dso.defs.iter(par).any(hit) }
             } else {
                 let hit = |(name, demand): (&&[u8], &Demand)| {
                     dso.definition(name).is_some_and(|s| answers(demand, s, state.common_providers.get(name)))

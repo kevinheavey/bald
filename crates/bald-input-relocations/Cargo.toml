@@ -23,5 +23,8 @@ bald-binary-read.workspace = true
 bald-input-storage.workspace = true
 bald-section-class.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true
