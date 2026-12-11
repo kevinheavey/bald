@@ -62,7 +62,7 @@ fn closed_queries_prune_unused_definitions_without_losing_renamed_weak_history()
         keys,
         &files,
         &[(metadata.as_slice(), 16_386)],
-        Some(|| Some(NameQueries::collect(keys, &files, &roots, &rename))),
+        Some(|| Some(bald_test_support_par::par(|par| NameQueries::collect(par, keys, &files, &roots, &rename)))),
         false,
     );
     assert!(lazy.filters_definitions());

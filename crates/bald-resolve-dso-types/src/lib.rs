@@ -230,6 +230,7 @@ fn apply<'a>(
         (Vec::new(), diagnostic_replay)
     } else {
         bald_resolve_dso_lookups::collect(
+            par,
             dsos,
             needed,
             (resolution.name_hash_keys, |name: &[u8], confirm: Option<u64>| match confirm {

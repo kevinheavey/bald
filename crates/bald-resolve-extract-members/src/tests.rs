@@ -391,7 +391,7 @@ fn gnu_definition_walk_skips_only_proven_unused_names() {
         keys,
         &files,
         &lazy_metadata,
-        Some(|| Some(NameQueries::collect(keys, &files, &[], &|_| None))),
+        Some(|| Some(bald_test_support_par::par(|par| NameQueries::collect(par, keys, &files, &[], &|_| None)))),
         false,
     );
     assert!(lazy.filters_definitions());

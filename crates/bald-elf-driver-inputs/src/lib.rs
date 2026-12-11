@@ -305,7 +305,7 @@ pub fn expand_undefined_globs<'link, T: bald_resolve_extract_types::ExtractionIn
     undefined_globs: &[String],
     inputs: &[T],
 ) -> Vec<bald_script_name::Name> {
-    bald_resolve_extract_globs::expand_inputs(lld, undefined, undefined_globs, inputs)
+    bald_par::temp_root(|par| bald_resolve_extract_globs::expand_inputs(par, lld, undefined, undefined_globs, inputs))
 }
 
 /// Catalog matching names before LLD's deferred read-phase expansion.

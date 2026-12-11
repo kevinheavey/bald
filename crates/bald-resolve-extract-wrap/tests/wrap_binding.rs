@@ -129,8 +129,8 @@ fn a_satisfied_version_alias_is_not_demanded_repeatedly() {
     let files = [LazyInput(&reference), LazyInput(&provider)];
     let mut roots = RealRoots::default();
     let wrap = ["foo".to_owned()];
-    assert_eq!(roots.demand(&files, &[true, true], &wrap).len(), 1);
-    assert!(roots.demand(&files, &[true, true], &wrap).is_empty());
+    assert_eq!(bald_test_support_par::par(|par| roots.demand(par, &files, &[true, true], &wrap)).len(), 1);
+    assert!(bald_test_support_par::par(|par| roots.demand(par, &files, &[true, true], &wrap)).is_empty());
 }
 
 #[test]

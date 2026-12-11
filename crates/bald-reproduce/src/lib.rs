@@ -109,6 +109,7 @@ fn stored_search_path(value: &str, base: &Base<'_>) -> String {
 #[cold]
 #[inline(never)]
 pub fn write(
+    par: &bald_par::Par,
     path: &Path,
     output: &Path,
     aux_files: &[PathBuf],
@@ -452,9 +453,8 @@ pub fn write(
     }
     // Read in parallel, then append in order into one allocation: a big
     // link's inputs are hundreds of megabytes.
-    let contents: Vec<std::io::Result<Vec<u8>>> = bald_par::temp_root(|par| {
-        par.iter(&files).map(|file| std::fs::read(bald_chroot::resolve(chroot, file))).collect()
-    });
+    let contents: Vec<std::io::Result<Vec<u8>>> =
+        par.iter(&files).map(|file| std::fs::read(bald_chroot::resolve(chroot, file))).collect();
     let members = contents.iter().flatten().map(|data| data.len() + 3 * 512);
     tar.reserve(members.sum::<usize>() + 1024);
     for (file, data) in files.iter().zip(contents) {

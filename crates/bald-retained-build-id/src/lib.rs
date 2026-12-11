@@ -86,26 +86,24 @@ pub fn remember(output: &Path, kept: &Path, expected: CacheOutputIdentity) {
         let _ = bald_atomic_write::replace(&side(kept, ".digest"), &bytes);
     }
 }
-fn hash(file: &File, len: u64, digest: bald_input_cache_format::OutputDigest) -> Option<[u8; 20]> {
+fn hash(par: &bald_par::Par, file: &File, len: u64, digest: bald_input_cache_format::OutputDigest) -> Option<[u8; 20]> {
     let len = usize::try_from(len).ok()?;
     let at = usize::try_from(digest.build_id_at()?).ok()?;
     let end = at.checked_add(20)?;
     (end <= len).then_some(())?;
-    bald_par::temp_root(|par| {
-        bald_output_digest::digest_reading(par, len, at..end, |buffer, offset| {
-            if file.read_exact_at(buffer, offset).is_err() {
-                return false;
-            }
-            let offset = offset as usize;
-            let (start, stop) = (at.max(offset), end.min(offset + buffer.len()));
-            start >= stop || buffer[start - offset..stop - offset] == digest.bytes()[start - at..stop - at]
-        })
+    bald_output_digest::digest_reading(par, len, at..end, |buffer, offset| {
+        if file.read_exact_at(buffer, offset).is_err() {
+            return false;
+        }
+        let offset = offset as usize;
+        let (start, stop) = (at.max(offset), end.min(offset + buffer.len()));
+        start >= stop || buffer[start - offset..stop - offset] == digest.bytes()[start - at..stop - at]
     })
 }
-pub fn refresh(output: &Path, kept: &Path, expected: CacheOutputIdentity) -> bool {
-    refresh_checked(output, kept, expected).is_some()
+pub fn refresh(par: &bald_par::Par, output: &Path, kept: &Path, expected: CacheOutputIdentity) -> bool {
+    refresh_checked(par, output, kept, expected).is_some()
 }
-fn refresh_checked(output: &Path, kept: &Path, expected: CacheOutputIdentity) -> Option<()> {
+fn refresh_checked(par: &bald_par::Par, output: &Path, kept: &Path, expected: CacheOutputIdentity) -> Option<()> {
     let digest = expected.digest()?;
     if read::<36>(&side(kept, ".digest"))? != record(expected)? {
         return None;
@@ -136,7 +134,7 @@ fn refresh_checked(output: &Path, kept: &Path, expected: CacheOutputIdentity) ->
     snapshot.set_permissions(before.permissions()).ok()?;
     snapshot.set_modified(before.modified().ok()?).ok()?;
     let stable = snapshot.metadata().ok()?;
-    if !precise(&stable) || hash(&snapshot, before.len(), digest)? != digest.bytes() {
+    if !precise(&stable) || hash(par, &snapshot, before.len(), digest)? != digest.bytes() {
         return None;
     }
     seal(&source, &snapshot, expected, cookie(&stable), kept)?;

@@ -75,7 +75,7 @@ fn one_and_two_workers_keep_definition_reference_and_needed_slots() {
     };
     for workers in [1, 2] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-        bald_test_support_par::install(&pool, |_par| {
+        bald_test_support_par::install(&pool, |par| {
             for (direct, needed) in [(direct, needed), (&[][..], &[][..])] {
                 let expected_names = export_candidate_names(direct, needed);
                 let expected: Vec<_> = expected_names.iter().map(|name| lookup(name)).collect();
@@ -83,6 +83,7 @@ fn one_and_two_workers_keep_definition_reference_and_needed_slots() {
                     let calls = Mutex::new(Vec::new());
                     let native = |id: GlobalId| mode == 2 || mode == 1 && id.index() == 3;
                     let (found, regular) = collect(
+                        par,
                         direct,
                         needed,
                         (context.keys(), |name: &[u8], confirm: Option<u64>| {

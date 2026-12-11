@@ -38,9 +38,15 @@ fn lazy_undefineds_do_not_insert_names_but_eager_declarations_do() {
         let mut early = Input { syms: vec![LazySym::StrongDef(b"m_a01"), reference], lazy: true };
         let later = Input { syms: vec![LazySym::StrongDef(b"m_a10"), LazySym::StrongDef(b"m_a13")], lazy: true };
         let patterns = vec!["m_a*".to_string()];
-        assert_eq!(expand_inputs(true, &[], &patterns, &[&early, &later]), ["m_a01", "m_a10", "m_a13"].map(Name::from));
+        assert_eq!(
+            bald_test_support_par::par(|par| expand_inputs(par, true, &[], &patterns, &[&early, &later])),
+            ["m_a01", "m_a10", "m_a13"].map(Name::from)
+        );
         early.lazy = false;
-        assert_eq!(expand_inputs(true, &[], &patterns, &[&early, &later]), ["m_a13", "m_a10"].map(Name::from));
+        assert_eq!(
+            bald_test_support_par::par(|par| expand_inputs(par, true, &[], &patterns, &[&early, &later])),
+            ["m_a13", "m_a10"].map(Name::from)
+        );
     }
 }
 
@@ -74,16 +80,23 @@ fn already_read_weak_names_follow_actual_frontiers_and_archive_declarations() {
         Input { syms: vec![LazySym::StrongDef(b"plugin_gzip"), LazySym::StrongDef(b"plugin_zlib")], rank: 2 };
     let patterns = vec!["plugin_*".to_string()];
     let prefix = vec![Name::from("core")];
-    let names = expand_inputs_at_read(true, &prefix, &patterns, &[&early, &later], None);
+    let names =
+        bald_test_support_par::par(|par| expand_inputs_at_read(par, true, &prefix, &patterns, &[&early, &later], None));
     assert_eq!(names, ["core", "plugin_gzip", "plugin_zlib"].map(Name::from));
     let live = [true, false];
     let order = [0];
-    let names = expand_inputs_at_read(true, &prefix, &patterns, &[&early, &later], Some((&live, &order, &[0, 1])));
+    let names = bald_test_support_par::par(|par| {
+        expand_inputs_at_read(par, true, &prefix, &patterns, &[&early, &later], Some((&live, &order, &[0, 1])))
+    });
     assert_eq!(names, ["core", "plugin_zlib", "plugin_gzip"].map(Name::from));
-    let names = expand_inputs_at_read(true, &[], &patterns, &[&early, &later], Some((&live, &order, &[2, 1])));
+    let names = bald_test_support_par::par(|par| {
+        expand_inputs_at_read(par, true, &[], &patterns, &[&early, &later], Some((&live, &order, &[2, 1])))
+    });
     assert_eq!(names, ["plugin_gzip", "plugin_zlib"].map(Name::from), "entry is read after all lazy declarations");
     later.rank = 1;
-    let names = expand_inputs_at_read(true, &[], &patterns, &[&early, &later], Some((&live, &order, &[0, 1])));
+    let names = bald_test_support_par::par(|par| {
+        expand_inputs_at_read(par, true, &[], &patterns, &[&early, &later], Some((&live, &order, &[0, 1])))
+    });
     assert_eq!(
         names,
         ["plugin_zlib", "plugin_gzip"].map(Name::from),

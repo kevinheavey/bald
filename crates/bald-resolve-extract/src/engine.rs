@@ -113,6 +113,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         filter_queries.then_some({
             || {
                 bald_resolve_queries::NameQueries::collect_if_worthwhile(
+                    par,
                     name_hash_keys,
                     files,
                     query_undefined,
@@ -732,10 +733,10 @@ where
             continue;
         }
         if !chosen.needs_restart() && !released && !wrap.is_empty() {
-            let mut roots = real_roots.wrappers(undefined, files, &worklist.live, wrap, |name| {
+            let mut roots = real_roots.wrappers(par, undefined, files, &worklist.live, wrap, |name| {
                 lazy.entry_by_name(name_hash_keys, name).is_some()
             });
-            roots.extend(real_roots.demand(files, &worklist.live, wrap));
+            roots.extend(real_roots.demand(par, files, &worklist.live, wrap));
             if let Some(late_reads) = late_reads.take() {
                 roots.extend(bald_resolve_extract_wrap::unresolved_roots(files, &worklist.live, late_reads));
             }

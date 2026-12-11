@@ -19,5 +19,8 @@ bald-par.workspace = true
 bald-resolve-extract-types.workspace = true
 bald-script-name.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

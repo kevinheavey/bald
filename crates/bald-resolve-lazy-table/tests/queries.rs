@@ -54,7 +54,7 @@ fn filtered_names_keep_latent_references_versions_and_provider_order() {
     let files = members.each_ref().map(LoadedFile::Lazy);
     let meta = [(&first_meta[..], definitions.len()), (&second_meta[..], 2)];
     let roots = vec!["needed".into(), "foo".into()];
-    let query = NameQueries::collect(keys, &files, &roots, &|_| None);
+    let query = bald_test_support_par::par(|par| NameQueries::collect(par, keys, &files, &roots, &|_| None));
     let unqueried_is_relevant = query.relevant(&first_meta[0]);
     let mut filtered = build_lazy_table_query_for_driver(keys, &files, &meta, Some(|| Some(query)), false);
     let mut original = build_lazy_table(keys, &files, &meta);

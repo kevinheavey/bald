@@ -5,13 +5,13 @@ mod tests;
 
 /// Preserve the exact tuple comparison order. Other resources, large domains
 /// and nonmonotone positions use the original comparison sort.
-pub fn sort(rows: &mut [(usize, usize)], domain: usize) {
+pub fn sort(par: &bald_par::Par, rows: &mut [(usize, usize)], domain: usize) {
     if policy::selected(rows.len(), domain) && linear(rows, domain) {
         return;
     }
     // Equal rows are identical, so any unstable sort gives the same rows.
     if rows.len() >= 1 << 15 && rayon::current_num_threads() > 1 {
-        bald_par::temp_root(|par| par.sort_unstable(rows));
+        par.sort_unstable(rows);
     } else {
         rows.sort_unstable();
     }
