@@ -74,6 +74,7 @@ fn other_threads() -> bool {
 /// The thread count of a `/proc/<pid>/stat` line: its 20th field. The
 /// command name, in parentheses, may hold spaces and parentheses itself,
 /// so the fields are counted from its last `)`.
+#[cfg(unix)]
 fn threads_in(stat: &[u8]) -> Option<u32> {
     let fields = &stat[stat.iter().rposition(|&byte| byte == b')')? + 1..];
     let threads = fields.split(|&byte| byte == b' ').filter(|field| !field.is_empty()).nth(17)?;
