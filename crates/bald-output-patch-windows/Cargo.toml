@@ -11,9 +11,11 @@ description.workspace = true
 [dependencies]
 bald-output-patch-validate.workspace = true
 bald-output-bytes.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-input-cache-patch = { path = "../bald-input-cache-patch" }
 bald-input-patch-spans = { path = "../bald-input-patch-spans" }
 bald-test-support-base = { path = "../bald-test-support-base" }

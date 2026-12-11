@@ -15,9 +15,11 @@ bald-layout-merge-types.workspace = true
 bald-layout-types.workspace = true
 bald-elf-abi.workspace = true
 bytemuck.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-layout-section-init.workspace = true
 bald-elf-types.workspace = true
 memmap2.workspace = true

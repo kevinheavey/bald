@@ -92,7 +92,7 @@ pub type ArtifactCheck = Box<dyn Fn(&Path, bool) -> Result<()> + Send + Sync>;
 /// ```
 #[derive(Default)]
 pub struct OutputTransaction {
-    state: std::sync::Mutex<TransactionState>,
+    state: bald_par::Mutex<TransactionState>,
     staging: Staging,
     artifact_check: Option<ArtifactCheck>,
 }
@@ -120,10 +120,7 @@ impl OutputTransaction {
 
     /// Keep a written output's view mapped as the transaction's own are.
     pub fn hold_mapping(&self, mapping: Box<dyn Send>) {
-        self.state().mappings.push(mapping);
-    }
-    fn state(&self) -> std::sync::MutexGuard<'_, TransactionState> {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state.with(|state| state.mappings.push(mapping));
     }
     /// This link's staged outputs (see `bald_output_stage::staging`).
     pub fn staging(&self) -> &Staging {
@@ -140,23 +137,21 @@ impl OutputTransaction {
     }
 
     fn record_displaced(&self, original: &Path, aside: PathBuf) {
-        let mut state = self.state();
-        state.displaced.push(DisplacedOutput {
-            original: original.to_owned(),
-            identity: bald_output_stage::entry_identity(&aside).ok(),
-            aside,
+        self.state.with(|state| {
+            state.displaced.push(DisplacedOutput {
+                original: original.to_owned(),
+                identity: bald_output_stage::entry_identity(&aside).ok(),
+                aside,
+            })
         });
     }
 
     fn ensure_path_untracked(&self, path: &Path) -> Result<()> {
-        let state = self.state();
-        if state.touched.is_empty() {
+        if self.state.with(|state| state.touched.is_empty()) {
             return Ok(());
         }
-        drop(state);
         let key = self.path_key(path)?;
-        let state = self.state();
-        if state.touched.iter().any(|output| output.key == key) {
+        if self.state.with(|state| state.touched.iter().any(|output| output.key == key)) {
             bail!("output artifact path {} is used more than once", path.display());
         }
         Ok(())
@@ -178,29 +173,30 @@ impl OutputTransaction {
         let identity = bald_output_stage::file_identity(file, &metadata)
             .with_context(|| format!("cannot identify opened output file {}", path.display()))?;
         let key = self.path_key(path)?;
-        let mut state = self.state();
-        if let Some(existing) = state.touched.iter().find(|output| output.key == key) {
-            if existing.identity != identity {
-                return Err(bald_error::internal("internal error: output path was reopened as a different file"));
+        self.state.with(|state| {
+            if let Some(existing) = state.touched.iter().find(|output| output.key == key) {
+                if existing.identity != identity {
+                    return Err(bald_error::internal("internal error: output path was reopened as a different file"));
+                }
+                return Ok(());
             }
-            return Ok(());
-        }
-        state.touched.push(TrackedOutput { path: path.to_owned(), key, identity, location });
-        Ok(())
+            state.touched.push(TrackedOutput { path: path.to_owned(), key, identity, location });
+            Ok(())
+        })
     }
     /// Drop `path` after a patch that staged it failed: its working file may
     /// be torn, so it is removed, and a full link may then open the path
     /// afresh in this transaction.
     pub fn discard(&self, path: &Path) -> Result<()> {
         // A mapped file cannot be removed.
-        drop(std::mem::take(&mut self.state().mappings));
+        drop(self.state.with(|state| std::mem::take(&mut state.mappings)));
         let key = self.path_key(path)?;
-        let output = {
-            let mut state = self.state();
-            let Some(index) = state.touched.iter().position(|output| output.key == key) else {
-                return Ok(());
-            };
-            state.touched.remove(index)
+        let output = self.state.with(|state| {
+            let index = state.touched.iter().position(|output| output.key == key)?;
+            Some(state.touched.remove(index))
+        });
+        let Some(output) = output else {
+            return Ok(());
         };
         remove_tracked_output(&self.staging, &output)
     }
@@ -208,37 +204,37 @@ impl OutputTransaction {
     /// previous outputs are kept until commit, as superseded files, so a
     /// rollback can still put them back.
     pub fn publish(&self) -> Result<()> {
-        let mut state = self.state();
-        if let Some(check) = &self.artifact_check {
-            for output in &state.touched {
-                if matches!(output.location, Location::Staged { .. } | Location::InPlace) {
-                    check(&output.path, true)?;
+        let after_publish = self.state.with(|state| {
+            if let Some(check) = &self.artifact_check {
+                for output in &state.touched {
+                    if matches!(output.location, Location::Staged { .. } | Location::InPlace) {
+                        check(&output.path, true)?;
+                    }
                 }
             }
-        }
-        let TransactionState { touched, displaced, after_publish, .. } = &mut *state;
-        for output in touched.iter_mut() {
-            let Some(working) = output.location.publish() else {
-                continue;
-            };
-            let previous = bald_output_stage::publish(&working, &output.path)
-                .map_err(|error| io_msg(error, format!("cannot publish output file {}", output.path.display())));
-            self.staging.unstage(&output.path);
-            match previous {
-                Ok(Some(aside)) => displaced.push(DisplacedOutput {
-                    original: output.path.clone(),
-                    identity: bald_output_stage::entry_identity(&aside).ok(),
-                    aside,
-                }),
-                Ok(None) => {}
-                Err(error) => {
-                    output.location = Location::Staged { working };
-                    return Err(error);
+            let TransactionState { touched, displaced, after_publish, .. } = state;
+            for output in touched.iter_mut() {
+                let Some(working) = output.location.publish() else {
+                    continue;
+                };
+                let previous = bald_output_stage::publish(&working, &output.path)
+                    .map_err(|error| io_msg(error, format!("cannot publish output file {}", output.path.display())));
+                self.staging.unstage(&output.path);
+                match previous {
+                    Ok(Some(aside)) => displaced.push(DisplacedOutput {
+                        original: output.path.clone(),
+                        identity: bald_output_stage::entry_identity(&aside).ok(),
+                        aside,
+                    }),
+                    Ok(None) => {}
+                    Err(error) => {
+                        output.location = Location::Staged { working };
+                        return Err(error);
+                    }
                 }
             }
-        }
-        let after_publish = std::mem::take(after_publish);
-        drop(state);
+            Ok(std::mem::take(after_publish))
+        })?;
         if after_publish.is_empty() {
             return Ok(());
         }
@@ -247,7 +243,7 @@ impl OutputTransaction {
             record();
             retractions.push(retract);
         }
-        self.state().published.extend(retractions);
+        self.state.with(|state| state.published.extend(retractions));
         Ok(())
     }
     /// Run `record` once every output is in place at its path, after the
@@ -257,7 +253,7 @@ impl OutputTransaction {
     /// (newest first, before outputs are restored) to withdraw what `record`
     /// wrote; a rollback before it drops both. Commit discards `retract`.
     pub fn after_publish(&self, record: impl FnOnce() + Send + 'static, retract: impl FnOnce() + Send + 'static) {
-        self.state().after_publish.push((Box::new(record), Box::new(retract)));
+        self.state.with(|state| state.after_publish.push((Box::new(record), Box::new(retract))));
     }
     /// Publish every tracked output and make it durable from the
     /// transaction's perspective. Superseded inodes remain available for
@@ -268,7 +264,7 @@ impl OutputTransaction {
             return Err(CommitFailure { error, transaction: Box::new(self) });
         }
         // Emptied, the dropped transaction has nothing left to roll back.
-        let mut state = std::mem::take(self.state.get_mut().unwrap_or_else(|p| p.into_inner()));
+        let mut state = std::mem::take(self.state.get_mut());
         // A command-line link exits next, and its exit unmaps the views far
         // faster than unmapping them now: dropping Chromium's 6.8 GB PDB view
         // took 0.45 s of its 8 s link. A link inside a host process unmaps.
@@ -289,7 +285,7 @@ impl OutputTransaction {
 
     fn roll_back(&mut self) -> Result<()> {
         let TransactionState { touched, mut displaced, published, mappings, kept_on_failure, .. } =
-            std::mem::take(self.state.get_mut().unwrap_or_else(|p| p.into_inner()));
+            std::mem::take(self.state.get_mut());
         // Unmapped first: a mapped file cannot be removed.
         drop(mappings);
         // Withdraw records of the abandoned generation before its files go.
@@ -357,7 +353,7 @@ impl OutputTransaction {
     }
     /// The final paths of the outputs this transaction tracks.
     pub fn paths(&self) -> Vec<PathBuf> {
-        self.state().touched.iter().map(|output| output.path.clone()).collect()
+        self.state.with(|state| state.touched.iter().map(|output| output.path.clone()).collect())
     }
 }
 
@@ -474,11 +470,13 @@ fn write_file_mode<const REUSE: bool>(
         // SAFETY: a transaction-owned output file, sized before mapping, with
         // no concurrent writers. Rayon splits the mapping into disjoint ranges.
         let mut map = unsafe { MmapMut::map_mut(&file) }?;
-        map.par_chunks_mut(1024 * 1024)
-            .zip(bytes.par_chunks(1024 * 1024))
-            .for_each(|(output, input)| output.copy_from_slice(input));
+        bald_par::temp_root(|par| {
+            par.chunks_mut(&mut map, 1024 * 1024)
+                .zip(par.chunks(bytes, 1024 * 1024))
+                .for_each(|(output, input)| output.copy_from_slice(input));
+        });
         bald_output_unmap::flush_after_release(&map);
-        transaction.state().mappings.push(Box::new(map));
+        transaction.state.with(|state| state.mappings.push(Box::new(map)));
         return Ok(());
     }
     // Not for an image written beside PDB or record work: the copy would
@@ -492,10 +490,12 @@ fn write_file_mode<const REUSE: bool>(
         // no concurrent writers. Rayon splits the mapping into disjoint ranges.
         let mut map = unsafe { MmapMut::map_mut(&file) }
             .map_err(|error| io_msg(error, format!("cannot mmap output file {}", path.display())))?;
-        map.par_chunks_mut(1024 * 1024)
-            .zip(bytes.par_chunks(1024 * 1024))
-            .for_each(|(output, input)| output.copy_from_slice(input));
-        transaction.state().mappings.push(Box::new(map));
+        bald_par::temp_root(|par| {
+            par.chunks_mut(&mut map, 1024 * 1024)
+                .zip(par.chunks(bytes, 1024 * 1024))
+                .for_each(|(output, input)| output.copy_from_slice(input));
+        });
+        transaction.state.with(|state| state.mappings.push(Box::new(map)));
         if mode == OutputMode::Executable {
             use std::os::unix::fs::PermissionsExt;
             file.set_permissions(std::fs::Permissions::from_mode(bald_output_stage::output_mode(true)))
@@ -541,7 +541,7 @@ pub fn create_failure_report(path: &Path, transaction: &OutputTransaction) -> Re
     let file = create_artifact(path, transaction)?;
     if path.as_os_str() != "-" && !bald_special_output::is_special(path) {
         let key = transaction.path_key(path)?;
-        transaction.state().kept_on_failure.push(key);
+        transaction.state.with(|state| state.kept_on_failure.push(key));
     }
     Ok(file)
 }
@@ -723,7 +723,7 @@ pub fn write_pdb_into(
         let mut map = unsafe { MmapMut::map_mut(&file) }?;
         populate(&mut map)?;
         bald_output_unmap::flush_after_release(&map);
-        transaction.state().mappings.push(Box::new(map));
+        transaction.state.with(|state| state.mappings.push(Box::new(map)));
         return Ok(());
     }
     let mut bytes = vec![0; size];

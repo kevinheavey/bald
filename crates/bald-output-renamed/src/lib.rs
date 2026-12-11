@@ -11,8 +11,8 @@
 //! puts it back, unless the patch had begun to write it ([`put_back`]).
 
 use bald_input_name::MetadataIdentity;
+use bald_par::Mutex;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 /// The largest renamed output copied back to patch; a larger one is moved.
 /// Copying costs about a millisecond per 1.5 MB, little against a link of
@@ -75,13 +75,14 @@ pub fn restore(output: &Path, expected: MetadataIdentity) -> bool {
 
 /// Move `previous` to `output`, noting it for [`put_back`].
 fn moved(previous: &Path, output: &Path, expected: MetadataIdentity) -> bool {
-    let mut noted = MOVED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    // Linux refuses to replace an existing `output`; elsewhere it was checked gone.
-    if !rename_new(previous, output) {
-        return false;
-    }
-    *noted = Some((output.to_owned(), previous.to_owned(), expected));
-    true
+    MOVED.with(|noted| {
+        // Linux refuses to replace an existing `output`; elsewhere it was checked gone.
+        if !rename_new(previous, output) {
+            return false;
+        }
+        *noted = Some((output.to_owned(), previous.to_owned(), expected));
+        true
+    })
 }
 
 /// A link of `output` that failed: put back the file [`restore`] moved
@@ -90,7 +91,7 @@ fn moved(previous: &Path, output: &Path, expected: MetadataIdentity) -> bool {
 pub fn put_back(output: &Path) -> bool {
     // The file at `output` must be the one moved, as it was: the same name,
     // however spelled.
-    let noted = MOVED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+    let noted = MOVED.with(Option::take);
     let Some((_, previous, expected)) = noted else {
         return false;
     };

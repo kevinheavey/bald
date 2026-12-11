@@ -67,13 +67,13 @@ pub fn discard_in_background(map: MmapMut) -> PendingUnmap {
     PendingUnmap(Some(handle))
 }
 
-static DEFERRED: std::sync::Mutex<Vec<PendingUnmap>> = std::sync::Mutex::new(Vec::new());
+static DEFERRED: bald_par::Mutex<Vec<PendingUnmap>> = bald_par::Mutex::new(Vec::new());
 
 /// Keep `pending` running until [`join_deferred`]. Only for a process whose
 /// exit reports completion: until then the mapping holds the output's
 /// write count.
 pub fn defer_until_exit(pending: PendingUnmap) {
-    DEFERRED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(pending);
+    DEFERRED.with(|deferred| deferred.push(pending));
 }
 
 /// Keep a teardown thread running until [`join_deferred`], as
@@ -92,19 +92,19 @@ pub fn settle(pending: Option<PendingUnmap>, defer: bool) {
 }
 
 pub fn join_deferred() {
-    let pending = std::mem::take(&mut *DEFERRED.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    let pending = DEFERRED.with(std::mem::take);
     drop(pending);
 }
 
 type Work = Box<dyn FnOnce() + Send>;
 
-static AFTER_RELEASE: std::sync::Mutex<Vec<Work>> = std::sync::Mutex::new(Vec::new());
+static AFTER_RELEASE: bald_par::Mutex<Vec<Work>> = bald_par::Mutex::new(Vec::new());
 
 /// Do `work` in an early-exit worker once it has released the build
 /// ([`run_after_release`]): what the outputs want done that the build need
 /// not wait for. A link that releases no build never does it.
 pub fn after_release(work: impl FnOnce() + Send + 'static) {
-    AFTER_RELEASE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(Box::new(work));
+    AFTER_RELEASE.with(|after| after.push(Box::new(work)));
 }
 
 /// Write `view`'s dirty pages back in order once the build is released
@@ -144,18 +144,18 @@ pub fn flush_after_release(view: &[u8]) {
 /// Do the work [`after_release`] registered if `released`, the build having
 /// been released and the link committed; else drop it undone.
 pub fn run_after_release(released: bool) {
-    let work = std::mem::take(&mut *AFTER_RELEASE.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    let work = AFTER_RELEASE.with(std::mem::take);
     if released {
         work.into_iter().for_each(|work| work());
     }
 }
 
-static OPEN_UNTIL_EXIT: std::sync::Mutex<Vec<std::fs::File>> = std::sync::Mutex::new(Vec::new());
+static OPEN_UNTIL_EXIT: bald_par::Mutex<Vec<std::fs::File>> = bald_par::Mutex::new(Vec::new());
 
 /// Keep `file` open until the process exits, which closes it. Only for a
 /// one-shot process whose fork parent is released before that exit.
 pub fn close_at_exit(file: std::fs::File) {
-    OPEN_UNTIL_EXIT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(file);
+    OPEN_UNTIL_EXIT.with(|open| open.push(file));
 }
 
 /// Drop a finished output mapping's page translations before unmapping it.
@@ -194,7 +194,7 @@ pub fn discard_pages(out: &mut [u8]) {
         // A pool worker needs no new stack: spawning a thread maps one,
         // which waits for the first chunk's advice to release the mmap lock.
         if WORKERS.min(chunks) > 1 {
-            rayon::join(discard, discard);
+            bald_par::temp_root(|par| par.join(|_| discard(), |_| discard()));
         } else {
             discard();
         }
@@ -247,34 +247,36 @@ pub unsafe fn digest_mapped_prefix(
     };
     if !discard {
         let chunk = bald_output_digest::DIGEST_CHUNK;
-        return data[..(count * chunk).min(data.len())]
-            .par_chunks(chunk)
-            .enumerate()
-            .map(|(index, bytes)| partial(index, bytes))
-            .collect();
+        return bald_par::temp_root(|par| {
+            par.chunks(&data[..(count * chunk).min(data.len())], chunk)
+                .enumerate()
+                .map(|(index, bytes)| partial(index, bytes))
+                .collect()
+        });
     }
     #[cfg(target_os = "linux")]
     {
         const GROUP: usize = 16;
         let chunk = bald_output_digest::DIGEST_CHUNK;
         assert!(count <= data.len() / chunk);
-        let batches: Vec<Vec<_>> = data[..count * chunk]
-            .par_chunks(GROUP * chunk)
-            .enumerate()
-            .map(|(batch, bytes)| {
-                let partials = bytes
-                    .chunks(chunk)
-                    .enumerate()
-                    .map(|(index, bytes)| partial(batch * GROUP + index, bytes))
-                    .collect();
-                // SAFETY: the caller proved this completed shared-file prefix;
-                // groups are page-aligned and do not overlap other groups.
-                unsafe {
-                    libc::madvise(bytes.as_ptr() as *mut libc::c_void, bytes.len(), libc::MADV_DONTNEED);
-                }
-                partials
-            })
-            .collect();
+        let batches: Vec<Vec<_>> = bald_par::temp_root(|par| {
+            par.chunks(&data[..count * chunk], GROUP * chunk)
+                .enumerate()
+                .map(|(batch, bytes)| {
+                    let partials = bytes
+                        .chunks(chunk)
+                        .enumerate()
+                        .map(|(index, bytes)| partial(batch * GROUP + index, bytes))
+                        .collect();
+                    // SAFETY: the caller proved this completed shared-file prefix;
+                    // groups are page-aligned and do not overlap other groups.
+                    unsafe {
+                        libc::madvise(bytes.as_ptr() as *mut libc::c_void, bytes.len(), libc::MADV_DONTNEED);
+                    }
+                    partials
+                })
+                .collect()
+        });
         batches.into_iter().flatten().collect()
     }
     #[cfg(not(target_os = "linux"))]
@@ -364,7 +366,7 @@ mod digest_discard_tests {
         let reference = bald_output_digest::digest_partials(&expected, 0, prefix);
         for workers in [1, 8] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-            let seen = pool.install(|| {
+            let seen = bald_test_support_par::install(&pool, |_| {
                 // SAFETY: completed shared-file prefix; no other writer exists.
                 unsafe { super::digest_mapped_prefix(&map, prefix, true, &[]) }
             });

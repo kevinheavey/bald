@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 rayon.workspace = true
 bald-parallel-write.workspace = true
 bald-elf-abi.workspace = true
@@ -19,4 +20,5 @@ bald-elf-types.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-binary-read.workspace = true

@@ -146,88 +146,93 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
     } else {
         NestedRanges::default()
     };
-    for &span in &spans {
-        let range = span.range();
-        let section_jobs =
-            jobs.get_mut(range).internal_context("internal error: copy-job span exceeds the job table")?;
-        // Debug links have millions of jobs: check their order in parallel.
-        if section_jobs.par_windows(2).any(|pair| pair[0].output.start() > pair[1].output.start()) {
-            // ClickHouse orders a million jobs: sorting them on one thread
-            // took 13 ms.
-            bald_bucket_sort::sort_slice_by_key(section_jobs, |job| job.output.start() as u64);
-        }
-        if reused {
-            let output = &job_layout.outsecs[span.output_section];
-            let pieces_to =
-                if output.flags & bald_elf_types::SHF_EXECINSTR != 0 { &mut upfront_code } else { &mut upfront };
-            let mut previous_end = usize::try_from(output.offset)
-                .map_err(|error| int_context(error, "output-section offset exceeds address space"))?;
-            let output_end = output
-                .offset
-                .checked_add(output.size)
-                .and_then(|end| usize::try_from(end).ok())
-                .context("output-section end exceeds address space")?;
-            let slotted = slots
-                && nested.is_empty()
-                && output.flags & bald_elf_types::SHF_EXECINSTR != 0
-                && output.name.starts_with(b".text");
-            // Where the previous job's slot ends, if inside the gap after it.
-            let mut slot_end = None;
-            for job in section_jobs.iter() {
-                let start = job.output.start();
-                if start < previous_end {
-                    return Err(bald_error::internal("internal error: reused copy jobs overlap"));
-                }
-                let leading = if let Some(split) = slot_end.filter(|&end| end < start) {
-                    pieces_to.push((previous_end as u64, split as u64));
-                    (start - split) as u64
-                } else if nested.is_empty() {
-                    (start - previous_end) as u64
-                } else {
-                    let mut leading = 0;
-                    nested.uncovered(previous_end as u64, start as u64, |(from, to)| {
-                        if to == start as u64 {
-                            leading = to - from;
-                        } else {
-                            pieces_to.push((from, to));
-                        }
-                    });
-                    leading
-                };
-                job_gaps.push(JobGap::new(
-                    u32::try_from(leading)
-                        .map_err(|error| int_context(error, "reused output gap exceeds the supported 4 GiB limit"))?,
-                ));
-                previous_end = job.output.end();
-                slot_end = slotted
-                    .then(|| start + bald_incremental_slots::incremental_slot_of(job.output.len() as u64) as usize)
-                    .filter(|&end| end > previous_end);
+    bald_par::temp_root(|par| -> Result<()> {
+        for &span in &spans {
+            let range = span.range();
+            let section_jobs =
+                jobs.get_mut(range).internal_context("internal error: copy-job span exceeds the job table")?;
+            // Debug links have millions of jobs: check their order in parallel.
+            if par.windows(section_jobs, 2).any(|pair| pair[0].output.start() > pair[1].output.start()) {
+                // ClickHouse orders a million jobs: sorting them on one thread
+                // took 13 ms.
+                bald_bucket_sort::sort_slice_by_key(section_jobs, |job| job.output.start() as u64);
             }
-            if let Some(last) = job_gaps.last_mut() {
-                if output_end < previous_end {
-                    return Err(bald_error::internal("internal error: copy job exceeds its output section"));
+            if reused {
+                let output = &job_layout.outsecs[span.output_section];
+                let pieces_to =
+                    if output.flags & bald_elf_types::SHF_EXECINSTR != 0 { &mut upfront_code } else { &mut upfront };
+                let mut previous_end = usize::try_from(output.offset)
+                    .map_err(|error| int_context(error, "output-section offset exceeds address space"))?;
+                let output_end = output
+                    .offset
+                    .checked_add(output.size)
+                    .and_then(|end| usize::try_from(end).ok())
+                    .context("output-section end exceeds address space")?;
+                let slotted = slots
+                    && nested.is_empty()
+                    && output.flags & bald_elf_types::SHF_EXECINSTR != 0
+                    && output.name.starts_with(b".text");
+                // Where the previous job's slot ends, if inside the gap after it.
+                let mut slot_end = None;
+                for job in section_jobs.iter() {
+                    let start = job.output.start();
+                    if start < previous_end {
+                        return Err(bald_error::internal("internal error: reused copy jobs overlap"));
+                    }
+                    let leading = if let Some(split) = slot_end.filter(|&end| end < start) {
+                        pieces_to.push((previous_end as u64, split as u64));
+                        (start - split) as u64
+                    } else if nested.is_empty() {
+                        (start - previous_end) as u64
+                    } else {
+                        let mut leading = 0;
+                        nested.uncovered(previous_end as u64, start as u64, |(from, to)| {
+                            if to == start as u64 {
+                                leading = to - from;
+                            } else {
+                                pieces_to.push((from, to));
+                            }
+                        });
+                        leading
+                    };
+                    job_gaps.push(JobGap::new(
+                        u32::try_from(leading).map_err(|error| {
+                            int_context(error, "reused output gap exceeds the supported 4 GiB limit")
+                        })?,
+                    ));
+                    previous_end = job.output.end();
+                    slot_end = slotted
+                        .then(|| start + bald_incremental_slots::incremental_slot_of(job.output.len() as u64) as usize)
+                        .filter(|&end| end > previous_end);
                 }
-                let trailing = if let Some(split) = slot_end.filter(|&end| end < output_end) {
-                    pieces_to.push((split as u64, output_end as u64));
-                    (split - previous_end) as u64
-                } else {
-                    let mut trailing = 0;
-                    nested.uncovered(previous_end as u64, output_end as u64, |(from, to)| {
-                        if from == previous_end as u64 {
-                            trailing = to - from;
-                        } else {
-                            pieces_to.push((from, to));
-                        }
-                    });
-                    trailing
-                };
-                last.set_trailing(
-                    u32::try_from(trailing)
-                        .map_err(|error| int_context(error, "reused output gap exceeds the supported 4 GiB limit"))?,
-                );
+                if let Some(last) = job_gaps.last_mut() {
+                    if output_end < previous_end {
+                        return Err(bald_error::internal("internal error: copy job exceeds its output section"));
+                    }
+                    let trailing = if let Some(split) = slot_end.filter(|&end| end < output_end) {
+                        pieces_to.push((split as u64, output_end as u64));
+                        (split - previous_end) as u64
+                    } else {
+                        let mut trailing = 0;
+                        nested.uncovered(previous_end as u64, output_end as u64, |(from, to)| {
+                            if from == previous_end as u64 {
+                                trailing = to - from;
+                            } else {
+                                pieces_to.push((from, to));
+                            }
+                        });
+                        trailing
+                    };
+                    last.set_trailing(
+                        u32::try_from(trailing).map_err(|error| {
+                            int_context(error, "reused output gap exceeds the supported 4 GiB limit")
+                        })?,
+                    );
+                }
             }
         }
-    }
+        Ok(())
+    })?;
     if reused {
         let mut cursor = 0;
         for span in &spans {
@@ -597,17 +602,19 @@ pub fn map_output(request: MapRequest<'_>) -> Result<MappedOutput> {
             })
             .collect();
         let output = bald_parallel_write::SharedMut::new(&mut map);
-        pieces.par_iter().for_each(|&(start, end)| {
-            // SAFETY: `pieces` partitions the selected upfront ranges into
-            // disjoint, in-bounds chunks.
-            let bytes = unsafe { output.range(start..end) };
-            // A page that is zero already is not stored to: a room cleared
-            // by an earlier link stays clean, and is not written out again.
-            for page in bytes.chunks_mut(ZERO_PAGE.len()) {
-                if *page != ZERO_PAGE[..page.len()] {
-                    page.fill(0);
+        bald_par::temp_root(|par| {
+            par.iter(&pieces).for_each(|&(start, end)| {
+                // SAFETY: `pieces` partitions the selected upfront ranges into
+                // disjoint, in-bounds chunks.
+                let bytes = unsafe { output.range(start..end) };
+                // A page that is zero already is not stored to: a room cleared
+                // by an earlier link stays clean, and is not written out again.
+                for page in bytes.chunks_mut(ZERO_PAGE.len()) {
+                    if *page != ZERO_PAGE[..page.len()] {
+                        page.fill(0);
+                    }
                 }
-            }
+            })
         });
         for (start, end) in code_ranges.into_iter().flatten() {
             bald_elf_code_fill::code_fill_for(arch, lld, &mut map[start..end], start as u64);
@@ -684,7 +691,7 @@ mod tests {
             }
         }
         let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
-        pool.install(|| {
+        bald_test_support_par::install(&pool, |_| {
             // SAFETY: both CPU sets have the kernel's exact advertised size;
             // the chosen CPU belongs to this thread's captured affinity.
             let restore = unsafe {

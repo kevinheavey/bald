@@ -18,9 +18,11 @@ pub fn names(module: &Module<'_>) -> Vec<u8> {
     out
 }
 pub fn record(modules: &[Module<'_>], merged: &types::Merged, inputs: &FxHashSet<String>) -> Vec<Vec<u8>> {
-    let recorded = recorded_modules(modules, inputs);
     let maps = Maps { maps: &merged.maps, servers: &merged.servers, lens: [merged.types.len(), merged.ids.len()] };
-    record_modules(&recorded, maps)
+    bald_par::temp_root(|par| {
+        let recorded = recorded_modules_in(par, modules, inputs);
+        record_modules_in(par, &recorded, maps)
+    })
 }
 
 /// What a module's state records of it, for each module of `inputs`: its
@@ -28,8 +30,16 @@ pub fn record(modules: &[Module<'_>], merged: &types::Merged, inputs: &FxHashSet
 pub type Recorded<'a> = Option<(&'a [u8], Vec<u8>)>;
 
 pub fn recorded_modules<'a>(modules: &[Module<'a>], inputs: &FxHashSet<String>) -> Vec<Recorded<'a>> {
+    bald_par::temp_root(|par| recorded_modules_in(par, modules, inputs))
+}
+
+fn recorded_modules_in<'a>(
+    par: &bald_par::Par,
+    modules: &[Module<'a>],
+    inputs: &FxHashSet<String>,
+) -> Vec<Recorded<'a>> {
     use rayon::prelude::*;
-    modules.par_iter().map(|module| inputs.contains(&module.name).then(|| (module.types, names(module)))).collect()
+    par.iter(modules).map(|module| inputs.contains(&module.name).then(|| (module.types, names(module)))).collect()
 }
 
 /// A merge's type maps, compiler PDBs and record counts (TPI, IPI).
@@ -41,7 +51,15 @@ pub struct Maps<'m> {
 }
 
 /// Each module's state (empty if it has none), for `recorded_modules`.
-pub fn record_modules(modules: &[Recorded<'_>], Maps { maps: all, servers, lens }: Maps<'_>) -> Vec<Vec<u8>> {
+pub fn record_modules(modules: &[Recorded<'_>], maps: Maps<'_>) -> Vec<Vec<u8>> {
+    bald_par::temp_root(|par| record_modules_in(par, modules, maps))
+}
+
+fn record_modules_in(
+    par: &bald_par::Par,
+    modules: &[Recorded<'_>],
+    Maps { maps: all, servers, lens }: Maps<'_>,
+) -> Vec<Vec<u8>> {
     // PCH maps include imported prefixes and an unmapped LF_ENDPRECOMP slot.
     // The incremental allocation proof currently requires independent streams.
     use rayon::prelude::*;
@@ -55,7 +73,7 @@ pub fn record_modules(modules: &[Recorded<'_>], Maps { maps: all, servers, lens 
         })
         .collect();
     let distinct = |mi: &usize| first[*mi] == *mi;
-    let maps = (0..all.len()).into_par_iter().filter(distinct).map(|mi| (mi, &all[mi]));
+    let maps = par.into_iter(0..all.len()).filter(distinct).map(|mi| (mi, &all[mi]));
     if maps.clone().any(|(_, m)| m.records.iter().any(|i| i.value == u32::MAX)) {
         return vec![Vec::new(); modules.len()];
     }
@@ -68,7 +86,7 @@ pub fn record_modules(modules: &[Recorded<'_>], Maps { maps: all, servers, lens 
     // of records, so modules are scanned in parallel.
     const SHARED: usize = usize::MAX - 1;
     let owners: [Vec<AtomicUsize>; 2] =
-        lens.map(|len| (0..len).into_par_iter().map(|_| AtomicUsize::new(usize::MAX)).collect());
+        lens.map(|len| par.into_iter(0..len).map(|_| AtomicUsize::new(usize::MAX)).collect());
     let distinct_ends: rustc_hash::FxHashMap<usize, [usize; 2]> = maps
         .map(|(mi, map)| {
             // A compiler PDB's records are shared, whichever modules map them.
@@ -95,7 +113,7 @@ pub fn record_modules(modules: &[Recorded<'_>], Maps { maps: all, servers, lens 
         })
         .collect();
     let ends = first.iter().map(|first| distinct_ends[first]);
-    let owners = owners.map(|slots| slots.into_par_iter().map(AtomicUsize::into_inner).collect::<Vec<_>>());
+    let owners = owners.map(|slots| par.into_iter(slots).map(AtomicUsize::into_inner).collect::<Vec<_>>());
     let mut ranges = Vec::with_capacity(modules.len());
     let mut last = [0usize; 2];
     for end in ends {
@@ -103,8 +121,7 @@ pub fn record_modules(modules: &[Recorded<'_>], Maps { maps: all, servers, lens 
         last = [last[0].max(end[0]), last[1].max(end[1])];
         ranges.push((before, last));
     }
-    modules
-        .par_iter()
+    par.iter(modules)
         .enumerate()
         .map(|(mi, module)| {
             let map = &all[mi];

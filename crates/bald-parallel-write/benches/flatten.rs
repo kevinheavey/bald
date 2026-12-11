@@ -36,10 +36,10 @@ fn main() {
     let iterations: usize = args.get(2).map(|s| s.parse().unwrap()).unwrap_or(100);
     let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
     let expected: Vec<_> = parts(shape).into_iter().flatten().collect();
-    assert_eq!(pool.install(|| par_flatten(parts(shape))), expected);
+    assert_eq!(bald_test_support_par::install(&pool, |_| par_flatten(parts(shape))), expected);
     let fingerprint = expected.iter().fold(0u64, |h, &v| h.wrapping_mul(31).wrapping_add(v));
     let batch = if shape == "large" { 8 } else { 64 };
-    let ns = pool.install(|| {
+    let ns = bald_test_support_par::install(&pool, |_| {
         let mut elapsed = 0;
         for _ in 0..iterations {
             let inputs: Vec<_> = (0..batch).map(|_| parts(shape)).collect();

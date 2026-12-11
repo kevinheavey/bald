@@ -106,33 +106,35 @@ pub fn encode(merged: &Merged, wanted: impl Fn(usize) -> bool) -> Option<Vec<u8>
         .collect();
     // Each compiler PDB's chunks, encoded in parallel: a /Zi link's maps
     // hold tens of millions of indices.
-    let encoded: Vec<Option<(Entry, Vec<u8>)>> = servers
-        .par_iter()
-        .map(|&mi| {
-            let facts = merged.servers[mi].as_ref()?;
-            let map = merged.maps.get(mi)?;
-            let [types, ids, strings] = facts.counts;
-            if map.id_start != Some(types) || map.records.len() != types + ids + strings {
-                return None;
-            }
-            let mut bytes = Vec::new();
-            let mut chunks = Vec::new();
-            for (kind, (first, count)) in [(0, types), (types, ids), (types + ids, strings)].into_iter().enumerate() {
-                let space = if kind == 0 { Space::Type } else { Space::Id };
-                let offset = bytes.len();
-                write_chunk(&mut bytes, &map.records[first..first + count], space)?;
-                chunks.push(Chunk { kind, first: 0, count, offset, len: bytes.len() - offset });
-            }
-            let entry = Entry {
-                path: facts.path.clone(),
-                guid: facts.guid,
-                digest: facts.digest,
-                counts: facts.counts,
-                chunks,
-            };
-            Some((entry, bytes))
-        })
-        .collect();
+    let encoded: Vec<Option<(Entry, Vec<u8>)>> = bald_par::temp_root(|par| {
+        par.iter(&servers)
+            .map(|&mi| {
+                let facts = merged.servers[mi].as_ref()?;
+                let map = merged.maps.get(mi)?;
+                let [types, ids, strings] = facts.counts;
+                if map.id_start != Some(types) || map.records.len() != types + ids + strings {
+                    return None;
+                }
+                let mut bytes = Vec::new();
+                let mut chunks = Vec::new();
+                for (kind, (first, count)) in [(0, types), (types, ids), (types + ids, strings)].into_iter().enumerate()
+                {
+                    let space = if kind == 0 { Space::Type } else { Space::Id };
+                    let offset = bytes.len();
+                    write_chunk(&mut bytes, &map.records[first..first + count], space)?;
+                    chunks.push(Chunk { kind, first: 0, count, offset, len: bytes.len() - offset });
+                }
+                let entry = Entry {
+                    path: facts.path.clone(),
+                    guid: facts.guid,
+                    digest: facts.digest,
+                    counts: facts.counts,
+                    chunks,
+                };
+                Some((entry, bytes))
+            })
+            .collect()
+    });
     let mut out = Vec::with_capacity(encoded.iter().flatten().map(|(_, bytes)| bytes.len()).sum::<usize>() + 4096);
     let mut directory = Directory::default();
     for (mut entry, bytes) in encoded.into_iter().flatten() {
