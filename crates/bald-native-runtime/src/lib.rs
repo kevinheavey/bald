@@ -242,10 +242,6 @@ fn run(
         bald_env::CacheMode::Default => bald_default_cache::default_cache_path(&parsed.common.output),
         bald_env::CacheMode::Path(path) => Some(path.clone()),
     };
-    // Room for patches serves only a later link patching through this link's
-    // cache: with none (BALD_CACHE=0), it is only written (Mold debug: +295 MB).
-    let elf_style = !parsed.pe.lld_link && !parsed.macho.ld64_syntax;
-    parsed.elf.linking.incremental &= cache_file.is_some() || parsed.elf.linking.incremental_requested || !elf_style;
     // Space out patch attempts after refusals.
     let spaced = || bald_elf_replace_spaced::Record::of(cache_file.as_deref()).rests();
     if let Some(left) = (parsed.elf.linking.incremental && !parsed.common.relocatable).then(spaced).flatten() {

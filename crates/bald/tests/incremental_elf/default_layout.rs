@@ -6,16 +6,6 @@ use std::process::Command;
 
 const ENTRY: &str = ".text\n.globl _start\n_start: mov $42,%edi; mov $60,%eax; syscall\n";
 
-/// A relink cache for one link: without a cache (`BALD_CACHE=0`) nothing
-/// could patch the output, and no link leaves room for patches. A new one
-/// each time, so that no link reuses the one before's output.
-fn fresh_cache(t: &TestDir) -> std::path::PathBuf {
-    let directory = t.path("cache.d");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir(&directory).unwrap();
-    directory.join("cache")
-}
-
 /// Links take the incremental layout unless the command line looks like a
 /// release build or says otherwise. The object carries debug information,
 /// which leaves the default to the command line.
@@ -31,7 +21,7 @@ fn links_are_incremental_by_default_and_release_links_are_not() {
             .current_dir(t.dir.path())
             .args(["--no-fork", "-o", "out", "entry.o"])
             .args(flags)
-            .env("BALD_CACHE", fresh_cache(&t))
+            .env("BALD_CACHE", "0")
             .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
             .output()
             .unwrap();
@@ -52,22 +42,6 @@ fn links_are_incremental_by_default_and_release_links_are_not() {
         forced.push("--incremental");
         assert_ne!(link(release), link(&forced), "{release:?}");
     }
-    // Without a cache nothing could patch the output: no room unless asked.
-    let uncached = |flags: &[&str]| {
-        let output = Command::new(bald_executable())
-            .current_dir(t.dir.path())
-            .args(["--no-fork", "-o", "out", "entry.o"])
-            .args(flags)
-            .env("BALD_CACHE", "0")
-            .env_remove("BALD_INCREMENTAL")
-            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        bald_test_support_incremental::read_output(t.path("out")).unwrap()
-    };
-    assert_eq!(uncached(&[]), full);
-    assert_eq!(uncached(&["--incremental"]), incremental);
 }
 
 /// With nothing on the command line to go by, the link's own objects
@@ -88,7 +62,7 @@ fn objects_without_debug_information_link_in_full_by_default() {
             .args(["--no-fork", "-o", "out"])
             .args(inputs)
             .args(flags)
-            .env("BALD_CACHE", fresh_cache(&t))
+            .env("BALD_CACHE", "0")
             .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
             .env_remove("COLLECT_GCC_OPTIONS")
             .output()
