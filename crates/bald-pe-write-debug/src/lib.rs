@@ -224,12 +224,18 @@ fn collect_pdb_module<'a>(
         .with_context(|| format!("{}: collecting CodeView symbols", object.name))?;
         // A direct patch must never overwrite a relocation, even in unusual COFF inputs.
         let patches = module.c13_patches.split_off(before);
-        module.c13_patches.extend(patches.into_iter().filter(|p| {
-            !object.relocs(section_index).any(|r| {
-                let at = r.virtual_address as usize;
-                at < p.input + p.len && at.saturating_add(8) > p.input
-            })
-        }));
+        if !patches.is_empty() {
+            // A Debug object's sections hold thousands of patches and
+            // relocations: test each patch against the sorted offsets.
+            let mut relocations: Vec<usize> =
+                object.relocs(section_index).map(|r| r.virtual_address as usize).collect();
+            relocations.sort_unstable();
+            module.c13_patches.extend(patches.into_iter().filter(|p| {
+                // A relocation writes up to 8 bytes from its offset.
+                let first = relocations.partition_point(|&at| at.saturating_add(8) <= p.input);
+                relocations.get(first).is_none_or(|&at| at >= p.input + p.len)
+            }));
+        }
     }
     module.types = types.selected();
     Ok(module)
