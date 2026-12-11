@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-section-contracts.workspace = true
 bald-elf-types.workspace = true

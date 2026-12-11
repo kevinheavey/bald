@@ -21,8 +21,8 @@
 //!
 //! Mach-O and MinGW PE patches are spaced and rest the same way, by the
 //! same record ([`attempt`]).
+use bald_par::Mutex;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// A refusal sooner than this costs a link too little to count.
@@ -206,7 +206,7 @@ impl Record {
         let late =
             if self.full == 0 { 2 * COSTLY } else { (2 * COSTLY).min(Duration::from_millis(self.full.into()) / 4) };
         if reason.contains(REACHES) && took >= late {
-            let edited = lock(&EDITED).clone();
+            let edited = EDITED.with(|edited| edited.clone());
             self.outgrown.retain(|(object, _)| !edited.contains(object));
             self.outgrown.extend(edited.into_iter().map(|object| (object, 32)));
             // (The oldest go first, past a few dozen.)
@@ -215,9 +215,11 @@ impl Record {
             // It says nothing of the next link's edit, of another object:
             // three such in a row had the patches of two others, each half
             // the link's time, not tried.
-            if let Some(link) = link().as_mut() {
-                link.1 = took;
-            }
+            LINK.with(|link| {
+                if let Some(link) = link.as_mut() {
+                    link.1 = took;
+                }
+            });
             return self.write();
         }
         self.refused(took)
@@ -234,7 +236,7 @@ impl Record {
         let edited: Vec<u64> = keys.map(hash).collect();
         let waits = self.outgrown.iter_mut().find(|(object, left)| *left != 0 && edited.contains(object));
         let waited = waits.map(|(_, left)| *left -= 1).is_some();
-        *lock(&EDITED) = edited;
+        EDITED.with(move |was| *was = edited);
         if waited {
             self.write();
         }
@@ -251,9 +253,11 @@ impl Record {
         if waits() {
             return;
         }
-        if let Some(link) = link().as_mut() {
-            link.1 = took;
-        }
+        LINK.with(|link| {
+            if let Some(link) = link.as_mut() {
+                link.1 = took;
+            }
+        });
         // The link refused is made in full and keeps all a patch needs, for
         // nothing: about a sixth of it ([`Record::rests`]), which counts with
         // the attempt. firedancer-dev's re-places were refused in 2 ms, and
@@ -305,7 +309,8 @@ impl Record {
         }
         self.stopped = (self.stopped + 1) % 32;
         self.write();
-        *lock(&TRIED) = Some(self.stopped == 0);
+        let tried = self.stopped == 0;
+        TRIED.with(move |was| *was = Some(tried));
         (self.stopped != 0).then_some(u64::from(self.lost) << 10)
     }
 
@@ -317,7 +322,7 @@ impl Record {
             return false;
         }
         // `learned` counted this link already, if it was asked.
-        lock(&TRIED).map_or_else(
+        TRIED.with(|tried| *tried).map_or_else(
             || {
                 self.stopped = (self.stopped + 1) % 32;
                 self.write();
@@ -330,9 +335,11 @@ impl Record {
     pub fn placed(mut self, took: Duration) {
         // (A patch made while waiting is no link in full either: what it
         // took is not the time the next patch is measured against.)
-        if let Some(link) = link().as_mut() {
-            link.2 = true;
-        }
+        LINK.with(|link| {
+            if let Some(link) = link.as_mut() {
+                link.2 = true;
+            }
+        });
         if waits() {
             return;
         }
@@ -345,7 +352,7 @@ impl Record {
         // A template this patch laid out again is one to lay out again.
         let template = TEMPLATE.load(std::sync::atomic::Ordering::Relaxed) && self.template != 0;
         // An object that is patched after all is tried the next time too.
-        let edited = lock(&EDITED);
+        let edited = EDITED.with(|edited| edited.clone());
         let known = self.outgrown.len();
         self.outgrown.retain(|(object, _)| !edited.contains(object));
         if self.refused != 0 || self.lost != 0 && size >= self.lost || template || known != self.outgrown.len() {
@@ -372,11 +379,11 @@ static WAITING: Mutex<Option<(u32, u32)>> = Mutex::new(None);
 /// This link is one not to lay out again, after `refused` refusals, `left`
 /// more links before the next attempt.
 pub fn wait(refused: u32, left: u32) {
-    *lock(&WAITING) = Some((refused, left));
+    WAITING.with(move |waiting| *waiting = Some((refused, left)));
 }
 
 fn waits() -> bool {
-    lock(&WAITING).is_some()
+    WAITING.with(|waiting| waiting.is_some())
 }
 
 /// This link, one not to lay out again ([`wait`]) in an image no
@@ -397,7 +404,7 @@ static UNCHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 
 /// Why this link is not laid out again, if it waits.
 pub fn waiting() -> Result<(), String> {
-    match *lock(&WAITING) {
+    match WAITING.with(|waiting| *waiting) {
         Some((refused, left)) => {
             Err(format!("its last {refused} attempts were refused: {left} more links before the next"))
         }
@@ -413,10 +420,6 @@ static LINK: Mutex<Option<(Instant, Duration, bool)>> = Mutex::new(None);
 /// `Record::learned` has said.
 static TRIED: Mutex<Option<bool>> = Mutex::new(None);
 
-fn lock<T>(of: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    of.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 /// Whether this process's link set out to lay a thread-local template out
 /// again.
 static TEMPLATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -426,10 +429,6 @@ static EDITED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
 /// The bytes of the objects this process's link found changed.
 static EDIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-fn link() -> std::sync::MutexGuard<'static, Option<(Instant, Duration, bool)>> {
-    lock(&LINK)
-}
 
 /// Whether this process's link is one [`Record::rests`] said rests.
 static RESTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -492,18 +491,19 @@ impl Attempt<'_> {
 
 /// A link that may be patched begins: it is measured from here.
 pub fn begin() -> Instant {
-    let mut link = link();
-    if link.is_none() {
-        *lock(&STALLED) = stalled_total();
-    }
-    link.get_or_insert_with(|| (Instant::now(), Duration::ZERO, false)).0
+    LINK.with(|link| {
+        if link.is_none() {
+            STALLED.with(|stalled| *stalled = stalled_total());
+        }
+        link.get_or_insert_with(|| (Instant::now(), Duration::ZERO, false)).0
+    })
 }
 
 /// The link is done. If it ran in full, what that took, less the attempt
 /// at a patch before it, is noted beside `cache` for the next patch to be
 /// measured against.
 pub fn linked(cache: Option<&Path>) {
-    if let Some((began, attempt, false)) = link().take() {
+    if let Some((began, attempt, false)) = LINK.with(Option::take) {
         Record::of(cache).linked(began.elapsed().saturating_sub(attempt));
     }
 }
@@ -538,7 +538,7 @@ fn full_total(text: &str) -> Option<u64> {
 /// tried again for 31 links. (`some` pressure would count other programs'
 /// waits too, and hide a patch that is slow.)
 fn working(took: Duration) -> Duration {
-    let since = lock(&STALLED).zip(stalled_total()).map(|(began, now)| now.saturating_sub(began));
+    let since = STALLED.with(|stalled| *stalled).zip(stalled_total()).map(|(began, now)| now.saturating_sub(began));
     took.saturating_sub(since.unwrap_or_default())
 }
 

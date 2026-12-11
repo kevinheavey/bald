@@ -17,20 +17,21 @@ pub fn decide(
     if !present(sections) {
         return;
     }
-    let mut met: Vec<(bool, Vec<u32>)> = files
-        .par_iter()
-        .enumerate()
-        .flat_map_iter(|(fi, file)| {
-            file.sections.iter().enumerate().filter_map(move |(si, shdr)| {
-                if live.is_some_and(|(discarded, _)| discarded[fi].as_ref().is_some_and(|bits| bits[si])) {
-                    return None;
-                }
-                sections
-                    .constrained_matches(file.origin.source(file.name), file.section_name(shdr), shdr.sh_flags)
-                    .map(|met| (shdr.sh_flags & bald_elf_types::SHF_WRITE != 0, met))
+    let mut met: Vec<(bool, Vec<u32>)> = bald_par::temp_root(|par| {
+        par.iter(files)
+            .enumerate()
+            .flat_map_iter(|(fi, file)| {
+                file.sections.iter().enumerate().filter_map(move |(si, shdr)| {
+                    if live.is_some_and(|(discarded, _)| discarded[fi].as_ref().is_some_and(|bits| bits[si])) {
+                        return None;
+                    }
+                    sections
+                        .constrained_matches(file.origin.source(file.name), file.section_name(shdr), shdr.sh_flags)
+                        .map(|met| (shdr.sh_flags & bald_elf_types::SHF_WRITE != 0, met))
+                })
             })
-        })
-        .collect();
+            .collect()
+    });
     met.extend(bald_layout_common_storage::constrained_inputs(sections, files, live.map(|(_, resolution)| resolution)));
     met.extend(bald_layout_bin_names::synthetic_constraints(sections, synthetic, relocatable));
     if live.is_some() {

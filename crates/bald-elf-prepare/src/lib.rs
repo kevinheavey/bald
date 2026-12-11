@@ -430,7 +430,9 @@ pub fn prepare_link_expanded<'link>(
         // Every member's lazy definitions, in input order, gathered and joined
         // in parallel.
         let unit = |unit| lazy_unit_symbols(unit).into_iter().flatten().filter_map(lazy_definition).filter(wanted);
-        let runs: Vec<Vec<&[u8]>> = raw.par_chunks(256).map(|units| units.iter().flat_map(unit).collect()).collect();
+        let runs: Vec<Vec<&[u8]>> = bald_par::temp_root(|par| {
+            par.chunks(&raw, 256).map(|units| units.iter().flat_map(unit).collect()).collect()
+        });
         bald_parallel_write::append_runs(None, &mut lazy_definitions, runs.iter().map(Vec::as_slice));
     }
     let members_end = lazy_definitions.len();
@@ -455,12 +457,14 @@ pub fn prepare_link_expanded<'link>(
             }
             input_types::RawInput::Object(_) | input_types::RawInput::Dso(_) | input_types::RawInput::Lto(_) => true,
         };
-        let member_names =
-            raw.par_iter().filter(|_| args.elf.linking.ld_lld).filter(names_hold_at).filter_map(lazy_unit_symbols);
-        let mut names: Vec<&[u8]> = member_names
-            .flat_map_iter(|syms| (syms.iter()).filter_map(lazy_definition))
-            .filter(|name| wanted(name) && spells_default(name))
-            .collect();
+        let mut names: Vec<&[u8]> = bald_par::temp_root(|par| {
+            let member_names =
+                par.iter(&raw).filter(|_| args.elf.linking.ld_lld).filter(names_hold_at).filter_map(lazy_unit_symbols);
+            member_names
+                .flat_map_iter(|syms| (syms.iter()).filter_map(lazy_definition))
+                .filter(|name| wanted(name) && spells_default(name))
+                .collect()
+        });
         names.extend(lazy_definitions[members_end..].iter().copied().filter(|name| spells_default(name)));
         names
     };

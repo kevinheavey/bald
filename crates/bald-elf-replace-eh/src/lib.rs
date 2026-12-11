@@ -371,7 +371,7 @@ pub fn append_header_entries(
 pub fn header(data: &[u8], frames: &Frames, frame_address: u64, address: u64) -> Option<Vec<u8>> {
     let mut table = Vec::new();
     append_header_entries(data, frames, frame_address, &mut table)?;
-    rayon::slice::ParallelSliceMut::par_sort_unstable(table.as_mut_slice());
+    bald_par::temp_root(|par| par.sort_unstable(table.as_mut_slice()));
     encode_header(&table, frame_address, address)
 }
 

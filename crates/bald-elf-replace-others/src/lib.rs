@@ -126,16 +126,16 @@ impl<'link> Others<'_, '_, 'link> {
                 .filter(|_| renamed.is_empty() && gone.is_empty() && !paths.iter().any(|path| changed.contains(path)))
                 .map(|cache| (cache, kinds::key(noted.iter(), outright.keys().map(String::as_str))));
             let known = kept.and_then(|(cache, key)| kinds::read(cache, key, paths.len()));
-            let read: Vec<Option<Result<Mapped<'link>, String>>> = match &known {
-                Some(kinds) => (paths.par_iter().zip(kinds))
+            let read: Vec<Option<Result<Mapped<'link>, String>>> = bald_par::temp_root(|par| match &known {
+                Some(kinds) => (par.iter(&paths).zip(kinds))
                     .map(|(&path, kind)| match kind {
                         kinds::Kind::Loose => Some(Err(path.to_owned())),
                         kinds::Kind::Mapped => Some(Ok(mapped(context, path))),
                         kinds::Kind::Skipped => None,
                     })
                     .collect(),
-                None => paths.par_iter().map(|&path| read(path)).collect(),
-            };
+                None => par.iter(&paths).map(|&path| read(path)).collect(),
+            });
             if let Some((cache, key)) = kept.filter(|_| known.is_none()) {
                 let kind = |one: &Option<Result<_, _>>| match one {
                     Some(Ok(_)) => kinds::Kind::Mapped,
@@ -164,7 +164,7 @@ impl<'link> Others<'_, '_, 'link> {
         let context = self.context;
         let machine = self.machine;
         let may = |path: &&String| defines_none(path, machine, defines) != Some(true);
-        Ok(paths.par_iter().filter(may).map(|path| mapped(context, path)).collect())
+        Ok(bald_par::temp_root(|par| par.iter(paths).filter(may).map(|path| mapped(context, path)).collect()))
     }
     /// Where the input the cache records at `cached` is now: rustc names a
     /// session's codegen units anew.
