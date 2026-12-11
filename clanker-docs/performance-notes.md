@@ -1011,7 +1011,7 @@ Using bald in Chromium's build found:
   a full one (6.5 s). An image of the recorded file and size whose times
   moved is now `OutputTimesChanged` too, its bytes proven by the re-placing
   patch's digest, and a side output whose modification time moved to the
-  image's current one passes as drift (the PDB on its metadata, a kept
+  image's current one passes as drift (the PDB if its info stream's GUID and age are the image's CodeView record's, a kept
   artifact on its bytes). The generators now take 0.17 s, then 0.65 s at
   every later edit (the digest of their 300 MiB images); rebuilds 42-43 s,
   weighted link 8.9 s.

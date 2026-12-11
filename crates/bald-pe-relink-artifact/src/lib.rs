@@ -7,6 +7,28 @@ fn proof_path(cache: CacheRead<'_>) -> Option<PathBuf> {
     Some(bald_input_cache_io::side_file(cache.cache_path()?, ".pe-outputs"))
 }
 
+/// Whether `pdb` is the PDB `image` names: its info stream's age and GUID
+/// are the image's CodeView record's. Each link's GUID hashes its inputs,
+/// so a PDB whose times a build tool set still names the image it was
+/// written with; one from another link does not.
+fn pdb_names_image(image: &Path, pdb: &Path) -> bool {
+    let map = |path: &Path| {
+        let file = std::fs::File::open(path).ok()?;
+        // SAFETY: read-only mappings, dropped before this returns.
+        unsafe { memmap2::Mmap::map(&file) }.ok()
+    };
+    let names = || -> Option<bool> {
+        let (image, pdb) = (map(image)?, map(pdb)?);
+        let headers = bald_pe_incr_tables::headers::Headers::parse(&image)?;
+        let record = bald_pe_incr_directories::guid::offset(&image, &headers)?;
+        let guid = bald_pdb_msf::msf::Reader::new(&pdb).ok()?.info_guid_offset()?;
+        let (image_guid, image_age) = (image.get(record..record + 16)?, image.get(record + 16..record + 20)?);
+        let (pdb_guid, pdb_age) = (pdb.get(guid..guid + 16)?, pdb.get(guid.checked_sub(4)?..guid)?);
+        Some(image_guid == pdb_guid && image_age == pdb_age)
+    };
+    names() == Some(true)
+}
+
 mod payload;
 use payload::{Artifact, capture, decode, encode};
 
@@ -57,7 +79,7 @@ impl Proof {
         // file, its image's digest proven by the re-placing patch an image
         // whose times moved must take. A small artifact the replay payload
         // keeps must still hold its bytes; the PDB, too large to keep, is
-        // trusted on its file, size and times.
+        // trusted on its file and size and on naming the image (GUID, age).
         let dated = cache.loaded().and_then(|loaded| {
             let image = bald_output_stat::stat_output(request.output)?.identity;
             ((image.inode, image.device, image.size) == (loaded.out_ino, loaded.out_dev, loaded.out_size)
@@ -113,7 +135,7 @@ impl Proof {
         for path in &drifted {
             let kept = (sealed.then(|| maps.iter().find(|(p, _)| p == path))).flatten().and_then(|(_, a)| a.bytes());
             let holds = kept.is_some_and(|kept| std::fs::read(path).is_ok_and(|now| now == kept));
-            if !holds && request.options.pdb.as_ref() != Some(path) {
+            if !holds && !(request.options.pdb.as_ref() == Some(path) && pdb_names_image(request.output, path)) {
                 return None;
             }
         }
