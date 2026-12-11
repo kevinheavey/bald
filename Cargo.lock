@@ -11333,6 +11333,7 @@ dependencies = [
  "bald-output-unmap",
  "bald-performance-policy",
  "bald-pool",
+ "bald-priced-inputs",
  "bald-process-lifetime",
  "bald-rayon",
  "bald-relink-args",
@@ -16709,6 +16710,16 @@ version = "2.0.0"
 dependencies = [
  "bald-elf-ppc64",
  "bald-reloc-records",
+]
+
+[[package]]
+name = "bald-priced-inputs"
+version = "1.0.0"
+dependencies = [
+ "bald-args-common",
+ "bald-input-cache-io",
+ "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]

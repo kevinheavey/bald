@@ -409,8 +409,9 @@ fn run(
             && parsed.common.inputs.len() >= 64
             && input_estimate.and_then(|estimate| estimate.bytes).is_some_and(|bytes| bytes >= 16 << 20)
         {
-            // The sampled estimate above stats at most 64 inputs; price them all.
-            let input_bytes = pricing.price_all(&parsed.common.inputs);
+            // The sampled estimate above stats at most 64 inputs; price them all (once per cache).
+            let inputs = &parsed.common.inputs;
+            let input_bytes = bald_priced_inputs::total(cache_file.as_deref(), inputs, || pricing.price_all(inputs));
             full_input_bytes = Some(input_bytes);
             // Only one-shot links set process placement, memory and allocator policy.
             if allow_automatic_route && one_shot {
