@@ -367,6 +367,18 @@ pub trait ParIteratorExt: ParallelIterator {
 
 impl<I: ParallelIterator> ParIteratorExt for I {}
 
+/// A root `Par` while the workspace migrates to threading one from where a
+/// link, a pool or a test starts. Every call is a public function that will
+/// take `par: &Par` instead; this function then goes. Panics in a blocking
+/// section, as `Par::enter` does.
+#[doc(hidden)]
+#[track_caller]
+#[inline]
+pub fn temp_root<R>(f: impl FnOnce(&Par) -> R) -> R {
+    check_not_blocking();
+    f(&Par::new())
+}
+
 #[track_caller]
 #[inline]
 fn check_not_blocking() {
@@ -403,6 +415,13 @@ impl<T> Once<T> {
     #[inline]
     pub fn into_inner(self) -> Option<T> {
         self.0.into_inner()
+    }
+
+    /// The value, once another thread has stored it: blocks until then.
+    #[inline]
+    pub fn wait(&self) -> &T {
+        let _section = rayon::BlockingSection::enter();
+        self.0.wait()
     }
 
     /// Store `value` if the cell is empty; otherwise hand it back. To build a

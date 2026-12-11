@@ -5996,7 +5996,7 @@ dependencies = [
 name = "bald-join"
 version = "1.0.0"
 dependencies = [
- "bald-rayon",
+ "bald-par",
 ]
 
 [[package]]
@@ -19546,6 +19546,14 @@ dependencies = [
  "bald-address-domains",
  "bald-layout-merge-types",
  "bald-output-section-bits",
+]
+
+[[package]]
+name = "bald-test-support-par"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
 ]
 
 [[package]]

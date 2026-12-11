@@ -13,7 +13,7 @@ where
     Y: Send,
 {
     if !serial {
-        return rayon::join(first, second);
+        return bald_par::temp_root(|par| par.join(|_| first(), |_| second()));
     }
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(first)) {
         Ok(value) => (value, second()),
@@ -76,21 +76,20 @@ mod tests {
     }
     #[test]
     fn ordered_jobs_keep_result_positions_and_original_error_priority() {
-        use std::sync::Mutex;
-        let events = Mutex::new(Vec::new());
+        let events = bald_par::Mutex::new(Vec::new());
         let result = super::ordered(
             false,
             super::Order::SecondThenFirst,
             || {
-                events.lock().unwrap().push(1);
+                events.with(|events| events.push(1));
                 Err::<(), _>("first")
             },
             || {
-                events.lock().unwrap().push(2);
+                events.with(|events| events.push(2));
                 Err::<(), _>("second")
             },
         );
-        assert_eq!(*events.lock().unwrap(), vec![2, 1]);
+        assert_eq!(events.with(|events| events.clone()), vec![2, 1]);
         assert_eq!(result, (Err("first"), Err("second")));
         let panic = std::panic::catch_unwind(|| {
             super::ordered::<_, _, (), ()>(
