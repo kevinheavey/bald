@@ -317,12 +317,6 @@ impl<'a, 'link, const PREPARED: bool> MergeState<'a, 'link, PREPARED> {
             (cached.0, cached.1, self.last_sym_value)
         };
         let input_offset = sym_value.wrapping_add(addend as u64);
-        if let Some(value) = layout.tombstone
-            && layout.outsecs[fm.outsec].flags & bald_elf_types::SHF_ALLOC != 0
-            && fm.is_discarded(input_offset)
-        {
-            return Ok(value);
-        }
         let mapped = if PREPARED {
             let prepared = self.prepared.installed_mut();
             let slot = input_offset as usize & (prepared.cache_values.len() - 1);
@@ -365,16 +359,10 @@ fn global_section_value(
     let placement = &layout.placements[reference.file.index()][section.index()];
     let map = &layout.merge[placement.merge_map().index()];
     let offset = target.symbols[reference.sym.index()].st_value.wrapping_add(addend as u64);
-    if let Some(tombstone) = layout.tombstone
-        && layout.outsecs[map.outsec].flags & bald_elf_types::SHF_ALLOC != 0
-        && map.is_discarded(offset)
-    {
-        return Ok(tombstone);
-    }
     map.map_addr(layout.outsecs, offset)
 }
 
-/// Resolve PPC64's merge references, including fragment-level GC tombstones.
+/// Resolve PPC64's merge references.
 #[inline]
 pub fn merge_value(
     job: &Job,
@@ -391,17 +379,6 @@ pub fn merge_value(
     let offset = obj.symbols[symbol].st_value.wrapping_add_signed(addend);
     match map.map_offset(offset) {
         Ok(mapped) => Ok(base.wrapping_add(mapped)),
-        Err(error) => {
-            let section = job.section.section().index();
-            if obj.sections[section].sh_flags & bald_elf_types::SHF_ALLOC == 0
-                && layout.outsecs[map.outsec].flags & bald_elf_types::SHF_ALLOC != 0
-                && map.is_discarded(offset)
-                && let Some(value) =
-                    bald_output_apply_routing::discarded::tombstone(obj, section, layout.dead_reloc, layout.lld)
-            {
-                return Ok(value);
-            }
-            Err(anyhow::anyhow!("{}: {error}", obj.name))
-        }
+        Err(error) => Err(anyhow::anyhow!("{}: {error}", obj.name)),
     }
 }

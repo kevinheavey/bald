@@ -323,7 +323,6 @@ pub fn section_sym_value(
             && let Some(f) = fm.first_fragment()
             && f.in_off == 0
             && f.len != 0
-            && !f.discarded
         {
             return Ok(outsecs[fm.outsec].addr + f.out_off as u64);
         }
@@ -334,9 +333,7 @@ pub fn section_sym_value(
             && let Some(f) = fm.fragments().iter().rev().find(|f| f.in_off as u64 <= sym.st_value)
         {
             let delta = sym.st_value - f.in_off as u64;
-            if !f.discarded
-                && (delta < f.len as u64 || (delta == f.len as u64 && sym.st_value == obj.sections[shndx].sh_size))
-            {
+            if delta < f.len as u64 || (delta == f.len as u64 && sym.st_value == obj.sections[shndx].sh_size) {
                 return Ok(outsecs[fm.outsec].addr + f.out_off as u64 + delta);
             }
         }
@@ -355,11 +352,3 @@ pub fn section_sym_value(
     Ok(if obj.elf32 { value as u32 as u64 } else { value })
 }
 
-/// Only special placement tags need collected-fragment lookup. Keep this
-/// work off ordinary output definitions' assignment path.
-#[cold]
-#[inline(never)]
-pub fn discarded_special(placement: &Placement, merge: &[FragMap<'_>], offset: u64) -> bool {
-    placement.out_sec == DROPPED
-        || (placement.out_sec == MERGE_SEC && merge[placement.merge_map().index()].is_discarded(offset))
-}

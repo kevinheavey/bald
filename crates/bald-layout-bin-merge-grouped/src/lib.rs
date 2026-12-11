@@ -222,7 +222,6 @@ pub fn tables<'link>(storage: &'link LinkStorage, grouped: &Grouped, results: &[
                 let len = word >> SHARD_BITS;
                 let result = results[index];
                 slot.write(MergeFrag {
-                    discarded: false,
                     in_off,
                     out_off: result & !DEDUP_OWNED,
                     len,

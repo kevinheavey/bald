@@ -188,8 +188,6 @@ pub fn segment_perm(flags: u64) -> u32 {
 /// defined it (the owner writes the output bytes; duplicates write nothing).
 #[derive(Clone, Copy, bytemuck::Zeroable)]
 pub struct MergeFrag {
-    /// GC removed this copy's bytes; its input extent still bounds lookups.
-    pub discarded: bool,
     pub in_off: u32,
     pub out_off: u32,
     pub len: u32,
@@ -676,15 +674,6 @@ impl<'link> FragMap<'link> {
 
     /// `map_addr` without the section base, for callers that hoist the base.
     #[inline]
-    /// Named symbols in collected fragments have no output symbol-table record.
-    pub fn is_discarded(&self, in_off: u64) -> bool {
-        let frags = self.fragments();
-        frags
-            .partition_point(|f| u64::from(f.in_off) <= in_off)
-            .checked_sub(1)
-            .is_some_and(|index| frags[index].discarded)
-    }
-
     pub fn map_offset(&self, in_off: u64) -> Result<u64> {
         let bucket = self.prepare_offset_map();
         // SAFETY: the bucket was prepared by this map.
@@ -755,7 +744,7 @@ impl<'link> FragMap<'link> {
         let delta = in_off.wrapping_sub(f.in_off as u64);
         // An end label names the end of the final fragment, even when
         // deduplication put that fragment before other output bytes.
-        if !f.discarded && (delta < f.len as u64 || (i + 1 == frags.len() && delta == f.len as u64)) {
+        if delta < f.len as u64 || (i + 1 == frags.len() && delta == f.len as u64) {
             return Ok(f.out_off as u64 + delta);
         }
         Err(no_frag(in_off))

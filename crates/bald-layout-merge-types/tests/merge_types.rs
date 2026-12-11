@@ -93,7 +93,7 @@ fn parallel_fragment_index_matches_serial() {
     let mut at = 0u32;
     for i in 0..120_000u32 {
         let len = 1 + (i * 7919) % 61;
-        frags.push(MergeFrag { discarded: false, in_off: at, out_off: i.wrapping_mul(5), len, owned: true, shard: 0 });
+        frags.push(MergeFrag { in_off: at, out_off: i.wrapping_mul(5), len, owned: true, shard: 0 });
         at += len + if i % 11 == 0 { 9 } else { 0 };
     }
     let end = u64::from(at);
@@ -116,7 +116,7 @@ fn compact_fragment_radix_matches_wide_across_blocks() {
     // Crossing 65,536 fragments also proves that a compact block's u16
     // delta is combined with, rather than truncating, its u32 base.
     let frags: Vec<MergeFrag> = (0..70_000u32)
-        .map(|i| MergeFrag { discarded: false, in_off: i, out_off: i.wrapping_mul(3), len: 1, owned: true, shard: 0 })
+        .map(|i| MergeFrag { in_off: i, out_off: i.wrapping_mul(3), len: 1, owned: true, shard: 0 })
         .collect();
     let storage = LinkStorage::new();
     let wide_frags = storage.retain(frags.clone()).as_slice();
@@ -154,8 +154,8 @@ fn script_merge_groups_join_and_move_without_overlapping() {
 fn end_offset_names_the_last_fragment_end_without_accepting_gaps() {
     let storage = LinkStorage::new();
     let fragments = storage.retain(vec![
-        MergeFrag { discarded: false, in_off: 0, out_off: 40, len: 4, owned: true, shard: 0 },
-        MergeFrag { discarded: false, in_off: 8, out_off: 20, len: 3, owned: true, shard: 0 },
+        MergeFrag { in_off: 0, out_off: 40, len: 4, owned: true, shard: 0 },
+        MergeFrag { in_off: 8, out_off: 20, len: 3, owned: true, shard: 0 },
     ]);
     for compact in [false, true] {
         let map = FragMap::new(&storage, OutputSectionId::from_u32(0), fragments, compact);
@@ -171,7 +171,6 @@ fn concurrent_lazy_publication_matches_eager_maps_in_both_representations() {
         let storage = LinkStorage::new();
         let frags: Vec<_> = (0..1024)
             .map(|i| MergeFrag {
-                discarded: false,
                 in_off: i * 8,
                 out_off: (1023 - i) * 8,
                 len: 8,
@@ -234,27 +233,6 @@ fn failed_fragment_publication_is_fail_closed_through_prepared_and_ordinary_acce
                 }))
                 .is_err()
             );
-        }
-    }
-}
-
-#[test]
-fn discarded_fragments_keep_their_input_extent_but_have_no_output_address() {
-    let storage = LinkStorage::new();
-    let fragments = storage.retain(vec![
-        MergeFrag { discarded: false, in_off: 0, out_off: 10, len: 4, owned: true, shard: 0 },
-        MergeFrag { discarded: true, in_off: 4, out_off: 0, len: 4, owned: false, shard: 0 },
-        MergeFrag { discarded: false, in_off: 8, out_off: 20, len: 4, owned: true, shard: 0 },
-    ]);
-    for compact in [false, true] {
-        let map = FragMap::new(&storage, OutputSectionId::from_u32(0), fragments, compact);
-        for offset in 4..8 {
-            assert!(map.is_discarded(offset));
-            assert!(map.map_offset(offset).is_err());
-        }
-        for (offset, output) in [(0, 10), (3, 13), (8, 20), (11, 23), (12, 24)] {
-            assert!(!map.is_discarded(offset));
-            assert_eq!(map.map_offset(offset).unwrap(), output);
         }
     }
 }

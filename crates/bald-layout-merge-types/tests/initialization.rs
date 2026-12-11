@@ -59,7 +59,7 @@ fn concurrent_lazy_publication_matches_eager_maps_and_duplicates() {
     for compact in [false, true] {
         let storage = LinkStorage::new();
         let fragments: Vec<_> = (0..70_000u32)
-            .map(|i| MergeFrag { discarded: false, in_off: i, out_off: i * 3, len: 1, owned: true, shard: 0 })
+            .map(|i| MergeFrag { in_off: i, out_off: i * 3, len: 1, owned: true, shard: 0 })
             .collect();
         let calls = AtomicUsize::new(0);
         // SAFETY: nonempty sorted table; no prebuilt radix is supplied.

@@ -263,7 +263,7 @@ pub fn dedup_fragment_slice<'link, const CHECK_ALIGN: bool>(
             // SAFETY: `fi < output.len`, and this shard is the only writer.
             unsafe {
                 output
-                    .write(fi.index(), MergeFrag { discarded: false, in_off, out_off: out, len, owned: false, shard });
+                    .write(fi.index(), MergeFrag { in_off, out_off: out, len, owned: false, shard });
             }
             continue;
         }
@@ -302,7 +302,7 @@ pub fn dedup_fragment_slice<'link, const CHECK_ALIGN: bool>(
         debug_assert!(fi.index() < output.len());
         // SAFETY: `fi < output.len`, and this shard is the only writer of this slot.
         unsafe {
-            output.write(fi.index(), MergeFrag { discarded: false, in_off, out_off: out as u32, len, owned, shard });
+            output.write(fi.index(), MergeFrag { in_off, out_off: out as u32, len, owned, shard });
         }
     }
 }
