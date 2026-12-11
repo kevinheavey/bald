@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --managed-python --python 3.13 --script
-"""Linux-native Mach-O/PE edit-loop benchmark: relinks after source edits.
+"""Mach-O/PE edit-loop benchmark on Linux (and Mach-O on macOS): relinks after source edits.
 
     scripts/bench-linux-cross-relink.py WORK --result R.json [--edits DIR]
         [--only aarch64-apple-darwin ...] [--bald PATH] [--rounds 5]
@@ -28,7 +28,8 @@ reference LLD (ld64.lld or ld.lld's MinGW driver). Bald's cache stays on
 the shipped one: on Linux the first relink after a clean build prepares the
 cache, later ones may patch. Arms alternate order per step. Bald links pass
 `--stats`, and each sample records how the link ended (patched or in full,
-and why). Every Bald output must export and import the same names as the
+and why). On macOS only the Mach-O workloads run, linked against the real SDK
+rather than stubs, and Apple's ld is a fifth arm. Every Bald output must export and import the same names as the
 `--no-incremental` arm's output of that step. Nothing is executed.
 """
 import argparse
@@ -72,6 +73,9 @@ EDITS = [
 PROFILES = (('release', '-edits'), ('dev', '-dev-edits'))
 ARMS = {'bald': ['{bald}'], 'bald-incremental': ['{bald}', '--incremental'],
         'bald-no-incremental': ['{bald}', '--no-incremental'], 'lld': ['{lld}']}
+if platform.system() == 'Darwin':
+    # A Mac also has Apple's linker, and only the Mach-O workloads.
+    ARMS['apple'] = ['{apple}']
 
 
 def run(argv, **kwargs):
@@ -83,6 +87,14 @@ def recipe_key() -> str:
     for path in (Path(__file__), ROOT / 'scripts/prepare-linux-cross.py', ROOT / 'rust-toolchain.toml'):
         digest.update(path.read_bytes())
     return digest.hexdigest()[:16]
+
+
+def version(linker: str) -> str:
+    """The linker's version line; Apple's ld prints it for -v, to stderr."""
+    try:
+        return run([linker, '--version']).strip()
+    except subprocess.CalledProcessError:
+        return subprocess.run([linker, '-v'], capture_output=True, text=True).stderr.splitlines()[0]
 
 
 def sha(path: Path) -> str:
@@ -111,7 +123,8 @@ def build_edits(work: Path, target: str, profile: str, destination: Path):
                PYTHONPATH=str(ROOT / 'scripts'))
     if flavor == 'darwin':
         env['SHIM_REAL'] = reference_lld('ld64.lld')
-        env['SHIM_STUBS'] = str(build / 'macos-stubs')
+        if platform.system() == 'Linux':
+            env['SHIM_STUBS'] = str(build / 'macos-stubs')
         env['RUSTFLAGS'] = f'-C linker={wrapper} -C linker-flavor=ld64.lld'
     else:
         env['SHIM_REAL'] = shutil.which('x86_64-w64-mingw32-ld') or sys.exit('needs x86_64-w64-mingw32-ld')
@@ -265,7 +278,8 @@ def bench(workload: Path, scratch: Path, linkers: dict, environment: dict, round
             for name in order:
                 arm = root / name
                 apply_step(workload, step, arm)
-                linker = linkers['bald'] if name.startswith('bald') else linkers[PREPARE.REFERENCE[flavor]]
+                linker = (linkers['bald'] if name.startswith('bald') else linkers['apple'] if name == 'apple'
+                          else linkers[PREPARE.REFERENCE[flavor]])
                 command = [linker, *ARMS[name][1:], *(['--stats'] if name.startswith('bald') else []),
                            *(a.replace('{output}', record['output']) for a in arguments)]
                 env = dict(environment, XDG_CACHE_HOME=str(arm / 'xdg-cache'))
@@ -302,13 +316,19 @@ def parser():
 def main():
     p = parser()
     args = p.parse_args()
-    if platform.system() != 'Linux' or args.rounds < 1:
-        p.error('requires Linux and at least one round')
+    darwin = platform.system() == 'Darwin'
+    if platform.system() != 'Linux' and not darwin or args.rounds < 1:
+        p.error('requires Linux or macOS and at least one round')
+    if darwin and any(PREPARE.RUST_TARGETS[t][0] != 'darwin' for t in args.only or []):
+        p.error('macOS runs only the Mach-O workloads')
     work = args.work.resolve()
     edits = (args.edits or work).resolve()
-    workloads = prepare(work, edits, args.only or list(PREPARE.RUST_TARGETS))
+    targets = args.only or [t for t in PREPARE.RUST_TARGETS if not darwin or PREPARE.RUST_TARGETS[t][0] == 'darwin']
+    workloads = prepare(work, edits, targets)
     linkers = {'bald': str(args.bald.resolve()),
-               **{f: str(reference_lld(f)) for f in set(PREPARE.REFERENCE.values())}}
+               **{f: str(reference_lld(f)) for f in {PREPARE.REFERENCE[PREPARE.RUST_TARGETS[t][0]] for t in targets}}}
+    if darwin:
+        linkers['apple'] = run(['xcrun', '--find', 'ld']).strip()
     tools = (BENCH.llvm_tool('llvm-readobj'), BENCH.llvm_tool('llvm-nm'))
     environment = bench_env.controlled_environment()
     # The shipped default: links with debug information may be incremental.
@@ -316,11 +336,10 @@ def main():
     scratch = (args.scratch or edits / 'relink-scratch').resolve()
     report = {
         'commit': run(['git', '-C', ROOT, 'rev-parse', 'HEAD']).strip(),
-        'host': platform.platform(), 'affinity': sorted(os.sched_getaffinity(0)),
+        'host': platform.platform(), 'affinity': sorted(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else None,
         'load_start': os.getloadavg(), 'rounds': args.rounds,
         'regime': 'warm pages; one output path per arm across steps; Bald cache on; alternating arm order',
-        'tools': {name: {'path': path, 'version': run([path, '--version']).strip()}
-                  for name, path in linkers.items()},
+        'tools': {name: {'path': path, 'version': version(path)} for name, path in linkers.items()},
         'cases': [],
     }
     for workload in workloads:
