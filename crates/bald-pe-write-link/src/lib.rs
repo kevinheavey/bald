@@ -215,8 +215,9 @@ fn link_output<'a>(
         },
         names,
     };
-    // Type graphs need no output addresses. Overlap their merge with COMDAT, GC and layout planning for substantial PDB links, joining before either
-    // result is consumed. Error selection still prefers section planning.
+    // Type graphs need no output addresses. Overlap their merge with COMDAT, GC and layout planning, joining
+    // before either result is consumed. Error selection still prefers section planning. Small links gain too:
+    // SQLite's MSVC link (240 KB of types) merged them in 1.1 ms after planning, all of it on the critical path.
     let type_sources = if opts.pdb_path.is_some() && rayon::current_num_threads() > 1 {
         // Of the objects the PDB has modules for (`pdb_hidden_objects`).
         let hidden = bald_pe_write_types::pdb_hidden_objects(objects.iter().map(|o| o.name.as_str()));
@@ -224,11 +225,9 @@ fn link_output<'a>(
     } else {
         Vec::new()
     };
-    // A /Zi object embeds only its LF_TYPESERVER2 reference (signature 4, then
-    // a record of kind 0x1515): its types are in the compiler PDB it names.
-    let parallel_types = type_sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add)
-        >= 32 * 1024 * 1024
-        || type_sources.iter().any(|source| source.types.get(6..8) == Some(&[0x15, 0x15]));
+    // A /Zi object's types are only its LF_TYPESERVER2 reference: they too
+    // are read and merged beside planning, from the compiler PDB it names.
+    let parallel_types = type_sources.iter().any(|source| !source.types.is_empty());
     // The PDB's GUID hashes every input whole (`codeview_guid_and_digests`), first-touching most
     // mapped input pages. Section planning needs it only once COMDAT, GC and ICF planning are done,
     // so a large link works it out beside them (`bald_pe_guid::ahead`).
