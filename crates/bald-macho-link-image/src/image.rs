@@ -48,10 +48,7 @@ pub struct ImageSynthetics<'a> {
     pub objc_stub_names: &'a [NameId],
     pub objc_msg_send: Option<NameId>,
     pub got_names: &'a [NameId],
-    pub local_got_names: &'a [NameId],
-    pub local_got_def: &'a [Option<Def>],
-    /// The non-external symbol each local GOT slot is for.
-    pub local_got_owner: &'a [Option<InputSymbolId>],
+    pub local_got: &'a bald_macho_link_synthetics::LocalGot,
     pub tlvp_names: &'a [NameId],
     pub tlvp_local: &'a [Option<Def>],
     pub tlvp_owner: &'a [Option<InputSymbolId>],
@@ -107,9 +104,7 @@ pub fn build(par: &bald_par::Par, request: ImageRequest<'_>) -> Result<BuiltImag
                 objc_stub_names,
                 objc_msg_send,
                 got_names,
-                local_got_names,
-                local_got_def,
-                local_got_owner,
+                local_got,
                 tlvp_names,
                 tlvp_local,
                 tlvp_owner,
@@ -160,12 +155,8 @@ pub fn build(par: &bald_par::Par, request: ImageRequest<'_>) -> Result<BuiltImag
     write_local_got(
         &mut output,
         synthetic.got,
-        LocalGotEntries {
-            imported_names: got_names,
-            local_names: local_got_names,
-            local_definitions: local_got_def,
-            owners: local_got_owner,
-        },
+        got_names.len(),
+        local_got,
         addresses.local_got,
         &linked,
         &mut local_got_rebases,
@@ -318,39 +309,80 @@ fn write_objc(
         .or_else(|| imports.local_got.get(&objc_msg_send))
         .copied()
         .context("Objective-C stubs are missing the _objc_msgSend GOT slot")?;
+    let stride = synthetic.objc_stub_size;
+    let target = if stride == 12 {
+        imports
+            .stub
+            .get(&objc_msg_send)
+            .copied()
+            .or_else(|| linked.globals.get(&objc_msg_send).map(|&def| linked.address(def)))
+            .context("compact Objective-C stub has no dispatcher")?
+    } else {
+        msg_send_got
+    };
+    let plan = ObjcStubs {
+        names,
+        methname,
+        selrefs,
+        stubs,
+        stubs_address,
+        method_base: synthetic.objc_methname_base,
+        selector_base: synthetic.objc_selrefs_base,
+        stub_base: synthetic.objc_stubs_base,
+        stride,
+        target,
+    };
+    emit_objc(plan, output, name_table, out_secs)
+}
+struct ObjcStubs<'a> {
+    names: &'a [NameId],
+    methname: OutputSectionId,
+    selrefs: OutputSectionId,
+    stubs: OutputSectionId,
+    stubs_address: u64,
+    method_base: u64,
+    selector_base: u64,
+    stub_base: u64,
+    stride: usize,
+    target: u64,
+}
+fn emit_objc(plan: ObjcStubs<'_>, output: &mut [u8], name_table: &NameTable, out_secs: &[OutSec]) -> Result<Vec<u64>> {
+    let ObjcStubs {
+        names,
+        methname,
+        selrefs,
+        stubs,
+        stubs_address,
+        method_base,
+        selector_base,
+        stub_base,
+        stride,
+        target,
+    } = plan;
     let mut rebases = Vec::with_capacity(names.len());
     let mut meth_offset = 0usize;
     for (index, &name) in names.iter().enumerate() {
         let selector = &name_table[name][b"_objc_msgSend$".len()..];
-        let meth_field =
-            out_secs[methname.index()].offset as usize + synthetic.objc_methname_base as usize + meth_offset;
+        let meth_field = out_secs[methname.index()].offset as usize + method_base as usize + meth_offset;
         output[meth_field..meth_field + selector.len()].copy_from_slice(selector);
-        let meth_address = out_secs[methname.index()].addr + synthetic.objc_methname_base + meth_offset as u64;
-        let selref_address = out_secs[selrefs.index()].addr + synthetic.objc_selrefs_base + (index * 8) as u64;
-        let selref_field = out_secs[selrefs.index()].offset as usize + synthetic.objc_selrefs_base as usize + index * 8;
+        let meth_address = out_secs[methname.index()].addr + method_base + meth_offset as u64;
+        let selref_address = out_secs[selrefs.index()].addr + selector_base + (index * 8) as u64;
+        let selref_field = out_secs[selrefs.index()].offset as usize + selector_base as usize + index * 8;
         Le::put_at::<u64>(output, selref_field, meth_address);
         rebases.push(selref_address);
-        let stub_address = stubs_address + (index * synthetic.objc_stub_size) as u64;
-        let stub_field = out_secs[stubs.index()].offset as usize
-            + synthetic.objc_stubs_base as usize
-            + index * synthetic.objc_stub_size;
-        if synthetic.objc_stub_size == OBJC_STUB_SIZE_X86_64 {
+        let stub_address = stubs_address + (index * stride) as u64;
+        let stub_field = out_secs[stubs.index()].offset as usize + stub_base as usize + index * stride;
+        if stride == OBJC_STUB_SIZE_X86_64 {
             write_objc_stub_x86_64(
                 &mut output[stub_field..stub_field + OBJC_STUB_SIZE_X86_64],
                 stub_address,
                 selref_address,
-                msg_send_got,
+                target,
             );
-        } else if synthetic.objc_stub_size == 12 {
-            let dispatcher = imports
-                .stub
-                .get(&objc_msg_send)
-                .copied()
-                .or_else(|| linked.globals.get(&objc_msg_send).map(|&def| linked.address(def)))
-                .context("compact Objective-C stub has no dispatcher")?;
-            bald_macho_core::write_objc_stub_small(output, stub_field, stub_address, selref_address, dispatcher)?;
+        } else if stride == 12 {
+            bald_macho_core::write_objc_stub_small(output, stub_field, stub_address, selref_address, target)?;
         } else {
-            write_objc_stub(output, stub_field, stub_address, selref_address, msg_send_got);
+            write_objc_stub(output, stub_field, stub_address, selref_address, target);
         }
         meth_offset += selector.len() + 1;
     }
@@ -367,18 +399,11 @@ pub fn write_objc_stub_x86_64(out: &mut [u8], stub: u64, selref: u64, msg_send_s
     out[9..13].copy_from_slice(&rip_relative(13, msg_send_slot));
 }
 
-#[derive(Clone, Copy)]
-struct LocalGotEntries<'a> {
-    imported_names: &'a [NameId],
-    local_names: &'a [NameId],
-    local_definitions: &'a [Option<Def>],
-    owners: &'a [Option<InputSymbolId>],
-}
-
 fn write_local_got(
     output: &mut [u8],
     section: Option<OutputSectionId>,
-    entries: LocalGotEntries<'_>,
+    imported: usize,
+    entries: &bald_macho_link_synthetics::LocalGot,
     local_base: u64,
     linked: &LinkView<'_>,
     rebases: &mut Vec<u64>,
@@ -386,9 +411,9 @@ fn write_local_got(
     let Some(section) = section else {
         return;
     };
-    let base_offset = linked.out_secs[section.index()].offset as u64 + (entries.imported_names.len() * 8) as u64;
-    for (index, name) in entries.local_names.iter().enumerate() {
-        let Some(definition) = linked.definition(*name, entries.local_definitions[index], entries.owners[index]) else {
+    let base_offset = linked.out_secs[section.index()].offset as u64 + (imported * 8) as u64;
+    for (index, (name, def, owner)) in entries.slots().enumerate() {
+        let Some(definition) = linked.definition(name, def, owner) else {
             continue;
         };
         let address = linked.address(definition);

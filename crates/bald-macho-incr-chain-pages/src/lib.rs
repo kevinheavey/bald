@@ -6,6 +6,15 @@ use bald_macho_chain_encoding::{
 use bald_macho_incr_image::image::OutputImage;
 mod grow;
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct StartsIndex(usize);
+impl StartsIndex {
+    pub fn index(self) -> usize {
+        self.0
+    }
+}
+#[derive(Clone, Copy)]
+struct SegmentRoot(usize);
 pub struct SegmentStarts {
     pub offset: u64,
     pub page_size: u64,
@@ -13,16 +22,16 @@ pub struct SegmentStarts {
     pub starts: usize,
     pub arm64e: bool,
     end: usize,
-    root: usize,
+    root: SegmentRoot,
     shift: u32,
 }
 
 #[inline]
-pub fn page_of(segments: &[SegmentStarts], base: u64, address: u64) -> Option<(usize, u64)> {
+pub fn page_of(segments: &[SegmentStarts], base: u64, address: u64) -> Option<(StartsIndex, u64)> {
     let offset = address.checked_sub(base)?;
     segments.iter().enumerate().find_map(|(index, segment)| {
         let page = offset.checked_sub(segment.offset)? >> segment.shift;
-        (page < segment.page_count as u64).then_some((index, page))
+        (page < segment.page_count as u64).then_some((StartsIndex(index), page))
     })
 }
 
@@ -35,8 +44,8 @@ pub fn prepare(
     let mut required = vec![0u16; image.segments.len()];
     let mut shifts = vec![image.arch.page().trailing_zeros(); image.segments.len()];
     for segment in &segments {
-        required[segment.root] = segment.page_count as u16;
-        shifts[segment.root] = segment.shift;
+        required[segment.root.0] = segment.page_count as u16;
+        shifts[segment.root.0] = segment.shift;
     }
     let old_counts = required.clone();
     let mut previous = None;
@@ -65,7 +74,7 @@ pub fn prepare(
         && subtype == bald_macho_types::CPU_SUBTYPE_ARM64E as u32;
     for (index, pages) in required.into_iter().enumerate() {
         if pages > old_counts[index] {
-            let old = segments.iter().find(|segment| segment.root == index);
+            let old = segments.iter().find(|segment| segment.root.0 == index);
             grow::grow(
                 blob,
                 index,
@@ -120,7 +129,7 @@ fn parse(blob: &[u8], image: &OutputImage) -> Result<Vec<SegmentStarts>, String>
             starts: at + 22,
             arm64e,
             end: at + size,
-            root: index,
+            root: SegmentRoot(index),
             shift: page_size.trailing_zeros(),
         });
     }

@@ -8,9 +8,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 pub struct Slots<'a> {
     pub imports: &'a [NameId],
-    pub names: &'a mut Vec<NameId>,
-    pub defs: &'a mut Vec<Option<Def>>,
-    pub owners: &'a mut Vec<Option<InputSymbolId>>,
+    pub local: &'a mut bald_macho_link_synthetics::LocalGot,
 }
 
 /// The common case needs no relocation walk or allocation. All targets in a
@@ -29,9 +27,10 @@ pub fn extend(
     if end.saturating_sub(begin) <= i32::MAX as u64 {
         return 0;
     }
-    let mut seen: FxHashSet<_> = slots.names.iter().copied().zip(slots.owners.iter().copied()).collect();
+    let mut seen: FxHashSet<_> =
+        slots.local.names().iter().copied().zip(slots.local.owners().iter().copied()).collect();
     seen.extend(slots.imports.iter().map(|&name| (name, None)));
-    let initial = slots.names.len();
+    let initial = slots.local.names().len();
     for (oi, object) in objects.iter().enumerate() {
         let object_id = ObjectId::from_usize_unchecked(oi);
         for (si, section) in object.sections.iter().enumerate() {
@@ -74,12 +73,10 @@ pub fn extend(
                     continue;
                 }
                 if seen.insert((name, owner)) {
-                    slots.names.push(name);
-                    slots.defs.push(own.filter(|_| !symbol.is_weak_def()));
-                    slots.owners.push(owner);
+                    slots.local.push(name, own.filter(|_| !symbol.is_weak_def()), owner);
                 }
             }
         }
     }
-    slots.names.len() - initial
+    slots.local.names().len() - initial
 }

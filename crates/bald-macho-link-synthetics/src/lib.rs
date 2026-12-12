@@ -20,6 +20,44 @@ pub const OBJC_STUB_SIZE: usize = 32;
 /// `jmpq *_objc_msgSend@GOT(%rip)`, packed without alignment.
 pub const OBJC_STUB_SIZE_X86_64: usize = 13;
 
+use bald_macho_core::Def;
+use bald_macho_ids::{InputSymbolId, LocalGotSlotId};
+/// Keep name, definition and optional local owner in lockstep, including late GOT loads.
+#[derive(Default)]
+pub struct LocalGot {
+    names: Vec<NameId>,
+    defs: Vec<Option<Def>>,
+    owners: Vec<Option<InputSymbolId>>,
+}
+impl LocalGot {
+    pub fn names(&self) -> &[NameId] {
+        &self.names
+    }
+    pub fn owners(&self) -> &[Option<InputSymbolId>] {
+        &self.owners
+    }
+    pub fn definition(&mut self, slot: LocalGotSlotId) -> &mut Option<Def> {
+        &mut self.defs[slot.index()]
+    }
+    pub fn push(&mut self, name: NameId, definition: Option<Def>, owner: Option<InputSymbolId>) {
+        self.names.push(name);
+        self.defs.push(definition);
+        self.owners.push(owner);
+    }
+    pub fn slots(&self) -> impl Iterator<Item = (NameId, Option<Def>, Option<InputSymbolId>)> + '_ {
+        self.names.iter().copied().enumerate().map(|(i, n)| (n, self.defs[i], self.owners[i]))
+    }
+}
+pub struct UnwindCounts {
+    entries: usize,
+    lsdas: usize,
+}
+impl UnwindCounts {
+    pub fn new(entries: usize, lsdas: usize) -> Result<Self> {
+        anyhow::ensure!(lsdas <= entries, "Mach-O compact-unwind LSDA count exceeds entry count");
+        Ok(Self { entries, lsdas })
+    }
+}
 pub struct SyntheticRequest<'a> {
     pub sectcreate: &'a [(String, String, Vec<u8>)],
     pub out_secs: &'a mut Vec<OutSec>,
@@ -33,8 +71,7 @@ pub struct SyntheticRequest<'a> {
     pub stub_size: usize,
     pub arch: Arch,
     pub got_const: bool,
-    pub cu_entry_count: usize,
-    pub cu_lsda_count: usize,
+    pub unwind: UnwindCounts,
     pub personality_count: usize,
     /// `-no_compact_unwind`: no __unwind_info; unwinding uses __eh_frame.
     pub no_unwind_info: bool,
@@ -125,8 +162,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
         stub_size,
         arch,
         got_const,
-        cu_entry_count,
-        cu_lsda_count,
+        unwind: UnwindCounts { entries: cu_entry_count, lsdas: cu_lsda_count },
         personality_count,
         no_unwind_info,
         incremental,

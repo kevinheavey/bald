@@ -12,8 +12,16 @@ fn page_chains_stop_at_the_marker_or_report_a_missing_terminator() {
     blob[2..4].copy_from_slice(&head.to_le_bytes());
     blob[4..6].copy_from_slice(&first.to_le_bytes());
     blob[6..8].copy_from_slice(&last.to_le_bytes());
-    let segment =
-        SegmentStarts { offset: 0, page_size: 4096, page_count: 2, starts: 0, arm64e: false, end, root: 0, shift: 12 };
+    let segment = SegmentStarts {
+        offset: 0,
+        page_size: 4096,
+        page_count: 2,
+        starts: 0,
+        arm64e: false,
+        end,
+        root: super::SegmentRoot(0),
+        shift: 12,
+    };
     let result = segment.chains(&blob, page);
     if page > 1 || (page == 1 && matches!(head, 0x8000 | 0x8001)) {
         assert!(result.is_err());

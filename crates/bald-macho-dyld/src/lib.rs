@@ -47,15 +47,25 @@ fn invalid_segment<T>(raw: u8) -> DiagnosticResult<T> {
     )))
 }
 
+struct SortedRebases<'a> {
+    first: &'a Rebase,
+    tail: &'a [Rebase],
+}
+impl<'a> SortedRebases<'a> {
+    fn new(rows: &'a mut [Rebase]) -> Option<Self> {
+        rows.sort_by_key(|r| (r.seg, r.seg_off));
+        let (first, tail) = rows.split_first()?;
+        Some(Self { first, tail })
+    }
+}
 /// Encode a rebase opcode stream for a set of pointer locations. All are
 /// REBASE_TYPE_POINTER; sort by (seg, offset) and count consecutive pointers.
 pub fn encode_rebase(mut rebases: Vec<Rebase>) -> DiagnosticResult<Vec<u8>> {
-    if rebases.is_empty() {
+    let Some(rows) = SortedRebases::new(&mut rebases) else {
         return Ok(Vec::new());
-    }
-    rebases.sort_by_key(|r| (r.seg, r.seg_off));
+    };
     let mut out = Vec::new();
-    encode_sorted_rebases(&mut out, &rebases).or_else(invalid_segment)?;
+    encode_sorted_rebases(&mut out, rows).or_else(invalid_segment)?;
     while out.len() % 8 != 0 {
         out.push(0);
     }
@@ -63,16 +73,16 @@ pub fn encode_rebase(mut rebases: Vec<Rebase>) -> DiagnosticResult<Vec<u8>> {
 }
 
 #[inline(always)]
-fn encode_sorted_rebases(out: &mut Vec<u8>, rebases: &[Rebase]) -> Result<(), u8> {
+fn encode_sorted_rebases(out: &mut Vec<u8>, rebases: SortedRebases<'_>) -> Result<(), u8> {
     out.push(REBASE_OPCODE_SET_TYPE_IMM | REBASE_TYPE_POINTER);
-    let first = &rebases[0];
+    let first = rebases.first;
     let mut segment_opcode = with_segment::<REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(first.seg)?;
     out.push(segment_opcode);
     uleb(out, first.seg_off);
     let mut cur_seg = first.seg;
     let mut cur_off = first.seg_off + 8;
     let mut pending = 1u64;
-    for r in &rebases[1..] {
+    for r in rebases.tail {
         if r.seg != cur_seg || r.seg_off != cur_off {
             if r.seg != cur_seg {
                 segment_opcode = with_segment::<REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(r.seg)?;
@@ -120,6 +130,19 @@ pub struct Bind {
     pub auth: Option<Auth>,
 }
 
+enum ClassicOrdinal {
+    Regular(u64),
+    Special(u8),
+}
+impl ClassicOrdinal {
+    fn new(ordinal: DylibOrdinal) -> DiagnosticResult<Self> {
+        match ordinal.raw() {
+            n @ 0.. => Ok(Self::Regular(n as u64)),
+            n @ -15..=-1 => Ok(Self::Special(n.to_le_bytes()[0] & 15)),
+            n => Err(unsupported(format!("classic bind ordinal {n} does not fit a special immediate"))),
+        }
+    }
+}
 /// Encode a bind opcode stream (non-lazy binds; one DO_BIND per location).
 pub fn encode_bind(binds: &[Bind]) -> DiagnosticResult<Vec<u8>> {
     let mut out = Vec::new();
@@ -131,14 +154,12 @@ pub fn encode_bind(binds: &[Bind]) -> DiagnosticResult<Vec<u8>> {
     let mut cur_addend = 0i64;
     for b in binds {
         if Some(b.dylib_ordinal) != cur_ord {
-            if !b.dylib_ordinal.is_special() {
-                out.push(BIND_OPCODE_SET_DYLIB_ORDINAL_ULEB);
-                uleb(
-                    &mut out,
-                    u64::try_from(b.dylib_ordinal.raw()).expect("non-special Mach-O dylib ordinal is nonnegative"),
-                );
-            } else {
-                out.push(BIND_OPCODE_SET_DYLIB_SPECIAL_IMM | (b.dylib_ordinal.raw().to_le_bytes()[0] & 0x0f));
+            match ClassicOrdinal::new(b.dylib_ordinal)? {
+                ClassicOrdinal::Regular(n) => {
+                    out.push(BIND_OPCODE_SET_DYLIB_ORDINAL_ULEB);
+                    uleb(&mut out, n);
+                }
+                ClassicOrdinal::Special(imm) => out.push(BIND_OPCODE_SET_DYLIB_SPECIAL_IMM | imm),
             }
             cur_ord = Some(b.dylib_ordinal);
         }
@@ -740,3 +761,10 @@ mod function_starts_tests {
 
 #[cfg(kani)]
 mod proofs;
+
+#[test]
+fn special_ordinal_must_round_trip() {
+    assert!(matches!(ClassicOrdinal::new(DylibOrdinal::from_raw(-15)), Ok(ClassicOrdinal::Special(1))));
+    assert!(ClassicOrdinal::new(DylibOrdinal::from_raw(-16)).is_err());
+    assert!(matches!(ClassicOrdinal::new(DylibOrdinal::SELF), Ok(ClassicOrdinal::Regular(0))));
+}

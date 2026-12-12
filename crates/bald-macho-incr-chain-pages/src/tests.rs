@@ -9,7 +9,7 @@ fn segment(bytes: usize) -> SegmentStarts {
         starts: 0,
         arm64e: true,
         end: bytes,
-        root: 0,
+        root: super::SegmentRoot(0),
         shift: 14,
     }
 }
