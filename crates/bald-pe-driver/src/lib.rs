@@ -6,6 +6,7 @@ use bald_pe_driver_types::LinkRequest;
 /// Link `request`'s COFF inputs into a PE image. On success the side outputs
 /// (PDB, import library, .def) are recorded for later fast relinks.
 pub fn link<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     cache_commit: bald_input_cache_state::CacheCommit<'link>,
     request: LinkRequest<'_, '_>,
@@ -16,7 +17,7 @@ pub fn link<'link>(
     let maps: Vec<_> = request.map_files().into_iter().map(std::path::Path::to_path_buf).collect();
     let output = request.output;
     bald_input_cache_state::mark_cache_stale(input_context.cache_recorder());
-    let result = link_inner(input_context, cache_commit, request, timer).with_kind(ErrorKind::InvalidInput);
+    let result = link_inner(par, input_context, cache_commit, request, timer).with_kind(ErrorKind::InvalidInput);
     // `/lldemit` writes no image for a later link to relink.
     if result.as_ref().is_ok_and(|&linked| linked) {
         bald_pe_relink_artifact::record(input_context, cache_commit, &side_outputs, &maps, output);
@@ -26,20 +27,20 @@ pub fn link<'link>(
 }
 
 fn link_inner<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     cache_commit: bald_input_cache_state::CacheCommit<'link>,
     request: LinkRequest<'_, '_>,
     timer: &mut bald_timing::Timer,
 ) -> Result<bool> {
-    if bald_par::temp_root(|par| bald_pe_driver_entry::import_only::run(par, input_context, &request))? {
+    if bald_pe_driver_entry::import_only::run(par, input_context, &request)? {
         return Ok(false);
     }
-    let (mut loaded, _compact_arena) =
-        bald_par::temp_root(|par| bald_pe_driver_load::load(par, input_context, &request, timer))?;
+    let (mut loaded, _compact_arena) = bald_pe_driver_load::load(par, input_context, &request, timer)?;
     // `/lldemit:llvm` or `/lldemit:asm`: what LTO emitted is the output.
     if let Some(files) = loaded.lto_emitted.take() {
         for (path, bytes) in files {
-            bald_par::temp_root(|par| bald_output_io::write_artifact(par, &path, &bytes, request.output_transaction))?;
+            bald_output_io::write_artifact(par, &path, &bytes, request.output_transaction)?;
         }
         return Ok(false);
     }
@@ -60,18 +61,16 @@ fn link_inner<'link>(
         if timer.prints_stats() && replayed > 0 {
             eprintln!("bald: pe-selection-replayed: {replayed} archive members");
         }
-        let selected = bald_par::temp_root(|par| {
-            bald_pe_incr_selection::Selected::capture(
-                par,
-                &loaded.objects,
-                &loaded.paths,
-                &loaded.datas,
-                &loaded.imports,
-                &unchanged,
-            )
-        });
+        let selected = bald_pe_incr_selection::Selected::capture(
+            par,
+            &loaded.objects,
+            &loaded.paths,
+            &loaded.datas,
+            &loaded.imports,
+            &unchanged,
+        );
         if let Some(result) =
-            bald_pe_driver_relink::relink::try_selected(input_context, cache_commit, &request, timer, selected)
+            bald_pe_driver_relink::relink::try_selected(par, input_context, cache_commit, &request, timer, selected)
         {
             result?;
             return Ok(false);
@@ -81,30 +80,28 @@ fn link_inner<'link>(
         let bytes = loaded.objects.iter().fold(0u64, |total, object| total.saturating_add(object.data.len() as u64));
         route.finish_workers(bytes)
     });
-    let finish = move || {
-        bald_par::temp_root(|par| {
-            // A declined patch: the full link needs replayed members' symbols.
-            // Parsed in the full link's pool, not the selection replay's.
-            if request.retry_archive_selection && loaded.objects.iter().any(bald_coff::CoffObject::is_light) {
-                timer.phase("pe-selection-declined");
-                use rayon::prelude::*;
-                par.iter_mut(&mut loaded.objects).filter(|object| object.is_light()).try_for_each(|object| {
-                    let mut full = bald_coff::CoffObject::parse(object.name.clone(), object.data)?;
-                    full.origin = object.origin;
-                    *object = full;
-                    Ok::<_, bald_error_core::Error>(())
-                })?;
-                timer.phase("pe-selection-reparse");
-            }
-            bald_pe_driver_finish::finish(par, input_context, request, loaded, timer)
-        })
+    let finish = move |par: &bald_par::Par| {
+        // A declined patch: the full link needs replayed members' symbols.
+        // Parsed in the full link's pool, not the selection replay's.
+        if request.retry_archive_selection && loaded.objects.iter().any(bald_coff::CoffObject::is_light) {
+            timer.phase("pe-selection-declined");
+            use rayon::prelude::*;
+            par.iter_mut(&mut loaded.objects).filter(|object| object.is_light()).try_for_each(|object| {
+                let mut full = bald_coff::CoffObject::parse(object.name.clone(), object.data)?;
+                full.origin = object.origin;
+                *object = full;
+                Ok::<_, bald_error_core::Error>(())
+            })?;
+            timer.phase("pe-selection-reparse");
+        }
+        bald_pe_driver_finish::finish(par, input_context, request, loaded, timer)
     };
     if let Some(workers) = post_workers.filter(|&workers| workers != rayon::current_num_threads()) {
         let pool = bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(workers))
             .map_err(|error| bald_error::categorize(ErrorKind::Environment, error))?;
-        bald_pool::install_one_shot(pool, input_context.storage().is_one_shot(), |_| finish())
+        bald_pool::install_one_shot(pool, input_context.storage().is_one_shot(), finish)
     } else {
-        finish()
+        finish(par)
     }
     .map(|()| true)
 }

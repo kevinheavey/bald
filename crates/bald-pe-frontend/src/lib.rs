@@ -145,6 +145,7 @@ impl NativeBackend for Backend {
         }
         let mut retry_selection = false;
         if let Some(result) = bald_pe_driver_relink::relink::try_relink(
+            par,
             input_context,
             cache_commit,
             &request,
@@ -173,8 +174,8 @@ impl NativeBackend for Backend {
         // What the full link took, for patches to be measured against.
         let incremental = request.incremental;
         let started = std::time::Instant::now();
-        let run = |_: &bald_par::Par| {
-            let linked = bald_pe_driver::link(input_context, cache_commit, request, timer);
+        let run = |par: &bald_par::Par| {
+            let linked = bald_pe_driver::link(par, input_context, cache_commit, request, timer);
             if incremental && linked.is_ok() {
                 let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
                 bald_pe_incr_files::note_full_link(input_context.cache_read(), micros);

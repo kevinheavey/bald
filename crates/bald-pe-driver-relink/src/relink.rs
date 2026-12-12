@@ -38,6 +38,7 @@ fn take_carry() -> Option<Carry> {
 
 /// Attempt the early native route and report whether fresh extraction can help.
 pub fn try_relink(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     cache: CacheCommit<'_>,
     request: &LinkRequest<'_, '_>,
@@ -46,17 +47,18 @@ pub fn try_relink(
     retry_selection: &mut bool,
 ) -> Option<bald_error_core::Result<()>> {
     drop(take_carry());
-    attempt(context, cache, request, stats, timer, None, retry_selection)
+    attempt(par, context, cache, request, stats, timer, None, retry_selection)
 }
 /// Retry after extraction, without repeating layout or full image emission.
 pub fn try_selected(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     cache: CacheCommit<'_>,
     request: &LinkRequest<'_, '_>,
     timer: &mut bald_timing::Timer,
     selected: bald_pe_incr_selection::Selected,
 ) -> Option<bald_error_core::Result<()>> {
-    let result = attempt(context, cache, request, request.stats, timer, Some(selected), &mut false);
+    let result = attempt(par, context, cache, request, request.stats, timer, Some(selected), &mut false);
     // A carry this retry did not take holds mapped inputs: release them.
     drop(take_carry());
     result
@@ -65,7 +67,9 @@ pub fn try_selected(
 /// edit is (rustc's nearly always may), which spaces patches sooner.
 const LIVE_SET: &str = "the patch could change the GNU PE live section set";
 /// Prove all PE side outputs before allowing the shared cache to reuse an image.
+#[expect(clippy::too_many_arguments, reason = "the link's Par, context and request, and the attempt's state")]
 fn attempt(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     cache: CacheCommit<'_>,
     request: &LinkRequest<'_, '_>,
@@ -82,9 +86,9 @@ fn attempt(
     if cfg!(windows)
         && let (Some(pdb), Some(cache_path)) = (&request.options.pdb, cache.cache_path())
     {
-        bald_par::temp_root(|par| bald_output_retain::restore_side(par, pdb, cache_path, PDB_KEPT));
+        bald_output_retain::restore_side(par, pdb, cache_path, PDB_KEPT);
     }
-    let Some(proof) = bald_par::temp_root(|par| Proof::read(par, cache.read(), request)) else {
+    let Some(proof) = Proof::read(par, cache.read(), request) else {
         if stats {
             eprintln!("bald: fast relink declined: PE side outputs changed or proof unavailable");
         }
@@ -97,9 +101,7 @@ fn attempt(
         }
         return None;
     };
-    let verdict = bald_par::temp_root(|par| {
-        bald_fast_relink_probe::cached_fast_relink(par, context.cache_read(), request.inputs)
-    });
+    let verdict = bald_fast_relink_probe::cached_fast_relink(par, context.cache_read(), request.inputs);
     timer.phase("pe-relink-probe");
     if !request.options.lld_link && !request.ld_lld && bald_pe_incr_files::checksum(request.output)? == [0; 4] {
         return None;
@@ -164,7 +166,7 @@ fn attempt(
             Some(Err(why)) => return stats.then(|| eprintln!("bald: incremental patch skipped: {why}")).and(None),
             spaced => spaced.and_then(Result::ok),
         };
-        match patch(context, cache, request, timer, stats, &warned, selected) {
+        match patch(par, context, cache, request, timer, stats, &warned, selected) {
             Ok(result) => {
                 spaced.into_iter().for_each(|spaced| spaced.ended(result.is_ok()));
                 return Some(result);
@@ -209,21 +211,18 @@ fn attempt(
     let relinked = !matches!(verdict, FastVerdict::Full(_));
     let update =
         if matches!(&verdict, FastVerdict::Null(plan) if plan.rename.is_none()) { Update::Null } else { Update::Image };
-    let mut result = bald_par::temp_root(|par| {
-        bald_fast_relink::complete_fast_relink(
-            par,
-            cache,
-            verdict,
-            request.output,
-            request.output_transaction,
-            request.diagnostics,
-            stats,
-            timer,
-        )
-    });
+    let mut result = bald_fast_relink::complete_fast_relink(
+        par,
+        cache,
+        verdict,
+        request.output,
+        request.output_transaction,
+        request.diagnostics,
+        stats,
+        timer,
+    );
     if relinked && matches!(result, Some(Ok(()))) {
-        let replay =
-            bald_par::temp_root(|par| proof.stage(par, request).and_then(|()| request.output_transaction.publish(par)));
+        let replay = proof.stage(par, request).and_then(|()| request.output_transaction.publish(par));
         if let Err(error) = replay {
             result = Some(Err(error));
         } else {
@@ -251,7 +250,9 @@ fn attempt(
 }
 
 /// Patch the output in place, or say why the link must run in full.
+#[expect(clippy::too_many_arguments, reason = "the link's Par, context and request, and the attempt's state")]
 fn patch(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     cache: CacheCommit<'_>,
     request: &LinkRequest<'_, '_>,
@@ -280,9 +281,7 @@ fn patch(
     // rustc deletes the image before every link. The shared proof puts the
     // kept copy back, unless the command line changed first.
     if let Some(cache_path) = cache.cache_path() {
-        bald_par::temp_root(|par| {
-            bald_output_retain::restore(par, request.output, cache_path, loaded.output().identity())
-        });
+        bald_output_retain::restore(par, request.output, cache_path, loaded.output().identity());
     }
     // A PE link's rename hash names direct inputs by their stable names.
     // Failing both, the arguments may differ only in rustc's codegen-unit
@@ -376,27 +375,25 @@ fn patch(
     // rustc no longer makes has neither.
     let checks: Vec<_> = {
         use rayon::prelude::*;
-        bald_par::temp_root(|par| {
-            par.iter(&recorded)
-                .map(|note| {
-                    let stable = bald_input_name::stable_input_name(note.path);
-                    let direct = old_direct.get(stable.as_ref()).is_some_and(|path| *path == note.path);
-                    let name = if direct { stable } else { std::borrow::Cow::Borrowed(note.path) };
-                    if churn_matches && name.ends_with(".rcgu.o") && direct && !current.contains_key(name.as_ref()) {
-                        return (name, None);
-                    }
-                    let path = current.get(name.as_ref()).copied().unwrap_or(note.path);
-                    // An input whose attributes by path match its note is
-                    // unchanged; only the others are opened and stat-ed.
-                    let unchanged =
-                        bald_input_generation_note::path_note_time(Path::new(path)).is_some_and(|(size, time)| {
-                            size == note.size && time.mtime_ns == note.mtime_ns && time.stamp == note.stamp
-                        });
-                    let stat = (!unchanged).then(|| stat_path(Path::new(path)));
-                    (name, Some((path, stat)))
-                })
-                .collect()
-        })
+        par.iter(&recorded)
+            .map(|note| {
+                let stable = bald_input_name::stable_input_name(note.path);
+                let direct = old_direct.get(stable.as_ref()).is_some_and(|path| *path == note.path);
+                let name = if direct { stable } else { std::borrow::Cow::Borrowed(note.path) };
+                if churn_matches && name.ends_with(".rcgu.o") && direct && !current.contains_key(name.as_ref()) {
+                    return (name, None);
+                }
+                let path = current.get(name.as_ref()).copied().unwrap_or(note.path);
+                // An input whose attributes by path match its note is
+                // unchanged; only the others are opened and stat-ed.
+                let unchanged =
+                    bald_input_generation_note::path_note_time(Path::new(path)).is_some_and(|(size, time)| {
+                        size == note.size && time.mtime_ns == note.mtime_ns && time.stamp == note.stamp
+                    });
+                let stat = (!unchanged).then(|| stat_path(Path::new(path)));
+                (name, Some((path, stat)))
+            })
+            .collect()
     };
     // Rebuilt Debug static libraries run to hundreds of MiB each.
     const BUDGET: u64 = 4 << 30;
@@ -462,14 +459,12 @@ fn patch(
     let candidates: Vec<_> = {
         use bald_par::ParIteratorExt;
         use rayon::prelude::*;
-        bald_par::temp_root(|par| {
-            par.into_iter(candidates)
-                .map_par(|par, (note, name, path, id, entry)| {
-                    let read = entry.map_or_else(|| bald_pe_relink_input::read(par, path, id, BUDGET), Ok);
-                    (note, name, id, read)
-                })
-                .collect()
-        })
+        par.into_iter(candidates)
+            .map_par(|par, (note, name, path, id, entry)| {
+                let read = entry.map_or_else(|| bald_pe_relink_input::read(par, path, id, BUDGET), Ok);
+                (note, name, id, read)
+            })
+            .collect()
     };
     for (note, name, id, read) in candidates {
         let (data, time, digest) = read?;
@@ -511,15 +506,13 @@ fn patch(
     if changed.is_empty() && removed.is_empty() {
         return Err("no input's contents changed".into());
     }
-    bald_par::temp_root(|par| {
-        bald_pe_relink_input::rebuild_resources(
-            par,
-            &mut changed,
-            context.cache_read(),
-            context.cache_recorder(),
-            request.options,
-        )
-    })?;
+    bald_pe_relink_input::rebuild_resources(
+        par,
+        &mut changed,
+        context.cache_read(),
+        context.cache_recorder(),
+        request.options,
+    )?;
     // A patch of many changed inputs (a commit that changed a common
     // header) can take longer than the full link it stands in for: decline
     // it before reading the patch state. Not where links are compared
@@ -555,17 +548,13 @@ fn patch(
                 let prove = || {
                     let bytes = bald_pe_incr_files::read_state(context.cache_read())?;
                     let state = bald_pe_incr_state::state::State::decode(&bytes)?;
-                    bald_par::temp_root(|par| {
-                        bald_pe_incr_weak_state::warnings::unchanged(
-                            par,
-                            context.cache_read(),
-                            &state,
-                            changed.iter().map(|(name, data)| (name.as_str(), data.as_ref())),
-                            warned
-                                .iter()
-                                .filter_map(|warning| bald_pe_relink_warnings::duplicate_weak_warning(warning)),
-                        )
-                    })
+                    bald_pe_incr_weak_state::warnings::unchanged(
+                        par,
+                        context.cache_read(),
+                        &state,
+                        changed.iter().map(|(name, data)| (name.as_str(), data.as_ref())),
+                        warned.iter().filter_map(|warning| bald_pe_relink_warnings::duplicate_weak_warning(warning)),
+                    )
                 };
                 prove().is_some()
             })
@@ -596,6 +585,7 @@ fn patch(
         Err("the map or base file requires fixed contribution geometry".into())
     } else {
         replace(
+            par,
             Commit {
                 absolute: None,
                 extra_inputs: extra_inputs.clone(),
@@ -693,13 +683,11 @@ fn patch(
         // checked; the copy below is read and checked again before use.
         .and_then(|file| unsafe { memmap2::Mmap::map(&file) }.ok())
     {
-        let proof = bald_par::temp_root(|par| {
-            if preserve_geometry {
-                incremental::prepare_fixed_geometry(par, encoded, &changed, &mapped)
-            } else {
-                incremental::prepare(par, encoded, &changed, &mapped)
-            }
-        });
+        let proof = if preserve_geometry {
+            incremental::prepare_fixed_geometry(par, encoded, &changed, &mapped)
+        } else {
+            incremental::prepare(par, encoded, &changed, &mapped)
+        };
         proof.map_err(both)?;
     }
     let (mut image, _) = request
@@ -708,13 +696,11 @@ fn patch(
         .and_then(|path| read_stable_patch_candidate(path, identity, 4u64 << 30))
         .ok_or_else(|| both(unreadable.into()))?;
     timer.phase("pe-patch-load");
-    let mut plan = bald_par::temp_root(|par| {
-        if preserve_geometry {
-            incremental::prepare_fixed_geometry(par, encoded, &changed, &image)
-        } else {
-            incremental::prepare(par, encoded, &changed, &image)
-        }
-    })
+    let mut plan = if preserve_geometry {
+        incremental::prepare_fixed_geometry(par, encoded, &changed, &image)
+    } else {
+        incremental::prepare(par, encoded, &changed, &image)
+    }
     .map_err(both)?;
     timer.phase("pe-patch-image");
     let pdb = if let Some(path) = &request.options.pdb {
@@ -723,10 +709,8 @@ fn patch(
         let (bytes, _) =
             path.to_str().and_then(|path| read_stable_patch_candidate(path, id, 4u64 << 30)).ok_or(unreadable)?;
         timer.phase("pe-patch-pdb-load");
-        let writes = bald_par::temp_root(|par| {
-            incremental::prepare_pdb(par, &mut plan, &bytes, request.options.pdb_page_size, &mut |name| {
-                timer.phase(name)
-            })
+        let writes = incremental::prepare_pdb(par, &mut plan, &bytes, request.options.pdb_page_size, &mut |name| {
+            timer.phase(name)
         })
         .map_err(|why| both(why.into()))?;
         timer.phase("pe-patch-pdb-prepare");
@@ -753,41 +737,41 @@ fn patch(
     let revision = bald_cache_generation::fresh();
     let mut snapshot = plan.snapshot;
     incremental::bind_revision(&mut snapshot, revision).ok_or("cannot commit the patch snapshot revision")?;
-    bald_par::temp_root(|par| {
-        let snapshot = incremental::finish_snapshot(par, snapshot, &image);
-        commit(
-            par,
-            &Commit {
-                absolute: None,
-                extra_inputs,
-                removed_inputs: removed.clone(),
-                removed_paths,
-                context,
-                cache,
-                request,
-                identity,
-                pdb,
-                writes: plan.writes,
-                revision,
-                len: None,
-                saves: vec![(snapshot_path, snapshot)],
-                tails: Vec::new(),
-                removes: (state_path(context.cache_read()).into_iter())
-                    .chain(uses_paths(context.cache_read()).into_iter().flatten())
-                    .collect(),
-                repairs,
-                renamed,
-                old_args_hash: loaded.args_hash,
-                args,
-                warnings_changed: warnings != warned,
-                warnings: warnings.clone(),
-            },
-            timer,
-        )
-    })
+    let snapshot = incremental::finish_snapshot(par, snapshot, &image);
+    commit(
+        par,
+        &Commit {
+            absolute: None,
+            extra_inputs,
+            removed_inputs: removed.clone(),
+            removed_paths,
+            context,
+            cache,
+            request,
+            identity,
+            pdb,
+            writes: plan.writes,
+            revision,
+            len: None,
+            saves: vec![(snapshot_path, snapshot)],
+            tails: Vec::new(),
+            removes: (state_path(context.cache_read()).into_iter())
+                .chain(uses_paths(context.cache_read()).into_iter().flatten())
+                .collect(),
+            repairs,
+            renamed,
+            old_args_hash: loaded.args_hash,
+            args,
+            warnings_changed: warnings != warned,
+            warnings: warnings.clone(),
+        },
+        timer,
+    )
 }
 
+#[expect(clippy::too_many_arguments, reason = "the link's Par, context and request, and the attempt's state")]
 fn replace(
+    par: &bald_par::Par,
     mut c: Commit<'_, '_, '_, '_, '_>,
     changed: &std::collections::BTreeMap<String, InputBytes>,
     removed: &[String],
@@ -895,18 +879,16 @@ fn replace(
         servers: &[],
     });
     let gc = c.request.gnu_gc();
-    let narrow = bald_par::temp_root(|par| {
-        bald_pe_incr_narrow::patch(
-            par,
-            &state,
-            snapshot,
-            changed,
-            removed,
-            (&output, gc),
-            input.as_ref(),
-            &mut |name| timer.phase(name),
-        )
-    });
+    let narrow = bald_pe_incr_narrow::patch(
+        par,
+        &state,
+        snapshot,
+        changed,
+        removed,
+        (&output, gc),
+        input.as_ref(),
+        &mut |name| timer.phase(name),
+    );
     let mut next_snapshot = None;
     let patched = if let Some((patched, snapshot)) = narrow {
         if packed.is_some() {
@@ -961,10 +943,8 @@ fn replace(
                 .sum();
             source.budget = bald_pe_incr_files::Costs::read(c.context.cache_read()).changed_budget(inputs);
         }
-        bald_par::temp_root(|par| {
-            bald_pe_incr::replay::patch(par, &state, changed, removed, source, input, &resolve, &mut |name| {
-                timer.phase(name)
-            })
+        bald_pe_incr::replay::patch(par, &state, changed, removed, source, input, &resolve, &mut |name| {
+            timer.phase(name)
         })
     }
     .map_err(|miss| bald_pe_incremental::incremental::Miss {
@@ -1021,7 +1001,7 @@ fn replace(
     let check_path = state_check_path(c.context.cache_read()).ok_or("the relink cache is unreadable")?;
     c.saves.push((check_path, check.to_le_bytes().to_vec()));
     c.tails.push((state_path, (state_writes, len)));
-    let committed = bald_par::temp_root(|par| commit(par, &c, timer));
+    let committed = commit(par, &c, timer);
     drop(unmapping);
     if matches!(committed, Ok(Ok(()))) {
         let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
