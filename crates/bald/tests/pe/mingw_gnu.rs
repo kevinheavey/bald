@@ -1345,3 +1345,18 @@ fn gnu_export_all_symbols_skips_defsym_symbols() {
         assert!(!exports.contains("Name: zz"), "{value}: {exports}");
     }
 }
+
+/// GNU ld's `-M` and `--print-map` print the link map on standard output
+/// for PE links too. Bald's MinGW driver printed nothing.
+#[test]
+fn gnu_print_map_writes_the_map_to_standard_output() {
+    let Some(t) = mingw_gnu_object("int foo(void) { return 1; }\nint start(void) { return foo(); }\n") else {
+        return;
+    };
+    for option in ["-M", "--print-map"] {
+        let out = mingw_gnu_link(&t, &["m.o", "-o", "a.exe", "-e", "start", option]);
+        assert_ok(&out);
+        let map = String::from_utf8_lossy(&out.stdout);
+        assert!(map.contains(".text") && map.contains("m.o"), "{option}: {map:?}");
+    }
+}

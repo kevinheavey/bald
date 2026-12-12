@@ -74,6 +74,7 @@ mod w4_symbols_and_exports;
 mod w4_thread_local_storage;
 mod w4_unresolved_symbols;
 mod w6_traces_and_heap_alignment;
+mod w7_archive_member_widths;
 mod wasm64_table_widths;
 mod wild_closed_issues;
 mod wrap_aliases_and_exports;
