@@ -445,7 +445,16 @@ fn link_full<'arg: 'link, 'link>(
                 (raw, &expanded.input_positions),
                 layout_prepopulate,
             )?;
-            finish_link_expanded(input_context, diagnostics, output_transaction, args, timer, layout_tuning, prepared)
+            finish_link_expanded(
+                par,
+                input_context,
+                diagnostics,
+                output_transaction,
+                args,
+                timer,
+                layout_tuning,
+                prepared,
+            )
         })
     } else {
         let prepared = bald_par::temp_root(|par| {
@@ -460,7 +469,18 @@ fn link_full<'arg: 'link, 'link>(
                 layout_prepopulate,
             )
         })?;
-        finish_link_expanded(input_context, diagnostics, output_transaction, args, timer, layout_tuning, prepared)
+        bald_par::temp_root(|par| {
+            finish_link_expanded(
+                par,
+                input_context,
+                diagnostics,
+                output_transaction,
+                args,
+                timer,
+                layout_tuning,
+                prepared,
+            )
+        })
     }
 }
 /// Where a two-stage link runs its fast-relink check, if it still has one.
@@ -673,7 +693,18 @@ fn link_full_two_stage<'arg: 'link, 'link>(
         if !refined {
             prepared.write_workers = plan.write_workers;
         }
-        finish_link_expanded(input_context, diagnostics, output_transaction, args, timer, layout_tuning, prepared)
+        bald_par::temp_root(|par| {
+            finish_link_expanded(
+                par,
+                input_context,
+                diagnostics,
+                output_transaction,
+                args,
+                timer,
+                layout_tuning,
+                prepared,
+            )
+        })
     })
 }
 
