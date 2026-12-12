@@ -25,7 +25,9 @@ pub(super) struct SyntheticPlan {
     pub arm64_range_thunks: RangeThunks,
     pub order: Vec<OutputSectionId>,
 }
+#[expect(clippy::too_many_arguments, reason = "the link's parallelism and the synthetic sections' inputs")]
 pub(super) fn plan(
+    par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     source_imports: &[ShortImport],
     opts: SyntheticOptions<'_>,
@@ -42,16 +44,14 @@ pub(super) fn plan(
             .map(|r| r.target.as_slice())
             .chain([entry.as_bytes()])
             .collect();
-        bald_par::temp_root(|par| {
-            bald_pe_section_placement::guard::aligned(
-                par,
-                objects,
-                &sections.placements,
-                &sections.comdats,
-                &FxHashMap::default(),
-                &roots,
-            )
-        })
+        bald_pe_section_placement::guard::aligned(
+            par,
+            objects,
+            &sections.placements,
+            &sections.comdats,
+            &FxHashMap::default(),
+            &roots,
+        )
         .1
     } else {
         FxHashMap::default()
@@ -60,7 +60,7 @@ pub(super) fn plan(
         reserve_import_thunks(sections, &imports.thunk_syms, thunk_layout, opts, &targets);
     let idata_section = add_idata_section(sections, imports, thunk_layout.1);
     let edata_idx = add_edata_section(sections, exports);
-    let debug_plan = add_debug_section(objects, source_imports, sections, opts)?;
+    let debug_plan = add_debug_section(par, objects, source_imports, sections, opts)?;
     let arm64_range_thunks = if opts.machine == IMAGE_FILE_MACHINE_ARM64 {
         let names = imports.thunk_syms.iter().map(|name| name.as_slice());
         let import_thunks = ImportThunks::new(text_idx, names, &thunk_offsets, thunk_layout.0);
@@ -222,6 +222,7 @@ fn add_edata_section(sections: &mut SectionPlan<'_>, exports: &ExportPlan) -> Op
     })
 }
 fn add_debug_section(
+    par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     imports: &[ShortImport],
     sections: &mut SectionPlan<'_>,
@@ -269,7 +270,7 @@ fn add_debug_section(
     output.size = cet_off.map_or(record_off + u64::from(record_size), |off| off + 4);
     output.has_raw = true;
     output.initialized_size = None;
-    let (hashed, object_digests) = bald_par::temp_root(|par| codeview_guid_and_digests(par, objects, imports));
+    let (hashed, object_digests) = codeview_guid_and_digests(par, objects, imports);
     let guid = opts.build_id_guid.unwrap_or(hashed);
     Ok(Some(DebugPlan {
         directory_size,

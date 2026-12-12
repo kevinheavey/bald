@@ -66,6 +66,7 @@ impl bald_coff::SymbolNames for Finished<'_> {
 /// ordered result or restart against the enlarged stable byte store.
 #[expect(clippy::too_many_arguments, reason = "each round of default-library discovery passes the whole input set")]
 pub fn extract_coff_inputs<'a>(
+    par: &bald_par::Par,
     paths: &[std::path::PathBuf],
     datas: &[&'a [u8]],
     entry: &str,
@@ -76,9 +77,7 @@ pub fn extract_coff_inputs<'a>(
     phase: &mut dyn FnMut(&str),
 ) -> Result<(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>)> {
     let snapshot = fallbacks.gnu_resume.take();
-    let (objects, imports) = match bald_par::temp_root(|par| {
-        bald_pe_extract_load::prepare(par, paths, datas, entry, lazy, cache, lto, phase)
-    })? {
+    let (objects, imports) = match bald_pe_extract_load::prepare(par, paths, datas, entry, lazy, cache, lto, phase)? {
         bald_pe_extract_load::Prepared::Complete(objects, imports) => (objects, imports),
         bald_pe_extract_load::Prepared::Eager(objects) => {
             use bald_pe_extract_resume::Resumed;
@@ -97,25 +96,23 @@ pub fn extract_coff_inputs<'a>(
                 objects.iter().any(|object| object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386);
             // Proving a retained selection parses and hashes every member of every
             // archive, costing more than extraction, which parses only selected members.
-            bald_par::temp_root(|par| {
-                bald_pe_extract_traverse::extract(
-                    par,
-                    bald_pe_extract_traverse::Input {
-                        paths,
-                        datas,
-                        entry,
-                        exports,
-                        objects,
-                        cache,
-                        lto,
-                        phase,
-                        requesters: &fallbacks.requesters,
-                        library_indexes: &mut fallbacks.library_indexes,
-                        force_multiple: fallbacks.force_multiple,
-                        resume: (&mut fallbacks.gnu_resume, &mut fallbacks.lld_resume),
-                    },
-                )
-            })?
+            bald_pe_extract_traverse::extract(
+                par,
+                bald_pe_extract_traverse::Input {
+                    paths,
+                    datas,
+                    entry,
+                    exports,
+                    objects,
+                    cache,
+                    lto,
+                    phase,
+                    requesters: &fallbacks.requesters,
+                    library_indexes: &mut fallbacks.library_indexes,
+                    force_multiple: fallbacks.force_multiple,
+                    resume: (&mut fallbacks.gnu_resume, &mut fallbacks.lld_resume),
+                },
+            )?
         }
     };
     if let Some(count) = cache.stage_one.as_ref().map(|(count, _)| *count) {
@@ -168,6 +165,7 @@ type Inputs<'b, 'a> = (
 /// still to infer too: inference reruns each round with every library known
 /// so far, whether they arrived together or one per round.
 pub fn add_next_pe_default_libraries<'a>(
+    par: &bald_par::Par,
     objects: &[ParsedCoff<'_>],
     cache: &mut bald_pe_driver_paths::DefaultLibraryCache,
     (dirs, suppress_all, lld_link): (&[PathBuf], bool, bool),
@@ -175,27 +173,25 @@ pub fn add_next_pe_default_libraries<'a>(
     (paths, datas, origins, requested): Inputs<'_, 'a>,
     read: impl Fn(&Path) -> Result<&'a [u8]>,
 ) -> Result<bool> {
-    bald_par::temp_root(|par| {
-        let mut added = false;
-        while let Some((path, source, mode)) =
-            bald_pe_driver_paths::next_pe_default_library(par, objects, cache, dirs, suppress_all, lld_link, recorder)?
+    let mut added = false;
+    while let Some((path, source, mode)) =
+        bald_pe_driver_paths::next_pe_default_library(par, objects, cache, dirs, suppress_all, lld_link, recorder)?
+    {
+        let data = if mode == bald_pe_driver_paths::LibraryMode::Promote
+            && let Some(slot) = paths.iter().position(|input| *input == path)
         {
-            let data = if mode == bald_pe_driver_paths::LibraryMode::Promote
-                && let Some(slot) = paths.iter().position(|input| *input == path)
-            {
-                datas[slot]
-            } else {
-                read(&path).map_err(|e| {
-                    e.context(format!("cannot read default library {} requested by {source}", path.display()))
-                })?
-            };
-            if let Some(slot) = cache.add(par, (paths, datas), (path, data, mode), origins)? {
-                requested.push((slot, source));
-            }
-            added = true;
+            datas[slot]
+        } else {
+            read(&path).map_err(|e| {
+                e.context(format!("cannot read default library {} requested by {source}", path.display()))
+            })?
+        };
+        if let Some(slot) = cache.add(par, (paths, datas), (path, data, mode), origins)? {
+            requested.push((slot, source));
         }
-        Ok(added)
-    })
+        added = true;
+    }
+    Ok(added)
 }
 
 /// [`Inputs`] without the archive origins, which the extraction cache holds.
@@ -207,6 +203,7 @@ type EagerInputs<'b, 'a> = (&'b mut Vec<PathBuf>, &'b mut Vec<&'a [u8]>, &'b mut
 /// be replayed once they are added. Whether any was.
 #[expect(clippy::too_many_arguments, reason = "the inputs of both preparation and default-library discovery")]
 pub fn add_eager_default_libraries<'a>(
+    par: &bald_par::Par,
     (entry, lazy): (&str, &[bool]),
     cache: &mut ExtractionCache<'a>,
     lto: &mut lto::Lto<'_, 'a>,
@@ -221,20 +218,19 @@ pub fn add_eager_default_libraries<'a>(
     if cache.completed.is_some() {
         return Ok(false);
     }
-    let objects = match bald_par::temp_root(|par| {
-        bald_pe_extract_load::prepare(par, paths, datas, entry, lazy, cache, lto, phase)
-    })? {
+    let objects = match bald_pe_extract_load::prepare(par, paths, datas, entry, lazy, cache, lto, phase)? {
         bald_pe_extract_load::Prepared::Eager(objects) | bald_pe_extract_load::Prepared::Complete(objects, _) => {
             objects
         }
     };
     let inputs = (paths, datas, &mut cache.archive_origins, requested);
-    add_next_pe_default_libraries(&objects, libraries, search, recorder, inputs, read)
+    add_next_pe_default_libraries(par, &objects, libraries, search, recorder, inputs, read)
 }
 
 /// lld-link's warning for each import library whose `DllMain` it skipped
 /// (see `bald_pe_library_index::imported_dll_main`), when `warn`.
 pub fn imported_dll_main_warnings(
+    par: &bald_par::Par,
     cache: &ExtractionCache<'_>,
     paths: &[PathBuf],
     i386: bool,
@@ -244,16 +240,14 @@ pub fn imported_dll_main_warnings(
     use bald_par::ParIteratorExt as _;
     use rayon::prelude::*;
     let archives: Vec<_> = cache.archives.iter().filter(|_| warn).collect();
-    let mut slots: Vec<usize> = bald_par::temp_root(|par| {
-        par.into_iter(archives)
-            .filter_map_par(|par, (&slot, archive)| {
-                let skipped = |&(name, offset): &(&[u8], u64)| {
-                    bald_pe_library_index::imported_dll_main(archive, name, offset, i386)
-                };
-                par.iter(archive.index.as_slice()).any(skipped).then_some(slot)
-            })
-            .collect()
-    });
+    let mut slots: Vec<usize> = par
+        .into_iter(archives)
+        .filter_map_par(|par, (&slot, archive)| {
+            let skipped =
+                |&(name, offset): &(&[u8], u64)| bald_pe_library_index::imported_dll_main(archive, name, offset, i386);
+            par.iter(archive.index.as_slice()).any(skipped).then_some(slot)
+        })
+        .collect();
     slots.sort_unstable();
     (slots.into_iter())
         .map(|slot| {
