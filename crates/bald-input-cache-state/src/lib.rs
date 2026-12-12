@@ -76,6 +76,9 @@ impl<'link> CacheHandles<'link> {
 }
 
 impl<'link> CacheRead<'link> {
+    pub fn rollback(self) -> Option<&'link bald_output_renamed::Rollback> {
+        self.0?.rollback
+    }
     pub fn probe_digests(self) -> Option<&'link bald_input_probe_digests::Digests> {
         self.0.map(|s| &s.configuration.probe_digests)
     }
@@ -367,10 +370,9 @@ struct CacheStatus {
     digests: OutputDigests,
 }
 
-/// Link-owned cache context. Its configuration is immutable, parallel
-/// recording is drained once, and only the three cross-worker flags remain
-/// atomic.
+/// Link-owned cache context shared by workers.
 pub struct CacheSession<'link> {
+    rollback: Option<&'link bald_output_renamed::Rollback>,
     configuration: CacheConfiguration<'link>,
     recording: CacheRecording<'link>,
     status: CacheStatus,
@@ -395,6 +397,10 @@ impl<'link> CacheSession<'link> {
         self.configuration.set_recovery(recovery);
         self
     }
+    pub fn with_rollback(mut self, rollback: &'link bald_output_renamed::Rollback) -> Self {
+        self.rollback = Some(rollback);
+        self
+    }
     pub fn with_chroot(mut self, root: Option<&Path>) -> Self {
         self.configuration.chroot = root.map(Path::to_path_buf);
         self
@@ -414,6 +420,7 @@ impl<'link> CacheSession<'link> {
             digests.require();
         }
         Self {
+            rollback: None,
             configuration: CacheConfiguration::new(
                 cache_path,
                 output_path,
