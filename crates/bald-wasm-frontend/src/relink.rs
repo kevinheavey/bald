@@ -203,7 +203,9 @@ pub fn try_fast(
             }
         }
         ForeignVerdict::Changed(changes) if opts.record_patch => {
-            match bald_wasm_incr::patch(context, cache, opts, &changes, map, prepare_map) {
+            match bald_par::temp_root(|par| {
+                bald_wasm_incr::patch(par, context, cache, opts, &changes, map, prepare_map)
+            }) {
                 Ok(report) => {
                     if finish_map(report) {
                         timer.phase("patch-link");

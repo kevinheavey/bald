@@ -311,6 +311,7 @@ pub fn write_content(request: ContentRequest<'_, '_>, output: &mut [u8]) -> Resu
                     })
                     .flatten();
                 write_synthetic(
+                    par,
                     output,
                     debug_blobs,
                     layout.relocation.outsecs,

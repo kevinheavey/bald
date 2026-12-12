@@ -14,6 +14,7 @@ use bald_link_lto::ExcludedLtoSymbols;
 use bald_link_lto_plugin::Plugins;
 use bald_output_io::OutputTransaction;
 use bald_output_prepopulate::LayoutPrepopulate;
+use bald_par::ParIteratorExt;
 use bald_resolve_extract as resolve;
 use bald_resolve_extract_types::input_ref::{InputRef, input_refs};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, WhyExtract};
@@ -320,7 +321,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     }
     // `take` makes the selector closure own a mutable slot rather than the
     // borrow itself, so it can run beside the eager-object GC scan.
-    let mut select = || -> Result<bald_resolve_extract_types::Selection> {
+    let mut select = |par: &bald_par::Par| -> Result<bald_resolve_extract_types::Selection> {
         let roots = bald_resolve_extract_types::Roots { undefined: &roots, ..root_options };
         let on_parsed = (merge_pipeline.is_some() || gc_pipeline.is_some())
             .then_some(&analyze as &(dyn Fn(usize, &'link ObjectFile<'link>) + Sync));
@@ -328,7 +329,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         let simple = why.is_none() && globs.is_none();
         let units = population.units();
         if let Some(selection) =
-            bald_resolve_extract_onepass::select(storage, units, &roots, (pre.as_ref(), on_parsed), simple)
+            bald_resolve_extract_onepass::select(par, storage, units, &roots, (pre.as_ref(), on_parsed), simple)
         {
             return Ok(selection);
         }
@@ -353,18 +354,18 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         }
     } else if let Some(pipeline) = gc_pipeline.as_ref() {
         par.join(
-            |_| select(),
+            |par| select(par),
             |par| {
-                par.iter(population.units()).enumerate().for_each(|(idx, unit)| {
+                par.iter(population.units()).enumerate().for_each_par(|par, (idx, unit)| {
                     if let Some(object) = P::eager_object(unit) {
-                        bald_par::temp_root(|par| pipeline.fill(par, storage, cache, idx, object));
+                        pipeline.fill(par, storage, cache, idx, object);
                     }
                 })
             },
         )
         .0?
     } else {
-        select()?
+        select(par)?
     };
     // The ordinary forward closure never pays for another graph or scan.
     // Proofs use all potential outside references and temporary native views;

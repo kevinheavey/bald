@@ -290,12 +290,12 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
     // large link they would otherwise be written after the copy is done
     // (ClickHouse: 17 ms with nothing beside them).
     let dyn_eh_side = |par: &bald_par::Par| -> Result<bald_output_plt::RelAddends> {
-        let eh_side = || {
+        let eh_side = |par: &bald_par::Par| {
             // SAFETY: this arm writes only the .eh_frame and .eh_frame_hdr sections.
             let out = unsafe { content_view.as_mut_slice() };
-            write_eh_frame(cache, mode.preserved_unwind, out, files, EhLayout::new(layout, resolution))
+            write_eh_frame(par, cache, mode.preserved_unwind, out, files, EhLayout::new(layout, resolution))
         };
-        let (addends, eh) = bald_join::join(par, serial, |_| dyn_side(), |_| eh_side());
+        let (addends, eh) = bald_join::join(par, serial, |_| dyn_side(), |par| eh_side(par));
         let addends = addends?;
         eh?;
         Ok(addends)
@@ -435,6 +435,7 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
                 }
                 if content_res.is_ok() && dyn_eh_res.is_ok() {
                     content_res = bald_output_synthetic::write_auxiliary_remapped(
+                        par,
                         content,
                         layout.target.arch,
                         &layout.sections.outsecs,

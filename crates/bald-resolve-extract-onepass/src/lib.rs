@@ -242,6 +242,7 @@ type MemberRefs = Once<Box<[Ref]>>;
 /// The members lld loads, or None where the engine must decide (`simple`:
 /// the caller asks for nothing the engine alone records).
 pub fn select<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     storage: &'link bald_input_storage::LinkStorage,
     files: &[T],
     roots: &Roots<'_>,
@@ -253,9 +254,7 @@ pub fn select<'link, T: ExtractionInput<'link>>(
     if !simple || !files.iter().any(lazy) {
         return None;
     }
-    let selection = bald_par::temp_root(|par| {
-        if eligible(par, files, roots) { decide(par, storage, files, roots, parse) } else { None }
-    })?;
+    let selection = (if eligible(par, files, roots) { decide(par, storage, files, roots, parse) } else { None })?;
     if bald_env::verify_onepass() {
         PLANNED.with(|planned| *planned = Some(selection.live));
         return None;
