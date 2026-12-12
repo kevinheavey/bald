@@ -896,3 +896,15 @@ pub fn build_patch_file(
         verified_time,
     })
 }
+
+#[test]
+fn refreshes_pair_only_present_hashes_with_their_values() {
+    for section in [None, Some(0), Some(32)] {
+        for window in [None, Some(8)] {
+            let patch = PatchSec::refresh_only(section, 17, window, 23);
+            assert!(patch.output.is_none());
+            assert_eq!(patch.section_hash.map(|h| (h.offset, h.value)), section.map(|at| (at, 17)));
+            assert_eq!(patch.window_hash.map(|h| (h.offset, h.value)), window.map(|at| (at, 23)));
+        }
+    }
+}
