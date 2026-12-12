@@ -15,13 +15,13 @@ pub fn diagnose(rejected: RejectedElfInputs<'_>, diagnostics: &Diagnostics, erro
         RejectedElfInputs::BeforeModeError(state) => (state, OptionError::AfterInputs(error)),
     };
     let storage = LinkStorage::new();
-    let remap = bald_args_elf::OptimizationArgs::remap_rules(&state.optimization.remap_inputs);
+    let remap = bald_args_elf::OptimizationArgs::remap_rules(&state.optimization.args.remap_inputs);
     let context = InputContext::new(&storage, Default::default(), false, false, remap)
         .with_lld(true)
         .with_diagnostics(diagnostics)
         .with_chroot(state.common.chroot.as_deref())
-        .with_sysroot(state.elf_link.sysroot.as_deref())
-        .with_default_library_dirs(false, state.optimization.emulation)
+        .with_sysroot(state.elf_link.args.sysroot.as_deref())
+        .with_default_library_dirs(false, state.optimization.args.emulation)
         .without_script_search_dirs(state.common.information.no_standard_libraries)
         .with_literal_input_mode(state.script.literal_input_mode)
         .with_script_pages((state.elf_link.z.max_page_size, state.elf_link.z.flags.common_page_size))
@@ -39,20 +39,21 @@ pub fn diagnose(rejected: RejectedElfInputs<'_>, diagnostics: &Diagnostics, erro
             .script_targets
             .first()
             .map(String::as_str)
-            .or_else(|| state.optimization.emulation.map(bald_script_targets::canonical_format)),
-        state.optimization.big_endian,
+            .or_else(|| state.optimization.args.emulation.map(bald_script_targets::canonical_format)),
+        state.optimization.args.big_endian,
     );
     let groups = bald_input::rejected_elf_inputs(&context, &state.input.inputs, &state.input.lib_dirs);
     let inputs = groups
         .unwrap_or_else(|error| vec![Err(error)])
         .into_iter()
         .map(|input| input.map_err(|error| bald_error::categorize(ErrorKind::InvalidInput, error)));
-    let donors = state.elf_link.just_symbol_positions.iter().zip(&state.elf_link.just_symbols).map(|(&at, path)| {
-        let donor = super::donors::object(&context, path, true, None)
-            .map(drop)
-            .map_err(|error| bald_error::categorize(ErrorKind::InvalidInput, error));
-        (at, donor)
-    });
+    let donors =
+        state.elf_link.args.just_symbol_positions.iter().zip(&state.elf_link.args.just_symbols).map(|(&at, path)| {
+            let donor = super::donors::object(&context, path, true, None)
+                .map(drop)
+                .map_err(|error| bald_error::categorize(ErrorKind::InvalidInput, error));
+            (at, donor)
+        });
     match input_errors::finish_rejected(option, inputs, donors, diagnostics.error_limit(), |error| {
         diagnostics.input_error(format_args!("{error:#}"));
     }) {

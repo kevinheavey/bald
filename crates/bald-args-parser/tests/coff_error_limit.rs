@@ -30,7 +30,7 @@ fn only_owned_error_limits_replace_the_winning_value_and_error() {
     let mut selected: bool = kani::any();
     state.pe.lld_link = selected;
     let mut expected_limit: usize = kani::any();
-    state.diagnostics.error_limit = expected_limit;
+    state.diagnostics.args.error_limit = expected_limit;
     let mut invalid = None;
     for _ in 0..2 {
         let (word, value, selects_coff) = choice();
@@ -43,7 +43,7 @@ fn only_owned_error_limits_replace_the_winning_value_and_error() {
             selected |= selects_coff;
         }
         assert_eq!(state.pe.lld_link, selected);
-        assert_eq!(state.diagnostics.error_limit, expected_limit);
+        assert_eq!(state.diagnostics.args.error_limit, expected_limit);
         assert_eq!(state.coff_limit_error.as_deref(), invalid);
         kani::cover!(owned && had_error && value == Some(0));
         kani::cover!(!owned && !named && !selected && word.starts_with('-'));

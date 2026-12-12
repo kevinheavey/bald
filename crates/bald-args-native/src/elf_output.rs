@@ -13,17 +13,17 @@ pub fn report(state: &ParseState<'_>, linking: bool, mut emit: impl FnMut(&'stat
     }
     let mode = state.common.mode;
     let (shared, partial, pie) = (mode.shared(), mode.relocatable(), mode.pie());
-    let limit = state.diagnostics.error_limit;
+    let limit = state.diagnostics.args.error_limit;
     let mut emitted = 0;
     for (active, message) in [
         (shared && pie, "-shared and -pie may not be used together"),
-        (!shared && !state.elf_dynamic.filter.is_empty(), FILTER),
-        (!shared && !state.elf_dynamic.auxiliary.is_empty(), AUXILIARY),
+        (!shared && !state.elf_dynamic.args.filter.is_empty(), FILTER),
+        (!shared && !state.elf_dynamic.args.auxiliary.is_empty(), AUXILIARY),
         (partial && shared, "-r and -shared may not be used together"),
-        (partial && state.diagnostics.gdb_index, "-r and --gdb-index may not be used together"),
+        (partial && state.diagnostics.args.gdb_index, "-r and --gdb-index may not be used together"),
         (partial && state.common.icf.mode() != IcfArg::None, "-r and --icf may not be used together"),
         (partial && pie, "-r and -pie may not be used together"),
-        (partial && (shared || state.elf_link.export_dynamic), "-r and --export-dynamic may not be used together"),
+        (partial && (shared || state.elf_link.args.export_dynamic), "-r and --export-dynamic may not be used together"),
     ] {
         if active {
             if limit != 0 && emitted == limit {
@@ -60,5 +60,10 @@ fn error(state: &ParseState<'_>, gnu_pe: bool, linking: bool, original: &'static
 }
 
 pub fn check_gnu_filtees(s: &ParseState<'_>) -> std::result::Result<(), &'static str> {
-    bald_elf_error_policy::check_filtees(s.common.mode.shared(), &s.elf_dynamic.filter, &s.elf_dynamic.auxiliary, None)
+    bald_elf_error_policy::check_filtees(
+        s.common.mode.shared(),
+        &s.elf_dynamic.args.filter,
+        &s.elf_dynamic.args.auxiliary,
+        None,
+    )
 }

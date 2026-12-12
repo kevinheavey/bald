@@ -18,39 +18,41 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     argv: &mut I,
     state: State<'_, 'arg>,
 ) -> Result<bool> {
+    let layout = &mut state.elf_layout.args;
+    let reports = &mut state.diagnostics.args;
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
         "--no-rosegment" => {
-            state.elf_layout.rosegment = false;
-            state.elf_layout.control.gnu_rosegment = false;
+            layout.rosegment = false;
+            layout.control.gnu_rosegment = false;
         }
         "--rosegment" => {
-            state.elf_layout.rosegment = true;
-            state.elf_layout.control.gnu_rosegment = !state.common.mode.lld();
+            layout.rosegment = true;
+            layout.control.gnu_rosegment = !state.common.mode.lld();
         }
-        "--ignore-data-address-equality" => state.elf_layout.ignore_data_address_equality = true,
-        "--apply-dynamic-relocs" => state.elf_layout.content.apply_dynamic_relocs = Some(true),
-        "--no-apply-dynamic-relocs" => state.elf_layout.content.apply_dynamic_relocs = Some(false),
+        "--ignore-data-address-equality" => layout.ignore_data_address_equality = true,
+        "--apply-dynamic-relocs" => layout.content.apply_dynamic_relocs = Some(true),
+        "--no-apply-dynamic-relocs" => layout.content.apply_dynamic_relocs = Some(false),
         // lld's self-check that applied addends match their dynamic
         // relocations; bald writes them from one value, so it has nothing to check.
         "--check-dynamic-relocations" | "--no-check-dynamic-relocations" if state.common.mode.lld() => {}
-        "--zero-to-bss" => state.elf_layout.content.zero_to_bss = true,
-        "--relocatable-merge-sections" => state.elf_layout.content.relocatable_merge_sections = true,
+        "--zero-to-bss" => layout.content.zero_to_bss = true,
+        "--relocatable-merge-sections" => layout.content.relocatable_merge_sections = true,
         "--discard-section" => {
             let name = next(arg)?.to_string();
-            let names = &mut state.elf_layout.content.discard_sections;
+            let names = &mut layout.content.discard_sections;
             if !names.contains(&name) {
                 names.push(name);
             }
-            state.elf_layout.content.explicit_elf_option = Some(ElfOnlyOption::DiscardSection);
+            layout.content.explicit_elf_option = Some(ElfOnlyOption::DiscardSection);
         }
         "--no-discard-section" => {
             let name = next(arg)?;
-            state.elf_layout.content.discard_sections.retain(|n| n != name);
-            state.elf_layout.content.explicit_elf_option = Some(ElfOnlyOption::NoDiscardSection);
+            layout.content.discard_sections.retain(|n| n != name);
+            layout.content.explicit_elf_option = Some(ElfOnlyOption::NoDiscardSection);
         }
-        "--warn-symbol-ordering" => state.elf_layout.warn_symbol_ordering = true,
-        "--no-warn-symbol-ordering" => state.elf_layout.warn_symbol_ordering = false,
+        "--warn-symbol-ordering" => layout.warn_symbol_ordering = true,
+        "--no-warn-symbol-ordering" => layout.warn_symbol_ordering = false,
         "--section-ordering-file" => {
             let path = next(arg)?;
             section_ordering(state.common, state.elf_layout, path)?;
@@ -59,8 +61,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             section_ordering(state.common, state.elf_layout, &s["--section-ordering-file=".len()..])?;
         }
         "--symbol-ordering-file" => {
-            state.elf_layout.symbol_order_file = true;
-            state.elf_layout.symbol_order = read_symbol_list(
+            layout.symbol_order_file = true;
+            layout.symbol_order = read_symbol_list(
                 &mut state.common.aux_files,
                 state.common.chroot.as_deref(),
                 next(arg)?,
@@ -69,8 +71,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             )?
         }
         s if s.starts_with("--symbol-ordering-file=") => {
-            state.elf_layout.symbol_order_file = true;
-            state.elf_layout.symbol_order = read_symbol_list(
+            layout.symbol_order_file = true;
+            layout.symbol_order = read_symbol_list(
                 &mut state.common.aux_files,
                 state.common.chroot.as_deref(),
                 &s["--symbol-ordering-file=".len()..],
@@ -81,9 +83,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // Deliberately disturb the order of input sections within their
         // output section: what a build does to find code that depends on
         // a layout nothing promised.
-        "--reverse-sections" => state.elf_layout.section_order = SectionOrder::Reverse,
+        "--reverse-sections" => layout.section_order = SectionOrder::Reverse,
         "--shuffle-sections" if state.common.mode.lld() => shuffle(next(arg)?, state.elf_layout, true)?,
-        "--shuffle-sections" => state.elf_layout.section_order = SectionOrder::Shuffle(0),
+        "--shuffle-sections" => layout.section_order = SectionOrder::Shuffle(0),
         s if s.starts_with("--shuffle-sections=") => {
             shuffle(&s["--shuffle-sections=".len()..], state.elf_layout, state.common.mode.lld())?
         }
@@ -91,9 +93,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // of --compress-debug-sections. Last matching rule wins, as in
         // lld.
         s if s.starts_with("--compress-sections=") => {
-            state.elf_layout.compress_rules.push(parse_compress_rule(diagnostics, &s["--compress-sections=".len()..])?)
+            layout.compress_rules.push(parse_compress_rule(diagnostics, &s["--compress-sections=".len()..])?)
         }
-        "--compress-sections" => state.elf_layout.compress_rules.push(parse_compress_rule(diagnostics, next(arg)?)?),
+        "--compress-sections" => layout.compress_rules.push(parse_compress_rule(diagnostics, next(arg)?)?),
         // These diagnostics write separate reports without changing the output.
         "--time-trace" => {
             state.common.time_trace.set_name("");
@@ -117,23 +119,22 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 state.common.llvm_grammar || state.common.mode.lld(),
             )?;
         }
-        "--print-archive-stats" => state.diagnostics.print_archive_stats = bald_driver_options::report_path(next(arg)?),
+        "--print-archive-stats" => reports.print_archive_stats = bald_driver_options::report_path(next(arg)?),
         s if s.starts_with("--print-archive-stats=") => {
-            state.diagnostics.print_archive_stats =
-                bald_driver_options::report_path(&s["--print-archive-stats=".len()..])
+            reports.print_archive_stats = bald_driver_options::report_path(&s["--print-archive-stats=".len()..])
         }
-        "--print-dependencies" | "-print-dependencies" => state.diagnostics.print_dependencies = true,
-        "--why-extract" => state.diagnostics.why_extract = bald_driver_options::report_path(next(arg)?),
+        "--print-dependencies" | "-print-dependencies" => reports.print_dependencies = true,
+        "--why-extract" => reports.why_extract = bald_driver_options::report_path(next(arg)?),
         s if s.starts_with("--why-extract=") => {
-            state.diagnostics.why_extract = bald_driver_options::report_path(&s["--why-extract=".len()..])
+            reports.why_extract = bald_driver_options::report_path(&s["--why-extract=".len()..])
         }
         "--print-symbol-counts" => {
-            state.diagnostics.print_symbol_counts = Some(PathBuf::from(next(arg)?));
-            state.elf_layout.content.explicit_elf_option = Some(ElfOnlyOption::PrintSymbolCounts);
+            reports.print_symbol_counts = Some(PathBuf::from(next(arg)?));
+            layout.content.explicit_elf_option = Some(ElfOnlyOption::PrintSymbolCounts);
         }
         s if s.starts_with("--print-symbol-counts=") => {
-            state.diagnostics.print_symbol_counts = Some(PathBuf::from(&s["--print-symbol-counts=".len()..]));
-            state.elf_layout.content.explicit_elf_option = Some(ElfOnlyOption::PrintSymbolCounts);
+            reports.print_symbol_counts = Some(PathBuf::from(&s["--print-symbol-counts=".len()..]));
+            layout.content.explicit_elf_option = Some(ElfOnlyOption::PrintSymbolCounts);
         }
         "--separate-debug-file" => state.diagnostics.separate_debug_file.set_name(""),
         s if s.starts_with("--separate-debug-file=") => {
@@ -153,12 +154,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--detach" | "-detach" | "--no-detach" | "-no-detach" => {}
         "--reproduce" => state.common.reproduce = Some(PathBuf::from(next(arg)?)),
         s if s.starts_with("--reproduce=") => state.common.reproduce = Some(PathBuf::from(&s["--reproduce=".len()..])),
-        "--gdb-index" => state.diagnostics.gdb_index = true,
-        "--no-gdb-index" => state.diagnostics.gdb_index = false,
-        "--debug-names" => state.diagnostics.debug_names = true,
-        "--no-debug-names" => state.diagnostics.debug_names = false,
-        "--why-live" => state.diagnostics.why_live.push(next(arg)?.to_string()),
-        s if s.starts_with("--why-live=") => state.diagnostics.why_live.push(s["--why-live=".len()..].to_string()),
+        "--gdb-index" => reports.gdb_index = true,
+        "--no-gdb-index" => reports.gdb_index = false,
+        "--debug-names" => reports.debug_names = true,
+        "--no-debug-names" => reports.debug_names = false,
+        "--why-live" => reports.why_live.push(next(arg)?.to_string()),
+        s if s.starts_with("--why-live=") => reports.why_live.push(s["--why-live=".len()..].to_string()),
         "--detect-odr-violations" => bail!(
             "--detect-odr-violations is not implemented: it compares the debug \
                  info of duplicate definitions, which is a check on the compiler's \
@@ -195,12 +196,12 @@ fn shuffle(value: &str, layout: &mut ElfLayoutState, lld: bool) -> Result<()> {
             .map(|n| n as u64)
             .ok_or_else(|| anyhow::anyhow!("--shuffle-sections: bad seed {text}"))
     };
-    layout.section_order = match value.split_once('=') {
+    layout.args.section_order = match value.split_once('=') {
         Some((glob, value)) => {
             if glob.is_empty() {
                 bail!("--shuffle-sections: expected nonempty section glob");
             }
-            let mut rules = match &layout.section_order {
+            let mut rules = match &layout.args.section_order {
                 SectionOrder::ShuffleMatching(rules) => rules.to_vec(),
                 SectionOrder::Input
                 | SectionOrder::Reverse
@@ -235,7 +236,7 @@ fn section_ordering(common: &mut CommonState, layout: &mut ElfLayoutState, path:
         &mut common.aux_hash,
         common.mode.lld(),
     )?;
-    layout.section_ordering = order.lines;
-    layout.section_ordering_script = order.script;
+    layout.args.section_ordering = order.lines;
+    layout.args.section_ordering_script = order.script;
     Ok(())
 }

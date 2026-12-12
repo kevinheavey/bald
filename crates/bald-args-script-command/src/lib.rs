@@ -120,13 +120,13 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
             output_arch: &mut state.script.script_output_arch,
             output: &mut state.script.output_from_script,
             startup: &mut state.script.startup_file,
-            externs: &mut state.elf_dynamic.undefined,
-            force_common: &mut state.elf_link.force_common,
+            externs: &mut state.elf_dynamic.args.undefined,
+            force_common: &mut state.elf_link.args.force_common,
             force_group_allocation: &mut state.script.force_group_allocation,
             linker_version: state.script.linker_version,
-            inhibit_common: &mut state.elf_link.inhibit_common,
+            inhibit_common: &mut state.elf_link.args.no_define_common,
             version_text: &mut state.elf_dynamic.version_text,
-            no_cross_refs: &mut state.elf_link.no_cross_refs,
+            no_cross_refs: &mut state.elf_link.args.no_cross_refs,
             inputs: &mut state.input.inputs,
             no_input_scripts: &mut state.script.no_input_scripts,
             root: state.common.chroot.as_deref(),
@@ -170,7 +170,7 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
     if !state.common.mode.lld()
         && let Some(script) = &state.script.script_sections
     {
-        state.elf_dynamic.extraction_definitions.extend(
+        state.elf_dynamic.args.extraction_definitions.extend(
             script
                 .symbol_assignments()
                 .filter(|assign| assign.id.get() >= first_assignment)

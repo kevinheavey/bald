@@ -99,16 +99,16 @@ impl Default for Hints {
 /// more than its patches saved over the cache's plain patches and full links.
 pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
     let Hints { requested: _, allowed, compiler_optimized, cargo_target, debug_info } = hints;
-    if state.elf_link.incremental_explicit {
+    if state.elf_link.args.incremental_requested {
         return;
     }
     if allowed && state.pe.lld_link {
         if cargo_target == CargoTarget::Binary && rustc_dev_pe(state) {
-            state.elf_link.incremental = true;
+            state.elf_link.args.incremental = true;
         }
         return;
     }
-    state.elf_link.incremental = allowed
+    state.elf_link.args.incremental = allowed
         && !(compiler_optimized
             || state.common.mode.relocatable()
             || state.common.strip_all
@@ -116,9 +116,9 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
             || state.macho.optimize > 0
             || lto_optimized(state)
             || state.script.explicit_script
-            || !state.elf_layout.section_start.is_empty()
+            || !state.elf_layout.args.section_start.is_empty()
             || cargo_target == CargoTarget::TestOrScript && state.macho.ld64_syntax && !state.common.mode.shared());
-    if state.elf_link.incremental
+    if state.elf_link.args.incremental
         && state.common.chroot.is_none()
         && let Some(probe) = debug_info
     {
@@ -126,7 +126,7 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
             .filter(|input| input.direct)
             .filter_map(|input| input.kind.file_path().map(std::path::Path::new))
             .collect();
-        state.elf_link.incremental = probe(&paths) != Some(false);
+        state.elf_link.args.incremental = probe(&paths) != Some(false);
     }
 }
 
@@ -142,7 +142,7 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
 /// still link without it.
 fn rustc_dev_pe(state: &ParseState<'_>) -> bool {
     state.pe.debug_keep_sections
-        && state.elf_layout.gc_sections
+        && state.elf_layout.args.gc_sections
         && state.common.icf.mode() == IcfArg::None
         && !state.pe.profile
         && state.pe.order.is_empty()
@@ -158,5 +158,5 @@ fn lto_optimized(state: &ParseState<'_>) -> bool {
         _ => None,
     };
     let last = |options: &[String]| options.iter().rev().find_map(|option| level(option));
-    last(&state.elf_link.plugin_opts).or_else(|| last(&state.common.llvm_options)).unwrap_or(false)
+    last(&state.elf_link.args.plugin_opts).or_else(|| last(&state.common.llvm_options)).unwrap_or(false)
 }

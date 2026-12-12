@@ -16,8 +16,8 @@ use rustc_hash::FxHashSet;
 /// The name `--defsym` `index` of `kind` defines.
 fn defsym_name(state: &ElfDynamicState, kind: DefsymKind, index: usize) -> &String {
     match kind {
-        DefsymKind::Absolute => &state.defsyms[index].0,
-        DefsymKind::Alias => &state.defsym_aliases[index].0,
+        DefsymKind::Absolute => &state.args.defsyms[index].0,
+        DefsymKind::Alias => &state.args.defsym_aliases[index].0,
         DefsymKind::Expression => &state.defsym_exprs[index].0,
     }
 }
@@ -26,11 +26,11 @@ fn defsym_name(state: &ElfDynamicState, kind: DefsymKind, index: usize) -> &Stri
 fn defsym(state: &ElfDynamicState, kind: DefsymKind, index: usize, lld: bool) -> Result<(&String, Expr)> {
     Ok(match kind {
         DefsymKind::Absolute => {
-            let (name, value) = &state.defsyms[index];
+            let (name, value) = &state.args.defsyms[index];
             (name, Expr::Num(*value))
         }
         DefsymKind::Alias => {
-            let (name, target) = &state.defsym_aliases[index];
+            let (name, target) = &state.args.defsym_aliases[index];
             (name, Expr::Sym(target.clone().into()))
         }
         DefsymKind::Expression => {
@@ -61,7 +61,7 @@ pub(crate) fn order_against_script(
         (script.symbols().into_iter()).filter(|&(_, provide, _)| !provide).map(|(name, ..)| name).collect();
     // Without an explicit order every `--defsym` is a number.
     let order: Vec<(DefsymKind, usize)> = if state.defsym_order.is_empty() {
-        (0..state.defsyms.len()).map(|index| (DefsymKind::Absolute, index)).collect()
+        (0..state.args.defsyms.len()).map(|index| (DefsymKind::Absolute, index)).collect()
     } else {
         state.defsym_order.clone()
     };
@@ -94,8 +94,8 @@ pub(crate) fn order_against_script(
         return Ok(());
     }
     let renumbered = [
-        retain_unremoved(&mut state.defsyms, &removed[0]),
-        retain_unremoved(&mut state.defsym_aliases, &removed[1]),
+        retain_unremoved(&mut state.args.defsyms, &removed[0]),
+        retain_unremoved(&mut state.args.defsym_aliases, &removed[1]),
         retain_unremoved(&mut state.defsym_exprs, &removed[2]),
     ];
     if !state.defsym_order.is_empty() {
@@ -253,15 +253,18 @@ mod tests {
         let mut sections = bald_script::parse(script).unwrap().sections;
         // --defsym marker=0x2000 --defsym kept=2 -T s.ld --defsym other=alias
         let mut state = ElfDynamicState {
-            defsyms: vec![("marker".into(), 0x2000), ("kept".into(), 2)],
-            defsym_aliases: vec![("other".into(), "alias".into())],
+            args: bald_args_elf::DynamicArgs {
+                defsyms: vec![("marker".into(), 0x2000), ("kept".into(), 2)],
+                defsym_aliases: vec![("other".into(), "alias".into())],
+                ..Default::default()
+            },
             defsym_order: vec![(DefsymKind::Absolute, 0), (DefsymKind::Absolute, 1), (DefsymKind::Alias, 0)],
             defsyms_before_script: Some([2, 0, 0]),
             ..ElfDynamicState::default()
         };
         order_against_script(&mut sections, &mut state, false, false).unwrap();
-        assert_eq!(state.defsyms, [("kept".to_string(), 2)]);
-        assert!(state.defsym_aliases.is_empty());
+        assert_eq!(state.args.defsyms, [("kept".to_string(), 2)]);
+        assert!(state.args.defsym_aliases.is_empty());
         assert!(state.defsym_order == [(DefsymKind::Absolute, 0)]);
         let sections = sections.unwrap();
         let alias = Expr::Sym("alias".into());
@@ -284,13 +287,13 @@ mod tests {
         let mut sections =
             bald_script::parse("SECTIONS { .text : { *(.text) } } x = DEFINED(x) ? x : 0x900;").unwrap().sections;
         let mut state = ElfDynamicState {
-            defsyms: vec![("x".into(), 0x800)],
+            args: bald_args_elf::DynamicArgs { defsyms: vec![("x".into(), 0x800)], ..Default::default() },
             defsym_order: vec![(DefsymKind::Absolute, 0)],
             defsyms_before_script: Some([1, 0, 0]),
             ..ElfDynamicState::default()
         };
         order_against_script(&mut sections, &mut state, false, false).unwrap();
-        assert!(state.defsyms.is_empty());
+        assert!(state.args.defsyms.is_empty());
         let sections = sections.unwrap();
         let assignments = values(&sections);
         assert_eq!(assignments.len(), 2);
