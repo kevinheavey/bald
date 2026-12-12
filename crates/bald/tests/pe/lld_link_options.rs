@@ -67,21 +67,14 @@ fn main_object(t: &P) -> PathBuf {
 
 /// Link with Bald as `lld-link`, and with the reference lld-link.
 fn link_both(t: &P, name: &str, args: &[&str], input: &Path) -> (Headers, Headers) {
+    let link = |mut command: Command, image: &Path| {
+        command.args(["/nologo", "/nodefaultlib", "/timestamp:0"]).args(args).path_arg("/out", image).arg(input);
+        command
+    };
     let bald = t.path(&format!("{name}.bald"));
-    run(t
-        .as_lld_link()
-        .args(["/nologo", "/nodefaultlib", "/timestamp:0"])
-        .args(args)
-        .path_arg("/out", &bald)
-        .arg(input));
+    run(&mut link(t.as_lld_link(), &bald));
     let lld = t.path(&format!("{name}.lld"));
-    let output = reference_lld(Flavor::LldLink)
-        .args(["/nologo", "/nodefaultlib", "/timestamp:0"])
-        .args(args)
-        .path_arg("/out", &lld)
-        .arg(input)
-        .output()
-        .unwrap();
+    let output = link(reference_lld(Flavor::LldLink), &lld).output().unwrap();
     assert!(output.status.success(), "lld-link {args:?}: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(debug_directory(&bald), debug_directory(&lld), "debug directories differ for {args:?}");
     (headers(&bald), headers(&lld))
@@ -477,6 +470,13 @@ fn gnu_style_links_ignore_drectve_image_settings() {
     assert_runs_42(&out);
 }
 
+fn compile_codeview(t: &P, args: &[&str]) {
+    run(Command::new("clang")
+        .current_dir(t.dir.path())
+        .args(["--target=x86_64-pc-windows-msvc", "-g", "-gcodeview"])
+        .args(args));
+}
+
 /// /PDBSOURCEPATH makes relative module, object and source names absolute
 /// under it, in its own path style, as lld-link's pdbMakeAbsolute() does.
 #[test]
@@ -486,16 +486,7 @@ fn pdb_source_path_names_modules_and_sources() {
     };
     fs::create_dir(t.path("sub")).unwrap();
     fs::write(t.path("sub/r.c"), "int main(void){ return 42; }\n").unwrap();
-    run(Command::new("clang").current_dir(t.dir.path()).args([
-        "--target=x86_64-pc-windows-msvc",
-        "-g",
-        "-gcodeview",
-        "-fdebug-compilation-dir=.",
-        "-c",
-        "sub/r.c",
-        "-o",
-        "sub/r.obj",
-    ]));
+    compile_codeview(&t, &["-fdebug-compilation-dir=.", "-c", "sub/r.c", "-o", "sub/r.obj"]);
     let names = |mut command: Command, base: &str| {
         run(command
             .current_dir(t.dir.path())
@@ -536,13 +527,7 @@ fn pdb_has_lld_links_linker_module() {
         return;
     };
     fs::write(t.path("m.c"), "int main(void){ return 42; }\n").unwrap();
-    run(Command::new("clang").current_dir(t.dir.path()).args([
-        "--target=x86_64-pc-windows-msvc",
-        "-g",
-        "-gcodeview",
-        "-c",
-        "m.c",
-    ]));
+    compile_codeview(&t, &["-c", "m.c"]);
     let dump = |mut command: Command| {
         run(command.current_dir(t.dir.path()).args([
             "/nodefaultlib",
@@ -588,6 +573,18 @@ fn pdb_has_lld_links_linker_module() {
     assert_eq!(bald, lld);
 }
 
+/// Keep the two linkers' output paths separate and preserve input order around /out.
+fn entry_pdb(t: &P, mut command: Command, dir: &str, before_out: &[&str], after_out: &[&Path]) -> PathBuf {
+    fs::create_dir_all(t.path(dir)).unwrap();
+    run(command
+        .current_dir(t.dir.path())
+        .args(["/nodefaultlib", "/entry:entry", "/subsystem:console", "/debug"])
+        .args(before_out)
+        .arg(format!("/out:{dir}/x.exe"))
+        .args(after_out));
+    t.path(&format!("{dir}/x.pdb"))
+}
+
 /// A program calling imports through thunks, from two DLLs and a
 /// delay-loaded third, linked `/debug /opt:ref` by Bald (as lld-link) into
 /// `bld/` and by lld-link into `lld/`: directories of the
@@ -603,37 +600,15 @@ fn import_pdbs() -> Option<(P, PathBuf, PathBuf)> {
          void *__delayLoadHelper2(unsigned *d,void **slot){(void)d;return *slot;}\n",
     )
     .unwrap();
-    run(Command::new("clang").current_dir(t.dir.path()).args([
-        "--target=x86_64-pc-windows-msvc",
-        "-g",
-        "-gcodeview",
-        "-O1",
-        "-c",
-        "a.c",
-    ]));
-    let libraries = [
+    compile_codeview(&t, &["-O1", "-c", "a.c"]);
+    let [kernel, foo_lib, bar_lib] = [
         t.import_lib("kernel32", &["ExitProcess", "Tick"])?,
         t.import_lib("foo", &["Foo"])?,
         t.import_lib("bar", &["Bar"])?,
     ];
-    let link = |mut command: Command, dir: &str| {
-        fs::create_dir_all(t.path(dir)).unwrap();
-        run(command
-            .current_dir(t.dir.path())
-            .args([
-                "/nodefaultlib",
-                "/entry:entry",
-                "/subsystem:console",
-                "/debug",
-                "/opt:ref",
-                "/delayload:foo.dll",
-                "/include:helper",
-            ])
-            .arg(format!("/out:{dir}/x.exe"))
-            .arg("a.o")
-            .args(&libraries));
-        t.path(&format!("{dir}/x.pdb"))
-    };
+    let inputs: [&Path; 4] = [Path::new("a.o"), &kernel, &foo_lib, &bar_lib];
+    let options = ["/opt:ref", "/delayload:foo.dll", "/include:helper"];
+    let link = |command, dir| entry_pdb(&t, command, dir, &options, &inputs);
     let bald = link(t.as_lld_link(), "bld");
     let lld = link(reference_lld(Flavor::LldLink), "lld");
     Some((t, bald, lld))
@@ -869,15 +844,7 @@ fn data_pdbs() -> Option<(P, PathBuf, PathBuf)> {
          int entry(void){ return g + z + other(); }\n",
     );
     t.cc("b.c", "int other(void){ return 1; }\n");
-    let link = |mut command: Command, dir: &str| {
-        fs::create_dir_all(t.path(dir)).unwrap();
-        run(command
-            .current_dir(t.dir.path())
-            .args(["/nodefaultlib", "/entry:entry", "/subsystem:console", "/debug"])
-            .args(["a.obj", "b.obj"])
-            .arg(format!("/out:{dir}/x.exe")));
-        t.path(&format!("{dir}/x.pdb"))
-    };
+    let link = |command, dir| entry_pdb(&t, command, dir, &["a.obj", "b.obj"], &[]);
     let bald = link(t.as_lld_link(), "bld");
     let lld = link(reference_lld(Flavor::LldLink), "lld");
     Some((t, bald, lld))
@@ -1012,15 +979,7 @@ fn pdb_contributions_cover_common_symbols_like_lld_link() {
          int entry(void){ common_big[3] = 1; return common_var + local_zero++; }\n",
         &["-fcommon"],
     );
-    let link = |mut command: Command, dir: &str| {
-        fs::create_dir_all(t.path(dir)).unwrap();
-        run(command
-            .current_dir(t.dir.path())
-            .args(["/nodefaultlib", "/entry:entry", "/subsystem:console", "/debug"])
-            .arg(format!("/out:{dir}/x.exe"))
-            .arg("c.obj"));
-        t.path(&format!("{dir}/x.pdb"))
-    };
+    let link = |command, dir| entry_pdb(&t, command, dir, &[], &[Path::new("c.obj")]);
     let bald = link(t.as_lld_link(), "bld");
     // lld-link merges `.bss` into `.data`, so its contributions there have
     // `.data`'s characteristics.
