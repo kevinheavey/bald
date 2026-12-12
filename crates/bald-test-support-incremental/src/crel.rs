@@ -43,12 +43,29 @@ pub fn append_crel(path: &Path) {
     rewrite_rela(path, Encoding::AllFields);
 }
 
+/// Rewrite every SHT_RELA table of the object at `path` as SHT_CREL, the
+/// way LLVM 19's `--crel` emits it (explicit addends, unscaled offsets).
+/// The CREL bytes go at the end of the file; the old tables become dead.
+pub fn append_compact_crel(path: &Path) {
+    rewrite_rela(path, Encoding::AppendCompact);
+}
+
 enum Encoding {
     InPlace,
+    AppendCompact,
     AllFields,
 }
 
 fn rewrite_rela(path: &Path, encoding: Encoding) {
+    // The appended LLVM-style fixture uses signed 32-bit deltas for
+    // symbol indices and relocation types, which are both ELF words.
+    let field_delta = |new: u64, old: u64| {
+        let delta = new as i64 - old as i64;
+        match encoding {
+            Encoding::AppendCompact => i64::from(delta as i32),
+            Encoding::AllFields | Encoding::InPlace => delta,
+        }
+    };
     let mut data = std::fs::read(path).unwrap();
     let u16_at = |d: &[u8], at: usize| Le::get_at::<u16>(d, at);
     let u32_at = |d: &[u8], at: usize| Le::get_at::<u32>(d, at);
@@ -70,7 +87,7 @@ fn rewrite_rela(path: &Path, encoding: Encoding) {
             let r_addend = u64_at(&data, base + 16) as i64;
             let (sym, ty) = (info >> 32, info & 0xffff_ffff);
             let (delta, flags) = match encoding {
-                Encoding::InPlace => {
+                Encoding::InPlace | Encoding::AppendCompact => {
                     let flags = u8::from(sym != symbol) | u8::from(ty != kind) << 1 | u8::from(r_addend != addend) << 2;
                     (r_offset - at, flags)
                 }
@@ -85,11 +102,11 @@ fn rewrite_rela(path: &Path, encoding: Encoding) {
                 uleb(delta >> 4, &mut encoded);
             }
             if flags & 1 != 0 {
-                sleb(sym as i64 - symbol as i64, &mut encoded);
+                sleb(field_delta(sym, symbol), &mut encoded);
                 symbol = sym;
             }
             if flags & 2 != 0 {
-                sleb(ty as i64 - kind as i64, &mut encoded);
+                sleb(field_delta(ty, kind), &mut encoded);
                 kind = ty;
             }
             if flags & 4 != 0 {
@@ -102,7 +119,7 @@ fn rewrite_rela(path: &Path, encoding: Encoding) {
                 assert!(encoded.len() <= size);
                 data[offset..offset + encoded.len()].copy_from_slice(&encoded);
             }
-            Encoding::AllFields => {
+            Encoding::AllFields | Encoding::AppendCompact => {
                 let start = data.len() as u64;
                 data.extend_from_slice(&encoded);
                 Le::put_at(&mut data, header + 24, start);
@@ -110,7 +127,9 @@ fn rewrite_rela(path: &Path, encoding: Encoding) {
         }
         Le::put_at::<u32>(&mut data, header + 4, SHT_CREL);
         Le::put_at(&mut data, header + 32, encoded.len() as u64);
-        Le::put_at(&mut data, header + 48, 1u64);
+        if !matches!(encoding, Encoding::AppendCompact) {
+            Le::put_at(&mut data, header + 48, 1u64);
+        }
         Le::put_at(&mut data, header + 56, 1u64);
     }
     std::fs::write(path, data).unwrap();

@@ -1,5 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
+use bald_test_support_incremental::{linked_output, x86_64_asm};
 use std::process::Command;
 
 #[test]
@@ -32,21 +32,9 @@ fn balanced_ordering_rebuilds_changed_bytes_but_keeps_null_proofs() {
         };
         let link = |cold| {
             let mut command = crate::support::relink_mode(dir, cold, incremental);
-            checked(
-                command
-                    .arg(format!("--threads={threads}"))
-                    .args([
-                        "--no-fork",
-                        "--stats",
-                        "--build-id=none",
-                        "--bp-compression-sort=data",
-                        "-e",
-                        "entry",
-                        "entry.o",
-                    ])
-                    .args(&inputs)
-                    .args(["-o", if cold { "fresh" } else { "out" }]),
-            )
+            command.arg(format!("--threads={threads}"));
+            command.args(["--no-fork", "--stats", "--build-id=none", "--bp-compression-sort=data"]);
+            crate::support::link_entry(&mut command, &inputs, if cold { "fresh" } else { "out" })
         };
         let fresh_equal = |exit| {
             let actual = linked_output(dir);

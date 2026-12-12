@@ -1,5 +1,7 @@
 #![cfg(not(windows))]
 
+mod replace_tls;
+
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::bald_as_ld;
@@ -540,97 +542,22 @@ fn a_shared_library_code_reads_thread_locals_through_the_slots_its_link_made() {
         let pic = ["-O0", "-fPIC", "-ffunction-sections", "-fdata-sections"];
         let optimized = [&pic[..], &["-O2"]].concat();
         let t = TestDir::new();
-        let main = target.compile(
-            &t,
-            "main.c",
-            "#include <stdio.h>\n#include <dlfcn.h>\n\
-             int main(void) {\n\
-               void *library = dlopen(\"libuse.so\", RTLD_NOW);\n\
-               if (!library) return 1;\n\
-               int (*first)(int) = dlsym(library, \"first\");\n\
-               int (*second)(int) = dlsym(library, \"second\");\n\
-               int (*third)(int) = dlsym(library, \"third\");\n\
-               if (!first || !second || !third) return 2;\n\
-               int a = first(1), b = second(2), c = first(3), d = third(4);\n\
-               if (dlclose(library)) return 3;\n\
-               printf(\"%d %d %d %d\\n\", a, b, c, d); return 0;\n}\n",
-            &["-O0"],
-        );
+        let main = target.compile(&t, "main.c", replace_tls::MAIN, &["-O0"]);
         let mut program = Command::new(target.gcc);
         program.arg("-o").arg(t.path("program")).arg(&main).arg("-ldl");
         program.checked_output();
-        let hidden = "__attribute__((visibility(\"hidden\")))";
-        // The object that has the thread-locals: its data stays where it is
-        // while it is of the same shape; of another, every thread's block is
-        // laid out again, and the loader told where each variable is. (It reads
-        // the one another object reads by its offset as that object does: a GNU
-        // link makes every access to such a variable one by its offset, which
-        // no patch does.)
-        let value = |counter: i32, add: i32, more: &str| {
-            format!(
-                "{more}__thread int counter = {counter};\n__thread int spare = 9000;\n{hidden} __thread int quiet = 70;\n\
-                 __thread int early __attribute__((tls_model(\"initial-exec\"))) = 3000;\n\
-                 int own(void) {{ return counter + quiet + early + spare + {add}; }}\n"
-            )
-        };
-        let first = |add: i32, reads: &str| {
-            format!(
-                "extern __thread int counter, spare;\nextern {hidden} __thread int quiet;\n\
-                 int first(int x) {{ return x + {add} + {reads}; }}\n"
-            )
-        };
-        let second = |add: i32| {
-            format!(
-                "extern __thread int early __attribute__((tls_model(\"initial-exec\")));\n\
-                 int second(int x) {{ return x + {add} + early; }}\n"
-            )
-        };
-        // The hidden one is the library's own: told to the loader by where it
-        // is in the library's block, not by a name.
-        let third = |add: i32| {
-            format!("extern {hidden} __thread int quiet;\nint third(int x) {{ return x + {add} + quiet; }}\n")
-        };
         for lld in [false, true] {
             let inputs = [
-                target.compile(&t, "value.c", &value(500, 0, ""), &pic),
-                target.compile(&t, "first.c", &first(10, "counter++ + quiet"), &pic),
-                target.compile(&t, "second.c", &second(20), &pic),
-                target.compile(&t, "third.c", &third(5), &optimized),
+                target.compile(&t, "value.c", &replace_tls::value(500, 0, ""), &pic),
+                target.compile(&t, "first.c", &replace_tls::first(10, "counter++ + quiet"), &pic),
+                target.compile(&t, "second.c", &replace_tls::second(20), &pic),
+                target.compile(&t, "third.c", &replace_tls::third(5), &optimized),
             ];
             let _ = std::fs::remove_file(t.path("cache"));
             assert!(!replaced(&target.link(&t, lld, "libuse.so", &["-shared"], &inputs)));
             assert_eq!(target.run(&t, "program").1, "581 3022 584 79\n");
-            let extra = "static __thread int extra = 4;\nint reads_extra(void) { return extra++; }\n\
-                         static __thread int direct __attribute__((tls_model(\"initial-exec\"))) = 1;\n\
-                         int reads_direct(void) { return direct; }\n";
-            let edits = [
-                // The same accesses, twice over, and the other objects'.
-                ("first.c", first(100, "counter++ + quiet"), true, "671 3022 674 79\n"),
-                ("second.c", second(200), true, "671 3202 674 79\n"),
-                ("third.c", third(50), true, "671 3202 674 124\n"),
-                ("first.c", first(1000, "quiet + counter++"), true, "1571 3202 1574 124\n"),
-                // One more thread-local, read through the pair another object's
-                // access had the link make.
-                ("first.c", first(10, "counter++ + quiet + spare"), true, "9581 3202 9584 124\n"),
-                ("first.c", first(20, "counter++ + quiet + spare"), true, "9591 3202 9594 124\n"),
-                // And one fewer.
-                ("first.c", first(30, "counter++ + spare"), false, "9531 3202 9534 124\n"),
-                // The code of the object that has them, and what one starts as.
-                ("value.c", value(500, 7, ""), true, "9531 3202 9534 124\n"),
-                ("value.c", value(600, 7, ""), true, "9631 3202 9634 124\n"),
-                // Another thread-local, before the others, moves each of them in
-                // every thread's block; so does one that grows, and one that goes.
-                ("value.c", value(600, 7, "__thread int more = 4;\n"), true, "9631 3202 9634 124\n"),
-                ("value.c", value(600, 8, "__thread long more[3] = {4};\n"), true, "9631 3202 9634 124\n"),
-                ("value.c", value(700, 8, "__thread long more[3] = {4};\n"), true, "9731 3202 9734 124\n"),
-                ("value.c", value(700, 9, ""), true, "9731 3202 9734 124\n"),
-                // Thread-locals only the object names, read through slots the link
-                // made none for: the patch makes them, and drops them with their readers.
-                ("value.c", value(700, 9, extra), true, "9731 3202 9734 124\n"),
-                ("value.c", value(700, 10, extra), true, "9731 3202 9734 124\n"),
-                ("value.c", value(700, 11, ""), true, "9731 3202 9734 124\n"),
-            ];
-            for (file, source, patched, says) in edits {
+            for (file, source, verdict, says) in replace_tls::edits() {
+                let patched = verdict != "full";
                 target.compile(&t, file, &source, if file == "third.c" { &optimized } else { &pic });
                 let log = target.link(&t, lld, "libuse.so", &["-shared"], &inputs);
                 // (An edit that moves nothing is patched where it is.)

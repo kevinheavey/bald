@@ -32,6 +32,12 @@ struct Relink {
 }
 
 impl Relink {
+    fn units(&mut self, a: &str, b: &str) {
+        self.inputs.clear();
+        self.add("a.rcgu.c", a, &["-O1"]);
+        self.add("b.rcgu.c", b, &["-O1"]);
+    }
+
     fn new(flags: &[&str]) -> Self {
         Relink {
             dir: tempfile::tempdir().unwrap(),
@@ -212,6 +218,10 @@ fn output_edits_that_restore_the_mtime_relink_in_full() {
     }
 }
 
+fn pack_archive<'a>(archive: &Path, members: impl IntoIterator<Item = &'a PathBuf>) -> bool {
+    Command::new("llvm-ar").arg("rc").arg(archive).args(members).status().is_ok_and(|s| s.success())
+}
+
 #[test]
 fn a_library_found_earlier_on_the_search_path_relinks() {
     let Some(mut t) = Relink::with_clang(&[]) else { return };
@@ -221,11 +231,7 @@ fn a_library_found_earlier_on_the_search_path_relinks() {
         std::fs::create_dir(t.path(dir)).unwrap();
     }
     let archive = t.path("second/libmain.a");
-    let ar = Command::new("llvm-ar").arg("rc").arg(&archive).arg(&main).status();
-    bald_test_support_host_tools::skip_unless!(
-        ar.is_ok_and(|status| status.success()),
-        "skipping: llvm-ar unavailable"
-    );
+    bald_test_support_host_tools::skip_unless!(pack_archive(&archive, [&main]), "skipping: llvm-ar unavailable");
     let search = [format!("-L{}", t.path("first").display()), format!("-L{}", t.path("second").display())];
     let args = [search[0].as_str(), search[1].as_str(), "-lmain"];
     relink(&t, &args, Verdict::Full);
@@ -289,14 +295,7 @@ fn archive_members_patch() {
     let other = t.compile("unused.c", unused, &["-O1", "-DUNUSED=1"]);
     let archive = t.path("libvalue.a");
     // `rc` replaces members in place, keeping their order.
-    let pack = || {
-        Command::new("llvm-ar")
-            .arg("rc")
-            .arg(&archive)
-            .args([&value, &other])
-            .status()
-            .is_ok_and(|status| status.success())
-    };
+    let pack = || pack_archive(&archive, [&value, &other]);
     bald_test_support_host_tools::skip_unless!(pack(), "skipping: llvm-ar unavailable");
     t.inputs.push(archive.to_string_lossy().into_owned());
     relink(&t, &[], Verdict::Full);
@@ -324,12 +323,7 @@ fn archive_members_moved_by_an_earlier_member_patch() {
     let archive = t.path("libvalue.a");
     let pack = || {
         let _ = std::fs::remove_file(&archive);
-        Command::new("llvm-ar")
-            .arg("rc")
-            .arg(&archive)
-            .args([&other, &value])
-            .status()
-            .is_ok_and(|status| status.success())
+        pack_archive(&archive, [&other, &value])
     };
     bald_test_support_host_tools::skip_unless!(pack(), "skipping: llvm-ar unavailable");
     t.inputs.push(archive.to_string_lossy().into_owned());
@@ -1083,15 +1077,7 @@ fn large_archive_hashes_keep_member_order_through_edits() {
     let archive_bytes: u64 = padding.iter().map(|p| std::fs::metadata(p).unwrap().len()).sum();
     assert!(archive_bytes >= 16 << 20);
     let archive = t.path("libvalue.a");
-    let pack = || {
-        Command::new("llvm-ar")
-            .arg("rc")
-            .arg(&archive)
-            .arg(&value)
-            .args(&padding)
-            .status()
-            .is_ok_and(|status| status.success())
-    };
+    let pack = || pack_archive(&archive, std::iter::once(&value).chain(&padding));
     bald_test_support_host_tools::skip_unless!(pack(), "skipping: llvm-ar unavailable");
     t.inputs.push(archive.to_string_lossy().into_owned());
     relink(&t, &[], Verdict::Full);
@@ -1232,12 +1218,7 @@ fn moved_codegen_units_re_place() {
     ];
     for edit in edits {
         units(&mut t, &edit);
-        let log = t.link("out.wasm", &[]);
-        assert_eq!(verdict(&log), Verdict::Replace, "{}", String::from_utf8_lossy(&log.stderr));
-        assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
-        if let Some(ran) = run(&t.path("scratch/out.wasm")) {
-            assert_eq!(run(&t.path("out.wasm")).as_deref(), Some(ran.as_str()));
-        }
+        runs_as_scratch(&t, Verdict::Replace);
     }
     assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Null);
 }
@@ -1291,8 +1272,10 @@ fn re_places_pull_in_what_the_link_left_out() {
     let fresh =
         t.compile("fresh.c", "static int calls;\nint fresh(int z) { calls += 1; return z * 11 + calls; }\n", &flags);
     let archive = t.path("libx.a");
-    let ar = Command::new("llvm-ar").arg("rc").arg(&archive).arg(&loaded).arg(&fresh).status();
-    bald_test_support_host_tools::skip_unless!(ar.is_ok_and(|s| s.success()), "skipping: llvm-ar unavailable");
+    bald_test_support_host_tools::skip_unless!(
+        pack_archive(&archive, [&loaded, &fresh]),
+        "skipping: llvm-ar unavailable"
+    );
     let archive = archive.to_string_lossy().into_owned();
     let units = |t: &mut Relink, name: &str, source: &str| {
         t.inputs = vec![t.compile("run.rcgu.c", run_c, &flags).to_string_lossy().into_owned()];
@@ -1328,12 +1311,7 @@ fn re_places_pull_in_what_the_link_left_out() {
     ];
     for (name, source) in edits {
         units(&mut t, name, &source);
-        let log = t.link("out.wasm", &[]);
-        assert_eq!(verdict(&log), Verdict::Replace, "{}", String::from_utf8_lossy(&log.stderr));
-        assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
-        if let Some(ran) = run(&t.path("scratch/out.wasm")) {
-            assert_eq!(run(&t.path("out.wasm")).as_deref(), Some(ran.as_str()));
-        }
+        runs_as_scratch(&t, Verdict::Replace);
     }
 }
 
@@ -1347,8 +1325,7 @@ fn reordered_rlibs_re_place_unless_they_define_a_name_alike() {
     let rlib = |t: &Relink, name: &str, source: &str| -> Option<String> {
         let object = t.compile(&format!("{name}.c"), source, &flags);
         let archive = t.path(&format!("lib{name}.rlib"));
-        let ar = Command::new("llvm-ar").arg("rc").arg(&archive).arg(&object).status();
-        ar.is_ok_and(|s| s.success()).then(|| archive.to_string_lossy().into_owned())
+        pack_archive(&archive, [&object]).then(|| archive.to_string_lossy().into_owned())
     };
     let (Some(a), Some(b), Some(c)) = (
         rlib(&t, "a", "int from_a(int x) { return x + 1; }\n"),
@@ -1619,10 +1596,7 @@ fn re_places_bind_weak_and_new_definitions_as_the_link_does() {
              int bw(void) {{ return w() + cfg + {k}; }}\n{extra}"
         )
     };
-    let units = |t: &mut Relink, k: i32, extra: &str| {
-        t.inputs = vec![t.compile("a.rcgu.c", strong, &["-O1"]).to_string_lossy().into_owned()];
-        t.inputs.push(t.compile("b.rcgu.c", &weak(k, extra), &["-O1"]).to_string_lossy().into_owned());
-    };
+    let units = |t: &mut Relink, k: i32, extra: &str| t.units(strong, &weak(k, extra));
     units(&mut t, 1, "");
     assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
     // A new function: the object's symbols change, so the image is re-placed.
@@ -1638,24 +1612,19 @@ fn re_places_bind_weak_and_new_definitions_as_the_link_does() {
 fn export_dynamic_re_places_only_edits_that_keep_the_exports() {
     let Some(mut t) = Relink::with_clang(&["--incremental", "--export-dynamic"]) else { return };
     let a = "int b(void);\n__attribute__((export_name(\"run\"))) int run(void) { return b(); }\n";
-    let units = |t: &mut Relink, b: &str| {
-        t.inputs = vec![t.compile("a.rcgu.c", a, &["-O1"]).to_string_lossy().into_owned()];
-        t.inputs.push(t.compile("b.rcgu.c", b, &["-O1"]).to_string_lossy().into_owned());
-    };
     let shown = "__attribute__((visibility(\"default\")))";
-    units(&mut t, &format!("{shown} int b(void) {{ return 1; }}\n"));
+    t.units(a, &format!("{shown} int b(void) {{ return 1; }}\n"));
     assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
     // A new hidden function: the object's symbols change, the exports do not.
-    units(
-        &mut t,
+    t.units(a,
         &format!(
             "{shown} int b(void) {{ return 2; }}\nstatic int spare(int x) {{ return x; }}\nint (*volatile keep)(int) = spare;\n"
         ),
     );
     runs_as_scratch(&t, Verdict::Replace);
-    units(&mut t, &format!("{shown} int b(void) {{ return 3; }}\n{shown} int added(void) {{ return 4; }}\n"));
+    t.units(a, &format!("{shown} int b(void) {{ return 3; }}\n{shown} int added(void) {{ return 4; }}\n"));
     runs_as_scratch(&t, Verdict::Full);
-    units(&mut t, &format!("{shown} int b(void) {{ return 3; }}\n"));
+    t.units(a, &format!("{shown} int b(void) {{ return 3; }}\n"));
     runs_as_scratch(&t, Verdict::Full);
 }
 
@@ -1669,10 +1638,6 @@ fn re_places_keep_data_inside_its_section_bounds() {
              __attribute__((used, section(\"mysec\"))) static int ea = 1;\nint b(void);\n\
              __attribute__((export_name(\"run\"))) int run(void) {\n\
              int s = 0; for (int *p = __start_mysec; p < __stop_mysec; p++) s += *p; return s * 10 + b(); }\n";
-    let units = |t: &mut Relink, b: &str| {
-        t.inputs = vec![t.compile("a.rcgu.c", a, &["-O1"]).to_string_lossy().into_owned()];
-        t.inputs.push(t.compile("b.rcgu.c", b, &["-O1"]).to_string_lossy().into_owned());
-    };
     let b = |values: &[i32], k: i32| {
         let data: String = (values.iter().enumerate())
             .map(|(i, v)| format!("__attribute__((used, section(\"mysec\"))) static int e{i} = {v};\n"))
@@ -1681,11 +1646,11 @@ fn re_places_keep_data_inside_its_section_bounds() {
         let spares: String = (0..k).map(|i| format!("int spare{i}(int x) {{ return x + {i}; }}\n")).collect();
         format!("{data}{spares}int b(void) {{ return {k}; }}\n")
     };
-    units(&mut t, &b(&[10], 1));
+    t.units(a, &b(&[10], 1));
     assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
-    units(&mut t, &b(&[20], 2));
+    t.units(a, &b(&[20], 2));
     runs_as_scratch(&t, Verdict::Replace);
-    units(&mut t, &b(&[20, 300], 3));
+    t.units(a, &b(&[20, 300], 3));
     runs_as_scratch(&t, Verdict::Full);
 }
 
@@ -1722,8 +1687,7 @@ fn relinks_as_scratch(flags: &[&str], units: &[(&str, &str, &str)], member: Opti
         Some(source) => {
             let object = t.compile("member.c", source, &["-O1"]);
             let archive = t.path("lib.a");
-            let ar = Command::new("llvm-ar").arg("rc").arg(&archive).arg(&object).status();
-            if !ar.is_ok_and(|s| s.success()) {
+            if !pack_archive(&archive, [&object]) {
                 eprintln!("skipping: llvm-ar unavailable");
                 return;
             }
@@ -2153,10 +2117,7 @@ fn re_placed_units_add_their_target_features() {
     let b2 = "typedef int v4 __attribute__((vector_size(16)));\nv4 V = {1, 2, 3, 4};\n\
               int b(int x) { v4 w = V * x; return w[0] + w[3]; }\n";
     let mut t = Relink::new(&["--incremental", "--stack-first", "--export=b"]);
-    t.inputs = vec![
-        t.compile("a.rcgu.c", a, &["-O1"]).to_string_lossy().into_owned(),
-        t.compile("b.rcgu.c", b1, &["-O1"]).to_string_lossy().into_owned(),
-    ];
+    t.units(a, b1);
     assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
     t.compile("b.rcgu.c", b2, &["-O1", "-msimd128"]);
     let relinked = t.link("out.wasm", &[]);
@@ -2185,14 +2146,10 @@ fn re_places_keep_new_data_below_data_end() {
     let a = "extern char __data_end;\nint g(int);\n\
              __attribute__((export_name(\"run\"))) int run(void) {\n\
              char *p = &__data_end; for (int i = 0; i < 64; i++) p[i] = 0x77; return g(1); }\n";
-    let units = |t: &mut Relink, b: &str| {
-        t.inputs = vec![t.compile("a.rcgu.c", a, &["-O1"]).to_string_lossy().into_owned()];
-        t.inputs.push(t.compile("b.rcgu.c", b, &["-O1"]).to_string_lossy().into_owned());
-    };
-    units(&mut t, "int t[4] = {1, 2, 3, 4};\nint g(int x) { return x * 3 + t[x & 3]; }\n");
+    t.units(a, "int t[4] = {1, 2, 3, 4};\nint g(int x) { return x * 3 + t[x & 3]; }\n");
     assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
-    units(
-        &mut t,
+    t.units(
+        a,
         "int t[4] = {1, 2, 3, 4};\nstatic int u[4] = {9, 9, 9, 9};\n\
          int g(int x) { return x * 3 + t[x & 3] + u[x & 3]++; }\n",
     );
@@ -2222,16 +2179,14 @@ fn re_places_export_pulled_members_like_the_link() {
             &["-O1"],
         );
         let archive = t.path("libx.a");
-        let ar = Command::new("llvm-ar").arg("rc").arg(&archive).arg(&member).status();
-        if !ar.is_ok_and(|s| s.success()) {
+        if !pack_archive(&archive, [&member]) {
             eprintln!("skipping: llvm-ar unavailable");
             return;
         }
         let archive = archive.to_string_lossy().into_owned();
         let a = "int g(int);\n__attribute__((export_name(\"run\"))) int run(void) { return g(2); }\n";
         let units = |t: &mut Relink, b: &str| {
-            t.inputs = vec![t.compile("a.rcgu.c", a, &["-O1"]).to_string_lossy().into_owned()];
-            t.inputs.push(t.compile("b.rcgu.c", b, &["-O1"]).to_string_lossy().into_owned());
+            t.units(a, b);
             t.inputs.push(archive.clone());
         };
         units(&mut t, "int g(int x) { return x * 3; }\n");

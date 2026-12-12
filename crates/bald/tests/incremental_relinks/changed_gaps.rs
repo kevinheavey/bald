@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
+use bald_test_support_incremental::{linked_output, x86_64_asm};
 use std::fs;
 use std::process::Command;
 
@@ -36,18 +36,8 @@ fn first_middle_last_and_all_gaps_match_full_links_and_run() {
         };
         let link = |cold| {
             let mut command = crate::support::relink_mode(dir, cold, incremental);
-            checked(command.args([
-                "--no-fork",
-                "--threads=1",
-                "--build-id=none",
-                "--stats",
-                "-e",
-                "entry",
-                "entry.o",
-                "input.o",
-                "-o",
-                if cold { "fresh" } else { "out" },
-            ]))
+            command.args(["--no-fork", "--threads=1", "--build-id=none", "--stats"]);
+            crate::support::link_entry(&mut command, &["input.o"], if cold { "fresh" } else { "out" })
         };
         stage(1, 0, 0, 0, 0);
         link(false);

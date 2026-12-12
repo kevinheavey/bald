@@ -1,7 +1,7 @@
 use bald_input_cache_format::CacheHeader;
 use bald_input_cache_notes::DecodedCacheNotes;
 use bald_input_fingerprint::probe_hash;
-use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
+use bald_test_support_incremental::{linked_output, x86_64_asm};
 use std::path::Path;
 
 fn assert_digests(dir: &Path, variant: &str, changed: usize) {
@@ -55,18 +55,9 @@ fn resized_patches_publish_digests_and_following_timestamp_repairs_stay_null() {
                 if discarded {
                     command.arg("--gc-sections");
                 }
-                checked(command.args([
-                    "--no-fork",
-                    if count > 1 { "--threads=4" } else { "--threads=1" },
-                    "--stats",
-                    "--build-id=none",
-                    "-e",
-                    "entry",
-                    "entry.o",
-                    "@inputs.rsp",
-                    "-o",
-                    "out",
-                ]))
+                let threads = if count > 1 { "--threads=4" } else { "--threads=1" };
+                command.args(["--no-fork", threads, "--stats", "--build-id=none"]);
+                crate::support::link_entry(&mut command, &["@inputs.rsp"], "out")
             };
             stage("base", count);
             link(false);

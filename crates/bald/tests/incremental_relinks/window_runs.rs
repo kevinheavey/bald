@@ -1,5 +1,5 @@
 use bald_input_fingerprint::fingerprint;
-use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
+use bald_test_support_incremental::{linked_output, x86_64_asm};
 use std::fs;
 
 #[test]
@@ -37,19 +37,9 @@ fn dense_field_runs_patch_the_gap_and_refuse_paired_window_edits() {
     assert_ne!(fingerprint(&fields).unwrap().secs[index].winhash, hash);
 
     let link = |cold| {
-        checked(crate::support::relink_command(dir, cold).args([
-            "--no-fork",
-            "--threads=1",
-            "--incremental",
-            "--stats",
-            "--build-id=none",
-            "-e",
-            "entry",
-            "entry.o",
-            "input.o",
-            "-o",
-            if cold { "fresh" } else { "out" },
-        ]))
+        let mut command = crate::support::relink_command(dir, cold);
+        command.args(["--no-fork", "--threads=1", "--incremental", "--stats"]);
+        crate::support::link_entry_for_comparison(&mut command, cold, &["input.o"])
     };
     fs::copy(dir.join("base.o"), dir.join("input.o")).unwrap();
     link(false);

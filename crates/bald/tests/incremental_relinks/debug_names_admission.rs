@@ -38,19 +38,8 @@ fn debug_name_refusals_rebuild_current_names_and_keep_timestamp_nulls() {
         );
         let link = |cold| {
             let mut command = crate::support::relink_mode(dir, cold, incremental);
-            checked(command.arg(format!("--threads={threads}")).args([
-                "--no-fork",
-                "--stats",
-                "--debug-names",
-                "--build-id=none",
-                "-e",
-                "entry",
-                "entry.o",
-                "other.o",
-                "edit.o",
-                "-o",
-                if cold { "fresh" } else { "out" },
-            ]))
+            command.arg(format!("--threads={threads}")).args(["--no-fork", "--stats", "--debug-names"]);
+            crate::support::link_entry_for_comparison(&mut command, cold, &["other.o", "edit.o"])
         };
         let lookup = |name: &str| {
             let out = command_in("llvm-dwarfdump", dir).arg(format!("--find={name}")).arg("out").checked_output();
