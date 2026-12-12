@@ -41,6 +41,7 @@ impl Selection {
     }
     pub fn select(
         &mut self,
+        par: &bald_par::Par,
         native: &[&CoffObject<'_>],
         probes: &[Probe<'_>],
         positions: (&[usize], &[usize]),
@@ -142,13 +143,11 @@ impl Selection {
         }
         let force = self.force_multiple.then_some(&mut self.duplicates);
         let mut warnings = Vec::new();
-        let kept = bald_par::temp_root(|par| {
-            if self.gnu_ld {
-                bald_pe_comdat::select_comdats_gnu(par, &objects, &roles, force, &mut warnings)
-            } else {
-                select_comdats(par, &objects, &roles, self.mingw, force)
-            }
-        })?;
+        let kept = if self.gnu_ld {
+            bald_pe_comdat::select_comdats_gnu(par, &objects, &roles, force, &mut warnings)
+        } else {
+            select_comdats(par, &objects, &roles, self.mingw, force)
+        }?;
         self.duplicates.extend(warnings);
         self.native.clear();
         for (i, object) in native.iter().enumerate() {

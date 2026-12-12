@@ -16,6 +16,7 @@ path = "src/main.rs"
 required-features = ["lto"]
 
 [dependencies]
+bald-par.workspace = true
 bald-llvm-lto.workspace = true
 bald-llvm-lto-bridge.workspace = true
 bald-llvm-lto-types.workspace = true

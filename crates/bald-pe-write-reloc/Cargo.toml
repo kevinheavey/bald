@@ -24,3 +24,6 @@ workspace = true
 [[bench]]
 name = "base_reloc"
 harness = false
+
+[dev-dependencies]
+bald-test-support-par.workspace = true

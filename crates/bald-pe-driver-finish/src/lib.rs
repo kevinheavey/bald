@@ -357,7 +357,7 @@ pub fn finish<'link>(
         subsystem_version: header.subsystem_version,
         type_server_dir: output.parent().map(std::path::Path::to_path_buf),
         type_server_inputs,
-        ifcs: bald_pe_driver_types::ifc::load(input_context, pe_args, &objects)?,
+        ifcs: bald_par::temp_root(|par| bald_pe_driver_types::ifc::load(par, input_context, pe_args, &objects))?,
         pdb_path: pe_args.pdb.as_ref().map(|path| {
             bald_pe_write_types::pdb::pdb_record_path(
                 path,

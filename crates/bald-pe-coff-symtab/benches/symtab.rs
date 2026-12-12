@@ -113,7 +113,7 @@ fn main() {
     let run = || {
         let mut file = bald_pe_image_buf::ImageBuf::heap(header.clone());
         let mut warnings = Vec::new();
-        append(&mut file, black_box(&inputs), &mut warnings);
+        bald_test_support_par::par(|par| append(par, &mut file, black_box(&inputs), &mut warnings));
         black_box(warnings);
         file.to_vec()
     };

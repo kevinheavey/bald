@@ -47,15 +47,18 @@ pub fn plan<'a>(
         absolutes: absolute_names,
         header_refs,
         kinds,
-    } = bald_pe_symbol_declarations::collect(
-        objects,
-        &sections.placements,
-        |oi, si, name| sections.comdats[oi][si].is_some_and(|role| role.replaces_name(name)),
-        !stdcall.msvc || stdcall.mingw,
-        mingw_driver,
-        leading_underscore,
-        names,
-    );
+    } = bald_par::temp_root(|par| {
+        bald_pe_symbol_declarations::collect(
+            par,
+            objects,
+            &sections.placements,
+            |oi, si, name| sections.comdats[oi][si].is_some_and(|role| role.replaces_name(name)),
+            !stdcall.msvc || stdcall.mingw,
+            mingw_driver,
+            leading_underscore,
+            names,
+        )
+    });
     if let Some(script) = script {
         for command in script.commands() {
             match command {
@@ -288,7 +291,9 @@ fn allocate_commons<'a>(
         _ => b".bss",
     };
     let mut commons = if keep_history {
-        bald_pe_common_chunks::collect(objects, &sections.placements, max_align, strict_msvc_absolutes)?
+        bald_par::temp_root(|par| {
+            bald_pe_common_chunks::collect(par, objects, &sections.placements, max_align, strict_msvc_absolutes)
+        })?
     } else {
         bald_pe_common_chunks::gnu(objects, |name| defined.contains_key(name), max_align)
     };

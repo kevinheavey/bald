@@ -33,7 +33,7 @@ pub fn rebuild_relocs(old: &[(u64, u16)], removed: &[(u64, u64)], added: &[(u64,
         old.iter().copied().filter(|&(rva, _)| !in_ranges(removed, rva)).chain(added.iter().copied()).collect();
     sites.sort_unstable();
     sites.dedup();
-    bald_pe_write_reloc::build_reloc(&sites).ok()
+    bald_par::temp_root(|par| bald_pe_write_reloc::build_reloc(par, &sites)).ok()
 }
 
 /// The sorted exception table after a patch: `old`'s records whose function
@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn relocs_round_trip_and_drop_ranges() {
         let sites = vec![(0x1008, 10), (0x1010, 10), (0x3000, 10)];
-        let table = bald_pe_write_reloc::build_reloc(&sites).unwrap();
+        let table = bald_test_support_par::par(|par| bald_pe_write_reloc::build_reloc(par, &sites)).unwrap();
         assert_eq!(parse_relocs(&table).unwrap(), sites);
         let rebuilt = rebuild_relocs(&sites, &[(0x1000, 0x100c)], &[(0x2000, 10)]).unwrap();
         assert_eq!(parse_relocs(&rebuilt).unwrap(), vec![(0x1010, 10), (0x2000, 10), (0x3000, 10)]);

@@ -35,7 +35,9 @@ pub struct ModuleMetadata<'a, 'data> {
     pub image_base: u64,
 }
 
+#[expect(clippy::too_many_arguments, reason = "the link's parallelism and each module's inputs")]
 pub fn collect_pdb_modules_with_metadata<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     placements: &[Vec<Placement>],
     defs: &NameMap<'_, Def>,
@@ -55,23 +57,22 @@ pub fn collect_pdb_modules_with_metadata<'a>(
     };
     // Indexed collection retains object order for stable PDB stream numbers
     // and deterministic error selection while each module is independent.
-    let modules: Vec<Result<Module<'a>>> = bald_par::temp_root(|par| {
-        par.iter(objects)
-            .enumerate()
-            .map_par(|par, (object_index, object)| {
-                collect_pdb_module(
-                    par,
-                    object,
-                    object_index,
-                    &relocation_context,
-                    metadata.record_patches && metadata.patch_inputs.is_none_or(|inputs| inputs.contains(&object.name)),
-                    metadata.comdats.map(|rows| rows[object_index].as_slice()),
-                    metadata.public_sources.map(|rows| rows[object_index].as_slice()),
-                    metadata.code_publics,
-                )
-            })
-            .collect()
-    });
+    let modules: Vec<Result<Module<'a>>> = par
+        .iter(objects)
+        .enumerate()
+        .map_par(|par, (object_index, object)| {
+            collect_pdb_module(
+                par,
+                object,
+                object_index,
+                &relocation_context,
+                metadata.record_patches && metadata.patch_inputs.is_none_or(|inputs| inputs.contains(&object.name)),
+                metadata.comdats.map(|rows| rows[object_index].as_slice()),
+                metadata.public_sources.map(|rows| rows[object_index].as_slice()),
+                metadata.code_publics,
+            )
+        })
+        .collect();
     modules.into_iter().collect()
 }
 
@@ -616,23 +617,26 @@ mod tests {
         }];
         let indices = [vec![1], vec![0]];
         let collect = |sources| {
-            collect_pdb_modules_with_metadata(
-                &objects,
-                &placements,
-                &defs,
-                &rvas,
-                &outputs,
-                &[1],
-                ModuleMetadata {
-                    record_patches: false,
-                    patch_inputs: None,
-                    comdats: None,
-                    public_sources: sources,
-                    code_publics: false,
-                    relocation_target: &|_, _| None,
-                    image_base: 0,
-                },
-            )
+            bald_test_support_par::par(|par| {
+                collect_pdb_modules_with_metadata(
+                    par,
+                    &objects,
+                    &placements,
+                    &defs,
+                    &rvas,
+                    &outputs,
+                    &[1],
+                    ModuleMetadata {
+                        record_patches: false,
+                        patch_inputs: None,
+                        comdats: None,
+                        public_sources: sources,
+                        code_publics: false,
+                        relocation_target: &|_, _| None,
+                        image_base: 0,
+                    },
+                )
+            })
             .unwrap()
             .into_iter()
             .map(|module| {

@@ -264,7 +264,7 @@ pub fn append_base_relocations(
     section_numbers: &mut Vec<u16>,
     sites: &[(u64, u16)],
 ) -> Result<RelocLayout> {
-    let bytes = build_reloc(sites)?;
+    let bytes = bald_par::temp_root(|par| build_reloc(par, sites))?;
     let size = u64::try_from(bytes.len()).map_err(|e| int_context(e, "PE relocation table exceeds u64"))?;
     if let Some((id, off, reserved)) = prepared.script_reloc {
         anyhow::ensure!(size == reserved, "PE scripted relocation storage changed");

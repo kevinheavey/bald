@@ -701,7 +701,9 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                 self.comdats.select_weak(&native_objects, &bindings, &native_positions)?;
             }
             let mut select = |probes: &[bald_llvm_lto_bridge::Probe<'_>]| {
-                self.comdats.select(&native_objects, probes, (&native_positions, &module_positions), &bindings)
+                bald_par::temp_root(|par| {
+                    self.comdats.select(par, &native_objects, probes, (&native_positions, &module_positions), &bindings)
+                })
             };
             compilation.compile_selected(
                 &worker,

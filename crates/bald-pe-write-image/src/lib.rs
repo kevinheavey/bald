@@ -235,6 +235,6 @@ pub fn finish(
         bald_pe_write_headers::write_reproducible_timestamp(file, &entries);
     }
     if opts.checksum {
-        bald_pe_write_headers::write_checksum(file);
+        bald_par::temp_root(|par| bald_pe_write_headers::write_checksum(par, file));
     }
 }

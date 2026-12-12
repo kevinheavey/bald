@@ -823,26 +823,31 @@ impl Change {
                     .map(|(rva, out)| (o.symbol_name(&o.symbols[i]), Def::synthetic(rva, out)))
             })
             .collect();
-        let defs = bald_par::temp_root(|par| bald_pe_names::names::NameMap::from_groups(par, &[defs], |_, _| {}));
-        let mut modules = bald_pe_write_debug::collect_pdb_modules_with_metadata(
-            objects,
-            &[c.sections.iter().map(|s| s.placement).collect()],
-            &defs,
-            std::slice::from_ref(&c.locals),
-            &c.outputs,
-            &c.numbers,
-            bald_pe_write_debug::ModuleMetadata {
-                record_patches: false,
-                relocation_target: &|_, reloc| {
-                    c.defs.get(reloc.symbol.index())?.map(|(rva, out)| bald_pe_debug_relocations::retained(rva, out))
+        let mut modules = bald_par::temp_root(|par| {
+            let defs = bald_pe_names::names::NameMap::from_groups(par, &[defs], |_, _| {});
+            bald_pe_write_debug::collect_pdb_modules_with_metadata(
+                par,
+                objects,
+                &[c.sections.iter().map(|s| s.placement).collect()],
+                &defs,
+                std::slice::from_ref(&c.locals),
+                &c.outputs,
+                &c.numbers,
+                bald_pe_write_debug::ModuleMetadata {
+                    record_patches: false,
+                    relocation_target: &|_, reloc| {
+                        c.defs
+                            .get(reloc.symbol.index())?
+                            .map(|(rva, out)| bald_pe_debug_relocations::retained(rva, out))
+                    },
+                    image_base: c.image_base,
+                    patch_inputs: None,
+                    comdats: None,
+                    public_sources: Some(std::slice::from_ref(&c.publics)),
+                    code_publics: c.code_publics,
                 },
-                image_base: c.image_base,
-                patch_inputs: None,
-                comdats: None,
-                public_sources: Some(std::slice::from_ref(&c.publics)),
-                code_publics: c.code_publics,
-            },
-        )
+            )
+        })
         .ok()?;
         let mut input = modules.pop()?;
         let base = (!c.source_path.is_empty()).then_some(c.source_path.as_str());

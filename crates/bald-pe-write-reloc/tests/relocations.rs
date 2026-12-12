@@ -82,13 +82,13 @@ fn arm64_adr_relocations_check_their_signed_immediate() {
 
 #[test]
 fn base_relocation_encoding_checks_compact_fields() {
-    let bytes = build_reloc(&[(0x1234, IMAGE_REL_BASED_DIR64)]).unwrap();
+    let bytes = bald_test_support_par::par(|par| build_reloc(par, &[(0x1234, IMAGE_REL_BASED_DIR64)])).unwrap();
     assert_eq!(Le::get_at::<u32>(&bytes, 0), 0x1000);
     assert_eq!(Le::get_at::<u32>(&bytes, 4), 12);
     assert_eq!(Le::get_at::<u16>(&bytes, 8), (IMAGE_REL_BASED_DIR64 << 12) | 0x234);
 
-    assert!(build_reloc(&[(0x1_0000_0000, IMAGE_REL_BASED_DIR64)]).is_err());
-    assert!(build_reloc(&[(0x1000, 0x10)]).is_err());
+    assert!(bald_test_support_par::par(|par| build_reloc(par, &[(0x1_0000_0000, IMAGE_REL_BASED_DIR64)])).is_err());
+    assert!(bald_test_support_par::par(|par| build_reloc(par, &[(0x1000, 0x10)])).is_err());
 }
 #[test]
 fn secrel_addends_wrap_at_the_field_width() {

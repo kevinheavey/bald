@@ -589,7 +589,7 @@ pub fn write_dependent_load_flags(
 /// `/RELEASE`: the optional header's CheckSum, by the PE format's algorithm
 /// (a folded 16-bit one's-complement sum of the image, plus its length).
 /// Call it last: it covers every other byte.
-pub fn write_checksum(file: &mut [u8]) {
+pub fn write_checksum(par: &bald_par::Par, file: &mut [u8]) {
     let at = recorded_pe_offset(file) + 4 + 20 + 64;
     file[at..at + 4].fill(0);
     // Modulo 65535 every 16-bit lane has the same weight, so the image sums
@@ -600,7 +600,7 @@ pub fn write_checksum(file: &mut [u8]) {
     let (words, tail) = file.as_chunks::<4>();
     let lanes = |words: &[[u8; 4]]| words.iter().map(|word| u64::from(u32::from_le_bytes(*word))).sum::<u64>();
     let mut sum = u128::from(if words.len() >= 1 << 18 {
-        bald_par::temp_root(|par| par.chunks(words, 1 << 16).map(lanes).sum::<u64>())
+        par.chunks(words, 1 << 16).map(lanes).sum::<u64>()
     } else {
         lanes(words)
     });
@@ -689,7 +689,7 @@ mod tests {
         let mut file = vec![0u8; 0x201];
         write_headers(&mut file, &inputs(HeaderOptions::default(), &[], &[])).unwrap();
         file[0x200] = 0x7f;
-        write_checksum(&mut file);
+        bald_test_support_par::par(|par| write_checksum(par, &mut file));
         let at = pe_offset(None) + 88;
         let stored = Le::get_at::<u32>(&file, at);
         // Recompute independently, with the CheckSum field zeroed.
@@ -702,7 +702,7 @@ mod tests {
         }
         assert_eq!(stored, sum + copy.len() as u32);
         // Re-running over the stored checksum gives the same value.
-        write_checksum(&mut file);
+        bald_test_support_par::par(|par| write_checksum(par, &mut file));
         assert_eq!(Le::get_at::<u32>(&file, at), stored);
     }
 

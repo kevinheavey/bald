@@ -5,6 +5,7 @@ use bald_pe_write_types::InputSectionRef;
 use bald_relink_reuse::{Key, Session};
 use rustc_hash::{FxHashMap, FxHashSet};
 pub fn key<const CONTENTS: bool>(
+    par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     roles: &[Vec<Option<Comdat<'_>>>],
     kept: &[Vec<bool>],
@@ -140,7 +141,7 @@ pub fn key<const CONTENTS: bool>(
     };
     let parts: Vec<[u8; 16]> = {
         use rayon::prelude::*;
-        bald_par::temp_root(|par| par.into_iter(0..objects.len()).map(object_key).collect())
+        par.into_iter(0..objects.len()).map(object_key).collect()
     };
     key.bytes(parts.as_flattened());
     key.finish()

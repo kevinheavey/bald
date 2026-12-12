@@ -35,15 +35,18 @@ fn main() {
             }
         }
         let start = Instant::now();
-        let plan = bald_pe_section_placement::place(
-            black_box(&objects),
-            discovered,
-            Vec::new(),
-            Default::default(),
-            false,
-            bald_pe_section_plan::DefaultMerges::None,
-            None,
-        )
+        let plan = bald_test_support_par::par(|par| {
+            bald_pe_section_placement::place(
+                par,
+                black_box(&objects),
+                discovered,
+                Vec::new(),
+                Default::default(),
+                false,
+                bald_pe_section_plan::DefaultMerges::None,
+                None,
+            )
+        })
         .unwrap();
         elapsed += start.elapsed();
         fingerprint = plan.placements.iter().flatten().fold(0u64, |h, p| {

@@ -14,9 +14,9 @@ fn wide_checksum_matches_scalar_words_with_carries_and_odd_tails() {
                 sum = (sum & 65535) + (sum >> 16);
             }
             let expected = (sum as u32).wrapping_add(len as u32);
-            write_checksum(&mut data);
+            bald_test_support_par::par(|par| write_checksum(par, &mut data));
             assert_eq!(Le::get_at::<u32>(&data, 216), expected);
-            write_checksum(&mut data);
+            bald_test_support_par::par(|par| write_checksum(par, &mut data));
             assert_eq!(Le::get_at::<u32>(&data, 216), expected);
         }
     }

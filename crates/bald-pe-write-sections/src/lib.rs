@@ -16,19 +16,19 @@ pub fn plan_with_security_timed<'a>(
     (call_graph, entry, attributes): (CallGraphOptions<'_>, &str, &Overrides<'a>),
     phase: &mut dyn FnMut(&str),
 ) -> Result<SectionPlan<'a>> {
-    let total_sections: usize = objects.iter().map(|object| object.sections.len()).sum();
-    let mut comdat_info: Vec<_> = if total_sections >= PARALLEL_COMDAT_MIN_SECTIONS && rayon::current_num_threads() > 1
-    {
-        let classified: Vec<Result<_>> = bald_par::temp_root(|par| par.iter(objects).map(comdat_info).collect());
-        classified.into_iter().collect::<Result<_>>()?
-    } else {
-        objects.iter().map(comdat_info).collect::<Result<_>>()?
-    };
-    phase("pe-comdat-info");
-    let mut warnings = Vec::new();
-    let mut gnu_warnings = Vec::new();
-    let (mut comdat_kept, displaced) = bald_par::temp_root(|par| -> Result<_> {
-        Ok(if discovery.gnu_ld {
+    bald_par::temp_root(|par| {
+        let total_sections: usize = objects.iter().map(|object| object.sections.len()).sum();
+        let mut comdat_info: Vec<_> =
+            if total_sections >= PARALLEL_COMDAT_MIN_SECTIONS && rayon::current_num_threads() > 1 {
+                let classified: Vec<Result<_>> = par.iter(objects).map(comdat_info).collect();
+                classified.into_iter().collect::<Result<_>>()?
+            } else {
+                objects.iter().map(comdat_info).collect::<Result<_>>()?
+            };
+        phase("pe-comdat-info");
+        let mut warnings = Vec::new();
+        let mut gnu_warnings = Vec::new();
+        let (mut comdat_kept, displaced) = if discovery.gnu_ld {
             (
                 bald_pe_comdat::select_comdats_gnu(
                     par,
@@ -47,102 +47,120 @@ pub fn plan_with_security_timed<'a>(
                 discovery.mingw,
                 discovery.force_multiple.then_some(&mut warnings),
             )?
-        })
-    })?;
-    warnings.extend(gnu_warnings);
-    phase("pe-comdat-select");
-    // What selection kept, to tell collected COMDATs from rejected ones.
-    let selected = gc.is_some().then(|| comdat_kept.clone());
-    let gc_key = icf.reuse.zip(gc).map(|(_, options)| {
-        bald_pe_section_reuse::key::<false>(
-            objects,
-            &comdat_info,
-            &comdat_kept,
-            None,
-            format!("{options:?}").as_bytes(),
-        )
-    });
-    let definitions = if let Some((session, key)) = icf.reuse.zip(gc_key)
-        && let Some(kept) = bald_pe_section_reuse::load_masks(session, key, objects)
-    {
-        comdat_kept = kept;
-        None
-    } else {
-        let definitions = gc
-            .map(|options| {
-                gc::retain_reachable_reusing(objects, &comdat_info, &mut comdat_kept, options, phase, icf.reuse)
-            })
-            .transpose()?;
-        if let Some((session, key)) = icf.reuse.zip(gc_key) {
-            bald_pe_section_reuse::record_masks(session, key, &comdat_kept);
-        }
-        definitions
-    };
-    phase("pe-gc");
-    let folds = if icf.mode.enabled() {
-        let unique = addrsig::constraints(objects, &comdat_info, &comdat_kept, icf)?;
-        let key = icf.reuse.map(|_| {
-            bald_pe_section_reuse::key::<true>(objects, &comdat_info, &comdat_kept, unique.as_deref(), &icf.policy())
+        };
+        warnings.extend(gnu_warnings);
+        phase("pe-comdat-select");
+        // What selection kept, to tell collected COMDATs from rejected ones.
+        let selected = gc.is_some().then(|| comdat_kept.clone());
+        let gc_key = icf.reuse.zip(gc).map(|(_, options)| {
+            bald_pe_section_reuse::key::<false>(
+                par,
+                objects,
+                &comdat_info,
+                &comdat_kept,
+                None,
+                format!("{options:?}").as_bytes(),
+            )
         });
-        bald_pe_section_reuse::folds(icf.reuse, key.unwrap_or_default(), objects, || {
-            icf::fold_reusing(objects, &comdat_info, &comdat_kept, definitions, unique.as_deref(), phase, icf)
-        })
-    } else {
-        drop(definitions);
-        FxHashMap::default()
-    };
-    phase("pe-icf");
-    let mut discovered =
-        bald_pe_section_discovery::discover(objects, &comdat_kept, selected.as_deref(), &folds, discovery);
-    for input in displaced {
-        discovered.placements[input.object().index()][input.section().index()].local_only = true;
-    }
-    phase("pe-section-discovery");
-    discovered.contributions = bald_pe_section_order::order(
-        objects,
-        &discovered.placements,
-        &folds,
-        discovered.contributions,
-        call_graph,
-        phase,
-    )?;
-    let mut roots = Vec::new();
-    if discovery.guard_cf {
-        roots.extend(icf.exports.iter().filter(|r| !r.forwarder).map(|r| r.target.as_slice()));
-        roots.push(entry.as_bytes());
-        if icf.export_all {
-            for object in objects {
-                roots.extend(
-                    object
-                        .symbols
-                        .iter()
-                        .filter(|s| s.storage_class == 2 && s.section_number > 0)
-                        .map(|s| object.symbol_name(s))
-                        .filter(|name| icf.filter.allows(&object.name, name)),
-                );
+        let definitions = if let Some((session, key)) = icf.reuse.zip(gc_key)
+            && let Some(kept) = bald_pe_section_reuse::load_masks(session, key, objects)
+        {
+            comdat_kept = kept;
+            None
+        } else {
+            let definitions = gc
+                .map(|options| {
+                    gc::retain_reachable_reusing(
+                        par,
+                        objects,
+                        &comdat_info,
+                        &mut comdat_kept,
+                        options,
+                        phase,
+                        icf.reuse,
+                    )
+                })
+                .transpose()?;
+            if let Some((session, key)) = icf.reuse.zip(gc_key) {
+                bald_pe_section_reuse::record_masks(session, key, &comdat_kept);
+            }
+            definitions
+        };
+        phase("pe-gc");
+        let folds = if icf.mode.enabled() {
+            let unique = addrsig::constraints(objects, &comdat_info, &comdat_kept, icf)?;
+            let key = icf.reuse.map(|_| {
+                bald_pe_section_reuse::key::<true>(
+                    par,
+                    objects,
+                    &comdat_info,
+                    &comdat_kept,
+                    unique.as_deref(),
+                    &icf.policy(),
+                )
+            });
+            bald_pe_section_reuse::folds(icf.reuse, key.unwrap_or_default(), objects, || {
+                icf::fold_reusing(objects, &comdat_info, &comdat_kept, definitions, unique.as_deref(), phase, icf)
+            })
+        } else {
+            drop(definitions);
+            FxHashMap::default()
+        };
+        phase("pe-icf");
+        let mut discovered =
+            bald_pe_section_discovery::discover(objects, &comdat_kept, selected.as_deref(), &folds, discovery);
+        for input in displaced {
+            discovered.placements[input.object().index()][input.section().index()].local_only = true;
+        }
+        phase("pe-section-discovery");
+        discovered.contributions = bald_pe_section_order::order(
+            par,
+            objects,
+            &discovered.placements,
+            &folds,
+            discovered.contributions,
+            call_graph,
+            phase,
+        )?;
+        let mut roots = Vec::new();
+        if discovery.guard_cf {
+            roots.extend(icf.exports.iter().filter(|r| !r.forwarder).map(|r| r.target.as_slice()));
+            roots.push(entry.as_bytes());
+            if icf.export_all {
+                for object in objects {
+                    roots.extend(
+                        object
+                            .symbols
+                            .iter()
+                            .filter(|s| s.storage_class == 2 && s.section_number > 0)
+                            .map(|s| object.symbol_name(s))
+                            .filter(|name| icf.filter.allows(&object.name, name)),
+                    );
+                }
             }
         }
-    }
-    let mut plan = bald_pe_section_placement::place_with_roots(
-        objects,
-        discovered,
-        comdat_info,
-        folds,
-        (discovery.guard_cf, &roots),
-        (
-            match (discovery.lld_link, discovery.mingw_names) {
-                (_, true) => DefaultMerges::MinGw,
-                (true, false) => DefaultMerges::Msvc,
-                (false, false) => DefaultMerges::None,
-            },
-            attributes,
-        ),
-        slotted,
-    )?;
-    if discovery.warn_multiple {
-        // Ahead of what placement reported (`/MERGE` conflicts).
-        warnings.append(&mut plan.warnings);
-        plan.warnings = warnings;
-    }
-    Ok(plan)
+        let mut plan = bald_pe_section_placement::place_with_roots(
+            par,
+            objects,
+            discovered,
+            comdat_info,
+            folds,
+            (discovery.guard_cf, &roots),
+            (
+                match (discovery.lld_link, discovery.mingw_names) {
+                    (_, true) => DefaultMerges::MinGw,
+                    (true, false) => DefaultMerges::Msvc,
+                    (false, false) => DefaultMerges::None,
+                },
+                attributes,
+            ),
+            slotted,
+        )?;
+        if discovery.warn_multiple {
+            // Ahead of what placement reported (`/MERGE` conflicts).
+            warnings.append(&mut plan.warnings);
+            plan.warnings = warnings;
+        }
+        Ok(plan)
+    })
 }

@@ -20,7 +20,9 @@ pub struct Definitions<'a> {
     pub header_refs: u8,
     pub kinds: SymbolKinds,
 }
+#[expect(clippy::too_many_arguments, reason = "the link's parallelism and the declaration inputs")]
 pub fn collect<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     placements: &[Vec<Placement>],
     replaced: impl Fn(usize, usize, &[u8]) -> bool + Sync,
@@ -29,63 +31,61 @@ pub fn collect<'a>(
     leading_underscore: bool,
     names: bald_coff::Names<'a>,
 ) -> Definitions<'a> {
-    let scanned: Vec<_> = bald_par::temp_root(|par| {
-        par.iter(objects)
-            .enumerate()
-            .map(|(oi, object)| {
-                let ids = names.and_then(|names| object.name_ids(names.table()));
-                let id = |index: usize| ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
-                let mut defined = Vec::with_capacity(object.defined_external_count());
-                let mut kinds = SymbolKinds::default();
-                let mut ctor = false;
-                let mut dtor = false;
-                let mut absolutes = Vec::new();
-                let i386 = object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
-                let header = |name: &[u8]| match name {
-                    b"__image_base__" if mingw_driver => 1,
-                    b"___ImageBase" if i386 || leading_underscore => 2,
-                    _ => 0,
-                };
-                let mut header_refs = object
-                    .directive_values(bald_coff_directive_option::DirectiveOption::Include)
-                    .fold(0, |bits, name| bits | header(name));
-                for (index, symbol) in object.symbols.iter().enumerate() {
-                    if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
-                        if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL {
-                            continue;
-                        }
-                        kinds.weak = true;
-                        if !weak_lists {
-                            continue;
-                        }
+    let scanned: Vec<_> = par
+        .iter(objects)
+        .enumerate()
+        .map(|(oi, object)| {
+            let ids = names.and_then(|names| object.name_ids(names.table()));
+            let id = |index: usize| ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
+            let mut defined = Vec::with_capacity(object.defined_external_count());
+            let mut kinds = SymbolKinds::default();
+            let mut ctor = false;
+            let mut dtor = false;
+            let mut absolutes = Vec::new();
+            let i386 = object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
+            let header = |name: &[u8]| match name {
+                b"__image_base__" if mingw_driver => 1,
+                b"___ImageBase" if i386 || leading_underscore => 2,
+                _ => 0,
+            };
+            let mut header_refs = object
+                .directive_values(bald_coff_directive_option::DirectiveOption::Include)
+                .fold(0, |bits, name| bits | header(name));
+            for (index, symbol) in object.symbols.iter().enumerate() {
+                if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
+                    if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+                        continue;
                     }
-                    if symbol.section_number > 0 {
-                        let section = symbol.section_number as usize - 1;
-                        if section < placements[oi].len()
-                            && !placements[oi][section].dropped
-                            && (!placements[oi][section].local_only
-                                || !replaced(oi, section, object.symbol_name(symbol)))
-                        {
-                            defined.push((object.symbol_name(symbol), id(index), ()));
-                        }
-                    } else if symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE {
-                        absolutes.push(object.symbol_name(symbol));
-                    } else if symbol.section_number == IMAGE_SYM_UNDEFINED {
-                        kinds.common |= symbol.common_size().is_some();
-                        // i386 spells the C names with one more underscore.
-                        let name = object.symbol_name(symbol);
-                        header_refs |= header(name);
-                        match name.strip_prefix(b"__imp_").unwrap_or(name) {
-                            b"__CTOR_LIST__" | b"___CTOR_LIST__" => ctor = true,
-                            b"__DTOR_LIST__" | b"___DTOR_LIST__" => dtor = true,
-                            _ => {}
-                        }
+                    kinds.weak = true;
+                    if !weak_lists {
+                        continue;
                     }
                 }
-                (defined, ctor, dtor, absolutes, header_refs, kinds)
-            })
-            .collect()
-    });
+                if symbol.section_number > 0 {
+                    let section = symbol.section_number as usize - 1;
+                    if section < placements[oi].len()
+                        && !placements[oi][section].dropped
+                        && (!placements[oi][section].local_only || !replaced(oi, section, object.symbol_name(symbol)))
+                    {
+                        defined.push((object.symbol_name(symbol), id(index), ()));
+                    }
+                } else if symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE {
+                    absolutes.push(object.symbol_name(symbol));
+                } else if symbol.section_number == IMAGE_SYM_UNDEFINED {
+                    kinds.common |= symbol.common_size().is_some();
+                    // i386 spells the C names with one more underscore.
+                    let name = object.symbol_name(symbol);
+                    header_refs |= header(name);
+                    match name.strip_prefix(b"__imp_").unwrap_or(name) {
+                        b"__CTOR_LIST__" | b"___CTOR_LIST__" => ctor = true,
+                        b"__DTOR_LIST__" | b"___DTOR_LIST__" => dtor = true,
+                        _ => {}
+                    }
+                }
+            }
+            (defined, ctor, dtor, absolutes, header_refs, kinds)
+        })
+        .collect();
     let mut ctor = false;
     let mut dtor = false;
     let mut absolutes = FxHashSet::default();
@@ -104,13 +104,13 @@ pub fn collect<'a>(
         })
         .collect();
     // With the link's name table, the names are indexed by ID.
-    let defined = bald_par::temp_root(|par| match names {
+    let defined = match names {
         Some(names) => NameMap::from_groups_with_ids(par, &groups, names, |_, _| {}),
         None => {
             let groups: Vec<Vec<_>> =
                 groups.iter().map(|group| group.iter().map(|&(n, _, v)| (n, v)).collect()).collect();
             NameMap::from_groups(par, &groups, |_, _| {})
         }
-    });
+    };
     Definitions { defined, ctor, dtor, absolutes, header_refs, kinds }
 }

@@ -119,6 +119,7 @@ fn section_at(inputs: &Inputs<'_>, rva: u64) -> Option<(u64, i16)> {
 /// Append the symbol and string tables to `file` and point the COFF header
 /// and long section names at them. Nothing when there is neither.
 pub fn append(
+    par: &bald_par::Par,
     file: &mut bald_pe_image_buf::ImageBuf,
     inputs: &Inputs<'_>,
     warnings: &mut Vec<bald_pe_warning::Warning>,
@@ -168,10 +169,10 @@ pub fn append(
         table.strings.push(0);
     }
     if inputs.symbols {
-        bald_par::temp_root(|par| symbols(par, inputs, &mut table));
+        symbols(par, inputs, &mut table);
     }
     if inputs.tail_merge_strings {
-        let (strings, offsets) = bald_par::temp_root(|par| bald_coff_tail_merge::merge_strings(par, &table.strings));
+        let (strings, offsets) = bald_coff_tail_merge::merge_strings(par, &table.strings);
         let mut symbol = long_names.len();
         for record in table.records.as_chunks_mut::<18>().0 {
             if record[..4] == [0; 4] {
@@ -863,7 +864,7 @@ mod tests {
             };
             let references = FxHashSet::default();
             assert_eq!(
-                bald_par::temp_root(|par| {
+                bald_test_support_par::par(|par| {
                     paired_imports(par, &inputs, &mut probe, inputs.referenced_only.then_some(&references))
                 }),
                 matches!(case, 0 | 7 | 8 | 11),
@@ -874,7 +875,7 @@ mod tests {
                 let mut image = bald_pe_image_buf::ImageBuf::heap(vec![0; 0x204]);
                 Le::put_at::<u32>(&mut image, 60, 0x80u32);
                 let mut warnings = Vec::new();
-                append(&mut image, inputs, &mut warnings);
+                bald_test_support_par::par(|par| append(par, &mut image, inputs, &mut warnings));
                 (image.to_vec(), warnings)
             };
             let actual = run(&inputs);
@@ -963,7 +964,7 @@ mod tests {
         let mut image = bald_pe_image_buf::ImageBuf::heap(vec![0; 0x204]);
         Le::put_at::<u32>(&mut image, 60, 0x80u32);
         image[0xc8..0xcc].copy_from_slice(&4u32.to_le_bytes()); // VirtualSize
-        append(&mut image, &inputs, &mut Vec::new());
+        bald_test_support_par::par(|par| append(par, &mut image, &inputs, &mut Vec::new()));
         assert!(image[0xc0..0xc8].starts_with(b"//"));
         assert_eq!(&image[0xc8..0xcc], &4u32.to_le_bytes());
         let strings = 0x204 + 18;

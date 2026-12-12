@@ -682,13 +682,13 @@ fn apply_reloc_arm64(file: &mut [u8], input: RelocInput, base_relocs: &mut Vec<(
 
 /// Build the `.reloc` section from collected base-relocation sites, grouped
 /// into per-4KB-page blocks (each block 4-byte aligned).
-pub fn build_reloc(sites: &[(u64, u16)]) -> Result<Vec<u8>> {
+pub fn build_reloc(par: &bald_par::Par, sites: &[(u64, u16)]) -> Result<Vec<u8>> {
     if sites.is_empty() {
         return Ok(Vec::new());
     }
     let mut sorted = sites.to_vec();
     // Stable, like sort_by_key.
-    bald_par::temp_root(|par| par.sort_by_key(&mut sorted, |&(rva, _)| rva));
+    par.sort_by_key(&mut sorted, |&(rva, _)| rva);
     let mut out = Vec::new();
     let (mut i, mut entries) = (0, Vec::<u16>::new());
     while i < sorted.len() {

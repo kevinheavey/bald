@@ -16364,7 +16364,9 @@ name = "bald-pe-incr-tables"
 version = "1.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-par",
  "bald-pe-write-reloc",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -17070,6 +17072,7 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",
+ "bald-test-support-par",
  "bald-test-support-pe-sections",
  "rustc-hash",
 ]
@@ -17293,6 +17296,7 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",
+ "bald-test-support-par",
  "twox-hash",
 ]
 
@@ -17306,6 +17310,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-input-file-name",
+ "bald-par",
  "bald-pe-image-buf",
  "bald-pe-image-layout",
  "bald-pe-import",
@@ -17458,6 +17463,7 @@ dependencies = [
  "bald-output-field",
  "bald-par",
  "bald-pe-write-plan",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -20302,6 +20308,7 @@ dependencies = [
  "bald-llvm-lto",
  "bald-llvm-lto-bridge",
  "bald-llvm-lto-types",
+ "bald-par",
  "bald-pe-lto-selection",
  "bald-pe-lto-support",
  "bald-test-support-lld",

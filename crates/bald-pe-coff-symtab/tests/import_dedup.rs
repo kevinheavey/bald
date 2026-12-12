@@ -68,7 +68,7 @@ fn resolved_import_is_written_at_its_first_input_name_once() {
     };
     let mut f = bald_pe_image_buf::ImageBuf::heap(vec![0; 0x204]);
     Le::put_at::<u32>(&mut f, 60, 0x80u32);
-    append(&mut f, &inputs, &mut Vec::new());
+    bald_test_support_par::par(|par| append(par, &mut f, &inputs, &mut Vec::new()));
     let at = u32::from_le_bytes(f[0x8c..0x90].try_into().unwrap()) as usize;
     let n = u32::from_le_bytes(f[0x90..0x94].try_into().unwrap()) as usize;
     let strings = at + n * 18;
