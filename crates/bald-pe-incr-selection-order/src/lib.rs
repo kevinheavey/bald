@@ -35,7 +35,9 @@ fn decode(bytes: &[u8], state: &State<'_>) -> Option<Vec<u32>> {
     if !c.is_done() {
         return None;
     }
-    let actual = indices(state)?;
+    // Objects a patch adds (unrecorded codegen units) were not selected then.
+    let actual: Vec<u32> =
+        indices(state)?.into_iter().filter(|&at| !state.objects[at as usize].is_unrecorded()).collect();
     if owners.len() != actual.len() || owners.iter().copied().collect::<BTreeSet<_>>() != actual.into_iter().collect() {
         return None;
     }
@@ -238,10 +240,10 @@ struct DirtyOwners {
 fn dirty_owners(
     state: &State<'_>,
     objects: &[(usize, CoffObject<'_>)],
-    needs_guid_order: bool,
+    (needs_guid_order, selection_proven): (bool, bool),
 ) -> Result<DirtyOwners, Decline> {
     let retired = objects.iter().any(|(oi, _)| state.objects[*oi].is_removed());
-    if retired && needs_guid_order {
+    if retired && needs_guid_order && !selection_proven {
         return Err(Decline::because(
             Cause::ArchiveSelectionChanged,
             "archive selection dependencies changed: GUID owner retirement needs current selection",
@@ -256,24 +258,35 @@ fn dirty_owners(
 /// Native append paths prove new CGU/member bytes and bindings. Only new
 /// slots beyond the authenticated old owner ceiling may initialize rows.
 /// Keep all old dependency checks: a missing historical row is an error.
+/// A codegen unit a rebuilt rlib gained (rustc repartitioning its units) is
+/// admitted only under a current, proven selection (`selection_proven`),
+/// which places it where a full link selects it.
 fn admit_owner(
     state: &State<'_>,
-    oi: usize,
-    object: &CoffObject<'_>,
+    (oi, object): (usize, &CoffObject<'_>),
     digest: [u8; 16],
     ceiling: u64,
-    needs_guid_order: bool,
+    (needs_guid_order, selection_proven): (bool, bool),
 ) -> Result<(), String> {
-    let new_cgu = state.objects[oi].is_unrecorded() && object.name.ends_with(".rcgu.o");
+    let unrecorded = state.objects[oi].is_unrecorded();
+    let new_cgu = unrecorded && object.name.ends_with(".rcgu.o");
     let new_member = archive(&object.name, state).is_some() && state.objects[oi].digest == digest;
-    if (oi as u64) < ceiling
-        || !(new_cgu || new_member)
-        || needs_guid_order
-        || state.roots.as_ref().unwrap().selection_order.as_ref().unwrap().owners.is_some()
-    {
+    let ordered = state.roots.as_ref().unwrap().selection_order.as_ref().unwrap().owners.is_some();
+    let rlib_unit =
+        selection_proven && unrecorded && object.name.ends_with(".rcgu.o)") && archive(&object.name, state).is_some();
+    if (oi as u64) < ceiling || !(rlib_unit || (new_cgu || new_member) && !ordered && !needs_guid_order) {
         return Err("selected namespace owner is absent".into());
     }
     Ok(())
+}
+/// What `begin` admitted that the patch must still bear out: the codegen
+/// units the selection dropped (each must have left its rebuilt archive),
+/// and whether it took the order of a namespace that is not commutative
+/// from the current selection alone (expansion must prove that selection).
+#[derive(Default)]
+pub struct Admitted {
+    pub dropped: Vec<usize>,
+    pub needs_current_selection: bool,
 }
 /// Load only when fresh selection or a deterministic GUID consumes order.
 #[inline(always)]
@@ -282,9 +295,9 @@ pub fn begin(
     cache: CacheRead<'_>,
     selected: Option<&Selected>,
     needs_guid_order: bool,
-) -> Result<(), String> {
+) -> Result<Admitted, String> {
     if active(state).is_none() || (selected.is_none() && !needs_guid_order) {
-        return Ok(());
+        return Ok(Admitted::default());
     }
     begin_present(state, cache, selected, needs_guid_order)
 }
@@ -294,13 +307,14 @@ fn begin_present(
     cache: CacheRead<'_>,
     selected: Option<&Selected>,
     needs_guid_order: bool,
-) -> Result<(), String> {
+) -> Result<Admitted, String> {
     let Some(active) = active(state) else {
-        return Ok(());
+        return Ok(Admitted::default());
     };
     if selected.is_none() && !needs_guid_order {
-        return Ok(());
+        return Ok(Admitted::default());
     }
+    let mut admitted = Admitted::default();
     let (prior, commutative) = match active {
         Active::Inline => small::prior(state).ok_or("inline selected order membership changed")?,
         Active::Tree(root) => {
@@ -332,21 +346,68 @@ fn begin_present(
                 current.insert(at.min(current.len()), owner);
             }
         }
-        if current.len() != prior.len() || current.iter().copied().collect::<BTreeSet<_>>().len() != prior.len() {
+        let (prior_set, current_set): (BTreeSet<u32>, BTreeSet<u32>) =
+            (prior.iter().copied().collect(), current.iter().copied().collect());
+        if current_set.len() != current.len() {
             return Err("selected member membership changed".into());
         }
-        if current != prior {
-            if !commutative {
-                return Err("selected namespace does not permit reordered members".into());
+        if current_set != prior_set {
+            // rustc repartitioned a rebuilt archive's codegen units after an
+            // edit: the patch adds the new units (unrecorded objects) and
+            // removes those that left their archive (checked once expansion
+            // knows which did). Their order is the current selection's.
+            let name = |owner: u32| state.objects[owner as usize].name.as_str();
+            let added = current_set.difference(&prior_set).copied().collect::<Vec<_>>();
+            let removed: Vec<u32> = prior_set.difference(&current_set).copied().collect();
+            // A namespace that is not commutative (every rlib's, whose units
+            // share generic instances: ANY COMDATs, whose copies a patch may
+            // trade as a full link may) still admits them: the selection is
+            // current, and `prepare` publishes its order.
+            if let Some(&owner) = added.iter().find(|&&owner| !state.objects[owner as usize].is_unrecorded()) {
+                return Err(format!("selected member membership changed: {} was linked out", name(owner)));
             }
+            if let Some(&owner) = added.iter().chain(&removed).find(|&&owner| !name(owner).ends_with(".rcgu.o)")) {
+                return Err(format!("selected member membership changed: {} is no archive codegen unit", name(owner)));
+            }
+            admitted.dropped.extend(removed.into_iter().map(|owner| owner as usize));
+            admitted.needs_current_selection |= !commutative;
+        }
+        // Retained members keep their relative order, or permute within one
+        // archive of a commutative namespace.
+        let retained_prior: Vec<u32> = prior.iter().copied().filter(|owner| current_set.contains(owner)).collect();
+        let retained: Vec<u32> = current.iter().copied().filter(|owner| prior_set.contains(owner)).collect();
+        let (prior, current_retained) = (&retained_prior, &retained);
+        if current_retained != prior {
+            // Not commutative: the current selection's order stands, if
+            // expansion proves that selection. Within one archive a
+            // permutation only trades ANY COMDAT copies.
+            admitted.needs_current_selection |= !commutative;
             // Expansion still proves archive order and immutable opaque import/
             // bitcode records. With unique real definitions and coalesced
-            // COMMONs, this real-member permutation cannot choose another DLL.
-            for (&old, &new) in prior.iter().zip(&current).filter(|(a, b)| a != b) {
+            // COMMONs, a real-member permutation within one archive cannot
+            // choose another DLL. Across archives (rustc's rebuilt rlib
+            // pulling a dependency's units in another order) only the current
+            // selection, which names its imports, shows it does not: an
+            // ordered table's entries follow that selection
+            // (`bald_pe_incr_ordered`).
+            let crosses = prior.iter().zip(current_retained).filter(|(a, b)| a != b).any(|(&old, &new)| {
                 let a = archive(&state.objects[old as usize].name, state);
-                let b = archive(&state.objects[new as usize].name, state);
-                if a.is_none() || a != b {
-                    return Err("selected order crosses an archive boundary".into());
+                a.is_none() || a != archive(&state.objects[new as usize].name, state)
+            });
+            admitted.needs_current_selection |= crosses;
+            // A full link orders a CRT or TLS table's entries of one name by
+            // object, so in the new order; a patch leaves entries whose
+            // sizes did not change where they were.
+            if let Some(groups) = state.ordered.as_deref() {
+                let rank: BTreeMap<u32, usize> = current.iter().enumerate().map(|(at, &owner)| (owner, at)).collect();
+                for id in bald_pe_incr_ordered_state::OrderedGroup::ALL {
+                    let mut rows = groups.proof.rows(id).ok_or("ordered placement proof is unreadable")?;
+                    rows.sort_by(|a, b| (&a.name, a.output, a.offset).cmp(&(&b.name, b.output, b.offset)));
+                    if rows.chunk_by(|a, b| a.name == b.name).any(|rows| {
+                        !rows.iter().filter_map(|row| rank.get(&row.owner)).is_sorted()
+                    }) {
+                        return Err("the selected order reorders a CRT or TLS table's entries".into());
+                    }
                 }
             }
         }
@@ -355,7 +416,7 @@ fn begin_present(
         prior
     };
     state.roots.as_mut().unwrap().selection_order.as_mut().unwrap().owners = Some(owners.into_boxed_slice());
-    Ok(())
+    Ok(admitted)
 }
 /// Whether the changed objects alone show that [`prepare`] will ask for a
 /// current selection, before the patch pulls members it would not use: a
@@ -493,7 +554,7 @@ fn prepare_present(
         Some([0]) => false,
         _ => return Err("selected namespace witness mode is invalid".into()),
     };
-    let DirtyOwners { retired, independent } = dirty_owners(state, objects, needs_guid_order)?;
+    let DirtyOwners { retired, independent } = dirty_owners(state, objects, (needs_guid_order, selection_proven))?;
     let native_selection = !needs_guid_order && independent && tree.get(8).flatten().as_deref() == Some(&[1]);
     let mut valid = tree.get(6).flatten().as_deref() == Some(&[1]) && !retired;
     let mut born = false;
@@ -514,7 +575,7 @@ fn prepare_present(
                 .flatten()
                 .and_then(|v| Some(u64::from_le_bytes(v.as_ref().try_into().ok()?)))
                 .ok_or("selected owner ceiling is absent")?;
-            admit_owner(state, *oi, object, digest, ceiling, needs_guid_order)?;
+            admit_owner(state, (*oi, object), digest, ceiling, (needs_guid_order, selection_proven))?;
             born = true;
             valid = false;
         }
@@ -544,11 +605,18 @@ fn prepare_present(
     if !valid {
         // Keep dependency tracking when an identity-order graph leaves the
         // commutative scope. Future edits still require current selection when
-        // their external declarations change.
-        if tree.get(5).flatten().as_deref() != Some(&[1]) {
-            return Err("changed namespace needs a current order proof".into());
+        // their external declarations change. A current, proven selection is
+        // that proof itself: its order (published below) may then differ from
+        // physical order, and a later patch asks for a selection again.
+        if !selection_proven {
+            if tree.get(5).flatten().as_deref() != Some(&[1]) {
+                return Err(Decline::because(
+                    Cause::ArchiveSelectionChanged,
+                    "changed namespace needs a current order proof",
+                ));
+            }
+            require_physical_order(state).map_err(|why| Decline::because(Cause::ArchiveSelectionChanged, why))?;
         }
-        require_physical_order(state)?;
         tree.set(6, Some(&[0])).ok_or("selected dependency mode publication failed")?;
     }
     if born || retired {

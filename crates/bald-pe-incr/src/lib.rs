@@ -65,6 +65,9 @@ pub struct Patched {
     pub pdb: Option<bald_pe_incr_pdb::PdbWrites>,
     /// The state's new tail and where it starts (`State::tail`).
     pub state: (usize, Vec<u8>),
+    /// How many objects it laid out, replayed users included: what a
+    /// patch costs by (`bald_pe_incr_files::note_patch`).
+    pub objects: usize,
 }
 
 #[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the patch's inputs")]
@@ -131,10 +134,42 @@ fn once<'d, D: AsRef<[u8]>>(
             ));
         }
     }
+    // So are the codegen units a rebuilt archive gained (rustc repartitioning
+    // an rlib's units after an edit) that the current selection names.
+    if let Some(selected) = source.selected.as_ref() {
+        let known: rustc_hash::FxHashSet<&str> = state.objects.iter().map(|o| o.name.as_str()).collect();
+        let fresh: Vec<String> = selected
+            .owner_names()
+            .filter(|name| {
+                !known.contains(name)
+                    && name.ends_with(".rcgu.o)")
+                    && name.rsplit_once('(').is_some_and(|(archive, _)| {
+                        changed.contains_key(archive) && state.archives.iter().any(|(path, _)| path == archive)
+                    })
+            })
+            .map(str::to_owned)
+            .collect();
+        for name in fresh {
+            state.objects.push(pull::fresh_owner(
+                name,
+                ObjectState::UNRECORDED,
+                bald_pe_incr_model::ObjectOrigin::ArchiveMember,
+            ));
+        }
+    }
     let needs_guid_order = pdb.is_none() && state.guid_imports.is_some();
-    bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
+    let admitted =
+        bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
     let (mut found, archives, gone, selection_proven, moved) =
         expand::changed_objects(par, &state, changed, source.selected.as_ref(), (&source.proved, source.budget))?;
+    // A unit the selection dropped must have left its archive, which the
+    // patch removes; one still there but unselected would stay linked.
+    if !admitted.dropped.iter().all(|owner| gone.contains(owner)) {
+        return Err(Miss::proof("a codegen unit left the selection but not its archive".into(), Vec::new()));
+    }
+    if admitted.needs_current_selection && !selection_proven {
+        return Err(Miss::proof("a reordered namespace needs a current selection".into(), Vec::new()));
+    }
     inputs.complete(&state, &mut found, removed, &source.removed_paths)?;
     let change = if archives.is_empty() {
         weak::ArchiveChange::Unchanged
@@ -162,6 +197,10 @@ fn once<'d, D: AsRef<[u8]>>(
         }
         found.push((oi, bytes));
     }
+    // Priced by object: a rebuilt rlib is one changed input, but rustc can
+    // repartition hundreds of its codegen units (ruff's 170 units, 160 MiB,
+    // patched slower than its full link).
+    bald_pe_incr_budget::objects(source.cache, found.len())?;
     phase("pe-replace-expand");
     for (at, digest, selection) in archives {
         state.archives[at].1 = digest;
@@ -225,6 +264,7 @@ fn once<'d, D: AsRef<[u8]>>(
             len: output.len(),
             pdb: None,
             state: state.tail(),
+            objects: 0,
         });
     }
     let mut objects: Vec<_> = found
@@ -394,7 +434,9 @@ fn once<'d, D: AsRef<[u8]>>(
             state.moved.insert(key, pin);
         }
     }
-    if needs_guid_order && state.objects.len() > known {
+    // A current, proven selection orders the new objects as a full link
+    // does, and the GUID is hashed in that order (`guid::hashed`).
+    if needs_guid_order && state.objects.len() > known && !selection_proven {
         return Err(Miss::proof("a new object changes the build ID a full link hashes".into(), cold));
     }
     let mut binding_plan =
@@ -483,6 +525,7 @@ fn finish(
     pdb: Option<bald_pe_incr_pdb::PdbInput<'_>>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Patched, Miss> {
+    let laid_out = objects.len();
     // What the changed objects refer to is used from now on, by them. A
     // definition only objects of this patch refer to may move freely.
     let alias_names = if pdb.is_some() {
@@ -843,6 +886,7 @@ fn finish(
         len,
         pdb,
         state: state.tail(),
+        objects: laid_out,
     })
 }
 impl From<bald_relink_reason::Decline> for Miss {

@@ -312,7 +312,9 @@ pub fn place(
     {
         return Err(format!("{} defines the entry point the image lacks", object.name).into());
     }
-    let keep = bald_pe_incr_select::selection(par, object, &roles, &keys, &old, &own, state, Some(&leader_keys))?;
+    let born = state.objects[oi].is_unrecorded() && object.name.ends_with(".rcgu.o)");
+    let keep =
+        bald_pe_incr_select::selection(par, (object, born), &roles, &keys, &old, &own, state, Some(&leader_keys))?;
     // A COMDAT kept by comparing contents might now select another copy,
     // unless the object's copies are as they were (`comdat_selection_digest`).
     let comdats = bald_pe_incr_refs::policy::comdat_digests(par, object, &roles, |si| keep[si] == Some(false));

@@ -24,6 +24,7 @@ mod permission_variants_and_pdb_globals;
 mod provider_index;
 mod provider_proof;
 mod replaced_contribution_metadata;
+mod repartitioned_units;
 mod restored_generation_state;
 mod selection_order;
 mod support;

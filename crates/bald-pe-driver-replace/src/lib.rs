@@ -254,7 +254,7 @@ pub fn replace(
     drop(unmapping);
     if matches!(committed, Ok(Ok(()))) {
         let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
-        bald_pe_incr_files::note_patch(c.context.cache_read(), changed.len(), micros);
+        bald_pe_incr_files::note_patch(c.context.cache_read(), patched.objects, micros);
     }
     committed
 }

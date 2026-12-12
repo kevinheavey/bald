@@ -99,7 +99,7 @@ pub(crate) fn bindings(state: &bald_pe_incr_state::state::State, keys: &[u128]) 
 }
 
 #[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the patch's inputs")]
-pub fn patch<D: AsRef<[u8]>>(
+pub fn patch<D: AsRef<[u8]> + Sync>(
     par: &bald_par::Par,
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
@@ -132,7 +132,7 @@ pub fn patch<D: AsRef<[u8]>>(
         }
         // Before reading them: 750 users took 1.2 s to read from archives.
         let batch = bald_pe_incr_budget::replay(source.cache, expanded.len(), inputs).map_err(Miss::from)?;
-        sources.replay(batch, changed, resolve, &mut expanded).map_err(Miss::from)?;
+        sources.replay(par, batch, changed, resolve, &mut expanded).map_err(Miss::from)?;
         phase("pe-replay-users");
         match crate::once(par, encoded, &expanded, &forced, removed, &source, pdb, phase) {
             Ok(patch) => return Ok(patch),

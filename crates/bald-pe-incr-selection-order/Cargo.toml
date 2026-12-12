@@ -12,6 +12,7 @@ bald-par.workspace = true
 bald-coff-types.workspace = true
 bald-pe-incr-namespace.workspace = true
 bald-pe-incr-names.workspace = true
+bald-pe-incr-ordered-state.workspace = true
 bald-cache-codec.workspace = true
 bald-coff.workspace = true
 bald-input-cache-state.workspace = true

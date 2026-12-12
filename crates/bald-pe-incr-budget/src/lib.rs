@@ -33,3 +33,15 @@ pub fn replay<T>(
         format!("a full link is predicted faster than a patch replaying {inputs} inputs"),
     ))
 }
+
+/// Decline a patch of `objects` changed objects where the output's learned
+/// costs, per object laid out (`bald_pe_incr_files::note_patch`), predict a
+/// full link faster.
+pub fn objects(cache: bald_input_cache_state::CacheRead<'_>, objects: usize) -> Result<(), Decline> {
+    if bald_env::replace_spacing() == bald_env::ReplaceSpacing::Off
+        || !bald_pe_incr_files::Costs::read(cache).patch_loses(objects)
+    {
+        return Ok(());
+    }
+    Err(Decline::new(Kind::Performance, format!("a full link is predicted faster than a patch of {objects} objects")))
+}
