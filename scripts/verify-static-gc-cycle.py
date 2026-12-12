@@ -548,10 +548,11 @@ def proofs():
         ("bald-elf-replace-first", "--lib", ["reserved_table_bytes_have_an_exclusive_file_backed_placement"],
          ["touching allocated neighbor permits growth", "file-only alias occupies the growth tail",
           "same-start section extends into the reservation", "extended section count occupies no file bytes"]),
-        ("bald-elf-replace-eh", "--lib", ["moving_unwind_records_preserves_their_encoded_targets",
+        ("bald-elf-replace-eh", "--lib", ["moving_record_fixture_has_the_expected_layout",
+         "moving_unwind_records_preserves_their_encoded_targets",
          "compacted_cie_pointer_reaches_its_owner_or_declines", "narrow_record_keeps_its_pc_or_declines_movement",
          "header_displacements_reach_all_three_elf64_targets_or_decline"] +
-         ["rebuilt_header_keeps_" + case for case in ("neither", "first", "second", "both")] +
+         ["rebuilt_header_keeps_" + case for case in ("neither", "one", "both")] +
          ["collecting_unwind_records_keeps_" + case for case in ("neither", "first", "second", "both")],
          ["signed move preserves absent LSDA", "unsigned move retains three live pointers",
           "LSDA would become the null sentinel", "second live FDE moves into retired first record",

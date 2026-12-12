@@ -2,14 +2,7 @@ use super::{fde_at, move_records, replacement_cie};
 
 /// A serialized zPLR CIE and FDE. Personality (indirect), initial PC, and
 /// LSDA are separate fields. The remaining bytes include range and CFI.
-#[kani::proof]
-#[kani::unwind(6)]
-fn moving_unwind_records_preserves_their_encoded_targets() {
-    let signed: bool = kani::any();
-    let encoding = if signed { 0x1b } else { 0x13 };
-    let (from, to): (u64, u64) = kani::any();
-    // Both loaded sections fit in the address space.
-    kani::assume(from <= u64::MAX - 56 && to <= u64::MAX - 56);
+fn fixture(encoding: u8, words: [u32; 3]) -> [u8; 56] {
     let mut data = [0u8; 56];
     data[..18].copy_from_slice(&[24, 0, 0, 0, 0, 0, 0, 0, 1, b'z', b'P', b'L', b'R', 0, 1, 0x78, 16, 7]);
     data[18] = encoding | 0x80;
@@ -20,14 +13,44 @@ fn moving_unwind_records_preserves_their_encoded_targets() {
     data[40..44].copy_from_slice(&kani::any::<[u8; 4]>());
     data[44] = 4;
     data[49..56].copy_from_slice(&kani::any::<[u8; 7]>());
+    for (at, raw) in [19, 36, 45].into_iter().zip(words) {
+        data[at..at + 4].copy_from_slice(&raw.to_le_bytes());
+    }
+    data
+}
+
+fn fixture_fde(encoding: u8) -> super::Fde {
+    super::Fde { start: 28, end: 56, cie: 0, begin: 36, range: 40, encoding, lsda: Some((45, encoding)) }
+}
+
+// Prove the exact inputs to move_records for every fixture, independently
+// of the source and destination addresses used in the relocation proof.
+#[kani::proof]
+#[kani::unwind(6)]
+fn moving_record_fixture_has_the_expected_layout() {
+    let encoding = if kani::any() { 0x1b } else { 0x13 };
+    let data = fixture(encoding, kani::any());
+    let cie = replacement_cie(&data[..28]).unwrap();
+    assert_eq!(cie.personality, Some((19, encoding | 0x80)));
+    assert_eq!(fde_at(&data, 28), Some(fixture_fde(encoding)));
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn moving_unwind_records_preserves_their_encoded_targets() {
+    let signed: bool = kani::any();
+    let encoding = if signed { 0x1b } else { 0x13 };
+    let (from, to): (u64, u64) = kani::any();
+    // Both loaded sections fit in the address space.
+    kani::assume(from <= u64::MAX - 56 && to <= u64::MAX - 56);
     let fields = [19, 36, 45];
     let original: [u32; 3] = kani::any();
+    let data = fixture(encoding, original);
     let mut expected = data;
     let mut fits = true;
     let mut absent = false;
     let mut lost_lsda = false;
     for (index, (&at, raw)) in fields.iter().zip(original).enumerate() {
-        data[at..at + 4].copy_from_slice(&raw.to_le_bytes());
         let displacement = if signed { i64::from(raw as i32) } else { i64::from(raw) };
         let target = (from + at as u64).wrapping_add_signed(displacement);
         // The loader sign- or zero-extends the serialized word, then adds
@@ -44,9 +67,7 @@ fn moving_unwind_records_preserves_their_encoded_targets() {
         }
         expected[at..at + 4].copy_from_slice(&word.to_le_bytes());
     }
-    let cie = replacement_cie(&data[..28]).unwrap();
-    let fde = fde_at(&data, 28).unwrap();
-    let output = move_records(&data, cie.personality.into_iter(), &[fde], from, to);
+    let output = move_records(&data, std::iter::once((19, encoding | 0x80)), &[fixture_fde(encoding)], from, to);
     assert_eq!(output.is_some(), fits);
     if let Some(output) = output {
         assert_eq!(output.len(), data.len());
