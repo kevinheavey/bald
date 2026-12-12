@@ -2056,6 +2056,33 @@ loaded, +3% alone, medians of 7): the search needs the first target at
 once, so the prefetches have no time to land. Overlapping these misses
 needs a merge that works on several records at a time.
 
+**The busy test build, profiled whole (2026-12-13).** A trace of one scratch
+`cargo test` build of ruff (`-j 16`, 87 links) gives Bald 3x rustc's own
+cycles. The profile is flat: `memcpy` 8% (module streams, the parallel type
+merge, debug sections, the global index, the MSF write: 10.5 GB of PDBs a
+build), page faults 14% inclusive and spread thin, `memcmp` 5% (two fifths
+global-record dedup), xxhash3 9% inclusive, process teardown 5%. The
+parallel type merge (`bald_pdb_type_parallel`, its own thread beside the
+link's phases, so absent from their times) is 15% inclusive. Two tries
+found nothing:
+
+- Its grouping pass on a table like the dedup's (hash and rank in the
+  slot, sized per shard up front, prefetched): link CPU 164.2 s against
+  159.8, wall 21.0 against 21.3 s (medians of 5). The larger table's fresh
+  pages cost what its misses saved.
+- Input fingerprints, the obvious part of the xxhash3: a scratch binary
+  that hashed only each input's first 256 bytes changed nothing (wall 21.3
+  against 21.2 s, link CPU 162.2 against 158.8, medians of 4). Most of the
+  hashing is elsewhere (output digests and the like).
+
+So sharing input digests between links (`bald-input-shared-digests`,
+Linux-only) stays off Windows. Measured, it has nothing to win here.
+Windows timestamps do not see writes through a mapping (see
+[compatibility](compatibility.md#incremental-layout)), so a shared store
+would serve one stale digest to every link of every later build. It would
+also need a handle per input for file IDs and `ChangeTime`, which the
+path-only note check exists to avoid.
+
 **Correction: the edit loop is a tie, and shared cores are not the cause.**
 The comparison below (Bald 26.62 s against LLD's 25.45) came from one run in
 one block order. Two runs in opposite orders, 12 kept edits each, Bald
