@@ -521,7 +521,7 @@ fn place(
             rebound.is_none() && !attempt.lld && !parsed.pie && parsed.dynamic.is_none(),
         )?;
         let removable = state.as_ref().map_or(&[][..], |s| &s.imports);
-        let complete::Bindings { bounds_unused, imports, unimported } =
+        let complete::Bindings { bounds_unused, imports, unimported, library_bound } =
             complete::transitions(par, &parsed, changed, (&shelf, &tables), &wanted, attempt.localizes, &gc)?;
         unused.extend(relaid.borrow().unused.iter().cloned());
         unused.retain(|name| !attempt.required.contains(name));
@@ -637,6 +637,7 @@ fn place(
                 export_stands: if loads { Some(&stands) } else { None },
                 kept: if gc { Some(&kept) } else { None },
                 routes: &routes,
+                library_bound: library_bound.clone(),
             };
             // Data that must move is read by objects the relink did not change:
             // with those laid out again too, the patch is made.
