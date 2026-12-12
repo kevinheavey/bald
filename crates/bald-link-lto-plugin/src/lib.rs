@@ -69,14 +69,19 @@ pub fn finish_empty_assembly(arguments: &[String]) -> Result<()> {
     Ok(())
 }
 /// Whether this input/configuration requests a plugin rather than native fallback.
-pub fn requested(input_context: &InputContext<'_>, raw: &[RawInput<'_>], config: PluginOptions<'_>) -> bool {
+pub fn requested(
+    par: &bald_par::Par,
+    input_context: &InputContext<'_>,
+    raw: &[RawInput<'_>],
+    config: PluginOptions<'_>,
+) -> bool {
     let storage = input_context.storage();
     let preserve_gcc = !config.lld && config.kind.is_relocatable() && config.previous.is_empty();
     config.path.is_some()
         || raw.iter().any(|unit| {
             matches!(unit, RawInput::Lto(unit)
                 if (!preserve_gcc || bald_input_scan::is_bitcode(unit.data))
-                    && bald_par::temp_root(|par| is_slim_lto(par, storage, unit.name, unit.data)))
+                    && is_slim_lto(par, storage, unit.name, unit.data))
         })
 }
 /// Configure and load the selected linker plugin, including the GCC wrapper
@@ -84,6 +89,7 @@ pub fn requested(input_context: &InputContext<'_>, raw: &[RawInput<'_>], config:
 /// when no plugin was named and every IR input also has machine code, or
 /// the plugin found for it declined to load.
 fn load_plugin<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     raw: &[RawInput<'link>],
     config: PluginOptions<'_>,
@@ -92,7 +98,7 @@ fn load_plugin<'link>(
 ) -> Result<Option<PluginSetup<'link>>> {
     // GNU -r without an explicit plugin preserves GCC IR, including slim
     // objects. Final links and LLVM bitcode still need their default plugin.
-    if !requested(input_context, raw, config) {
+    if !requested(par, input_context, raw, config) {
         return Ok(None);
     }
     anyhow::ensure!(
@@ -314,6 +320,7 @@ impl Plugins<'_> {
     }
 }
 pub fn load_plugins<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     raw: &[RawInput<'link>],
     config: PluginOptions<'_>,
@@ -340,6 +347,7 @@ pub fn load_plugins<'link>(
     let mut plugins = Vec::new();
     for (path, arguments) in config.previous {
         if let Some(plugin) = load_plugin(
+            par,
             input_context,
             raw,
             PluginOptions { path: Some(path), arguments, previous: &[], ..config },
@@ -349,7 +357,7 @@ pub fn load_plugins<'link>(
             plugins.push(plugin);
         }
     }
-    if let Some(plugin) = load_plugin(input_context, raw, config, wrap, session)? {
+    if let Some(plugin) = load_plugin(par, input_context, raw, config, wrap, session)? {
         plugins.push(plugin);
     }
     Ok(plugins)

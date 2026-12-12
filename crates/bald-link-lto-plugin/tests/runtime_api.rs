@@ -61,10 +61,11 @@ fn llvm19_runtime_hints_use_fallback_without_calling_the_dangling_array_api() {
         let raw: Vec<_> = units.iter().map(RawInput::Lto).collect();
         let context = InputContext::new(&storage, Default::default(), false, false, None);
         let plugin = temp.path().join("LLVMgold.so");
-        let selected =
-            select(&context, &raw, Roots { ld_lld: true, ..Default::default() }, plugin.to_str(), false, None)
-                .unwrap()
-                .unwrap();
+        let selected = bald_test_support_par::par(|par| {
+            select(par, &context, &raw, Roots { ld_lld: true, ..Default::default() }, plugin.to_str(), false, None)
+        })
+        .unwrap()
+        .unwrap();
         assert_eq!(selected.selection.live, [true, version == 19, version == 22], "LLVM {version}");
         assert_eq!(selected.runtime._library.is_some(), version == 22);
     }

@@ -265,7 +265,9 @@ fn ordered_addresses(
         relro_size,
     })
 }
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn prepare<'link>(
+    par: &bald_par::Par,
     (reuse, diagnostics): (Option<&bald_relink_reuse::Session>, &Diagnostics),
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
@@ -597,46 +599,40 @@ pub fn prepare<'link>(
             } else {
                 None
             };
-            let assigned = bald_par::temp_root(|par| {
-                script::assign_refined(
-                    par,
-                    script::AssignInputs {
-                        check_sections: opts.check_sections,
-                        early_defined,
-                        reuse,
-                        default_snapshot,
-                        lld: opts.lld,
-                        sections: sc,
-                        order: &order,
-                        script_dots: script_aux.dots(),
-                        object_symbols: script_objsyms,
-                        provided_symbols: &bald_layout_script_imports::provided(sc, resolution, early_defined),
-                        base: if opts.lld && !sc.default_precedes { opts.image_base.unwrap_or(0) } else { base },
-                        page,
-                        segments: SegmentRules {
-                            separate_code: (opts.control).script_separate_code(arch),
-                            lld: LldSegments::when(opts.lld, opts.rosegment, lld_relro)
-                                .map(|s| s.with_xosegment(opts.control.xosegment)),
-                            paging: Paging::of(opts.magic == NMagic, opts.magic == OMagic),
-                        },
-                        headerless: opts.headerless,
-                        load_headers: bald_layout_script_imports::reads_headers(
-                            sc,
-                            resolution,
-                            &outsecs,
-                            early_defined,
-                        ) || interp_phdr.is_some(),
-                        relro_phdr,
+            let assigned = script::assign_refined(
+                par,
+                script::AssignInputs {
+                    check_sections: opts.check_sections,
+                    early_defined,
+                    reuse,
+                    default_snapshot,
+                    lld: opts.lld,
+                    sections: sc,
+                    order: &order,
+                    script_dots: script_aux.dots(),
+                    object_symbols: script_objsyms,
+                    provided_symbols: &bald_layout_script_imports::provided(sc, resolution, early_defined),
+                    base: if opts.lld && !sc.default_precedes { opts.image_base.unwrap_or(0) } else { base },
+                    page,
+                    segments: SegmentRules {
+                        separate_code: (opts.control).script_separate_code(arch),
+                        lld: LldSegments::when(opts.lld, opts.rosegment, lld_relro)
+                            .map(|s| s.with_xosegment(opts.control.xosegment)),
+                        paging: Paging::of(opts.magic == NMagic, opts.magic == OMagic),
                     },
-                    &mut outsecs,
-                    &mut script_plans,
-                    &script_anchors,
-                    &mut placements,
-                    extra_phdrs,
-                    arch,
-                    (files, opts.arm_merge_exidx, deletions),
-                )
-            })?;
+                    headerless: opts.headerless,
+                    load_headers: bald_layout_script_imports::reads_headers(sc, resolution, &outsecs, early_defined)
+                        || interp_phdr.is_some(),
+                    relro_phdr,
+                },
+                &mut outsecs,
+                &mut script_plans,
+                &script_anchors,
+                &mut placements,
+                extra_phdrs,
+                arch,
+                (files, opts.arm_merge_exidx, deletions),
+            )?;
             for message in &assigned.warnings {
                 diagnostics.warn(format_args!("{message}"));
             }

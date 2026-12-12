@@ -822,7 +822,9 @@ pub fn write<'link>(
     if arch.big_endian() {
         bald_par::temp_root(|par| swap_tables(par, bin, &plan, &layout, &mut output))?;
     }
-    bald_output_rel_metadata::finish_build_id(bin, &layout.sections, note_offsets, &mut output)?;
+    bald_par::temp_root(|par| {
+        bald_output_rel_metadata::finish_build_id(par, bin, &layout.sections, note_offsets, &mut output)
+    })?;
     if let Some(recorder) = recorder {
         bald_output_rel_metadata::record_build_id(recorder, bin, &layout.sections, note_offsets)?;
     }

@@ -627,9 +627,10 @@ fn relax_layout<'link>(
         return complete(unrelaxed, resolution);
     }
     let prepared = match rebin {
-        Some((first, rebin)) if first.shape.can_rebin(inputs.files, &dels, options.scan.arch.word_size())? => rebin
-            .rebin(&dels, first.bin, &mut unrelaxed.sections.merge_writes)?
-            .map(|bin| Prepared { bin, shape: first.shape, jump_sites: first.jump_sites }),
+        Some((first, rebin)) if first.shape.can_rebin(inputs.files, &dels, options.scan.arch.word_size())? => {
+            bald_par::temp_root(|par| rebin.rebin(par, &dels, first.bin, &mut unrelaxed.sections.merge_writes))?
+                .map(|bin| Prepared { bin, shape: first.shape, jump_sites: first.jump_sites })
+        }
         _ => None,
     };
     drop(unrelaxed);
@@ -819,7 +820,7 @@ fn prepare_base<'link>(
             par,
             serial,
             scan_order,
-            |_| bald_layout_bin::bin_finish(bin_inputs, core),
+            |par| bald_layout_bin::bin_finish(par, bin_inputs, core),
             |par| {
                 bald_layout_dyn_scan::scan_pre(
                     par,
@@ -1007,7 +1008,7 @@ fn prepare_tail<'link>(
     }
     bald_eh_dynamic::trim(&mut shape, &mut bin.outsecs, &eh, files, &bin.placements, diagnostics)?;
     bald_plt_unwind::sframe(options.scan.arch, &mut bin.metadata, &mut bin.outsecs.secs, shape.dyn_info.as_ref());
-    bald_layout_bin::hosted::place_after(&mut bin);
+    bald_par::temp_root(|par| bald_layout_bin::hosted::place_after(par, &mut bin));
     shape.eh = eh;
     Ok(Prepared { bin, shape, jump_sites })
 }

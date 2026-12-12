@@ -13,7 +13,7 @@ pub fn llvm_plugin(path: &str) -> bool {
     named(path) || path.canonicalize().is_ok_and(|path| named(&path))
 }
 
-pub fn extract<'link>(storage: &'link LinkStorage, raw: &mut [RawInput<'link>]) -> Result<()> {
+pub fn extract<'link>(par: &bald_par::Par, storage: &'link LinkStorage, raw: &mut [RawInput<'link>]) -> Result<()> {
     for unit in raw {
         let (name, bytes, lazy, archive_name_len, rank) = match unit {
             RawInput::Object(object) => {
@@ -26,7 +26,7 @@ pub fn extract<'link>(storage: &'link LinkStorage, raw: &mut [RawInput<'link>]) 
             continue;
         };
         ensure!(is_bitcode(data), "{name}: .llvm.lto is not LLVM bitcode");
-        let scan = bald_par::temp_root(|par| scan_member_retained(par, storage, name, data))?;
+        let scan = scan_member_retained(par, storage, name, data)?;
         // SAFETY: the link arena owns both the payload and every borrowed table.
         *unit = RawInput::Lto(storage.with_arena(|arena| unsafe {
             arena.boxed_borrowed(LtoUnit {
@@ -54,11 +54,15 @@ pub struct Pending<'link> {
 }
 
 /// Preserve unused GCC fat members for the native post-plugin archive rescan.
-pub fn native_member<'link>(storage: &'link LinkStorage, unit: &LtoUnit<'link>) -> Result<Option<RawInput<'link>>> {
+pub fn native_member<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    unit: &LtoUnit<'link>,
+) -> Result<Option<RawInput<'link>>> {
     if is_bitcode(unit.data) {
         return Ok(None);
     }
-    let scan = bald_par::temp_root(|par| bald_input_scan::scan_elf_member(par, storage, unit.name, unit.data))?;
+    let scan = bald_input_scan::scan_elf_member(par, storage, unit.name, unit.data)?;
     if scan.symbols.iter().any(|symbol| {
         matches!(
             symbol,
@@ -89,14 +93,15 @@ pub fn native_member<'link>(storage: &'link LinkStorage, unit: &LtoUnit<'link>) 
 /// A selected member whose IR was declined has already been loaded. Keep its
 /// native fallback eager, so replay barriers cannot strand it as a lazy name.
 pub fn selected_native<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     unit: &'link LtoUnit<'link>,
     extracted: u32,
 ) -> Result<RawInput<'link>> {
-    if native_member(storage, unit)?.is_none() {
+    if native_member(par, storage, unit)?.is_none() {
         return Ok(RawInput::Lto(unit));
     }
-    let object = bald_par::temp_root(|par| bald_input_parse::parse_object(par, storage, unit.name, unit.data))?;
+    let object = bald_input_parse::parse_object(par, storage, unit.name, unit.data)?;
     object.origin = object
         .origin
         .with_archive_name_len(unit.archive_name_len)

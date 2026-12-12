@@ -51,14 +51,17 @@ pub fn select_archive_ir<'link>(
         }
         return Ok((raw, None, Vec::new()));
     }
-    let Some(selected) = bald_link_lto_plugin::runtime::select(
-        input_context,
-        &raw,
-        roots,
-        plugin_path,
-        report.0 || roots.ld_lld && bald_lto_index::skipped::enabled(index_options),
-        globs,
-    )?
+    let Some(selected) = bald_par::temp_root(|par| {
+        bald_link_lto_plugin::runtime::select(
+            par,
+            input_context,
+            &raw,
+            roots,
+            plugin_path,
+            report.0 || roots.ld_lld && bald_lto_index::skipped::enabled(index_options),
+            globs,
+        )
+    })?
     else {
         return Ok((raw, None, Vec::new()));
     };

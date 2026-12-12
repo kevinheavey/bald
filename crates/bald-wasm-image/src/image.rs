@@ -22,7 +22,7 @@ fn body_ordinals(
         .collect()
 }
 
-pub fn image(input: Image<'_, '_>) -> Result<Linked> {
+pub fn image(par: &bald_par::Par, input: Image<'_, '_>) -> Result<Linked> {
     let (
         input,
         bald_wasm_image_layout::layout::Layout {
@@ -635,31 +635,29 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
     for (_, body) in wrappers {
         blob(&mut code_tail, &body);
     }
-    bald_par::temp_root(|par| {
-        bald_wasm_image_code::emit(
-            par,
-            bald_wasm_image_code::Input {
-                code_prefix: &code_prefix,
-                code_middle: &code_middle,
-                signature_prefix,
-                code_offset,
-                function_count,
-                functions: &functions,
-                code_offsets: &code_offsets,
-                passive_ids: &passive_ids,
-                element_ids: &element_ids,
-                archive_pool: &archive_pool,
-                passive_data: &passive_data,
-                patcher: &patcher,
-                output: &mut output,
-                p: &mut p,
-                code_tail: Ok(code_tail),
-                compressed_bodies: &compressed_bodies,
-                output_data_count,
-                output_segments: &output_segments,
-            },
-        )
-    })?;
+    bald_wasm_image_code::emit(
+        par,
+        bald_wasm_image_code::Input {
+            code_prefix: &code_prefix,
+            code_middle: &code_middle,
+            signature_prefix,
+            code_offset,
+            function_count,
+            functions: &functions,
+            code_offsets: &code_offsets,
+            passive_ids: &passive_ids,
+            element_ids: &element_ids,
+            archive_pool: &archive_pool,
+            passive_data: &passive_data,
+            patcher: &patcher,
+            output: &mut output,
+            p: &mut p,
+            code_tail: Ok(code_tail),
+            compressed_bodies: &compressed_bodies,
+            output_data_count,
+            output_segments: &output_segments,
+        },
+    )?;
     let mut staged = None;
     if !opts.pic() || opts.shared_memory() {
         let segments = passive_data.iter().map(|&(oi, di)| (None, objects[oi].data[di].bytes)).chain(
@@ -741,11 +739,9 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
         patcher.patch(oi, &custom.chunk, Some(bald_wasm_patch::tombstone(&custom.name)), &code_offsets)
     };
     let patched: Vec<Result<Vec<u8>>> = match archive_pool.as_deref() {
-        Some(pool) => bald_par::temp_root(|par| {
-            par.install_in(pool, |par| {
-                use rayon::prelude::*;
-                par.iter(&patches).map(patch).collect()
-            })
+        Some(pool) => par.install_in(pool, |par| {
+            use rayon::prelude::*;
+            par.iter(&patches).map(patch).collect()
         }),
         None => patches.iter().map(patch).collect(),
     };
@@ -851,52 +847,48 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
         };
         // Hashing every object's metadata is a pass over its bytes.
         match archive_pool.as_deref() {
-            Some(pool) => {
-                bald_par::temp_root(|par| par.install_in(pool, |par| par.iter(&linked).map(|&oi| placed(oi)).collect()))
-            }
+            Some(pool) => par.install_in(pool, |par| par.iter(&linked).map(|&oi| placed(oi)).collect()),
             None => linked.iter().map(|&oi| placed(oi)).collect::<Vec<_>>(),
         }
     });
-    let mut linked = bald_par::temp_root(|par| {
-        bald_wasm_finish::finish::finish(
-            par,
-            bald_wasm_finish::finish::Finish {
-                active,
-                archive_pool,
-                ctors_id,
-                data_end,
-                data_relocs_id,
-                features,
-                function_count,
-                function_ids,
-                functions,
-                global_imports,
-                global_relocs_id,
-                got,
-                imports,
-                init_memory_id,
-                objects,
-                opts,
-                output,
-                output_data_count,
-                output_global_count,
-                output_segments,
-                passive_data,
-                staged,
-                symbols,
-                start_id,
-                synthetic_global_ids,
-                timer,
-                tls_id,
-                tls_base,
-                values,
-                weak_functions,
-                weak_start,
-                wrapper_ids,
-                synthetic_wrapper_ids,
-            },
-        )
-    })?;
+    let mut linked = bald_wasm_finish::finish::finish(
+        par,
+        bald_wasm_finish::finish::Finish {
+            active,
+            archive_pool,
+            ctors_id,
+            data_end,
+            data_relocs_id,
+            features,
+            function_count,
+            function_ids,
+            functions,
+            global_imports,
+            global_relocs_id,
+            got,
+            imports,
+            init_memory_id,
+            objects,
+            opts,
+            output,
+            output_data_count,
+            output_global_count,
+            output_segments,
+            passive_data,
+            staged,
+            symbols,
+            start_id,
+            synthetic_global_ids,
+            timer,
+            tls_id,
+            tls_base,
+            values,
+            weak_functions,
+            weak_start,
+            wrapper_ids,
+            synthetic_wrapper_ids,
+        },
+    )?;
     (linked.placed, linked.data_end) = (placed, data_end);
     Ok(linked)
 }

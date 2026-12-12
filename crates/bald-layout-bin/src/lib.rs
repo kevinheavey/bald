@@ -70,24 +70,30 @@ pub struct BinInputs<'a, 'link> {
     pub finish_options: BinFinishOptions<'a>,
     pub deletions: &'a Deletions,
 }
-pub fn bin_sections<'link>(inputs: BinInputs<'_, 'link>, discarded: &[Option<Vec<bool>>]) -> Result<Bin<'link>> {
-    let core = bald_par::temp_root(|par| {
-        bin_core(
-            par,
-            Some(inputs.diagnostics),
-            inputs.storage,
-            inputs.cache,
-            inputs.objects.0,
-            discarded,
-            inputs.core_options,
-            inputs.deletions,
-            None,
-            None,
-        )
-    })?;
-    bin_finish(inputs, core)
+pub fn bin_sections<'link>(
+    par: &bald_par::Par,
+    inputs: BinInputs<'_, 'link>,
+    discarded: &[Option<Vec<bool>>],
+) -> Result<Bin<'link>> {
+    let core = bin_core(
+        par,
+        Some(inputs.diagnostics),
+        inputs.storage,
+        inputs.cache,
+        inputs.objects.0,
+        discarded,
+        inputs.core_options,
+        inputs.deletions,
+        None,
+        None,
+    )?;
+    bin_finish(par, inputs, core)
 }
-pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> Result<Bin<'link>> {
+pub fn bin_finish<'link>(
+    par: &bald_par::Par,
+    inputs: BinInputs<'_, 'link>,
+    core: BinCore<'link>,
+) -> Result<Bin<'link>> {
     let BinInputs {
         storage,
         output_transaction,
@@ -232,27 +238,25 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         symbol_order(&mut outsecs, &mut placements, &mut script_plans)?;
     }
     if !opts.balanced_order.orders_code() {
-        bald_par::temp_root(|par| {
-            ordering::apply_call_graph_order(
-                par,
-                diagnostics,
-                output_transaction,
-                files,
-                resolution,
-                relocatable,
-                ordering_scripted,
-                if opts.lld { &mut script_plans } else { &mut [] },
-                opts.call_graph_profile_sort,
-                opts.call_graph_order,
-                &folded,
-                opts.print_symbol_order.filter(|_| !opts.balanced_order.enabled()),
-                prefix,
-                deletions,
-                &mut outsecs,
-                &mut placements,
-                incremental,
-            )
-        })?;
+        ordering::apply_call_graph_order(
+            par,
+            diagnostics,
+            output_transaction,
+            files,
+            resolution,
+            relocatable,
+            ordering_scripted,
+            if opts.lld { &mut script_plans } else { &mut [] },
+            opts.call_graph_profile_sort,
+            opts.call_graph_order,
+            &folded,
+            opts.print_symbol_order.filter(|_| !opts.balanced_order.enabled()),
+            prefix,
+            deletions,
+            &mut outsecs,
+            &mut placements,
+            incremental,
+        )?;
     }
     if symbol_order_after_graph && !opts.balanced_order.enabled() && !combine_prefix {
         symbol_order(&mut outsecs, &mut placements, &mut script_plans)?;
@@ -299,31 +303,27 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
             incremental,
         )?;
         if let Some(path) = opts.print_symbol_order {
-            bald_par::temp_root(|par| write_symbol_order(par, path, output_transaction, &order, files, resolution))?;
+            write_symbol_order(par, path, output_transaction, &order, files, resolution)?;
         }
     }
     if opts.balanced_order.enabled() {
         symbol_order(&mut outsecs, &mut placements, &mut script_plans)?;
     }
-    let link_order_targets = bald_par::temp_root(|par| {
-        ordering::apply_link_order(
-            par,
-            diagnostics,
-            files,
-            deletions,
-            (&link_order_inputs, &mut script_plans),
-            &mut outsecs.secs,
-            &mut placements,
-            (incremental, opts.lld, opts.script.is_none()),
-            None,
-        )
-    });
-    bald_par::temp_root(|par| bald_arm_purecode::merge(par, files, &placements, &mut outsecs.secs));
+    let link_order_targets = ordering::apply_link_order(
+        par,
+        diagnostics,
+        files,
+        deletions,
+        (&link_order_inputs, &mut script_plans),
+        &mut outsecs.secs,
+        &mut placements,
+        (incremental, opts.lld, opts.script.is_none()),
+        None,
+    );
+    bald_arm_purecode::merge(par, files, &placements, &mut outsecs.secs);
     let arm_exidx_deletions = if !relocatable {
         let (merge, plans) = (opts.arm_merge_exidx, &mut script_plans);
-        bald_par::temp_root(|par| {
-            bald_arm_exidx::reserve(par, files, &mut placements, &mut outsecs.secs, plans, (merge, opts.lld))
-        })
+        bald_arm_exidx::reserve(par, files, &mut placements, &mut outsecs.secs, plans, (merge, opts.lld))
     } else {
         bald_arm_exidx_relocatable::reserve(files, &mut placements, &mut outsecs.secs);
         Default::default()
@@ -338,12 +338,9 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         let pd: PreDedup<'link> = match prescanned {
             Some(pd) => pd,
             None => {
-                let scanned = bald_par::temp_root(|par| {
-                    scan_merge_sections_dispatch(par, storage, cache.read(), files, &merge_inputs, relocatable)
-                })?;
-                bald_par::temp_root(|par| {
-                    record_and_dedup(par, storage, cache, files, &merge_inputs, scanned, core_options.naming())
-                })?
+                let scanned =
+                    scan_merge_sections_dispatch(par, storage, cache.read(), files, &merge_inputs, relocatable)?;
+                record_and_dedup(par, storage, cache, files, &merge_inputs, scanned, core_options.naming())?
             }
         };
         let context = MergeDedupContext {
@@ -355,7 +352,7 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
             merge_inputs: &merge_inputs,
         };
         (many_merge_frags, merge_writes) = match pd {
-            PreDedup::Small(pd) => bald_par::temp_root(|par| {
+            PreDedup::Small(pd) => {
                 finish_merge_dedup::<SMALL_MERGE_SHARDS, SMALL_MERGE_OFFSETS>(
                     par,
                     pd,
@@ -364,8 +361,8 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
                     &mut placements,
                     &mut merge,
                 )
-            })?,
-            PreDedup::Large(pd) => bald_par::temp_root(|par| {
+            }?,
+            PreDedup::Large(pd) => {
                 finish_merge_dedup::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
                     par,
                     pd,
@@ -374,20 +371,18 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
                     &mut placements,
                     &mut merge,
                 )
-            })?,
+            }?,
         };
     }
     let mut common_offsets: Vec<(GlobalId, u64)> = Vec::new();
     let (mut commons, mut tls_commons) = if (!relocatable || opts.force_common) && resolution.has_common {
-        bald_par::temp_root(|par| bald_layout_common_storage::definitions(par, resolution))
+        bald_layout_common_storage::definitions(par, resolution)
     } else {
         (Vec::new(), Vec::new())
     };
     let has_commons = !commons.is_empty() || !tls_commons.is_empty();
     if has_commons {
-        bald_par::temp_root(|par| {
-            bald_layout_common_storage::check_alignments(par, files, resolution, &[&commons, &tls_commons])
-        })?;
+        bald_layout_common_storage::check_alignments(par, files, resolution, &[&commons, &tls_commons])?;
     }
     let mut common_sec = None;
     let mut tls_common_sec = None;
@@ -458,16 +453,14 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
                 deletions,
             )?;
         } else {
-            bald_par::temp_root(|par| {
-                bald_layout_common_storage::allocate_block(
-                    par,
-                    &commons,
-                    (&mut outsecs.secs[bss], bss),
-                    &mut placements,
-                    &mut common_offsets,
-                    opts.lld,
-                )
-            })?;
+            bald_layout_common_storage::allocate_block(
+                par,
+                &commons,
+                (&mut outsecs.secs[bss], bss),
+                &mut placements,
+                &mut common_offsets,
+                opts.lld,
+            )?;
         }
     }
     if !tls_commons.is_empty() {
@@ -509,17 +502,15 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
     } else {
         hosted::set_aside(&mut outsecs, !opts.lld)
     };
-    let mut gnu_properties = bald_par::temp_root(|par| {
-        bald_gnu_properties::merge(
-            par,
-            diagnostics,
-            files,
-            &property_inputs,
-            opts.just_symbols,
-            opts.cet,
-            bald_gnu_properties::Target::new(opts.x86, opts.aarch64, opts.lld),
-        )
-    })?;
+    let mut gnu_properties = bald_gnu_properties::merge(
+        par,
+        diagnostics,
+        files,
+        &property_inputs,
+        opts.just_symbols,
+        opts.cet,
+        bald_gnu_properties::Target::new(opts.x86, opts.aarch64, opts.lld),
+    )?;
     if !opts.lld
         && let Some(seal) = opts.memory_seal
     {
@@ -612,9 +603,8 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         osec.size = 16 + size;
         Some(MetadataSection::new(s, gnu_properties))
     };
-    let sframe = bald_par::temp_root(|par| {
-        bald_layout_bin_sframe::merge(par, diagnostics, files, &mut placements, &mut outsecs, opts.sframe_relocation)
-    })?;
+    let sframe =
+        bald_layout_bin_sframe::merge(par, diagnostics, files, &mut placements, &mut outsecs, opts.sframe_relocation)?;
     let discarded = |name: &[u8]| {
         opts.script.and_then(|sc| sc.claim_linker_made(name)) == Some(bald_script_sections::Place::Discard)
     };
@@ -713,22 +703,20 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         }
     }
     let ordered_orphans = core_options.mode.script_merge();
-    let pending = bald_par::temp_root(|par| {
-        script_merge::plan(
-            par,
-            storage,
-            files,
-            &mut outsecs.secs,
-            &mut script_plans,
-            &mut placements,
-            merge.len(),
-            script_merge::Policy {
-                script: opts.script.filter(|_| !relocatable && (core_options.mode.merge_sections() || ordered_orphans)),
-                ordered_orphans,
-                tails: opts.script_tails,
-            },
-        )
-    })?;
+    let pending = script_merge::plan(
+        par,
+        storage,
+        files,
+        &mut outsecs.secs,
+        &mut script_plans,
+        &mut placements,
+        merge.len(),
+        script_merge::Policy {
+            script: opts.script.filter(|_| !relocatable && (core_options.mode.merge_sections() || ordered_orphans)),
+            ordered_orphans,
+            tails: opts.script_tails,
+        },
+    )?;
     let own = hosted::own_contents(&outsecs, &script_plans);
     let rebase_commons =
         opts.script.is_none() && common_sec.is_none_or(|section| outsecs.secs[section].flags & SHF_ALLOC != 0);

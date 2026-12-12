@@ -224,7 +224,7 @@ pub struct EarlyDigest<'a> {
     pub early_partials: &'a [EarlyPartial],
 }
 
-pub fn write_content(request: ContentRequest<'_, '_>, output: &mut [u8]) -> Result<()> {
+pub fn write_content(par: &bald_par::Par, request: ContentRequest<'_, '_>, output: &mut [u8]) -> Result<()> {
     let ContentRequest { copy, debug_blobs } = request;
     let copy_error = CopyError::new(None);
     let output_view = SharedMut::new(output);
@@ -259,8 +259,7 @@ pub fn write_content(request: ContentRequest<'_, '_>, output: &mut [u8]) -> Resu
     // A gated executable chunk waits for code fill. Joined beside the copy,
     // fill's split work runs only once workers run out of copy pieces, which
     // would leave all of .text for the digest after the copy: fill first.
-    // Phase B: `write_content` takes the caller's `Par`.
-    let result = bald_par::temp_root(|par| {
+    let result = {
         if gate.is_some() {
             fill_code(par);
         }
@@ -274,16 +273,14 @@ pub fn write_content(request: ContentRequest<'_, '_>, output: &mut [u8]) -> Resu
                 let copy_run = copy::run(par, &copy, chunks.as_ref(), gate.as_ref(), &copy_error, output_view)?;
                 got::write(output, copy.inputs.resolution, copy.inputs.layout.got())?;
                 if copy.inputs.layout.merge_writes.is_empty() {
-                    bald_par::temp_root(|par| {
-                        merge::write_discovered(
-                            par,
-                            output_view,
-                            copy.inputs.files,
-                            copy.inputs.layout.merge_inputs,
-                            copy.inputs.layout.relocation.merge,
-                            copy.inputs.layout.relocation.outsecs,
-                        )
-                    })?;
+                    merge::write_discovered(
+                        par,
+                        output_view,
+                        copy.inputs.files,
+                        copy.inputs.layout.merge_inputs,
+                        copy.inputs.layout.relocation.merge,
+                        copy.inputs.layout.relocation.outsecs,
+                    )?;
                 } else if !copy_run.overlapped_merge() {
                     copy::write_retained_merge(
                         par,
@@ -344,10 +341,10 @@ pub fn write_content(request: ContentRequest<'_, '_>, output: &mut [u8]) -> Resu
             },
         )
         .1
-    });
+    };
     result?;
     if defer_fill {
-        bald_par::temp_root(|par| bald_output_code_fill::write_code_fill(par, output, copy.inputs.files, fill, true));
+        bald_output_code_fill::write_code_fill(par, output, copy.inputs.files, fill, true);
     }
     if let Some(error) = copy_error.into_inner() {
         return Err(bald_error::categorize(bald_error_core::ErrorKind::InvalidInput, error).into_anyhow());

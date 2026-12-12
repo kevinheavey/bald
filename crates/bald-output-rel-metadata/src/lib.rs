@@ -211,6 +211,7 @@ pub fn write(
 
 /// Hash only after the headers, target byte order and script bytes are final.
 pub fn finish_build_id(
+    par: &bald_par::Par,
     bin: &Bin<'_>,
     offsets: &[u64],
     own: &[(OutputSectionId, u64, u64)],
@@ -226,7 +227,7 @@ pub fn finish_build_id(
             } else {
                 bin.outsecs.secs[metadata.section].size as usize - metadata.value.len()
             };
-        let digest = bald_par::temp_root(|par| bald_output_patch::build_id_bytes(par, out, metadata.value.len()));
+        let digest = bald_output_patch::build_id_bytes(par, out, metadata.value.len());
         copy(out, at, &digest)?;
     }
     Ok(())

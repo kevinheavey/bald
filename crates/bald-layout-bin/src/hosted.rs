@@ -28,7 +28,7 @@ pub(crate) fn set_aside(outsecs: &mut OutSecs, gnu: bool) -> Vec<HostedInputs> {
     hosted
 }
 /// Once the linker's contents are sized: put the inputs after them.
-pub fn place_after(bin: &mut Bin<'_>) {
+pub fn place_after(par: &bald_par::Par, bin: &mut Bin<'_>) {
     let mut hosted = std::mem::take(&mut bin.hosted);
     let mut shifts = Vec::new();
     for inputs in &mut hosted {
@@ -49,16 +49,14 @@ pub fn place_after(bin: &mut Bin<'_>) {
                 *offset += shift;
             }
         }
-        bald_par::temp_root(|par| {
-            par.iter_mut(&mut bin.placements).for_each(|placements| {
-                for placement in placements.iter_mut() {
-                    if let Some(section) = placement.out_sec.output_section()
-                        && let Some(&(_, shift)) = shifts.iter().find(|(s, _)| *s == section)
-                    {
-                        placement.offset += shift;
-                    }
+        par.iter_mut(&mut bin.placements).for_each(|placements| {
+            for placement in placements.iter_mut() {
+                if let Some(section) = placement.out_sec.output_section()
+                    && let Some(&(_, shift)) = shifts.iter().find(|(s, _)| *s == section)
+                {
+                    placement.offset += shift;
                 }
-            })
+            }
         });
     }
     bin.hosted = hosted;
