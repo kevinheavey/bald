@@ -72,10 +72,7 @@ fn ordered_owner_blocks_survive_repeated_tls_and_callback_edits() {
 
 #[test]
 fn merged_registries_reflow_independently_across_repeated_edits() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let fixed = t.cc_target("x86_64-pc-windows-msvc", "fixed.s", ".text\n.globl entry\nentry: ret\n.section .rdata,\"dr\"\n.quad 0x123456789abcdef0\n.section alpha$a,\"dr\"\n.long 0xaaaaaaaa\n.section alpha$z,\"dr\"\n.long 0xcccccccc\n.section beta$a,\"dr\"\n.long 0xdddddddd\n.section beta$m,\"dr\"\n.long 0xeeeeeeee\n.section beta$z,\"dr\"\n.long 0xffffffff\n");
     for (generation, count) in [3, 1, 4, 2].into_iter().enumerate() {
         let changed = t.cc_target(

@@ -79,10 +79,7 @@ fn exception_records(exe: &Path) -> Vec<(u32, u32, u32)> {
 /// which by then hold other objects' records.
 #[test]
 fn second_patches_keep_other_objects_unwind_records() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let sink = cc(
         &t,
         "m.c",
@@ -121,10 +118,7 @@ fn second_patches_keep_other_objects_unwind_records() {
 /// using a reserved header; neither may overwrite existing headers.
 #[test]
 fn first_data_of_an_image_without_any_is_materialized() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let main = cc(&t, "m.c", "int f(int);int entry(void){return f(3)+f(4);}");
     let a = cc(&t, "a.c", "int f(int x){return x+1;}");
     link(&t, &[&main, &a]);
@@ -149,10 +143,7 @@ fn first_data_of_an_image_without_any_is_materialized() {
 /// to apply: the re-placing patch would drop them.
 #[test]
 fn changed_directives_link_in_full() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let main = cc(
         &t,
         "m.c",
@@ -276,10 +267,7 @@ fn members_left_unneeded_by_several_patches_link_in_full() {
 /// but every live entry must remain between its begin/end markers.
 #[test]
 fn grouped_table_entries_stay_between_their_markers() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let main = cc(
         &t,
         "m.c",
@@ -336,10 +324,7 @@ fn grouped_table_entries_stay_between_their_markers() {
 /// to replace it) does not describe the output, and is not used.
 #[test]
 fn stale_re_placing_states_are_refused() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let main = cc(&t, "m.c", "int f(int);int entry(void){return f(3);}");
     let pad = cc(&t, "pad.c", "int pad(int x){volatile int k=x;for(int i=0;i<9;i++)k+=i*x;return k;}");
     let a = cc(&t, "a.c", "int f(int x){return x+1;}");
@@ -468,10 +453,7 @@ fn patches_that_drop_reloc_drop_it_from_the_pdb() {
 /// object with a constructor keeps its entry in the list.
 #[test]
 fn gnu_style_members_with_constructors_link_in_full_when_unneeded() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let link = |inputs: &[&str]| {
         let out = Command::new(bald_executable())
             .args(["--no-fork", "--stats", "-m", "i386pep", "--incremental"])
@@ -527,10 +509,7 @@ fn gnu_style_members_with_constructors_link_in_full_when_unneeded() {
 /// links in full rather than binding it to the default.
 #[test]
 fn gnu_style_strong_references_to_weak_defaults_link_in_full() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let link = |out: &str, cache: Option<&str>| {
         let mut command = Command::new(bald_executable());
         command
@@ -565,10 +544,7 @@ fn gnu_style_strong_references_to_weak_defaults_link_in_full() {
 /// header at it as GNU ld does.
 #[test]
 fn dlls_without_an_entry_point_are_patched() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let run = |args: &[&str], objects: &[PathBuf]| {
         let out = Command::new(bald_executable())
             .args(["--no-fork", "--stats"])
@@ -624,10 +600,7 @@ fn dlls_without_an_entry_point_are_patched() {
 /// owns its new place, not the object whose old slot it took.
 #[test]
 fn weak_aliases_of_a_member_moved_by_the_same_patch_link_in_full() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let cc = |name: &str, src: &str| t.cc_flags(X64, name, src, &["-ffunction-sections"]);
     let main = cc("m.c", "int f(int);int k(int);int entry(void){return f(3)*k(2);}");
     let caller = |n: u32| cc("a.c", &format!("int g(int);int f(int x){{return g(x)*{n};}}"));
@@ -657,10 +630,7 @@ fn weak_aliases_of_a_member_moved_by_the_same_patch_link_in_full() {
 /// patched.
 #[test]
 fn new_references_to_local_imports_link_in_full() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let [main, a, c] = local_import_objects(&t);
     let import = "__declspec(dllimport) extern int val;";
     let inputs: [&Path; 3] = [&main, &a, &c];
@@ -728,10 +698,7 @@ fn imports_left_unreferenced_stay_while_their_dll_is_used() {
 /// relinks too.
 #[test]
 fn relinks_print_the_full_links_warnings() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let [main, a, c] = local_import_objects(&t);
     let import = "__declspec(dllimport) extern int val;";
     let inputs: [&Path; 3] = [&main, &a, &c];
@@ -761,10 +728,7 @@ fn relinks_print_the_full_links_warnings() {
 /// rather than keep the pointer.
 #[test]
 fn local_imports_left_unreferenced_link_in_full() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let main = cc(&t, "m.c", "int val=42;int f(int);int entry(void){return f(1);}");
     let a = cc(&t, "a.c", "__declspec(dllimport) extern int val;int f(int x){return val+x;}");
     let inputs: [&Path; 2] = [&main, &a];
@@ -779,10 +743,7 @@ fn local_imports_left_unreferenced_link_in_full() {
 /// a patch that adds such a reference is patched, and prints nothing.
 #[test]
 fn ignored_local_import_warnings_stay_ignored_on_relinks() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let [main, a, c] = local_import_objects(&t);
     let import = "__declspec(dllimport) extern int val;";
     let inputs: [&Path; 3] = [&main, &a, &c];
@@ -803,10 +764,7 @@ fn ignored_local_import_warnings_stay_ignored_on_relinks() {
 /// repeated growth/shrink edits, then require unchanged reuse.
 #[test]
 fn local_import_pointers_follow_moving_definitions() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let main = |pad: usize, val: i32| {
         let src = format!(
             "int pad[{pad}]={{1}};int val={val};int f(int);int g(int);\
@@ -851,10 +809,7 @@ fn local_import_pointers_follow_moving_definitions() {
 /// the full link recorded no such user.
 #[test]
 fn exporting_members_left_unneeded_by_a_patchs_new_user_link_in_full() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let main = cc(&t, "m.c", "int f(int);int h(int);int entry(void){return f(3)+h(1);}");
     let a = |body: &str| cc(&t, "a.c", &format!("int g(int);int f(int x){{{body}}}"));
     let c = |body: &str| cc(&t, "c.c", &format!("int g(int);int h(int x){{{body}}}"));
@@ -914,10 +869,7 @@ fn sentinel(exe: &Path) -> (u16, usize) {
 /// is the full link's.
 #[test]
 fn section_sentinels_link_in_full() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let entry_source = |sentinel: bool| {
         format!(
             ".text\n.globl entry\nentry:\n call helper\n ret\n\
@@ -982,10 +934,7 @@ fn fids(exe: &Path) -> Vec<u32> {
 /// link's; one that keeps it is re-placed.
 #[test]
 fn guard_fids_of_uninstrumented_objects_need_function_definitions() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let config = cc(
         &t,
         "config.s",
@@ -1107,10 +1056,7 @@ fn repeated_libraries_still_patch() {
 /// callers elsewhere are not patched with it.
 #[test]
 fn compiled_moved_functions_keep_their_callers_in_place() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let flags = ["-O0", "-g", "-gcodeview", "-fno-function-sections"];
     // `grow` with `n` more statements, each adding nothing.
     let body = |n: usize| {
@@ -1186,10 +1132,7 @@ fn every_moved_function_brings_its_callers_in_one_replay() {
 /// guard support has).
 #[test]
 fn discarded_initializer_copies_leave_the_crt_table_alone() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let runtime = cc(
         &t,
         "crt.c",
@@ -1268,10 +1211,7 @@ fn first_member_edits_keep_ordered_comdats() {
 /// full.
 #[test]
 fn guard_pointer_images_patch_other_objects() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let runtime = |n: u32| {
         cc(
             &t,
@@ -1314,10 +1254,7 @@ fn guard_pointer_images_patch_other_objects() {
 /// pointers where they were, and the edit patches.
 #[test]
 fn a_changed_crt_table_replays_unchanged_guard_pointers() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let runtime = cc(
         &t,
         "crt.c",
@@ -1452,10 +1389,7 @@ fn a_grown_crt_table_moves_unchanged_entries_with_a_pdb() {
 /// a patch writes; a key the image lacks links in full.
 #[test]
 fn edits_may_add_failifmismatch_pairs_the_image_agrees_on() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let edited = |directives: &str, n: u32| {
         cc(
             &t,

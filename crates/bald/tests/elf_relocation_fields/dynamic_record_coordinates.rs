@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_elf::elf_debug::relr_places;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -20,11 +20,7 @@ fn relr_follows_reversed_legacy_constructor_and_destructor_slots() {
 }
 
 fn check_legacy_slots(count: u64) {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let provider = t.obj(
         "provider.s",
         ".text\n.globl remote_hook\n.type remote_hook,@function\nremote_hook: ret\n\
@@ -94,11 +90,7 @@ fn subalign_keeps_unaligned_sites_out_of_relr_without_disabling_other_packing() 
 }
 
 fn check_subalign(count: u64) {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "pointers.s",
         &format!(

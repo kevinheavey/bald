@@ -17,7 +17,7 @@ use bald_macho_finish_emit::{EmitCommandOptions, EmitOptions, EmitSymbolOptions}
 use bald_macho_input::MachoObject;
 use bald_macho_layout::{ImageLayout, LayoutOptions, LayoutRequest, layout_reusing as layout_image};
 use bald_macho_patch_snapshot::record::{IncrementalSource, PatchSource};
-use bald_macho_prepare::{PrepareOptions, Prepared, prepare};
+use bald_macho_prepare::{Prepared, prepare};
 
 use bald_macho_core::{Arch, MachoOpts};
 
@@ -143,41 +143,7 @@ pub fn link<'link>(
         mut weak_imports,
         resolved_imports,
         hidden_weak,
-    } = prepare(
-        par,
-        PrepareOptions {
-            previous_dylibs: opts.previous_dylibs,
-            lto_references: opts.lto_references,
-            lto_strong_references: opts.lto_strong_references,
-            sectcreate: opts.sectcreate,
-            kind: opts.kind,
-            entry: opts.entry,
-            demangle: opts.demangle,
-            order_file: opts.order_file,
-            icf: opts.icf,
-            flat_namespace: opts.flat_namespace,
-            dead_strip: opts.dead_strip,
-            dead_strip_dylibs: opts.dead_strip_dylibs,
-            undefined_treatment: opts.undefined_treatment,
-            dynamic_lookup: opts.dynamic_lookup,
-            loader_exports: opts.loader_exports,
-            why_live: opts.why_live,
-            header: &opts.header,
-            init_offsets: opts.header.init_offsets || opts.chained_fixups,
-            undefined: opts.undefined,
-            exported: opts.exported_symbols,
-            unexported: opts.unexported_symbols,
-            static_executable: opts.static_executable,
-            aliases: opts.aliases,
-            explicit_alias_roots: &explicit_alias_roots,
-            init: opts.init,
-            max_default_common_align: opts.max_default_common_align,
-        },
-        objects,
-        dylibs,
-        dylib_uses,
-        phase,
-    )?;
+    } = prepare(par, opts, &explicit_alias_roots, objects, dylibs, dylib_uses, phase)?;
     let kept_aliases: Vec<_> = opts
         .aliases
         .iter()

@@ -248,11 +248,11 @@ pub fn finish<'link>(
         header.os_version = version;
     }
     let mut stack_reserve = settings.stack_reserve.unwrap_or(header.stack_reserve);
-    let mut stack_commit = settings.stack_commit.unwrap_or(pe_args.stack_commit);
+    let mut stack_commit = settings.stack_commit.unwrap_or(pe_args.header.stack_commit);
     // BFD writes a checksum for every GNU-personality image.
     let release = pe_args.release || settings.release || (!pe_args.lld_link && !ld_lld);
-    let mut heap_reserve = pe_args.heap_reserve;
-    let mut heap_commit = pe_args.heap_commit;
+    let mut heap_reserve = pe_args.header.heap_reserve;
+    let mut heap_commit = pe_args.header.heap_commit;
     let mut image_version = header.image_version;
     if let Some(definition) = &module_definition {
         if let Some(value) = definition.image_base.filter(|&value| value != 0) {
@@ -261,7 +261,7 @@ pub fn finish<'link>(
         // GNU ld: the command line's sizes win, and VERSION sets nothing.
         // A `/DEF:` file keeps lld-link's precedence.
         let gnu = !pe_args.lld_link && !ld_lld && pe_args.definitions.is_empty();
-        let unset = |bit: u8| !gnu || pe_args.gnu_explicit & bit == 0;
+        let unset = |bit: u8| !gnu || pe_args.header.gnu_explicit & bit == 0;
         if unset(bald_args_pe::explicit::STACK_RESERVE) {
             override_sizes(definition.stack.image(), &mut stack_reserve, &mut stack_commit, gnu);
         }
@@ -307,7 +307,7 @@ pub fn finish<'link>(
         replan: bald_relink_reuse::Session::open_derived(input_context.cache_read(), bald_relink_reuse::ReuseStore::Pe),
         auto_import,
         ignore_local_imports: pe_args.ignore_local_imports(),
-        runtime_pseudo_reloc: pe_args.runtime_pseudo_reloc,
+        runtime_pseudo_reloc: !pe_args.disable_runtime_pseudo_reloc,
         runtime_relocator_known,
         auto_import_symbols: auto_import_names,
         incremental,
@@ -340,8 +340,8 @@ pub fn finish<'link>(
         dll_name,
         subsystem,
         machine,
-        file_alignment: pe_args.file_alignment,
-        section_alignment: pe_args.section_alignment,
+        file_alignment: pe_args.header.file_alignment,
+        section_alignment: pe_args.header.section_alignment,
         stack_reserve,
         stack_commit,
         heap_reserve,
@@ -393,9 +393,9 @@ pub fn finish<'link>(
         } else {
             pe_args.dynamic_base.unwrap_or(!pe_args.fixed)
         },
-        nx_compat: pe_args.nx_compat,
+        nx_compat: pe_args.header.nx_compat,
         // A 32-bit image has no 64-bit address space to randomize in.
-        high_entropy_va: pe_args.high_entropy_va && !i386,
+        high_entropy_va: pe_args.header.high_entropy_va && !i386,
         file_characteristics: lld_options::file_characteristics(pe_args) | header.characteristics,
         dll_characteristics: lld_options::dll_characteristics(pe_args, dll, ld_lld),
         checksum: release,
@@ -417,7 +417,7 @@ pub fn finish<'link>(
         debug_record: (ld_lld && (!strip_all && !strip_debug || pe_args.pdb.is_some() || gnu_build_id.is_some()))
             || (pe_args.lld_link && pe_args.debug_directory),
         require_entry: (pe_args.lld_link || ld_lld) && !pe_args.entry.omitted(),
-        call_graph_profile_sort: pe_args.call_graph_profile_sort,
+        call_graph_profile_sort: !pe_args.no_call_graph_profile_sort,
         call_graph_order: pe_args.call_graph_order.clone(),
         call_graph_order_file: pe_args.call_graph_order_file,
         guard_cf: pe_args.guard_cf,
@@ -501,7 +501,7 @@ pub fn finish<'link>(
             let base = pe_args.pdb_source_path.as_ref().map(|path| native_name(path));
             bald_pe_map::pdb_names(par, &objects, &paths, base.as_deref())
         }),
-        map_demangle: pe_args.demangle,
+        map_demangle: !pe_args.no_demangle,
         lld_map: request.print_map || !lld_map_files.is_empty(),
         msvc_map: !msvc_map_files.is_empty(),
         map_exports: pe_args.map_exports,

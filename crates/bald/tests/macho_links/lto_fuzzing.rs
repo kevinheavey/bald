@@ -38,11 +38,7 @@ fn exports(image: &Path) -> Vec<String> {
 /// to another library.
 #[test]
 fn export_pattern_does_not_reexport_a_name_a_hidden_bitcode_definition_owns() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk_with_stubs(&t, &[("codec", "_codec_crc32, _codec_open")]);
     let list = t.path("exports.txt");
     std::fs::write(&list, "_codec_app_*\n_codec_c*\n").unwrap();
@@ -195,11 +191,7 @@ fn native_default_visibility_copy_keeps_a_weak_definition_exported_after_a_bitco
 /// imported from a `-weak_library` dylib.
 #[test]
 fn lto_references_to_a_weak_framework_are_weak_imports() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk_with_stubs(&t, &[]);
     Tbd::new("/System/Library/Frameworks/Haptics.framework/Versions/A/Haptics", "_haptics_play")
         .version("1")
@@ -249,11 +241,7 @@ fn lto_references_to_a_weak_framework_are_weak_imports() {
 /// strongly whether `main.o` is native or bitcode.
 #[test]
 fn u_option_makes_a_weak_import_from_bitcode_strong() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk_with_stubs(&t, &[("opt", "_opt_feature")]);
     let reference = reference_lld_path(Flavor::Ld64Lld);
     let source = "extern int opt_feature __attribute__((weak_import));\nint *volatile feat = &opt_feature;\n\

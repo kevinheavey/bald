@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools, objdump};
+use bald_test_support_macho::macho::{Md, assert_success, objdump};
 use bald_test_support_macho::tbd::{Tbd, stub_sdk};
 
 /// A stand-in SDK whose libSystem stub exports `_puts`, plus `libw`, a
@@ -51,11 +51,7 @@ fn chained_binds(image: &Path, name: &str) -> Vec<String> {
 /// `ordinalForDylibSymbol` picks the flat ordinal.
 #[test]
 fn flat_namespace_chained_weak_definition_import_uses_weak_lookup() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let mut failures = Vec::new();
     for arch in ["arm64", "x86_64"] {
@@ -98,11 +94,7 @@ fn flat_namespace_chained_weak_definition_import_uses_weak_lookup() {
 /// trie of `-dead_strip` output.
 #[test]
 fn dead_strip_removes_unreferenced_absolute_symbol() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let mut failures = Vec::new();
     for arch in ["arm64", "x86_64"] {
@@ -147,11 +139,7 @@ fn dead_strip_removes_unreferenced_absolute_symbol() {
 
 #[test]
 fn straddling_thread_vars_relocation_is_not_an_internal_error() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let object = t.compile(
         &["clang", "-target", "x86_64-apple-macos11"],
@@ -236,11 +224,7 @@ fn classic_rebases(image: &Path) -> Vec<u64> {
 /// arm64 and x86_64 alike.
 #[test]
 fn dropped_weak_copy_contributes_no_fixups() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let mut failures = Vec::new();
     for arch in ["arm64", "x86_64"] {

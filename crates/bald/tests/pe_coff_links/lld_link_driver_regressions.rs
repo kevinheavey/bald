@@ -1,14 +1,11 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, header_field, pe_section, readobj, run, run_err, tools};
+use bald_test_support_pe::pe::{P, bald_as_lld_link, header_field, pe_section, readobj, run, run_err};
 use std::process::Command;
 
 #[test]
 fn mingw_dll_only_writes_an_explicit_import_library() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble("f", "x86_64-windows-gnu", ".text\n.globl f\nf: ret\n");
     for reference in [true, false] {
         for explicit in [false, true] {
@@ -37,10 +34,7 @@ fn mingw_dll_only_writes_an_explicit_import_library() {
 
 #[test]
 fn i386_cdecl_gui_mains_infer_the_subsystem_in_objects_and_archives() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for wide in [false, true] {
         let main = if wide { "wWinMain" } else { "WinMain" };
         let startup = format!("_{main}CRTStartup");
@@ -68,10 +62,7 @@ fn i386_cdecl_gui_mains_infer_the_subsystem_in_objects_and_archives() {
 
 #[test]
 fn lld_mingw_appcontainer_sets_the_image_characteristic() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble("entry", "x86_64-windows-gnu", ".text\n.globl entry\nentry: ret\n");
     for reference in [true, false] {
         let exe = t.path(&format!("app-{reference}.exe"));
@@ -90,10 +81,7 @@ fn lld_mingw_appcontainer_sets_the_image_characteristic() {
 
 #[test]
 fn lld_mingw_frontend_keeps_lld_directive_and_weak_semantics() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let alias = bald_as(t.dir.path(), &format!("ld.lld{}", std::env::consts::EXE_SUFFIX));
     let command = |reference: bool, image: &std::path::Path| {
         let mut command = if reference {
@@ -126,10 +114,7 @@ fn lld_mingw_frontend_keeps_lld_directive_and_weak_semantics() {
 
 #[test]
 fn pe_environment_channels_do_not_change_gnu_links() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble("elf", "x86_64-linux-gnu", ".text\n.globl _start\n_start:ret\n");
     let image = t.path("elf");
     let link = |environment: &[(&str, &str)]| {

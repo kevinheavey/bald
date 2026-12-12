@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 use crate::support::assemble;
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools, objdump};
+use bald_test_support_macho::macho::{Md, assert_success, objdump};
 use bald_test_support_macho::tbd::Tbd;
 
 /// A libSystem stub exporting `_puts` for every target the tests use.
@@ -36,11 +36,7 @@ fn signed(image: &Path) -> bool {
 /// iOS-device images stay unsigned unless `-adhoc_codesign` is given.
 #[test]
 fn adhoc_signature_default_follows_architecture_and_platform() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let stub = system_stub(&t);
     let mut failures = Vec::new();
     for (arch, platform, triple) in [
@@ -73,11 +69,7 @@ fn adhoc_signature_default_follows_architecture_and_platform() {
 /// use APIs the declared deployment target lacks.
 #[test]
 fn newer_object_deployment_target_warns() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let stub = system_stub(&t);
     let object = assemble(&t, "arm64-apple-macos16.2", "newer.s", "\t.globl _main\n_main:\n\tret\n");
     let inputs = [object.as_path(), stub.as_path()];
@@ -93,11 +85,7 @@ fn newer_object_deployment_target_warns() {
 
 #[test]
 fn partial_link_writes_dependency_info() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let object = assemble(&t, "arm64-apple-macos13", "part.s", "\t.globl _f\n_f:\n\tret\n");
     let dependency_info = t.path("dep.info");
     let output = t.path("partial.o");

@@ -23,7 +23,7 @@ pub fn infer_output_format(
     });
     let (detection, elf_arch, coff_machine) = bald_input_format::probe_output_target(
         par,
-        state.common.chroot.as_deref(),
+        state.common.args.chroot.as_deref(),
         &state.input.inputs,
         &state.pe.definitions,
         remap.as_deref(),
@@ -93,7 +93,7 @@ pub fn finish(state: &mut ParseState<'_>, pe_gnu: bool, program: Option<&OsStr>)
         text = bald_args_gnu_defaults::verbose_with_bind_now(
             format,
             arch,
-            state.common.image_base.unwrap_or_else(|| {
+            state.common.args.image_base.unwrap_or_else(|| {
                 if state.common.mode.shared() || state.common.mode.pie() { 0 } else { arch.default_image_base() }
             }),
             &dirs,
@@ -121,7 +121,7 @@ pub fn finish(state: &mut ParseState<'_>, pe_gnu: bool, program: Option<&OsStr>)
         return Ok(Some(text));
     }
     anyhow::ensure!(
-        !bald_special_output::names_stdout(&state.common.output),
+        !bald_special_output::names_stdout(&state.common.args.output),
         "cannot write both the linked image and text reports to standard output"
     );
     use std::io::Write as _;

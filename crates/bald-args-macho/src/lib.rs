@@ -4,9 +4,10 @@ use bald_symbol_pattern::bytes::BytePattern;
 use std::path::PathBuf;
 
 /// ld64's `-undefined` treatment of a symbol nothing defines.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum UndefinedTreatment {
     /// The default: fail the link.
+    #[default]
     Error,
     /// Bind it at runtime by flat lookup.
     DynamicLookup,
@@ -38,6 +39,24 @@ pub enum PlatformSource {
     Legacy,
     Explicit,
 }
+
+pub struct PlatformOptions {
+    /// `(platform id, minimum OS, SDK)` in `LC_BUILD_VERSION` encoding.
+    pub version: (u32, u32, u32),
+    pub variant: Option<(u32, u32, u32)>,
+    /// `-sdk_version`: the SDK a `-<platform>_version_min` records, which
+    /// otherwise records its minimum as the SDK too.
+    pub sdk_version: Option<u32>,
+    pub source: PlatformSource,
+}
+
+impl Default for PlatformOptions {
+    fn default() -> Self {
+        Self { version: (1, 11 << 16, 11 << 16), variant: None, sdk_version: None, source: PlatformSource::Default }
+    }
+}
+
+#[derive(Default)]
 pub struct MachoArgs {
     /// `-F`: framework search paths, before the SDK defaults.
     pub framework_dirs: Vec<PathBuf>,
@@ -46,7 +65,7 @@ pub struct MachoArgs {
     /// An explicit file list is an input even when all its records are ignored.
     pub filelist_given: bool,
     pub dead_strip: bool,
-    pub call_graph_profile_sort: bool,
+    pub no_call_graph_profile_sort: bool,
     pub warn_unused_dylibs: bool,
     pub warn_duplicate_libraries: bool,
     pub bundle: bool,
@@ -84,13 +103,7 @@ pub struct MachoArgs {
     pub headerpad_max: bool,
     /// SDK root used to re-root ld64 search paths.
     pub syslibroot: Vec<PathBuf>,
-    /// `(platform id, minimum OS, SDK)` in `LC_BUILD_VERSION` encoding.
-    pub platform_version: (u32, u32, u32),
-    pub platform_variant: Option<(u32, u32, u32)>,
-    /// `-sdk_version`: the SDK a `-<platform>_version_min` records, which
-    /// otherwise records its minimum as the SDK too.
-    pub sdk_version: Option<u32>,
-    pub platform_source: PlatformSource,
+    pub platform: PlatformOptions,
     /// `-fixup_chains` / `-no_fixup_chains`, when given; otherwise the
     /// deployment target decides.
     pub fixup_chains: Option<bool>,
@@ -194,8 +207,7 @@ pub struct MachoArgs {
     pub strict_auto_link: bool,
     /// `-force_load_swift_libs`: auto-linked `-lswift*` archives load whole.
     pub force_load_swift_libs: bool,
-    /// `--warn-duplicate-rpath` (the default).
-    pub warn_duplicate_rpath: bool,
+    pub no_warn_duplicate_rpath: bool,
     /// `-arch_errors_fatal`: an object for another architecture than
     /// `-arch` is an error, not skipped with a warning.
     pub arch_errors_fatal: bool,
@@ -230,122 +242,6 @@ pub struct MachoArgs {
     /// `-no_implicit_dylibs`: bind a re-exported public library's symbols
     /// to the library re-exporting it, with no load command of its own.
     pub no_implicit_dylibs: bool,
-}
-
-impl Default for MachoArgs {
-    fn default() -> Self {
-        Self {
-            framework_dirs: Vec::new(),
-            arch: None,
-            filelist_given: false,
-            dead_strip: false,
-            call_graph_profile_sort: true,
-            keep_private_externs: false,
-            warn_unused_dylibs: false,
-            warn_duplicate_libraries: false,
-            bundle: false,
-            static_executable: false,
-            objc_load: false,
-            objc_stubs_small: false,
-            undefined: UndefinedTreatment::Error,
-            flat_namespace: false,
-            compatibility_version: None,
-            current_version: None,
-            dependency_info: None,
-            dependency_misses: bald_par::Mutex::new(Vec::new()),
-            final_output: None,
-            commons: Commons::IgnoreDylibs,
-            sectcreate: Vec::new(),
-            sectcreate_paths: Vec::new(),
-            lto_library: None,
-            lto_adapter: None,
-            lto_cache: None,
-            object_path_lto: None,
-            ast_paths: Vec::new(),
-            dylib_files: Vec::new(),
-            aliases: Vec::new(),
-            segprot: Vec::new(),
-            sectalign: Vec::new(),
-            order_file: None,
-            unexported_symbols: None,
-            reexported_symbols: None,
-            headerpad: None,
-            headerpad_max: false,
-            syslibroot: Vec::new(),
-            platform_version: (1, 11 << 16, 11 << 16),
-            platform_variant: None,
-            sdk_version: None,
-            platform_source: PlatformSource::Default,
-            fixup_chains: None,
-            preload: false,
-            optimize: 0,
-            deduplicate: None,
-            ignore_optimization_hints: false,
-            exported_symbols: None,
-            no_exported_symbols: false,
-            why_load: false,
-            demangle: false,
-            search_dylibs_first: false,
-            oso_prefix: None,
-            empty_sections: Vec::new(),
-            app_extension_safe: false,
-            dead_strippable_dylib: false,
-            stack_size: None,
-            umbrella: None,
-            no_uuid: false,
-            no_function_starts: None,
-            keep_icf_stabs: false,
-            encryptable: None,
-            dynamic_lookup: Vec::new(),
-            dead_strip_dylibs: false,
-            needed_inputs: Vec::new(),
-            reexport_inputs: Vec::new(),
-            upward_inputs: Vec::new(),
-            hidden_inputs: Vec::new(),
-            bundle_loader: None,
-            no_adhoc_codesign: None,
-            all_load: false,
-            why_live: Vec::new(),
-            no_compact_unwind: false,
-            pagezero_size: None,
-            source_version: 0,
-            source_version_command: None,
-            version_load_command: false,
-            ld64_syntax: false,
-            no_pie: false,
-            output_option: None,
-            data_const: None,
-            no_data_in_code: None,
-            no_default_search: false,
-            dyld_env: Vec::new(),
-            section_renames: Vec::new(),
-            segment_renames: Vec::new(),
-            allowable_clients: Vec::new(),
-            client_name: None,
-            sub_reexports: Vec::new(),
-            local_symbols: None,
-            ignore_auto_link: false,
-            ignore_auto_link_options: Vec::new(),
-            strict_auto_link: false,
-            force_load_swift_libs: false,
-            warn_duplicate_rpath: true,
-            arch_errors_fatal: false,
-            warn_dylib_install_name: false,
-            print_dylib_search: false,
-            export_dynamic: false,
-            deduplicate_strings: None,
-            separate_cstring_literals: false,
-            image_base: None,
-            no_weak_imports: false,
-            no_inits: false,
-            init_offsets: false,
-            max_default_common_align: None,
-            warnings: Vec::new(),
-            lld_lto: Vec::new(),
-            lto_cgo: None,
-            no_implicit_dylibs: false,
-        }
-    }
 }
 
 /// The inputs an ld64 `-filelist path[,dirname]` names: one path per line,
@@ -579,12 +475,12 @@ impl MachoArgs {
         if self.syslibroot.last().is_some_and(|root| root == std::path::Path::new("/")) {
             self.syslibroot.clear();
         }
-        if self.platform_source == PlatformSource::Legacy
-            && self.sdk_version.is_none()
-            && self.platform_version.0 != 6
+        if self.platform.source == PlatformSource::Legacy
+            && self.platform.sdk_version.is_none()
+            && self.platform.version.0 != 6
             && let Some(version) = self.syslibroot.first().and_then(|root| sdk_from_root(root))
         {
-            self.platform_version.2 = version;
+            self.platform.version.2 = version;
         }
     }
     pub fn export_patterns(&self) -> impl Iterator<Item = &BytePattern> {
@@ -620,36 +516,36 @@ impl MachoArgs {
 
 impl MachoArgs {
     pub fn has_platform_version(&self) -> bool {
-        self.platform_source != PlatformSource::Default
+        self.platform.source != PlatformSource::Default
     }
     pub fn set_legacy_version(&mut self, platform: u32, minos: u32) -> anyhow::Result<()> {
-        if self.platform_source != PlatformSource::Explicit {
-            let sdk = self.sdk_version.unwrap_or(minos);
+        if self.platform.source != PlatformSource::Explicit {
+            let sdk = self.platform.sdk_version.unwrap_or(minos);
             self.set_platform_version((platform, minos, sdk))?;
-            self.platform_source = PlatformSource::Legacy;
+            self.platform.source = PlatformSource::Legacy;
         }
         Ok(())
     }
     /// The last value per platform wins; zippered output has one macOS primary.
     pub fn set_platform_version(&mut self, version: (u32, u32, u32)) -> anyhow::Result<()> {
-        if !self.has_platform_version() || self.platform_version.0 == version.0 {
-            self.platform_version = version;
-        } else if self.platform_variant.is_some_and(|old| old.0 == version.0) {
-            self.platform_variant = Some(version);
-        } else if self.platform_variant.is_none() && matches!((self.platform_version.0, version.0), (1, 6) | (6, 1)) {
+        if !self.has_platform_version() || self.platform.version.0 == version.0 {
+            self.platform.version = version;
+        } else if self.platform.variant.is_some_and(|old| old.0 == version.0) {
+            self.platform.variant = Some(version);
+        } else if self.platform.variant.is_none() && matches!((self.platform.version.0, version.0), (1, 6) | (6, 1)) {
             if version.0 == 1 {
-                self.platform_variant = Some(self.platform_version);
-                self.platform_version = version;
+                self.platform.variant = Some(self.platform.version);
+                self.platform.version = version;
             } else {
-                self.platform_variant = Some(version);
+                self.platform.variant = Some(version);
             }
         } else {
             anyhow::bail!("zippered outputs are supported only for macos and mac-catalyst");
         }
-        if self.platform_variant.is_some() && self.sdk_version.is_some() {
+        if self.platform.variant.is_some() && self.platform.sdk_version.is_some() {
             anyhow::bail!("-sdk_version may not be used for zippered binaries");
         }
-        self.platform_source = PlatformSource::Explicit;
+        self.platform.source = PlatformSource::Explicit;
         Ok(())
     }
 }

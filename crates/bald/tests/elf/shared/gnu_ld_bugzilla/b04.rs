@@ -92,10 +92,7 @@ fn pr_2262_sparc64_initial_exec_tls_in_shared_library() {
 /// directory wins over stale copies in /lib and /usr/lib.
 #[test]
 fn pr_2290_needed_library_found_via_ld_so_conf_before_default_dirs() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let defaults = ["lib", "usr/lib", "lib64", "usr/lib64", "lib/x86_64-linux-gnu", "usr/lib/x86_64-linux-gnu"];
     for dir in defaults.iter().chain(&["etc", "opt/conf"]) {
         std::fs::create_dir_all(t.path(&format!("sys/{dir}"))).unwrap();
@@ -177,10 +174,7 @@ fn pr_2362_sh4_hidden_symbol_stays_local_despite_version_script() {
 /// Checks the link fails with an ordinary diagnostic, not a crash.
 #[test]
 fn pr_2411_shared_library_with_64k_sections_is_a_clean_error() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = r#" .altmacro
  .macro sec n
   .section .foo.\n,"ax"
@@ -258,10 +252,7 @@ fn pr_2434_as_needed_whole_archive_libsupcxx_shared_library() {
 /// without a DWARF error or a crash.
 #[test]
 fn pr_2443_dwarf_call_file_zero_in_undefined_reference_diagnostic() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::write(
         t.path("d.c"),
         "extern int missing_fn(int);\nstatic inline int helper(int x) { return missing_fn(x) + 1; }\n\
@@ -299,10 +290,7 @@ fn pr_2443_dwarf_call_file_zero_in_undefined_reference_diagnostic() {
 /// and `TLS_GOTIE`) access read the right values.
 #[test]
 fn pr_2513_i386_gd_and_ie_access_to_one_tls_variable() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     if !b04_i386_ok(&t) {
         return;
     }
@@ -375,10 +363,7 @@ fn b04_eh_source(align: &str) -> String {
 /// in a zero terminator.
 #[test]
 fn pr_2655_eh_frame_padding_with_mixed_input_alignment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let cases = [
         ("eh1", "", "\t.align 8\n\t.zero 4\n"),
         ("eh2", "", "\t.align 4\n\t.zero 4\n"),
@@ -496,10 +481,7 @@ fn pr_2658_ppc32_relax_shared_library() {
 /// from the program's DT_NEEDED, and the program runs.
 #[test]
 fn pr_2721_as_needed_library_satisfies_another_librarys_dt_needed() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::create_dir_all(t.path("old")).unwrap();
     let shared = |args: &[&str], objects: &[&Path], out: &Path| {
         let mut all = vec!["-m", "elf_x86_64", "-shared"];
@@ -540,10 +522,7 @@ fn pr_2721_as_needed_library_satisfies_another_librarys_dt_needed() {
 /// input) succeeds with a zero-sized `_binary__dev_null_*` symbol set.
 #[test]
 fn pr_2754_warn_unresolved_with_dev_null_binary_input() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let out = t.path("devnull");
     let result = ld(&["-m", "elf_x86_64", "--warn-unresolved-symbols", "-b", "binary", "/dev/null"], &[], &out);
     let stderr = no_crash(&result);
@@ -559,10 +538,7 @@ fn pr_2754_warn_unresolved_with_dev_null_binary_input() {
 /// follows the word, and the next NOBITS section starts after it.
 #[test]
 fn pr_2864_script_data_in_nobits_section_makes_it_progbits() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -604,10 +580,7 @@ fn pr_2864_script_data_in_nobits_section_makes_it_progbits() {
 /// need.
 #[test]
 fn pr_2939_cref_with_as_needed_library() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let x = cc(&t, "gcc", &["-fPIC"], "x.c", "int *xp(void) { return 0; }\n");
     let y = cc(&t, "gcc", &["-fPIC"], "y.c", "int bar = 1;\n");
     let z = cc(&t, "gcc", &["-fPIC"], "z.c", "extern int bar;\nint getbar(void) { return bar; }\n");
@@ -679,10 +652,7 @@ const B04_SORT_SOURCE: &str = "\t.section .text.2,\"ax\",@progbits\n\t.p2align 3
 /// by name.
 #[test]
 fn pr_3006_sort_section_name_with_discard_wildcard() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::write(t.path("sort.t"), B04_SORT_SCRIPT).unwrap();
     let script = t.path("sort.t");
     let foo = cc(&t, "gcc", &[], "x.c", "void foo (void) { }\n");
@@ -704,10 +674,7 @@ fn pr_3006_sort_section_name_with_discard_wildcard() {
 /// (64), `.text.1` (32), `.text` (16), `.text.2` (8).
 #[test]
 fn pr_3009_sort_section_alignment_with_wildcard_list() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::write(t.path("sort.t"), B04_SORT_SCRIPT).unwrap();
     let script = t.path("sort.t");
     let object = gas(&t, "as", &["--64"], "sort.s", B04_SORT_SOURCE);
@@ -728,10 +695,7 @@ fn pr_3009_sort_section_alignment_with_wildcard_list() {
 /// and 0x4030.
 #[test]
 fn pr_3103_overlay_load_symbols_are_absolute() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",

@@ -4,7 +4,7 @@
 //! orphan class, and only falls back to the last allocated output when no
 //! statement has a matching type.
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -33,10 +33,7 @@ fn order(image: &Path) -> Vec<String> {
 
 #[test]
 fn gnu_orphan_bss_follows_the_scripts_last_nobits_output() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj(
         "nobits.s",
         ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.long 1\n\
@@ -77,10 +74,7 @@ fn gnu_orphan_bss_follows_the_scripts_last_nobits_output() {
 /// orphan `.bss` passes it by for the NOBITS output before it.
 #[test]
 fn gnu_orphan_bss_does_not_follow_a_noload_output() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj(
         "noload.s",
         ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 5\n\

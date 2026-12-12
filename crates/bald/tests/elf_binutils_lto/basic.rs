@@ -18,14 +18,7 @@ case!(compile_2, 59, "Compile 2", [], |case, _| {
 });
 
 case!(lto_2, 62, "LTO 2", [compile_2::STEP], |case, _| {
-    case.link_ok(
-        "gcc",
-        "",
-        "dummy.c",
-        "-static -O2 -flto -fuse-linker-plugin tmpdir/lto-2.o -lm",
-        "tmpdir/lto-2.exe",
-        "",
-    );
+    case.link_objects("gcc", "-static -O2 -flto -fuse-linker-plugin tmpdir/lto-2.o -lm", "tmpdir/lto-2.exe");
 });
 
 case!(compile_3a, 66, "Compile 3a", [], |case, _| {
@@ -146,7 +139,7 @@ case!(build_libpr12758_a, 141, "Build libpr12758.a", [], |case, _| {
 });
 
 case!(pr_12758, 144, "PR ld/12758", [compile_pr_ld_12758::STEP, build_libpr12758_a::STEP], |case, _| {
-    case.link_ok("gcc", "", "dummy.c", "-no-pie -O2 -Wl,-e,foo -nostdlib -flto -fuse-linker-plugin tmpdir/pr12758a.o -Wl,--start-group tmpdir/libpr12758.a -Wl,--end-group -Wl,--no-error-execstack", "tmpdir/pr12758.exe", "");
+    case.link_objects("gcc", "-no-pie -O2 -Wl,-e,foo -nostdlib -flto -fuse-linker-plugin tmpdir/pr12758a.o -Wl,--start-group tmpdir/libpr12758.a -Wl,--end-group -Wl,--no-error-execstack", "tmpdir/pr12758.exe");
 });
 
 case!(build_libpr13183_a, 148, "Build libpr13183.a", [], |case, _| {
@@ -192,13 +185,10 @@ case!(
     "PR ld/pr16846(1)",
     [compile_1_pr_ld_pr16846::STEP, compile_2_pr_ld_pr16846::STEP],
     |case, _| {
-        case.link_ok(
+        case.link_objects(
             "gcc",
-            "",
-            "dummy.c",
             "-flto -fuse-linker-plugin tmpdir/pr16846a.o tmpdir/pr16846b.o tmpdir/pr16846c.o",
             "tmpdir/pr16846a.exe",
-            "",
         );
     }
 );
@@ -209,13 +199,10 @@ case!(
     "PR ld/pr16846(2)",
     [compile_1_pr_ld_pr16846::STEP, compile_2_pr_ld_pr16846::STEP],
     |case, _| {
-        case.link_ok(
+        case.link_objects(
             "gcc",
-            "",
-            "dummy.c",
             "-flto -fuse-linker-plugin tmpdir/pr16846a.o tmpdir/pr16846c.o tmpdir/pr16846b.o",
             "tmpdir/pr16846b.exe",
-            "",
         );
     }
 );
@@ -428,8 +415,6 @@ case!(pr_23309, 315, "PR ld/23309", [], |case, check| {
         "-O2 -flto -fuse-linker-plugin -fvisibility=hidden -ffunction-sections -Wl,--gc-sections,-u,KeepMe",
         "tmpdir/pr23309.exe",
         "",
-    );
-    if check {
-        case.compare("pr23309.d", &case.dump("nm", "", "tmpdir/pr23309.exe"));
-    }
+    )
+    .compare_if(check, "nm", "", "pr23309.d");
 });

@@ -50,12 +50,12 @@ pub(super) fn apply_parsed(
     sections: &mut Sections,
     link: &ElfLinkState,
     layout: &ElfLayoutState,
-    common: &CommonState,
+    common: &CommonState<'_>,
 ) {
     let compact = common.mode.lld() && layout.args.magic != Magic::Normal;
     let keep = link.unresolved_diagnostics.retains_output();
     apply(sections, compact, link.z.flags.common_page_size, keep, link.z.relro, link.z.now);
-    super::set_address_overrides(sections, &layout.args.section_start, common.image_base, &layout.args.control);
+    super::set_address_overrides(sections, &layout.args.section_start, common.args.image_base, &layout.args.control);
 }
 
 fn apply(sections: &mut Sections, compact: bool, page: Option<u64>, noinhibit: bool, relro: bool, now: bool) {

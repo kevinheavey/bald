@@ -33,12 +33,12 @@ fn x8_4_pe_optional_values_belong_to_the_last_option() {
             "/subsystem:windows",
         ],
     );
-    assert_eq!((args.pe.stack_reserve, args.pe.stack_commit), (0x300000, 0x1000));
-    assert_eq!((args.pe.heap_reserve, args.pe.heap_commit), (0x500000, 0x1000));
+    assert_eq!((args.pe.header.stack_reserve, args.pe.header.stack_commit), (0x300000, 0x1000));
+    assert_eq!((args.pe.header.heap_reserve, args.pe.header.heap_commit), (0x500000, 0x1000));
     assert_eq!(args.pe.subsystem, bald_args_pe::Subsystem::named("windows"));
-    assert_eq!(args.pe.subsystem_version, (6, 0));
+    assert_eq!(args.pe.header.subsystem_version, (6, 0));
     let args = parse("lld-link", &["/stack:0x300000", "/stack:0x200000,0x2000"]);
-    assert_eq!((args.pe.stack_reserve, args.pe.stack_commit), (0x200000, 0x2000));
+    assert_eq!((args.pe.header.stack_reserve, args.pe.header.stack_commit), (0x200000, 0x2000));
 }
 
 #[test]

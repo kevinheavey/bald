@@ -1,5 +1,5 @@
 #![cfg(not(windows))]
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
 use bald_test_support_elf::elf_cache::assert_verdict;
 use bald_test_support_elf::elf_harness::{assert_success, touch_future, write_file};
@@ -19,10 +19,7 @@ fn python_check(script: &str, args: &[&Path], what: &str) -> String {
 
 #[test]
 fn llvm_temporal_profiles_order_startup_and_invalidate_cached_order() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "startup.s",
         r#"
@@ -85,10 +82,7 @@ syscall
 
 #[test]
 fn compression_order_groups_similar_data_and_is_deterministic() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let mut source =
         String::from(".section .text._start,\"ax\"\n.globl _start\n_start: xor %edi,%edi\nmov $60,%eax\nsyscall\n");
     for i in 0..64 {
@@ -141,10 +135,7 @@ assert y < x/2, (x,y)
 
 #[test]
 fn changed_compression_inputs_are_reordered_on_warm_relink() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let mut source = String::from(".text\n.globl _start\n_start: xor %edi,%edi\nmov $60,%eax\nsyscall\n");
     for (i, byte) in [17, 34, 17, 34].iter().enumerate() {
         source += &format!(".section .rodata.part{i},\"a\"\n.globl part{i}\npart{i}: .fill 256,1,{byte}\n");
@@ -179,10 +170,7 @@ fn changed_compression_inputs_are_reordered_on_warm_relink() {
 
 #[test]
 fn scripted_profiles_respect_wildcards_commands_sorts_and_link_order() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "scripted.s",
         r#"
@@ -300,10 +288,7 @@ assert s['table_end']-s['table_begin'] == 32
 
 #[test]
 fn raw_temporal_profiles_match_llvm_profdata_order() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "raw-target.s",
         r#"
@@ -388,10 +373,7 @@ int main(int argc, char **argv) {
 
 #[test]
 fn incomplete_profile_diagnostic_reaches_the_command_line() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("empty.s", ".text\n.globl _start\n_start: ret\n", &[]);
     let path = t.path("incomplete.profraw");
     for debug in [false, true] {

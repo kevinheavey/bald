@@ -1,16 +1,13 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_elf64_view::Elf64View;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
 use std::collections::BTreeSet;
 use std::process::Command;
 
 #[test]
 fn retain_symbols_file_matches_complete_local_names() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj(
         "locals.s",
         ".text\n.globl _start, drop_global\n\

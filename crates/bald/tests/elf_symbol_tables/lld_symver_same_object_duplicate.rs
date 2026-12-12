@@ -2,15 +2,12 @@
 //! Two bodies for `bar@@V3` and `bar@V3` are a duplicate definition in
 //! LLD, as in GNU ld, whether one object or two holds them.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use std::process::Command;
 
 #[test]
 fn a_default_and_a_hidden_version_with_two_bodies_are_duplicates() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj(
         "s.c",
         "int bar_a(void) { return 2; } __asm__(\".symver bar_a,bar@@V3\");\n\

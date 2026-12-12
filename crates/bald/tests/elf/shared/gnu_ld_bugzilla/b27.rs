@@ -35,10 +35,7 @@ fn b27_symtab_lines(symtab: &str, name: &str) -> Vec<String> {
 /// library links cleanly.
 #[test]
 fn pr_23499_script_assigned_symbol_drops_the_shared_definitions_version() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let v = gas(
         &t,
         "as",
@@ -111,10 +108,7 @@ fn pr_23560_aarch64_veneer_follows_target_moved_by_stub_layout() {
 /// the kept group's counter.
 #[test]
 fn pr_23591_start_symbol_survives_discarded_comdat_input() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let a = gas(
         &t,
         "as",
@@ -577,10 +571,7 @@ fn pr_24146_aarch64_abs64_to_tls_symbol_in_debug_info() {
 /// Checks `foo` resolves to `test1`, which is kept, and `test0` is dropped.
 #[test]
 fn pr_23648_gc_sections_evaluates_memory_region_lengths() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",

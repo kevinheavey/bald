@@ -1,5 +1,5 @@
 use crate::support::bald_lld_link_ok;
-use bald_test_support_pe::pe::{P, tools};
+use bald_test_support_pe::pe::P;
 use std::path::Path;
 
 /// The `(symbol, DLL)` names of every short-import member of an archive.
@@ -26,10 +26,7 @@ fn short_imports(archive: &Path) -> Vec<(String, String)> {
 /// the `/out:` file name with its extension replaced by `.dll`.
 #[test]
 fn a34_implib_01_definition_only_import_library_names_the_definitions_dll() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     std::fs::write(t.path("q.def"), "LIBRARY zz.dll\nEXPORTS\n f1\n").unwrap();
     bald_lld_link_ok(&t, &["/def:q.def", "/machine:x64", "/out:other.lib"]);
     assert_eq!(short_imports(&t.path("other.lib")), [("f1".to_owned(), "zz.dll".to_owned())], "LIBRARY zz.dll");
@@ -44,10 +41,7 @@ fn a34_implib_01_definition_only_import_library_names_the_definitions_dll() {
 /// `DATA` keyword does not enter into it.
 #[test]
 fn a34_implib_02_lld_output_def_marks_data_by_section_not_keyword() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.cc("x.c", "int fn(void){return 1;}\nint var1 = 5;\n");
     std::fs::write(t.path("x.def"), "EXPORTS\n var1\n fn DATA\n").unwrap();
     let object = object.display().to_string();
@@ -61,10 +55,7 @@ fn a34_implib_02_lld_output_def_marks_data_by_section_not_keyword() {
 /// its modification time is kept.
 #[test]
 fn a34_implib_07_incremental_relink_keeps_an_unchanged_import_library() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.cc("a.c", "__declspec(dllexport) int f1(int x){return x+1;}\n");
     let object = object.display().to_string();
     let args = ["/dll", "/noentry", "/debug", &object, "/out:x.dll"];

@@ -2,7 +2,7 @@
 //! against GNU ld and lld.
 #![cfg(target_os = "linux")]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
 use std::path::Path;
@@ -30,10 +30,7 @@ fn success(out: &Output) -> String {
 /// record, when no script declares them; lld does not.
 #[test]
 fn executable_symver_versions_get_definitions_in_gnu_mode() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj(
         "e.s",
         ".text\n.globl _start, foo_old, foo_new\n_start: ret\nfoo_old: ret\nfoo_new: ret\n\

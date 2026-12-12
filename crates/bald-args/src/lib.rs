@@ -1,6 +1,5 @@
 use anyhow::{Result, bail};
 use bald_args_build_elf::{ElfBuildStates, build_elf_args};
-use bald_args_common::{CommonArgs, Input};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::{OrphanHandling, SectionOrder};
 use bald_args_native::information::{LinkParse, short_version};
@@ -8,7 +7,7 @@ use bald_args_native::rejected::{RejectedElfInputs, normalize_input_paths};
 use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_options::slash;
 use bald_args_spelling::{names_ld_bfd, names_lld_link_or_ld64};
-use bald_args_state::{CommonState, InputState, ParseState, PrintRequest};
+use bald_args_state::{InputState, ParseState, PrintRequest};
 use bald_args_types::Args;
 use bald_args_values::print_text;
 use bald_driver_options::{Driver, scan};
@@ -181,10 +180,10 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
         Ok(ControlFlow::Continue(mut state)) => {
             // Automatic Mach-O detection may learn the driver after -w was
             // parsed. Apply ld64's final policy before its deferred warnings.
-            if state.macho.ld64_syntax && state.common.fatal_warnings {
+            if state.macho.ld64_syntax && state.common.args.fatal_warnings {
                 diagnostics.resume_warnings();
                 diagnostics.report_warnings_as_errors();
-                state.common.no_warnings = false;
+                state.common.args.no_warnings = false;
             }
             state.input.native_argv.finish().map_err(anyhow::Error::msg)?;
             if let Some(error) = &state.optimization.emulation_error {
@@ -274,9 +273,9 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             if !state.common.mode.lld()
                 && !state.pe.lld_link
                 && !state.macho.ld64_syntax
-                && state.common.output.as_os_str() == "-"
+                && state.common.args.output.as_os_str() == "-"
             {
-                state.common.output = "./-".into();
+                state.common.args.output = "./-".into();
             }
             if let Some(arch) = state.optimization.args.emulation {
                 state.common.aux_hash ^= (arch as u64).wrapping_add(1).rotate_left(29)
@@ -383,7 +382,6 @@ fn check_lld_globs(diagnostics: &Diagnostics, state: &ParseState<'_>) -> Result<
 
 struct FinalizedOptions {
     build_id: Option<bald_args_elf::BuildId>,
-    auxiliary_files: Vec<PathBuf>,
     separate_debug_file: Option<PathBuf>,
     time_trace: Option<PathBuf>,
 }
@@ -397,11 +395,11 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     let ignored_style = matches!(selection, bald_args_build_id::Selection::IgnoredStyle);
     let build_id = selection.resolve()?;
     bald_args_startup::prepend(state);
-    if !state.common.output_explicit
+    if !state.common.args.output_explicit
         && let Some(output) = state.script.output_from_script.take()
     {
-        state.common.output = output;
-        state.common.output_explicit = true;
+        state.common.args.output = output;
+        state.common.args.output_explicit = true;
     }
     if state.common.generic_ppc
         && !state.common.mode.lld()
@@ -409,7 +407,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         && !state.common.mode.pie()
         && !state.common.mode.relocatable()
     {
-        state.common.image_base.get_or_insert(0x0180_0000);
+        state.common.args.image_base.get_or_insert(0x0180_0000);
     }
     // GNU's bare-metal emulation defaults (TARGET2 as REL32, ...) are not LLD's.
     state.optimization.args.arm.bare_metal &= !state.common.mode.lld();
@@ -481,7 +479,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         diagnostics.warn(format_args!("unrecognized --build-id style ignored"));
     }
     for value in state.elf_link.ignored_z.drain(..) {
-        if state.common.fatal_warnings && !diagnostics.silenced() {
+        if state.common.args.fatal_warnings && !diagnostics.silenced() {
             return Err(bald_error::invalid_invocation(format!("unsupported option: -z {value}")));
         }
         diagnostics.warn(format_args!("-z {value} ignored"));
@@ -519,7 +517,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         // 21518), so keep the requested address origin while suppressing
         // ELF-only tables such as .interp and .dynamic.
         if state.common.mode.shared() || state.common.mode.pie() {
-            state.common.image_base.get_or_insert(0);
+            state.common.args.image_base.get_or_insert(0);
         }
         state.common.mode.suppress_dynamic();
         state.elf_layout.static_mode = true;
@@ -549,7 +547,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         }
         state.macho.warnings.push("--icf=safe_thunks uses safe ICF without address-taken thunks".into());
     }
-    if state.macho.platform_variant.is_some() && !state.common.mode.shared() && !state.macho.bundle {
+    if state.macho.platform.variant.is_some() && !state.common.mode.shared() && !state.macho.bundle {
         bail!("zippered output requires -dylib or -bundle");
     }
     if state.macho.bundle_loader.is_some() && !state.macho.bundle {
@@ -566,8 +564,8 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         );
     }
     if state.elf_link.default_symver {
-        let output = &state.common.output;
-        let name = state.common.soname.clone().unwrap_or_else(|| {
+        let output = &state.common.args.output;
+        let name = state.common.args.soname.clone().unwrap_or_else(|| {
             let base = output.file_name().unwrap_or(output.as_os_str());
             base.to_string_lossy().into_owned()
         });
@@ -581,120 +579,26 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         bail!("--no-define-common may not be used without -shared");
     }
     normalize_input_paths(state);
-    let root = state.common.chroot.clone();
+    let root = state.common.args.chroot.clone();
     // Resolve the logical trace name first so explicit and derived names
     // pass through the same output-path rebase exactly once.
-    let mut time_trace = std::mem::take(&mut state.common.time_trace).into_trace(&state.common.output);
-    bald_chroot::rebase(root.as_deref(), &mut state.common.output);
+    let mut time_trace = std::mem::take(&mut state.common.time_trace).into_trace(&state.common.args.output);
+    bald_chroot::rebase(root.as_deref(), &mut state.common.args.output);
     if let bald_args_common::GcReport::File(path) = &mut state.elf_link.args.gc_report {
         bald_chroot::rebase(root.as_deref(), path);
     }
-    for path in [&mut state.common.map_file, &mut state.common.dependency_file, &mut time_trace].into_iter().flatten() {
+    for path in
+        [&mut state.common.args.map_file, &mut state.common.args.dependency_file, &mut time_trace].into_iter().flatten()
+    {
         bald_chroot::rebase(root.as_deref(), path);
     }
-    let image = &state.common.output;
-    if state.common.repro && state.common.reproduce.is_none() {
-        state.common.reproduce = Some(bald_args_common::side_output::beside(image, ".repro.tar"));
+    let image = &state.common.args.output;
+    if state.common.repro && state.common.args.reproduce.is_none() {
+        state.common.args.reproduce = Some(bald_args_common::side_output::beside(image, ".repro.tar"));
     }
     let separate_debug_file = std::mem::take(&mut state.diagnostics.separate_debug_file)
         .into_debug(image, |path| bald_chroot::rebase(root.as_deref(), path));
-    let auxiliary_files = std::mem::take(&mut state.common.aux_files);
-    Ok(FinalizedOptions { build_id, auxiliary_files, separate_debug_file, time_trace })
-}
-
-fn build_common_args<'arg>(
-    inputs: Vec<Input<'arg>>,
-    library_dirs: Vec<PathBuf>,
-    state: CommonState,
-    auxiliary_files: Vec<PathBuf>,
-    time_trace: Option<PathBuf>,
-    no_section_headers: bool,
-    allow_multiple_def: bool,
-) -> CommonArgs<'arg> {
-    let CommonState {
-        output,
-        output_explicit,
-        entry,
-        strip_all,
-        strip_debug,
-        strip_debug_gdb,
-        discard_locals,
-        temporaries,
-        stats,
-        cache,
-        fork,
-        quick_exit,
-        threads,
-        icf,
-        llvm_options,
-        fatal_warnings,
-        dependency_file,
-        no_warnings,
-        mode,
-        soname,
-        rpath,
-        aux_hash: _,
-        aux_files: _,
-        time_trace: _,
-        time_trace_granularity,
-        reproduce,
-        repro: _,
-        init,
-        map_file,
-        trace,
-        image_base,
-        thumb_entry,
-        chroot,
-        print_version: _,
-        deferred_print: _,
-        pe_dll_option,
-        llvm_grammar: _,
-        cross_driver_options: _,
-        gold_or_mold: _,
-        gold: _,
-        generic_ppc: _,
-        information: _,
-    } = state;
-    CommonArgs {
-        version_banner: None,
-        inputs,
-        lib_dirs: library_dirs,
-        output_name: output.clone(),
-        output,
-        output_explicit,
-        entry,
-        thumb_entry,
-        strip_all: strip_all || no_section_headers,
-        strip_debug,
-        strip_debug_gdb,
-        discard_locals,
-        temporaries,
-        stats,
-        cache,
-        icf: icf.mode(),
-        llvm_options,
-        fork,
-        quick_exit,
-        threads: threads.workers(),
-        fatal_warnings,
-        no_warnings,
-        dependency_file,
-        time_trace,
-        time_trace_granularity,
-        reproduce,
-        aux_files: auxiliary_files,
-        shared: mode.shared(),
-        pe_dll_option,
-        soname,
-        rpath,
-        allow_multiple_def,
-        init,
-        map_file,
-        trace,
-        image_base,
-        relocatable: mode.relocatable(),
-        chroot,
-    }
+    Ok(FinalizedOptions { build_id, separate_debug_file, time_trace })
 }
 
 fn finish_parse<'arg>(
@@ -722,13 +626,13 @@ fn finish_parse<'arg>(
         bail!("-r and -z nosectionheader may not be used together");
     }
     if state.common.mode.lld() && state.elf_link.z.no_section_headers {
-        state.common.strip_all = true;
+        state.common.args.strip_all = true;
         state.diagnostics.args.gdb_index = false;
     }
     // The kept records would name symbols the stripped table no longer has.
     if state.common.mode.lld()
         && state.optimization.args.emit_relocs
-        && state.common.strip_all
+        && state.common.args.strip_all
         && !state.common.mode.relocatable()
     {
         bail!("--strip-all and --emit-relocs may not be used together");
@@ -744,21 +648,20 @@ fn finish_parse<'arg>(
     }
     let left_shared_mode = state.common.mode.saw_shared() && !state.common.mode.shared();
     bald_args_incremental::finish(&mut state, incremental);
-    let FinalizedOptions { build_id, auxiliary_files: aux_files, separate_debug_file, time_trace } =
-        finalize_state(diagnostics, &mut state)?;
+    let FinalizedOptions { build_id, separate_debug_file, time_trace } = finalize_state(diagnostics, &mut state)?;
     state.finish_map_file(pe_gnu);
     // GNU lang_end adds an undefined entry except for -r and implicit -shared entries.
     let elf_gnu = !state.common.mode.lld() && !pe_gnu && !state.pe.lld_link && !state.macho.ld64_syntax;
     // Without ENTRY, a replacing script looks up `start` without adding an undefined symbol.
     let fallback_entry = (state.script.script_sections.as_ref()).is_some_and(|sc| sc.insert().is_none());
-    let entry_listed = state.common.entry.requested() || !state.common.mode.shared() && !fallback_entry;
+    let entry_listed = state.common.args.entry.requested() || !state.common.mode.shared() && !fallback_entry;
     if elf_gnu
         && entry_listed
         && !state.common.mode.relocatable()
-        && !(state.common.entry.explicit()
-            && bald_args_elf_formats::gnu_entry_address(state.common.entry.text()).is_some())
+        && !(state.common.args.entry.explicit()
+            && bald_args_elf_formats::gnu_entry_address(state.common.args.entry.text()).is_some())
     {
-        let name = state.common.entry.as_bytes().to_vec();
+        let name = state.common.args.entry.as_bytes().to_vec();
         if !name.is_empty() && !state.elf_dynamic.args.undefined.iter().any(|known| known.as_bytes() == name) {
             state.elf_dynamic.args.undefined.push(name.into());
         }
@@ -791,13 +694,24 @@ fn finish_parse<'arg>(
     let allow_multiple_def = elf_link.z.multiple_definitions.allowed();
     let lld = common.mode.lld();
     let aux_hash = common.aux_hash;
-    let common =
-        build_common_args(inputs, lib_dirs, common, aux_files, time_trace, no_section_headers, allow_multiple_def);
+    let common = bald_args_common::CommonArgs {
+        inputs,
+        lib_dirs,
+        output_name: common.args.output.clone(),
+        strip_all: common.args.strip_all || no_section_headers,
+        icf: common.icf.mode(),
+        threads: common.threads.workers(),
+        time_trace,
+        shared: common.mode.shared(),
+        relocatable: common.mode.relocatable(),
+        allow_multiple_def,
+        ..common.args
+    };
     let (plugins, llvm_options) = ((elf_link.args.plugin.as_deref(), &elf_link.args.plugins[..]), &common.llvm_options);
     let plugin_opts = &elf_link.args.plugin_opts;
     bald_args_pe_compat::mingw_lto(plugins, pe_gnu, plugin_opts, llvm_options, (&mut pe, warn))?;
     pe.excluded_libraries = elf_dynamic.args.exclude_libs.clone();
-    pe.call_graph_profile_sort = optimization.args.call_graph_profile_sort.enabled();
+    pe.no_call_graph_profile_sort = !optimization.args.call_graph_profile_sort.enabled();
     pe.call_graph_order = optimization.args.call_graph_order.clone();
     pe.call_graph_order_file = optimization.args.call_graph_order_file;
     let mut elf = build_elf_args(

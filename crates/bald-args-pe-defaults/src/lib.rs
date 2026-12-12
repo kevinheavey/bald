@@ -13,9 +13,9 @@ use std::path::Path;
 /// `main.sys` with `/DRIVER`), and a DLL gets an import library beside it
 /// unless `/NOIMPLIB` is given.
 pub fn apply(state: &mut ParseState<'_>) {
-    if !state.common.output_explicit {
+    if !state.common.args.output_explicit {
         if let Some(name) = definition_output(state) {
-            state.common.output = name;
+            state.common.args.output = name;
         } else if let Some(first) = state.input.inputs.iter().find_map(|input| {
             match &input.kind {
                 InputKind::File(path) => Some(Path::new(path.as_ref())),
@@ -32,14 +32,14 @@ pub fn apply(state: &mut ParseState<'_>) {
             } else {
                 "exe"
             };
-            state.common.output = first.file_name().map_or_else(
+            state.common.args.output = first.file_name().map_or_else(
                 || format!(".{extension}").into(),
                 |name| coff_output_with_extension(Path::new(name), extension),
             );
         }
     }
     if state.common.mode.shared() && !state.pe.lld_mingw && !state.pe.no_implib && state.pe.out_implib.is_none() {
-        state.pe.out_implib = Some(coff_output_with_extension(&state.common.output, "lib"));
+        state.pe.out_implib = Some(coff_output_with_extension(&state.common.args.output, "lib"));
     }
 }
 
@@ -47,7 +47,7 @@ pub fn apply(state: &mut ParseState<'_>) {
 /// cannot be read or parsed gives none here; loading it reports why.
 fn definition_output(state: &ParseState<'_>) -> Option<std::path::PathBuf> {
     let path = state.pe.definitions.first()?;
-    let data = std::fs::read(bald_chroot::resolve(state.common.chroot.as_deref(), path)).ok()?;
+    let data = std::fs::read(bald_chroot::resolve(state.common.args.chroot.as_deref(), path)).ok()?;
     let source = path.display().to_string();
     let definition = bald_pe_definition::parse_module_definition(&source, &data, !state.pe.lld_link).ok()?;
     let name: Vec<u8> = definition.output_name()?.into();
@@ -94,14 +94,14 @@ mod tests {
         state.common.mode.set_platform_shared::<true>();
         state.input.push_file("input.dir/.obj");
         apply(&mut state);
-        assert_eq!(state.common.output, Path::new(".dll"));
+        assert_eq!(state.common.args.output, Path::new(".dll"));
         assert_eq!(state.pe.out_implib.as_deref(), Some(Path::new(".lib")));
 
-        state.common.output = "out.dir/.api".into();
-        state.common.output_explicit = true;
+        state.common.args.output = "out.dir/.api".into();
+        state.common.args.output_explicit = true;
         state.pe.out_implib = None;
         apply(&mut state);
-        assert_eq!(state.common.output, Path::new("out.dir/.api"));
+        assert_eq!(state.common.args.output, Path::new("out.dir/.api"));
         assert_eq!(state.pe.out_implib.as_deref(), Some(Path::new("out.dir/.lib")));
     }
 
@@ -116,7 +116,7 @@ mod tests {
         state.input.push_file("second.obj");
         state.common.mode.set_platform_shared::<true>();
         apply(&mut state);
-        assert_eq!(state.common.output.as_os_str(), OsStr::from_bytes(b"first.\xff.dll"));
+        assert_eq!(state.common.args.output.as_os_str(), OsStr::from_bytes(b"first.\xff.dll"));
         assert_eq!(state.pe.out_implib.unwrap().as_os_str(), OsStr::from_bytes(b"first.\xff.lib"));
     }
 
@@ -127,7 +127,7 @@ mod tests {
         state.input.push_file("second.obj");
         state.common.mode.set_platform_shared::<true>();
         apply(&mut state);
-        assert_eq!(state.common.output, Path::new("first.o.dll"));
+        assert_eq!(state.common.args.output, Path::new("first.o.dll"));
         assert_eq!(state.pe.out_implib.as_deref(), Some(Path::new("first.o.lib")));
 
         // A `/DEF` file is no first input, even one with no name to give.
@@ -137,20 +137,20 @@ mod tests {
         state.input.push_file("sub/g.obj");
         state.common.mode.set_platform_shared::<true>();
         apply(&mut state);
-        assert_eq!(state.common.output, Path::new("g.dll"));
+        assert_eq!(state.common.args.output, Path::new("g.dll"));
 
         let mut state = ParseState::default();
         state.input.push_file("dir/kernel.obj");
         state.pe.driver = true;
         apply(&mut state);
-        assert_eq!(state.common.output, Path::new("kernel.sys"));
+        assert_eq!(state.common.args.output, Path::new("kernel.sys"));
 
         let mut state = ParseState::default();
         state.input.push_file("main.obj");
-        state.common.output = "named.exe".into();
-        state.common.output_explicit = true;
+        state.common.args.output = "named.exe".into();
+        state.common.args.output_explicit = true;
         apply(&mut state);
-        assert_eq!(state.common.output, Path::new("named.exe"));
+        assert_eq!(state.common.args.output, Path::new("named.exe"));
         assert_eq!(state.pe.out_implib, None, "an EXE gets no import library by default");
 
         let mut state = ParseState::default();

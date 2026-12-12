@@ -56,11 +56,7 @@ fn stdout_of(exe: &Path, library_dir: Option<&Path>) -> String {
 
 #[test]
 fn zero_to_bss_stores_all_zero_data_as_nobits() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // mold's own test, plus the cases a naive conversion gets wrong: a zero
     // `.data` beside nonzero `.data`, zero TLS data, and an array bracketed
     // by `__start_`/`__stop_` that is zero in one object only. Its complete
@@ -117,11 +113,7 @@ fn zero_to_bss_stores_all_zero_data_as_nobits() {
 
 #[test]
 fn rodynamic_makes_dynamic_read_only_and_drops_debug() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let lib = source(&t, "lib.c", "int base = 40; int get(void) { return base + 2; }\n");
     let main = source(
         &t,
@@ -235,11 +227,7 @@ fn dynamic_places(file: &Path) -> Vec<(String, u64)> {
 
 #[test]
 fn no_apply_dynamic_relocs_leaves_rela_places_zero() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let lib = source(
         &t,
         "lib.c",
@@ -299,11 +287,7 @@ fn no_apply_dynamic_relocs_leaves_rela_places_zero() {
 /// the loader must not also zero the word after it.
 #[test]
 fn no_apply_dynamic_relocs_clears_only_the_relocated_field() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let src = source(
         &t,
         "a.s",
@@ -407,11 +391,7 @@ fn riscv64_leaves_dynamic_relocation_places_zero_by_default() {
 
 #[test]
 fn relocatable_merge_sections_bins_by_output_name() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.c",
         "#include <stdio.h>\n\
@@ -453,11 +433,7 @@ fn relocatable_merge_sections_bins_by_output_name() {
 
 #[test]
 fn discard_section_drops_named_input_sections() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let a = t.obj(
         "a.c",
         "#include <stdio.h>\n\

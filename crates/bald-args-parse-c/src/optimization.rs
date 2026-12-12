@@ -4,14 +4,18 @@ use bald_args_script_files::{read_aux_file, trim_list_line};
 use bald_args_state::IcfRequest;
 use bald_call_graph_types::CallGraphProfileSort;
 use bald_error::implementation::{io_context_message, literal, message};
-pub(super) struct State<'state> {
+pub(super) struct State<'state, 'arg> {
     pub input_position: usize,
-    pub common: &'state mut CommonState,
+    pub common: &'state mut CommonState<'arg>,
     pub diagnostics: &'state mut DiagnosticsState,
     pub elf_layout: &'state mut ElfLayoutState,
     pub optimization: &'state mut OptimizationState,
 }
-pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, state: State<'_>) -> Result<bool> {
+pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
+    arg: &str,
+    argv: &mut I,
+    state: State<'_, '_>,
+) -> Result<bool> {
     let optimization = &mut state.optimization.args;
     let reports = &mut state.diagnostics.args;
     let position = if state.common.mode.lld() { 0 } else { state.input_position };
@@ -105,8 +109,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
             (position, state.common.mode.lld()),
         )?,
         s if s.starts_with("--remap-inputs-file=") => bald_args_script_files::read_positioned_remap_file(
-            &mut state.common.aux_files,
-            state.common.chroot.as_deref(),
+            &mut state.common.args.aux_files,
+            state.common.args.chroot.as_deref(),
             &s["--remap-inputs-file=".len()..],
             &mut optimization.remap_inputs,
             &mut state.common.aux_hash,
@@ -163,12 +167,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
     }
     Ok(true)
 }
-fn read_option_file(path: &str, common: &mut CommonState) -> Result<Vec<u8>> {
-    read_aux_file::<5>(&mut common.aux_files, common.chroot.as_deref(), path, &mut common.aux_hash)
+fn read_option_file(path: &str, common: &mut CommonState<'_>) -> Result<Vec<u8>> {
+    read_aux_file::<5>(&mut common.args.aux_files, common.args.chroot.as_deref(), path, &mut common.aux_hash)
         .map_err(|error| io_context_message(error, format!("cannot read {path}")))
 }
 
-pub fn call_graph_file(path: &str, common: &mut CommonState, optimization: &mut OptimizationState) -> Result<()> {
+pub fn call_graph_file(path: &str, common: &mut CommonState<'_>, optimization: &mut OptimizationState) -> Result<()> {
     let text = read_option_file(path, common)?;
     optimization.args.call_graph_order_file = true;
     optimization.args.call_graph_order.clear();

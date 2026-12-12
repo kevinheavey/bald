@@ -258,11 +258,7 @@ fn gnu_direct_dll_export_replaces_a_weak_default() {
 /// `-mllvm:<llvm-option>`.
 #[test]
 fn xlink_passes_inputs_and_unhandled_lld_link_options_through() {
-    if !tools() {
-        eprintln!("skipping: clang or llvm-readobj missing");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     for (name, source) in
         [("m.c", "int e3(void);\nint e1(void) { return e3(); }\n"), ("extra.c", "int e3(void) { return 3; }\n")]
     {

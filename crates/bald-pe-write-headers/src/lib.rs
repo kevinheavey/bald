@@ -93,35 +93,7 @@ pub struct OptionalHeaderOptions {
 #[cfg(test)]
 impl Default for HeaderOptions {
     fn default() -> Self {
-        Self {
-            gnu_ld: false,
-            coff: CoffOptions {
-                timestamp: 0,
-                machine: bald_coff_types::IMAGE_FILE_MACHINE_AMD64,
-                large_address_aware: true,
-                dll: false,
-                fixed: false,
-                characteristics: 0,
-            },
-            optional: OptionalHeaderOptions {
-                guard_cf: false,
-                dynamic_base: true,
-                nx_compat: true,
-                high_entropy_va: true,
-                dll_characteristics: 0,
-                image_base: 0x1_4000_0000,
-                subsystem: 3,
-                file_alignment: 0x200,
-                section_alignment: 0x1000,
-                stack_reserve: 0x10_0000,
-                stack_commit: 0x1000,
-                heap_reserve: 0x10_0000,
-                heap_commit: 0x1000,
-                os_version: (6, 0),
-                image_version: (0, 0),
-                subsystem_version: (6, 0),
-            },
-        }
+        header_options(&bald_pe_write_plan::PeOptions::default(), false)
     }
 }
 

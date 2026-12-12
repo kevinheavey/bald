@@ -1,7 +1,7 @@
 #![cfg(not(windows))]
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
-use bald_test_support_elf::elf_harness::x86_64_host;
+
 use std::process::Command;
 
 fn entry(status: u8) -> String {
@@ -17,10 +17,7 @@ fn entry(status: u8) -> String {
 /// first link prepares at once.
 #[test]
 fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     fn link(t: &TestDir, output: &str, flags: &[&str], status: i32) -> String {
         let result = Command::new(bald_executable())
             .current_dir(t.dir.path())
@@ -104,10 +101,7 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
 /// own file stays as it was until the build renames the new output over it.
 #[test]
 fn a_build_that_renames_its_tmp_output_still_patches_a_copy() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     fn link(t: &TestDir, objects: &[&str]) -> String {
         let result = Command::new(bald_executable())
             .current_dir(t.dir.path())

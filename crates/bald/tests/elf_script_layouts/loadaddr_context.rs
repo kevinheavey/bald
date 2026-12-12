@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -23,11 +23,7 @@ fn symbols(image: &Path) -> BTreeMap<String, u64> {
 /// Data directives evaluate in absolute scope. LLD reads the stored LMA.
 #[test]
 fn loadaddr_uses_the_query_scope_and_reuses_only_matching_results() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs x86-64 Linux assembler");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", ".section .text.a,\"ax\"\n.byte 0xc3\n.section .data.y,\"aw\"\n.byte 7\n", &[]);
     let gnu = std::env::var_os("BALD_REFERENCE_GNU_LD").unwrap_or_else(|| "ld.bfd".into());
     let have_gnu = Command::new(&gnu).arg("--version").output().is_ok_and(|out| out.status.success());
@@ -88,11 +84,7 @@ fn loadaddr_uses_the_query_scope_and_reuses_only_matching_results() {
 /// the earlier section's actual LMA and falsely diagnosed as overlapping it.
 #[test]
 fn a_lazy_loadaddr_can_place_a_later_output_section() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs x86-64 Linux assembler");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", ".section .text.a,\"ax\"\n.byte 0xc3\n.section .data.y,\"aw\"\n.byte 7\n", &[]);
     std::fs::write(
         t.path("t.ld"),
@@ -113,11 +105,7 @@ fn a_lazy_loadaddr_can_place_a_later_output_section() {
 
 #[test]
 fn a_future_output_does_not_turn_the_leading_location_counter_into_its_old_end() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs x86-64 Linux assembler");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", ".text\n.byte 0xc3\n", &[]);
     std::fs::write(
         t.path("t.ld"),

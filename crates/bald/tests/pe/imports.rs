@@ -111,11 +111,7 @@ fn traditional_and_short_import_libraries_share_one_table() {
 /// the `__imp_` reference at the right IAT slot. Verified against lld-link.
 #[test]
 fn imports_from_a_dll_build_an_import_table() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let Some(lib) = t.import_lib("kernel32", &["ExitProcess", "GetStdHandle"]) else {
         eprintln!("skipping: llvm-dlltool unavailable");
         return;
@@ -250,11 +246,7 @@ fn locally_defined_imports_become_pointers_like_lld() {
 /// the alias's target and a common's object.
 #[test]
 fn local_imports_through_aliases_and_commons_match_lld() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let alias = "  .globl y\ny: ret\n  .section .drectve,\"yn\"\n  .ascii \" /alternatename:x=y\"\n";
     for (name, body, expected) in [
         ("unreferenced", alias, Err("x")),
@@ -298,11 +290,7 @@ fn local_imports_through_aliases_and_commons_match_lld() {
 /// during parsing instead of truncating, over-allocating, or indexing past EOF.
 #[test]
 fn extended_coff_relocation_counts_are_supported_and_validated() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc(
         "extended_relocations.s",
         r"
@@ -369,11 +357,7 @@ retq
 /// takes it.
 #[test]
 fn ignore_4217_silences_local_import_warnings() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let source = t.path("ignored.s");
     std::fs::write(&source, "  .text\n  .globl f, x\nf: movq __imp_x(%rip), %rax\n  ret\nx: ret\n").unwrap();
     let object = t.path("ignored.obj");
@@ -406,11 +390,7 @@ fn ignore_4217_silences_local_import_warnings() {
 /// and no LNK4217 warned of; a live reference still uses the definition.
 #[test]
 fn collected_imp_definitions_are_not_local_imports() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let assemble = |stem: &str, text: &str| {
         let source = t.path(&format!("{stem}.s"));
         std::fs::write(&source, text).unwrap();

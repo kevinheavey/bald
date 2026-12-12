@@ -75,10 +75,7 @@ fn gnu_data_import_does_not_satisfy_a_later_static_function() {
 
 #[test]
 fn gnu_relink_keeps_the_iat_when_a_late_definition_takes_over() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let Some(import) = t.import_lib("provider", &["value DATA"]) else { return };
     let triple = "x86_64-w64-windows-gnu";
     let entry = t.assemble(
@@ -126,10 +123,7 @@ fn table(exe: &Path) -> (u64, Vec<[u32; 3]>) {
 
 #[test]
 fn auto_import_table_preserves_addends_and_relative_bias() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let Some(lib) = t.import_lib("provider", &["values DATA"]) else {
         return;
     };
@@ -186,10 +180,7 @@ fn auto_import_table_preserves_addends_and_relative_bias() {
 
 #[test]
 fn auto_import_requires_runtime_only_for_live_fixups() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let Some(lib) = t.import_lib("provider", &["values DATA"]) else {
         return;
     };
@@ -227,10 +218,7 @@ fn auto_import_requires_runtime_only_for_live_fixups() {
 
 #[test]
 fn mingw_compiler_refptr_and_folded_sites_are_fixed_once() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let Some(lib) = t.import_lib("provider", &["values DATA"]) else {
         return;
     };
@@ -254,10 +242,7 @@ fn mingw_compiler_refptr_and_folded_sites_are_fixed_once() {
 
 #[test]
 fn lazy_iat_provider_and_alias_chain_receive_runtime_fixups() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let provider = t.cc(
         "iat.s",
         r"
@@ -298,10 +283,7 @@ fn lazy_iat_provider_and_alias_chain_receive_runtime_fixups() {
 
 #[test]
 fn auto_imported_data_runs_after_v2_runtime_fixup() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let Some(lib) = t.import_lib("provider", &["values DATA"]) else {
         return;
     };
@@ -358,10 +340,7 @@ fn auto_imported_data_runs_after_v2_runtime_fixup() {
 
 #[test]
 fn arm64_auto_import_supports_pointer_fields_and_rejects_split_instructions() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     // An ordinary COFF definition also models a traditional import library IAT.
     let root = t.cc_arm64(
         "arm.s",
@@ -401,10 +380,7 @@ fn arm64_auto_import_supports_pointer_fields_and_rejects_split_instructions() {
 
 #[test]
 fn explicit_imports_need_no_runtime_and_image_relative_auto_imports_are_rejected() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let Some(lib) = t.import_lib("provider", &["values DATA", "function"]) else {
         return;
     };
@@ -445,10 +421,7 @@ fn explicit_imports_need_no_runtime_and_image_relative_auto_imports_are_rejected
 
 #[test]
 fn icf_does_not_adjust_the_same_instruction_twice() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let Some(lib) = t.import_lib("provider", &["values DATA"]) else {
         return;
     };
@@ -487,10 +460,7 @@ fn icf_does_not_adjust_the_same_instruction_twice() {
 
 #[test]
 fn loader_auto_import_zeroes_descriptors_and_ilt_in_executable_rdata() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let Some(lib) = t.import_lib("provider", &["values DATA"]) else {
         return;
     };

@@ -2,15 +2,12 @@
 //! LLD warns about an `--image-base` that is not a multiple of the maximum
 //! page size, so `--fatal-warnings` fails the link.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use std::process::Command;
 
 #[test]
 fn an_unaligned_image_base_warns_as_in_lld() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("a.s", ".globl _start\n_start: ret\n", &[]);
     for (args, warns) in [
         (&["--image-base=0x123"][..], true),

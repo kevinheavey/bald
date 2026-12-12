@@ -8,7 +8,7 @@ use bald_args_macho::option_policy::{already, ignored, unsupported};
 pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     arg: &str,
     argv: &mut I,
-    state: &mut State<'_>,
+    state: &mut State<'_, '_>,
 ) -> Result<bool> {
     let (name, joined) = match arg.split_once('=') {
         Some((name, value)) if name.starts_with("--") => (name, Some(value)),
@@ -141,7 +141,7 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // The install name of a dyld build (-dylinker), which Bald does not
         // make; ld64 ignores it for every other output.
         "-non_global_symbols_strip_list" | "-non_global_symbols_no_strip_list" => {
-            state.common.discard_locals = false;
+            state.common.args.discard_locals = false;
             let keep = name == "-non_global_symbols_no_strip_list";
             let patterns = crate::read_pattern_list::<19>(state.common, name, &value(name)?)?;
             if macho.local_symbols.as_ref().is_some_and(|(k, _)| *k != keep) {
@@ -209,8 +209,8 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--ignore-auto-link-option" => macho.ignore_auto_link_options.push(value(name)?),
         "--strict-auto-link" => macho.strict_auto_link = true,
         "-force_load_swift_libs" => macho.force_load_swift_libs = true,
-        "--warn-duplicate-rpath" => macho.warn_duplicate_rpath = true,
-        "--no-warn-duplicate-rpath" => macho.warn_duplicate_rpath = false,
+        "--warn-duplicate-rpath" => macho.no_warn_duplicate_rpath = false,
+        "--no-warn-duplicate-rpath" => macho.no_warn_duplicate_rpath = true,
         "--warn-dylib-install-name" => macho.warn_dylib_install_name = true,
         "--no-warn-dylib-install-name" => macho.warn_dylib_install_name = false,
         "--print-dylib-search" => macho.print_dylib_search = true,

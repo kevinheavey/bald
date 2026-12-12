@@ -3,15 +3,12 @@
 //! drops only in demand-paged output. Under `-N`/`-n` with a SECTIONS
 //! script bald's LLD personality reserved those two slots anyway, so
 //! SIZEOF_HEADERS was 0x70 bytes too large.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn magic_outputs_reserve_no_dropped_header_slots() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "t.s",
         ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .note.GNU-stack,\"\",@progbits\n",

@@ -6,10 +6,7 @@ use bald_test_support_dynamic::driver::with_bald_in_dir;
 /// the library's GOT must see the executable's writes to the array.
 #[test]
 fn a_copy_slot_holds_the_largest_object_at_its_address() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::write(
         t.path("d.s"),
         "\t.data\n\t.globl arr, first\n\t.type arr,@object\n\t.type first,@object\n\

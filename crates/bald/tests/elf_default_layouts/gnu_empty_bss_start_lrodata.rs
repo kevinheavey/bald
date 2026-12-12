@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 //! `-Tbss` with no `.bss` output places the section GNU ld lays out after
 //! `.bss`.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 fn address(sections: &str, name: &str) -> u64 {
@@ -13,10 +13,7 @@ fn address(sections: &str, name: &str) -> u64 {
 
 #[test]
 fn a_bss_start_without_bss_leaves_text_and_data_in_place() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "l.s",
         ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .lrodata,\"al\"\n.quad 5\n\

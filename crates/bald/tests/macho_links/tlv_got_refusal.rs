@@ -1,5 +1,5 @@
 //! A GOT load cannot address a thread-local variable's descriptor.
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, assert_success};
 
 const TLV: &str = ".section __DATA,__thread_vars,thread_local_variables\n\
     .globl _tv\n_tv: .quad __tlv_bootstrap, 0, _tv$tlv$init\n\
@@ -11,11 +11,7 @@ const TLV: &str = ".section __DATA,__thread_vars,thread_local_variables\n\
 /// A TLVP load of the same definition links.
 #[test]
 fn got_load_of_thread_local_definition_is_refused() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 Mach-O tools unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let got = t.cc(
         "got.s",
         &format!(

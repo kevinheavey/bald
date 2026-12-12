@@ -53,11 +53,7 @@ fn cxx_or_skip(t: &Md, name: &str, src: &str) -> Option<PathBuf> {
 /// LC_LOAD_DYLIB and binds the imports through it.
 #[test]
 fn executable_links_against_tbd_text_stub() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools not available");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     std::fs::write(
         t.path("libfake.tbd"),
         r"--- !tapi-tbd
@@ -747,11 +743,7 @@ fn x86_64_rip_relative_stores_with_immediates_hit_their_symbols() {
 /// different directories, since the signature's identifier is the name.
 #[test]
 fn macho_links_are_deterministic() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let a = t.cc("da.c", "extern int q(int); int p(int x){ return q(x) + 1; } int v = 7;");
     let b = t.cc("db.c", "int q(int x){ return x * 3; } const char s[] = \"payload\";");
     std::fs::create_dir_all(t.path("d1")).unwrap();

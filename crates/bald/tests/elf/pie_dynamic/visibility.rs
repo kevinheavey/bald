@@ -1,6 +1,6 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_libc::{glibc_static_available, link_via_gcc};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::{readelf_ok, with_bald};
@@ -157,11 +157,7 @@ int main(void){
 /// program finds `loc` through both and exits 0.
 #[test]
 fn gotpcrel64_and_gotplt64_name_the_got_slot() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("gpr.s", GOT_WORDS, &[]);
     for mode in [&["-no-pie"][..], &["-pie", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"][..]] {
         let exe = t.link_ok(mode);
@@ -215,11 +211,7 @@ __attribute__((visibility("hidden")))    int hidden_fn(void){ return 7; }
 
 #[test]
 fn undefined_visibility_controls_binding_and_propagates_to_definitions() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let bald = bald_test_support_base::bald_bfd_executable();
     let assemble = |name: &str, source: &str| -> PathBuf {
         let src = t.path(&format!("{name}.s"));

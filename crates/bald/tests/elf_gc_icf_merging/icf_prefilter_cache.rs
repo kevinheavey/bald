@@ -1,15 +1,12 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
 use std::process::Command;
 
 #[test]
 fn cached_candidates_keep_folding_when_the_prefilter_switches_on_and_off() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let small = t.obj("small.s", ".text\n.globl _start\n_start: call f\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.section .text.f,\"ax\",@progbits\n.globl f\nf:.cfi_startproc\nmov $42,%eax\nret\n.fill 58,1,0x90\n.cfi_endproc\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let mut source = String::from(
         ".section .text.h,\"ax\",@progbits\n.globl h\nh:.cfi_startproc\nmov $42,%eax\nret\n.fill 58,1,0x90\n.cfi_endproc\n.section .text.d,\"ax\",@progbits\n.globl d\nd:.cfi_startproc\n.cfi_def_cfa_offset 16\nmov $42,%eax\nret\n.fill 58,1,0x90\n.cfi_endproc\n",

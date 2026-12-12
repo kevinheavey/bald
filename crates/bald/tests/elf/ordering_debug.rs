@@ -44,10 +44,7 @@ fn text_symbol_order(exe: &Path) -> Vec<String> {
 /// output section, in the order of the lines. The bytes are gold's.
 #[test]
 fn section_ordering_file_orders_named_sections_last() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("so.s", ".globl _start\n.section .text.a,\"ax\"\n_start: .byte 0xa\n.section .text.b,\"ax\"\n.byte 0xb\n.section .text.c,\"ax\"\n.byte 0xc\n.section .text.d,\"ax\"\n.byte 0xd\n.section .data.x,\"aw\"\n.byte 1\n.section .data.y,\"aw\"\n.byte 2\n", &[]);
     let bytes = |exe: &Path, section: &str| {
         let dump = readelf_stdout(&["-x", section], exe);
@@ -67,11 +64,7 @@ fn section_ordering_file_orders_named_sections_last() {
 
 #[test]
 fn call_graph_profile_puts_hot_callers_next_to_their_callees() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let source = r#"
     .section .text.cold1,"ax",@progbits
     .globl cold1
@@ -147,11 +140,7 @@ _start:
 /// An explicit call-graph file alongside it is still refused.
 #[test]
 fn symbol_ordering_file_keeps_profile_order_after_explicit_prefix() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let source = r#"
     .section .text.cold1,"ax",@progbits
     .globl cold1
@@ -309,11 +298,7 @@ fn call_graph_profile_sort_agrees_with_lld_on_random_graphs() {
 /// writes the result in the form `--symbol-ordering-file` reads.
 #[test]
 fn call_graph_ordering_file_orders_and_can_be_replayed() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut source = String::new();
     for f in ["f1", "f2", "f3", "f4"] {
         source.push_str(&format!("    .section .text.{f},\"ax\",@progbits\n    .globl {f}\n{f}: ret\n"));
@@ -353,11 +338,7 @@ fn call_graph_ordering_file_orders_and_can_be_replayed() {
 /// time it writes through the executable's definition.
 #[test]
 fn no_define_common_makes_commons_imports_of_a_shared_library() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("ndc.c", "int shared_counter;\nvoid bump(void){ shared_counter += 1; }\n", &["-fPIC", "-fcommon"]);
     let lib = t.path("libndc.so");
     let (_, out) = t.link(&["-shared", "--no-define-common", "-o", lib.to_str().unwrap()]);
@@ -405,11 +386,7 @@ fn no_define_common_makes_commons_imports_of_a_shared_library() {
 /// the soname, with the version definition table ld writes.
 #[test]
 fn default_symver_versions_exports_with_the_soname() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("dsv.c", "int exported(void){return 1;}\n", &["-fPIC"]);
     let lib = t.path("libdsv.so");
     let (_, out) = t.link(&["-shared", "-soname", "libdsv.so.3", "--default-symver", "-o", lib.to_str().unwrap()]);
@@ -434,11 +411,7 @@ fn default_symver_versions_exports_with_the_soname() {
 /// own, and leaves the sections a script names alone.
 #[test]
 fn unique_splits_orphan_sections_and_nothing_else() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let source = |n: u32| {
         format!(
             "__attribute__((section(\"orphaned\"))) int v{n} = {n};\n             int f{n}(void){{ return v{n}; }}\n"
@@ -465,11 +438,7 @@ fn unique_splits_orphan_sections_and_nothing_else() {
 /// command line links a different program.
 #[test]
 fn remap_inputs_substitutes_a_file_at_open_time() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "rmmain.c",
         r#"
@@ -496,11 +465,7 @@ void _start(void) {
 /// for the same binary.
 #[test]
 fn gdb_index_agrees_with_the_index_gdb_writes_itself() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = [DEBUG_FLAGS, &["-ggnu-pubnames"]].concat();
     t.compile("gi1.c", "int one(int x){return x+1;}\n", &flags);
     t.compile("gi2.c", "int two(int x){return x+2;}\n", &flags);
@@ -570,11 +535,7 @@ void _start(void) {
 /// Without `-ggnu-pubnames` the index has no symbol table, and bald says why.
 #[test]
 fn gdb_index_says_so_when_the_inputs_have_no_pubnames() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("gnp.c", HELPER_START, DEBUG_FLAGS);
     let (exe, out) = t.link(&["--gdb-index"]);
     let stderr = assert_success(&out);
@@ -591,11 +552,7 @@ fn gdb_index_says_so_when_the_inputs_have_no_pubnames() {
 /// code is placed there (only a discarded function's range is dropped).
 #[test]
 fn gdb_index_reads_split_dwarf5_units_and_code_at_zero() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = [DEBUG_FLAGS, &["-gdwarf-5", "-gsplit-dwarf"]].concat();
     t.compile("split.c", HELPER_START, &flags);
     let (exe, out) = t.link(&["--gdb-index"]);
@@ -627,11 +584,7 @@ fn gdb_index_reads_split_dwarf5_units_and_code_at_zero() {
 /// in the output: the index matches the uncompressed link's.
 #[test]
 fn gdb_index_reads_compressed_debug_sections() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // Enough repetitive DWARF that compressing .debug_info pays, so the
     // output keeps it compressed.
     let source: String =
@@ -655,11 +608,7 @@ fn gdb_index_reads_compressed_debug_sections() {
 /// gdb can follow from the stripped program.
 #[test]
 fn separate_debug_file_is_a_debuglink_gdb_can_follow() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("sdf.c", HELPER_START, DEBUG_FLAGS);
     let exe = t.link_ok(&["--separate-debug-file"]);
     let debug = exe.with_file_name("out.dbg");
@@ -719,11 +668,7 @@ fn separate_debug_file_is_a_debuglink_gdb_can_follow() {
 /// that numbering.
 #[test]
 fn debug_rewriters_handle_extended_section_numbering() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("xn.c", HELPER_START, DEBUG_FLAGS);
     let sections: String = (0..0xff10).map(|i| format!(".section sec{i},\"a\",@progbits\n.byte 1\n")).collect();
     t.compile("xn_sections.s", &sections, &[]);
@@ -828,11 +773,7 @@ fn symbols_by_section(file: &Path) -> Vec<(String, String, String)> {
 /// sections and wrong relocation symbols.
 #[test]
 fn separate_debug_file_renumbers_the_symbols_it_keeps() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("sds.c", HELPER_START, DEBUG_FLAGS);
     let full = t.link_ok(&["--emit-relocs"]);
     let full_symbols = symbols_by_section(&full);
@@ -890,11 +831,7 @@ fn separate_debug_file_renumbers_the_symbols_it_keeps() {
 /// A split partial link moves each debug section's relocations with it.
 #[test]
 fn separate_debug_file_takes_the_debug_relocations_with_it() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("sdr1.c", "int helper(int x){return x+1;}\n", &["-g", "-O0"]);
     t.compile("sdr2.c", "extern int helper(int);\nint start_here(void){return helper(6)-7;}\n", &["-g", "-O0"]);
     let obj = t.link_ok(&["-r", "--separate-debug-file"]);
@@ -915,11 +852,7 @@ fn separate_debug_file_takes_the_debug_relocations_with_it() {
 /// member pulled in by another member.
 #[test]
 fn why_extract_names_the_reference_that_pulled_each_member() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let deep = t.obj("wdeep.c", "int deep(void){return 4;}\n", &[]);
     let mid = t.obj("wmid.c", "extern int deep(void);\nint mid(void){return deep();}\n", &[]);
     let unused = t.obj("wunused.c", "int unused(void){return 5;}\n", &[]);
@@ -945,11 +878,7 @@ fn why_extract_names_the_reference_that_pulled_each_member() {
 /// `<internal>`.
 #[test]
 fn why_extract_reports_a_command_line_undefined_as_internal() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let member = t.obj("uforce.c", "int forced(void){return 1;}\n", &[]);
     t.compile("umain.c", "int main(void){return 0;}\n", &[]);
     let archive = t.archive("libforce.a", &[&member], "crs");
@@ -963,11 +892,7 @@ fn why_extract_reports_a_command_line_undefined_as_internal() {
 /// extractions, including an archive nothing was taken from.
 #[test]
 fn print_archive_stats_counts_members_against_extractions() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let used = t.obj("saused.c", "int used(void){return 1;}\n", &[]);
     let spare = t.obj("saspare.c", "int spare(void){return 2;}\n", &[]);
     let untouched = t.obj("saoff.c", "int off(void){return 3;}\n", &[]);
@@ -985,11 +910,7 @@ fn print_archive_stats_counts_members_against_extractions() {
 /// what the link took from it.
 #[test]
 fn print_symbol_counts_reports_definitions_offered_and_taken() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let member = t.obj("scmem.c", "int taken(void){return 1;}\nint spare(void){return 2;}\n", &[]);
     t.compile("scmain.c", "extern int taken(void);\nint main(void){return taken()-1;}\n", &[]);
     let archive = t.archive("libcounts.a", &[&member], "crs");
@@ -1004,11 +925,7 @@ fn print_symbol_counts_reports_definitions_offered_and_taken() {
 /// `--time-trace` writes a Chrome trace whose phases fall inside the link.
 #[test]
 fn time_trace_writes_phase_spans_inside_the_link() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("tt.c", "int main(void){return 0;}\n", &[]);
     let trace = t.path("trace.json");
     t.link_ok(&["-e", "main", &format!("--time-trace={}", trace.display()), "--time-trace-granularity=0"]);
@@ -1045,11 +962,7 @@ fn time_trace_writes_phase_spans_inside_the_link() {
 /// their previous contents, and the unusable executable disappears.
 #[test]
 fn side_artifacts_roll_back_together() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "transaction.c",
         "int f1(void){return 1;}\n\
@@ -1083,11 +996,7 @@ fn side_artifacts_roll_back_together() {
 /// A `--reproduce` tar relinks to the same bytes from its response file.
 #[test]
 fn reproduce_tar_relinks_byte_identically() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let member = t.obj("rpmem.c", "int helper(void){return 3;}\n", &[]);
     t.compile("rpmain.c", "extern int helper(void);\nint main(void){return helper()-3;}\n", &[]);
     t.archive("librp.a", &[&member], "crs");
@@ -1126,11 +1035,7 @@ fn reproduce_tar_relinks_byte_identically() {
 /// defines.
 #[test]
 fn binary_input_embeds_a_data_file() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let blob = t.path("blob.txt");
     std::fs::write(&blob, "hello blob\n").unwrap();
     let src = t.path("bm.c");

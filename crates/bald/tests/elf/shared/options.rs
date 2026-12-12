@@ -8,11 +8,7 @@ fn nm(image: &Path) -> String {
 
 #[test]
 fn dash_u_forces_archive_extraction_and_require_defined_errors_when_unsatisfied() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         r#"
@@ -74,11 +70,7 @@ void _start(void) { exit(7); }
 
 #[test]
 fn z_defs_rejects_undefined_in_shared_libraries() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("lib.c", "extern int missing(void); int call(void) { return missing(); }", &["-ffreestanding", "-fpic"]);
     // Undefined symbols are normally fine in a shared library...
     let (_, out) = t.link(&["-shared"]);
@@ -91,11 +83,7 @@ fn z_defs_rejects_undefined_in_shared_libraries() {
 
 #[test]
 fn exclude_libs_hides_archive_symbols_from_exports() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("api.c", "extern int helper(void); int api(void) { return helper(); }", &["-ffreestanding", "-fpic"]);
     let member = t.obj("helper.c", "int helper(void) { return 1; }", &["-ffreestanding", "-fpic"]);
     t.archive("libhelper.a", &[&member], "rcs");
@@ -120,11 +108,7 @@ fn exclude_libs_hides_archive_symbols_from_exports() {
 /// exact file name.
 #[test]
 fn exclude_libs_matches_the_stem_only_for_gnu_ld() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = &["-ffreestanding", "-fpic"];
     t.compile("api.c", "extern int helper(void); int api(void) { return helper(); }", flags);
     let member = t.obj("helper.c", "int helper(void) { return 1; }", flags);
@@ -151,11 +135,7 @@ fn exclude_libs_matches_the_stem_only_for_gnu_ld() {
 
 #[test]
 fn custom_init_symbol_sets_dt_init() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "lib.c",
         r"
@@ -180,11 +160,7 @@ int get_state(void) { return state; }
 
 #[test]
 fn map_file_lists_sections_and_symbols() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         r#"
@@ -205,11 +181,7 @@ void _start(void) { exit(marker_symbol); }
 
 #[test]
 fn max_page_size_sets_segment_alignment() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         r#"
@@ -282,10 +254,7 @@ fn bstatic_bdynamic_selects_archive_vs_shared() {
 
 #[test]
 fn gc_version_script_keeps_exports_and_references_but_drops_local_dead_code() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "gc-exports.c",
         r#"

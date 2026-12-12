@@ -2,7 +2,7 @@
 
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use std::process::Command;
 
 fn put(bytes: &mut [u8], at: usize, value: u64, width: usize) {
@@ -11,11 +11,7 @@ fn put(bytes: &mut [u8], at: usize, value: u64, width: usize) {
 
 #[test]
 fn unsupported_or_inconsistent_tables_fail_instead_of_losing_relocations() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let original = t.obj(
         "tables.s",
         ".text\n.globl _start\n_start: mov $60,%eax\n xor %edi,%edi\n syscall\n\

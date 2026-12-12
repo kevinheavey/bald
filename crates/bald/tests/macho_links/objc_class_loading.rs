@@ -5,7 +5,7 @@ use std::process::Command;
 use crate::support::{objc_sdk, run_linker};
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, assert_success};
 
 /// Names of the functions `__mod_init_func` lists, in the order dyld runs
 /// them (the image is linked without chained fixups, so each slot holds
@@ -65,11 +65,7 @@ fn initializer_order(image: &Path) -> Vec<String> {
 /// `__mod_init_func` initializers in image order.
 #[test]
 fn objc_flag_loads_class_members_before_category_members() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = objc_sdk(&t);
     let root = root.to_str().unwrap();
     let mut failures = Vec::new();

@@ -809,10 +809,7 @@ fn input_cases() -> impl Iterator<Item = (bool, &'static str, usize)> {
 /// that member, as GNU ld reads them, not the whole nested archive.
 #[test]
 fn thin_archive_members_of_nested_archives_are_their_members() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let start = t.obj("start.s", ".globl _start\n_start: call a\n mov %eax,%edi\n mov $60,%eax\n syscall\n", &[]);
     let a = t.obj("a.s", ".globl a\na: call b\n inc %eax\n ret\n", &[]);
     let b = t.obj("b.s", ".globl b\nb: mov $6,%eax\n ret\n", &[]);

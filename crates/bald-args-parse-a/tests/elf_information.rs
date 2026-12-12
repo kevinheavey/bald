@@ -96,8 +96,8 @@ fn check<const OPTION: u8, const OPERAND: bool>(s: &mut ParseState) -> (bool, bo
         prior_banner || !OPERAND && matches!(request, Request::ShortVersion | Request::CapitalVersion)
     );
     if OPERAND {
-        let name = s.common.entry.as_bytes();
-        assert!(s.common.entry.explicit());
+        let name = s.common.args.entry.as_bytes();
+        assert!(s.common.args.entry.explicit());
         assert_eq!(name.len(), word.len());
         let index = usize::from(kani::any::<u8>());
         if index < name.len() {

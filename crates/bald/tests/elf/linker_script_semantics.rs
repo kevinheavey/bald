@@ -57,10 +57,7 @@ fn contents(exe: &Path, section: &str) -> Vec<u8> {
 /// error to read, not a zero.
 #[test]
 fn provides_read_by_the_script_are_defined() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     let exe = link_ok(
         &t,
@@ -98,10 +95,7 @@ fn provides_read_by_the_script_are_defined() {
 /// sh_addralign. The values are GNU ld's.
 #[test]
 fn alignments_round_as_ld_rounds_them() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     let exe = link_ok(
         &t,
@@ -132,10 +126,7 @@ fn alignments_round_as_ld_rounds_them() {
 /// the region. One that really is too small still is.
 #[test]
 fn memory_regions_may_reach_the_top_of_the_address_space() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     for (i, (origin, length)) in
         [(0xffff_ffff_8000_0000u64, 0x8000_0000u64), (0x1000, u64::MAX)].into_iter().enumerate()
@@ -178,10 +169,7 @@ fn layout(exe: &Path) -> Vec<(String, u64)> {
 /// or become orphans. The layouts are GNU ld's.
 #[test]
 fn only_if_constraints_decide_the_whole_description() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     let cases: [(&str, &[(&str, u64)]); 5] = [
         (".ro : ONLY_IF_RO { *(.rodata) *(.data) }", &[(".text", 0), (".rodata", 1), (".data", 9), (".bss", 0x11)]),
@@ -282,10 +270,7 @@ fn program_headers_are_loaded_below_a_script_that_leaves_no_room() {
 /// FILEHDR), and a PT_PHDR is readable by default — GNU ld's values.
 #[test]
 fn header_only_phdrs_segments_describe_the_loaded_headers() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     for (i, (filehdr, offset, size)) in [("", 0x40, 3 * 56), ("FILEHDR", 0, 0x40 + 3 * 56)].into_iter().enumerate() {
         let exe = link_ok(
@@ -315,10 +300,7 @@ fn header_only_phdrs_segments_describe_the_loaded_headers() {
 /// and the section it tags joins none of the declared segments.
 #[test]
 fn none_phdr_puts_a_section_in_no_segment() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     let exe = link_ok(
         &t,
@@ -355,10 +337,7 @@ fn loads(exe: &Path) -> Vec<(String, u64)> {
 /// so no LOAD pads the gap between them.
 #[test]
 fn lld_loads_follow_declared_regions_that_overlap() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n\
@@ -384,10 +363,7 @@ fn lld_loads_follow_declared_regions_that_overlap() {
 /// ld writes it, rather than an RE LOAD an RW one maps over.
 #[test]
 fn lld_backwards_order_keeps_code_executable_on_a_shared_page() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n\
@@ -422,10 +398,7 @@ fn lld_backwards_order_keeps_code_executable_on_a_shared_page() {
 /// tools derive `.tdata`'s load address from PT_TLS too).
 #[test]
 fn phdrs_at_moves_the_other_segments_over_its_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -463,10 +436,7 @@ fn phdrs_at_moves_the_other_segments_over_its_sections() {
 /// a page past `.bss` with `_end` after it.
 #[test]
 fn conditional_dot_alignment_keeps_no_empty_section() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     for body in ["*(.ldata) . = ALIGN(. != 0 ? 64 / 8 : 1);", "*(.ldata) . = 0;"] {
         let exe = link_ok(
@@ -492,10 +462,7 @@ fn conditional_dot_alignment_keeps_no_empty_section() {
 /// drops both sections and keeps the assignment.
 #[test]
 fn empty_sections_keep_declared_segments_intact() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     let exe = link_ok(
         &t,
@@ -534,10 +501,7 @@ fn empty_sections_keep_declared_segments_intact() {
 /// read, as in GNU ld.
 #[test]
 fn segment_options_reach_a_scripts_segment_start() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     let script = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) }\n\
          x_seg = SEGMENT_START(\"rodata-segment\", 0x111000);\n\
@@ -558,10 +522,7 @@ fn segment_options_reach_a_scripts_segment_start() {
 /// reads, and a PIE without a script starts there too.
 #[test]
 fn command_line_addresses_reach_a_script_layout() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     let script = "SECTIONS { . = SEGMENT_START(\"text-segment\", 0x400000);\n\
          .text : { *(.text) } .rodata : { *(.rodata) } .data : { *(.data) }\n\
@@ -593,10 +554,7 @@ fn command_line_addresses_reach_a_script_layout() {
 /// hidden ones, kept out of .dynsym.
 #[test]
 fn script_symbols_take_their_visibility_into_dynamic_output() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("u.c", "extern int ph;\nlong f(void) { return (long)&ph; }\n", &["-fPIC"]);
     for (i, script) in [
         "HIDDEN(h = 3); PROVIDE_HIDDEN(ph = 4); g = 5;\n",
@@ -634,10 +592,7 @@ fn script_symbols_take_their_visibility_into_dynamic_output() {
 /// `-`, as GNU ld reads them.
 #[test]
 fn empty_sections_have_an_address_and_alignment_but_take_no_room() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".text\n.globl _start\n_start: ret\n.data\n.quad 2\n\
@@ -666,10 +621,7 @@ fn empty_sections_have_an_address_and_alignment_but_take_no_room() {
 
 #[test]
 fn undefined_sections_and_wrapping_dots_are_errors() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     for (name, script, want) in [
         ("sizeof", "SECTIONS { .text : { *(.text) } x = SIZEOF(.nonexistent); }\n", "undefined section `.nonexistent'"),
@@ -753,10 +705,7 @@ const DEFSYM_OBJECT: &str = ".text\n.globl _start\n_start: ret\n\
 /// is one.
 #[test]
 fn defsym_expressions_are_script_assignments() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile("d.s", DEFSYM_OBJECT, &[]);
     // (name=expr, value from dv's address, absolute)
     let table: [DefsymCase; 11] = [
@@ -809,10 +758,7 @@ fn defsym_expressions_are_script_assignments() {
 /// PC-relative reference to any of them is accepted, as ld accepts one.
 #[test]
 fn defsym_expressions_in_pie_relocate_what_moves_with_the_image() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "p.s",
         ".text\n.globl _start\n_start: leaq x(%rip), %rax\nret\n\
@@ -865,10 +811,7 @@ fn defsym_expressions_in_pie_relocate_what_moves_with_the_image() {
 /// leaves the expression reading a stale zero.)
 #[test]
 fn defsym_expressions_keep_what_they_read_under_gc_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "g.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -899,10 +842,7 @@ fn defsym_expressions_keep_what_they_read_under_gc_sections() {
 /// keeps what it reads.
 #[test]
 fn defsym_aliases_name_linker_made_symbols() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "m.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -942,10 +882,7 @@ fn defsym_aliases_name_linker_made_symbols() {
 /// the value moves with the image) and under a replacing script.
 #[test]
 fn expressions_read_linker_made_symbols() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "m.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -1005,10 +942,7 @@ fn expressions_read_linker_made_symbols() {
 /// A MEMORY region may start where an earlier one ends, as in ld and lld.
 #[test]
 fn memory_regions_read_earlier_regions() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     let exe = link_ok(
         &t,
@@ -1029,10 +963,7 @@ fn memory_regions_read_earlier_regions() {
 /// ORIGIN and LENGTH are the ones it uses (lld refuses the script).
 #[test]
 fn memory_region_redeclaration_warns_and_takes_the_last() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     let (exe, out) = link(
         &t,
@@ -1053,10 +984,7 @@ fn memory_region_redeclaration_warns_and_takes_the_last() {
 /// it aliases: GNU ld warns, naming the alias, and moves the region.
 #[test]
 fn memory_region_redeclared_through_an_alias_moves_the_region() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     let (exe, out) = link(
         &t,
@@ -1479,10 +1407,7 @@ fn common_symbols_count_as_writable_for_script_constraints() {
 
 #[test]
 fn common_symbols_name_their_actual_output_section() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "common-section.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -2570,10 +2495,7 @@ fn discarded_local_references_in_noload_and_discarded_inputs_are_ignored() {
 
 #[test]
 fn discarded_local_references_in_live_inputs_remain_errors() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "discard-live-local.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -2602,10 +2524,7 @@ fn discarded_local_references_in_live_inputs_remain_errors() {
 /// error, as in GNU ld and lld, not a silent address zero.
 #[test]
 fn script_discarded_global_definitions_refuse_live_references() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let caller = t.obj("discard-global-caller.s", ".section .text.s,\"ax\"\n.globl _start\n_start: call g\n", &[]);
     let callee = t.obj("discard-global-callee.s", ".section .text.g,\"ax\"\n.globl g\ng: ret\n", &[]);
     let script = write_file(
@@ -5355,10 +5274,7 @@ fn partial_note_payloads_follow_body_commands_and_noload() {
 
 #[test]
 fn partial_build_id_hashes_are_written_after_complete_output() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     for elf32 in [false, true] {
         let object = t.obj("hash-notes.s", ".text\n.globl _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
         for (style, length) in [("sha1", 40), ("md5", 32)] {
@@ -5445,10 +5361,7 @@ fn partial_section_headers_describe_the_actual_address_alignment() {
 
 #[test]
 fn requested_android_notes_obey_discard_and_have_valid_partial_payloads() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj("android-notes.s", ".text\n.globl _start\n_start: ret\n", &[]);
     for args in [&[][..], &["-r"][..], &["-shared"][..]] {
         for mode in ["none", "sync", "async"] {
@@ -5665,10 +5578,7 @@ fn rebuilt_property_notes_preserve_the_input_section_type() {
 
 #[test]
 fn final_noload_notes_do_not_write_past_the_file_contents() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     for elf32 in [false, true] {
         let object = t.obj("noload-note.s", ".text\n.globl _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
         for mode in [&[][..], &["-shared"][..]] {
@@ -5715,10 +5625,7 @@ fn final_noload_notes_do_not_write_past_the_file_contents() {
 
 #[test]
 fn final_build_id_hashes_preserve_script_prefixes() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     for elf32 in [false, true] {
         let object =
             t.obj("prefixed-hash.s", ".text\n.globl _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
@@ -6142,10 +6049,7 @@ fn script_only_note_storage_uses_name_derived_types() {
 
 #[test]
 fn nonallocated_notes_preserve_script_data_and_metadata() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     for elf32 in [false, true] {
         let object =
             t.obj("nonallocated-note.s", ".text\n.globl _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
@@ -7684,10 +7588,7 @@ fn section_flags(exe: &Path, section: &str) -> String {
 /// an assignment (GNU ld then makes them writable, PR 34024; LLD does not).
 #[test]
 fn data_only_bodies_take_their_flags_from_their_names() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".text\n.globl _start\n_start: incq counter(%rip)\n mov counter(%rip), %rdi\n\
@@ -7715,10 +7616,7 @@ fn data_only_bodies_take_their_flags_from_their_names() {
 /// `ALIGN(n)` would round the address. GNU ld's values.
 #[test]
 fn align_of_dot_in_a_section_aligns_the_offset() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", ".text\n.globl _start\n_start: ret\n", &[]);
     let exe = link_ok(
         &t,
@@ -7740,10 +7638,7 @@ fn align_of_dot_in_a_section_aligns_the_offset() {
 /// body's patterns name), instead of becoming an orphan.
 #[test]
 fn linker_made_sections_stay_in_their_own_description() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _start\n", &[]);
     let exe = link_ok(
         &t,
@@ -7769,10 +7664,7 @@ fn linker_made_sections_stay_in_their_own_description() {
 /// the page offset. GNU ld's addresses.
 #[test]
 fn relro_end_leaves_its_offset_and_norelro_ignores_it() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".text\n.globl _start\n_start: ret\n.section .data.rel.ro,\"aw\"\n.quad 1\n\
@@ -7802,10 +7694,7 @@ fn relro_end_leaves_its_offset_and_norelro_ignores_it() {
 /// keep their spelling.
 #[test]
 fn wrap_renames_defsym_and_script_reads() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "w.s",
         ".text\n.globl _start\n_start: ret\n.globl foo\nfoo: ret\n\
@@ -7835,10 +7724,7 @@ fn wrap_renames_defsym_and_script_reads() {
 /// never competes with a `--defsym`.
 #[test]
 fn later_of_script_and_defsym_assignment_wins() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("m.s", OBJECT, &[]);
     let assigns = "marker = 0x1000; PROVIDE(kept = 0x10);";
     let sections = format!("SECTIONS {{ .text : {{ *(.text) }} }}\n{assigns}");
@@ -7932,10 +7818,7 @@ fn insert_groups_can_own_their_anchor() {
 /// and LLD 23 links, matching no file and leaving the symbol undefined.
 #[test]
 fn unspaced_output_section_assignment_is_a_filename() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", OBJECT, &[]);
     let script = "SECTIONS { .text : { empty_start=.; *(.text) } }";
     let err = link_err(&t, "unspaced", script, &[]);
@@ -7959,10 +7842,7 @@ fn unspaced_output_section_assignment_is_a_filename() {
 
 #[test]
 fn adjacent_notes_share_a_header_before_address_replay() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("adjacent-notes.s", ".globl _start\n_start: ret\n.section .note.a,\"a\",@note\n.balign 4\n.long 4,4,1\n.asciz \"GNU\"\n.long 0\n.section .note.b,\"a\",@note\n.balign 4\n.long 4,4,2\n.asciz \"GNU\"\n.long 0\n", &[]);
     for descriptions in ["", ".note.a : { *(.note.a) } .note.b : { *(.note.b) }"] {
         let script = format!("SECTIONS {{ . = 0x400000 + SIZEOF_HEADERS; {descriptions} .text : {{ *(.text) }} }}");
@@ -7990,10 +7870,7 @@ fn adjacent_notes_share_a_header_before_address_replay() {
 
 #[test]
 fn synthetic_bss_hosts_keep_program_header_accounting() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("synthetic-bss.s", ".text\n.globl f\nf: .cfi_startproc\nret\n.cfi_endproc\n.bss\n.zero 8\n.section .tm_clone_table,\"aw\"\n.quad 0\n", &[]);
     for name in [".dynamic", ".eh_frame_hdr", ".got.plt"] {
         let script = format!("SECTIONS {{ {name} : {{ *({name}) *(.bss .bss.*) }} }} INSERT AFTER .data;");
@@ -8003,10 +7880,7 @@ fn synthetic_bss_hosts_keep_program_header_accounting() {
 
 #[test]
 fn empty_dynamic_relocation_claim_does_not_capture_plt() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("plt-only.s", ".text\n.globl f\nf: call g@PLT\nret\n", &[]);
     for name in [".rela.dyn", ".claimed"] {
         let script = format!("SECTIONS {{ {name} : {{ *(.rela.dyn) }} }} INSERT AFTER .data;");
@@ -8017,10 +7891,7 @@ fn empty_dynamic_relocation_claim_does_not_capture_plt() {
 
 #[test]
 fn low_text_addresses_leave_headers_unmapped() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("low-text.s", OBJECT, &[]);
     for address in ["0", "0x10", "0x100", "0x800"] {
         let (exe, result) = t.link(&[&format!("-Ttext={address}")]);
@@ -8034,10 +7905,7 @@ fn low_text_addresses_leave_headers_unmapped() {
 
 #[test]
 fn lld_header_page_offsets_and_unmapped_header_size() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.compile("header-page.s", OBJECT, &[]);
     let lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &lld).unwrap();
@@ -8059,10 +7927,7 @@ fn lld_header_page_offsets_and_unmapped_header_size() {
 
 #[test]
 fn congruent_user_loads_cannot_remove_execute_permission() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("page-permissions.s", ".globl _start\n_start: ret\n.data\n.quad 7\n", &[]);
     for (text, data) in [("0x400000", "0x400100"), ("0x10000", "0x10800")] {
         let (_, result) = t.link(&[&format!("-Ttext={text}"), &format!("-Tdata={data}")]);
@@ -8073,10 +7938,7 @@ fn congruent_user_loads_cannot_remove_execute_permission() {
 
 #[test]
 fn arm_xosegment_preserves_purecode_layout() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let source = write_file(
         &t,
         "pure.s",
@@ -8139,10 +8001,7 @@ fn low_data_does_not_rewind_readonly_layout() {
 
 #[test]
 fn raw_images_allow_sections_on_the_same_page() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("boot.s", ".globl _start\n_start: nop\n.data\n.byte 42\n", &[]);
     for format in ["binary", "ihex", "srec"] {
         let (exe, result) = t.link(&[&format!("--oformat={format}"), "-Ttext=0x7c00", "-Tdata=0x7d00"]);
@@ -8158,10 +8017,7 @@ fn raw_images_allow_sections_on_the_same_page() {
 
 #[test]
 fn large_code_end_is_after_empty_bss() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("large.s", ".globl _start\n_start: ret\n.section .ltext,\"axl\",@progbits\nret\n", &[]);
     for args in [vec![], vec!["-z", "noseparate-code"], vec!["-Ttext=0x500000"]] {
         let (exe, result) = t.link(&args);
@@ -8172,10 +8028,7 @@ fn large_code_end_is_after_empty_bss() {
 
 #[test]
 fn empty_x86_backend_anchors_follow_statement_order() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("anchors.s", ".globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 3\n.section my_hooks,\"aw\"\n.quad 9\n.bss\n.zero 8\n", &[]);
     for name in [".iplt", ".got.plt", ".igot.plt"] {
         let leading = link_ok(
@@ -8204,10 +8057,7 @@ fn empty_x86_backend_anchors_follow_statement_order() {
 
 #[test]
 fn inserted_nobits_before_data_keeps_relro() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("relro.s", ".globl _start\n_start: ret\n.section .data.rel.ro,\"aw\"\n.quad _start\n.data\n.quad 1\n.section .mybs,\"aw\",@nobits\n.zero 8\n", &[]);
     for anchor in [".eh_frame", ".gcc_except_table"] {
         let exe =
@@ -8218,10 +8068,7 @@ fn inserted_nobits_before_data_keeps_relro() {
 
 #[test]
 fn evaluated_header_size_arms_control_header_mapping() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("headers.s", OBJECT, &[]);
     for (expr, loaded) in [
         ("1 ? 1 : SIZEOF_HEADERS", false),
@@ -8243,10 +8090,7 @@ fn evaluated_header_size_arms_control_header_mapping() {
 
 #[test]
 fn unpaged_explicit_sections_keep_kernel_mappings_and_sparse_gaps() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "unpaged.s",
         ".globl _start\n_start: mov value(%rip),%edi\nmov $60,%eax\nsyscall\n.data\nvalue: .long 7\n.bss\n.zero 8\n",
@@ -8345,10 +8189,7 @@ fn gc_empty_cross_target_data_uses_its_emulation_cursor() {
 
 #[test]
 fn byte_commands_only_load_headers_for_evaluated_size_operands() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("header-data.s", OBJECT, &[]);
     for (expr, loaded) in [("0 ? SIZEOF_HEADERS : 1", false), ("1 ? SIZEOF_HEADERS : 0", true)] {
         let exe = link_ok(
@@ -8365,10 +8206,7 @@ fn byte_commands_only_load_headers_for_evaluated_size_operands() {
 
 #[test]
 fn real_plt_slots_remain_writable_for_lazy_binding() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj =
         t.compile("lazy.c", "#include <stdio.h>\nint main(void) { puts(\"lazy\"); puts(\"lazy\"); return 0; }\n", &[]);
     let exe = t.path("lazy");
@@ -8380,10 +8218,7 @@ fn real_plt_slots_remain_writable_for_lazy_binding() {
 
 #[test]
 fn large_code_empty_bss_bounds_run_in_both_personalities() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile("large-clear.s", ".globl _start\n_start: lea __bss_start(%rip),%rdi\nlea _end(%rip),%rcx\nsub %rdi,%rcx\nxor %eax,%eax\nrep stosb\nmov $60,%eax\nxor %edi,%edi\nsyscall\n.section .ltext,\"axl\",@progbits\nret\n", &[]);
     let (gnu, result) = t.link(&[]);
     assert_success(&result);
@@ -8397,10 +8232,7 @@ fn large_code_empty_bss_bounds_run_in_both_personalities() {
 
 #[test]
 fn gnu_provide_ordered_retries_follow_expression_activation() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", ".text\n.globl _start\n_start: ret\n.data\n.quad p\n", &[]);
     for (index, body, expected) in [
         (0, "PROVIDE(p = 16); observed = DEFINED(p); PROVIDE(p = 32); x = p;", 16),

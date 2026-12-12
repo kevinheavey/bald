@@ -105,11 +105,7 @@ fn cli_errors_expose_stable_categories() {
 /// loader, and the linker's job is to carry them into .dynamic.
 #[test]
 fn audit_and_filter_names_reach_the_dynamic_section() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let src = t.path("a.c");
     std::fs::write(&src, "int afn(void){return 1;}\n").unwrap();
     let so = t.path("a.so");
@@ -134,11 +130,7 @@ fn audit_and_filter_names_reach_the_dynamic_section() {
 /// on request, and fatal on request.
 #[test]
 fn executable_stack_and_rwx_segments_are_reported() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("es.s", ".globl _start\n.section .note.GNU-stack,\"x\",@progbits\n.text\n_start:\n ret\n", &[]);
     let (_, out) = t.link(&[]);
     let stderr = assert_success(&out);
@@ -192,11 +184,7 @@ fn executable_stack_and_rwx_segments_are_reported() {
 /// the files the link opened.
 #[test]
 fn ignore_unresolved_symbol_and_verbose_opens() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("iu.s", ".globl _start\n_start:\n call missing\n mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
     let (_, out) = t.link(&[]);
     assert!(!out.status.success());
@@ -221,11 +209,7 @@ fn ignore_unresolved_symbol_and_verbose_opens() {
 /// object's own reference to it (GNU ld and lld report both).
 #[test]
 fn undefined_option_does_not_excuse_a_real_reference() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("u.s", ".globl _start\n_start: ret\n.data\n.quad s1\n", &[]);
     let (_, out) = t.link(&["-u", "s1"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -243,11 +227,7 @@ fn undefined_option_does_not_excuse_a_real_reference() {
 /// the text, exactly as ld arranges them.
 #[test]
 fn omagic_and_nmagic_produce_one_compact_segment() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("nm.s", ".globl _start\n.text\n_start: mov $60,%eax\n xor %edi,%edi\n syscall\n.data\nd: .quad 7\n", &[]);
     let plain = load_segments(&t.link_ok(&[]));
     assert!(plain.len() >= 2, "the ordinary layout separates permissions");
@@ -274,11 +254,7 @@ fn omagic_and_nmagic_produce_one_compact_segment() {
 /// dash, and `-Bgroup` reaches DT_FLAGS_1.
 #[test]
 fn end_of_options_and_group_flag() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.compile("eo.s", ".globl _start\n_start:\n ret\n", &[]);
     // A file whose name begins with a dash: only `--` can name it.
     let dashed = t.dir.path().join("-weird.o");
@@ -306,11 +282,7 @@ fn end_of_options_and_group_flag() {
 /// `--spare-program-headers`.
 #[test]
 fn icf_reporting_keep_unique_and_segment_shaping() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "icf.c",
         "int twin_a(int x){ return x*3+1; }\n\
@@ -356,11 +328,7 @@ fn icf_reporting_keep_unique_and_segment_shaping() {
 
 #[test]
 fn excessive_spare_program_headers_are_rejected() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("start.s", ".globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
     for count in [u16::MAX as u64, u64::MAX] {
         let (_, out) = t.link(&["--no-fork", &format!("--spare-program-headers={count}")]);
@@ -377,11 +345,7 @@ fn excessive_spare_program_headers_are_rejected() {
 /// of the functions it describes, and keeps its flag and `sh_link`.
 #[test]
 fn link_order_sections_follow_what_they_describe() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.compile(
         "pf.c",
         "__attribute__((patchable_function_entry(2))) int zzz(int x){return x+1;}\n\
@@ -429,11 +393,7 @@ fn link_order_sections_follow_what_they_describe() {
 /// `.gnu.warning.SYM` message reaches whoever references SYM.
 #[test]
 fn excluded_sections_are_dropped_and_warnings_delivered() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib = t.obj(
         "lib.s",
         ".section .excluded,\"e\",@progbits\n\
@@ -472,11 +432,7 @@ fn excluded_sections_are_dropped_and_warnings_delivered() {
 /// discarded, like a COMDAT group.
 #[test]
 fn gnu_linkonce_sections_deduplicate_by_name() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // Each copy returns a different value, so the survivor is visible.
     let [one, two] = [("one.s", 11), ("two.s", 22)].map(|(name, value)| {
         t.obj(
@@ -500,11 +456,7 @@ fn gnu_linkonce_sections_deduplicate_by_name() {
 /// `.init_array`, the only table the C runtime walks.
 #[test]
 fn legacy_ctors_entries_run() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let src = t.path("c.c");
     std::fs::write(
         &src,
@@ -606,11 +558,7 @@ fn legacy_constructor_and_destructor_contributions_reverse_their_entries() {
 
 #[test]
 fn legacy_arrays_in_shared_libraries_reverse_symbolic_relocation_sites() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let client = t.compile(
         "loader.c",
         "#include <dlfcn.h>\n#include <stdio.h>\n\
@@ -649,11 +597,7 @@ fn legacy_arrays_in_shared_libraries_reverse_symbolic_relocation_sites() {
 /// first, in that order.
 #[test]
 fn symbol_ordering_file_places_the_named_sections_first() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "o.c",
         "int fn_a(void){return 1;}\n\
@@ -688,11 +632,7 @@ fn symbol_ordering_file_places_the_named_sections_first() {
 /// resolve something, the way archive members do.
 #[test]
 fn start_lib_objects_are_taken_only_when_needed() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // The script without SECTIONS can place an orphan GNU property note at address zero.
     let flags = &["-O1", "-fno-pic", "-fno-asynchronous-unwind-tables", "-fcf-protection=none"];
     let used = t.obj("used.c", "int helper(void){ return 5; }\n", flags);
@@ -799,11 +739,7 @@ fn start_lib_objects_are_taken_only_when_needed() {
 /// so does bald run as ld.lld; the GNU-style driver keeps accepting them.
 #[test]
 fn ld_lld_refuses_misplaced_start_lib_brackets() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib = t.obj("lib.s", ".globl f\nf: ret\n", &[]);
     t.compile("m.s", ".globl _start\n_start: call f\n ret\n", &[]);
     let bald_lld = t.path("ld.lld");
@@ -841,11 +777,7 @@ fn ld_lld_refuses_misplaced_start_lib_brackets() {
 /// output section of its own instead of being merged with its namesakes.
 #[test]
 fn unique_pattern_keeps_matching_sections_apart() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("m.s", ".globl _start\n.text\n_start: ret\n", &[]);
     t.compile("a.s", ".section .mine,\"a\",@progbits\n.quad 1\n", &[]);
     t.compile("b.s", ".section .mine,\"a\",@progbits\n.quad 2\n", &[]);
@@ -872,11 +804,7 @@ fn unique_pattern_keeps_matching_sections_apart() {
 /// the same set ld drops, and no more.
 #[test]
 fn orphan_handling_discard_drops_what_the_script_did_not_name() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "d.c",
         "__attribute__((section(\".junk\"))) int j = 3;\n\
@@ -915,11 +843,7 @@ fn orphan_handling_discard_drops_what_the_script_did_not_name() {
 /// sections, and the program still runs.
 #[test]
 fn reverse_and_shuffle_sections_change_order_but_not_the_program() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "r.c",
         "int fa(void){return 1;}\nint fb(void){return 2;}\n\
@@ -959,11 +883,7 @@ fn reverse_and_shuffle_sections_change_order_but_not_the_program() {
 /// move, among the places they hold; a seed of -1 reverses them.
 #[test]
 fn shuffle_sections_by_glob_moves_only_matching_sections() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "r.c",
         "int fa(void){return 1;}\nint gb(void){return 2;}\n\
@@ -1004,11 +924,7 @@ fn shuffle_sections_by_glob_moves_only_matching_sections() {
 /// matching rule winning.
 #[test]
 fn compress_sections_compresses_what_the_glob_names() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "c.c",
         "void _start(void){ __asm__ volatile(\"mov $60,%eax; xor %edi,%edi; syscall\"); }\n",
@@ -1157,11 +1073,7 @@ fn linker_defined_symbols_belong_to_their_section() {
 /// as objtool stays in sync.
 #[test]
 fn code_padding_is_nops() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "p.c",
         "__attribute__((aligned(64))) int one(void){return 1;}\n\
@@ -1194,11 +1106,7 @@ fn code_padding_is_nops() {
 
 #[test]
 fn mllvm_options_do_not_change_non_lto_elf_links() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile("start.s", ".text\n.globl _start\n_start:\n xor %edi,%edi\n mov $60,%eax\n syscall\n", &[]);
     let output = t.path("out");
     let link = |options: &[&str]| {
@@ -1243,11 +1151,7 @@ fn nm_address(exe: &Path, name: &str) -> u64 {
 /// lld and mold with it; so does bald.
 #[test]
 fn joined_values_work_for_every_value_option() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         "void _start(void) { __asm__ volatile(\"mov $60,%eax; mov $4,%edi; syscall\"); }",
@@ -1269,11 +1173,7 @@ fn joined_values_work_for_every_value_option() {
 
 #[test]
 fn diagnostics_demangle_unless_asked_not_to() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("main.cc", "namespace ns { int f(int); } int main() { return ns::f(1); }", &[]);
     let (_, output) = t.link(&[]);
     let error = String::from_utf8_lossy(&output.stderr);
@@ -1287,11 +1187,7 @@ fn diagnostics_demangle_unless_asked_not_to() {
 
 #[test]
 fn warn_common_and_sort_common_follow_ld() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.c",
         "char c1; long long big __attribute__((aligned(32))); char c2;\n\
@@ -1412,11 +1308,7 @@ fn function_order(exe: &Path, names: &[&str]) -> Vec<String> {
 /// stretching the range over the unmapped gap, which ld.so cannot protect.
 #[test]
 fn relro_range_stops_at_a_relro_section_placed_apart() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "r.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -1448,11 +1340,7 @@ fn relro_range_stops_at_a_relro_section_placed_apart() {
 /// sections between; GNU ld refuses it as "TLS sections are not adjacent".
 #[test]
 fn tls_sections_placed_apart_are_refused() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "t.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -1473,11 +1361,7 @@ fn tls_sections_placed_apart_are_refused() {
 /// an "awx" section among the data must not move them.
 #[test]
 fn end_symbols_follow_section_order() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "e.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -1504,11 +1388,7 @@ fn end_symbols_follow_section_order() {
 /// assignments, as GNU ld and lld do; an INSERT script keeps them.
 #[test]
 fn replacing_script_leaves_standard_bounds_undefined() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let names = ["__bss_start", "_edata", "edata", "etext", "_etext", "__etext", "_end", "end"];
     let refs: String = names.iter().map(|n| format!(".weak {n}\n.quad {n}\n")).collect();
     t.compile("n.s", &format!(".text\n.globl _start\n_start: ret\n.data\n{refs}.bss\n.zero 8\n"), &[]);
@@ -1559,10 +1439,7 @@ fn replacing_script_without_entry_starts_at_start() {
 
 #[test]
 fn backlog_entry_and_debug_output_personalities() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("s.s", ".text\n.globl _start\n_start: ret\n", &[]);
     for (entry, want) in [("0b101", 5), ("0B101", 5), ("+5", 5), ("-5", u64::MAX - 4), (" 5", 5)] {
         let exe = t.link_ok(&["-e", entry]);
@@ -1612,10 +1489,7 @@ fn mixed_large_and_ordinary_common_use_bss_in_both_orders() {
 
 #[test]
 fn lld_noinhibit_downgrades_executable_stack_with_counted_warning() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("s.s", ".text\n.globl _start\n_start: ret\n.section .note.GNU-stack,\"x\",@progbits\n", &[]);
     t.compile("second.s", ".text\nnop\n.section .note.GNU-stack,\"x\",@progbits\n", &[]);
     let driver = t.path("ld.lld");
@@ -1647,10 +1521,7 @@ fn lld_noinhibit_downgrades_executable_stack_with_counted_warning() {
 
 #[test]
 fn lld_input_errors_keep_their_order_and_limit_under_quiet() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("s.s", ".text\n.globl _start\n_start: ret\n", &[]);
     let driver = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &driver).unwrap();

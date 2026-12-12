@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, readelf_stdout, sym_addr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -63,11 +63,7 @@ const NOTE: &str = ".section .note.ABI-tag,\"a\",@note\n.balign 4\n.long 4,16,1\
 /// AArch64 and RISC-V.
 #[test]
 fn gnu_orphan_rodata_goes_ahead_of_an_earlier_orphan_note() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let note = t.obj("note.s", NOTE, &[]);
     let main = t.obj(
         "main.s",
@@ -92,11 +88,7 @@ fn gnu_orphan_rodata_goes_ahead_of_an_earlier_orphan_note() {
 /// ld.lld.)
 #[test]
 fn gnu_script_eh_frame_keeps_its_unwind_section_type() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object =
         t.obj("unwind.s", ".text\n.globl _start\n_start: ret\n.section .eh_frame,\"a\",@unwind\n.long 0\n", &[]);
     for script in [
@@ -118,11 +110,7 @@ fn gnu_script_eh_frame_keeps_its_unwind_section_type() {
 /// table RELRO exists to protect.
 #[test]
 fn lld_relro_covers_a_renamed_got() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "got.s",
         ".text\n.globl _start\n_start: movq ext@GOTPCREL(%rip), %rax\n ret\n\
@@ -156,11 +144,7 @@ fn lld_relro_covers_a_renamed_got() {
 /// `.far` 256 MiB away the output is 256 MiB.
 #[test]
 fn lld_empty_section_with_other_flags_ends_the_load() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "far.s",
         ".text\n.globl _start\n_start: call far\n ret\n.section .far,\"ax\"\n.globl far\nfar: ret\n",
@@ -187,11 +171,7 @@ fn lld_empty_section_with_other_flags_ends_the_load() {
 /// (x86-64; AArch64 likewise).
 #[test]
 fn gnu_empty_hold_named_statement_anchors_orphan_bss() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj("bss.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n.bss\n.zero 8\n", &[]);
     for empty in [".interp : { *(.interp) }", ".text : { *(.nothing) }"] {
         let script = format!("SECTIONS {{ . = 0x400000; .text2 : {{ *(.text) }} {empty} .x : {{ *(.x) }} }}\n");
@@ -213,11 +193,7 @@ fn gnu_empty_hold_named_statement_anchors_orphan_bss() {
 /// `LOADADDR(.data2)` copies the wrong bytes.
 #[test]
 fn lld_empty_section_keeps_the_at_load_offset() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let source = ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n.section .gap,\"aw\"\n\
                   .section .data2,\"aw\"\n.quad 2\n";
     let object = t.obj("lma.s", source, &[]);
@@ -253,11 +229,7 @@ fn lld_empty_section_keeps_the_at_load_offset() {
 /// for every header the image gets.
 #[test]
 fn lld_script_with_more_loads_than_predicted_sizes_the_header_table() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let source = ".section .text,\"ax\",@progbits\n.fill 16,1,0x90\n.section .data,\"aw\",@progbits\n.quad 1\n\
                   .section .bss,\"aw\",@nobits\n.zero 85\n";
     let object = t.obj("split.s", source, &[]);
@@ -303,11 +275,7 @@ fn symtab_entries(image: &Path, names: &[&str]) -> Vec<(String, u64, String)> {
 /// itself in `.data`.
 #[test]
 fn gnu_top_level_dot_symbol_reads_as_an_address_inside_a_later_section() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj("dotsym.s", ".data\n.quad 1\n.section .foo,\"aw\"\n.quad 2\n", &[]);
     let script = "SECTIONS { . = 0x200000; .data : { *(.data) } s1 = .; . = ALIGN(0x100);\n\
                   .foo : { *(.foo) s = s1; e = MAX(s1, .); } after = s1 + 4; }\n";
@@ -328,11 +296,7 @@ fn gnu_top_level_dot_symbol_reads_as_an_address_inside_a_later_section() {
 /// and ends `.foo` at 0x400108.
 #[test]
 fn gnu_dot_set_to_an_earlier_location_symbol_moves_backwards() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj("dotback.s", ".data\n.quad 1\n.section .foo,\"aw\"\n.quad 2\n", &[]);
     let script = t.path("back.ld");
     let text =
@@ -362,11 +326,7 @@ fn gnu_dot_set_to_an_earlier_location_symbol_moves_backwards() {
 /// `after` = `.tail` = 0x8008.
 #[test]
 fn gnu_removed_aligned_empty_section_does_not_move_the_next_section() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj("emptyalign.s", ".text\n.globl _start\n_start: ret\n.section .tl,\"aw\"\n.byte 2\n", &[]);
     for (between, tail) in [("", 0x8001), ("after = .;", 0x8008)] {
         let script = format!(
@@ -387,11 +347,7 @@ fn gnu_removed_aligned_empty_section_does_not_move_the_next_section() {
 /// expression at once.
 #[test]
 fn gnu_guarded_read_of_a_provided_symbol_settles() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj("guarded.s", ".section .text.a,\"ax\"\n.globl _start\n_start: ret\n", &[]);
     let script = t.path("script.ld");
     std::fs::write(
@@ -425,11 +381,7 @@ fn gnu_guarded_read_of_a_provided_symbol_settles() {
 /// script localization finishes. LLD keeps this default-version alias local.
 #[test]
 fn lld_static_default_version_is_localized_before_its_name_is_trimmed() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "version.s",
         ".text\n.globl _start\n_start: ret\n.globl real\n.type real,@function\nreal: ret\n\

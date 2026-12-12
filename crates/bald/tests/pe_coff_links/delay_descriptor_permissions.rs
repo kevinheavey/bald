@@ -3,7 +3,7 @@
 use crate::lld_link_fixture::Image;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, read_at_rva, run, tools};
+use bald_test_support_pe::pe::{P, bald_as_lld_link, read_at_rva, run};
 use std::path::Path;
 
 fn directory(image: &Path, index: usize) -> (u32, u32) {
@@ -21,10 +21,7 @@ fn characteristics(image: &Path, rva: u32) -> u32 {
 
 #[test]
 fn read_only_didat_keeps_delay_handles_and_iat_in_writable_data() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for (target, machine, width) in
         [("x86_64-windows-msvc", "x64", 8), ("i686-windows-msvc", "x86", 4), ("aarch64-windows-msvc", "arm64", 8)]
     {
@@ -100,10 +97,7 @@ int entry(void) { return answer(); }
 
 #[test]
 fn delay_handle_and_iat_permissions_follow_the_last_writable_contributor() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let cache = t.path("cache");
     for target in ["x86_64-windows-msvc", "i686-windows-msvc", "aarch64-windows-msvc"] {
         let payload = t.cc_target(target, "payload.c", "__declspec(dllexport) int answer(void){return 1;}");

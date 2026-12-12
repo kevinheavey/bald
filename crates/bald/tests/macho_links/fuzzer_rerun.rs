@@ -5,7 +5,7 @@ use crate::support::{binds_of, ld64, sdk_with_stubs};
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, assert_success};
 
 const LC_LOAD_WEAK_DYLIB: u32 = 0x8000_0018;
 
@@ -22,11 +22,7 @@ fn weak_loads(image: &Path, install: &str) -> bool {
 /// strongly and loads `libopt.dylib` normally, native or `-flto`.
 #[test]
 fn exported_symbol_literal_makes_a_weak_import_strong() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk_with_stubs(&t, &[("opt", "_opt_feature")]);
     let reference = reference_lld_path(Flavor::Ld64Lld);
     let source = "extern int opt_feature __attribute__((weak_import));\n\

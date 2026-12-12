@@ -35,11 +35,11 @@ fn leading_dot_output_yields_the_lld_link_import_library() {
     use std::mem::ManuallyDrop;
     use std::os::unix::ffi::OsStrExt;
     let mut state = ManuallyDrop::new(ParseState::default());
-    state.common.output = ".a".into();
-    state.common.output_explicit = true;
+    state.common.args.output = ".a".into();
+    state.common.args.output_explicit = true;
     state.common.mode.set_platform_shared::<true>();
     state.pe.lld_link = true;
     apply(&mut state);
-    assert_eq!(state.common.output.as_os_str().as_bytes(), b".a");
+    assert_eq!(state.common.args.output.as_os_str().as_bytes(), b".a");
     assert_eq!(state.pe.out_implib.as_deref().unwrap().as_os_str().as_bytes(), b".lib");
 }

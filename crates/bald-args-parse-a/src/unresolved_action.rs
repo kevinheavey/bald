@@ -9,7 +9,7 @@ fn keep_output(link: &mut ElfLinkState, diagnostics: &Diagnostics) {
 
 /// Apply canonical diagnostic options. GNU tracks severity separately from forced output.
 pub fn apply(
-    common: &mut CommonState,
+    common: &mut CommonState<'_>,
     link: &mut ElfLinkState,
     diagnostics: &Diagnostics,
     ld64: bool,
@@ -25,18 +25,18 @@ pub fn apply(
             if !ld64 || !diagnostics.warnings_are_errors() {
                 diagnostics.silence();
             }
-            common.no_warnings = diagnostics.silenced();
+            common.args.no_warnings = diagnostics.silenced();
             if !common.mode.lld() && !ld64 {
                 keep_output(link, diagnostics);
             }
         }
         "--fatal-warnings" => {
-            if !common.mode.lld() && !common.fatal_warnings {
+            if !common.mode.lld() && !common.args.fatal_warnings {
                 diagnostics.begin_fatal_warnings();
             }
-            common.fatal_warnings = true;
+            common.args.fatal_warnings = true;
         }
-        "--no-fatal-warnings" => common.fatal_warnings = false,
+        "--no-fatal-warnings" => common.args.fatal_warnings = false,
         _ => return false,
     }
     true

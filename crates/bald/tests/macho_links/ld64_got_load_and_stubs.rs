@@ -120,11 +120,7 @@ fn x86_64_got_load_rechecks_reach_after_incremental_layout_changes() {
 
 #[test]
 fn arm64_small_selector_stub_loads_the_selector_and_branches_to_dispatcher() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let obj = t.cc_for(
         "arm64-apple-macos11",
         "objc.s",

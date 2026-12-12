@@ -74,10 +74,7 @@ fn b33_llvmgold() -> Option<String> {
 /// self-link, also for clang's `__llvm_prf_cnts` idiom under `-shared`.
 #[test]
 fn pr_27259_self_linked_link_order_section_under_gc() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -363,10 +360,7 @@ fn pr_27755_ppc32_longcall_inline_plt_links_and_runs() {
 /// Checks the link succeeds and the jump wraps around to its target.
 #[test]
 fn pr_27905_code16_pc16_jump_wraps_within_segment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -416,10 +410,7 @@ fn pr_27952_pie_is_refused_as_link_input() {
 /// Checks both.
 #[test]
 fn pr_27998_i386_gotoff_against_local_ifunc() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let body = ".text\n.p2align 4\n.type my_foo, @function\nmy_foo:\nret\n.size my_foo, .-my_foo\n\
                 .p2align 4\n.type resolve_foo, @function\nresolve_foo:\nleal my_foo@GOTOFF(%eax), %eax\nret\n\
                 .size resolve_foo, .-resolve_foo\n";

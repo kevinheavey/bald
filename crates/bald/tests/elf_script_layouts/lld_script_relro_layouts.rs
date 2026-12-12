@@ -172,10 +172,7 @@ fn allocated(image: &Path) -> Vec<String> {
 /// there), `.got.plt` too under `-z now`, and `.got` ahead of `.got.plt`.
 #[test]
 fn lld_orphans_rank_as_relro_by_z_flags() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let fixed = t.obj("static.s", STATIC, &[]);
     let dynamic = t.obj("dynamic.s", DYNAMIC, &[]);
     let library = t.obj("library.s", LIBRARY, &[]);
@@ -212,10 +209,7 @@ fn lld_orphans_rank_as_relro_by_z_flags() {
 /// LOAD of its own; `-z norelro` gives neither.
 #[test]
 fn lld_script_relro_sections_end_a_load_and_make_a_gnu_relro() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let fixed = t.obj("static.s", STATIC, &[]);
     let dynamic = t.obj("dynamic.s", DYNAMIC, &[]);
     let library = t.obj("library.s", LIBRARY, &[]);
@@ -329,10 +323,7 @@ fn lld_script_relro_sections_end_a_load_and_make_a_gnu_relro() {
 /// region ends with it.
 #[test]
 fn lld_data_segment_scripts_pad_relro_to_the_page() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let dynamic = t.obj("dynamic.s", DYNAMIC, &[]);
     let library = t.obj("library.s", LIBRARY, &[]);
     let dynamic = dynamic.to_str().unwrap();
@@ -423,10 +414,7 @@ fn gnu_script_relro_needs_data_segment_relro_end() {
 
 #[test]
 fn synthetic_only_relro_hosts_anchor_array_orphans() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("dynamic.s", DYNAMIC, &[]);
     let library = t.obj("library.s", LIBRARY, &[]);
     link(&t, Linker::Lld, &["-shared", library.to_str().unwrap()], "libseven.so");

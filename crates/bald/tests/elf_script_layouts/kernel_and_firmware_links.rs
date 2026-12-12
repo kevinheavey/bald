@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::support::bald;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use std::path::Path;
 use std::process::Command;
@@ -80,11 +80,7 @@ const EDK2_GCC_BASE_LDS: &str = "SECTIONS {\n\
 /// `-pie`.
 #[test]
 fn text_collecting_linker_got_stays_read_only() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler unavailable");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let entry = t.compile(
         "Entry.s",
         ".section .text._ModuleEntryPoint,\"ax\",@progbits\n.globl _ModuleEntryPoint\n_ModuleEntryPoint:\n\

@@ -33,6 +33,6 @@ fn ld64_legacy_version_min_after_platform_version_changes_nothing() {
         &["-macos_version_min", "14.0"],
     ] {
         let argv: Vec<&str> = base.iter().chain(extra).chain(&["m.o"]).copied().collect();
-        assert_eq!(parsed("ld64.lld", &argv).macho.platform_version, (1, 12 << 16, 13 << 16), "{extra:?}");
+        assert_eq!(parsed("ld64.lld", &argv).macho.platform.version, (1, 12 << 16, 13 << 16), "{extra:?}");
     }
 }

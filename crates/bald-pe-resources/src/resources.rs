@@ -218,15 +218,15 @@ pub fn default_manifest(objects: &[CoffObject<'_>], opts: &PeArgs) -> Result<Str
     let header = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">";
     let trust = [
         "<trustInfo xmlns=\"urn:schemas-microsoft-com:asm.v3\"><security><requestedPrivileges><requestedExecutionLevel level=",
-        &opts.manifest_level,
+        &opts.uac.level,
         " uiAccess=",
-        &opts.manifest_ui_access,
+        &opts.uac.ui_access,
         "/></requestedPrivileges></security></trustInfo>",
     ];
-    let trust_len = if opts.manifest_uac { trust.iter().map(|part| part.len()).sum() } else { 0 };
+    let trust_len = if opts.uac.enabled { trust.iter().map(|part| part.len()).sum() } else { 0 };
     let mut xml = String::with_capacity(header.len() + trust_len + "</assembly>".len());
     xml.push_str(header);
-    if opts.manifest_uac {
+    if opts.uac.enabled {
         for part in trust {
             xml.push_str(part);
         }
@@ -260,8 +260,8 @@ fn lld_manifest(objects: &[CoffObject<'_>], opts: &PeArgs) -> Result<String> {
     let mut xml = String::from(
         "<?xml version=\"1.0\" standalone=\"yes\"?>\n<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\"\n          manifestVersion=\"1.0\">\n",
     );
-    if opts.manifest_uac {
-        xml.push_str(&format!("  <trustInfo xmlns=\"urn:schemas-microsoft-com:asm.v3\">\n    <security>\n      <requestedPrivileges>\n         <requestedExecutionLevel level={} uiAccess={}/>\n      </requestedPrivileges>\n    </security>\n  </trustInfo>\n", opts.manifest_level, opts.manifest_ui_access));
+    if opts.uac.enabled {
+        xml.push_str(&format!("  <trustInfo xmlns=\"urn:schemas-microsoft-com:asm.v3\">\n    <security>\n      <requestedPrivileges>\n         <requestedExecutionLevel level={} uiAccess={}/>\n      </requestedPrivileges>\n    </security>\n  </trustInfo>\n", opts.uac.level, opts.uac.ui_access));
     }
     let mut seen = Vec::new();
     for dependency in opts.manifest_dependencies.iter().map(|value| Ok(value.as_str())).chain(

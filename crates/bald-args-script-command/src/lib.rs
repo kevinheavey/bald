@@ -6,7 +6,7 @@ use bald_args_state::{
 
 pub struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
-    pub common: &'state mut CommonState,
+    pub common: &'state mut CommonState<'arg>,
     pub elf_dynamic: &'state mut ElfDynamicState,
     pub elf_link: &'state mut ElfLinkState,
     pub script: &'state mut ScriptState,
@@ -38,7 +38,7 @@ pub fn finish_default(state: &mut ParseState<'_>) -> Result<()> {
         let mut errors = Vec::new();
         let mut check = |path: &str| {
             bald_args_script::check_default_path(
-                state.common.chroot.as_deref(),
+                state.common.args.chroot.as_deref(),
                 path,
                 &state.input.lib_dirs,
                 &mut state.common.aux_hash,
@@ -113,7 +113,7 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
             lib_dirs: &mut state.input.lib_dirs,
             search_dirs: &mut state.script.search_dirs,
             aux_hash: &mut state.common.aux_hash,
-            aux_files: &mut state.common.aux_files,
+            aux_files: &mut state.common.args.aux_files,
             targets: &mut state.script.script_targets,
             target_output: &mut state.script.target_output,
             format_events: &mut state.script.format_events,
@@ -129,7 +129,7 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
             no_cross_refs: &mut state.elf_link.args.no_cross_refs,
             inputs: &mut state.input.inputs,
             no_input_scripts: &mut state.script.no_input_scripts,
-            root: state.common.chroot.as_deref(),
+            root: state.common.args.chroot.as_deref(),
             warnings: &mut state.script.warnings,
         },
         ScriptInputMode {

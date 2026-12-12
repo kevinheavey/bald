@@ -32,11 +32,7 @@ __declspec(dllexport) int call_{name}(int x) {{ return {name}_dispatch(x); }}
 
 #[test]
 fn freestanding_object_links_to_valid_pe32plus() {
-    if !tools() {
-        eprintln!("skipping: clang windows target or llvm-readobj unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     // Exercises REL32 (call/RIP-relative), ADDR64 (a function pointer in .data,
     // needing a base relocation) and the .pdata/.xdata ADDR32NB unwind refs.
     let o = t.cc(

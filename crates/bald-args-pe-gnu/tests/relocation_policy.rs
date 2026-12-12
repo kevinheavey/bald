@@ -31,15 +31,15 @@ fn apply(pe: &mut PeArgs, feature: Feature, enable: bool, alias: bool) -> bool {
 #[kani::proof]
 fn gnu_pe_relocation_defaults_and_dependency_step() {
     let mut pe = ManuallyDrop::new(PeArgs::default());
-    assert!(!pe.fixed && pe.dynamic_base.is_none() && pe.high_entropy_va && pe.nx_compat);
+    assert!(!pe.fixed && pe.dynamic_base.is_none() && pe.header.high_entropy_va && pe.header.nx_compat);
     let had_relocations: bool = kani::any();
     let had_dynamic: Option<bool> = kani::any();
     let had_entropy = kani::any();
     let had_nx = kani::any();
     pe.fixed = !had_relocations;
     pe.dynamic_base = had_dynamic;
-    pe.high_entropy_va = had_entropy;
-    pe.nx_compat = had_nx;
+    pe.header.high_entropy_va = had_entropy;
+    pe.header.nx_compat = had_nx;
     let feature = kani::any();
     let enable = kani::any();
     assert!(apply(&mut pe, feature, enable, kani::any()));
@@ -55,8 +55,8 @@ fn gnu_pe_relocation_defaults_and_dependency_step() {
     let sets_entropy = entropy || (!enable && (reloc || dynamic));
     assert_eq!(!pe.fixed, if sets_relocations { enable } else { had_relocations });
     assert_eq!(pe.dynamic_base, if sets_dynamic { Some(enable) } else { had_dynamic });
-    assert_eq!(pe.high_entropy_va, if sets_entropy { enable } else { had_entropy });
-    assert_eq!(pe.nx_compat, if nx { enable } else { had_nx });
+    assert_eq!(pe.header.high_entropy_va, if sets_entropy { enable } else { had_entropy });
+    assert_eq!(pe.header.nx_compat, if nx { enable } else { had_nx });
     kani::cover!(entropy && enable && !had_relocations && had_dynamic == Some(false));
     kani::cover!(reloc && !enable && had_entropy && had_dynamic == Some(true));
 }
@@ -66,7 +66,7 @@ fn one_gnu_pe_header_request_preserves_the_other_five_choices() {
     let mut pe = ManuallyDrop::new(PeArgs::default());
     let mut expected: [bool; 5] = kani::any();
     let mut terminal: Option<bool> = kani::any();
-    [pe.integrity_check, pe.no_seh, pe.allow_bind, pe.allow_isolation, pe.driver_wdm] = expected;
+    [pe.header.integrity_check, pe.no_seh, pe.header.allow_bind, pe.header.allow_isolation, pe.driver_wdm] = expected;
     pe.terminal_server_aware = terminal;
 
     let on = kani::any();
@@ -92,7 +92,10 @@ fn one_gnu_pe_header_request_preserves_the_other_five_choices() {
     } else {
         expected[index] = if matches!(index, 2 | 3) { !on } else { on };
     }
-    assert_eq!([pe.integrity_check, pe.no_seh, pe.allow_bind, pe.allow_isolation, pe.driver_wdm], expected);
+    assert_eq!(
+        [pe.header.integrity_check, pe.no_seh, pe.header.allow_bind, pe.header.allow_isolation, pe.driver_wdm],
+        expected
+    );
     assert_eq!(pe.terminal_server_aware, terminal);
     kani::cover!(terminal.is_none() && expected.iter().all(|x| *x));
     kani::cover!(index == 5 && terminal == Some(false));

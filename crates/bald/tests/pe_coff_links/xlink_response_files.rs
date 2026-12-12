@@ -21,11 +21,7 @@ fn check_pe_runtime(t: &P, image: &str, expected: i32) {
 /// links `extra.o`.
 #[test]
 fn xlink_response_file_is_expanded_like_an_lld_link_argument() {
-    if !tools() {
-        eprintln!("skipping: clang or llvm-readobj missing");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     for (name, source) in
         [("m.c", "int e3(void);\nint e1(void) { return e3(); }\n"), ("extra.c", "int e3(void) { return 3; }\n")]
     {
@@ -52,11 +48,7 @@ fn xlink_response_file_is_expanded_like_an_lld_link_argument() {
 /// A changed response option must invalidate a warm native PE link with identical argv.
 #[test]
 fn xlink_response_option_changes_invalidate_incremental_cache() {
-    if !tools() {
-        eprintln!("skipping: clang or llvm-readobj missing");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     std::fs::write(t.path("main.c"), "int e1(void) { return 0; }\n").unwrap();
     run(Command::new("clang")
         .args(["--target=x86_64-w64-mingw32", "-O1", "-c", "main.c", "-o", "main.o"])
@@ -107,10 +99,7 @@ fn xlink_response_option_changes_invalidate_incremental_cache() {
 
 #[test]
 fn mingw_generated_runtime_lists_allow_native_body_patches_and_response_changes() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let link = bald_as(t.dir.path(), "ld.lld");
     let mut previous = None;
     for (value, subsystem, patch) in

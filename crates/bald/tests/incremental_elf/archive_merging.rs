@@ -1,15 +1,12 @@
 #![cfg(not(windows))]
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_elf::elf_cache::assert_verdict;
-use bald_test_support_elf::elf_harness::{link_image, x86_64_host};
+use bald_test_support_elf::elf_harness::link_image;
 use bald_test_support_verdict::Verdict;
 
 #[test]
 fn retained_archive_closure_preserves_merge_order_and_suffix_folding() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("entry.s", ".text\n.globl _start\n_start: call foo; mov %eax,%edi; mov $60,%eax; syscall\n", &[]);
     let mut source =
         String::from(".text\n.globl foo\nfoo: mov $42,%eax; ret\n.section .rodata.str1.1,\"aMSR\",@progbits,1\n");

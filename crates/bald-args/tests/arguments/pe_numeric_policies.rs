@@ -29,10 +29,10 @@ fn mingw_version_grammar_follows_the_selected_frontend() {
                 let options = ["-m", "i386pep", option, value];
                 let args = parse(program, &options).unwrap();
                 let actual = match option {
-                    "--major-os-version" => args.pe.os_version.0,
-                    "--minor-os-version" => args.pe.os_version.1,
-                    "--major-subsystem-version" => args.pe.subsystem_version.0,
-                    _ => args.pe.subsystem_version.1,
+                    "--major-os-version" => args.pe.header.os_version.0,
+                    "--minor-os-version" => args.pe.header.os_version.1,
+                    "--major-subsystem-version" => args.pe.header.subsystem_version.0,
+                    _ => args.pe.header.subsystem_version.1,
                 };
                 assert_eq!(actual, expected, "{program} {option} {value}");
             }
@@ -45,8 +45,8 @@ fn mingw_version_grammar_follows_the_selected_frontend() {
     // Both LLD 18 and pinned LLD 23 accept but ignore these MinGW options.
     let args =
         parse("ld.lld", &["-m", "i386pep", "--major-image-version=junk", "--minor-image-version=65537"]).unwrap();
-    assert_eq!(args.pe.image_version, (0, 0));
-    assert_eq!(parse("ld", &["-m", "i386pep", "--major-image-version=65537"]).unwrap().pe.image_version.0, 1);
+    assert_eq!(args.pe.header.image_version, (0, 0));
+    assert_eq!(parse("ld", &["-m", "i386pep", "--major-image-version=65537"]).unwrap().pe.header.image_version.0, 1);
 }
 
 #[test]
@@ -66,11 +66,14 @@ fn repeated_mingw_options_reset_only_the_lld_omitted_fields() {
             ],
         )
         .unwrap();
-        assert_eq!((args.pe.stack_reserve, args.pe.stack_commit), (0x300000, commit));
-        assert_eq!((args.pe.heap_reserve, args.pe.heap_commit), (0x300000, commit));
-        assert_eq!(args.pe.subsystem_version, version, "{program}");
+        assert_eq!((args.pe.header.stack_reserve, args.pe.header.stack_commit), (0x300000, commit));
+        assert_eq!((args.pe.header.heap_reserve, args.pe.header.heap_commit), (0x300000, commit));
+        assert_eq!(args.pe.header.subsystem_version, version, "{program}");
     }
-    assert_eq!(parse("ld.lld", &["-m", "i386pep", "--subsystem=console:010.1"]).unwrap().pe.subsystem_version, (10, 1));
+    assert_eq!(
+        parse("ld.lld", &["-m", "i386pep", "--subsystem=console:010.1"]).unwrap().pe.header.subsystem_version,
+        (10, 1)
+    );
 }
 
 #[test]
@@ -105,11 +108,11 @@ fn lld_link_versions_read_decimal_u32_before_narrowing() {
             let options = [joined.as_str()];
             let args = parse("lld-link", &options).unwrap();
             let actual = if option == "/version:" {
-                args.pe.image_version
+                args.pe.header.image_version
             } else if option == "/osversion:" {
-                args.pe.os_version
+                args.pe.header.os_version
             } else {
-                args.pe.subsystem_version
+                args.pe.header.subsystem_version
             };
             assert_eq!(actual, expected, "{joined}");
         }
@@ -150,8 +153,14 @@ fn llvm_checks_only_the_winning_stack_and_heap_operands() {
         let command = |operands: &[(&str, &str)]| {
             let words: Vec<_> = operands.iter().map(|(option, value)| format!("{option}{value}")).collect();
             let args: Vec<_> = prefix.iter().copied().chain(words.iter().map(String::as_str)).collect();
-            parse(program, &args)
-                .map(|args| (args.pe.stack_reserve, args.pe.stack_commit, args.pe.heap_reserve, args.pe.heap_commit))
+            parse(program, &args).map(|args| {
+                (
+                    args.pe.header.stack_reserve,
+                    args.pe.header.stack_commit,
+                    args.pe.header.heap_reserve,
+                    args.pe.header.heap_commit,
+                )
+            })
         };
         assert_eq!(command(&[(stack, ""), (heap, "bad"), (stack, "9,"), (heap, "0,3")]).unwrap(), (9, 4096, 0, 3));
         for operands in [[(stack, "bad-stack"), (heap, "bad-heap")], [(heap, "bad-heap"), (stack, "bad-stack")]] {
@@ -163,7 +172,7 @@ fn llvm_checks_only_the_winning_stack_and_heap_operands() {
         );
     }
     for flags in [["--stack=bad", "--Xlink=/stack:9"], ["--Xlink=/stack:9", "--stack=bad"]] {
-        assert_eq!(parse("ld.lld", &["-m", "i386pep", flags[0], flags[1]]).unwrap().pe.stack_reserve, 9);
+        assert_eq!(parse("ld.lld", &["-m", "i386pep", flags[0], flags[1]]).unwrap().pe.header.stack_reserve, 9);
     }
     for flags in [["--stack=bad", "--stack=9"], ["--heap=9,", "--heap=1"]] {
         assert!(parse("ld", &["-m", "i386pep", flags[0], flags[1]]).is_err());

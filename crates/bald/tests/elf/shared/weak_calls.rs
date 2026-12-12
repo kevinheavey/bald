@@ -6,11 +6,7 @@ use super::*;
 /// nothing defines it.
 #[test]
 fn called_weak_undefined_functions_bind_at_run_time_in_a_pie() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let hook = t.obj("hook.c", "int hook(void) { return 42; }", &["-fPIC"]);
     let library = t.path("libhook.so");
     output_ok(Command::new("cc").args(["-shared", "-o"]).arg(&library).arg(&hook), "cc -shared");
@@ -37,10 +33,7 @@ int main(void) {
 /// unless dynamic weak binding is explicitly requested.
 #[test]
 fn weak_undefined_words_bind_at_run_time_in_a_pie() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let hook = t.obj("hook.c", "int hook = 42;", &["-fPIC"]);
     let library = t.path("libhook.so");
     output_ok(Command::new("cc").args(["-shared", "-o"]).arg(&library).arg(&hook), "cc -shared");
@@ -107,10 +100,7 @@ fn weak_references_to_an_unneeded_library_stay_unbound() {
 
 #[test]
 fn weak_call_only_import_debug_words_keep_plt_address() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut lib = TestDir::new();
+    let Some(mut lib) = TestDir::x86_64_quiet() else { return };
     lib.compile("lib.s", ".globl dfun\n.type dfun,@function\ndfun: ret\n", &[]);
     let library = lib.link_ok(&["-shared"]);
     let mut t = TestDir::new();

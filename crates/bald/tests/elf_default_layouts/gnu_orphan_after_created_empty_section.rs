@@ -1,15 +1,12 @@
 #![cfg(target_os = "linux")]
 //! GNU ld creates an output section whose body assigns or fills before it
 //! places orphans; empty, it has no flags then, so no orphan follows it.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn an_orphan_does_not_follow_an_empty_section_that_assigns() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "a.s",
         ".globl _start\n.text\n_start: ret\n.section foo,\"aw\"\n.byte 1\n.data\n.byte 2\n\

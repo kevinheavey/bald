@@ -4,9 +4,9 @@ use super::{
 };
 use bald_args_elf::ElfOnlyOption;
 use bald_error::implementation::{literal, message};
-pub(super) struct State<'state> {
+pub(super) struct State<'state, 'arg> {
     pub input_position: usize,
-    pub common: &'state mut CommonState,
+    pub common: &'state mut CommonState<'arg>,
     pub diagnostics: &'state mut DiagnosticsState,
     pub elf_dynamic: &'state mut ElfDynamicState,
     pub elf_layout: &'state mut ElfLayoutState,
@@ -17,7 +17,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     arg: &str,
     argv: &mut I,
-    state: State<'_>,
+    state: State<'_, '_>,
 ) -> Result<bool> {
     let layout = &mut state.elf_layout.args;
     let linking = &mut state.elf_link.args;
@@ -68,8 +68,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--remap-inputs-file" => {
             let path = next(arg)?;
             bald_args_script_files::read_positioned_remap_file(
-                &mut state.common.aux_files,
-                state.common.chroot.as_deref(),
+                &mut state.common.args.aux_files,
+                state.common.args.chroot.as_deref(),
                 path,
                 &mut optimization.remap_inputs,
                 &mut state.common.aux_hash,

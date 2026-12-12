@@ -199,3 +199,30 @@ fn coff_ifc_inventory_covers_the_literal_disable_and_joined_map_operand() {
         assert_eq!(args.pe.ifc_maps.as_slice(), &[std::path::PathBuf::from("records.ifcmap")]);
     }
 }
+
+#[test]
+fn ld64_profile_sort_and_rpath_warnings_default_on_and_follow_the_last_switch() {
+    let defaults = parse("ld64.lld", &[]).macho;
+    assert!(!defaults.no_call_graph_profile_sort);
+    assert!(!defaults.no_warn_duplicate_rpath);
+    let off = ["--no-call-graph-profile-sort", "--no-warn-duplicate-rpath"];
+    let disabled = parse("ld64.lld", &off).macho;
+    assert!(disabled.no_call_graph_profile_sort);
+    assert!(disabled.no_warn_duplicate_rpath);
+    let enabled = parse("ld64.lld", &[off[0], off[1], "--call-graph-profile-sort", "--warn-duplicate-rpath"]).macho;
+    assert!(!enabled.no_call_graph_profile_sort);
+    assert!(!enabled.no_warn_duplicate_rpath);
+}
+
+#[test]
+fn lld_link_profile_sort_demangling_and_pseudo_relocations_default_on() {
+    let defaults = parse("lld-link", &[]).pe;
+    assert!(!defaults.no_call_graph_profile_sort);
+    assert!(!defaults.no_demangle);
+    assert!(!defaults.disable_runtime_pseudo_reloc);
+    let disabled =
+        parse("lld-link", &["/lldmingw", "/call-graph-profile-sort:no", "/demangle:no", "/runtime-pseudo-reloc:no"]).pe;
+    assert!(disabled.no_call_graph_profile_sort);
+    assert!(disabled.no_demangle);
+    assert!(disabled.disable_runtime_pseudo_reloc);
+}

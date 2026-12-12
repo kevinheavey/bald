@@ -27,11 +27,7 @@ fn code_fields(image: &Path) -> (String, String) {
 /// renames `.text` to `zz` and merges `mycode` into it, so both sections count.
 #[test]
 fn lld_link_size_of_code_follows_text_renamed_by_merge() {
-    if !tools() {
-        eprintln!("skipping: clang or llvm-readobj missing");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.assemble(
         "code",
         "x86_64-pc-windows-msvc",

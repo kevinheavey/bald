@@ -5,7 +5,7 @@
 //! `--chroot`, output redirect, section-GC policy, staged outputs or reuse
 //! policy.
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use std::os::unix::fs::FileTypeExt as _;
 use std::path::PathBuf;
 use std::process::Command;
@@ -116,11 +116,7 @@ fn references(inputs: &Inputs) -> Vec<Option<Vec<u8>>> {
 
 #[test]
 fn concurrent_links_in_one_process_match_separate_processes() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let inputs = Inputs::new(&mut t);
     let expected = references(&inputs);
     // Twice: the second round overwrites the first round's outputs.
@@ -139,11 +135,7 @@ fn concurrent_links_in_one_process_match_separate_processes() {
 
 #[test]
 fn links_in_turn_in_one_process_match_separate_processes() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let inputs = Inputs::new(&mut t);
     let expected = references(&inputs);
     // Each link follows one with other options: a --chroot, a redirected

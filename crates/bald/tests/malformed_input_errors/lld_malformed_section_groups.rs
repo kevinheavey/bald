@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 //! lld reads an `SHT_GROUP` as an array of 4-byte words and rejects other
 //! entry sizes, partial words, an empty group and an unknown flag word.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 fn group_header(bytes: &[u8]) -> usize {
     let word = |at: usize, len: usize| bytes[at..at + len].iter().rev().fold(0usize, |v, b| v << 8 | usize::from(*b));
@@ -11,10 +11,7 @@ fn group_header(bytes: &[u8]) -> usize {
 
 #[test]
 fn malformed_groups_are_rejected() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.compile(
         "g.s",
         ".globl _start\n_start: ret\n.section .text.f,\"axG\",@progbits,f,comdat\n.globl f\nf: ret\n\

@@ -448,10 +448,7 @@ fn pr_34362_mingw_default_manifest_yields_to_the_programs() {
 /// Make splits. Checks the space is escaped in both target and prerequisite.
 #[test]
 fn pr_34364_dependency_file_escapes_spaces() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::create_dir(t.path("foo bar")).unwrap();
     let object = gas(&t, "as", &[], "foo bar/e.s", ".text\n.globl _start\n_start: ret\n");
     let deps = t.path("foo bar/foo.d");

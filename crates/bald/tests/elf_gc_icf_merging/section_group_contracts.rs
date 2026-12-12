@@ -1,17 +1,13 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
 use std::process::Command;
 
 #[test]
 fn ordinary_groups_survive_gc_and_partial_links_without_deduplication() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler unavailable");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // Equal signatures do not make ordinary groups interchangeable.
     for (file, name, value) in [("a.s", "_start", 42), ("b.s", "other", 77)] {
         t.compile(
@@ -58,11 +54,7 @@ fn ordinary_groups_survive_gc_and_partial_links_without_deduplication() {
 
 #[test]
 fn partial_links_preserve_section_symbol_signatures() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler unavailable");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("group.s", ".section .text.f,\"axG\",@progbits,.text.f,comdat\n.globl f\nf: ret\n", &[]);
     let partial = t.link_ok(&["-r"]);
     let groups = readelf_stdout(&["-gW"], &partial);
@@ -78,11 +70,7 @@ fn partial_links_preserve_section_symbol_signatures() {
 /// has the group drops only it; ld.lld merges it, and `.text` joins the group.
 #[test]
 fn scripted_partial_links_keep_comdat_members_apart_as_gnu_ld_does() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler unavailable");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.s",
         ".text\n.globl main\nmain: call inl\n\
@@ -125,11 +113,7 @@ fn scripted_partial_links_keep_comdat_members_apart_as_gnu_ld_does() {
 
 #[test]
 fn linkonce_sections_dedupe_against_single_member_comdat_groups() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler unavailable");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // Old glibc i386 crti.o's thunk in `.gnu.linkonce.t.*`, against GCC's
     // COMDAT copy of it.
     let thunk = "__x86.get_pc_thunk.bx";

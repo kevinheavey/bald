@@ -1,14 +1,10 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_elf::elf_harness::x86_64_host;
 
 #[test]
 fn icf_reports_repeat_after_unchanged_and_data_only_edits() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = ["--no-fork", "--threads=1", "--stats", "--icf=all", "--print-icf-sections"];
     let mut expected = None;
     for value in [1, 1, 2, 2] {

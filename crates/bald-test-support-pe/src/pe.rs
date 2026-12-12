@@ -237,6 +237,15 @@ impl Default for P {
     }
 }
 impl P {
+    pub fn with_tools() -> Option<Self> {
+        Self::with_tools_quiet()
+            .or_else(|| bald_test_support_base::skip("clang COFF target or llvm-readobj unavailable"))
+    }
+
+    pub fn with_tools_quiet() -> Option<Self> {
+        tools().then(Self::new)
+    }
+
     pub fn new() -> Self {
         P { dir: tempfile::tempdir().unwrap() }
     }

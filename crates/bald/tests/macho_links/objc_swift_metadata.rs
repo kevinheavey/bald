@@ -47,11 +47,7 @@ fn section_headers(image: &Path) -> Vec<(String, String, u64)> {
 /// `__objc_imageinfo` (a second, empty header after the merged one).
 #[test]
 fn data_const_and_data_spellings_merge_into_one_output_section() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let main = t.cc("main.s", ".text\n.globl _main\n.p2align 2\n_main: ret\n");
     let list = |name: &str, segment: &str, class: &str| {
         t.cc(
@@ -85,11 +81,7 @@ fn data_const_and_data_spellings_merge_into_one_output_section() {
 /// `__objc_methname`, ...) lives only if something live refers to it.
 #[test]
 fn dead_strip_does_not_root_every_objc_section() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let protocols = "@protocol P - (void)pm; @optional + (int)cp; @property int pp; @end\n\
                      @protocol Q <P> - (void)qm; @end\n";
     let objc = |name: &str, src: &str| {

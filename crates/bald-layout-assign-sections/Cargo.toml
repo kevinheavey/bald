@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
+bald-layout-options.workspace = true
 bald-layout-default-queries.workspace = true
 bald-elf-error-policy.workspace = true
 bald-layout-mbind.workspace = true

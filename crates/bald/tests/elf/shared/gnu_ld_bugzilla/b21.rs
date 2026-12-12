@@ -129,10 +129,7 @@ fn pr_19368_arm_irelative_sorted_after_glob_dat() {
 /// Checks x86-64 and i386 links succeed with exactly one RELATIVE relocation.
 #[test]
 fn pr_19539_script_hidden_symbol_in_pie_relative_reloc() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "pr19539.t", "HIDDEN (foo = .);\n\nSECTIONS\n{\n  . = SIZEOF_HEADERS;\n}\n");
     let script = t.path("pr19539.t");
     let source = "\t.text\n\t.global _start\n_start:\n\t.dc.a 0\n\t.section .prefix,\"a\",%progbits\n\t.dc.a foo\n";
@@ -228,10 +225,7 @@ fn pr_19531_pe_gc_sections_keeps_runtime_pseudo_relocs() {
 /// Checks the i386 link is refused with an ordinary diagnostic.
 #[test]
 fn pr_19572_i386_text_segment_beyond_32_bits_rejected() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &["--32"], "x.s", ".globl _start\n_start:\n mov $_start,%eax\n mov _start,%eax\n");
     let out = ld(&["-Ttext-segment", "0xffffffff80000000", "-m", "elf_i386"], &[&object], &t.path("x"));
     rejected(&out);
@@ -290,10 +284,7 @@ fn pr_19601_i386_got32x_after_got32_same_got_entry() {
 /// Checks `.dynsym` has both `foo@VERS.1` and `foo@@VERS.2` as functions.
 #[test]
 fn pr_19698_script_defined_old_symbol_version_kept() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "pr19698.s", "\t.text\n\t.globl\tfoo\n\t.type\tfoo, %function\nfoo:\n\t.byte 0\n");
     let script = "\"foo@VERS.1\" = foo;\n\nVERSION {\nVERS.2 {\n  global:\n    foo;\n};\n\nVERS.1 {\n};\n}\n";
     write(&t, "pr19698.t", script);
@@ -481,10 +472,7 @@ fn pr_19962_arm_aarch64_nocopyreloc_makes_no_copy_reloc() {
 /// valid assignment through `INCLUDE` defines its symbol.
 #[test]
 fn pr_20026_included_script_parsed_like_direct_script() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "x.s", "");
     write(&t, "s.ld", "SECTIONS {\n    a*b = 0;\n    =1  = 0;\n}\n");
     write(&t, "t.ld", "INCLUDE \"s.ld\"\n");
