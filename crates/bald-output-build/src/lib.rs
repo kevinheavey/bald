@@ -105,33 +105,6 @@ fn build_jobs_in<'link, const RECORD: bool>(
         let validated = validate_job_inputs(par, files, layout)?;
         return Ok(build_sparse_jobs(par, cache_session, files, layout, validated, record));
     }
-    #[repr(transparent)]
-    #[derive(Clone, Copy)]
-    struct InlineU32(u32);
-
-    impl InlineU32 {
-        const RECOMPUTE: Self = Self(u32::MAX);
-
-        #[inline]
-        fn new(value: u64) -> Self {
-            u32::try_from(value).map_or(Self::RECOMPUTE, Self)
-        }
-
-        #[inline]
-        fn resolve(self, recompute: impl FnOnce() -> u64) -> u64 {
-            if self.0 == Self::RECOMPUTE.0 { recompute() } else { u64::from(self.0) }
-        }
-    }
-
-    #[derive(Clone, Copy)]
-    struct StagedJob {
-        shndx: SectionId,
-        out_off: InlineU32,
-        size: CopyLength,
-        outsec: OutputSectionId,
-    }
-    const _: [(); 16] = [(); std::mem::size_of::<StagedJob>()];
-
     // Stage 1: per-file job lists (section order) + per-output-section counts.
     // Stage 1 also proves each job's ranges (`check_job`) on this same walk
     // instead of a separate pass over every section header.
@@ -197,21 +170,7 @@ fn build_jobs_in<'link, const RECORD: bool>(
             // with whatever the table places next, which may come earlier
             // in this file's order than it: copy jobs must be in output
             // order, so it gets none. Its record still notes the placement.
-            if let Some(size) = NonZeroU64::new(size) {
-                out.push(StagedJob {
-                    shndx: SectionId::from_usize_unchecked(shndx),
-                    // The routed outputs are below 4 GiB. Preserve the
-                    // general ELF case with a recompute sentinel instead of
-                    // widening every one of a million ordinary records.
-                    out_off: InlineU32::new(out_off.get()),
-                    // Preserve support for enormous ELF sections without
-                    // making every ordinary staged job carry eight-byte size.
-                    // The sentinel is recomputed once during scatter.
-                    size: CopyLength::new(size),
-                    outsec: output_section,
-                });
-                counts[output_section.index()] += 1;
-            }
+            stage_copy(&mut out, counts, shndx, output_section, out_off, size);
             if record {
                 let section = SectionId::from_usize_unchecked(shndx);
                 file_jobs.push(SectionCopyRecord::new(section, out_off.get(), size));
@@ -248,32 +207,16 @@ fn build_jobs_in<'link, const RECORD: bool>(
         .map(|chunk| {
             let mut totals = vec![0u32; nsec];
             for (_, counts) in chunk {
-                for (total, &c) in totals.iter_mut().zip(counts.iter()) {
-                    *total += c;
-                }
+                add_counts(&mut totals, counts);
             }
             totals
         })
         .collect();
     let mut totals = vec![0u32; nsec];
     for chunk in &chunk_totals {
-        for (total, &c) in totals.iter_mut().zip(chunk) {
-            *total += c;
-        }
+        add_counts(&mut totals, chunk);
     }
-    let mut order: Vec<OutputSectionId> =
-        (0..nsec).filter(|&i| totals[i] > 0).map(OutputSectionId::from_usize_unchecked).collect();
-    order.sort_unstable_by_key(|&section| layout.outsecs[section].offset);
-    let mut spans: Vec<JobSpan> = Vec::with_capacity(order.len());
-    // Per-outsec base slot; unreached sections keep 0 and are never scattered.
-    let mut base = vec![0u32; nsec];
-    let mut cursor = 0u32;
-    for &section in &order {
-        base[section.index()] = cursor;
-        spans.push(JobSpan::new(section, cursor, totals[section.index()]));
-        cursor += totals[section.index()];
-    }
-    let total_jobs = cursor as usize;
+    let (spans, mut base, total_jobs) = section_spans(&totals, |section| layout.outsecs[section].offset);
     // starts[file * nsec + outsec]: where this file's run for that section
     // begins. Files are walked in command-line order so the runs concatenate
     // in file order, matching the serial build.
@@ -282,9 +225,7 @@ fn build_jobs_in<'link, const RECORD: bool>(
         .iter()
         .map(|chunk| {
             let start = base.clone();
-            for (base, &c) in base.iter_mut().zip(chunk) {
-                *base += c;
-            }
+            add_counts(&mut base, chunk);
             start
         })
         .collect();
@@ -293,10 +234,7 @@ fn build_jobs_in<'link, const RECORD: bool>(
         .zip(chunk_bases)
         .for_each(|((rows, chunk), mut base)| {
             for (row, (_, counts)) in rows.chunks_mut(nsec.max(1)).zip(chunk) {
-                for ((start, base), &c) in row.iter_mut().zip(base.iter_mut()).zip(counts.iter()) {
-                    *start = *base;
-                    *base += c;
-                }
+                file_starts(row, &mut base, counts);
             }
         });
     // Stage 3: scatter into the flat list. Each file writes a disjoint set of
@@ -322,15 +260,11 @@ fn build_jobs_in<'link, const RECORD: bool>(
         }
     };
     let scatter = |f: usize, list: &[StagedJob], cur: &mut [u32]| {
-        for &staged in list {
-            let sec = staged.outsec;
-            let slot = cur[sec.index()];
-            cur[sec.index()] += 1;
+        scatter_file(list, cur, |slot, staged| {
             let job = make_job(f, staged);
-            // SAFETY: `slot` is this file's next reserved slot for `sec`,
-            // inside the section's span and inside the allocation.
-            unsafe { job_out.write(slot as usize, job) };
-        }
+            // SAFETY: the prefix sums give this file a separate run per section.
+            unsafe { job_out.write(slot, job) };
+        });
     };
     if in_place_cursors {
         let starts_view = bald_parallel_write::SharedMut::new(&mut starts);
@@ -592,4 +526,143 @@ fn staged_length_only_recomputes_large_copies() {
         );
         assert_eq!(called, size >= u64::from(u32::MAX));
     }
+}
+
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+struct InlineU32(u32);
+
+impl InlineU32 {
+    const RECOMPUTE: Self = Self(u32::MAX);
+
+    #[inline]
+    fn new(value: u64) -> Self {
+        u32::try_from(value).map_or(Self::RECOMPUTE, Self)
+    }
+
+    #[inline]
+    fn resolve(self, recompute: impl FnOnce() -> u64) -> u64 {
+        if self.0 == Self::RECOMPUTE.0 { recompute() } else { u64::from(self.0) }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct StagedJob {
+    shndx: SectionId,
+    out_off: InlineU32,
+    size: CopyLength,
+    outsec: OutputSectionId,
+}
+const _: [(); 16] = [(); std::mem::size_of::<StagedJob>()];
+
+#[inline(always)]
+fn stage_copy(
+    out: &mut Vec<StagedJob>,
+    counts: &mut [u32],
+    shndx: usize,
+    output_section: OutputSectionId,
+    out_off: FileOffset,
+    size: u64,
+) {
+    if let Some(size) = NonZeroU64::new(size) {
+        out.push(StagedJob {
+            shndx: SectionId::from_usize_unchecked(shndx),
+            // The routed outputs are below 4 GiB. Preserve the
+            // general ELF case with a recompute sentinel instead of
+            // widening every one of a million ordinary records.
+            out_off: InlineU32::new(out_off.get()),
+            // Preserve support for enormous ELF sections without
+            // making every ordinary staged job carry eight-byte size.
+            // The sentinel is recomputed once during scatter.
+            size: CopyLength::new(size),
+            outsec: output_section,
+        });
+        counts[output_section.index()] += 1;
+    }
+}
+
+#[inline(always)]
+fn add_counts(totals: &mut [u32], counts: &[u32]) {
+    for (total, &c) in totals.iter_mut().zip(counts) {
+        *total += c;
+    }
+}
+
+#[inline(always)]
+fn sort_sections(order: &mut [OutputSectionId], key: impl FnMut(&OutputSectionId) -> FileOffset) {
+    order.sort_unstable_by_key(key);
+}
+
+#[inline(always)]
+fn section_spans(totals: &[u32], offset: impl Fn(OutputSectionId) -> FileOffset) -> (Vec<JobSpan>, Vec<u32>, usize) {
+    let nsec = totals.len();
+    let mut order: Vec<OutputSectionId> =
+        (0..nsec).filter(|&i| totals[i] > 0).map(OutputSectionId::from_usize_unchecked).collect();
+    sort_sections(&mut order, |&section| offset(section));
+    let mut spans: Vec<JobSpan> = Vec::with_capacity(order.len());
+    // Per-outsec base slot; unreached sections keep 0 and are never scattered.
+    let mut base = vec![0u32; nsec];
+    let mut cursor = 0u32;
+    for &section in &order {
+        base[section.index()] = cursor;
+        spans.push(JobSpan::new(section, cursor, totals[section.index()]));
+        cursor += totals[section.index()];
+    }
+    let total_jobs = cursor as usize;
+    (spans, base, total_jobs)
+}
+
+#[inline(always)]
+fn file_starts(row: &mut [u32], base: &mut [u32], counts: &[u32]) {
+    for ((start, base), &c) in row.iter_mut().zip(base.iter_mut()).zip(counts.iter()) {
+        *start = *base;
+        *base += c;
+    }
+}
+
+#[inline(always)]
+fn scatter_file(list: &[StagedJob], cur: &mut [u32], mut emit: impl FnMut(usize, StagedJob)) {
+    for &staged in list {
+        let slot = &mut cur[staged.outsec.index()];
+        let index = *slot as usize;
+        *slot += 1;
+        emit(index, staged);
+    }
+}
+
+#[cfg(kani)]
+mod proofs;
+
+#[test]
+fn empty_chunk_keeps_the_next_files_positions() {
+    // One file per chunk. The middle file loses its only contribution.
+    let mut chunks = [Vec::new(), Vec::new(), Vec::new()];
+    let mut counts = [[0; 3]; 3];
+    let mut totals = [0; 3];
+    for (f, entries) in [&[(0, 1), (2, 4), (0, 3)][..], &[(1, 0)], &[(2, 2), (0, 7)]].into_iter().enumerate() {
+        for (i, &(section, size)) in entries.iter().enumerate() {
+            let section = OutputSectionId::from_usize_unchecked(section);
+            stage_copy(&mut chunks[f], &mut counts[f], i, section, FileOffset::new(0), size);
+        }
+        add_counts(&mut totals, &counts[f]);
+    }
+    let (spans, mut base, total) = section_spans(&totals, |s| FileOffset::new(64 - s.index() as u64));
+    assert_eq!(total, 5);
+    assert_eq!(spans.len(), 2);
+    assert_eq!(spans[0].range(), 0..2);
+    assert_eq!(spans[1].range(), 2..5);
+    let mut starts = counts.map(|row| {
+        let mut local = base.clone();
+        add_counts(&mut base, &row);
+        let mut start = [0; 3];
+        file_starts(&mut start, &mut local, &row);
+        start
+    });
+    let mut emitted = [None; 5];
+    for f in [2, 0, 1] {
+        scatter_file(&chunks[f], &mut starts[f], |i, job| {
+            assert!(emitted[i].replace((f, job.shndx.index())).is_none());
+        });
+    }
+    assert_eq!(emitted, [(0, 1), (2, 0), (0, 0), (0, 2), (2, 1)].map(Some));
 }

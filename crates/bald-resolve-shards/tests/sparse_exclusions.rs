@@ -139,3 +139,48 @@ fn excluded_only_definition_retains_strong_discarded_demand() {
         assert!(matches!(global.def, Definition::WeakUndef));
     }
 }
+
+#[test]
+fn colliding_routes_keep_the_first_strong_definition_and_report_the_second() {
+    use bald_resolve_types::{name_hash, shard_of_hash};
+    let route = |name: &str| shard_of_hash(name_hash(name.as_bytes()));
+    let sibling = (0..1024)
+        .map(|i| format!("sibling_{i}"))
+        .find(|s| route(s) == route("winner"))
+        .expect("another symbol in the winner's shard");
+    let objects = [
+        object(&format!(".text\n.globl {sibling}\n{sibling}: ret\n.weak winner\nwinner: ret\n")),
+        object(".text\n.globl winner\nwinner: ret\n"),
+        object(".text\n.globl winner\nwinner: ret\n"),
+    ];
+    let storage = LinkStorage::new();
+    let names = ["weak.o", "strong.o", "duplicate.o"];
+    bald_test_support_par::par(|par| {
+        let files: Vec<FileRef<'_>> =
+            names.iter().zip(&objects).map(|(name, data)| &*parse_object(par, &storage, name, data).unwrap()).collect();
+        let phase = resolve_phase1(par, &storage, &files, &[], false, false).unwrap();
+        let mid = resolve_mid(
+            par,
+            &storage,
+            &files,
+            &[None, None, None],
+            phase,
+            ResolvePolicy {
+                duplicate_warnings: None,
+                relocatable: false,
+                allow_multiple_def: false,
+                lld_duplicates: false,
+                demangle: false,
+                def_sections: false,
+            },
+        );
+        assert!(mid.errors.is_empty());
+        assert_eq!(mid.shard_out.iter().map(|s| s.errors.len()).sum::<usize>(), 1);
+        for (name, expected) in [("winner", 1), (sibling.as_str(), 0)] {
+            let Definition::Section(symbol) = mid.lookup_def(name.as_bytes()).unwrap() else {
+                panic!("missing definition for {name}");
+            };
+            assert_eq!(symbol.file.index(), expected);
+        }
+    });
+}
