@@ -42,9 +42,10 @@ fn header_references_without_idata7_group_members_before_tail() {
             }
         }
     }
-    let sorted =
-        order(&objects, &placements, &Default::default(), contributions, CallGraphOptions::default(), &mut |_| {})
-            .unwrap();
+    let sorted = bald_test_support_par::par(|par| {
+        order(par, &objects, &placements, &Default::default(), contributions, CallGraphOptions::default(), &mut |_| {})
+    })
+    .unwrap();
     let owners: Vec<_> = sorted.iter().map(|c| c.0.object().index()).collect();
     assert_eq!(owners, [1, 0, 2, 1, 0, 2]);
     std::fs::remove_dir_all(dir).unwrap();

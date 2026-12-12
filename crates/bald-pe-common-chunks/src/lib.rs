@@ -7,15 +7,6 @@ pub type Chunk<'a> = (&'a [u8], u64, u64, bool);
 // LLD retains every common chunk that prevailed when it was read, even
 // after a larger common or a real definition supersedes its public name.
 pub fn collect<'a>(
-    objects: &'a [CoffObject<'a>],
-    placements: &[Vec<bald_pe_write_plan::Placement>],
-    max_align: u64,
-    strict_msvc_absolutes: bool,
-) -> anyhow::Result<Vec<Chunk<'a>>> {
-    bald_par::temp_root(|par| collect_in(par, objects, placements, max_align, strict_msvc_absolutes))
-}
-
-fn collect_in<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     placements: &[Vec<bald_pe_write_plan::Placement>],

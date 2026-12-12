@@ -33,11 +33,11 @@ fn main() {
         let n = sites.len();
         sites.swap(n - 1, n - 2);
     }
-    let output = build_reloc(&sites).unwrap();
+    let output = bald_test_support_par::par(|par| build_reloc(par, &sites)).unwrap();
     let fingerprint = output.iter().fold(0u64, |h, &b| h.wrapping_mul(0x100000001b3).wrapping_add(u64::from(b)));
     let start = Instant::now();
     for _ in 0..iterations {
-        black_box(build_reloc(black_box(&sites)).unwrap());
+        black_box(bald_test_support_par::par(|par| build_reloc(par, black_box(&sites))).unwrap());
     }
     println!(
         "{{\"ns\":{},\"sites\":{count},\"bytes\":{},\"fingerprint\":{fingerprint}}}",

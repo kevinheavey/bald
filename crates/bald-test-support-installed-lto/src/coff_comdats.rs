@@ -118,7 +118,7 @@ pub fn check(bald: &Path) {
             )
             .unwrap();
             let mut select = |probes: &[bald_llvm_lto_bridge::Probe<'_>]| {
-                selection.select(&[], probes, (&[], &positions), &bindings)
+                bald_par::temp_root(|par| selection.select(par, &[], probes, (&[], &positions), &bindings))
             };
             let objects = session.native_link(&refs, options).compile_selected(
                 &helper,

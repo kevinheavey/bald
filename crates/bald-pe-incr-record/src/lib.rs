@@ -226,6 +226,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         }
     }
     let symtab_policy = bald_pe_incr_symbol_policy::record(
+        par,
         inputs.symtab_policy,
         inputs.definitions,
         name_key,

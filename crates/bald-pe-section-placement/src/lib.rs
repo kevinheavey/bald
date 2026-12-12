@@ -10,7 +10,9 @@ use rustc_hash::FxHashMap;
 pub mod guard;
 mod merge;
 pub mod output_order;
+#[expect(clippy::too_many_arguments, reason = "the link's parallelism and the placement inputs")]
 pub fn place<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     discovered: Discovered<'a>,
     comdat_info: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
@@ -20,34 +22,20 @@ pub fn place<'a>(
     slotted: Option<&rustc_hash::FxHashSet<String>>,
 ) -> Result<SectionPlan<'a>> {
     let attributes = Overrides::collect(objects)?;
-    place_with_roots(objects, discovered, comdat_info, folds, (guard_cf, &[]), (default_merges, &attributes), slotted)
+    place_with_roots(
+        par,
+        objects,
+        discovered,
+        comdat_info,
+        folds,
+        (guard_cf, &[]),
+        (default_merges, &attributes),
+        slotted,
+    )
 }
 /// Place executable chunks with the additional entry and export CFG roots.
+#[expect(clippy::too_many_arguments, reason = "the link's parallelism and the placement inputs")]
 pub fn place_with_roots<'a>(
-    objects: &'a [CoffObject<'a>],
-    discovered: Discovered<'a>,
-    comdat_info: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
-    folds: FxHashMap<InputSectionRef, InputSectionRef>,
-    (guard_cf, roots): (bool, &[&[u8]]),
-    (default_merges, attributes): (DefaultMerges, &Overrides<'a>),
-    slotted: Option<&rustc_hash::FxHashSet<String>>,
-) -> Result<SectionPlan<'a>> {
-    bald_par::temp_root(|par| {
-        place_with_roots_in(
-            par,
-            objects,
-            discovered,
-            comdat_info,
-            folds,
-            (guard_cf, roots),
-            (default_merges, attributes),
-            slotted,
-        )
-    })
-}
-
-#[expect(clippy::too_many_arguments, reason = "Phase A: `place_with_roots` and its `par`")]
-fn place_with_roots_in<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     discovered: Discovered<'a>,

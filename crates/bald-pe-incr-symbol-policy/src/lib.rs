@@ -36,6 +36,7 @@ pub fn encode(opts: &bald_pe_write_plan::PeOptions) -> Vec<u8> {
 /// definitions that must be treated differently, rather than every source name.
 /// GNU bounds without a symbol table need just their possible input overrides.
 pub fn record(
+    par: &bald_par::Par,
     initial: &[u8],
     definitions: &NameMap<'_, Def>,
     name_key: impl Fn(&[u8]) -> u128 + Sync,
@@ -50,13 +51,11 @@ pub fn record(
     let mut linker = Vec::new();
     let mut absolute = Vec::new();
     if flags & 1 != 0 {
-        linker = bald_par::temp_root(|par| {
-            definitions
-                .par_iter(par)
-                .filter(|(_, definition)| definition.source().is_none())
-                .map(|(name, _)| name_key(name))
-                .collect()
-        });
+        linker = definitions
+            .par_iter(par)
+            .filter(|(_, definition)| definition.source().is_none())
+            .map(|(name, _)| name_key(name))
+            .collect();
         linker.extend(direct);
         absolute.extend(source_absolute);
     } else if flags & 8 != 0 {

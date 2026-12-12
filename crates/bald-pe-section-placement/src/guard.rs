@@ -9,13 +9,14 @@ use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::FxHashMap;
 
 pub fn aligned<'a>(
+    par: &Par,
     objects: &'a [CoffObject<'_>],
     placements: &[Vec<Placement>],
     roles: &[Vec<Option<Comdat<'_>>>],
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
     roots: &[&'a [u8]],
 ) -> (Vec<Vec<bool>>, FxHashMap<&'a [u8], bool>) {
-    bald_par::temp_root(|par| classify::<true>(par, objects, placements, roles, folds, roots))
+    classify::<true>(par, objects, placements, roles, folds, roots)
 }
 pub(super) fn placement(
     par: &Par,

@@ -42,13 +42,16 @@ pub(super) fn plan(
             .map(|r| r.target.as_slice())
             .chain([entry.as_bytes()])
             .collect();
-        bald_pe_section_placement::guard::aligned(
-            objects,
-            &sections.placements,
-            &sections.comdats,
-            &FxHashMap::default(),
-            &roots,
-        )
+        bald_par::temp_root(|par| {
+            bald_pe_section_placement::guard::aligned(
+                par,
+                objects,
+                &sections.placements,
+                &sections.comdats,
+                &FxHashMap::default(),
+                &roots,
+            )
+        })
         .1
     } else {
         FxHashMap::default()

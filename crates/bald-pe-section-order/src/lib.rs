@@ -151,17 +151,6 @@ fn key_order<'a>(a_key: u64, b_key: u64, names: impl FnOnce() -> (&'a [u8], &'a 
 }
 
 pub fn order(
-    objects: &[CoffObject<'_>],
-    placements: &[Vec<Placement>],
-    folds: &FxHashMap<InputSectionRef, InputSectionRef>,
-    contributions: Vec<Contribution>,
-    call_graph: CallGraphOptions<'_>,
-    phase: &mut dyn FnMut(&str),
-) -> Result<Vec<Contribution>> {
-    bald_par::temp_root(|par| order_in(par, objects, placements, folds, contributions, call_graph, phase))
-}
-
-fn order_in(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     placements: &[Vec<Placement>],

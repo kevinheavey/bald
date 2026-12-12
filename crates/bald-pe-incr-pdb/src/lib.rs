@@ -147,26 +147,29 @@ pub fn update(
                 Some((object.symbol_name(s), Def::synthetic(layout.actual[i], OutputSectionId::from_u32(out))))
             })
             .collect();
-        let defs = bald_par::temp_root(|par| bald_pe_names::names::NameMap::from_groups(par, &[defs], |_, _| {}));
-        let mut input = bald_pe_write_debug::collect_pdb_modules_with_metadata(
-            std::slice::from_ref(object),
-            &[placements],
-            &defs,
-            std::slice::from_ref(&layout.actual),
-            &outsecs,
-            &numbers,
-            bald_pe_write_debug::ModuleMetadata {
-                record_patches: false,
-                relocation_target: &|_, reloc| {
-                    bald_pe_incr_emit::debug_target(state, object, layout, reloc.symbol.index())
+        let mut input = bald_par::temp_root(|par| {
+            let defs = bald_pe_names::names::NameMap::from_groups(par, &[defs], |_, _| {});
+            bald_pe_write_debug::collect_pdb_modules_with_metadata(
+                par,
+                std::slice::from_ref(object),
+                &[placements],
+                &defs,
+                std::slice::from_ref(&layout.actual),
+                &outsecs,
+                &numbers,
+                bald_pe_write_debug::ModuleMetadata {
+                    record_patches: false,
+                    relocation_target: &|_, reloc| {
+                        bald_pe_incr_emit::debug_target(state, object, layout, reloc.symbol.index())
+                    },
+                    image_base: state.image_base,
+                    patch_inputs: None,
+                    comdats: None,
+                    public_sources: Some(&[Vec::new()]),
+                    code_publics: false,
                 },
-                image_base: state.image_base,
-                patch_inputs: None,
-                comdats: None,
-                public_sources: Some(&[Vec::new()]),
-                code_publics: false,
-            },
-        )
+            )
+        })
         .map_err(|e| format!("{}: {e:#}", object.name))?
         .pop()
         .ok_or("no PDB module was built")?;

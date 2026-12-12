@@ -174,25 +174,16 @@ impl<'a> Definitions<'a> {
 
 #[cfg(test)]
 fn retain_reachable<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     roles: &[Vec<Option<Comdat>>],
     kept: &mut [Vec<bool>],
     options: GcOptions<'_>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Definitions<'a>> {
-    retain_reachable_reusing(objects, roles, kept, options, phase, None)
+    retain_reachable_reusing(par, objects, roles, kept, options, phase, None)
 }
 pub fn retain_reachable_reusing<'a>(
-    objects: &'a [CoffObject<'a>],
-    roles: &[Vec<Option<Comdat>>],
-    kept: &mut [Vec<bool>],
-    options: GcOptions<'_>,
-    phase: &mut dyn FnMut(&str),
-    reuse: Option<&bald_relink_reuse::Session>,
-) -> Result<Definitions<'a>> {
-    bald_par::temp_root(|par| retain_reachable_in(par, objects, roles, kept, options, phase, reuse))
-}
-fn retain_reachable_in<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     roles: &[Vec<Option<Comdat>>],
@@ -759,7 +750,10 @@ mod tests {
                 filter: Default::default(),
                 imports: &[],
             };
-            let definitions = retain_reachable(&objects, &roles, &mut kept, options, &mut |_| {}).unwrap();
+            let definitions = bald_test_support_par::par(|par| {
+                retain_reachable(par, &objects, &roles, &mut kept, options, &mut |_| {})
+            })
+            .unwrap();
             let expected_gc = cases
                 .iter()
                 .position(|&(section, _)| section == 1)

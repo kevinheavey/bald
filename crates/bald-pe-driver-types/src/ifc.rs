@@ -5,6 +5,7 @@ use bald_pdb_type_server::ifc::Inputs;
 use std::sync::Arc;
 
 pub fn load(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     args: &PeArgs,
     objects: &[CoffObject<'_>],
@@ -13,6 +14,6 @@ pub fn load(
         return Ok(None);
     }
     let types = objects.iter().filter(|object| !object.lto_summary).map(CoffObject::codeview_types);
-    let ifcs = Inputs::load(&args.ifc_maps, types, |path| bald_par::temp_root(|par| mmap_input(par, context, path)))?;
+    let ifcs = Inputs::load(&args.ifc_maps, types, |path| mmap_input(par, context, path))?;
     Ok((!ifcs.is_empty()).then(|| Arc::new(ifcs)))
 }

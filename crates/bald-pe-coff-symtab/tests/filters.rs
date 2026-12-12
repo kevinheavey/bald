@@ -191,7 +191,7 @@ fn build(
         };
         let mut actual = bald_pe_image_buf::ImageBuf::heap(base());
         let mut warnings = vec![bald_pe_warning::Warning::from("earlier warning")];
-        append(&mut actual, &inputs, &mut warnings);
+        bald_test_support_par::par(|par| append(par, &mut actual, &inputs, &mut warnings));
         outputs.push((actual.to_vec(), warnings.iter().map(ToString::to_string).collect()));
     }
     outputs

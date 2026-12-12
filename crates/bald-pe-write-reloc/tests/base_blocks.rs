@@ -41,9 +41,9 @@ fn pages_padding_duplicates_and_input_order_follow_the_format() {
             };
             sites.push((rva, (seed & 15) as u16));
         }
-        assert_eq!(build_reloc(&sites).unwrap(), table(&sites), "case {case}");
+        assert_eq!(bald_test_support_par::par(|par| build_reloc(par, &sites)).unwrap(), table(&sites), "case {case}");
     }
-    assert_eq!(build_reloc(&[]).unwrap(), b"");
+    assert_eq!(bald_test_support_par::par(|par| build_reloc(par, &[])).unwrap(), b"");
     let sites = [(0xffff_ffff, 10), (0, 3), (4095, 0), (4096, 15)];
     let expected = [
         &[0, 0, 0, 0, 12, 0, 0, 0, 0, 0x30, 0xff, 0x0f][..],
@@ -51,9 +51,12 @@ fn pages_padding_duplicates_and_input_order_follow_the_format() {
         &[0, 0xf0, 0xff, 0xff, 12, 0, 0, 0, 0xff, 0xaf, 0, 0],
     ]
     .concat();
-    assert_eq!(build_reloc(&sites).unwrap(), expected);
+    assert_eq!(bald_test_support_par::par(|par| build_reloc(par, &sites)).unwrap(), expected);
     let duplicates = [(0x1234, 3), (0x1234, 10), (0x1234, 0)];
-    assert_eq!(build_reloc(&duplicates).unwrap(), [0, 0x10, 0, 0, 16, 0, 0, 0, 0x34, 0x32, 0x34, 0xa2, 0x34, 2, 0, 0]);
+    assert_eq!(
+        bald_test_support_par::par(|par| build_reloc(par, &duplicates)).unwrap(),
+        [0, 0x10, 0, 0, 16, 0, 0, 0, 0x34, 0x32, 0x34, 0xa2, 0x34, 2, 0, 0]
+    );
 }
 
 #[test]
@@ -70,6 +73,10 @@ fn invalid_rvas_and_kinds_report_the_first_error_in_rva_order() {
         (vec![(1 << 32, 16), (0x1000, 10)], kind(16)),
         (vec![(0x1000, 17), (0x1000, 16)], kind(17)),
     ] {
-        assert_eq!(build_reloc(&sites).map_err(|error| format!("{error:#}")), expected, "{sites:?}");
+        assert_eq!(
+            bald_test_support_par::par(|par| build_reloc(par, &sites)).map_err(|error| format!("{error:#}")),
+            expected,
+            "{sites:?}"
+        );
     }
 }

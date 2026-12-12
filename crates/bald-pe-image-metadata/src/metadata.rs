@@ -350,6 +350,7 @@ fn pdb_in<'a>(
         .ok()
     };
     let mut modules = collect_pdb_modules_with_metadata(
+        par,
         objects,
         &prepared.placements,
         &symbols.definitions,

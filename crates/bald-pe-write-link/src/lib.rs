@@ -489,7 +489,7 @@ fn link_output<'a>(
     )?);
     base_relocations.extend(local_imports.write(&mut file, &prepared, &symbols, &import_addresses, opts.image_base)?);
     if scripted_reloc {
-        let actual = bald_pe_write_reloc::build_reloc(&base_relocations)?.len() as u64;
+        let actual = bald_pe_write_reloc::build_reloc(par, &base_relocations)?.len() as u64;
         if actual != reloc_size {
             anyhow::ensure!(attempt < 8, "PE script relocation sizes do not converge");
             drop(relocated);
@@ -608,6 +608,7 @@ fn link_output<'a>(
         },
     )?;
     bald_pe_coff_symtab::append(
+        par,
         &mut file,
         &bald_pe_coff_symtab::Inputs {
             objects,

@@ -24,15 +24,18 @@ fn warnings(directives: &[u8], defaults: DefaultMerges) -> Vec<String> {
         placements: vec![Vec::new()],
         contributions: Vec::new(),
     };
-    let plan = bald_pe_section_placement::place(
-        &objects,
-        discovered,
-        vec![Vec::new()],
-        Default::default(),
-        false,
-        defaults,
-        None,
-    )
+    let plan = bald_test_support_par::par(|par| {
+        bald_pe_section_placement::place(
+            par,
+            &objects,
+            discovered,
+            vec![Vec::new()],
+            Default::default(),
+            false,
+            defaults,
+            None,
+        )
+    })
     .unwrap();
     plan.warnings.iter().map(ToString::to_string).collect()
 }
