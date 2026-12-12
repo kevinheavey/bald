@@ -6434,6 +6434,59 @@ fn assert_exits_cleanly(image: &std::path::Path, log: &str) {
     assert!(out.status.success(), "{} exits with {}: {log}", image.display(), out.status);
 }
 
+/// Of several weak definitions of a name, a link keeps the first input's.
+/// An edit that takes the weak copy from the object whose copy was kept
+/// and gives a later object one leaves the kept copy to the unchanged
+/// object between them, as a full link of the same inputs keeps it.
+#[test]
+fn a_weak_definition_moved_to_a_later_object_loses_to_an_earlier_unchanged_one() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = "#include <stdio.h>\nint f(void);\nint main(void) { printf(\"f=%d\\n\", f()); return 0; }\n";
+    let inputs = vec![
+        t.obj("main.c", main, FLAGS),
+        t.obj("m0.c", "__attribute__((weak)) int f(void) { return 0; }\nint g0(void) { return 10; }\n", FLAGS),
+        t.obj("m1.c", "__attribute__((weak)) int f(void) { return 1; }\n", FLAGS),
+        t.obj("m3.c", "int g3(void) { return 30; }\n", FLAGS),
+    ];
+    link(&t, &inputs, false);
+    t.obj("m0.c", "int g0(void) { return 10; }\n", FLAGS);
+    t.obj("m3.c", "int g3(void) { return 30; }\n__attribute__((weak)) int f(void) { return 3; }\n", FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
+/// A weak definition that loses to another object's strong one is not
+/// the one a reference reaches. With `--gc-sections`, an edit that makes
+/// the object holding the losing copy refer to the name sends that
+/// reference to the strong definition, as a full link does.
+#[test]
+fn a_new_reference_from_the_object_of_a_losing_weak_copy_reaches_the_strong_one() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = "#include <stdio.h>\nextern int (*P[])(void) __attribute__((weak));\nint g(void);\n\
+                int main(void) { printf(\"g=%d P=%d\\n\", g(), P ? P[0]() : -1); return 0; }\n";
+    let m1 = |g: i32, entry: &str| {
+        format!(
+            "__attribute__((weak)) int f(void) {{ return 1; }}\nint g(void) {{ return {g}; }}\n\
+             int (*P[])(void) = {{ {entry} }};\n"
+        )
+    };
+    let inputs = vec![
+        t.obj("main.c", main, FLAGS),
+        t.obj("m1.c", &m1(5, "g"), FLAGS),
+        t.obj("m2.c", "int f(void) { return 2; }\n", FLAGS),
+    ];
+    link(&t, &inputs, false);
+    t.obj("m1.c", &m1(6, "f"), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
 /// With `--gc-sections`, a function is kept while any kept function calls
 /// it, the kept copy of an inline (COMDAT) function included. An edit that
 /// drops the last other call leaves the function in, as a full link does.

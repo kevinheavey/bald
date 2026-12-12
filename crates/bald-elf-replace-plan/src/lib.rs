@@ -371,7 +371,6 @@ pub fn plan(
             owner.entry(name.as_slice()).or_insert(k);
         }
     }
-    // What nothing uses any more keeps no address, as in a full link.
     pinned.retain(|name, _| !options.unused.contains(name));
     for name in options.promotions {
         let original = owner.get_mut(name.as_slice()).ok_or("missing original weak definition")?;
@@ -388,6 +387,10 @@ pub fn plan(
         pinned.remove(name);
     }
     let made: FxHashSet<&[u8]> = defines.iter().flatten().copied().collect();
+    let competing = options.gc && made.len() < defines.iter().map(FxHashSet::len).sum::<usize>();
+    if competing {
+        bald_elf_replace_copies::elect(objects.iter().map(|p| p.0), &defines, &mut owner, options.order)?;
+    }
     for name in pinned.keys() {
         if !made.contains(name.as_slice()) && !options.unused.contains(name) {
             return Err(format!("a changed object no longer defines {}", String::from_utf8_lossy(name)).into());
@@ -422,9 +425,14 @@ pub fn plan(
     let mut claimed = FxHashSet::default();
     for (k, ((object, _), discarded)) in objects.iter().zip(&discarded_sections).enumerate() {
         // A name the object that had it still defines stays that object's.
-        let elsewhere = |name: &[u8]| owner.get(name).is_some_and(|&o| o != k && defines[o].contains(name));
-        // A section folded into another's is where that one is, as one
-        // the image has of an unchanged object is.
+        let elsewhere = |name: &[u8]| {
+            owner
+                .get(name)
+                .copied()
+                .filter(|&o| o != k && defines[o].contains(name))
+                .map(|o| objects[o].1.globals.get(name).is_some_and(|pin| pin.weak))
+        };
+        // Folded sections keep the address of their twin.
         let old = objects[k].1;
         let present = old.present.as_ref().or(Some(&old.folded).filter(|folded| !folded.is_empty()));
         definitions.push(definitions_of(
@@ -549,7 +557,7 @@ fn definitions_of<'o>(
     (object, present): (&Object<'o>, Option<&FxHashMap<usize, u64>>),
     discarded: &[bool],
     pinned: &FxHashMap<Vec<u8>, Pinned>,
-    elsewhere: &dyn Fn(&[u8]) -> bool,
+    elsewhere: &dyn Fn(&[u8]) -> Option<bool>,
     claimed: &mut FxHashSet<&'o [u8]>,
     (image_globals, imports, output): ImageNames<'_>,
     in_old: &dyn Fn(u64) -> bool,
@@ -584,17 +592,10 @@ fn definitions_of<'o>(
             }
             continue;
         }
-        // Another changed object's copy, or an earlier one's, wins; input
-        // order, which a patch does not know, picks between weak ones.
-        let weak_owner = elsewhere(name) && pinned.get(name).is_some_and(|pinned| pinned.weak);
-        if elsewhere(name) || !claimed.insert(name) {
-            if symbol.binding() != STB_WEAK || weak_owner {
-                let why = if weak_owner {
-                    "has weak definitions in two changed objects"
-                } else {
-                    "is defined by two changed objects"
-                };
-                return Err(format!("{} {why}", String::from_utf8_lossy(name)).into());
+        let incumbent = elsewhere(name);
+        if incumbent.is_some() || !claimed.insert(name) {
+            if symbol.binding() != STB_WEAK || incumbent == Some(true) {
+                return Err(format!("{} is defined by two changed objects", String::from_utf8_lossy(name)).into());
             }
             continue;
         }

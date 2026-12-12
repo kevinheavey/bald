@@ -180,3 +180,61 @@ pub fn record_groups<'a>(
         }
     }
 }
+
+/// Elect a replacement only where the old owner is absent. A live
+/// incumbent still goes through the normal promotion and collision checks.
+pub fn elect<'a: 'o, 'o>(
+    objects: impl Iterator<Item = &'o Object<'a>>,
+    defines: &[FxHashSet<&'o [u8]>],
+    owner: &mut FxHashMap<&'o [u8], usize>,
+    order: &dyn Fn(ObjectIndex) -> Option<LinkOrder>,
+) -> Result<(), String> {
+    let mut choices = FxHashMap::default();
+    for (k, object) in objects.enumerate() {
+        for (i, s) in object.symbols.iter().enumerate() {
+            if !s.in_section() || s.binding() == bald_elf_types::STB_LOCAL {
+                continue;
+            }
+            let name = object.symbol_name(i);
+            if !defines[k].contains(name) || owner.get(name).is_some_and(|&o| defines[o].contains(name)) {
+                continue;
+            }
+            let weak = s.binding() == bald_elf_types::STB_WEAK;
+            let (prior, was_weak) = choices.entry(name).or_insert((k, weak));
+            if *prior == k {
+                continue;
+            }
+            if weak && *was_weak {
+                let (a, b) = order(ObjectIndex(k))
+                    .zip(order(ObjectIndex(*prior)))
+                    .ok_or("unknown order of competing weak copies")?;
+                if a < b {
+                    *prior = k;
+                }
+            } else if !weak {
+                *prior = k;
+                *was_weak = false;
+            }
+        }
+    }
+    owner.extend(choices.into_iter().map(|(name, (k, _))| (name, k)));
+    Ok(())
+}
+
+pub fn weak_candidates<'a: 'o, 'o>(
+    objects: impl Iterator<Item = (&'o Object<'a>, &'o FxHashMap<Vec<u8>, entry::Pinned>)>,
+) -> FxHashSet<Vec<u8>> {
+    let mut names = FxHashSet::default();
+    for (object, globals) in objects {
+        for (i, s) in object.symbols.iter().enumerate() {
+            if s.binding() == bald_elf_types::STB_WEAK
+                && s.in_section()
+                && object.group_of.get(s.shndx as usize) == Some(&None)
+                && !globals.contains_key(object.symbol_name(i))
+            {
+                names.insert(object.symbol_name(i).to_vec());
+            }
+        }
+    }
+    names
+}
