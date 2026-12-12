@@ -47,6 +47,7 @@ impl InputKind<'_> {
     /// The UTF-8 path of a file input, whether named on the command line or
     /// by a script; `None` for a library search, a framework or a non-UTF-8
     /// path.
+    #[inline]
     pub fn file_path(&self) -> Option<&str> {
         match self {
             Self::File(path) => Some(path.as_ref()),
