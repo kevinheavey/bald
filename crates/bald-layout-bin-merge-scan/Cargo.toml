@@ -21,6 +21,7 @@ rustc-hash.workspace = true
 bald-elf-types.workspace = true
 bald-binary-read.workspace = true
 bald-input-cache-state.workspace = true
+bald-input-cache-merge-scan.workspace = true
 bald-input-cache-store.workspace = true
 bald-input-storage.workspace = true
 bald-input-types.workspace = true

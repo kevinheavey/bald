@@ -23,7 +23,7 @@ pub fn select_archive_ir<'link>(
         Option<&bald_args_diagnostics::Diagnostics>,
         &mut Option<Box<bald_lto_extraction_history::History<'link>>>,
     ),
-) -> Result<(Vec<RawInput<'link>>, Option<ArchiveSelection>, Vec<bald_link_lto_plugin::fat::Pending<'link>>)> {
+) -> Result<(Vec<RawInput<'link>>, Option<ArchiveSelection>, Vec<bald_link_lto_fat::Pending<'link>>)> {
     let (trace, trace_output) = tracing;
     if !raw.iter().any(|unit| matches!(unit, RawInput::Lto(_)))
         || !raw.iter().any(|unit| matches!(unit, RawInput::Member(_)) || matches!(unit, RawInput::Lto(lto) if lto.lazy))
@@ -148,7 +148,7 @@ pub fn select_archive_ir<'link>(
             && let RawInput::Lto(unit) = &unit
             && !bald_input_scan::is_bitcode(unit.data)
         {
-            pending_fat.push(bald_link_lto_plugin::fat::Pending { position: kept.len(), unit });
+            pending_fat.push(bald_link_lto_fat::Pending { position: kept.len(), unit });
         } else {
             if bald_lto_index::skipped::enabled(index_options)
                 && let RawInput::Lto(unit) = unit

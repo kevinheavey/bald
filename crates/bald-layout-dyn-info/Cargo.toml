@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
-bald-dso-definitions.workspace = true
 bald-layout-import-flags.workspace = true
 bald-dso-selection-policy.workspace = true
 bald-error.workspace = true
@@ -19,6 +18,7 @@ bald-reloc-recovery-records.workspace = true
 bald-script-sections.workspace = true
 bald-elf-abi.workspace = true
 bald-layout-dyn-strings.workspace = true
+bald-layout-dyn-aliases.workspace = true
 bald-layout-dyn-copies.workspace = true
 bald-layout-dyn-imports.workspace = true
 bald-layout-dyn-gnu-order.workspace = true

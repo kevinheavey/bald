@@ -4,7 +4,7 @@ use bald_dynamic::DsoRefKind;
 use bald_elf_types::{STB_WEAK, STT_TLS};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{LazySym, RawInput};
-use bald_link_lto_plugin::fat::{Pending, native_member};
+use bald_link_lto_fat::{Pending, native_member};
 use bald_lto_resolution::NativeSymbols;
 use bald_resolve_extract_types::Roots;
 use rustc_hash::{FxHashMap, FxHashSet};

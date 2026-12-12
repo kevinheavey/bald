@@ -281,7 +281,7 @@ fn spans_outputs(
     (order, counts): (&[InputSectionId], &[usize]),
     classes: &[u32],
 ) -> Option<bool> {
-    use bald_layout_bin_classify::ActiveSet;
+    use bald_layout_bin_active_set::ActiveSet;
     const UNKNOWN: u8 = u8::MAX;
     let mut outputs: Vec<&[u8]> = Vec::new();
     let mut owners = vec![UNKNOWN; order.len()];
@@ -344,7 +344,7 @@ fn output_owners(
     prescan: Option<&bald_layout_bin_classify::PreClass<'_>>,
     (order, counts): (&[InputSectionId], &[usize]),
 ) -> Vec<u64> {
-    use bald_layout_bin_classify::ActiveSet;
+    use bald_layout_bin_active_set::ActiveSet;
     use bald_script_sections::Place;
     let key = |name: &[u8]| name.iter().fold(name.len() as u64, |key, &byte| bald_icf_types::h(key, byte as u64));
     let place = |section: InputSectionId| {
@@ -414,7 +414,7 @@ fn output_owners(
 /// differ). Any doubt (a wide stream, an overflowed slot, a missing record,
 /// candidates out of section order) answers false.
 fn single_output(prescan: &bald_layout_bin_classify::PreClass<'_>, order: &[InputSectionId], counts: &[usize]) -> bool {
-    use bald_layout_bin_classify::ActiveSet;
+    use bald_layout_bin_active_set::ActiveSet;
     let mut output: Option<&[u8]> = None;
     let mut rest = order;
     for (pre, &count) in prescan.per_file.iter().zip(counts) {

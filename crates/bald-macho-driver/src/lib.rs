@@ -54,36 +54,6 @@ pub struct LinkRequest<'view, 'arg> {
     /// `--incremental`: see `HeaderOptions::incremental`.
     pub incremental: bool,
 }
-/// Whether `objects` laid out with incremental room stay within an arm64
-/// branch's reach (when `arm64`) and the image size the writer takes.
-fn incremental_fits(objects: &[bald_macho_input::MachoObject<'_>], arm64: bool) -> bool {
-    // Room for every function and the reserves past them, generously: the
-    // ladder's, or on arm64 the tightest level's, which a layout falls back
-    // to (each of an object's atoms, at most one per symbol and section,
-    // keeps a sixteenth and 15 bytes more).
-    let (mut ladder, mut tight, mut image) = (0u64, 0u64, 0u64);
-    for object in objects {
-        let functions =
-            (object.symbols.iter()).filter(|symbol| !symbol.is_stab() && symbol.is_defined_sect()).count() as u64;
-        for section in &object.sections {
-            // As `should_skip` in bald-macho-prepare: debug, bitcode and unwind input never reach the image.
-            let dropped = (section.in_segment(bald_macho_types::Segment::Dwarf)
-                || section.in_segment(bald_macho_types::Segment::Llvm)
-                || section.in_segment(bald_macho_types::Segment::Ld))
-                || section.is_section(bald_macho_types::SectionKind::CompactUnwind);
-            let unwritten = dropped || matches!(section.flags & bald_macho_types::SECTION_TYPE, 0x1 | 0xc | 0x12);
-            if section.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0 {
-                ladder += bald_incremental_slots::incremental_slot_of(section.size);
-                tight += section.size + section.size / 16 + 15;
-            } else if !unwritten {
-                image += section.size + section.size / 8;
-            }
-        }
-        (ladder, tight) = (ladder + functions * 48, tight + functions * 15);
-    }
-    let code = if arm64 { tight + tight / 4 + (1 << 20) } else { ladder + ladder / 8 };
-    !(arm64 && code > bald_incremental_slots::INCREMENTAL_ARM64_CODE) && code + image < 448 << 20
-}
 /// Loaded input relocations from which a link runs on every core; see
 /// `link_inner`.
 const WIDE_POOL_MIN_RELOCATIONS: usize = 750_000;
@@ -621,7 +591,8 @@ fn link_inner(
     // an image past the size the writer takes, is laid out as a plain link.
     // Compact selector stubs have no retained-patch representation yet.
     let incremental = incremental && !macho_args.objc_stubs_small && {
-        let fits = incremental_fits(&objects, target_cputype == bald_macho_types::CPU_TYPE_ARM64);
+        let fits =
+            bald_macho_incremental_fits::incremental_fits(&objects, target_cputype == bald_macho_types::CPU_TYPE_ARM64);
         if !fits && stats {
             eprintln!("bald: the image is too large to keep incremental room; linked without it");
         }
@@ -933,7 +904,7 @@ fn link_inner(
     #[cfg(unix)]
     let digests = bald_input_cache_state::output_digests(input_context.cache_read());
     #[cfg(unix)]
-    let uuid = write_signed(
+    let uuid = bald_macho_write_signed::write_signed(
         par,
         output,
         &output_file,
@@ -942,7 +913,7 @@ fn link_inner(
         patch.as_mut().map(|source| &mut source.unsigned_hashes),
     )?;
     #[cfg(not(unix))]
-    let uuid = write_signed(
+    let uuid = bald_macho_write_signed::write_signed(
         par,
         output,
         linked,
@@ -959,80 +930,4 @@ fn link_inner(
     }
     timer.phase("macho-write");
     Ok(())
-}
-
-/// Complete the signature and write whatever of the image `emit` did not
-/// already write early: the header pages, which hold the UUID, and the
-/// link-edit data, which ends in the signature.
-#[cfg(unix)]
-fn write_signed(
-    par: &bald_par::Par,
-    path: &Path,
-    file: &std::fs::File,
-    linked: macho_layout::LinkedImage,
-    digests: Option<&bald_input_cache_io::output_digest::OutputDigests>,
-    patch: Option<&mut Vec<[u8; 32]>>,
-) -> Result<Option<[u8; 16]>> {
-    use std::os::unix::fs::{FileExt as _, PermissionsExt as _};
-    let macho_layout::LinkedImage { mut image, holes, mut linkedit, linkedit_start: base, early, signature, .. } =
-        linked;
-    let head = early.as_ref().map_or(image.len(), |early| early.start);
-    let [uuid, blob] = signature.deferred(&image);
-    // Everything but the UUID's pages and the signature is final; write it
-    // while the page hashes are taken.
-    let (written, mut hashes) = {
-        par.join(
-            |_| -> std::io::Result<()> {
-                let end = uuid.start.min(head);
-                let write = |range: std::ops::Range<usize>| {
-                    let at = range.start as u64;
-                    bald_macho_linkedit::write_around_holes(file, &image[range], at, &holes)
-                };
-                write(0..end)?;
-                if uuid.end < head {
-                    write(uuid.end..head)?;
-                }
-                file.write_all_at(&linkedit[..blob.start - base], base as u64)?;
-                file.write_all_at(&linkedit[blob.end - base..], blob.end as u64)
-            },
-            |par| bald_macho_finish_emit::signed_page_hashes(par, &image, &linkedit, base, &signature, early),
-        )
-    };
-    written.with_context(|| format!("cannot write {}", path.display()))?;
-    let written_uuid =
-        bald_macho_finish_emit::complete_signature(&mut image, &mut linkedit, base, &signature, &mut hashes)?;
-    if let Some(patch) = patch.filter(|_| signature.unsigned()) {
-        *patch = hashes;
-    }
-    file.write_all_at(&image[uuid.clone()], uuid.start as u64)
-        .and_then(|()| file.write_all_at(&linkedit[blob.start - base..blob.end - base], blob.start as u64))
-        .with_context(|| format!("cannot write {}", path.display()))?;
-    // The file is the image, then its link-edit data, all final now.
-    if let Some(digests) = digests.filter(|_| base == image.len()) {
-        digests.note_written(par, path, &[&image, &linkedit]);
-    }
-    file.set_permissions(std::fs::Permissions::from_mode(bald_output_stage::output_mode(true)))
-        .with_context(|| format!("cannot set permissions on {}", path.display()))?;
-    Ok(written_uuid)
-}
-
-#[cfg(not(unix))]
-fn write_signed(
-    par: &bald_par::Par,
-    path: &Path,
-    linked: macho_layout::LinkedImage,
-    transaction: &OutputTransaction,
-    patch: Option<&mut Vec<[u8; 32]>>,
-) -> Result<Option<[u8; 16]>> {
-    let macho_layout::LinkedImage { mut image, mut linkedit, linkedit_start, signature, .. } = linked;
-    let mut hashes =
-        bald_macho_finish_emit::signed_page_hashes(par, &image, &linkedit, linkedit_start, &signature, None);
-    let uuid =
-        bald_macho_finish_emit::complete_signature(&mut image, &mut linkedit, linkedit_start, &signature, &mut hashes)?;
-    if let Some(patch) = patch.filter(|_| signature.unsigned()) {
-        *patch = hashes;
-    }
-    image.extend_from_slice(&linkedit);
-    write_file(par, path, &image, transaction, OutputMode::Executable)?;
-    Ok(uuid)
 }

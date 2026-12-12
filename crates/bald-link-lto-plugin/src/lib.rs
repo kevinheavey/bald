@@ -1,5 +1,4 @@
 #![cfg_attr(windows, allow(dead_code))]
-pub mod fat;
 pub mod generated;
 pub mod runtime;
 use anyhow::{Result, bail};
