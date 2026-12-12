@@ -14,9 +14,7 @@ fn writes_across_pages_are_ordered_and_out_of_bounds_writes_are_atomic() {
         let result = write_chunks::<4>(at, 3, 8, |offset, index, within, done, count| {
             assert_eq!(offset, index * 4 + within as u64);
             let base = index as usize * 4;
-            let copied = copy_partial(&mut pages[base..base + 4], within, &bytes[done..]);
-            assert_eq!(copied, count);
-            Some(copied)
+            copy_partial(&mut pages[base..base + 4], within, &bytes[done..done + count])
         });
         assert_eq!(result.is_some(), at <= 5);
         if at <= 5 && (at as usize..at as usize + 3).contains(&probe) {

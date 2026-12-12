@@ -11,13 +11,13 @@ pub fn record_script_counts<const DEFAULT: bool>(state: &mut ElfDynamicState) {
     state.defsyms_before_script = Some(if DEFAULT {
         [usize::MAX; 3]
     } else {
-        [state.defsyms.len(), state.defsym_aliases.len(), state.defsym_exprs.len()]
+        [state.args.defsyms.len(), state.args.defsym_aliases.len(), state.defsym_exprs.len()]
     });
 }
 
 /// Explicit script events must follow all preceding numeric CLI definitions.
 pub fn before_script(state: &mut ElfDynamicState) {
-    bald_input_script::cli::start(&mut state.cli_script_order, state.defsyms.len());
+    bald_input_script::cli::start(&mut state.cli_script_order, state.args.defsyms.len());
 }
 
 pub fn snapshot(sections: &mut Option<Sections>, state: &mut ElfDynamicState) {
@@ -31,7 +31,7 @@ pub fn snapshot(sections: &mut Option<Sections>, state: &mut ElfDynamicState) {
             CliScriptEvent::Absolute(index) => {
                 definitions = true;
                 if freeze {
-                    let (name, value) = &state.defsyms[*index];
+                    let (name, value) = &state.args.defsyms[*index];
                     *event = CliScriptEvent::Frozen(Box::new(Assign {
                         wrapped_name: None,
                         id: AssignId::from_u32(0),

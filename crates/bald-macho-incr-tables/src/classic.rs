@@ -193,3 +193,53 @@ pub fn restream(
         bald_macho_dyld::encode_bind(&binds).map_err(|error| error.to_string())?,
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{OutputSegmentId, Rebase, decode_rebases, decode_weak_binds};
+    use bald_macho_dyld::{WeakBind, encode_rebase, encode_weak_bind};
+
+    #[test]
+    fn reversed_rebases_round_trip_across_run_boundaries_and_segments() {
+        for count in [1, 15, 16, 127, 128, 16384] {
+            let mut expected: Vec<_> = (0..count).map(|n| (0, 127 + n * 8)).collect();
+            let next = 127 + count * 8;
+            expected.extend([(0, next + 8), (1, next + 16), (1, next + 24)]);
+            let entries = expected
+                .iter()
+                .rev()
+                .map(|&(seg, seg_off)| Rebase {
+                    seg: OutputSegmentId::from_usize_unchecked(usize::from(seg)),
+                    seg_off,
+                    auth: None,
+                })
+                .collect();
+            let bytes = encode_rebase(entries).unwrap();
+            assert_eq!(bytes.len() % 8, 0);
+            assert_eq!(decode_rebases(&bytes).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn redefining_overrides_preserves_sorted_weak_locations_and_addends() {
+        let binds = [("y", 0), ("x", -65), ("x", 128)].map(|(name, addend)| WeakBind {
+            seg: OutputSegmentId::from_usize_unchecked(1),
+            seg_off: (addend + 256) as u64,
+            name: name.as_bytes().to_vec(),
+            addend,
+            auth: None,
+        });
+        let old = encode_weak_bind(binds.into(), &[b"old", b"x"]).unwrap();
+        for names in [vec![], vec![vec![b'z'], vec![b'y'], vec![b'a'], vec![b'y']]] {
+            let bytes = crate::weak::redefine(&old, &names).unwrap();
+            assert_eq!(bytes.len() % 8, 0);
+            let (actual, overrides) = decode_weak_binds(&bytes).unwrap();
+            let locations: Vec<_> = actual.into_iter().map(|b| (b.name, b.seg.raw(), b.seg_off, b.addend)).collect();
+            assert_eq!(locations, [(vec![b'x'], 1, 191, -65), (vec![b'x'], 1, 384, 128), (vec![b'y'], 1, 256, 0)]);
+            let mut expected = names;
+            expected.sort();
+            expected.dedup();
+            assert_eq!(overrides, expected);
+        }
+    }
+}

@@ -6,9 +6,7 @@
 
 #![cfg(not(windows))]
 
-mod support;
-
-use support::{Fixture, no_crash, rejected, stderr, stdout, x86_64_linux};
+use bald_test_support_gold::{Fixture, no_crash, rejected, stderr, stdout, x86_64_linux};
 
 mod cross;
 mod lto;

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 
 import windows_app_common as common
@@ -95,6 +96,41 @@ def functional_cases(name: str, fixture: Path, directory: Path | None = None) ->
                  'exit_code': 0, 'stdout': '10\n'},
                 {'arguments': ['-c', 'select * from missing_table'], 'exit_code': 1,
                  'stderr_contains': 'Catalog Error'}]
+    if name == 'ninja':
+        if directory is None:
+            raise ValueError('Ninja validation needs an independent output directory')
+        work = directory / 'ninja-check'
+        work.mkdir(exist_ok=True)
+        base = ['-C', str(work), '-f', str(fixture / 'build.ninja')]
+        return [{'arguments': ['--version'], 'exit_code': 0, 'stdout': '1.13.2\n'},
+                {'arguments': [*base, '-j', '2'], 'exit_code': 0, 'stdout_contains_all': ['WRITE out-a.txt', 'COPY out-b.txt']},
+                {'arguments': base, 'exit_code': 0, 'stdout_contains': 'ninja: no work to do.'},
+                {'arguments': [*base, 'missing-target'], 'exit_code': 1, 'stderr_contains': "unknown target 'missing-target'"}]
+    if name == 'rust-analyzer':
+        if directory is None:
+            raise ValueError('rust-analyzer validation needs an independent output directory')
+        # It runs `cargo metadata` and a check build in the project, so it
+        # works on a copy: the pinned fixture stays untouched.
+        project = directory / 'rust-analyzer-check'
+        shutil.copytree(fixture, project, dirs_exist_ok=True)
+        return [{'arguments': ['--version'], 'exit_code': 0, 'stdout_contains': 'rust-analyzer 0.0.0 (ab4c80c'},
+                # Name resolution and type inference over the project: its
+                # one error, a mismatched return type, fails the scan.
+                {'arguments': ['diagnostics', str(project)], 'exit_code': 1,
+                 'stdout_contains_all': ['RustcHardError("E0308")', "expected u32, found &'static str",
+                                         'diagnostic scan complete'],
+                 'stderr_contains': 'diagnostic error detected'}]
+    if name == 'protoc':
+        if directory is None:
+            raise ValueError('protoc validation needs an independent output directory')
+        out = directory / 'protoc-out'
+        out.mkdir(exist_ok=True)
+        include = '--proto_path=' + str(fixture)
+        return [{'arguments': ['--version'], 'exit_code': 0, 'stdout': 'libprotoc 33.6\n'},
+                {'arguments': [include, '--cpp_out=' + str(out), '--descriptor_set_out=' + str(out / 'bald.pb'),
+                               str(fixture / 'bald.proto')], 'exit_code': 0, 'stdout': ''},
+                {'arguments': [include, '--cpp_out=' + str(out), str(fixture / 'invalid.proto')],
+                 'exit_code': 1, 'stderr_contains': 'invalid.proto:2:28: Expected field number.'}]
     if name == 'o3de':
         # Without compiled assets the renderer reports a fatal error dialog once
         # every gem has started; O3DE then crashes unloading modules after that
@@ -146,7 +182,10 @@ def debug_config(name: str, source: Path, fixture: Path) -> dict:
                 'blender': 'source/creator/creator.cc', 'zstd': 'programs/zstdcli.c',
                 'cpython': 'Python/pythonrun.c', 'curl': 'lib/transfer.c',
                 'uv': 'crates/uv/src/commands/cache_dir.rs', 'cmake': 'Source/cmakemain.cxx',
-                'duckdb': 'tools/shell/shell.cpp', 'o3de': 'Code/LauncherUnified/Launcher.cpp'}[name]
+                'duckdb': 'tools/shell/shell.cpp', 'o3de': 'Code/LauncherUnified/Launcher.cpp',
+                'ninja': 'src/manifest_parser.cc',
+                'protoc': 'src/google/protobuf/compiler/command_line_interface.cc',
+                'rust-analyzer': 'crates/rust-analyzer/src/bin/main.rs'}[name]
     path = source / relative
     lines = path.read_text(encoding='utf-8').splitlines()
     if name == 'blender':
@@ -208,6 +247,37 @@ def debug_config(name: str, source: Path, fixture: Path) -> dict:
                              r'\(const char \*\) srcFileName = 0x[0-9a-fA-F]+ "[^"]*sample\.txt"',
                              r'\(int\) prefs->overwrite = 1\b'],
                 'stack': [r'FIO_compressFilename\b', r'\bmain\b']}
+    if name == 'ninja':
+        # Optimized real_main keeps no locals; the parser's member does.
+        line = next(i + 1 for i, text in enumerate(lines) if text.startswith('bool ManifestParser::Parse(')) + 2
+        return {'file': path, 'line': line,
+                'arguments': ['-C', str(fixture.parent / 'ninja-debug'), '-f', str(fixture / 'build.ninja'), '-n'],
+                'variables': ['this->options_.phony_cycle_action_'],
+                'patterns': [r'\(PhonyCycleAction\) this->options_.phony_cycle_action_ = kPhonyCycleActionWarn\b'],
+                'stack': [r'ManifestParser::Parse\b', r'Parser::Load\b', r'\bmain\b'],
+                'directories': [fixture.parent / 'ninja-debug']}
+    if name == 'rust-analyzer':
+        path = source / 'crates/rust-analyzer/src/cli/diagnostics.rs'
+        lines = path.read_text(encoding='utf-8').splitlines()
+        line = next(i + 1 for i, text in enumerate(lines) if 'pub fn run(self, verbosity: Verbosity)' in text) + 1
+        # Stopped before the scan reads its project, which need not exist.
+        return {'file': path, 'line': line,
+                'arguments': ['diagnostics', str(fixture.parent / 'rust-analyzer-debug')],
+                'variables': ['verbosity'], 'commands': ['type lookup rust_analyzer::cli::flags::Diagnostics'],
+                'patterns': [r'\(rust_analyzer::cli::Verbosity\) verbosity = Normal\b',
+                             r'struct Diagnostics \{[^}]*std::path::PathBuf path;[^}]*bool disable_build_scripts;'],
+                'stack': [r'flags::Diagnostics>::run\b', r'rust_analyzer::main\b']}
+    if name == 'protoc':
+        line = next(i + 1 for i, text in enumerate(lines) if text.startswith('int CommandLineInterface::Run(int argc')) + 1
+        return {'file': path, 'line': line,
+                'arguments': ['--proto_path=' + str(fixture), '--cpp_out=' + str(fixture.parent / 'protoc-debug'),
+                              str(fixture / 'bald.proto')],
+                'variables': ['argc', 'argv[2]', 'this->plugin_prefix_', 'this->opensource_runtime_'],
+                'patterns': [r'\(int\) argc = 4\b',
+                             r'\(const char \*const\) argv\[2\] = 0x[0-9a-fA-F]+ "--cpp_out=[^"]*protoc-debug"',
+                             r'this->plugin_prefix_ = "protoc-"', r'\(bool\) this->opensource_runtime_ = true\b'],
+                'stack': [r'CommandLineInterface::Run\b', r'ProtobufMain\b', r'\bmain\b'],
+                'directories': [fixture.parent / 'protoc-debug']}
     if name == 'cmake':
         start = next(i for i, text in enumerate(lines) if text.startswith('int do_command('))
         line = next(i + 1 for i in range(start, len(lines)) if 'args.reserve(ac - 1);' in lines[i])
@@ -326,6 +396,9 @@ def validate(manifest: dict, executable: Path, directory: Path, lldb: Path, pyth
                 raise ValueError(f'Executable produced by LLD failed: {child.returncode}')
             runtime[-1]['linked_program'] = {'artifact': common.record(output), 'exit_code': child.returncode}
     config = debug_config(manifest['name'], Path(manifest['source']['directory']), fixture)
+    # Directories the debugged run writes into, beside the fixture.
+    for created in config.get('directories', []):
+        created.mkdir(exist_ok=True)
     # A capture restored under another root (scripts/artifacts.py) keeps its
     # compile-time paths in the debug information, which breakpoints match.
     breakpoint_file = str(config['file'])

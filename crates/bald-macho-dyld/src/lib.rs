@@ -30,30 +30,45 @@ pub struct Rebase {
 
 /// `opcode` naming segment `seg` in its 4-bit immediate, which reaches
 /// only the first 16 segments.
-fn with_segment<const OPCODE: u8>(seg: OutputSegmentId) -> DiagnosticResult<u8> {
+#[inline]
+fn with_segment<const OPCODE: u8>(seg: OutputSegmentId) -> Result<u8, u8> {
     let raw = seg.raw();
     if raw > 0x0f {
-        return Err(unsupported(format!(
-            "a pointer in segment {raw} needs a rebase or bind, but the classic dyld \
-             opcodes name only segments 0 to 15; target a release with chained fixups"
-        )));
+        return Err(raw);
     }
     Ok(OPCODE | raw)
+}
+
+#[cold]
+fn invalid_segment<T>(raw: u8) -> DiagnosticResult<T> {
+    Err(unsupported(format!(
+        "a pointer in segment {raw} needs a rebase or bind, but the classic dyld \
+         opcodes name only segments 0 to 15; target a release with chained fixups"
+    )))
 }
 
 /// Encode a rebase opcode stream for a set of pointer locations. All are
 /// REBASE_TYPE_POINTER; sort by (seg, offset) and count consecutive pointers.
 pub fn encode_rebase(mut rebases: Vec<Rebase>) -> DiagnosticResult<Vec<u8>> {
-    let mut out = Vec::new();
     if rebases.is_empty() {
-        return Ok(out);
+        return Ok(Vec::new());
     }
     rebases.sort_by_key(|r| (r.seg, r.seg_off));
+    let mut out = Vec::new();
+    encode_sorted_rebases(&mut out, &rebases).or_else(invalid_segment)?;
+    while out.len() % 8 != 0 {
+        out.push(0);
+    }
+    Ok(out)
+}
+
+#[inline(always)]
+fn encode_sorted_rebases(out: &mut Vec<u8>, rebases: &[Rebase]) -> Result<(), u8> {
     out.push(REBASE_OPCODE_SET_TYPE_IMM | REBASE_TYPE_POINTER);
     let first = &rebases[0];
     let mut segment_opcode = with_segment::<REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(first.seg)?;
     out.push(segment_opcode);
-    uleb(&mut out, first.seg_off);
+    uleb(out, first.seg_off);
     let mut cur_seg = first.seg;
     let mut cur_off = first.seg_off + 8;
     let mut pending = 1u64;
@@ -67,22 +82,19 @@ pub fn encode_rebase(mut rebases: Vec<Rebase>) -> DiagnosticResult<Vec<u8>> {
                 // One append for the run and the next location's opcode.
                 out.extend_from_slice(&[REBASE_OPCODE_DO_REBASE_IMM_TIMES | pending as u8, segment_opcode]);
             } else {
-                rebase_run(&mut out, pending);
+                rebase_run(out, pending);
                 out.push(segment_opcode);
             }
-            uleb(&mut out, r.seg_off);
+            uleb(out, r.seg_off);
             cur_off = r.seg_off;
             pending = 0;
         }
         pending += 1;
         cur_off += 8;
     }
-    rebase_run(&mut out, pending);
+    rebase_run(out, pending);
     out.push(REBASE_OPCODE_DONE);
-    while out.len() % 8 != 0 {
-        out.push(0);
-    }
-    Ok(out)
+    Ok(())
 }
 
 #[inline]
@@ -139,7 +151,7 @@ pub fn encode_bind(binds: &[Bind]) -> DiagnosticResult<Vec<u8>> {
             sleb(&mut out, b.addend);
             cur_addend = b.addend;
         }
-        out.push(with_segment::<BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(b.seg)?);
+        out.push(with_segment::<BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(b.seg).or_else(invalid_segment)?);
         uleb(&mut out, b.seg_off);
         out.push(BIND_OPCODE_DO_BIND);
     }
@@ -165,49 +177,61 @@ pub struct WeakBind {
 /// by symbol name, so bindings and strong-definition notifications share
 /// one name order. Notifications have no location to bind.
 pub fn encode_weak_bind(mut binds: Vec<WeakBind>, strong_definitions: &[&[u8]]) -> DiagnosticResult<Vec<u8>> {
-    let mut out = Vec::new();
     if binds.is_empty() && strong_definitions.is_empty() {
-        return Ok(out);
+        return Ok(Vec::new());
     }
+    // Each location needs two opcodes and at least one ULEB byte.
+    // Leave room for a second byte and the initial symbol and type.
+    let mut out = Vec::with_capacity(8 + 4 * binds.len());
     let mut strong = strong_definitions.to_vec();
     strong.sort_unstable();
     strong.dedup();
-    let mut strong = strong.into_iter().peekable();
     binds.sort_by(|a, b| (&a.name, a.seg, a.seg_off).cmp(&(&b.name, b.seg, b.seg_off)));
+    encode_sorted_weak(&mut out, &binds, strong.into_iter()).or_else(invalid_segment)?;
+    while out.len() % 8 != 0 {
+        out.push(0);
+    }
+    Ok(out)
+}
+
+#[inline(always)]
+fn encode_sorted_weak<'a>(
+    out: &mut Vec<u8>,
+    binds: &[WeakBind],
+    strong: impl Iterator<Item = &'a [u8]>,
+) -> Result<(), u8> {
+    let mut strong = strong.peekable();
     if !binds.is_empty() {
         out.push(BIND_OPCODE_SET_TYPE_IMM | BIND_TYPE_POINTER);
     }
     let mut current: Option<&[u8]> = None;
     let mut addend = 0i64;
-    for bind in &binds {
+    for bind in binds {
         while strong.peek().is_some_and(|name| *name < bind.name.as_slice()) {
-            write_weak_symbol(&mut out, strong.next().unwrap(), true);
+            write_weak_symbol(out, strong.next().unwrap(), true);
         }
         if current != Some(bind.name.as_slice()) {
             let non_weak = strong.peek().is_some_and(|name| *name == bind.name.as_slice());
             if non_weak {
                 strong.next();
             }
-            write_weak_symbol(&mut out, &bind.name, non_weak);
+            write_weak_symbol(out, &bind.name, non_weak);
             current = Some(bind.name.as_slice());
         }
         if bind.addend != addend {
             out.push(BIND_OPCODE_SET_ADDEND_SLEB);
-            sleb(&mut out, bind.addend);
+            sleb(out, bind.addend);
             addend = bind.addend;
         }
         out.push(with_segment::<BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(bind.seg)?);
-        uleb(&mut out, bind.seg_off);
+        uleb(out, bind.seg_off);
         out.push(BIND_OPCODE_DO_BIND);
     }
     for name in strong {
-        write_weak_symbol(&mut out, name, true);
+        write_weak_symbol(out, name, true);
     }
     out.push(BIND_OPCODE_DONE);
-    while out.len() % 8 != 0 {
-        out.push(0);
-    }
-    Ok(out)
+    Ok(())
 }
 
 fn write_weak_symbol(out: &mut Vec<u8>, name: &[u8], non_weak: bool) {
@@ -713,3 +737,6 @@ mod function_starts_tests {
         assert!(encode_function_starts(Vec::new()).is_empty());
     }
 }
+
+#[cfg(kani)]
+mod proofs;

@@ -47,7 +47,7 @@ fn pr_19353_aarch64_tlsdesc_to_ie_without_tls_segment() {
     assert!(f.readelf(&["-r"], "b1.o").contains("R_AARCH64_TLSDESC_ADR_PAGE21"));
     f.driver_link_ok(A64_GCC, &["-o", "b1", "b1.o", "-L.", "-la1"]);
     assert!(!f.readelf(&["-l"], "b1").contains(" TLS "), "the executable should have no TLS segment");
-    let run = f.qemu(A64_QEMU, A64_SYSROOT, "b1");
+    let run = f.qemu_dyn(A64_QEMU, A64_SYSROOT, &[], "b1");
     assert!(run.status.success(), "{:?}\n{}", run.status, stderr(&run));
 }
 
@@ -170,6 +170,6 @@ fn pr_19987_aarch64_ld64_gotpage_lo15() {
     );
     assert!(f.readelf(&["-r"], "gp.o").contains("R_AARCH64_LD64_GOTPAGE_LO15"));
     f.gold_ok(&["-static", "gp.o", "-o", "gp"]);
-    let run = f.qemu(A64_QEMU, A64_SYSROOT, "gp");
+    let run = f.qemu_dyn(A64_QEMU, A64_SYSROOT, &[], "gp");
     assert_eq!(run.status.code(), Some(42), "{}", stderr(&run));
 }

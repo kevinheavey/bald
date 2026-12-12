@@ -75,6 +75,7 @@ dependencies = [
  "bald-test-support-dynamic",
  "bald-test-support-elf",
  "bald-test-support-elf-rewrite",
+ "bald-test-support-gold",
  "bald-test-support-host-tools",
  "bald-test-support-incremental",
  "bald-test-support-installed-lto",
@@ -929,12 +930,9 @@ dependencies = [
  "bald-args-output-mode",
  "bald-args-pe",
  "bald-args-spelling",
- "bald-args-targets",
  "bald-args-threads",
  "bald-args-unresolved",
- "bald-balanced-order-types",
  "bald-call-graph-types",
- "bald-elf-types",
  "bald-input-script",
  "bald-layout-control",
  "bald-native-argv",
@@ -21636,6 +21634,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-test-support-gold"
+version = "1.0.0"
+dependencies = [
+ "bald-test-support-base",
+]
+
+[[package]]
 name = "bald-test-support-host-tools"
 version = "1.0.0"
 dependencies = [
@@ -22695,17 +22700,12 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-input-archive",
- "bald-ragged-table",
  "bald-timing",
  "bald-wasm-binary",
  "bald-wasm-compress",
- "bald-wasm-const-expr",
- "bald-wasm-definitions",
  "bald-wasm-dso",
  "bald-wasm-import-names",
  "bald-wasm-incr-fingerprint",
- "bald-wasm-inputs",
- "bald-wasm-memory-policy",
  "bald-wasm-memory-types",
  "bald-wasm-object",
  "bald-wasm-options",

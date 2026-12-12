@@ -102,6 +102,43 @@ RECIPES = {
                        '-DENABLE_EXTENSION_AUTOINSTALL=OFF'],
         'source_file': 'tools/shell/shell.cpp',
     },
+    # A second large Rust program, generic- and macro-heavy: rust-analyzer's
+    # release profile with full debug information and no LTO, as uv's.
+    'rust-analyzer': {
+        'url': 'https://github.com/rust-lang/rust-analyzer.git', 'tag': '2026-12-07',
+        'revision': 'ab4c80c6aaef780c7f046b53bf5ecb54be4715ea',
+        'cargo': ['build', '--locked', '--release', '--bin', 'rust-analyzer'],
+        # Cargo's build directory names the linked binary after its crate.
+        'output': 'rust_analyzer.exe',
+        # It needs Rust 1.98; the host's default toolchain is older.
+        'cargo_env': {'RUSTUP_TOOLCHAIN': '1.100.0',
+                      'CARGO_PROFILE_RELEASE_DEBUG': 'full', 'CARGO_PROFILE_RELEASE_LTO': 'false',
+                      'CARGO_PROFILE_RELEASE_CODEGEN_UNITS': '16', 'CARGO_PROFILE_RELEASE_INCREMENTAL': 'false',
+                      'CARGO_INCREMENTAL': '0',
+                      'RUSTFLAGS': '-C link-arg=/DEBUG:FULL -C link-arg=/INCREMENTAL:NO -C link-arg=/OPT:REF,ICF'},
+        'source_file': 'crates/rust-analyzer/src/bin/main.rs',
+    },
+    # Abseil-heavy C++ compiled by MSVC: protoc with the Abseil release
+    # protobuf's CMake would fetch (cmake/dependencies.cmake), pinned here.
+    'protoc': {
+        'url': 'https://github.com/protocolbuffers/protobuf.git', 'tag': 'v33.6',
+        'revision': '6e1998413a5bca7c058b85999667893f167434bc',
+        'fetch_content': {'ABSL': {'url': 'https://github.com/abseil/abseil-cpp.git', 'tag': '20250512.1',
+                                   'revision': '76bb24329e8bf5f39704eb10d21b9a80befa7c81'}},
+        'cmake_source': '.', 'target': 'protoc', 'output': 'protoc.exe', 'compiler': 'cl',
+        'cmake_args': ['-Dprotobuf_BUILD_TESTS=OFF', '-Dprotobuf_BUILD_SHARED_LIBS=OFF',
+                       '-Dprotobuf_FORCE_FETCH_DEPENDENCIES=ON', '-Dprotobuf_BUILD_CONFORMANCE=OFF',
+                       '-Dprotobuf_BUILD_EXAMPLES=OFF', '-Dprotobuf_WITH_ZLIB=OFF', '-Dprotobuf_INSTALL=OFF'],
+        'source_file': 'src/google/protobuf/compiler/main.cc',
+    },
+    # A small MSVC C++ link, where process start and teardown weigh most.
+    'ninja': {
+        'url': 'https://github.com/ninja-build/ninja.git', 'tag': 'v1.13.2',
+        'revision': '3441b633c2fe2c494e958780ba0f4227b1327634',
+        'cmake_source': '.', 'target': 'ninja', 'output': 'ninja.exe', 'compiler': 'cl',
+        'cmake_args': ['-DBUILD_TESTING=OFF'],
+        'source_file': 'src/ninja.cc',
+    },
 }
 # The upstream Release build compiles /GL and links /LTCG. Keep every other
 # upstream choice (/Zi, /OPT:REF,NOICF); turn off only whole-program code
@@ -120,6 +157,36 @@ if(NOT digest MATCHES "^62cc")
   message(FATAL_ERROR "unexpected digest ${digest}")
 endif()
 message(STATUS "BALD_CMAKE_OK:${value}")
+'''
+PROTOC_CHECK = '''syntax = "proto3";
+package bald;
+message Probe {
+  int32 value = 1;
+  string text = 2;
+  repeated Probe children = 3;
+  map<string, int64> counts = 4;
+}
+'''
+# Two dependent edges run through cmd, so the build needs no other tool
+# and reads nothing beside the manifest.
+NINJA_CHECK = '''rule write
+  command = cmd /c echo bald> $out
+  description = WRITE $out
+rule copy
+  command = cmd /c copy /y $in $out >nul
+  description = COPY $out
+build out-a.txt: write
+build out-b.txt: copy out-a.txt
+default out-b.txt
+'''
+RUST_ANALYZER_CHECK = '''pub fn answer() -> u32 {
+    let value: u32 = 40;
+    value + 2
+}
+
+pub fn broken() -> u32 {
+    "not a number"
+}
 '''
 CPYTHON_OVERRIDES = '''<Project>
   <ItemDefinitionGroup>
@@ -144,6 +211,17 @@ def fixtures(root: Path, name: str) -> Path:
         (directory / 'requirements.in').write_text('# no dependencies\n', encoding='utf-8')
     if name == 'cmake':
         (directory / 'check.cmake').write_text(CMAKE_CHECK, encoding='utf-8')
+    if name == 'protoc':
+        (directory / 'bald.proto').write_text(PROTOC_CHECK, encoding='utf-8')
+        (directory / 'invalid.proto').write_text('syntax = "proto3";\nmessage Broken { int32 x = ; }\n',
+                                                 encoding='utf-8')
+    if name == 'ninja':
+        (directory / 'build.ninja').write_text(NINJA_CHECK, encoding='utf-8')
+    if name == 'rust-analyzer':
+        (directory / 'Cargo.toml').write_text('[package]\nname = "bald-check"\nversion = "0.1.0"\nedition = "2021"\n',
+                                              encoding='utf-8')
+        (directory / 'src').mkdir(exist_ok=True)
+        (directory / 'src/lib.rs').write_text(RUST_ANALYZER_CHECK, encoding='utf-8')
     if name == 'cpython':
         (directory / 'check.py').write_text('''import ctypes, hashlib, json, re, sqlite3, sys, zlib
 assert sys.version_info[:2] == (3, 13), sys.version
@@ -221,7 +299,8 @@ def prepare_cargo(name: str, recipe: dict, root: Path, llvm: Path, jobs: int, pr
     prepare.shim(root)
     command = ['cargo', *recipe['cargo'], '-j', str(jobs)]
     record = {'source': {key: recipe[key] for key in ('url', 'tag', 'revision')}, 'build': command,
-              'environment': recipe['cargo_env'], 'compiler': {'rustc': subprocess.check_output(['rustc', '-Vv'], text=True)},
+              'environment': recipe['cargo_env'], 'compiler': {'rustc': subprocess.check_output(['rustc', '-Vv'], text=True,
+                                                               env={**os.environ, **recipe['cargo_env']})},
               'reference_linker': common.record(llvm / 'bin/lld-link.exe')}
     env = prepare.capture_environment(root, name, llvm, root / 'python/Scripts/python.exe')
     env.update(recipe['cargo_env'], **capture_target(name, recipe, root, all_links),
@@ -239,9 +318,14 @@ def prepare_cmake(name: str, recipe: dict, root: Path, llvm: Path, jobs: int, pr
     cmake = python.parent / 'cmake.exe'
     # MSVC cl.exe from the loaded Visual Studio environment, or LLVM's clang-cl.
     compiler = 'cl.exe' if recipe.get('compiler') == 'cl' else str(llvm / 'bin/clang-cl.exe')
+    # Dependencies a CMake project would fetch, checked out at pinned
+    # revisions instead: the build never downloads anything itself.
+    fetched = [f'-DFETCHCONTENT_SOURCE_DIR_{key}=' + str(checkout(f'{name}-{key.lower()}', dependency, root, prepare))
+               for key, dependency in recipe.get('fetch_content', {}).items()]
     configure = [str(cmake), '-G', 'Ninja', '-S', str(source / recipe['cmake_source']), '-B', str(build),
                  *recipe.get('configuration', RELWITHDEBINFO), '-DCMAKE_C_COMPILER=' + compiler, '-DCMAKE_CXX_COMPILER=' + compiler,
-                 '-DCMAKE_LINKER=' + str(root / 'capture-bin/lld-link.exe'), *recipe['cmake_args']]
+                 '-DCMAKE_LINKER=' + str(root / 'capture-bin/lld-link.exe'), '-DFETCHCONTENT_FULLY_DISCONNECTED=ON',
+                 *fetched, *recipe['cmake_args']]
     env = prepare.capture_environment(root, name, llvm, python)
     env['PATH'] = str(python.parent) + os.pathsep + env['PATH']
     env.update(BALD_CAPTURE_NAME=name, BALD_CAPTURE_MATCH=recipe['output'],
@@ -256,6 +340,7 @@ def prepare_cmake(name: str, recipe: dict, root: Path, llvm: Path, jobs: int, pr
 def preparation(name: str, recipe: dict, llvm: Path, configure: list) -> dict:
     compiler = Path(shutil.which('cl.exe')) if recipe.get('compiler') == 'cl' else llvm / 'bin/clang-cl.exe'
     return {'source': {key: recipe[key] for key in ('url', 'tag', 'revision')}, 'configure': configure,
+            'fetch_content': recipe.get('fetch_content', {}),
             'compiler': common.record(compiler),
             'reference_linker': common.record(llvm / 'bin/lld-link.exe'), 'cmake': '3.31.6', 'ninja': '1.11.1.4'}
 

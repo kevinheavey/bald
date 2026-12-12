@@ -36,14 +36,14 @@ fn disabling_a_gc_report_releases_every_prior_destination_without_consuming_an_i
     let mut state = ManuallyDrop::new(ParseState::default());
     let state = &mut *state;
     let prior: u8 = kani::any();
-    state.elf_link.gc_report = match prior & 3 {
+    state.elf_link.args.gc_report = match prior & 3 {
         0 => GcReport::Disabled,
         1 => GcReport::DefaultStream,
         2 => GcReport::File("/dev/stdout".into()),
         _ => GcReport::File("report".into()),
     };
     let collect = kani::any();
-    state.elf_layout.gc_sections = collect;
+    state.elf_layout.args.gc_sections = collect;
     let mut argv = ["input.o"].into_iter();
     let result = ManuallyDrop::new(core::handle(
         &Diagnostics::default(),
@@ -64,10 +64,10 @@ fn disabling_a_gc_report_releases_every_prior_destination_without_consuming_an_i
         },
     ));
     assert!(matches!(*result, Ok(ParseAction::Handled)));
-    assert!(!state.elf_link.gc_report.enabled());
-    assert!(!state.elf_link.gc_report.uses_default_stream());
-    assert!(state.elf_link.gc_report.path().is_none());
-    assert_eq!(state.elf_layout.gc_sections, collect);
+    assert!(!state.elf_link.args.gc_report.enabled());
+    assert!(!state.elf_link.args.gc_report.uses_default_stream());
+    assert!(state.elf_link.args.gc_report.path().is_none());
+    assert_eq!(state.elf_layout.args.gc_sections, collect);
     assert_eq!(argv.next(), Some("input.o"));
     kani::cover!(collect && prior & 3 == 2);
 }

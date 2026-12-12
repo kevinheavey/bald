@@ -19,6 +19,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     argv: &mut I,
     state: State<'_>,
 ) -> Result<bool> {
+    let layout = &mut state.elf_layout.args;
+    let linking = &mut state.elf_link.args;
+    let optimization = &mut state.optimization.args;
     let position = if state.common.mode.lld() { 0 } else { state.input_position };
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
@@ -26,26 +29,26 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             if state.common.mode.lld() {
                 return Err(message(format!("unknown argument: {s}")));
             }
-            state.elf_layout.unique = Some(s["--unique=".len()..].to_string())
+            layout.unique = Some(s["--unique=".len()..].to_string())
         }
         "--section-order" => {
-            state.elf_layout.control.section_order = bald_layout_control::parse_section_order(next(arg)?)?;
-            state.elf_layout.content.explicit_elf_option = Some(ElfOnlyOption::SectionOrder);
+            layout.control.section_order = bald_layout_control::parse_section_order(next(arg)?)?;
+            layout.content.explicit_elf_option = Some(ElfOnlyOption::SectionOrder);
         }
         "--section-align" => {
-            state.elf_layout.control.section_align.push(bald_layout_control::parse_section_align(next(arg)?)?);
-            state.elf_layout.content.explicit_elf_option = Some(ElfOnlyOption::SectionAlign);
+            layout.control.section_align.push(bald_layout_control::parse_section_align(next(arg)?)?);
+            layout.content.explicit_elf_option = Some(ElfOnlyOption::SectionAlign);
         }
         "--physical-image-base" => {
-            state.elf_layout.control.physical_image_base =
+            layout.control.physical_image_base =
                 Some(bald_layout_control::parse_number("--physical-image-base", next(arg)?)?);
-            state.elf_layout.content.explicit_elf_option = Some(ElfOnlyOption::PhysicalImageBase);
+            layout.content.explicit_elf_option = Some(ElfOnlyOption::PhysicalImageBase);
         }
         "--filler" => {
-            state.elf_layout.control.filler = Some(bald_layout_control::parse_filler(next(arg)?)?);
-            state.elf_layout.content.explicit_elf_option = Some(ElfOnlyOption::Filler);
+            layout.control.filler = Some(bald_layout_control::parse_filler(next(arg)?)?);
+            layout.content.explicit_elf_option = Some(ElfOnlyOption::Filler);
         }
-        "--unique" => state.optimization.unique_orphans = true,
+        "--unique" => optimization.unique_orphans = true,
         "--lto" => {
             return Err(literal(
                 "--lto is not implemented: silently discarding an LTO code-generation policy can change the program",
@@ -68,7 +71,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 &mut state.common.aux_files,
                 state.common.chroot.as_deref(),
                 path,
-                &mut state.optimization.remap_inputs,
+                &mut optimization.remap_inputs,
                 &mut state.common.aux_hash,
                 (position, state.common.mode.lld()),
             )?;
@@ -78,12 +81,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 "{s} is not implemented: silently discarding an LTO policy can change the program"
             )));
         }
-        "--hash-style" => state.elf_layout.hash_style = parse_hash_style(next(arg)?)?,
+        "--hash-style" => layout.hash_style = parse_hash_style(next(arg)?)?,
         "--section-start" => apply_section_start(state.elf_layout, next(arg)?, state.common.mode.lld())?,
         "--unresolved-symbols" => state.elf_link.z.unresolved.set_mode(parse_unresolved(next(arg)?)?),
-        "--undefined-glob" => state.elf_dynamic.undefined_glob.push(next(arg)?.to_string()),
+        "--undefined-glob" => state.elf_dynamic.args.undefined_glob.push(next(arg)?.to_string()),
         s if s.starts_with("--undefined-glob=") => {
-            state.elf_dynamic.undefined_glob.push(s["--undefined-glob=".len()..].to_string())
+            state.elf_dynamic.args.undefined_glob.push(s["--undefined-glob=".len()..].to_string())
         }
         "--error-limit" => bald_args_values::set_error_limit(next(arg)?, state.diagnostics, diagnostics)?,
         s if s.starts_with("--error-limit=") => {
@@ -91,25 +94,25 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "--no-allow-multiple-definition" => state.elf_link.z.multiple_definitions.set_long_option::<false>(),
         "--no-nmagic" => bald_args_values::magic_mode::<false, false>(state.elf_layout, state.common.mode.lld()),
-        "--dependent-libraries" => state.elf_link.dependent_libraries = true,
-        "--no-dependent-libraries" => state.elf_link.dependent_libraries = false,
-        "--gnu-unique" => state.elf_link.gnu_unique = true,
+        "--dependent-libraries" => linking.dependent_libraries = true,
+        "--no-dependent-libraries" => linking.dependent_libraries = false,
+        "--gnu-unique" => linking.gnu_unique = true,
         "--no-warn-mismatch" => state.elf_link.z.flags.no_warn_mismatch = true,
-        "--no-gnu-unique" => state.elf_link.gnu_unique = false,
-        "--use-android-relr-tags" => state.optimization.android_relr_tags = true,
-        "--no-use-android-relr-tags" => state.optimization.android_relr_tags = false,
-        s if state.optimization.memtag.long_option(s, || next(s))? => {}
-        "--execute-only" => state.optimization.execute_only = true,
-        "--no-execute-only" => state.optimization.execute_only = false,
+        "--no-gnu-unique" => linking.gnu_unique = false,
+        "--use-android-relr-tags" => optimization.android_relr_tags = true,
+        "--no-use-android-relr-tags" => optimization.android_relr_tags = false,
+        s if optimization.memtag.long_option(s, || next(s))? => {}
+        "--execute-only" => optimization.execute_only = true,
+        "--no-execute-only" => optimization.execute_only = false,
         "--save-temps" | "-plugin-save-temps" | "--plugin-save-temps" => {
-            state.diagnostics.save_temps = true;
-            state.elf_link.plugin_opts.push(bald_lto_control::Control::SaveTemps("all").to_string());
+            state.diagnostics.args.save_temps = true;
+            linking.plugin_opts.push(bald_lto_control::Control::SaveTemps("all").to_string());
         }
         s if state.common.mode.lld() && s.starts_with("--save-temps=") => {
             let stage = &s["--save-temps=".len()..];
             bald_args_values::check_save_temps_stage(stage)?;
-            state.diagnostics.save_temps = true;
-            state.elf_link.plugin_opts.push(bald_lto_control::Control::SaveTemps(stage).to_string());
+            state.diagnostics.args.save_temps = true;
+            linking.plugin_opts.push(bald_lto_control::Control::SaveTemps(stage).to_string());
         }
         _ => return Ok(false),
     }

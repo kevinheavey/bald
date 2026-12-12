@@ -95,3 +95,31 @@ fn discarded_groups_round_trip_and_validate_module_coordinates() {
     }
     assert!(encode(&Config { partitions: 1, discarded_comdats: &groups, ..Default::default() }, &[]).is_err());
 }
+
+#[test]
+fn named_strings_keep_the_abi_order() {
+    use bald_lto_request::Strings;
+    let strings = Strings {
+        temps: "a",
+        linked_objects: "b",
+        cache: "c",
+        cache_policy: "d",
+        old_prefix: "e",
+        new_prefix: "f",
+        native_prefix: "g",
+        suffix_replace: "h",
+        dwo_dir: "i",
+        save_temps_stages: "j",
+        sample_profile: "k",
+        cs_profile: "l",
+        native_object: "m",
+    };
+    let wire = encode(&Config { strings, partitions: 1, ..Default::default() }, &[]).unwrap();
+    let decoded = decode(&wire).unwrap();
+    assert_eq!(decoded.strings.old_prefix, b"e");
+    assert_eq!(decoded.strings.new_prefix, b"f");
+    assert_eq!(decoded.strings.native_object, b"m");
+    for (slot, marker) in decoded.strings.into_wire().iter().zip(b'a'..=b'm') {
+        assert_eq!(*slot, [marker]);
+    }
+}

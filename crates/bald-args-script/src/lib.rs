@@ -817,7 +817,7 @@ pub fn load_script_named_files(state: &mut bald_args_state::ParseState<'_>) -> R
     let position = state.input.named_file_position((state.script.script_position).unwrap_or(state.input.inputs.len()));
     let search = bald_args_script_files::named::Search {
         lib_dirs: &state.input.lib_dirs,
-        sysroot: state.elf_link.sysroot.as_deref(),
+        sysroot: state.elf_link.args.sysroot.as_deref(),
         root: state.common.chroot.as_deref(),
     };
     bald_args_script_files::named::load_first(

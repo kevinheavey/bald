@@ -16,7 +16,6 @@ bald-args-build-id.workspace = true
 bald-args-brackets.workspace = true
 bald-args-output-mode.workspace = true
 bald-args-unresolved.workspace = true
-bald-args-targets.workspace = true
 bald-script-text.workspace = true
 bald-args-gnu-defaults.workspace = true
 bald-script-clause-policy.workspace = true
@@ -25,7 +24,6 @@ bald-input-script.workspace = true
 bald-native-argv.workspace = true
 anyhow.workspace = true
 bald-script-name.workspace = true
-bald-elf-types.workspace = true
 bald-args-elf-formats.workspace = true
 bald-args-common.workspace = true
 bald-args-elf.workspace = true
@@ -36,7 +34,6 @@ bald-call-graph-types.workspace = true
 bald-script-sections.workspace = true
 bald-version-script.workspace = true
 
-bald-balanced-order-types.workspace = true
 
 [dev-dependencies]
 bald-script-decls.workspace = true
