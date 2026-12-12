@@ -6,6 +6,10 @@ use bald_relink_cost::{Cost, History};
 use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::path::Path;
 
+// The routing model also observes real probe and cold-link times. Keep
+// the simulated slow path well above those times on a busy test host.
+const SLOW: Cost = Cost { wall: 10_000_000_000, cpu: 10_000_000_000 };
+
 fn link(dir: &Path, cold: bool) -> String {
     link_mode(dir, cold, false)
 }
@@ -89,7 +93,7 @@ fn measured_slow_patches_route_cold_at_the_patch_ceiling_then_recover() {
     h.outcomes = 255;
     h.full = Cost { wall: 1_000_000, cpu: 1_000_000 };
     h.refresh = Cost { wall: 100_000, cpu: 100_000 };
-    h.fast = Cost { wall: 100_000_000, cpu: 100_000_000 };
+    h.fast = SLOW;
     std::fs::write(dir.join("cache.relink-policy"), h.encode()).unwrap();
     stage(dir, "body");
     let log = link(dir, false);
@@ -124,9 +128,8 @@ fn three_consistently_slow_patches_can_route_cold_and_recover() {
     let mut h = initial;
     h.full = Cost { wall: 1, cpu: 1 };
     h.refresh = Cost::default();
-    let slow = Cost { wall: 100_000_000, cpu: 100_000_000 };
     for _ in 0..3 {
-        h.observe(1 << 20, slow, Cost::default(), true, false);
+        h.observe(1 << 20, SLOW, Cost::default(), true, false);
     }
     std::fs::write(dir.join("cache.relink-policy"), h.encode()).unwrap();
     stage(dir, "base");
@@ -226,7 +229,7 @@ fn slow_patch_advice(dir: &Path) {
     h.outcomes = 255;
     h.full = Cost { wall: 1, cpu: 1 };
     h.refresh = Cost::default();
-    h.fast = Cost { wall: 100_000_000, cpu: 100_000_000 };
+    h.fast = SLOW;
     std::fs::write(dir.join("cache.relink-policy"), h.encode()).unwrap();
 }
 
@@ -275,7 +278,7 @@ fn compact_null_preserves_cold_summary_for_the_next_broad_change() {
     h.samples = 32;
     h.full_samples = 32;
     h.full = Cost { wall: 10_000_000, cpu: 10_000_000 };
-    h.refresh = Cost { wall: 100_000_000, cpu: 100_000_000 };
+    h.refresh = SLOW;
     std::fs::write(dir.join("cache.relink-policy"), h.encode()).unwrap();
     stage(dir, "body");
     let cold = link(dir, false);
