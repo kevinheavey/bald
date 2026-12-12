@@ -19,6 +19,7 @@ bald-pe-write-plan.workspace = true
 bald-relink-reuse.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-pe-incr-model = { path = "../bald-pe-incr-model" }
 tempfile.workspace = true
 

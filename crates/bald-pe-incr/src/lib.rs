@@ -234,13 +234,13 @@ fn once<'d, D: AsRef<[u8]>>(
     bald_par::temp_root(|par| bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects))?;
     let mut cold_given_up = Vec::new();
     let mut retired = rustc_hash::FxHashSet::default();
-    let names = (!cold.is_empty()).then(|| cold::NameIndex::new(&state));
+    let names = (!cold.is_empty()).then(|| bald_par::temp_root(|par| cold::NameIndex::new(par, &state)));
     for (index, object) in &objects {
         if state.objects[*index].detail.is_none()
             && let Some(names) = &names
         {
-            let rebuilt =
-                cold::detail(&state, *index, object, names).map_err(|reason| Miss::proof(reason, cold.clone()))?;
+            let rebuilt = bald_par::temp_root(|par| cold::detail(par, &state, *index, object, names))
+                .map_err(|reason| Miss::proof(reason, cold.clone()))?;
             retired.extend(rebuilt.gone.iter().copied());
             state.add_all(rebuilt.gone.into_iter().map(|key| (key, Resolved::Gone)).collect());
             cold_given_up.extend(rebuilt.given_up.into_iter().map(|pin| (*index, pin)));

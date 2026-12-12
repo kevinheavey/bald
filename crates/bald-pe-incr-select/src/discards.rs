@@ -22,7 +22,9 @@ pub fn any_comdat(state: &State, key: u128) -> Option<bool> {
 /// selected as ANY, as is the copy kept, which an object before this one
 /// in input order holds, so the first copy wins either way; and the copy
 /// defines no other name that only it might provide.
+#[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the patch's facts")]
 pub fn hold<'i>(
+    par: &bald_par::Par,
     state: &State,
     oi: usize,
     object: &CoffObject<'_>,
@@ -94,8 +96,7 @@ pub fn hold<'i>(
         }
     };
     use rayon::prelude::*;
-    let compare: Result<Vec<_>, ()> =
-        bald_par::temp_root(|par| par.iter(roles).enumerate().filter_map(|role| hold(role).transpose()).collect());
+    let compare: Result<Vec<_>, ()> = par.iter(roles).enumerate().filter_map(|role| hold(role).transpose()).collect();
     compare.is_ok_and(|compare| {
         compare.into_iter().all(|(si, rva, value)| crate::same_copy(state, object, si, (rva, value), image))
     })

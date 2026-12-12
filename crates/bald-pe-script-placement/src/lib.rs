@@ -92,7 +92,7 @@ pub fn layout<'a>(
     for _ in 0..prepared.outsecs.len().saturating_add(2).max(8) {
         let mut symbols = bald_pe_image_layout::symbols::resolve(par, objects, opts, prepared)?;
         let imports = bald_pe_image_layout::symbols::import_addresses(prepared);
-        bald_pe_gnu_symbols::define_all(&mut symbols, objects, prepared, &imports, opts);
+        bald_pe_gnu_symbols::define_all(par, &mut symbols, objects, prepared, &imports, opts);
         let program = walk::run::<false>(prepared, objects, opts, Some(&symbols), result.headers_size)?;
         let mut changed = false;
         for (kind, id, off, size) in program.tables {

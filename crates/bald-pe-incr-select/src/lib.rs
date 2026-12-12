@@ -19,7 +19,9 @@ fn skipped(object: &CoffObject<'_>, si: usize) -> bool {
 
 /// Whether the section at `si` goes in this link: `Some(true)` placed,
 /// `Some(false)` a COMDAT another object provides, `None` not linked.
+#[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the patch's facts")]
 pub fn selection(
+    par: &bald_par::Par,
     object: &CoffObject<'_>,
     roles: &[Option<Comdat<'_>>],
     keys: &[Vec<u8>],
@@ -64,7 +66,7 @@ pub fn selection(
         (0..n).map(first).collect::<Result<_, _>>()?
     } else {
         use rayon::prelude::*;
-        bald_par::temp_root(|par| par.into_iter(0..n).map(first).collect::<Result<_, _>>())?
+        par.into_iter(0..n).map(first).collect::<Result<_, _>>()?
     };
     for _ in 0..n {
         let mut progress = false;

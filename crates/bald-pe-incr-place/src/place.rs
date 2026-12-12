@@ -324,7 +324,7 @@ fn place_in(
     {
         return Err(format!("{} defines the entry point the image lacks", object.name).into());
     }
-    let keep = bald_pe_incr_select::selection(object, &roles, &keys, &old, &own, state, Some(&leader_keys))?;
+    let keep = bald_pe_incr_select::selection(par, object, &roles, &keys, &old, &own, state, Some(&leader_keys))?;
     // A COMDAT kept by comparing contents might now select another copy,
     // unless the object's copies are as they were (`comdat_selection_digest`).
     let comdats = bald_pe_incr_refs::policy::comdat_digests(par, object, &roles, |si| keep[si] == Some(false));
@@ -339,8 +339,16 @@ fn place_in(
         if contents && !contents_hold {
             return Err(format!("{} has a COMDAT selected by its contents", object.name).into());
         }
-        if !bald_pe_incr_select::discards::hold(state, oi, object, (&roles, &leader_keys), &keep, image, contents_hold)
-        {
+        if !bald_pe_incr_select::discards::hold(
+            par,
+            state,
+            oi,
+            object,
+            (&roles, &leader_keys),
+            &keep,
+            image,
+            contents_hold,
+        ) {
             return Err(format!("{} changes discarded COMDAT definitions", object.name).into());
         }
     }

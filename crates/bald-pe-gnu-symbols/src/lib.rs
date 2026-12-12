@@ -47,6 +47,7 @@ pub fn reserve(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &P
 
 /// Install linker-provided symbols before COFF weak aliases choose fallbacks.
 pub fn define_all<'a>(
+    par: &bald_par::Par,
     symbols: &mut Symbols<'a>,
     objects: &'a [CoffObject<'a>],
     prepared: &Prepared<'a>,
@@ -59,7 +60,7 @@ pub fn define_all<'a>(
     if opts.gnu_symbols {
         define(symbols, objects, prepared, addresses, opts);
     } else if opts.mingw_section_names && !prepared.i386 {
-        bald_par::temp_root(|par| mingw_bounds(par, symbols, objects, prepared));
+        mingw_bounds(par, symbols, objects, prepared);
     }
 }
 

@@ -203,6 +203,7 @@ pub fn write_imports(
 /// The image edits that follow the headers: `/DEPENDENTLOADFLAG`, then the
 /// `/Brepro` timestamps and the `/RELEASE` checksum, which cover the rest.
 pub fn finish(
+    par: &bald_par::Par,
     file: &mut [u8],
     objects: &[CoffObject<'_>],
     opts: &bald_pe_write_plan::PeOptions,
@@ -235,6 +236,6 @@ pub fn finish(
         bald_pe_write_headers::write_reproducible_timestamp(file, &entries);
     }
     if opts.checksum {
-        bald_par::temp_root(|par| bald_pe_write_headers::write_checksum(par, file));
+        bald_pe_write_headers::write_checksum(par, file);
     }
 }

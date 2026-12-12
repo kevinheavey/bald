@@ -50,6 +50,7 @@ impl<'a> Selected<'a> {
     /// `unchanged`: whether an input file still has the identity the cache
     /// recorded for it, read when the link loaded it.
     pub fn capture(
+        par: &bald_par::Par,
         objects: &[CoffObject<'_>],
         paths: &[PathBuf],
         data: &[&'a [u8]],
@@ -73,29 +74,26 @@ impl<'a> Selected<'a> {
         Self {
             imports: bald_pe_guid::codec::fields(imports),
             // Digests of the rest: hundreds of megabytes in Debug links.
-            objects: bald_par::temp_root(|par| {
-                par.iter(objects)
-                    .filter(|o| semantic(&o.name))
-                    .map(|o| {
-                        let read = match file(&o.name) {
-                            Some(path) if unchanged(path) => Read::Recorded,
-                            Some(path)
-                                if let Some(&at) = regular.get(path).filter(|_| !files.contains_key(&o.name)) =>
-                            {
-                                Read::Member(at)
-                            }
-                            _ => Read::Digest(bald_pe_write_plan::coff_content_digest(o)),
-                        };
-                        (o.name.clone(), read)
-                    })
-                    .collect()
-            }),
+            objects: par
+                .iter(objects)
+                .filter(|o| semantic(&o.name))
+                .map(|o| {
+                    let read = match file(&o.name) {
+                        Some(path) if unchanged(path) => Read::Recorded,
+                        Some(path) if let Some(&at) = regular.get(path).filter(|_| !files.contains_key(&o.name)) => {
+                            Read::Member(at)
+                        }
+                        _ => Read::Digest(bald_pe_write_plan::coff_content_digest(o)),
+                    };
+                    (o.name.clone(), read)
+                })
+                .collect(),
             archives: archives.into_iter().map(|(p, d)| (p.display().to_string(), *d)).collect(),
         }
     }
     /// Membership and order are exact. Bind any relaxed index proof to the
     /// frontend's bytes; a concurrent archive edit must not borrow its result.
-    pub fn matches<D: AsRef<[u8]>>(&self, state: &State, changed: &BTreeMap<String, D>) -> bool {
+    pub fn matches<D: AsRef<[u8]>>(&self, par: &bald_par::Par, state: &State, changed: &BTreeMap<String, D>) -> bool {
         let names = if has_order(state) {
             ordered_indices(state).is_some_and(|indices| {
                 names_match(&self.objects, indices.into_iter().map(|i| state.objects[i].name.as_str()))
@@ -106,7 +104,7 @@ impl<'a> Selected<'a> {
         names
             && state.archives.iter().map(|a| a.0.as_str()).eq(self.archives.iter().map(|a| a.0.as_str()))
             && self.archives.iter().enumerate().all(|(at, (name, read))| match changed.get(name) {
-                Some(bytes) => same(bytes.as_ref(), read),
+                Some(bytes) => same(par, bytes.as_ref(), read),
                 // Its members' reads are bound to the patch's through it.
                 None => !self.objects.iter().any(|o| o.1 == Read::Member(at)),
             })
@@ -142,10 +140,10 @@ impl<'a> Selected<'a> {
     }
 }
 /// Whether two reads of an archive agree, hundreds of megabytes compared in parallel.
-fn same(a: &[u8], b: &[u8]) -> bool {
+fn same(par: &bald_par::Par, a: &[u8], b: &[u8]) -> bool {
     use rayon::prelude::*;
     const PIECE: usize = 1 << 20;
-    a.len() == b.len() && bald_par::temp_root(|par| par.chunks(a, PIECE).zip(par.chunks(b, PIECE)).all(|(a, b)| a == b))
+    a.len() == b.len() && par.chunks(a, PIECE).zip(par.chunks(b, PIECE)).all(|(a, b)| a == b)
 }
 fn has_order(state: &State<'_>) -> bool {
     state.roots.as_ref().and_then(|r| r.selection_order.as_ref()).is_some_and(|o| o.owners.is_some())
@@ -243,16 +241,20 @@ mod tests {
         let data = data(7);
         let object = bald_coff::CoffObject::parse("one", &data).unwrap();
         let archive = b"!<arch>\n";
-        let captured =
-            Selected::capture(std::slice::from_ref(&object), &["members.lib".into()], &[archive], &[], &|_| false);
+        let captured = bald_test_support_par::par(|par| {
+            Selected::capture(par, std::slice::from_ref(&object), &["members.lib".into()], &[archive], &[], &|_| false)
+        });
         assert_eq!(
             captured.objects,
             vec![("one".into(), Read::Digest(bald_pe_write_plan::coff_bytes_digest(&data).unwrap()))]
         );
         assert_eq!(captured.archives, vec![("members.lib".into(), &archive[..])]);
         // A loose object whose file kept its recorded identity is not hashed.
-        let captured =
-            Selected::capture(&[object], &["one".into()], &[&data], &[], &|path| path == std::path::Path::new("one"));
+        let captured = bald_test_support_par::par(|par| {
+            Selected::capture(par, &[object], &["one".into()], &[&data], &[], &|path| {
+                path == std::path::Path::new("one")
+            })
+        });
         assert_eq!(captured.objects, vec![("one".into(), Read::Recorded)]);
     }
     #[test]
@@ -261,8 +263,9 @@ mod tests {
         let object = bald_coff::CoffObject::parse("big.lib(one)", &data).unwrap();
         let mut archive = b"!<arch>\n".to_vec();
         archive.resize(4 << 20, b'\n');
-        let captured =
-            Selected::capture(std::slice::from_ref(&object), &["big.lib".into()], &[&archive], &[], &|_| false);
+        let captured = bald_test_support_par::par(|par| {
+            Selected::capture(par, std::slice::from_ref(&object), &["big.lib".into()], &[&archive], &[], &|_| false)
+        });
         assert_eq!(captured.objects, vec![("big.lib(one)".into(), Read::Member(0))]);
         // The patch's verdict on the member stands, whatever its bytes.
         let old = bald_pe_write_plan::coff_bytes_digest(&data).unwrap();
@@ -271,7 +274,9 @@ mod tests {
         assert!(objects_match(&members, [(3, "big.lib(one)", old)].into_iter(), &[(3, &data)]));
         assert!(!objects_match(&members, [(3, "big.lib(two)", old)].into_iter(), &[]));
         // A small archive's members are hashed.
-        let captured = Selected::capture(&[object], &["big.lib".into()], &[b"!<arch>\n"], &[], &|_| false);
+        let captured = bald_test_support_par::par(|par| {
+            Selected::capture(par, &[object], &["big.lib".into()], &[b"!<arch>\n"], &[], &|_| false)
+        });
         assert!(matches!(captured.objects[0].1, Read::Digest(_)));
     }
 }

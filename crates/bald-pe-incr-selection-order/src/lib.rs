@@ -2,6 +2,7 @@
 use bald_cache_codec::{Cursor, write_usize};
 use bald_coff::CoffObject;
 use bald_input_cache_state::CacheRead;
+use bald_par::ParIteratorExt;
 use bald_pe_incr_model::{ObjectState, Resolved};
 use bald_pe_incr_namespace::{self as namespace, semantic};
 use bald_pe_incr_record_types::Inputs;
@@ -109,7 +110,7 @@ fn record_present(
             && inputs.importable.names.binary_search_by_key(&key, |e| e.0).is_ok()
             && !recorded.search(key).is_ok_and(|at| matches!(recorded.at(at).1, Resolved::Defined { .. }))
     };
-    let fact = |&oi: &usize| {
+    let fact = |par: &bald_par::Par, &oi: &usize| {
         let object = &inputs.objects[oi];
         let parsed = parse.then(|| namespace::parse(object));
         // A definition only its object knows: it owns the name and is
@@ -132,9 +133,9 @@ fn record_present(
                             && recorded.owner(at).is_some_and(|o| (o as usize) < oi && member(o as usize))
                     })
         };
-        (namespace::native_order_independent(object), namespace::dependencies(object, &settled, &private), parsed)
+        (namespace::native_order_independent(object), namespace::dependencies(par, object, &settled, &private), parsed)
     };
-    let facts: Vec<_> = bald_par::temp_root(|par| par.iter(&semantic_objects).map(fact).collect());
+    let facts: Vec<_> = bald_par::temp_root(|par| par.iter(&semantic_objects).map_par(fact).collect());
     for (&oi, (native, dependencies, parsed)) in semantic_objects.iter().zip(facts) {
         native_order_independent &= native;
         let scope = match (parsed, &mut shared) {
@@ -511,7 +512,7 @@ fn work_out_skipping(
         (state.referencer_objects.get(from..to))
             .is_some_and(|users| users.iter().all(|&user| user as usize == oi || patched(user)))
     };
-    namespace::dependencies_without(object, &imported, &private, skip)
+    bald_par::temp_root(|par| namespace::dependencies_without(par, object, &imported, &private, skip))
 }
 /// Whether no reference fetches a member for the name (at `at` in `State::names`):
 /// the full link found none refer to it undefined nor root it (`State::any_comdats`'

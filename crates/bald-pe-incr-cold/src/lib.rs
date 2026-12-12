@@ -21,11 +21,7 @@ pub struct NameIndex {
 }
 
 impl NameIndex {
-    pub fn new(state: &State) -> Self {
-        bald_par::temp_root(|par| Self::new_in(par, state))
-    }
-
-    fn new_in(par: &bald_par::Par, state: &State) -> Self {
+    pub fn new(par: &bald_par::Par, state: &State) -> Self {
         use rayon::prelude::*;
         let defined: Vec<(u64, usize, Option<u32>)> = par
             .into_iter(0..state.names.len())
@@ -46,11 +42,7 @@ impl NameIndex {
     }
 }
 
-pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>, names: &NameIndex) -> Result<Cold, String> {
-    bald_par::temp_root(|par| detail_in(par, state, oi, object, names))
-}
-
-fn detail_in(
+pub fn detail(
     par: &bald_par::Par,
     state: &State,
     oi: usize,

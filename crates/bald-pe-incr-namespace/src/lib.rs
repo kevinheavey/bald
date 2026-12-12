@@ -118,17 +118,19 @@ fn finish(object: &CoffObject<'_>, strong: Vec<u128>, common: Vec<u128>) -> Name
 /// edit adds it, removes it or renames it (a string literal whose contents,
 /// `__FILE__:__LINE__` in an assert say, changed).
 pub fn dependencies(
+    par: &bald_par::Par,
     object: &CoffObject<'_>,
     imported: &(dyn Fn(u128) -> bool + Sync),
     private: &(dyn Fn(&[u8]) -> bool + Sync),
 ) -> [u8; 16] {
-    dependencies_without(object, imported, private, &|_| false)
+    dependencies_without(par, object, imported, private, &|_| false)
 }
 
 /// [`dependencies`] without the symbols `skip` names: an edit's additions
 /// that select nothing another way, so that the rest can be compared with
 /// the dependencies recorded before them.
 pub fn dependencies_without(
+    par: &bald_par::Par,
     object: &CoffObject<'_>,
     imported: &(dyn Fn(u128) -> bool + Sync),
     private: &(dyn Fn(&[u8]) -> bool + Sync),
@@ -155,7 +157,7 @@ pub fn dependencies_without(
     // Each definition's test may look its name up twice in the image's
     // tables, and a Debug object has tens of thousands: test them in parallel.
     use rayon::prelude::*;
-    let counted: Vec<bool> = bald_par::temp_root(|par| par.iter(&object.symbols).map(considered).collect());
+    let counted: Vec<bool> = par.iter(&object.symbols).map(considered).collect();
     let declared = object.symbols.iter().enumerate().filter(|&(index, _)| counted[index]);
     let ordered: Vec<(usize, &bald_coff_types::Symbol)> = declared
         .clone()
