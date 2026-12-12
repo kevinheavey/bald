@@ -46,3 +46,44 @@ fn adjacent_bitmaps_use_consecutive_63_word_windows() {
     assert_eq!(words[1], 1 | (2u64 << first));
     assert_eq!(words[2], 1 | (2u64 << second));
 }
+
+// Decode only set bits. A 32-bit bitmap always advances the loader by
+// 31 words, including clear slots after its final set bit.
+#[kani::proof]
+#[kani::stub(<[u64]>::sort_unstable, already_sorted)]
+#[kani::unwind(3)]
+fn elf32_loader_recovers_exactly_three_sites() {
+    let (a, b, c): (u32, u32, u32) = kani::any();
+    kani::assume(a < b && b < c && (a | b | c) & 3 == 0);
+    // At least one pair can share a bitmap run. This limits the number
+    // of direct entries to two, even with a gap on either side.
+    kani::assume(b - a <= 124 || c - b <= 124);
+    let expected = [u64::from(a), u64::from(b), u64::from(c)];
+    let mut places = expected;
+    let words = encode(&mut places, WordSize::Four);
+    assert_eq!(words[0], expected[0]);
+    let mut next = 1;
+    let mut cursor = words[0] + 4;
+    for &entry in &words[1..] {
+        assert!(entry <= u64::from(u32::MAX));
+        if entry & 1 == 0 {
+            assert_eq!(entry, expected[next]);
+            next += 1;
+            cursor = entry + 4;
+        } else {
+            let mut bits = (entry as u32) >> 1;
+            assert!(bits != 0);
+            while bits != 0 {
+                let site = cursor + u64::from(bits.trailing_zeros()) * 4;
+                assert_eq!(site, expected[next]);
+                next += 1;
+                bits &= bits - 1;
+            }
+            cursor += 31 * 4;
+        }
+    }
+    assert_eq!(next, 3);
+    kani::cover!(b - a == 120 && c - a == 124 && words.len() == 2, "slots 30 and 31");
+    kani::cover!(b - a == 124 && c - a == 128 && words[2] == 3, "slot 32 in the next window");
+    kani::cover!(b - a == 128 && words[1] == u64::from(b), "gap forces a new base");
+}

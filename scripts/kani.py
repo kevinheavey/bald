@@ -42,6 +42,7 @@ LONG_CRATE_SECONDS = {
     "bald-input-relocations": 245,
     "bald-elf-incr-endbr-scalar": 165,
     "bald-pdb-msf-write": 90,
+    "bald-elf-relr": 205,
     "bald-args-parse-a": 275,
     "bald-args-parse-macho": 262,
     "bald-args-parse-b": 257,

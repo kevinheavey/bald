@@ -97,8 +97,8 @@ reads the index. Run the actual proofs separately with
   The allocator and its caller retained the same optimized instruction
   sequences in a local x86-64 benchmark.
 
-- PUB4, INIT1, MEM1, MEM2 and LAY2 passed with Kani 0.68.0 on the
-  change based on `ffa1ec1231`. The cache proof observes writes before
+- PUB4, INIT1, MEM1, MEM2 and LAY2 passed with Kani 0.68.0 in
+  `8d04ec1325`. The cache proof observes writes before
   `set_len` and checks the shard loop separately with a linear table
   and two colliding keys. The four-row bound permits at most three
   replacements. Native tests use the real hash table and thread scopes.
@@ -108,6 +108,12 @@ reads the index. Run the actual proofs separately with
   drop-count test. MEM2 uses distinct symbol and origin tokens. LAY2
   checks the fine pass on the group containing an arbitrary final rank.
   These checks exclude scheduling, thread panics and allocator failure.
+
+- ELF1 passed with Kani 0.68.0 on the change based on `8d04ec1325`.
+  The ELF32 loader oracle uses three sorted, distinct, word-aligned
+  addresses with at least one adjacent distance of 31 words or less.
+  It checks the sort precondition and decodes each emitted set bit.
+  Three isolated base entries and the library sort are outside this run.
 
 ## What the inventory measures
 
@@ -196,7 +202,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | LAY5 | A | Partial | [script-number::scan_for](../crates/bald-script-number/src/lib.rs#L16) | [decimal_scales](../crates/bald-script-number/src/proofs.rs#L25) · [lld_literal_boundaries](../crates/bald-script-number/src/proofs.rs#L6) | LLD spellings leave GNU longest-match decisions open. Enumerate short ambiguous prefixes with a radix suffix, dollar symbol continuation and a multiplier. Compare value and exact consumed length with an independent token-choice table. |
 | LAY6 | A | Open | [script-file-match::matches_for](../crates/bald-script-file-match/src/lib.rs#L171) | — | An archive member, its containing file and a stand-alone file can share a basename. Compare selection with a table of explicit selectors and exclusions in both dialects. Include an unbound registration and a second matching pattern. |
 | LAY7 | A | Sufficient | [input-rank::place](../crates/bald-input-rank/src/lib.rs#L67) | [least_monotone_shift](../crates/bald-input-rank/src/proofs.rs#L3) | For three arbitrary u32 rank and last-position pairs, a wider cursor checks minimal shifts, repeated ranks and exhaustion. No claim about arbitrary script length. |
-| ELF1 | S | Partial | [elf-relr::encode_words](../crates/bald-elf-relr/src/lib.rs#L83) | [two_elf64_places_are_encoded_once_in_loader_order](../crates/bald-elf-relr/tests/loader_proofs.rs#L7) · [adjacent_bitmaps_use_consecutive_63_word_windows](../crates/bald-elf-relr/tests/loader_proofs.rs#L38) | Cover the ELF32 path. Decode three distinct aligned sites with an independent loader walk, spanning bitmap slots 30, 31 and 32 and a forced new base. Check order, width and absence of invented sites. |
+| ELF1 | S | Sufficient | [elf-relr::encode_words](../crates/bald-elf-relr/src/lib.rs#L83) | [two_elf64_places_are_encoded_once_in_loader_order](../crates/bald-elf-relr/tests/loader_proofs.rs#L7) · [adjacent_bitmaps_use_consecutive_63_word_windows](../crates/bald-elf-relr/tests/loader_proofs.rs#L38) · [elf32_loader_recovers_exactly_three_sites](../crates/bald-elf-relr/tests/loader_proofs.rs#L55) | Cover the ELF32 path. Decode three distinct aligned sites with an independent loader walk, spanning bitmap slots 30, 31 and 32 and a forced new base. Check order, width and absence of invented sites. |
 | ELF2 | S | Open | [elf-relr::encode_auth](../crates/bald-elf-relr/src/lib.rs#L43) | — | Three even addresses with duplicates and unequal residues modulo eight. Decode the stream with eight-byte bitmap steps. The emitted site set must equal the sorted unique input, including a residue change immediately after a bitmap. |
 | ELF3 | S | Open | [riscv-encoding::set_branch](../crates/bald-riscv-encoding/src/lib.rs#L93) | [encode_every_reachable_displacement](../crates/bald-riscv-encoding/tests/stub_reach_proof.rs#L39) | Stub displacement evidence leaves branch fields open. Decode the production branch, JAL and compressed forms for every representable even displacement. Check opcode and register bits, and compare reach guards with signed limits including adjacent failures. |
 | ELF4 | S | Partial | [aarch64-memtag::encode_descriptor](../crates/bald-aarch64-memtag/src/lib.rs#L137) | [descriptor_fields_round_trip](../crates/bald-aarch64-memtag/src/proofs.rs#L3) | Remove the byte-sized gap and length restriction. Split by ULEB width with aligned u64 cursors. A wide decoder must recover valid ranges and reject impossible ends. Include a multibyte gap, an extended size and a failed update with unchanged cursor. |
@@ -236,7 +242,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | MAC5 | A | Partial | [macho-incr-image::write_inner](../crates/bald-macho-incr-image/src/overlay.rs#L163) | [writes_across_pages_are_ordered_and_out_of_bounds_writes_are_atomic](../crates/bald-macho-incr-image/src/overlay/proofs.rs#L7) | Carry two overlapping writes through page lookup and readback. Force a write equal to backing bytes after a dirty write. Compare the complete visible image with serial updates and check unchanged state after an overrun. |
 | MAC6 | A | Sufficient | [macho-unwind::read_encoded](../crates/bald-macho-unwind/src/lib.rs#L363) | [encoded_pointer_width_and_application](../crates/bald-macho-unwind/src/proofs.rs#L2) | For the pointer formats and relative bases enumerated by the harness, check width and reconstructed address. The claim ends at decoding one pointer. |
 | WAS1 | S | Partial | [wasm-incr-reframe::large_section](../crates/bald-wasm-incr-reframe/src/lib.rs#L100) | [offsets_obey_section_field_and_body_precedence](../crates/bald-wasm-incr-reframe/src/proofs.rs#L36) | The two-section check takes the short path. Compare the partition search with a linear lookup on ordered disjoint spans. Exercise the caller at 32 and 33 sections around section 15, gaps and exclusive ends, with a concrete skeleton and one symbolic boundary. |
-| WAS2 | S | Partial | [wasm-tables::layout](../crates/bald-wasm-tables/src/tables.rs#L23) | [implicit_slot_preserves_aliases](../crates/bald-wasm-tables/src/tables/proofs.rs#L3) | The index shift is isolated. Exercise insertion through actual layout after resolving one import and zero to two definitions. Check alias identity, reserved references and import stability in both legacy and append modes. |
+| WAS2 | S | Partial | [wasm-tables::layout](../crates/bald-wasm-tables/src/tables.rs#L65) | [implicit_slot_preserves_aliases](../crates/bald-wasm-tables/src/tables/proofs.rs#L3) | The index shift is isolated. Exercise insertion through actual layout after resolving one import and zero to two definitions. Check alias identity, reserved references and import stability in both legacy and append modes. |
 | WAS3 | S | Partial | [wasm-segments::containing_or_end](../crates/bald-wasm-segments/src/segments.rs#L213) | [overlap_and_binary_search_agree_on_priority](../crates/bald-wasm-segments/src/segments/proofs.rs#L3) | Replace the modeled end map with the actual constructor and query. For three ranges including a zero-length segment, check that earliest containment beats the last exact end, including shared boundaries. |
 | WAS4 | S | Partial | [wasm-replace-check::claim](../crates/bald-wasm-replace-check/src/indices.rs#L134) | [predecessor_is_enough](../crates/bald-wasm-replace-check/src/indices.rs#L191) | The predecessor lemma assumes disjointness. Establish and preserve that premise across three claims from an empty map. Use wide arithmetic for the one-byte minimum, adjacency and overflow. A declined claim must leave all earlier claims unchanged. |
 | WAS5 | A | Open | [wasm-binary::i33_multibyte](../crates/bald-wasm-binary/src/binary.rs#L99) | — | Independently sign-extend one to five payload groups. Accept only in-range i33 values and check consumption at the fifth byte, every truncated prefix and an overlong continuation. Include the signed minimum and the largest unsigned index. |
