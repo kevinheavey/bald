@@ -106,7 +106,7 @@ checks the whole ET_EXEC field at offset zero or one and feeds the result
 and reference into the second edit. The older check retains arbitrary
 offsets. Reversing the sign in `BoundTarget::value` survived as expected
 for this slice. That method feeds loader and fragmented writes, outside
-the whole-field claim. The caller's queue and publication remain open.
+the whole-field claim. The transfer into the file plan and publication remain open.
 
 INIT16 now includes both one and two chunks. Losing the per-job cursor
 increment fails unique initialization. Dropping the chunk prefix update
@@ -133,6 +133,14 @@ between wide and inline records and concurrent insertion remain covered
 by native tests only. The attempted combined proof exhausted its memory
 budget and is excluded from the evidence.
 
+The final checks based on `2e8080b36b` also ran the 16-page PDB path,
+the overlap-permitted repair path and the real scalar write append.
+Losing the first queued write fails the expected count. The second edit
+uses the queued value, including a witness where no write is necessary.
+The old-row mutation still fails. PUB2 stays partial until the caller
+also proves that every pending change is accounted for before clearing
+the list and publishing the file plan.
+
 ### Replaying the review
 
 The [catalog](../scripts/kani-mutations.tsv) records one literal production
@@ -144,7 +152,8 @@ property to the milestone. The catalog covers every sufficient row plus
 the partial PUB2. It does not measure all functions or every possible fault.
 
 Run `python3 scripts/kani-mutations.py --check` to check coverage and edit
-locations in the working tree. With Kani 0.68.0 installed, run
+locations in the working tree. The roadmap checker runs this inexpensive
+check as well. With Kani 0.68.0 installed, run
 `python3 scripts/kani-mutations.py RES1 PUB2.rows` to replay selected cases
 in a temporary archive of HEAD. Omit selectors for the full serial run.
 The runner checks every baseline witness, requires the named assertion

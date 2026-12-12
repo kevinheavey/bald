@@ -99,17 +99,17 @@ fn production_rows_drive_successive_repairs() {
         reference = Some(repair.reference);
         let writes = repair.writes;
         assert!(writes.changed() == (image != fresh));
-        match writes {
-            Writes::Empty => {}
-            Writes::One(w) => {
-                assert!(w.target == FieldTarget::Section);
-                assert_eq!(w.output_offset, offset);
-                assert_eq!(w.width, 8);
-                image = w.value;
-            }
-            Writes::Fragments(_) => panic!("whole field fragmented"),
+        assert!(!matches!(writes, Writes::Fragments(_)));
+        let mut queued = Vec::with_capacity(1);
+        writes.append(&mut queued);
+        assert!(queued.len() == usize::from(image != fresh));
+        if let Some(w) = queued.first() {
+            assert!(w.target == FieldTarget::Section);
+            assert!(w.output_offset == offset && w.width == 8);
+            image = w.value;
         }
         assert!(image == fresh);
+        kani::cover!(step == 1 && queued.is_empty(), "second edit needs no write");
         kani::cover!(step == 1 && symbol != index && addend == next, "second edit changes symbol");
         kani::cover!(step == 1 && symbol == index && addend != next, "second edit changes addend");
         symbol = index;

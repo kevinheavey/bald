@@ -23,11 +23,14 @@ MEM6.signed	binary-read/leb128.rs	wide_digits_determine_value_error_and_consumpt
 MEM9	icf-partition	collisions_preserve_earliest_class	next[i] = *head;	next[i] = u32::MAX;	id as usize == first
 OPT6	input-rank	one_step_per_group_run	input.group == 0 || input.group != group	input.group != group	ranks[i] == base + 1024 * ((i + 1 - joins) as u32)
 PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size - residue + 1	block_size - residue + 2	u64::from(next) == expected.min(u64::from(u32::MAX))
+PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page(*next);	blocks.page(next.saturating_add(1));	p == page(i)
 PDB5	pdb-dbi	checksum_positions_follow_serialized_order	module_end + 4 + 28 * k + 20	module_end + 4 + 28 * k + 16	result[i][0] + expected[i] == pos
 PE1	pe-write-reloc	ordinary_amd64_rel32_writes_only_representable_displacements	target as i64 - site as i64 - 4 - i64::from(extra)	target as i64 - site as i64 - 4 + i64::from(extra)	result.is_ok() == fits
 PE7	pe-write-plan	earliest_numbered_section	rva - section.rva < section.size	rva - section.rva <= section.size	contains(rows[i])
 PE8	pe-gnu-reach	relative_write_is_exact_or_unchanged	*field = (value as u32).to_le_bytes();	*field = (value as u32).to_be_bytes();	out == expected
 PUB1	output-patch-validate	disjoint_repairs_agree_with_ownership	a <= start && end <= b	a <= start && start < b	result.is_ok() == valid && (OVERLAPS || !conflict)
+PUB1.overlap	output-patch-validate	overlapping_repairs_still_require_valid_fields	!(1..=8).contains(&width)	!(1..=9).contains(&width)	result.is_ok() == valid && (OVERLAPS || !conflict)
+PUB2.append	elf-incr-endbr-scalar/writes.rs	production_rows_drive_successive_repairs	Self::One(write) => output.push(write),	Self::One(write) => if !output.is_empty() { output.push(write); },	queued.len() == usize::from(image != fresh)
 PUB2.rows	elf-incr-endbr-scalar/prepare.rs	production_rows_drive_successive_repairs	let selected = BoundTarget::resolve(member, new)?;	let selected = BoundTarget::resolve(member, old)?;	writes.changed() == (image != fresh)
 PUB4	input-cache-index	both_chunks_initialize_even_skipped_and_invalid_rows	failed.store(true, std::sync::atomic::Ordering::Relaxed);	failed.store(false, std::sync::atomic::Ordering::Relaxed);	result.is_some() == valid
 PUB4.duplicates	input-cache-index	colliding_paths_keep_the_last_serial_row	entries[earlier] = None;	entries[later] = entries[earlier].take();	entries[i].unwrap().1 == (i, u8::from(counts[k] > 1))
