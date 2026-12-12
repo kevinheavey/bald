@@ -164,7 +164,8 @@ pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Pl
             verdict = FastVerdict::Full(FastRelinkMiss::MapNeedsRebuild);
         }
     }
-    let replace = match bald_elf_replace_relink::prepare(context, args, &verdict, retry) {
+    let replace = match bald_par::temp_root(|par| bald_elf_replace_relink::prepare(par, context, args, &verdict, retry))
+    {
         Ok(attempt) => Some(attempt),
         Err(Some(reason)) if args.common.stats => {
             eprintln!("bald: incremental re-place not tried: {reason}");
@@ -334,7 +335,9 @@ pub fn complete(
         }
     }
     if let Some(attempt) = &plan.replace {
-        match bald_elf_replace_relink::run(attempt, context, cache, output, transaction, timer) {
+        match bald_par::temp_root(|par| {
+            bald_elf_replace_relink::run(par, attempt, context, cache, output, transaction, timer)
+        }) {
             Ok(()) => return Some(Ok(())),
             Err(reason) => {
                 // What the attempt cost before the full link.
@@ -397,7 +400,7 @@ pub fn complete(
             })?;
         }
         if null {
-            bald_elf_replace_relink::verified::preserve_null(cache);
+            bald_par::temp_root(|par| bald_elf_replace_relink::verified::preserve_null(par, cache));
         }
         Ok(())
     }))

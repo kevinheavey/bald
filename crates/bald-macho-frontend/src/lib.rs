@@ -55,7 +55,11 @@ impl NativeBackend for Backend {
             stats: args.common.stats,
             incremental: args.elf.linking.incremental,
         };
-        let run = || bald_macho_driver::link(input_context, cache_commit, diagnostics, request, timer);
+        let run = || {
+            bald_par::temp_root(|par| {
+                bald_macho_driver::link(par, input_context, cache_commit, diagnostics, request, timer)
+            })
+        };
         if execution.defer_pool {
             let one_shot = input_context.storage().is_one_shot();
             let workers = execution.runtime.workers;

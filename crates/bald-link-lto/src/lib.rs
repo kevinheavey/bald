@@ -451,16 +451,19 @@ pub fn run<'link: 'options, 'options>(
         options.symbols.extraction.ld_lld && options.symbols.version_script.is_some(),
     );
     let (mut trace, mut history) = (bald_elf_reports::symbol_trace::Deferred::default(), None);
-    let (mut raw, mut selection, pending_fat) = select_archive_ir(
-        input_context,
-        raw,
-        options.symbols.extraction,
-        (options.plugin.lld && expanded.is_some()).then_some((options.symbols.undefined_globs, glob_start)),
-        options.plugin.arguments,
-        options.plugin.path,
-        (options.symbols.trace_symbols, opaque.then_some(&mut trace)),
-        (options.symbols.extraction_reports, options.symbols.backrefs, &mut history),
-    )?;
+    let (mut raw, mut selection, pending_fat) = bald_par::temp_root(|par| {
+        select_archive_ir(
+            par,
+            input_context,
+            raw,
+            options.symbols.extraction,
+            (options.plugin.lld && expanded.is_some()).then_some((options.symbols.undefined_globs, glob_start)),
+            options.plugin.arguments,
+            options.plugin.path,
+            (options.symbols.trace_symbols, opaque.then_some(&mut trace)),
+            (options.symbols.extraction_reports, options.symbols.backrefs, &mut history),
+        )
+    })?;
     let report_names =
         options.plugin.lld.then(|| bald_link_lto_generated::ReportNames::capture(&raw, options.plugin.lld));
     let archive_live = selection.as_ref().map(|selection| selection.live.as_slice());
@@ -471,14 +474,17 @@ pub fn run<'link: 'options, 'options>(
             setup.plugin.cleanup()?;
         }
         bald_link_lto_plugin::finish_empty_assembly(options.plugin.arguments)?;
-        let provenance = reports::without_codegen(
-            input_context,
-            &mut raw,
-            None,
-            &pending_fat,
-            history,
-            (options.symbols.extraction, !options.plugin.kind.is_relocatable()),
-        )?;
+        let provenance = bald_par::temp_root(|par| {
+            reports::without_codegen(
+                par,
+                input_context,
+                &mut raw,
+                None,
+                &pending_fat,
+                history,
+                (options.symbols.extraction, !options.plugin.kind.is_relocatable()),
+            )
+        })?;
         return Ok(RunOutput::unchanged(raw, trace, provenance, version_definitions));
     }
     if reconstructed.is_none() {
@@ -489,14 +495,17 @@ pub fn run<'link: 'options, 'options>(
     }
     if plugins.is_empty() {
         bald_link_lto_plugin::finish_empty_assembly(options.plugin.arguments)?;
-        let provenance = reports::without_codegen(
-            input_context,
-            &mut raw,
-            None,
-            &pending_fat,
-            history,
-            (options.symbols.extraction, !options.plugin.kind.is_relocatable()),
-        )?;
+        let provenance = bald_par::temp_root(|par| {
+            reports::without_codegen(
+                par,
+                input_context,
+                &mut raw,
+                None,
+                &pending_fat,
+                history,
+                (options.symbols.extraction, !options.plugin.kind.is_relocatable()),
+            )
+        })?;
         return Ok(RunOutput::unchanged(raw, trace, provenance, version_definitions));
     }
     let deferred_bindings = if !options.symbols.extraction.ld_lld {
@@ -558,14 +567,17 @@ pub fn run<'link: 'options, 'options>(
             setup.plugin.cleanup()?;
         }
         bald_link_lto_plugin::finish_empty_assembly(options.plugin.arguments)?;
-        let provenance = reports::without_codegen(
-            input_context,
-            &mut kept,
-            Some(kept_positions),
-            &pending_fat,
-            history,
-            (options.symbols.extraction, !options.plugin.kind.is_relocatable()),
-        )?;
+        let provenance = bald_par::temp_root(|par| {
+            reports::without_codegen(
+                par,
+                input_context,
+                &mut kept,
+                Some(kept_positions),
+                &pending_fat,
+                history,
+                (options.symbols.extraction, !options.plugin.kind.is_relocatable()),
+            )
+        })?;
         return Ok(RunOutput::unchanged(kept, trace, provenance, version_definitions));
     }
     if plugins.len() > 1 {

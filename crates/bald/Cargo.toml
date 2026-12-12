@@ -24,6 +24,7 @@ lto = ["bald-lib/lto"]
 test-hooks = ["bald-env/test-hooks"]
 
 [dependencies]
+bald-par.workspace = true
 bald-env.workspace = true
 bald-lib = { path = "../bald-lib", version = "1.0.0", default-features = false }
 bald-wasm-frontend.workspace = true

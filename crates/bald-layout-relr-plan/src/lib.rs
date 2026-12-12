@@ -34,6 +34,7 @@ impl<'a, 'link> Planner<'a, 'link> {
     /// symbol values, and checks the shortcut in debug builds.
     pub fn relr_size(
         &self,
+        par: &bald_par::Par,
         (files, folds): (&[FileRef<'link>], &[SectionFold]),
         sections: SectionOptions<'_>,
         resolution: &mut Resolution<'link>,
@@ -42,11 +43,9 @@ impl<'a, 'link> Planner<'a, 'link> {
     ) -> Result<u64> {
         let full = |resolution: &mut Resolution<'link>| -> Result<u64> {
             let layout = plan_in_full(resolution)?;
-            Ok(bald_par::temp_root(|par| bald_reloc::relr_words(par, files, resolution, &layout, self.word))?.len()
-                as u64
-                * self.word)
+            Ok(bald_reloc::relr_words(par, files, resolution, &layout, self.word)?.len() as u64 * self.word)
         };
-        let Some(size) = self.placed_size((files, folds), sections, resolution, prepared)? else {
+        let Some(size) = self.placed_size(par, (files, folds), sections, resolution, prepared)? else {
             return full(resolution);
         };
         debug_assert_eq!(size, full(resolution)?, "RELR size from placement differs from a full planning layout");
@@ -56,31 +55,30 @@ impl<'a, 'link> Planner<'a, 'link> {
     // The placement `assign_addresses` starts from, as `finish` hands it over.
     fn placed_size(
         &self,
+        par: &bald_par::Par,
         (files, folds): (&[FileRef<'link>], &[SectionFold]),
         sections: SectionOptions<'_>,
         resolution: &Resolution<'link>,
         prepared: &Prepared<'link>,
     ) -> Result<Option<u64>> {
-        let Prepared { mut bin, shape, .. } = bald_par::temp_root(|par| prepared.duplicate(par, self.storage));
-        bald_par::temp_root(|par| bald_layout_placement::apply_folds(par, &mut bin.placements, folds));
+        let Prepared { mut bin, shape, .. } = prepared.duplicate(par, self.storage);
+        bald_layout_placement::apply_folds(par, &mut bin.placements, folds);
         let folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
         let reuse =
             bald_relink_reuse::Session::open_derived(self.cache.read(), bald_relink_reuse::ReuseStore::ElfLayout);
         let mut deletions = Deletions::default();
         deletions.absorb(std::mem::take(&mut bin.arm_exidx_deletions));
-        let bald_layout_assign_state::Prepared { layout, .. } = bald_par::temp_root(|par| {
-            bald_layout_assign_link_order::prepare(
-                par,
-                (reuse.as_deref(), self.diagnostics),
-                self.storage,
-                files,
-                resolution,
-                bin,
-                shape,
-                sections,
-                (&deletions, &folded),
-            )
-        })?;
+        let bald_layout_assign_state::Prepared { layout, .. } = bald_layout_assign_link_order::prepare(
+            par,
+            (reuse.as_deref(), self.diagnostics),
+            self.storage,
+            files,
+            resolution,
+            bin,
+            shape,
+            sections,
+            (&deletions, &folded),
+        )?;
         if let Some(session) = reuse {
             session.save();
         }
@@ -105,9 +103,6 @@ impl<'a, 'link> Planner<'a, 'link> {
             memtag: None,
             deletions: &deletions,
         };
-        Ok(Some(
-            bald_par::temp_root(|par| bald_reloc::relr_words_of(par, files, resolution, layout_view))?.len() as u64
-                * self.word,
-        ))
+        Ok(Some(bald_reloc::relr_words_of(par, files, resolution, layout_view)?.len() as u64 * self.word))
     }
 }

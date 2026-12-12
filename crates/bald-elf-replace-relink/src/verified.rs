@@ -10,13 +10,13 @@ const LIMIT: u64 = 8 << 20;
 /// Carry matching member proofs across a successfully committed ordinary
 /// null link. The loaded identity still names the proven pre-commit output;
 /// a patch or full link must never rebind these proofs to its changed bytes.
-pub fn preserve_null(cache: CacheCommit<'_>) {
+pub fn preserve_null(par: &bald_par::Par, cache: CacheCommit<'_>) {
     if let Some(loaded) = cache.read().loaded()
         && let Some(path) = cache.cache_path()
     {
         let members = load(path, loaded);
         if !members.is_empty() {
-            save(cache, loaded, &members);
+            save(par, cache, loaded, &members);
         }
     }
 }
@@ -57,9 +57,9 @@ pub(super) fn load(cache: &Path, loaded: &Loaded<'_>) -> Vec<(String, u64)> {
 /// What the full link that wrote the cache read of each archive member,
 /// where it noted it: a member that hashes the same now is the one the
 /// image has. Two members of one name are told apart by neither's hash.
-pub(super) fn noted(cache: &Path, loaded: &Loaded<'_>) -> Vec<(String, u64)> {
+pub(super) fn noted(par: &bald_par::Par, cache: &Path, loaded: &Loaded<'_>) -> Vec<(String, u64)> {
     let scope = [&loaded.generation[..], CacheHeader::output_identity_patch(loaded.output()).bytes()].concat();
-    bald_par::temp_root(|par| bald_input_member_hashes::load_agreed(par, cache, &scope, bald_elf_replace_old::stable))
+    bald_input_member_hashes::load_agreed(par, cache, &scope, bald_elf_replace_old::stable)
 }
 
 #[test]
@@ -90,11 +90,9 @@ fn ledgers_bind_generation_output_and_every_encoded_byte() {
         assert!(decode(&data[..i], [7; 16], output).is_none());
     }
 }
-pub(super) fn save(cache: CacheCommit<'_>, loaded: &Loaded<'_>, members: &[(String, u64)]) {
+pub(super) fn save(par: &bald_par::Par, cache: CacheCommit<'_>, loaded: &Loaded<'_>, members: &[(String, u64)]) {
     let write = || -> Option<()> {
-        let output = bald_par::temp_root(|par| {
-            bald_fast_relink_commit::patched_identity(par, cache, cache.output_path()?, None)
-        })?;
+        let output = bald_fast_relink_commit::patched_identity(par, cache, cache.output_path()?, None)?;
         let mut data = scope(loaded.generation, output);
         data.extend_from_slice(&State::ledger(loaded.generation, output.identity().size, members).encode());
         data.extend_from_slice(&probe_hash(&data).to_le_bytes());

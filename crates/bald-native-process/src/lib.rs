@@ -15,6 +15,7 @@ pub fn configure_static_loader_guard() {
 pub type WasmLink = fn(&bald_par::Par, &[&str]) -> anyhow::Result<()>;
 
 pub fn main_with_version<const PE_FRONTEND: bool>(
+    par: &bald_par::Par,
     version: &'static str,
     link: impl Fn(&[&str], Invocation) -> Result<Completion, CliFailure>,
     wasm: Option<WasmLink>,
@@ -29,7 +30,7 @@ pub fn main_with_version<const PE_FRONTEND: bool>(
     {
         verify::link_then_verify(&verifier);
     }
-    let result = checked.and_then(|()| run::<PE_FRONTEND>(link, wasm)).and_then(|completion| {
+    let result = checked.and_then(|()| run::<PE_FRONTEND>(par, link, wasm)).and_then(|completion| {
         bald_env::isolated::complete().map_err(|error| CliFailure::categorized(ErrorKind::Environment, error, 1))?;
         Ok(completion)
     });
@@ -66,6 +67,7 @@ pub fn main_with_version<const PE_FRONTEND: bool>(
 }
 
 fn run<const PE_FRONTEND: bool>(
+    par: &bald_par::Par,
     link: impl Fn(&[&str], Invocation) -> Result<Completion, CliFailure>,
     wasm: Option<WasmLink>,
 ) -> Result<Completion, CliFailure> {
@@ -118,7 +120,7 @@ fn run<const PE_FRONTEND: bool>(
                 1,
             )
         })?;
-        bald_par::temp_root(|par| wasm(par, &argv)).map_err(|error| {
+        wasm(par, &argv).map_err(|error| {
             CliFailure::categorized(ErrorKind::InvalidInvocation, error, 1).with_color(
                 bald_args_diagnostics::color_mode_with_operands(&argv, bald_args_spelling::wasm::separate_value)
                     .enabled(),

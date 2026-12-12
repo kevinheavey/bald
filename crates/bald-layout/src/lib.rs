@@ -165,7 +165,9 @@ fn compute_untyped<'link>(
         };
         let planner = bald_layout_relr_plan::Planner::new(diagnostics, cache, b.storage, retry.arch.word_size());
         let sections = assign_options(&plan, true).sections;
-        let size = planner.relr_size((b.files, b.folds), sections, resolution, &prepared, full)?;
+        let size = bald_par::temp_root(|par| {
+            planner.relr_size(par, (b.files, b.folds), sections, resolution, &prepared, full)
+        })?;
         prepared.bin.outsecs.secs[relr].size = size;
         prepared.bin.outsecs.secs[relr].set_generated_alignment(retry.arch.word_size());
         let layout = finish_with(prepared, false, resolution)?;
@@ -1055,21 +1057,24 @@ fn finish<'link>(
     let lazy_locals = assign.lazy_local_values && !deletions.moves_symbols();
     let stripped_debug = assign.stripped_debug.with_masks(inputs.discarded);
     let assign = bald_layout_assign::AssignOptions { lazy_local_values: lazy_locals, stripped_debug, ..assign };
-    let mut layout = assign_addresses(
-        bald_layout_assign::AssignInputs {
-            cache: cache.read(),
-            storage: inputs.storage,
-            diagnostics,
-            objects: (inputs.files, inputs.dsos),
-            options: assign,
-            deletions,
-            folds: inputs.folds,
-            incremental_recording: bald_input_cache_state::incremental_enabled(cache.read()),
-        },
-        resolution,
-        bin,
-        shape,
-    )?;
+    let mut layout = bald_par::temp_root(|par| {
+        assign_addresses(
+            par,
+            bald_layout_assign::AssignInputs {
+                cache: cache.read(),
+                storage: inputs.storage,
+                diagnostics,
+                objects: (inputs.files, inputs.dsos),
+                options: assign,
+                deletions,
+                folds: inputs.folds,
+                incremental_recording: bald_input_cache_state::incremental_enabled(cache.read()),
+            },
+            resolution,
+            bin,
+            shape,
+        )
+    })?;
     layout.relocations.jump_sites = jump_sites;
     layout.symbols.lazy_locals = lazy_locals;
     Ok(layout)

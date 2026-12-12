@@ -164,7 +164,7 @@ struct ParallelWriteResult {
 /// A chunk's digest, taken early; `bald_output_content::EarlyDigest` names the type.
 type EarlyPartial = bald_par::Mutex<Option<DigestPartial>>;
 
-fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWriteResult> {
+fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWriteResult> {
     let ParallelWriteRequest {
         out,
         inputs:
@@ -224,7 +224,7 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
         if early_digest_discard { (0..boundary_chunk).map(|_| EarlyPartial::new(None)).collect() } else { Vec::new() };
 
     let content_view = bald_parallel_write::SharedMut::new(content);
-    let dyn_side = || -> Result<bald_output_plt::RelAddends> {
+    let dyn_side = |par: &bald_par::Par| -> Result<bald_output_plt::RelAddends> {
         // SAFETY: this arm writes only synthetic dynamic sections; REL
         // addends, which may land in .eh_frame, are stored after the join.
         let out = unsafe { content_view.as_mut_slice() };
@@ -240,53 +240,51 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
             thunk_targets.sort_unstable();
             thunk_targets.dedup();
         }
-        let addends = bald_par::temp_root(|par| {
-            write_dynamic(
-                par,
-                cache,
-                out,
-                files,
-                resolution,
-                DynamicLayout {
-                    compare_reused,
-                    thunk_targets: &thunk_targets,
-                    cet: reuse
-                        .filter(|_| image_edits.rewrite_endbr && layout.image.slots)
-                        .map(|reuse| reuse.session.as_ref()),
-                    common_sec: layout.sections.common_sec,
-                    eh_sec: layout.synthetic.eh_sec,
-                    eh: &layout.synthetic.eh,
-                    arch: layout.target.arch,
-                    outsecs: &layout.sections.outsecs,
-                    order: &layout.sections.order,
-                    placements: &layout.sections.placements,
-                    merge: &layout.sections.merge,
-                    got: &layout.synthetic.got,
-                    got_addr: layout.synthetic.got_addr,
-                    ppc64_toc: layout.synthetic.ppc64_toc,
-                    got_sec: layout.synthetic.got_sec,
-                    interp_sec: layout.synthetic.interp_phdr,
-                    ifuncs: (&layout.synthetic.iplt, &layout.synthetic.iplt_resolvers),
-                    ifunc_sections: layout.synthetic.ifunc_sections,
-                    abs64_sites: &layout.relocations.abs64_sites,
-                    auth_data_sites: layout.relocations.auth_data_sites.as_deref(),
-                    global_flags: &layout.relocations.global_flags,
-                    values: &layout.symbols.values,
-                    tls_vaddr: layout.synthetic.tls.map(|tls| tls.vaddr).unwrap_or(0),
-                    pie: layout.image.pie,
-                    lld: layout.target.lld,
-                    shared: layout.dynamic.shared,
-                    gnu_unique: layout.dynamic.gnu_unique,
-                    android_relr_tags: layout.dynamic.android_relr_tags,
-                    mark_plt: layout.dynamic.mark_plt,
-                    ppc64_power10_stubs: layout.target.ppc64_power10_stubs,
-                    dynamic: layout.dynamic.info.as_deref(),
-                    deletions: &layout.relocations.deletions,
-                    relr: layout.relocations.relr.as_deref(),
-                },
-                interp_path,
-            )
-        })?;
+        let addends = write_dynamic(
+            par,
+            cache,
+            out,
+            files,
+            resolution,
+            DynamicLayout {
+                compare_reused,
+                thunk_targets: &thunk_targets,
+                cet: reuse
+                    .filter(|_| image_edits.rewrite_endbr && layout.image.slots)
+                    .map(|reuse| reuse.session.as_ref()),
+                common_sec: layout.sections.common_sec,
+                eh_sec: layout.synthetic.eh_sec,
+                eh: &layout.synthetic.eh,
+                arch: layout.target.arch,
+                outsecs: &layout.sections.outsecs,
+                order: &layout.sections.order,
+                placements: &layout.sections.placements,
+                merge: &layout.sections.merge,
+                got: &layout.synthetic.got,
+                got_addr: layout.synthetic.got_addr,
+                ppc64_toc: layout.synthetic.ppc64_toc,
+                got_sec: layout.synthetic.got_sec,
+                interp_sec: layout.synthetic.interp_phdr,
+                ifuncs: (&layout.synthetic.iplt, &layout.synthetic.iplt_resolvers),
+                ifunc_sections: layout.synthetic.ifunc_sections,
+                abs64_sites: &layout.relocations.abs64_sites,
+                auth_data_sites: layout.relocations.auth_data_sites.as_deref(),
+                global_flags: &layout.relocations.global_flags,
+                values: &layout.symbols.values,
+                tls_vaddr: layout.synthetic.tls.map(|tls| tls.vaddr).unwrap_or(0),
+                pie: layout.image.pie,
+                lld: layout.target.lld,
+                shared: layout.dynamic.shared,
+                gnu_unique: layout.dynamic.gnu_unique,
+                android_relr_tags: layout.dynamic.android_relr_tags,
+                mark_plt: layout.dynamic.mark_plt,
+                ppc64_power10_stubs: layout.target.ppc64_power10_stubs,
+                dynamic: layout.dynamic.info.as_deref(),
+                deletions: &layout.relocations.deletions,
+                relr: layout.relocations.relr.as_deref(),
+            },
+            interp_path,
+        )?;
         Ok(addends)
     };
     // The unwind tables are disjoint from the dynamic sections, and on a
@@ -298,103 +296,89 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
             let out = unsafe { content_view.as_mut_slice() };
             write_eh_frame(par, cache, mode.preserved_unwind, out, files, EhLayout::new(layout, resolution))
         };
-        let (addends, eh) = bald_join::join(par, serial, |_| dyn_side(), |par| eh_side(par));
+        let (addends, eh) = bald_join::join(par, serial, dyn_side, |par| eh_side(par));
         let addends = addends?;
         eh?;
         Ok(addends)
     };
-    let content_side = || -> Result<()> {
+    let content_side = |par: &bald_par::Par| -> Result<()> {
         // SAFETY: this arm owns input content and its padding ranges.
         let out = unsafe { content_view.as_mut_slice() };
-        bald_par::temp_root(|par| {
-            bald_output_content::write_content(
-                par,
-                bald_output_content::ContentRequest {
-                    copy: bald_output_content::CopyRequest {
-                        inputs: bald_output_content::CopyInputs {
-                            record_a53: image_edits.record_a53,
-                            slots: layout.image.slots,
-                            reuse,
-                            cache,
-                            files,
-                            resolution,
-                            layout: bald_output_content::ContentLayout::from_layout(
-                                layout,
-                                files,
-                                apply_dynamic_relocs,
-                            )
+        bald_output_content::write_content(
+            par,
+            bald_output_content::ContentRequest {
+                copy: bald_output_content::CopyRequest {
+                    inputs: bald_output_content::CopyInputs {
+                        record_a53: image_edits.record_a53,
+                        slots: layout.image.slots,
+                        reuse,
+                        cache,
+                        files,
+                        resolution,
+                        layout: bald_output_content::ContentLayout::from_layout(layout, files, apply_dynamic_relocs)
                             .with_error_reports(report_errors),
-                        },
-                        plan: bald_output_content::CopyPlan {
-                            jobs: content_plan.jobs,
-                            spans: content_plan.spans,
-                            job_gaps: content_plan.job_gaps,
-                            ordered_chunk_bytes: mode.streaming.map(|route| route.ordered_chunk_bytes),
-                        },
-                        mode: bald_output_content::CopyMode {
-                            compare_reused,
-                            reused: mode.reused,
-                            prepared_covers_output: mode.prepared_covers_output,
-                            retained_merge_bytes: mode.retained_merge_bytes,
-                        },
-                        early_digest: early_digest_discard.then_some(bald_output_content::EarlyDigest {
-                            boundary_chunk,
-                            early_partials: &early_partials,
-                        }),
                     },
-                    debug_blobs: content_plan.debug_blobs,
-                },
-                out,
-            )
-        })
-    };
-    let tail_side = || {
-        bald_par::temp_root(|par| {
-            bald_output_tail::write_tail(
-                par,
-                bald_output_tail::TailRequest {
-                    layout: bald_output_tail::TailLayout {
-                        plt_relocations: layout.dynamic.info.as_ref().filter(|_| layout.target.lld).and_then(
-                            |dynamic| {
-                                let plt = dynamic.layout.plt.entries()?;
-                                Some((dynamic.layout.rela_plt_sec?, plt.got))
-                            },
-                        ),
-                        dynamic_tables: layout
-                            .dynamic
-                            .info
-                            .as_ref()
-                            .filter(|_| layout.target.lld)
-                            .map(|dynamic| (dynamic.layout.dynsym_sec, dynamic.layout.dynstr_sec)),
-                        arch: layout.target.arch,
-                        lld: layout.target.lld,
-                        outsecs: &layout.sections.outsecs,
-                        order: &layout.sections.order,
-                        emit_relocs: &layout.relocations.emit_relocs,
-                        link_order_targets: &layout.sections.link_order_targets,
-                        verneed_count: layout
-                            .dynamic
-                            .info
-                            .as_ref()
-                            .map_or(0, |dynamic| dynamic.metadata.verneeds.len()),
-                        verdef_count: layout.dynamic.info.as_ref().map_or(0, |dynamic| dynamic.metadata.verdefs.len()),
+                    plan: bald_output_content::CopyPlan {
+                        jobs: content_plan.jobs,
+                        spans: content_plan.spans,
+                        job_gaps: content_plan.job_gaps,
+                        ordered_chunk_bytes: mode.streaming.map(|route| route.ordered_chunk_bytes),
                     },
-                    symbols: tail_plan.symbols,
-                    sections: tail_plan.sections,
-                    mode: bald_output_tail::TailMode {
+                    mode: bald_output_content::CopyMode {
                         compare_reused,
-                        hash_id,
-                        tail_chunk,
-                        streaming_write: mode.streaming_write(),
-                        giant_write: mode.giant_write(),
+                        reused: mode.reused,
                         prepared_covers_output: mode.prepared_covers_output,
+                        retained_merge_bytes: mode.retained_merge_bytes,
                     },
+                    early_digest: early_digest_discard.then_some(bald_output_content::EarlyDigest {
+                        boundary_chunk,
+                        early_partials: &early_partials,
+                    }),
                 },
-                tail,
-            )
-        })
+                debug_blobs: content_plan.debug_blobs,
+            },
+            out,
+        )
     };
-    let ((content_res, dyn_eh_res, content_partials), tail_partials) = bald_par::temp_root(|par| {
+    let tail_side = |par: &bald_par::Par| {
+        bald_output_tail::write_tail(
+            par,
+            bald_output_tail::TailRequest {
+                layout: bald_output_tail::TailLayout {
+                    plt_relocations: layout.dynamic.info.as_ref().filter(|_| layout.target.lld).and_then(|dynamic| {
+                        let plt = dynamic.layout.plt.entries()?;
+                        Some((dynamic.layout.rela_plt_sec?, plt.got))
+                    }),
+                    dynamic_tables: layout
+                        .dynamic
+                        .info
+                        .as_ref()
+                        .filter(|_| layout.target.lld)
+                        .map(|dynamic| (dynamic.layout.dynsym_sec, dynamic.layout.dynstr_sec)),
+                    arch: layout.target.arch,
+                    lld: layout.target.lld,
+                    outsecs: &layout.sections.outsecs,
+                    order: &layout.sections.order,
+                    emit_relocs: &layout.relocations.emit_relocs,
+                    link_order_targets: &layout.sections.link_order_targets,
+                    verneed_count: layout.dynamic.info.as_ref().map_or(0, |dynamic| dynamic.metadata.verneeds.len()),
+                    verdef_count: layout.dynamic.info.as_ref().map_or(0, |dynamic| dynamic.metadata.verdefs.len()),
+                },
+                symbols: tail_plan.symbols,
+                sections: tail_plan.sections,
+                mode: bald_output_tail::TailMode {
+                    compare_reused,
+                    hash_id,
+                    tail_chunk,
+                    streaming_write: mode.streaming_write(),
+                    giant_write: mode.giant_write(),
+                    prepared_covers_output: mode.prepared_covers_output,
+                },
+            },
+            tail,
+        )
+    };
+    let ((content_res, dyn_eh_res, content_partials), tail_partials) = {
         bald_join::join(
             par,
             serial,
@@ -404,11 +388,11 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
                     bald_join::join(
                         par,
                         serial,
-                        |par| bald_join::join(par, serial, |_| content_side(), dyn_eh_side),
+                        |par| bald_join::join(par, serial, content_side, dyn_eh_side),
                         |par| Some(image_edits.prepare(par, files, resolution, layout, reuse.is_some())),
                     )
                 } else {
-                    (bald_join::join(par, serial, |_| content_side(), dyn_eh_side), None)
+                    (bald_join::join(par, serial, content_side, dyn_eh_side), None)
                 };
                 // SAFETY: the tail arm writes only at or past `symtab_off`.
                 let content = unsafe { content_view.as_mut_slice() };
@@ -499,9 +483,9 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
                 });
                 (content_res, dyn_eh_res, partials)
             },
-            |_| tail_side(),
+            tail_side,
         )
-    });
+    };
     population.stop()?;
     content_res?;
     dyn_eh_res?;
@@ -621,13 +605,15 @@ fn write_build_id(par: &bald_par::Par, request: BuildIdRequest<'_, '_>) {
 }
 
 pub fn write_reusing(
+    par: &bald_par::Par,
     request: WriteRequest<'_, '_>,
     reuse: Option<&bald_elf_reuse::Reuse>,
 ) -> bald_error_core::Result<Option<bald_output_unmap::PendingUnmap>> {
-    write_inner(request, reuse).with_kind(ErrorKind::InternalInvariant)
+    write_inner(par, request, reuse).with_kind(ErrorKind::InternalInvariant)
 }
 
 fn write_inner(
+    par: &bald_par::Par,
     request: WriteRequest<'_, '_>,
     reuse: Option<&bald_elf_reuse::Reuse>,
 ) -> Result<Option<bald_output_unmap::PendingUnmap>> {
@@ -687,36 +673,32 @@ fn write_inner(
             .iter()
             .try_fold(global_syms.len(), |count, chunk| count.checked_add(chunk.len()).filter(|&count| count <= 16))
             .is_some();
-    let metadata_job = || bald_par::temp_root(|par| symbol_metadata(par, &layout.symbols.symtab, tiny_metadata));
-    let open_job = move || {
-        bald_par::temp_root(|par| {
-            open_and_plan(
-                par,
-                OpenPlanRequest {
-                    output_transaction,
-                    storage,
-                    cache,
-                    path,
-                    files,
-                    job_layout: bald_output_build::JobLayout::of(layout),
-                    file_data_end: layout.image.file_data_end,
-                    slots: layout.image.slots
-                        && matches!(layout.target.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86),
-                    merge_writes: &layout.sections.merge_writes,
-                    prepared_output,
-                    ordered_chunk_bytes,
-                    streaming_write,
-                    giant_write,
-                },
-            )
-        })
+    let metadata_job = |par: &bald_par::Par| symbol_metadata(par, &layout.symbols.symtab, tiny_metadata);
+    let open_job = move |par: &bald_par::Par| {
+        open_and_plan(
+            par,
+            OpenPlanRequest {
+                output_transaction,
+                storage,
+                cache,
+                path,
+                files,
+                job_layout: bald_output_build::JobLayout::of(layout),
+                file_data_end: layout.image.file_data_end,
+                slots: layout.image.slots
+                    && matches!(layout.target.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86),
+                merge_writes: &layout.sections.merge_writes,
+                prepared_output,
+                ordered_chunk_bytes,
+                streaming_write,
+                giant_write,
+            },
+        )
     };
     let (metadata, open_plan) = if tiny_metadata {
-        (metadata_job(), open_job())
+        (metadata_job(par), open_job(par))
     } else {
-        bald_par::temp_root(|par| {
-            bald_join::join(par, rayon::current_num_threads() == 1, |_| metadata_job(), |_| open_job())
-        })
+        bald_join::join(par, rayon::current_num_threads() == 1, metadata_job, open_job)
     };
     let SymbolMetadata { n_locals, local_bytes: local_meta, global_chunk: gchunk, global_bytes: global_meta } =
         metadata;
@@ -742,7 +724,7 @@ fn write_inner(
     // lives, so a size-drift patch (--incremental) can repair st_size in
     // place, and a renamed input (rustc's codegen units, every link) its
     // FILE name. Only standalone objects with cache records keep theirs.
-    let record = || {
+    let record = |par: &bald_par::Par| {
         if layout.image.slots {
             cache::record_text_slots(cache);
         }
@@ -787,29 +769,25 @@ fn write_inner(
             let (held, symbols, names) = if unfolded {
                 Default::default()
             } else {
-                bald_par::temp_root(|par| {
-                    bald_output_build::symbol_metadata::folds(
-                        par,
-                        files,
-                        &layout.symbols.symtab,
-                        &sections.placements,
-                        &sections.outsecs,
-                        &sections.icf_folded,
-                    )
-                })
+                bald_output_build::symbol_metadata::folds(
+                    par,
+                    files,
+                    &layout.symbols.symtab,
+                    &sections.placements,
+                    &sections.outsecs,
+                    &sections.icf_folded,
+                )
             };
             bald_elf_replace_folds::Folds::new(held, symbols, names).write(path, cache.next_generation());
             // And which sections keep a collecting link's tables as they are.
-            bald_par::temp_root(|par| {
-                bald_output_kept::record_placements(
-                    par,
-                    files,
-                    layout,
-                    resolution.gc_parents.as_deref(),
-                    path,
-                    cache.next_generation(),
-                )
-            });
+            bald_output_kept::record_placements(
+                par,
+                files,
+                layout,
+                resolution.gc_parents.as_deref(),
+                path,
+                cache.next_generation(),
+            );
         }
     };
     let strtab_off = symtab_off + symtab_size;
@@ -859,84 +837,85 @@ fn write_inner(
     if output_transaction.staging().prefers_fresh_sparse() {
         bald_output_prepare::allocate_sections(&file, &layout.sections.outsecs, (symtab_off, total_size))?;
     }
-    let MappedOutput { mut map, prepared_covers_output, population } = bald_par::temp_root(|par| {
-        map_output(
-            par,
-            MapRequest {
-                compare_reused,
-                path,
-                file: &file,
-                prepared_map,
-                total_size,
-                symtab_off,
-                section_bytes: section_file_bytes(&layout.sections.outsecs),
-                sparse_output: output_transaction.staging().prefers_fresh_sparse(),
-                reused,
-                streaming_write,
-                upfront: &upfront,
-                upfront_code: (&upfront_code, layout.target.arch, layout.target.lld),
-                stored: &bald_output_prepare::stored_ranges(&layout.sections.outsecs, (symtab_off, total_size)),
-            },
-        )
-    })?;
+    let MappedOutput { mut map, prepared_covers_output, population } = map_output(
+        par,
+        MapRequest {
+            compare_reused,
+            path,
+            file: &file,
+            prepared_map,
+            total_size,
+            symtab_off,
+            section_bytes: section_file_bytes(&layout.sections.outsecs),
+            sparse_output: output_transaction.staging().prefers_fresh_sparse(),
+            reused,
+            streaming_write,
+            upfront: &upfront,
+            upfront_code: (&upfront_code, layout.target.arch, layout.target.lld),
+            stored: &bald_output_prepare::stored_ranges(&layout.sections.outsecs, (symtab_off, total_size)),
+        },
+    )?;
     let out: &mut [u8] = &mut map[..total_size as usize];
 
-    let written = bald_par::temp_root(|par| {
+    let written = {
         par.in_place_scope(|_, scope| {
-            scope.spawn(|_, _| record());
-            write_parallel(ParallelWriteRequest {
-                out,
-                inputs: ParallelWriteInputs {
-                    report_errors,
-                    reuse,
-                    cache,
-                    files,
-                    resolution,
-                    layout,
-                    interp_path,
-                    image_edits,
-                    apply_dynamic_relocs,
-                },
-                content: ContentWritePlan { jobs: &jobs, spans: &spans, job_gaps: &job_gaps, debug_blobs },
-                tail: TailWritePlan {
-                    symbols: bald_output_tail::SymbolTablePlan {
-                        local_chunks: &layout.symbols.symtab.local_chunks,
-                        global_syms: &layout.symbols.symtab.global_syms,
-                        local_meta: &local_meta,
-                        global_meta: &global_meta,
-                        gchunk,
-                        strip,
-                        symtab_off,
-                        symtab_size,
-                        strtab_off,
-                        strtab_size,
-                        first_global,
+            scope.spawn(|par, _| record(par));
+            write_parallel(
+                par,
+                ParallelWriteRequest {
+                    out,
+                    inputs: ParallelWriteInputs {
+                        report_errors,
+                        reuse,
+                        cache,
+                        files,
+                        resolution,
+                        layout,
+                        interp_path,
+                        image_edits,
+                        apply_dynamic_relocs,
                     },
-                    sections: bald_output_tail::SectionHeaderPlan {
-                        shstrtab_off,
-                        shoff,
-                        no_shdrs,
-                        shstrtab: &shstrtab,
-                        name_offsets: &name_offsets,
-                        symtab_name,
-                        strtab_name,
-                        symtab_shndx: shndx,
-                        shstrtab_name,
+                    content: ContentWritePlan { jobs: &jobs, spans: &spans, job_gaps: &job_gaps, debug_blobs },
+                    tail: TailWritePlan {
+                        symbols: bald_output_tail::SymbolTablePlan {
+                            local_chunks: &layout.symbols.symtab.local_chunks,
+                            global_syms: &layout.symbols.symtab.global_syms,
+                            local_meta: &local_meta,
+                            global_meta: &global_meta,
+                            gchunk,
+                            strip,
+                            symtab_off,
+                            symtab_size,
+                            strtab_off,
+                            strtab_size,
+                            first_global,
+                        },
+                        sections: bald_output_tail::SectionHeaderPlan {
+                            shstrtab_off,
+                            shoff,
+                            no_shdrs,
+                            shstrtab: &shstrtab,
+                            name_offsets: &name_offsets,
+                            symtab_name,
+                            strtab_name,
+                            symtab_shndx: shndx,
+                            shstrtab_name,
+                        },
+                        shnum,
                     },
-                    shnum,
+                    mode: ParallelWriteMode {
+                        compare_reused,
+                        preserved_unwind,
+                        reused,
+                        prepared_covers_output,
+                        retained_merge_bytes,
+                        streaming: route,
+                    },
+                    population,
                 },
-                mode: ParallelWriteMode {
-                    compare_reused,
-                    preserved_unwind,
-                    reused,
-                    prepared_covers_output,
-                    retained_merge_bytes,
-                    streaming: route,
-                },
-                population,
-            })
+            )
         })
-    });
+    };
     let ParallelWriteResult {
         discarded_content,
         content_partials,
@@ -952,7 +931,7 @@ fn write_inner(
     }
 
     if !hash_id {
-        bald_par::temp_root(|par| write_elf_headers(par, out, bald_output_header_layout::of(layout), shoff, shnum))?;
+        write_elf_headers(par, out, bald_output_header_layout::of(layout), shoff, shnum)?;
     }
 
     if !no_shdrs && layout.dynamic.info.as_ref().is_some_and(|d| d.layout.android_reloc_count > 0) {
@@ -980,40 +959,38 @@ fn write_inner(
         && bald_retained_build_id::supported(&file);
     #[cfg(not(target_os = "linux"))]
     let snapshot = false;
-    bald_par::temp_root(|par| {
-        write_build_id(
-            par,
-            BuildIdRequest {
-                snapshot,
-                cache,
-                out,
-                build_id: layout
-                    .metadata
-                    .build_id
-                    .as_ref()
-                    .filter(|metadata| !layout.sections.outsecs[metadata.section].is_nobits())
-                    .map(|metadata| {
-                        (
-                            bald_output_synthetic::note_offset(
-                                &layout.sections.outsecs,
-                                &layout.sections.linker_contents,
-                                metadata.section,
-                            ) + 16,
-                            &metadata.value,
-                        )
-                    }),
-                content_partials: &content_partials,
-                tail_partials: &tail_partials,
-                boundary_chunk,
-                tail_chunk,
-                zero_chunks: &bald_output_digest::whole_chunks(&rooms, usize::MAX),
-                // Rehash any post-link rewrite from this state to cover final bytes.
-                retain: retained_build_id.filter(|_| tail_follows || !final_bytes),
-                digests: cache::output_digests(cache.read())
-                    .filter(|d| final_bytes && !tail_follows && (d.required() || needed(&file))),
-            },
-        )
-    });
+    write_build_id(
+        par,
+        BuildIdRequest {
+            snapshot,
+            cache,
+            out,
+            build_id: layout
+                .metadata
+                .build_id
+                .as_ref()
+                .filter(|metadata| !layout.sections.outsecs[metadata.section].is_nobits())
+                .map(|metadata| {
+                    (
+                        bald_output_synthetic::note_offset(
+                            &layout.sections.outsecs,
+                            &layout.sections.linker_contents,
+                            metadata.section,
+                        ) + 16,
+                        &metadata.value,
+                    )
+                }),
+            content_partials: &content_partials,
+            tail_partials: &tail_partials,
+            boundary_chunk,
+            tail_chunk,
+            zero_chunks: &bald_output_digest::whole_chunks(&rooms, usize::MAX),
+            // Rehash any post-link rewrite from this state to cover final bytes.
+            retain: retained_build_id.filter(|_| tail_follows || !final_bytes),
+            digests: cache::output_digests(cache.read())
+                .filter(|d| final_bytes && !tail_follows && (d.required() || needed(&file))),
+        },
+    );
 
     bald_relink_lazy_capture::capture(cache, files, layout, out, final_bytes && !tail_follows);
 
@@ -1033,13 +1010,11 @@ fn write_inner(
     if tail_follows || teardown_after_release && !defer_close {
         return Ok(Some(bald_output_unmap::discard_in_background(map)));
     }
-    bald_par::temp_root(|par| {
-        if !reused {
-            bald_output_unmap::discard_fresh_pages(par, out, streaming_write);
-        } else if !discarded_content {
-            bald_output_unmap::discard_pages(par, out);
-        }
-    });
+    if !reused {
+        bald_output_unmap::discard_fresh_pages(par, out, streaming_write);
+    } else if !discarded_content {
+        bald_output_unmap::discard_pages(par, out);
+    }
     drop(map);
     if defer_close {
         bald_output_unmap::close_at_exit(file);
