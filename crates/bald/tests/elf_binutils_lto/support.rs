@@ -37,6 +37,26 @@ pub(crate) struct Case {
     plugin: &'static Path,
 }
 
+pub(crate) struct Linked<'a> {
+    case: &'a Case,
+    target: &'a str,
+}
+
+impl Linked<'_> {
+    // Dependencies must still link, but only the selected case checks its output.
+    pub(crate) fn run_if(self, check: bool, expected: &str) {
+        if check {
+            self.case.run(self.target, expected);
+        }
+    }
+
+    pub(crate) fn compare_if(self, check: bool, program: &str, flags: &str, expected: &str) {
+        if check {
+            self.case.compare(expected, &self.case.dump(program, flags, self.target));
+        }
+    }
+}
+
 impl Case {
     pub(crate) fn new(label: &'static str) -> Option<Self> {
         static GCC_PLUGIN: OnceLock<Option<PathBuf>> = OnceLock::new();
@@ -128,17 +148,23 @@ impl Case {
         (command, output)
     }
 
-    pub(crate) fn link_ok(
-        &self,
+    pub(crate) fn link_ok<'a>(
+        &'a self,
         driver: &str,
         compile_flags: &str,
         sources: &str,
         link_flags: &str,
-        target: &str,
+        target: &'a str,
         after: &str,
-    ) {
+    ) -> Linked<'a> {
         let (command, output) = self.link(driver, compile_flags, sources, link_flags, target, after);
         self.status(&command, &output, true);
+        Linked { case: self, target }
+    }
+
+    /// Let the compiler driver supply its startup files for already-built objects.
+    pub(crate) fn link_objects<'a>(&'a self, driver: &str, flags: &str, target: &'a str) -> Linked<'a> {
+        self.link_ok(driver, "", "dummy.c", flags, target, "")
     }
 
     pub(crate) fn direct_link(&self, flags: &str, target: &str, objects: &[PathBuf]) {
