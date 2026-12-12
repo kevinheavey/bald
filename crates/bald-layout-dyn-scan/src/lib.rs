@@ -319,7 +319,7 @@ pub fn scan_prepare(
                 // too, in both personalities (gold PR 18548): ld.lld 18
                 // exports them past `local: *;`.
                 let version = if matches!(g.def, Definition::Absolute { version_name: true, .. }) {
-                    vs.nodes
+                    vs.nodes()
                         .iter()
                         .position(|node| node.name().is_some_and(|name| name == g.name()))
                         .map(bald_version_script::ExportVersion::Node)
@@ -392,7 +392,7 @@ pub fn scan_prepare(
         && !lld_exports
         && let Some(script) = version_script
     {
-        for (index, node) in script.nodes.iter().enumerate() {
+        for (index, node) in script.nodes().iter().enumerate() {
             if let Some(id) = node.name().and_then(|name| resolution.lookup_idx(name.as_ref()))
                 && matches!(resolution.globals[id.index()].def, Definition::Absolute { version_name: true, .. })
             {

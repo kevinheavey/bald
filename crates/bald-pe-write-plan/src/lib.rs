@@ -554,10 +554,7 @@ pub fn select_import(name: &[u8], selection: &mut ImportSelection<'_>) -> bool {
 /// Canonical output-section name: everything before a COFF grouping `$`
 /// (`.text$mn` → `.text`), so grouped contributions coalesce.
 pub fn canonical(name: &[u8]) -> &[u8] {
-    match name.iter().position(|&c| c == b'$') {
-        Some(i) => &name[..i],
-        None => name,
-    }
+    bald_coff_types::subsection::Namespace::of(name).bytes()
 }
 
 /// An output section accumulating input contributions.

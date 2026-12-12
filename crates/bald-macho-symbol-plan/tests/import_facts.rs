@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_core::DylibUse;
 use bald_macho_ids::DylibOrdinal;
 use bald_macho_input::parse_bytes;
-use bald_macho_names::{NameTable, ObjectNames};
+use bald_macho_names::{NameTable, ObjectNamesBuilder};
 use bald_macho_symbol_plan::import_facts;
 use bald_macho_types::{CPU_TYPE_ARM64, MH_MAGIC_64, MH_OBJECT, N_EXT, N_UNDF, N_WEAK_REF, Nlist64};
 use rustc_hash::FxHashSet;
@@ -17,14 +17,14 @@ fn tracked_and_untracked_facts_preserve_strength_across_remapped_names() {
     let [optional, promoted, required, forced] =
         [b"_optional".as_slice(), b"_promoted", b"_required", b"_forced"].map(|name| names.intern_unchecked(name));
     let mut objects = Vec::new();
-    let mut object_names = ObjectNames::default();
+    let mut object_names = ObjectNamesBuilder::default();
     for bindings in
         [vec![(optional, true), (promoted, true), (forced, false)], vec![(promoted, false), (required, false)]]
     {
         let mut object = parse_bytes("references.o".into(), &header).unwrap();
-        object_names.start_object();
+        let mut row = object_names.start_object();
         for (name, weak) in bindings {
-            object_names.push(name);
+            row.push(name);
             object.symbols.push(Nlist64 {
                 n_strx: 0,
                 n_type: N_UNDF | N_EXT,
@@ -35,7 +35,7 @@ fn tracked_and_untracked_facts_preserve_strength_across_remapped_names() {
         }
         objects.push(object);
     }
-    object_names.finish();
+    let mut object_names = object_names.finish();
     let ordinals = [
         (optional, DylibOrdinal::from_raw(1)),
         (promoted, DylibOrdinal::from_raw(1)),

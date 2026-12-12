@@ -37,7 +37,7 @@ fn main() {
                     input.read(black_box(&bytes)).unwrap();
                     let mut output = Types::default();
                     black_box(output.intern_input(&input).unwrap());
-                    black_box(output.values);
+                    black_box(output.finish().into_groups());
                 } else {
                     let mut input = support::old::InputTypes::default();
                     input.read(black_box(&bytes)).unwrap();

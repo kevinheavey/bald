@@ -470,8 +470,7 @@ pub fn fixed_position(name: &[u8]) -> bool {
 
 /// A grouped section's group: its name before its first `$`, if it has one.
 pub fn group_of(name: &[u8]) -> Option<&[u8]> {
-    let at = name.iter().position(|&b| b == b'$')?;
-    Some(&name[..at])
+    Some(bald_coff_types::subsection::SubsectionName::parse(name)?.namespace().bytes())
 }
 
 /// An absent empty input section needs no output when it defines no address

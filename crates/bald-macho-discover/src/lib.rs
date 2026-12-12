@@ -575,6 +575,7 @@ mod tests {
     use super::*;
     use bald_binary_read::endian::{ByteOrder, Le};
     use bald_macho_input::{MachoSection, parse_bytes};
+    use bald_macho_names::ObjectNamesBuilder;
     use bald_macho_types::{
         ARM64_RELOC_BRANCH26, CPU_TYPE_ARM64, MH_MAGIC_64, MH_OBJECT, RelocationInfo, S_ATTR_NO_DEAD_STRIP,
     };
@@ -591,12 +592,11 @@ mod tests {
         Le::put_at::<u32>(&mut header, 12, MH_OBJECT);
         let mut names = NameTable::default();
         let name = names.intern_unchecked(b"_local_got");
-        let mut object_names = ObjectNames::default();
+        let mut object_names = ObjectNamesBuilder::default();
         let objects: Vec<_> = (0..4)
             .map(|index| {
                 let mut object = parse_bytes(format!("got-{index}.o"), &header).unwrap();
-                object_names.start_object();
-                object_names.push(name);
+                object_names.start_object().push(name);
                 object.symbols.push(Nlist64 {
                     n_strx: 0,
                     n_type: N_EXT | if matches!(index, 1 | 2) { N_SECT } else { N_UNDF },
@@ -628,7 +628,7 @@ mod tests {
                 object
             })
             .collect();
-        object_names.finish();
+        let object_names = object_names.finish();
         let globals = [(
             name,
             Def::Section {
@@ -688,13 +688,13 @@ mod tests {
         let ids = ["_foreign", "_objc_msgSend$selector", "_defined", "_common", "_objc_msgSend"]
             .map(|name| names.intern_unchecked(name.as_bytes()));
         let [foreign, objc, defined, common, msg_send] = ids;
-        let mut object_names = ObjectNames::default();
-        object_names.start_object();
+        let mut object_names = ObjectNamesBuilder::default();
+        let mut row = object_names.start_object();
         for name in ids {
-            object_names.push(name);
+            row.push(name);
             object.symbols.push(Nlist64 { n_strx: 0, n_type: N_UNDF | N_EXT, n_sect: 0, n_desc: 0, n_value: 0 });
         }
-        object_names.finish();
+        let object_names = object_names.finish();
         // A plain pointer comes first: remembering only its relocation kind
         // would lose the later call/GOT requirements for the same name.
         // A GOT load of a definition needs no slot (it becomes an `add`); a
@@ -806,9 +806,9 @@ mod tests {
         ];
         let mut objects = [object];
         let names = NameTable::default();
-        let mut object_names = ObjectNames::default();
+        let mut object_names = ObjectNamesBuilder::default();
         object_names.start_object();
-        object_names.finish();
+        let object_names = object_names.finish();
         // Exercise both sides of the single-record dispatch boundary, plus
         // an empty section and the conservatively retained third record.
         for record_count in (0..=3).rev() {

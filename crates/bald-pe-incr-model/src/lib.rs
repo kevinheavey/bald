@@ -173,7 +173,7 @@ pub fn tail_hint(objects: &[ObjectState]) -> usize {
 
 /// Resolve an input section's `$` base through the recorded output merges.
 pub fn output_named(outputs: &[OutputState], merges: &[(Vec<u8>, u32)], name: &[u8]) -> Option<u32> {
-    let base = name.split(|&b| b == b'$').next().unwrap_or(name);
+    let base = bald_coff_types::subsection::Namespace::of(name).bytes();
     if let Some((_, out)) = merges.iter().find(|(merged, _)| merged == base) {
         return Some(*out);
     }
@@ -184,7 +184,7 @@ pub fn output_named(outputs: &[OutputState], merges: &[(Vec<u8>, u32)], name: &[
 /// and memory characteristics. A unique GNU output or explicit merge retains
 /// the full link's existing name mapping and destination permissions.
 pub fn output_for(outputs: &[OutputState], merges: &[(Vec<u8>, u32)], name: &[u8], chars: u32) -> Option<u32> {
-    let base = name.split(|&b| b == b'$').next().unwrap_or(name);
+    let base = bald_coff_types::subsection::Namespace::of(name).bytes();
     let mut named = outputs.iter().enumerate().filter(|(_, out)| out.name == base);
     let first = named.next()?;
     if named.next().is_none() {

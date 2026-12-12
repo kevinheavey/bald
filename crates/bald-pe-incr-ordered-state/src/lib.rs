@@ -66,14 +66,17 @@ pub fn group(name: &[u8]) -> Option<OrderedGroup> {
 
 /// A complete table namespace, independent of its subsection suffix.
 pub fn namespace(name: &[u8]) -> &[u8] {
-    name.iter().position(|&b| b == b'$').map_or(name, |at| &name[..at])
+    bald_coff_types::subsection::Namespace::of(name).bytes()
 }
 pub fn tracked_group(name: &[u8], registries: &[Vec<u8>]) -> Option<OrderedGroup> {
-    let id = group(name)?;
-    (id == TLS
-        || bald_coff_types::section_family::is_crt_table(name)
-        || registries.binary_search_by(|n| n.as_slice().cmp(namespace(name))).is_ok())
-    .then_some(id)
+    if bald_coff_types::section_family::is_tls(name) {
+        return Some(TLS);
+    }
+    if bald_coff_types::section_family::is_crt_table(name) {
+        return Some(CALLBACKS);
+    }
+    let group = bald_coff_types::subsection::SubsectionName::parse(name)?.namespace();
+    registries.binary_search_by(|n| n.as_slice().cmp(group.bytes())).ok().map(|_| CALLBACKS)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

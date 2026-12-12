@@ -2,7 +2,7 @@ use super::global_constraints;
 use bald_macho_core::Def;
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId};
 use bald_macho_input::MachoObject;
-use bald_macho_names::{NameTable, ObjectNames};
+use bald_macho_names::{NameTable, ObjectNamesBuilder};
 use bald_macho_types::{CPU_TYPE_X86_64, N_EXT, N_SECT, N_WEAK_DEF, Nlist64};
 use rustc_hash::FxHashMap;
 
@@ -28,14 +28,13 @@ fn weak_flags_keep_the_selected_owner_atom_value_and_name() {
     // A local weak symbol must still follow the former weak predicate.
     first.symbols[2].n_type &= !N_EXT;
     let objects = [first, second];
-    let mut object_names = ObjectNames::with_capacity(2, 5);
-    object_names.start_object();
+    let mut object_names = ObjectNamesBuilder::with_capacity(2, 5);
+    let mut row = object_names.start_object();
     for name in [same, same, other, same] {
-        object_names.push(name);
+        row.push(name);
     }
-    object_names.start_object();
-    object_names.push(same);
-    object_names.finish();
+    object_names.start_object().push(same);
+    let object_names = object_names.finish();
     let definition = |oi, section, value| Def::Section {
         obj: ObjectId::from_usize_unchecked(oi),
         sect: InputSectionId::from_usize_unchecked(section),

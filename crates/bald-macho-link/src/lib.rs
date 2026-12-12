@@ -126,7 +126,7 @@ pub fn link<'link>(
         mut dylib_uses,
         previous_dylibs,
         mut names,
-        mut object_names,
+        object_names,
         mut import_ordinal,
         flat_ok,
         mut objects,
@@ -661,21 +661,26 @@ pub fn link<'link>(
             },
         },
     )?;
-    let incremental = incremental.map(|(sections, imports)| IncrementalSource {
-        lto_facts: opts.lto_facts.clone(),
-        has_weak_exports: emitted.weak_exports,
-        weak_dylib_imports: imported_weak_defs,
-        dead_strip: opts.dead_strip,
-        optional_dylibs,
-        has_weak_dylib_exports,
-        names: std::mem::take(&mut names),
-        object_names: std::mem::take(&mut object_names),
-        globals: std::mem::take(&mut globals),
-        sections,
-        imports,
-        import_ordinal: std::mem::take(&mut import_ordinal),
-        weak_imports: std::mem::take(&mut weak_imports),
-    });
+    let (incremental, object_names) = if let Some((sections, imports)) = incremental {
+        let source = IncrementalSource {
+            lto_facts: opts.lto_facts.clone(),
+            has_weak_exports: emitted.weak_exports,
+            weak_dylib_imports: imported_weak_defs,
+            dead_strip: opts.dead_strip,
+            optional_dylibs,
+            has_weak_dylib_exports,
+            names: std::mem::take(&mut names),
+            object_names,
+            globals: std::mem::take(&mut globals),
+            sections,
+            imports,
+            import_ordinal: std::mem::take(&mut import_ordinal),
+            weak_imports: std::mem::take(&mut weak_imports),
+        };
+        (Some(source), None)
+    } else {
+        (None, Some(object_names))
+    };
     let patch = section_offsets
         .map(|offsets| PatchSource::take(&mut objects, &mut placements, &mut folds, offsets, incremental));
     if opts.retain_link {

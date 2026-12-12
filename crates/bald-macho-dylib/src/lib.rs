@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 mod reexports;
 mod tbd_v5;
 mod yaml;
@@ -36,6 +36,30 @@ pub struct MachoDylib {
     /// Explicit clients permitted to link this library directly.
     pub allowable_clients: Vec<String>,
 }
+/// Search result for a library inlined in a stub. Only a hit through
+/// an explicit library or framework directory overrides that document.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ExternalStub {
+    Missing,
+    UserDirectory(PathBuf),
+    Fallback(PathBuf),
+}
+
+impl ExternalStub {
+    #[inline]
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Self::Missing => None,
+            Self::UserDirectory(path) | Self::Fallback(path) => Some(path),
+        }
+    }
+
+    #[inline]
+    pub fn overrides_inline(&self) -> bool {
+        matches!(self, Self::UserDirectory(_))
+    }
+}
+
 /// A library inlined in a later stub document.
 #[derive(Clone, Debug, Default)]
 pub struct Inlined {

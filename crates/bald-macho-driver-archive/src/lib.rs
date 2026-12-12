@@ -143,7 +143,7 @@ fn extract_archive_members_in<'link>(
             let demand_id = |name: &ArchiveName<'_>| {
                 id_of(name).or_else(|| {
                     dispatcher
-                        .filter(|_| name.bytes.starts_with(b"_objc_msgSend$") && !local_selectors.contains_key(name))
+                        .filter(|_| name.bytes().starts_with(b"_objc_msgSend$") && !local_selectors.contains_key(name))
                 })
             };
             let member_ids: Vec<Option<bald_archive_providers::Symbols<usize>>> = par
@@ -180,7 +180,7 @@ fn extract_archive_members_in<'link>(
         // the dylib's: no member is loaded for it.
         if let Some(Shadow { shadowed, .. }) = shadow {
             par.iter_mut(&mut definers).zip(&names).for_each(|(definer, name)| {
-                if shadowed(*definer, name.bytes) {
+                if shadowed(*definer, name.bytes()) {
                     *definer = usize::MAX;
                 }
             });
@@ -193,7 +193,7 @@ fn extract_archive_members_in<'link>(
                 let mut key = bald_relink_reuse::Key::default();
                 key.bytes(b"macho-archive-closure");
                 key.bytes(&serde_json::to_vec(&read_order).unwrap());
-                key.bytes_chunked(par, &names, |name| name.bytes);
+                key.bytes_chunked(par, &names, |name| name.bytes());
                 key.hashed(&definers);
                 key.hashed(&object_ids);
                 key.hashed(&roots);
@@ -258,7 +258,7 @@ fn extract_archive_members_in<'link>(
             for &(member, reason) in &causes {
                 println!(
                     "'{}' caused load of {}",
-                    diagnostic_symbol(names[reason].bytes, demangle),
+                    diagnostic_symbol(names[reason].bytes(), demangle),
                     members[member].name()
                 );
             }

@@ -23,7 +23,7 @@ pub struct Plan<'view, 'a> {
     pub need_table: bool,
     pub table64: bool,
     pub features: BTreeSet<String>,
-    pub types: bald_wasm_types::types::Types,
+    pub types: bald_wasm_types::types::TypeGroups,
     pub type_maps: Vec<Vec<u32>>,
     pub resolution: Resolution<'a>,
     pub refs: Vec<Ref>,

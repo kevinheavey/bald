@@ -1,7 +1,7 @@
 //! The suffix order of `$`-grouped sections, kept across re-placing patches.
 //!
 //! A full link places the sections of one namespace (a name's part before
-//! its last `$`) in each output section in order of their suffixes, and a
+//! its first `$`) in each output section in order of their suffixes, and a
 //! program can rely on it: start and end markers in `$a`- and `$z`-style
 //! sections bracket the entries between them. A patch that moves or adds
 //! such a contribution must leave it after every lower suffix and before
@@ -17,6 +17,7 @@
 //! CRT tables, recorded registries) are the caller's to leave out.
 
 use bald_cache_codec::{Cursor, write_blob, write_u64, write_usize};
+use bald_coff_types::subsection::{Namespace, SubsectionName};
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_LNK_COMDAT, section_family::is_pdata};
 use rustc_hash::FxHashMap;
 
@@ -39,7 +40,11 @@ struct Run {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Runs(Vec<Run>);
 impl Run {
-    fn new(out: u32, namespace: &[u8], suffix: &[u8], spans: Vec<Span>) -> Self {
+    fn new(out: u32, name: SubsectionName<'_>, spans: Vec<Span>) -> Self {
+        Self::from_parts(out, name.namespace().bytes(), name.suffix().bytes(), spans)
+    }
+
+    fn from_parts(out: u32, namespace: &[u8], suffix: &[u8], spans: Vec<Span>) -> Self {
         let mut run = Run { out, namespace: namespace.to_vec(), suffix: suffix.to_vec(), spans, bounds: None };
         run.bound();
         run
@@ -57,10 +62,10 @@ impl Run {
 }
 
 /// The namespace and suffix of a contribution whose order a patch keeps.
-pub fn ordered(name: &[u8], characteristics: u32) -> Option<(&[u8], &[u8])> {
-    let at = name.iter().position(|&b| b == b'$')?;
+pub fn ordered(name: &[u8], characteristics: u32) -> Option<SubsectionName<'_>> {
+    let parts = SubsectionName::parse(name)?;
     let comdat_code = characteristics & IMAGE_SCN_LNK_COMDAT != 0 && characteristics & IMAGE_SCN_CNT_CODE != 0;
-    (!comdat_code && !is_pdata(name)).then(|| (&name[..at], &name[at + 1..]))
+    (!comdat_code && !is_pdata(name)).then_some(parts)
 }
 
 /// The full link's contributions, gathered by output section, name and
@@ -90,8 +95,8 @@ impl<'a> Recorder<'a> {
         let mut runs: Vec<Run> = (self.0.into_iter())
             .map(|((out, name), mut spans)| {
                 spans.sort_unstable();
-                let at = name.iter().position(|&b| b == b'$').unwrap_or(name.len());
-                Run::new(out, &name[..at], name.get(at + 1..).unwrap_or_default(), spans)
+                let name = SubsectionName::parse(name).expect("only grouped names are recorded");
+                Run::new(out, name, spans)
             })
             .collect();
         runs.sort_unstable_by(|a, b| a.order().cmp(&b.order()));
@@ -129,14 +134,17 @@ pub fn begin(Runs(runs): &mut Runs, in_patch: impl Fn(u32) -> bool) {
 
 /// The runs of `namespace` in output `out`: where they start in `runs`,
 /// and how many there are.
-fn group(runs: &[Run], out: u32, namespace: &[u8]) -> (usize, usize) {
+fn group(runs: &[Run], out: u32, namespace: Namespace<'_>) -> (usize, usize) {
+    let namespace = namespace.bytes();
     let first = runs.partition_point(|r| (r.out, r.namespace.as_slice()) < (out, namespace));
     (first, runs[first..].iter().take_while(|r| r.out == out && r.namespace == namespace).count())
 }
 
 /// Whether `[start, end)` in output `out` is between the runs of the lower
 /// and the higher suffixes of `namespace`.
-fn between(runs: &[Run], out: u32, (namespace, suffix): (&[u8], &[u8]), start: u64, end: u64) -> bool {
+fn between(runs: &[Run], out: u32, name: SubsectionName<'_>, start: u64, end: u64) -> bool {
+    let namespace = name.namespace();
+    let suffix = name.suffix().bytes();
     let (first, count) = group(runs, out, namespace);
     let group = &runs[first..first + count];
     let below = group.iter().filter(|r| r.suffix.as_slice() < suffix).filter_map(|r| r.bounds).map(|b| b.1).max();
@@ -159,14 +167,16 @@ pub fn place(
     start: u64,
     end: u64,
 ) -> Result<(), String> {
-    let Some((namespace, suffix)) = ordered(name, characteristics) else {
+    let Some(parts) = ordered(name, characteristics) else {
         return Ok(());
     };
-    if !between(runs, out, (namespace, suffix), start, end) {
+    let namespace = parts.namespace();
+    let suffix = parts.suffix().bytes();
+    if !between(runs, out, parts, start, end) {
         return Err(format!(
             "placing {} would break its suffix order among {}$ sections",
             String::from_utf8_lossy(name),
-            String::from_utf8_lossy(namespace)
+            String::from_utf8_lossy(namespace.bytes())
         ));
     }
     let (first, count) = group(runs, out, namespace);
@@ -175,7 +185,7 @@ pub fn place(
         Some(at) => first + at,
         None => {
             let at = first + group.iter().take_while(|r| r.suffix.as_slice() < suffix).count();
-            runs.insert(at, Run::new(out, namespace, suffix, Vec::new()));
+            runs.insert(at, Run::new(out, parts, Vec::new()));
             at
         }
     };
@@ -213,7 +223,7 @@ pub fn read(c: &mut Cursor<'_>) -> Option<Runs> {
             }
             spans.push(span);
         }
-        let run = Run::new(out, namespace, suffix, spans);
+        let run = Run::from_parts(out, namespace, suffix, spans);
         if runs.last().is_some_and(|old: &Run| old.order() > run.order()) {
             return None;
         }
@@ -237,6 +247,21 @@ mod tests {
         recorder.note(3, 1, b".data$rz", DATA, 24, 8);
         recorder.note(1, 1, b".text$mn", COMDAT_CODE, 64, 8);
         recorder.runs()
+    }
+
+    #[test]
+    fn repeated_and_nested_suffixes_stay_in_the_same_table() {
+        let mut recorder = Recorder::default();
+        recorder.note(0, 1, b".reg$x$a", DATA, 0, 8);
+        recorder.note(1, 1, b".reg$x$a", DATA, 8, 8);
+        recorder.note(2, 1, b".reg$y", DATA, 32, 8);
+        let mut runs = recorder.runs();
+        assert_eq!(runs.0.len(), 2);
+        assert_eq!(runs.0[0].spans.len(), 2);
+        assert!(place(&mut runs, 3, 1, (b".reg$x$z", DATA), 40, 48).is_err());
+        place(&mut runs, 3, 1, (b".reg$x$z", DATA), 16, 24).unwrap();
+        assert!(super::ordered(b".pdata$x$y", DATA).is_none());
+        assert!(super::ordered(b".reg$x", COMDAT_CODE).is_none());
     }
 
     #[test]

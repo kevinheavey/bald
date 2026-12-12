@@ -7,14 +7,14 @@ pub fn reorder(
     objects: &[Object<'_>],
     active: &[bool],
     refs: &[(usize, usize)],
-    types: &mut bald_wasm_types::types::Types,
+    types: &mut bald_wasm_types::types::TypeGroups,
     maps: &mut [Vec<u32>],
 ) {
-    if types.values.len() < 2 || objects.iter().zip(active).any(|(object, &active)| active && object.modern_types()) {
+    if types.groups().len() < 2 || objects.iter().zip(active).any(|(object, &active)| active && object.modern_types()) {
         return;
     }
-    let mut order = Vec::with_capacity(types.values.len());
-    let mut new = vec![u32::MAX; types.values.len()];
+    let mut order = Vec::with_capacity(types.groups().len());
+    let mut new = vec![u32::MAX; types.groups().len()];
     let add = |new: &mut [u32], order: &mut Vec<u32>, ty: u32| {
         if new[ty as usize] == u32::MAX {
             new[ty as usize] = order.len() as u32;
@@ -68,8 +68,7 @@ pub fn reorder(
     if order.iter().enumerate().all(|(index, &ty)| ty == index as u32) {
         return;
     }
-    let mut values = std::mem::take(&mut types.values);
-    types.values = order.iter().map(|&ty| std::mem::take(&mut values[ty as usize])).collect();
+    types.retain_in_order(&order);
     for row in maps {
         for ty in row {
             *ty = new[*ty as usize];

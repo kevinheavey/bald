@@ -44,7 +44,7 @@ pub(super) fn filter(
             };
             let matches = match assigned {
                 ExportVersion::Base => false,
-                ExportVersion::Node(node) => script.nodes[node].name().is_some_and(|name| name == version),
+                ExportVersion::Node(node) => script.nodes()[node].name().is_some_and(|name| name == version),
             };
             if !matches {
                 resolution.dso_name_globals[current] = None;

@@ -19,11 +19,11 @@ fn gnu_tag_dollar_is_a_start_character_not_a_continuation() {
                 assert_eq!(parsed.is_ok(), lld || gnu_accepts, "lld={lld}: {source}");
                 if let Ok(parsed) = parsed {
                     assert_eq!(
-                        parsed.nodes[0].name.as_ref().map(|name| name.as_slice()),
+                        parsed.nodes()[0].name.as_ref().map(|name| name.as_slice()),
                         Some(if lld { token.as_bytes() } else { name.as_bytes() })
                     );
                     assert!(
-                        parsed.nodes[0]
+                        parsed.nodes()[0]
                             .patterns(false, false)
                             .iter()
                             .any(|pattern| pattern.exact_name() == Some(b"A$B".as_slice()))

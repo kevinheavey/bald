@@ -20,7 +20,7 @@ pub fn compare(bytes: &[u8]) {
     let mut nt = Types::default();
     for _ in 0..2 {
         assert_eq!(ot.intern_input(&old).unwrap(), nt.intern_input(&new).unwrap());
-        assert_eq!(ot.values, nt.values);
+        assert_eq!(ot.values, nt.groups());
     }
     for i in 0..new.len().min(32) as u32 {
         let (a, b) = (old.function(i), new.function(i));
@@ -37,5 +37,5 @@ pub fn compare(bytes: &[u8]) {
     old.read(&shifted).unwrap();
     new.read(&shifted).unwrap();
     assert_eq!(ot.intern_input(&old).unwrap(), nt.intern_input(&new).unwrap());
-    assert_eq!(ot.values, nt.values);
+    assert_eq!(ot.values, nt.groups());
 }

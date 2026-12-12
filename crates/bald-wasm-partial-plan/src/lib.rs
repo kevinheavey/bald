@@ -150,6 +150,7 @@ pub fn plan<'view, 'a>(
                     .any(|c| c.section == s.index as usize && !c.chunk.discarded && opts.keep_custom(&c.name))
         })
         .collect();
+    let mut types = types.finish();
     type_order::reorder(opts, objects, active, &refs, &mut types, &mut type_maps);
     let tables = bald_wasm_tables::tables::Tables::layout(
         objects,

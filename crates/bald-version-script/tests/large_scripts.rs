@@ -28,7 +28,7 @@ fn large_scripts_keep_first_owners_and_patterns() {
     let text = script();
     for lld in [false, true] {
         let script = VersionScript::parse_with(&text, lld).unwrap();
-        assert_eq!(script.nodes.len(), 2);
+        assert_eq!(script.nodes().len(), 2);
         for index in [0, 1, 9, 10, 4_321, NAMES - 1] {
             assert_eq!(script.classify(name(index).as_bytes()), Some(ExportVersion::Node(0)), "{index}");
             assert_eq!(script.first_exact_version(name(index).as_bytes()).map(|v| v.to_vec()), Some(b"A".to_vec()));

@@ -80,9 +80,6 @@ pub fn apply(
             }
         };
         result.with_context(|| format!("{}: VERSION", script.path))?;
-        if let Some(version) = &mut elf.dynamic.version_script {
-            version.lld = elf.linking.ld_lld;
-        }
     }
     Ok(())
 }
@@ -187,13 +184,13 @@ pub fn version_files(
     lld: bool,
 ) -> anyhow::Result<bald_version_script::VersionScript> {
     if !lld && texts.len() != 1 {
-        let texts: Vec<&[u8]> = texts.iter().map(|text| &*text.bytes).collect();
+        let texts: Vec<&[u8]> = texts.iter().map(bald_version_script::CheckedText::bytes).collect();
         return Ok(bald_version_script::VersionScript::parse_bytes_with(&texts.join(b"\n".as_slice()), false)?);
     }
     let mut files = texts.into_iter();
     let mut script = match files.next() {
         Some(text) => text.into_script(lld)?,
-        None => return Ok(Default::default()),
+        None => return Ok(bald_version_script::VersionScript::empty(lld)),
     };
     for text in files {
         text.append_to(&mut script)?;

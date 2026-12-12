@@ -299,9 +299,9 @@ pub fn fingerprint(opts: &PeOptions) -> [u8; 16] {
     }
     version_script.is_some().hash(&mut hash);
     if let Some(script) = version_script {
-        script.lld.hash(&mut hash);
-        script.nodes.len().hash(&mut hash);
-        for node in script.nodes.iter() {
+        script.lld().hash(&mut hash);
+        script.nodes().len().hash(&mut hash);
+        for node in script.nodes().iter() {
             node.name.hash(&mut hash);
             node.parents.hash(&mut hash);
             for cpp in [false, true] {

@@ -56,7 +56,7 @@ pub struct Live<'a> {
     /// `__wasm_set_tls_base` has `tls_type`.
     pub get_tls_base_type: Option<u32>,
     pub type_maps: Vec<Vec<u32>>,
-    pub types: bald_wasm_types::types::Types,
+    pub types: bald_wasm_types::types::TypeGroups,
     pub void_type: u32,
 }
 

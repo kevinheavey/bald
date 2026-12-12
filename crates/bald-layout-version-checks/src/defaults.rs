@@ -46,7 +46,7 @@ fn demote_plain_defaults(
             let base = split_symver(resolution.globals[id.index()].name()).0;
             let plain =
                 resolution.lookup_idx(base).filter(|&plain| plain != id && !explicit_ver.contains_key(&plain))?;
-            let node = script.nodes[export_node.get(plain.index())?].name()?;
+            let node = script.nodes()[export_node.get(plain.index())?].name()?;
             (node.as_ref() as &[u8] != version.as_slice()).then(|| (plain, node.to_vec()))
         })
         .collect();

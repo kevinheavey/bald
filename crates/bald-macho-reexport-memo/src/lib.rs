@@ -11,7 +11,7 @@
 #![forbid(unsafe_code)]
 
 use bald_input_cache_state::CacheRecorder;
-use bald_macho_dylib::MachoDylib;
+use bald_macho_dylib::{ExternalStub, MachoDylib};
 use bald_par::Mutex;
 use rustc_hash::FxHashMap;
 use std::hash::Hash;
@@ -50,10 +50,7 @@ pub struct Located {
 /// Where a search outside the stub finds a library it inlines, if it does.
 pub struct External {
     pub misses: Vec<PathBuf>,
-    pub found: Option<PathBuf>,
-    /// Whether `found` is in a `-L`/`-F` directory rather than the SDK.
-    /// Only such a file outranks the stub's own document for the library.
-    pub searched: bool,
+    pub result: ExternalStub,
 }
 
 type Table<T> = Mutex<FxHashMap<(Context, String), Arc<OnceLock<Option<Arc<T>>>>>>;
@@ -219,12 +216,15 @@ mod tests {
             runs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             External {
                 misses: vec![PathBuf::from("/sdk/missing.tbd")],
-                found: Some(PathBuf::from("/sdk/libA.tbd")),
-                searched: false,
+                result: ExternalStub::Fallback(PathBuf::from("/sdk/libA.tbd")),
             }
         };
-        assert!(memo.external(&context(), "/usr/lib/libA.dylib", search).found.is_some());
-        assert!(memo.external(&context(), "/usr/lib/libA.dylib", search).found.is_some());
+        let first = memo.external(&context(), "/usr/lib/libA.dylib", search);
+        let cached = memo.external(&context(), "/usr/lib/libA.dylib", search);
+        assert!(Arc::ptr_eq(&first, &cached));
+        assert_eq!(cached.result.path(), Some(Path::new("/sdk/libA.tbd")));
+        assert!(!cached.result.overrides_inline());
+        assert_eq!(cached.misses, [PathBuf::from("/sdk/missing.tbd")]);
         assert_eq!(runs.load(std::sync::atomic::Ordering::Relaxed), 1);
         let other = Context { no_default_search: true, ..context() };
         memo.external(&other, "/usr/lib/libA.dylib", search);

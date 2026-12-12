@@ -22,7 +22,7 @@ fn many_chained_nodes_validate_quickly() {
     }
     let start = std::time::Instant::now();
     let vs = VersionScript::parse(&text).unwrap();
-    assert_eq!(vs.nodes.len(), count);
+    assert_eq!(vs.nodes().len(), count);
     assert!(start.elapsed() < std::time::Duration::from_secs(5));
     text.push_str("V7 { global: dup; };\n");
     let error = VersionScript::parse(&text).unwrap_err().to_string();
