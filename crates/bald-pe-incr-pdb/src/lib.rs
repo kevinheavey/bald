@@ -50,7 +50,44 @@ pub struct PdbWrites {
     pub uses: Option<bald_pdb_uses::uses::UseTables<bald_pdb_uses::uses::FileWrites>>,
 }
 
+/// An /alternatename fallback can exist before its first caller. Only
+/// retire a public if this patch owns all its previous object references.
+pub fn alias_edits(
+    state: &State,
+    objects: &[(usize, CoffObject<'_>)],
+    retired: &mut rustc_hash::FxHashSet<u128>,
+) -> Vec<Vec<u8>> {
+    let Some(roots) = state.roots.as_ref().filter(|r| r.has_aliases()) else { return Vec::new() };
+    let mut aliases = rustc_hash::FxHashSet::default();
+    let mut previous = rustc_hash::FxHashSet::default();
+    for key in roots.alias_keys() {
+        aliases.insert(key);
+        if let Some(users) = bald_pe_incr_live_users::users(state, key)
+            && !users.objects.is_empty()
+            && users.objects.iter().all(|owner| state.in_patch.contains(&(*owner as usize)))
+        {
+            previous.insert(key);
+        }
+    }
+    let mut added = Vec::new();
+    for (_, object) in objects {
+        for symbol in &object.symbols {
+            if symbol.section_number == 0 && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL {
+                let name = object.symbol_name(symbol);
+                let key = name_key(name);
+                if aliases.remove(&key) {
+                    previous.remove(&key);
+                    added.push(name.to_vec());
+                }
+            }
+        }
+    }
+    retired.extend(previous);
+    added
+}
+
 pub struct Bindings<'a> {
+    pub aliases: &'a [Vec<u8>],
     pub publics: &'a [(Vec<u8>, u64, u32)],
     pub common: &'a [bald_pe_incr_common::Change],
 }
@@ -69,6 +106,14 @@ pub fn update(
     phase: &mut dyn FnMut(&str),
 ) -> Result<PdbWrites, String> {
     let imported = bindings.publics;
+    let aliases: Vec<_> = bindings
+        .aliases
+        .iter()
+        .filter_map(|name| {
+            let Resolved::Defined { rva, out } = state.resolve(name)? else { return None };
+            Some((name.to_vec(), rva, out))
+        })
+        .collect();
     let pseudo = state.pseudo.as_deref().and_then(bald_pe_incr_pseudo_state::View::parse);
     let pdb = pdb_input.bytes;
     let guid_at =
@@ -180,12 +225,13 @@ pub fn update(
         // Names the patch defines anew get public symbols, and the first
         // module takes the imports it bound, as the full link names them: a
         // jump in code is a function, an address slot is data.
-        let imported = if modules.is_empty() { imported } else { &[] };
+        let (imports, aliases): (&[_], &[_]) = if modules.is_empty() { (imported, &aliases) } else { (&[], &[]) };
+        let imported = imports.iter().chain(aliases);
         // GNU ld's `--pdb` takes a public's section rather than its type.
         let code = |out: u32| {
             (state.outputs.get(out as usize)).is_some_and(|o| o.chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0)
         };
-        let imported = imported.iter().map(|(name, rva, out)| {
+        let imported = imported.map(|(name, rva, out)| {
             let key = name_key(name);
             // COMMONs and IAT slots remain data when merged into code. Only
             // an actual imported function thunk receives a function public.
@@ -235,7 +281,7 @@ pub fn update(
             .unwrap_or_else(|| twox_hash::XxHash3_128::oneshot(&guid_input).to_le_bytes())
     };
     // Names the changed objects stopped defining lose their public symbols.
-    let retire = |name: &[u8]| retired.contains(&bald_pe_incr_state::state::name_key(name));
+    let retire = |name: &[u8]| retired.contains(&name_key(name));
     let retire = (!retired.is_empty()).then_some(&retire as bald_pdb_globals::globals::Retired<'_>);
     // Object `index`'s PDB module is the object module `index - hidden`.
     let hidden = bald_pe_write_types::pdb_hidden_objects(state.objects.iter().map(|o| o.name.as_str()));

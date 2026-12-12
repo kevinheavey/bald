@@ -1,5 +1,6 @@
 //! Edits that stop using an import or a name.
 use crate::support::{assemble, link_incremental};
+use bald_test_support_base::bald_executable;
 use bald_test_support_pe::pe::{P, has, run, tools};
 use std::process::Command;
 
@@ -9,11 +10,10 @@ fn imports(t: &P) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// A patch keeps an import nothing calls any more while its DLL has other
-/// imports in use: the loader loads the same DLLs either way. The last
-/// import from a DLL goes with a full link, which no longer loads the DLL.
+/// A patch drops unused imports. Removing the last import from a DLL
+/// still requires a full link.
 #[test]
-fn unused_imports_stay_while_their_dll_does() {
+fn only_removing_the_last_import_from_a_dll_requires_a_full_link() {
     if !tools() || !has("llvm-dlltool") || !has("llvm-readobj") {
         return;
     }
@@ -37,12 +37,73 @@ fn unused_imports_stay_while_their_dll_does() {
     let log = link_incremental(&t, &inputs);
     assert!(log.contains("patch-link"), "{log}");
     let listed = imports(&t);
-    assert!(listed.contains("Symbol: two"), "{listed}");
+    assert!(!listed.contains("Symbol: two"), "{listed}");
+    // Restore the binding, then drop it a second time.
+    entry(&["one", "two", "three"]);
+    link_incremental(&t, &inputs);
+    assert!(imports(&t).contains("Symbol: two"));
+    entry(&["one", "three"]);
+    link_incremental(&t, &inputs);
+    assert!(!imports(&t).contains("Symbol: two"));
     entry(&["one"]);
     let log = link_incremental(&t, &inputs);
     assert!(log.contains("the last import from a DLL would no longer be referenced"), "{log}");
     let listed = imports(&t);
     assert!(!listed.contains("other.dll"), "{listed}");
+}
+
+/// The DLLs and function names an image imports, in import-table order.
+fn imported_names(image: &std::path::Path) -> Vec<String> {
+    let output = Command::new("llvm-readobj").arg("--coff-imports").arg(image).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let report = String::from_utf8(output.stdout).unwrap();
+    report
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("Name: ") || line.starts_with("Symbol: "))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// An image imports exactly the functions its code uses: an edit that
+/// removes the last call to an import drops it from the import table even
+/// while other imports from the same DLL stay in use, as in a fresh link.
+/// The loader resolves every listed import, so one the DLL does not export
+/// would stop the image from loading.
+#[test]
+fn an_import_whose_last_use_goes_leaves_the_import_table() {
+    if !tools() || !has("llvm-dlltool") || !has("llvm-readobj") {
+        return;
+    }
+    let t = P::new();
+    std::fs::write(t.path("provider.def"), "LIBRARY provider.dll\nEXPORTS\none\ntwo\nthree\n").unwrap();
+    run(Command::new("llvm-dlltool")
+        .args(["-m", "i386:x86-64", "-d"])
+        .arg(t.path("provider.def"))
+        .arg("-l")
+        .arg(t.path("provider.lib")));
+    let entry = |calls: &[&str]| {
+        let calls: String = calls.iter().map(|name| format!("call *__imp_{name}(%rip)\n")).collect();
+        assemble(&t, "entry", &format!(".text\n.globl entry\nentry: {calls}ret\n"));
+    };
+    let inputs = ["entry.obj", "provider.lib"];
+    entry(&["one", "two", "three"]);
+    link_incremental(&t, &inputs);
+    entry(&["one", "three"]);
+    let log = link_incremental(&t, &inputs);
+    assert!(log.contains("patch-link"), "{log}");
+    let output = Command::new(bald_executable())
+        .args(["--no-fork", "/incremental", "/nodefaultlib", "/entry:entry", "/subsystem:console"])
+        .args(["/opt:noref", "/safeseh:no", "/machine:x64"])
+        .arg(format!("/out:{}", t.path("fresh.exe").display()))
+        .args(inputs.iter().map(|input| t.path(input)))
+        .env("BALD_CACHE", "0")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let fresh = imported_names(&t.path("fresh.exe"));
+    assert!(!fresh.iter().any(|line| line.starts_with("Symbol: two ")), "{fresh:?}");
+    assert_eq!(imported_names(&t.path("app.exe")), fresh, "{log}");
 }
 
 /// An archive member that stops using a name only it used, as an edit that

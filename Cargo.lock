@@ -16949,6 +16949,7 @@ dependencies = [
  "bald-pe-incr-directories",
  "bald-pe-incr-emit",
  "bald-pe-incr-image",
+ "bald-pe-incr-live-users",
  "bald-pe-incr-model",
  "bald-pe-incr-place",
  "bald-pe-incr-pseudo-state",

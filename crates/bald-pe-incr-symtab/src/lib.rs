@@ -185,9 +185,8 @@ fn old_owners(state: &State) -> Vec<(u64, u64, usize)> {
     let mut ranges = Vec::new();
     for (owner, object) in state.objects.iter().enumerate() {
         let mut add = |out: u32, off: u64, len: u64| {
-            if len == 0 {
-                return;
-            }
+            // dlltool members can have section symbols even for empty
+            // contributions. They own just the start address.
             let start = state.outputs[(out & !bald_pe_incr_model::FIXED_RUN) as usize].rva + off;
             ranges.push((start, start + len.max(1), owner));
         };

@@ -2,7 +2,7 @@
 //! old copy where it is, with what belongs to it.
 use bald_test_support_base::bald_executable;
 use bald_test_support_pe::pe::export_rva as export;
-use bald_test_support_pe::pe::{P, assert_ok, read_at_rva, readobj, stderr};
+use bald_test_support_pe::pe::{P, assert_ok, pe_section_bytes, read_at_rva, readobj, stderr, tools};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -118,4 +118,45 @@ __declspec(allocate(".rdata$T")) const struct D _tls_used = { (u64)&_tls_start, 
         read_at_rva(&image, start - 0x140000000, (end - start) as usize)
     };
     assert_eq!(template(false), template(true), "{}", stderr(&live));
+}
+
+/// Without /OPT:REF every COMDAT that some object defines is kept, the
+/// first copy in input order, whether or not anything refers to it. An
+/// object that gains an unreferenced copy of a literal another object uses
+/// holds the kept copy; when the other object later stops defining and
+/// using the literal, the copy stays in the image, as in a fresh link.
+#[test]
+fn an_unreferenced_comdat_copy_stays_when_its_last_other_definer_drops_it() {
+    if !tools() {
+        return;
+    }
+    const LITERAL: &[u8] = b"kept-unreferenced-literal\0";
+    let t = P::new();
+    let literal = ".section .rdata,\"dr\",discard,shared_literal\n.globl shared_literal\n\
+                   shared_literal: .asciz \"kept-unreferenced-literal\"\n";
+    let compile = |name: &str, body: &str| {
+        t.cc_target(TARGET, &format!("{name}.s"), &format!("{body}.section .rdata,\"dr\"\n.long 7\n"))
+    };
+    let inputs = vec![
+        compile("main", ".text\n.globl entry\nentry: call first\ncall second\nret\n"),
+        compile("first", ".text\n.globl first\nfirst: ret\n"),
+        compile("second", &format!(".text\n.globl second\nsecond: lea shared_literal(%rip), %rax\nret\n{literal}")),
+    ];
+    assert_ok(&link(&t, &inputs, false, &[]));
+    // `first` gains a copy of the literal it does not use.
+    compile("first", &format!(".text\n.globl first\nfirst: nop\nret\n{literal}"));
+    let live = link(&t, &inputs, false, &[]);
+    assert_ok(&live);
+    assert!(stderr(&live).contains("patch-link"), "{}", stderr(&live));
+    // `second` stops defining and using it; `first` changes elsewhere.
+    compile("first", &format!(".text\n.globl first\nfirst: nop\nnop\nret\n{literal}"));
+    compile("second", ".text\n.globl second\nsecond: nop\nret\n");
+    let live = link(&t, &inputs, false, &[]);
+    assert_ok(&live);
+    assert!(stderr(&live).contains("patch-link"), "{}", stderr(&live));
+    assert_ok(&link(&t, &inputs, true, &[]));
+    for image in ["fresh/app.exe", "live/app.exe"] {
+        let rdata = pe_section_bytes(&t.path(image), b".rdata");
+        assert!(rdata.windows(LITERAL.len()).any(|w| w == LITERAL), "{image}: {}", stderr(&live));
+    }
 }

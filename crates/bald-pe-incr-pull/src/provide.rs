@@ -91,6 +91,34 @@ pub fn stand_ins<'a>(
     if pdb && !literals_only(par, state, &kept) {
         return Err("a shared COMDAT changed debug ownership; rebuild its PDB in full".into());
     }
+    // A movable COMDAT may have no remaining callers, yet another
+    // changed input still defines it. Release its old binding before
+    // selection so the first remaining copy wins in either patch order.
+    if defined.len() > 1 {
+        let mut release = FxHashSet::default();
+        for (index, keys) in &defined {
+            let Some(detail) = &state.objects[*index].detail else { continue };
+            for pin in &detail.pinned {
+                if !keys.contains(&pin.key)
+                    && state.slot_of(detail, pin.rva).is_some_and(|s| bald_pe_incr_model::keys::shared(&s.key))
+                    && state.movable(pin.key)
+                    && new_copy(pin.key, false)
+                {
+                    release.insert(pin.key);
+                }
+            }
+        }
+        if !release.is_empty() {
+            for (index, _) in &defined {
+                if let Some(detail) = &mut state.objects[*index].detail {
+                    detail.pinned.retain(|pin| !release.contains(&pin.key));
+                }
+            }
+            for key in release {
+                state.add(key, bald_pe_incr_model::Resolved::Gone);
+            }
+        }
+    }
     Ok(VerifiedStandIns { target: &mut state.stand_ins, kept })
 }
 

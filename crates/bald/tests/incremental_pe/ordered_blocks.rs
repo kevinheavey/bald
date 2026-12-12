@@ -159,8 +159,8 @@ fn assert_bracketed(t: &P, context: &str, section: &[u8], start: u64, entries: &
 /// Sections whose names share a prefix before `$` are placed in the output
 /// section in the order of their suffixes. An edit that adds start and end
 /// markers around entries, which the previous link placed under one name or
-/// none, gets them placed in suffix order: a patch cannot keep that order
-/// for a namespace it does not reflow, so it declines and the link is full.
+/// none, gets them placed in suffix order. An existing group can reflow
+/// in a patch. A new namespace still needs a full link.
 #[test]
 fn markers_an_edit_adds_keep_their_suffix_order() {
     if !tools() {
@@ -195,7 +195,8 @@ fn markers_an_edit_adds_keep_their_suffix_order() {
             ),
         );
         let log = link_grouped(&t, &objects, false);
-        assert!(log.contains("would break its suffix order"), "entries before: {entries_before}: {log}");
+        let expected = if entries_before { "patch-link" } else { "would break its suffix order" };
+        assert!(log.contains(expected), "entries before: {entries_before}: {log}");
         link_grouped(&t, &objects, true);
         assert_bracketed(&t, &format!("entries before: {entries_before}"), b".data", START, &[ENTRY_A, ENTRY_B], END);
     }

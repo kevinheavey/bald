@@ -307,6 +307,14 @@ impl<'a> Roots<'a> {
     pub fn has_aliases(&self) -> bool {
         !self.aliases().is_empty()
     }
+    pub fn alias_keys(&self) -> impl Iterator<Item = u128> + '_ {
+        self.aliases()
+            .as_chunks::<20>()
+            .0
+            .iter()
+            .map(|row| root(&self.bytes().as_chunks::<40>().0[index(row) as usize]).key)
+            .filter(|key| !self.suppressed.contains(key))
+    }
     pub fn aliases_for(&self, wanted: u128) -> impl Iterator<Item = Root> + '_ {
         let rows = self.aliases().as_chunks::<20>().0;
         let start = rows.partition_point(|row| key(row) < wanted);
