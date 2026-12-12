@@ -34,3 +34,22 @@ fn rewritten_cie_and_fde_preserve_explicit_numeric_formats() {
         }
     }
 }
+
+#[test]
+fn version_four_inserts_zr_after_the_return_register() {
+    for (word, encoding) in [(4, 0x1b), (8, 0x1c)] {
+        let mut original = [14, 0, 0, 0, 0, 0, 0, 0, 4, 0, word, 0, 1, 0x78, 16, 0x0c, 7, 8];
+        let parse = |bytes: &[u8]| cie(bytes, usize::from(word), false);
+        let plan = parse(&original).unwrap().unwrap();
+        assert_eq!(&plan.record.bytes[8..12], b"\x04zR\0");
+        assert_eq!(&plan.record.bytes[12..19], &[word, 0, 1, 0x78, 16, 1, encoding]);
+        assert_eq!(&plan.record.bytes[plan.record.offset(15)..22], &[0x0c, 7, 8]);
+        assert!(parse(&plan.record.bytes).unwrap().is_none());
+        assert!(parse(&original[..11]).is_err());
+        original[11] = 1;
+        assert!(parse(&original).unwrap().is_none());
+        original[11] = 0;
+        original[10] = 12 - word;
+        assert!(parse(&original).unwrap().is_none());
+    }
+}

@@ -267,7 +267,7 @@ fn pr_34791_large_common_alignment_survives_relocatable_link() {
 
 /// PR ld/34794: rewriting a version-4 CIE (with address/segment size bytes)
 /// to add `zR` augmentation for PIC output corrupted it ("Augmentation data
-/// too long"). Checks links do not crash and any output's CFI parses cleanly.
+/// too long"). All four modes must preserve the CFI and final links must index the FDE.
 #[test]
 fn pr_34794_cie_version_4_is_not_corrupted() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
@@ -290,11 +290,23 @@ fn pr_34794_cie_version_4_is_not_corrupted() {
         let out_path = t.path("out");
         let _ = std::fs::remove_file(&out_path);
         let out = ld(args, &[&object], &out_path);
-        no_crash(&out);
-        if out.status.success() {
-            let dump = Command::new("readelf").arg("-wf").arg(&out_path).output().unwrap();
-            let text = format!("{}{}", String::from_utf8_lossy(&dump.stdout), String::from_utf8_lossy(&dump.stderr));
-            assert!(!text.contains("Augmentation data too long") && !text.contains("Warning"), "{args:?}:\n{text}");
+        let stderr = no_crash(&out);
+        assert!(out.status.success(), "{args:?}: {stderr}");
+        let dump = Command::new("readelf").arg("-wf").arg(&out_path).output().unwrap();
+        let text = format!("{}{}", String::from_utf8_lossy(&dump.stdout), String::from_utf8_lossy(&dump.stderr));
+        assert!(dump.status.success() && text.contains("DW_CFA_def_cfa_offset: 8"), "{args:?}:\n{text}");
+        assert!(!text.contains("Augmentation data too long") && !text.contains("Warning"), "{args:?}:\n{text}");
+        if args.contains(&"--eh-frame-hdr") {
+            // Older readelf versions do not warn about an omitted search table.
+            let image = std::fs::read(&out_path).unwrap();
+            let elf = ElfSections::new(&image);
+            let header = elf.find(".eh_frame_hdr").unwrap();
+            let bytes = elf.contents(header);
+            assert_eq!(read_field(bytes, 8, 4, true), 1, "{args:?}: expected a single FDE");
+            let pc = elf
+                .address(header)
+                .wrapping_add_signed(i64::from(i32::from_le_bytes(bytes[12..16].try_into().unwrap())));
+            assert_eq!(pc, elf.address(elf.find(".text").unwrap()), "{args:?}: FDE must cover _start");
         }
     }
 }

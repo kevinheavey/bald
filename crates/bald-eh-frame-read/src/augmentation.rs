@@ -37,7 +37,7 @@ impl CieError {
 pub enum CieErrorKind {
     /// The CIE ends inside its header or augmentation.
     Truncated,
-    /// A CIE version other than 1 or 3.
+    /// A CIE version or version-specific address layout the scanner cannot handle.
     UnsupportedVersion(u8),
     /// An augmentation character this parser does not know.
     UnsupportedAugmentation(u8),
@@ -190,10 +190,19 @@ fn parse_cie<const PATCH: bool>(cie_bytes: &[u8], absptr: usize, scan: Augmentat
     let body = cie_bytes.get(8..).ok_or(CieError { offset: 0, kind: CieErrorKind::Truncated })?;
     let mut r = Reader::new(body, 8);
     let version = r.u8()?;
-    if !PATCH && version != 1 && version != 3 {
+    // LLD accepts only versions 1 and 3. GNU also reads DWARF 4 CIEs.
+    let dwarf4 = version == 4 && scan == AugmentationScan::All;
+    if !PATCH && !matches!(version, 1 | 3) && !dwarf4 {
         return Err(CieError { offset: 8, kind: CieErrorKind::UnsupportedVersion(version) });
     }
     let aug = r.skip_cstr()?;
+    if dwarf4 {
+        // The FDE reader expects native addresses with no segment selector.
+        let sizes = r.bytes(2)?;
+        if usize::from(sizes[0]) != absptr || sizes[1] != 0 {
+            return Err(r.fail(CieErrorKind::UnsupportedVersion(version)));
+        }
+    }
     r.uleb()?; // code alignment factor
     if PATCH {
         r.uleb()?; // replacement reads the extent of the encoded data alignment
@@ -321,7 +330,7 @@ mod tests {
         assert!(CieErrorKind::UnsupportedVersion(2).is_unsupported());
         assert!(!CieErrorKind::Truncated.is_unsupported());
         assert_eq!(
-            fde_encoding(&cie(&[4]), 8, AugmentationScan::All).unwrap_err().to_string(),
+            fde_encoding(&cie(&[4]), 8, AugmentationScan::UntilFirstR).unwrap_err().to_string(),
             "eh_frame: unsupported CIE version 4"
         );
     }
