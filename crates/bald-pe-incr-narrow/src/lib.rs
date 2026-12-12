@@ -129,6 +129,8 @@ pub fn patch<D: AsRef<[u8]>>(
             len: output.len(),
             pdb,
             state: state.tail(),
+            // It rewrites the changed inputs' bytes in place.
+            objects: changed.len(),
         },
         snapshot,
     ))

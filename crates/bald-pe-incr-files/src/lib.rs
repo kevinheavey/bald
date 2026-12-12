@@ -391,8 +391,10 @@ pub fn note_full_link(cache: bald_input_cache_state::CacheRead<'_>, micros: u64)
     Costs { full: micros, ..Costs::read(cache) }.save(cache);
 }
 
-/// A patch of `inputs` changed inputs took `micros`: patches of one or two
-/// measure the fixed cost, larger ones the cost of each input beyond it.
+/// A patch that laid out `inputs` objects (changed ones and replayed users)
+/// took `micros`: patches of one or two measure the fixed cost, larger ones
+/// the cost of each object beyond it. A rebuilt rlib is one changed file
+/// but can hold hundreds of changed codegen units.
 pub fn note_patch(cache: bald_input_cache_state::CacheRead<'_>, inputs: usize, micros: u64) {
     let mut costs = Costs::read(cache);
     if inputs <= 2 {

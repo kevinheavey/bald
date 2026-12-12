@@ -253,6 +253,7 @@ pub fn project(
     let mut rows: [Vec<Row>; 2] = rows.map(|block| block.into_iter().map(PendingRow::finish).collect());
     let moved = |row: &&Row| groups.moved.contains(row.owner);
     rows[CALLBACKS.index()].extend(groups.previous.iter().filter(moved).cloned());
+    let rank = selection_rank(state);
     let mut extents = groups.extents;
     let mut named_extents = groups.named_extents.clone();
     let mut updated = None;
@@ -296,7 +297,23 @@ pub fn project(
                     old.iter().map(|r| r.offset + r.len).max().unwrap_or(0),
                 ),
             };
-            table_rows.sort_by(|a, b| (&a.name, a.owner, a.ordinal).cmp(&(&b.name, b.owner, b.ordinal)));
+            if let Some(rank) = &rank {
+                // Owners outside the selection (the linker's own objects) keep
+                // their place after it, but not among selected owners' entries
+                // of the same name, where no order is known.
+                let key = |row: &Row| rank.get(&row.owner).map_or((1, row.owner), |&at| (0, at));
+                table_rows.sort_by(|a, b| (&a.name, key(a), a.ordinal).cmp(&(&b.name, key(b), b.ordinal)));
+                if table_rows.chunk_by(|a, b| a.name == b.name).any(|rows| {
+                    rows.iter().any(|row| rank.contains_key(&row.owner))
+                        && rows.iter().any(|row| !rank.contains_key(&row.owner))
+                }) {
+                    return Err(
+                        "an ordered entry of an unselected owner shares its name with a reordered selection's".into()
+                    );
+                }
+            } else {
+                table_rows.sort_by(|a, b| (&a.name, a.owner, a.ordinal).cmp(&(&b.name, b.owner, b.ordinal)));
+            }
             let rva = out.rva;
             let place = |rows: &mut [Row], start: u64| -> u64 {
                 let mut at = start;
@@ -498,4 +515,17 @@ pub fn clear(
         }
     }
     Ok(())
+}
+
+/// Each owner's place in the current selection order, when a patch admitted
+/// one that differs from the recorded objects' order: rustc repartitioned an
+/// rlib's codegen units, or selected them in another order. A full link
+/// orders a table's entries of one name by object, which is that order.
+/// `None` when the order is the objects' own (the recorded one).
+fn selection_rank(state: &State) -> Option<FxHashMap<u32, u32>> {
+    let owners = state.roots.as_ref()?.selection_order.as_ref()?.owners.as_ref()?;
+    if owners.windows(2).all(|pair| pair[0] < pair[1]) {
+        return None;
+    }
+    Some(owners.iter().enumerate().map(|(at, &owner)| (owner, at as u32)).collect())
 }

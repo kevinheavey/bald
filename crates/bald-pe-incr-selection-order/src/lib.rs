@@ -374,17 +374,35 @@ fn begin_present(
         let (prior, current_retained) = (&retained_prior, &retained);
         if current_retained != prior {
             // Not commutative: the current selection's order stands, if
-            // expansion proves that selection. Within one archive (checked
-            // below) a permutation only trades ANY COMDAT copies.
+            // expansion proves that selection. Within one archive a
+            // permutation only trades ANY COMDAT copies.
             admitted.needs_current_selection |= !commutative;
             // Expansion still proves archive order and immutable opaque import/
             // bitcode records. With unique real definitions and coalesced
-            // COMMONs, this real-member permutation cannot choose another DLL.
-            for (&old, &new) in prior.iter().zip(current_retained).filter(|(a, b)| a != b) {
+            // COMMONs, a real-member permutation within one archive cannot
+            // choose another DLL. Across archives (rustc's rebuilt rlib
+            // pulling a dependency's units in another order) only the current
+            // selection, which names its imports, shows it does not: an
+            // ordered table's entries follow that selection
+            // (`bald_pe_incr_ordered`).
+            let crosses = prior.iter().zip(current_retained).filter(|(a, b)| a != b).any(|(&old, &new)| {
                 let a = archive(&state.objects[old as usize].name, state);
-                let b = archive(&state.objects[new as usize].name, state);
-                if a.is_none() || a != b {
-                    return Err("selected order crosses an archive boundary".into());
+                a.is_none() || a != archive(&state.objects[new as usize].name, state)
+            });
+            admitted.needs_current_selection |= crosses;
+            // A full link orders a CRT or TLS table's entries of one name by
+            // object, so in the new order; a patch leaves entries whose
+            // sizes did not change where they were.
+            if let Some(groups) = state.ordered.as_deref() {
+                let rank: BTreeMap<u32, usize> = current.iter().enumerate().map(|(at, &owner)| (owner, at)).collect();
+                for id in bald_pe_incr_ordered_state::OrderedGroup::ALL {
+                    let mut rows = groups.proof.rows(id).ok_or("ordered placement proof is unreadable")?;
+                    rows.sort_by(|a, b| (&a.name, a.output, a.offset).cmp(&(&b.name, b.output, b.offset)));
+                    if rows.chunk_by(|a, b| a.name == b.name).any(|rows| {
+                        !rows.iter().filter_map(|row| rank.get(&row.owner)).is_sorted()
+                    }) {
+                        return Err("the selected order reorders a CRT or TLS table's entries".into());
+                    }
                 }
             }
         }

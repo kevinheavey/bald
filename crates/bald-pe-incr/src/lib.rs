@@ -65,6 +65,9 @@ pub struct Patched {
     pub pdb: Option<bald_pe_incr_pdb::PdbWrites>,
     /// The state's new tail and where it starts (`State::tail`).
     pub state: (usize, Vec<u8>),
+    /// How many objects it laid out, replayed users included: what a
+    /// patch costs by (`bald_pe_incr_files::note_patch`).
+    pub objects: usize,
 }
 
 #[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the patch's inputs")]
@@ -187,6 +190,10 @@ fn once<'d, D: AsRef<[u8]>>(
         }
         found.push((oi, bytes));
     }
+    // Priced by object: a rebuilt rlib is one changed input, but rustc can
+    // repartition hundreds of its codegen units (ruff's 170 units, 160 MiB,
+    // patched slower than its full link).
+    bald_pe_incr_budget::objects(source.cache, found.len())?;
     phase("pe-replace-expand");
     for (at, digest, selection) in archives {
         state.archives[at].1 = digest;
@@ -250,6 +257,7 @@ fn once<'d, D: AsRef<[u8]>>(
             len: output.len(),
             pdb: None,
             state: state.tail(),
+            objects: 0,
         });
     }
     let mut objects: Vec<_> = found
@@ -510,6 +518,7 @@ fn finish(
     pdb: Option<bald_pe_incr_pdb::PdbInput<'_>>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Patched, Miss> {
+    let laid_out = objects.len();
     // What the changed objects refer to is used from now on, by them. A
     // definition only objects of this patch refer to may move freely.
     let alias_names =
@@ -867,6 +876,7 @@ fn finish(
         len,
         pdb,
         state: state.tail(),
+        objects: laid_out,
     })
 }
 impl From<bald_relink_reason::Decline> for Miss {
