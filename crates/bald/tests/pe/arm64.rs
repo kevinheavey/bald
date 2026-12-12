@@ -1,6 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{uncached, write_fixture};
 use bald_test_support_pe::pe::{
     P, PeCommand, arm64_veneer_target, bald, bald_msvc, coff_relocation_offset, first_pointer_in, has, header_field,
     hex, lld_link, pe_data_directory, pe_section, pe_section_bytes, read_at_rva, readobj, run, run_arm64_pe_payload,
@@ -846,8 +846,7 @@ fn arm64_branch_addends_reserve_thunks() {
         std::fs::write(&object, bytes).unwrap();
         for flags in [&[][..], &["/incremental"]] {
             let image = t.path("branch.exe");
-            run(Command::new(bald_executable())
-                .env("BALD_CACHE", "0")
+            run(uncached(bald_executable())
                 .args(["-flavor", "link", "/entry:entry", "/subsystem:console", "/safeseh:no"])
                 .path_arg("/out", &image)
                 .args(flags)

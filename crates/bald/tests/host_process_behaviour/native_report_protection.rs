@@ -1,16 +1,15 @@
 use bald_test_support_base::bald_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::have;
 use std::path::Path;
-use std::process::Command;
 
 fn compile(dir: &Path, target: &str, name: &str) {
-    Command::new("clang").current_dir(dir).args(["-target", target, "-c", "entry.s", "-o", name]).checked_output();
+    command_in("clang", dir).args(["-target", target, "-c", "entry.s", "-o", name]).checked_output();
 }
 
 fn refuses(dir: &Path, args: &[&str], input: &str) {
     let before = std::fs::read(dir.join(input)).unwrap();
-    let output = Command::new(bald_executable()).current_dir(dir).env("BALD_CACHE", "0").args(args).output().unwrap();
+    let output = uncached_in(bald_executable(), dir).args(args).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && stderr.contains("would replace input"), "{args:?}: {stderr}");
     assert_eq!(std::fs::read(dir.join(input)).unwrap(), before, "{args:?}");
@@ -91,7 +90,7 @@ fn native_reports_protect_resolved_libraries_and_failed_link_inputs() {
     std::fs::write(dir.join("entry.s"), ".text\n.globl _start\n_start: ret\n").unwrap();
     std::fs::write(dir.join("out"), b"previous output").unwrap();
     compile(dir, "x86_64-linux-gnu", "elf.o");
-    Command::new("llvm-ar").current_dir(dir).args(["rcsT", "libentry.a", "elf.o"]).checked_output();
+    command_in("llvm-ar", dir).args(["rcsT", "libentry.a", "elf.o"]).checked_output();
     for path in ["libentry.a", "elf.o"] {
         refuses(
             dir,
@@ -126,7 +125,7 @@ fn native_reports_protect_resolved_libraries_and_failed_link_inputs() {
             "cached",
             "-Map=cached.map",
         ];
-        let run = || Command::new(bald_executable()).current_dir(dir).args(args).output().unwrap();
+        let run = || command_in(bald_executable(), dir).args(args).output().unwrap();
         let cold = run();
         assert!(cold.status.success(), "{}", String::from_utf8_lossy(&cold.stderr));
         let warm = run();

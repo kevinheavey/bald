@@ -9,6 +9,7 @@ mod sections_and_relocations;
 mod symbols;
 
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::uncached_in;
 use bald_test_support_pe::pe::{P, has, run, tools};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -35,13 +36,7 @@ fn lld_link(t: &P, args: &[&str]) -> Output {
 
 /// Bald as `ld.lld` (MinGW front end with `-m i386pe*`) in `t`, with `args`.
 fn ld_lld(t: &P, args: &[&str]) -> Output {
-    Command::new(bald_as(t.dir.path(), "ld.lld"))
-        .current_dir(t.dir.path())
-        .env("BALD_CACHE", "0")
-        .arg("--no-fork")
-        .args(args)
-        .output()
-        .unwrap()
+    uncached_in(bald_as(t.dir.path(), "ld.lld"), t.dir.path()).arg("--no-fork").args(args).output().unwrap()
 }
 
 /// Panic with stderr unless `output` succeeded.

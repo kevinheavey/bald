@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{command_in, uncached_in};
 use bald_test_support_pe::pe::{P, has, output_with_timeout, pe_command};
 use std::path::Path;
 use std::process::Command;
@@ -9,7 +10,7 @@ fn ok(command: &mut Command) {
 }
 
 fn collect2_args(dir: &Path, args: &[&str]) -> Vec<String> {
-    let output = Command::new("x86_64-w64-mingw32-gcc").current_dir(dir).arg("-###").args(args).output().unwrap();
+    let output = command_in("x86_64-w64-mingw32-gcc", dir).arg("-###").args(args).output().unwrap();
     let text = String::from_utf8_lossy(&output.stderr);
     let line = text.lines().find(|line| line.contains("collect2")).expect("collect2 line in gcc -### output");
     let mut words = Vec::new();
@@ -59,16 +60,12 @@ fn gnu_pe_delay_loaded_call_writes_its_address_slot() {
     std::fs::write(t.path("main.c"), "int answer(int);\nint main(void) { return answer(1); }\n").unwrap();
     std::fs::write(t.path("d.def"), "LIBRARY dlib.dll\nEXPORTS\nanswer\n").unwrap();
     let dir = t.dir.path();
-    ok(Command::new("x86_64-w64-mingw32-gcc").current_dir(dir).args(["-shared", "-o", "dlib.dll", "lib.c"]));
-    ok(Command::new("x86_64-w64-mingw32-dlltool").current_dir(dir).args(["-d", "d.def", "-y", "libdlib_delay.a"]));
-    ok(Command::new("x86_64-w64-mingw32-gcc").current_dir(dir).args(["-c", "main.c"]));
+    ok(command_in("x86_64-w64-mingw32-gcc", dir).args(["-shared", "-o", "dlib.dll", "lib.c"]));
+    ok(command_in("x86_64-w64-mingw32-dlltool", dir).args(["-d", "d.def", "-y", "libdlib_delay.a"]));
+    ok(command_in("x86_64-w64-mingw32-gcc", dir).args(["-c", "main.c"]));
 
     let args = collect2_args(dir, &["main.o", "-L.", "-ldlib_delay", "-o", "a.exe"]);
-    ok(Command::new(bald_test_support_base::bald_executable())
-        .env("BALD_CACHE", "0")
-        .current_dir(dir)
-        .arg("--no-fork")
-        .args(&args));
+    ok(uncached_in(bald_test_support_base::bald_executable(), dir).arg("--no-fork").args(&args));
 
     let Some(mut command) = pe_command(&t.path("a.exe")) else {
         eprintln!("skipping run: no Wine");

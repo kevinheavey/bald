@@ -1,5 +1,5 @@
+use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{checked, fixture, fresh_equal, link, linked_output, null_link, x86_64_object};
-use std::process::Command;
 
 // Each table in this fixture has one zero-addend relocation. Encode those
 // directly so the regression also runs with assemblers predating CREL.
@@ -29,8 +29,7 @@ fn compressed_inputs_preserve_cross_object_size_dependencies() {
                 );
                 if compression != "none" {
                     checked(
-                        Command::new("llvm-objcopy")
-                            .current_dir(dir)
+                        command_in("llvm-objcopy", dir)
                             .args([&format!("--compress-debug-sections={compression}"), "ref.o"]),
                     );
                 }
@@ -38,7 +37,7 @@ fn compressed_inputs_preserve_cross_object_size_dependencies() {
                     compact_relocations(&dir.join("ref.o"));
                 }
                 if archive {
-                    checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "libref.a", "ref.o"]));
+                    checked(command_in("llvm-ar", dir).args(["rcs", "libref.a", "ref.o"]));
                 }
                 let args = [
                     "--no-fork",
@@ -98,11 +97,7 @@ fn both_size_widths_and_signed_addends_survive_provider_extent_edits() {
             ".data\n.globl reference\nreference: .quad foo@SIZE+7\n.long foo@SIZE-3\n.section .debug_blob,\"\",@progbits\n.space 4096\n",
         );
         if scheme != "none" {
-            checked(
-                Command::new("llvm-objcopy")
-                    .current_dir(dir)
-                    .args([&format!("--compress-debug-sections={scheme}"), "ref.o"]),
-            );
+            checked(command_in("llvm-objcopy", dir).args([&format!("--compress-debug-sections={scheme}"), "ref.o"]));
         }
         let args = ["--no-fork", "--threads=1", "--stats", "--incremental", "-e", "foo", "provider.o", "ref.o"];
         // SIZE32 uses signed bounds only in LLD. Preserve the negative-addend
@@ -111,8 +106,7 @@ fn both_size_widths_and_signed_addends_survive_provider_extent_edits() {
         bald_test_support_base::fs::make_file_link(bald_test_support_base::bald_executable(), &lld).unwrap();
         let lld_link = |fresh: bool| {
             checked(
-                Command::new(&lld)
-                    .current_dir(dir)
+                command_in(&lld, dir)
                     .args(args)
                     .args(["-o", if fresh { "scratch/out" } else { "out" }])
                     .env("BALD_CACHE", bald_test_support_incremental::cache(dir, fresh)),
@@ -124,8 +118,7 @@ fn both_size_widths_and_signed_addends_survive_provider_extent_edits() {
                 "provider",
                 &format!(".text\n.globl foo\n.type foo,@function\nfoo: ret\n.space 63\n.size foo,{size}\n"),
             );
-            let gnu = Command::new(bald_test_support_base::bald_bfd_executable())
-                .current_dir(dir)
+            let gnu = command_in(bald_test_support_base::bald_bfd_executable(), dir)
                 .args(args)
                 .args(["-o", "gnu-out"])
                 .env("BALD_CACHE", "0")

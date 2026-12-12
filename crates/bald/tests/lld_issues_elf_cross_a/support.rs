@@ -2,6 +2,7 @@
 //! and inspect the outputs with `llvm-readelf`. Commands run in the test
 //! directory, so files are named relative to it.
 
+use bald_test_support_drivers::command_in;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -30,8 +31,7 @@ pub fn clang_targets(target: &str, lto: bool) -> bool {
     }
     let probe = TestDir::new();
     std::fs::write(probe.path("p.c"), "int f(void) { return 0; }\n").unwrap();
-    let ok = Command::new("clang")
-        .current_dir(probe.dir.path())
+    let ok = command_in("clang", probe.dir.path())
         .args([&format!("--target={target}"), "-c", "p.c", "-o", "p.o"])
         .args(if lto { &["-flto"][..] } else { &[][..] })
         .output()
@@ -59,11 +59,11 @@ pub fn mc(t: &TestDir, triple: &str, name: &str, source: &str, extra: &[&str]) -
     write(t, &format!("{name}.s"), source);
     let object = format!("{name}.o");
     run_ok(
-        Command::new("llvm-mc")
-            .current_dir(t.dir.path())
-            .args(["-filetype=obj", &format!("-triple={triple}")])
-            .args(extra)
-            .args([&format!("{name}.s"), "-o", &object]),
+        command_in("llvm-mc", t.dir.path()).args(["-filetype=obj", &format!("-triple={triple}")]).args(extra).args([
+            &format!("{name}.s"),
+            "-o",
+            &object,
+        ]),
         "llvm-mc",
     );
     object
@@ -75,8 +75,7 @@ pub fn clang(t: &TestDir, target: &str, file: &str, source: &str, flags: &[&str]
     write(t, file, source);
     let object = format!("{}.o", file.rsplit_once('.').map_or(file, |(stem, _)| stem));
     run_ok(
-        Command::new("clang")
-            .current_dir(t.dir.path())
+        command_in("clang", t.dir.path())
             .args([&format!("--target={target}"), "-c"])
             .args(flags)
             .args([file, "-o", &object]),
@@ -88,7 +87,7 @@ pub fn clang(t: &TestDir, target: &str, file: &str, source: &str, flags: &[&str]
 /// Run Bald as `ld.lld` in the test directory.
 pub fn lld(t: &TestDir, args: &[&str]) -> Output {
     let linker = bald_test_support_base::bald_as(t.dir.path(), "ld.lld");
-    Command::new(linker).current_dir(t.dir.path()).args(args).output().unwrap()
+    command_in(linker, t.dir.path()).args(args).output().unwrap()
 }
 
 #[track_caller]
@@ -111,7 +110,7 @@ pub fn assert_no_crash(out: &Output, what: &str) {
 
 #[track_caller]
 pub fn tool(t: &TestDir, program: &str, args: &[&str]) -> String {
-    let out = run_ok(Command::new(program).current_dir(t.dir.path()).args(args), program);
+    let out = run_ok(command_in(program, t.dir.path()).args(args), program);
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 

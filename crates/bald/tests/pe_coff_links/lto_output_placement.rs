@@ -3,7 +3,7 @@ use crate::support::have_mingw_tools;
 use crate::support::mingw_cc;
 use crate::support::{CONSTRUCTOR_RUNTIME, constructor_images, constructor_imports};
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{command_in, uncached_in, write_fixture};
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::constructors::constructor_order;
 use bald_test_support_pe::pe::{P, pe_command, run};
@@ -149,14 +149,12 @@ fn gnu_group_survives_command_line_symbol_objects() {
     let a = mingw_cc(&t, "a.c", "int b1(void);\nint a1(void) { return b1(); }\n");
     let a2 = mingw_cc(&t, "a2.c", "int a2(void) { return 5; }\n");
     let b = mingw_cc(&t, "b.c", "int a2(void);\nint b1(void) { return a2(); }\n");
-    run(Command::new("x86_64-w64-mingw32-ar").current_dir(t.dir.path()).arg("rcs").arg("liba.a").arg(&a).arg(&a2));
-    run(Command::new("x86_64-w64-mingw32-ar").current_dir(t.dir.path()).arg("rcs").arg("libb.a").arg(&b));
+    run(command_in("x86_64-w64-mingw32-ar", t.dir.path()).arg("rcs").arg("liba.a").arg(&a).arg(&a2));
+    run(command_in("x86_64-w64-mingw32-ar", t.dir.path()).arg("rcs").arg("libb.a").arg(&b));
     let link = bald_as(t.dir.path(), "x86_64-w64-mingw32-ld");
     for extra in [["-u", "a1"], ["--defsym", "FOO=0"]] {
         let [reference, actual] = [gnu_ld().as_path(), link.as_path()].map(|linker: &Path| {
-            Command::new(linker)
-                .env("BALD_CACHE", "0")
-                .current_dir(t.dir.path())
+            uncached_in(linker, t.dir.path())
                 .args(["-e", "start", "-o", "out.exe"])
                 .args(extra)
                 .arg(&start)

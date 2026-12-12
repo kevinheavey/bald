@@ -5,7 +5,7 @@
 //! BLX, to 0x2000 for 0x2001: the ARM address, not that plus three.
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::{CheckedCommand, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::process::Command;
 
 fn call(dir: &std::path::Path, triple: &str, source: &str, defsym: &str) -> String {
@@ -16,9 +16,7 @@ fn call(dir: &std::path::Path, triple: &str, source: &str, defsym: &str) -> Stri
     uncached_in(bald_bfd_executable(), dir)
         .args(["-flavor", "ld.bfd", "--defsym", defsym, "-e", "f", "t.o", "-o", "out"])
         .checked_output();
-    let text =
-        String::from_utf8(Command::new("llvm-objdump").current_dir(dir).args(["-d", "out"]).output().unwrap().stdout)
-            .unwrap();
+    let text = String::from_utf8(command_in("llvm-objdump", dir).args(["-d", "out"]).output().unwrap().stdout).unwrap();
     text.lines().find(|line| line.contains("\tbl")).expect(&text).to_string()
 }
 

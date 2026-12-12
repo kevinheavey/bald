@@ -5,6 +5,7 @@
 //! near 2^64 overflow the offsets of linker-made sections.
 
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::uncached_in;
 use std::process::Command;
 
 #[test]
@@ -36,9 +37,7 @@ fn script_location_counter_overflow_is_an_error_not_a_panic() {
         );
     }
     let link = |personality: &str, script: &str, object: &str| {
-        let out = Command::new(bald_executable())
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
+        let out = uncached_in(bald_executable(), &dir)
             .env("RUST_BACKTRACE", "0")
             .args(["-flavor", personality, "-e", "0", "-T", script, object, "-o", "out"])
             .output()

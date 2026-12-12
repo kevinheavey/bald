@@ -4,11 +4,10 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// The p_align of `image`'s PT_GNU_STACK.
 fn stack_align(image: &Path) -> String {
@@ -21,7 +20,7 @@ fn stack_align(image: &Path) -> String {
 
 fn link(t: &TestDir, program: &Path, args: &[&str], object: &Path, name: &str) -> PathBuf {
     let image = t.path(name);
-    Command::new(program).env("BALD_CACHE", "0").args(args).arg(object).arg("-o").arg(&image).checked_output();
+    uncached(program).args(args).arg(object).arg("-o").arg(&image).checked_output();
     image
 }
 

@@ -4,13 +4,12 @@
 //! range thunk for a section-symbol target takes that symbol's empty name.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::{CheckedCommand, command_in};
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 
 const SHF_AARCH64_PURECODE: u64 = 0x2000_0000;
 
 fn link(t: &TestDir, args: &[&str]) {
-    Command::new(bald_bfd_executable()).env("BALD_CACHE", "0").current_dir(t.dir.path()).args(args).checked_output();
+    uncached_in(bald_bfd_executable(), t.dir.path()).args(args).checked_output();
 }
 
 /// Each section's (name, address, size, flags), from the raw headers.

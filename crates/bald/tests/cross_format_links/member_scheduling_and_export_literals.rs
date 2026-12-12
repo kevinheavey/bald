@@ -1,5 +1,5 @@
-use bald_test_support_drivers::uncached;
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_drivers::{command_in, uncached};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_wasm_objects::wasm_link_output as wasm_link;
 use bald_test_support_wasm_reader::export_names_in as exports;
@@ -134,11 +134,8 @@ fn gnu_pe_archive_scan_loads_a_member_for_a_name_a_later_object_defines() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     std::fs::write(dir.join("k32.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n").unwrap();
-    let status = Command::new("x86_64-w64-mingw32-dlltool")
-        .current_dir(dir)
-        .args(["-d", "k32.def", "-l", "libk32.a"])
-        .status()
-        .unwrap();
+    let status =
+        command_in("x86_64-w64-mingw32-dlltool", dir).args(["-d", "k32.def", "-l", "libk32.a"]).status().unwrap();
     assert!(status.success());
     mingw_cc(
         dir,
@@ -149,8 +146,7 @@ fn gnu_pe_archive_scan_loads_a_member_for_a_name_a_later_object_defines() {
     mingw_cc(dir, "a", "int data_a = 1;\nint f2(void) { return 10; }\n");
     mingw_cc(dir, "b", "int f2(void);\nint f1(void) { return f2() + 1; }\n");
     mingw_cc(dir, "o", "int data_o = 2;\nint f2(void) { return 20; }\n");
-    let status =
-        Command::new("x86_64-w64-mingw32-ar").current_dir(dir).args(["rcs", "libl.a", "a.o", "b.o"]).status().unwrap();
+    let status = command_in("x86_64-w64-mingw32-ar", dir).args(["rcs", "libl.a", "a.o", "b.o"]).status().unwrap();
     assert!(status.success());
     let link = bald_as(dir, "x86_64-w64-mingw32-ld");
     let mut failures = Vec::new();
@@ -211,11 +207,8 @@ fn gnu_pe_archive_scan_loads_a_member_for_a_name_a_later_object_references() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     std::fs::write(dir.join("k32.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n").unwrap();
-    let status = Command::new("x86_64-w64-mingw32-dlltool")
-        .current_dir(dir)
-        .args(["-d", "k32.def", "-l", "libk32.a"])
-        .status()
-        .unwrap();
+    let status =
+        command_in("x86_64-w64-mingw32-dlltool", dir).args(["-d", "k32.def", "-l", "libk32.a"]).status().unwrap();
     assert!(status.success());
     mingw_cc(
         dir,
@@ -228,13 +221,7 @@ fn gnu_pe_archive_scan_loads_a_member_for_a_name_a_later_object_references() {
     mingw_cc(dir, "o", "int f4(void);\nint use(void) { return f4(); }\n");
     mingw_cc(dir, "z", "int data_z = 1;\nint f4(void) { return 30; }\n");
     for (archive, member) in [("libl1.a", &["a.o", "b.o"][..]), ("libzz.a", &["z.o"][..])] {
-        let status = Command::new("x86_64-w64-mingw32-ar")
-            .current_dir(dir)
-            .arg("rcs")
-            .arg(archive)
-            .args(member)
-            .status()
-            .unwrap();
+        let status = command_in("x86_64-w64-mingw32-ar", dir).arg("rcs").arg(archive).args(member).status().unwrap();
         assert!(status.success());
     }
     let link = bald_as(dir, "x86_64-w64-mingw32-ld");

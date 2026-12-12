@@ -1,6 +1,7 @@
 use crate::lld_link_fixture::Image;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::command_in;
 use std::path::Path;
 use std::process::Command;
 
@@ -37,10 +38,10 @@ fn gnu_pe_sub_page_alignment_bss_header_keeps_flat_mapping() {
     )
     .unwrap();
     std::fs::write(dir.join("k.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n").unwrap();
-    checked(Command::new("x86_64-w64-mingw32-as").current_dir(dir).args(["a.s", "-o", "a.o"]));
-    checked(Command::new("x86_64-w64-mingw32-dlltool").current_dir(dir).args(["-d", "k.def", "-l", "libk.a"]));
+    checked(command_in("x86_64-w64-mingw32-as", dir).args(["a.s", "-o", "a.o"]));
+    checked(command_in("x86_64-w64-mingw32-dlltool", dir).args(["-d", "k.def", "-l", "libk.a"]));
     let ld = bald_as(dir, "ld");
-    checked(Command::new(&ld).current_dir(dir).args([
+    checked(command_in(&ld, dir).args([
         "-m",
         "i386pep",
         "--section-alignment",
@@ -57,14 +58,8 @@ fn gnu_pe_sub_page_alignment_bss_header_keeps_flat_mapping() {
     let headers = section_headers(&dir.join("a.exe"));
     assert!(headers.iter().any(|(name, ..)| name == ".bss"), "{headers:?}");
     // Wine 9.0 aborts at start-up when TMPDIR is set.
-    let status = Command::new("wine")
-        .current_dir(dir)
-        .arg("a.exe")
-        .env("WINEDEBUG", "-all")
-        .env_remove("TMPDIR")
-        .output()
-        .unwrap()
-        .status;
+    let status =
+        command_in("wine", dir).arg("a.exe").env("WINEDEBUG", "-all").env_remove("TMPDIR").output().unwrap().status;
     let mismatched: Vec<_> = headers.iter().filter(|(_, rva, _, raw)| rva != raw).collect();
     assert!(
         mismatched.is_empty() && status.code() == Some(42),

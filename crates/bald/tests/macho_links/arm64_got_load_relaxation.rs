@@ -5,8 +5,7 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 
 #[test]
 fn macho_arm64_got_load_of_local_definition_needs_no_slot() {
@@ -18,15 +17,12 @@ fn macho_arm64_got_load_of_local_definition_needs_no_slot() {
          .data\n.globl _d1\n_d1: .long 7\n",
     )
     .unwrap();
-    let mc = Command::new("llvm-mc")
-        .current_dir(dir)
+    let mc = command_in("llvm-mc", dir)
         .args(["-triple=arm64-apple-macos13", "-filetype=obj", "m.s", "-o", "m.o"])
         .status()
         .unwrap();
     assert!(mc.success());
-    Command::new(bald_executable())
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    uncached_in(bald_executable(), dir)
         .args([
             "-flavor",
             "darwin",
@@ -42,9 +38,8 @@ fn macho_arm64_got_load_of_local_definition_needs_no_slot() {
         ])
         .args(["m.o", "-o", "out"])
         .checked_output();
-    let run = |args: &[&str]| {
-        String::from_utf8(Command::new("llvm-objdump").current_dir(dir).args(args).output().unwrap().stdout).unwrap()
-    };
+    let run =
+        |args: &[&str]| String::from_utf8(command_in("llvm-objdump", dir).args(args).output().unwrap().stdout).unwrap();
     assert!(!run(&["--macho", "--section-headers", "out"]).contains("__got"));
     let code = run(&["-d", "--macho", "out"]);
     let main: Vec<&str> = code.lines().skip_while(|line| !line.starts_with("_main:")).skip(1).take(2).collect();

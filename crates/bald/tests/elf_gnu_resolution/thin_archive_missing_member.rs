@@ -4,15 +4,14 @@
 //! fails as "error opening thin archive member", not as a malformed object.
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::uncached_in;
-use std::process::Command;
+use bald_test_support_drivers::{command_in, uncached_in};
 
 #[test]
 fn gnu_thin_archive_missing_member() {
     let dir = std::env::temp_dir().join(format!("bald-thin-missing-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let run = |program: &str, args: &[&str]| Command::new(program).current_dir(&dir).args(args).output().unwrap();
+    let run = |program: &str, args: &[&str]| command_in(program, &dir).args(args).output().unwrap();
     std::fs::write(dir.join("gone.s"), ".globl gone\ngone: ret\n").unwrap();
     std::fs::write(dir.join("kept.s"), ".globl kept\nkept: ret\n").unwrap();
     std::fs::write(dir.join("a.s"), ".globl _start\n_start: call gone\n").unwrap();

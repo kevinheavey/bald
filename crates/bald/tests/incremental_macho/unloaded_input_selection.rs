@@ -1,10 +1,11 @@
 #![cfg(unix)]
 
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::section;
 use bald_test_support_macho::macho::have_arm64_clang;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 struct Project(tempfile::TempDir);
 
@@ -27,8 +28,7 @@ impl Project {
     fn compile(&self, name: &str, arch: &str, source: &str) {
         std::fs::write(self.path().join(format!("{name}.s")), source).unwrap();
         success(
-            Command::new("clang")
-                .current_dir(self.path())
+            command_in("clang", self.path())
                 .args([
                     "-target",
                     &format!("{arch}-apple-macos11"),
@@ -43,9 +43,7 @@ impl Project {
     }
 
     fn archive(&self) {
-        success(
-            Command::new("llvm-ar").current_dir(self.path()).args(["rcs", "libunused.a", "unused.o"]).output().unwrap(),
-        );
+        success(command_in("llvm-ar", self.path()).args(["rcs", "libunused.a", "unused.o"]).output().unwrap());
     }
 
     fn dylib(&self, object: &str, name: &str, install: &str) {
@@ -143,13 +141,7 @@ fn new_calls_prefer_unchanged_archive_members_over_dylibs() {
         t.dylib("provider.o", "libprovider.dylib", t.path().join("libprovider.dylib").to_str().unwrap());
         t.compile("unused", "arm64", ".text\n.globl _value\n_value: mov w0, #42\nret\n");
         if kind == "thin" {
-            success(
-                Command::new("llvm-ar")
-                    .current_dir(t.path())
-                    .args(["rcsT", "libunused.a", "unused.o"])
-                    .output()
-                    .unwrap(),
-            );
+            success(command_in("llvm-ar", t.path()).args(["rcsT", "libunused.a", "unused.o"]).output().unwrap());
         } else {
             t.archive();
         }
@@ -170,7 +162,7 @@ fn added_cfstring_archive_members_are_forced_roots() {
     t.archive();
     t.agrees(&["anchor.o", "libunused.a", "-ObjC"], true);
     t.compile("extra", "arm64", ".section __DATA,__cfstring\n.globl _constant\n_constant: .quad 0,0,0,0\n");
-    success(Command::new("llvm-ar").current_dir(t.path()).args(["rcs", "libunused.a", "extra.o"]).output().unwrap());
+    success(command_in("llvm-ar", t.path()).args(["rcs", "libunused.a", "extra.o"]).output().unwrap());
     t.agrees(&["anchor.o", "libunused.a", "-ObjC"], true);
 }
 
@@ -183,7 +175,7 @@ fn removing_an_unused_autolink_member_does_not_keep_its_library() {
     t.compile("unused", "arm64", ".text\n.globl _unused\n_unused: ret\n.linker_option \"-lold\"\n");
     t.archive();
     t.agrees(&["anchor.o", "libunused.a", "-L."], true);
-    success(Command::new("llvm-ar").current_dir(t.path()).args(["d", "libunused.a", "unused.o"]).output().unwrap());
+    success(command_in("llvm-ar", t.path()).args(["d", "libunused.a", "unused.o"]).output().unwrap());
     for fresh in [false, true] {
         let output = t.link(&["anchor.o", "libunused.a", "-L."], true, fresh);
         assert!(!output.status.success(), "a removed autolink still supplied _value");
@@ -233,11 +225,7 @@ fn moving_a_thin_archive_rechecks_its_relative_members() {
                 &format!(".text\n.globl _value\n_value: mov w0, #{value}\nret\n"),
             );
             success(
-                Command::new("llvm-ar")
-                    .current_dir(t.path().join(dir))
-                    .args(["rcsT", "libthin.a", "member.o"])
-                    .output()
-                    .unwrap(),
+                command_in("llvm-ar", t.path().join(dir)).args(["rcsT", "libthin.a", "member.o"]).output().unwrap(),
             );
         }
         assert_eq!(
@@ -270,9 +258,8 @@ fn unused_member_proofs_follow_each_accepted_generation() {
         if step == 3 {
             success(t.link(&args, true, true));
             for image in ["fresh/out", "out"] {
-                let symbols = success(
-                    Command::new("llvm-nm").current_dir(t.path()).args(["--defined-only", image]).output().unwrap(),
-                );
+                let symbols =
+                    success(command_in("llvm-nm", t.path()).args(["--defined-only", image]).output().unwrap());
                 assert!(
                     String::from_utf8_lossy(&symbols.stdout).contains(" _value"),
                     "{image} skipped the current archive provider: {log}"

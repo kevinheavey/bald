@@ -1,4 +1,5 @@
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::{command_in, uncached_in};
 use bald_test_support_lld::{Flavor, reference_lld_dir, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, output_with_timeout, pe_command, run, stderr};
 use std::process::Command;
@@ -34,9 +35,7 @@ fn xlink_response_file_is_expanded_like_an_lld_link_argument() {
     std::fs::write(t.path("extra.rsp"), "extra.o\n").unwrap();
     let link = bald_as(t.dir.path(), "ld.lld");
     let [reference, bald] = [reference_lld_path(Flavor::LdLld), link].map(|program| {
-        Command::new(program)
-            .env("BALD_CACHE", "0")
-            .current_dir(t.dir.path())
+        uncached_in(program, t.dir.path())
             .args(["-m", "i386pep", "-e", "e1", "-o", "x.exe", "m.o", "--Xlink=@extra.rsp"])
             .output()
             .unwrap()
@@ -113,8 +112,7 @@ fn mingw_generated_runtime_lists_allow_native_body_patches_and_response_changes(
             previous = Some(value);
         }
         std::fs::write(t.path("options.rsp"), format!("/subsystem:{subsystem}\n")).unwrap();
-        let output = Command::new(&link)
-            .current_dir(t.dir.path())
+        let output = command_in(&link, t.dir.path())
             .args([
                 "--no-fork",
                 "--threads=1",
@@ -166,8 +164,7 @@ fn mingw_input_constructor_insert_and_delete_keep_runtime_behavior() {
     // A GCC configured `--with-ld=<path>` (Ubuntu's) runs that ld whatever
     // `-B` and `-fuse-ld` say; collect2 -v prints the linker it runs. Clang's
     // MinGW driver then links the same GCC runtime through ld.lld instead.
-    let probe = Command::new("x86_64-w64-mingw32-gcc")
-        .current_dir(t.dir.path())
+    let probe = command_in("x86_64-w64-mingw32-gcc", t.dir.path())
         .arg(format!("-B{}/", directory.display()))
         .args(["-fuse-ld=lld", "-v", "main.o", "state.o", "empty.o", "-o", "probe.exe"])
         .output()

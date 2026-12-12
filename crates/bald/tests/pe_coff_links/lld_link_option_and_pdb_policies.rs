@@ -3,9 +3,9 @@
 //! configurations under `/WX` and the default timestamp.
 
 use crate::lld_link_fixture::{Image, u32_at};
+use bald_test_support_drivers::uncached_in;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::Flavor;
-use std::process::Command;
 
 const ENTRY: &str = ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n";
 const CONSOLE: [&str; 2] = ["/subsystem:console", "/entry:mainCRTStartup"];
@@ -33,12 +33,8 @@ fn coff_header(t: &AsmLinks) -> Vec<u8> {
 #[test]
 fn librarian_mode_is_refused() {
     let Some(t) = setup(&[]) else { return };
-    let output = Command::new(t.bald("lld-link"))
-        .current_dir(t.path(""))
-        .env("BALD_CACHE", "0")
-        .args(["/lib", "/out:out.lib", "entry.o"])
-        .output()
-        .unwrap();
+    let output =
+        uncached_in(t.bald("lld-link"), t.path("")).args(["/lib", "/out:out.lib", "entry.o"]).output().unwrap();
     assert!(!output.status.success());
     assert!(stderr(&output).contains("use llvm-lib"), "{}", stderr(&output));
     assert!(!t.path("out.lib").exists());

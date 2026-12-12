@@ -1,5 +1,5 @@
+use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{checked, compile, fixture, fresh_equal, hits, link, relocated, wasm_c};
-use std::process::Command;
 
 #[test]
 fn wasm_archive_selection_uses_metadata_and_current_native_bodies() {
@@ -17,7 +17,7 @@ fn wasm_archive_selection_uses_metadata_and_current_native_bodies() {
         };
         wasm_c(dir, "member", source);
         wasm_c(dir, "unused", &format!("int unused(int x){{return x+{};}}", if i < 3 { 9 } else { 10 }));
-        checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "member.o", "unused.o", "helper.o"]));
+        checked(command_in("llvm-ar", dir).args(["rcs", "lib.a", "member.o", "unused.o", "helper.o"]));
         linker.link(&args);
         linker.fresh_equal(&args);
     }
@@ -47,7 +47,7 @@ fn elf_archive_selection_ignores_irrelevant_eager_geometry_and_symbol_sizes() {
             &format!(".text\n.globl member\n.type member,@function\nmember: ret\n.size member,{}\n", i + 1),
             false,
         );
-        checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "member.o", "helper.o"]));
+        checked(command_in("llvm-ar", dir).args(["rcs", "lib.a", "member.o", "helper.o"]));
         let log = link(dir, &args, false);
         if (1..4).contains(&i) {
             assert!(hits(&log, "archive-closure") > 0, "{i}: {log}");
@@ -225,12 +225,8 @@ fn wasm_archive_body_edits_with_dwarf_retain_selection() {
     let args = ["entry.o", "lib.a"];
     for expression in ["x+7", "x*x+8", "x*x*x+9"] {
         std::fs::write(dir.join("member.c"), format!("int member(int x){{return {expression};}}\n")).unwrap();
-        checked(
-            Command::new("clang")
-                .current_dir(dir)
-                .args(["-target", "wasm32", "-O1", "-g", "-c", "member.c", "-o", "member.o"]),
-        );
-        checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "member.o"]));
+        checked(command_in("clang", dir).args(["-target", "wasm32", "-O1", "-g", "-c", "member.c", "-o", "member.o"]));
+        checked(command_in("llvm-ar", dir).args(["rcs", "lib.a", "member.o"]));
         linker.link(&args);
         linker.fresh_equal(&args);
     }
@@ -247,7 +243,7 @@ fn wasm_archive_closures_keep_independent_native_call_variants() {
     for i in 0..5 {
         let body = if i % 2 == 0 { "helper(x)" } else { "(int)(unsigned long)&helper+x" };
         wasm_c(dir, "member", &format!("int helper(int); int member(int x){{return {body};}}"));
-        checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "member.o", "helper.o"]));
+        checked(command_in("llvm-ar", dir).args(["rcs", "lib.a", "member.o", "helper.o"]));
         linker.link(&args);
         linker.fresh_equal(&args);
     }
@@ -270,7 +266,7 @@ fn wasm_retained_closure_still_rejects_malformed_current_selected_bodies() {
         "entry.o",
         "lib.a",
     ];
-    checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "member.o"]));
+    checked(command_in("llvm-ar", dir).args(["rcs", "lib.a", "member.o"]));
     link(dir, &args, false);
     let mut bytes = std::fs::read(dir.join("member.o")).unwrap();
     fn leb(bytes: &[u8], at: &mut usize) -> usize {
@@ -308,8 +304,7 @@ fn wasm_retained_closure_still_rejects_malformed_current_selected_bodies() {
     archive[offset..offset + bytes.len()].copy_from_slice(&bytes);
     std::fs::write(dir.join("lib.a"), archive).unwrap();
     for cache in [dir.join("cache").into_os_string(), "0".into()] {
-        let output = Command::new(env!("CARGO_BIN_EXE_bald"))
-            .current_dir(dir)
+        let output = command_in(env!("CARGO_BIN_EXE_bald"), dir)
             .args(args)
             .args(["-o", "out"])
             .env("BALD_CACHE", cache)

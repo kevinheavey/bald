@@ -1,8 +1,8 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::command_in;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_dynamic::driver::assert_success;
 use bald_test_support_elf::elf_harness::bald_ld;
 use std::os::unix::fs::FileTypeExt;
@@ -166,7 +166,7 @@ fn reproduce_replays_absolute_script_paths_from_the_tar() {
     // The replay reads the archive from the tar: the host's is gone.
     std::fs::rename(dir.join("lib"), dir.join("moved")).unwrap();
     let replay = dir.join("unpacked/bald");
-    Command::new(BALD).current_dir(&replay).arg("@response.txt").checked_output();
+    command_in(BALD, &replay).arg("@response.txt").checked_output();
     assert_eq!(std::fs::read(dir.join("bald.out")).unwrap(), std::fs::read(replay.join("prog")).unwrap());
     assert!(replay.join("prog.map").exists());
 }
@@ -185,11 +185,11 @@ fn repro_response_quoting_matches_the_replay() {
     first.extend(args);
     let reproduce = format!("--reproduce={}", tar.display());
     first.push(&reproduce);
-    Command::new(BALD).current_dir(&dir).args(&first).checked_output();
+    command_in(BALD, &dir).args(&first).checked_output();
     let unpacked = dir.join("unpacked");
     untar(&tar, &unpacked);
     let replay = unpacked.join("q");
-    Command::new(BALD).current_dir(&replay).args(["@response.txt", "-o", "again.so"]).checked_output();
+    command_in(BALD, &replay).args(["@response.txt", "-o", "again.so"]).checked_output();
     assert_eq!(
         std::fs::read(dir.join("first.so")).unwrap(),
         std::fs::read(replay.join("again.so")).unwrap(),
@@ -211,7 +211,7 @@ fn repro_records_the_explicit_gnu_driver() {
     let replay = unpacked.join("run");
     let command = std::fs::read_to_string(replay.join("replay.txt")).unwrap();
     assert_eq!(command, "bald --flavor ld.bfd @response.txt\n");
-    Command::new(BALD).current_dir(&replay).args(command.split_whitespace().skip(1)).checked_output();
+    command_in(BALD, &replay).args(command.split_whitespace().skip(1)).checked_output();
     assert_eq!(std::fs::read(root.join("image")).unwrap(), std::fs::read(replay.join("image")).unwrap());
 }
 
@@ -586,7 +586,7 @@ fn inputs_that_are_the_output_file_are_refused() {
     std::fs::hard_link(&object, t.path("peer.o")).unwrap();
     assert_success(&bald(&dir, &["start.o", "-o", "peer.o"]));
     assert_eq!(std::fs::read(&object).unwrap(), original);
-    output_ok(Command::new("ar").current_dir(&dir).args(["rcs", "libstart.a", "start.o"]), "ar");
+    output_ok(command_in("ar", &dir).args(["rcs", "libstart.a", "start.o"]), "ar");
     assert_success(&bald(&dir, &["-u", "_start", "-L.", "-lstart", "-o", "libstart.a"]));
     // A script that is an input is read after GNU ld opens the output, so
     // ld.bfd links its INPUT and GROUP entries though one is the output,
@@ -595,13 +595,13 @@ fn inputs_that_are_the_output_file_are_refused() {
     for script in ["in.ld", "group.ld"] {
         for linker in [PathBuf::from(BALD), PathBuf::from("ld.bfd")] {
             std::fs::write(&object, &original).unwrap();
-            Command::new(&linker).current_dir(&dir).args([script, "-o", "start.o"]).checked_output();
+            command_in(&linker, &dir).args([script, "-o", "start.o"]).checked_output();
             assert_eq!(std::fs::read(&object).unwrap()[16], 2, "{linker:?} {script}");
         }
     }
     std::fs::write(&object, &original).unwrap();
     // An archive through a symbolic link.
-    output_ok(Command::new("ar").current_dir(&dir).args(["rcs", "libpeer.a", "copy.o"]), "ar");
+    output_ok(command_in("ar", &dir).args(["rcs", "libpeer.a", "copy.o"]), "ar");
     bald_test_support_lld::stage_elf_linker("libpeer.a", t.path("archive")).unwrap();
     let output = bald(&dir, &["-u", "_start", "archive", "-o", "libpeer.a"]);
     assert!(!output.status.success());
@@ -626,13 +626,13 @@ fn ld_lld_links_an_input_that_is_the_output() {
         let mut kinds = Vec::new();
         for args in [&["-r", "x.o", "-o", "x.o"][..], &["x.o", "-o", "x.o"]] {
             t.write("x.o", &original);
-            Command::new(linker).current_dir(&dir).args(args).checked_output();
+            command_in(linker, &dir).args(args).checked_output();
             kinds.push(std::fs::read(t.path("x.o")).unwrap()[16]);
         }
         t.write("a.o", &original);
         let _ = std::fs::remove_file(t.path("out"));
         bald_test_support_lld::stage_elf_linker("a.o", t.path("out")).unwrap();
-        Command::new(linker).current_dir(&dir).args(["a.o", "-o", "out"]).checked_output();
+        command_in(linker, &dir).args(["a.o", "-o", "out"]).checked_output();
         assert!(std::fs::symlink_metadata(t.path("out")).unwrap().is_file());
         assert_eq!(std::fs::read(t.path("a.o")).unwrap(), original);
         outputs.push(kinds);
@@ -759,8 +759,7 @@ fn an_interrupted_link_removes_its_working_file() {
     t.add_source("start.s", ".globl _start\n.text\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n");
     t.add_source("big.s", &format!(".data\n.fill {}, 1, 7\n", 96 << 20));
     for delay_ms in [5, 10, 20, 40, 60, 80, 120, 160] {
-        let mut child = Command::new(BALD)
-            .env("BALD_CACHE", "0")
+        let mut child = uncached(BALD)
             .args(["--no-fork", "-o"])
             .arg(t.path("out"))
             .arg(t.path("start.o"))
@@ -795,7 +794,7 @@ fn a_link_sweeps_working_files_of_dead_links() {
         t.write(&name, b"leftover");
         std::fs::File::options().write(true).open(t.path(&name)).unwrap().set_modified(hour_ago).unwrap();
     }
-    Command::new(BALD).env("BALD_CACHE", "0").arg("-o").arg(t.path("out")).arg(t.path("start.o")).checked_output();
+    uncached(BALD).arg("-o").arg(t.path("out")).arg(t.path("start.o")).checked_output();
     // The sweep runs in the forked teardown child, after the parent returns.
     let expected = vec![format!(".out.bald-{live}")];
     for _ in 0..100 {

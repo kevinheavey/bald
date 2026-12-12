@@ -1,8 +1,8 @@
 use crate::lld_link_fixture::Image;
 use crate::support::header_section_names;
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_pe::pe::{P, PeCommand, pe_section};
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -611,8 +611,7 @@ fn a34_coffin_18_gnu_collects_every_data_input_into_one_section() {
     bytes[20 + 40 + 16..20 + 40 + 20].copy_from_slice(&64u32.to_le_bytes());
     let input = write_fixture(t.path("a.obj"), bytes);
     let image = t.path("a.exe");
-    std::process::Command::new(bald_test_support_base::bald_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_test_support_base::bald_executable())
         .args(["--no-fork", "-m", "i386pep", "-e", "main", "-o"])
         .arg(&image)
         .arg(&input)
@@ -659,8 +658,7 @@ fn a34_coffin_19_gnu_orphans_follow_the_section_of_their_kind() {
     }
     let input = write_fixture(t.path("a.obj"), bytes);
     let image = t.path("a.exe");
-    std::process::Command::new(bald_test_support_base::bald_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_test_support_base::bald_executable())
         .args(["--no-fork", "-m", "i386pep", "-e", "main", "-o"])
         .arg(&image)
         .arg(&input)

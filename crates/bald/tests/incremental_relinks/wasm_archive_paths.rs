@@ -1,7 +1,7 @@
 //! Moving a thin archive changes the base of its relative member paths.
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{checked, linked_output};
-use std::process::Command;
 
 #[test]
 fn moved_thin_archives_use_the_current_directory() {
@@ -19,17 +19,14 @@ fn moved_thin_archives_use_the_current_directory() {
         let path = dir.join(name);
         std::fs::create_dir(&path).unwrap();
         std::fs::write(path.join("member.c"), format!("int answer(void){{return {value};}}")).unwrap();
-        checked(
-            Command::new("clang").current_dir(&path).args(["-target", "wasm32", "-c", "member.c", "-o", "member.o"]),
-        );
-        checked(Command::new("llvm-ar").current_dir(&path).args(["rcsT", "libthin.a", "member.o"]));
+        checked(command_in("clang", &path).args(["-target", "wasm32", "-c", "member.c", "-o", "member.o"]));
+        checked(command_in("llvm-ar", &path).args(["rcsT", "libthin.a", "member.o"]));
     }
     assert_eq!(std::fs::read(dir.join("old/libthin.a")).unwrap(), std::fs::read(dir.join("new/libthin.a")).unwrap());
     for archive in ["old/libthin.a", "new/libthin.a", "old/libthin.a"] {
         for fresh in [false, true] {
             checked(
-                Command::new(bald_executable())
-                    .current_dir(dir)
+                command_in(bald_executable(), dir)
                     .args([
                         "-flavor",
                         "wasm",

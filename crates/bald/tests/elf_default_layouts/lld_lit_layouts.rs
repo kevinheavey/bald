@@ -4,18 +4,17 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout, sym_addr};
+use bald_test_support_drivers::uncached;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn success(output: Output) {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
 fn link(linker: &Path, image: &Path, objects: &[&Path], flags: &[&str]) {
-    success(
-        Command::new(linker).env("BALD_CACHE", "0").args(flags).args(objects).arg("-o").arg(image).output().unwrap(),
-    );
+    success(uncached(linker).args(flags).args(objects).arg("-o").arg(image).output().unwrap());
 }
 
 #[test]

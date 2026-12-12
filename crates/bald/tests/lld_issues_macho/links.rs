@@ -2,7 +2,7 @@
 
 use crate::{Lab, objdump, unwind_entries};
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use bald_test_support_macho::lld_pairs::Image;
 use bald_test_support_macho::macho::{assert_success, have_clangxx, llvm_tool};
 use std::path::Path;
@@ -55,9 +55,7 @@ fn lld_62786_reproduce_tarball_replays_with_an_empty_search_directory() {
     };
     assert_success(&tar, "tar");
     let root = std::fs::read_dir(&unpacked).unwrap().next().unwrap().unwrap().path();
-    let replay = std::process::Command::new(bald_test_support_base::bald_as(lab.md.dir.path(), "ld64.lld"))
-        .current_dir(&root)
-        .env("BALD_CACHE", "0")
+    let replay = uncached_in(bald_test_support_base::bald_as(lab.md.dir.path(), "ld64.lld"), &root)
         .env("BALD_INCREMENTAL", "0")
         .arg("@response.txt")
         .output()

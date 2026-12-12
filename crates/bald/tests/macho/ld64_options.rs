@@ -4,7 +4,7 @@
 //! `-m` emulation.
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached};
 use bald_test_support_macho::image::{LC_RPATH, c_str, load_commands, section, segments, symbol_table};
 use bald_test_support_macho::macho::{
     Md, Sdk, assert_success, exit_code, exports_text, fixups_text, have_arm64_clang, have_tools, ld64, llvm_tool, nm,
@@ -2193,8 +2193,7 @@ fn unknown_undefined_treatment_falls_back_to_error() {
     else {
         return;
     };
-    let output = std::process::Command::new(bald_test_support_base::bald_executable())
-        .env("BALD_CACHE", "0")
+    let output = uncached(bald_test_support_base::bald_executable())
         .args(["-flavor", "darwin", "-arch", "arm64", "-platform_version", "macos", "11.0", "11.0"])
         .args(["-undefined", "dynamic_lookup", "-undefined", "bogus", "-o"])
         .arg(t.path("bogus.out"))
@@ -2235,8 +2234,7 @@ fn index_only_writes_the_full_lto_object() {
     let a = t.cc_with("a.c", "int bar(int);\nint foo(int x) { return bar(x) + 1; }\n", &["-O2", "-flto=thin"]);
     let b = t.cc_with("b.c", "int bar(int x) { return x * 3 + 1; }\n", &["-O2", "-flto=full"]);
     let dir = t.path("");
-    Command::new(bald_test_support_base::bald_as(&dir, "ld64.lld"))
-        .current_dir(&dir)
+    command_in(bald_test_support_base::bald_as(&dir, "ld64.lld"), &dir)
         .args([
             "-arch",
             "arm64",

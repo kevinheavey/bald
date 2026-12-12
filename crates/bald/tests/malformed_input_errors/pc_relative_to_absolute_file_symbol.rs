@@ -5,6 +5,7 @@
 
 use crate::support::word;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::uncached_in;
 use std::process::Command;
 
 fn make_absolute_file_symbol(bytes: &mut [u8], name: &[u8]) {
@@ -42,9 +43,7 @@ fn pc_relative_to_absolute_file_symbol_is_refused_in_pic() {
     make_absolute_file_symbol(&mut bytes, b"loc");
     std::fs::write(dir.join("p.o"), bytes).unwrap();
     for personality in ["ld.bfd", "ld.lld"] {
-        let out = Command::new(bald_executable())
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
+        let out = uncached_in(bald_executable(), &dir)
             .args(["-flavor", personality, "-shared", "p.o", "-o", "out.so"])
             .output()
             .unwrap();

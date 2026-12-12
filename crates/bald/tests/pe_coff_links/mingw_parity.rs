@@ -1,6 +1,7 @@
 use crate::support::section_names;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::uncached;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, header_field, run};
 use std::path::Path;
@@ -37,11 +38,7 @@ fn setup() -> Option<P> {
 }
 
 fn bald_gnu(out: &Path, inputs: &[&Path]) {
-    run(Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
-        .args(["--no-fork", "-m", "i386pep", "-e", "entry", "-o"])
-        .arg(out)
-        .args(inputs));
+    run(uncached(bald_executable()).args(["--no-fork", "-m", "i386pep", "-e", "entry", "-o"]).arg(out).args(inputs));
 }
 
 /// `(address, kind, name)` rows of `llvm-nm`.
@@ -132,11 +129,7 @@ fn ld_lld_mingw_debug_directory_lives_in_buildid_section() {
     let mut images = Vec::new();
     for (linker, out) in [(reference.as_path(), "ref.exe"), (ld_lld.as_path(), "bald.exe")] {
         let image = t.path(out);
-        run(Command::new(linker)
-            .env("BALD_CACHE", "0")
-            .args(["-m", "i386pep", "-e", "entry", "-o"])
-            .arg(&image)
-            .arg(&object));
+        run(uncached(linker).args(["-m", "i386pep", "-e", "entry", "-o"]).arg(&image).arg(&object));
         images.push(section_names(&image).contains(&".buildid".to_string()));
     }
     assert_eq!(images, [true, true], "LLD 23 writes a .buildid section in MinGW mode");
@@ -156,8 +149,7 @@ fn lld_size_of_code_counts_only_the_text_section() {
     );
     let fields = |linker: &Path, out: &str, extra: &[&str]| {
         let image = t.path(out);
-        run(Command::new(linker)
-            .env("BALD_CACHE", "0")
+        run(uncached(linker)
             .args(["/entry:entry", "/subsystem:console", "/nodefaultlib"])
             .arg(format!("/out:{}", image.display()))
             .args(extra)

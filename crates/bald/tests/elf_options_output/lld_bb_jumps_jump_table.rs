@@ -8,7 +8,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_base::fs::make_file_link;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::process::Command;
 
 #[test]
@@ -27,9 +27,7 @@ fn jump_tables_survive_bb_jump_optimization() {
     t.write("t.c",
         "#include <stdio.h>\nint sw(int);\nint main(void) { for (int i = 0; i < 6; i++) printf(\"%d \", sw(i)); return 0; }\n",
     );
-    let cc = |args: &[&str]| {
-        Command::new("clang").current_dir(t.dir.path()).env("BALD_CACHE", "0").args(args).checked_output()
-    };
+    let cc = |args: &[&str]| uncached_in("clang", t.dir.path()).args(args).checked_output();
     cc(&["-O0", "-fbasic-block-sections=all", "-c", "s.c", "-o", "s.o"]);
     cc(&["-O0", "-c", "t.c", "-o", "t.o"]);
     let b = format!("-B{}", driver.display());

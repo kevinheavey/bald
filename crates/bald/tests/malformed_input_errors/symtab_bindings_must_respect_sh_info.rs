@@ -4,6 +4,7 @@
 //! it, rather than mistake one for the other.
 
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::uncached_in;
 use std::process::Command;
 
 /// Set the `.symtab` header's `sh_info` of an ELF64 little-endian object.
@@ -26,9 +27,7 @@ fn symtab_bindings_must_respect_sh_info() {
         let mut bytes = original.clone();
         set_symtab_info(&mut bytes, info);
         std::fs::write(dir.join("p.o"), bytes).unwrap();
-        let out = Command::new(bald_executable())
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
+        let out = uncached_in(bald_executable(), &dir)
             .args(["-flavor", personality, "-shared", "p.o", "-o", "out.so"])
             .output()
             .unwrap();

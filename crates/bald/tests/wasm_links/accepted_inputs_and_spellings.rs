@@ -1,15 +1,14 @@
 //! WebAssembly links that wasm-ld accepts: unusual inputs and spellings.
 use bald_test_support_base::bald_executable;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
 
 fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) {
     std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
-    Command::new("clang")
-        .current_dir(dir)
+    command_in("clang", dir)
         .args(["--target=wasm32-unknown-unknown", "-O1", "-c"])
         .args(flags)
         .arg(format!("{name}.c"))
@@ -18,7 +17,7 @@ fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) {
 }
 
 fn bald(dir: &Path, args: &[&str]) -> Output {
-    Command::new(bald_executable()).current_dir(dir).args(["-flavor", "wasm"]).args(args).output().unwrap()
+    command_in(bald_executable(), dir).args(["-flavor", "wasm"]).args(args).output().unwrap()
 }
 
 fn linked(dir: &Path, args: &[&str]) -> String {
@@ -33,9 +32,7 @@ fn universal_linker_infers_wasm_from_objects_and_archives() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     compile(dir, "from_wasm", "int f(void) { return 42; }", &[]);
-    let run = |args: &[&str]| {
-        Command::new(bald_executable()).current_dir(dir).env("BALD_CACHE", "0").args(args).output().unwrap()
-    };
+    let run = |args: &[&str]| uncached_in(bald_executable(), dir).args(args).output().unwrap();
     let check = |args: &[&str]| {
         let output = run(args);
         assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
@@ -46,11 +43,7 @@ fn universal_linker_infers_wasm_from_objects_and_archives() {
     let expected = std::fs::read(dir.join("out.wasm")).unwrap();
     for mode in ["rcs", "rcsT"] {
         let archive = format!("{mode}.a");
-        let status = Command::new("llvm-ar")
-            .current_dir(dir)
-            .args(["--format=gnu", mode, &archive, "from_wasm.o"])
-            .status()
-            .unwrap();
+        let status = command_in("llvm-ar", dir).args(["--format=gnu", mode, &archive, "from_wasm.o"]).status().unwrap();
         assert!(status.success());
         std::fs::write(dir.join("link.rsp"), format!("--no-entry --export=f {archive} -o out.wasm")).unwrap();
         check(&["@link.rsp"]);
@@ -86,9 +79,7 @@ fn universal_linker_infers_wasm_from_library_search() {
                 .success()
         );
     }
-    let run = |args: &[&str]| {
-        Command::new(bald_executable()).current_dir(dir).env("BALD_CACHE", "0").args(args).output().unwrap()
-    };
+    let run = |args: &[&str]| uncached_in(bald_executable(), dir).args(args).output().unwrap();
     std::fs::write(dir.join("imports.stub"), "#STUB\nunused: f\n").unwrap();
     for name in ["-lregular", "-l:libthin.a"] {
         for flags in [&["--no-entry", "--export=f"][..], &["-r", "--whole-archive"]] {
@@ -104,8 +95,7 @@ fn universal_linker_infers_wasm_from_library_search() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && stderr.contains("unsupported WebAssembly option: --bad-wasm-flag"), "{stderr}");
 
-    Command::new("clang")
-        .current_dir(dir)
+    command_in("clang", dir)
         .args(["--target=x86_64-unknown-linux-gnu", "-fPIC", "-c", "entry.c", "-o", "elf.o"])
         .checked_output();
     for args in
@@ -123,9 +113,7 @@ fn universal_wasm_link_accepts_perf_and_repro_aliases() {
     let dir = temp.path();
     compile(dir, "entry", "int f(void) { return 42; }", &[]);
     let run = |extra: &[&str]| {
-        Command::new(bald_executable())
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
+        uncached_in(bald_executable(), dir)
             .env_remove("LLD_REPRODUCE")
             .args(["--no-entry", "--export=f"])
             .args(extra)
@@ -159,9 +147,7 @@ fn autodetected_wasm_reports_the_selected_backend_and_parse_errors() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     compile(dir, "entry", "int f(void) { return 42; }", &[]);
-    let run = |args: &[&str]| {
-        Command::new(bald_executable()).current_dir(dir).env("BALD_CACHE", "0").args(args).output().unwrap()
-    };
+    let run = |args: &[&str]| uncached_in(bald_executable(), dir).args(args).output().unwrap();
     let version = run(&["-v", "-r", "entry.o", "-o", "out.wasm"]);
     assert!(version.status.success());
     let banner = String::from_utf8(version.stdout).unwrap();
@@ -354,8 +340,7 @@ fn wasm_dependency_file_tracks_thin_archive_members_and_replays() {
     std::fs::write(dir.join("allowed.txt"), "").unwrap();
     let flags = ["--no-entry", "--export=f", "--allow-undefined-file=allowed.txt", "z-entry.o", "-L.", "-lhelper"];
     let run_with_cache = |cache: Option<&str>, extra: &[&str]| {
-        Command::new(bald_executable())
-            .current_dir(dir)
+        command_in(bald_executable(), dir)
             .env_remove("BALD_CACHE")
             .args(cache)
             .args(["--incremental", "--stats", "--no-fork"])
@@ -403,8 +388,7 @@ fn wasm_fork_controls_share_the_incremental_cache() {
     let dir = temp.path();
     compile(dir, "entry", "int f(void) { return 42; }", &[]);
     let run = |flags: &[&str]| {
-        let result = Command::new(bald_executable())
-            .current_dir(dir)
+        let result = command_in(bald_executable(), dir)
             .env("BALD_CACHE", dir.join("cache"))
             .args(flags)
             .args(["--incremental", "--stats", "--no-entry", "--export=f", "entry.o", "-o", "out.wasm"])
@@ -464,7 +448,7 @@ fn foreign_archive_members_are_skipped_with_a_warning() {
     compile(dir, "m", "int x(void);\nint m(void) { return x() + 7; }\n", &[]);
     std::fs::write(dir.join("junk.txt"), "hello\n").unwrap();
     // Keep the fixture identical on hosts where llvm-ar defaults to Darwin.
-    Command::new("llvm-ar").current_dir(dir).args(["--format=gnu", "rc", "junk.a", "junk.txt", "x.o"]).checked_output();
+    command_in("llvm-ar", dir).args(["--format=gnu", "rc", "junk.a", "junk.txt", "x.o"]).checked_output();
     let stderr = linked(dir, &["m.o", "junk.a", "--no-entry", "--export=m", "-o", "out.wasm"]);
     assert!(stderr.contains("is neither Wasm object file nor LLVM bitcode"), "{stderr}");
     let whole = bald(dir, &["m.o", "--whole-archive", "junk.a", "--no-entry", "--export=m", "-o", "out.wasm"]);
@@ -509,13 +493,7 @@ fn relocatable_patch_relinks_refresh_the_build_id() {
         let log = linked(dir, &[&args[..], &["out.wasm"]].concat());
         assert!(log.contains("patch-link:"), "{log}");
         assert_eq!(std::fs::read(&depfile).unwrap(), dependencies);
-        Command::new(bald_executable())
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
-            .args(["-flavor", "wasm"])
-            .args(args)
-            .arg("cold/out.wasm")
-            .checked_output();
+        uncached_in(bald_executable(), dir).args(["-flavor", "wasm"]).args(args).arg("cold/out.wasm").checked_output();
         assert!(
             std::fs::read(dir.join("out.wasm")).unwrap() == std::fs::read(dir.join("cold/out.wasm")).unwrap(),
             "{id}: the patched output differs from a cold link"
@@ -524,7 +502,7 @@ fn relocatable_patch_relinks_refresh_the_build_id() {
 }
 
 fn tool(dir: &Path, program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program).current_dir(dir).args(args).output().ok()?;
+    let output = command_in(program, dir).args(args).output().ok()?;
     assert!(output.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&output.stderr));
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }

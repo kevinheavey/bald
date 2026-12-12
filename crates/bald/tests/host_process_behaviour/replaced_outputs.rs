@@ -4,7 +4,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -19,8 +19,7 @@ fn object() -> Option<tempfile::TempDir> {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("a.s"), ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n")
         .unwrap();
-    Command::new("llvm-mc")
-        .current_dir(dir.path())
+    command_in("llvm-mc", dir.path())
         .args(["-filetype=obj", "-triple=x86_64-linux-gnu", "a.s", "-o", "a.o"])
         .checked_output();
     Some(dir)

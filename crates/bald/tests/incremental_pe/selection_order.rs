@@ -3,7 +3,7 @@ use crate::support::{assemble, link_incremental};
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, has, run, tools};
 use std::process::Command;
@@ -29,7 +29,7 @@ fn ordered_archive_references_refresh_selection_and_hashed_guid() {
                 ),
             );
         }
-        run(Command::new("llvm-ar").current_dir(t.path("")).args([
+        run(command_in("llvm-ar", t.path("")).args([
             if thin { "crsDT" } else { "crsD" },
             "members.lib",
             "one.obj",
@@ -109,7 +109,7 @@ fn new_codegen_units_keep_native_patching_with_archive_dependency_tracking() {
                     compile(one, ".data\n.globl provider_one\nprovider_one: .long 11\n".into());
                     compile(two, ".data\n.globl provider_two\nprovider_two: .long 22\n".into());
                     let archive = || {
-                        run(Command::new("llvm-ar").current_dir(t.path("")).args([
+                        run(command_in("llvm-ar", t.path("")).args([
                             if thin { "crsDT" } else { "crsD" },
                             "members.lib",
                             one,
@@ -250,10 +250,7 @@ fn the_first_edit_in_a_large_archive_patches() {
         assemble(&t, "work", &format!(".text\n.globl work\nwork: {body}\nlea table(%rip), %rax\nret\n"));
         let _ = std::fs::remove_file(t.path("members.lib"));
         let members = fillers.iter().map(|name| format!("{name}.obj"));
-        run(Command::new("llvm-ar")
-            .current_dir(t.path(""))
-            .args(["crsD", "members.lib", "work.obj", "big.obj"])
-            .args(members));
+        run(command_in("llvm-ar", t.path("")).args(["crsD", "members.lib", "work.obj", "big.obj"]).args(members));
     };
     archive("nop");
     link_incremental(&t, &["entry.obj", "members.lib"]);
@@ -272,7 +269,7 @@ fn edits_needing_fresh_selection_patch_links_with_resources() {
     run(Command::new("llvm-rc").arg("/fo").arg(t.path("app.res")).arg("--").arg(t.path("app.rc")));
     assemble(&t, "one", ".text\n.globl one\none: call two\nret\n");
     assemble(&t, "two", ".text\n.globl two\ntwo: ret\n");
-    run(Command::new("llvm-ar").current_dir(t.path("")).args(["crsD", "members.lib", "one.obj", "two.obj"]));
+    run(command_in("llvm-ar", t.path("")).args(["crsD", "members.lib", "one.obj", "two.obj"]));
     let inputs = ["entry.obj", "members.lib", "app.res"];
     // As a compiler's /DEFAULTLIB does, a directive makes the object's
     // selection depend on its order.

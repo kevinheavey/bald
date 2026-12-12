@@ -1,4 +1,4 @@
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_lto::{helper::native_helper, llvm_toolchain};
 use std::{path::Path, process::Command};
 
@@ -54,8 +54,7 @@ fn incremental_pe_macho_and_wasm_thinlto_links_keep_a_cache() {
             objects.push(path(&format!("{name}.bc")));
         }
         let link = |out: &str, extra: &[&str]| {
-            run(Command::new(env!("CARGO_BIN_EXE_bald"))
-                .current_dir(tmp.path())
+            run(command_in(env!("CARGO_BIN_EXE_bald"), tmp.path())
                 .env_remove("BALD_CACHE")
                 .env("BALD_LTO_ADAPTER", &helper)
                 .args(format)
@@ -107,8 +106,7 @@ fn an_unchanged_wasm_lto_relink_reuses_the_output_and_an_edit_links_in_full() {
     compile("a", "int a(int x) { return x * 3 + 1; }\n");
     compile("b", "int a(int);\nint b(int x) { return a(x) + 2; }\n");
     let link = |extra: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_bald"))
-            .current_dir(tmp.path())
+        let output = command_in(env!("CARGO_BIN_EXE_bald"), tmp.path())
             .env_remove("BALD_CACHE")
             .env("BALD_LTO_ADAPTER", &helper)
             .args(["-flavor", "wasm", "--no-entry", "--export-all", "--incremental", "--stats", "--lto-library"])

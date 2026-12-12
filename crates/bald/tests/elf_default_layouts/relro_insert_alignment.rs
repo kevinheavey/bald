@@ -2,9 +2,8 @@
 use crate::support::run;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, bald_bin, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, bald_bin, command_in, scratch_dir, uncached_in};
 use std::path::Path;
-use std::process::Command;
 
 fn cc_link(dir: &Path, cc: &str, args: &[&str], out: &str) -> Result<(), String> {
     let bin = bald_bin(dir, &["ld"]);
@@ -124,7 +123,7 @@ int main(void) {
 }
 
 fn compile(dir: &Path, args: &[&str]) {
-    Command::new("gcc").current_dir(dir).args(args).checked_output();
+    command_in("gcc", dir).args(args).checked_output();
 }
 
 /// GNU ld 2.44 (x86-64, AArch64) unloads an `--as-needed` shared library that
@@ -159,7 +158,7 @@ fn gnu_defined_of_a_symbol_only_an_unneeded_as_needed_library_defines_is_false_f
     std::fs::write(dir.join("mirror.ld"), "x = DEFINED(board_init) ? generic_init : 0;\n").unwrap();
     compile(&dir, &["-fPIC", "-shared", "plat.c", "-o", "libplat.so"]);
     compile(&dir, &["-c", "generic.c"]);
-    Command::new("ar").current_dir(&dir).args(["rcs", "libgeneric.a", "generic.o"]).checked_output();
+    command_in("ar", &dir).args(["rcs", "libgeneric.a", "generic.o"]).checked_output();
     let mut failures = Vec::new();
     match cc_link(
         &dir,

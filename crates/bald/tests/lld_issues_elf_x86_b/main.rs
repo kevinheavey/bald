@@ -8,8 +8,8 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::{readelf_stdout, tools_available};
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -66,7 +66,7 @@ fn stderr(out: &Output) -> String {
 }
 
 fn tool_ok(t: &TestDir, tool: &str, args: &[&str]) {
-    output_ok(Command::new(tool).current_dir(t.dir.path()).args(args), tool);
+    output_ok(command_in(tool, t.dir.path()).args(args), tool);
 }
 
 #[derive(Debug)]
@@ -408,12 +408,8 @@ fn lld_97845_reproduce_tarball_replays_thin_archive_with_absolute_member() {
     lld_ok(&t, &["foo.a", "-u", "_start", "-o", "first.out", "--reproduce", "repro.tar"]);
     std::fs::remove_file(&foo).unwrap();
     std::fs::create_dir(t.path("x")).unwrap();
-    Command::new("tar").current_dir(t.path("x")).arg("xf").arg(t.path("repro.tar")).checked_output();
-    let out = Command::new(bald_as(t.dir.path(), "ld.lld"))
-        .current_dir(t.path("x/repro"))
-        .arg("@response.txt")
-        .output()
-        .unwrap();
+    command_in("tar", t.path("x")).arg("xf").arg(t.path("repro.tar")).checked_output();
+    let out = command_in(bald_as(t.dir.path(), "ld.lld"), t.path("x/repro")).arg("@response.txt").output().unwrap();
     assert!(out.status.success(), "replay failed: {}", stderr(&out));
 }
 

@@ -5,8 +5,8 @@
 //! moved loads still compute the right value.
 
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_elf::aarch64::{A, tools, without_segment};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -319,8 +319,7 @@ fn unused_843419_stubs_read_the_same_over_a_reused_output() {
     let garbage: Vec<u8> = (0..fresh.len() + 4096).map(|i| ((i * 167) ^ (i >> 8)) as u8).collect();
     write_fixture(t.path("reused"), garbage);
     // Without the input cache the relink writes the whole reused file.
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_test_support_base::bald_bfd_executable())
         .args(["--no-fork", "-static", "-e", "_start", "-o"])
         .arg(t.path("reused"))
         .args(args)
@@ -615,8 +614,7 @@ fn incremental_erratum_patches_match_scratch_links() {
     for (dependent, value) in [(false, 1), (false, 2), (true, 2), (false, 2)] {
         let o = assemble(&t, "e835769.s", &src(dependent, value));
         let out = std::fs::read(link(&t, "out", &[&o], &args, None)).unwrap();
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_test_support_base::bald_bfd_executable())
             .args(["--no-fork", "-static", "-e", "_start", "-o"])
             .arg(t.path("scratch"))
             .args(args)
@@ -652,8 +650,7 @@ fn cached_links_with_erratum_fixes_patch_in_place() {
         let log = String::from_utf8_lossy(&linked.stderr);
         assert!(linked.status.success(), "{log}");
         assert_eq!(log.contains("patch-link"), patched, "{value}: {log}");
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_test_support_base::bald_bfd_executable())
             .args(["--no-fork", "-static", "-e", "_start", "-o"])
             .arg(t.path("scratch"))
             .args(args)

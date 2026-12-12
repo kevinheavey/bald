@@ -142,6 +142,12 @@ fn fixture() -> State<'static> {
     }
 }
 
+/// Reuse the original fixed bytes and replace only the mutable tail.
+fn splice_tail(original: &[u8], state: &State<'_>) -> (usize, Vec<u8>) {
+    let (at, tail) = state.tail();
+    (at, [&original[..at], &tail].concat())
+}
+
 #[test]
 fn weak_value_updates_keep_archive_provider_role_even_at_equal_values() {
     let mut state = fixture();
@@ -193,9 +199,7 @@ fn state_round_trips() {
     decoded.outputs[0].cursor += 8;
     decoded.code.retained.push(0xabcd);
     decoded.guard = Some(Box::new(bald_pe_incr_synthetic::Guard::default()));
-    let (at, tail) = decoded.tail();
-    let mut spliced = encoded[..at].to_vec();
-    spliced.extend_from_slice(&tail);
+    let (_, spliced) = splice_tail(&encoded, &decoded);
     let again = State::decode(&spliced).unwrap();
     assert_eq!(again.resolve(b"new"), Some(Resolved::Address(0x40)));
     assert_eq!(again.outputs[0].cursor, decoded.outputs[0].cursor);
@@ -233,9 +237,7 @@ fn compact_section_keys_preserve_fixed_position_in_state_and_patch_tails() {
     let mut decoded = State::decode(&encoded).unwrap();
     assert!(bald_pe_incr_model::keys::fixed_position(&decoded.objects[0].detail.as_ref().unwrap().sections[0].key));
     decoded.objects[0].detail.as_mut().unwrap().sections[0].key[2] = 0;
-    let (at, tail) = decoded.tail();
-    let mut spliced = encoded[..at].to_vec();
-    spliced.extend_from_slice(&tail);
+    let (_, spliced) = splice_tail(&encoded, &decoded);
     let decoded = State::decode(&spliced).unwrap();
     assert!(!bald_pe_incr_model::keys::fixed_position(&decoded.objects[0].detail.as_ref().unwrap().sections[0].key));
 }
@@ -371,9 +373,7 @@ fn pseudo_state_is_optional_checked_and_published_in_the_mutable_tail() {
     let mut decoded = State::decode(&encoded).unwrap();
     assert_eq!(decoded.encode(), encoded);
     decoded.pseudo = Some(pseudo(1, 0, 0x2000, 7));
-    let (at, tail) = decoded.tail();
-    let mut updated = encoded[..at].to_vec();
-    updated.extend(tail);
+    let (_, updated) = splice_tail(&encoded, &decoded);
     let again = State::decode(&updated).unwrap();
     assert_eq!(again.pseudo, decoded.pseudo);
     assert_eq!(again.encode(), decoded.encode());
@@ -404,9 +404,7 @@ fn pseudo_pe32_container_keeps_generation_and_tail_offsets() {
     assert_eq!(State::recorded_revision(&packed), Some(state.revision));
     let mut decoded = State::decode(&packed).unwrap();
     decoded.pseudo = Some(pseudo(1, 0, 0x1900, 4));
-    let (at, tail) = decoded.tail();
-    let mut updated = packed[..at].to_vec();
-    updated.extend(tail);
+    let (_, updated) = splice_tail(&packed, &decoded);
     assert_eq!(State::decode(&updated).unwrap().pseudo, decoded.pseudo);
 }
 
@@ -434,16 +432,14 @@ fn current_guid_import_membership_is_atomic_with_the_mutable_tail() {
         let mut state = State::decode(&current).unwrap();
         state.guid_imports = Some(original_imports.iter().cycle().take(count).cloned().collect());
         state.guid_imports_updated = true;
-        let (at, tail) = state.tail();
-        let mut next = original[..at].to_vec();
-        next.extend_from_slice(&tail);
+        let (at, next) = splice_tail(&original, &state);
         let decoded = State::decode(&next).unwrap();
         assert!(decoded.guid_imports_updated);
         assert_eq!(decoded.guid_imports, state.guid_imports);
         assert_eq!(&next[..at], &original[..at]);
         // Removing even the complete override cannot expose a fixed import
         // list as current: the state requires its tail mode byte.
-        for cut in 1..=tail.len() {
+        for cut in 1..=next.len() - at {
             assert!(State::decode(&next[..next.len() - cut]).is_none());
         }
         current = next;
@@ -457,9 +453,7 @@ fn binding_roots_are_atomic_tail_updates_with_checked_optional_records() {
     for root in [[7; 16], [8; 16], [0; 16], [7; 16]] {
         let mut state = State::decode(&current).unwrap();
         state.binding_root = root;
-        let (at, tail) = state.tail();
-        let mut next = original[..at].to_vec();
-        next.extend_from_slice(&tail);
+        let (at, next) = splice_tail(&original, &state);
         assert_eq!(State::decode(&next).unwrap().binding_root, root);
         assert_eq!(&next[..at], &original[..at]);
         assert!(State::decode(&next[..next.len() - 1]).is_none());
@@ -488,9 +482,7 @@ fn fail_if_mismatch_agreement_is_fixed_and_optional_for_older_states() {
     let decoded = State::decode(&encoded).unwrap();
     assert_eq!(decoded.fail_if_mismatch, Some(pairs.clone()));
     // A patch rewrites only the tail, which leaves the agreement in place.
-    let (at, tail) = decoded.tail();
-    let mut patched = encoded[..at].to_vec();
-    patched.extend_from_slice(&tail);
+    let (at, patched) = splice_tail(&encoded, &decoded);
     assert_eq!(State::decode(&patched).unwrap().fail_if_mismatch, Some(pairs.clone()));
     assert!(encoded[..at].windows(pairs[1].0.len()).any(|w| w == pairs[1].0.as_slice()));
     // A state recorded before the field admits no pair.

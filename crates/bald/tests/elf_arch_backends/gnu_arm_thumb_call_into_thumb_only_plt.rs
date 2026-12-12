@@ -5,8 +5,7 @@
 //! BL to that code, not a BLX into the middle of it.
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 
 #[test]
 fn gnu_arm_thumb_call_into_thumb_only_plt() {
@@ -20,7 +19,7 @@ fn gnu_arm_thumb_call_into_thumb_only_plt() {
     )
     .unwrap();
     let run = |program: &str, args: &[&str]| {
-        let out = Command::new(program).current_dir(&dir).env("BALD_CACHE", "0").args(args).checked_output();
+        let out = uncached_in(program, &dir).args(args).checked_output();
         String::from_utf8(out.stdout).unwrap()
     };
     run("llvm-mc", &["-triple=thumbv7m-linux-gnueabi", "-filetype=obj", "t.s", "-o", "t.o"]);

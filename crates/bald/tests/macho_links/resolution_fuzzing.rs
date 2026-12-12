@@ -1,5 +1,5 @@
 #![cfg(any(target_os = "linux", windows))]
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -243,8 +243,7 @@ fn full_lto_mixed_weak_and_strong_references_import_strongly() {
             let inputs = [main.as_path(), util.as_path(), libnew.as_path()];
             for (who, program) in [("ref", reference_lld_path(Flavor::Ld64Lld)), ("bald", bald_executable())] {
                 let image = t.path(&format!("{who}_{tag}"));
-                Command::new(&program)
-                    .env("BALD_CACHE", "0")
+                uncached(&program)
                     .args(["-arch", arch, "-platform_version", "macos", platform, platform, "-syslibroot"])
                     .arg(&root)
                     .arg("-o")
@@ -304,8 +303,7 @@ fn dead_strip_keeps_a_hidden_definition_that_replaced_a_common_symbol_in_a_dylib
         );
         for (who, program) in [("ref", reference_lld_path(Flavor::Ld64Lld)), ("bald", bald_executable())] {
             let image = t.path(&format!("{who}_{arch}.dylib"));
-            Command::new(&program)
-                .env("BALD_CACHE", "0")
+            uncached(&program)
                 .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
                 .arg(&root)
                 .args(["-dylib", "-install_name", "/usr/lib/libcounter.dylib", "-dead_strip", "-o"])

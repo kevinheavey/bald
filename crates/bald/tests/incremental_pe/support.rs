@@ -5,7 +5,7 @@ use bald_pe_incr_provider_facts::codec::Owner;
 use bald_pe_incr_state::state::State;
 use bald_pe_incr_state::state::name_key;
 use bald_test_support_base::bald_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_pe::pe::P;
 use bald_test_support_pe::pe::read_at_rva;
 use bald_test_support_pe::pe::run;
@@ -59,7 +59,7 @@ pub(crate) fn pdb_contributions(pdb: &std::path::Path, image: &std::path::Path) 
 /// even when one image has no imports.
 pub(crate) fn coff_imports<T>(t: &P, parse: impl Fn(&str) -> T) -> [T; 2] {
     let output = bald_test_support_base::elf_core::output_ok(
-        Command::new("llvm-readobj").current_dir(t.path("")).args(["--coff-imports", "warm.exe", "fresh.exe"]),
+        command_in("llvm-readobj", t.path("")).args(["--coff-imports", "warm.exe", "fresh.exe"]),
         "llvm-readobj",
     );
     let report = std::str::from_utf8(&output.stdout).unwrap();
@@ -74,13 +74,7 @@ pub(crate) fn coff_imports<T>(t: &P, parse: impl Fn(&str) -> T) -> [T; 2] {
 }
 
 pub(crate) fn pdb_publics(t: &P) -> [std::collections::BTreeMap<String, (u64, u32)>; 2] {
-    run(Command::new("llvm-pdbutil").current_dir(t.path("")).args([
-        "dump",
-        "-summary",
-        "-publics",
-        "warm.pdb",
-        "fresh.pdb",
-    ]));
+    run(command_in("llvm-pdbutil", t.path("")).args(["dump", "-summary", "-publics", "warm.pdb", "fresh.pdb"]));
     ["warm", "fresh"]
         .map(|prefix| read_pdb_publics(&t.path(&format!("{prefix}.pdb")), &t.path(&format!("{prefix}.exe"))))
 }

@@ -1,7 +1,7 @@
 #![cfg(any(target_os = "linux", windows))]
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use crate::support::assemble;
 use bald_test_support_base::bald_executable;
@@ -18,8 +18,7 @@ fn system_stub(t: &Md) -> PathBuf {
 }
 
 fn link(program: &Path, arch: &str, platform: &str, inputs: &[&Path], out: &Path) -> Output {
-    Command::new(program)
-        .env("BALD_CACHE", "0")
+    uncached(program)
         .args(["-arch", arch, "-platform_version", platform, "15.0", "15.0", "-o"])
         .arg(out)
         .args(inputs)
@@ -90,8 +89,7 @@ fn partial_link_writes_dependency_info() {
     let object = assemble(&t, "arm64-apple-macos13", "part.s", "\t.globl _f\n_f:\n\tret\n");
     let dependency_info = t.path("dep.info");
     let output = t.path("partial.o");
-    Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_executable())
         .args(["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-r", "-dependency_info"])
         .arg(&dependency_info)
         .input_output(&object, &output)

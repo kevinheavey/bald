@@ -1,4 +1,5 @@
 use super::*;
+use bald_test_support_drivers::command_in;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
 use bald_test_support_host_tools::skip_unless;
 
@@ -15,7 +16,7 @@ fn dynsym_value(image: &Path, name: &str) -> u64 {
 }
 
 fn run_in(t: &TestDir, exe: &Path) -> Output {
-    Command::new(exe).current_dir(t.dir.path()).output().unwrap()
+    command_in(exe, t.dir.path()).output().unwrap()
 }
 
 #[test]
@@ -74,11 +75,7 @@ fn symbolic_binding_variants_match_lld() {
     ] {
         with_bald_in_dir(&t, "gcc", &["-shared", "-fPIC", "lib.c", "-o", "libs.so", flags]);
         with_bald_in_dir(&t, "gcc", &["exe.c", "-o", "e", "./libs.so"]);
-        let out = Command::new(t.path("e"))
-            .current_dir(t.dir.path())
-            .env("LD_PRELOAD", t.path("libpre.so"))
-            .output()
-            .unwrap();
+        let out = command_in(t.path("e"), t.dir.path()).env("LD_PRELOAD", t.path("libpre.so")).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{flags}");
         let dynamic = readelf_stdout(&["-d"], &t.path("libs.so"));
         assert_eq!(dynamic.contains("SYMBOLIC"), want == "1 1 1 1\n", "{flags}: DF_SYMBOLIC\n{dynamic}");

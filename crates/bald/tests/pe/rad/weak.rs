@@ -1,3 +1,4 @@
+use bald_test_support_drivers::uncached_in;
 use std::fs;
 use std::process::Command;
 use std::time::Duration;
@@ -110,9 +111,7 @@ fn abs_vs_regular() {
         assert_eq!(u64::from(Le::get_at::<u32>(&pe_section_bytes(&image, b".text"), 3)), rva);
 
         let error = run_err(
-            Command::new(&native)
-                .current_dir(t.dir.path())
-                .env("BALD_CACHE", "0")
+            uncached_in(&native, t.dir.path())
                 .env_remove("LIB")
                 .args(["--no-fork", "--threads=1", "/entry:entry", "/subsystem:console", "/out:bad.exe"])
                 .args([first, second, &root]),

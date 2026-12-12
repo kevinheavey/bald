@@ -3,7 +3,7 @@
 //! `___imp_<name>` pointers.
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::process::Command;
 
 #[test]
@@ -12,10 +12,8 @@ fn i386_import_library_symbols_follow_gnu_ld() {
         return;
     };
     std::fs::write(t.path("d.c"), "int dv = 1;\nint ca(int a) { return a; }\n").unwrap();
-    Command::new("i686-w64-mingw32-gcc").current_dir(t.dir.path()).args(["-c", "d.c", "-o", "d.o"]).checked_output();
-    Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
-        .current_dir(t.dir.path())
+    command_in("i686-w64-mingw32-gcc", t.dir.path()).args(["-c", "d.c", "-o", "d.o"]).checked_output();
+    uncached_in(bald_executable(), t.dir.path())
         .args(["-flavor", "ld.bfd", "-m", "i386pe", "--shared", "-e", "_ca", "d.o", "-o", "d.dll"])
         .args(["--out-implib", "libd.a", "--compat-implib"])
         .checked_output();

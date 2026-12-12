@@ -1,4 +1,5 @@
 use crate::support::{bald_as, gcc, imported, link, reference};
+use bald_test_support_drivers::command_in;
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::Path;
 use std::process::Command;
@@ -111,14 +112,7 @@ fn gnu_import_library_member_extracted_before_a_later_definition_stays_imported(
     let mut libraries = vec!["libd.dll.a"];
     if has("llvm-dlltool") {
         std::fs::write(t.path("short.def"), "LIBRARY d.dll\nEXPORTS\n  s DATA\n").unwrap();
-        run(Command::new("llvm-dlltool").current_dir(t.dir.path()).args([
-            "-m",
-            "i386:x86-64",
-            "-d",
-            "short.def",
-            "-l",
-            "short.a",
-        ]));
+        run(command_in("llvm-dlltool", t.dir.path()).args(["-m", "i386:x86-64", "-d", "short.def", "-l", "short.a"]));
         libraries.push("short.a");
     }
     let expected = [("d.dll".to_owned(), "s".to_owned())];

@@ -5,8 +5,8 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::skip_unless;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -78,7 +78,7 @@ fn fifo_and_pipe_objects_are_read_once() {
     let linker = bald_as(dir, "ld.lld");
 
     let out = run_with_stdin(
-        Command::new(&linker).current_dir(dir).env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL").args([
+        command_in(&linker, dir).env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL").args([
             "start.o",
             "/dev/stdin",
             "-o",
@@ -100,8 +100,7 @@ fn fifo_and_pipe_objects_are_read_once() {
         }
     });
     let out = run_with_stdin(
-        Command::new(&linker)
-            .current_dir(dir)
+        command_in(&linker, dir)
             .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
             .args(["start.o", "f.fifo", "-o", "fifo"]),
         &[],
@@ -160,10 +159,7 @@ fn lld_trace_symbol_goes_to_standard_output() {
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(dir, "x86_64-linux-gnu", "start.o", ".globl _start\n_start: ret\n");
-    let out = Command::new(bald_as(dir, "ld.lld"))
-        .current_dir(dir)
-        .args(["-y", "_start", "start.o", "-o", "out"])
-        .checked_output();
+    let out = command_in(bald_as(dir, "ld.lld"), dir).args(["-y", "_start", "start.o", "-o", "out"]).checked_output();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
         stdout.contains("definition of _start"),

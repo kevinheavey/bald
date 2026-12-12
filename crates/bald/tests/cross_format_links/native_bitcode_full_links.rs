@@ -1,6 +1,6 @@
 use crate::support::{bald_as, cc_pe};
 use bald_test_support_base::bald_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
@@ -16,8 +16,7 @@ fn libsystem(t: &Md) -> PathBuf {
 }
 
 fn ld64(linker: &Path, arch: &str, out: &Path, inputs: &[&Path]) -> Output {
-    Command::new(linker)
-        .env("BALD_CACHE", "0")
+    uncached(linker)
         .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-o"])
         .arg(out)
         .args(inputs)
@@ -122,8 +121,7 @@ fn ld64_dead_strip_dylibs_keeps_a_dylib_only_a_coalesced_weak_default_used() {
             let mut loads = Vec::new();
             for (who, linker) in [("lld", &reference), ("bald", &bald)] {
                 let out = t.path(&format!("{arch}-{order}.{who}"));
-                Command::new(linker)
-                    .env("BALD_CACHE", "0")
+                uncached(linker)
                     .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-dead_strip_dylibs", "-o"])
                     .arg(&out)
                     .args(objects)

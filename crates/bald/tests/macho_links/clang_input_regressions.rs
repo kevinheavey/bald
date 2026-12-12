@@ -1,5 +1,5 @@
 #![cfg(any(target_os = "linux", windows))]
-use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -24,8 +24,7 @@ fn sdk(t: &Md) -> PathBuf {
 }
 
 fn link(program: &Path, arch: &str, root: &Path, out: &Path, args: &[&str]) -> Output {
-    Command::new(program)
-        .env("BALD_CACHE", "0")
+    uncached(program)
         .args(["-arch", arch, "-platform_version", "macos", "11.0", "13.0", "-syslibroot"])
         .arg(root)
         .arg("-lSystem")

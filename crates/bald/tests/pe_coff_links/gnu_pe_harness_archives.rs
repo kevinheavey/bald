@@ -1,5 +1,5 @@
 use crate::support::{bald_as, gcc, imported, link, reference};
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{command_in, write_fixture};
 use bald_test_support_pe::pe::{P, has, output_with_timeout, pe_command, run};
 use std::path::Path;
 use std::process::Command;
@@ -14,7 +14,7 @@ fn mingw(extra: &[&str]) -> Option<P> {
 }
 
 fn archive(t: &P, name: &str, member: &str) {
-    run(Command::new("x86_64-w64-mingw32-ar").current_dir(t.path("")).args(["rcs", name, member]));
+    run(command_in("x86_64-w64-mingw32-ar", t.path("")).args(["rcs", name, member]));
 }
 
 /// The exit code of `image` under Wine (`None` without Wine).
@@ -69,8 +69,7 @@ fn gnu_wrap_does_not_publish_a_native_weak_fallback_as_the_real_definition() {
     gcc(&t, "w", "int __real_t(void);\nint __wrap_t(void) { return 100 + __real_t(); }\n");
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
     for linker in reference().into_iter().chain(std::iter::once(bald.as_path())) {
-        let output = Command::new(linker)
-            .current_dir(t.path(""))
+        let output = command_in(linker, t.path(""))
             .args(["-e", "start", "--wrap=t", "m.o", "w.o", "-o", "bad.exe"])
             .env("BALD_CACHE", "0")
             .output()
@@ -264,7 +263,7 @@ fn gnu_exclude_libs_keeps_exporting_a_comdat_a_plain_object_also_defines() {
         format!("extern \"C\" int s[1] = {{1}};\n{inline}__attribute__((used)) static int (*keep_a)(void) = t;\n"),
     );
     write_fixture(t.path("o.cpp"), format!("{inline}__attribute__((used)) static int (*keep_o)(void) = t;\n"));
-    run(Command::new("x86_64-w64-mingw32-g++").current_dir(t.path("")).args(["-O1", "-c", "a.cpp", "o.cpp"]));
+    run(command_in("x86_64-w64-mingw32-g++", t.path("")).args(["-O1", "-c", "a.cpp", "o.cpp"]));
     gcc(&t, "m", "extern int s[];\nint entry(void) { return s[0]; }\n");
     archive(&t, "liba.a", "a.o");
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");

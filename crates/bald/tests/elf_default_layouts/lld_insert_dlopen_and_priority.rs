@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::gcc_lld;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::bald_bin;
+use bald_test_support_drivers::{bald_bin, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -147,9 +147,7 @@ fn lld_overwrite_legacy_arrays_keep_crt_sentinels_and_explicit_groups() {
             body.replace(".ctors", ".dtors")
         );
         std::fs::write(dir.join("control.ld"), script).unwrap();
-        let result = Command::new(bald_bin(&dir, &["ld.lld"]).join("ld.lld"))
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
+        let result = uncached_in(bald_bin(&dir, &["ld.lld"]).join("ld.lld"), &dir)
             .args(["lists.o", "crtbegin.o", "crtend.o", "-T", "control.ld", "-o", "legacy.out"])
             .output()
             .unwrap();

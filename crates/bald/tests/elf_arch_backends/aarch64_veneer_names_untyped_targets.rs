@@ -5,8 +5,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::{CheckedCommand, uncached_in};
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 
 #[test]
 fn veneers_to_untyped_targets_carry_their_names() {
@@ -22,7 +21,7 @@ fn veneers_to_untyped_targets_carry_their_names() {
         "far.ld",
         "ENTRY(_start)\nSECTIONS { . = 0x400000; .text : { *(.text) } .far 0x20400000 : { *(.text.far) } }\n",
     );
-    Command::new("aarch64-linux-gnu-as").current_dir(t.dir.path()).args(["v.s", "-o", "v.o"]).checked_output();
+    command_in("aarch64-linux-gnu-as", t.dir.path()).args(["v.s", "-o", "v.o"]).checked_output();
     for (personality, names) in [
         ("ld.bfd", ["__notype_veneer", "__obj_veneer"]),
         ("ld.lld", ["__AArch64AbsLongThunk_notype", "__AArch64AbsLongThunk_obj"]),

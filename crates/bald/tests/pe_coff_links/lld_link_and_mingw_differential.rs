@@ -2,8 +2,8 @@ use crate::lld_link_fixture::{Image, u32_at};
 use crate::support::section_names;
 use crate::support::x64;
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_pe::pe::{P, PeCommand, bald, readobj};
 use std::path::{Path, PathBuf};
 
@@ -134,8 +134,7 @@ fn lld_personalities_stamp_source_date_epoch() {
     let mingw = t.assemble("m", "x86_64-w64-windows-gnu", ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n");
     let link = bald_as(t.dir.path(), "ld.lld");
     let image = t.path("m.exe");
-    std::process::Command::new(&link)
-        .env("BALD_CACHE", "0")
+    uncached(&link)
         .env("SOURCE_DATE_EPOCH", "1700000000")
         .args(["--no-fork", "-m", "i386pep", "-o"])
         .arg(&image)

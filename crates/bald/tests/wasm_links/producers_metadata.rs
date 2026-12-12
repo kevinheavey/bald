@@ -1,7 +1,7 @@
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -107,9 +107,7 @@ fn producers_metadata_keeps_input_order() {
         (["first.o", "second.o", "third.o"], [("Rust", "rustc", "1.99.0"), ("C11", "clang", "18.1")]),
         (["second.o", "third.o", "first.o"], [("C11", "clang", "18.1"), ("Rust", "rustc", "2.0")]),
     ] {
-        Command::new(bald_executable())
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
+        uncached_in(bald_executable(), dir)
             .args(["-flavor", "wasm", "--no-entry", "-o", "out.wasm"])
             .args(inputs)
             .checked_output();

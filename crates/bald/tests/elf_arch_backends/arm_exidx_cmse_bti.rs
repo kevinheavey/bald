@@ -1,17 +1,16 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, llvm_mc_file};
+use bald_test_support_drivers::{CheckedCommand, llvm_mc_file, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn assemble(dir: &Path, triple: &str, name: &str, source: &str, extra: &[&str]) -> PathBuf {
     llvm_mc_file(dir, triple, extra, name, source)
 }
 
 fn link(dir: &Path, flavor: &str, args: &[&str], out: &Path) {
-    Command::new(bald_as(dir, flavor)).env("BALD_CACHE", "0").args(args).arg("-o").arg(out).checked_output();
+    uncached(bald_as(dir, flavor)).args(args).arg("-o").arg(out).checked_output();
 }
 
 /// A little-endian ELF image: its section headers and symbols.

@@ -2,7 +2,7 @@ use crate::support::gnu_link_both;
 use crate::support::mingw_cc;
 use crate::support::{cc, constructor_order, gnu_ld, have_mingw_tools};
 use crate::support::{constructor_imports, constructor_library, constructor_runtime, execute, linkers};
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{command_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, PeCommand, run, stderr};
 use std::ffi::OsStr;
@@ -11,7 +11,7 @@ use std::process::Command;
 
 /// Archive `members` into `name` with the MinGW `ar`.
 fn mingw_ar(t: &P, name: &str, members: &[&PathBuf]) {
-    run(Command::new("x86_64-w64-mingw32-ar").current_dir(t.dir.path()).arg("rcs").arg(name).args(members));
+    run(command_in("x86_64-w64-mingw32-ar", t.dir.path()).arg("rcs").arg(name).args(members));
 }
 
 #[test]
@@ -178,8 +178,7 @@ fn gnu_def_file_exports_reference_from_the_def_file_position() {
     skip_unless!(have_mingw_tools(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"]));
     let t = P::new();
     let dll = mingw_cc(&t, "d.c", "__declspec(dllexport) int helper(void) { return 9; }\n");
-    run(Command::new(gnu_ld())
-        .current_dir(t.dir.path())
+    run(command_in(gnu_ld(), t.dir.path())
         .args(["-shared", "-e", "0", "-o", "d.dll"])
         .arg(&dll)
         .args(["--out-implib", "libd.dll.a"]));

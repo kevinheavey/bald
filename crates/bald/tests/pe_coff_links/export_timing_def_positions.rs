@@ -5,9 +5,9 @@ use crate::support::have_mingw_tools;
 use crate::support::mingw_cc;
 use crate::support::{constructor_images, constructor_imports, constructor_member, constructor_runtime};
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::{command_in, uncached_in};
 use bald_test_support_pe::pe::{P, pe_command, run};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn run_constructors(images: &[PathBuf; 2]) -> Option<[(i32, String); 2]> {
     let mut reference = pe_command(&images[0])?;
@@ -56,12 +56,10 @@ fn gnu_archive_repeated_in_a_later_group_is_scanned_there() {
     let start = mingw_cc(&t, "s.c", "int start(void) { return 0; }\n");
     let user = mingw_cc(&t, "y.c", "int f_b(void);\nint yb(void) { return f_b(); }\n");
     let provider = mingw_cc(&t, "bp.c", "int f_b(void) { return 3; }\n");
-    run(Command::new("x86_64-w64-mingw32-ar").current_dir(t.dir.path()).arg("rcs").arg("libp.a").arg(&provider));
+    run(command_in("x86_64-w64-mingw32-ar", t.dir.path()).arg("rcs").arg("libp.a").arg(&provider));
     let link = bald_as(t.dir.path(), "x86_64-w64-mingw32-ld");
     let [reference, actual] = [gnu_ld().as_path(), link.as_path()].map(|linker: &Path| {
-        Command::new(linker)
-            .env("BALD_CACHE", "0")
-            .current_dir(t.dir.path())
+        uncached_in(linker, t.dir.path())
             .args(["-e", "start", "-o", "out.exe"])
             .arg(&start)
             .args(["-L.", "-lp"])

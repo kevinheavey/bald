@@ -1,5 +1,5 @@
 use crate::support::bald_as;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{command_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, run};
@@ -139,8 +139,7 @@ fn lld_link_pdb_module_names_resolve_parent_directory_components() {
     let bald = bald_as(&t, "lld-link");
     let mut names = Vec::new();
     for (linker, who) in [(&lld_link, "ref"), (&bald, "bald")] {
-        let output = Command::new(linker)
-            .current_dir(&build)
+        let output = command_in(linker, &build)
             .args(["/nologo", "/nodefaultlib", "/debug", "/entry:mainCRTStartup", "/subsystem:console"])
             .arg(format!("/out:{who}.exe"))
             .args(["../main.o", "../lib/kernel32.lib"])
@@ -197,8 +196,7 @@ fn lld_link_lto_pdb_modules_are_the_lto_objects_lld_names() {
     for (linker, who) in [(&lld_link, "ref"), (&bald, "bald")] {
         let dir = t.path(who);
         std::fs::create_dir_all(&dir).unwrap();
-        let output = Command::new(linker)
-            .current_dir(&dir)
+        let output = command_in(linker, &dir)
             .args(["/nologo", "/nodefaultlib", "/debug", "/entry:mainCRTStartup", "/subsystem:console"])
             .arg("/out:out.exe")
             .args([&main, &first, &second, &kernel32])

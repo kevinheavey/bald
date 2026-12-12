@@ -8,7 +8,7 @@
 //! member), then how many more. Both name a missing `-l` library in their
 //! own words.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::uncached_in;
+use bald_test_support_drivers::{command_in, uncached_in};
 use std::process::Command;
 
 #[test]
@@ -30,8 +30,7 @@ fn undefined_reports_and_missing_libraries_follow_each_reference() {
          .section .note.GNU-stack,\"\",@progbits\n",
     );
     for name in ["s", "m", "u"] {
-        let status =
-            Command::new("as").current_dir(&dir).args([&format!("{name}.s"), "-o", &format!("{name}.o")]).status();
+        let status = command_in("as", &dir).args([&format!("{name}.s"), "-o", &format!("{name}.o")]).status();
         assert!(status.unwrap().success());
     }
     assert!(Command::new("ar").current_dir(&dir).args(["rcs", "libm.a", "m.o"]).status().unwrap().success());
@@ -76,8 +75,7 @@ fn undefined_reports_name_source_lines_from_dwarf() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("u.c"), "void missing(void);\nvoid helper(void) { missing(); }\n").unwrap();
     std::fs::write(dir.join("s.s"), ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n").unwrap();
-    let compiled =
-        Command::new("gcc").current_dir(&dir).args(["-g", "-gdwarf-5", "-O0", "-c", "u.c", "-o", "u.o"]).status();
+    let compiled = command_in("gcc", &dir).args(["-g", "-gdwarf-5", "-O0", "-c", "u.c", "-o", "u.o"]).status();
     assert!(compiled.unwrap().success());
     assert!(Command::new("as").current_dir(&dir).args(["s.s", "-o", "s.o"]).status().unwrap().success());
     let stderr = |personality: &str| {

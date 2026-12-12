@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::{command_in, uncached};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{
     P, PeCommand, assert_runs_42, assert_windows_exit, bald_msvc, contains_bytes, has, header_field, pe_command,
@@ -238,8 +239,7 @@ _load_config_used = {320, {0}, &cookie, {0}};",
     // Chromium puts bare SDK .lib names before its first object. Explicit
     // /MACHINE must dispatch PE and search /LIBPATH before reading them.
     let bare = t.path("bare.exe");
-    run(Command::new(bald_executable())
-        .current_dir(t.dir.path().parent().unwrap())
+    run(command_in(bald_executable(), t.dir.path().parent().unwrap())
         .args([
             "--no-fork",
             "/MACHINE:X64",
@@ -1127,8 +1127,7 @@ fn pdb_publics_and_module_names_match_lld_link() {
     let dump = |linker: &Path, name: &str| {
         let exe = t.path(&format!("{name}.exe"));
         let pdb = t.path(&format!("{name}.pdb"));
-        run(Command::new(linker)
-            .current_dir(t.dir.path())
+        run(command_in(linker, t.dir.path())
             .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug"])
             .path_arg("/out", &exe)
             .path_arg("/pdb", &pdb)
@@ -1326,8 +1325,7 @@ _load_config_used:
 "#,
     );
     let output = t.path("cfg-weak.dll");
-    run(Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
+    run(uncached(bald_executable())
         .args([
             "/DLL",
             "/NOENTRY",

@@ -1,8 +1,8 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -37,13 +37,7 @@ fn import_lib(dir: &Path, dll: &str, names: &[&str]) -> String {
 
 fn lld_link(dir: &Path, args: &[&str]) -> Output {
     let link = bald_as(dir, "lld-link");
-    Command::new(link)
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
-        .args(["/subsystem:console", "/nodefaultlib"])
-        .args(args)
-        .output()
-        .unwrap()
+    uncached_in(link, dir).args(["/subsystem:console", "/nodefaultlib"]).args(args).output().unwrap()
 }
 
 /// Link `args` (which name `/out:<image>`) and return the image path.
@@ -366,7 +360,7 @@ main:
 
 fn ld_lld(dir: &Path, args: &[&str]) -> Output {
     let link = bald_as(dir, "ld.lld");
-    Command::new(link).current_dir(dir).env("BALD_CACHE", "0").args(["-m", "arm64pe"]).args(args).output().unwrap()
+    uncached_in(link, dir).args(["-m", "arm64pe"]).args(args).output().unwrap()
 }
 
 #[test]
@@ -446,12 +440,7 @@ fn a34_pearm64_13_ambiguous_mains_warn() {
          .globl mainCRTStartup\nmainCRTStartup: ret\n",
     );
     let link = bald_as(&dir, "lld-link");
-    let out = Command::new(link)
-        .current_dir(&dir)
-        .env("BALD_CACHE", "0")
-        .args(["/nodefaultlib", &object, "/out:ent.exe"])
-        .output()
-        .unwrap();
+    let out = uncached_in(link, &dir).args(["/nodefaultlib", &object, "/out:ent.exe"]).output().unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
     assert!(stderr.contains("found main and WinMain; defaulting to /subsystem:console"), "{stderr}");

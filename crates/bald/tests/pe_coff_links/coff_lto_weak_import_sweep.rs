@@ -6,6 +6,7 @@ use crate::support::kernel32_import;
 use crate::support::mingw_cc;
 use crate::support::{assert_exit_codes, exit_code, linked_images};
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::uncached_in;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_pe::pe::{P, PeCommand, has, run, stderr, tools};
 use std::path::{Path, PathBuf};
@@ -240,9 +241,7 @@ fn xlink_passes_inputs_and_unhandled_lld_link_options_through() {
     let link = bald_as(t.dir.path(), "ld.lld");
     for (extra, objects) in [("--Xlink=extra.o", &["m.o"][..]), ("--Xlink=-mllvm:-time-passes", &["m.o", "extra.o"])] {
         let [reference, bald] = [reference_lld_path(Flavor::LdLld), link.clone()].map(|program| {
-            Command::new(program)
-                .env("BALD_CACHE", "0")
-                .current_dir(t.dir.path())
+            uncached_in(program, t.dir.path())
                 .args(["-m", "i386pep", "-e", "e1", "-o", "x.exe"])
                 .args(objects)
                 .arg(extra)

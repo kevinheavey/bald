@@ -366,17 +366,22 @@ fn pdb_directory(bytes: &[u8]) -> Vec<u8> {
     pdb_blocks(bytes, &bytes[map..], le_u32(bytes, 44))
 }
 
-fn stream(bytes: &[u8], directory: &[u8], wanted: usize) -> Vec<u8> {
+/// Each stream's block list and byte length, in directory order.
+fn stream_blocks(directory: &[u8], block: usize) -> impl Iterator<Item = (&[u8], usize)> {
     let count = le_u32(directory, 0);
-    assert!(wanted < count);
-    let size = |i| le_u32(directory, 4 + i * 4);
-    let block = le_u32(bytes, 32);
-    let prior = (0..wanted).map(|i| size(i).div_ceil(block)).sum::<usize>();
-    pdb_blocks(bytes, &directory[4 + (count + prior) * 4..], size(wanted))
+    let mut cursor = 4 + count * 4;
+    (0..count).map(move |i| {
+        let size = le_u32(directory, 4 + i * 4);
+        let indices = &directory[cursor..];
+        cursor += size.div_ceil(block) * 4;
+        (indices, size)
+    })
 }
 
 pub fn pdb_stream(bytes: &[u8], wanted: usize) -> Vec<u8> {
-    stream(bytes, &pdb_directory(bytes), wanted)
+    let directory = pdb_directory(bytes);
+    let (indices, size) = stream_blocks(&directory, le_u32(bytes, 32)).nth(wanted).expect("PDB stream index");
+    pdb_blocks(bytes, indices, size)
 }
 
 /// Every stream of a PDB, with what lld-link's `* Linker *` module records
@@ -385,28 +390,26 @@ pub fn pdb_stream(bytes: &[u8], wanted: usize) -> Vec<u8> {
 /// links to different files can be compared.
 pub fn pdb_streams_without_invocation(bytes: &[u8]) -> Vec<Vec<u8>> {
     let directory = pdb_directory(bytes);
-    let mut streams: Vec<_> = (0..le_u32(&directory, 0)).map(|i| stream(bytes, &directory, i)).collect();
-    let mut dbi = streams[3].clone();
-    let sizes: Vec<usize> = [24, 28, 32, 36, 40, 52].into_iter().map(|at| le_u32(&dbi, at)).collect();
+    let mut streams: Vec<_> =
+        stream_blocks(&directory, le_u32(bytes, 32)).map(|(indices, size)| pdb_blocks(bytes, indices, size)).collect();
+    let dbi = &streams[3];
+    let sizes = [24, 28, 32, 36, 40, 52].map(|at| le_u32(dbi, at));
     // The last module record.
     let (mut at, mut last) = (64, None);
     while at < 64 + sizes[0] {
         let name = at + 64;
         let name_end = name + dbi[name..].iter().position(|&b| b == 0).unwrap();
         let object_end = name_end + 1 + dbi[name_end + 1..].iter().position(|&b| b == 0).unwrap();
-        last = Some((at, dbi[name..name_end].to_vec()));
+        last = Some((at, &dbi[name..name_end]));
         at = (object_end + 1 + 3) & !3;
     }
-    let Some((record, name)) = last else {
+    let Some((record, b"* Linker *")) = last else {
         return streams;
     };
-    if name != b"* Linker *" {
-        return streams;
-    }
     let stream = usize::from(u16::from_le_bytes([dbi[record + 34], dbi[record + 35]]));
     let mut symbols = Vec::new();
     let module = &streams[stream];
-    let size = le_u32(&dbi, record + 36);
+    let size = le_u32(dbi, record + 36);
     let mut at = 4;
     while at < size {
         let len = usize::from(u16::from_le_bytes([module[at], module[at + 1]])) + 2;
@@ -419,6 +422,7 @@ pub fn pdb_streams_without_invocation(bytes: &[u8]) -> Vec<Vec<u8>> {
         at += len;
     }
     symbols.extend_from_slice(&module[size..]);
+    let mut dbi = std::mem::take(&mut streams[3]);
     streams[stream] = symbols;
     dbi[record + 36..record + 40].fill(0);
     let ec = 64 + sizes[..5].iter().sum::<usize>();

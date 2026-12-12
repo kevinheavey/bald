@@ -7,7 +7,7 @@ mod links;
 mod malformed_objects;
 
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use bald_test_support_macho::macho::{Md, assert_success, have_tools, llvm_tool};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -93,13 +93,7 @@ impl Lab {
     /// Run Bald as `ld64.lld` with `args` from the lab directory.
     pub(crate) fn run<S: AsRef<OsStr>>(&self, args: &[S]) -> Output {
         let linker = bald_as(self.md.dir.path(), "ld64.lld");
-        let out = Command::new(linker)
-            .current_dir(self.md.dir.path())
-            .env("BALD_CACHE", "0")
-            .env("BALD_INCREMENTAL", "0")
-            .args(args)
-            .output()
-            .unwrap();
+        let out = uncached_in(linker, self.md.dir.path()).env("BALD_INCREMENTAL", "0").args(args).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(!stderr.contains("panicked at"), "Bald panicked on {:?}:\n{stderr}", self.show(args));
         assert!(out.status.code().is_some(), "Bald was killed by a signal on {:?}:\n{stderr}", self.show(args));

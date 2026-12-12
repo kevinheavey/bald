@@ -1,8 +1,8 @@
 use crate::support::wasm_setup;
 use crate::support::{bald_as, cc_pe};
 use bald_test_support_base::bald_executable;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::macho::{Md, have_tools};
@@ -38,8 +38,7 @@ fn ld64_lto_weak_ir_definition_prevails_over_a_native_common() {
                 let mut holds = Vec::new();
                 for (who, linker) in [("lld", &reference), ("bald", &bald)] {
                     let out = t.path(&format!("{label}-{order}.{who}"));
-                    Command::new(linker)
-                        .env("BALD_CACHE", "0")
+                    uncached(linker)
                         .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-o"])
                         .arg(&out)
                         .arg(&main)

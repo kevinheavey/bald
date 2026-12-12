@@ -1,8 +1,7 @@
 #![cfg(not(windows))]
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
-
-use std::process::Command;
+use bald_test_support_drivers::command_in;
 
 fn entry(status: u8) -> String {
     format!(".text\n.globl _start\n_start: mov ${status},%edi; mov $60,%eax; syscall\n")
@@ -19,8 +18,7 @@ fn entry(status: u8) -> String {
 fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
     let Some(mut t) = TestDir::x86_64() else { return };
     fn link(t: &TestDir, output: &str, flags: &[&str], status: i32) -> String {
-        let result = Command::new(bald_executable())
-            .current_dir(t.dir.path())
+        let result = command_in(bald_executable(), t.dir.path())
             .args(["--no-fork", "--stats", "-o", output, "entry.o"])
             .args(flags)
             .env_remove("BALD_CACHE")
@@ -64,8 +62,7 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
     // However large: Cargo links a workspace's test binaries at once, and
     // their caches held the build on writeback.
     t.compile("big.s", ".section .debug_big,\"\",@progbits\n.zero 285212672\n", &[]);
-    let big = Command::new(bald_executable())
-        .current_dir(t.dir.path())
+    let big = command_in(bald_executable(), t.dir.path())
         .args(["--no-fork", "--stats", "-o", "big", "entry.o", "big.o"])
         .env_remove("BALD_CACHE")
         .env_remove("BALD_INCREMENTAL")
@@ -103,8 +100,7 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
 fn a_build_that_renames_its_tmp_output_still_patches_a_copy() {
     let Some(mut t) = TestDir::x86_64() else { return };
     fn link(t: &TestDir, objects: &[&str]) -> String {
-        let result = Command::new(bald_executable())
-            .current_dir(t.dir.path())
+        let result = command_in(bald_executable(), t.dir.path())
             .args(["--no-fork", "--stats", "-o", "app.tmp"])
             .args(objects)
             .env_remove("BALD_CACHE")
@@ -164,8 +160,7 @@ fn a_build_that_renames_its_tmp_output_still_patches_a_copy() {
     // A link that fails puts back the file it moved, as it was.
     let before = std::fs::read(t.path("app")).unwrap();
     t.compile("entry.s", &format!("{}call nowhere\n", entry(47)), &["-g"]);
-    let failed = Command::new(bald_executable())
-        .current_dir(t.dir.path())
+    let failed = command_in(bald_executable(), t.dir.path())
         .args(["--no-fork", "--stats", "-o", "app.tmp", "entry.o", "big.o"])
         .env_remove("BALD_CACHE")
         .env_remove("BALD_INCREMENTAL")

@@ -5,6 +5,7 @@
 //! error.
 
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::uncached_in;
 use std::process::Command;
 
 const SOURCE: &str = ".globl _start\n.text\n_start: ret\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.asciz \"hello world\"\n.section .eh_frame,\"a\",@unwind\n.Lcie: .long 0x14\n.long 0\n.byte 1\n.asciz \"zR\"\n.uleb128 1\n.sleb128 -8\n.uleb128 16\n.uleb128 1\n.byte 0x1b\n.byte 0x0c, 0x07, 0x08\n.byte 0x90, 0x01\n.byte 0, 0\n.long 0x14\n.long . - .Lcie\n.long .rodata.str1.1+30-.\n.long 1\n.uleb128 0\n.byte 0,0,0\n.long 0\n";
@@ -17,9 +18,7 @@ fn eh_frame_reference_past_a_merge_section_is_malformed_input() {
     std::fs::write(dir.join("eh.s"), SOURCE).unwrap();
     assert!(Command::new("as").current_dir(&dir).args(["eh.s", "-o", "eh.o"]).status().unwrap().success());
     for personality in ["ld.bfd", "ld.lld"] {
-        let out = Command::new(bald_executable())
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
+        let out = uncached_in(bald_executable(), &dir)
             .args(["-flavor", personality, "-static", "eh.o", "-o", "out"])
             .output()
             .unwrap();

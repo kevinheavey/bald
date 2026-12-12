@@ -398,7 +398,7 @@ int main() {
     assert!(rd.contains("RUNPATH") && rd.contains(dir), "no DT_RUNPATH:\n{rd}");
 
     // From an unrelated cwd with no LD_LIBRARY_PATH, only DT_RUNPATH finds it.
-    let res = Command::new(&exe).current_dir("/").env_remove("LD_LIBRARY_PATH").output().unwrap();
+    let res = command_in(&exe, "/").env_remove("LD_LIBRARY_PATH").output().unwrap();
     assert_eq!(String::from_utf8_lossy(&res.stdout), "caught neg\n");
     assert_eq!(res.status.code(), Some(71));
 }
@@ -2303,7 +2303,7 @@ fn archives_after_a_claimed_file_upgrade_a_later_common() {
     let Some(gold) = bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path() else {
         return;
     };
-    Command::new("clang").current_dir(t.path("")).args(["-flto", "-O2", "-c", "-o", "ir.o", "ir.c"]).checked_output();
+    command_in("clang", t.path("")).args(["-flto", "-O2", "-c", "-o", "ir.o", "ir.c"]).checked_output();
     let mut linkers = vec![bald_bfd_executable()];
     if Command::new("ld.bfd").arg("--version").output().is_ok() {
         linkers.push(PathBuf::from("ld.bfd"));
@@ -2652,7 +2652,7 @@ fn ld_lld_extracts_the_first_provider_on_the_command_line() {
     let inputs = ["main.o", "lib1.a", "lib2.a", "lib3.a"];
     let link = |linker: &Path, args: &[&str]| {
         let exe = t.path("out");
-        Command::new(linker).current_dir(t.path("")).args(["-static", "-o"]).arg(&exe).args(args).checked_as("link");
+        command_in(linker, t.path("")).args(["-static", "-o"]).arg(&exe).args(args).checked_as("link");
         run(&exe).status.code()
     };
     let grouped = ["main.o", "--start-group", "lib3.a", "lib2.a", "lib1.a", "--end-group"];
@@ -2700,8 +2700,7 @@ fn ld_lld_extracts_depth_first() {
     let link = |linker: &Path, args: &[&str]| {
         let exe = t.path("out");
         let _ = std::fs::remove_file(&exe);
-        let out =
-            Command::new(linker).current_dir(t.path("")).args(["-static", "-o"]).arg(&exe).args(args).output().unwrap();
+        let out = command_in(linker, t.path("")).args(["-static", "-o"]).arg(&exe).args(args).output().unwrap();
         out.status.success().then(|| run(&exe).status.code()).flatten()
     };
     let cases: [(&[&str], Option<i32>); 5] = [

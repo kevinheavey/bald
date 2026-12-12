@@ -3,21 +3,14 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn link(t: &TestDir, personality: &str, script: &str, objects: &[&Path]) -> PathBuf {
     let driver = bald_as(t.dir.path(), personality);
     let script_path = t.write("layout.ld", script);
     let image = t.path("image");
-    Command::new(driver)
-        .env("BALD_CACHE", "0")
-        .arg("-T")
-        .arg(script_path)
-        .args(objects)
-        .output_file(&image)
-        .checked_as(personality);
+    uncached(driver).arg("-T").arg(script_path).args(objects).output_file(&image).checked_as(personality);
     image
 }
 

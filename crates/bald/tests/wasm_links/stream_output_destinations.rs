@@ -4,7 +4,7 @@
 //! and staged writers a stream uses.
 #![cfg(target_os = "linux")]
 
-use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, uncached_in, write_fixture};
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::Flavor;
 use std::collections::BTreeSet;
@@ -92,9 +92,7 @@ fn streamed_modules_match_wasm_ld_through_every_destination() {
                 let sink = write_fixture(t.path("redirected"), b"old contents");
                 let identity = std::fs::metadata(&sink).unwrap().ino();
                 let output = std::fs::File::options().read(true).write(true).open(&sink).unwrap();
-                let child = Command::new(linker)
-                    .current_dir(t.path(""))
-                    .env("BALD_CACHE", "0")
+                let child = uncached_in(linker, t.path(""))
                     .args(args(&["-o", destination]))
                     .stdout(output)
                     .stderr(Stdio::piped())
@@ -142,9 +140,7 @@ fn streamed_modules_match_wasm_ld_through_every_destination() {
             std::fs::remove_file(&pipe).unwrap();
             let (reader, writer) = std::io::pipe().unwrap();
             drop(reader);
-            let closed = Command::new(linker)
-                .current_dir(t.path(""))
-                .env("BALD_CACHE", "0")
+            let closed = uncached_in(linker, t.path(""))
                 .args(args(&["-o", "-"]))
                 .stdout(writer)
                 .stderr(Stdio::piped())
@@ -154,9 +150,7 @@ fn streamed_modules_match_wasm_ld_through_every_destination() {
             if label == "candidate" {
                 assert!(!closed.stderr.is_empty(), "{}", why("closed pipe"));
                 let trace = format!("trace-{size}");
-                let traced = Command::new("strace")
-                    .current_dir(t.path(""))
-                    .env("BALD_CACHE", "0")
+                let traced = uncached_in("strace", t.path(""))
                     .args(["-f", "-o", &trace, "-e", "trace=openat,read,write,copy_file_range"])
                     .arg(linker)
                     .args(args(&["-o", "-"]))

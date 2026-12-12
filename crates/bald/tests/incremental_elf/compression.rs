@@ -1,5 +1,5 @@
+use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{compile, fixture, fresh_equal, link, x86_64_object};
-use std::process::Command;
 
 fn compression(triple: &str) {
     // bald-debug-compress's shard size.
@@ -47,8 +47,7 @@ fn compression(triple: &str) {
                     args.push("-r");
                 }
                 let log = link(dir, &args, false);
-                let sections = Command::new(bald_test_support_base::elf_tools::readelf())
-                    .current_dir(dir)
+                let sections = command_in(bald_test_support_base::elf_tools::readelf(), dir)
                     .args(["-SW", "out"])
                     .output()
                     .unwrap();
@@ -209,9 +208,8 @@ fn compressed_debug_observes_symbol_size_only_edits_in_another_object() {
                 );
                 link(dir, &args, false);
                 fresh_equal(dir, &args);
-                let hex_dump = |readelf: &str| {
-                    Command::new(readelf).current_dir(dir).args(["-z", "-x", ".debug_blob", "out"]).output().unwrap()
-                };
+                let hex_dump =
+                    |readelf: &str| command_in(readelf, dir).args(["-z", "-x", ".debug_blob", "out"]).output().unwrap();
                 let mut dump = hex_dump(bald_test_support_base::elf_tools::readelf());
                 // GNU readelf before 2.40 cannot decompress zstd sections.
                 if String::from_utf8_lossy(&dump.stderr).contains("unsupported compress type") {

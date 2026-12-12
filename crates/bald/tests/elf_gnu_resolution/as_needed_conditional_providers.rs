@@ -4,11 +4,11 @@
 //! exit status.
 
 use bald_test_support_base::elf_core::elf_x86_64_host;
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::gnu_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::PathBuf;
-use std::process::Command;
 
 const LOADER: &str = "--dynamic-linker=/lib64/ld-linux-x86-64.so.2";
 const EXIT: &str = "mov %eax,%edi; mov $60,%eax; syscall\n";
@@ -57,8 +57,7 @@ fn setup() -> Option<AsmLinks> {
 }
 
 fn run(t: &AsmLinks) -> (Option<i32>, String) {
-    let output =
-        Command::new(t.path("out")).current_dir(t.path("")).env("LD_LIBRARY_PATH", t.path("")).output().unwrap();
+    let output = command_in(t.path("out"), t.path("")).env("LD_LIBRARY_PATH", t.path("")).output().unwrap();
     (output.status.code(), String::from_utf8_lossy(&output.stderr).into_owned())
 }
 
