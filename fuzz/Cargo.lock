@@ -548,7 +548,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-call-graph-types",
  "bald-llvm-lto-types",
@@ -596,7 +596,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-gnu"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-pe",

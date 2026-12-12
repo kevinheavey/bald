@@ -79,10 +79,10 @@ bald-args-parse-b = { path = "crates/bald-args-parse-b", version = "12.0.0" }
 bald-args-parse-c = { path = "crates/bald-args-parse-c", version = "12.0.0" }
 bald-args-parse-macho = { path = "crates/bald-args-parse-macho", version = "10.0.0" }
 bald-args-parser = { path = "crates/bald-args-parser", version = "1.0.0" }
-bald-args-pe = { path = "crates/bald-args-pe", version = "9.0.0" }
+bald-args-pe = { path = "crates/bald-args-pe", version = "10.0.0" }
 bald-args-pe-compat = { path = "crates/bald-args-pe-compat", version = "16.0.0" }
 bald-args-pe-defaults = { path = "crates/bald-args-pe-defaults", version = "15.0.0" }
-bald-args-pe-gnu = { path = "crates/bald-args-pe-gnu", version = "9.0.0" }
+bald-args-pe-gnu = { path = "crates/bald-args-pe-gnu", version = "10.0.0" }
 bald-args-pe-conflicts = { path = "crates/bald-args-pe-conflicts", version = "9.0.0" }
 bald-args-pe-lld = { path = "crates/bald-args-pe-lld", version = "2.0.0" }
 bald-args-pe-mingw = { path = "crates/bald-args-pe-mingw", version = "15.0.0" }
@@ -971,7 +971,7 @@ bald-pe-driver-extract = { path = "crates/bald-pe-driver-extract", version = "1.
 bald-pe-auto-import-aliases = { path = "crates/bald-pe-auto-import-aliases", version = "5.0.0" }
 bald-pe-driver-finish = { path = "crates/bald-pe-driver-finish", version = "1.0.0" }
 bald-pe-driver-inputs = { path = "crates/bald-pe-driver-inputs", version = "1.0.0" }
-bald-pe-driver-lld-options = { path = "crates/bald-pe-driver-lld-options", version = "2.0.0" }
+bald-pe-driver-lld-options = { path = "crates/bald-pe-driver-lld-options", version = "3.0.0" }
 bald-pe-driver-load = { path = "crates/bald-pe-driver-load", version = "1.0.0" }
 bald-pe-driver-lto = { path = "crates/bald-pe-driver-lto", version = "1.0.0" }
 bald-pe-driver-lto-roots = { path = "crates/bald-pe-driver-lto-roots", version = "2.0.0" }
@@ -997,7 +997,7 @@ bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "17.1
 bald-pe-extract-weak = { path = "crates/bald-pe-extract-weak", version = "2.0.0" }
 bald-pe-library-index = { path = "crates/bald-pe-library-index", version = "6.0.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
-bald-pe-gnu-defaults = { path = "crates/bald-pe-gnu-defaults", version = "11.0.0" }
+bald-pe-gnu-defaults = { path = "crates/bald-pe-gnu-defaults", version = "12.0.0" }
 bald-pe-gnu-directives = { path = "crates/bald-pe-gnu-directives", version = "9.0.0" }
 bald-pe-gnu-reach = { path = "crates/bald-pe-gnu-reach", version = "2.0.0" }
 bald-pe-gnu-symbols = { path = "crates/bald-pe-gnu-symbols", version = "1.0.0" }

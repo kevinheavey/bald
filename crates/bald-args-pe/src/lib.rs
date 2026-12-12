@@ -116,6 +116,16 @@ impl Default for ManifestUac {
     }
 }
 
+/// Only the bare switch depends on the eventual output machine. An
+/// explicit byte count uses the entire u32 range.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FunctionPadding {
+    #[default]
+    Disabled,
+    MachineDefault,
+    Bytes(u32),
+}
+
 #[derive(Default)]
 pub struct PeArgs {
     pub force_exe_suffix: bool,
@@ -307,7 +317,7 @@ pub struct PeArgs {
     /// `/Brepro`: the COFF timestamp is a hash of the image.
     pub repro: bool,
     /// `/FUNCTIONPADMIN[:N]`: padding before each hot-patchable function.
-    pub function_pad_min: Option<u32>,
+    pub function_pad_min: FunctionPadding,
     /// `/DEPENDENTLOADFLAG:N`: the load configuration's DependentLoadFlags.
     pub dependent_load_flags: Option<std::num::NonZeroU16>,
     /// Extended DLL characteristics beyond `/CETCOMPAT`: `/CETCOMPATSTRICT`
