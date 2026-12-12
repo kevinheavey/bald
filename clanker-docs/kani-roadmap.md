@@ -88,6 +88,15 @@ the old row twice. Neither the pending-plan rejection check nor the native
 refusal sequence establishes that the selected repair reaches the plan
 before the production transition clears the pending changes.
 
+The initial review on `2b16ad46cb` also exercised the fourteen earlier
+core claims and OPT6. Each selected fault reached a matching assertion.
+For ELF9 and ELF10, Kani initially reported a shared formatting panic.
+The rerun based on `15bd3808be` uses direct assertions. Taking the minimum
+object ABI now identifies the merged-flags check, and swapping the Thumb
+branch J bits identifies the decoded kind and destination check. The
+unmodified harnesses passed. These are sensitivity checks for specific
+errors, not evidence that all incorrect implementations are excluded.
+
 ## Verification runs
 
 - MEM6 passed with Kani 0.68.0 in `7340baae57`.

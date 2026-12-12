@@ -25,7 +25,7 @@ fn flags_require_consensus() {
         let merged = super::merge_eflags(order);
         assert_eq!(merged.is_ok(), valid);
         if valid {
-            assert_eq!(merged, Ok(bits));
+            assert!(merged == Ok(bits));
         }
     }
     kani::cover!(valid && flags[0] == 0x40 && b != 0, "version and modifier from different inputs");

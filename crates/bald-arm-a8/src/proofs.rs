@@ -27,7 +27,7 @@ fn thumb_branch_roundtrip() {
         let [p, q] = bytes(a);
         let [r, s] = bytes(b);
         let word = super::thumb32(&[p, q, r, s], 0, big);
-        assert_eq!(super::decode(word, at), Some((kind, target)));
+        assert!(super::decode(word, at) == Some((kind, target)));
         kani::cover!(kind == Branch::Blx && at % 4 == 2 && delta == -reach, "BLX lower endpoint");
         kani::cover!(matches!(kind, Branch::Bcc(_)) && delta == reach - 2, "conditional upper endpoint");
     }
