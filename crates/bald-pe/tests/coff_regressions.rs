@@ -626,3 +626,51 @@ fn mingw_relocation_and_aslr_requests_are_resolved_independently() {
         }
     }
 }
+
+/// A bare reference to DLL data auto-imports through an `__imp_` slot that
+/// is already defined, as GNU ld does: here by `-lvb` for an earlier
+/// `dllimport` reference. Another import library's provider of the slot,
+/// later in the scan, must not be loaded as well, which defined the slot
+/// twice.
+#[test]
+fn auto_imports_use_an_already_defined_import_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let gnu = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bald-pe"));
+        command.current_dir(dir.path()).args(["-m", "i386pep"]).args(args);
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{command:?}: {}", String::from_utf8_lossy(&output.stderr));
+    };
+    for name in ["va", "vb"] {
+        object(
+            &dir.path().join(format!("{name}.obj")),
+            0x8664,
+            &[Section(".data", vec![0; 4], 0xc0000040, vec![])],
+            &[symbol("var", 0, 1)],
+        );
+        let (input, dll, implib) = (format!("{name}.obj"), format!("{name}.dll"), format!("lib{name}.a"));
+        gnu(&["--shared", "-e", "0", &input, "-o", &dll, "--out-implib", &implib]);
+    }
+    // entry: movq __imp_var(%rip), %rax; ret. The relocator is the MinGW
+    // runtime's, which auto-import requires.
+    object(
+        &dir.path().join("o1.obj"),
+        0x8664,
+        &[Section(".text", vec![0x48, 0x8b, 0x05, 0, 0, 0, 0, 0xc3, 0xc3], 0x60000020, vec![(3, 2, 4)])],
+        &[symbol("entry", 0, 1), symbol("_pei386_runtime_relocator", 8, 1), symbol("__imp_var", 0, 0)],
+    );
+    // g2: movl var(%rip), %eax; ret.
+    object(
+        &dir.path().join("o2.obj"),
+        0x8664,
+        &[Section(".text", vec![0x8b, 0x05, 0, 0, 0, 0, 0xc3], 0x60000020, vec![(2, 1, 4)])],
+        &[symbol("g2", 0, 1), symbol("var", 0, 0)],
+    );
+    gnu(&["-e", "entry", "-u", "g2", "o1.obj", "-L.", "-lvb", "o2.obj", "-lva", "-o", "out.exe"]);
+    let image = std::fs::read(dir.path().join("out.exe")).unwrap();
+    let has = |name: &[u8]| image.windows(name.len()).any(|window| window == name);
+    assert!(has(b"vb.dll") && !has(b"va.dll"));
+    // A `--whole-archive` import library's member defines the slot already;
+    // the lazy scan of the same archive must not load that member again.
+    gnu(&["-e", "entry", "-u", "g2", "o1.obj", "o2.obj", "-L.", "--whole-archive", "-lva", "--no-whole-archive"]);
+}

@@ -248,7 +248,9 @@ fn plan(
             }
             return None;
         }
-        if providers.direct_after_import(id, member, &cache.definers).is_some() {
+        if providers.direct_after_import(id, member, &cache.definers).is_some()
+            || providers.import_satisfied(id, member, &cache.definers, |id| state.is_defined(id))
+        {
             return None;
         }
         fresh.push((key, member));

@@ -273,6 +273,28 @@ impl Providers {
         (self.arrival(id, loaded.0) < self.arrival(id, direct.0)).then_some(direct)
     }
 
+    /// Whether `loc` was found for the bare `id` only as its auto-import's
+    /// `__imp_` provider, and that slot is defined already. GNU ld then
+    /// imports through the slot it has: loading `loc` would define the slot
+    /// again (another import library's, or a `--whole-archive` member's).
+    pub fn import_satisfied(
+        &self,
+        id: usize,
+        loc: Member,
+        fallback: &[Option<Member>],
+        defined: impl Fn(usize) -> bool,
+    ) -> bool {
+        if self.auto_imports.is_empty() {
+            return false;
+        }
+        let Some(&indirect) = self.auto_imports.get(&id) else {
+            return false;
+        };
+        defined(indirect)
+            && self.resolve_provider(id, id, fallback) != Some(loc)
+            && self.resolve_provider(id, indirect, fallback) == Some(loc)
+    }
+
     fn resolve_provider(&self, reference: usize, provider: usize, fallback: &[Option<Member>]) -> Option<Member> {
         let first = fallback.get(provider).copied().flatten();
         if first.is_some_and(|member| self.arrival(reference, member.0) == self.event(member.0)) {

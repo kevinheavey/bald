@@ -84,6 +84,9 @@ pub fn load<'a>(
     frontier: &Frontier<'_>,
 ) -> Result<Load<'a>> {
     let Inputs { archives, paths, datas, context, thin_ahead, rewrite, recorded, definers, gnu, gnu_mode } = *inputs;
+    if gnu.is_some_and(|g| g.import_satisfied(reason, loc, definers, |id| frontier.is_defined(id))) {
+        return Ok(Load::Claim(Arc::default()));
+    }
     walk.claims.insert(reason);
     if !walk.members.insert(loc) {
         let defined = if gnu.is_some_and(|g| g.direct_after_import(reason, loc, definers).is_some()) {
