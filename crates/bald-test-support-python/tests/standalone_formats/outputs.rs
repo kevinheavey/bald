@@ -229,7 +229,11 @@ fn standalone_replay(binaries: &Binaries, fixture: &Fixture, root: &Path) {
         .current_dir(root));
     let (replay, args) = extract_replay(root);
     let flavor = if fixture.flags.starts_with(&["--flavor"]) { &fixture.flags[..2] } else { &[][..] };
-    assert_eq!(args, [&[fixture.name][..], flavor, &["@response.txt"]].concat());
+    // The replay names the layout the link chose, which may have come from
+    // the environment or the inputs rather than the command line.
+    let layout = args.len().checked_sub(2).map_or("", |at| args[at].as_str());
+    assert!(matches!(layout, "--incremental" | "--no-incremental"), "{args:?}");
+    assert_eq!(args, [&[fixture.name][..], flavor, &[layout, "@response.txt"]].concat());
     ok(binaries.linker(&args[0]).args(&args[1..]).current_dir(&replay));
     assert_eq!(bytes(&root.join("image")), bytes(&replay.join("image")));
 }

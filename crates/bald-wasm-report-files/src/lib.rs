@@ -220,10 +220,20 @@ pub fn finish(
     }
     if let Some(path) = &opts.reproduce {
         let argv: Vec<_> = opts.command_line.iter().map(String::as_str).collect();
+        // The layout may have come from `BALD_INCREMENTAL` or the inputs'
+        // debug information: the replay command names it, so the replay lays
+        // out the same, and the response file stays one wasm-ld reads.
+        let layout = match argv.iter().any(|arg| matches!(*arg, "--incremental" | "--no-incremental")) {
+            true => "",
+            false if opts.incremental => "--incremental ",
+            false => "--no-incremental ",
+        };
         let program = std::env::args_os().next();
         let replay = match bald_args_spelling::program::name(program.as_deref()) {
-            Some("bald-wasm" | "bald-wasm-lto") => "bald-wasm @response.txt\n",
-            _ => "bald --flavor wasm-ld @response.txt\n\nFor the standalone linker, run bald-wasm @response.txt.\n",
+            Some("bald-wasm" | "bald-wasm-lto") => format!("bald-wasm {layout}@response.txt\n"),
+            _ => format!(
+                "bald --flavor wasm-ld {layout}@response.txt\n\nFor the standalone linker, run bald-wasm {layout}@response.txt.\n"
+            ),
         };
         bald_reproduce::write(
             par,
@@ -233,7 +243,7 @@ pub fn finish(
             dependencies.iter().cloned(),
             &argv,
             bald_args_spelling::program::cli_version(env!("CARGO_PKG_VERSION")),
-            replay,
+            &replay,
             transaction,
             None,
             false,
