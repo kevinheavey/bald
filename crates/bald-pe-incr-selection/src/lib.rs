@@ -151,10 +151,25 @@ fn has_order(state: &State<'_>) -> bool {
 /// The state's objects in selection order. Before a patch removes the codegen
 /// units that left their rebuilt archives (`bald_pe_incr_selection_order::begin`
 /// drops them from the order), the order has fewer owners than the state has
-/// slots: those last slots stand for no selected object.
+/// semantic objects: exactly those units, which stand for no selected object.
 #[inline(never)]
 fn ordered_indices(state: &State<'_>) -> Option<Vec<usize>> {
     let owners = state.roots.as_ref()?.selection_order.as_ref()?.owners.as_deref()?;
+    let semantic_count = state.objects.iter().filter(|o| semantic(&o.name)).count();
+    if semantic_count != owners.len() {
+        let listed: std::collections::BTreeSet<u32> = owners.iter().copied().collect();
+        let departing: Vec<&str> = (state.objects.iter().enumerate())
+            .filter(|(i, o)| semantic(&o.name) && !listed.contains(&(*i as u32)))
+            .map(|(_, o)| o.name.as_str())
+            .collect();
+        // Slots earlier patches removed stand for no object either.
+        let removed = |name: &str| bald_coff_types::SyntheticObject::Removed.is(name);
+        if semantic_count != owners.len() + departing.len()
+            || departing.iter().any(|name| !name.ends_with(".rcgu.o)") && !removed(name))
+        {
+            return None;
+        }
+    }
     let mut selected = 0;
     let indices: Vec<usize> = (0..state.objects.len())
         .filter_map(|i| {
