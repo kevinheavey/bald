@@ -1,5 +1,5 @@
 #![cfg(not(windows))]
-use bald_test_support_incremental::{checked, compile, fixture, fresh_equal, link, null_link};
+use bald_test_support_incremental::{checked, fixture, fresh_equal, link, null_link, x86_64_object};
 use std::process::Command;
 
 #[test]
@@ -9,25 +9,21 @@ fn folded_archived_targets_and_compressed_debug_compose_across_edits() {
         for compressed in ["--compress-debug-sections=zlib", "--compress-debug-sections=zstd"] {
             let temp = fixture();
             let dir = temp.path();
-            compile(
+            x86_64_object(
                 dir,
-                "x86_64-linux-gnu",
                 "start",
                 ".text\n.globl _start\n_start: call foo; mov %eax,%r12d; call bar; add %r12d,%eax; mov %eax,%edi; mov $60,%eax; syscall\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.asciz \"shared suffix\"\n",
-                false,
             );
             let args =
                 ["--no-fork", threads, "--incremental", "--stats", "--icf=all", compressed, "start.o", "libcode.a"];
             for (step, value) in [42, 43, 42, 44, 42].into_iter().enumerate() {
-                compile(
+                x86_64_object(
                     dir,
-                    "x86_64-linux-gnu",
                     "code",
                     &format!(
                         ".section .text.foo,\"axG\",@progbits,foo,comdat\n.globl foo\nfoo: mov $42,%eax; ret\n.section .text.bar,\"axG\",@progbits,bar,comdat\n.globl bar\nbar: mov ${value},%eax; ret\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.asciz \"suffix\"\n.section .debug_blob,\"\",@progbits\n.quad foo,bar\n.space 2097152,7\n.byte {}\n",
                         step / 3
                     ),
-                    false,
                 );
                 checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "libcode.a", "code.o"]));
                 let log = link(dir, &args, false);

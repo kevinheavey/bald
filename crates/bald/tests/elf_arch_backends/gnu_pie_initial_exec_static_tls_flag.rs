@@ -4,26 +4,20 @@
 //! a PIE included; other back ends set it only for shared libraries.
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 
 fn flags(triple: &str, source: &str, mode: &str) -> String {
     let dir = std::env::temp_dir().join(format!("bald-static-tls-{triple}-{mode}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("t.s"), source).unwrap();
-    let status = Command::new("llvm-mc")
-        .current_dir(&dir)
+    let status = command_in("llvm-mc", &dir)
         .args([&format!("-triple={triple}"), "-filetype=obj", "t.s", "-o", "t.o"])
         .status()
         .unwrap();
     assert!(status.success());
-    Command::new(bald_bfd_executable())
-        .current_dir(&dir)
-        .env("BALD_CACHE", "0")
-        .args(["-flavor", "ld.bfd", mode, "t.o", "-o", "out"])
-        .checked_output();
-    let readelf = Command::new("readelf").current_dir(&dir).args(["-dW", "out"]).output().unwrap();
+    uncached_in(bald_bfd_executable(), &dir).args(["-flavor", "ld.bfd", mode, "t.o", "-o", "out"]).checked_output();
+    let readelf = command_in("readelf", &dir).args(["-dW", "out"]).output().unwrap();
     String::from_utf8(readelf.stdout).unwrap().lines().filter(|line| line.contains("(FLAGS)")).collect()
 }
 

@@ -3,8 +3,9 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use crate::support::{limits, wasm_linker, wasm_setup};
-use bald_test_support_wasm_reader::{leb, name};
+use crate::support::wasm_setup;
+use bald_test_support_wasm_objects::wasm_linker;
+use bald_test_support_wasm_reader::import_names;
 
 /// Compiles C `source` at -O2 for `target` with `flags` into `dir/name.o`.
 fn wasm_compile(dir: &Path, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
@@ -14,9 +15,7 @@ fn wasm_compile(dir: &Path, target: &str, name: &str, source: &str, flags: &[&st
         .arg(format!("--target={target}"))
         .args(["-O2", "-c"])
         .args(flags)
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&c, &object)
         .checked_output();
     object
 }
@@ -27,41 +26,7 @@ fn wasm_link(reference: bool, args: &[&OsStr], out: &Path) -> Output {
 
 /// The module's imports as `module.name`, in section order.
 fn imports(module: &Path) -> Vec<String> {
-    let bytes = std::fs::read(module).unwrap();
-    let mut at = 8;
-    let mut imports = Vec::new();
-    while at < bytes.len() {
-        let id = bytes[at];
-        at += 1;
-        let size = leb(&bytes, &mut at) as usize;
-        let end = at + size;
-        if id == 2 {
-            for _ in 0..leb(&bytes, &mut at) {
-                let module = name(&bytes, &mut at);
-                let field = name(&bytes, &mut at);
-                imports.push(format!("{module}.{field}"));
-                let kind = bytes[at];
-                at += 1;
-                match kind {
-                    0 => {
-                        leb(&bytes, &mut at);
-                    }
-                    1 => {
-                        at += 1;
-                        limits(&bytes, &mut at);
-                    }
-                    2 => limits(&bytes, &mut at),
-                    3 => at += 2,
-                    _ => {
-                        at += 1;
-                        leb(&bytes, &mut at);
-                    }
-                }
-            }
-        }
-        at = end;
-    }
-    imports
+    import_names(&std::fs::read(module).unwrap(), true)
 }
 
 /// wasm-ld 23 tells LTO a definition is visible outside the IR only when a

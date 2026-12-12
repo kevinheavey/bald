@@ -2,7 +2,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -40,7 +40,7 @@ fn cref_demangles_versioned_aliases() {
         .arg(&so));
     let main = write(&dir, "m.cpp", "int foo(int);\nint main() { return foo(1); }\n");
     let obj = dir.join("m.o");
-    ok(Command::new("g++").arg("-c").arg(&main).arg("-o").arg(&obj));
+    ok(Command::new("g++").arg("-c").input_output(&main, &obj));
     let out = run(Command::new(bald_bfd_executable())
         .arg("-o")
         .arg(dir.join("a.out"))
@@ -76,8 +76,7 @@ fn pe_gnu_undefined_references_are_demangled() {
             eprintln!("skipping: no {compiler} or clang++");
             continue;
         };
-        let scratch = TestDir::new();
-        let dir = scratch.dir.path().to_path_buf();
+        let dir = scratch_dir();
         let cpp = write(&dir, "m.cpp", source);
         let obj = dir.join("m.o");
         ok(compile.arg("-c").arg(&cpp).arg("-o").arg(&obj));

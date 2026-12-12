@@ -1,8 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -11,7 +9,7 @@ fn gas(dir: &Path, extra: &[&str], name: &str, source: &str) -> PathBuf {
     let src =
         write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
     let obj = dir.join(format!("{name}.o"));
-    Command::new("as").args(extra).arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("as").args(extra).input_output(&src, &obj).checked_output();
     obj
 }
 
@@ -21,9 +19,7 @@ fn llvm_mc(dir: &Path, name: &str, source: &str) -> PathBuf {
     let obj = dir.join(format!("{name}.o"));
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", "x86_64-linux-gnu"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }
@@ -104,8 +100,7 @@ const START: &str = ".text\n.globl _start\n_start: ret\n";
 /// 23 both pick `L/libfoo.a` over `L/foo` (and over `./foo`).
 #[test]
 fn a34_elfin_01_lld_deplibs_search_library_name_before_exact_file() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path().to_path_buf();
+    let t = scratch_dir();
     std::fs::create_dir_all(t.join("L")).unwrap();
     let fa = gas(&t, &[], "fa", ".text\n.globl fa\nfa: ret\n");
     let fb = gas(&t, &[], "fb", ".text\n.globl fb\nfb: ret\n");
@@ -125,8 +120,7 @@ fn a34_elfin_01_lld_deplibs_search_library_name_before_exact_file() {
 /// `.gnu.warning.wf` beside `.gnu.warning`), as it is in `-r`.
 #[test]
 fn a34_elfin_02_lld_keeps_non_alloc_gnu_warning_symbol_section() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path().to_path_buf();
+    let t = scratch_dir();
     gas(
         &t,
         &[],
@@ -149,8 +143,7 @@ fn a34_elfin_02_lld_keeps_non_alloc_gnu_warning_symbol_section() {
 /// names (`__x86.get_pc_thunk.cx`) are duplicates.
 #[test]
 fn a34_elfin_03_lld_accepts_any_duplicate_get_pc_thunk_bx() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path().to_path_buf();
+    let t = scratch_dir();
     let thunk = |name: &str, extra: &[&str], reg: &str, body: &str| {
         gas(
             &t,
@@ -206,8 +199,7 @@ fn a34_elfin_03_lld_accepts_any_duplicate_get_pc_thunk_bx() {
 /// (gcc programs: GNU writes `GLOBAL HIDDEN __dso_handle`, `_init`, `_fini`.)
 #[test]
 fn a34_elfin_04_gnu_symtab_binding_and_visibility_of_hidden_definitions() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path().to_path_buf();
+    let t = scratch_dir();
     gas(
         &t,
         &[],
@@ -243,8 +235,7 @@ fn a34_elfin_04_gnu_symtab_binding_and_visibility_of_hidden_definitions() {
 /// and the `-r` symbol table.
 #[test]
 fn a34_elfin_05_stt_common_input_type_is_kept() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path().to_path_buf();
+    let t = scratch_dir();
     gas(&t, &["--elf-stt-common=yes"], "c", &format!(".comm cc,8,8\n{START}"));
     assert_eq!(symbol(&t.join("c.o"), false, "cc").unwrap().0, "COMMON", "input must be STT_COMMON");
     linked(&t, "ld", &["-r", "c.o", "-o", "gnur.o"]);
@@ -269,8 +260,7 @@ fn a34_elfin_05_stt_common_input_type_is_kept() {
 /// `.gnu.linkonce.t.bar`.
 #[test]
 fn a34_elfin_07_gnu_comdat_member_named_linkonce_is_kept() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path().to_path_buf();
+    let t = scratch_dir();
     gas(
         &t,
         &[],
@@ -289,8 +279,7 @@ fn a34_elfin_07_gnu_comdat_member_named_linkonce_is_kept() {
 /// output headers: `.text` 0x200006, `.data` 0x200003, `.rodata` 0x400002.
 #[test]
 fn a34_elfin_08_lld_output_flags_keep_os_specific_input_bits() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path().to_path_buf();
+    let t = scratch_dir();
     gas(
         &t,
         &[],
@@ -316,8 +305,7 @@ fn a34_elfin_08_lld_output_flags_keep_os_specific_input_bits() {
 /// named after its section and both sections carry their file.
 #[test]
 fn a34_elfin_09_gnu_excluded_section_reference_names_the_section_symbol() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path().to_path_buf();
+    let t = scratch_dir();
     gas(&t, &[], "ex", &format!(".section .exc,\"ae\",@progbits\nexl: .quad 5\n.data\n.quad exl\n{START}"));
     let out = link(&t, "ld", &["ex.o", "-o", "ex.out"]);
     assert!(!out.status.success());
@@ -334,8 +322,7 @@ fn a34_elfin_09_gnu_excluded_section_reference_names_the_section_symbol() {
 /// script localizes it).
 #[test]
 fn a34_elfin_14_lld_canonical_ifunc_symbol_has_size_zero() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path().to_path_buf();
+    let t = scratch_dir();
     gas(
         &t,
         &[],
@@ -366,8 +353,7 @@ fn a34_elfin_14_lld_canonical_ifunc_symbol_has_size_zero() {
 /// address, so a PIE loaded anywhere but 0 computes the wrong value.
 #[test]
 fn a34_elfin_15_gnu_i386_pie_got32x_of_absolute_symbol_is_not_gotoff() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path().to_path_buf();
+    let t = scratch_dir();
     gas(&t, &["--32"], "abs", ".globl ab\nab = 0x1234\n");
     gas(
         &t,
@@ -403,8 +389,7 @@ fn a34_elfin_15_gnu_i386_pie_got32x_of_absolute_symbol_is_not_gotoff() {
 /// `R_X86_64_NONE` for the word.)
 #[test]
 fn a34_elfin_16_gnu_dynamic_undefined_weak_exports_data_only_weak() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path().to_path_buf();
+    let t = scratch_dir();
     gas(&t, &[], "dso", ".text\n.globl x\nx: ret\n");
     linked(&t, "ld", &["-shared", "dso.o", "-o", "libdso.so"]);
     gas(
@@ -457,8 +442,7 @@ fn a34_elfin_16_gnu_dynamic_undefined_weak_exports_data_only_weak() {
 /// explicit GNU -z controls override that type, unlike an unspecified option.
 #[test]
 fn a34_elfin_05_common_type_order_and_explicit_overrides() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path().to_path_buf();
+    let t = scratch_dir();
     gas(&t, &["--elf-stt-common=yes"], "typed", ".comm cc,8,8\n");
     gas(&t, &[], "plain", ".comm cc,16,16\n");
     for personality in ["ld", "ld.lld"] {
@@ -484,8 +468,7 @@ fn a34_elfin_05_common_type_order_and_explicit_overrides() {
 /// PIE -E and shared output force local binding and clear ELF visibility.
 #[test]
 fn a34_elfin_04_gnu_hidden_export_modes() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path().to_path_buf();
+    let t = scratch_dir();
     gas(&t, &[], "hidden", &format!(".data\n.globl hd\n.hidden hd\nhd: .quad 1\n{START}"));
     gas(&t, &[], "provider", ".data\n.globl external\nexternal: .quad 1\n");
     linked(&t, "ld", &["-shared", "provider.o", "-o", "provider.so"]);

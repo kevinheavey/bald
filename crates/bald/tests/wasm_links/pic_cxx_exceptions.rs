@@ -1,7 +1,7 @@
-use crate::support::{limits, link, names, setup_with};
+use crate::support::{link, names, setup_with};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_wasm_reader::{leb, name, section};
+use bald_test_support_wasm_reader::{read_imports, section};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,9 +19,7 @@ fn compile(dir: &Path, name: &str, extension: &str, source: &str, flags: &[&str]
     Command::new(compiler)
         .args(["--target=wasm32-unknown-unknown", "-c"])
         .args(flags)
-        .arg(&file)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&file, &object)
         .checked_output();
     object
 }
@@ -45,46 +43,17 @@ fn link_both(dir: &Path, args: &[&str], inputs: &[PathBuf]) -> (Vec<u8>, Vec<u8>
 
 /// The import section as `module.field:kind` strings, in order.
 fn imports(module: &[u8]) -> Vec<String> {
-    let payload = section(module, 2, "");
-    if payload.is_empty() {
-        return Vec::new();
-    }
-    let mut at = 0;
-    let count = leb(&payload, &mut at);
-    let mut imports = Vec::new();
-    for _ in 0..count {
-        let module_name = name(&payload, &mut at);
-        let field = name(&payload, &mut at);
-        let kind = payload[at];
-        at += 1;
+    read_imports(module, |module, field, kind| {
         let kind = match kind {
-            0 => {
-                leb(&payload, &mut at);
-                "func"
-            }
-            1 => {
-                at += 1;
-                limits(&payload, &mut at);
-                "table"
-            }
-            2 => {
-                limits(&payload, &mut at);
-                "memory"
-            }
-            3 => {
-                at += 2;
-                "global"
-            }
-            4 => {
-                at += 1;
-                leb(&payload, &mut at);
-                "tag"
-            }
+            0 => "func",
+            1 => "table",
+            2 => "memory",
+            3 => "global",
+            4 => "tag",
             _ => panic!("unknown import kind {kind}"),
         };
-        imports.push(format!("{module_name}.{field}:{kind}"));
-    }
-    imports
+        format!("{module}.{field}:{kind}")
+    })
 }
 
 /// wasm-ld 23 writes a PIC module's imports (after the memory and table) in

@@ -6,14 +6,13 @@ fn raw_structural_relinks_and_timestamp_churn_agree_with_cold_links() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     for (name, size, value) in [("base", 32, 7), ("body", 32, 9), ("resized", 64, 7)] {
-        bald_test_support_incremental::compile_asm(
+        bald_test_support_incremental::x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             name,
             &format!(".data\n.local payload\npayload:\n.fill {size},1,{value}\n"),
         );
     }
-    bald_test_support_incremental::compile_asm(dir, "x86_64-linux-gnu", "entry", ".text\n.globl entry\nentry: ret\n");
+    bald_test_support_incremental::x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
     let inputs: Vec<_> = (0..129).map(|i| format!("input-{i}.o")).collect();
     let stage = |variant: &str| {
         for input in &inputs {

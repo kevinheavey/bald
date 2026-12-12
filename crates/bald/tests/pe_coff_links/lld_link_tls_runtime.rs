@@ -7,7 +7,7 @@
 use crate::support::{cc_for, clang_tools, exit_code};
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, readobj, run};
+use bald_test_support_pe::pe::{P, PeCommand, readobj, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -115,14 +115,14 @@ impl Tls {
     /// (where the host runs PE images) and TLS directories.
     #[track_caller]
     fn same(&self, stem: &str, args: &[&str], inputs: &[&Path]) {
-        let mut bald = bald_as_lld_link(self.t.dir.path());
+        let mut bald = self.t.as_lld_link();
         bald.env("BALD_CACHE", "0");
         let images = [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
             let image = self.t.path(&format!("{stem}.{who}.exe"));
             let output = command
                 .current_dir(self.t.dir.path())
                 .args(["/nologo", "/nodefaultlib", "/subsystem:console", "/entry:main"])
-                .arg(format!("/out:{}", image.display()))
+                .path_arg("/out", &image)
                 .args(args)
                 .args(inputs)
                 .output()

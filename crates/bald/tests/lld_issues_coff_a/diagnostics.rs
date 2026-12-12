@@ -1,6 +1,6 @@
 use crate::{asm, asm_for, console, ready, stderr_of};
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_pe::pe::{bald_as_lld_link, has, readobj, run};
+use bald_test_support_pe::pe::{PeCommand, has, readobj, run};
 use std::process::Command;
 
 /// LLD #28927: a file that is not a COFF object was reported as "Failed to
@@ -47,9 +47,10 @@ fn lld_38313_wrong_machine_library_is_diagnosed() {
     run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&library));
     let object =
         asm_for(&t, "i686-windows-msvc", "m32", ".text\n.globl _mainCRTStartup\n_mainCRTStartup: call _RegFoo\n ret\n");
-    let output = bald_as_lld_link(t.dir.path())
+    let output = t
+        .as_lld_link()
         .args(["/machine:x86", "/safeseh:no", "/subsystem:console", "/nodefaultlib", "/entry:mainCRTStartup"])
-        .arg(format!("/out:{}", t.path("x.exe").display()))
+        .path_arg("/out", &t.path("x.exe"))
         .arg(&object)
         .arg(&library)
         .output()
@@ -123,9 +124,10 @@ fn lld_40927_delay_unload_is_honoured_or_diagnosed() {
 fn lld_32016_amd64_addr32_in_dll_is_rejected() {
     let Some(t) = ready() else { return };
     let object = asm(&t, "a32", ".text\n.globl f\nf: movl x, %eax\n ret\n.data\n.globl x\nx: .long 5\n");
-    let output = bald_as_lld_link(t.dir.path())
+    let output = t
+        .as_lld_link()
         .args(["/dll", "/noentry", "/nodefaultlib", "/export:f"])
-        .arg(format!("/out:{}", t.path("a32.dll").display()))
+        .path_arg("/out", &t.path("a32.dll"))
         .arg(&object)
         .output()
         .unwrap();
@@ -140,9 +142,10 @@ fn lld_32016_amd64_addr32_in_dll_is_rejected() {
 fn lld_36947_rel32_to_absolute_weak_fallback_is_rejected() {
     let Some(t) = ready() else { return };
     let object = asm(&t, "reduced", "\t.weak\tweak\n\t.globl\tmain\nmain:\n\tleaq\tweak(%rip), %rax\n\tretq\n");
-    let output = bald_as_lld_link(t.dir.path())
+    let output = t
+        .as_lld_link()
         .args(["/entry:main", "/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", t.path("reduced.exe").display()))
+        .path_arg("/out", &t.path("reduced.exe"))
         .arg(&object)
         .output()
         .unwrap();

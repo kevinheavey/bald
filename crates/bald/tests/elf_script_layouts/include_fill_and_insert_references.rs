@@ -2,13 +2,12 @@
 //! with GNU ld 2.44 and LLD.
 
 use bald_test_support_base::elf_core::elf_x86_64_host;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::gnu_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const START: &str = ".text\n.global _start\n_start: mov $60,%eax; mov $23,%edi; syscall\n";
 
@@ -255,8 +254,7 @@ fn fill_expression_spellings_match_the_references() {
 fn fill_patterns_keep_big_endian_byte_order() {
     let Some((t, pairs)) = setup() else { return };
     t.write("ppc.s", ".text\n.globl _start\n_start: blr\n");
-    Command::new("clang")
-        .current_dir(t.path(""))
+    command_in("clang", t.path(""))
         .args(["--target=powerpc64-linux-gnu", "-c", "ppc.s", "-o", "ppc.o"])
         .checked_output();
     t.write("script.ld", "SECTIONS { .text 0x10000 : { *(.text) } .probe : { BYTE(0xaa); FILL(0x1234); . += 17; } }");

@@ -780,7 +780,7 @@ fn tst_nodelete() {
     let source = "int undefined(void); int invoke(void) {return undefined();}";
     dso(&mut t, "explicit.so", source, &[]);
     link_nodelete(&mut t, "flagged.so", source);
-    let unique = t.obj(
+    let unique = t.object(
         "binding.s",
         r#"
 .data
@@ -790,7 +790,6 @@ unique_slot: .long 42
 .size unique_slot,.-unique_slot
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
     let code = t.obj(
         "unique.c",

@@ -1,9 +1,8 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -42,8 +41,7 @@ fn gnu_riscv64_ignores_nodynamic_undefined_weak() {
         available("riscv64-linux-gnu-gcc") && available("qemu-riscv64-static") && sysroot.exists(),
         "skipping: riscv64 cross gcc, qemu-riscv64-static or sysroot missing"
     );
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     let bin = gnu_driver_dir(dir);
     std::fs::write(
         dir.join("m.c"),
@@ -53,15 +51,11 @@ fn gnu_riscv64_ignores_nodynamic_undefined_weak() {
     .unwrap();
     std::fs::write(dir.join("p.c"), "#include <stdio.h>\nint wv = 7; void wf(void){ puts(\"wf\"); }\n").unwrap();
     run_ok(
-        Command::new("riscv64-linux-gnu-gcc")
-            .current_dir(dir)
-            .arg("-B")
-            .arg(&bin)
-            .args(["-fPIC", "-shared", "p.c", "-o", "libp.so"]),
+        command_in("riscv64-linux-gnu-gcc", dir).arg("-B").arg(&bin).args(["-fPIC", "-shared", "p.c", "-o", "libp.so"]),
         "libp.so",
     );
     run_ok(
-        Command::new("riscv64-linux-gnu-gcc").current_dir(dir).arg("-B").arg(&bin).args([
+        command_in("riscv64-linux-gnu-gcc", dir).arg("-B").arg(&bin).args([
             "-fpie",
             "-pie",
             "-O1",

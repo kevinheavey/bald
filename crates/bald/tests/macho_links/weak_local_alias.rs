@@ -2,6 +2,7 @@
 //! in ld64 and ld64.lld: calls and pointers through it bind to the winner.
 #![cfg(unix)]
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::read_at_vmaddr;
 use bald_test_support_macho::macho::{Md, assert_success, sym_addr};
 use std::path::{Path, PathBuf};
@@ -42,7 +43,7 @@ fn link(t: &Md, arch: &str, inputs: &[&Path], dead_strip: bool, out: &Path) {
     if dead_strip {
         command.arg("-dead_strip");
     }
-    let result = command.args(inputs).arg(t.path("libSystem.tbd")).arg("-o").arg(out).env("BALD_CACHE", "0").output();
+    let result = command.args(inputs).input_output(t.path("libSystem.tbd"), out).env("BALD_CACHE", "0").output();
     assert_success(&result.unwrap(), "weak local alias link");
 }
 

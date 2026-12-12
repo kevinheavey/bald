@@ -1,7 +1,6 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, readelf_stdout};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use bald_test_support_elf_rewrite::retype_relocations;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
@@ -36,9 +35,7 @@ impl Fixture {
             .arg(format!("--target={}-linux-gnu", self.target))
             .args(flags)
             .arg("-c")
-            .arg(self.path(source))
-            .arg("-o")
-            .arg(self.path(output))
+            .input_output(self.path(source), self.path(output))
             .output()
             .unwrap()
     }
@@ -53,10 +50,9 @@ impl Fixture {
     }
 
     fn link(&self, name: &str, objects: &[&Path], flags: &[&str]) -> Output {
-        Command::new(bald_bfd_executable())
+        uncached(bald_bfd_executable())
             .args(["-flavor", "ld.bfd"])
             .args(["--no-fork", "--threads=1"])
-            .env("BALD_CACHE", "0")
             .args(flags)
             .args(objects)
             .arg("-o")
@@ -66,9 +62,8 @@ impl Fixture {
     }
 
     fn link_lld(&self, name: &str, objects: &[&Path], flags: &[&str]) -> Output {
-        Command::new(bald_bfd_executable())
+        uncached(bald_bfd_executable())
             .args(["-flavor", "gnu", "--no-fork", "--threads=1"])
-            .env("BALD_CACHE", "0")
             .args(flags)
             .args(objects)
             .arg("-o")

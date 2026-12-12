@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 
 /// Run a PE image directly on Windows, or through Wine on other hosts.
 pub fn pe_command(image: &Path) -> Option<Command> {
@@ -114,9 +115,7 @@ pub fn assembler(triple: &str) -> Command {
 
 /// Run a command that must succeed and return its stdout.
 pub fn run(command: &mut Command) -> String {
-    let output = command.output().unwrap();
-    assert!(output.status.success(), "{command:?}: {}", String::from_utf8_lossy(&output.stderr));
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    command.checked_stdout()
 }
 
 /// Run a command that must fail and return its stderr.
@@ -228,6 +227,17 @@ pub fn hex(value: &str) -> u64 {
     u64::from_str_radix(value.trim().trim_start_matches("0x"), 16).unwrap()
 }
 
+/// Append an MSVC path option, preserving its spelling for case-sensitivity tests.
+pub trait PeCommand {
+    fn path_arg(&mut self, option: &str, path: &Path) -> &mut Self;
+}
+
+impl PeCommand for Command {
+    fn path_arg(&mut self, option: &str, path: &Path) -> &mut Self {
+        self.arg(format!("{option}:{}", path.display()))
+    }
+}
+
 pub struct P {
     pub dir: tempfile::TempDir,
 }
@@ -238,8 +248,11 @@ impl Default for P {
 }
 impl P {
     pub fn with_tools() -> Option<Self> {
-        Self::with_tools_quiet()
-            .or_else(|| bald_test_support_base::skip("clang COFF target or llvm-readobj unavailable"))
+        Self::requiring(&[], "clang COFF target or llvm-readobj unavailable")
+    }
+
+    pub fn with_llvm(tool: &str) -> Option<Self> {
+        Self::requiring(&[tool], "tools unavailable")
     }
 
     pub fn with_tools_quiet() -> Option<Self> {
@@ -260,9 +273,11 @@ impl P {
     pub fn path(&self, n: &str) -> PathBuf {
         self.dir.path().join(n)
     }
+    pub fn as_lld_link(&self) -> Command {
+        bald_as_lld_link(self.dir.path())
+    }
     pub fn assemble(&self, name: &str, triple: &str, source: &str) -> PathBuf {
-        let path = self.path(&format!("{name}.s"));
-        std::fs::write(&path, source).unwrap();
+        let path = write_fixture(self.path(&format!("{name}.s")), source);
         let object = self.path(&format!("{name}.obj"));
         run(assembler(triple).arg("-o").arg(&object).arg(&path));
         object
@@ -279,8 +294,7 @@ impl P {
     /// `cc_target` with extra clang flags (e.g. -fcommon, which is what makes
     /// a tentative definition a COFF common symbol rather than a .bss one).
     pub fn cc_flags(&self, target: &str, name: &str, src: &str, extra: &[&str]) -> PathBuf {
-        let s = self.path(name);
-        std::fs::write(&s, src).unwrap();
+        let s = write_fixture(self.path(name), src);
         let o = s.with_extension("obj");
         let mut clang = Command::new("clang");
         clang.args([&format!("--target={target}"), "-O1", "-c"]).args(extra);
@@ -336,29 +350,33 @@ pub fn header_field(exe: &Path, key: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn pdb_stream(bytes: &[u8], wanted: usize) -> Vec<u8> {
+fn pdb_blocks(bytes: &[u8], indices: &[u8], size: usize) -> Vec<u8> {
     let block = le_u32(bytes, 32);
-    let directory = pdb_directory(bytes);
-    let dir32 = |at: usize| le_u32(&directory, at);
-    let streams = dir32(0);
-    assert!(wanted < streams);
-    let sizes: Vec<usize> = (0..streams).map(|i| dir32(4 + i * 4)).collect();
-    let mut cursor = 4 + streams * 4;
-    let mut result = Vec::new();
-    for (stream, &size) in sizes.iter().enumerate() {
-        let blocks = size.div_ceil(block);
-        if stream == wanted {
-            result.reserve(size);
-            for i in 0..blocks {
-                let source = dir32(cursor + i * 4) * block;
-                let take = (size - result.len()).min(block);
-                result.extend_from_slice(&bytes[source..source + take]);
-            }
-            return result;
-        }
-        cursor += blocks * 4;
+    let mut result = Vec::with_capacity(size);
+    for i in 0..size.div_ceil(block) {
+        let source = le_u32(indices, i * 4) * block;
+        let take = (size - result.len()).min(block);
+        result.extend_from_slice(&bytes[source..source + take]);
     }
-    unreachable!()
+    result
+}
+
+fn pdb_directory(bytes: &[u8]) -> Vec<u8> {
+    let map = le_u32(bytes, 52) * le_u32(bytes, 32);
+    pdb_blocks(bytes, &bytes[map..], le_u32(bytes, 44))
+}
+
+fn stream(bytes: &[u8], directory: &[u8], wanted: usize) -> Vec<u8> {
+    let count = le_u32(directory, 0);
+    assert!(wanted < count);
+    let size = |i| le_u32(directory, 4 + i * 4);
+    let block = le_u32(bytes, 32);
+    let prior = (0..wanted).map(|i| size(i).div_ceil(block)).sum::<usize>();
+    pdb_blocks(bytes, &directory[4 + (count + prior) * 4..], size(wanted))
+}
+
+pub fn pdb_stream(bytes: &[u8], wanted: usize) -> Vec<u8> {
+    stream(bytes, &pdb_directory(bytes), wanted)
 }
 
 /// Every stream of a PDB, with what lld-link's `* Linker *` module records
@@ -366,8 +384,8 @@ pub fn pdb_stream(bytes: &[u8], wanted: usize) -> Vec<u8> {
 /// command line, and the DBI's EC name table naming the PDB) left out, so
 /// links to different files can be compared.
 pub fn pdb_streams_without_invocation(bytes: &[u8]) -> Vec<Vec<u8>> {
-    let count = le_u32(&pdb_directory(bytes), 0);
-    let mut streams: Vec<Vec<u8>> = (0..count).map(|i| pdb_stream(bytes, i)).collect();
+    let directory = pdb_directory(bytes);
+    let mut streams: Vec<_> = (0..le_u32(&directory, 0)).map(|i| stream(bytes, &directory, i)).collect();
     let mut dbi = streams[3].clone();
     let sizes: Vec<usize> = [24, 28, 32, 36, 40, 52].into_iter().map(|at| le_u32(&dbi, at)).collect();
     // The last module record.
@@ -408,19 +426,6 @@ pub fn pdb_streams_without_invocation(bytes: &[u8]) -> Vec<Vec<u8>> {
     dbi[52..56].fill(0);
     streams[3] = dbi;
     streams
-}
-
-fn pdb_directory(bytes: &[u8]) -> Vec<u8> {
-    let block = le_u32(bytes, 32);
-    let directory_size = le_u32(bytes, 44);
-    let block_map = le_u32(bytes, 52);
-    let mut directory = Vec::with_capacity(directory_size);
-    for i in 0..directory_size.div_ceil(block) {
-        let directory_block = le_u32(bytes, block_map * block + i * 4);
-        let take = (directory_size - directory.len()).min(block);
-        directory.extend_from_slice(&bytes[directory_block * block..directory_block * block + take]);
-    }
-    directory
 }
 
 /// Image bytes at an RVA, including any zero-filled section tail.
@@ -539,11 +544,7 @@ pub fn run_arm64_pe_payload(t: &P, exe: &Path, resolve_first_import: bool) -> Op
         }
     }
     let image = std::fs::read(exe).unwrap();
-    let pe = u32::from_le_bytes(image[0x3c..0x40].try_into().unwrap()) as usize;
-    let coff = pe + 4;
-    let nsec = Le::get_at::<u16>(&image, coff + 2) as usize;
-    let opt_size = Le::get_at::<u16>(&image, coff + 16) as usize;
-    let opt = coff + 20;
+    let opt = le_u32(&image, 0x3c) + 24;
     let entry_rva = Le::get_at::<u32>(&image, opt + 16) as u64;
     let image_base = Le::get_at::<u64>(&image, opt + 24);
     let iat_rva = u32::from_le_bytes(image[opt + 112 + 12 * 8..opt + 116 + 12 * 8].try_into().unwrap()) as u64;
@@ -567,11 +568,9 @@ pub fn run_arm64_pe_payload(t: &P, exe: &Path, resolve_first_import: bool) -> Op
     let wrapper_obj = t.path("arm64_payload_start.o");
     output_ok(Command::new("aarch64-linux-gnu-as").arg(&wrapper).arg("-o").arg(&wrapper_obj), "aarch64 as");
 
-    let sh = opt + opt_size;
     let mut script = String::from("ENTRY(_start)\nSECTIONS {\n . = 0x10000; .boot : { *(.text) }\n");
     let mut payload_objects = Vec::new();
-    for i in 0..nsec {
-        let at = sh + i * 40;
+    for (i, at) in section_headers(&image).enumerate() {
         let rva = Le::get_at::<u32>(&image, at + 12) as u64;
         let raw_size = Le::get_at::<u32>(&image, at + 16) as usize;
         let raw = Le::get_at::<u32>(&image, at + 20) as usize;
@@ -608,8 +607,7 @@ pub fn run_arm64_pe_payload(t: &P, exe: &Path, resolve_first_import: bool) -> Op
         payload_objects.push(obj);
     }
     script.push_str("}\n");
-    let script_path = t.path("arm64_payload.ld");
-    std::fs::write(&script_path, script).unwrap();
+    let script_path = write_fixture(t.path("arm64_payload.ld"), script);
     let carrier = t.path("arm64_payload.elf");
     output_ok(
         Command::new("aarch64-linux-gnu-ld")
@@ -636,18 +634,15 @@ pub fn run_arm64_pe_payload_on_macos(t: &P, exe: &Path) -> Option<i32> {
         return None;
     }
     let bytes = std::fs::read(exe).unwrap();
-    let u16_at = |at| Le::get_at::<u16>(&bytes, at) as usize;
-    let u32_at = |at| Le::get_at::<u32>(&bytes, at) as usize;
-    let pe = u32_at(0x3c);
-    let opt = pe + 24;
+    let u32_at = |at| le_u32(&bytes, at);
+    let opt = u32_at(0x3c) + 24;
     let base = Le::get_at::<u64>(&bytes, opt + 24);
     let size = u32_at(opt + 56);
     let mut image = vec![0u8; size];
     let headers = u32_at(opt + 60);
     image[..headers].copy_from_slice(&bytes[..headers]);
     let mut protect = String::new();
-    for i in 0..u16_at(pe + 6) {
-        let at = opt + u16_at(pe + 20) + i * 40;
+    for at in section_headers(&bytes) {
         let rva = u32_at(at + 12);
         assert_eq!(rva % 16384, 0, "native PE payload needs --section-alignment=16384");
         let raw = u32_at(at + 20);

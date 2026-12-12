@@ -18,9 +18,8 @@ fn link(dir: &Path, macho: bool, arm: bool, fresh: bool) -> String {
     )
 }
 fn coordinate_proof(triple: &str, macho: bool, arm: bool) {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     let word = if triple.starts_with("i386") || triple.starts_with("powerpc-") { "long" } else { "quad" };
     for (step, (prefix, within, addend)) in [(32, 16, 0), (16, 32, 0), (16, 32, 7), (32, 16, 0)].into_iter().enumerate()
     {
@@ -45,10 +44,7 @@ fn coordinate_proof(triple: &str, macho: bool, arm: bool) {
             assert_eq!(relocated(&log), 0, "changed addend must miss: {log}");
         }
         link(dir, macho, arm, true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-        );
+        bald_test_support_incremental::assert_scratch(dir);
     }
     assert!(link(dir, macho, arm, false).contains("null-link:"));
 }
@@ -71,9 +67,8 @@ fn macho_arm_partial_records_ignore_rebased_input_offsets() {
 
 fn field_proof(arm: bool, pcrel: bool) {
     let triple = if arm { "arm64-apple-macos11" } else { "x86_64-apple-macos11" };
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     for (step, size) in [16, 48, 80, 16].into_iter().enumerate() {
         compile(dir, triple, "prefix", &format!(".section __DATA,__prefix\n.space {}\n", 128 - size));
         let source = if pcrel {
@@ -91,10 +86,7 @@ fn field_proof(arm: bool, pcrel: bool) {
             assert_eq!(relocated(&log), 1, "arm={arm}, pcrel={pcrel}: {log}");
         }
         link(dir, true, arm, true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-        );
+        bald_test_support_incremental::assert_scratch(dir);
     }
 }
 #[test]
@@ -164,9 +156,8 @@ fn symbol_proof(macho: bool, arm: bool) {
     let triple =
         if macho { if arm { "arm64-apple-macos11" } else { "x86_64-apple-macos11" } } else { "x86_64-linux-gnu" };
     let prefix = if macho { "_" } else { "" };
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     compile(
         dir,
         triple,
@@ -194,10 +185,7 @@ fn symbol_proof(macho: bool, arm: bool) {
             assert_eq!(relocated(&log), 1, "macho={macho}, arm={arm}: {log}");
         }
         link(dir, macho, arm, true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-        );
+        bald_test_support_incremental::assert_scratch(dir);
     }
 }
 #[test]

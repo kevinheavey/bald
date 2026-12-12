@@ -48,12 +48,11 @@ fn symbol_blocks(text: &str, sections: bool) -> Vec<String> {
 #[test]
 fn emit_relocs_lists_shared_undefined_symbols_once() {
     let Some(t) = W::with(&["llvm-readobj"]) else { return };
-    let a = t.obj(
+    let a = t.cc(
         "stack_a",
         "int b(int); int ext(int); int a(int x){volatile int buf[4]; buf[0]=x; return b(buf[0])+ext(x);}",
-        &[],
     );
-    let b = t.obj("stack_b", "int ext(int); int b(int x){volatile int buf[4]; buf[1]=x; return buf[1]+ext(1);}", &[]);
+    let b = t.cc("stack_b", "int ext(int); int b(int x){volatile int buf[4]; buf[1]=x; return buf[1]+ext(1);}");
     for linker in LINKERS {
         let out = t.link(&[&a, &b], &["--export=a", "--emit-relocs", "--allow-undefined"], linker);
         let dump = readobj(&out);
@@ -165,12 +164,11 @@ fn emit_relocs_retains_aliases_debug_globals_init_functions_and_comdats() {
 #[test]
 fn retained_debug_relocations_name_synthetic_globals() {
     let Some(t) = W::with(&["llvm-readobj", "obj2yaml"]) else { return };
-    let obj = t.assembled(
+    let obj = t.asm(
         "debug_globals",
         ".globaltype __stack_pointer, i32\n.globaltype __tls_base, i32, immutable\n\
          .globl result\nresult:\n.functype result () -> (i32)\ni32.const 42\nend_function\n\
          .section .debug_test,\"\",@\n.int32 __stack_pointer\n.int32 __tls_base\n",
-        &[],
     );
     let mut dumps = Vec::new();
     for linker in [LLD, Linker::Bald] {
@@ -244,7 +242,7 @@ fn emit_relocs_outputs_stay_readable_by_llvm() {
 #[test]
 fn partial_links_keep_data_segments_separate_unless_the_last_option_merges() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("partial_gc_data", "int unused[1024]={1}; int live=42; int result(void){return live;}", &[]);
+    let obj = t.cc("partial_gc_data", "int unused[1024]={1}; int live=42; int result(void){return live;}");
     for linker in LINKERS {
         let mut sizes = BTreeMap::new();
         for (label, flags) in [

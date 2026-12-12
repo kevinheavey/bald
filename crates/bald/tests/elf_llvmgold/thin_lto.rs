@@ -8,37 +8,16 @@ fn cache() {
     t.tool("opt", &["-module-summary", t.source(), "-o", "tmp.o"]);
     t.tool("opt", &["-module-summary", &t.fixture("Inputs/cache.ll"), "-o", "tmp2.o"]);
     remove_if_present(fs::remove_dir_all(t.path("tmp.cache")));
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
-        "--plugin-opt=cache-dir=tmp.cache",
-        "-o",
-        "tmp3.o",
-        "tmp2.o",
-        "tmp.o",
-    ]);
+    t.thin_lto(&["--plugin-opt=cache-dir=tmp.cache", "-o", "tmp3.o", "tmp2.o", "tmp.o"]);
     assert!(!t.path("tmp.cache").exists());
     t.tool("opt", &["-module-hash", "-module-summary", t.source(), "-o", "tmp.o"]);
     t.tool("opt", &["-module-hash", "-module-summary", &t.fixture("Inputs/cache.ll"), "-o", "tmp2.o"]);
     remove_if_present(fs::remove_dir_all(t.path("tmp.cache")));
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
-        "--plugin-opt=cache-dir=tmp.cache",
-        "-o",
-        "tmp3.o",
-        "tmp2.o",
-        "tmp.o",
-    ]);
+    t.thin_lto(&["--plugin-opt=cache-dir=tmp.cache", "-o", "tmp3.o", "tmp2.o", "tmp.o"]);
     assert_eq!(count_entries(&t.path("tmp.cache"), ""), 3);
     age_file(&t.path("tmp.cache/llvmcache-foo"));
     age_file(&t.path("tmp.cache/foo"));
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
+    t.thin_lto(&[
         "--plugin-opt=cache-dir=tmp.cache",
         "--plugin-opt=cache-policy=prune_after=1h:prune_interval=0s",
         "-o",
@@ -48,10 +27,7 @@ fn cache() {
     ]);
     assert_eq!(count_entries(&t.path("tmp.cache"), ""), 4);
     t.write("tmp.cache/llvmcache-foo", [vec![b' '; 65536], vec![b'\n']].concat());
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
+    t.thin_lto(&[
         "--plugin-opt=cache-dir=tmp.cache",
         "--plugin-opt=cache-policy=cache_size_bytes=128k:prune_interval=0s",
         "-o",
@@ -61,10 +37,7 @@ fn cache() {
     ]);
     assert_eq!(count_entries(&t.path("tmp.cache"), ""), 5);
     age_file(&t.path("tmp.cache/llvmcache-foo"));
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
+    t.thin_lto(&[
         "--plugin-opt=save-temps",
         "--plugin-opt=cache-dir=tmp.cache",
         "--plugin-opt=cache-policy=cache_size_bytes=32k:prune_interval=0s",
@@ -83,9 +56,7 @@ fn mixed_lto() {
     let Some(t) = Case::new("X86/mixed_lto.ll", &["FileCheck", "llvm-nm", "opt"]) else { return };
     t.tool("opt", &[t.source(), "-o", "tmp.o"]);
     t.tool("opt", &["-module-summary", &t.fixture("Inputs/mixed_lto.ll"), "-o", "tmp2.o"]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
+    t.link_x86_64(&[
         "-shared",
         "--plugin-opt=thinlto",
         "--plugin-opt=-import-instr-limit=0",
@@ -139,33 +110,13 @@ fn thinlto() {
     skip_unless!(t.llvm_at_least(20));
     t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
     t.tool("llvm-as", &[&t.fixture("Inputs/thinlto.ll"), "-o", "tmp2.o"]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
-        "--plugin-opt=thinlto-index-only",
-        "-shared",
-        "tmp.o",
-        "tmp2.o",
-        "-o",
-        "tmp3",
-    ]);
+    t.thin_lto(&["--plugin-opt=thinlto-index-only", "-shared", "tmp.o", "tmp2.o", "-o", "tmp3"]);
     assert!(t.path("tmp3").metadata().map_or(true, |meta| meta.len() == 0));
-    t.link(&["-m", "elf_x86_64", "--plugin-opt=thinlto", "-shared", "tmp.o", "tmp2.o", "-o", "tmp4"]);
+    t.thin_lto(&["-shared", "tmp.o", "tmp2.o", "-o", "tmp4"]);
     t.check(&t.tool("llvm-nm", &["tmp4"]).stdout, &[t.source(), "--check-prefix=NM"]);
     t.tool("opt", &["-module-summary", t.source(), "-o", "tmp.o"]);
     t.tool("opt", &["-module-summary", &t.fixture("Inputs/thinlto.ll"), "-o", "tmp2.o"]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
-        "--plugin-opt=thinlto-index-only",
-        "-shared",
-        "tmp.o",
-        "tmp2.o",
-        "-o",
-        "tmp3",
-    ]);
+    t.thin_lto(&["--plugin-opt=thinlto-index-only", "-shared", "tmp.o", "tmp2.o", "-o", "tmp3"]);
     t.check(
         &t.tool("llvm-bcanalyzer", &["-dump", "tmp.o.thinlto.bc"]).stdout,
         &[t.source(), "--check-prefix=BACKEND1"],
@@ -177,9 +128,7 @@ fn thinlto() {
     t.check(&t.tool("llvm-dis", &["tmp.o.thinlto.bc", "-o", "-"]).stdout, &[t.source(), "--check-prefix=DIS1"]);
     t.check(&t.tool("llvm-dis", &["tmp2.o.thinlto.bc", "-o", "-"]).stdout, &[t.source(), "--check-prefix=DIS2"]);
     assert!(t.path("tmp3").metadata().map_or(true, |meta| meta.len() == 0));
-    t.link(&[
-        "-m",
-        "elf_x86_64",
+    t.link_x86_64(&[
         "--plugin-opt=save-temps",
         "--plugin-opt=thinlto",
         "--plugin-opt=jobs=1",
@@ -192,9 +141,7 @@ fn thinlto() {
     t.check(&t.tool("llvm-bcanalyzer", &["-dump", "tmp4.index.bc"]).stdout, &[t.source(), "--check-prefix=COMBINED"]);
     t.check(&t.tool("llvm-nm", &["tmp4"]).stdout, &[t.source(), "--check-prefix=NM"]);
     assert_eq!(count_entries(&t.path(""), "tmp4.lto.o"), 2);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
+    t.link_x86_64(&[
         "--plugin-opt=save-temps",
         "--plugin-opt=thinlto",
         "--plugin-opt=jobs=1",
@@ -207,9 +154,7 @@ fn thinlto() {
     ]);
     t.check(&t.tool("llvm-bcanalyzer", &["-dump", "tmp4.index.bc"]).stdout, &[t.source(), "--check-prefix=COMBINED"]);
     t.check(&t.tool("llvm-nm", &["tmp4"]).stdout, &[t.source(), "--check-prefix=NM"]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
+    t.link_x86_64(&[
         "--plugin-opt=save-temps",
         "--plugin-opt=thinlto",
         "--plugin-opt=jobs=2",
@@ -223,27 +168,13 @@ fn thinlto() {
     t.check(&t.tool("llvm-nm", &["tmp4"]).stdout, &[t.source(), "--check-prefix=NM"]);
     remove_if_present(fs::remove_file(t.path("tmp5.o")));
     remove_if_present(fs::remove_file(t.path("tmp5.o1")));
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
-        "--plugin-opt=jobs=2",
-        "--plugin-opt=obj-path=tmp5.o",
-        "-shared",
-        "tmp.o",
-        "tmp2.o",
-        "-o",
-        "tmp4",
-    ]);
+    t.thin_lto(&["--plugin-opt=jobs=2", "--plugin-opt=obj-path=tmp5.o", "-shared", "tmp.o", "tmp2.o", "-o", "tmp4"]);
     t.check(&t.tool("llvm-nm", &["tmp5.o1"]).stdout, &[t.source(), "--check-prefix=NM2"]);
     t.check(&t.tool("llvm-nm", &["tmp5.o2"]).stdout, &[t.source(), "--check-prefix=NM2"]);
     assert_eq!(count_entries(&t.path(""), "tmp5.o"), 3);
     remove_if_present(fs::remove_file(t.path("tmp5.o")));
     remove_if_present(fs::remove_file(t.path("tmp5.o1")));
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
+    t.thin_lto(&[
         "--plugin-opt=jobs=2",
         "--plugin-opt=thinlto-index-only",
         "--plugin-opt=obj-path=tmp5.o",
@@ -263,10 +194,7 @@ fn thinlto_afdo() {
     t.tool("opt", &["-module-summary", t.source(), "-o", "tmp1.o"]);
     t.tool("opt", &["-module-summary", &t.fixture("Inputs/thinlto.ll"), "-o", "tmp2.o"]);
     remove_if_present(fs::remove_file(t.path("tmp1.o.4.opt.bc")));
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
+    t.thin_lto(&[
         "--plugin-opt=save-temps",
         &format!("--plugin-opt=sample-profile={}", t.fixture("Inputs/afdo.prof")),
         "--plugin-opt=jobs=1",
@@ -285,7 +213,7 @@ fn thinlto_alias() {
     let Some(t) = Case::new("X86/thinlto_alias.ll", &["FileCheck", "llvm-dis", "llvm-nm", "opt"]) else { return };
     t.tool("opt", &["-module-summary", t.source(), "-o", "tmp.o"]);
     t.tool("opt", &["-module-summary", &t.fixture("Inputs/thinlto_alias.ll"), "-o", "tmp2.o"]);
-    t.link(&["-m", "elf_x86_64", "--plugin-opt=thinlto", "--plugin-opt=save-temps", "-o", "tmp3.o", "tmp2.o", "tmp.o"]);
+    t.thin_lto(&["--plugin-opt=save-temps", "-o", "tmp3.o", "tmp2.o", "tmp.o"]);
     t.check(&t.tool("llvm-nm", &["tmp3.o"]).stdout, &[t.source()]);
     t.check(&t.tool("llvm-dis", &["tmp.o.4.opt.bc", "-o", "-"]).stdout, &["--check-prefix=OPT", t.source()]);
     t.check(&t.tool("llvm-dis", &["tmp2.o.4.opt.bc", "-o", "-"]).stdout, &["--check-prefix=OPT2", t.source()]);
@@ -299,10 +227,7 @@ fn thinlto_archive() {
     t.tool("opt", &["-module-summary", &t.fixture("Inputs/thinlto_archive2.ll"), "-o", "tmp3.o"]);
     t.tool("llvm-ar", &["--format=gnu", "r", "tmp.a", "tmp2.o", "tmp3.o"]);
     t.check(
-        &combined_output(t.link(&[
-            "-m",
-            "elf_x86_64",
-            "--plugin-opt=thinlto",
+        &combined_output(t.thin_lto(&[
             "--plugin-opt=-print-imports",
             "--plugin-opt=jobs=1",
             "-shared",
@@ -323,10 +248,7 @@ fn thinlto_cspgo() {
     t.tool("opt", &["-module-summary", &t.fixture("Inputs/thinlto_cspgo_bar.ll"), "-o", "tmp2.o"]);
     t.tool("llvm-profdata", &["merge", "-o", "tmp.profdata", &t.fixture("Inputs/cspgo.proftext")]);
     remove_if_present(fs::remove_file(t.path("tmp1.o.4.opt.bc")));
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
+    t.thin_lto(&[
         "--plugin-opt=save-temps",
         "--plugin-opt=cs-profile-path=tmp.profdata",
         "--plugin-opt=jobs=1",
@@ -394,21 +316,9 @@ fn thinlto_funcimport() {
     let Some(t) = Case::new("X86/thinlto_funcimport.ll", &["FileCheck", "llvm-dis", "opt"]) else { return };
     t.tool("opt", &["-module-summary", t.source(), "-o", "tmp1.bc"]);
     t.tool("opt", &["-module-summary", &t.fixture("Inputs/thinlto_funcimport.ll"), "-o", "tmp2.bc"]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=save-temps",
-        "--plugin-opt=thinlto",
-        "-shared",
-        "tmp1.bc",
-        "tmp2.bc",
-        "-o",
-        "tmp",
-    ]);
+    t.link_x86_64(&["--plugin-opt=save-temps", "--plugin-opt=thinlto", "-shared", "tmp1.bc", "tmp2.bc", "-o", "tmp"]);
     t.check(&t.tool("llvm-dis", &["tmp2.bc.3.import.bc", "-o", "-"]).stdout, &[t.source()]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
+    t.link_x86_64(&[
         "--plugin-opt=save-temps",
         "--plugin-opt=thinlto",
         "--plugin-opt=O0",
@@ -426,17 +336,7 @@ fn thinlto_internalize() {
     let Some(t) = Case::new("X86/thinlto_internalize.ll", &["FileCheck", "llvm-dis", "opt"]) else { return };
     t.tool("opt", &["-module-summary", t.source(), "-o", "tmp.o"]);
     t.tool("opt", &["-module-summary", &t.fixture("Inputs/thinlto_internalize.ll"), "-o", "tmp2.o"]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
-        "--plugin-opt=-import-instr-limit=0",
-        "--plugin-opt=save-temps",
-        "-o",
-        "tmp3.o",
-        "tmp2.o",
-        "tmp.o",
-    ]);
+    t.thin_lto(&["--plugin-opt=-import-instr-limit=0", "--plugin-opt=save-temps", "-o", "tmp3.o", "tmp2.o", "tmp.o"]);
     t.check(&t.tool("llvm-dis", &["tmp.o.4.opt.bc", "-o", "-"]).stdout, &[t.source()]);
 }
 
@@ -447,10 +347,7 @@ fn thinlto_linkonceresolution() {
     };
     t.tool("opt", &["-module-summary", t.source(), "-o", "tmp.o"]);
     t.tool("opt", &["-module-summary", &t.fixture("Inputs/thinlto_linkonceresolution.ll"), "-o", "tmp2.o"]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
+    t.thin_lto(&[
         "--plugin-opt=-import-instr-limit=0",
         "--plugin-opt=save-temps",
         "-shared",
@@ -477,23 +374,11 @@ fn thinlto_no_objects() {
 fn thinlto_object_suffix_replace() {
     let Some(t) = Case::new("X86/thinlto_object_suffix_replace.ll", &["opt"]) else { return };
     t.tool("opt", &["-thinlto-bc", t.source(), "-thin-link-bitcode-file=tmp1.thinlink.bc", "-o", "tmp1.o"]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
-        "--plugin-opt=thinlto-index-only",
-        "-shared",
-        "tmp1.o",
-        "-o",
-        "tmp3",
-    ]);
+    t.thin_lto(&["--plugin-opt=thinlto-index-only", "-shared", "tmp1.o", "-o", "tmp3"]);
     fs::copy(t.path("tmp1.o.thinlto.bc"), t.path("tmp1.o.thinlto.bc.orig")).unwrap();
     remove_if_present(fs::remove_file(t.path("tmp1.o.thinlto.bc")));
     remove_if_present(fs::remove_file(t.path("tmp1.o")));
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
+    t.thin_lto(&[
         "--plugin-opt=thinlto-index-only",
         "--plugin-opt=thinlto-object-suffix-replace=.thinlink.bc;.o",
         "-shared",
@@ -503,10 +388,7 @@ fn thinlto_object_suffix_replace() {
     ]);
     assert!(t.read("tmp1.o.thinlto.bc.orig") == t.read("tmp1.o.thinlto.bc"), "linked files differ");
     remove_if_present(fs::remove_file(t.path("tmp1.thinlink.bc.thinlto.bc")));
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
+    t.thin_lto(&[
         "--plugin-opt=thinlto-index-only",
         "--plugin-opt=thinlto-object-suffix-replace=.abc;.o",
         "-shared",
@@ -564,17 +446,7 @@ fn thinlto_weak_resolution() {
     };
     t.tool("opt", &["-module-summary", t.source(), "-o", "tmp.o"]);
     t.tool("opt", &["-module-summary", &t.fixture("Inputs/thinlto_weak_resolution.ll"), "-o", "tmp2.o"]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=thinlto",
-        "--plugin-opt=save-temps",
-        "-shared",
-        "-o",
-        "tmp3.o",
-        "tmp.o",
-        "tmp2.o",
-    ]);
+    t.thin_lto(&["--plugin-opt=save-temps", "-shared", "-o", "tmp3.o", "tmp.o", "tmp2.o"]);
     t.check(&t.tool("llvm-nm", &["tmp3.o"]).stdout, &[t.source()]);
     t.check(&t.tool("llvm-dis", &["tmp2.o.4.opt.bc", "-o", "-"]).stdout, &["--check-prefix=OPT2", t.source()]);
     t.check(&t.tool("llvm-dis", &["tmp.o.3.import.bc", "-o", "-"]).stdout, &["--check-prefix=IMPORT", t.source()]);
@@ -587,9 +459,7 @@ fn unified_lto() {
     skip_unless!(t.llvm_at_least(20));
     t.tool("llvm-as", &[t.source(), "-o", "tmp.bc"]);
     t.tool("llvm-as", &[&t.fixture("Inputs/unified-lto-foo.ll"), "-o", "tmp-foo.bc"]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
+    t.link_x86_64(&[
         "-plugin-opt=unifiedlto",
         "-plugin-opt=save-temps",
         "-u",
@@ -600,9 +470,7 @@ fn unified_lto() {
         "tmp-out",
     ]);
     t.check(&t.tool("llvm-dis", &["tmp-out.0.5.precodegen.bc", "-o", "-"]).stdout, &[t.source()]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
+    t.link_x86_64(&[
         "-plugin-opt=unifiedlto",
         "-plugin-opt=thinlto",
         "-plugin-opt=save-temps",

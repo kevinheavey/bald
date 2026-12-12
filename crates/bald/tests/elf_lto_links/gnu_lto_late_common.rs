@@ -6,13 +6,11 @@ use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 fn compile(t: &TestDir, name: &str, source: &str, flags: &[&str]) {
-    std::fs::write(t.path(&format!("{name}.c")), source).unwrap();
+    t.write(&format!("{name}.c"), source);
     Command::new("gcc")
         .args(["-fcommon", "-O1", "-c"])
         .args(flags)
-        .arg(t.path(&format!("{name}.c")))
-        .arg("-o")
-        .arg(t.path(&format!("{name}.o")))
+        .input_output(t.path(&format!("{name}.c")), t.path(&format!("{name}.o")))
         .checked_as("compile");
 }
 fn archive(t: &TestDir, name: &str, object: &str) {

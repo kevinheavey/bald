@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use bald_test_support_pe::pe::{P, has};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -78,9 +78,7 @@ fn gnu_mingw_dwarf_against_collected_data_is_zeroed() {
         ok(
             Command::new("x86_64-w64-mingw32-gcc")
                 .args(["-g", "-O1", "-ffunction-sections", "-c"])
-                .arg(source)
-                .arg("-o")
-                .arg(&object),
+                .input_output(source, &object),
             "x86_64-w64-mingw32-gcc",
         );
         objects.push(object);
@@ -172,15 +170,12 @@ fn lld_gdb_index_keeps_gdb_start_on_the_rust_main() {
     bald_as(&t, "ld.lld");
     let image = t.path("s");
     ok(
-        Command::new("rustc")
-            .env("BALD_CACHE", "0")
+        uncached("rustc")
             .args(["-g", "-C", "linker=clang", "-C", "link-arg=-fuse-ld=lld"])
             .arg("-C")
             .arg(format!("link-arg=--ld-path={}", t.path("ld.lld").display()))
             .args(["-C", "link-arg=-Wl,--gdb-index"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&image),
+            .input_output(&source, &image),
         "rustc",
     );
     let session = ok(Command::new("gdb").args(["-batch", "-nx", "-ex", "start"]).arg(&image), "gdb");

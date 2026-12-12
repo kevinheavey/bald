@@ -1,14 +1,13 @@
-use bald_test_support_incremental::{compile_asm, fixture, fresh_equal, link};
+use bald_test_support_incremental::{fixture, fresh_equal, link, x86_64_asm};
 
 #[test]
 fn editing_a_folded_comdat_rechecks_icf() {
     for (archive, compressed) in [(false, false), (true, false), (false, true), (true, true)] {
         let temp = fixture();
         let dir = temp.path();
-        compile_asm(dir, "x86_64-linux-gnu", "entry", ".text\n.globl _start\n_start: call first; call second; ret\n");
-        compile_asm(
+        x86_64_asm(dir, "entry", ".text\n.globl _start\n_start: call first; call second; ret\n");
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "first",
             ".section .text.first,\"axG\",@progbits,first,comdat\n.globl first\nfirst: mov $42,%eax; ret\n",
         );
@@ -29,9 +28,8 @@ fn editing_a_folded_comdat_rechecks_icf() {
             ""
         };
         for value in [42, 43, 42, 44] {
-            compile_asm(
+            x86_64_asm(
                 dir,
-                "x86_64-linux-gnu",
                 "second",
                 &format!(
                     ".section .text.second,\"axG\",@progbits,second,comdat\n.globl second\nsecond: mov ${value},%eax; ret\n{debug}"

@@ -2,7 +2,7 @@
 use crate::support::{run, symbol};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 
 /// GNU ld 2.44 (never relaxes) and LLD 23 (`tryRelaxAdrpLdr` checks the final
 /// distance) keep the `adrp`/`ldr` GOT load of a target more than ±4 GiB from
@@ -36,14 +36,7 @@ fn aarch64_got_load_of_label_in_far_empty_section_keeps_its_slot() {
     )
     .unwrap();
     for name in ["start", "marker"] {
-        run(
-            Command::new("aarch64-linux-gnu-as")
-                .current_dir(dir)
-                .arg(format!("{name}.s"))
-                .arg("-o")
-                .arg(format!("{name}.o")),
-            "assemble",
-        );
+        run(command_in("aarch64-linux-gnu-as", dir).input_output(format!("{name}.s"), format!("{name}.o")), "assemble");
     }
     let qemu = ["qemu-aarch64", "qemu-aarch64-static"].into_iter().find(|tool| available(tool));
     for personality in ["ld", "ld.lld"] {
@@ -53,8 +46,7 @@ fn aarch64_got_load_of_label_in_far_empty_section_keeps_its_slot() {
         {
             let image = format!("{personality}-{placement}.out");
             run(
-                Command::new(dir.join(personality))
-                    .current_dir(dir)
+                command_in(dir.join(personality), dir)
                     .args(["-static", "-e", "_start", "start.o", "marker.o"])
                     .args(arguments)
                     .args(["-o", &image]),
@@ -62,10 +54,7 @@ fn aarch64_got_load_of_label_in_far_empty_section_keeps_its_slot() {
             );
             assert_eq!(symbol(dir, &image, "far"), 0x2_0000_0000, "{personality}/{placement}");
             if let Some(qemu) = qemu {
-                run(
-                    Command::new(qemu).current_dir(dir).arg(&image),
-                    &format!("{personality}/{placement}: GOT load must give far"),
-                );
+                run(command_in(qemu, dir).arg(&image), &format!("{personality}/{placement}: GOT load must give far"));
             }
         }
     }
@@ -86,7 +75,7 @@ fn gnu_section_start_of_empty_orphan_keeps_its_symbol_address() {
     let scratch = tempfile::tempdir().unwrap();
     let dir = scratch.path();
     std::fs::write(dir.join("a.s"), ".text\n.globl _start\n_start: ret\n.data\n.quad far\n").unwrap();
-    run(Command::new("as").current_dir(dir).args(["a.s", "-o", "a.o"]), "as");
+    run(command_in("as", dir).args(["a.s", "-o", "a.o"]), "as");
     bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), dir.join("ld")).unwrap();
     for (stem, flags, align, address, expected, bytes) in [
         ("alloc", "a", 1, 0x2000_0000u64, 0x2000_0000u64, "00000020 00000000"),
@@ -100,13 +89,10 @@ fn gnu_section_start_of_empty_orphan_keeps_its_symbol_address() {
         let placement = format!("--section-start=.hi={address:#x}");
         std::fs::write(dir.join(&source), format!(".section .hi,\"{flags}\"\n.balign {align}\n.globl far\nfar:\n"))
             .unwrap();
-        run(Command::new("as").current_dir(dir).arg(&source).arg("-o").arg(&object), "as");
-        run(
-            Command::new(dir.join("ld")).current_dir(dir).args(["-static", "a.o", &object, &placement, "-o", &image]),
-            "bald ld",
-        );
+        run(command_in("as", dir).input_output(&source, &object), "as");
+        run(command_in(dir.join("ld"), dir).args(["-static", "a.o", &object, &placement, "-o", &image]), "bald ld");
         assert_eq!(symbol(dir, &image, "far"), expected, "GNU ld 2.44 keeps the requested address and input alignment");
-        let dump = run(Command::new("objdump").current_dir(dir).args(["-s", "-j", ".data", &image]), "objdump");
+        let dump = run(command_in("objdump", dir).args(["-s", "-j", ".data", &image]), "objdump");
         let dump = String::from_utf8_lossy(&dump.stdout);
         assert!(dump.contains(bytes), ".quad far must hold {expected:#x}:\n{dump}");
     }

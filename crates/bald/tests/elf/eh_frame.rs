@@ -3,7 +3,6 @@
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_harness::{assert_success, driver, x86_64_host};
 use bald_test_support_elf::elf_script::system_ld;
 use std::path::Path;
@@ -76,7 +75,7 @@ int use_other(int c) { return tmpl(c); }
 "#;
 
 fn compile_cxx(t: &TestDir, name: &str, source: &str) -> std::path::PathBuf {
-    let src = write_fixture(t.path(name), source);
+    let src = t.write(name, source);
     let obj = src.with_extension("o");
     Command::new("g++").args(["-O1", "-c", "-o"]).arg(&obj).arg(&src).checked_output();
     obj
@@ -110,7 +109,7 @@ fn icf_matches_unwind_rules_with_unsorted_relocations() {
         ));
     }
     source.push_str(".data\n.globl probes\nprobes: .quad f,g,h,k\n");
-    let object = t.compile("icf.s", &source, &[]);
+    let object = t.add_source("icf.s", &source);
     for reversed in [false, true] {
         if reversed {
             edit_relocations(&object, ".rela.eh_frame", |records| records.reverse());
@@ -130,9 +129,7 @@ fn icf_matches_unwind_rules_with_unsorted_relocations() {
                         "--build-id=uuid",
                         &format!("--threads={threads}"),
                     ])
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(&image)
+                    .input_output(&object, &image)
                     .checked_as("link ICF unwind ordering regression");
                 assert_eq!(run(&image).status.code(), Some(42));
                 let pointers = read_at_va(&image, sym_addr(&image, "probes"), 32);
@@ -166,7 +163,7 @@ fn unsorted_unwind_edges_collect_dead_functions_across_record_runs() {
         }
     }
     source.push_str(".section .text.start,\"ax\",@progbits\n.globl _start\n_start:\nlea table(%rip),%rbx\ncall *(%rbx)\ncmp $42,%eax\njne 1f\ncall *36856(%rbx)\ncmp $42,%eax\njne 1f\nmov $42,%edi\njmp 2f\n1: mov $99,%edi\n2: mov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n");
-    let object = t.obj("cursor.s", &source, &[]);
+    let object = t.object("cursor.s", &source);
     let image = t.path("cursor");
     let cache_path = t.path("cursor.cache");
     for reversed in [false, true] {
@@ -179,9 +176,7 @@ fn unsorted_unwind_edges_collect_dead_functions_across_record_runs() {
             if !reversed {
                 Command::new(reference_ld)
                     .args([flag, "--eh-frame-hdr"])
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(&image)
+                    .input_output(&object, &image)
                     .checked_as("link cursor oracle");
                 assert_eq!(run(&image).status.code(), Some(42));
                 assert_eq!(search_table(&image).len(), expected);
@@ -198,9 +193,7 @@ fn unsorted_unwind_edges_collect_dead_functions_across_record_runs() {
                         flag,
                         &format!("--threads={threads}"),
                     ])
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(&image)
+                    .input_output(&object, &image)
                     .checked_as("link cursor runs");
                 assert_eq!(run(&image).status.code(), Some(42));
                 let table = search_table(&image);
@@ -218,12 +211,11 @@ fn unsorted_unwind_edges_collect_dead_functions_across_record_runs() {
 #[test]
 fn fdes_whose_function_a_relocatable_link_discarded_are_dropped() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.compile(
+    let object = t.add_source(
         "two.s",
         "\t.text\n\t.globl _start\n_start:\n\t.cfi_startproc\n\tmov $60, %eax\n\
          \txor %edi, %edi\n\tsyscall\n\t.cfi_endproc\n\
          gone:\n\t.cfi_startproc\n\tret\n\t.cfi_endproc\n",
-        &[],
     );
     // As `-r` leaves it: the second FDE's pc_begin relocation is NONE.
     edit_relocations(&object, ".rela.eh_frame", |records| records[1][8..].fill(0));
@@ -239,12 +231,11 @@ fn fdes_whose_function_a_relocatable_link_discarded_are_dropped() {
 #[test]
 fn empty_fdes_stay_out_of_the_search_table() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "z.s",
         "\t.text\n\t.globl _start\nempty:\n\t.cfi_startproc\n\t.cfi_endproc\n\
          _start:\n\t.cfi_startproc\n\tmov $60, %eax\n\txor %edi, %edi\n\tsyscall\n\
          \t.cfi_endproc\n",
-        &[],
     );
     let exe = t.link_ok(&["--eh-frame-hdr"]);
     let table = search_table(&exe);
@@ -257,12 +248,11 @@ fn empty_fdes_stay_out_of_the_search_table() {
 #[test]
 fn records_after_a_terminator_are_ignored_silently() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "term.s",
         "\t.section .eh_frame,\"a\",@unwind\n\t.long 0\n\t.text\n\t.globl _start\n\
          _start:\n\t.cfi_startproc\n\tmov $60, %eax\n\txor %edi, %edi\n\tsyscall\n\
          \t.cfi_endproc\n",
-        &[],
     );
     let (exe, out) = t.link(&[]);
     assert_success(&out);
@@ -283,7 +273,7 @@ fn default_script_with_eh_frame(t: &TestDir, eh_frame: &str) -> Option<std::path
     let script = text.split("==================================================").nth(1)?;
     let line =
         script.lines().find(|line| line.trim_start().starts_with(".eh_frame ") && line.contains("ONLY_IF_RO"))?;
-    let path = write_fixture(t.path("eh.ld"), script.replacen(line, eh_frame, 1));
+    let path = t.write("eh.ld", script.replacen(line, eh_frame, 1));
     Some(path)
 }
 
@@ -327,7 +317,7 @@ fn inputs_beside_the_records_neither_overlap_nor_race() {
     let Some(script) = default_script_with_eh_frame(&t, "  .eh_frame : { KEEP (*(.foo)) KEEP (*(.eh_frame)) }") else {
         return;
     };
-    let foo = t.obj("foo.s", ".section .foo,\"a\"\n.fill 64,1,0x5a\n", &[]);
+    let foo = t.object("foo.s", ".section .foo,\"a\"\n.fill 64,1,0x5a\n");
     let a = compile_cxx(&t, "a.cc", THROWS);
     let b = compile_cxx(&t, "b.cc", OTHER);
     let exe = t.path("out");
@@ -354,13 +344,12 @@ fn inputs_beside_the_records_neither_overlap_nor_race() {
 fn inputs_named_like_linker_sections_follow_its_contents() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let lib = t.path("libs.so");
-    write_fixture(t.path("lib.c"), "int shared_fn(int x) { return x + 1; }\n");
+    t.write("lib.c", "int shared_fn(int x) { return x + 1; }\n");
     Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(&lib).arg(t.path("lib.c")).checked_output();
-    let main = t.obj(
+    let main = t.object(
         "main.c",
         "#include <stdio.h>\nextern int shared_fn(int);\n\
          int main(void) { printf(\"hi %d\\n\", shared_fn(3)); return 0; }\n",
-        &[],
     );
     for (name, flags) in [
         (".plt", "ax"),
@@ -372,7 +361,7 @@ fn inputs_named_like_linker_sections_follow_its_contents() {
         (".note.gnu.build-id", "a"),
         (".eh_frame_hdr", "a"),
     ] {
-        let extra = t.obj("extra.s", &format!(".section {name},\"{flags}\"\n.fill 64,1,0x5a\n"), &[]);
+        let extra = t.object("extra.s", &format!(".section {name},\"{flags}\"\n.fill 64,1,0x5a\n"));
         let exe = t.path("out");
         let mut digests = std::collections::BTreeSet::new();
         for threads in [1, 2, 16, 32] {
@@ -405,12 +394,10 @@ fn inputs_named_like_linker_sections_follow_its_contents() {
 #[test]
 fn a_note_section_of_its_own_name_preserves_the_script_input_order() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("foo.s", ".section .foo,\"a\"\n.byte 0x5a\n", &[]);
-    t.compile("main.s", "\t.text\n\t.globl _start\n_start:\n\tmov $60, %eax\n\txor %edi, %edi\n\tsyscall\n", &[]);
-    let script = write_fixture(
-        t.path("s.ld"),
-        "SECTIONS { .text : { *(.text) } .note.gnu.build-id : { *(.foo) *(.note.gnu.build-id) } }\n",
-    );
+    t.add_source("foo.s", ".section .foo,\"a\"\n.byte 0x5a\n");
+    t.add_source("main.s", "\t.text\n\t.globl _start\n_start:\n\tmov $60, %eax\n\txor %edi, %edi\n\tsyscall\n");
+    let script =
+        t.write("s.ld", "SECTIONS { .text : { *(.text) } .note.gnu.build-id : { *(.foo) *(.note.gnu.build-id) } }\n");
     let (exe, out) = t.link(&["-T", script.to_str().unwrap(), "--build-id"]);
     assert_success(&out);
     let (offset, size) = section(&exe, ".note.gnu.build-id");
@@ -426,7 +413,7 @@ fn a_note_section_of_its_own_name_preserves_the_script_input_order() {
 #[test]
 fn clang_unwind_sections_join_gcc_ones() {
     let Some(t) = TestDir::x86_64() else { return };
-    let source = write_fixture(t.path("a.c"), "int main(void) { return 7; }\n");
+    let source = t.write("a.c", "int main(void) { return 7; }\n");
     let object = t.path("a.o");
     let mut clang = Command::new("clang");
     clang.args(["-c", "-fasynchronous-unwind-tables", "-o"]);
@@ -445,8 +432,8 @@ fn clang_unwind_sections_join_gcc_ones() {
 #[test]
 fn personality_pointers_survive_section_collection() {
     let Some(t) = TestDir::x86_64() else { return };
-    let source = write_fixture(
-        t.path("e.cc"),
+    let source = t.write(
+        "e.cc",
         "struct D { ~D(); };\nD::~D() { __builtin_printf(\"dropped\\n\"); }\n\
          int f(int x) { D d; if (x > 1) throw x; return x; }\n\
          int main(int c, char **) { try { return f(c); } catch (int e) { \

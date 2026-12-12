@@ -46,15 +46,9 @@ fn command(t: &P, objects: &[&Path], fresh: bool) -> Command {
     }
     let mut command = Command::new(bald_executable());
     command
-        .args([
-            "--no-fork",
-            "--stats",
-            "/incremental",
-            "/entry:entry",
-            "/subsystem:console",
-            "/nodefaultlib",
-            "/export:helper",
-        ])
+        .args(["--no-fork", "--stats"])
+        .args(crate::support::CONSOLE)
+        .arg("/export:helper")
         .arg(format!("/out:{}", t.path(if fresh { "fresh/app.exe" } else { "app.exe" }).display()))
         .args(objects)
         .env_remove("BALD_CACHE")

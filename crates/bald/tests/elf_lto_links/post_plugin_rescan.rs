@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::GnuCase as Case;
 use crate::support::have_gcc_lto;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::have;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
@@ -532,9 +532,8 @@ fn gnu_conditional_library_callbacks_follow_the_original_ir_read_order() {
                 "{name}/{linker}"
             );
             for dynamic in [false, true] {
-                let table = Command::new("readelf")
+                let table = command_in("readelf", &case.dir)
                     .args([if dynamic { "--dyn-syms" } else { "--syms" }, "-W", &image])
-                    .current_dir(&case.dir)
                     .checked_as("callback symbols");
                 let symbols = String::from_utf8_lossy(&table.stdout);
                 let rows: Vec<_> = symbols

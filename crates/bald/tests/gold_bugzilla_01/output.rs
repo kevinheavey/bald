@@ -51,7 +51,7 @@ fn pr_6407_emit_relocs_offsets_in_later_input_sections() {
 #[test]
 fn pr_10133_shstrtab_names_every_section() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "hw.c", "int answer(void) { return 42; }\n", &["-fasynchronous-unwind-tables"]);
+    f.gcc("hw.c", "int answer(void) { return 42; }\n", &["-fasynchronous-unwind-tables"]);
     f.gold_ok(&["-r", "-o", "r.o", "hw.o"]);
     let names = f.section_bytes("r.o", ".shstrtab");
     let names: Vec<&[u8]> = names.split(|&b| b == 0).collect();
@@ -66,12 +66,10 @@ fn pr_10133_shstrtab_names_every_section() {
 #[test]
 fn pr_10219_stab_links_to_stabstr() {
     let Some(f) = Fixture::new(&["as", "objdump"]) else { return };
-    f.gas(
-        "as",
+    f.asm32(
         "stab",
         ".text\n.stabs \"hello.c\",100,0,0,.Ltext0\n.Ltext0:\n.globl main\n.stabs \"main:F1\",36,0,0,main\n\
          main:\n.stabn 68,0,4,.LM1-main\n.LM1:\n  xor %eax, %eax\n  ret\n",
-        &["--32"],
     );
     f.gold_ok(&["-m", "elf_i386", "-e", "main", "-o", "stab", "stab.o"]);
     let sections = f.readelf(&["-S"], "stab");

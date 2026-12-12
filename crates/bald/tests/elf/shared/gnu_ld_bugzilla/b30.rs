@@ -1,8 +1,6 @@
 //! Batch b30: GNU ld PRs 25354-26047.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 
 /// `(offset, vaddr, paddr)` of each PT_LOAD in `readelf -lW` order.
 fn b30_load_segments(exe: &Path) -> Vec<(u64, u64, u64)> {
@@ -46,7 +44,7 @@ fn pr_25354_riscv_page_of_program_headers_keeps_first_load_address() {
             ));
         }
         script.push_str("}\n");
-        let script_path = write_fixture(t.path(&format!("t{count}.ld")), script);
+        let script_path = t.write(&format!("t{count}.ld"), script);
         let exe = t.path(&format!("r{count}"));
         let script_arg = script_path.to_str().unwrap();
         assert_success(&ld(&["-m", "elf64lriscv", "-T", script_arg], &[&object], &exe));
@@ -64,21 +62,18 @@ fn pr_25354_riscv_page_of_program_headers_keeps_first_load_address() {
 #[test]
 fn pr_25384_ppc64_elfv1_function_pointer_in_rodata_needs_no_copy() {
     let Some(t) = fixture(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) else { return };
-    write(&t, "like-pthread.c", "void implementation (void) {}\n");
-    write(
-        &t,
+    t.write("like-pthread.c", "void implementation (void) {}\n");
+    t.write(
         "like-dl.c",
         "extern void implementation (void) __attribute__ ((weak));\n\
          void use_implementation (void) { if (implementation != 0) implementation (); }\n",
     );
-    write(
-        &t,
+    t.write(
         "shared.c",
         "extern void use_implementation (void);\nextern void _exit (int);\n\
          void call_dlopen (void) { use_implementation (); _exit (0); }\n",
     );
-    write(
-        &t,
+    t.write(
         "main.s",
         "\t.section .rodata\nptr:\n\t.quad alias\n\t.weakref alias, implementation\n\
          \t.section \".opd\",\"aw\"\n\t.align 3\n\t.globl main\nmain:\n\t.quad .L.main,.TOC.@tocbase\n\
@@ -94,8 +89,7 @@ fn pr_25384_ppc64_elfv1_function_pointer_in_rodata_needs_no_copy() {
         .checked_output();
     let exe = t.path("main");
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
-    let out = driver(&t, gcc).args(["-o", "main", "main.s", &rpath, "-Wl,--no-as-needed", "-L.", "-lshared"]).output();
-    assert_success(&out.unwrap());
+    driver(&t, gcc).args(["-o", "main", "main.s", &rpath, "-Wl,--no-as-needed", "-L.", "-lshared"]).checked_output();
     let relocs = readelf_stdout(&["-rW"], &exe);
     assert!(!relocs.contains("R_PPC64_COPY"), "{relocs}");
     for bind_now in ["", "1"] {
@@ -117,8 +111,7 @@ fn pr_25384_ppc64_elfv1_function_pointer_in_rodata_needs_no_copy() {
 #[test]
 fn pr_25501_riscv_pie_ifunc_address_in_data() {
     let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
-    write(
-        &t,
+    t.write(
         "i.c",
         "#include <stdio.h>\nstatic int impl(void) { return 42; }\n\
          static int (*resolve(void))(void) { return impl; }\n\
@@ -148,7 +141,7 @@ fn pr_25527_riscv_static_pie_keeps_relative_relocations() {
         "typedef void (*fptr)(void);\nvoid func1(void) {}\nvoid func2(void) {}\n\
          const fptr table[] = { func1, func2, };\nint _start(int i) { table[i](); return 0; }\n",
     );
-    let script = write_fixture(t.path("linker.ld"), "ENTRY(_start)\nSECTIONS { . = 0x00001000; }\n");
+    let script = t.write("linker.ld", "ENTRY(_start)\nSECTIONS { . = 0x00001000; }\n");
     let exe = t.path("simple");
     let script = script.to_str().unwrap();
     assert_success(&ld(&["-static", "-pie", "--no-dynamic-linker", "-T", script], &[&object], &exe));
@@ -191,15 +184,13 @@ fn pr_25540_map_file_same_as_output() {
 #[test]
 fn pr_25593_lto_as_needed_keeps_needed_order() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(&t, "libt.c", "void foo() {}\n");
-    let out = driver(&t, "gcc")
+    t.write("libt.c", "void foo() {}\n");
+    driver(&t, "gcc")
         .args(["-o", "libt.so", "-shared", "libt.c", "-Wl,-soname,libt.so", "-fPIC", "-flto"])
-        .output();
-    assert_success(&out.unwrap());
+        .checked_output();
     let object = gcc_with(&t, &["-flto"], "t.c", "void foo(); int main() { foo(); return 0; }\n");
     let exe = t.path("a.out");
-    let out = driver(&t, "gcc").arg("-Wl,--as-needed").arg(&object).args(["libt.so", "-o", "a.out"]).output();
-    assert_success(&out.unwrap());
+    driver(&t, "gcc").arg("-Wl,--as-needed").arg(&object).args(["libt.so", "-o", "a.out"]).checked_output();
     let dynamic = readelf_stdout(&["-dW"], &exe);
     let needed: Vec<&str> = dynamic.lines().filter(|line| line.contains("(NEEDED)")).collect();
     let position = |name: &str| needed.iter().position(|line| line.contains(&format!("[{name}]")));
@@ -235,12 +226,11 @@ fn pr_25618_lto_exclude_libs_hides_archive_symbols() {
     let archive = t.path("foo.a");
     checked(Command::new("ar").arg("rcs").arg(&archive).arg(&foo));
     let lib = t.path("libbar.so");
-    let out = driver(&t, "g++")
+    driver(&t, "g++")
         .args(["-Wl,--exclude-libs,ALL", "-flto", "-shared", "-o", "libbar.so"])
         .arg(&bar)
         .arg(&archive)
-        .output();
-    assert_success(&out.unwrap());
+        .checked_output();
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &lib);
     assert!(dynsym_defines(&dynsyms, "_Z3barv"), "{dynsyms}");
     assert!(!dynsym_defines(&dynsyms, "_Z3foov"), "{dynsyms}");
@@ -252,7 +242,7 @@ fn pr_25618_lto_exclude_libs_hides_archive_symbols() {
 #[test]
 fn pr_25681_aarch64_emit_relocs_with_defsym_entry() {
     let Some(t) = fixture(&["aarch64-linux-gnu-gcc"]) else { return };
-    write(&t, "a.c", "int main() { return 1; }\n");
+    t.write("a.c", "int main() { return 1; }\n");
     let exe = t.path("a");
     let out = driver(&t, "aarch64-linux-gnu-gcc")
         .args(["-Wl,--defsym=_start=1", "-ffreestanding", "-nostdlib", "-Wl,-q", "a.c", "-o", "a"])
@@ -273,15 +263,13 @@ fn pr_25681_aarch64_emit_relocs_with_defsym_entry() {
 #[test]
 fn pr_25694_riscv_tprel_in_pie_needs_no_text_relocations() {
     let Some(t) = fixture(&["riscv64-linux-gnu-g++", "qemu-riscv64-static"]) else { return };
-    write(
-        &t,
+    t.write(
         "a.cc",
         "static int a () { return 1; }\nstatic thread_local int (*tlf) () = &a;\n\
          int main(void) { return tlf(); }\n",
     );
     let exe = t.path("a");
-    let out = driver(&t, "riscv64-linux-gnu-g++").args(["a.cc", "-o", "a", "-Wl,-z,text", "-pie", "-fPIE"]).output();
-    assert_success(&out.unwrap());
+    driver(&t, "riscv64-linux-gnu-g++").args(["a.cc", "-o", "a", "-Wl,-z,text", "-pie", "-fPIE"]).checked_output();
     let dynamic = readelf_stdout(&["-dW"], &exe);
     assert!(!dynamic.contains("TEXTREL"), "{dynamic}");
     let result = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
@@ -298,10 +286,9 @@ fn pr_25806_script_input_found_next_to_the_script() {
     std::fs::create_dir(t.path("p")).unwrap();
     let member = asm64(&t, "p/l.s", ".globl fn\nfn: ret\n");
     checked(Command::new("ar").arg("rcs").arg(t.path("p/libm.a.1")).arg(&member));
-    write_fixture(t.path("p/libm.a"), "INPUT(libm.a.1)\n");
+    t.write("p/libm.a", "INPUT(libm.a.1)\n");
     let object = asm64(&t, "c.s", ".globl _start\n_start: call fn\n");
-    let exe = t.path("c");
-    assert_success(&ld(&[], &[&object, &t.path("p/libm.a")], &exe));
+    let exe = linked(t.path("c"), &[], &[&object, &t.path("p/libm.a")]);
     assert!(b30_symbol(&exe, "fn").is_some_and(|value| value != 0), "{}", nm(&[], &exe));
 }
 
@@ -313,8 +300,7 @@ fn pr_25806_script_input_found_next_to_the_script() {
 fn pr_25849_relaxed_away_dynamic_sections_are_not_left_empty() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let helper = asm64(&t, "tg.s", ".globl __tls_get_addr\n__tls_get_addr: ret\n");
-    let lib = t.path("libtg.so");
-    assert_success(&ld(&["-shared"], &[&helper], &lib));
+    let lib = linked(t.path("libtg.so"), &["-shared"], &[&helper]);
     let object = asm64(
         &t,
         "zz.s",
@@ -324,8 +310,7 @@ fn pr_25849_relaxed_away_dynamic_sections_are_not_left_empty() {
          \t.section .tbss,\"awT\",@nobits\n\t.globl tv\ntv: .zero 4\n",
     );
     for mode in ["-no-pie", "-pie"] {
-        let exe = t.path(&format!("zz{mode}"));
-        assert_success(&ld(&[mode], &[&object, &lib], &exe));
+        let exe = linked(t.path(&format!("zz{mode}")), &[mode], &[&object, &lib]);
         let sections = readelf_stdout(&["-SW"], &exe);
         for line in sections.lines() {
             let Some((_, rest)) = line.split_once(']') else {
@@ -349,14 +334,12 @@ fn pr_25849_relaxed_away_dynamic_sections_are_not_left_empty() {
 #[test]
 fn pr_26002_unversioned_undefined_symbol_is_global_version() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "a.ver", "v1 { f; };\n");
+    let script = t.write("a.ver", "v1 { f; };\n");
     let def = asm64(&t, "a.s", ".globl f_v1\n.symver f_v1,f@v1\nf_v1:\ng:\n");
     let lib = t.path("a.so");
-    let script = t.path("a.ver");
     assert_success(&ld(&["-shared", "--version-script", script.to_str().unwrap()], &[&def], &lib));
     let user = asm64(&t, "a1.s", ".symver f,f@v1\ncall f\ncall g\n");
-    let out = t.path("a1.so");
-    assert_success(&ld(&["-shared"], &[&user, &lib], &out));
+    let out = linked(t.path("a1.so"), &["-shared"], &[&user, &lib]);
     let dynsyms = objdump(&["-T"], &out);
     let g = dynsyms.lines().find(|line| line.split_whitespace().last() == Some("g")).expect("g in .dynsym");
     assert!(g.contains("Base"), "{dynsyms}");
@@ -381,8 +364,7 @@ fn pr_26020_arm_pie_initial_exec_tls_has_no_none_relocation() {
         "extern __thread int tls;\nint main() { return tls; }\n",
     );
     let exe = t.path("tr");
-    let out = driver(&t, gcc).arg("-pie").arg(&lib).arg(&main).arg("-o").arg(&exe).output();
-    assert_success(&out.unwrap());
+    driver(&t, gcc).arg("-pie").arg(&lib).arg(&main).arg("-o").arg(&exe).checked_output();
     let relocs = readelf_stdout(&["-rW"], &exe);
     assert!(!relocs.contains("R_ARM_NONE"), "{relocs}");
     let result = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
@@ -396,13 +378,11 @@ fn pr_26020_arm_pie_initial_exec_tls_has_no_none_relocation() {
 fn pr_26047_executable_input_refused_except_for_just_symbols() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let first = asm64(&t, "ex.s", ".globl _start, sym\n_start: ret\nsym: ret\n");
-    let exe = t.path("exa");
-    assert_success(&ld(&[], &[&first], &exe));
+    let exe = linked(t.path("exa"), &[], &[&first]);
     rejected(&ld(&[], &[&exe], &t.path("eb")));
     let user = asm64(&t, "ey.s", ".globl _start\n_start: call sym\n");
     let just = format!("--just-symbols={}", exe.display());
-    let second = t.path("ey");
-    assert_success(&ld(&["-Ttext=0x500000", just.as_str()], &[&user], &second));
+    let second = linked(t.path("ey"), &["-Ttext=0x500000", just.as_str()], &[&user]);
     assert_eq!(b30_symbol(&second, "sym"), b30_symbol(&exe, "sym"));
     assert!(b30_symbol(&exe, "sym").is_some());
 }
@@ -442,8 +422,7 @@ fn pr_25882_ppc32_float_abi_of_shared_library_is_checked() {
     let Some(t) = fixture(&["powerpc-linux-gnu-as"]) else { return };
     let soft = gas(&t, "powerpc-linux-gnu-as", &[], "ps.s", ".gnu_attribute 4,2\n.globl f\nf: blr\n");
     let hard = gas(&t, "powerpc-linux-gnu-as", &[], "ph.s", ".gnu_attribute 4,1\n.globl _start\n_start: bl f\n");
-    let lib = t.path("libps.so");
-    assert_success(&ld(&["-shared"], &[&soft], &lib));
+    let lib = linked(t.path("libps.so"), &["-shared"], &[&soft]);
     let exe = t.path("ph");
     let stderr = no_crash(&ld(&[], &[&hard, &lib], &exe));
     assert!(stderr.to_lowercase().contains("float"), "float ABI mismatch not diagnosed: {stderr:?}");
@@ -455,13 +434,12 @@ fn pr_25882_ppc32_float_abi_of_shared_library_is_checked() {
 fn pr_25784_i386_address_beyond_32_bits_is_rejected() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = asm32(&t, "high.s", ".text\n.globl _start\n_start: ret\n");
-    let script = write_fixture(t.path("high.t"), "SECTIONS {\n  . = 0x0fffffff80000000;\n  .text : { *(.text) }\n}\n");
+    let script = t.write("high.t", "SECTIONS {\n  . = 0x0fffffff80000000;\n  .text : { *(.text) }\n}\n");
     let out = ld(&["-m", "elf_i386", "-T", script.to_str().unwrap()], &[&object], &t.path("high"));
     let stderr = rejected(&out);
     assert!(stderr.contains(".text") && stderr.contains("ELF32"), "{stderr}");
     // A sign-extended 32-bit address still wraps, as in GNU ld.
     std::fs::write(&script, "SECTIONS {\n  . = 0xffffffff80000000;\n  .text : { *(.text) }\n}\n").unwrap();
-    let low = t.path("low");
-    assert_success(&ld(&["-m", "elf_i386", "-T", script.to_str().unwrap()], &[&object], &low));
+    let low = linked(t.path("low"), &["-m", "elf_i386", "-T", script.to_str().unwrap()], &[&object]);
     assert_eq!(b30_symbol(&low, "_start"), Some(0x8000_0000));
 }

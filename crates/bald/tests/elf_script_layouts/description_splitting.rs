@@ -1,17 +1,15 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::{bald_bfd_executable, elf_core::TestDir};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use std::{path::Path, process::Command};
+use std::path::Path;
 
 fn order(t: &TestDir, linker: &Path, name: &str, script: &str) -> Vec<String> {
-    std::fs::write(t.path("script"), script).unwrap();
-    Command::new(linker)
-        .current_dir(t.dir.path())
-        .env("BALD_CACHE", "0")
+    t.write("script", script);
+    uncached_in(linker, t.dir.path())
         .args(["-T", "script", "--symbol-ordering-file=order", "-e", "ta", "ab.o", "c.o", "-o", name])
         .checked_as("link ordered script");
-    let nm = Command::new("nm").current_dir(t.dir.path()).args(["-n", name]).checked_as("symbols");
+    let nm = command_in("nm", t.dir.path()).args(["-n", name]).checked_as("symbols");
     String::from_utf8_lossy(&nm.stdout)
         .lines()
         .filter_map(|line| line.split_whitespace().nth(2))
@@ -24,9 +22,8 @@ fn order(t: &TestDir, linker: &Path, name: &str, script: &str) -> Vec<String> {
 fn synthetic_inputs_do_not_split_a_description_but_script_commands_and_descriptions_do() {
     let t = TestDir::new();
     for (stem, code) in [("ab", "int tb(void){return 2;} int ta(void){return 1;}"), ("c", "int tc(void){return 3;}")] {
-        std::fs::write(t.path(&format!("{stem}.c")), code).unwrap();
-        Command::new("clang")
-            .current_dir(t.dir.path())
+        t.write(&format!("{stem}.c"), code);
+        command_in("clang", t.dir.path())
             .args([
                 "-O2",
                 "-ffunction-sections",
@@ -38,7 +35,7 @@ fn synthetic_inputs_do_not_split_a_description_but_script_commands_and_descripti
             ])
             .checked_as("compile");
     }
-    std::fs::write(t.path("order"), "tc\ntb\n").unwrap();
+    t.write("order", "tc\ntb\n");
     let ld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &ld).unwrap();
     let scripts = [

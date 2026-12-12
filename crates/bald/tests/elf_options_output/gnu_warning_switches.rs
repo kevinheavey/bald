@@ -2,7 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -13,10 +13,9 @@ fn bald(t: &TestDir, triple: &str, args: &[&str]) -> Output {
 
 /// Compile `source` (written to `name`) with `<triple>-gcc` and `flags`.
 fn cc(t: &TestDir, triple: &str, name: &str, source: &str, flags: &[&str]) -> String {
-    std::fs::write(t.path(name), source).unwrap();
+    t.write(name, source);
     let object = format!("{name}.{triple}.o");
-    let output = Command::new(format!("{triple}-gcc"))
-        .current_dir(t.dir.path())
+    let output = command_in(format!("{triple}-gcc"), t.dir.path())
         .args(flags)
         .args(["-c", name, "-o", &object])
         .output()
@@ -45,7 +44,7 @@ fn default_textrel_warning_is_x86_only() {
         let args = ["-shared", "--fatal-warnings", "-o", "libtable.so", object.as_str()];
         let reference = format!("/opt/bald-test/binutils-2.44-{triple}/bin/{triple}-ld");
         if Path::new(&reference).exists() {
-            let output = Command::new(&reference).current_dir(t.dir.path()).args(args).output().unwrap();
+            let output = command_in(&reference, t.dir.path()).args(args).output().unwrap();
             assert!(output.status.success(), "GNU {triple}-ld refused:\n{}", String::from_utf8_lossy(&output.stderr));
         }
         let output = bald(&t, triple, &args);
@@ -87,7 +86,7 @@ fn arm_no_warn_mismatch_links_mixed_vfp_abi_objects() {
     let args = ["--no-warn-mismatch", "-o", "image", main.as_str(), helper.as_str()];
     let reference = format!("{triple}-ld");
     if available(&reference) {
-        Command::new(&reference).current_dir(t.dir.path()).args(args).checked_output();
+        command_in(&reference, t.dir.path()).args(args).checked_output();
     }
     let output = bald(&t, triple, &args);
     assert!(

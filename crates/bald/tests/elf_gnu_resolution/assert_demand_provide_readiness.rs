@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -117,7 +118,7 @@ fn gnu_lto_rescan_does_not_revisit_an_as_needed_library_for_a_later_shared_libra
     for (name, text) in files {
         std::fs::write(dir.join(name), text).expect("write input");
     }
-    let gcc = |args: &[&str]| run_ok(Command::new("gcc").current_dir(dir).args(args), "gcc");
+    let gcc = |args: &[&str]| run_ok(command_in("gcc", dir).args(args), "gcc");
     gcc(&["-O1", "-fPIC", "-shared", "first.c", "-o", "libfirst.so"]);
     gcc(&["-O1", "-fPIC", "-shared", "plug.c", "-o", "libplug.so"]);
     gcc(&["-O1", "-fPIC", "-c", "m.c"]);
@@ -127,8 +128,7 @@ fn gnu_lto_rescan_does_not_revisit_an_as_needed_library_for_a_later_shared_libra
         let ld_dir = linker_dir(dir, side, &ld);
         let out = dir.join(format!("{side}.so"));
         run_ok(
-            Command::new("gcc")
-                .current_dir(dir)
+            command_in("gcc", dir)
                 .arg(format!("-B{}/", ld_dir.display()))
                 .args(["-O1", "-shared", "-flto", "-L.", "-Wl,--as-needed", "-lfirst", "m.o", "-lplug", "u_ir.o", "-o"])
                 .arg(&out),

@@ -2,6 +2,7 @@
 
 use crate::support::cc;
 use crate::support::run_ok;
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 use std::path::{Path, PathBuf};
@@ -13,11 +14,10 @@ fn scratch(name: &str) -> PathBuf {
 
 fn gcc_link(dir: &Path, linker: &str, args: &[&str]) {
     run_ok(
-        Command::new("gcc")
+        command_in("gcc", dir)
             .arg(format!("-B{}", dir.join(linker).display()))
             .args(args)
-            .args(["-o", &format!("{linker}.out")])
-            .current_dir(dir),
+            .args(["-o", &format!("{linker}.out")]),
         &format!("{linker} link"),
     );
 }
@@ -53,9 +53,14 @@ fn plain_and_pinned_default_version_references_share_one_import() {
     cc(&dir, "l", &["-fPIC"], "const char *f(void) { return \"L\"; }\n");
     std::fs::write(dir.join("l.map"), "V1 { global: f; };\n").unwrap();
     run_ok(
-        Command::new("gcc")
-            .args(["-shared", "l.o", "-Wl,--version-script=l.map", "-Wl,-soname,libL.so", "-o", "libL.so"])
-            .current_dir(&dir),
+        command_in("gcc", &dir).args([
+            "-shared",
+            "l.o",
+            "-Wl,--version-script=l.map",
+            "-Wl,-soname,libL.so",
+            "-o",
+            "libL.so",
+        ]),
         "libL.so",
     );
     cc(
@@ -100,16 +105,28 @@ fn copy_dt_needed_library_imports_stay_unversioned() {
     cc(&dir, "c", &["-fPIC"], "int opt(void) { return 7; }\n");
     std::fs::write(dir.join("c.map"), "VC1 { global: *; };\n").unwrap();
     run_ok(
-        Command::new("gcc")
-            .args(["-shared", "c.o", "-Wl,--version-script=c.map", "-Wl,-soname,libC.so", "-o", "libC.so"])
-            .current_dir(&dir),
+        command_in("gcc", &dir).args([
+            "-shared",
+            "c.o",
+            "-Wl,--version-script=c.map",
+            "-Wl,-soname,libC.so",
+            "-o",
+            "libC.so",
+        ]),
         "libC.so",
     );
     cc(&dir, "b", &["-fPIC"], "int bf(void) { return 1; }\n");
     run_ok(
-        Command::new("gcc")
-            .args(["-shared", "b.o", "-Wl,-soname,libB.so", "-L.", "-Wl,--no-as-needed", "-lC", "-o", "libB.so"])
-            .current_dir(&dir),
+        command_in("gcc", &dir).args([
+            "-shared",
+            "b.o",
+            "-Wl,-soname,libB.so",
+            "-L.",
+            "-Wl,--no-as-needed",
+            "-lC",
+            "-o",
+            "libB.so",
+        ]),
         "libB.so",
     );
     cc(
@@ -154,10 +171,9 @@ fn ir_reference_to_a_default_version_is_first_pass_as_needed_demand() {
     std::fs::write(dir.join("l.map"), "V1 { global: f; };\n").unwrap();
     for (lib, script) in [("Lv", Some("-Wl,--version-script=l.map")), ("Lu", None)] {
         run_ok(
-            Command::new("gcc")
+            command_in("gcc", &dir)
                 .args(["-shared", "l.o", &format!("-Wl,-soname,lib{lib}.so"), "-o", &format!("lib{lib}.so")])
-                .args(script)
-                .current_dir(&dir),
+                .args(script),
             "shared library",
         );
     }

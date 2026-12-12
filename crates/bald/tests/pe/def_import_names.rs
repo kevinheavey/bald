@@ -1,6 +1,6 @@
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, assembler, bald_as_lld_link, has, read_at_rva, readobj, run, stderr, tools};
+use bald_test_support_pe::pe::{P, PeCommand, assembler, has, read_at_rva, readobj, run, stderr, tools};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -184,9 +184,9 @@ fn consumer(t: &P, arch: Arch, name: &str, calls: &[&str], slots: &[&str]) -> Pa
 /// `name -> label`, or `@ordinal -> label`.
 fn bindings(t: &P, arch: Arch, consumer: &Path, library: &Path, dll: &Path) -> Vec<String> {
     let exe = consumer.with_extension("exe");
-    let mut link = bald_as_lld_link(t.dir.path());
+    let mut link = t.as_lld_link();
     link.args(["/entry:start", "/subsystem:console", "/nodefaultlib", arch.machine])
-        .arg(format!("/out:{}", exe.display()))
+        .path_arg("/out", &exe)
         .arg(consumer)
         .arg(library);
     if arch.tag == "x86" {
@@ -245,11 +245,11 @@ fn lld_link_dll(
     fs::create_dir_all(&dir).unwrap();
     let def = write_fixture(dir.join("t.def"), definition);
     let (dll, lib) = (dir.join("t.dll"), dir.join("t.lib"));
-    let mut link = if bald { bald_as_lld_link(t.dir.path()) } else { reference_lld(Flavor::LldLink) };
+    let mut link = if bald { t.as_lld_link() } else { reference_lld(Flavor::LldLink) };
     link.args(["/dll", "/noentry", "/nodefaultlib", arch.machine])
-        .arg(format!("/out:{}", dll.display()))
-        .arg(format!("/implib:{}", lib.display()))
-        .arg(format!("/def:{}", def.display()))
+        .path_arg("/out", &dll)
+        .path_arg("/implib", &lib)
+        .path_arg("/def", &def)
         .arg(object)
         .args(extra);
     if arch.tag == "x86" {
@@ -781,11 +781,12 @@ fn definition_changes_relink_in_full() {
     let def = t.path("relink.def");
     let link = |definition: &str| {
         fs::write(&def, definition).unwrap();
-        let out = bald_as_lld_link(t.dir.path())
+        let out = t
+            .as_lld_link()
             .args(["/incremental", "/dll", "/noentry", "/nodefaultlib", "/machine:x64", "--stats"])
-            .arg(format!("/out:{}", t.path("relink.dll").display()))
-            .arg(format!("/implib:{}", t.path("relink.lib").display()))
-            .arg(format!("/def:{}", def.display()))
+            .path_arg("/out", &t.path("relink.dll"))
+            .path_arg("/implib", &t.path("relink.lib"))
+            .path_arg("/def", &def)
             .arg(&object)
             .env_remove("BALD_CACHE")
             .checked_output();

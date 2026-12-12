@@ -1,7 +1,6 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, readelf_stdout, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -31,9 +30,7 @@ impl Fixture {
         Command::new("clang")
             .args(["--target=sparc64-linux-gnu", "-c"])
             .args(flags)
-            .arg(src)
-            .arg("-o")
-            .arg(self.path(&format!("{name}.o")))
+            .input_output(src, self.path(&format!("{name}.o")))
             .output()
             .unwrap()
     }
@@ -45,9 +42,8 @@ impl Fixture {
     }
 
     fn link(&self, name: &str, inputs: &[&Path], flags: &[&str]) {
-        Command::new(bald_bfd_executable())
+        uncached(bald_bfd_executable())
             .args(["--no-fork", "--threads=1"])
-            .env("BALD_CACHE", "0")
             .args(flags)
             .args(inputs)
             .arg("-o")
@@ -245,13 +241,10 @@ fn hi22_and_gotdata_out_of_range_are_refused() {
             let input = t
                 .assembly("input", &format!(".text\n.globl _start\n_start:\n.reloc .,{reloc},value\n.word {opcode}\n"));
             let provider = t.assembly("provider", &format!(".globl value\n.set value,{value}\n"));
-            let out = Command::new(bald_bfd_executable())
+            let out = uncached(bald_bfd_executable())
                 .args(["--no-fork", "--threads=1", "-static"])
-                .env("BALD_CACHE", "0")
                 .arg(&input)
-                .arg(&provider)
-                .arg("-o")
-                .arg(t.path("exe"))
+                .input_output(&provider, t.path("exe"))
                 .output()
                 .unwrap();
             let stderr = String::from_utf8_lossy(&out.stderr);

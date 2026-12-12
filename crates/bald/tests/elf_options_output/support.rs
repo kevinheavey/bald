@@ -6,8 +6,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -19,9 +18,7 @@ pub(crate) fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
     let obj = dir.join(format!("{name}.o"));
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", "x86_64-linux-gnu"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }
@@ -78,12 +75,5 @@ pub(crate) fn x86_64(t: &TestDir, name: &str, source: &str) -> PathBuf {
 
 pub(crate) fn link(t: &TestDir, lld: bool, inputs: &[&Path], flags: &[&str]) -> Output {
     let program = if lld { bald_test_support_base::bald_as(t.dir.path(), "ld.lld") } else { bald_bfd_executable() };
-    Command::new(program)
-        .env("BALD_CACHE", "0")
-        .args(["--no-fork", "-o"])
-        .arg(t.path("image"))
-        .args(flags)
-        .args(inputs)
-        .output()
-        .unwrap()
+    uncached(program).args(["--no-fork", "-o"]).arg(t.path("image")).args(flags).args(inputs).output().unwrap()
 }

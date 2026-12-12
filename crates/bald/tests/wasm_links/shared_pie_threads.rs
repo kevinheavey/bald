@@ -1,7 +1,8 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-use crate::support::{wasm_compile_o1, wasm_link_output, wasm_setup};
+use crate::support::{wasm_compile_o1, wasm_setup};
+use bald_test_support_wasm_objects::wasm_link_output;
 use bald_test_support_wasm_reader::{leb, name};
 
 /// The `module.field flags` rows of the `dylink.0` import-info subsection

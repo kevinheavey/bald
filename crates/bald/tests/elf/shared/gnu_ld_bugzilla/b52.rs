@@ -43,7 +43,7 @@ fn pr_29284_empty_object_named_input_draws_a_warning() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "start.s", ".text\n.globl _start\n_start: ret\n");
     for name in ["empty.o", "empty.obj", "libempty.a", "libempty.so", "libempty.so.1.2", "empty.ld", "empty"] {
-        std::fs::write(t.path(name), b"").unwrap();
+        t.write(name, b"");
         let warns = !name.ends_with(".ld") && name != "empty";
         for lld in [false, true] {
             let linker = if lld { Command::new(personality_linker(&t, true)) } else { gnu() };

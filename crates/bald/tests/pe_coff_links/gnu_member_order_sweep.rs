@@ -1,12 +1,11 @@
 use crate::support::exit_code;
-use crate::support::gnu_ld;
+use crate::support::gnu_link_both;
 use crate::support::have_mingw;
 use crate::support::kernel32_import;
 use crate::support::mingw_cc;
-use bald_test_support_base::bald_as;
 use bald_test_support_pe::pe::{P, run, stderr};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::path::Path;
+use std::process::Command;
 
 fn ar(t: &P, archive: &str, members: &[&str]) {
     let path = t.path(archive);
@@ -16,16 +15,6 @@ fn ar(t: &P, archive: &str, members: &[&str]) {
 
 fn mingw_kernel32(t: &P) {
     kernel32_import(t, &["x86_64-w64-mingw32-dlltool"], &t.path("libk32.a"));
-}
-
-fn gnu_link_both(t: &P, stem: &str, args: &[&str]) -> [(Output, PathBuf); 2] {
-    let link = bald_as(t.dir.path(), "x86_64-w64-mingw32-ld");
-    [(Command::new(gnu_ld()), "ref"), (Command::new(&link), "bald")].map(|(mut command, who)| {
-        let out = t.path(&format!("{stem}.{who}.exe"));
-        let output =
-            command.env("BALD_CACHE", "0").current_dir(t.dir.path()).args(args).arg("-o").arg(&out).output().unwrap();
-        (output, out)
-    })
 }
 
 /// The `data_*` symbols of `image` in address order: the input order of
@@ -80,7 +69,7 @@ fn gnu_member_arrival_uses_the_reference_that_loaded_it() {
          __attribute__((section(\".CRT$XCU\"), used)) static void (*po)(void) = co;\n",
     );
     ar(&t, "libl.a", &["l.o"]);
-    let [(ref_out, reference), (bald_out, bald)] =
+    let [(reference, ref_out), (bald, bald_out)] =
         gnu_link_both(&t, "arrival", &["-e", "start", "-L.", "m.o", "-ll", "o.o", "-lk32"]);
     assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
     assert!(bald_out.status.success(), "bald: {}", stderr(&bald_out));
@@ -138,7 +127,7 @@ fn gnu_rescan_members_follow_the_archive_scan_that_loads_them() {
         let mut args = vec!["-e", "start", "-L."];
         args.extend(inputs);
         args.push("-lk32");
-        let [(ref_out, reference), (bald_out, bald)] = gnu_link_both(&t, "rescan", &args);
+        let [(reference, ref_out), (bald, bald_out)] = gnu_link_both(&t, "rescan", &args);
         assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
         assert!(bald_out.status.success(), "bald: {}", stderr(&bald_out));
         assert_eq!(data_order(&reference), expected, "{inputs:?}: GNU ld 2.44 load order");
@@ -164,7 +153,7 @@ fn gnu_backward_reference_does_not_load_a_member_a_later_object_defines() {
     mingw_cc(&t, "def.c", "int f1(void) { return 1; }\n");
     mingw_cc(&t, "d.c", "int f1(void) { return 7; }\n");
     ar(&t, "libd.a", &["d.o"]);
-    let [(ref_out, _), (bald_out, _)] =
+    let [(_, ref_out), (_, bald_out)] =
         gnu_link_both(&t, "backward", &["-e", "start", "-L.", "mm.o", "-ld", "u.o", "def.o", "-lk32"]);
     assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
     assert!(bald_out.status.success(), "bald rejects what GNU ld links: {}", stderr(&bald_out));
@@ -179,7 +168,7 @@ fn gnu_member_arrival_is_not_dated_by_another_export() {
     mingw_cc(&t, "l.c", "int data_l = 1; int lib_helper(void) { return 1; } int lib_main(void) { return 0; }\n");
     mingw_cc(&t, "o.c", "int data_o = 2; int lib_helper(void); int use(void) { return lib_helper(); }\n");
     ar(&t, "libl.a", &["l.o"]);
-    let [(reference_output, reference), (output, image)] =
+    let [(reference, reference_output), (image, output)] =
         gnu_link_both(&t, "arrival_exports", &["-e", "start", "-L.", "m.o", "-ll", "o.o"]);
     assert!(reference_output.status.success(), "reference: {}", stderr(&reference_output));
     assert!(output.status.success(), "bald: {}", stderr(&output));

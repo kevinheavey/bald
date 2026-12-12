@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::{assemble, link, linked};
-use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir};
 use std::path::Path;
 use std::process::Command;
 
@@ -56,8 +55,7 @@ p: .quad p
 
 #[test]
 fn lld_mode_pack_relative_relocs_outranks_pack_dyn_relocs() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(dir, "x86_64-linux-gnu", "t", RELATIVE_DATA);
     for (flags, relr, android) in [
         (&["--pack-dyn-relocs=unknown", "--pack-dyn-relocs=none"][..], false, false),
@@ -103,8 +101,7 @@ fn lld_mode_pack_relative_relocs_outranks_pack_dyn_relocs() {
 
 #[test]
 fn lld_mode_pack_dyn_relocs_relr_does_not_need_glibc_abi_dt_relr() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(dir, "x86_64-linux-gnu", "libc", ".text\n.globl puts\n.type puts,@function\nputs: ret\n");
     std::fs::write(
         dir.join("libc.ver"),
@@ -130,8 +127,7 @@ fn lld_mode_pack_dyn_relocs_relr_does_not_need_glibc_abi_dt_relr() {
 
 #[test]
 fn lld_mode_android_packing_keeps_irelative_in_rela_plt() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "x86_64-linux-gnu",
@@ -150,8 +146,7 @@ fn lld_mode_android_packing_keeps_irelative_in_rela_plt() {
 
 #[test]
 fn gnu_mode_pack_relative_relocs_is_ignored_where_gnu_ld_lacks_relr() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     for (triple, emulation, word) in [
         ("armv7a-linux-gnueabihf", "armelf_linux_eabi", ".long"),
         ("riscv64-linux-gnu", "elf64lriscv", ".quad"),
@@ -166,8 +161,7 @@ fn gnu_mode_pack_relative_relocs_is_ignored_where_gnu_ld_lacks_relr() {
 
 #[test]
 fn even_unaligned_relative_relocations_are_packed_as_relr() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(dir, "x86_64-linux-gnu", "t", ".data\n.p2align 3\np: .quad p\n.byte 0, 0\n.quad p\n.byte 0\n.quad p\n");
     for flavor in ["ld.lld", "ld"] {
         linked(dir, flavor, &["-shared", "-z", "pack-relative-relocs", "t.o", "-o", "t.so"]);
@@ -182,8 +176,7 @@ fn even_unaligned_relative_relocations_are_packed_as_relr() {
 /// ld does (LLD #162610); AArch64's relaxed TLS sites keep their input types.
 #[test]
 fn lld_mode_emit_relocs_describes_relaxed_x86_sites() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "x86_64-linux-gnu",
@@ -225,8 +218,7 @@ fn dynamic_types(image: &Path, wide: bool) -> Vec<(u64, u64)> {
 
 #[test]
 fn gnu_mode_misaligned_dynamic_words_use_unaligned_relocation_types() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     let source = ".text\n.globl gf\ngf: nop\n.data\n.p2align 3\nx: .zero 8\n.byte 0\nWORD x\nWORD gf\n";
     // (triple, emulation, wide, word directive, unaligned type)
     for (triple, emulation, wide, word, unaligned) in [
@@ -253,8 +245,7 @@ const PROTECTED_WORDS: &str = ".text\n.globl pf\n.protected pf\n.type pf,@functi
 /// R_386_32 and, on PowerPC, for the function; PR 33260).
 #[test]
 fn gnu_mode_x86_data_words_naming_protected_symbols_are_relative() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     for (triple, emulation, word, relative) in
         [("x86_64-linux-gnu", "elf_x86_64", ".quad", 8u64), ("i386-linux-gnu", "elf_i386", ".long", 8)]
     {
@@ -268,8 +259,7 @@ fn gnu_mode_x86_data_words_naming_protected_symbols_are_relative() {
 
 #[test]
 fn gnu_mode_ppc_data_words_bind_protected_symbols_locally() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     for (triple, emulation, wide, word, relative) in [
         ("powerpc64le-linux-gnu", "elf64lppc", true, ".quad", 22u64),
         ("powerpc-linux-gnu", "elf32ppclinux", false, ".long", 22),
@@ -365,8 +355,7 @@ fn elf32_rela_to_crel(object: &[u8]) -> Vec<u8> {
 
 #[test]
 fn elf32_crel_input_links_like_rela() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     let rela = assemble(
         dir,
         "riscv32-linux-gnu",
@@ -385,8 +374,7 @@ fn elf32_crel_input_links_like_rela() {
 
 #[test]
 fn lld_mode_android_typed_input_section_is_not_taken_for_the_packed_table() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "x86_64-linux-gnu",

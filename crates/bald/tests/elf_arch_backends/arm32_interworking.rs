@@ -1,12 +1,10 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, bald_link, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::bald_link;
 
 fn nm_value(image: &Path, name: &str) -> u64 {
     let out = Command::new("nm").arg(image).output().expect("run nm");
@@ -30,8 +28,8 @@ fn gnu_unwind_index_inside_the_text_output_section_gets_its_cantunwind_entries()
         return;
     }
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("m.s"),
+    let src = t.write(
+        "m.s",
         "\t.syntax unified\n\t.thumb\n\
          \t.section .text._start,\"ax\",%progbits\n\t.globl _start\n\t.type _start,%function\n\t.thumb_func\n\
          _start:\t.fnstart\n\t.save {r4, lr}\n\tpush {r4, lr}\n\tbl plain\n\tpop {r4, pc}\n\t.fnend\n\
@@ -42,19 +40,15 @@ fn gnu_unwind_index_inside_the_text_output_section_gets_its_cantunwind_entries()
          __aeabi_unwind_cpp_pr0:\tbx lr\n",
     );
     let obj = t.path("m.o");
-    Command::new("arm-linux-gnueabihf-as").arg(&src).arg("-o").arg(&obj).checked_output();
-    write_fixture(
-        t.path("t.ld"),
+    Command::new("arm-linux-gnueabihf-as").input_output(&src, &obj).checked_output();
+    t.write(
+        "t.ld",
         "ENTRY(_start)\nSECTIONS\n{\n  . = 0x8000;\n  .text :\n  {\n    *(.text .text.*)\n    . = ALIGN(4);\n    \
          __exidx_start = .;\n    *(.ARM.exidx*)\n    __exidx_end = .;\n  }\n}\n",
     );
     let ld = bald_link(&t, "arm-linux-gnueabihf-ld");
     let image = t.path("image");
-    Command::new(&ld)
-        .env("BALD_CACHE", "0")
-        .current_dir(t.path(""))
-        .args(["-T", "t.ld", "m.o", "-o", "image"])
-        .checked_output();
+    uncached_in(&ld, t.path("")).args(["-T", "t.ld", "m.o", "-o", "image"]).checked_output();
     let raw = t.path("text.bin");
     Command::new("arm-linux-gnueabihf-objcopy")
         .args(["-O", "binary", "--only-section=.text"])

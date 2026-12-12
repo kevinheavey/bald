@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::uncached;
 use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
@@ -33,7 +34,7 @@ fn address_space_limit_does_not_crash_a_trivial_link() {
     // 640 MiB to 1536 MiB in 64 MiB steps, all far above what the link needs.
     for mib in (640..=1536).step_by(64) {
         let output = dir.path().join(format!("out{mib}"));
-        let out = Command::new("bash")
+        let out = uncached("bash")
             .arg("-c")
             .arg(format!("ulimit -v {} && exec \"$0\" \"$@\"", mib * 1024))
             .arg(&bald)
@@ -41,7 +42,6 @@ fn address_space_limit_does_not_crash_a_trivial_link() {
             .arg("-o")
             .arg(&output)
             .arg(&object)
-            .env("BALD_CACHE", "0")
             .output()
             .unwrap();
         if !out.status.success() || !output.exists() {

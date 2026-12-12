@@ -1,7 +1,7 @@
 //! Debian ships no powerpc `g++`, so C++ is not linked here.
 
 use bald_test_support_base::cross::{Cross, Ld};
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 
 fn setup() -> Option<Cross> {
     Cross::glibc::<false>(
@@ -526,9 +526,7 @@ fn addr30_is_pc_relative_and_keeps_the_low_bits() {
     let object = dir.path().join("a.o");
     let status = Command::new("clang")
         .args(["--target=powerpc-linux-gnu", "-c"])
-        .arg(&source)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&source, &object)
         .status()
         .unwrap();
     assert!(status.success());
@@ -537,9 +535,7 @@ fn addr30_is_pc_relative_and_keeps_the_low_bits() {
         let out = Command::new(bald_test_support_base::bald_bfd_executable())
             .args(["--no-fork", "-m", "elf32ppc"])
             .args(flags)
-            .arg(&object)
-            .arg("-o")
-            .arg(&image)
+            .input_output(&object, &image)
             .output()
             .unwrap();
         assert!(out.status.success(), "{flags:?}: {}", String::from_utf8_lossy(&out.stderr));

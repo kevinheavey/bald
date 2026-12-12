@@ -2,8 +2,8 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{
-    P, arm64_veneer_target, bald, bald_msvc, coff_relocation_offset, first_pointer_in, has, header_field, hex,
-    lld_link, pe_data_directory, pe_section, pe_section_bytes, read_at_rva, readobj, run, run_arm64_pe_payload,
+    P, PeCommand, arm64_veneer_target, bald, bald_msvc, coff_relocation_offset, first_pointer_in, has, header_field,
+    hex, lld_link, pe_data_directory, pe_section, pe_section_bytes, read_at_rva, readobj, run, run_arm64_pe_payload,
     run_arm64_pe_payload_on_macos, run_err,
 };
 use std::path::{Path, PathBuf};
@@ -639,7 +639,7 @@ fn arm64_imports_from_a_dll() {
 /// IAT slot only there.
 #[test]
 fn arm64_import_tables_after_an_odd_descriptor_count_are_aligned() {
-    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-dlltool") else {
         return;
     };
     let mut libraries = Vec::new();
@@ -695,7 +695,7 @@ fn duplicate_import_name_uses_the_first_library() {
 
 #[test]
 fn ordinal_only_import_sets_the_pe32plus_ordinal_flag() {
-    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-dlltool") else {
         return;
     };
     let definition = write_fixture(t.path("ordinal.def"), "LIBRARY ordinal.dll\nEXPORTS\nOrdinalOnly @37 NONAME\n");
@@ -735,8 +735,8 @@ fn delayed_imports_preserve_arm64_integer_vector_and_indirect_result_arguments()
     let library = t.path("delay-provider.lib");
     run(Command::new(bald_executable())
         .args(["--no-fork", "/DLL", "/NOENTRY", "/EXPORT:sum", "/EXPORT:mixed,@7,NONAME", "/EXPORT:aggregate"])
-        .arg(format!("/OUT:{}", t.path("delay-provider.dll").display()))
-        .arg(format!("/IMPLIB:{}", library.display()))
+        .path_arg("/OUT", &t.path("delay-provider.dll"))
+        .path_arg("/IMPLIB", &library)
         .arg(provider));
     let object = t.cc_arm64("delay-entry.c", r#"
 int _fltused=0;
@@ -849,7 +849,7 @@ fn arm64_branch_addends_reserve_thunks() {
             run(Command::new(bald_executable())
                 .env("BALD_CACHE", "0")
                 .args(["-flavor", "link", "/entry:entry", "/subsystem:console", "/safeseh:no"])
-                .arg(format!("/out:{}", image.display()))
+                .path_arg("/out", &image)
                 .args(flags)
                 .arg(&object));
             let text = pe_section_bytes(&image, b".text");

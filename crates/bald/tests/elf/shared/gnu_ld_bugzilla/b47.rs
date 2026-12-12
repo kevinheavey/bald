@@ -200,8 +200,7 @@ fn pr_34801_huge_code_alignment_gap() {
 fn pr_34802_common_symbol_4gib_alignment() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "in.s", ".comm b,8,1\n.comm a,8,4294967296\n");
-    let out = t.path("out");
-    assert_success(&ld(&["-e", "0"], &[&object], &out));
+    let out = linked(t.path("out"), &["-e", "0"], &[&object]);
     let a = b47_symbol(&out, "a").unwrap();
     assert_eq!(a % (1 << 32), 0, "a = {a:#x}");
     let b = b47_symbol(&out, "b").unwrap();
@@ -262,8 +261,7 @@ fn pr_34809_loongarch_lone_tls_relocations() {
     ];
     for (name, body) in cases {
         let object = gas(&t, "loongarch64-linux-gnu-as", &[], &format!("{name}.s"), &format!("{tdata}{text}{body}"));
-        let out = t.path(name);
-        assert_success(&ld(&["-m", "elf64loongarch", "-static", "-e", "_start"], &[&object], &out));
+        let out = linked(t.path(name), &["-m", "elf64loongarch", "-static", "-e", "_start"], &[&object]);
         if name != "gd" {
             continue;
         }
@@ -292,7 +290,7 @@ fn pr_34809_loongarch_lone_tls_relocations() {
 fn pr_34829_negative_subalign() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "in.s", ".text\nnop\n");
-    write(&t, "s.ld", "SECTIONS\n{\n  .t : SUBALIGN(-1) { *(.text) }\n}\n");
+    t.write("s.ld", "SECTIONS\n{\n  .t : SUBALIGN(-1) { *(.text) }\n}\n");
     no_crash(&ld(&["-r", "-T", t.path("s.ld").to_str().unwrap()], &[&object], &t.path("out.o")));
 }
 
@@ -446,8 +444,7 @@ fn pr_34842_sh_relax_negative_align() {
 fn pr_34843_relocatable_reserved_name_keeps_type() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "in.s", ".section .rela.data,\"aw\",@progbits\n.quad x\n.data\n.quad x\nx:\n");
-    let out = t.path("out.o");
-    assert_success(&ld(&["-r"], &[&object], &out));
+    let out = linked(t.path("out.o"), &["-r"], &[&object]);
     let readelf = Command::new("readelf").args(["-SrW"]).arg(&out).output().unwrap();
     let stderr = String::from_utf8_lossy(&readelf.stderr);
     let stdout = String::from_utf8_lossy(&readelf.stdout);
@@ -558,11 +555,10 @@ fn pr_34856_section_alignment_2_pow_62() {
 fn pr_34857_segment_start_as_fill() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "in.s", ".text\n.byte 1\n.section .text.b,\"ax\",@progbits\n.p2align 3\n.byte 2\n");
-    write(&t, "s.ld", "SECTIONS { .t : { *(.text) *(.text.b) } = SEGMENT_START(\"text-segment\", 0x11223344) }\n");
-    let script = t.path("s.ld");
+    let script =
+        t.write("s.ld", "SECTIONS { .t : { *(.text) *(.text.b) } = SEGMENT_START(\"text-segment\", 0x11223344) }\n");
     for mode in ["-r", "--no-relax"] {
-        let out = t.path("out");
-        assert_success(&ld(&[mode, "-e", "0", "-T", script.to_str().unwrap()], &[&object], &out));
+        let out = linked(t.path("out"), &[mode, "-e", "0", "-T", script.to_str().unwrap()], &[&object]);
         let dump = objdump(&["-s", "-j", ".t"], &out);
         assert!(dump.contains("01112233 44112233 02"), "{dump}");
     }
@@ -634,8 +630,7 @@ fn pr_34851_s390x_gotoff_in_nonalloc_section() {
     let source = ".text\n.globl _start\n.type _start,@function\n_start: br %r14\n\
                   .section .debug_data,\"\",@progbits\n.quad _start@GOTOFF\n";
     let object = gas(&t, "s390x-linux-gnu-as", &[], "in.s", source);
-    let out = t.path("out");
-    assert_success(&ld(&["-m", "elf64_s390", "-static", "-e", "_start"], &[&object], &out));
+    let out = linked(t.path("out"), &["-m", "elf64_s390", "-static", "-e", "_start"], &[&object]);
     let expected = b47_s390_gotoff(&out, "_start");
     let elf = B47Elf::open(&out);
     assert_eq!(elf.get(elf.sh_offset(elf.section(".debug_data")), 8), expected);
@@ -649,8 +644,7 @@ fn pr_34854_s390x_static_pltoff() {
     let source = ".text\n.globl _start\n.type _start,@function\n_start: br %r14\n.data\n\
                   .quad _start@PLTOFF\n.long _start@PLTOFF\n";
     let object = gas(&t, "s390x-linux-gnu-as", &[], "in.s", source);
-    let out = t.path("out");
-    assert_success(&ld(&["-m", "elf64_s390", "-static", "-e", "_start"], &[&object], &out));
+    let out = linked(t.path("out"), &["-m", "elf64_s390", "-static", "-e", "_start"], &[&object]);
     let expected = b47_s390_gotoff(&out, "_start");
     let elf = B47Elf::open(&out);
     let data = elf.sh_offset(elf.section(".data"));

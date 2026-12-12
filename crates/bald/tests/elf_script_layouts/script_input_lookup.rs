@@ -2,8 +2,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in, write_fixture};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -46,9 +45,7 @@ fn explicit_input_lookup_replays_the_resolved_include_source() {
             );
             Command::new("llvm-mc")
                 .args(["-filetype=obj", "-triple", "x86_64-linux-gnu"])
-                .arg(&source)
-                .arg("-o")
-                .arg(directory.join(name))
+                .input_output(&source, directory.join(name))
                 .checked_as("assemble dialect input lookup fixture");
         }
         let body = [b"INPUT(\"".as_slice(), name.as_bytes(), b"\") SECTIONS { .text : { *(.text) } }"].concat();
@@ -60,7 +57,7 @@ fn explicit_input_lookup_replays_the_resolved_include_source() {
             for program in ["ld", "ld.lld"] {
                 for cwd in [t.path(), wrong.as_path()] {
                     let output = t.path().join("out");
-                    Command::new(t.path().join(program))
+                    uncached_in(t.path().join(program), cwd)
                         .args(["--no-fork", "-m", "elf_x86_64", "-L"])
                         .arg(&lib)
                         .arg("-L")
@@ -68,8 +65,6 @@ fn explicit_input_lookup_replays_the_resolved_include_source() {
                         .args(["-T", "layout.ld"])
                         .arg("-o")
                         .arg(&output)
-                        .env("BALD_CACHE", "0")
-                        .current_dir(cwd)
                         .checked_as("link dialect-specific explicit INPUT");
                     assert_eq!(
                         symbol_value(&output),

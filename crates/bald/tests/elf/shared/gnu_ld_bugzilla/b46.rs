@@ -117,9 +117,8 @@ fn pr_34450_link_order_section_without_link_in_relocatable_link() {
 fn pr_34489_sh_hidden_absolute_symbol_in_shared_library() {
     let Some(t) = fixture(&["sh4-linux-gnu-as"]) else { return };
     let object = gas(&t, "sh4-linux-gnu-as", &[], "a.s", "\t.data\n\t.long abssym\n");
-    write(&t, "abs.t", "PROVIDE_HIDDEN(abssym = 0x8c000000);\n");
+    let script = t.write("abs.t", "PROVIDE_HIDDEN(abssym = 0x8c000000);\n");
     let lib = t.path("lib.so");
-    let script = t.path("abs.t");
     assert_success(&ld(&["-shared"], &[&object, &script], &lib));
     let relocs = readelf_stdout(&["-rW"], &lib);
     assert!(!relocs.contains("R_SH_RELATIVE"), "{relocs}");
@@ -142,17 +141,14 @@ fn pr_34525_aarch64_bti_veneer_to_script_defined_target() {
              far_target:\n\tmov x0, #42\n\tret\n"
         )
     };
-    write(
-        &t,
+    let script = t.write(
         "r.lds",
         "ENTRY(_start)\nSECTIONS {\n  . = 0x400000;\n  .text.caller : { *(.text.caller) }\n\
          . = 0x400000 + 0x9000000;\n  .text.far : { *(.far) }\n}\nPROVIDE(alias_target = far_target);\n",
     );
-    let script = t.path("r.lds");
     let script = script.to_str().unwrap();
     let alias = aarch64_asm(&t, "alias.s", &caller("alias_target", "ax"));
-    let exe = t.path("alias");
-    assert_success(&ld(&["-z", "force-bti", "-T", script], &[&alias], &exe));
+    let exe = linked(t.path("alias"), &["-z", "force-bti", "-T", script], &[&alias]);
     let run = Command::new("qemu-aarch64-static").args(["-cpu", "max"]).arg(&exe).output().unwrap();
     assert_eq!(run.status.code(), Some(42), "{run:?}");
     let data = aarch64_asm(&t, "data.s", &caller("far_target", "a"));
@@ -173,10 +169,8 @@ fn pr_34585_overriding_definition_keeps_its_own_type_and_size() {
         "w.s",
         "\t.text\n\t.weak _fini\n\t.type _fini,@function\n_fini:\n\tnop;nop;nop;nop;ret\n\t.size _fini,5\n",
     );
-    let libw = t.path("libw.so");
-    assert_success(&ld(&["-shared"], &[&weak], &libw));
-    let out = t.path("out.so");
-    assert_success(&ld(&["-shared"], &[&crti, &libw, &crtn], &out));
+    let libw = linked(t.path("libw.so"), &["-shared"], &[&weak]);
+    let out = linked(t.path("out.so"), &["-shared"], &[&crti, &libw, &crtn]);
     let symbols = readelf_stdout(&["-sW", "--dyn-syms"], &out);
     for line in symbols.lines().filter(|line| line.ends_with(" _fini")) {
         let fields: Vec<_> = line.split_whitespace().collect();
@@ -185,8 +179,7 @@ fn pr_34585_overriding_definition_keeps_its_own_type_and_size() {
 
     let weak_data = native_asm(&t, "wv.s", "\t.data\n\t.weak v\n\t.type v,@object\nv: .quad 0\n\t.size v,8\n");
     let strong = native_asm(&t, "sv.s", "\t.data\n\t.globl v\nv: .long 1\n");
-    let lib = t.path("v.so");
-    assert_success(&ld(&["-shared"], &[&weak_data, &strong], &lib));
+    let lib = linked(t.path("v.so"), &["-shared"], &[&weak_data, &strong]);
     let symbols = readelf_stdout(&["-sW", "--dyn-syms"], &lib);
     for line in symbols.lines().filter(|line| line.ends_with(" v")) {
         let fields: Vec<_> = line.split_whitespace().collect();
@@ -208,8 +201,7 @@ fn pr_34605_pdb_dbi_file_info_substream_is_readable() {
         let pdb = t.path(&format!("m{}.pdb", inputs.len()));
         let refs: Vec<&Path> = inputs.iter().map(PathBuf::as_path).collect();
         let pdb_arg = format!("--pdb={}", pdb.display());
-        let exe = t.path(&format!("m{}.exe", inputs.len()));
-        assert_success(&ld(&["-m", "i386pep", "-e", "start", &pdb_arg], &refs, &exe));
+        linked(t.path(&format!("m{}.exe", inputs.len())), &["-m", "i386pep", "-e", "start", &pdb_arg], &refs);
         let dump = Command::new("llvm-pdbutil").args(["dump", "--modules", "--files"]).arg(&pdb).output().unwrap();
         let text = format!("{}{}", String::from_utf8_lossy(&dump.stdout), String::from_utf8_lossy(&dump.stderr));
         assert!(dump.status.success() && !text.contains("corrupt"), "{name}: {text}");
@@ -228,8 +220,7 @@ fn pr_34681_aarch64_eh_frame_mapping_symbols_stay_in_section() {
         .map(|i| cc(&t, "clang", &flags, &format!("t{i}.c"), &format!("int f{i}(int x) {{ return x + {i}; }}\n")))
         .collect();
     let refs: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
-    let lib = t.path("repro.so");
-    assert_success(&ld(&["-m", "aarch64linux", "-shared"], &refs, &lib));
+    let lib = linked(t.path("repro.so"), &["-m", "aarch64linux", "-shared"], &refs);
     let sections = readelf_stdout(&["-SW"], &lib);
     let line = sections.lines().find(|line| line.contains(" .eh_frame ")).expect("no .eh_frame");
     let index = line.split(']').next().unwrap().trim_start().trim_start_matches('[').trim().to_owned();
@@ -252,8 +243,7 @@ fn pr_34681_aarch64_eh_frame_mapping_symbols_stay_in_section() {
 fn pr_34711_executable_as_relocatable_input_is_rejected() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "t.s", ".globl _start\n_start: mov $60, %eax\nxor %edi, %edi\nsyscall\n");
-    let exe = t.path("test");
-    assert_success(&ld(&[], &[&object], &exe));
+    let exe = linked(t.path("test"), &[], &[&object]);
     for flag in ["-r", "-i"] {
         rejected(&ld(&[flag], &[&exe], &t.path("out.o")));
     }
@@ -284,8 +274,7 @@ fn pr_34787_arm_abs32_against_null_symbol_in_pie() {
 fn pr_34791_large_common_alignment_survives_relocatable_link() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "c.s", "\t.comm big,4,1099511627776\n\t.comm huge,4,9223372036854775808\n");
-    let out = t.path("r.o");
-    assert_success(&ld(&["-r"], &[&object], &out));
+    let out = linked(t.path("r.o"), &["-r"], &[&object]);
     let symbols = readelf_stdout(&["-sW"], &out);
     assert_eq!(b46_symbol_value(&symbols, "big"), Some(1 << 40), "{symbols}");
     assert_eq!(b46_symbol_value(&symbols, "huge"), Some(1 << 63), "{symbols}");
@@ -378,13 +367,11 @@ fn pr_34550_one_default_version_per_symbol() {
         "\t.text\n\t.type fmod,%function\n\t.globl fmod\nfmod:\n\t.dc.a 0\n\t.type fmod_new,%function\n\
          \t.globl fmod_new\nfmod_new:\n\t.dc.a 0\n\t.symver fmod_new, fmod@@GLIBC_2.43\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "fmod.t",
         "GLIBC_2.0 {\n  global:\n    fmod;\n  local:\n    *;\n};\n\n\
          GLIBC_2.43 {\n  global:\n    fmod;\n  local:\n    *;\n} GLIBC_2.0;\n",
     );
-    let script = t.path("fmod.t");
     let lib = t.path("fmod.so");
     let out = ld(&["-shared", "--version-script", script.to_str().unwrap()], &[&object], &lib);
     no_crash(&out);

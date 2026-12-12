@@ -2,26 +2,24 @@
 use crate::support::system_tbd;
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::{read_at_vmaddr, section, symbol_table};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, have_tools};
 use bald_test_support_macho::tbd::TARGETS;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Links `inputs` for `arch` with `linker` into `out`, panicking on failure.
 fn link(linker: &Path, arch: &str, platform: &str, out: &Path, inputs: &[&Path], extra: &[&str], what: &str) {
-    let output = Command::new(linker)
-        .env("BALD_CACHE", "0")
+    uncached(linker)
         .args(["-arch", arch, "-platform_version", "macos", platform, platform])
         .args(extra)
         .arg("-o")
         .arg(out)
         .args(inputs)
-        .output()
-        .unwrap();
-    assert_success(&output, what);
+        .checked_as(what);
 }
 
 /// ld64.lld (LLD 18 and 23, `config->emitInitOffsets = emitChainedFixups ||

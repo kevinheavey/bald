@@ -1,8 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::support::{linked, tool};
-use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -63,8 +61,7 @@ fn section_flags(image: &Path, section: &str) -> Option<String> {
 /// `e1a0f00f`, `bx r3` → `b __bx_r3`.
 #[test]
 fn a34_arm32_01_fix_v4bx_interworking_rewrites_bx_pc() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble_for(
         dir,
         "armv4t-linux-gnueabi",
@@ -83,8 +80,7 @@ fn a34_arm32_01_fix_v4bx_interworking_rewrites_bx_pc() {
 /// the RW LOAD; LLD in the RW LOAD, under RELRO in a dynamic image).
 #[test]
 fn a34_arm32_02_static_executable_got_is_writable() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "a",
@@ -105,8 +101,7 @@ fn a34_arm32_02_static_executable_got_is_writable() {
 /// one IRELATIVE.
 #[test]
 fn a34_arm32_03_pic_data_word_to_local_ifunc_has_one_irelative() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "a",
@@ -138,8 +133,7 @@ fn symtab_entry(image: &Path, name: &str) -> Option<(String, String)> {
 /// DEFAULT` in `.symtab`, as it (and bald) do `__init_array_start`.
 #[test]
 fn a34_arm32_04_gnu_provide_hidden_bounds_are_local() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "a",
@@ -162,8 +156,7 @@ fn a34_arm32_04_gnu_provide_hidden_bounds_are_local() {
 /// bald does.)
 #[test]
 fn a34_arm32_05_emit_relocs_keep_allowed_undefined_symbols() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(dir, "a", " .text\n .globl _start\n_start: bl undef_f\n .word undef_d\n");
     for option in ["--unresolved-symbols=ignore-all", "--warn-unresolved-symbols"] {
         linked(dir, "ld", &["--emit-relocs", option, "a.o", "-o", "a.out"]);

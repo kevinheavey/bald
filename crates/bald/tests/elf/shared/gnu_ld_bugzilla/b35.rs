@@ -35,39 +35,27 @@ fn pr_28848_arm_deprecated_hardfp_use_attribute_merges() {
 #[test]
 fn pr_28849_lto_copy_dt_needed_reference_stays_dynamic() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(
-        &t,
-        "a.c",
-        "extern void should_be_dynamic_in_exec (void);\nvoid y (void) { should_be_dynamic_in_exec (); }\n",
-    );
-    write(&t, "dummy.c", "int dummy;\n");
-    write(
-        &t,
+    t.write("a.c", "extern void should_be_dynamic_in_exec (void);\nvoid y (void) { should_be_dynamic_in_exec (); }\n");
+    t.write("dummy.c", "int dummy;\n");
+    t.write(
         "b.c",
         "extern void y (void);\nvoid should_be_dynamic_in_exec (void) {}\nint main (void) { y (); return 0; }\n",
     );
     let liba = t.path("libpr28849a.so");
-    let out = driver(&t, "gcc").args(["-shared", "-fPIC"]).arg(t.path("a.c")).arg("-o").arg(&liba).output();
-    assert_success(&out.unwrap());
+    driver(&t, "gcc").args(["-shared", "-fPIC"]).arg(t.path("a.c")).arg("-o").arg(&liba).checked_output();
     let libb = t.path("libpr28849b.so");
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc")
         .args(["-shared", "-fPIC"])
         .arg(format!("-Wl,--no-as-needed,{}", liba.display()))
-        .arg(t.path("dummy.c"))
-        .arg("-o")
-        .arg(&libb)
-        .output();
-    assert_success(&out.unwrap());
+        .input_output(t.path("dummy.c"), &libb)
+        .checked_output();
     let exe = t.path("pr28849");
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc")
         .args(["-O2", "-flto"])
         .arg(format!("-Wl,--no-as-needed,--copy-dt-needed-entries,-rpath-link,{}", t.dir.path().display()))
         .arg(&libb)
-        .arg(t.path("b.c"))
-        .arg("-o")
-        .arg(&exe)
-        .output();
-    assert_success(&out.unwrap());
+        .input_output(t.path("b.c"), &exe)
+        .checked_output();
     let dynsyms = readelf_ok(&["--dyn-syms", "-W"], &exe);
     assert!(dynsym_defines(&dynsyms, "should_be_dynamic_in_exec"), "{dynsyms}");
     let result = run_with_library_path(&exe, t.dir.path());
@@ -93,14 +81,11 @@ fn pr_28858_pack_relative_relocs_with_large_model_got() {
     let relocs = objdump(&["-r"], &main);
     assert!(relocs.contains("R_X86_64_GOT64"), "{relocs}");
     let exe = t.path("rr");
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc")
         .args(["-pie", "-Wl,-z,pack-relative-relocs"])
         .arg(&main)
-        .arg(&data)
-        .arg("-o")
-        .arg(&exe)
-        .output();
-    assert_success(&out.unwrap());
+        .input_output(&data, &exe)
+        .checked_output();
     let dynrelocs = readelf_stdout(&["-rW"], &exe);
     assert!(dynrelocs.contains(".relr.dyn"), "{dynrelocs}");
     assert!(!dynrelocs.contains("R_X86_64_NONE"), "{dynrelocs}");
@@ -115,15 +100,13 @@ fn pr_28858_pack_relative_relocs_with_large_model_got() {
 #[test]
 fn pr_28875_protected_symbols_reject_copy_reloc_and_canonical_plt() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(
-        &t,
+    t.write(
         "lib.c",
         "__attribute__((visibility(\"protected\"))) long internal_i = 0;\n\
          __attribute__((visibility(\"protected\"))) long internal_f(void) { return 2; }\n",
     );
     let lib = t.path("libb.so");
-    let out = driver(&t, "gcc").args(["-shared", "-fPIC"]).arg(t.path("lib.c")).arg("-o").arg(&lib).output();
-    assert_success(&out.unwrap());
+    driver(&t, "gcc").args(["-shared", "-fPIC"]).arg(t.path("lib.c")).arg("-o").arg(&lib).checked_output();
     let cases = [
         ("data.c", "extern long internal_i;\nint main(void) { return internal_i; }\n", "internal_i"),
         ("func.c", "extern long internal_f(void);\nint main(void) { return (long)&internal_f == 0; }\n", "internal_f"),
@@ -145,31 +128,24 @@ fn pr_28875_protected_symbols_reject_copy_reloc_and_canonical_plt() {
 #[test]
 fn pr_28879_lto_indirect_libstdcxx_references_resolve() {
     let Some(t) = x86_64_fixture(&["gcc", "g++"]) else { return };
-    write(&t, "a.cc", "#include <string>\n\nvoid\nfunc (std::string *s)\n{\n  delete s;\n}\n");
-    write(&t, "b.cc", "#include <string>\n\nint\nmain (void)\n{\n  std::string header;\n  return 0;\n}\n");
-    write(&t, "dummy.c", "int dummy;\n");
+    t.write("a.cc", "#include <string>\n\nvoid\nfunc (std::string *s)\n{\n  delete s;\n}\n");
+    t.write("b.cc", "#include <string>\n\nint\nmain (void)\n{\n  std::string header;\n  return 0;\n}\n");
+    t.write("dummy.c", "int dummy;\n");
     let liba = t.path("libpr28879a.so");
-    let out = driver(&t, "g++").args(["-shared", "-O0", "-fpic"]).arg(t.path("a.cc")).arg("-o").arg(&liba).output();
-    assert_success(&out.unwrap());
+    driver(&t, "g++").args(["-shared", "-O0", "-fpic"]).arg(t.path("a.cc")).arg("-o").arg(&liba).checked_output();
     let libb = t.path("libpr28879b.so");
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc")
         .args(["-shared", "-O2", "-fpic", "-Wl,--no-as-needed"])
         .arg(&liba)
-        .arg(t.path("dummy.c"))
-        .arg("-o")
-        .arg(&libb)
-        .output();
-    assert_success(&out.unwrap());
+        .input_output(t.path("dummy.c"), &libb)
+        .checked_output();
     let exe = t.path("pr28879");
-    let out = driver(&t, "g++")
+    driver(&t, "g++")
         .args(["-O0", "-flto", "-D_GLIBCXX_ASSERTIONS", "-Wl,--no-as-needed"])
         .arg(&libb)
         .arg(format!("-Wl,-rpath-link,{}", t.dir.path().display()))
-        .arg(t.path("b.cc"))
-        .arg("-o")
-        .arg(&exe)
-        .output();
-    assert_success(&out.unwrap());
+        .input_output(t.path("b.cc"), &exe)
+        .checked_output();
     let result = run_with_library_path(&exe, t.dir.path());
     assert!(result.status.success(), "{result:?}");
 }
@@ -189,12 +165,10 @@ fn pr_28910_arm_output_arch_and_architecture_option() {
         "m.c",
         "int x;\nint _start(void) { return x; }\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "s.t",
         "OUTPUT_ARCH(armv7e-m)\nSECTIONS { .text : { *(.text*) } .data : { *(.data*) } .bss : { *(.bss*) } }\n",
     );
-    let script = t.path("s.t");
     let exe = t.path("m");
     let option_sets =
         [&["-T", script.to_str().unwrap()][..], &["--architecture", "armv7e-m"][..], &["--architecture=armv7e-m"][..]];
@@ -203,7 +177,7 @@ fn pr_28910_arm_output_arch_and_architecture_option() {
         let header = readelf_stdout(&["-h"], &exe);
         assert!(header.contains("Version5 EABI"), "{args:?}: {header}");
     }
-    write(&t, "blob", "hello\n");
+    t.write("blob", "hello\n");
     let blob = t.path("obj1.o");
     checked(
         Command::new("arm-linux-gnueabihf-objcopy")
@@ -212,8 +186,7 @@ fn pr_28910_arm_output_arch_and_architecture_option() {
             .arg(&blob),
     );
     let code = cc(&t, "arm-linux-gnueabihf-gcc", &[], "d.c", "int dummy(void) { return 1; }\n");
-    let relocatable = t.path("out.o");
-    assert_success(&ld(&["-r"], &[&blob, &code], &relocatable));
+    let relocatable = linked(t.path("out.o"), &["-r"], &[&blob, &code]);
     let header = readelf_stdout(&["-h"], &relocatable);
     assert!(header.contains("Version5 EABI"), "{header}");
 }
@@ -262,9 +235,8 @@ fn pr_28924_thumb_call_to_arm_just_out_of_blx_range() {
     // 0x10010 + 2^24 - 4, so 0x1010010 is just out of range.
     for far in ["0x1010010", "0x101000c"] {
         let script = format!("SECTIONS {{ .text 0x10000 : {{ *(.text) }} .far {far} : {{ *(.far) }} }}\n");
-        write(&t, "t.t", &script);
-        let exe = t.path("t");
-        assert_success(&ld(&["-m", "armelf_linux_eabi", "-T", t.path("t.t").to_str().unwrap()], &[&object], &exe));
+        t.write("t.t", &script);
+        let exe = linked(t.path("t"), &["-m", "armelf_linux_eabi", "-T", t.path("t.t").to_str().unwrap()], &[&object]);
         let result = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
         assert_eq!(result.status.code(), Some(42), "{far}: {result:?}");
     }
@@ -276,20 +248,13 @@ fn pr_28924_thumb_call_to_arm_just_out_of_blx_range() {
 #[test]
 fn pr_29086_lto_wrap_real_reference_keeps_definition() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(
-        &t,
+    t.write(
         "pr29086.c",
         "int\nfoo (void)\n{\n  return 0;\n}\n\nint\nmain()\n{\n  return foo ();\n}\n\n\
          extern int __real_foo (void);\n\nint\n__wrap_foo (void)\n{\n  return __real_foo ();\n}\n",
     );
     let exe = t.path("pr29086");
-    let out = driver(&t, "gcc")
-        .args(["-O0", "-flto", "-Wl,--wrap=foo"])
-        .arg(t.path("pr29086.c"))
-        .arg("-o")
-        .arg(&exe)
-        .output();
-    assert_success(&out.unwrap());
+    driver(&t, "gcc").args(["-O0", "-flto", "-Wl,--wrap=foo"]).input_output(t.path("pr29086.c"), &exe).checked_output();
     let result = run(&exe);
     assert!(result.status.success(), "{result:?}");
 }
@@ -300,22 +265,18 @@ fn pr_29086_lto_wrap_real_reference_keeps_definition() {
 #[test]
 fn pr_29087_protected_virtual_function_indirect_extern_access() {
     let Some(t) = x86_64_fixture(&["g++"]) else { return };
-    write(
-        &t,
+    t.write(
         "lib.h",
         "#ifdef BUILD\n#  define LIB_API __attribute__((visibility(\"protected\")))\n#else\n\
          #  define LIB_API __attribute__((visibility(\"default\")))\n#endif\n\
          struct LIB_API S { virtual ~S(); virtual int f(); };\n",
     );
-    write(&t, "lib.cpp", "#define BUILD\n#include \"lib.h\"\nS::~S() { }\nint S::f() { return 7; }\n");
+    t.write("lib.cpp", "#define BUILD\n#include \"lib.h\"\nS::~S() { }\nint S::f() { return 7; }\n");
     let lib = t.path("libS.so");
-    let out = driver(&t, "g++")
+    driver(&t, "g++")
         .args(["-shared", "-fPIC", "-mno-direct-extern-access", "-O2"])
-        .arg(t.path("lib.cpp"))
-        .arg("-o")
-        .arg(&lib)
-        .output();
-    assert_success(&out.unwrap());
+        .input_output(t.path("lib.cpp"), &lib)
+        .checked_output();
     let main = cc(
         &t,
         "g++",
@@ -324,8 +285,7 @@ fn pr_29087_protected_virtual_function_indirect_extern_access() {
         "#include \"lib.h\"\nstruct Local : S { };\nint main() { Local l; S *p = &l; return p->f() != 7; }\n",
     );
     let exe = t.path("mm");
-    let out = driver(&t, "g++").arg("-pie").arg(&main).arg(&lib).arg("-o").arg(&exe).output();
-    assert_success(&out.unwrap());
+    driver(&t, "g++").arg("-pie").arg(&main).arg(&lib).arg("-o").arg(&exe).checked_output();
     let result = run_with_library_path(&exe, t.dir.path());
     assert!(result.status.success(), "{result:?}");
 }
@@ -338,10 +298,9 @@ fn pr_29355_relocatable_and_emit_relocs_with_rel_named_sections() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = gcc(&t, "bug.c", "void *ptr = &ptr;\n");
     for name in [".rel", ".rela", ".relocate"] {
-        write(&t, "bug.ld", &format!("SECTIONS\n{{\n\t{name} : {{ *(.data*) }}\n}}\n"));
+        t.write("bug.ld", format!("SECTIONS\n{{\n\t{name} : {{ *(.data*) }}\n}}\n"));
         for mode in ["-q", "-r"] {
-            let out = t.path("bug");
-            assert_success(&ld(&["-T", t.path("bug.ld").to_str().unwrap(), mode], &[&object], &out));
+            let out = linked(t.path("bug"), &["-T", t.path("bug.ld").to_str().unwrap(), mode], &[&object]);
             let relocs = readelf_stdout(&["-rW"], &out);
             assert!(relocs.contains(&format!("'.rela{name}'")), "{name} {mode}: {relocs}");
             assert!(relocs.contains("R_X86_64_64") && relocs.contains("ptr"), "{name} {mode}: {relocs}");
@@ -355,14 +314,10 @@ fn pr_29355_relocatable_and_emit_relocs_with_rel_named_sections() {
 #[test]
 fn pr_29411_sparc64_plt_does_not_trigger_rwx_warning() {
     let Some(t) = fixture(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) else { return };
-    write(&t, "sp.c", "#include <stdio.h>\nint main(void){ puts(\"hi\"); return 0; }\n");
+    t.write("sp.c", "#include <stdio.h>\nint main(void){ puts(\"hi\"); return 0; }\n");
     let exe = t.path("sp");
-    let out = driver(&t, "sparc64-linux-gnu-gcc")
-        .arg("-Wl,--fatal-warnings")
-        .arg(t.path("sp.c"))
-        .arg("-o")
-        .arg(&exe)
-        .output();
+    let out =
+        driver(&t, "sparc64-linux-gnu-gcc").arg("-Wl,--fatal-warnings").input_output(t.path("sp.c"), &exe).output();
     let stderr = assert_success(&out.unwrap());
     assert!(!stderr.contains("RWX"), "{stderr}");
     let result = qemu_run("qemu-sparc64-static", "/usr/sparc64-linux-gnu", &exe);
@@ -408,8 +363,7 @@ fn pr_29540_ppc64_discarded_opd_leaves_no_none_dynrelocs() {
         "v.c",
         "static const int k = 5;\nconst int *const pk = &k;\nint f1(int x){return x+1;}\nint f2(int x){return x*2;}\n",
     );
-    write(
-        &t,
+    t.write(
         "v.lds",
         "SECTIONS { . = SIZEOF_HEADERS; .hash : { *(.hash) } .gnu.hash : { *(.gnu.hash) }\n\
          .dynsym : { *(.dynsym) } .dynstr : { *(.dynstr) } .rela.dyn : { *(.rela*) } .text : { *(.text*) }\n\
@@ -417,8 +371,7 @@ fn pr_29540_ppc64_discarded_opd_leaves_no_none_dynrelocs() {
          .got : { *(.got) *(.toc) }\n\
          /DISCARD/ : { *(.opd) *(.note.GNU-stack) *(.data .data.* .bss .bss.*) } }\n",
     );
-    let lib = t.path("v.so");
-    assert_success(&ld(&["-shared", "-T", t.path("v.lds").to_str().unwrap()], &[&object], &lib));
+    let lib = linked(t.path("v.so"), &["-shared", "-T", t.path("v.lds").to_str().unwrap()], &[&object]);
     let relocs = readelf_stdout(&["-rW"], &lib);
     assert!(!relocs.contains("R_PPC64_NONE"), "{relocs}");
     assert_eq!(relocs.matches("R_PPC64_").count(), 1, "{relocs}");
@@ -449,8 +402,7 @@ fn pr_29761_relocatable_keeps_local_symbol_in_empty_eh_frame() {
         ".section .eh_frame,\"\"\n_CRT0_EH_FRAME_BEGIN_:\n.text\n.globl start\nstart:\n\
          movl $_CRT0_EH_FRAME_BEGIN_, %eax\n ret\n",
     );
-    let out = t.path("crt0r.o");
-    assert_success(&ld(&["-m", "elf_i386", "-r"], &[&object], &out));
+    let out = linked(t.path("crt0r.o"), &["-m", "elf_i386", "-r"], &[&object]);
     let symbols = nm(&[], &out);
     assert!(symbols.contains("_CRT0_EH_FRAME_BEGIN_"), "{symbols}");
 }
@@ -473,18 +425,13 @@ fn pr_29803_riscv32_relaxation_across_memory_regions() {
          call bar\n.option rvc\nret\n.size foo, . - foo\n\
          .section .bar.text,\"ax\",@progbits\n.global bar\nbar:\nret\n.size bar, . - bar\n",
     );
-    write(
-        &t,
+    t.write(
         "rx.ld",
         "MEMORY\n{\n  RAM1 : ORIGIN = 0x0, LENGTH = 0x1000\n  RAM2 : ORIGIN = 0x1000, LENGTH = 0x400\n}\n\
          SECTIONS\n{\n  .text : { *(.text) *(.text.*) } > RAM1\n  .bar.text : { *(.bar.text) } > RAM2\n}\n",
     );
-    let exe = t.path("rx");
-    assert_success(&ld(
-        &["-m", "elf32lriscv", "-e", "main", "-T", t.path("rx.ld").to_str().unwrap()],
-        &[&object],
-        &exe,
-    ));
+    let exe =
+        linked(t.path("rx"), &["-m", "elf32lriscv", "-e", "main", "-T", t.path("rx.ld").to_str().unwrap()], &[&object]);
     let disasm = tool_stdout("riscv64-linux-gnu-objdump", &["-d"], &exe);
     assert!(disasm.lines().any(|line| line.contains("jal") && line.contains("<bar>")), "{disasm}");
 }
@@ -499,8 +446,7 @@ fn pr_29823_riscv_unknown_attribute_merge() {
     let b = riscv64_asm(&t, "b.s", ".attribute 9, \"0\"\n");
     let c = riscv64_asm(&t, "c.s", ".attribute 9, \"1\"\n");
     for other in [&b, &c] {
-        let exe = t.path("a.out");
-        assert_success(&ld(&[], &[&a, other], &exe));
+        let exe = linked(t.path("a.out"), &[], &[&a, other]);
         let attributes = readelf_stdout(&["-A"], &exe);
         assert!(attributes.contains("Tag_RISCV_arch"), "{attributes}");
     }
@@ -520,9 +466,8 @@ fn pr_29259_relocatable_relocs_sorted_after_script_reorder() {
          .section \".data.3\", \"aw\", %progbits\n .p2align 5\n .dc.a .L1\n\
          .section \".data.4\", \"aw\", %progbits\n .p2align 5\n .dc.a .L1\n",
     );
-    write(&t, "pr29259.t", "SECTIONS\n{\n  .data : { *(.data.1) *(.data.4) *(.data.3) *(.data.2) *(.data) }\n}\n");
-    let out = t.path("pr29259r.o");
-    assert_success(&ld(&["-r", "-T", t.path("pr29259.t").to_str().unwrap()], &[&object], &out));
+    t.write("pr29259.t", "SECTIONS\n{\n  .data : { *(.data.1) *(.data.4) *(.data.3) *(.data.2) *(.data) }\n}\n");
+    let out = linked(t.path("pr29259r.o"), &["-r", "-T", t.path("pr29259.t").to_str().unwrap()], &[&object]);
     let relocs = readelf_stdout(&["-Wr"], &out);
     let offsets = b35_reloc_offsets(&relocs);
     assert_eq!(offsets, [0x0, 0x20, 0x40, 0x60], "{relocs}");

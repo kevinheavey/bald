@@ -1,4 +1,5 @@
 use crate::support::bald_as;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -14,9 +15,7 @@ fn compile(t: &P, driver: &str, target: &str, name: &str, source: &str, flags: &
         .arg(format!("--target={target}"))
         .args(["-O1", "-c"])
         .args(flags)
-        .arg(&path)
-        .arg("-o")
-        .arg(&object));
+        .input_output(&path, &object));
     object
 }
 

@@ -5,6 +5,7 @@
 
 use bald_par::Once;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
 use bald_test_support_wasm_objects::{LINKERS, Linker, execute_modules, node_runs_wasm64, parts};
@@ -255,13 +256,26 @@ impl W {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, source).unwrap();
         let object = path.with_extension("o");
-        run_ok(Command::new(compiler).args(args).arg("-c").arg(&path).arg("-o").arg(&object));
+        run_ok(Command::new(compiler).args(args).arg("-c").input_output(&path, &object));
         object
     }
 
     /// `compile_with` clang.
     pub(crate) fn compile(&self, file: &str, source: &str, args: &[&str]) -> PathBuf {
         self.compile_with("clang", file, source, args)
+    }
+
+    /// Compile C with the default wasm32 options.
+    pub(crate) fn cc(&self, name: &str, source: &str) -> PathBuf {
+        self.obj(name, source, &[])
+    }
+
+    pub(crate) fn pic(&self, name: &str, source: &str) -> PathBuf {
+        self.obj(name, source, &["-fPIC"])
+    }
+
+    pub(crate) fn asm(&self, name: &str, source: &str) -> PathBuf {
+        self.assembled(name, source, &[])
     }
 
     /// Compiles C `source` at -O1 for wasm32 with function and data

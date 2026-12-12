@@ -65,10 +65,8 @@ impl Project {
         let out = dir.join("app.dylib");
         let version = if self.chained { "14" } else { "11" };
         let result = Command::new(bald_executable())
+            .args(bald_test_support_incremental::INCREMENTAL_STATS)
             .args([
-                "--no-fork",
-                "--stats",
-                "--incremental",
                 "-dylib",
                 "-arch",
                 self.arch,

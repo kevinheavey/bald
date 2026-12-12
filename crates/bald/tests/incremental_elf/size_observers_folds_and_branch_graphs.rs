@@ -7,7 +7,7 @@
 use bald_test_support_elf::elf_harness::x86_64_host;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::skip_unless;
-use bald_test_support_incremental::{checked, compile_asm, fixture, fresh_equal, link};
+use bald_test_support_incremental::{checked, compile_asm, fixture, fresh_equal, link, x86_64_asm};
 use std::path::Path;
 use std::process::Command;
 
@@ -65,9 +65,8 @@ fn size_observers_in_thin_archives_and_oversized_inputs_follow_extent_edits() {
                 if storage != "thin" && !oversized {
                     continue;
                 }
-                compile_asm(
+                x86_64_asm(
                     dir,
-                    "x86_64-linux-gnu",
                     "ref",
                     ".data\n.globl reference\nreference:.long foo@SIZE+3\n.quad foo@SIZE-1\n\
                      .section .debug_info,\"\"\n.space 2048\n.quad foo\n",
@@ -83,9 +82,8 @@ fn size_observers_in_thin_archives_and_oversized_inputs_follow_extent_edits() {
                 }
                 let reference = stored(dir, "ref", &["ref.o"], storage);
                 for size in [32, 48, 16, 40, 32] {
-                    compile_asm(
+                    x86_64_asm(
                         dir,
-                        "x86_64-linux-gnu",
                         "entry",
                         &format!(
                             ".text\n.globl _start,foo\n_start:mov $60,%eax;xor %edi,%edi;syscall\n\
@@ -143,10 +141,9 @@ fn folded_comdats_with_compressed_debug_and_merged_strings_follow_edits() {
     skip_unless!(x86_64_host());
     let temp = fixture();
     let dir = temp.path();
-    compile_asm(dir, "x86_64-linux-gnu", "stable", ".section .rodata.stable,\"a\"\n.space 32768,0x5a\n");
-    compile_asm(
+    x86_64_asm(dir, "stable", ".section .rodata.stable,\"a\"\n.space 32768,0x5a\n");
+    x86_64_asm(
         dir,
-        "x86_64-linux-gnu",
         "entry",
         ".text\n.globl _start\n_start:call a;mov %eax,%ebx;call b;add %ebx,%eax;mov %eax,%edi;mov $60,%eax;syscall\n\
          .data\n.globl addresses\naddresses:.quad a,b\n",
@@ -163,9 +160,8 @@ fn folded_comdats_with_compressed_debug_and_merged_strings_follow_edits() {
         for archived in [false, true] {
             for (a, b, text, debug) in steps {
                 for (name, value) in [("a", a), ("b", b)] {
-                    compile_asm(
+                    x86_64_asm(
                         dir,
-                        "x86_64-linux-gnu",
                         name,
                         &format!(
                             ".section .text.{name},\"axG\",@progbits,{name},comdat\n.globl {name}\n\
@@ -204,41 +200,29 @@ fn branch_to_branch_graphs_across_members_follow_edits_cycles_and_data() {
     skip_unless!(x86_64_host());
     let temp = fixture();
     let dir = temp.path();
-    compile_asm(
-        dir,
-        "x86_64-linux-gnu",
-        "entry",
-        ".text\n.globl _start\n_start:call first;mov %eax,%edi;mov $60,%eax;syscall\n",
-    );
+    x86_64_asm(dir, "entry", ".text\n.globl _start\n_start:call first;mov %eax,%edi;mov $60,%eax;syscall\n");
     let flags = ["--branch-to-branch", "--no-relax"];
     let members = ["first.o", "bridge.o", "ends.o"];
     for storage in ["direct", "regular", "thin"] {
         let mut inputs = Vec::new();
         for (target, pad) in [("left", 0), ("right", 0), ("left", 40), ("right", 0)] {
-            compile_asm(
+            x86_64_asm(
                 dir,
-                "x86_64-linux-gnu",
                 "first",
                 &format!(
                     ".section .text.first,\"ax\"\n.globl first\n.type first,@function\nfirst:jmp localnext\n\
                      .size first,.-first\n.section .text.next,\"ax\"\nlocalnext:jmp bridge\n.space {pad}\n"
                 ),
             );
-            compile_asm(
+            x86_64_asm(
                 dir,
-                "x86_64-linux-gnu",
                 "bridge",
                 &format!(
                     ".text\n.globl bridge\n.type bridge,@function\nbridge:jmp {target}\n.space {pad}\n\
                      .size bridge,.-bridge\n.data\n.byte 0xe9\n.long left-.\n"
                 ),
             );
-            compile_asm(
-                dir,
-                "x86_64-linux-gnu",
-                "ends",
-                ".text\n.globl left,right\nleft:mov $31,%eax;ret\nright:mov $47,%eax;ret\n",
-            );
+            x86_64_asm(dir, "ends", ".text\n.globl left,right\nleft:mov $31,%eax;ret\nright:mov $47,%eax;ret\n");
             inputs = if storage == "direct" {
                 ["entry.o"].into_iter().chain(members).map(str::to_owned).collect()
             } else {
@@ -247,9 +231,8 @@ fn branch_to_branch_graphs_across_members_follow_edits_cycles_and_data() {
             let inputs: Vec<&str> = inputs.iter().map(String::as_str).collect();
             warm(dir, &inputs, &flags, Some(if target == "left" { 31 } else { 47 }), false);
         }
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "bridge",
             ".text\n.globl bridge\nbridge:mov $31,%eax;ret\n.globl cycle1,cycle2\ncycle1:jmp cycle2\ncycle2:jmp cycle1\n",
         );

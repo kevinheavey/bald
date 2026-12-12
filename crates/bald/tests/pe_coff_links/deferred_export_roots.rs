@@ -4,7 +4,7 @@ use crate::support::{cc, constructor_order, gnu_ld, have_mingw_tools};
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, pe_command, run, stderr};
+use bald_test_support_pe::pe::{P, PeCommand, pe_command, run, stderr};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -63,14 +63,14 @@ fn noref_keeps_imports_resolved_by_bitcode_references() {
     let main = compile("m.c", "int start(void) { return 0; }\n", &[]);
     let user = compile("u.c", "int f1(void);\nint ref_o1_f1(void) { return f1(); }\n", &["-flto=thin"]);
     let dl = t.import_lib("dl", &["f1"]).unwrap();
-    let mut bald = bald_as_lld_link(t.dir.path());
+    let mut bald = t.as_lld_link();
     bald.env("BALD_CACHE", "0");
     let images = [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
         let out = t.path(&format!("noref.{who}.exe"));
         let output = command
             .current_dir(t.dir.path())
             .args(["/entry:start", "/subsystem:console", "/nodefaultlib", "/opt:noref"])
-            .arg(format!("/out:{}", out.display()))
+            .path_arg("/out", &out)
             .arg(&main)
             .arg(&user)
             .arg(&dl)
@@ -127,14 +127,14 @@ fn constructor_inputs(t: &P) -> Vec<PathBuf> {
 /// Also run both images when a PE runner is available; returns `None` when
 /// there is no PE runner.
 fn lld_link_run(t: &P, stem: &str, args: &[&OsStr], order: &str) -> Option<[(i32, String); 2]> {
-    let mut bald = bald_as_lld_link(t.dir.path());
+    let mut bald = t.as_lld_link();
     bald.env("BALD_CACHE", "0");
     let images = [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
         let out = t.path(&format!("{stem}.{who}.exe"));
         let output = command
             .current_dir(t.dir.path())
             .args(["/entry:mainCRTStartup", "/subsystem:console", "/map"])
-            .arg(format!("/out:{}", out.display()))
+            .path_arg("/out", &out)
             .args(args)
             .output()
             .unwrap();

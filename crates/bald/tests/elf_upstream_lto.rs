@@ -524,7 +524,7 @@ fn llvmgold_version_script_internalizes_only_the_local_definition() {
     // llvm/test/tools/gold/X86/linker-script.ll.
     let Some(plugin) = llvmgold() else { return };
     let t = TestDir::new();
-    std::fs::write(t.path("exports.map"), "ABI { global: public_entry; local: *; };").unwrap();
+    t.write("exports.map", "ABI { global: public_entry; local: *; };");
     let object = lto_object(
         &t,
         "visibility.ll",

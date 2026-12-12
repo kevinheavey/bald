@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::run;
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -26,14 +27,7 @@ fn aarch64_far_script_got_targets_are_not_local_to_large_constant_files() {
     std::fs::write(dir.join("local.s"), ".local huge\nhuge = 0x200000000\n.text\nnop\n").unwrap();
     std::fs::write(dir.join("native.s"), ".globl far\nfar = 0x100000\n").unwrap();
     for name in ["start", "local", "native"] {
-        run(
-            Command::new("aarch64-linux-gnu-as")
-                .current_dir(dir)
-                .arg(format!("{name}.s"))
-                .arg("-o")
-                .arg(format!("{name}.o")),
-            "assemble",
-        );
+        run(command_in("aarch64-linux-gnu-as", dir).input_output(format!("{name}.s"), format!("{name}.o")), "assemble");
     }
     for (name, script) in [
         ("absolute.ld", "far = 0x200000000;\n"),

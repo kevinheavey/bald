@@ -17,7 +17,7 @@ fn pr_18768_eh_frame_hdr_and_eh_frame_in_one_output_section() {
          \x20   *(.eh_frame_hdr) *(.eh_frame)\n  } : ro\n}\n",
     );
     f.write("plain.ldscript", "SECTIONS\n{\n  .my_eh_frame : { *(.eh_frame_hdr) *(.eh_frame) }\n}\n");
-    f.cc("gcc", "main.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n", &[]);
+    f.gcc("main.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n", &[]);
     for script in ["main.ldscript", "plain.ldscript"] {
         let out = f.driver_link("gcc", &["-o", "main.elf", "main.o", "-T", script]);
         no_crash(&out, script);
@@ -31,7 +31,7 @@ fn pr_18768_eh_frame_hdr_and_eh_frame_in_one_output_section() {
 #[test]
 fn pr_18788_bare_file_name_input_spec_in_region() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "hw.c", "int foo() { return 1; }\n", &[]);
+    f.gcc("hw.c", "int foo() { return 1; }\n", &[]);
     f.write(
         "t.lnk",
         "MEMORY\n{\n\tram :\tORIGIN = 0x40300000,\tLENGTH = 0x14000\n}\n\nSECTIONS\n{\n\
@@ -113,7 +113,7 @@ fn pr_18837_file_named_in_input_spec_is_loaded() {
 #[test]
 fn pr_18847_section_address_and_region_together() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "test.c", "int d = 5;\nint b;\nint main(void) { return d + b; }\n", &[]);
+    f.gcc("test.c", "int d = 5;\nint b;\nint main(void) { return d + b; }\n", &[]);
     f.write(
         "script.lcf",
         "MEMORY\n{\n mem : ORIGIN = 0x01000000, LENGTH = 0x01000000\n}\nPHDRS\n{\n ph_rom PT_LOAD ;\n ph_ram PT_LOAD ;\n}\n\
@@ -134,7 +134,7 @@ fn pr_18847_section_address_and_region_together() {
 #[test]
 fn pr_18935_noload_section_with_only_dot_assignment() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "test.c", "int main() { return 0; }\n", &[]);
+    f.gcc("test.c", "int main() { return 0; }\n", &[]);
     f.write(
         "script.lcf",
         "PHDRS\n{\n ph_load PT_LOAD ;\n}\nSECTIONS\n{\n .text :\n {\n  *(.text)\n } :ph_load = 0\n\

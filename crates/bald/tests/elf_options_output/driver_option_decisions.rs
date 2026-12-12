@@ -1,5 +1,5 @@
 use bald_test_support_base::bald_bfd_executable;
-use std::process::Command;
+use bald_test_support_drivers::uncached_in;
 
 /// Ld64.lld 23 rejects unbalanced lazy-object brackets exactly as
 /// ld.lld does: `ld64.lld ... m.o --end-lib` fails with "stray --end-lib" and
@@ -11,9 +11,7 @@ fn a34_args_08_ld64_lld_rejects_unbalanced_lib_brackets() {
         (&["--end-lib"][..], "stray --end-lib"),
         (&["--start-lib", "--start-lib", "--end-lib"][..], "nested --start-lib"),
     ] {
-        let output = Command::new(bald_bfd_executable())
-            .current_dir(dir.path())
-            .env("BALD_CACHE", "0")
+        let output = uncached_in(bald_bfd_executable(), dir.path())
             .args(["-flavor", "darwin", "-arch", "arm64", "-platform_version", "macos", "11.0", "11.0", "-dylib"])
             .args(brackets)
             .args(["missing.o", "-o", "out.dylib"])

@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::uncached_in;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -34,12 +35,10 @@ fn linker_dir(root: &Path, name: &str, program: &Path) -> PathBuf {
 
 /// Links with `cc -B<ld_dir>/` and runs the program: `Err` holds the link error.
 fn link_and_run(dir: &Path, target: &Target, ld_dir: &Path, args: &[&str], image: &str) -> Result<String, String> {
-    let output = Command::new(target.cc)
-        .current_dir(dir)
+    let output = uncached_in(target.cc, dir)
         .arg(format!("-B{}/", ld_dir.display()))
         .args(args)
         .args(["-o", image])
-        .env("BALD_CACHE", "0")
         .output()
         .expect("spawn compiler driver");
     if !output.status.success() {

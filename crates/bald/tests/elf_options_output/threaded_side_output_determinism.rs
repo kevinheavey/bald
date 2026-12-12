@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::command_in;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has};
 use std::path::{Path, PathBuf};
@@ -54,7 +55,7 @@ fn objects(t: &P, target: &str, ext: &str) -> Vec<String> {
     }
     for name in &names {
         let stem = name.strip_suffix(&format!(".{ext}")).unwrap();
-        run(Command::new("clang").current_dir(t.dir.path()).args([
+        run(command_in("clang", t.dir.path()).args([
             &format!("--target={target}"),
             "-O1",
             "-c",
@@ -143,8 +144,7 @@ fn pe_inputs_are_recorded_in_command_line_order() {
     let reference = reference_lld_path(Flavor::LldLink);
     if reference.exists() {
         let side = msvc.path("reference.tar");
-        run(Command::new(&reference)
-            .current_dir(msvc.dir.path())
+        run(command_in(&reference, msvc.dir.path())
             .args(["/entry:start", "/subsystem:console", "/nodefaultlib", "/out:r.exe"])
             .args(&names)
             .arg(format!("/reproduce:{}", side.display())));
@@ -166,8 +166,7 @@ fn pe_inputs_are_recorded_in_command_line_order() {
     );
     if gnu.exists() {
         let side = mingw.path("reference.d");
-        run(Command::new(gnu)
-            .current_dir(mingw.dir.path())
+        run(command_in(gnu, mingw.dir.path())
             .args(["-e", "start", "-o", "g.exe"])
             .args(&names)
             .arg(format!("--dependency-file={}", side.display())));
@@ -189,8 +188,7 @@ fn macho_reproduce_tarball_keeps_command_line_order() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
     if reference.exists() {
         let side = t.path("reference.tar");
-        run(Command::new(&reference)
-            .current_dir(t.dir.path())
+        run(command_in(&reference, t.dir.path())
             .args(base)
             .args(["-o", "r.dylib"])
             .args(&names)

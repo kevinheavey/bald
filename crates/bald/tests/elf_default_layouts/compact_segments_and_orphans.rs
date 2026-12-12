@@ -3,8 +3,7 @@ use crate::support::bald;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -13,7 +12,7 @@ const GNU_LD: &str = "/opt/bald-test/binutils-2.44/bin/ld";
 
 /// Run `linker` in `t` with `args` and require success.
 fn link_ok(t: &TestDir, linker: &str, args: &[&str]) {
-    let output = Command::new(linker).current_dir(t.dir.path()).args(args).output().expect("run linker");
+    let output = command_in(linker, t.dir.path()).args(args).output().expect("run linker");
     assert!(output.status.success(), "{linker} refused:\n{}", String::from_utf8_lossy(&output.stderr));
 }
 
@@ -42,8 +41,8 @@ fn nmagic_bss_only_image_keeps_the_page_gap_out_of_the_file() {
     let Some(t) = TestDir::requiring(&["gcc", "readelf"], "gcc or readelf not installed") else {
         return;
     };
-    write_fixture(
-        t.path("boot.c"),
+    t.write(
+        "boot.c",
         "static const char msg[] = \"booting\";\n\
          static unsigned char boot_stack[16384] __attribute__((aligned(16)));\n\
          static void kmain(void) { volatile unsigned short *vga = (unsigned short *)0xb8000;\n\
@@ -51,8 +50,7 @@ fn nmagic_bss_only_image_keeps_the_page_gap_out_of_the_file() {
          void _start(void) { __asm__ volatile(\"mov %0, %%rsp\" :: \"r\"(boot_stack + sizeof boot_stack));\n\
          kmain(); for (;;) __asm__(\"hlt\"); }\n",
     );
-    Command::new("gcc")
-        .current_dir(t.dir.path())
+    command_in("gcc", t.dir.path())
         .args(["-O2", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables", "-fno-stack-protector"])
         .args(["-fcf-protection=none", "-c", "boot.c", "-o", "boot.o"])
         .checked_output();
@@ -80,13 +78,13 @@ fn dataless_static_executable_has_no_empty_writable_load() {
     let Some(t) = TestDir::requiring(&["as", "readelf"], "as or readelf not installed") else {
         return;
     };
-    write_fixture(
-        t.path("hello.s"),
+    t.write(
+        "hello.s",
         "  .section .rodata\nmsg: .ascii \"hello\\n\"\n  .text\n  .globl _start\n_start:\n\
          mov $1, %eax\n  mov $1, %edi\n  lea msg(%rip), %rsi\n  mov $6, %edx\n  syscall\n\
          mov $60, %eax\n  xor %edi, %edi\n  syscall\n  .section .note.GNU-stack,\"\",@progbits\n",
     );
-    Command::new("as").current_dir(t.dir.path()).args(["hello.s", "-o", "hello.o"]).checked_output();
+    command_in("as", t.dir.path()).args(["hello.s", "-o", "hello.o"]).checked_output();
     let mut reference_count = None;
     if Path::new(GNU_LD).exists() {
         link_ok(&t, GNU_LD, &["hello.o", "-o", "hello.ref"]);
@@ -191,11 +189,10 @@ fn orphan_error_ignores_got_sections_s390x_and_ppc64_never_make() {
             continue;
         }
         let t = TestDir::new();
-        write_fixture(t.path("kernel.c"), source);
-        write_fixture(t.path("vmlinux.lds"), script);
+        t.write("kernel.c", source);
+        t.write("vmlinux.lds", script);
         output_ok(
-            Command::new(&gcc)
-                .current_dir(t.dir.path())
+            command_in(&gcc, t.dir.path())
                 .args(["-O2", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables"])
                 .args(["-c", "kernel.c", "-o", "kernel.o"]),
             &gcc,
@@ -245,10 +242,7 @@ fn emit_relocs_export_all_lists_no_unused_abi_symbols() {
          void _start(void) { run(1); }\n",
     )
     .unwrap();
-    Command::new("clang")
-        .current_dir(dir)
-        .args(["--target=wasm32-unknown-unknown", "-O2", "-c", "a.c"])
-        .checked_output();
+    command_in("clang", dir).args(["--target=wasm32-unknown-unknown", "-O2", "-c", "a.c"]).checked_output();
     let mut failures = Vec::new();
     for option in ["--export-all", "--export-dynamic"] {
         let mut names = Vec::new();

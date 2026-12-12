@@ -5,7 +5,7 @@ use crate::{assert_no_crash, bald_link, coff_tools};
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::coff_object::{COMDAT, TEXT, coff_object, section, section_aux, sym};
 use bald_test_support_pe::pe::{
-    P, bald_as_lld_link, contains_bytes, file_has_u64, has, header_field, hex, pe_section, read_at_rva, readobj, stderr,
+    P, PeCommand, contains_bytes, file_has_u64, has, header_field, hex, pe_section, read_at_rva, readobj, stderr,
 };
 use std::process::Command;
 
@@ -176,11 +176,12 @@ fn lld_220370_opt_ref_keeps_definitions_used_through_local_imports() {
 fn lld_220973_link_underscore_variable_is_appended() {
     let Some(t) = coff_tools().then(P::new) else { return };
     let object = t.assemble("main", TRIPLE, ".text\n.globl main\nmain: ret\n");
-    let output = bald_as_lld_link(t.dir.path())
+    let output = t
+        .as_lld_link()
         .env_remove("LINK")
         .env("_LINK_", "/entry:main")
         .args(["/entry:nothere", "/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", t.path("main.exe").display()))
+        .path_arg("/out", &t.path("main.exe"))
         .arg(&object)
         .output()
         .unwrap();

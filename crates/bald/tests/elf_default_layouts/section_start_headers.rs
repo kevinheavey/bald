@@ -6,8 +6,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 
 /// (address, flags) of each LOAD.
 fn loads(image: &std::path::Path) -> Vec<(u64, String)> {
@@ -26,21 +25,17 @@ fn loads(image: &std::path::Path) -> Vec<(u64, String)> {
 fn gnu_headers_go_below_a_section_start_under_a_placed_text() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     // The assembler's empty `.data` and `.bss` follow `.text`.
-    let object = t.obj(
+    let object = t.object(
         "far.s",
         ".text\n.globl _start\n_start: call farfn\nret\n\
          .section .far,\"ax\",@progbits\n.globl farfn\nfarfn: ret\n",
-        &[],
     );
     for (far, headers) in [(0x50_0000u64, 0x4f_f000u64), (0x804_9000, 0x804_8000)] {
         let image = t.path("image");
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_bfd_executable())
             .args(["-flavor", "ld.bfd", "--no-fork", "-Ttext=0x10000000"])
             .arg(format!("--section-start=.far={far:#x}"))
-            .arg(&object)
-            .arg("-o")
-            .arg(&image)
+            .input_output(&object, &image)
             .checked_output();
         assert_eq!(
             loads(&image),

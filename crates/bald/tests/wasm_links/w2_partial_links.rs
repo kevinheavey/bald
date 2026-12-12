@@ -136,15 +136,14 @@ fn partial_comdat_constructors_and_function_pointers() {
 #[test]
 fn partial_pic_weak_and_strong_override() {
     let Some(w) = W::new() else { return };
-    let weak = w.obj("weak", "__attribute__((weak)) int helper(void) { return 1; }", &[]);
-    let caller = w.obj(
+    let weak = w.cc("weak", "__attribute__((weak)) int helper(void) { return 1; }");
+    let caller = w.pic(
         "caller",
         "extern int helper(void); extern int data;
          extern int absent(void) __attribute__((weak));
          int result(void) { return absent ? 0 : helper()+data; }",
-        &["-fPIC"],
     );
-    let strong = w.obj("strong", "int helper(void) { return 21; } int data=21;", &[]);
+    let strong = w.cc("strong", "int helper(void) { return 21; } int data=21;");
     for producer in [BALD, LLD] {
         let combined = w.partial(&[&caller, &weak], &[], producer);
         w.compare(&[&combined, &strong], &["--export=result"], "e.result()", json!(42));
@@ -154,13 +153,13 @@ fn partial_pic_weak_and_strong_override() {
 #[test]
 fn partial_archive_selection_and_forced_symbol() {
     let Some(w) = W::new() else { return };
-    let caller = w.obj("caller", "extern int helper(void); int result(void){return helper();}", &[]);
-    let helper = w.obj("helper", "int helper(void){return 42;}", &[]);
-    let unused = w.obj("unused", "int force_me(void){return 9;} int should_stay_lazy(void){return 3;}", &[]);
+    let caller = w.cc("caller", "extern int helper(void); int result(void){return helper();}");
+    let helper = w.cc("helper", "int helper(void){return 42;}");
+    let unused = w.cc("unused", "int force_me(void){return 9;} int should_stay_lazy(void){return 3;}");
     let archive = w.archive("library.a", &[&helper, &unused]);
     let combined = w.partial(&[&caller, &archive], &[], BALD);
     // Adding a definition of the unused member's symbol must not conflict.
-    let duplicate = w.obj("duplicate", "int should_stay_lazy(void){return 4;}", &[]);
+    let duplicate = w.cc("duplicate", "int should_stay_lazy(void){return 4;}");
     w.compare(&[&combined, &duplicate], &["--export=result"], "e.result()", json!(42));
     for linker in [BALD, LLD] {
         let rejected =

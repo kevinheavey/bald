@@ -2,7 +2,6 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::sym_addr;
-use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -17,8 +16,8 @@ const SCRIPT: &str = "SECTIONS { PROVIDE(s1 = 0x2000); \
 #[test]
 fn gnu_early_headers_preserve_ordered_provide_readiness() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj("input.s", ".section .note.GNU-stack,\"\",@progbits\n", &[]);
-    let native_reference = t.obj("reference.s", ".section .refs,\"a\",@progbits\n.quad s2\n", &[]);
+    let object = t.object("input.s", ".section .note.GNU-stack,\"\",@progbits\n");
+    let native_reference = t.object("reference.s", ".section .refs,\"a\",@progbits\n.quad s2\n");
     let reference = std::env::var_os("BALD_REFERENCE_GNU_LD").unwrap_or_else(|| "/usr/bin/ld".into());
     let have_reference = Command::new(&reference).arg("--version").output().is_ok_and(|o| o.status.success());
     let candidate = bald_bfd_executable();
@@ -48,7 +47,7 @@ fn gnu_early_headers_preserve_ordered_provide_readiness() {
         ("literal_head", SCRIPT.replace("PROVIDE_HIDDEN(s2 = s1);", "PROVIDE_HIDDEN(s2 = 0x2000);"), true, ""),
     ];
     for (name, script, success, diagnostic) in variants {
-        let script_path = write_fixture(t.path(&format!("{name}.ld")), script);
+        let script_path = t.write(&format!("{name}.ld"), script);
         for linker in
             if have_reference { vec![Path::new(&reference), candidate.as_path()] } else { vec![candidate.as_path()] }
         {

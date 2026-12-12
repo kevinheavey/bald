@@ -8,12 +8,11 @@ use bald_test_support_base::elf_core::{TestDir, run};
 #[test]
 fn a_sixteen_bit_got_load_is_not_turned_into_an_immediate() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "w.s",
         ".text\n.globl _start\n_start:\n  xorl %eax, %eax\n  movw foo@GOTPCREL(%rip), %ax\n  leaq foo(%rip), %rcx\n\
          \x20 xorl %edi, %edi\n  cmpw %ax, %cx\n  sete %dil\n  movl $60, %eax\n  syscall\n  ud2\n\
          .data\n.globl foo\nfoo: .quad 1\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     for mode in ["-static", "-no-pie"] {
         let exe = t.link_ok(&["-flavor", "ld.bfd", mode]);

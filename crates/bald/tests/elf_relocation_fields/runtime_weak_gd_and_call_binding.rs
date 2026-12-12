@@ -3,7 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -15,8 +15,7 @@ fn cold_link(image: &Path, objects: &[&Path], options: &[&str]) {
 }
 
 fn cold_link_as(image: &Path, objects: &[&Path], options: &[&str], personality: &str) -> Output {
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_bfd_executable())
         .args(["-flavor", bald_test_support_drivers::elf_flavor(personality)])
         .args(["--no-fork", "-e", "get"])
         .args(options)
@@ -31,9 +30,7 @@ fn unrelated_library(t: &TestDir, target: &str) -> std::path::PathBuf {
     let library = t.path("unrelated.so");
     Command::new(reference_lld_path(Flavor::LdLld))
         .arg("-shared")
-        .arg(&object)
-        .arg("-o")
-        .arg(&library)
+        .input_output(&object, &library)
         .checked_as("link unrelated library to supply a dynamic runtime");
     library
 }
@@ -54,9 +51,7 @@ fn i386_runtime_weak_gd_relaxes_to_the_selected_binding() {
     let library = t.path("resolver.so");
     Command::new(reference_lld_path(Flavor::LdLld))
         .arg("-shared")
-        .arg(&resolver)
-        .arg("-o")
-        .arg(&library)
+        .input_output(&resolver, &library)
         .checked_as("link i386 resolver provider");
     for indirect in [false, true] {
         let mut flags = vec!["--target=i386-linux-gnu", "-O1", "-fPIC", "-fno-asynchronous-unwind-tables"];

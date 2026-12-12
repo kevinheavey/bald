@@ -237,7 +237,7 @@ fn shared_memory_concurrent_workers() {
 #[test]
 fn shared_memory_empty_tls_and_feature_errors() {
     let Some(t) = W::new() else { return };
-    let plain = t.obj("plain", "int get(void) { return 42; }", &[]);
+    let plain = t.cc("plain", "int get(void) { return 42; }");
     let out = write_fixture(t.path("preserved.wasm"), b"previous output");
     for linker in LINKERS {
         let p = t.run(linker, &argv(&[&"--no-entry", &"--shared-memory", &"--export=get", &plain, &"-o", &out]));
@@ -276,10 +276,9 @@ fn shared_memory_empty_tls_and_feature_errors() {
 #[test]
 fn missing_entry_and_exports_have_distinct_priority_over_feature_errors() {
     let Some(t) = W::new() else { return };
-    let input = t.assembled(
+    let input = t.asm(
         "uses",
         ".section .custom_section.target_features,\"\",@\n.int8 1\n.int8 43\n.int8 7\n.ascii \"atomics\"\n",
-        &[],
     );
     let out = t.path("out.wasm");
     let feature = format!("Target feature 'atomics' used by {} is not allowed.", input.display());
@@ -313,11 +312,10 @@ fn missing_entry_and_exports_have_distinct_priority_over_feature_errors() {
 #[test]
 fn mutable_global_imports_and_exports_need_the_feature() {
     let Some(t) = W::new() else { return };
-    let imported = t.assembled(
+    let imported = t.asm(
         "mutable_import",
         ".globaltype foo, i32\n.globl get\nget:\n  .functype get () -> (i32)\n  global.get foo\n  end_function\n\
          .import_module foo, env\n.import_name foo, foo\n",
-        &[],
     );
     let exported =
         t.obj("mutable_export", "void g(int *); int f(void) { int x[4]; g(x); return x[0]; }", &["-mcpu=mvp"]);
@@ -344,14 +342,14 @@ fn mutable_global_imports_and_exports_need_the_feature() {
 fn shared_memory_assembly_feature_policy() {
     let Some(t) = W::new() else { return };
     let source = "\n.globl helper\nhelper:\n  .functype helper () -> (i32)\n  i32.const 42\n  end_function\n";
-    let helper = t.assembled("helper", source, &[]);
+    let helper = t.asm("helper", source);
     let caller = t.obj("caller", "extern int helper(void); int get(void) { return helper(); }", THREADS);
     t.compare_with(&[&caller, &helper], &["--shared-memory", "--export=get"], "e.get()", json!(42), "{}");
     // A disallowed shared-mem policy must still reject the combined link.
     let disallowing = format!(
         "{source}\n.section .custom_section.target_features,\"\",@\n.int8 1\n.int8 45\n.int8 10\n.ascii \"shared-mem\"\n"
     );
-    let helper = t.assembled("helper", &disallowing, &[]);
+    let helper = t.asm("helper", &disallowing);
     for linker in LINKERS {
         let p = t.run(
             linker,

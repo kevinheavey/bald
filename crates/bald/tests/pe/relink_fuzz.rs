@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::wait_child;
+use bald_test_support_pe::pe::PeCommand;
 use bald_test_support_pe::pe::pdb_streams_without_invocation;
 use bald_test_support_relink::exec::{available, checked};
 use bald_test_support_relink::session::{Format, LinkRun, Same, Spec, bytes_equal, fuzz, scenario};
@@ -236,7 +237,7 @@ impl Format for Pe {
     }
 
     fn archive(&self, archive: &Path, members: &[PathBuf]) -> Result<(), String> {
-        checked(Command::new("llvm-lib").arg(format!("/out:{}", archive.display())).args(members), 60).map(drop)
+        checked(Command::new("llvm-lib").path_arg("/out", archive).args(members), 60).map(drop)
     }
 
     fn link_flags(&self) -> &[&'static str] {
@@ -268,9 +269,9 @@ impl Format for Pe {
             .args(["--no-fork", "--stats", "/incremental", "/entry:entry"])
             .args(["/subsystem:console", "/nodefaultlib"])
             .args(spec.flags(FLAGS))
-            .arg(format!("/out:{}", out.join("prog.exe").display()));
+            .path_arg("/out", &out.join("prog.exe"));
         if debug {
-            command.arg(format!("/pdb:{}", out.join("prog.pdb").display())).arg("/pdbaltpath:prog.pdb");
+            command.path_arg("/pdb", &out.join("prog.pdb")).arg("/pdbaltpath:prog.pdb");
         }
         if spec.config.order.is_some() {
             command.arg(format!("/order:@{}", spec.aux.join("order.txt").display()));

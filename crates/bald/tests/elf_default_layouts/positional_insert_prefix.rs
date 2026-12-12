@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
@@ -55,8 +55,7 @@ fn positional_insert_prefixes_match_gnu_with_a_default_or_explicit_layout() {
     ] {
         std::fs::write(dir.join(name), source).unwrap();
     }
-    Command::new("llvm-mc")
-        .current_dir(dir)
+    command_in("llvm-mc", dir)
         .args(["-filetype=obj", "-triple=x86_64-linux-gnu", "input.s", "-o", "input.o"])
         .checked_output();
     for args in [
@@ -71,13 +70,7 @@ fn positional_insert_prefixes_match_gnu_with_a_default_or_explicit_layout() {
     ] {
         let mut expected = None;
         for (arm, driver) in [("gnu", std::path::PathBuf::from("/usr/bin/ld")), ("bald", dir.join("ld"))] {
-            let out = Command::new(driver)
-                .current_dir(dir)
-                .args(args)
-                .args(["input.o", "-o", arm])
-                .env("BALD_CACHE", "0")
-                .output()
-                .unwrap();
+            let out = uncached_in(driver, dir).args(args).args(["input.o", "-o", arm]).output().unwrap();
             let result = if out.status.success() {
                 Ok((allocated_sections(&dir.join(arm)), symbol_addresses(&dir.join(arm))))
             } else {

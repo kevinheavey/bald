@@ -5,7 +5,7 @@ use bald_test_support_base::elf_libc::{GLIBC_DIR, gcc_dir};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_fixtures::PLAIN;
-use bald_test_support_elf::elf_harness::{assert_success, driver, write_file, x86_64_host};
+use bald_test_support_elf::elf_harness::{assert_success, driver, x86_64_host};
 use bald_test_support_elf::elf_metadata::static_symbol_names;
 use bald_test_support_elf::elf_script::{section_table, symbol_value, system_ld};
 use bald_test_support_host_tools::skip_unless;
@@ -36,7 +36,7 @@ fn package_metadata_note_matches_gnu_ld() {
         return;
     }
     let t = TestDir::new();
-    let src = write_file(&t, "p.c", "int main(void){return 0;}\n");
+    let src = t.write("p.c", "int main(void){return 0;}\n");
     let json = r#"{"type":"deb","name":"bald","version":"1.0-1"}"#;
     let mut built = Vec::new();
     for (tag, bald) in [("bald", true), ("gnu", false)] {
@@ -81,8 +81,7 @@ fn retain_symbols_file_trims_the_symbol_table_like_gnu_ld() {
         return;
     }
     let t = TestDir::new();
-    let src = write_file(
-        &t,
+    let src = t.write(
         "r.c",
         "#include <stdio.h>\n\
          static int helper(int x){return x+1;}\n\
@@ -90,7 +89,7 @@ fn retain_symbols_file_trims_the_symbol_table_like_gnu_ld() {
          int drop_me = 9;\n\
          int main(void){ printf(\"%d\\n\", helper(keep_me)+drop_me); return 0; }\n",
     );
-    let list = write_file(&t, "keep.txt", "main\nkeep_me\n");
+    let list = t.write("keep.txt", "main\nkeep_me\n");
     let mut names = Vec::new();
     for (tag, bald) in [("bald", true), ("gnu", false)] {
         let exe = t.path(&format!("r-{tag}.out"));
@@ -116,7 +115,7 @@ fn retain_symbols_file_trims_the_symbol_table_like_gnu_ld() {
 #[test]
 fn no_section_header_still_produces_a_running_program() {
     let Some(t) = TestDir::x86_64() else { return };
-    let src = write_file(&t, "s.c", "#include <stdio.h>\nint main(void){puts(\"headerless\");return 0;}\n");
+    let src = t.write("s.c", "#include <stdio.h>\nint main(void){puts(\"headerless\");return 0;}\n");
     let exe = t.path("s.out");
     driver(&t, "gcc").arg("-o").arg(&exe).arg(&src).args(["-Wl,-z,nosectionheader"]).checked_as("gcc/bald");
     let r = run(&exe);
@@ -142,7 +141,7 @@ fn no_section_header_still_produces_a_running_program() {
 #[test]
 fn unresolved_reference_reporting_follows_the_flags() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("u.s", ".globl _start\n_start:\n call missing\n mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
+    t.add_source("u.s", ".globl _start\n_start:\n call missing\n mov $60, %eax\n xor %edi, %edi\n syscall\n");
 
     let (exe, out) = t.link(&[]);
     assert!(!out.status.success(), "an undefined symbol must fail the link");
@@ -174,7 +173,7 @@ fn shared_library_undefined_references_are_checked() {
     std::fs::create_dir_all(&dir).unwrap();
 
     // liborphan.so references a name that exists nowhere.
-    let orphan_src = write_file(&t, "orphan.c", "extern int nowhere(void);\nint libfn(void){return nowhere();}\n");
+    let orphan_src = t.write("orphan.c", "extern int nowhere(void);\nint libfn(void){return nowhere();}\n");
     let orphan = dir.join("liborphan.so");
     Command::new("gcc")
         .args(["-shared", "-fPIC", "-o"])
@@ -183,7 +182,7 @@ fn shared_library_undefined_references_are_checked() {
         .arg("-Wl,--allow-shlib-undefined")
         .checked_output();
 
-    let main_src = write_file(&t, "m.c", "extern int libfn(void);\nint main(void){return libfn();}\n");
+    let main_src = t.write("m.c", "extern int libfn(void);\nint main(void){return libfn();}\n");
     let link = |args: &[&str], name: &str| {
         driver(&t, "gcc")
             .arg("-o")
@@ -220,9 +219,9 @@ fn shared_library_undefined_references_are_checked() {
     // the check follows DT_NEEDED, with $ORIGIN expanded as the loader does.
     let dep_dir = dir.join("deps");
     std::fs::create_dir_all(&dep_dir).unwrap();
-    let a_src = write_file(&t, "a.c", "int fa(void){return 42;}\n");
+    let a_src = t.write("a.c", "int fa(void){return 42;}\n");
     Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(dep_dir.join("liba.so")).arg(&a_src).checked_output();
-    let b_src = write_file(&t, "b.c", "extern int fa(void);\nint fb(void){return fa();}\n");
+    let b_src = t.write("b.c", "extern int fa(void);\nint fb(void){return fa();}\n");
     Command::new("gcc")
         .args(["-shared", "-fPIC", "-o"])
         .arg(dir.join("libb.so"))
@@ -230,7 +229,7 @@ fn shared_library_undefined_references_are_checked() {
         .arg(format!("-L{}", dep_dir.display()))
         .args(["-la", "-Wl,-rpath,$ORIGIN/deps"])
         .checked_output();
-    let mb_src = write_file(&t, "mb.c", "extern int fb(void);\nint main(void){return fb()-42;}\n");
+    let mb_src = t.write("mb.c", "extern int fb(void);\nint main(void){return fb()-42;}\n");
     driver(&t, "gcc")
         .arg("-o")
         .arg(t.path("mb.out"))
@@ -246,16 +245,14 @@ fn shared_library_undefined_references_are_checked() {
 #[test]
 fn just_symbols_borrows_another_programs_addresses() {
     let Some(t) = TestDir::x86_64() else { return };
-    let other_src = write_file(
-        &t,
+    let other_src = t.write(
         "other.c",
         "int other_data = 5;\nint other_func(void){return other_data;}\nint main(void){return other_func();}\n",
     );
     let other = t.path("other.out");
     Command::new("gcc").args(["-no-pie", "-o"]).arg(&other).arg(&other_src).checked_output();
 
-    let user_src = write_file(
-        &t,
+    let user_src = t.write(
         "user.c",
         "#include <stdio.h>\nextern char other_func[];\n\
          int main(void){ printf(\"%p\\n\", (void*)other_func); return 0; }\n",
@@ -293,13 +290,13 @@ fn just_symbols_borrows_another_programs_addresses() {
 #[test]
 fn just_symbols_collide_with_the_links_definitions_as_in_gnu_ld() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let start = t.obj("s.s", ".globl _start\n_start: ret\n", &[]);
-    let abs5 = t.obj("abs5.s", ".globl x\n.set x, 5\n", &[]);
-    let data = t.obj("data.s", ".data\n.long 0\n.globl x\nx: .long 2\n", &[]);
-    let strong = t.obj("strong.s", ".data\n.globl x\nx: .long 1\n", &[]);
-    let weak = t.obj("weak.s", ".data\n.weak x\nx: .long 1\n", &[]);
-    let common = t.obj("common.s", ".comm x,4\n", &[]);
-    let reader = t.obj("reader.s", ".data\n.quad x\n", &[]);
+    let start = t.object("s.s", ".globl _start\n_start: ret\n");
+    let abs5 = t.object("abs5.s", ".globl x\n.set x, 5\n");
+    let data = t.object("data.s", ".data\n.long 0\n.globl x\nx: .long 2\n");
+    let strong = t.object("strong.s", ".data\n.globl x\nx: .long 1\n");
+    let weak = t.object("weak.s", ".data\n.weak x\nx: .long 1\n");
+    let common = t.object("common.s", ".comm x,4\n");
+    let reader = t.object("reader.s", ".data\n.quad x\n");
     let lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &lld).unwrap();
     let link = |object: &Path, symbols: &Path, as_lld: bool| {
@@ -331,7 +328,7 @@ fn just_symbols_collide_with_the_links_definitions_as_in_gnu_ld() {
         }
     }
     // A big-endian ELF32 file's symbols are read as well.
-    let be_src = write_file(&t, "be.s", ".globl x\n.set x, 0x1234\n");
+    let be_src = t.write("be.s", ".globl x\n.set x, 0x1234\n");
     let be = t.path("be.o");
     let assembled = Command::new("powerpc-linux-gnu-as").arg("-o").arg(&be).arg(&be_src).output();
     if assembled.is_ok_and(|out| out.status.success()) {
@@ -348,7 +345,7 @@ fn just_symbols_collide_with_the_links_definitions_as_in_gnu_ld() {
 #[test]
 fn dead_reloc_in_nonalloc_chooses_the_tombstone() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("dr.s", ".globl _start\n.section .text._start,\"ax\"\n_start: ret\n.section .text.dead,\"ax\"\ndead: ret\n.section .debug_info,\"\",@progbits\n.quad dead + 4\n.long dead\n.section .debug_ranges,\"\",@progbits\n.quad dead\n.section .foo,\"\",@progbits\n.quad dead\n", &[]);
+    t.add_source("dr.s", ".globl _start\n.section .text._start,\"ax\"\n_start: ret\n.section .text.dead,\"ax\"\ndead: ret\n.section .debug_info,\"\",@progbits\n.quad dead + 4\n.long dead\n.section .debug_ranges,\"\",@progbits\n.quad dead\n.section .foo,\"\",@progbits\n.quad dead\n");
     let words = |exe: &Path, section: &str| {
         let dump = readelf_stdout(&["-x", section], exe);
         let line = dump.lines().find(|l| l.trim_start().starts_with("0x")).unwrap();
@@ -395,8 +392,7 @@ fn dead_reloc_in_nonalloc_chooses_the_tombstone() {
 #[test]
 fn weak_unresolved_symbols_turns_missing_references_weak() {
     let Some(t) = TestDir::x86_64() else { return };
-    let src = write_file(
-        &t,
+    let src = t.write(
         "wu.c",
         "#include <stdio.h>\nextern int missing(void);\n\
          int main(void){ int (*volatile f)(void) = missing;\n\
@@ -419,11 +415,7 @@ fn weak_unresolved_symbols_turns_missing_references_weak() {
 #[test]
 fn discard_modes_choose_the_temporaries_symtab_keeps() {
     let Some(t) = TestDir::x86_64() else { return };
-    let src = write_file(
-        &t,
-        "lt.s",
-        ".globl _start\n.text\n_start: .Ltext: nop\n.L2: ret\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.Lstr: .asciz \"hello\"\n.Lstr2: .asciz \"lo\"\n.data\n.quad .Lstr\n.quad .Lstr2\n",
-    );
+    let src = t.write("lt.s", ".globl _start\n.text\n_start: .Ltext: nop\n.L2: ret\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.Lstr: .asciz \"hello\"\n.Lstr2: .asciz \"lo\"\n.data\n.quad .Lstr\n.quad .Lstr2\n");
     let object = t.path("lt.o");
     Command::new("as").arg("-L").arg("-o").arg(&object).arg(&src).checked_output();
     let exe = t.path("out");
@@ -508,7 +500,7 @@ fn print_gc_sections_reports_what_was_removed() {
 #[test]
 fn z_keywords_reach_the_dynamic_flags_and_the_stack() {
     let Some(t) = TestDir::x86_64() else { return };
-    let src = write_file(&t, "z.c", "int zfn(void){return 1;}\n");
+    let src = t.write("z.c", "int zfn(void){return 1;}\n");
     let so = t.path("z.so");
     driver(&t, "gcc")
         .args(["-shared", "-fPIC", "-o"])
@@ -525,7 +517,7 @@ fn z_keywords_reach_the_dynamic_flags_and_the_stack() {
     assert!(text.lines().any(|l| l.contains("(FLAGS)") && l.contains("ORIGIN")), "DT_FLAGS is missing ORIGIN:\n{text}");
 
     let exe = t.path("z.out");
-    let msrc = write_file(&t, "zm.c", "int main(void){return 0;}\n");
+    let msrc = t.write("zm.c", "int main(void){return 0;}\n");
     driver(&t, "gcc").arg("-o").arg(&exe).arg(&msrc).args(["-Wl,-z,stack-size=0x800000"]).checked_as("gcc/bald");
     let stack =
         readelf_stdout(&["-lW"], &exe).lines().find(|l| l.contains("GNU_STACK")).expect("no PT_GNU_STACK").to_string();
@@ -624,8 +616,7 @@ fn orphan_handling_reports_sections_the_script_did_not_name() {
          void _start(void){ __asm__ volatile(\"mov $60,%eax; xor %edi,%edi; syscall\"); }\n",
         &["-fno-pic", "-fno-asynchronous-unwind-tables"],
     );
-    let script =
-        write_file(&t, "o.ld", "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text*) }\n  .data : { *(.data*) }\n}\n");
+    let script = t.write("o.ld", "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text*) }\n  .data : { *(.data*) }\n}\n");
     let sc = script.to_str().unwrap().to_string();
 
     let (_, out) = t.link(&["-T", &sc, "--orphan-handling=warn"]);
@@ -652,11 +643,11 @@ fn orphan_handling_reports_sections_the_script_did_not_name() {
 #[test]
 fn dependency_file_lists_every_input_the_link_opened() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let member = t.compile("dm.c", "int helper(void){return 3;}\n", &[]);
+    let member = t.add_source("dm.c", "int helper(void){return 3;}\n");
     t.objects.clear();
     let archive = t.archive("libdep.a", &[&member], "crs");
     t.objects.clear();
-    t.compile("dmain.c", "extern int helper(void);\nint main(void){return helper()-3;}\n", &[]);
+    t.add_source("dmain.c", "extern int helper(void);\nint main(void){return helper()-3;}\n");
     let dep = t.path("out.d");
     let exe = t.link_ok(&["-e", "main", &format!("--dependency-file={}", dep.display()), archive.to_str().unwrap()]);
     let text = std::fs::read_to_string(&dep).expect("no dependency file");
@@ -678,9 +669,9 @@ fn dependency_file_lists_every_input_the_link_opened() {
 #[test]
 fn dependency_file_lists_scripts_and_names_the_output_as_given() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("dmain.c", "int main(void){return 0;}\n", &[]);
-    let script = write_file(&t, "marker.ld", "marker = 1;\n");
-    std::fs::write(t.path("real"), b"").unwrap();
+    t.add_source("dmain.c", "int main(void){return 0;}\n");
+    let script = t.write("marker.ld", "marker = 1;\n");
+    t.write("real", b"");
     let link = t.path("link");
     bald_test_support_lld::stage_elf_linker(t.path("real"), &link).unwrap();
     for output in [link.as_path(), Path::new("/dev/null")] {
@@ -704,7 +695,7 @@ fn dependency_file_lists_scripts_and_names_the_output_as_given() {
 #[test]
 fn reports_named_dash_go_to_standard_output() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("dmain.c", "int main(void){return 0;}\n", &[]);
+    t.add_source("dmain.c", "int main(void){return 0;}\n");
     let dir = t.path("x").parent().unwrap().to_owned();
     let out = Command::new(bald_test_support_base::bald_bfd_executable())
         .current_dir(&dir)
@@ -760,11 +751,7 @@ void _start(void) {
 #[test]
 fn dependent_libraries_are_added_to_the_link() {
     let Some(t) = TestDir::x86_64() else { return };
-    let src = write_file(
-        &t,
-        "dep.c",
-        "#pragma comment(lib, \"m\")\n#include <math.h>\n#include <stdio.h>\n         int main(void){ double v = sqrt(16.0); printf(\"%.0f\\n\", v);\n         return v == 4.0 ? 0 : 1; }\n",
-    );
+    let src = t.write("dep.c", "#pragma comment(lib, \"m\")\n#include <math.h>\n#include <stdio.h>\n         int main(void){ double v = sqrt(16.0); printf(\"%.0f\\n\", v);\n         return v == 4.0 ? 0 : 1; }\n");
     let obj = t.path("dep.o");
     let cc = Command::new("clang").args(["-c", "-o"]).arg(&obj).arg(&src).output();
     let has_section = match &cc {
@@ -829,7 +816,7 @@ fn dependent_libraries_are_added_to_the_link() {
 fn dependent_libraries_are_added_on_the_two_stage_route() {
     let Some(t) = TestDir::x86_64() else { return };
     let assemble = |name: &str, source: &str| {
-        let src = write_file(&t, &format!("{name}.s"), source);
+        let src = t.write(&format!("{name}.s"), source);
         let obj = t.path(&format!("{name}.o"));
         let out = Command::new("clang").arg("-c").arg(&src).arg("-o").arg(&obj).output();
         out.is_ok_and(|out| out.status.success()).then_some(obj)
@@ -907,7 +894,7 @@ fn no_documented_option_of_another_linker_is_an_unknown_flag() {
 #[test]
 fn compatibility_options_consume_their_separate_values() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("cv.s", ".globl _start\n_start:\n ret\n", &[]);
+    t.add_source("cv.s", ".globl _start\n_start:\n ret\n");
     for args in [["--debug", "files"], ["-fuse-ld", "gold"]] {
         let (_, out) = t.link(&args);
         assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -919,7 +906,7 @@ fn compatibility_options_consume_their_separate_values() {
 #[test]
 fn lld_lto_option_values_are_checked_without_ir_inputs() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("lv.s", ".globl _start\n_start:\n ret\n", &[]);
+    t.add_source("lv.s", ".globl _start\n_start:\n ret\n");
     for (option, message) in [
         ("--lto-partitions=x", "number expected, but got 'x'"),
         ("--lto-partitions=0", "number of threads must be > 0"),
@@ -967,7 +954,7 @@ fn help_describes_the_library_search() {
 #[test]
 fn elf_links_refuse_pe_options() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let src = write_file(&t, "e.c", "int main(void) { return 0; }\n");
+    let src = t.write("e.c", "int main(void) { return 0; }\n");
     let obj = t.path("e.o");
     Command::new("cc").args(["-c", "-o"]).arg(&obj).arg(&src).checked_output();
     t.objects.push(obj);
@@ -987,11 +974,7 @@ fn elf_links_refuse_pe_options() {
 #[test]
 fn no_gnu_unique_writes_plain_globals() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let src = write_file(
-        &t,
-        "uniq.cc",
-        "template <typename T> struct S { static int counter; };\n         template <typename T> int S<T>::counter = 7;\n         int get(){ return S<int>::counter; }\n",
-    );
+    let src = t.write("uniq.cc", "template <typename T> struct S { static int counter; };\n         template <typename T> int S<T>::counter = 7;\n         int get(){ return S<int>::counter; }\n");
     let obj = t.path("uniq.o");
     let cc = Command::new("c++").args(["-fPIC", "-c", "-o"]).arg(&obj).arg(&src).output().expect("c++");
     if !cc.status.success() {
@@ -1148,13 +1131,12 @@ fn eh_frame_pointers_a_pic_output_cannot_hold_are_refused() {
     ];
     for (personality, mode, needle) in cases {
         let mut t = TestDir::new();
-        t.compile(
+        t.add_source(
             "f.s",
             &format!(
                 "\t.text\n\t.globl foo, my_pers\nmy_pers: ret\nfoo:\n\t.cfi_startproc\n\
                  \t.cfi_personality {personality}\n\tret\n\t.cfi_endproc\n"
             ),
-            &[],
         );
         let out = Command::new(bald_test_support_base::bald_bfd_executable())
             .args(["-flavor", "gnu", mode, "-e", "foo"])
@@ -1169,11 +1151,10 @@ fn eh_frame_pointers_a_pic_output_cannot_hold_are_refused() {
     }
     // The executable takes the absolute pointer.
     let mut t = TestDir::new();
-    t.compile(
+    t.add_source(
         "f.s",
         "\t.text\n\t.globl foo, my_pers\nmy_pers: ret\nfoo:\n\t.cfi_startproc\n\
          \t.cfi_personality 0x00, my_pers\n\tret\n\t.cfi_endproc\n",
-        &[],
     );
     t.link_ok(&["-e", "foo"]);
 }
@@ -1182,7 +1163,7 @@ fn eh_frame_pointers_a_pic_output_cannot_hold_are_refused() {
 #[test]
 fn dead_tls_offsets_do_not_subtract_the_tls_base_from_tombstones() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("dead-tls.s", ".globl _start, live\n.section .text._start,\"ax\"\n_start: ret\n.section .tdata.live,\"awT\",@progbits\n.type live,@tls_object\nlive: .quad 1\n.section .tdata.dead,\"awT\",@progbits\n.type dead,@tls_object\ndead: .quad 2\n.section .debug_info,\"\",@progbits\n.quad dead@dtpoff + 7\n.long dead@dtpoff + 9\n", &[]);
+    t.add_source("dead-tls.s", ".globl _start, live\n.section .text._start,\"ax\"\n_start: ret\n.section .tdata.live,\"awT\",@progbits\n.type live,@tls_object\nlive: .quad 1\n.section .tdata.dead,\"awT\",@progbits\n.type dead,@tls_object\ndead: .quad 2\n.section .debug_info,\"\",@progbits\n.quad dead@dtpoff + 7\n.long dead@dtpoff + 9\n");
     for (rules, expected) in [
         (Vec::new(), "00000000 00000000 00000000"),
         (vec!["-z", "dead-reloc-in-nonalloc=.debug_info=0xffffffffffffffff"], "ffffffff ffffffff ffffffff"),

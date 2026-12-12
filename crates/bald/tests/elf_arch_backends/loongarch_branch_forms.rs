@@ -22,9 +22,7 @@ impl Fixture {
         let source = write_fixture(t.path("probe.s"), ".text\njr $ra\n");
         if Command::new("clang")
             .args([format!("--target=loongarch{bits}-linux-gnu"), "-c".into()])
-            .arg(source)
-            .arg("-o")
-            .arg(t.path("probe.o"))
+            .input_output(source, t.path("probe.o"))
             .output()
             .is_ok_and(|out| out.status.success())
         {
@@ -45,9 +43,7 @@ impl Fixture {
         std::fs::write(&file, source).unwrap();
         Command::new("clang")
             .args([format!("--target=loongarch{}-linux-gnu", self.bits), "-c".into()])
-            .arg(file)
-            .arg("-o")
-            .arg(&object)
+            .input_output(file, &object)
             .checked_output();
         object
     }

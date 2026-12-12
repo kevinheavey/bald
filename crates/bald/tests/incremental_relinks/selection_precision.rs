@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{checked, compile, fixture, fresh_equal, hits, link, relocated};
+use bald_test_support_incremental::{checked, compile, fixture, fresh_equal, hits, link, relocated, wasm_c};
 use std::path::Path;
 use std::process::Command;
 
@@ -6,24 +6,7 @@ use std::process::Command;
 fn macho_selection_rebases_current_winners_after_geometry_and_file_edits() {
     let temp = fixture();
     let dir = temp.path();
-    let base = [
-        "--no-fork",
-        "--stats",
-        "--incremental",
-        "-static",
-        "-arch",
-        "x86_64",
-        "-e",
-        "_entry",
-        "-why_live",
-        "_entry",
-        "-no_uuid",
-        "-no_adhoc_codesign",
-        "-platform_version",
-        "macos",
-        "11",
-        "11",
-    ];
+    let linker = bald_test_support_incremental::macho_static(dir, "x86_64");
     for step in 0..5 {
         compile(
             dir,
@@ -39,9 +22,9 @@ fn macho_selection_rebases_current_winners_after_geometry_and_file_edits() {
         if step == 3 {
             std::fs::copy(dir.join("edit.o"), dir.join(name)).unwrap();
         }
-        let args: Vec<_> = base.iter().copied().chain([name]).collect();
-        link(dir, &args, false);
-        fresh_equal(dir, &args);
+        let args = [name];
+        linker.link(&args);
+        linker.fresh_equal(&args);
     }
 }
 #[test]
@@ -56,27 +39,8 @@ fn macho_selection_ignores_losing_weak_geometry_but_tracks_strength() {
         ".text\n.globl _chosen\n.weak_definition _chosen\n_chosen: mov $7,%eax; ret\n",
         false,
     );
-    let args = [
-        "--no-fork",
-        "--stats",
-        "--incremental",
-        "-static",
-        "-arch",
-        "x86_64",
-        "-e",
-        "_entry",
-        "-why_live",
-        "_entry",
-        "-no_uuid",
-        "-no_adhoc_codesign",
-        "-platform_version",
-        "macos",
-        "11",
-        "11",
-        "entry.o",
-        "first.o",
-        "second.o",
-    ];
+    let linker = bald_test_support_incremental::macho_static(dir, "x86_64");
+    let args = ["entry.o", "first.o", "second.o"];
     for step in 0..4 {
         let weak = if step == 2 { "" } else { ".weak_definition _chosen\n" };
         compile(
@@ -86,24 +50,15 @@ fn macho_selection_ignores_losing_weak_geometry_but_tracks_strength() {
             &format!(".text\n.space {}\n.globl _chosen\n{weak}_chosen: mov $9,%eax; ret\n", step * 16),
             false,
         );
-        link(dir, &args, false);
-        fresh_equal(dir, &args);
+        linker.link(&args);
+        linker.fresh_equal(&args);
     }
 }
 fn wasm_archive_geometry(selected: bool) {
     let temp = fixture();
     let dir = temp.path();
-    let args = [
-        "-flavor",
-        "wasm",
-        "--stats",
-        "--incremental",
-        "--no-entry",
-        "--print-gc-sections",
-        "--export=fixed",
-        "entry.o",
-        "lib.a",
-    ];
+    let linker = bald_test_support_incremental::wasm_fixed(dir);
+    let args = ["entry.o", "lib.a"];
     for step in 0..4 {
         let size = [8, 64, 128, 8][step];
         let alignment = [4, 16, 64, 4][step];
@@ -121,11 +76,11 @@ fn wasm_archive_geometry(selected: bool) {
         } else {
             "int member(int x){return x+7;}".into()
         };
-        compile(dir, "wasm32", "entry", &entry, true);
-        compile(dir, "wasm32", "member", &member, true);
+        wasm_c(dir, "entry", &entry);
+        wasm_c(dir, "member", &member);
         checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "member.o"]));
-        link(dir, &args, false);
-        fresh_equal(dir, &args);
+        linker.link(&args);
+        linker.fresh_equal(&args);
     }
 }
 #[test]
@@ -142,42 +97,31 @@ fn wasm_definitions_ignore_local_metadata_and_unique_signature_edits() {
     let dir = temp.path();
     for step in 0..4 {
         let value = if step == 2 { "long long" } else { "int" };
-        compile(
+        wasm_c(
             dir,
-            "wasm32",
             "edit",
             &format!(
                 "volatile int geometry[{}]; __attribute__((noinline)) static {value} local_{step}({value} x){{return x+geometry[0];}} int fixed(int x){{return local_{step}(x);}}",
                 8 + step * 16
             ),
-            true,
         );
         let base = format!("--global-base={}", 131072 + step * 4096);
-        let args = [
-            "-flavor",
-            "wasm",
-            "--stats",
-            "--incremental",
-            "--no-entry",
-            "--print-gc-sections",
-            "--export=fixed",
-            &base,
-            "edit.o",
-        ];
-        let log = link(dir, &args, false);
+        let linker = bald_test_support_incremental::wasm_fixed(dir);
+        let args = [&base, "edit.o"];
+        let log = linker.link(&args);
         if step > 0 {
             assert!(hits(&log, "definitions") > 0, "{step}: {log}");
         }
-        fresh_equal(dir, &args);
+        linker.fresh_equal(&args);
     }
 }
 #[test]
 fn wasm_direct_calls_ignore_data_merge_options_but_follow_function_indices() {
     let temp = fixture();
     let dir = temp.path();
-    compile(dir, "wasm32", "entry", "int member(int); int fixed(int x){return member(x);}", true);
-    compile(dir, "wasm32", "member", "int member(int x){return x+7;}", true);
-    compile(dir, "wasm32", "before", "int other(int x){return x+19;}", true);
+    wasm_c(dir, "entry", "int member(int); int fixed(int x){return member(x);}");
+    wasm_c(dir, "member", "int member(int x){return x+7;}");
+    wasm_c(dir, "before", "int other(int x){return x+19;}");
     for step in 0..3 {
         let merge = if step == 0 { "--merge-data-segments" } else { "--no-merge-data-segments" };
         let mut args = vec![
@@ -204,17 +148,8 @@ fn wasm_direct_calls_ignore_data_merge_options_but_follow_function_indices() {
 fn pe_arm64_fields_follow_the_address_bits_each_consumes() {
     let temp = fixture();
     let dir = temp.path();
-    let args = [
-        "--no-fork",
-        "--stats",
-        "/incremental",
-        "/release",
-        "/timestamp:0",
-        "/entry:entry",
-        "/subsystem:console",
-        "/nodefaultlib",
-        "edit.o",
-    ];
+    let linker = bald_test_support_incremental::pe_release(dir);
+    let args = ["edit.o"];
     for pad in [0, 4096, 4100] {
         compile(
             dir,
@@ -225,9 +160,9 @@ fn pe_arm64_fields_follow_the_address_bits_each_consumes() {
             ),
             false,
         );
-        let log = link(dir, &args, false);
+        let log = linker.link(&args);
         assert_eq!(relocated(&log), 0, "{log}");
-        fresh_equal(dir, &args);
+        linker.fresh_equal(&args);
     }
 }
 
@@ -235,40 +170,27 @@ fn pe_arm64_fields_follow_the_address_bits_each_consumes() {
 fn wasm_duplicate_signatures_are_checked_against_current_types() {
     let temp = fixture();
     let dir = temp.path();
-    compile(dir, "wasm32", "entry", "int chosen(int); int fixed(int x){return chosen(x);}", true);
-    compile(dir, "wasm32", "first", "__attribute__((weak)) int chosen(int x){return x+7;}", true);
+    wasm_c(dir, "entry", "int chosen(int); int fixed(int x){return chosen(x);}");
+    wasm_c(dir, "first", "__attribute__((weak)) int chosen(int x){return x+7;}");
     for step in 0..4 {
         let ty = if step == 2 { "long long" } else { "int" };
-        compile(
+        wasm_c(
             dir,
-            "wasm32",
             "second",
             &format!(
                 "static volatile int local_{step}; __attribute__((weak)) {ty} chosen({ty} x){{return x+9+local_{step};}}"
             ),
-            true,
         );
         let base = format!("--global-base={}", 131072 + step * 4096);
-        let args = [
-            "-flavor",
-            "wasm",
-            "--stats",
-            "--incremental",
-            "--no-entry",
-            "--print-gc-sections",
-            "--export=fixed",
-            &base,
-            "entry.o",
-            "first.o",
-            "second.o",
-        ];
-        let log = link(dir, &args, false);
+        let linker = bald_test_support_incremental::wasm_fixed(dir);
+        let args = [&base, "entry.o", "first.o", "second.o"];
+        let log = linker.link(&args);
         if step == 1 || step == 3 {
             assert!(hits(&log, "definitions") > 0, "step={step}: {log}");
         } else if step == 2 {
             assert_eq!(hits(&log, "definitions"), 0, "{log}");
         }
-        fresh_equal(dir, &args);
+        linker.fresh_equal(&args);
     }
 }
 
@@ -306,25 +228,8 @@ fn alias_name_to_chosen(path: &Path) {
 fn macho_equal_valued_weak_and_strong_aliases_keep_the_selected_strength() {
     let temp = fixture();
     let dir = temp.path();
-    let args = [
-        "--no-fork",
-        "--stats",
-        "--incremental",
-        "-static",
-        "-arch",
-        "x86_64",
-        "-e",
-        "_entry",
-        "-why_live",
-        "_entry",
-        "-no_uuid",
-        "-no_adhoc_codesign",
-        "-platform_version",
-        "macos",
-        "11",
-        "11",
-        "edit.o",
-    ];
+    let linker = bald_test_support_incremental::macho_static(dir, "x86_64");
+    let args = ["edit.o"];
     for step in 0..4 {
         let weak = if step == 2 { ".weak_definition _zzz_alias\n" } else { "" };
         compile(
@@ -338,7 +243,7 @@ fn macho_equal_valued_weak_and_strong_aliases_keep_the_selected_strength() {
             false,
         );
         alias_name_to_chosen(&dir.join("edit.o"));
-        link(dir, &args, false);
-        fresh_equal(dir, &args);
+        linker.link(&args);
+        linker.fresh_equal(&args);
     }
 }

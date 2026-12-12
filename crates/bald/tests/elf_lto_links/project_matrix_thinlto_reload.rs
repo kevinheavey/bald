@@ -1,87 +1,10 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_host_tools::skip_unless;
+use super::project_matrix::{Case, GNU_LD, Probe};
+use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::uncached_in;
+use bald_test_support_host_tools::{skip_unless, works};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_host_tools::works;
-
-const GNU_LD: &str = "/opt/bald-test/binutils-2.44/bin/ld";
-
-struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
-}
-
-impl Case {
-    fn new() -> Option<Self> {
-        if !works("clang", &["--version"]) || !works("llvm-ar", &["--version"]) {
-            eprintln!("skipping: clang or llvm-ar unavailable");
-            return None;
-        }
-        let tmp = tempfile::tempdir().expect("temp dir");
-        let dir = tmp.path().to_path_buf();
-        for (name, linker) in [("bald", bald_bfd_executable()), ("gnu", PathBuf::from(GNU_LD))] {
-            let bin = dir.join(name);
-            std::fs::create_dir(&bin).unwrap();
-            for alias in ["ld", "ld.bfd"] {
-                bald_test_support_lld::stage_elf_linker(&linker, bin.join(alias)).unwrap();
-            }
-        }
-        Some(Self { _tmp: tmp, dir })
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
-    }
-
-    fn run(&self, program: &str, args: &[&str]) -> bool {
-        let out = Command::new(program).args(args).current_dir(&self.dir).output().unwrap();
-        if !out.status.success() {
-            eprintln!("skipping: {program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        }
-        out.status.success()
-    }
-
-    /// `clang -fuse-ld=bfd -B<linker>/ -L. <args> -o <out>`, then runs the
-    /// program: its output and its `DT_NEEDED` names, or
-    /// `link failed: <diagnostics>`.
-    fn link_and_run(&self, linker: &str, out: &str, args: &[&str]) -> String {
-        let link = Command::new("clang")
-            .arg("-fuse-ld=bfd")
-            .arg(format!("-B{}/{linker}/", self.dir.display()))
-            .arg("-L.")
-            .args(args)
-            .arg("-o")
-            .arg(out)
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
-            .output()
-            .unwrap();
-        if !link.status.success() {
-            return format!("link failed: {}", String::from_utf8_lossy(&link.stderr));
-        }
-        let run =
-            Command::new(self.dir.join(out)).current_dir(&self.dir).env("LD_LIBRARY_PATH", &self.dir).output().unwrap();
-        let dynamic = Command::new("readelf").args(["-dW", out]).current_dir(&self.dir).output().unwrap();
-        let needed: Vec<String> = String::from_utf8_lossy(&dynamic.stdout)
-            .lines()
-            .filter(|line| line.contains("(NEEDED)"))
-            .filter_map(|line| line.split('[').nth(1).map(|name| name.trim_end_matches(']').to_owned()))
-            .collect();
-        format!("{}needed: {}\n", String::from_utf8_lossy(&run.stdout), needed.join(" "))
-    }
-
-    /// Links with bald; when GNU ld 2.44 is installed, first checks that it still
-    /// gives `expected`.
-    fn reference_then_bald(&self, out: &str, args: &[&str], expected: &str) -> String {
-        if Path::new(GNU_LD).is_file() {
-            let reference = self.link_and_run("gnu", &format!("{out}.gnu"), args);
-            assert_eq!(reference, expected, "GNU ld 2.44 reference changed ({out})");
-        }
-        self.link_and_run("bald", &format!("{out}.bald"), args)
-    }
-}
 
 /// Rule (GNU ld 2.44 with LLVMgold): once the plugin has added its objects
 /// at the position of the first claimed file, GNU ld reloads the inputs
@@ -100,16 +23,20 @@ impl Case {
 /// leaves `libS.so` out and bald agrees; LLD 23 leaves it out as well.
 #[test]
 fn gnu_thinlto_reload_needs_an_as_needed_library_defining_a_weak_ir_default() {
-    let Some(case) = Case::new() else { return };
-    case.write(
+    skip_unless!(
+        works("clang", &["--version"]) && works("llvm-ar", &["--version"]),
+        "skipping: clang or llvm-ar unavailable"
+    );
+    let case = Case::stage(Path::new(GNU_LD));
+    case.dir.write(
         "s.c",
         "#include <stdio.h>\n\
          __attribute__((constructor)) static void s_init(void) { puts(\"libS loaded\"); }\n\
          int hook(int v) { return v + 100; }\n",
     );
-    case.write("caller.c", "int hook(int);\nint api(int v) { return hook(v) * 2; }\n");
-    case.write("hooks.c", "__attribute__((weak)) int hook(int v) { return v + 1; }\n");
-    case.write(
+    case.dir.write("caller.c", "int hook(int);\nint api(int v) { return hook(v) * 2; }\n");
+    case.dir.write("hooks.c", "__attribute__((weak)) int hook(int v) { return v + 1; }\n");
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nint api(int);\nint main(void) { printf(\"api %d\\n\", api(1)); return 0; }\n",
     );
@@ -119,24 +46,22 @@ fn gnu_thinlto_reload_needs_an_as_needed_library_defining_a_weak_ir_default() {
             && case.run("llvm-ar", &["rcs", "libA.a", "caller.o", "hooks.o"])
     );
     // Skip when clang's GNU-ld driver cannot load LLVMgold here.
-    case.write("probe.c", "int main(void) { return 0; }\n");
+    case.dir.write("probe.c", "int main(void) { return 0; }\n");
     skip_unless!(case.run("clang", &["-fuse-ld=bfd", "-flto=thin", "probe.c", "-o", "probe"]));
     let args = ["-O2", "-flto=thin", "main.o", "-Wl,--as-needed", "-lS", "-lA"];
     let expected = "libS loaded\napi 4\nneeded: libS.so libc.so.6\n";
-    let bald = case.reference_then_bald("app", &args, expected);
+    let bald = case.reference_then_bald(Probe::ThinLto, "app", &args, expected);
     assert_eq!(bald, expected, "the post-plugin reload needs libS.so for the generated objects' `hook`");
 }
 
 /// `gcc -B<linker>/ <args>` in `dir`, then runs the program: its output, or
 /// `link failed: <diagnostics>`.
 fn gcc_link_and_run(dir: &Path, linker: &str, out: &str, args: &[&str]) -> String {
-    let link = Command::new("gcc")
+    let link = uncached_in("gcc", dir)
         .arg(format!("-B{}/{linker}/", dir.display()))
         .args(args)
         .arg("-o")
         .arg(out)
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
         .output()
         .unwrap();
     if !link.status.success() {

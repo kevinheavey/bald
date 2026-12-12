@@ -228,18 +228,9 @@ impl Fixture<'_> {
         }
         let mut command = Command::new(bald_executable());
         command
-            .args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "--enable-auto-import",
-                "/incremental",
-                "/nodefaultlib",
-                "/entry:entry",
-                "/subsystem:console",
-                "/opt:noref",
-                "/safeseh:no",
-            ])
+            .args(bald_test_support_incremental::SERIAL_STATS)
+            .arg("--enable-auto-import")
+            .args(crate::support::RETAIN_INPUTS)
             .arg(format!("/machine:{}", self.inputs.target.machine))
             .arg(format!("/out:{}", self.exe(prefix).display()));
         command

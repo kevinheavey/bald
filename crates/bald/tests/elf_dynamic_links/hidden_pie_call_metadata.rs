@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use std::process::Command;
 
 use crate::support::Case;
@@ -210,10 +210,9 @@ fn hidden_pie_call_transitions_match_fresh_links_and_keep_ordinary_edits_fast() 
         "caller2.o",
     ];
     let warm = || {
-        let output = Command::new(case.dir.join("ld"))
+        let output = command_in(case.dir.join("ld"), &case.dir)
             .args(common)
             .args(["-o", "warm"])
-            .current_dir(&case.dir)
             .env("BALD_CACHE", case.dir.join("cache"))
             .checked_output();
         String::from_utf8(output.stderr).unwrap()
@@ -282,9 +281,8 @@ fn cross_pie_hidden_metadata_uses_target_relocation_families() {
         let header = if target.starts_with("powerpc") { ".abiversion 2\n" } else { "" };
         case.write("defs.s", &format!("{header}.text\n.globl h\n.hidden h\n.type h,@function\nh: {ret}\n"));
         let target_flag = format!("--target={target}");
-        let probe = Command::new("clang")
+        let probe = command_in("clang", &case.dir)
             .args([target_flag.as_str(), "-c", "defs.s", "-o", "defs.o"])
-            .current_dir(&case.dir)
             .output()
             .unwrap();
         if !probe.status.success() {
@@ -379,10 +377,9 @@ fn visible_calls_and_wrapped_hidden_calls_keep_exact_source_provenance() {
             common.push("--wrap=h");
         }
         let warm = || {
-            let output = Command::new(case.dir.join("ld"))
+            let output = command_in(case.dir.join("ld"), &case.dir)
                 .args(&common)
                 .args(["-o", "warm"])
-                .current_dir(&case.dir)
                 .env("BALD_CACHE", case.dir.join("cache"))
                 .checked_output();
             String::from_utf8(output.stderr).unwrap()
@@ -476,11 +473,10 @@ fn partial_gc_admission_preserves_hidden_call_owner_counts() {
     ];
     let native = ["--no-fork", "--threads=1", "--incremental", "--stats"];
     let warm = || {
-        let output = Command::new(case.dir.join("ld"))
+        let output = command_in(case.dir.join("ld"), &case.dir)
             .args(native)
             .args(common)
             .args(["-o", "warm"])
-            .current_dir(&case.dir)
             .env("BALD_CACHE", case.dir.join("cache"))
             .checked_output();
         String::from_utf8(output.stderr).unwrap()

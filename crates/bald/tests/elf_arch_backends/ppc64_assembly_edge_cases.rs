@@ -4,8 +4,7 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -24,8 +23,7 @@ fn ready() -> bool {
 fn link(t: &TestDir, lld: bool, objects: &[&Path], flags: &[&str]) -> (PathBuf, Output) {
     let program = if lld { bald_as(t.dir.path(), "ld.lld") } else { bald_bfd_executable() };
     let image = t.path(if lld { "image.lld" } else { "image" });
-    let output = Command::new(program)
-        .env("BALD_CACHE", "0")
+    let output = uncached(program)
         .args(["--no-fork", "--threads=1"])
         .args(flags)
         .args(objects)
@@ -133,8 +131,7 @@ fn got_addends_apply_to_the_stored_address_and_dtp_offset() {
                         let combined = t.path("combined.o");
                         let input = if partial {
                             let program = if lld { "ld.lld" } else { "ld.bfd" };
-                            Command::new(bald_bfd_executable())
-                                .env("BALD_CACHE", "0")
+                            uncached(bald_bfd_executable())
                                 .args(["-flavor", program, "-r", "-o"])
                                 .arg(&combined)
                                 .arg(&object)
@@ -383,7 +380,7 @@ fn non_pic_toc_setup_preserves_full_width_addresses() {
         let reference = Path::new("/usr/bin/powerpc64le-linux-gnu-ld");
         if reference.exists() {
             let expected = t.path("full_toc.ref");
-            Command::new(reference).arg("-T").arg(&script).arg(&object).arg("-o").arg(&expected).checked_output();
+            Command::new(reference).arg("-T").arg(&script).input_output(&object, &expected).checked_output();
             assert_eq!(words, words_le(&expected, sym_addr(&expected, "_start"), 2));
             assert_eq!(toc, sym_addr(&expected, ".TOC."));
         }

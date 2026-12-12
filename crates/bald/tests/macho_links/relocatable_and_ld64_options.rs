@@ -94,9 +94,7 @@ fn partial_link_writes_dependency_info() {
         .env("BALD_CACHE", "0")
         .args(["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-r", "-dependency_info"])
         .arg(&dependency_info)
-        .arg(&object)
-        .arg("-o")
-        .arg(&output)
+        .input_output(&object, &output)
         .checked_output();
     assert!(output.exists(), "bald -r wrote no object");
     let bytes = std::fs::read(&dependency_info).unwrap_or_else(|error| {

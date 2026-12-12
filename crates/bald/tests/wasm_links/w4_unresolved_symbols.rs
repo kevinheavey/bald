@@ -11,11 +11,10 @@ use serde_json::{Value, json};
 #[test]
 fn unresolved_symbol_policies() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
+    let a = t.cc(
         "missing",
         "extern int absent; extern int missing(void); int *pointer=&absent+3; \
          int address(void) { return (unsigned long)pointer; } int call(void) { return missing(); }",
-        &[],
     );
     let inputs = [a];
     let flags = ["--export=address", "--export=call"];
@@ -39,18 +38,16 @@ fn unresolved_symbol_policies() {
 #[test]
 fn ignored_undefined_function_addresses() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
+    let a = t.cc(
         "ignored_a",
         "__attribute__((weak)) int x(void); __attribute__((weak)) int wk(void); long pa(void) { return (long)&x; } \
          long pk(void) { return (long)&wk; } int ca(void) { return wk(); }",
-        &[],
     );
-    let b = t.obj(
+    let b = t.cc(
         "ignored_b",
         "int x(void); int z(void); int w(int,int); int (*tablep)(void) = &x; long pb(void) { return (long)&x; } \
          long pd(void) { return (long)tablep; } long pz(void) { return (long)&z; } long pw(void) { return (long)&w; } \
          int cb(void) { return x() + z() + w(1,2); }",
-        &[],
     );
     let exports: Vec<_> =
         ["pa", "pk", "pb", "pd", "pz", "pw", "ca", "cb"].iter().map(|n| format!("--export={n}")).collect();
@@ -68,7 +65,7 @@ fn ignored_undefined_function_addresses() {
         }
     }
     // Two strong references from different objects share one address.
-    let c = t.obj("ignored_c", "int x(void); long pc(void) { return (long)&x; }", &[]);
+    let c = t.cc("ignored_c", "int x(void); long pc(void) { return (long)&x; }");
     for policy in ["--unresolved-symbols=ignore-all", "--warn-unresolved-symbols"] {
         for linker in LINKERS {
             let out = t.link(&[b.clone(), c.clone()], &["--export=pb", "--export=pc", policy], linker);
@@ -92,15 +89,12 @@ fn ignored_undefined_function_addresses() {
 #[test]
 fn ignored_undefined_function_address_is_null_in_any_scan_order() {
     let Some(t) = W::new() else { return };
-    let one = t.obj("scan_one", "int f(void); int cg(void){return f();} long pa(void){return (long)&f;}", &[]);
-    let call = t.obj("scan_call", "int f(void); int cc(void){return f();}", &[]);
-    let weak = t.obj("scan_weak", "__attribute__((weak)) int f(void); int cw(void){return f?f():-1;}", &[]);
-    let data = t.obj("scan_data", "int f(void); int (*fp)(void)=&f; long pd(void){return (long)fp;}", &[]);
-    let mixed = t.obj(
-        "scan_mixed",
-        "int f(void); int (*fp)(void)=&f; long pd(void){return (long)fp;} int cg(void){return f();}",
-        &[],
-    );
+    let one = t.cc("scan_one", "int f(void); int cg(void){return f();} long pa(void){return (long)&f;}");
+    let call = t.cc("scan_call", "int f(void); int cc(void){return f();}");
+    let weak = t.cc("scan_weak", "__attribute__((weak)) int f(void); int cw(void){return f?f():-1;}");
+    let data = t.cc("scan_data", "int f(void); int (*fp)(void)=&f; long pd(void){return (long)fp;}");
+    let mixed = t
+        .cc("scan_mixed", "int f(void); int (*fp)(void)=&f; long pd(void){return (long)fp;} int cg(void){return f();}");
     let names = ["cg", "pa", "cc", "cw", "pd"];
     let expression = format!(
         "(()=>{{const r={{}};for(const k of {})if(e[k]){{try{{r[k]=e[k]()}}catch(x){{r[k]=x instanceof \
@@ -137,16 +131,11 @@ fn ignored_undefined_function_address_is_null_in_any_scan_order() {
 #[test]
 fn weak_reference_to_imported_function() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
+    let a = t.cc(
         "weak_import_a",
         "__attribute__((weak)) int x(void); long pa(void) { return (long)&x; } int ca(void) { return &x ? x() : 0; }",
-        &[],
     );
-    let b = t.obj(
-        "weak_import_b",
-        "int x(void); int (*tablep)(void) = &x; long pb(void) { return (long)&x; } long pd(void) { return (long)tablep; }",
-        &[],
-    );
+    let b = t.cc("weak_import_b", "int x(void); int (*tablep)(void) = &x; long pb(void) { return (long)&x; } long pd(void) { return (long)tablep; }");
     let policies: [&[&str]; 3] =
         [&["--allow-undefined"], &["--import-undefined"], &["--unresolved-symbols=ignore-all", "--allow-undefined"]];
     for policy in policies {
@@ -162,12 +151,11 @@ fn weak_reference_to_imported_function() {
 #[test]
 fn dead_strong_reference_makes_symbol_strong() {
     let Some(t) = W::new() else { return };
-    let weak = t.obj(
+    let weak = t.cc(
         "dead_strong_weak",
         "__attribute__((weak)) int f(void); long pa(void){return (long)&f;} int ca(void){return &f ? f() : -1;}",
-        &[],
     );
-    let dead = t.obj("dead_strong_dead", "int f(void); int deadfn(void){return f();} int live(void){return 5;}", &[]);
+    let dead = t.cc("dead_strong_dead", "int f(void); int deadfn(void){return f();} int live(void){return 5;}");
     let expression =
         "[e.pa(),(()=>{try{return e.ca()}catch(x){return x instanceof WebAssembly.RuntimeError?'trap':String(x)}})()]";
     for policy in ["--allow-undefined", "--import-undefined", "--unresolved-symbols=ignore-all"] {
@@ -190,9 +178,8 @@ fn dead_strong_reference_makes_symbol_strong() {
     }
     // Weak undefined data turns strong too, so it is reported.
     let weak_data =
-        t.obj("dead_strong_weak_data", "extern int d __attribute__((weak)); long pd(void){return (long)&d;}", &[]);
-    let dead_data =
-        t.obj("dead_strong_dead_data", "extern int d; int deadd(void){return d;} int live(void){return 5;}", &[]);
+        t.cc("dead_strong_weak_data", "extern int d __attribute__((weak)); long pd(void){return (long)&d;}");
+    let dead_data = t.cc("dead_strong_dead_data", "extern int d; int deadd(void){return d;} int live(void){return 5;}");
     for linker in LINKERS {
         let result = t.try_link(
             linker,
@@ -249,11 +236,10 @@ fn import_undefined_covers_only_functions() {
 #[test]
 fn unresolved_warnings_and_fatal_output_preservation() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj(
+    let obj = t.cc(
         "warning",
         "extern int missing(void); extern int absent; int call(void){return missing();} \
          unsigned long address(void){return (unsigned long)&absent;}",
-        &[],
     );
     let inputs = [obj];
     let out = t.path("warnings.wasm");
@@ -282,7 +268,7 @@ fn unresolved_warnings_and_fatal_output_preservation() {
 #[test]
 fn warning_policy_precedence() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("policy_warning", "extern int missing(void); int call(void){return missing();}", &[]);
+    let obj = t.cc("policy_warning", "extern int missing(void); int call(void){return missing();}");
     let cases: [(&[&str], bool, bool); 9] = [
         (&["--warn-unresolved-symbols"], true, true),
         (&["--warn-unresolved-symbols", "--error-unresolved-symbols"], false, false),
@@ -308,8 +294,7 @@ fn warning_policy_precedence() {
 #[test]
 fn allow_undefined_overrides_warning_policy() {
     let Some(t) = W::new() else { return };
-    let obj =
-        t.obj("allow_warning", "extern int absent; unsigned long address(void){return (unsigned long)&absent;}", &[]);
+    let obj = t.cc("allow_warning", "extern int absent; unsigned long address(void){return (unsigned long)&absent;}");
     for linker in LINKERS {
         for order in [
             ["--allow-undefined", "--unresolved-symbols=report-all"],
@@ -328,12 +313,11 @@ fn allow_undefined_overrides_warning_policy() {
 #[test]
 fn warning_liveness_and_allow_lists() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj(
+    let obj = t.cc(
         "warning_live",
         "extern int dead(void); int unused(void){return dead();}
          __attribute__((weak)) extern int weak(void);
          extern int host(void); int result(void){return host()+(weak?weak():0);}",
-        &[],
     );
     let allowed = write_fixture(t.path("allowed.txt"), "host\n");
     let file = format!("--allow-undefined-file={}", allowed.display());
@@ -374,7 +358,7 @@ fn warning_lto_partial_and_memory64() {
 #[test]
 fn missing_export_follows_the_unresolved_symbol_policy() {
     let Some(t) = W::new() else { return };
-    let a = t.obj("missing_export", "int f(int x) { return x + 1; }", &[]);
+    let a = t.cc("missing_export", "int f(int x) { return x + 1; }");
     let cases: [(&[&str], bool); 7] = [
         (&["--allow-undefined"], true),
         (&["--allow-undefined", "--unresolved-symbols=report-all"], true),
@@ -420,47 +404,30 @@ fn missing_export_follows_the_unresolved_symbol_policy() {
 #[test]
 fn undefined_calls_with_conflicting_signatures() {
     let Some(t) = W::new() else { return };
-    let weak_int = t.obj(
-        "conflict_weak_int",
-        "__attribute__((weak)) extern int f(int); int a(void) { return f ? f(1) : 7; }",
-        &[],
-    );
-    let weak_void = t.obj(
-        "conflict_weak_void",
-        "__attribute__((weak)) extern void f(void); int b(void) { if (f) f(); return 8; }",
-        &[],
-    );
-    let strong_void = t.obj("conflict_void", "extern void f(void); int b(void) { f(); return 8; }", &[]);
-    let strong_int = t.obj("conflict_int", "extern int f(int); int a(void) { return f(1); }", &[]);
-    let address_int = t.obj(
-        "conflict_address_int",
-        "__attribute__((weak)) extern int f(int); void *a(void) { return (void *)f; }",
-        &[],
-    );
-    let address_void = t.obj(
-        "conflict_address_void",
-        "__attribute__((weak)) extern void f(void); void *b(void) { return (void *)f; }",
-        &[],
-    );
-    let definition = t.obj("conflict_definition", "int f(int x) { return x + 40; }", &[]);
-    let dead_wide = t.obj(
+    let weak_int =
+        t.cc("conflict_weak_int", "__attribute__((weak)) extern int f(int); int a(void) { return f ? f(1) : 7; }");
+    let weak_void =
+        t.cc("conflict_weak_void", "__attribute__((weak)) extern void f(void); int b(void) { if (f) f(); return 8; }");
+    let strong_void = t.cc("conflict_void", "extern void f(void); int b(void) { f(); return 8; }");
+    let strong_int = t.cc("conflict_int", "extern int f(int); int a(void) { return f(1); }");
+    let address_int =
+        t.cc("conflict_address_int", "__attribute__((weak)) extern int f(int); void *a(void) { return (void *)f; }");
+    let address_void =
+        t.cc("conflict_address_void", "__attribute__((weak)) extern void f(void); void *b(void) { return (void *)f; }");
+    let definition = t.cc("conflict_definition", "int f(int x) { return x + 40; }");
+    let dead_wide = t.cc(
         "conflict_dead_wide",
         "__attribute__((weak)) extern long long f(long long, double); long long dead(void) { return f(1, 2); }",
-        &[],
     );
-    let dead_wide2 = t.obj(
-        "conflict_dead_wide2",
-        "extern long long f(long long, double); long long dead2(void) { return f(3, 4); }",
-        &[],
-    );
-    let dead_float = t.obj("conflict_dead_float", "extern float f(float); float dead3(void) { return f(1); }", &[]);
-    let weak_def_int = t.obj(
+    let dead_wide2 =
+        t.cc("conflict_dead_wide2", "extern long long f(long long, double); long long dead2(void) { return f(3, 4); }");
+    let dead_float = t.cc("conflict_dead_float", "extern float f(float); float dead3(void) { return f(1); }");
+    let weak_def_int = t.cc(
         "conflict_weak_def_int",
         "__attribute__((weak)) int f(int x) { return x + 1; } int a(void) { return f(1); }",
-        &[],
     );
     let weak_def_void =
-        t.obj("conflict_weak_def_void", "__attribute__((weak)) void f(void) {} int b(void) { f(); return 2; }", &[]);
+        t.cc("conflict_weak_def_void", "__attribute__((weak)) void f(void) {} int b(void) { f(); return 2; }");
     let both: &[&str] = &["--export=a", "--export=b"];
     let with = |extra: &'static str| [both, &[extra]].concat();
     let cases: Vec<(Vec<PathBuf>, Vec<&str>, bool)> = vec![

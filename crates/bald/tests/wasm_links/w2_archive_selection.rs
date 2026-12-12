@@ -45,10 +45,10 @@ fn start_lib_lazy_native_and_bitcode() {
 #[test]
 fn lazy_archive_transitive_and_unused_member() {
     let Some(w) = W::new() else { return };
-    let a = w.obj("a", "extern int middle(void); int result(void) { return middle(); }", &[]);
-    let b = w.obj("b", "extern int last(void); int middle(void) { return last(); }", &[]);
-    let c = w.obj("long_archive_member_name", "int last(void) { return 42; }", &[]);
-    let d = w.obj("unused", "extern int missing(void); int unused(void) { return missing(); }", &[]);
+    let a = w.cc("a", "extern int middle(void); int result(void) { return middle(); }");
+    let b = w.cc("b", "extern int last(void); int middle(void) { return last(); }");
+    let c = w.cc("long_archive_member_name", "int last(void) { return 42; }");
+    let d = w.cc("unused", "extern int missing(void); int unused(void) { return missing(); }");
     let archive = w.archive("libhelpers.a", &[&d, &c, &b]);
     w.compare(&[&a, &archive], &["--export=result"], "e.result()", json!(42));
 }
@@ -61,16 +61,14 @@ const HOOK_IMPORTS: &str = "(()=>{globalThis.calls=[];return {env:{hook:v=>calls
 #[test]
 fn archive_member_constructors_need_a_live_definition() {
     let Some(w) = W::new() else { return };
-    let lib = w.obj(
+    let lib = w.cc(
         "ctor_lib",
         "int def_fn(void); int lib_func(void) { return 1; } int unused_lib_func(void) { return def_fn(); }",
-        &[],
     );
-    let ctor = w.obj(
+    let ctor = w.cc(
         "ctor_member",
         "extern void hook(int); int def_fn(void) { return 2; } \
          __attribute__((constructor)) static void init(void) { hook(99); }",
-        &[],
     );
     let archive = w.archive("libctors.a", &[&lib, &ctor]);
     let only_lib = "int lib_func(void); int result(void) { return lib_func(); }";
@@ -83,7 +81,7 @@ fn archive_member_constructors_need_a_live_definition() {
             json!([3, [99]]),
         ),
     ] {
-        let main = w.obj("ctor_main", source, &[]);
+        let main = w.cc("ctor_main", source);
         for linker in [BALD, LLD] {
             let out = w.link(
                 &[&[p(&main)][..], inputs].concat(),
@@ -102,17 +100,15 @@ fn archive_member_constructors_need_a_live_definition() {
 #[test]
 fn local_no_strip_does_not_make_archive_member_live() {
     let Some(w) = W::new() else { return };
-    let lib = w.obj(
+    let lib = w.cc(
         "used_lib",
         "int dead_fn(void); int lib_func(void) { return 1; } int unused_lib_func(void) { return dead_fn(); }",
-        &[],
     );
-    let member = w.obj(
+    let member = w.cc(
         "used_member",
         "extern void hook(int); int dead_fn(void) { return 2; } \
          __attribute__((used)) static int keepme[4] = {0x5eed1, 0x5eed2, 0x5eed3, 0x5eed4}; \
          __attribute__((constructor)) static void init(void) { hook(40); }",
-        &[],
     );
     let archive = w.archive("libused.a", &[&lib, &member]);
     let keepme: Vec<u8> = [0x5eed1u32, 0x5eed2, 0x5eed3, 0x5eed4].iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -120,7 +116,7 @@ fn local_no_strip_does_not_make_archive_member_live() {
         ("int lib_func(void); int result(void) { return lib_func(); }", json!([1, []])),
         ("int lib_func(void), dead_fn(void); int result(void) { return lib_func() + dead_fn(); }", json!([3, [40]])),
     ] {
-        let main = w.obj("used_main", source, &[]);
+        let main = w.cc("used_main", source);
         let live = expected[1] != json!([]);
         for linker in [BALD, LLD] {
             let out = w.link(
@@ -143,12 +139,11 @@ fn local_no_strip_does_not_make_archive_member_live() {
 #[test]
 fn undefined_option_extracts_without_rooting() {
     let Some(w) = W::new() else { return };
-    let caller = w.obj("u_caller", "int result(void) { return 42; }", &[]);
-    let member = w.obj(
+    let caller = w.cc("u_caller", "int result(void) { return 42; }");
+    let member = w.cc(
         "u_member",
         "int helper(void) { return 7; } \
          __attribute__((export_name(\"extracted\"))) int extracted(void) { return 21; }",
-        &[],
     );
     let archive = w.archive("u.a", &[&member]);
     for inputs in [[&caller, &archive], [&caller, &member]] {
@@ -163,10 +158,9 @@ fn undefined_option_extracts_without_rooting() {
 #[test]
 fn archive_member_order_with_multiple_unresolved_symbols() {
     let Some(w) = W::new() else { return };
-    let caller =
-        w.obj("caller", "extern int a(void),b(void),chosen(void); int result(void){return a()+b()+chosen();}", &[]);
-    let a = w.obj("first", "__attribute__((weak,noinline)) int chosen(void){return 21;} int a(void){return 21;}", &[]);
-    let b = w.obj("second", "__attribute__((weak,noinline)) int chosen(void){return 99;} int b(void){return 0;}", &[]);
+    let caller = w.cc("caller", "extern int a(void),b(void),chosen(void); int result(void){return a()+b()+chosen();}");
+    let a = w.cc("first", "__attribute__((weak,noinline)) int chosen(void){return 21;} int a(void){return 21;}");
+    let b = w.cc("second", "__attribute__((weak,noinline)) int chosen(void){return 99;} int b(void){return 0;}");
     for (index, (members, expected)) in [([&a, &b], 42), ([&b, &a], 120)].into_iter().enumerate() {
         let archive = w.archive(&format!("order{index}.a"), &members);
         // Several members are eligible at once. A symbol index must retain
@@ -181,8 +175,8 @@ fn archive_member_order_with_multiple_unresolved_symbols() {
 #[test]
 fn bsd_and_thin_archives() {
     let Some(w) = W::new() else { return };
-    let a = w.obj("a", "extern int helper(void); int result(void) { return helper(); }", &[]);
-    let b = w.obj("helper_with_a_long_member_name", "int helper(void) { return 42; }", &[]);
+    let a = w.cc("a", "extern int helper(void); int result(void) { return helper(); }");
+    let b = w.cc("helper_with_a_long_member_name", "int helper(void) { return 42; }");
     for (style, flags) in [("bsd", &["--format=bsd", "rcs"][..]), ("thin", &["rcsT"])] {
         let archive = w.path(&format!("{style}.a"));
         w.llvm_ar(&[flags, &[p(&archive), p(&b)]].concat());
@@ -195,8 +189,8 @@ fn bsd_and_thin_archives() {
 #[test]
 fn shared_archive_pool_extracts_one_of_many_members() {
     let Some(w) = W::new() else { return };
-    let a = w.obj("a", "extern int helper(void); int result(void) { return helper(); }", &[]);
-    let b = w.obj("b", "int helper(void) { return 42; }", &[]);
+    let a = w.cc("a", "extern int helper(void); int result(void) { return helper(); }");
+    let b = w.cc("b", "int helper(void) { return 42; }");
     let archive = w.path("many.a");
     w.llvm_ar(&[&["qc", p(&archive)][..], &vec![p(&b); 70]].concat());
     for threads in ["--threads=1", "--threads=2"] {
@@ -209,7 +203,7 @@ fn compile_variants<'a>(w: &W, prefix: &str, sources: &[(&'a str, &str)]) -> BTr
     let mut objects = BTreeMap::new();
     for &(name, source) in sources {
         let label = format!("{prefix}_{name}");
-        objects.insert((name, false), w.obj(&label, source, &[]));
+        objects.insert((name, false), w.cc(&label, source));
         objects.insert((name, true), w.obj(&format!("{label}_lto"), source, &["-flto"]));
     }
     objects
@@ -377,10 +371,9 @@ fn weak_native_definition_wins_over_mismatched_bitcode() {
         "__attribute__((weak)) int f(int x){return x+1;} int narrow(void){return f(1);}",
         &["-flto"],
     );
-    let native = w.obj(
+    let native = w.cc(
         "weak_sig_native",
         "__attribute__((weak)) long long f(long long x,int y){return x+y+100;} int wide(void){return (int)f(1,2);}",
-        &[],
     );
     let expression = "[(()=>{try{return e.narrow()}catch(_){return \"trap\"}})(),e.wide()]";
     for order in [[&bitcode, &native], [&native, &bitcode]] {

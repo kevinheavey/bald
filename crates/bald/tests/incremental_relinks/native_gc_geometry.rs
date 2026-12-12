@@ -27,26 +27,23 @@ fn link(dir: &Path, pe: bool, fresh: bool) -> String {
     checked(cmd.args(["input.o", "-o", if fresh { "scratch/out" } else { "out" }]).env("BALD_CACHE", cache(dir, fresh)))
 }
 fn run(triple: &str, pe: bool) {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = bald_test_support_incremental::fixture();
     let dir = tmp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     for (step, (size, value, multiplier, edge)) in
         [(2, 7, 3, false), (16, 7, 3, false), (32, 9, 3, false), (32, 9, 4, false), (32, 9, 4, true), (2, 7, 3, false)]
             .into_iter()
             .enumerate()
     {
-        std::fs::write(dir.join("input.c"),format!("int values[{size}]={{{value},9}}; int extra=19; __attribute__((noinline)) int first(int x){{return x*3;}} __attribute__((noinline)) int second(int x){{return x*{multiplier};}} int entry(void){{return first(values[0])+second(values[1]){};}}",if edge {"+extra"} else {""})).unwrap();
-        checked(Command::new("clang").current_dir(dir).args([
-            "-target",
-            triple,
-            "-O1",
-            "-ffunction-sections",
-            "-fdata-sections",
-            "-c",
-            "input.c",
-            "-o",
-            "input.o",
-        ]));
+        bald_test_support_incremental::clang_object(
+            dir,
+            "input",
+            "c",
+            format!(
+                "int values[{size}]={{{value},9}}; int extra=19; __attribute__((noinline)) int first(int x){{return x*3;}} __attribute__((noinline)) int second(int x){{return x*{multiplier};}} int entry(void){{return first(values[0])+second(values[1]){};}}",
+                if edge { "+extra" } else { "" }
+            ),
+            &["-target", triple, "-O1", "-ffunction-sections", "-fdata-sections"],
+        );
         let log = link(dir, pe, false);
         if pe && (step == 1 || step == 2 || step == 3 || step == 5) {
             assert!(log.contains("incremental gc: reused 1 groups, rebuilt 0 groups"), "{triple}, step={step}: {log}");
@@ -73,10 +70,7 @@ fn run(triple: &str, pe: bool) {
             bald_test_support_incremental::loader_view::assert_loads_like(&dir.join("out"), &dir.join("scratch/out"));
             continue;
         }
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-        );
+        bald_test_support_incremental::assert_scratch(dir);
     }
 }
 #[test]

@@ -4,6 +4,7 @@
 //! fails as "error opening thin archive member", not as a malformed object.
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::uncached_in;
 use std::process::Command;
 
 #[test]
@@ -22,9 +23,7 @@ fn gnu_thin_archive_missing_member() {
     assert!(run("ar", &["rcT", "thin.a", "gone.o", "kept.o"]).status.success());
     std::fs::remove_file(dir.join("gone.o")).unwrap();
     let link = |object: &str| {
-        Command::new(bald_bfd_executable())
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
+        uncached_in(bald_bfd_executable(), &dir)
             .args(["-flavor", "ld.bfd", object, "thin.a", "-o", "out"])
             .output()
             .unwrap()

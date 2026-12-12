@@ -48,6 +48,26 @@ impl T {
             .or_else(|| bald_test_support_base::skip("no 32-bit toolchain or no ia32 emulation on this host"))
     }
 
+    fn with_glibc() -> Option<Self> {
+        (tools() && glibc32().is_some())
+            .then(Self::new)
+            .or_else(|| bald_test_support_base::skip("needs 32-bit x86 glibc"))
+    }
+
+    fn with_loader() -> Option<Self> {
+        (tools() && i386::loader().exists())
+            .then(Self::new)
+            .or_else(|| bald_test_support_base::skip("no 32-bit toolchain, ia32 emulation or loader on this host"))
+    }
+
+    fn with_glibc_paths() -> Option<(Self, (String, String))> {
+        if !tools() {
+            return bald_test_support_base::skip("no 32-bit toolchain or no ia32 emulation on this host");
+        }
+        let glibc = glibc32().or_else(|| bald_test_support_base::skip("no 32-bit glibc runtime on this host"))?;
+        Some((Self::new(), glibc))
+    }
+
     fn new() -> T {
         T { dir: tempfile::tempdir().expect("tempdir"), objects: Vec::new() }
     }
@@ -388,15 +408,7 @@ fn glibc32() -> Option<(String, String)> {
 /// program runs and prints.
 #[test]
 fn i386_dynamic_executable_runs_against_glibc() {
-    bald_test_support_host_tools::skip_unless!(
-        tools(),
-        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
-    );
-    let Some(glibc) = glibc32() else {
-        eprintln!("skipping: no 32-bit glibc runtime on this host");
-        return;
-    };
-    let t = T::new();
+    let Some((t, glibc)) = T::with_glibc_paths() else { return };
     let src = t.path("hello.c");
     std::fs::write(
         &src,
@@ -429,15 +441,7 @@ fn i386_dynamic_executable_runs_against_glibc() {
 /// `-z notext`.
 #[test]
 fn i386_text_relocations_need_z_notext() {
-    bald_test_support_host_tools::skip_unless!(
-        tools(),
-        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
-    );
-    let Some(glibc) = glibc32() else {
-        eprintln!("skipping: no 32-bit glibc runtime on this host");
-        return;
-    };
-    let t = T::new();
+    let Some((t, glibc)) = T::with_glibc_paths() else { return };
     let get_src = t.path("get.c");
     std::fs::write(&get_src, "int value = 5; int *get(void) { return &value; }\n").expect("write");
     let get = t.path("get.o");
@@ -469,16 +473,8 @@ fn i386_text_relocations_need_z_notext() {
 /// program, so both halves of the chain are its own.
 #[test]
 fn i386_shared_library_is_usable_by_both_linkers() {
-    bald_test_support_host_tools::skip_unless!(
-        tools(),
-        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
-    );
-    let Some(glibc) = glibc32() else {
-        eprintln!("skipping: no 32-bit glibc runtime on this host");
-        return;
-    };
+    let Some((t, glibc)) = T::with_glibc_paths() else { return };
     let lib32 = &glibc.1;
-    let t = T::new();
     let libsrc = t.path("lib.c");
     std::fs::write(
         &libsrc,
@@ -562,15 +558,7 @@ fn i386_symbolic_words_in_a_shared_library_hold_only_their_addends() {
 /// where there should be several.
 #[test]
 fn i386_unwinder_walks_the_stack() {
-    bald_test_support_host_tools::skip_unless!(
-        tools(),
-        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
-    );
-    let Some(glibc) = glibc32() else {
-        eprintln!("skipping: no 32-bit glibc runtime on this host");
-        return;
-    };
-    let t = T::new();
+    let Some((t, glibc)) = T::with_glibc_paths() else { return };
     let src = t.path("bt.c");
     std::fs::write(
         &src,
@@ -597,16 +585,8 @@ fn i386_unwinder_walks_the_stack() {
 /// in a static link, glibc's own startup) processes. Both link kinds run.
 #[test]
 fn i386_ifunc_resolves_at_startup() {
-    bald_test_support_host_tools::skip_unless!(
-        tools(),
-        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
-    );
-    let Some(glibc) = glibc32() else {
-        eprintln!("skipping: no 32-bit glibc runtime on this host");
-        return;
-    };
+    let Some((t, glibc)) = T::with_glibc_paths() else { return };
     let (gcc32, lib32) = &glibc;
-    let t = T::new();
     let src = t.path("ifunc.c");
     std::fs::write(
         &src,
@@ -725,11 +705,7 @@ fn bald_ld_dir(t: &T) -> PathBuf {
 #[test]
 #[cfg(unix)]
 fn i386_dynamic_tls_models_relax_in_executables_and_count_from_the_block() {
-    if !tools() || glibc32().is_none() {
-        eprintln!("skipping: needs 32-bit x86 glibc");
-        return;
-    }
-    let t = T::new();
+    let Some(t) = T::with_glibc() else { return };
     let bin = bald_ld_dir(&t);
     let program = t.path("tls.c");
     std::fs::write(
@@ -1019,15 +995,7 @@ fn i386_pc_relative_references_to_preemptible_symbols_are_refused_in_shared_libr
 /// and GNU ld both do.
 #[test]
 fn i386_size32_and_got32_without_a_base_register_run_like_ld() {
-    bald_test_support_host_tools::skip_unless!(
-        tools(),
-        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
-    );
-    let Some(glibc) = glibc32() else {
-        eprintln!("skipping: no 32-bit glibc runtime on this host");
-        return;
-    };
-    let t = T::new();
+    let Some((t, glibc)) = T::with_glibc_paths() else { return };
     let write = |name: &str, source: &str| {
         let path = t.path(name);
         std::fs::write(&path, source).expect("write");
@@ -1187,11 +1155,7 @@ fn driver_with_bald(
 #[test]
 #[cfg(unix)]
 fn i386_pointers_to_library_functions_are_bound_by_the_loader() {
-    if !tools() || glibc32().is_none() {
-        eprintln!("skipping: needs 32-bit x86 glibc");
-        return;
-    }
-    let t = T::new();
+    let Some(t) = T::with_glibc() else { return };
     let program = r#"
 #include <stdio.h>
 #include <stdlib.h>
@@ -1268,11 +1232,7 @@ int main(void) {
 #[test]
 #[cfg(unix)]
 fn i386_cxx_exceptions_reach_their_handlers() {
-    if !tools() || glibc32().is_none() {
-        eprintln!("skipping: needs 32-bit x86 glibc");
-        return;
-    }
-    let t = T::new();
+    let Some(t) = T::with_glibc() else { return };
     let program = r#"
 extern "C" int printf(const char *, ...);
 struct E { int v; };
@@ -1337,11 +1297,7 @@ fn i386_debug_sections_take_pc_relative_words_in_pic_output() {
 #[test]
 #[cfg(unix)]
 fn i386_calls_to_preemptible_exports_go_through_the_plt() {
-    if !tools() || glibc32().is_none() {
-        eprintln!("skipping: needs 32-bit x86 glibc");
-        return;
-    }
-    let t = T::new();
+    let Some(t) = T::with_glibc() else { return };
     let src = t.path("interp.c");
     std::fs::write(&src, "int interp(void) { return 1; }\nint callinterp(void) { return interp(); }\n").expect("write");
     let obj = t.path("interp.o");
@@ -1380,11 +1336,7 @@ fn i386_calls_to_preemptible_exports_go_through_the_plt() {
 #[test]
 #[cfg(unix)]
 fn i386_tls_offsets_take_the_sign_the_code_expects() {
-    if !tools() || glibc32().is_none() {
-        eprintln!("skipping: needs 32-bit x86 glibc");
-        return;
-    }
-    let t = T::new();
+    let Some(t) = T::with_glibc() else { return };
     let programs = [("offsets.s", TLS_OFFSETS), ("indntpoff.s", TLS_INDNTPOFF), ("gdbase.s", TLS_GD_BASE)];
     for (name, source) in programs {
         for mode in ["-pie", "-no-pie", "-static"] {
@@ -1683,11 +1635,7 @@ fn i386_negative_defsym_wraps_to_32_bits() {
 #[test]
 #[cfg(unix)]
 fn i386_pointers_to_ifuncs_in_pic_output_hold_the_resolved_function() {
-    if !tools() || glibc32().is_none() {
-        eprintln!("skipping: needs 32-bit x86 glibc");
-        return;
-    }
-    let t = T::new();
+    let Some(t) = T::with_glibc() else { return };
     // The caller in another module, built by the system toolchain: it does
     // not set up %ebx before calling through the pointer.
     let callee = t.path("callit.c");
@@ -1840,15 +1788,7 @@ fn i386_pc_relative_references_to_ifuncs_are_refused_in_pic() {
 /// a position-dependent executable, and -fPIE code as a PIE.
 #[test]
 fn i386_non_pic_calls_into_a_shared_library_are_text_relocations_in_a_pie() {
-    bald_test_support_host_tools::skip_unless!(
-        tools(),
-        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
-    );
-    let Some(glibc) = glibc32() else {
-        eprintln!("skipping: no 32-bit glibc runtime on this host");
-        return;
-    };
-    let t = T::new();
+    let Some((t, glibc)) = T::with_glibc_paths() else { return };
     let src = t.path("m.c");
     std::fs::write(
         &src,
@@ -2112,11 +2052,7 @@ fn run_in(t: &T, exe: &Path) -> Option<i32> {
 /// resolver itself.
 #[test]
 fn i386_pic_ifuncs_are_exported_at_their_resolvers() {
-    bald_test_support_host_tools::skip_unless!(
-        tools() && i386::loader().exists(),
-        "skipping: no 32-bit toolchain, ia32 emulation or loader on this host"
-    );
-    let t = T::new();
+    let Some(t) = T::with_loader() else { return };
     let ifunc = |visibility: &str, user: &str| {
         format!(
             ".text\n.globl gifn\n{visibility}\n.type gifn, @gnu_indirect_function\n\
@@ -2199,11 +2135,7 @@ fn i386_pic_ifuncs_are_exported_at_their_resolvers() {
 /// unresolved value for the call's GOT slot).
 #[test]
 fn i386_executables_relax_imported_general_dynamic_tls_to_initial_exec() {
-    bald_test_support_host_tools::skip_unless!(
-        tools() && i386::loader().exists(),
-        "skipping: no 32-bit toolchain, ia32 emulation or loader on this host"
-    );
-    let t = T::new();
+    let Some(t) = T::with_loader() else { return };
     let lib = t.path("libtls.so");
     asm_link_ok(
         &t,
@@ -2263,11 +2195,7 @@ fn i386_executables_relax_imported_general_dynamic_tls_to_initial_exec() {
 /// relocation, refused under `-z text` (lld's default).
 #[test]
 fn i386_shared_library_pc32_to_a_preemptible_symbol_is_a_dynamic_record() {
-    bald_test_support_host_tools::skip_unless!(
-        tools() && i386::loader().exists(),
-        "skipping: no 32-bit toolchain, ia32 emulation or loader on this host"
-    );
-    let t = T::new();
+    let Some(t) = T::with_loader() else { return };
     // check() is 0 when the word plus its own address is `dat`'s GOT value.
     let library = |section: &str| {
         format!(

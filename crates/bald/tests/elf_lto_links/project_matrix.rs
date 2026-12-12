@@ -1,42 +1,62 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_host_tools::skip_unless;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_host_tools::works;
+use bald_test_support_drivers::{ScratchDir, command_in, scratch_dir, uncached_in};
+use bald_test_support_host_tools::{skip_unless, works};
+use std::path::Path;
 
-const GNU_LD: &str = "/opt/bald-test/binutils-2.44/bin/ld";
+pub(super) const GNU_LD: &str = "/opt/bald-test/binutils-2.44/bin/ld";
 
-struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+pub(super) struct Case {
+    pub(super) dir: ScratchDir,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Probe {
+    GccStdout,
+    Dependencies(&'static [&'static str]),
+    ThinLto,
 }
 
 impl Case {
-    fn new() -> Option<Self> {
+    fn gcc() -> Option<Self> {
         if !works("gcc", &["--version"]) || !works("ar", &["--version"]) {
             eprintln!("skipping: gcc or ar unavailable");
             return None;
         }
-        let tmp = tempfile::tempdir().expect("temp dir");
-        let dir = tmp.path().to_path_buf();
-        for (name, linker) in [("bald", bald_bfd_executable()), ("gnu", PathBuf::from(GNU_LD))] {
+        Some(Self::stage(Path::new(GNU_LD)))
+    }
+
+    pub(super) fn new(tools: &[&str]) -> Option<Self> {
+        Self::with_gnu(tools, Path::new(GNU_LD))
+    }
+
+    pub(super) fn with_gnu(tools: &[&str], reference: &Path) -> Option<Self> {
+        for tool in tools {
+            if !works(tool, &["--version"]) {
+                eprintln!("skipping: {tool} unavailable");
+                return None;
+            }
+        }
+        Some(Self::stage(reference))
+    }
+
+    pub(super) fn stage(reference: &Path) -> Self {
+        let dir = scratch_dir();
+        for (name, linker) in [("bald", bald_bfd_executable()), ("gnu", reference.to_path_buf())] {
             let bin = dir.join(name);
             std::fs::create_dir(&bin).unwrap();
             for alias in ["ld", "ld.bfd"] {
                 bald_test_support_lld::stage_elf_linker(&linker, bin.join(alias)).unwrap();
             }
         }
-        Some(Self { _tmp: tmp, dir })
+        Self { dir }
     }
 
     /// Whether `gcc -flto` objects can be built here.
     fn gcc_lto(&self) -> bool {
-        self.write("probe.c", "int probe(void) { return 0; }\n");
-        let ok = Command::new("gcc")
+        self.dir.write("probe.c", "int probe(void) { return 0; }\n");
+        let ok = command_in("gcc", &self.dir)
             .args(["-flto", "-c", "probe.c", "-o", "probe_ir.o"])
-            .current_dir(&self.dir)
             .output()
             .is_ok_and(|out| out.status.success());
         if !ok {
@@ -45,46 +65,73 @@ impl Case {
         ok
     }
 
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
-    }
-
-    fn run(&self, program: &str, args: &[&str]) {
-        let out = Command::new(program).args(args).current_dir(&self.dir).output().unwrap();
+    fn build(&self, program: &str, args: &[&str]) {
+        let out = command_in(program, &self.dir).args(args).output().unwrap();
         assert!(out.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     }
 
-    /// `gcc -B<linker>/ -L. <args> -o <out>` (GNU ld for the libraries is
-    /// the system linker; only this link uses `linker`), then runs the
-    /// program: its output, or `link failed: <diagnostics>`.
-    fn link_and_run(&self, linker: &str, out: &str, args: &[&str]) -> String {
-        let link = Command::new("gcc")
+    pub(super) fn run(&self, program: &str, args: &[&str]) -> bool {
+        let out = command_in(program, &self.dir).args(args).output().unwrap();
+        if !out.status.success() {
+            eprintln!("skipping: {program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        }
+        out.status.success()
+    }
+
+    /// Select one of the staged linkers with -B, then collect the program's
+    /// stdout and, for the dependency probes, its DT_NEEDED names in order.
+    pub(super) fn link_and_run(&self, probe: Probe, linker: &str, out: &str, args: &[&str]) -> String {
+        let mut driver = match probe {
+            Probe::GccStdout => {
+                let mut gcc = uncached_in("gcc", &self.dir);
+                gcc.env("LD_LIBRARY_PATH", &self.dir);
+                gcc
+            }
+            Probe::Dependencies(argv) => {
+                let mut cmd = uncached_in(argv[0], &self.dir);
+                cmd.args(&argv[1..]);
+                cmd
+            }
+            Probe::ThinLto => {
+                let mut clang = uncached_in("clang", &self.dir);
+                clang.arg("-fuse-ld=bfd");
+                clang
+            }
+        };
+        let link = driver
             .arg(format!("-B{}/{linker}/", self.dir.display()))
             .arg("-L.")
             .args(args)
             .arg("-o")
             .arg(out)
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
-            .env("LD_LIBRARY_PATH", &self.dir)
             .output()
             .unwrap();
         if !link.status.success() {
             return format!("link failed: {}", String::from_utf8_lossy(&link.stderr));
         }
-        let run =
-            Command::new(self.dir.join(out)).current_dir(&self.dir).env("LD_LIBRARY_PATH", &self.dir).output().unwrap();
-        String::from_utf8_lossy(&run.stdout).into_owned()
+        let run = command_in(self.dir.join(out), &self.dir).env("LD_LIBRARY_PATH", &self.dir).output().unwrap();
+        match probe {
+            Probe::GccStdout => return String::from_utf8_lossy(&run.stdout).into_owned(),
+            Probe::Dependencies(_) => assert!(run.status.success(), "{linker} {out} runtime failed: {run:?}"),
+            Probe::ThinLto => {}
+        }
+        let dynamic = command_in("readelf", &self.dir).args(["-dW", out]).output().unwrap();
+        let needed: Vec<String> = String::from_utf8_lossy(&dynamic.stdout)
+            .lines()
+            .filter(|line| line.contains("(NEEDED)"))
+            .filter_map(|line| line.split('[').nth(1).map(|name| name.trim_end_matches(']').to_owned()))
+            .collect();
+        format!("{}needed: {}\n", String::from_utf8_lossy(&run.stdout), needed.join(" "))
     }
 
     /// Links with bald; when GNU ld 2.44 is installed, first checks that it still
     /// gives `expected`.
-    fn reference_then_bald(&self, out: &str, args: &[&str], expected: &str) -> String {
+    pub(super) fn reference_then_bald(&self, probe: Probe, out: &str, args: &[&str], expected: &str) -> String {
         if Path::new(GNU_LD).is_file() {
-            let reference = self.link_and_run("gnu", &format!("{out}.gnu"), args);
+            let reference = self.link_and_run(probe, "gnu", &format!("{out}.gnu"), args);
             assert_eq!(reference, expected, "GNU ld 2.44 reference changed ({out})");
         }
-        self.link_and_run("bald", &format!("{out}.bald"), args)
+        self.link_and_run(probe, "bald", &format!("{out}.bald"), args)
     }
 }
 
@@ -99,30 +146,30 @@ impl Case {
 /// bald's ld.lld personality.
 #[test]
 fn gnu_archive_member_for_a_shared_library_reference_keeps_index_order() {
-    let Some(case) = Case::new() else { return };
-    case.write(
+    let Some(case) = Case::gcc() else { return };
+    case.dir.write(
         "m1.c",
         "#include <stdio.h>\nint y(void) { return 1; }\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor m1\"); }\n",
     );
-    case.write(
+    case.dir.write(
         "m2.c",
         "#include <stdio.h>\nint x(void) { return 2; }\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor m2\"); }\n",
     );
-    case.write("s.c", "int y(void);\nint s(void) { return y() + 10; }\n");
-    case.write(
+    case.dir.write("s.c", "int y(void);\nint s(void) { return y() + 10; }\n");
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nint x(void); int s(void);\n\
          int main(void) { printf(\"%d %d\\n\", x(), s()); return 0; }\n",
     );
     for name in ["m1", "m2", "main"] {
-        case.run("gcc", &["-O2", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")]);
+        case.build("gcc", &["-O2", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")]);
     }
-    case.run("gcc", &["-shared", "-fPIC", "s.c", "-o", "libS.so"]);
-    case.run("ar", &["rcs", "libB.a", "m1.o", "m2.o"]);
+    case.build("gcc", &["-shared", "-fPIC", "s.c", "-o", "libS.so"]);
+    case.build("ar", &["rcs", "libB.a", "m1.o", "m2.o"]);
     let expected = "ctor m1\nctor m2\n2 11\n";
-    let bald = case.reference_then_bald("app", &["main.o", "-lS", "-lB"], expected);
+    let bald = case.reference_then_bald(Probe::GccStdout, "app", &["main.o", "-lS", "-lB"], expected);
     assert_eq!(
         bald, expected,
         "libB.a's members load in index order, m1.o (for libS.so's `y`) before m2.o (for main.o's `x`)"
@@ -141,23 +188,23 @@ fn gnu_archive_member_for_a_shared_library_reference_keeps_index_order() {
 /// `libS.so`'s `f` (`1 11`) and bald agrees.
 #[test]
 fn gnu_lto_reload_extracts_a_member_for_a_name_a_dt_needed_library_on_the_line_defines() {
-    let Some(case) = Case::new() else { return };
+    let Some(case) = Case::gcc() else { return };
     skip_unless!(case.gcc_lto());
-    case.write("s.c", "int f(void) { return 1; }\n");
-    case.write("b.c", "int f(void);\nint g(void) { return f() + 10; }\n");
-    case.write("a.c", "int f(void) { return 2; }\n");
-    case.write(
+    case.dir.write("s.c", "int f(void) { return 1; }\n");
+    case.dir.write("b.c", "int f(void);\nint g(void) { return f() + 10; }\n");
+    case.dir.write("a.c", "int f(void) { return 2; }\n");
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nint f(void); int g(void);\n\
          int main(void) { printf(\"%d %d\\n\", f(), g()); return 0; }\n",
     );
-    case.run("gcc", &["-shared", "-fPIC", "s.c", "-o", "libS.so"]);
-    case.run("gcc", &["-shared", "-fPIC", "b.c", "-L.", "-Wl,--no-as-needed", "-lS", "-o", "libB.so"]);
-    case.run("gcc", &["-fPIC", "-c", "a.c", "-o", "a.o"]);
-    case.run("ar", &["rcs", "libA.a", "a.o"]);
-    case.run("gcc", &["-O2", "-flto", "-c", "main.c", "-o", "main.o"]);
+    case.build("gcc", &["-shared", "-fPIC", "s.c", "-o", "libS.so"]);
+    case.build("gcc", &["-shared", "-fPIC", "b.c", "-L.", "-Wl,--no-as-needed", "-lS", "-o", "libB.so"]);
+    case.build("gcc", &["-fPIC", "-c", "a.c", "-o", "a.o"]);
+    case.build("ar", &["rcs", "libA.a", "a.o"]);
+    case.build("gcc", &["-O2", "-flto", "-c", "main.c", "-o", "main.o"]);
     let expected = "2 12\n";
-    let bald = case.reference_then_bald("app", &["-flto", "main.o", "-lB", "-lS", "-lA"], expected);
+    let bald = case.reference_then_bald(Probe::GccStdout, "app", &["-flto", "main.o", "-lB", "-lS", "-lA"], expected);
     assert_eq!(bald, expected, "the post-plugin reload loads libA.a(a.o) for `f`");
 }
 
@@ -175,22 +222,22 @@ fn gnu_lto_reload_extracts_a_member_for_a_name_a_dt_needed_library_on_the_line_d
 /// agrees.
 #[test]
 fn gnu_lto_ir_definition_only_a_dt_needed_library_defines_is_not_exported() {
-    let Some(case) = Case::new() else { return };
+    let Some(case) = Case::gcc() else { return };
     skip_unless!(case.gcc_lto());
-    case.write("u.c", "int z(void) { return 5; }\nint u_call(void) { return z(); }\n");
-    case.write("n.c", "int u_call(void);\nint n(void) { return u_call() * 10; }\n");
-    case.write("m.c", "int x(void) { return 1; }\nint z(void) { return 2; }\n");
-    case.write(
+    case.dir.write("u.c", "int z(void) { return 5; }\nint u_call(void) { return z(); }\n");
+    case.dir.write("n.c", "int u_call(void);\nint n(void) { return u_call() * 10; }\n");
+    case.dir.write("m.c", "int x(void) { return 1; }\nint z(void) { return 2; }\n");
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nint x(void); int n(void);\n\
          int main(void) { printf(\"%d %d\\n\", x(), n()); return 0; }\n",
     );
-    case.run("gcc", &["-shared", "-fPIC", "u.c", "-o", "libU.so"]);
-    case.run("gcc", &["-shared", "-fPIC", "n.c", "-L.", "-Wl,--no-as-needed", "-lU", "-o", "libN.so"]);
-    case.run("gcc", &["-flto", "-fPIC", "-c", "m.c", "-o", "m.o"]);
-    case.run("gcc-ar", &["rcs", "libA.a", "m.o"]);
-    case.run("gcc", &["-O2", "-flto", "-c", "main.c", "-o", "main.o"]);
+    case.build("gcc", &["-shared", "-fPIC", "u.c", "-o", "libU.so"]);
+    case.build("gcc", &["-shared", "-fPIC", "n.c", "-L.", "-Wl,--no-as-needed", "-lU", "-o", "libN.so"]);
+    case.build("gcc", &["-flto", "-fPIC", "-c", "m.c", "-o", "m.o"]);
+    case.build("gcc-ar", &["rcs", "libA.a", "m.o"]);
+    case.build("gcc", &["-O2", "-flto", "-c", "main.c", "-o", "main.o"]);
     let expected = "1 50\n";
-    let bald = case.reference_then_bald("app", &["-flto", "-pie", "main.o", "-lN", "-lA"], expected);
+    let bald = case.reference_then_bald(Probe::GccStdout, "app", &["-flto", "-pie", "main.o", "-lN", "-lA"], expected);
     assert_eq!(bald, expected, "the IR definition of `z` stays internal; libU.so keeps its own `z`");
 }

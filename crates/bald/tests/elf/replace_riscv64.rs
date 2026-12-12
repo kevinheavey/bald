@@ -5,7 +5,6 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::bald_as_ld;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf_stdout};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_harness::assert_success;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_incremental::loader_view::assert_loads_like;
@@ -45,7 +44,7 @@ impl Target {
     }
 
     fn compile(&self, t: &TestDir, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-        let file = write_fixture(t.path(name), source);
+        let file = t.write(name, source);
         let object = file.with_extension("o");
         Command::new(self.gcc).arg("-c").args(flags).arg(&file).arg("-o").arg(&object).checked_output();
         object

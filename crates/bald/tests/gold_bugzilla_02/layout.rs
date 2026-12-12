@@ -88,16 +88,13 @@ fn pr_10419_code_padding_is_executable_nops() {
 #[test]
 fn pr_10450_output_passes_elflint_style_checks() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "l.c", "int libf(void) { return 7; }\n", &["-fPIC"]);
-    f.cc(
-        "gcc",
+    f.gcc_pic("l.c", "int libf(void) { return 7; }\n");
+    f.gcc_pic(
         "h.c",
         "__attribute__((visibility(\"hidden\"))) int hid(void) { return 1; }\n\
          int pub(void) { return hid(); }\n__thread int t1;\nint get(void) { return t1; }\n",
-        &["-fPIC"],
     );
-    f.cc(
-        "gcc",
+    f.gcc(
         "m.c",
         "#include <stdio.h>\n__thread int tv = 3;\nextern int libf(void);\n\
          int main(void) { printf(\"%d %d\\n\", tv, libf()); return 0; }\n",
@@ -285,7 +282,7 @@ fn pr_10931_sort_common_orders_commons_by_alignment() {
 #[test]
 fn pr_10979_sections_script_as_input_file_links_runnable_program() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "m.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n", &[]);
+    f.gcc("m.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n", &[]);
     f.write("stripgcc.lnk", "SECTIONS\n{\n /DISCARD/ : { *(.comment) *(.note) *(.stab) *(.stabstr) }\n}\n");
     f.driver_link_ok("gcc", &["-s", "stripgcc.lnk", "m.o", "-o", "today"]);
     let run = f.exec("today");

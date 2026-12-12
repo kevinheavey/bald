@@ -1,7 +1,7 @@
 #![cfg(all(target_arch = "x86_64", target_os = "linux"))]
 
 use bald_input_cache_format::{CacheEntryRecord, CacheHeader};
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -34,16 +34,10 @@ fn unchanged_proof_hashes_preserve_checksums_and_still_refuse_corruption() {
     for incremental in [false, true] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        compile_asm(
-            dir,
-            "x86_64-linux-gnu",
-            "entry",
-            ".text\n.globl entry\nentry: movzbl payload(%rip),%edi; mov $60,%eax; syscall\n",
-        );
+        x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: movzbl payload(%rip),%edi; mov $60,%eax; syscall\n");
         let stage = |value| {
-            compile_asm(
+            x86_64_asm(
                 dir,
-                "x86_64-linux-gnu",
                 "input",
                 &format!(".data\n.quad entry\n.globl payload\npayload: .byte {value}\n.space 128\n"),
             );

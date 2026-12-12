@@ -60,7 +60,7 @@ _start:
             .push_str(&format!(".section .text.unique{i},\"ax\",@progbits\n.byte 0xc3\n.long {i}\n.fill 59,1,0x90\n"));
     }
     source.push_str(".data\n.globl probes\nprobes: .quad f,g,h,q1,q2,plus,minus,plus_twin\n.section .note.GNU-stack,\"\",@progbits\n");
-    let object = t.compile("large.s", &source, &[]);
+    let object = t.add_source("large.s", &source);
     for (name, mut command, folding) in [
         ("plain", Command::new(bald_bfd_executable()), false),
         ("folded", Command::new(bald_bfd_executable()), true),

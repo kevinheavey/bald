@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::{run, runs, show};
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -84,9 +85,7 @@ fn ctf_sections_are_merged_into_one_dictionary() {
     )
     .unwrap();
     for name in ["c1", "c2"] {
-        let out = run(Command::new("gcc")
-            .args(["-gctf", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")])
-            .current_dir(d));
+        let out = run(command_in("gcc", d).args(["-gctf", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")]));
         if !out.status.success() {
             eprintln!("skipping: gcc -gctf unsupported:\n{}", show(&out));
             return;

@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -13,16 +13,7 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 fn compile(dir: &Path, stem: &str, object: &str, source: &str, flags: &[&str]) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
-    output_ok(
-        Command::new("clang")
-            .current_dir(dir)
-            .args(["-c", "-O1", "-fPIC"])
-            .args(flags)
-            .arg(&file)
-            .arg("-o")
-            .arg(object),
-        &file,
-    );
+    output_ok(command_in("clang", dir).args(["-c", "-O1", "-fPIC"]).args(flags).input_output(&file, object), &file);
 }
 
 /// Sorted `<binding> <name>` pairs of the `.dynsym` entries of `path` whose
@@ -84,16 +75,13 @@ fn lld_bitcode_definition_joining_a_native_default_version_keeps_the_versioned_n
             let mut results = Vec::new();
             for linker in [&reference, &bald] {
                 let _ = std::fs::remove_file(dir.join("libv.so"));
-                Command::new(linker)
-                    .current_dir(&dir)
-                    .env("BALD_CACHE", "0")
+                uncached_in(linker, &dir)
                     .args(["-shared", "-soname", "libv.so", "--version-script=v.map"])
                     .args(inputs)
                     .args(["-o", "libv.so"])
                     .checked_as("shared link");
                 let exports = dynsym_versions(&dir.join("libv.so"), "foo");
-                let program = Command::new("clang")
-                    .current_dir(&dir)
+                let program = command_in("clang", &dir)
                     .arg("-fuse-ld=lld")
                     .arg(format!("--ld-path={}", reference.display()))
                     .args(["-pie", "drv.o", "libv.so", "-Wl,-rpath,$ORIGIN", "-o", "drv"])

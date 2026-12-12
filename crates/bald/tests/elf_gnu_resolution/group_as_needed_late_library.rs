@@ -13,14 +13,13 @@ const STACK: &str = ".section .note.GNU-stack,\"\",@progbits\n";
 #[test]
 fn a_library_kept_on_a_later_group_pass_extracts_from_an_earlier_archive() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let start = t.obj(
+    let start = t.object(
         "start.s",
         &format!(".text\n.globl _start\n_start:\n  call g0\n  mov %eax, %edi\n  mov $60, %eax\n  syscall\n{STACK}"),
-        &[],
     );
-    let g4 = t.obj("g4.s", &format!(".text\n.globl g4\n.type g4,@function\ng4:\n  mov $7, %eax\n  ret\n{STACK}"), &[]);
-    let g0 = t.obj("g0.s", &format!(".text\n.globl g0\n.type g0,@function\ng0:\n  jmp g2@PLT\n{STACK}"), &[]);
-    let g2 = t.obj("g2.s", &format!(".text\n.globl g2\n.type g2,@function\ng2:\n  jmp g4@PLT\n{STACK}"), &[]);
+    let g4 = t.object("g4.s", &format!(".text\n.globl g4\n.type g4,@function\ng4:\n  mov $7, %eax\n  ret\n{STACK}"));
+    let g0 = t.object("g0.s", &format!(".text\n.globl g0\n.type g0,@function\ng0:\n  jmp g2@PLT\n{STACK}"));
+    let g2 = t.object("g2.s", &format!(".text\n.globl g2\n.type g2,@function\ng2:\n  jmp g4@PLT\n{STACK}"));
     let (first, last) = (t.path("liba.a"), t.path("libc.a"));
     Command::new("ar").arg("rcs").arg(&first).arg(&g4).checked_output();
     Command::new("ar").arg("rcs").arg(&last).arg(&g0).checked_output();

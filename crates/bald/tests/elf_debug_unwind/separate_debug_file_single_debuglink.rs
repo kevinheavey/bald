@@ -6,29 +6,24 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn the_output_keeps_only_its_own_debuglink() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let a = t.obj("a.c", "int helper(int x) { return x + 1; }\n", &["-g"]);
-    let b = t.obj(
+    let b = t.object(
         "b.s",
-        ".text\n.globl _start\n_start: ret\n.section .line,\"\",@progbits\n.byte 1\n.section .debugfoo,\"\",@progbits\n.byte 2\n",
-        &[],
-    );
+        ".text\n.globl _start\n_start: ret\n.section .line,\"\",@progbits\n.byte 1\n.section .debugfoo,\"\",@progbits\n.byte 2\n");
     for personality in ["ld.bfd", "ld.lld"] {
         let partial = t.path("ab.o");
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_bfd_executable())
             .args(["-flavor", personality, "-r", "--separate-debug-file", "-o"])
             .arg(&partial)
             .args([&a, &b])
             .checked_output();
         let exe = t.path("prog");
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_bfd_executable())
             .args(["-flavor", personality, "--separate-debug-file", "-o"])
             .arg(&exe)
             .arg(&partial)

@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 use std::path::{Path, PathBuf};
@@ -13,9 +13,8 @@ fn have_gcc_lto() -> bool {
         let dir = std::env::temp_dir().join(format!("bald-audit19-gnu-probe-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         std::fs::write(dir.join("p.c"), "int main(void) { return 0; }\n").unwrap();
-        let ok = Command::new("gcc")
+        let ok = command_in("gcc", &dir)
             .args(["-flto", "-c", "p.c", "-o", "p.o"])
-            .current_dir(&dir)
             .output()
             .is_ok_and(|out| out.status.success());
         let _ = std::fs::remove_dir_all(&dir);
@@ -46,11 +45,10 @@ fn scratch(name: &str) -> PathBuf {
 
 fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
     std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    Command::new("gcc")
+    command_in("gcc", dir)
         .arg("-O2")
         .args(flags)
         .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-        .current_dir(dir)
         .checked_output();
 }
 
@@ -63,13 +61,11 @@ fn gcc_link_and_run(dir: &Path, linker: &str, args: &[&str]) -> Result<String, S
 /// As [`gcc_link_and_run`], with `driver` (`clang` adds `-fuse-ld=bfd`).
 fn driver_link_and_run(dir: &Path, driver: &str, linker: &str, args: &[&str]) -> Result<String, String> {
     let exe = format!("{linker}.out");
-    let out = Command::new(driver)
+    let out = uncached_in(driver, dir)
         .arg(format!("-B{}/", dir.join(linker).display()))
         .args(if driver == "clang" { &["-fuse-ld=bfd"][..] } else { &[][..] })
         .args(["-O2", "-o", &exe])
         .args(args)
-        .env("BALD_CACHE", "0")
-        .current_dir(dir)
         .output()
         .unwrap();
     if !out.status.success() {

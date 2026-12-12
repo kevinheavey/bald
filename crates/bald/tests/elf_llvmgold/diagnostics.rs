@@ -3,8 +3,7 @@ use std::fs;
 
 #[test]
 fn bad_alias() {
-    let Some(t) = Case::new("X86/bad-alias.ll", &["FileCheck", "llvm-as"]) else { return };
-    t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
+    let Some(t) = Case::assembled("X86/bad-alias.ll", &["FileCheck", "llvm-as"]) else { return };
     t.check(
         &combined_output(t.link_error(&["--plugin-opt=emit-llvm", "-shared", "tmp.o", "-o", "tmp2.o"])),
         &[t.source()],

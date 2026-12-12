@@ -9,10 +9,9 @@ use serde_json::json;
 #[test]
 fn imported_table_with_custom_base() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
+    let a = t.cc(
         "table",
         "int twice(int n) { return n*2; } int (*volatile ptr)(int)=twice; int result(void) { return ptr(21); }",
-        &[],
     );
     let inputs = [a];
     for base in [0, 1, 17] {
@@ -33,7 +32,7 @@ fn imported_table_with_custom_base() {
         );
     }
     // Nothing uses a table here, so --import-table asks the host for none.
-    let b = t.obj("no_table", "int plain(int n) { return n+1; }", &[]);
+    let b = t.cc("no_table", "int plain(int n) { return n+1; }");
     for linker in LINKERS {
         let out = t.link(std::slice::from_ref(&b), &["--export=plain", "--import-table", "--table-base=3"], linker);
         assert_eq!(execute_with(&out, "WebAssembly.Module.imports(m).length", "{}"), 0, "{linker:?}");
@@ -43,7 +42,7 @@ fn imported_table_with_custom_base() {
 #[test]
 fn memory_import_and_table_export() {
     let Some(t) = W::new() else { return };
-    let a = t.obj("a", "int value=42; int result(void) { return value; }", &[]);
+    let a = t.cc("a", "int value=42; int result(void) { return value; }");
     t.compare_with(
         &[a],
         &["--export=result", "--import-memory", "--export-table", "--growable-table"],
@@ -56,11 +55,7 @@ fn memory_import_and_table_export() {
 #[test]
 fn stack_first_and_conditional_exports() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
-        "a",
-        "extern char __stack_low, __stack_high; int result(void) { return &__stack_high-&__stack_low; }",
-        &[],
-    );
+    let a = t.cc("a", "extern char __stack_low, __stack_high; int result(void) { return &__stack_high-&__stack_low; }");
     let flags = ["--stack-first", "-z", "stack-size=32768", "--export-if-defined=result", "--export-if-defined=absent"];
     t.compare_with(&[a], &flags, "[e.result(), 'absent' in e]", json!([32768, false]), "{}");
 }
@@ -70,14 +65,13 @@ fn stack_first_and_conditional_exports() {
 #[test]
 fn no_stack_first_and_option_order() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
+    let a = t.cc(
         "layout",
         "extern char __stack_low, __stack_high;
          int value = 42;
          int data_address(void) { return (int)&value; }
          int stack_low(void) { return (int)&__stack_low; }
          int stack_high(void) { return (int)&__stack_high; }",
-        &[],
     );
     let inputs = [a];
     let flags = ["--export=data_address", "--export=stack_low", "--export=stack_high", "-z", "stack-size=32768"];
@@ -307,7 +301,7 @@ fn memory64_local_relative_above_four_gib() {
 #[test]
 fn memory_width_mismatch_preserves_output() {
     let Some(t) = W::new() else { return };
-    let narrow = t.obj("narrow", "int narrow(void) { return 42; }", &[]);
+    let narrow = t.cc("narrow", "int narrow(void) { return 42; }");
     let wide = t.obj("wide", "int wide(void) { return 42; }", &["--target=wasm64"]);
     let output = t.path("preserved.wasm");
     std::fs::write(&output, b"previous output").unwrap();
@@ -330,7 +324,7 @@ fn memory_width_mismatch_preserves_output() {
 #[test]
 fn named_memory_reexport_is_the_host_memory_after_bare_flags() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("host_memory", "int data = 42; int load(void) { return data; }", &[]);
+    let obj = t.cc("host_memory", "int data = 42; int load(void) { return data; }");
     t.compare_with(
         &[obj],
         &["--export=load", "--import-memory=host,heap", "--export-memory=public", "--import-memory", "--export-memory"],

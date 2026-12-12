@@ -15,8 +15,7 @@ fn pr_20324_tpoff64_links_and_runs() {
         ".text\n.globl addr\n.type addr,@function\naddr:\n\
          movabs $cmp@tpoff, %rax\n  addq %fs:0, %rax\n  ret\n",
     );
-    f.cc(
-        "gcc",
+    f.gcc(
         "main.c",
         "#include <stdio.h>\n__thread int cmp = 5;\nint *addr(void);\n\
          int main(void) { *addr() = 42; printf(\"%d %d\\n\", cmp, addr() == &cmp); return 0; }\n",
@@ -135,7 +134,7 @@ fn pr_20642_icf_gotoff_bias_into_merge_section() {
             .type .Lstr1,@object\n.Lstr1: .short 0x104, 0x2d8, 0x141, 0\n.size .Lstr1, 8\n\
             .type .Lstr2,@object\n.Lstr2: .short 0x105, 0x2db, 0x142, 0\n.size .Lstr2, 8\n\
             .text\n.globl _start\n_start:\n  call decode1\n  call decode2\n  ret\n";
-    f.gas("as", "icf", &src, &["--32"]);
+    f.asm32("icf", &src);
     for mode in ["--icf=safe", "--icf=all"] {
         f.gold_ok(&["-m", "elf_i386", mode, "-o", "icf", "icf.o"]);
         let one = f.symbol("icf", "decode1").expect("decode1");
@@ -170,9 +169,8 @@ fn pr_20642_icf_gotoff_bias_into_merge_section() {
 #[test]
 fn pr_20963_linker_symbol_needed_by_shared_library() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "foo.c", "extern char __etext[];\nchar *get_etext(void) { return __etext; }\n", &["-fPIC"]);
-    f.cc(
-        "gcc",
+    f.gcc_pic("foo.c", "extern char __etext[];\nchar *get_etext(void) { return __etext; }\n");
+    f.gcc(
         "main.c",
         "#include <stdio.h>\nchar *get_etext(void);\n\
          int main(void) { printf(\"%d\\n\", (char *)&main < get_etext()); return 0; }\n",
@@ -193,13 +191,11 @@ fn pr_20963_linker_symbol_needed_by_shared_library() {
 #[test]
 fn pr_21074_no_duplicate_versioned_linker_symbols() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc_pic(
         "q.c",
         "int qt_version_tag = 1;\nint qt_private_api_tag_x = 2;\nint core(void) { return 3; }\n\
          int buffer[16];\nextern char __bss_start[], _edata[], _end[];\n\
          char *marks[] = { __bss_start, _edata, _end };\n",
-        &["-fPIC"],
     );
     f.write(
         "q.ver",
@@ -211,7 +207,7 @@ fn pr_21074_no_duplicate_versioned_linker_symbols() {
     for name in &names {
         assert_eq!(names.iter().filter(|other| *other == name).count(), 1, "{name} duplicated in .dynsym: {names:?}");
     }
-    f.cc("gcc", "m.c", "extern int core(void);\nint main(void) { return core() - 3; }\n", &[]);
+    f.gcc("m.c", "extern int core(void);\nint main(void) { return core() - 3; }\n", &[]);
     f.run_ok("gcc", &["-fuse-ld=bfd", "-o", "m", "m.o", "-L.", "-lq"]);
     assert!(f.exec("m").status.success());
 }
@@ -243,7 +239,7 @@ fn pr_21090_incremental_pie_relink_after_change() {
 #[test]
 fn pr_21215_conflicting_versions_do_not_crash() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "a.c", "int disjunct(void) { return 1; }\n", &["-fPIC"]);
+    f.gcc_pic("a.c", "int disjunct(void) { return 1; }\n");
     f.asm(
         "c",
         ".text\n.globl disjunct_old\n.type disjunct_old,@function\ndisjunct_old: movl $2, %eax; ret\n\

@@ -4,15 +4,13 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(linker: &Path, image: &Path, objects: &[&Path], flags: &[&str]) {
-    let output =
-        Command::new(linker).env("BALD_CACHE", "0").args(flags).args(objects).arg("-o").arg(image).output().unwrap();
+    let output = uncached(linker).args(flags).args(objects).arg("-o").arg(image).output().unwrap();
     assert!(output.status.success(), "{linker:?}: {}", String::from_utf8_lossy(&output.stderr));
 }
 
@@ -53,8 +51,8 @@ fn symbol_sections(image: &Path, symbol: &str) -> Vec<String> {
 fn a_script_alias_takes_the_section_of_its_empty_target() {
     let t = TestDir::new();
     let object = clang_object(&t.path("alias.s"), ".text\n.globl foo\n.type foo,@function\nfoo:\n", &[]);
-    let script = write_fixture(
-        t.path("alias.lds"),
+    let script = t.write(
+        "alias.lds",
         "SECTIONS { .text : { bar = foo; *(.text) } }\n\
          VERSION { V { global: foo; bar; local: *; }; }\n",
     );
@@ -84,7 +82,7 @@ fn a_script_got_that_is_also_the_common_home_keeps_its_slots() {
          .type global2,@object\n.comm global2,8,8\n",
         &["--target=aarch64-linux-gnu"],
     );
-    let script = write_fixture(t.path("got.lds"), "SECTIONS { .got (0x10000 - 8) : { *.got } }\n");
+    let script = t.write("got.lds", "SECTIONS { .got (0x10000 - 8) : { *.got } }\n");
     for linker in linkers(&t) {
         for mode in ["-shared", "-pie"] {
             let image = t.path("got.so");
@@ -121,8 +119,8 @@ fn arm_plt_entries_far_from_their_slots_still_reach_them() {
         ".text\n.globl _start\n_start:\nbl func1\nbl func2\nbl func3\n",
         &["--target=armv7a-linux-gnueabi"],
     );
-    let script = write_fixture(
-        t.path("far.lds"),
+    let script = t.write(
+        "far.lds",
         "SECTIONS { .text 0x1000 : { *(.text) } .plt 0x2000 : { *(.plt) *(.plt.*) } \
          .got.plt 0x11111100 : { *(.got.plt) } }\n",
     );
@@ -192,8 +190,8 @@ fn eh_frame_hdr_reads_pointers_a_bare_augmentation_encodes() {
 /// eh-frame-hdr-sdata8.s's input: two FDEs with 8-byte pc_begin fields,
 /// and RELR sites whose encoding grows past 63 words between them.
 fn sdata8_object(t: &TestDir) -> PathBuf {
-    let source = write_fixture(
-        t.path("sdata8.s"),
+    let source = t.write(
+        "sdata8.s",
         ".text\n.global _start\n_start:\n.cfi_startproc\nnop\n.cfi_endproc\n\
          .cfi_startproc\nnop\n.cfi_endproc\n\
          .data\n.balign 8\n.dc.a __ehdr_start\n.dc.a __ehdr_start\n\
@@ -202,9 +200,7 @@ fn sdata8_object(t: &TestDir) -> PathBuf {
     let object = t.path("sdata8.o");
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple=x86_64", "--large-code-model"])
-        .arg(&source)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&source, &object)
         .checked_output();
     object
 }
@@ -233,7 +229,7 @@ fn eh_frame_hdr_switches_to_sdata8_beyond_32_bit_reach() {
          ASSERT(SIZEOF(.relr.dyn) > 16, \".relr.dyn size should increase\") }",
     ];
     for (case, script) in scripts.iter().enumerate() {
-        let path = write_fixture(t.path(&format!("sdata8-{case}.lds")), script);
+        let path = t.write(&format!("sdata8-{case}.lds"), script);
         let script = path.to_str().unwrap();
         let mut flags = vec!["--eh-frame-hdr", "-T", script];
         if case == 2 {
@@ -279,12 +275,9 @@ fn unused_malformed_cies_are_rejected() {
             );
             for linker in linkers(&t) {
                 for workers in ["1", "4"] {
-                    let output = Command::new(&linker)
-                        .env("BALD_CACHE", "0")
+                    let output = uncached(&linker)
                         .args(["--eh-frame-hdr", &format!("--threads={workers}")])
-                        .arg(&object)
-                        .arg("-o")
-                        .arg(t.path("bad.out"))
+                        .input_output(&object, t.path("bad.out"))
                         .output()
                         .unwrap();
                     assert!(!output.status.success(), "{linker:?}: case {case}, used={used}");
@@ -315,10 +308,8 @@ fn gnu_data_orphans_skip_rebuilt_unwind_sections() {
     .iter()
     .enumerate()
     {
-        let script = write_fixture(
-            t.path(&format!("gnu-{case}.lds")),
-            format!("SECTIONS {{ . = 0x1000; .text : {{ *(.text) }} {body} }}"),
-        );
+        let script =
+            t.write(&format!("gnu-{case}.lds"), format!("SECTIONS {{ . = 0x1000; .text : {{ *(.text) }} {body} }}"));
         for header in [false, true] {
             let mut flags = vec!["-T", script.to_str().unwrap()];
             if header {
@@ -356,10 +347,7 @@ fn empty_script_sections_hold_the_linker_sections_of_their_name() {
     .iter()
     .enumerate()
     {
-        let path = write_fixture(
-            t.path(&format!("empty-{case}.lds")),
-            format!("SECTIONS {{ . = 0x1000; .text : {{}} {body} }}"),
-        );
+        let path = t.write(&format!("empty-{case}.lds"), format!("SECTIONS {{ . = 0x1000; .text : {{}} {body} }}"));
         let flags = ["--eh-frame-hdr", "-T", path.to_str().unwrap()];
         let [bald, lld] = linkers(&t).map(|linker| {
             let image = t.path(&format!("empty-{case}"));

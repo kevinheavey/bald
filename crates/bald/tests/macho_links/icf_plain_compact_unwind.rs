@@ -34,9 +34,7 @@ fn ordinary_unwind_encodings_and_missing_records_prevent_folding() {
                 let image = t.path("out.dylib");
                 bald_test_support_macho::macho::link_command()
                     .args(["-dylib", "-arch", arch, mode, "--no-fork"])
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(&image)
+                    .input_output(&object, &image)
                     .env("BALD_CACHE", t.path(mode))
                     .checked_as("link ordinary compact unwind records");
                 let a = sym_addr(&image, "_a");

@@ -3,9 +3,7 @@ use crate::support::w_in_relro_pages;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::bald_bin;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, bald_bin, uncached, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -14,9 +12,7 @@ use std::process::Command;
 fn gcc_link(dir: &Path, source: &str, args: &[&str], out: &str) -> Result<(), String> {
     let bin = bald_bin(dir, &["ld", "ld.lld"]);
     let src = write_fixture(dir.join(format!("{out}.c")), source);
-    let result = Command::new("gcc")
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    let result = uncached_in("gcc", dir)
         .arg("-w")
         .arg("-O1")
         .arg(format!("-B{}", bin.display()))
@@ -130,7 +126,7 @@ fn a34_insertrun_02_lld_static_insert_before_tdata_keeps_writable_section_off_re
 fn asm(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
     let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).input_output(&src, &obj).checked_output();
     obj
 }
 
@@ -171,15 +167,8 @@ fn a34_insertrun_03_gnu_insert_accepts_arm_rela_and_loongarch_iplt_statements() 
             format!("SECTIONS {{ .xx : {{ LONG(1) }} }} INSERT {anchor};\n"),
         );
         let image = dir.join(format!("{triple}{tag}.out"));
-        let out = Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .arg(&obj)
-            .arg("-T")
-            .arg(&script)
-            .arg("-o")
-            .arg(&image)
-            .output()
-            .unwrap();
+        let out =
+            uncached(bald_bfd_executable()).arg(&obj).arg("-T").arg(&script).arg("-o").arg(&image).output().unwrap();
         assert!(out.status.success(), "{triple} INSERT {anchor}: {}", String::from_utf8_lossy(&out.stderr));
         if available(qemu) {
             let status = Command::new(qemu).arg(&image).output().unwrap().status.code();
@@ -236,8 +225,7 @@ fn a34_insertrun_05_gnu_norelro_now_keeps_got_plt_insert_anchor() {
     ] {
         let obj = asm(&dir, triple, triple, source);
         let image = dir.join(format!("{triple}.out"));
-        let out = Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        let out = uncached(bald_bfd_executable())
             .args(["-z", "norelro", "-z", "now"])
             .arg(&obj)
             .arg("-T")
@@ -273,8 +261,7 @@ fn a34_insertrun_06_lld_insert_after_eh_frame_hdr_without_fdes_links() {
     let script = write_fixture(dir.join("eh.ld"), "SECTIONS { .xx : { LONG(1) } } INSERT AFTER .eh_frame_hdr;\n");
     let bin = bald_bin(&dir, &["ld", "ld.lld"]);
     let image = dir.join("eh.out");
-    Command::new(bin.join("ld.lld"))
-        .env("BALD_CACHE", "0")
+    uncached(bin.join("ld.lld"))
         .arg("--eh-frame-hdr")
         .arg(&obj)
         .arg("-T")
@@ -307,8 +294,7 @@ fn a34_insertrun_07_gnu_arm_static_insert_after_got_stays_writable() {
     );
     let script = write_fixture(dir.join("w.ld"), "SECTIONS { .w : { KEEP(*(.wtab)) } } INSERT AFTER .got;\n");
     let image = dir.join("r.out");
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_bfd_executable())
         .arg("-static")
         .arg(&obj)
         .arg("-T")

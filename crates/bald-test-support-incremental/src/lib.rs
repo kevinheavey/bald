@@ -33,30 +33,105 @@ pub fn checked(command: &mut Command) -> String {
     String::from_utf8(output.stderr).unwrap()
 }
 
-pub fn compile(dir: &Path, triple: &str, name: &str, source: &str, c: bool) {
-    let input = format!("{name}.{}", if c { "c" } else { "s" });
+/// Compile one source in the test directory, preserving driver flag order.
+pub fn clang_object(dir: &Path, name: &str, extension: &str, source: impl AsRef<[u8]>, flags: &[&str]) {
+    let input = format!("{name}.{extension}");
     std::fs::write(dir.join(&input), source).unwrap();
-    checked(Command::new("clang").current_dir(dir).args([
-        "-target",
-        triple,
-        "-O1",
-        "-ffreestanding",
-        "-fno-stack-protector",
-        "-c",
-        &input,
-        "-o",
-        &format!("{name}.o"),
-    ]));
+    checked(Command::new("clang").current_dir(dir).args(flags).args(["-c", &input, "-o", &format!("{name}.o")]));
+}
+
+pub fn compile(dir: &Path, triple: &str, name: &str, source: &str, c: bool) {
+    let flags = ["-target", triple, "-O1", "-ffreestanding", "-fno-stack-protector"];
+    clang_object(dir, name, if c { "c" } else { "s" }, source, &flags);
+}
+
+/// Run a single worker and report the selected relink path.
+pub const SERIAL_STATS: [&str; 3] = ["--no-fork", "--threads=1", "--stats"];
+pub const SERIAL_INCREMENTAL: [&str; 4] = ["--no-fork", "--threads=1", "--stats", "--incremental"];
+pub const INCREMENTAL_STATS: [&str; 3] = ["--no-fork", "--stats", "--incremental"];
+
+/// A Mach-O library whose SDK and deployment versions agree.
+pub fn dylib_args<'a>(arch: &'a str, version: &'a str, install: &'a str) -> [&'a str; 9] {
+    ["-dylib", "-arch", arch, "-platform_version", "macos", version, version, "-install_name", install]
 }
 
 pub fn link(dir: &Path, args: &[&str], fresh: bool) -> String {
+    link_with(dir, &[], args, fresh)
+}
+
+fn link_with(dir: &Path, flags: &[&str], args: &[&str], fresh: bool) -> String {
     checked(
         Command::new(bald_test_support_base::bald_executable())
             .current_dir(dir)
+            .args(flags)
             .args(args)
             .args(["-o", if fresh { "scratch/out" } else { "out" }])
             .env("BALD_CACHE", cache(dir, fresh)),
     )
+}
+
+/// A test linker with fixed flags shared by cached and scratch links.
+pub struct Linker<'a, const N: usize> {
+    dir: &'a Path,
+    flags: [&'a str; N],
+}
+
+impl<const N: usize> Linker<'_, N> {
+    pub fn link(&self, args: &[&str]) -> String {
+        link_with(self.dir, &self.flags, args, false)
+    }
+
+    pub fn fresh_equal(&self, args: &[&str]) {
+        link_with(self.dir, &self.flags, args, true);
+        assert_scratch(self.dir);
+    }
+}
+
+pub fn macho_static<'a>(dir: &'a Path, arch: &'a str) -> Linker<'a, 16> {
+    Linker {
+        dir,
+        flags: [
+            "--no-fork",
+            "--stats",
+            "--incremental",
+            "-static",
+            "-arch",
+            arch,
+            "-e",
+            "_entry",
+            "-why_live",
+            "_entry",
+            "-no_uuid",
+            "-no_adhoc_codesign",
+            "-platform_version",
+            "macos",
+            "11",
+            "11",
+        ],
+    }
+}
+
+pub fn pe_release(dir: &Path) -> Linker<'_, 8> {
+    Linker {
+        dir,
+        flags: [
+            "--no-fork",
+            "--stats",
+            "/incremental",
+            "/release",
+            "/timestamp:0",
+            "/entry:entry",
+            "/subsystem:console",
+            "/nodefaultlib",
+        ],
+    }
+}
+
+pub fn wasm_fixed(dir: &Path) -> Linker<'_, 7> {
+    Linker {
+        dir,
+        flags: ["-flavor", "wasm", "--stats", "--incremental", "--no-entry", "--print-gc-sections", "--export=fixed"],
+    }
 }
 
 /// Relink unchanged inputs, which must take the null-link path; a failure
@@ -68,6 +143,11 @@ pub fn null_link(dir: &Path, args: &[&str]) {
 
 pub fn fresh_equal(dir: &Path, args: &[&str]) {
     link(dir, args, true);
+    assert_scratch(dir);
+}
+
+#[track_caller]
+pub fn assert_scratch(dir: &Path) {
     assert_eq!(read_output(dir.join("out")).unwrap(), read_output(dir.join("scratch/out")).unwrap());
 }
 
@@ -98,15 +178,21 @@ pub fn cache(dir: &Path, fresh: bool) -> OsString {
 
 /// Assemble without adding the C compiler options used by `compile`.
 pub fn compile_asm(dir: &Path, triple: &str, name: &str, source: &str) {
-    std::fs::write(dir.join(format!("{name}.s")), source).unwrap();
-    checked(Command::new("clang").current_dir(dir).args([
-        "-target",
-        triple,
-        "-c",
-        &format!("{name}.s"),
-        "-o",
-        &format!("{name}.o"),
-    ]));
+    clang_object(dir, name, "s", source, &["-target", triple]);
+}
+
+/// Assemble a Linux x86-64 fixture without driver optimization flags.
+pub fn x86_64_asm(dir: &Path, name: &str, source: &str) {
+    compile_asm(dir, "x86_64-linux-gnu", name, source);
+}
+
+/// Compile assembly through the same freestanding driver as the C cases.
+pub fn x86_64_object(dir: &Path, name: &str, source: &str) {
+    compile(dir, "x86_64-linux-gnu", name, source, false);
+}
+
+pub fn wasm_c(dir: &Path, name: &str, source: &str) {
+    compile(dir, "wasm32", name, source, true);
 }
 
 pub fn constant_return_value(mut address: u64, arm: bool, read: impl Fn(u64) -> Vec<u8>) -> u32 {

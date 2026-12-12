@@ -3,7 +3,7 @@
 
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -380,7 +380,7 @@ int missing_next(void) {
 #[test]
 fn tst_next_ver() {
     let mut t = TestDir::new();
-    std::fs::write(t.path("versions.map"), "v1 {}; v2 {} v1; v3 { global: scoped_value; } v2;").unwrap();
+    t.write("versions.map", "v1 {}; v2 {} v1; v3 { global: scoped_value; } v2;");
     let versioned = module(
         &mut t,
         "versions.so",
@@ -745,8 +745,7 @@ int main(int argc, char **argv) {
     let directory = root.file_name().unwrap();
     let relative_parent = Path::new("..").join(directory).join("one.so");
     let absolute_parent = root.join(&relative_parent);
-    let out = Command::new(exe)
-        .current_dir(root)
+    let out = command_in(exe, root)
         .arg("./one.so")
         .arg(relative_parent)
         .arg(root.join("one.so"))

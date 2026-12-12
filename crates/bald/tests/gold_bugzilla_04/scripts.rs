@@ -59,15 +59,10 @@ fn link_rom(f: &Fixture) {
     for (name, body) in
         [("bios", "bios_intfake:\n  iret\n  call e820_query_map\n"), ("e820", "e820_query_map:\n  ret\n")]
     {
-        f.gas(
-            "as",
-            name,
-            &format!(
+        f.asm32(name, &format!(
                 ".text\n.globl {}\n{body}\n.section .rodata\n.long 1\n.text\nf_{name}:\n.cfi_startproc\n  ret\n.cfi_endproc\n",
                 body.split(':').next().unwrap()
-            ),
-            &["--32"],
-        );
+            ));
     }
     f.write("rom.ld", ROM_SCRIPT);
     f.gold_ok(&["-T", "rom.ld", "-o", "bios.elf", "bios.o", "e820.o"]);
@@ -109,12 +104,7 @@ fn pr_12898_every_phdrs_entry_is_written() {
 #[test]
 fn pr_13023_dot_assignment_in_section_is_relative() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
-        "foo.c",
-        "__attribute__((section(\".a\"))) char a = 1;\n__attribute__((section(\".b\"))) char b = 2;\n",
-        &[],
-    );
+    f.gcc("foo.c", "__attribute__((section(\".a\"))) char a = 1;\n__attribute__((section(\".b\"))) char b = 2;\n", &[]);
     for (name, dot, want) in [("small", "16", 0x1010), ("large", "0x1010", 0x2010)] {
         let script = format!("{name}.lds");
         f.write(&script, &format!("SECTIONS {{\n .test 0x1000 : {{\n   *(.a)\n\n   . = {dot};\n   *(.b);\n }}\n}}\n"));
@@ -133,12 +123,7 @@ fn pr_13023_dot_assignment_in_section_is_relative() {
 #[test]
 fn pr_13023_dot_assignment_stays_relative_under_ld_lld() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
-        "foo.c",
-        "__attribute__((section(\".a\"))) char a = 1;\n__attribute__((section(\".b\"))) char b = 2;\n",
-        &[],
-    );
+    f.gcc("foo.c", "__attribute__((section(\".a\"))) char a = 1;\n__attribute__((section(\".b\"))) char b = 2;\n", &[]);
     let lld = f.bald("ld.lld");
     for (name, dot, want) in
         [("small", "16", 0x1010), ("large", "0x1010", 0x2010), ("absolute", "ABSOLUTE(0x1010)", 0x1010)]
@@ -184,12 +169,10 @@ fn pr_13162_ttext_segment_sets_the_first_segment() {
 #[test]
 fn pr_13163_dot_only_section_takes_no_file_space() {
     let Some(f) = Fixture::native(&["as"]) else { return };
-    f.gas(
-        "as",
+    f.asm32(
         "boot",
         ".text\n.globl _start\n_start:\n  movl $1, %eax\n  int $0x80\n.section .rodata\n.long 1\n\
          .data\n.long 2\n.bss\n.long 0\n",
-        &["--32"],
     );
     f.write(
         "boot.x",

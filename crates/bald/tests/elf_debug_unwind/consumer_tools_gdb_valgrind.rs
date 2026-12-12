@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached_in;
 use std::process::Command;
 
 use bald_test_support_base::bald_as;
@@ -33,15 +34,11 @@ fn lld_noseparate_code_read_only_data_keeps_valgrind_unwinding() {
     .expect("write source");
     let ld = bald_as(&dir, "ld.lld");
     let exe = dir.join("t");
-    Command::new("clang")
-        .env("BALD_CACHE", "0")
-        .current_dir(&dir)
+    uncached_in("clang", &dir)
         .args(["-g", "-O1", "-fuse-ld=lld"])
         .arg(format!("--ld-path={}", ld.display()))
         .arg("-Wl,-z,noseparate-code")
-        .arg(&src)
-        .arg("-o")
-        .arg(&exe)
+        .input_output(&src, &exe)
         .checked_as("clang + bald ld.lld");
     let out = Command::new("valgrind").arg("-q").arg(&exe).output().expect("run valgrind");
     let report = String::from_utf8_lossy(&out.stderr).into_owned();

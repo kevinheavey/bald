@@ -12,7 +12,7 @@ const LIB: &str = "int foo(void) { return 1; }\nint bar = 2;\n";
 #[test]
 fn pr_6388_global_star_version_script() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "lib.c", LIB, &["-fPIC"]);
+    f.gcc_pic("lib.c", LIB);
     f.write("version.ld", "TEST_SYMBOL { global: *; };\n");
     f.gold_ok(&["-shared", "--version-script", "version.ld", "lib.o", "-o", "test.so"]);
     let dynsyms = f.readelf(&["--dyn-syms"], "test.so");
@@ -28,7 +28,7 @@ fn pr_6388_global_star_version_script() {
 #[test]
 fn pr_6501_base_version_uses_soname() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "lib.c", LIB, &["-fPIC"]);
+    f.gcc_pic("lib.c", LIB);
     f.write("v.ld", "VER_1 { global: foo; local: *; };\n");
     for out in ["vdso-int80.so", "vdso-sysenter.so"] {
         f.gold_ok(&["-shared", "-soname", "linux-gate.so.1", "--version-script", "v.ld", "lib.o", "-o", out]);
@@ -45,8 +45,8 @@ fn pr_6501_base_version_uses_soname() {
 #[test]
 fn pr_6858_shared_allows_shlib_undefined() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "dep.c", "extern int missing(void);\nint dep(void) { return missing(); }\n", &["-fPIC"]);
-    f.cc("gcc", "top.c", "extern int dep(void);\nint top(void) { return dep(); }\n", &["-fPIC"]);
+    f.gcc_pic("dep.c", "extern int missing(void);\nint dep(void) { return missing(); }\n");
+    f.gcc_pic("top.c", "extern int dep(void);\nint top(void) { return dep(); }\n");
     f.gold_ok(&["-shared", "dep.o", "-o", "libdep.so"]);
     f.gold_ok(&["-shared", "top.o", "-L.", "-ldep", "-o", "libtop.so"]);
     let text = rejected(
@@ -61,7 +61,7 @@ fn pr_6858_shared_allows_shlib_undefined() {
 #[test]
 fn pr_6859_undefined_option_symbol_not_in_dynsym() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "lib.c", LIB, &["-fPIC"]);
+    f.gcc_pic("lib.c", LIB);
     f.gold_ok(&["-shared", "-u", "undef_sym", "lib.o", "-o", "u.so"]);
     let dynsyms = f.readelf(&["--dyn-syms"], "u.so");
     assert!(!dynsyms.contains("undef_sym"), "-u symbol exported:\n{dynsyms}");
@@ -74,7 +74,7 @@ fn pr_6859_undefined_option_symbol_not_in_dynsym() {
 #[test]
 fn pr_10291_z_origin_sets_flags() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "lib.c", LIB, &["-fPIC"]);
+    f.gcc_pic("lib.c", LIB);
     f.gold_ok(&["-shared", "-z", "origin", "-rpath", "$ORIGIN/../lib", "-o", "zo.so", "lib.o"]);
     let dynamic = f.readelf(&["-d"], "zo.so");
     let flags =

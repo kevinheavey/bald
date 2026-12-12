@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::support::{bald_as, ok, write};
+use bald_test_support_drivers::command_in;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -39,9 +40,7 @@ fn lld_exact_library_with_directory_is_needed_by_file_name() {
     write(dir, "main.c", "int bar(void);\nvoid _start(void) { bar(); }\n");
     std::fs::create_dir_all(dir.join("lib/sub")).unwrap();
     ok(
-        Command::new("gcc")
-            .args(["-shared", "-fPIC", "-nostdlib", "bar.c", "-o", "lib/sub/libbar.so"])
-            .current_dir(dir),
+        command_in("gcc", dir).args(["-shared", "-fPIC", "-nostdlib", "bar.c", "-o", "lib/sub/libbar.so"]),
         "gcc -shared",
     );
     ok(Command::new("gcc").args(["-c", "-fPIC", "main.c"]).current_dir(dir), "gcc -c");

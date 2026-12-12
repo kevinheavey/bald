@@ -3,12 +3,12 @@ use crate::support::{records, success, test_dir};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::uncached;
 use std::path::Path;
 use std::process::{Command, Output};
 
 fn link(image: &Path, objects: &[&Path], flags: &[&str]) -> Output {
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_bfd_executable())
         .args(["--no-fork", "--threads=1"])
         .args(flags)
         .args(objects)
@@ -204,8 +204,7 @@ fn link_as(t: &TestDir, lld: bool, image: &Path, objects: &[&Path], flags: &[&st
         return link(image, objects, flags);
     }
     let program = bald_as(t.dir.path(), "ld.lld");
-    Command::new(program)
-        .env("BALD_CACHE", "0")
+    uncached(program)
         .args(["--no-fork", "--threads=1"])
         .args(flags)
         .args(objects)

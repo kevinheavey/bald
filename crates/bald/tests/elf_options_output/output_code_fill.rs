@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::command_in;
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::process::Command;
 
@@ -16,9 +17,8 @@ fn run_ok(command: &mut Command, what: &str) {
 
 /// Compile `SOURCE` with `compiler` and `flags` into `name`.
 fn compile(t: &TestDir, compiler: &str, flags: &[&str], name: &str) -> bool {
-    std::fs::write(t.path("p.c"), SOURCE).unwrap();
-    Command::new(compiler)
-        .current_dir(t.path(""))
+    t.write("p.c", SOURCE);
+    command_in(compiler, t.path(""))
         .args(flags)
         .args(["-O2", "-ffunction-sections", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables"])
         .args(["-c", "p.c", "-o", name])
@@ -31,13 +31,7 @@ fn text_of(t: &TestDir, personality: &str, args: &[&str]) -> Vec<u8> {
     run_ok(Command::new(&ld).env("BALD_CACHE", "0").current_dir(t.path("")).args(args), "bald");
     let out = args.iter().skip_while(|&&a| a != "-o").nth(1).expect("-o");
     run_ok(
-        Command::new("llvm-objcopy").current_dir(t.path("")).args([
-            "-O",
-            "binary",
-            "--only-section=.text",
-            out,
-            "text.bin",
-        ]),
+        command_in("llvm-objcopy", t.path("")).args(["-O", "binary", "--only-section=.text", out, "text.bin"]),
         "llvm-objcopy",
     );
     std::fs::read(t.path("text.bin")).unwrap()
@@ -98,9 +92,7 @@ fn lld_code_padding_keeps_phase_under_script_data_and_output_reuse() {
     run_ok(
         Command::new("clang")
             .args(["--target=powerpc-linux-gnu", "-c"])
-            .arg(t.path("phase.s"))
-            .arg("-o")
-            .arg(t.path("phase.o")),
+            .input_output(t.path("phase.s"), t.path("phase.o")),
         "compile real PPC32 gap fixture",
     );
     for (script, overlay) in [

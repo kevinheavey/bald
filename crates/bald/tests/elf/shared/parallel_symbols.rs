@@ -1,5 +1,4 @@
 use super::*;
-use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn large_dynamic_tables_preserve_bytes_and_runtime_across_threads() {
@@ -30,8 +29,8 @@ fn large_dynamic_tables_preserve_bytes_and_runtime_across_threads() {
     };
     let serial = link("--threads=1");
     assert_eq!(serial, link("--threads=8"));
-    let source = write_fixture(
-        t.path("loader.c"),
+    let source = t.write(
+        "loader.c",
         r#"
 #include <dlfcn.h>
 #include <stdio.h>

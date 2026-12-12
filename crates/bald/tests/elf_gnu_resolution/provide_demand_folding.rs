@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::ProvideCase;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::{have, ok};
 use std::process::Command;
 
@@ -10,9 +10,8 @@ use std::process::Command;
 /// `ld.lld`).
 fn have_gcc_lto(case: &ProvideCase) -> bool {
     case.write("probe.c", "int probe(void) { return 0; }\n");
-    let ok = Command::new("gcc")
+    let ok = command_in("gcc", &case.dir)
         .args(["-flto", "-c", "probe.c", "-o", "probe.o"])
-        .current_dir(&case.dir)
         .output()
         .is_ok_and(|out| out.status.success());
     if !ok {
@@ -88,10 +87,7 @@ fn lld_shared_library_weak_reference_activates_a_provide() {
         "#include <stdio.h>\nextern int hook(void) __attribute__((weak));\n\
          __attribute__((constructor)) static void c(void) { printf(\"hook %d\\n\", hook ? hook() : -1); }\n",
     );
-    Command::new("clang")
-        .args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"])
-        .current_dir(&case.dir)
-        .checked_output();
+    command_in("clang", &case.dir).args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"]).checked_output();
     case.compile(
         "clang",
         &[],
@@ -133,10 +129,7 @@ fn gnu_provide_defined_before_an_as_needed_library_leaves_it_unneeded() {
     );
     case.compile("gcc", &[], "a00.c", "a00.o", "#include <stdio.h>\nvoid t3(void) { puts(\"t3@a00\"); }\n");
     case.compile("gcc", &["-fPIC"], "s0.c", "s0.o", "#include <stdio.h>\nvoid p2(void) { puts(\"p2@s0\"); }\n");
-    Command::new("gcc")
-        .args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"])
-        .current_dir(&case.dir)
-        .checked_output();
+    command_in("gcc", &case.dir).args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"]).checked_output();
     case.write("defaults.ld", "PROVIDE(p2 = t3);\n");
     let args = ["main.o", "a00.o", "defaults.ld", "-L.", "-Wl,--as-needed", "-ls0", "-Wl,--no-as-needed"];
     let needed = |linker: &str| {
@@ -181,15 +174,13 @@ fn gnu_provide_read_after_a_dropped_library_uses_the_retained_library_definition
     case.compile("gcc", &["-fPIC"], "s1.c", "s1.o", "#include <stdio.h>\nvoid t1(void) { puts(\"t1@so\"); }\n");
     for lib in ["s0", "s1"] {
         ok(
-            Command::new("gcc")
-                .args([
-                    "-shared",
-                    &format!("{lib}.o"),
-                    "-o",
-                    &format!("lib{lib}.so"),
-                    &format!("-Wl,-soname,lib{lib}.so"),
-                ])
-                .current_dir(&case.dir),
+            command_in("gcc", &case.dir).args([
+                "-shared",
+                &format!("{lib}.o"),
+                "-o",
+                &format!("lib{lib}.so"),
+                &format!("-Wl,-soname,lib{lib}.so"),
+            ]),
             lib,
         );
     }

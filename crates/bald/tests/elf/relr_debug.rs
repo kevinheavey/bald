@@ -3,7 +3,6 @@
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::{bald_ok, readelf, readelf_stdout, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_elf::elf_debug::{
     DEBUG_PROG, RELR_PROG, RELR_SHIFT_ASM, readelf_dynamic, readelf_sections, relr_places, relr_prereqs,
@@ -36,7 +35,7 @@ fn relr_static_pie_relocates_under_aslr() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     skip_unless!(relr_prereqs(), "skipping: gcc/readelf unavailable");
     let t = TestDir::new();
-    let src = write_fixture(t.path("p.c"), RELR_PROG);
+    let src = t.write("p.c", RELR_PROG);
     let static_pie = ["-static-pie", "-fPIE"];
     let exe = t.path("sp.relr");
     link(&t, "gcc", &static_pie, &exe, &src, &["-Wl,-z,pack-relative-relocs"]);
@@ -79,7 +78,7 @@ fn relr_dynamic_pie_carries_glibc_marker() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     skip_unless!(relr_prereqs(), "skipping: gcc/readelf unavailable");
     let t = TestDir::new();
-    let src = write_fixture(t.path("p.c"), RELR_PROG);
+    let src = t.write("p.c", RELR_PROG);
     let exe = t.path("dp.relr");
     link(&t, "gcc", &["-pie", "-fPIE"], &exe, &src, &["-Wl,-z,pack-relative-relocs"]);
     let d = readelf_dynamic(&exe);
@@ -95,8 +94,8 @@ fn relr_shared_library_loads_and_runs() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     skip_unless!(relr_prereqs() && python::available(), "skipping: gcc/uv-managed Python unavailable");
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("lib.c"),
+    let src = t.write(
+        "lib.c",
         r"
 static int a(void){return 10;} static int b(void){return 20;}
 static int (*fns[])(void) = {a,b,a,b,a,b};
@@ -123,7 +122,7 @@ fn relr_marker_follows_needed_libc() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     skip_unless!(relr_prereqs(), "skipping: gcc/readelf unavailable");
     let t = TestDir::new();
-    let src = write_fixture(t.path("l.c"), "static int x; int *p = &x; int *q = &x;\n");
+    let src = t.write("l.c", "static int x; int *p = &x; int *q = &x;\n");
     for (name, extra, marked) in [
         ("dropped.so", "-Wl,--as-needed", false),
         ("kept.so", "-Wl,--no-as-needed", true),
@@ -164,7 +163,7 @@ fn relr_keeps_misaligned_relative_sites_in_rela_dyn() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     skip_unless!(relr_prereqs(), "skipping: gcc/readelf unavailable");
     let t = TestDir::new();
-    let lib = write_fixture(t.path("lib.c"), MISALIGNED_PROG);
+    let lib = t.write("lib.c", MISALIGNED_PROG);
     let main = t.path("main.c");
     std::fs::write(&main, "#include <stdio.h>\nlong check(void);\nint main(void) { printf(\"%ld\\n\", check()); }\n")
         .unwrap();
@@ -208,7 +207,7 @@ fn compress_debug_sections_zlib_roundtrips() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     skip_unless!(relr_prereqs() && gxx_available(), "skipping: g++/readelf unavailable");
     let t = TestDir::new();
-    let src = write_fixture(t.path("p.cpp"), DEBUG_PROG);
+    let src = t.write("p.cpp", DEBUG_PROG);
     let plain = t.path("plain");
     let comp = t.path("comp");
     link_debug(&t, &plain, &src, &[]);
@@ -255,7 +254,7 @@ fn compress_debug_sections_deterministic() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     skip_unless!(relr_prereqs() && gxx_available(), "skipping: g++/readelf unavailable");
     let t = TestDir::new();
-    let src = write_fixture(t.path("p.cpp"), DEBUG_PROG);
+    let src = t.write("p.cpp", DEBUG_PROG);
     let a = t.path("a");
     let b = t.path("b");
     link_debug(&t, &a, &src, &["-Wl,--compress-debug-sections=zlib"]);
@@ -270,7 +269,7 @@ fn compress_debug_sections_zstd_roundtrips() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     skip_unless!(relr_prereqs() && gxx_available(), "skipping: g++/readelf unavailable");
     let t = TestDir::new();
-    let src = write_fixture(t.path("p.cpp"), DEBUG_PROG);
+    let src = t.write("p.cpp", DEBUG_PROG);
     let plain = t.path("plain");
     let zst = t.path("zst");
     link_debug(&t, &plain, &src, &[]);
@@ -302,7 +301,7 @@ fn compress_debug_sections_zstd_roundtrips() {
 fn relr_resizes_when_its_growth_changes_the_encoding() {
     skip_unless!(elf_x86_64_host() && relr_prereqs(), "skipping: host cannot assemble x86-64 ELF");
     let t = TestDir::new();
-    let src = write_fixture(t.path("shift.s"), RELR_SHIFT_ASM);
+    let src = t.write("shift.s", RELR_SHIFT_ASM);
     let obj = t.path("shift.o");
     Command::new("as").arg(&src).arg("-o").arg(&obj).checked_output();
     let exe = t.path("shift");

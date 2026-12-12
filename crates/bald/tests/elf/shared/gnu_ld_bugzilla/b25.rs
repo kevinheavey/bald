@@ -1,32 +1,7 @@
 //! Batch b25: GNU ld PRs 22071-22764.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
-
-/// Link with `compiler <args> -o <name>` through the GNU personality; the
-/// link must succeed.
-fn b25_driver_link(t: &TestDir, compiler: &str, args: &[&str], name: &str) -> PathBuf {
-    let exe = t.path(name);
-    driver(t, compiler).args(args).arg("-o").arg(&exe).checked_output();
-    exe
-}
-
-fn b25_hex(text: &str) -> u64 {
-    u64::from_str_radix(text.trim_start_matches("0x"), 16).unwrap_or_else(|_| panic!("not hex: {text}"))
-}
-
-/// The value `nm` gives `symbol` in `image`.
-#[track_caller]
-fn b25_symbol(image: &Path, symbol: &str) -> u64 {
-    let symbols = nm(&[], image);
-    let line = symbols
-        .lines()
-        .find(|line| line.split_whitespace().nth(2) == Some(symbol))
-        .unwrap_or_else(|| panic!("no {symbol} in:\n{symbols}"));
-    b25_hex(line.split_whitespace().next().unwrap())
-}
 
 /// The hex words of one `objdump -s` line (address and ASCII column dropped).
 fn b25_hex_words(line: &str) -> impl Iterator<Item = &str> {
@@ -67,7 +42,7 @@ fn pr_22071_local_dynamic_tlsdesc_library_has_lazy_tlsdesc_entries() {
          int test_ld(int i) { return ld == i; }\n",
     );
     let lib_obj = lib_obj.to_str().unwrap();
-    let lib = b25_driver_link(&t, "gcc", &["-shared", "-Wl,-z,lazy", lib_obj], "libx.so");
+    let lib = driver_link(&t, "gcc", &["-shared", "-Wl,-z,lazy", lib_obj], "libx.so");
     let dynamic = readelf_stdout(&["-dW"], &lib);
     assert!(dynamic.contains("(TLSDESC_PLT)") && dynamic.contains("(TLSDESC_GOT)"), "{dynamic}");
     let main = gcc_o2(
@@ -76,7 +51,7 @@ fn pr_22071_local_dynamic_tlsdesc_library_has_lazy_tlsdesc_entries() {
         "#include <stdio.h>\nint *get_ld(void); void set_ld(int); int test_ld(int);\n\
          int main(void) { set_ld(42); if (!test_ld(42) || *get_ld() != 42) return 1; puts(\"ok\"); return 0; }\n",
     );
-    let exe = b25_driver_link(&t, "gcc", &["-Wl,-z,lazy", main.to_str().unwrap(), lib.to_str().unwrap()], "m");
+    let exe = driver_link(&t, "gcc", &["-Wl,-z,lazy", main.to_str().unwrap(), lib.to_str().unwrap()], "m");
     let out = run_with_library_path(&exe, t.dir.path());
     assert!(out.status.success(), "{out:?}");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "ok\n");
@@ -91,24 +66,22 @@ fn pr_22135_got_load_conversion_with_no_keep_memory() {
     let body = ".text\n.globl foo\n.type foo, @function\nfoo: ret\n.size foo, .-foo\n\
                 .globl _start\n.type _start, @function\n_start:\n";
     let obj = asm64(&t, "x64.s", &format!("{body}movl foo@GOTPCREL(%rip), %eax\n"));
-    let exe = t.path("x64");
-    assert_success(&ld(&["-pie", "-m", "elf_x86_64", "--no-keep-memory"], &[&obj], &exe));
+    let exe = linked(t.path("x64"), &["-pie", "-m", "elf_x86_64", "--no-keep-memory"], &[&obj]);
     let dump = objdump(&["-dw"], &exe);
     let insn = dump.lines().skip_while(|line| !line.ends_with("<_start>:")).nth(1).unwrap_or("");
     assert!(insn.contains("8d 05") && insn.contains("lea") && insn.contains("<foo>"), "{dump}");
 
     let obj =
         gas(&t, "as", &["--32", "-mrelax-relocations=yes"], "x32.s", &format!("{body}movl foo@GOT(%ecx), %eax\n"));
-    let exe = t.path("x32");
-    assert_success(&ld(&["-pie", "-m", "elf_i386", "--no-keep-memory"], &[&obj], &exe));
+    let exe = linked(t.path("x32"), &["-pie", "-m", "elf_i386", "--no-keep-memory"], &[&obj]);
     let dump = objdump(&["-dw"], &exe);
     let insn = dump.lines().skip_while(|line| !line.ends_with("<_start>:")).nth(1).unwrap_or("");
     let bytes: Vec<u8> =
         insn.split('\t').nth(1).unwrap_or("").split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect();
     assert!(bytes.len() == 6 && bytes[..2] == [0x8d, 0x81], "lea foo@GOTOFF(%ecx) expected:\n{dump}");
     let displacement = i32::from_le_bytes(bytes[2..6].try_into().unwrap()) as i64;
-    let got = b25_symbol(&exe, "_GLOBAL_OFFSET_TABLE_") as i64;
-    assert_eq!(displacement, b25_symbol(&exe, "foo") as i64 - got, "{dump}");
+    let got = nm_hex_address(&exe, "_GLOBAL_OFFSET_TABLE_") as i64;
+    assert_eq!(displacement, nm_hex_address(&exe, "foo") as i64 - got, "{dump}");
 }
 
 /// PR ld/22274: RISC-V relaxation rescanned every output section for each
@@ -136,8 +109,8 @@ fn pr_22274_riscv_relaxation_with_many_sections_is_not_quadratic() {
     std::fs::remove_file(&obj).unwrap();
     assert!(elapsed.as_secs() < 120, "link took {elapsed:?}");
     // auipc+jalr+ret is 12 bytes; a relaxed jal+ret is 8.
-    assert_eq!(b25_symbol(&exe, "f1") - b25_symbol(&exe, "f0"), 8);
-    assert_eq!(b25_symbol(&exe, "f65999") - b25_symbol(&exe, "f65998"), 8);
+    assert_eq!(nm_hex_address(&exe, "f1") - nm_hex_address(&exe, "f0"), 8);
+    assert_eq!(nm_hex_address(&exe, "f65999") - nm_hex_address(&exe, "f65998"), 8);
 }
 
 /// PR ld/22319: `-u SYMBOL` that nothing defines was dropped from the output
@@ -147,8 +120,7 @@ fn pr_22274_riscv_relaxation_with_many_sections_is_not_quadratic() {
 fn pr_22319_command_line_undefined_symbol_stays_in_output() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
     let obj = native_asm(&t, "a.s", ".data\n.dc.b 0\n");
-    let exe = t.path("a");
-    assert_success(&ld(&["-u", "undefined_symbol", "-e", "0"], &[&obj], &exe));
+    let exe = linked(t.path("a"), &["-u", "undefined_symbol", "-e", "0"], &[&obj]);
     let undefined = nm(&["-u"], &exe);
     assert!(undefined.lines().any(|line| line.trim() == "U undefined_symbol"), "{undefined}");
 }
@@ -171,9 +143,8 @@ fn pr_22369_pe_link_with_elf_archive_members_does_not_crash() {
 
     let mixed = t.path("libmix.a");
     checked(Command::new("ar").arg("rcs").arg(&mixed).arg(&elf_other).arg(&coff_cosf));
-    let exe = t.path("mix.exe");
-    assert_success(&ld(&["-m", "i386pep", "--no-keep-memory"], &[&main, &mixed], &exe));
-    b25_symbol(&exe, "cosf");
+    let exe = linked(t.path("mix.exe"), &["-m", "i386pep", "--no-keep-memory"], &[&main, &mixed]);
+    nm_hex_address(&exe, "cosf");
 }
 
 /// PR ld/22431: a ppc64 PIE whose script discards `.plt` (and `.glink`)
@@ -183,8 +154,8 @@ fn pr_22369_pe_link_with_elf_archive_members_does_not_crash() {
 #[test]
 fn pr_22431_ppc64_pie_with_discarded_plt_does_not_crash() {
     let Some(t) = fixture(&["powerpc64le-linux-gnu-as"]) else { return };
-    let script = write_fixture(
-        t.path("s.t"),
+    let script = t.write(
+        "s.t",
         "SECTIONS {\n  . = 0x10000000;\n  .text : { *(.text*) }\n  .got : { *(.got) *(.toc) }\n\
          .dynamic : { *(.dynamic) }\n  .data : { *(.data*) }\n  /DISCARD/ : { *(.plt) *(.glink) *(.interp) }\n}\n",
     );
@@ -205,8 +176,7 @@ fn pr_22431_ppc64_pie_with_discarded_plt_does_not_crash() {
         "l.s",
         "\t.abiversion 2\n\t.text\n\t.globl ext\n\t.type ext,@function\next: blr\n",
     );
-    let lib = t.path("libl.so");
-    assert_success(&ld(&["-m", "elf64lppc", "-shared"], &[&lib_obj], &lib));
+    let lib = linked(t.path("libl.so"), &["-m", "elf64lppc", "-shared"], &[&lib_obj]);
     let call = gas(&t, "powerpc64le-linux-gnu-as", &[], "call.s", &start("ext"));
     no_crash(&ld(&["-m", "elf64lppc", "-pie", &script], &[&call, &lib], &t.path("call")));
 }
@@ -261,13 +231,11 @@ fn pr_22460_relocatable_link_of_group_without_relocation_member() {
     b25_ungroup_relocations(&old);
     let groups = readelf_stdout(&["-gW"], &old);
     assert!(groups.contains("contains 1 section") && !groups.contains(".rela.text.foo"), "{groups}");
-    let partial = t.path("r.o");
-    assert_success(&ld(&["-r"], &[&old], &partial));
+    let partial = linked(t.path("r.o"), &["-r"], &[&old]);
     let relocs = readelf_stdout(&["-rW"], &partial);
     assert!(relocs.contains("R_X86_64_PC32") && relocs.contains("bar"), "{relocs}");
     let start = native_asm(&t, "s.s", ".globl _start\n_start: call foo\n mov (%rax), %edi\n mov $60, %eax\n syscall\n");
-    let exe = t.path("e");
-    assert_success(&ld(&[], &[&partial, &start], &exe));
+    let exe = linked(t.path("e"), &[], &[&partial, &start]);
     assert_eq!(run(&exe).status.code(), Some(42));
 }
 
@@ -291,7 +259,7 @@ fn pr_22502_lto_strong_definition_overrides_regular_weak() {
         "b.c",
         "extern volatile int x;\nvoid foobar(void) { x--; }\n",
     );
-    let exe = b25_driver_link(&t, "gcc", &["-O2", "-flto", a.to_str().unwrap(), b.to_str().unwrap()], "p");
+    let exe = driver_link(&t, "gcc", &["-O2", "-flto", a.to_str().unwrap(), b.to_str().unwrap()], "p");
     let out = run(&exe);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "PASS\n");
@@ -311,15 +279,13 @@ fn pr_22504_dll_function_export_out_of_name_order_is_code() {
         "d.s",
         ".text\n.globl zfunc\nzfunc: movl $7, %eax\n ret\n.data\n.globl adata\nadata: .long 5\n",
     );
-    let def = write_fixture(t.path("x.def"), "LIBRARY x.dll\nEXPORTS\n  zfunc @1\n  adata @2 DATA\n");
-    let dll = t.path("x.dll");
-    assert_success(&ld(&["-m", "i386pep", "--shared", "-e", "0"], &[&dll_obj, &def], &dll));
+    let def = t.write("x.def", "LIBRARY x.dll\nEXPORTS\n  zfunc @1\n  adata @2 DATA\n");
+    let dll = linked(t.path("x.dll"), &["-m", "i386pep", "--shared", "-e", "0"], &[&dll_obj, &def]);
     let exports = objdump(&["-p"], &dll);
     assert_eq!(pe_exports(&exports).collect::<Vec<_>>(), [(1, "adata"), (0, "zfunc")], "{exports}");
     let user = mingw64_asm(&t, "u.s", ".text\n.globl mainCRTStartup\nmainCRTStartup: call zfunc\n ret\n");
     for flag in ["--disable-auto-import", "--enable-auto-import"] {
-        let exe = t.path("u.exe");
-        assert_success(&ld(&["-m", "i386pep", flag], &[&user, &dll], &exe));
+        let exe = linked(t.path("u.exe"), &["-m", "i386pep", flag], &[&user, &dll]);
         let imports = objdump(&["-p"], &exe);
         let listed = imports.lines().skip_while(|line| !line.contains("DLL Name: x.dll")).take(4).collect::<Vec<_>>();
         assert!(listed.iter().any(|line| line.trim_end().ends_with(" zfunc")), "{flag}:\n{imports}");
@@ -338,12 +304,11 @@ fn pr_22504_dll_function_export_out_of_name_order_is_code() {
 fn pr_22696_shared_library_honours_rodata_segment() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
     let obj = native_asm(&t, "a.s", ".text\n.globl f\nf: ret\n.section .rodata\n.globl r\nr: .long 1\n");
-    let lib = t.path("a.so");
-    assert_success(&ld(&["-shared", "-z", "separate-code", "-Trodata-segment=0x200000"], &[&obj], &lib));
+    let lib = linked(t.path("a.so"), &["-shared", "-z", "separate-code", "-Trodata-segment=0x200000"], &[&obj]);
     let sections = readelf_stdout(&["-SW"], &lib);
     let rodata = sections.lines().find(|line| line.contains(" .rodata ")).expect("a .rodata section");
     let address = rodata.split(']').nth(1).unwrap().split_whitespace().nth(2).unwrap();
-    assert_eq!(b25_hex(address), 0x200000, "{sections}");
+    assert_eq!(parse_hex(address), 0x200000, "{sections}");
 }
 
 /// PR ld/22706: SH TLS relocations at the start of a section (bogus for a
@@ -373,20 +338,15 @@ fn pr_22706_sh4_tls_relocations_at_section_start_do_not_crash() {
 #[test]
 fn pr_22721_lto_tls_with_tls_get_addr_from_shared_library() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(&t, "a.t", "SUNWprivate_1.1 {\nglobal:\n  __tls_get_addr;\n  ___tls_get_addr;\nlocal:\n  *;\n};\n");
-    write(
-        &t,
+    t.write("a.t", "SUNWprivate_1.1 {\nglobal:\n  __tls_get_addr;\n  ___tls_get_addr;\nlocal:\n  *;\n};\n");
+    t.write(
         "a.s",
         "\t.text\n\t.globl __tls_get_addr\n\t.globl ___tls_get_addr\n\t.type __tls_get_addr,%function\n\
          \t.set ___tls_get_addr, __tls_get_addr\n__tls_get_addr:\n\t.byte 0\n\
          \t.size __tls_get_addr, .-__tls_get_addr\n",
     );
-    let lib = b25_driver_link(
-        &t,
-        "gcc",
-        &["-shared", "-nostdlib", "-nostartfiles", "-Wl,-version-script,a.t", "a.s"],
-        "a.so",
-    );
+    let lib =
+        driver_link(&t, "gcc", &["-shared", "-nostdlib", "-nostartfiles", "-Wl,-version-script,a.t", "a.s"], "a.so");
     let obj = gcc_with(
         &t,
         &["-O2", "-fPIC", "-flto", "-fno-fat-lto-objects"],
@@ -416,7 +376,7 @@ fn pr_22727_sparc64_tls_in_pie_and_shared_library() {
     for model in ["global-dynamic", "local-dynamic"] {
         let flag = format!("-ftls-model={model}");
         let obj = cc(&t, "sparc64-linux-gnu-gcc", &["-O1", "-fpie", &flag], &format!("{model}.c"), source);
-        let exe = b25_driver_link(&t, "sparc64-linux-gnu-gcc", &["-pie", obj.to_str().unwrap()], model);
+        let exe = driver_link(&t, "sparc64-linux-gnu-gcc", &["-pie", obj.to_str().unwrap()], model);
         let out = qemu_run("qemu-sparc64-static", sysroot, &exe);
         assert!(out.status.success(), "{model}: {out:?}");
         assert_eq!(String::from_utf8_lossy(&out.stdout), "8 11\n", "{model}");
@@ -429,7 +389,7 @@ fn pr_22727_sparc64_tls_in_pie_and_shared_library() {
         "__thread int lib_gd = 3;\nstatic __thread int lib_ld = 4;\n\
          int lib_sum(void) { lib_gd++; lib_ld++; return lib_gd * 10 + lib_ld; }\n",
     );
-    let lib = b25_driver_link(&t, "sparc64-linux-gnu-gcc", &["-shared", lib_obj.to_str().unwrap()], "libl.so");
+    let lib = driver_link(&t, "sparc64-linux-gnu-gcc", &["-shared", lib_obj.to_str().unwrap()], "libl.so");
     let main = cc(
         &t,
         "sparc64-linux-gnu-gcc",
@@ -438,8 +398,7 @@ fn pr_22727_sparc64_tls_in_pie_and_shared_library() {
         "#include <stdio.h>\nextern __thread int lib_gd;\nint lib_sum(void);\nstatic __thread int mine = 5;\n\
          int main(void) { int s = lib_sum(); mine += lib_gd; printf(\"%d %d\\n\", s, mine); return 0; }\n",
     );
-    let exe =
-        b25_driver_link(&t, "sparc64-linux-gnu-gcc", &["-pie", main.to_str().unwrap(), lib.to_str().unwrap()], "m");
+    let exe = driver_link(&t, "sparc64-linux-gnu-gcc", &["-pie", main.to_str().unwrap(), lib.to_str().unwrap()], "m");
     let out = qemu_run("qemu-sparc64-static", sysroot, &exe);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "45 9\n");
@@ -462,8 +421,7 @@ fn pr_22751_lto_libgcc_libcall_from_whole_archive() {
     let archive = t.path("libt.a");
     checked(Command::new("ar").arg("rcs").arg(&archive).arg(&obj));
     let archive = archive.to_str().unwrap();
-    let exe =
-        b25_driver_link(&t, "gcc", &["-O2", "-flto", "-Wl,--whole-archive", archive, "-Wl,--no-whole-archive"], "t");
+    let exe = driver_link(&t, "gcc", &["-O2", "-flto", "-Wl,--whole-archive", archive, "-Wl,--no-whole-archive"], "t");
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "PASS\n");
 }
 
@@ -486,8 +444,7 @@ fn pr_22756_riscv_relaxation_adjusts_aliased_symbols_once() {
          \t.globl __wrap_exit\n\t.type __wrap_exit,@function\n__wrap_exit:\n\tcall helper\n\taddi a0, s1, 40\n\
          \tli a7, 93\n\tecall\n\t.size __wrap_exit, .-__wrap_exit\n",
     );
-    let exe = t.path("a");
-    assert_success(&ld(&["-m", "elf64lriscv", "--wrap=exit"], &[&obj], &exe));
+    let exe = linked(t.path("a"), &["-m", "elf64lriscv", "--wrap=exit"], &[&obj]);
     assert_eq!(qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe).status.code(), Some(42));
     let symbols = readelf_stdout(&["-sW"], &exe);
     let size = |name: &str| {
@@ -504,7 +461,7 @@ fn pr_22756_riscv_relaxation_adjusts_aliased_symbols_once() {
          \t.globl foo\n\t.type foo,@function\nfoo:\n\tcall local_helper\n\tli a0, 7\n\tret\n\t.size foo, .-foo\n\
          \t.symver foo, foo@VER1\n",
     );
-    write(&t, "v.map", "VER1 { global: foo; first; local: *; };\n");
+    t.write("v.map", "VER1 { global: foo; first; local: *; };\n");
     let lib = t.path("v.so");
     let map = format!("--version-script={}", t.path("v.map").display());
     assert_success(&ld(&["-m", "elf64lriscv", "-shared", &map], &[&obj], &lib));
@@ -512,7 +469,7 @@ fn pr_22756_riscv_relaxation_adjusts_aliased_symbols_once() {
     let foo = dynsyms.lines().find(|line| line.ends_with(" foo@VER1")).unwrap_or_else(|| panic!("{dynsyms}"));
     let fields: Vec<&str> = foo.split_whitespace().collect();
     assert_eq!(fields[2], "12", "{dynsyms}");
-    let start = format!("--start-address={:#x}", b25_hex(fields[1]));
+    let start = format!("--start-address={:#x}", parse_hex(fields[1]));
     let out = checked(Command::new("riscv64-linux-gnu-objdump").args(["-d", &start]).arg(&lib));
     let code = String::from_utf8_lossy(&out.stdout);
     let first = code.lines().skip_while(|line| !line.ends_with(">:")).nth(1).unwrap_or("");
@@ -525,8 +482,9 @@ fn b25_loads(headers: &str) -> Vec<(u64, u64, u64, u64)> {
         .lines()
         .filter_map(|line| {
             let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields.first() == Some(&"LOAD"))
-                .then(|| (b25_hex(fields[1]), b25_hex(fields[2]), b25_hex(fields[5]), b25_hex(fields.last().unwrap())))
+            (fields.first() == Some(&"LOAD")).then(|| {
+                (parse_hex(fields[1]), parse_hex(fields[2]), parse_hex(fields[5]), parse_hex(fields.last().unwrap()))
+            })
         })
         .collect()
 }
@@ -546,7 +504,7 @@ fn pr_22758_sparc64_segments_sharing_a_page_share_its_file_page() {
         "a.c",
         "#include <stdio.h>\nvoid test(void) { printf(\"PASS\\n\"); }\n",
     );
-    let lib = b25_driver_link(
+    let lib = driver_link(
         &t,
         "sparc64-linux-gnu-gcc",
         &["-shared", "-Wl,-z,separate-code", lib_obj.to_str().unwrap()],
@@ -557,7 +515,7 @@ fn pr_22758_sparc64_segments_sharing_a_page_share_its_file_page() {
         let obj = cc(&t, "sparc64-linux-gnu-gcc", &["-O2", pic], &format!("{name}.c"), source);
         let mode = if name == "pie" { "-pie" } else { "-no-pie" };
         let args = [mode, "-Wl,-z,separate-code,--no-as-needed", obj.to_str().unwrap(), lib.to_str().unwrap()];
-        let exe = b25_driver_link(&t, "sparc64-linux-gnu-gcc", &args, name);
+        let exe = driver_link(&t, "sparc64-linux-gnu-gcc", &args, name);
         for image in [&exe, &lib] {
             let headers = readelf_stdout(&["-lW"], image);
             let loads = b25_loads(&headers);
@@ -614,11 +572,10 @@ fn pr_22762_mingw_ctor_list_overrides_archive_definition() {
         let member = mingw64_asm(&t, &format!("{name}.s"), source);
         let archive = t.path(&format!("lib{name}.a"));
         checked(Command::new("x86_64-w64-mingw32-ar").arg("rcs").arg(&archive).arg(&member));
-        let exe = t.path(&format!("{name}.exe"));
-        assert_success(&ld(&["-m", "i386pep", "-e", "entry"], &[&main, &ctor, &archive], &exe));
-        let list = b25_bytes_at(&exe, b25_symbol(&exe, "__CTOR_LIST__"), 24);
+        let exe = linked(t.path(&format!("{name}.exe")), &["-m", "i386pep", "-e", "entry"], &[&main, &ctor, &archive]);
+        let list = b25_bytes_at(&exe, nm_hex_address(&exe, "__CTOR_LIST__"), 24);
         let words: Vec<u64> = list.chunks(8).map(|word| u64::from_le_bytes(word.try_into().unwrap())).collect();
-        assert_eq!(words, [u64::MAX, b25_symbol(&exe, "init"), 0], "{name}");
+        assert_eq!(words, [u64::MAX, nm_hex_address(&exe, "init"), 0], "{name}");
     }
 }
 
@@ -654,11 +611,11 @@ fn pr_22764_aarch64_narrow_absolute_relocs_against_absolute_symbols() {
 #[test]
 fn pr_22220_lto_static_shared_with_library_is_exported() {
     let Some(t) = x86_64_fixture(&["g++"]) else { return };
-    write(&t, "pr22220.h", "inline int *goo() { static int xyz; return &xyz; }\nint *boo();\n");
-    write(&t, "lib.ver", "BAR { global: *; };\n");
+    t.write("pr22220.h", "inline int *goo() { static int xyz; return &xyz; }\nint *boo();\n");
+    t.write("lib.ver", "BAR { global: *; };\n");
     let lib_obj = cc(&t, "g++", &["-fPIC"], "lib.cc", "#include \"pr22220.h\"\nint *boo() { return goo(); }\n");
     let lib =
-        b25_driver_link(&t, "g++", &["-shared", "-Wl,--version-script=lib.ver", lib_obj.to_str().unwrap()], "libp.so");
+        driver_link(&t, "g++", &["-shared", "-Wl,--version-script=lib.ver", lib_obj.to_str().unwrap()], "libp.so");
     let main = cc(
         &t,
         "g++",
@@ -673,7 +630,7 @@ fn pr_22220_lto_static_shared_with_library_is_exported() {
         ("b", ["-Wl,--no-as-needed", lib, main]),
         ("c", ["-Wl,--no-as-needed", main, lib]),
     ] {
-        let exe = b25_driver_link(&t, "g++", &["-flto", "-O2", "-fuse-linker-plugin", args[0], args[1], args[2]], name);
+        let exe = driver_link(&t, "g++", &["-flto", "-O2", "-fuse-linker-plugin", args[0], args[1], args[2]], name);
         let out = run(&exe);
         assert!(out.status.success(), "{args:?}: {out:?}\n{}", nm(&["-D"], &exe));
         assert_eq!(String::from_utf8_lossy(&out.stdout), "PASS\n", "{args:?}");

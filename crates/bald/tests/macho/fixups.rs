@@ -6,8 +6,8 @@ use bald_test_support_macho::image::{
     symbol_table,
 };
 use bald_test_support_macho::macho::{
-    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, have_arm64_clang, have_tools, ld64, nm, nm_has,
-    objdump, objdump_d, run, sym_addr,
+    ARM64, Md, Sdk, can_execute_macho, exit_code, have_arm64_clang, have_tools, ld64, nm, nm_has, objdump, objdump_d,
+    run, sym_addr,
 };
 use std::{path::PathBuf, process::Command};
 
@@ -700,14 +700,12 @@ fn segment_boundary_symbols_resolve_and_create_missing_segments() {
     );
     let link = |linker: &str, name: &str| {
         let out = t.path(name);
-        let status = Command::new(linker)
+        Command::new(linker)
             .args(["-arch", "arm64", "-platform_version", "macos", "11.0", "11.0"])
             .args(["-dylib", "-no_fixup_chains", "-o"])
             .arg(&out)
             .arg(&object)
-            .output()
-            .unwrap();
-        assert_success(&status, linker);
+            .checked_as(linker);
         std::fs::read(out).unwrap()
     };
     let check = |image: &[u8]| {
@@ -847,7 +845,7 @@ fn aliases_inherit_definition_attributes() {
                 assert!(table[..locals].iter().all(|symbol| symbol.n_type & 1 == 0));
                 assert!(table[locals..locals + definitions].iter().all(|symbol| symbol.n_type & 1 != 0));
                 let reference = t.path("reference.dylib");
-                Command::new(ld64()).args(&flags).arg(&object).arg("-o").arg(&reference).checked_as("ld64 aliases");
+                Command::new(ld64()).args(&flags).input_output(&object, &reference).checked_as("ld64 aliases");
                 let expected = objdump(&["--macho", "--exports-trie"], &reference);
                 for name in ["_alias", "_chain"] {
                     let flags_for = |text: &str| {
@@ -1118,7 +1116,7 @@ fn classic_weak_locations_rebase_their_default_definitions() {
         );
         let flags = ["-arch", arch, "-platform_version", "macos", "11", "11", "-dylib", "-no_fixup_chains"];
         let reference = t.path("reference.dylib");
-        Command::new(ld64()).args(flags).arg(&object).arg("-o").arg(&reference).checked_output();
+        Command::new(ld64()).args(flags).input_output(&object, &reference).checked_output();
         for incremental in [false, true] {
             let mut options = flags.to_vec();
             if incremental {

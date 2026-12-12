@@ -3,13 +3,12 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
-use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &TestDir, personality: &str, script: &str, objects: &[&Path]) -> PathBuf {
     let driver = bald_as(t.dir.path(), personality);
-    let script_path = write_fixture(t.path("layout.ld"), script);
+    let script_path = t.write("layout.ld", script);
     let image = t.path("image");
     output_ok(
         Command::new(driver).env("BALD_CACHE", "0").arg("-T").arg(script_path).args(objects).arg("-o").arg(&image),
@@ -37,13 +36,12 @@ fn lld_subalign_changes_selected_inputs_and_preserves_same_named_orphan_alignmen
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let objects: Vec<_> = (0..2)
         .map(|i| {
-            t.obj(
+            t.object(
                 &format!("o{i}.s"),
                 &format!(
                     ".section .text.named,\"ax\",@progbits\n.p2align 6\n.globl named{i}\nnamed{i}: .fill 3,1,144\n\
                      .text\n.p2align 2\n.globl orphan{i}\norphan{i}: ret\n"
                 ),
-                &[],
             )
         })
         .collect();
@@ -70,12 +68,11 @@ fn lld_subalign_changes_selected_inputs_and_preserves_same_named_orphan_alignmen
 #[test]
 fn gnu_subalign_overrides_output_align_for_initialized_and_nobits_sections() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj(
+    let object = t.object(
         "data.s",
         ".section .prefix,\"a\",@progbits\n.byte 1\n\
          .section .data.x,\"aw\",@progbits\n.p2align 6\n.globl datum\ndatum: .byte 1\n\
          .section .bss.x,\"aw\",@nobits\n.p2align 6\n.globl zeros\nzeros: .zero 3\n.data\n.bss\n",
-        &[],
     );
     for personality in ["ld", "ld.lld"] {
         for subalign in [1u64, 2, 16, 4096] {
@@ -107,7 +104,7 @@ fn gnu_subalign_overrides_output_align_for_initialized_and_nobits_sections() {
 fn fixed_address_keeps_declared_start_alignment_separate_from_input_subalign() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object =
-        t.obj("fixed.s", ".section .data.x,\"aw\",@progbits\n.p2align 6\n.globl datum\ndatum: .byte 1\n.data\n", &[]);
+        t.object("fixed.s", ".section .data.x,\"aw\",@progbits\n.p2align 6\n.globl datum\ndatum: .byte 1\n.data\n");
     for (header, cases) in [
         ("ALIGN(256) SUBALIGN(16)", [("ld", (0x10100, 16, 16), 0x10100), ("ld.lld", (0x10003, 14, 256), 0x10010)]),
         ("", [("ld", (0x10003, 62, 1), 0x10040), ("ld.lld", (0x10003, 62, 64), 0x10040)]),

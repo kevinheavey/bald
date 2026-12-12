@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::uncached_in;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -19,9 +20,7 @@ fn gnu_bald(t: &TestDir) -> PathBuf {
 }
 
 fn run_with_limit(t: &TestDir, linker: &Path, args: &[&str], limit: Duration) -> Option<std::process::Output> {
-    let mut child = Command::new(linker)
-        .env("BALD_CACHE", "0")
-        .current_dir(t.path(""))
+    let mut child = uncached_in(linker, t.path(""))
         .args(args)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -70,7 +69,7 @@ fn large_string_merge_section_with_local_labels_does_not_deadlock() {
         asm.push_str(&format!(".quad .LC{i}+8\n"));
     }
     asm.push_str(".text\n.globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
-    std::fs::write(t.path("big.s"), asm).unwrap();
+    t.write("big.s", asm);
     let status = Command::new("as").current_dir(t.path("")).args(["big.s", "-o", "big.o"]).status().unwrap();
     assert!(status.success(), "as failed");
     std::fs::remove_file(t.path("big.s")).unwrap();

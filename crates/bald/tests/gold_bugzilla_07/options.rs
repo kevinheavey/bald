@@ -10,10 +10,10 @@ use super::*;
 #[test]
 fn pr_16446_threads_preread_archive_symbols_with_group() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "a.c", "int b(int);\nint a(int x) { return x ? b(x - 1) : 0; }\n", &["-O1"]);
-    f.cc("gcc", "b.c", "int a(int);\nint c(int);\nint b(int x) { return x ? a(x - 1) + c(x) : 1; }\n", &["-O1"]);
-    f.cc("gcc", "c.c", "int a(int);\nint c(int x) { return x > 5 ? a(x - 5) : 2; }\n", &["-O1"]);
-    f.cc("gcc", "main.c", "int a(int);\nint main(void) { return a(10); }\n", &["-O1"]);
+    f.gcc("a.c", "int b(int);\nint a(int x) { return x ? b(x - 1) : 0; }\n", &["-O1"]);
+    f.gcc("b.c", "int a(int);\nint c(int);\nint b(int x) { return x ? a(x - 1) + c(x) : 1; }\n", &["-O1"]);
+    f.gcc("c.c", "int a(int);\nint c(int x) { return x > 5 ? a(x - 5) : 2; }\n", &["-O1"]);
+    f.gcc("main.c", "int a(int);\nint main(void) { return a(10); }\n", &["-O1"]);
     for name in ["a", "b", "c"] {
         f.archive(&format!("lib{name}.a"), &[&f.path(&format!("{name}.o"))]);
     }

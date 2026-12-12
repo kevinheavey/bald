@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -14,13 +15,7 @@ fn compile(dir: &Path, stem: &str, source: &str, flags: &[&str]) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
     output_ok(
-        Command::new("clang")
-            .current_dir(dir)
-            .args(["-c", "-O2", "-fPIE"])
-            .args(flags)
-            .arg(&file)
-            .arg("-o")
-            .arg(format!("{stem}.o")),
+        command_in("clang", dir).args(["-c", "-O2", "-fPIE"]).args(flags).input_output(&file, format!("{stem}.o")),
         &file,
     );
 }
@@ -30,13 +25,10 @@ fn shared(dir: &Path, stem: &str, source: &str) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
     output_ok(
-        Command::new("clang")
-            .current_dir(dir)
+        command_in("clang", dir)
             .args(["-O2", "-fPIC", "-shared", "-fuse-ld=lld"])
             .arg(format!("--ld-path={}", reference_lld_path(Flavor::LdLld).display()))
-            .arg(&file)
-            .arg("-o")
-            .arg(format!("lib{stem}.so")),
+            .input_output(&file, format!("lib{stem}.so")),
         &file,
     );
 }
@@ -46,9 +38,7 @@ fn shared(dir: &Path, stem: &str, source: &str) {
 /// diagnostics)`.
 fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<String, String> {
     let _ = std::fs::remove_file(dir.join(out));
-    let linked = Command::new("clang")
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    let linked = uncached_in("clang", dir)
         .arg("-fuse-ld=lld")
         .arg(format!("--ld-path={}", linker.display()))
         .args(args)

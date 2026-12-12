@@ -1,6 +1,5 @@
 use super::*;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_host_tools::skip_unless;
 
@@ -50,8 +49,8 @@ int addend(void) { return local_state + 5; }
     assert!(text.contains("UND from_final_link"), "undefined symbol lost:\n{text}");
 
     // Final link with gcc and run.
-    let mainsrc = write_fixture(
-        t.path("main.c"),
+    let mainsrc = t.write(
+        "main.c",
         "extern void report(void);\nint from_final_link(void) { return 2; }\nint main(void) { report(); return 0; }\n",
     );
     let exe = t.path("m.out");
@@ -130,7 +129,7 @@ fn relocatable_link_preserves_comdat_groups() {
 inline int shared_inline(int x) { return x * 2 + 1; }
 ";
     let mk = |name: &str, body: &str| -> PathBuf {
-        let src = write_fixture(t.path(name), format!("{header}{body}"));
+        let src = t.write(name, format!("{header}{body}"));
         let obj = src.with_extension("o");
         Command::new("g++").args(["-c", "-O0", "-fpie", "-o"]).arg(&obj).arg(&src).checked_output();
         obj

@@ -1,31 +1,13 @@
 //! Batch b26: GNU ld bugzilla PRs 22828-23428 (SPARC TLS/GOT, AArch64 veneers, hidden script symbols, LTO exports).
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
-
-/// Parse a hex number with or without a `0x` prefix.
-fn b26_hex(text: &str) -> u64 {
-    u64::from_str_radix(text.trim().trim_start_matches("0x"), 16).unwrap()
-}
-
-/// The value `nm` reports for `name` in `file`.
-fn b26_symbol(file: &Path, name: &str) -> u64 {
-    nm(&[], file)
-        .lines()
-        .find_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields.len() == 3 && fields[2] == name).then(|| b26_hex(fields[0]))
-        })
-        .unwrap_or_else(|| panic!("no symbol {name} in {}", file.display()))
-}
 
 /// The value of the dynamic tag `(TAG)` in `readelf -dW` output.
 fn b26_dynamic_tag(image: &Path, tag: &str) -> u64 {
     let dynamic = readelf_stdout(&["-dW"], image);
     let needle = format!("({tag})");
     let line = dynamic.lines().find(|line| line.contains(&needle)).unwrap_or_else(|| panic!("no {tag}:\n{dynamic}"));
-    b26_hex(line.split_whitespace().last().unwrap())
+    parse_hex_field(line.split_whitespace().last().unwrap())
 }
 
 /// PR ld/22832: a SPARC general-dynamic TLS call (R_SPARC_TLS_GD_CALL) in an
@@ -66,10 +48,9 @@ fn pr_22845_i386_static_separate_code_maps_program_headers() {
         elf_x86_64_host() && have(&["gcc"]) && Path::new("/usr/lib32/libc.a").exists()
     );
     let t = TestDir::new();
-    write(&t, "s.c", "#include <stdio.h>\n__thread int t = 5;\nint main(void) { printf(\"%d\\n\", t); return 0; }\n");
+    t.write("s.c", "#include <stdio.h>\n__thread int t = 5;\nint main(void) { printf(\"%d\\n\", t); return 0; }\n");
     let exe = t.path("s");
-    let out = driver(&t, "gcc").args(["-m32", "-static", "-Wl,-z,separate-code", "s.c", "-o"]).arg(&exe).output();
-    assert_success(&out.unwrap());
+    driver(&t, "gcc").args(["-m32", "-static", "-Wl,-z,separate-code", "s.c", "-o"]).arg(&exe).checked_output();
     let headers = readelf_stdout(&["-lhW"], &exe);
     let phoff = headers
         .lines()
@@ -79,8 +60,8 @@ fn pr_22845_i386_static_separate_code_maps_program_headers() {
     let mapped = headers.lines().any(|line| {
         let fields: Vec<&str> = line.split_whitespace().collect();
         fields.first() == Some(&"LOAD")
-            && b26_hex(fields[1]) <= phoff
-            && phoff < b26_hex(fields[1]) + b26_hex(fields[4])
+            && parse_hex_field(fields[1]) <= phoff
+            && phoff < parse_hex_field(fields[1]) + parse_hex_field(fields[4])
     });
     assert!(mapped, "program headers are not in a PT_LOAD:\n{headers}");
     let result = run(&exe);
@@ -127,19 +108,19 @@ fn pr_22903_aarch64_long_branch_veneer_literal_is_aligned() {
         let mut targets = Vec::new();
         for (&address, (_, mnemonic, operands)) in &words {
             let Some(literal) = operands.strip_prefix("x16, ").filter(|_| *mnemonic == "ldr") else { continue };
-            let literal = b26_hex(literal.split_whitespace().next().unwrap());
+            let literal = parse_hex_field(literal.split_whitespace().next().unwrap());
             assert_eq!(literal % 8, 0, "pad {pad}: veneer literal at {literal:#x} is misaligned:\n{disassembly}");
             let value = u64::from(words[&literal].0) | (u64::from(words[&(literal + 4)].0) << 32);
             let target = match words.get(&(address + 4)) {
                 Some((_, "adr", adr)) if adr.starts_with("x17, ") => {
-                    b26_hex(adr["x17, ".len()..].split_whitespace().next().unwrap()).wrapping_add(value)
+                    parse_hex_field(adr["x17, ".len()..].split_whitespace().next().unwrap()).wrapping_add(value)
                 }
                 _ => value,
             };
             targets.push(target);
         }
         for name in ["bar", "bar2"] {
-            let wanted = b26_symbol(&exe, name);
+            let wanted = nm_symbol(&exe, name);
             assert!(targets.contains(&wanted), "pad {pad}: no veneer reaches {name} {wanted:#x}:\n{disassembly}");
         }
     }
@@ -173,8 +154,10 @@ fn pr_22909_warn_textrel_covers_pie() {
 fn pr_22920_riscv_binary_output_with_relaxation() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = riscv64_asm(&t, "main.s", "la t0, addr\n");
-    write(&t, "link.ld", "OUTPUT_FORMAT(binary);\nSECTIONS {\n main 0x1000 : { *(.text) }\n addr = ABSOLUTE(42);\n}\n");
-    let script = t.path("link.ld");
+    let script = t.write(
+        "link.ld",
+        "OUTPUT_FORMAT(binary);\nSECTIONS {\n main 0x1000 : { *(.text) }\n addr = ABSOLUTE(42);\n}\n",
+    );
     for relax in ["--relax", "--no-relax"] {
         let image = t.path("out.bin");
         let args = ["-m", "elf64lriscv", relax, "-T", script.to_str().unwrap()];
@@ -215,13 +198,11 @@ fn pr_22948_pe_l_option_finds_lib_prefixed_lib_before_dll() {
     assert_success(&ld(&dll_args, &[&dll_foo], &lib.join("libfoo.dll")));
     let dir = lib.to_str().unwrap();
     let args = ["-m", "i386pep", "-e", "start", "-L", dir];
-    let direct = t.path("direct.exe");
-    assert_success(&ld(&args, &[&main, Path::new("-lfoo")], &direct));
+    let direct = linked(t.path("direct.exe"), &args, &[&main, Path::new("-lfoo")]);
     assert!(tool_stdout("x86_64-w64-mingw32-objdump", &["-p"], &direct).contains("DLL Name: libfoo.dll"));
 
     checked(Command::new("x86_64-w64-mingw32-ar").arg("rcs").arg(lib.join("libfoo.lib")).arg(&foo));
-    let exe = t.path("a.exe");
-    assert_success(&ld(&args, &[&main, Path::new("-lfoo")], &exe));
+    let exe = linked(t.path("a.exe"), &args, &[&main, Path::new("-lfoo")]);
     let imports = tool_stdout("x86_64-w64-mingw32-objdump", &["-p"], &exe);
     assert!(!imports.contains("libfoo.dll"), "libfoo.lib should win over libfoo.dll:\n{imports}");
     let code = tool_stdout("x86_64-w64-mingw32-objdump", &["-d"], &exe);
@@ -236,15 +217,13 @@ fn pr_22948_pe_l_option_finds_lib_prefixed_lib_before_dll() {
 #[test]
 fn pr_22949_riscv_relocatable_link_with_no_relax() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
-    write(&t, "blob", "hello");
-    let blob = t.path("blob");
+    let blob = t.write("blob", "hello");
     let object = riscv64_asm(&t, "a.s", ".globl f\nf:\ncall g\nret\n");
     for extra in [&["--no-relax"][..], &[]] {
         let mut args = vec!["-m", "elf64lriscv"];
         args.extend_from_slice(extra);
         args.extend(["-r", "-b", "binary"]);
-        let out = t.path("blob.o");
-        assert_success(&ld(&args, &[&blob], &out));
+        let out = linked(t.path("blob.o"), &args, &[&blob]);
         let symbols = readelf_stdout(&["-sW"], &out);
         assert!(symbols.contains("_blob_start") && symbols.contains("_blob_size"), "{extra:?}:\n{symbols}");
         let mut args = vec!["-m", "elf64lriscv"];
@@ -295,13 +274,11 @@ fn pr_22972_sparc64_pie_mixed_gotdata_and_got_relocations() {
 #[test]
 fn pr_22983_lto_dynamic_list_exports_listed_symbols() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(
-        &t,
+    t.write(
         "list.t",
         "{\nvar_attr_used_disabled;\nvar_attr_used_enabled;\nfunc_attr_used_disabled;\nfunc_attr_used_enabled;\n};\n",
     );
-    write(
-        &t,
+    t.write(
         "a.c",
         "#include <stdio.h>\nint func_attr_used_disabled(int val);\nint func_attr_used_enabled(int val);\n\
          extern int var_attr_used_enabled;\nextern int var_attr_used_disabled;\n\
@@ -309,8 +286,7 @@ fn pr_22983_lto_dynamic_list_exports_listed_symbols() {
          printf(\"%d\\n\", func_attr_used_disabled(1));\n\
          printf(\"%d\\n\", func_attr_used_enabled(1));\n return 0;\n}\n",
     );
-    write(
-        &t,
+    t.write(
         "b.c",
         "int func_attr_used_disabled(int val) { return val + 1; }\n\
          __attribute__((used)) int func_attr_used_enabled(int val) { return val + 1; }\n\
@@ -343,8 +319,7 @@ fn pr_23000_tlsdesc_plt_entry_starts_with_endbr64() {
         "\t.text\n\t.globl get\n\t.type get,@function\nget:\n\tleaq gd@TLSDESC(%rip), %rax\n\
          \tcall *gd@TLSCALL(%rax)\n\tmovl %fs:(%rax), %eax\n\tret\n\t.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let library = t.path("td.so");
-    assert_success(&ld(&["-shared", "-z", "lazy"], &[&object], &library));
+    let library = linked(t.path("td.so"), &["-shared", "-z", "lazy"], &[&object]);
     let entry = b26_dynamic_tag(&library, "TLSDESC_PLT");
     let descriptor_got = b26_dynamic_tag(&library, "TLSDESC_GOT");
     let got = b26_dynamic_tag(&library, "PLTGOT");
@@ -364,8 +339,7 @@ fn pr_23000_tlsdesc_plt_entry_starts_with_endbr64() {
 #[test]
 fn pr_23123_ppc32_local_ifunc_calls_and_pointers() {
     let Some(t) = fixture(&["powerpc-linux-gnu-gcc", "qemu-ppc-static"]) else { return };
-    write(
-        &t,
+    t.write(
         "k.c",
         "#include <stdio.h>\ntypedef int F(int);\nstatic int implementation(int x) { return x + 1; }\n\
          static F *resolver(void) { return implementation; }\nint magic(int) __attribute__((ifunc(\"resolver\")));\n\
@@ -373,8 +347,7 @@ fn pr_23123_ppc32_local_ifunc_calls_and_pointers() {
     );
     for flags in [&["-no-pie", "-fno-pic"][..], &["-no-pie", "-fPIC"], &["-pie", "-fPIE"], &["-static"]] {
         let exe = t.path("k");
-        let out = driver(&t, "powerpc-linux-gnu-gcc").arg("-O2").args(flags).arg("k.c").arg("-o").arg(&exe).output();
-        assert_success(&out.unwrap());
+        driver(&t, "powerpc-linux-gnu-gcc").arg("-O2").args(flags).arg("k.c").arg("-o").arg(&exe).checked_output();
         let result = qemu_run("qemu-ppc-static", "/usr/powerpc-linux-gnu", &exe);
         assert_eq!(String::from_utf8_lossy(&result.stdout), "2 3\n", "{flags:?}");
     }
@@ -388,13 +361,11 @@ fn pr_23123_ppc32_local_ifunc_calls_and_pointers() {
 #[test]
 fn pr_23189_hidden_script_symbol_through_got_has_no_bad_dynamic_reloc() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    write(
-        &t,
+    let script = t.write(
         "pr23189.t",
         "EXTERN(_start)\nENTRY(_start)\n\nSECTIONS\n{\n  .text :\n  {\n    HIDDEN (__hidden_sym = .);\n\
          *(.text*)\n  }\n}\n",
     );
-    let script = t.path("pr23189.t");
     for (arch, emulation, load) in [
         ("--64", "elf_x86_64", "movq __hidden_sym@GOTPCREL(%rip), %rax"),
         ("--32", "elf_i386", "movl __hidden_sym@GOT(%eax), %eax"),
@@ -423,8 +394,7 @@ fn pr_23189_hidden_script_symbol_through_got_has_no_bad_dynamic_reloc() {
 #[test]
 fn pr_23194_relaxed_got_reference_to_versioned_local_symbol() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    write(&t, "pr23194.map", "FOO {\n  global:\n    bar;\n    foobar;\n  local:\n    *;\n};\n");
-    let map = t.path("pr23194.map");
+    let map = t.write("pr23194.map", "FOO {\n  global:\n    bar;\n    foobar;\n  local:\n    *;\n};\n");
     for (arch, emulation, foo_load, bar_jump) in [
         ("--64", "elf_x86_64", "movq foobar@GOTPCREL(%rip), %rax", "jmp *foo@GOTPCREL(%rip)"),
         ("--32", "elf_i386", "movl foobar@GOT(%ebx), %eax", "jmp *foo@GOT(%eax)"),
@@ -461,15 +431,14 @@ fn pr_23201_hidden_script_symbols_need_no_dynamic_relocs() {
     let source = "extern int __hidden_sym;\nint *foo(void) { return &__hidden_sym; }\n";
     let object = gcc_with(&t, &["-O2", "-fpic"], "x.c", source);
     for keyword in ["HIDDEN", "PROVIDE_HIDDEN"] {
-        let script = write_fixture(
-            t.path(&format!("{keyword}.t")),
+        let script = t.write(
+            &format!("{keyword}.t"),
             format!(
                 "EXTERN(_start)\nENTRY(_start)\nSECTIONS\n{{\n  .text :\n  {{\n    {keyword} (__hidden_sym = .);\n\
                  \x20   *(.text*)\n  }}\n}}\n"
             ),
         );
-        let library = t.path("libx.so");
-        assert_success(&ld(&["-shared", "-T", script.to_str().unwrap()], &[&object], &library));
+        let library = linked(t.path("libx.so"), &["-shared", "-T", script.to_str().unwrap()], &[&object]);
         let relocs = readelf_stdout(&["-rW"], &library);
         assert!(!relocs.contains("R_X86_64_"), "{keyword}:\n{relocs}");
         assert!(!readelf_stdout(&["--dyn-syms", "-W"], &library).contains("__hidden_sym"), "{keyword}");
@@ -494,8 +463,7 @@ fn pr_23238_ifunc_output_is_marked_elfosabi_gnu() {
     let mut bytes = std::fs::read(&object).unwrap();
     bytes[7] = 0;
     std::fs::write(&object, bytes).unwrap();
-    let library = t.path("x.so");
-    assert_success(&ld(&["-shared"], &[&object], &library));
+    let library = linked(t.path("x.so"), &["-shared"], &[&object]);
     assert!(readelf_stdout(&["--dyn-syms", "-W"], &library).contains("IFUNC"));
     assert_eq!(std::fs::read(&library).unwrap()[7], 3, "EI_OSABI must be ELFOSABI_GNU");
 }
@@ -507,12 +475,11 @@ fn pr_23238_ifunc_output_is_marked_elfosabi_gnu() {
 #[test]
 fn pr_23309_lto_undefined_option_keeps_hidden_symbol() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(&t, "pr23309.c", "int\nmain (void)\n{\n  return 0;\n}\n\nvoid\nKeepMe (void)\n{\n}\n");
+    t.write("pr23309.c", "int\nmain (void)\n{\n  return 0;\n}\n\nvoid\nKeepMe (void)\n{\n}\n");
     let flags = ["-O2", "-flto", "-fuse-linker-plugin", "-fvisibility=hidden", "-ffunction-sections"];
     for (option, kept) in [("-Wl,--gc-sections,-u,KeepMe", true), ("-Wl,--gc-sections", false)] {
         let exe = t.path("pr23309.exe");
-        let out = driver(&t, "gcc").args(flags).arg(option).arg("pr23309.c").arg("-o").arg(&exe).output();
-        assert_success(&out.unwrap());
+        driver(&t, "gcc").args(flags).arg(option).arg("pr23309.c").arg("-o").arg(&exe).checked_output();
         let symbols = nm(&[], &exe);
         assert_eq!(symbols.lines().any(|line| line.ends_with(" KeepMe")), kept, "{option}:\n{symbols}");
     }

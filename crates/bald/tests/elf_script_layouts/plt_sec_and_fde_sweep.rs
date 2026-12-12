@@ -5,8 +5,7 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout};
 use bald_test_support_cross_tools::fde_ranges;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::Path;
@@ -49,7 +48,7 @@ fn lld_script_empty_plt_sec_description_does_not_split_the_code_segment() {
         "extern int ext_fn(int);\nint f(int x) { return ext_fn(x) + 1; }\n",
         &["--target=x86_64-linux-gnu", "-O2", "-fPIC", "-fcf-protection=none"],
     );
-    std::fs::write(t.path("plt.lds"), PLT_SEC_SCRIPT).unwrap();
+    t.write("plt.lds", PLT_SEC_SCRIPT);
     let args = ["-shared", "-Tplt.lds", object.to_str().unwrap()];
     let link = |mut command: Command, out: &str| {
         let image = t.path(out);
@@ -132,18 +131,18 @@ fn ppc64le_p9notoc_call_stubs_have_unwind_fdes() {
         "skipping: no powerpc64le cross toolchain"
     );
     let t = TestDir::new();
-    std::fs::write(t.path("s.s"), PPC64_P9NOTOC_CALLS).unwrap();
-    write_fixture(
-        t.path("m.c"),
+    t.write("s.s", PPC64_P9NOTOC_CALLS);
+    t.write(
+        "m.c",
         "#include <stdio.h>\nint notoc_func(void);\nint main(void){ printf(\"r=%d\\n\", notoc_func()); return 0; }\n",
     );
-    Command::new(gcc).current_dir(t.path("")).args(["-c", "s.s", "-o", "s.o"]).checked_output();
+    command_in(gcc, t.path("")).args(["-c", "s.s", "-o", "s.o"]).checked_output();
     let relocs = Command::new(readelf).arg("-rW").arg(t.path("s.o")).checked_output();
     skip_unless!(
         String::from_utf8_lossy(&relocs.stdout).contains("R_PPC64_REL24_P9NOTOC"),
         "skipping: this assembler does not emit R_PPC64_REL24_P9NOTOC"
     );
-    Command::new(gcc).current_dir(t.path("")).args(["-O2", "-c", "m.c", "-o", "m.o"]).checked_output();
+    command_in(gcc, t.path("")).args(["-O2", "-c", "m.c", "-o", "m.o"]).checked_output();
     let uncovered = |file: &Path| {
         let fdes = fde_ranges(readelf, file);
         let mut stubs = symbols_containing(readelf, file, "long_branch.toc_func");
@@ -160,14 +159,12 @@ fn ppc64le_p9notoc_call_stubs_have_unwind_fdes() {
             .collect::<Vec<_>>()
     };
     let gnu = t.path("gnu");
-    Command::new(gcc).current_dir(t.path("")).args(["m.o", "s.o", "-o"]).arg(&gnu).checked_as("GNU ld");
+    command_in(gcc, t.path("")).args(["m.o", "s.o", "-o"]).arg(&gnu).checked_as("GNU ld");
     let reference = uncovered(&gnu);
     assert!(reference.is_empty(), "GNU ld describes its P9 NOTOC stubs: {reference:?}");
     bald_as(t.dir.path(), "ld");
     let app = t.path("app");
-    Command::new(gcc)
-        .env("BALD_CACHE", "0")
-        .current_dir(t.path(""))
+    uncached_in(gcc, t.path(""))
         .arg(format!("-B{}/", t.path("").display()))
         .args(["m.o", "s.o", "-o"])
         .arg(&app)
@@ -201,8 +198,8 @@ fn ld64_lld_order_file_keeps_call_graph_profile_sort_for_the_rest() {
         return;
     };
     std::fs::create_dir_all(t.path("sdk/usr/lib")).unwrap();
-    write_fixture(
-        t.path("sdk/usr/lib/libSystem.tbd"),
+    t.write(
+        "sdk/usr/lib/libSystem.tbd",
         "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\n\
          install-name: '/usr/lib/libSystem.B.dylib'\ncurrent-version: 1319\n\
          exports:\n  - targets: [ arm64-macos ]\n    symbols: [ _puts, dyld_stub_binder ]\n...\n",
@@ -216,12 +213,11 @@ fn ld64_lld_order_file_keeps_call_graph_profile_sort_for_the_rest() {
         ".subsections_via_symbols\n\
          .cg_profile _hot_mid, _hot_leaf, 9999901\n.cg_profile _main, _hot_mid, 50001\n",
     );
-    write_fixture(t.path("p.s"), source);
-    Command::new("llvm-mc")
-        .current_dir(t.path(""))
+    t.write("p.s", source);
+    command_in("llvm-mc", t.path(""))
         .args(["-triple=arm64-apple-macos13", "-filetype=obj", "p.s", "-o", "p.o"])
         .checked_output();
-    write_fixture(t.path("order.txt"), "_cold3\n_cold2\n");
+    t.write("order.txt", "_cold3\n_cold2\n");
     let args = [
         "-arch",
         "arm64",
@@ -260,7 +256,7 @@ fn ld64_lld_order_file_keeps_call_graph_profile_sort_for_the_rest() {
         "",
         "_main\n_cold3\n_cold2\n_cold1\n_hot_leaf\n_hot_mid\n",
     ] {
-        write_fixture(t.path("order.txt"), order);
+        t.write("order.txt", order);
         let reference = link(reference_lld(Flavor::Ld64Lld), "ref-extra");
         let mut bald = Command::new(bald_as(t.dir.path(), "ld64.lld"));
         bald.env("BALD_CACHE", "0");
@@ -280,24 +276,21 @@ fn ld64_lld_thinlto_index_only_suffix_replace_renames_archive_members() {
         return;
     };
     std::fs::create_dir_all(t.path("sdk/usr/lib")).unwrap();
-    write_fixture(
-        t.path("sdk/usr/lib/libSystem.tbd"),
+    t.write(
+        "sdk/usr/lib/libSystem.tbd",
         "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\n\
          install-name: '/usr/lib/libSystem.B.dylib'\ncurrent-version: 1319\n\
          exports:\n  - targets: [ arm64-macos ]\n    symbols: [ dyld_stub_binder ]\n...\n",
     );
-    write_fixture(t.path("main.c"), "int member(int);\nint main(int c, char **v) { (void)v; return member(c); }\n");
-    write_fixture(t.path("member.c"), "int member(int x) { return x - 1; }\n");
+    t.write("main.c", "int member(int);\nint main(int c, char **v) { (void)v; return member(c); }\n");
+    t.write("member.c", "int member(int x) { return x - 1; }\n");
     for name in ["main", "member"] {
-        Command::new("clang")
-            .current_dir(t.path(""))
+        command_in("clang", t.path(""))
             .args(["--target=arm64-apple-macos13", "-O2", "-flto=thin", "-c"])
-            .arg(format!("{name}.c"))
-            .arg("-o")
-            .arg(format!("{name}.o"))
+            .input_output(format!("{name}.c"), format!("{name}.o"))
             .checked_output();
     }
-    Command::new("llvm-ar").current_dir(t.path("")).args(["rcs", "libm.a", "member.o"]).checked_output();
+    command_in("llvm-ar", t.path("")).args(["rcs", "libm.a", "member.o"]).checked_output();
     let side_files = || -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(t.path(""))
             .unwrap()
@@ -361,18 +354,15 @@ fn arm_binary_blob_object_without_eabi_flags_links() {
          void _start(void) { blob(); for (;;) {} }\n",
         &["--target=armv7-linux-gnueabihf", "-O2"],
     );
-    write_fixture(t.path("blob.txt"), "hello\n");
-    Command::new("llvm-objcopy")
-        .current_dir(t.path(""))
+    t.write("blob.txt", "hello\n");
+    command_in("llvm-objcopy", t.path(""))
         .args(["-I", "binary", "-O", "elf32-littlearm", "blob.txt", "blob.o"])
         .checked_output();
     let args = ["-m", "armelf_linux_eabi", main.to_str().unwrap(), "blob.o", "-o"];
     reference_lld(Flavor::LdLld).current_dir(t.path("")).args(args).arg("ref.out").checked_as("reference ld.lld");
     let mut refused = Vec::new();
     for personality in ["ld.lld", "ld"] {
-        let out = Command::new(bald_as(t.dir.path(), personality))
-            .env("BALD_CACHE", "0")
-            .current_dir(t.path(""))
+        let out = uncached_in(bald_as(t.dir.path(), personality), t.path(""))
             .args(args)
             .arg(format!("{personality}.out"))
             .output()

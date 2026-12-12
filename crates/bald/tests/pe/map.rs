@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, assert_ok, bald, has, hex, read_at_rva};
+use bald_test_support_pe::pe::{P, PeCommand, assert_ok, bald, has, hex, read_at_rva};
 use std::{fs, path::Path, process::Command};
 
 /// (name, size of raw data, raw-data offset, relocation count) of each
@@ -55,7 +55,7 @@ fn lldmap_lists_contributions_where_the_image_holds_them() {
     let exe = t.path("m.exe");
     let map = t.path("m.lld.map");
     let mut link = bald("main", &exe);
-    link.args([&a, &b, &lib]).arg(format!("/lldmap:{}", map.display()));
+    link.args([&a, &b, &lib]).path_arg("/lldmap", &map);
     assert_ok(&link.output().unwrap());
     let text = fs::read_to_string(&map).unwrap();
     let mut lines = text.lines();
@@ -106,7 +106,7 @@ fn lldmap_lists_contributions_where_the_image_holds_them() {
     // GNU `-Map` writes the same map; `/MAP` link.exe's format.
     let slash_map = t.path("slash.map");
     let mut link = bald("main", &t.path("slash.exe"));
-    link.args([&a, &b, &lib]).arg(format!("/MAP:{}", slash_map.display()));
+    link.args([&a, &b, &lib]).path_arg("/MAP", &slash_map);
     assert_ok(&link.output().unwrap());
     let gnu_map = t.path("gnu.map");
     let mut link = bald("main", &t.path("gnu.exe"));
@@ -134,7 +134,7 @@ fn lld_link_map_defaults_beside_the_output() {
         let output = t.path(output);
         Command::new(&driver)
             .args(["/nologo", "/entry:main", "/subsystem:console", "--no-fork"])
-            .arg(format!("/out:{}", output.display()))
+            .path_arg("/out", &output)
             .arg(&object)
             .arg(option)
             .checked_output();
@@ -166,8 +166,8 @@ fn lld_link_noentry_and_demangle_no() {
         Command::new(&driver)
             .args(["/nologo", "/dll", "/noentry", "/export:_Z5twicei", "--no-fork"])
             .args(demangle)
-            .arg(format!("/out:{}", image.display()))
-            .arg(format!("/lldmap:{}", t.path("lib.map").display()))
+            .path_arg("/out", &image)
+            .path_arg("/lldmap", &t.path("lib.map"))
             .arg(&object)
             .checked_output();
         let headers = Command::new("llvm-readobj").arg("--file-headers").arg(&image).output().unwrap();
@@ -180,7 +180,7 @@ fn lld_link_noentry_and_demangle_no() {
     }
     let exe = Command::new(&driver)
         .args(["/nologo", "/noentry", "--no-fork"])
-        .arg(format!("/out:{}", t.path("lib.exe").display()))
+        .path_arg("/out", &t.path("lib.exe"))
         .arg(&object)
         .output()
         .unwrap();
@@ -203,7 +203,7 @@ fn lldmap_demangles_msvc_names() {
     );
     let map = t.path("names.map");
     let mut link = bald("main", &t.path("names.exe"));
-    link.arg(&object).arg(format!("/lldmap:{}", map.display()));
+    link.arg(&object).path_arg("/lldmap", &map);
     assert_ok(&link.output().unwrap());
     let text = fs::read_to_string(&map).unwrap();
     for name in [
@@ -244,7 +244,7 @@ fn sections_without_an_alignment_take_the_coff_default() {
     fs::write(&second, object).unwrap();
     let map = t.path("align.map");
     let mut link = bald("main", &t.path("align.exe"));
-    link.args([&first, &second]).arg(format!("/lldmap:{}", map.display()));
+    link.args([&first, &second]).path_arg("/lldmap", &map);
     assert_ok(&link.output().unwrap());
     let text = fs::read_to_string(&map).unwrap();
     let address = |name: &str| {
@@ -314,7 +314,7 @@ fn gnu_style_sections_without_an_alignment_take_bfds_default() {
 /// exports.
 #[test]
 fn map_writes_link_exe_format_as_lld_link() {
-    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-dlltool") else {
         return;
     };
     let object = t.cc(
@@ -344,8 +344,8 @@ fn map_writes_link_exe_format_as_lld_link() {
         let map = t.path(&format!("{tag}.map"));
         command
             .args(["/entry:entry", "/subsystem:console", "/mapinfo:exports"])
-            .arg(format!("/out:{}", t.path("app.exe").display()))
-            .arg(format!("/map:{}", map.display()))
+            .path_arg("/out", &t.path("app.exe"))
+            .path_arg("/map", &map)
             .args([&object, &library]);
         assert_ok(&command.output().unwrap());
         maps.push(fs::read_to_string(map).unwrap());

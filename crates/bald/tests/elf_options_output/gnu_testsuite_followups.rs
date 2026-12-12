@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn assemble(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    std::fs::write(t.path(&format!("{name}.s")), source).unwrap();
+    t.write(&format!("{name}.s"), source);
     let object = t.path(&format!("{name}.o"));
     Command::new("as").arg(t.path(&format!("{name}.s"))).arg("-o").arg(&object).checked_output();
     object
@@ -31,9 +31,9 @@ fn named_scripts_are_found_in_earlier_search_directories() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = assemble(&t, "a", ".globl _start\n_start: ret\n.globl f\nf: ret\n");
     std::fs::create_dir(t.path("sub")).unwrap();
-    std::fs::write(t.path("sub/s.t"), "SECTIONS { .text 0x400000 : { *(.text) } }\n").unwrap();
-    std::fs::write(t.path("sub/v.map"), "{ global: f; local: *; };\n").unwrap();
-    std::fs::write(t.path("sub/d.list"), "{ f; };\n").unwrap();
+    t.write("sub/s.t", "SECTIONS { .text 0x400000 : { *(.text) } }\n");
+    t.write("sub/v.map", "{ global: f; local: *; };\n");
+    t.write("sub/d.list", "{ f; };\n");
     let object = object.to_str().unwrap();
     for linker in linkers() {
         let out = link(&linker, &t, &["-Lsub", "-T", "s.t", object, "-o", "exe"]);
@@ -97,7 +97,7 @@ fn hyphenated_names_assign_where_a_statement_starts() {
         "SECTIONS { .text : { a-b = .; *(.text) } }",
         "SECTIONS { a-b = 7; .text : { *(.text) } }",
     ] {
-        std::fs::write(t.path("s.t"), script).unwrap();
+        t.write("s.t", script);
         let mut values = Vec::new();
         for linker in linkers() {
             let out = link(&linker, &t, &["-T", "s.t", object, "-o", "exe"]);

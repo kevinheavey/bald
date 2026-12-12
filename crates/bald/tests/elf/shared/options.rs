@@ -1,6 +1,5 @@
 use super::*;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 fn nm(image: &Path) -> String {
@@ -207,7 +206,7 @@ fn bstatic_bdynamic_selects_archive_vs_shared() {
     std::fs::create_dir_all(&libdir).unwrap();
 
     // libbd.a and libbd.so side by side.
-    let bd_c = write_fixture(t.path("bd.c"), "int bd_value(void){ return 42; }\n");
+    let bd_c = t.write("bd.c", "int bd_value(void){ return 42; }\n");
     let bd_o = t.path("bd.o");
     Command::new("cc").args(["-O2", "-fpic", "-c"]).arg(&bd_c).arg("-o").arg(&bd_o).checked_output();
     Command::new("ar").arg("rcs").arg(libdir.join("libbd.a")).arg(&bd_o).checked_output();
@@ -218,8 +217,7 @@ fn bstatic_bdynamic_selects_archive_vs_shared() {
         .arg("-Wl,-soname,libbd.so")
         .checked_output();
 
-    let main_c =
-        write_fixture(t.path("bdmain.c"), "extern int bd_value(void);\nint main(void){ return bd_value() - 42; }\n");
+    let main_c = t.write("bdmain.c", "extern int bd_value(void);\nint main(void){ return bd_value() - 42; }\n");
 
     let link = |extra: &[&str], exe: &Path, what: &str| {
         output_ok(
@@ -260,7 +258,7 @@ __asm__(".symver version_impl,version_api@@V1");
 "#,
         &["-O2", "-fPIC", "-ffunction-sections"],
     );
-    let script = write_fixture(t.path("exports.map"), "V1 { global: public_api; version_api; local: *; };\n");
+    let script = t.write("exports.map", "V1 { global: public_api; version_api; local: *; };\n");
     for late in [false, true] {
         let mut args = vec!["-shared", "--gc-sections", "--version-script", script.to_str().unwrap()];
         if late {

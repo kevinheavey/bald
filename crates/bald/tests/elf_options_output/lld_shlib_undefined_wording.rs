@@ -5,7 +5,7 @@
 //! GNU ld's "LIB: undefined reference to `NAME'".
 
 use bald_test_support_base::bald_bfd_executable;
-use std::process::Command;
+use bald_test_support_drivers::{command_in, uncached_in};
 
 #[test]
 fn shlib_undefined_is_worded_per_personality() {
@@ -15,21 +15,11 @@ fn shlib_undefined_is_worded_per_personality() {
     std::fs::write(dir.join("l.s"), ".globl lf\nlf: call missing1@PLT\nret\n").unwrap();
     std::fs::write(dir.join("m.s"), ".globl _start\n_start: call lf@PLT\n").unwrap();
     for name in ["l", "m"] {
-        let status = Command::new("as")
-            .current_dir(&dir)
-            .args([&format!("{name}.s"), "-o", &format!("{name}.o")])
-            .status()
-            .unwrap();
+        let status = command_in("as", &dir).args([&format!("{name}.s"), "-o", &format!("{name}.o")]).status().unwrap();
         assert!(status.success());
     }
     let link = |personality: &str, args: &[&str]| {
-        Command::new(bald_bfd_executable())
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
-            .args(["-flavor", personality])
-            .args(args)
-            .output()
-            .unwrap()
+        uncached_in(bald_bfd_executable(), &dir).args(["-flavor", personality]).args(args).output().unwrap()
     };
     assert!(link("ld.lld", &["-shared", "l.o", "-o", "libl.so"]).status.success());
     let out = link("ld.lld", &["m.o", "./libl.so", "-o", "out"]);

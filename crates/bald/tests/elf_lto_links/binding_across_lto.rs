@@ -1,25 +1,23 @@
 #![cfg(target_os = "linux")]
 use crate::support::have_gcc_lto;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have, ok};
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 /// A scratch directory with `bald/` (bald as `ld`, `ld.bfd` and `ld.lld`)
 /// and, when the references are installed, `ref/` (GNU ld 2.44 as `ld` and
 /// `ld.bfd`, LLD 23 as `ld.lld`).
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for sub in ["bald", "ref"] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
         }
@@ -33,16 +31,12 @@ impl Case {
         }
         bald_test_support_lld::stage_elf_linker(reference_lld_path(Flavor::LdLld), dir.join("ref").join("ld.lld"))
             .unwrap();
-        Self { _tmp: tmp, dir }
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Self { dir }
     }
 
     /// Write `file` and compile it with `<compiler> -O0 <flags> -c`.
     fn compile(&self, compiler: &str, flags: &[&str], file: &str, text: &str) {
-        self.write(file, text);
+        self.dir.write(file, text);
         ok(Command::new(compiler).arg("-O0").args(flags).args(["-c", file]).current_dir(&self.dir), compiler);
     }
 
@@ -141,7 +135,7 @@ fn gnu_lto_link_keeps_native_archive_members_in_extraction_order() {
 fn gnu_group_rescan_ir_member_does_not_take_an_earlier_objects_comdat_group() {
     let Some(case) = have(&["g++", "ar"]).then(Case::new) else { return };
     skip_unless!(have_gcc_lto(&case.dir));
-    case.write("tab.h", "template <int N> struct Tab { static int v; };\n");
+    case.dir.write("tab.h", "template <int N> struct Tab { static int v; };\n");
     case.compile(
         "g++",
         &[],
@@ -199,7 +193,7 @@ fn gnu_provide_with_a_later_defined_value_still_lets_the_archive_member_load() {
          __attribute__((constructor)) static void c(void) { puts(\"ctor a00\"); }\n",
     );
     case.ar("libz.a", &["a00.o"]);
-    case.write("alias.ld", "PROVIDE(f0 = m_a13);\n");
+    case.dir.write("alias.ld", "PROVIDE(f0 = m_a13);\n");
     let args = ["main.o", "alias.ld", "m.o", "libz.a"];
     if case.reference_gnu() {
         assert_eq!(case.link_and_run("gcc", "ref", false, &args).as_deref(), Ok("ctor a00\nm_a13\n"), "GNU ld 2.44");
@@ -225,7 +219,7 @@ fn lld_provide_of_a_lazy_name_extracts_the_member_its_expression_reads() {
     case.compile("clang", &[], "main.c", "int main(void) { return 0; }\n");
     case.compile("clang", &[], "a.c", "const char *f0(void) { return \"a\"; }\nlong m_a01(void) { return 1; }\n");
     case.ar("liba.a", &["a.o"]);
-    case.write("s.ld", "PROVIDE(f0 = m_a01);\n");
+    case.dir.write("s.ld", "PROVIDE(f0 = m_a01);\n");
     for args in [["main.o", "liba.a", "s.ld"], ["main.o", "s.ld", "liba.a"]] {
         assert_eq!(case.link_and_run("clang", "ref", true, &args).as_deref(), Ok(""), "LLD 23 links {args:?}");
         let bald = case.link_and_run("clang", "bald", true, &args);
@@ -253,11 +247,8 @@ fn gnu_dropped_as_needed_library_reference_does_not_activate_a_provide() {
     let Some(case) = have(&["gcc"]).then(Case::new) else { return };
     case.compile("gcc", &[], "main.c", "int main(void) { return 0; }\n");
     case.compile("gcc", &["-fPIC"], "s0.c", "extern int hook(void);\nint s0(void) { return hook(); }\n");
-    Command::new("gcc")
-        .args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"])
-        .current_dir(&case.dir)
-        .checked_output();
-    case.write("defaults.ld", "PROVIDE(hook = board_hook);\n");
+    command_in("gcc", &case.dir).args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"]).checked_output();
+    case.dir.write("defaults.ld", "PROVIDE(hook = board_hook);\n");
     let args = ["main.o", "defaults.ld", "-L.", "-Wl,--as-needed", "-ls0", "-Wl,--no-as-needed"];
     if case.reference_gnu() {
         assert_eq!(case.link_and_run("gcc", "ref", false, &args).as_deref(), Ok(""), "GNU ld 2.44");
@@ -280,10 +271,7 @@ fn lld_weak_ir_reference_still_exempts_a_shared_library_undefined_after_lto() {
     let case = Case::new();
     case.compile("clang", &[], "main.c", "int main(void) { return 0; }\n");
     case.compile("clang", &["-fPIC"], "s2.c", "extern long m_a00(void);\nlong s2(void) { return m_a00(); }\n");
-    Command::new("clang")
-        .args(["-shared", "s2.o", "-o", "libs2.so", "-Wl,-soname,libs2.so"])
-        .current_dir(&case.dir)
-        .checked_output();
+    command_in("clang", &case.dir).args(["-shared", "s2.o", "-o", "libs2.so", "-Wl,-soname,libs2.so"]).checked_output();
     case.compile(
         "clang",
         &["-flto"],
@@ -317,9 +305,8 @@ fn lld_lto_comdat_link_keeps_a_shared_library_definition_over_a_later_archive() 
          int main(void) { printf(\"%s %ld\\n\", api(), helper()); return 0; }\n",
     );
     case.compile("clang", &["-fPIC"], "api.c", "const char *api(void) { return \"shared\"; }\n");
-    Command::new("clang")
+    command_in("clang", &case.dir)
         .args(["-shared", "api.o", "-o", "libapi.so", "-Wl,-soname,libapi.so"])
-        .current_dir(&case.dir)
         .checked_output();
     case.compile("clang", &[], "fb.c", "const char *api(void) { return \"fallback\"; }\n");
     case.compile("clang", &[], "helper.c", "long util(void);\nlong helper(void) { return util(); }\n");

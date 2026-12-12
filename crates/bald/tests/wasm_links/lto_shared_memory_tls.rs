@@ -20,7 +20,7 @@ fn wasm_link(reference: Option<&Path>, args: &[&str], object: &Path, out: &Path)
             .arg(bald_test_support_dynamic::elf_dynamic::clang_file("libLTO.so").expect("clang's libLTO.so"));
         command
     };
-    command.args(args).arg(object).arg("-o").arg(out).output().unwrap()
+    command.args(args).input_output(object, out).output().unwrap()
 }
 
 fn clang_path(option: &str) -> PathBuf {

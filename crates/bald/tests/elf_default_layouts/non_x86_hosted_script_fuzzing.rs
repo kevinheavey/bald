@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::driver_dir;
+use bald_test_support_drivers::{CheckedCommand, driver_dir, uncached_in};
 use std::process::Command;
 
 /// GNU ld's own `-pie -z now` script for ppc64le (`elf64lppc`), as
@@ -33,19 +32,16 @@ fn ppc64_iplt_statement_in_the_default_data_segment_gets_no_code() {
         return;
     };
     let t = TestDir::new();
-    std::fs::write(t.path("pie-now.ld"), script).unwrap();
-    std::fs::write(
-        t.path("ifunc.c"),
+    t.write("pie-now.ld", script);
+    t.write(
+        "ifunc.c",
         "#include <stdio.h>\n\
          static int impl(int x) { return x * 3; }\n\
          static void *pick(void) { return (void *)impl; }\n\
          int triple(int) __attribute__((ifunc(\"pick\")));\n\
          int main(void) { printf(\"%d\\n\", triple(14)); return 0; }\n",
-    )
-    .unwrap();
-    Command::new(gcc)
-        .env("BALD_CACHE", "0")
-        .current_dir(t.path(""))
+    );
+    uncached_in(gcc, t.path(""))
         .arg(format!("-B{}/", driver_dir(&t, &["ld"]).display()))
         .args(["-O1", "ifunc.c", "-Wl,-z,now", "-Wl,-T,pie-now.ld", "-o", "prog"])
         .checked_output();

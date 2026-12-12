@@ -67,17 +67,8 @@ fn native_records_preserve_exact_pseudo_sources_and_bound_ownership() {
             let output = t.path("out.exe");
             let mut command = Command::new(bald_executable());
             command
-                .args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--enable-auto-import",
-                    "/incremental",
-                    "/nodefaultlib",
-                    "/entry:entry",
-                    "/subsystem:console",
-                    "/opt:noref",
-                    "/safeseh:no",
-                ])
+                .args(["--no-fork", "--threads=1", "--enable-auto-import"])
+                .args(crate::support::RETAIN_INPUTS)
                 .arg(format!("/machine:{machine}"))
                 .arg(format!("/out:{}", output.display()))
                 .arg(t.path("input.obj"))
@@ -212,18 +203,9 @@ fn auto_import_lifecycle(descriptor: &'static Target, archives: &[Option<bool>])
                 let prefix = if fresh { "fresh" } else { "warm" };
                 let mut command = Command::new(bald_executable());
                 command
-                    .args([
-                        "--no-fork",
-                        "--threads=1",
-                        "--stats",
-                        "--enable-auto-import",
-                        "/incremental",
-                        "/nodefaultlib",
-                        "/entry:entry",
-                        "/subsystem:console",
-                        "/opt:noref",
-                        "/safeseh:no",
-                    ])
+                    .args(bald_test_support_incremental::SERIAL_STATS)
+                    .arg("--enable-auto-import")
+                    .args(crate::support::RETAIN_INPUTS)
                     .arg(format!("/machine:{machine}"))
                     .arg(format!("/out:{}", t.path(&format!("{prefix}.exe")).display()))
                     .arg(t.path(if archive.is_some() { "input.lib" } else { "input.obj" }))

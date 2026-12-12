@@ -5,15 +5,14 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
 use bald_test_support_base::fs::make_file_link;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn loader(t: &TestDir, definitions: &str) -> PathBuf {
-    let source = write_fixture(
-        t.path("loader.c"),
+    let source = t.write(
+        "loader.c",
         format!(
             "#include <dlfcn.h>\n#include <stdlib.h>\n{definitions}\n\
              int main(int argc, char **argv) {{\n\
@@ -42,13 +41,7 @@ fn check_runtime(loader: &Path, library: &Path, name: &str, expected: i32) {
 
 fn cold_link(t: &TestDir, linker: &Path, library: &Path, flags: &[&str]) {
     output_ok(
-        Command::new(linker)
-            .env("BALD_CACHE", "0")
-            .args(["--no-fork", "-shared"])
-            .args(flags)
-            .arg("-o")
-            .arg(library)
-            .args(&t.objects),
+        uncached(linker).args(["--no-fork", "-shared"]).args(flags).arg("-o").arg(library).args(&t.objects),
         &format!("cold shared link {flags:?}"),
     );
 }
@@ -58,14 +51,13 @@ fn protected_common_references_bind_locally() {
     skip_unless!(host());
     for reference in ["mov target(%rip), %eax", "mov target@GOTPCREL(%rip), %rax\n mov (%rax), %eax"] {
         let mut t = TestDir::new();
-        t.compile(
+        t.add_source(
             "common.s",
             &format!(
                 ".text\n.globl get\n.type get,@function\nget:\n {reference}\n ret\n\
                  .protected target\n.comm target,4,4\n\
                  .section .note.GNU-stack,\"\",@progbits\n"
             ),
-            &[],
         );
         let loader = loader(&t, "int target = 99;");
         for threads in ["--threads=1", "--threads=8"] {
@@ -92,13 +84,13 @@ fn protected_common_cross_references_bind_locally() {
             continue;
         }
         let mut t = TestDir::new();
-        let source = write_fixture(
-            t.path("cross.s"),
+        let source = t.write(
+            "cross.s",
             format!(".text\n.globl get\n.type get,%function\nget:\n {body}\n.protected target\n.comm target,4,4\n"),
         );
         let object = t.path("cross.o");
         output_ok(
-            Command::new("clang").arg(format!("--target={target}")).arg("-c").arg(&source).arg("-o").arg(&object),
+            Command::new("clang").arg(format!("--target={target}")).arg("-c").input_output(&source, &object),
             &format!("assemble {target}"),
         );
         t.objects.push(object);
@@ -115,7 +107,7 @@ fn defsym_aliases_inherit_gnu_visibility() {
     for visibility in ["default", "protected", "hidden", "internal"] {
         let mut t = TestDir::new();
         let directive = if visibility == "default" { String::new() } else { format!(".{visibility} target\n") };
-        t.compile(
+        t.add_source(
             "alias.s",
             &format!(
                 ".section .text.target,\"ax\",@progbits\n\
@@ -126,7 +118,6 @@ fn defsym_aliases_inherit_gnu_visibility() {
                  .globl get\n.type get,@function\nget: jmp alias@PLT\n\
                  .section .note.GNU-stack,\"\",@progbits\n"
             ),
-            &[],
         );
         let loader = loader(&t, "int alias(void) { return 99; }");
         let lld = t.path("ld.lld");

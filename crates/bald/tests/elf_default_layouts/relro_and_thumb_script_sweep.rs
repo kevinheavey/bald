@@ -1,19 +1,14 @@
 #![cfg(target_os = "linux")]
 use crate::support::assemble_with;
+use bald_test_support_drivers::{driver_dir, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf_stdout, sym_addr};
-use bald_test_support_drivers::driver_dir;
 
 fn gnu_ld(t: &TestDir, args: &[&str]) -> std::process::Output {
-    Command::new(driver_dir(t, &["ld"]).join("ld"))
-        .env("BALD_CACHE", "0")
-        .current_dir(t.path(""))
-        .args(args)
-        .output()
-        .expect("run bald")
+    uncached_in(driver_dir(t, &["ld"]).join("ld"), t.path("")).args(args).output().expect("run bald")
 }
 
 /// The raw `st_value` of a `.symtab` symbol (llvm-nm clears ARM's Thumb bit).
@@ -92,7 +87,7 @@ fn gnu_script_alias_of_a_thumb_function_keeps_the_thumb_bit() {
         return;
     };
     let object = assemble_with(&t, &["llvm-mc", "-triple=thumbv7m-none-eabi", "-filetype=obj"], "startup", CM_STARTUP);
-    std::fs::write(t.path("cm.ld"), CM_SCRIPT).unwrap();
+    t.write("cm.ld", CM_SCRIPT);
     let out = gnu_ld(&t, &["-T", "cm.ld", object.to_str().unwrap(), "-o", "firmware.elf"]);
     assert!(out.status.success(), "bald: {}", String::from_utf8_lossy(&out.stderr));
     let image = t.path("firmware.elf");
@@ -137,11 +132,9 @@ fn gnu_page_aligned_data_segment_after_data_segment_align_links() {
         return;
     }
     let t = TestDir::new();
-    std::fs::write(t.path("pie.ld"), ALIGNED_DATA_SCRIPT).unwrap();
-    std::fs::write(t.path("hi.c"), "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n").unwrap();
-    let out = Command::new("gcc")
-        .env("BALD_CACHE", "0")
-        .current_dir(t.path(""))
+    t.write("pie.ld", ALIGNED_DATA_SCRIPT);
+    t.write("hi.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
+    let out = uncached_in("gcc", t.path(""))
         .arg(format!("-B{}/", driver_dir(&t, &["ld"]).display()))
         .args(["-O2", "hi.c", "-Wl,-T,pie.ld", "-o", "hi"])
         .output()

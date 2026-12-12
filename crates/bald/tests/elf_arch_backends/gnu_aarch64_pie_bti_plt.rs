@@ -26,9 +26,7 @@ fn pie_plt_entries_take_no_landing_pads() {
     for (name, source) in [("a", PROGRAM), ("e", LIBRARY)] {
         std::fs::write(path(&format!("{name}.s")), source).unwrap();
         let status = Command::new("aarch64-linux-gnu-as")
-            .arg(path(&format!("{name}.s")))
-            .arg("-o")
-            .arg(path(&format!("{name}.o")))
+            .input_output(path(&format!("{name}.s")), path(&format!("{name}.o")))
             .status()
             .unwrap();
         assert!(status.success());

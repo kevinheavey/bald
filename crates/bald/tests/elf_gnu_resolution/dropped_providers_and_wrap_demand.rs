@@ -4,13 +4,12 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{bald_ok, readelf_stdout};
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
 fn tbss_only_insert_does_not_plan_empty_relro() {
     let mut t = TestDir::new();
-    let object = t.obj("tls.s", ".globl _start\n_start: ret\n.section .tbss,\"awT\",@nobits\n.zero 8\n", &[]);
+    let object = t.object("tls.s", ".globl _start\n_start: ret\n.section .tbss,\"awT\",@nobits\n.zero 8\n");
     let script = t.path("insert.ld");
     for direction in ["AFTER", "BEFORE"] {
         std::fs::write(&script, format!("SECTIONS {{ .xx : {{ *(.xx) }} }} INSERT {direction} .text;")).unwrap();
@@ -32,10 +31,10 @@ fn tbss_only_insert_does_not_plan_empty_relro() {
 #[test]
 fn dropped_provider_respects_unresolved_action() {
     let mut t = TestDir::new();
-    let libobj = t.obj("lib.s", ".data\n.globl s0\n.type s0,@object\n.size s0,8\ns0: .quad 7\n", &[]);
+    let libobj = t.object("lib.s", ".data\n.globl s0\n.type s0,@object\n.size s0,8\ns0: .quad 7\n");
     let lib = t.path("lib.so");
     bald_ok(&lib, &["-shared"], &[&libobj]);
-    let object = t.obj("main.s", ".globl _start\n_start: mov $60,%eax; mov $s0,%rdi; syscall\n", &[]);
+    let object = t.object("main.s", ".globl _start\n_start: mov $60,%eax; mov $s0,%rdi; syscall\n");
     for flags in [vec!["--warn-unresolved-symbols"], vec!["--unresolved-symbols=ignore-all"], vec![]] {
         let image = t.path("image");
         let result = Command::new(bald_bfd_executable())
@@ -60,8 +59,8 @@ fn dropped_provider_respects_unresolved_action() {
 #[test]
 fn weak_versioned_dropped_provider_is_zero_only_in_gnu_executable() {
     let mut t = TestDir::new();
-    let libobj = t.obj("lib.s", ".data\n.globl s0\n.type s0,@object\n.size s0,8\ns0: .quad 7\n", &[]);
-    let script = write_fixture(t.path("version.ld"), "V1 { global: s0; };");
+    let libobj = t.object("lib.s", ".data\n.globl s0\n.type s0,@object\n.size s0,8\ns0: .quad 7\n");
+    let script = t.write("version.ld", "V1 { global: s0; };");
     let lib = t.path("lib.so");
     Command::new(bald_bfd_executable())
         .arg("-shared")
@@ -71,7 +70,7 @@ fn weak_versioned_dropped_provider_is_zero_only_in_gnu_executable() {
         .arg("-o")
         .arg(&lib)
         .checked_as("versioned library");
-    let object = t.obj("main.s", ".globl _start\n_start: mov $60,%eax; mov p(%rip),%rdi; syscall\n.data\np: .quad s0_v\n.weak s0_v\n.symver s0_v,s0@V1\n", &[]);
+    let object = t.object("main.s", ".globl _start\n_start: mov $60,%eax; mov p(%rip),%rdi; syscall\n.data\np: .quad s0_v\n.weak s0_v\n.symver s0_v,s0@V1\n");
     for lld in [false, true] {
         let driver = t.path(if lld { "ld.lld" } else { "ld.bfd" });
         make_file_link(bald_bfd_executable(), &driver).unwrap();
@@ -104,26 +103,23 @@ fn weak_versioned_dropped_provider_is_zero_only_in_gnu_executable() {
 #[test]
 fn wrapped_demand_does_not_extract_dropped_library_dependencies() {
     let mut t = TestDir::new();
-    let libobj = t.obj("lib.s", ".data\n.globl s0\ns0: .quad s1\n", &[]);
+    let libobj = t.object("lib.s", ".data\n.globl s0\ns0: .quad s1\n");
     let lib = t.path("lib.so");
     bald_ok(&lib, &["-shared"], &[&libobj]);
-    let member = t.obj(
+    let member = t.object(
         "member.s",
         ".data\n.globl s1,s3\ns1: .quad 1\ns3: .quad 4\n.section .init_array,\"aw\"\n.quad ctor\n.text\nctor: ret\n",
-        &[],
     );
     let archive = t.path("lib.a");
     Command::new("ar").arg("rcs").arg(&archive).arg(&member).checked_as("archive");
-    let object = t.obj("main.s", ".globl _start\n_start: mov $60,%eax; mov $s0,%rdi; mov (%rdi),%rdi; syscall\n.data\n.globl __wrap_s0,s3\n__wrap_s0: .quad 9\ns3: .quad 3\n", &[]);
+    let object = t.object("main.s", ".globl _start\n_start: mov $60,%eax; mov $s0,%rdi; mov (%rdi),%rdi; syscall\n.data\n.globl __wrap_s0,s3\n__wrap_s0: .quad 9\ns3: .quad 3\n");
     let image = t.path("image");
     Command::new(bald_bfd_executable())
         .args(["--no-fork", "--wrap=s0"])
         .arg(&object)
         .arg("--as-needed")
         .arg(&lib)
-        .arg(&archive)
-        .arg("-o")
-        .arg(&image)
+        .input_output(&archive, &image)
         .checked_as("wrapped demand");
     assert!(!readelf_stdout(&["-Ws"], &image).lines().any(|line| line.split_whitespace().last() == Some("s1")));
     assert_eq!(Command::new(&image).status().unwrap().code(), Some(9));
@@ -132,23 +128,21 @@ fn wrapped_demand_does_not_extract_dropped_library_dependencies() {
 #[test]
 fn real_wrap_demand_keeps_provider_and_extracts_its_dependencies() {
     let mut t = TestDir::new();
-    let libobj = t.obj("lib.s", ".data\n.globl s0\ns0: .quad s1\n", &[]);
+    let libobj = t.object("lib.s", ".data\n.globl s0\ns0: .quad s1\n");
     let lib = t.path("libreal.so");
     bald_ok(&lib, &["-shared"], &[&libobj]);
-    let member = t.obj("member.s", ".data\n.globl s1\ns1: .quad 1\n", &[]);
+    let member = t.object("member.s", ".data\n.globl s1\ns1: .quad 1\n");
     let archive = t.path("lib.a");
     Command::new("ar").arg("rcs").arg(&archive).arg(&member).checked_as("archive");
     let object =
-        t.obj("main.s", ".globl _start\n_start: mov __real_s0@GOTPCREL(%rip),%rdi; mov $60,%eax; syscall\n", &[]);
+        t.object("main.s", ".globl _start\n_start: mov __real_s0@GOTPCREL(%rip),%rdi; mov $60,%eax; syscall\n");
     let image = t.path("image");
     Command::new(bald_bfd_executable())
         .args(["--no-fork", "--wrap=s0"])
         .arg(&object)
         .arg("--as-needed")
         .arg(&lib)
-        .arg(&archive)
-        .arg("-o")
-        .arg(&image)
+        .input_output(&archive, &image)
         .checked_as("real wrapped demand");
     assert!(readelf_stdout(&["-Wd"], &image).contains("NEEDED"));
     assert!(readelf_stdout(&["-Ws"], &image).lines().any(|line| line.split_whitespace().last() == Some("s1")));
@@ -157,10 +151,10 @@ fn real_wrap_demand_keeps_provider_and_extracts_its_dependencies() {
 #[test]
 fn dropped_provider_warns_in_pie_and_no_undefined_shared_output() {
     let mut t = TestDir::new();
-    let libobj = t.obj("lib.s", ".data\n.globl s0\n.type s0,@object\n.size s0,8\ns0: .quad 7\n", &[]);
+    let libobj = t.object("lib.s", ".data\n.globl s0\n.type s0,@object\n.size s0,8\ns0: .quad 7\n");
     let lib = t.path("lib.so");
     bald_ok(&lib, &["-shared"], &[&libobj]);
-    let object = t.obj("main.s", ".globl _start\n_start: mov $60,%eax; mov s0@GOTPCREL(%rip),%rdi; syscall\n", &[]);
+    let object = t.object("main.s", ".globl _start\n_start: mov $60,%eax; mov s0@GOTPCREL(%rip),%rdi; syscall\n");
     for flags in [vec!["-pie"], vec!["-shared", "--no-undefined"]] {
         let image = t.path("image");
         let result = Command::new(bald_bfd_executable())

@@ -56,10 +56,6 @@ mod wild_regressions;
 mod wild_regressions_cross;
 mod z_keywords;
 
-fn write(t: &TestDir, name: &str, source: &str) {
-    std::fs::write(t.path(name), source).unwrap();
-}
-
 fn checked(command: &mut Command) -> Output {
     let output = command.output().unwrap();
     assert!(output.status.success(), "{command:?}: {}", String::from_utf8_lossy(&output.stderr));

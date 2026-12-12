@@ -5,8 +5,7 @@
 //! fixed.
 
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -24,9 +23,7 @@ fn assemble(dir: &Path, name: &str, source: &str, flags: &[&str]) {
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple=x86_64-linux-gnu"])
         .args(flags)
-        .arg(&src)
-        .arg("-o")
-        .arg(dir.join(format!("{name}.o")))
+        .input_output(&src, dir.join(format!("{name}.o")))
         .checked_output();
 }
 

@@ -1,3 +1,4 @@
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use std::ffi::OsStr;
 use std::path::Path;
@@ -121,12 +122,8 @@ fn incremental_patch_recomputes_weak_import_after_a_dead_strong_reference_is_rem
             .args(["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-dead_strip"])
             .arg(&main)
             .arg(helper)
-            .arg(&library)
-            .arg("-o")
-            .arg(out)
-            .output()
-            .unwrap();
-        bald_test_support_macho::macho::assert_success(&output, "bald");
+            .input_output(&library, out)
+            .checked_as("bald");
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
     let cache = t.path("cache");
@@ -144,16 +141,12 @@ fn incremental_patch_recomputes_weak_import_after_a_dead_strong_reference_is_rem
     let reference = reference_lld_path(Flavor::Ld64Lld);
     if reference.exists() {
         let out = t.path("reference");
-        let output = Command::new(reference)
+        Command::new(reference)
             .args(["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-dead_strip"])
             .arg(&main)
             .arg(&helper)
-            .arg(&library)
-            .arg("-o")
-            .arg(&out)
-            .output()
-            .unwrap();
-        bald_test_support_macho::macho::assert_success(&output, "ld64.lld");
+            .input_output(&library, &out)
+            .checked_as("ld64.lld");
         assert_eq!(weak_import_state(&out, "_pd0", "libp.dylib"), (true, true), "ld64.lld after the edit");
     }
     assert_eq!(

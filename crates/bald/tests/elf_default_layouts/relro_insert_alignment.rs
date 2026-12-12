@@ -2,22 +2,14 @@
 use crate::support::run;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::bald_bin;
+use bald_test_support_drivers::{CheckedCommand, bald_bin, scratch_dir, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
 fn cc_link(dir: &Path, cc: &str, args: &[&str], out: &str) -> Result<(), String> {
     let bin = bald_bin(dir, &["ld"]);
-    let result = Command::new(cc)
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
-        .arg(format!("-B{}", bin.display()))
-        .args(args)
-        .arg("-o")
-        .arg(out)
-        .output()
-        .unwrap();
+    let result =
+        uncached_in(cc, dir).arg(format!("-B{}", bin.display())).args(args).arg("-o").arg(out).output().unwrap();
     if result.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&result.stderr).into_owned()) }
 }
 
@@ -51,8 +43,7 @@ int main(void) { for (hook *p = __hooks_start; *p; p++) (*p)(); return 0; }
             eprintln!("skipping {cc}: toolchain or qemu missing");
             continue;
         }
-        let scratch = TestDir::new();
-        let dir = scratch.dir.path().to_path_buf();
+        let dir = scratch_dir();
         std::fs::write(dir.join("t.c"), source).unwrap();
         std::fs::write(dir.join("h.ld"), script).unwrap();
         for mode in [&["-pie"][..], &["-pie", "-Wl,-z,now"]] {
@@ -110,8 +101,7 @@ int main(void) {
             eprintln!("skipping {cc}: toolchain or qemu missing");
             continue;
         }
-        let scratch = TestDir::new();
-        let dir = scratch.dir.path().to_path_buf();
+        let dir = scratch_dir();
         std::fs::write(dir.join("e.c"), source).unwrap();
         std::fs::write(dir.join("ie.ld"), script).unwrap();
         for mode in ["-no-pie", "-static"] {

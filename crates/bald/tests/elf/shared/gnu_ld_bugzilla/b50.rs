@@ -18,8 +18,7 @@ fn pr_757_common_overriding_dso_definition_keeps_its_alignment() {
         "foo.c",
         "int foo __attribute__((aligned(64)));\nint *foo_address (void) { return &foo; }\n",
     );
-    let lib = t.path("libfoo.so");
-    assert_success(&ld(&["-shared"], &[&foo], &lib));
+    let lib = linked(t.path("libfoo.so"), &["-shared"], &[&foo]);
     let main = gcc_with(
         &t,
         &["-fcommon", "-O"],
@@ -144,7 +143,7 @@ fn pr_33665_symver_aliases_of_one_definition_are_not_duplicates() {
         ".text\n.globl foo\n.type foo,@function\nfoo: ret\n.size foo, 1\n\
          .symver foo, foo@@FOO_3.1.0\n.symver foo, foo@FOO_3.2.0\n",
     );
-    write(&t, "foo.map", "FOO_3.1.0 { global: foo; local: *; };\nFOO_3.2.0 { } FOO_3.1.0;\n");
+    t.write("foo.map", "FOO_3.1.0 { global: foo; local: *; };\nFOO_3.2.0 { } FOO_3.1.0;\n");
     let lib = t.path("libfoo.so");
     let map = format!("--version-script={}", t.path("foo.map").display());
     assert_success(&ld(&["-shared", &map], &[&object], &lib));

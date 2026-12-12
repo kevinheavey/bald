@@ -1,3 +1,4 @@
+use bald_test_support_drivers::uncached;
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
@@ -71,9 +72,7 @@ int mainCRTStartup(void) { return paged(1); }
     let object = dir.path().join("big.obj");
     let compiled = Command::new("clang")
         .args(["--target=aarch64-pc-windows-msvc", "-O2", "-c"])
-        .arg(&source)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&source, &object)
         .output()
         .unwrap();
     skip_unless!(compiled.status.success(), "skipping: clang cannot target aarch64-pc-windows-msvc");
@@ -91,8 +90,7 @@ int mainCRTStartup(void) { return paged(1); }
     let link = bald_as(dir.path(), "lld-link");
     let image = dir.path().join("bald.exe");
     let map = dir.path().join("bald.map");
-    Command::new(&link)
-        .env("BALD_CACHE", "0")
+    uncached(&link)
         .args(flags)
         .arg(format!("/out:{}", image.display()))
         .arg(format!("/map:{}", map.display()))

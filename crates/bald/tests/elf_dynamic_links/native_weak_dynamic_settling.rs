@@ -3,7 +3,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -31,11 +31,8 @@ fn gnu_pie_dynamic_undefined_weak_still_settles_data_only_references_to_zero() {
     )
     .expect("write main.c");
     std::fs::write(dir.join("pre.c"), "int hook(void) { return 9; }\nint wv = 8;\n").expect("write pre.c");
-    Command::new("gcc").current_dir(dir).args(["-O1", "-fPIE", "-c", "main.c"]).checked_as("gcc main.c");
-    Command::new("gcc")
-        .current_dir(dir)
-        .args(["-shared", "-fPIC", "pre.c", "-o", "libpre.so"])
-        .checked_as("gcc libpre.so");
+    command_in("gcc", dir).args(["-O1", "-fPIE", "-c", "main.c"]).checked_as("gcc main.c");
+    command_in("gcc", dir).args(["-shared", "-fPIC", "pre.c", "-o", "libpre.so"]).checked_as("gcc libpre.so");
     let ref_dir = dir.join("ref");
     let bald_dir = dir.join("bald");
     std::fs::create_dir_all(&ref_dir).expect("ref dir");
@@ -45,11 +42,13 @@ fn gnu_pie_dynamic_undefined_weak_still_settles_data_only_references_to_zero() {
     let mut results = Vec::new();
     for (linker_dir, output) in [(ref_dir, "ref.out"), (bald_dir, "bald.out")] {
         output_ok(
-            Command::new("gcc")
-                .current_dir(dir)
-                .env("BALD_CACHE", "0")
-                .arg(format!("-B{}/", linker_dir.display()))
-                .args(["-pie", "main.o", "-Wl,-z,dynamic-undefined-weak", "-o", output]),
+            uncached_in("gcc", dir).arg(format!("-B{}/", linker_dir.display())).args([
+                "-pie",
+                "main.o",
+                "-Wl,-z,dynamic-undefined-weak",
+                "-o",
+                output,
+            ]),
             output,
         );
         let symbols =

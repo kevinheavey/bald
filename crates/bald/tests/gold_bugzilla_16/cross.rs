@@ -67,21 +67,17 @@ fn pr_28192_ppc64_got_pcrel_keeps_addend() {
 #[test]
 fn pr_28234_aarch64_emit_relocs_offsets_follow_their_instructions() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-as", "ar"]) else { return };
-    f.gas(
-        "aarch64-linux-gnu-as",
+    f.aarch64_asm(
         "main",
         "\t.section .text.startup,\"ax\",%progbits\n\t.globl _start\n\t.type _start,%function\n\
          _start:\n\tmov x2, #1\n\tmov x3, #2\n\tnop\n\tbl foo_b\n\tb .\n",
-        &[],
     );
-    let member = f.gas(
-        "aarch64-linux-gnu-as",
+    let member = f.aarch64_asm(
         "init",
         "\t.text\n\t.globl foo_b\n\t.type foo_b,%function\nfoo_b:\n\tnop\n\tnop\n\
          \tadrp x0, __init_array_start\n\tadd x0, x0, :lo12:__init_array_start\n\
          \tadrp x1, __init_array_end\n\tadd x1, x1, :lo12:__init_array_end\n\tret\n\
          \t.section .init_array,\"aw\",%init_array\n\t.p2align 3\n\t.xword foo_b\n",
-        &[],
     );
     f.archive("libinit.a", &[&member]);
     f.gold_ok(&["-q", "main.o", "libinit.a", "-o", "out"]);
@@ -131,12 +127,10 @@ fn pr_28234_aarch64_emit_relocs_offsets_follow_their_instructions() {
 fn pr_28314_aarch64_veneer_literal_is_8_aligned() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-as"]) else { return };
     // Three instructions put the veneer at 4 mod 8 if it is merely 4-aligned.
-    f.gas(
-        "aarch64-linux-gnu-as",
+    f.aarch64_asm(
         "v",
         "\t.text\n\t.globl _start\n\t.type _start,%function\n_start:\n\tbl far\n\tnop\n\tret\n\
          \t.section .far,\"ax\",%progbits\n\t.globl far\n\t.type far,%function\nfar:\n\tret\n",
-        &[],
     );
     f.write(
         "v.ld",

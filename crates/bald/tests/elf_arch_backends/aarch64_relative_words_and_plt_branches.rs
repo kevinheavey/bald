@@ -16,9 +16,7 @@ impl Fixture {
         let file = write_fixture(t.dir.path().join("probe.s"), ".text\nret\n");
         let clang = Command::new("clang")
             .args(["-target", "aarch64-linux-gnu", "-c"])
-            .arg(file)
-            .arg("-o")
-            .arg(t.dir.path().join("probe.o"))
+            .input_output(file, t.dir.path().join("probe.o"))
             .output()
             .is_ok_and(|out| out.status.success());
         if clang {

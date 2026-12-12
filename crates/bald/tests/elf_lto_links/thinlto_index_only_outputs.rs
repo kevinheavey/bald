@@ -4,8 +4,7 @@
 
 use bald_test_support_base::elf_core::{elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, write_fixture};
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -159,10 +158,7 @@ fn index_only_schedules_list_selected_modules_and_drop_stale_ones() {
                 for line in read(&t, "schedule").lines().filter(|line| line.contains('(')) {
                     let member = line.split_once('(').unwrap().1;
                     let member = member.split(" at ").next().unwrap().trim_end_matches(')');
-                    let output = Command::new(ar)
-                        .current_dir(t.path(""))
-                        .args(["p", "old/lib.a", member])
-                        .checked_as("llvm-ar p");
+                    let output = command_in(ar, t.path("")).args(["p", "old/lib.a", member]).checked_as("llvm-ar p");
                     std::fs::write(t.path(line), output.stdout).unwrap();
                 }
                 let index = t.path("old/root.o.thinlto.bc");

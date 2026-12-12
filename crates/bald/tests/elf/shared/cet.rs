@@ -1,6 +1,5 @@
 use super::*;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 
 const PROGRAM: &str = r#"
 #include <stdio.h>
@@ -28,14 +27,14 @@ fn notes(path: &Path) -> String {
 fn ibt_outputs_get_landing_pads_in_the_plt_and_still_bind_lazily() {
     let Some(t) = TestDir::x86_64() else { return };
     let library = t.path("libget.so");
-    let source = write_fixture(t.path("get.c"), "int get(void) { return 41; }");
+    let source = t.write("get.c", "int get(void) { return 41; }");
     Command::new("cc")
         .args(["-shared", "-fPIC", "-fcf-protection=full", "-o"])
         .arg(&library)
         .arg(&source)
         .checked_output();
     let rpath = format!("-Wl,-rpath,{}", t.path("").display());
-    let main = write_fixture(t.path("main.c"), PROGRAM);
+    let main = t.write("main.c", PROGRAM);
     for (pie, bind) in [("-pie", "-Wl,-z,lazy"), ("-no-pie", "-Wl,-z,now")] {
         let program = t.path("main");
         with_bald("gcc", &t)
@@ -94,10 +93,7 @@ void _start(void) { exit(5); }
 #[test]
 fn i386_program_properties_use_the_elf32_layout() {
     let Some(t) = TestDir::x86_64() else { return };
-    let source = write_fixture(
-        t.path("start.c"),
-        "void _start(void) { __asm__ volatile(\"int $0x80\" :: \"a\"(1), \"b\"(3)); }",
-    );
+    let source = t.write("start.c", "void _start(void) { __asm__ volatile(\"int $0x80\" :: \"a\"(1), \"b\"(3)); }");
     let object = t.path("start.o");
     let status = Command::new("cc")
         .args(["-m32", "-c", "-ffreestanding", "-fno-pic", "-o"])

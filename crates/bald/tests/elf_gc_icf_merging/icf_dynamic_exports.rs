@@ -5,14 +5,13 @@ use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout, sym_addr};
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
 
 fn library(t: &TestDir, name: &str, source: &str, dependencies: &[&Path]) -> std::path::PathBuf {
-    let input = write_fixture(t.path(&format!("{name}.c")), source);
+    let input = t.write(&format!("{name}.c"), source);
     let output = t.path(name);
     Command::new("cc")
         .args(["-shared", "-fPIC"])

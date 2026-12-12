@@ -8,14 +8,13 @@ use bald_test_support_dynamic::driver::with_bald_in_dir;
 #[test]
 fn imports_only_collected_code_used_leave_the_dynamic_symbol_table() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    std::fs::write(t.path("lib.c"), "int libfn(int x) { return x + 1; }\n").unwrap();
-    std::fs::write(
-        t.path("m.c"),
+    t.write("lib.c", "int libfn(int x) { return x + 1; }\n");
+    t.write(
+        "m.c",
         "#include <stdio.h>\nint libfn(int);\n\
          int unused(void) { return libfn(1); }\n\
          int main(void) { puts(\"ok\"); return 0; }\n",
-    )
-    .unwrap();
+    );
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-shared", "lib.c", "-o", "liblf.so"]);
     for lld in [false, true] {
         for (gc, kept) in [(true, false), (false, true)] {

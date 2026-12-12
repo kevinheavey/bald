@@ -38,9 +38,7 @@ fn wasi_program(dir: &Path, source: &str, compile_flags: &[&str], link_flags: &[
     let out = Command::new("clang")
         .args(["--target=wasm32-wasi", "-c"])
         .args(compile_flags)
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&c, &object)
         .output()
         .unwrap();
     if !out.status.success() {
@@ -63,9 +61,7 @@ fn wasi_program(dir: &Path, source: &str, compile_flags: &[&str], link_flags: &[
         .arg("--target=wasm32-wasi")
         .arg(format!("-fuse-ld={}", linker.display()))
         .args(link_flags)
-        .arg(&object)
-        .arg("-o")
-        .arg(&wasm)
+        .input_output(&object, &wasm)
         .checked_output();
     Some(wasm)
 }
@@ -137,9 +133,7 @@ fn wild_2802_features_archive_exports_and_custom_sections() {
     let custom = dir.path().join("custom.o");
     Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-c"])
-        .arg(&custom_source)
-        .arg("-o")
-        .arg(&custom)
+        .input_output(&custom_source, &custom)
         .checked_output();
     let wasm = dir.path().join("out.wasm");
     let args = ["--no-entry", "--export=exported_fn", "--export=entry", "--features=mutable-globals,sign-ext"];

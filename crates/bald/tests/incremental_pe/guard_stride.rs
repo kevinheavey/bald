@@ -63,14 +63,9 @@ fn link_flags(dir: &Path, fresh: bool, flags: &[&str]) -> String {
     checked(
         Command::new(env!("CARGO_BIN_EXE_bald"))
             .current_dir(dir)
+            .args(bald_test_support_incremental::SERIAL_STATS)
+            .args(crate::support::CONSOLE)
             .args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "/incremental",
-                "/entry:entry",
-                "/subsystem:console",
-                "/nodefaultlib",
                 "/opt:noref,noicf",
                 "/timestamp:0",
                 "code.o",
@@ -138,9 +133,8 @@ fn rows(path: &Path, triple: &str, field: usize) -> Vec<(Vec<u8>, Vec<u8>)> {
     targets
 }
 fn run(triple: &str, extra: usize) {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = bald_test_support_incremental::fixture();
     let dir = tmp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     let pe32 = triple.starts_with("i686");
     let flags = ((extra as u32) << 28) | 0x410500;
     let asm = if pe32 {

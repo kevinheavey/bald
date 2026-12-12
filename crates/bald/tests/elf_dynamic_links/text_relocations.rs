@@ -2,8 +2,8 @@
 
 use crate::support::{llvm_mc, run};
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::{command_in, scratch_dir};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -75,8 +75,7 @@ fn lld_i386_shared_notext_indntpoff_of_own_thread_local_gets_relative_text_reloc
         println!("skipping: llvm-mc, readelf or the i386 glibc loader is not available");
         return;
     }
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     let lib = llvm_mc(dir, "i386-linux-gnu", "lib", I386_IE_LIB);
     let main = llvm_mc(dir, "i386-linux-gnu", "main", I386_IE_MAIN);
     let gnu = driver(dir, "ld");
@@ -86,15 +85,13 @@ fn lld_i386_shared_notext_indntpoff_of_own_thread_local_gets_relative_text_reloc
         let sub = dir.join(name.replace('.', "_"));
         std::fs::create_dir_all(&sub).unwrap();
         run(
-            Command::new(linker)
-                .current_dir(&sub)
+            command_in(linker, &sub)
                 .args(["-m", "elf_i386", "-shared", "-z", "notext", "-soname", "libt.so", "-o", "libt.so"])
                 .arg(&lib),
             &format!("bald as {name}: i386 -shared -z notext"),
         );
         run(
-            Command::new(&gnu)
-                .current_dir(&sub)
+            command_in(&gnu, &sub)
                 .args(["-m", "elf_i386", "--dynamic-linker"])
                 .arg(&loader)
                 .arg("-rpath")
@@ -148,8 +145,7 @@ fn gnu_mode_shared_library_has_no_nameless_global_dynamic_symbol() {
         println!("skipping: llvm-mc/readelf not available");
         return;
     }
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     let gnu = driver(dir, "ld");
     let cases = [
         (
@@ -186,7 +182,7 @@ fn gnu_mode_shared_library_has_no_nameless_global_dynamic_symbol() {
         let obj = llvm_mc(dir, triple, name, source);
         let image = dir.join(format!("lib{name}.so"));
         run(
-            Command::new(&gnu).current_dir(dir).arg("-shared").args(flags).arg("-o").arg(&image).arg(&obj),
+            command_in(&gnu, dir).arg("-shared").args(flags).arg("-o").arg(&image).arg(&obj),
             &format!("{name}: bald as ld -shared"),
         );
         // Repairing the symbol's metadata must retain every loader fixup.
@@ -208,8 +204,7 @@ fn gnu_mode_shared_library_has_no_nameless_global_dynamic_symbol() {
         // accepts the old nameless hidden anchor; the table contract above
         // does not depend on that distribution-specific refusal.
         if available(consumer) {
-            let out = Command::new(consumer)
-                .current_dir(dir)
+            let out = command_in(consumer, dir)
                 .args(["-shared", "-o"])
                 .arg(dir.join(format!("consumer-{name}.so")))
                 .arg(&image)

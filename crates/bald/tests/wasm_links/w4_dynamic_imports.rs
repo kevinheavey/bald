@@ -9,36 +9,30 @@ const DATA_IMPORTS: &str = "(()=>{const memory=new WebAssembly.Memory({initial:2
 #[test]
 fn pic_static_link() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
-        "a",
-        "extern int value; extern int twice(int); int (*volatile ptr)(int)=twice; int result(void) { return ptr(value); }",
-        &["-fPIC"],
-    );
-    let b = t.obj("b", "int value=21; int twice(int x) { return x*2; }", &["-fPIC"]);
+    let a = t.pic("a", "extern int value; extern int twice(int); int (*volatile ptr)(int)=twice; int result(void) { return ptr(value); }");
+    let b = t.pic("b", "int value=21; int twice(int x) { return x*2; }");
     t.compare_with(&[a, b], &["--export=result"], "e.result()", json!(42), "{}");
 }
 
 #[test]
 fn dynamic_data_import_in_static_module() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
+    let a = t.pic(
         "dynamic",
         "extern int value, local; extern int twice(int); int result(void) { return twice(value)+local; }",
-        &["-fPIC"],
     );
-    let local = t.obj("local", "int local=2;", &[]);
+    let local = t.cc("local", "int local=2;");
     let flags = ["--export=result", IMPORT_DYNAMIC, "--import-memory"];
     t.compare_with(&[a, local], &flags, "e.result()", json!(44), DATA_IMPORTS);
     // As in wasm-ld, __wasm_apply_data_relocs stores an imported address that
     // non-PIC data holds; only code needs a GOT relocation.
-    let b = t.obj(
+    let b = t.cc(
         "absolute",
         "extern int value; int *ptr=&value; struct { int a; int *p; } s={1,&value+1}; \
          int result(void) { return *ptr+(s.p-ptr); }",
-        &[],
     );
     t.compare_with(&[b], &flags, "(e.__wasm_apply_data_relocs(), e.result())", json!(22), DATA_IMPORTS);
-    let c = t.obj("absolute_code", "extern int value; int *address(void) { return &value; }", &[]);
+    let c = t.cc("absolute_code", "extern int value; int *address(void) { return &value; }");
     for linker in LINKERS {
         let failed =
             t.try_link(linker, std::slice::from_ref(&c), &["--export=address", IMPORT_DYNAMIC], &t.path("bad.wasm"));
@@ -52,11 +46,10 @@ fn dynamic_data_import_in_static_module() {
         );
     }
     // Weak undefined data is the loader's to supply too, in code and data.
-    let weak = t.obj(
+    let weak = t.pic(
         "weak_dynamic",
         "__attribute__((weak)) extern int value; int *ptr=&value; \
          int result(void) { return (&value ? value : 0)+(ptr ? *ptr : 0); }",
-        &["-fPIC"],
     );
     t.compare_with(
         std::slice::from_ref(&weak),
@@ -117,14 +110,13 @@ fn dynamic_imports_compile_lto_as_pic() {
 #[test]
 fn dynamic_function_address_in_static_module() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
+    let a = t.cc(
         "dynamic_function",
         "int x(void); __attribute__((import_name(\"imp\"))) int named(void); \
          int defined(void) { return 4; } __attribute__((visibility(\"hidden\"))) int hidden(void) { return 5; } \
          int (*fx)(void) = &x; int (*fd)(void) = &defined; int (*fh)(void) = &hidden; int (*fn)(void) = &named; \
          long px(void) { return (long)fx; } long pd(void) { return (long)fd; } long ph(void) { return (long)fh; } \
          long pn(void) { return (long)fn; } long pcode(void) { return (long)&defined; } int cx(void) { return x(); }",
-        &[],
     );
     let imports = "{env:{x:()=>6,imp:()=>7},\"GOT.func\":{x:new WebAssembly.Global({value:\"i32\",mutable:true},40),\
                    named:new WebAssembly.Global({value:\"i32\",mutable:true},41)}}";
@@ -138,7 +130,7 @@ fn dynamic_function_address_in_static_module() {
         imports,
     );
     // Code cannot take the address without -fPIC.
-    let b = t.obj("dynamic_function_code", "int x(void); long px(void) { return (long)&x; }", &[]);
+    let b = t.cc("dynamic_function_code", "int x(void); long px(void) { return (long)&x; }");
     for linker in LINKERS {
         let failed =
             t.try_link(linker, std::slice::from_ref(&b), &["--export=px", IMPORT_DYNAMIC], &t.path("bad.wasm"));
@@ -205,18 +197,13 @@ fn explicit_import_name_exempts_undefined_globals() {
     let Some(t) = W::new() else { return };
     let body = ".functype result () -> (i32)\n.section .text.result,\"\",@\n.globl result\n.type result,@function\n\
                 result:\n.functype result () -> (i32)\n";
-    let module_only = t.assembled(
+    let module_only = t.asm(
         "global_module_only",
         &format!(".globaltype gx, i32, immutable\n.import_module gx, foo\n{body}global.get gx\nend_function\n"),
-        &[],
     );
-    let named = t.assembled(
-        "global_env_named",
-        &format!(
+    let named = t.asm("global_env_named", &format!(
             ".globaltype gy, i32, immutable\n.import_module gy, env\n.import_name gy, bar\n{body}global.get gy\nend_function\n"
-        ),
-        &[],
-    );
+        ));
     for linker in LINKERS {
         let failed = t.try_link(
             linker,

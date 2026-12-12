@@ -2,6 +2,7 @@
 use crate::support::{run_ok, write};
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::scratch_dir;
 use std::path::Path;
 use std::process::Command;
 
@@ -44,8 +45,7 @@ fn gnu_partial_script_keeps_group_patch_records_apart_from_ordinary_ones() {
         available("g++") && available("readelf") && available("nm"),
         "skipping: needs g++, readelf and nm"
     );
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     let shared = "inline int inl(int x) { return x * 3; }\ntemplate <class T> T tw(T x) { return x + 1; }\n";
     let sources = [
         ("p1.cc", format!("{shared}int fa(int x) {{ return inl(x) + tw(x); }}\n")),

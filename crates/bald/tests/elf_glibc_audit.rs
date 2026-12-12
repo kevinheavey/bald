@@ -179,7 +179,7 @@ int main(void) {
 #[test]
 fn tst_audit12() {
     let mut t = TestDir::new();
-    std::fs::write(t.path("versions"), "TEST_1 { global: value; local: *; };").unwrap();
+    t.write("versions", "TEST_1 { global: value; local: *; };");
     let origin = module(&mut t, "original.so", "int value(void) {return 42;}", &[], &["-Wl,--version-script=versions"]);
     let replacement =
         module(&mut t, "replacement.so", "int value(void) {return 43;}", &[], &["-Wl,--version-script=versions"]);

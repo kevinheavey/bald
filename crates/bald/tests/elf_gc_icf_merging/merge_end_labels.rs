@@ -3,7 +3,6 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::sym_addr;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
@@ -32,7 +31,7 @@ fn merged_end_labels_and_section_addends_keep_their_addresses() {
                 } else {
                     "mov ptr(%rip),%rax\nmov -4(%rax),%edi\nsub $0x006f6c6c,%edi\n"
                 };
-                let object = t.compile(
+                let object = t.add_source(
                     "end.s",
                     &format!(
                         ".section .rodata.str1.1,\"aMS\",@progbits,1\n\
@@ -42,7 +41,6 @@ fn merged_end_labels_and_section_addends_keep_their_addresses() {
                      .text\n.globl _start\n_start:\n\
                      {check}mov $60,%eax\nsyscall\n"
                     ),
-                    &[],
                 );
                 for gc in [false, true] {
                     for (reference, threads) in [(true, 1), (false, 1), (false, 4)] {
@@ -85,8 +83,8 @@ fn relative_end_pointers_in_shared_libraries_are_relocated() {
         return;
     };
     let mut t = TestDir::new();
-    let source = write_fixture(
-        t.path("load.c"),
+    let source = t.write(
+        "load.c",
         "#include <dlfcn.h>\nint main(int argc, char **argv) {\n\
          (void)argc; void *h=dlopen(argv[1], RTLD_NOW); if (!h) return 1;\n\
          int (*check)(void) = (int (*)(void))dlsym(h, \"check\");\n\
@@ -95,7 +93,7 @@ fn relative_end_pointers_in_shared_libraries_are_relocated() {
     let consumer = t.path("load");
     output_ok(Command::new("cc").arg(&source).args(["-ldl", "-o"]).arg(&consumer), "compile merged pointer consumer");
     for target in ["endstr", ".rodata.str1.1+6"] {
-        let object = t.obj(
+        let object = t.object(
             "library.s",
             &format!(
                 ".section .rodata.str1.1,\"aMS\",@progbits,1\n\
@@ -106,7 +104,6 @@ fn relative_end_pointers_in_shared_libraries_are_relocated() {
                  setne %al\nmovzbl %al,%eax\nret\n\
                  .section .note.GNU-stack,\"\",@progbits\n"
             ),
-            &[],
         );
         for (reference, threads) in [(true, 1), (false, 1), (false, 4)] {
             let library = t.path("library.so");

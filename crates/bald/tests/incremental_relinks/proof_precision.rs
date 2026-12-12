@@ -1,40 +1,25 @@
-use bald_test_support_incremental::{checked, compile, fixture, fresh_equal, hits, link, relocated};
+use bald_test_support_incremental::{checked, compile, fixture, fresh_equal, hits, link, relocated, wasm_c};
 use std::process::Command;
 
 #[test]
 fn wasm_archive_selection_uses_metadata_and_current_native_bodies() {
     let temp = fixture();
     let dir = temp.path();
-    compile(dir, "wasm32", "entry", "int member(int); int fixed(int x){return member(x);}", true);
-    compile(dir, "wasm32", "helper", "int helper(int x){return x+17;}", true);
-    let args = [
-        "-flavor",
-        "wasm",
-        "--stats",
-        "--incremental",
-        "--no-entry",
-        "--print-gc-sections",
-        "--export=fixed",
-        "entry.o",
-        "lib.a",
-    ];
+    wasm_c(dir, "entry", "int member(int); int fixed(int x){return member(x);}");
+    wasm_c(dir, "helper", "int helper(int x){return x+17;}");
+    let linker = bald_test_support_incremental::wasm_fixed(dir);
+    let args = ["entry.o", "lib.a"];
     for i in 0..5 {
         let source = match i {
             0 | 1 => "int member(int x){return x+7;}",
             2 | 3 => "int member(int x){return x*x+8;}",
             _ => "int helper(int); int member(int x){return helper(x);}",
         };
-        compile(dir, "wasm32", "member", source, true);
-        compile(
-            dir,
-            "wasm32",
-            "unused",
-            &format!("int unused(int x){{return x+{};}}", if i < 3 { 9 } else { 10 }),
-            true,
-        );
+        wasm_c(dir, "member", source);
+        wasm_c(dir, "unused", &format!("int unused(int x){{return x+{};}}", if i < 3 { 9 } else { 10 }));
         checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "member.o", "unused.o", "helper.o"]));
-        link(dir, &args, false);
-        fresh_equal(dir, &args);
+        linker.link(&args);
+        linker.fresh_equal(&args);
     }
 }
 #[test]
@@ -77,38 +62,21 @@ fn elf_archive_selection_ignores_irrelevant_eager_geometry_and_symbol_sizes() {
 fn macho_definition_selection_ignores_local_symbol_edits() {
     let temp = fixture();
     let dir = temp.path();
-    let args = [
-        "--no-fork",
-        "--stats",
-        "--incremental",
-        "-static",
-        "-arch",
-        "x86_64",
-        "-e",
-        "_entry",
-        "-why_live",
-        "_entry",
-        "-no_uuid",
-        "-no_adhoc_codesign",
-        "-platform_version",
-        "macos",
-        "11",
-        "11",
-        "entry.o",
-    ];
+    let linker = bald_test_support_incremental::macho_static(dir, "x86_64");
+    let args = ["entry.o"];
     for extra in ["", ".set unused_a,17\n", ".set unused_longer_name,19\n", ".globl _new\n.set _new,17\n"].iter() {
         compile(dir, "x86_64-apple-macos11", "entry", &format!(".text\n.globl _entry\n_entry: ret\n{extra}"), false);
-        link(dir, &args, false);
-        fresh_equal(dir, &args);
+        linker.link(&args);
+        linker.fresh_equal(&args);
     }
 }
 #[test]
 fn wasm_direct_calls_ignore_tls_base_but_tls_addresses_stay_current() {
     let temp = fixture();
     let dir = temp.path();
-    compile(dir, "wasm32", "target", "int target(int x){return x+11;}", true);
-    compile(dir, "wasm32", "fixed", "int target(int); int fixed(int x){return target(x);}", true);
-    compile(dir, "wasm32", "data", "__thread int tls=7; int read_tls(void){return tls;} char data[32]={1};", true);
+    wasm_c(dir, "target", "int target(int x){return x+11;}");
+    wasm_c(dir, "fixed", "int target(int); int fixed(int x){return target(x);}");
+    wasm_c(dir, "data", "__thread int tls=7; int read_tls(void){return tls;} char data[32]={1};");
     for base in [131072, 262144, 393216] {
         let base = format!("--global-base={base}");
         let args = [
@@ -150,23 +118,13 @@ fn pe_rvas_ignore_image_base_while_absolute_addresses_and_loader_records_change(
             );
             let base = if narrow { 0x400000u64 } else { 0x140000000 };
             let base = format!("/base:{}", base + u64::from(i.saturating_sub(1)) * 0x100000);
-            let args = [
-                "--no-fork",
-                "--stats",
-                "/incremental",
-                "/release",
-                "/timestamp:0",
-                "/entry:entry",
-                "/subsystem:console",
-                "/nodefaultlib",
-                &base,
-                "entry.o",
-            ];
-            let log = link(dir, &args, false);
+            let linker = bald_test_support_incremental::pe_release(dir);
+            let args = [&base, "entry.o"];
+            let log = linker.link(&args);
             // PE applies fields directly; RVAs, addresses and loader records
             // must still match a fresh link at every base.
             assert_eq!(relocated(&log), 0, "{triple}: {log}");
-            fresh_equal(dir, &args);
+            linker.fresh_equal(&args);
         }
     }
 }
@@ -262,18 +220,9 @@ fn elf_dynamic_place_proofs_observe_apply_and_relr_modes() {
 fn wasm_archive_body_edits_with_dwarf_retain_selection() {
     let temp = fixture();
     let dir = temp.path();
-    compile(dir, "wasm32", "entry", "int member(int); int fixed(int x){return member(x);}", true);
-    let args = [
-        "-flavor",
-        "wasm",
-        "--stats",
-        "--incremental",
-        "--no-entry",
-        "--print-gc-sections",
-        "--export=fixed",
-        "entry.o",
-        "lib.a",
-    ];
+    wasm_c(dir, "entry", "int member(int); int fixed(int x){return member(x);}");
+    let linker = bald_test_support_incremental::wasm_fixed(dir);
+    let args = ["entry.o", "lib.a"];
     for expression in ["x+7", "x*x+8", "x*x*x+9"] {
         std::fs::write(dir.join("member.c"), format!("int member(int x){{return {expression};}}\n")).unwrap();
         checked(
@@ -282,8 +231,8 @@ fn wasm_archive_body_edits_with_dwarf_retain_selection() {
                 .args(["-target", "wasm32", "-O1", "-g", "-c", "member.c", "-o", "member.o"]),
         );
         checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "member.o"]));
-        link(dir, &args, false);
-        fresh_equal(dir, &args);
+        linker.link(&args);
+        linker.fresh_equal(&args);
     }
 }
 
@@ -291,25 +240,16 @@ fn wasm_archive_body_edits_with_dwarf_retain_selection() {
 fn wasm_archive_closures_keep_independent_native_call_variants() {
     let temp = fixture();
     let dir = temp.path();
-    compile(dir, "wasm32", "entry", "int member(int); int fixed(int x){return member(x);}", true);
-    compile(dir, "wasm32", "helper", "int helper(int x){return x+17;}", true);
-    let args = [
-        "-flavor",
-        "wasm",
-        "--stats",
-        "--incremental",
-        "--no-entry",
-        "--print-gc-sections",
-        "--export=fixed",
-        "entry.o",
-        "lib.a",
-    ];
+    wasm_c(dir, "entry", "int member(int); int fixed(int x){return member(x);}");
+    wasm_c(dir, "helper", "int helper(int x){return x+17;}");
+    let linker = bald_test_support_incremental::wasm_fixed(dir);
+    let args = ["entry.o", "lib.a"];
     for i in 0..5 {
         let body = if i % 2 == 0 { "helper(x)" } else { "(int)(unsigned long)&helper+x" };
-        compile(dir, "wasm32", "member", &format!("int helper(int); int member(int x){{return {body};}}"), true);
+        wasm_c(dir, "member", &format!("int helper(int); int member(int x){{return {body};}}"));
         checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "member.o", "helper.o"]));
-        link(dir, &args, false);
-        fresh_equal(dir, &args);
+        linker.link(&args);
+        linker.fresh_equal(&args);
     }
 }
 
@@ -317,8 +257,8 @@ fn wasm_archive_closures_keep_independent_native_call_variants() {
 fn wasm_retained_closure_still_rejects_malformed_current_selected_bodies() {
     let temp = fixture();
     let dir = temp.path();
-    compile(dir, "wasm32", "entry", "int member(int); int fixed(int x){return member(x);}", true);
-    compile(dir, "wasm32", "member", "int member(int x){return x+7;}", true);
+    wasm_c(dir, "entry", "int member(int); int fixed(int x){return member(x);}");
+    wasm_c(dir, "member", "int member(int x){return x+7;}");
     let args = [
         "-flavor",
         "wasm",

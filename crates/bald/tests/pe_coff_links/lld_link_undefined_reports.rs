@@ -5,7 +5,7 @@
 
 use crate::support::{cc_for, clang_tools};
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
-use bald_test_support_pe::pe::{P, bald_as_lld_link};
+use bald_test_support_pe::pe::{P, PeCommand};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -46,7 +46,7 @@ fn names(stderr: &str) -> BTreeSet<String> {
 
 #[track_caller]
 fn same(t: &P, stem: &str, args: &[&str], inputs: &[&Path], expected: &Outcome) {
-    let outcomes: Vec<Outcome> = [(reference_lld(Flavor::LldLink), "ref"), (bald_as_lld_link(t.dir.path()), "bald")]
+    let outcomes: Vec<Outcome> = [(reference_lld(Flavor::LldLink), "ref"), (t.as_lld_link(), "bald")]
         .into_iter()
         .map(|(mut command, who)| {
             let image = t.path(&format!("{stem}.{who}.exe"));
@@ -54,7 +54,7 @@ fn same(t: &P, stem: &str, args: &[&str], inputs: &[&Path], expected: &Outcome) 
                 .current_dir(t.dir.path())
                 .env("BALD_CACHE", "0")
                 .args(BASE)
-                .arg(format!("/out:{}", image.display()))
+                .path_arg("/out", &image)
                 .args(args)
                 .args(inputs)
                 .output()

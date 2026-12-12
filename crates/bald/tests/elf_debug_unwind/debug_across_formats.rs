@@ -4,6 +4,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::uncached;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -54,8 +55,7 @@ fn gnu_debug_loc_tombstone_for_collected_function_is_zero() {
     let link = |dir: &Path, out: &str| {
         let image = t.path(out);
         output_ok(
-            Command::new("gcc")
-                .env("BALD_CACHE", "0")
+            uncached("gcc")
                 .arg(format!("-B{}/", dir.display()))
                 .arg(&object)
                 .arg("-Wl,--gc-sections")
@@ -104,8 +104,7 @@ fn lld_gdb_index_skips_custom_tombstone_low_pc_ranges() {
     let link = |prefix: &[String], out: &str| {
         let image = t.path(out);
         output_ok(
-            Command::new("gcc")
-                .env("BALD_CACHE", "0")
+            uncached("gcc")
                 .args(prefix)
                 .args(&objects)
                 .args(["-Wl,--gdb-index", "-Wl,--gc-sections", "-Wl,-z,dead-reloc-in-nonalloc=.debug_*=0x1000"])

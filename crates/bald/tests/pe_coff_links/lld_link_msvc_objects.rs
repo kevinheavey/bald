@@ -1,6 +1,6 @@
-use crate::support::{cc, disassembly_has, exit_code, have, link_both};
+use crate::support::{assert_exit_codes, cc, disassembly_has, exit_code, have, link_both, linked_images};
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_pe::pe::{P, run, stderr};
+use bald_test_support_pe::pe::{P, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -37,16 +37,11 @@ fn archive_member_weak_default_keeps_an_earlier_library_out() {
         Path::new("/subsystem:console"),
         Path::new("/nodefaultlib"),
     ];
-    let [(reference, ref_out), (bald, bald_out)] = link_both(&t, "weakmember", "exe", &args);
-    assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
-    assert!(bald_out.status.success(), "bald: {}", stderr(&bald_out));
+    let [reference, bald] = linked_images(link_both(&t, "weakmember", "exe", &args));
     let library_f0 = "movl\t$0x4d, %eax";
     assert!(!disassembly_has(&reference, library_f0), "the reference leaves s.lib(s.obj) out");
     assert!(!disassembly_has(&bald, library_f0), "bald loads s.lib(s.obj) although w.obj's weak f0 shadows it");
-    if let (Some(expected), Some(actual)) = (exit_code(&reference), exit_code(&bald)) {
-        assert_eq!(expected, 26);
-        assert_eq!(actual, expected, "which f0 runs");
-    }
+    assert_exit_codes(&reference, &bald, 26, format_args!("which f0 runs"));
 }
 
 /// lld-link resolves `/DEF` and `/EXPORT` names after the inputs are read, one
@@ -111,9 +106,7 @@ fn i386_def_exports_load_archive_members_in_export_order() {
         Path::new("/subsystem:console"),
         Path::new("/map"),
     ];
-    let [(reference, ref_out), (bald, bald_out)] = link_both(&t, "exports", "exe", &args);
-    assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
-    assert!(bald_out.status.success(), "bald: {}", stderr(&bald_out));
+    let [reference, bald] = linked_images(link_both(&t, "exports", "exe", &args));
     // The `.CRT$XCU` pointers sit in member load order.
     let constructor_order = |image: &Path| {
         let map = std::fs::read_to_string(image.with_extension("map")).unwrap();

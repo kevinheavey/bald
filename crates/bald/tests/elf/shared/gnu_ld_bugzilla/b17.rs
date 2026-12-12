@@ -2,23 +2,6 @@
 
 use super::*;
 
-/// The value of symbol `name` in `nm` output.
-fn b17_nm_value(listing: &str, name: &str) -> u64 {
-    let line = listing.lines().find(|l| l.split_whitespace().nth(2) == Some(name)).unwrap_or_else(|| {
-        panic!("no {name} in:\n{listing}");
-    });
-    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
-}
-
-/// Run `exe` under `qemu` with `-L sysroot`, asserting it exits 0 and
-/// returning its standard output.
-#[track_caller]
-fn b17_qemu_stdout(qemu: &str, sysroot: &str, exe: &Path) -> String {
-    let ran = qemu_run(qemu, sysroot, exe);
-    assert!(ran.status.success(), "{ran:?}");
-    String::from_utf8_lossy(&ran.stdout).into_owned()
-}
-
 /// PR ld/15877: with `-fPIC` objects (ARM's Android default), the
 /// `--gc-sections` + `KEEP` test (pr14265) lost the kept `.foo1.*` and
 /// `.foo2.*` input sections, so the script's ASSERTs failed.
@@ -38,8 +21,7 @@ fn pr_15877_arm_pic_gc_sections_keeps_kept_sections() {
          int main (void) { return ((__foo0_end - __foo0_start) - (__foo1_end - __foo1_start)\n\
          - (__foo2_end - __foo2_start)); }\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "pr14265.t",
         "SECTIONS\n{\n  .text : { *(.text) }\n  __foo0_start = .;\n  .foo0 : { *(.foo0.*) }\n  __foo0_end = .;\n\
          __foo1_start = .;\n  .foo1 : { KEEP(*(.foo1.*)) }\n  __foo1_end = .;\n\
@@ -48,14 +30,12 @@ fn pr_15877_arm_pic_gc_sections_keeps_kept_sections() {
          ASSERT (__foo1_start < __foo1_end, \"foo1 not KEPT\");\n\
          ASSERT ((__foo1_end - __foo1_start) == (__foo2_end - __foo2_start),\"foo2 not KEPT\");\n",
     );
-    let script = t.path("pr14265.t");
     let out = t.path("pr14265");
     let args = ["-m", "armelf_linux_eabi", "--gc-sections", "-T", script.to_str().unwrap(), "-e", "0"];
     assert_success(&ld(&args, &[&object], &out));
     let symbols = nm(&["-n"], &out);
     assert!(symbols.contains(" D foo1") && symbols.contains(" D foo2"), "{symbols}");
-    let size =
-        |sym: &str| b17_nm_value(&symbols, &format!("__{sym}_end")) - b17_nm_value(&symbols, &format!("__{sym}_start"));
+    let size = |sym: &str| nm_value(&symbols, &format!("__{sym}_end")) - nm_value(&symbols, &format!("__{sym}_start"));
     assert_eq!(size("foo1"), 4, "{symbols}");
     assert_eq!(size("foo2"), 4, "{symbols}");
 }
@@ -104,15 +84,12 @@ fn pr_16127_noload_output_section_contents_not_written() {
          .section .idata0,\"aw\",@progbits\n.fill 0x720,1,0x5a\n\
          .section .text2,\"ax\",@progbits\n.fill 0x40,1,0x90\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "s.ld",
         "SECTIONS {\n  .text 0x10000 : { *(.text) }\n  .nl 0x20000 (NOLOAD) : { *(.ub) *(.idata0) }\n\
          .code 0x30000 : { *(.text2) }\n}\n",
     );
-    let script = t.path("s.ld");
-    let exe = t.path("a");
-    assert_success(&ld(&["-T", script.to_str().unwrap()], &[&object], &exe));
+    let exe = linked(t.path("a"), &["-T", script.to_str().unwrap()], &[&object]);
     let sections = readelf_stdout(&["-SW"], &exe);
     let nl = sections.lines().find(|l| l.contains(" .nl ")).unwrap_or_else(|| panic!("{sections}"));
     assert!(nl.contains("NOBITS") && nl.contains(" 000820 "), "{nl}");
@@ -130,30 +107,27 @@ fn pr_16127_noload_output_section_contents_not_written() {
 #[test]
 fn pr_16340_aarch64_initial_exec_tls_with_got_inside_output_section() {
     let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
-    write(&t, "lib.c", "__thread int tv = 42;\n__thread int tw = 7;\n");
-    write(
-        &t,
+    t.write("lib.c", "__thread int tv = 42;\n__thread int tw = 7;\n");
+    t.write(
         "m.c",
         "#include <stdio.h>\nextern __thread int tv, tw;\n\
          long pad[8] __attribute__((section(\".mydata\"))) = {1};\n\
          int main(void) { printf(\"%d %d\\n\", tv, tw); return 0; }\n",
     );
-    write(&t, "ins.ld", "SECTIONS { .mydata : { *(.mydata) *(.got) } } INSERT BEFORE .data;\n");
+    t.write("ins.ld", "SECTIONS { .mydata : { *(.mydata) *(.got) } } INSERT BEFORE .data;\n");
     let lib = t.path("libt.so");
-    let out = driver(&t, "aarch64-linux-gnu-gcc").args(["-fPIC", "-shared", "lib.c", "-o"]).arg(&lib).output();
-    assert_success(&out.unwrap());
+    driver(&t, "aarch64-linux-gnu-gcc").args(["-fPIC", "-shared", "lib.c", "-o"]).arg(&lib).checked_output();
     let exe = t.path("m");
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
-    let out = driver(&t, "aarch64-linux-gnu-gcc")
+    driver(&t, "aarch64-linux-gnu-gcc")
         .args(["-fPIE", "-pie", "-ftls-model=initial-exec", "m.c", "-L.", "-lt", "-Wl,-T,ins.ld", rpath.as_str(), "-o"])
         .arg(&exe)
-        .output();
-    assert_success(&out.unwrap());
+        .checked_output();
     let relocs = readelf_stdout(&["-rW"], &exe);
     assert_eq!(relocs.matches("R_AARCH64_TLS_TPREL64").count(), 2, "{relocs}");
     let sections = readelf_stdout(&["-SW"], &exe);
     assert!(sections.contains(" .mydata ") && !sections.contains(" .got "), "{sections}");
-    assert_eq!(b17_qemu_stdout("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe), "42 7\n");
+    assert_eq!(qemu_stdout("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe), "42 7\n");
 }
 
 /// PR ld/16345: `.eh_frame` whose relocations are not sorted by offset (as
@@ -185,8 +159,8 @@ fn pr_16345_eh_frame_with_unsorted_relocations() {
     let stderr = assert_success(&ld(&["--eh-frame-hdr"], &[&object], &exe));
     assert!(!stderr.contains("error in"), "{stderr}");
     let symbols = nm(&[], &exe);
-    let start = b17_nm_value(&symbols, "_start");
-    let baz = b17_nm_value(&symbols, "baz");
+    let start = nm_value(&symbols, "_start");
+    let baz = nm_value(&symbols, "baz");
     let frames = readelf_stdout(&["--debug-dump=frames"], &exe);
     assert!(frames.contains(&format!("pc={start:016x}..{:016x}", start + 6)), "{frames}");
     assert!(frames.contains(&format!("pc={baz:016x}..{:016x}", baz + 1)), "{frames}");
@@ -203,11 +177,10 @@ fn pr_16345_eh_frame_with_unsorted_relocations() {
 fn pr_16403_as_needed_group_library_needed_by_archive_member() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let real = gcc_pic(&t, "real.c", "void need_me(void) {}\n");
-    let lib = t.path("libreal.so");
-    assert_success(&ld(&["-shared", "-soname", "libreal.so"], &[&real], &lib));
+    linked(t.path("libreal.so"), &["-shared", "-soname", "libreal.so"], &[&real]);
     let member = gcc_pic(&t, "n.c", "void need_me(void);\nvoid helper(void) { need_me(); }\n");
     checked(Command::new("ar").arg("rcs").arg(t.path("libnon.a")).arg(&member));
-    write(&t, "libmy.so", "GROUP ( libreal.so libnon.a )\n");
+    t.write("libmy.so", "GROUP ( libreal.so libnon.a )\n");
     let object = gcc_pic(&t, "f.c", "void helper(void);\nvoid fun(void) { helper(); }\n");
     let dir = format!("-L{}", t.dir.path().display());
     let out = t.path("f.so");
@@ -245,7 +218,7 @@ fn pr_16546_ppc32_relax_with_tls_get_addr_calls() {
     let exe = t.path("x");
     let out = link_with(driver(&t, "powerpc-linux-gnu-gcc"), &["-static", "-Wl,--relax"], &[&ldm, &gd], &exe);
     assert_success(&out);
-    assert_eq!(b17_qemu_stdout("qemu-ppc-static", "/usr/powerpc-linux-gnu", &exe), "6 9\n");
+    assert_eq!(qemu_stdout("qemu-ppc-static", "/usr/powerpc-linux-gnu", &exe), "6 9\n");
 }
 
 /// PR ld/16548: ARM PLT entries encode only 28 bits of the PLT-to-GOT
@@ -256,9 +229,8 @@ fn pr_16546_ppc32_relax_with_tls_get_addr_calls() {
 #[test]
 fn pr_16548_arm_plt_reaches_distant_got() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
-    write(&t, "lib.c", "int foo(void);\nint bar(void) { return foo() + 1; }\n");
-    write(
-        &t,
+    t.write("lib.c", "int foo(void);\nint bar(void) { return foo() + 1; }\n");
+    t.write(
         "main.c",
         "#include <stdio.h>\nint bar(void);\nint foo(void) { return 41; }\n\
          int main(void) { printf(\"%d\\n\", bar()); return 0; }\n",
@@ -279,7 +251,7 @@ fn pr_16548_arm_plt_reaches_distant_got() {
         let mut command = driver(&t, "arm-linux-gnueabihf-gcc");
         command.args(["main.c", "-L.", lib_flag.as_str(), rpath.as_str(), "-o"]).arg(&exe);
         assert_success(&command.output().unwrap());
-        assert_eq!(b17_qemu_stdout("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe), "42\n", "{name}");
+        assert_eq!(qemu_stdout("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe), "42\n", "{name}");
     }
 }
 
@@ -345,8 +317,7 @@ fn pr_16572_arm_executable_has_no_hasentry_flag() {
         "a.s",
         ".text\n.globl _start\n_start: mov r7, #1\n svc #0\n.section .note.GNU-stack,\"\",%progbits\n",
     );
-    let exe = t.path("a");
-    assert_success(&ld(&["-m", "armelf_linux_eabi"], &[&object], &exe));
+    let exe = linked(t.path("a"), &["-m", "armelf_linux_eabi"], &[&object]);
     let header = readelf_stdout(&["-h"], &exe);
     let flags = header.lines().find(|l| l.trim_start().starts_with("Flags:")).unwrap_or_else(|| panic!("{header}"));
     let value = flags.split_whitespace().nth(1).unwrap().trim_end_matches(',');
@@ -402,9 +373,8 @@ fn pr_16671_arm_object_in_aarch64_link_is_rejected() {
 #[test]
 fn pr_16715_arm_bsymbolic_function_pointer_equality_in_pie() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
-    write(&t, "shared.c", "void testFunction(void) {}\nvoid *lib_addr(void) { return (void *)&testFunction; }\n");
-    write(
-        &t,
+    t.write("shared.c", "void testFunction(void) {}\nvoid *lib_addr(void) { return (void *)&testFunction; }\n");
+    t.write(
         "main.c",
         "#include <stdio.h>\nvoid testFunction(void);\nvoid *lib_addr(void);\n\
          int main(void) {\n  testFunction();\n\
@@ -422,7 +392,7 @@ fn pr_16715_arm_bsymbolic_function_pointer_equality_in_pie() {
         let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &exe);
         let import = dynsym.lines().find(|l| l.ends_with(" testFunction")).unwrap_or_else(|| panic!("{dynsym}"));
         assert_eq!(import.split_whitespace().nth(1), Some("00000000"), "{import}");
-        assert_eq!(b17_qemu_stdout("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe), "same\n", "{symbolic}");
+        assert_eq!(qemu_stdout("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe), "same\n", "{symbolic}");
     }
 }
 
@@ -433,7 +403,7 @@ fn pr_16715_arm_bsymbolic_function_pointer_equality_in_pie() {
 #[test]
 fn pr_16744_relocatable_binary_input_gets_gnu_stack_note() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "file.bin", "hello");
+    t.write("file.bin", "hello");
     let input = Path::new("file.bin");
     for (flag, exec) in [("noexecstack", false), ("execstack", true)] {
         let out = t.path(&format!("{flag}.o"));
@@ -527,8 +497,7 @@ fn pr_16787_undefined_reference_after_ld_r_names_right_source() {
          __attribute__ ((used, section (\".gnu.warning.foobar\\n\\t#\"))) = \"foobar\";\n\
          int foobar (void) { return 1; }\n",
     );
-    let t13 = t.path("t13.o");
-    assert_success(&ld(&["-r"], &[&t1, &t3], &t13));
+    let t13 = linked(t.path("t13.o"), &["-r"], &[&t1, &t3]);
     let exe = t.path("x");
     let stderr = rejected(&link_with(driver(&t, "gcc"), &[], &[&t13, &tt, &t2], &exe));
     let line = stderr.lines().find(|l| l.contains("undefined reference to `udf'"));

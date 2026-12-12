@@ -10,6 +10,7 @@ use crate::lld_link_fixture::le;
 use crate::lld_link_fixture::returns;
 use crate::support::gnu_ld;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_pe::pe::PeCommand;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::Path;
@@ -77,9 +78,9 @@ fn link(
             .args(["/dll", "/noentry", "/nodefaultlib"])
             .arg(object)
             .args(flags)
-            .arg(format!("/def:{}", definition.display()))
-            .arg(format!("/out:{}", image.display()))
-            .arg(format!("/implib:{}", library.display())),
+            .path_arg("/def", definition)
+            .path_arg("/out", image)
+            .path_arg("/implib", &library),
         Mode::Gnu => command
             .arg("--shared")
             .arg(object)
@@ -113,7 +114,7 @@ fn consumer(
     match mode {
         Mode::Lld => {
             command.args(["/entry:entry", "/subsystem:console", "/nodefaultlib"]).arg(&client).arg(library);
-            command.arg(format!("/out:{}", image.display()))
+            command.path_arg("/out", &image)
         }
         Mode::Gnu => command.args(["--entry", "entry"]).arg(&client).arg(library).arg("-o").arg(&image),
     };

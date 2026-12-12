@@ -4,6 +4,7 @@
 #![cfg(unix)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{c_str, chained_imports, load_commands};
 use bald_test_support_macho::macho::{
     Md, Sdk, assert_success, can_execute_macho, exports_text, have_tools, nm_with, objdump, run,
@@ -68,6 +69,10 @@ impl Project {
         self.t.cc_with(name, src, &["-g", "-O1"])
     }
 
+    fn original_objects(&self) -> [PathBuf; 3] {
+        [self.object("main.c", MAIN), self.object("scale.c", &scale(1)), self.object("offset.c", &offset(2))]
+    }
+
     /// `ar` the objects, replacing any previous archive.
     fn archive(&self, name: &str, members: &[&Path]) -> PathBuf {
         let _ = std::fs::remove_file(self.t.path(name));
@@ -88,9 +93,7 @@ impl Project {
             .arg(&out)
             .args(inputs)
             .env("BALD_CACHE", if cache { cache_path.as_os_str() } else { "0".as_ref() })
-            .output()
-            .unwrap();
-        assert_success(&result, "bald");
+            .checked_as("bald");
         (out, String::from_utf8_lossy(&result.stderr).into_owned())
     }
 
@@ -117,6 +120,13 @@ impl Project {
     /// Bump an input's timestamp past the cached one, as a rebuild would.
     fn settle(&self) {
         std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[track_caller]
+fn check_stdout(out: &Path, expected: &str) {
+    if can_execute_macho() {
+        assert_eq!(String::from_utf8_lossy(&run(out).stdout), expected);
     }
 }
 
@@ -154,13 +164,9 @@ fn incremental_local_personalities_keep_their_unwind_indices() {
                     "-undefined",
                     "dynamic_lookup",
                 ])
-                .arg(object)
-                .arg("-o")
-                .arg(&output)
+                .input_output(object, &output)
                 .env("BALD_CACHE", if cached { t.path("cache") } else { PathBuf::from("0") })
-                .output()
-                .unwrap();
-            assert_success(&result, "personality relink");
+                .checked_as("personality relink");
             (output, String::from_utf8_lossy(&result.stderr).into_owned())
         };
         let encoding = |image: &Path, symbol: &str| {
@@ -289,9 +295,7 @@ _helper:
 #[test]
 fn size_and_string_edits_link_in_full() {
     let Some(p) = Project::new() else { return };
-    let main = p.object("main.c", MAIN);
-    let scale_o = p.object("scale.c", &scale(1));
-    let offset_o = p.object("offset.c", &offset(2));
+    let [main, scale_o, offset_o] = p.original_objects();
     p.relink(&[&main, &scale_o, &offset_o], "122\n");
     p.settle();
     let grown = p.object("scale.c", "int scale(int x) { return x * 3 + 1 + (x > 9 ? x / 7 : 0); }\n");
@@ -337,9 +341,7 @@ fn renamed_inputs_patch_and_update_the_debug_map() {
 #[test]
 fn a_missing_snapshot_links_in_full() {
     let Some(p) = Project::new() else { return };
-    let main = p.object("main.c", MAIN);
-    let scale_o = p.object("scale.c", &scale(1));
-    let offset_o = p.object("offset.c", &offset(2));
+    let [main, scale_o, offset_o] = p.original_objects();
     p.relink(&[&main, &scale_o, &offset_o], "122\n");
     std::fs::remove_file(p.t.path("relink-cache.macho-patch")).unwrap();
     p.settle();
@@ -356,9 +358,7 @@ fn a_missing_snapshot_links_in_full() {
 #[test]
 fn output_edits_that_restore_the_mtime_link_in_full() {
     let Some(p) = Project::new() else { return };
-    let main = p.object("main.c", MAIN);
-    let scale_o = p.object("scale.c", &scale(1));
-    let offset_o = p.object("offset.c", &offset(2));
+    let [main, scale_o, offset_o] = p.original_objects();
     p.relink(&[&main, &scale_o, &offset_o], "122\n");
     let stats = p.relink(&[&main, &scale_o, &offset_o], "122\n");
     assert!(stats.contains("null-link"), "{stats}");
@@ -370,20 +370,16 @@ fn output_edits_that_restore_the_mtime_link_in_full() {
 #[test]
 fn incremental_images_keep_room_and_run() {
     let Some(p) = Project::new() else { return };
-    let main = p.object("main.c", MAIN);
-    let scale_o = p.object("scale.c", &scale(1));
-    let offset_o = p.object("offset.c", &offset(2));
+    let [main, scale_o, offset_o] = p.original_objects();
     let out = p.t.path("app");
-    let link = bald_test_support_macho::macho::link_command()
+    bald_test_support_macho::macho::link_command()
         .args(["--incremental", "-arch", "arm64", "-syslibroot"])
         .arg(&p.sdk.path)
         .args(["-lSystem", "-o"])
         .arg(&out)
         .args([&main, &scale_o, &offset_o])
         .env("BALD_CACHE", "0")
-        .output()
-        .unwrap();
-    assert_success(&link, "bald --incremental");
+        .checked_as("bald --incremental");
     let verify = Command::new("codesign").args(["-v", "--strict"]).arg(&out).output();
     if let Ok(verify) = verify {
         assert!(verify.status.success(), "{verify:?}");
@@ -391,29 +387,23 @@ fn incremental_images_keep_room_and_run() {
     // Each code atom has a slot, and __text a reserve past its last slot.
     let text = bald_test_support_macho::image::section_size(&out, "__text");
     assert!(text >= 16 << 10, "__text holds no reserve: {text} bytes");
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "122\n");
-    }
+    check_stdout(&out, "122\n");
 }
 
 #[test]
 fn incremental_links_record_where_every_name_is() {
     let Some(p) = Project::new() else { return };
-    let main = p.object("main.c", MAIN);
-    let scale_o = p.object("scale.c", &scale(1));
-    let offset_o = p.object("offset.c", &offset(2));
+    let [main, scale_o, offset_o] = p.original_objects();
     let out = p.t.path("app");
     let cache = p.t.path("cache");
-    let link = bald_test_support_macho::macho::link_command()
+    bald_test_support_macho::macho::link_command()
         .args(["--incremental", "--no-fork", "-arch", "arm64", "-syslibroot"])
         .arg(&p.sdk.path)
         .args(["-lSystem", "-o"])
         .arg(&out)
         .args([&main, &scale_o, &offset_o])
         .env("BALD_CACHE", &cache)
-        .output()
-        .unwrap();
-    assert_success(&link, "bald --incremental");
+        .checked_as("bald --incremental");
     let bytes = std::fs::read(bald_macho_incr_state::path_beside(&cache)).unwrap();
     let state = bald_test_support_par::par(|par| bald_macho_incr_state::StateView::parse(par, &bytes)).unwrap();
     // Every external the image defines is recorded at its address.
@@ -462,9 +452,7 @@ fn link_incremental_with(p: &Project, inputs: &[&Path], chained: bool, extra: &[
         .args(inputs)
         .args(extra)
         .env("BALD_CACHE", p.t.path("inc-cache"))
-        .output()
-        .unwrap();
-    assert_success(&result, "bald --incremental");
+        .checked_as("bald --incremental");
     let verify = Command::new("codesign").args(["-v", "--strict"]).arg(&out).output();
     if let Ok(verify) = verify {
         assert!(verify.status.success(), "{verify:?}");
@@ -477,9 +465,7 @@ fn link_incremental_with(p: &Project, inputs: &[&Path], chained: bool, extra: &[
 #[test]
 fn ld64_statistics_options_keep_a_null_relink() {
     let Some(p) = Project::new() else { return };
-    let main = p.object("main.c", MAIN);
-    let scale_o = p.object("scale.c", &scale(1));
-    let offset_o = p.object("offset.c", &offset(2));
+    let [main, scale_o, offset_o] = p.original_objects();
     let link = |extra: &[&str]| {
         let result = bald_test_support_macho::macho::link_command()
             .args(["--no-fork", "-arch", "arm64", "-syslibroot"])
@@ -489,9 +475,7 @@ fn ld64_statistics_options_keep_a_null_relink() {
             .args([&main, &scale_o, &offset_o])
             .args(extra)
             .env("BALD_CACHE", p.t.path("stats-cache"))
-            .output()
-            .unwrap();
-        assert_success(&result, "bald");
+            .checked_as("bald");
         String::from_utf8_lossy(&result.stderr).into_owned()
     };
     link(&[]);
@@ -534,9 +518,7 @@ fn incremental_state_survives_inputs_deleted_after_the_link() {
             .arg(p.t.path("app"))
             .args(inputs)
             .env("BALD_CACHE", p.t.path("app-cache"))
-            .output()
-            .unwrap();
-        assert_success(&result, "bald --incremental");
+            .checked_as("bald --incremental");
         String::from_utf8_lossy(&result.stderr).into_owned()
     };
     let first = [
@@ -573,21 +555,23 @@ fn incremental_state_survives_inputs_deleted_after_the_link() {
     }
 }
 
+#[track_caller]
+fn check_incremental(p: &Project, inputs: &[&Path], chained: bool, expect: &str, patch: bool) {
+    let (out, stats) = link_incremental(p, inputs, chained);
+    assert_eq!(patched(&stats), patch, "{expect}: {stats}");
+    if can_execute_macho() {
+        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), expect, "{stats}");
+    }
+}
+
 fn incremental_edits_patch(chained: bool) {
     let Some(p) = Project::new() else { return };
-    let main = p.object("main.c", &MAIN.replace("#include <stdio.h>", "int printf(const char *, ...);"));
+    let main = p.object("main.c", MAIN);
     // LLVM 23 aligns the edited conditional's text to 64 bytes. Reserve that
     // alignment initially so this fixture exercises growth within a stable base.
     let scale_o = p.object("scale.c", &format!("__attribute__((aligned(64))) {}", scale(1)));
     let lib = p.archive("liboffset.a", &[&p.object("offset.c", &offset(2))]);
-    let check = |stats: &str, out: &Path, expect: &str, patch: bool| {
-        assert_eq!(patched(stats), patch, "{expect}: {stats}");
-        if can_execute_macho() {
-            assert_eq!(String::from_utf8_lossy(&run(out).stdout), expect, "{stats}");
-        }
-    };
-    let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], chained);
-    check(&stats, &out, "122\n", false);
+    check_incremental(&p, &[&main, &scale_o, &lib], chained, "122\n", false);
     // A function that grows past its old size, with a new local helper.
     p.settle();
     let scale_o = p.object(
@@ -595,16 +579,14 @@ fn incremental_edits_patch(chained: bool) {
         "static int helper(int x) { return x * x + 7; }\n\
          int scale(int x) { return x * 3 + 1 + helper(x) + (x > 9 ? x / 7 : 0); }\n",
     );
-    let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], chained);
-    check(&stats, &out, "1815\n", true);
+    check_incremental(&p, &[&main, &scale_o, &lib], chained, "1815\n", true);
     // A new string, and a new import to print it.
     p.settle();
     let scale_o = p.object(
         "scale.c",
         "int printf(const char *, ...);\nint scale(int x) { printf(\"scaling %d\\n\", x); return x * 3 + 1; }\n",
     );
-    let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], chained);
-    check(&stats, &out, "scaling 41\n122\n", true);
+    check_incremental(&p, &[&main, &scale_o, &lib], chained, "scaling 41\n122\n", true);
     // Imports the image never had: a call through a new stub, and a
     // function's address loaded through a new GOT entry.
     p.settle();
@@ -619,25 +601,21 @@ fn incremental_edits_patch(chained: bool) {
              return x * 3 + 1;\n\
          }\n",
     );
-    let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], chained);
-    check(&stats, &out, "new import\n!\n122\n", true);
+    check_incremental(&p, &[&main, &scale_o, &lib], chained, "new import\n!\n122\n", true);
     // An archive member, shrinking.
     p.settle();
     let lib = p.archive("liboffset.a", &[&p.object("offset.c", "int offset(int x) { return x; }\n")]);
-    let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], chained);
-    check(&stats, &out, "new import\n!\n124\n", true);
+    check_incremental(&p, &[&main, &scale_o, &lib], chained, "new import\n!\n124\n", true);
     // A first mutable static, initialised data and a float constant, in
     // sections the incremental image keeps even when no input had them.
     // Leaving puts and putchar unused links in full first, as a full link
     // drops their imports.
     p.settle();
     let scale_o = p.object("scale.c", "static int calls; int scale(int x) { calls += 2; return x + calls; }\n");
-    let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], chained);
-    check(&stats, &out, "43\n", false);
+    check_incremental(&p, &[&main, &scale_o, &lib], chained, "43\n", false);
     p.settle();
     let scale_o = p.object("scale.c", "static int calls; int scale(int x) { calls += 3; return x + calls; }\n");
-    let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], chained);
-    check(&stats, &out, "44\n", true);
+    check_incremental(&p, &[&main, &scale_o, &lib], chained, "44\n", true);
     p.settle();
     let scale_o = p.object(
         "scale.c",
@@ -645,8 +623,7 @@ fn incremental_edits_patch(chained: bool) {
          static const double k = 2.5;\n\
          int scale(int x) { return (int)(x * k) + table[x % 4]; }\n",
     );
-    let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], chained);
-    check(&stats, &out, "108\n", true);
+    check_incremental(&p, &[&main, &scale_o, &lib], chained, "108\n", true);
     // Constant pointers: `__DATA,__const` input that the full link puts in
     // `__DATA_CONST,__const`, where the patch must find it too.
     p.settle();
@@ -656,26 +633,18 @@ fn incremental_edits_patch(chained: bool) {
          static int *const table[2] = {&a, &b};\n\
          int scale(int x) { int *const *volatile t = table; return x + *t[x % 2]; }\n",
     );
-    let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], chained);
-    check(&stats, &out, "43\n", true);
+    check_incremental(&p, &[&main, &scale_o, &lib], chained, "43\n", true);
 }
 
 /// Thread-local variables a patch adds, zero-initialised and not, beside one
 /// the image already has.
 fn incremental_thread_locals_patch(chained: bool) {
     let Some(p) = Project::new() else { return };
-    let main = p.object("main.c", &MAIN.replace("#include <stdio.h>", "int printf(const char *, ...);"));
+    let main = p.object("main.c", MAIN);
     let lib = p.archive("liboffset.a", &[&p.object("offset.c", "int offset(int x) { return x; }\n")]);
-    let check = |stats: &str, out: &Path, expect: &str, patch: bool| {
-        assert_eq!(patched(stats), patch, "{stats}");
-        if can_execute_macho() {
-            assert_eq!(String::from_utf8_lossy(&run(out).stdout), expect, "{stats}");
-        }
-    };
     let scale_o =
         p.object("scale.c", "static __thread int calls;\nint scale(int x) { calls += 1; return x + calls; }\n");
-    let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], chained);
-    check(&stats, &out, "42\n", false);
+    check_incremental(&p, &[&main, &scale_o, &lib], chained, "42\n", false);
     p.settle();
     let scale_o = p.object(
         "scale.c",
@@ -683,8 +652,7 @@ fn incremental_thread_locals_patch(chained: bool) {
          static __thread long total;\n\
          int scale(int x) { calls += 1; total += x; return (int)total * 3 + calls; }\n",
     );
-    let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], chained);
-    check(&stats, &out, "124\n", true);
+    check_incremental(&p, &[&main, &scale_o, &lib], chained, "124\n", true);
     p.settle();
     let scale_o = p.object(
         "scale.c",
@@ -692,8 +660,7 @@ fn incremental_thread_locals_patch(chained: bool) {
          static __thread int base = 7;\n\
          int scale(int x) { calls += 1; return x + base + calls; }\n",
     );
-    let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], chained);
-    check(&stats, &out, "49\n", true);
+    check_incremental(&p, &[&main, &scale_o, &lib], chained, "49\n", true);
 }
 
 /// A function unchanged code calls and points at, grown past its slot: it
@@ -778,9 +745,7 @@ fn incremental_patches_an_output_the_build_deleted() {
     let scale_o = p.object("scale.c", &scale(2));
     let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], true);
     assert!(patched(&stats), "{stats}");
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "123\n");
-    }
+    check_stdout(&out, "123\n");
 }
 
 /// rustc deletes its output before every link, also one without the
@@ -821,9 +786,7 @@ fn plain_snapshots_patch_an_output_rustc_deleted() {
         assert!(patched(&stats), "{stats}");
         let (scratch, _) = p.link("scratch", &inputs, false);
         assert!(std::fs::read(&out).unwrap() == std::fs::read(&scratch).unwrap(), "{stats}");
-        if can_execute_macho() {
-            assert_eq!(String::from_utf8_lossy(&run(&out).stdout), expect);
-        }
+        check_stdout(&out, expect);
     }
 }
 
@@ -858,15 +821,11 @@ fn incremental_keeps_neighbouring_pointers_of_a_rewritten_atom() {
     };
     let (out, stats) = link_incremental(&p, &[&main, &p.object("a.c", &a(true)), &b], true);
     assert!(!patched(&stats), "{stats}");
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "9 30\n");
-    }
+    check_stdout(&out, "9 30\n");
     p.settle();
     let (out, stats) = link_incremental(&p, &[&main, &p.object("a.c", &a(false)), &b], true);
     assert!(patched(&stats), "{stats}");
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "9 30\n");
-    }
+    check_stdout(&out, "9 30\n");
 }
 
 /// Weak definitions, as C++ inline functions are, resolve in a patch as in
@@ -917,9 +876,7 @@ fn incremental_patches_weak_definitions() {
 #[test]
 fn incremental_patches_past_a_changed_unused_member() {
     let Some(p) = Project::new() else { return };
-    let main = p.object("main.c", MAIN);
-    let scale_o = p.object("scale.c", &scale(1));
-    let offset_o = p.object("offset.c", &offset(2));
+    let [main, scale_o, offset_o] = p.original_objects();
     let lib = |extra: &str| {
         let unused = p.object("unused.c", extra);
         p.archive("liboffset.a", &[&offset_o, &unused])
@@ -931,9 +888,7 @@ fn incremental_patches_past_a_changed_unused_member() {
     let scale_o = p.object("scale.c", &scale(3));
     let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], true);
     assert!(patched(&stats), "{stats}");
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "124\n");
-    }
+    check_stdout(&out, "124\n");
 }
 
 /// A changed object that newly loads a global through the GOT gets a GOT
@@ -953,9 +908,7 @@ fn incremental_gives_a_new_got_load_its_entry() {
     let b = p.object("b.c", "extern int counter;\nint b(void) { return counter + 1; }\n");
     let (out, stats) = link_incremental(&p, &[&main, &a, &b], true);
     assert!(patched(&stats), "{stats}");
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "6\n");
-    }
+    check_stdout(&out, "6\n");
 }
 
 /// An archive that gains a member places it as a new object, and one that
@@ -975,17 +928,13 @@ fn incremental_patches_archives_gaining_and_losing_members() {
     let offset_o = p.object("offset.c", "int helper(int x);\nint offset(int x) { return helper(x); }\n");
     let (out, stats) = link_incremental(&p, &[&main, &scale_o, &p.archive("liboffset.a", &[&offset_o, &helper])], true);
     assert!(patched(&stats), "{stats}");
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "117\n");
-    }
+    check_stdout(&out, "117\n");
     // The member again gone, once nothing calls it.
     p.settle();
     let offset_o = p.object("offset.c", &offset(5));
     let (out, stats) = link_incremental(&p, &[&main, &scale_o, &p.archive("liboffset.a", &[&offset_o])], true);
     assert!(patched(&stats), "{stats}");
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "119\n");
-    }
+    check_stdout(&out, "119\n");
 }
 
 #[test]
@@ -1137,9 +1086,7 @@ fn incremental_patches_codegen_units_coming_and_going() {
             .args([&main, &scale_o, unit])
             .arg("-lSystem")
             .env("BALD_CACHE", p.t.path("inc-cache"))
-            .output()
-            .unwrap();
-        assert_success(&result, "bald --incremental");
+            .checked_as("bald --incremental");
         (out, String::from_utf8_lossy(&result.stderr).into_owned())
     };
     let first = unit("app.0a9xa7ue0u1vb0hk2ewdh8nmo.1teze70.rcgu.o", 2);
@@ -1189,9 +1136,7 @@ fn incremental_patches_numbered_codegen_units() {
     p.settle();
     let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib(5)], true);
     assert!(patched(&stats), "{stats}");
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "119\n");
-    }
+    check_stdout(&out, "119\n");
 }
 
 /// An absolute symbol the image records is absolute to a patch too: a
@@ -1228,9 +1173,7 @@ fn incremental_patch_keeps_absolute_symbols_absolute() {
             .arg(&out)
             .args(inputs)
             .env("BALD_CACHE", if cache { cache_path.as_os_str() } else { "0".as_ref() })
-            .output()
-            .unwrap();
-        assert_success(&result, "bald --incremental");
+            .checked_as("bald --incremental");
         (out, String::from_utf8_lossy(&result.stderr).into_owned())
     };
     let fixups = |image: &Path| {
@@ -1275,9 +1218,7 @@ fn a_full_link_refreshes_what_a_null_link_compares() {
 #[test]
 fn sectcreate_edits_relink() {
     let Some(p) = Project::new() else { return };
-    let main = p.object("main.c", MAIN);
-    let scale_o = p.object("scale.c", &scale(1));
-    let offset_o = p.object("offset.c", &offset(2));
+    let [main, scale_o, offset_o] = p.original_objects();
     let blob = p.t.path("blob");
     std::fs::write(&blob, "AAAA").unwrap();
     let inputs: [&Path; 7] =
@@ -1293,9 +1234,7 @@ fn sectcreate_edits_relink() {
 #[test]
 fn filelist_edits_relink() {
     let Some(p) = Project::new() else { return };
-    let main = p.object("main.c", MAIN);
-    let scale_o = p.object("scale.c", &scale(1));
-    let offset_o = p.object("offset.c", &offset(2));
+    let [main, scale_o, offset_o] = p.original_objects();
     let other = p.object("other.c", &offset(3));
     let list = p.t.path("list");
     std::fs::write(&list, format!("{}\n", offset_o.display())).unwrap();
@@ -1553,9 +1492,7 @@ fn incremental_patch_changes_absolute_values_as_a_full_link() {
             .arg(&out)
             .args(inputs)
             .env("BALD_CACHE", t.path("cache"))
-            .output()
-            .unwrap();
-        assert_success(&result, "bald --incremental");
+            .checked_as("bald --incremental");
         (out, String::from_utf8_lossy(&result.stderr).into_owned())
     };
     let values = |image: &Path, name: &str| {
@@ -1796,9 +1733,7 @@ fn null_links_keep_load_reports() {
             .arg(p.t.path("reports"))
             .args([&main, &lib])
             .arg(extra)
-            .output()
-            .unwrap();
-        assert_success(&result, "bald");
+            .checked_as("bald");
         let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
         (text(&result.stdout) + &text(&result.stderr), text(&result.stderr))
     };
@@ -1842,9 +1777,7 @@ fn incremental_strong_definitions_turning_weak_link_in_full() {
     let late = late("__attribute__((weak))");
     let (out, stats) = link_incremental(&p, &[&main, &early, &late], true);
     assert!(!patched(&stats), "{stats}");
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "72\n");
-    }
+    check_stdout(&out, "72\n");
 }
 
 /// Each defined name's symbol type (`T`, `t`, `D`, ...), by name.
@@ -1892,9 +1825,7 @@ fn incremental_weak_names_follow_their_losing_copies_visibility() {
         assert_eq!(kind.as_deref(), Some(if after == hidden { "t" } else { "T" }));
         let exported = exports(&out).iter().any(|(name, _)| name == "_shared");
         assert_eq!(exported, after == visible, "{stats}");
-        if can_execute_macho() {
-            assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "1 11\n");
-        }
+        check_stdout(&out, "1 11\n");
     }
 }
 
@@ -1939,9 +1870,7 @@ fn incremental_patches_place_the_weak_copy_a_lost_member_overrode() {
     let (scratch, _) = p.link("scratch", &[&main_o, &lib], false);
     assert_eq!(symbol_types(&out), symbol_types(&scratch));
     assert_eq!(symbol_types(&out).get("_f").map(String::as_str), Some("t"));
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "24\n");
-    }
+    check_stdout(&out, "24\n");
 }
 
 /// Data that shrinks in place leaves zeros past its new end, as the full
@@ -1971,9 +1900,7 @@ fn incremental_shrunk_data_leaves_no_stale_tail() {
         let expect = if index < 7 { (index + 1) * 11 } else { 0 };
         assert_eq!(word_at(&out, offset + 4 * index), expect as u32, "table[{index}]");
     }
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "11\n");
-    }
+    check_stdout(&out, "11\n");
 }
 
 /// A changed alias target must keep the full link's export and symbol metadata,
@@ -2011,13 +1938,9 @@ fn changed_alias_targets_relink_with_complete_metadata() {
             let output = dir.join("attributes.dylib");
             let result = bald_test_support_macho::macho::link_command()
                 .args(&flags)
-                .arg(object)
-                .arg("-o")
-                .arg(&output)
+                .input_output(object, &output)
                 .env("BALD_CACHE", if cached { t.path("cache") } else { PathBuf::from("0") })
-                .output()
-                .unwrap();
-            assert_success(&result, "alias relink");
+                .checked_as("alias relink");
             (std::fs::read(output).unwrap(), String::from_utf8_lossy(&result.stderr).into_owned())
         };
         for source in [
@@ -2218,9 +2141,7 @@ fn incremental_import_strength_changes_patch_binding_policy() {
                 .arg(&output)
                 .args(inputs)
                 .env("BALD_CACHE", if cached { p.t.path("cache") } else { PathBuf::from("0") })
-                .output()
-                .unwrap();
-            assert_success(&result, "import-strength relink");
+                .checked_as("import-strength relink");
             (output, String::from_utf8_lossy(&result.stderr).into_owned())
         };
         for (index, weak) in [true, false, true, false].into_iter().enumerate() {
@@ -2330,9 +2251,7 @@ fn rapid_forked_relinks_do_not_record_new_inputs_against_old_outputs() {
             .arg(&output)
             .arg(&object)
             .env("BALD_CACHE", t.path("cache"))
-            .output()
-            .unwrap();
-        assert_success(&linked, "forked relink");
+            .checked_as("forked relink");
         let image = std::fs::read(&output).unwrap();
         let target = bald_test_support_macho::image::symbol_table(&image)
             .into_iter()
@@ -2462,9 +2381,7 @@ fn incremental_classic_strong_overrides_refresh_weak_notifications() {
             .arg("-o")
             .arg(&output)
             .env("BALD_CACHE", if cached { t.path("cache") } else { PathBuf::from("0") })
-            .output()
-            .unwrap();
-        assert_success(&result, "weak override relink");
+            .checked_as("weak override relink");
         (output, String::from_utf8_lossy(&result.stderr).into_owned())
     };
     for (index, source) in [
@@ -2519,10 +2436,8 @@ fn incremental_linkedit_tables_stay_ordered_after_relinks() {
                     "-platform_version", "macos", version, version,
                     if chained { "-fixup_chains" } else { "-no_fixup_chains" },
                     "-undefined", "dynamic_lookup"])
-                .arg(&object).arg(&dependency).arg("-o").arg(&out)
-                .env("BALD_CACHE", p.t.path(&format!("ordered-cache-{arch}-{chained}")))
-                .output().unwrap();
-            assert_success(&result, "classic ordered relink");
+                .arg(&object).input_output(&dependency, &out)
+                .env("BALD_CACHE", p.t.path(&format!("ordered-cache-{arch}-{chained}"))).checked_as("classic ordered relink");
             let stats = String::from_utf8_lossy(&result.stderr);
             if index > 0 {
                 assert!(patched(&stats), "{stats}");
@@ -2584,13 +2499,9 @@ fn incremental_first_reference_to_exported_weak_definition_coalesces() {
                         cmd.arg(&definition);
                     }
                     let result = cmd
-                        .arg(object)
-                        .arg("-o")
-                        .arg(&out)
+                        .input_output(object, &out)
                         .env("BALD_CACHE", if cached { p.t.path(&format!("{key}-cache")) } else { PathBuf::from("0") })
-                        .output()
-                        .unwrap();
-                    assert_success(&result, "first weak reference link");
+                        .checked_as("first weak reference link");
                     (out, String::from_utf8_lossy(&result.stderr).into_owned())
                 };
                 let source = |body: &str| {
@@ -2669,13 +2580,9 @@ fn incremental_new_flat_references_and_hidden_weak_controls() {
                 }
                 cmd.args([&anchor, &definition]);
                 let result = cmd
-                    .arg(object)
-                    .arg("-o")
-                    .arg(&out)
+                    .input_output(object, &out)
                     .env("BALD_CACHE", if cached { p.t.path(&format!("{key}-cache")) } else { PathBuf::from("0") })
-                    .output()
-                    .unwrap();
-                assert_success(&result, "lookup relink");
+                    .checked_as("lookup relink");
                 (out, String::from_utf8_lossy(&result.stderr).into_owned())
             };
             let object = p.object(&object_name, "extern int anchor,value; int get(void){return anchor;}");
@@ -2732,9 +2639,7 @@ fn incremental_executable_weak_references_check_dependency_identity() {
                     .arg("-o")
                     .arg(&out)
                     .env("BALD_CACHE", if cached { p.t.path(&format!("{key}-cache")) } else { PathBuf::from("0") })
-                    .output()
-                    .unwrap();
-                assert_success(&result, "executable weak relink");
+                    .checked_as("executable weak relink");
                 (out, String::from_utf8_lossy(&result.stderr).into_owned())
             };
             let source = |body: &str| {
@@ -2837,8 +2742,7 @@ fn check_x86_64_self_addresses(tail: bool) {
             } else {
                 command.env("BALD_CACHE", t.path("self.cache"));
             }
-            let result = command.output().unwrap();
-            assert_success(&result, "self-address link");
+            let result = command.checked_as("self-address link");
             (out, String::from_utf8_lossy(&result.stderr).into_owned())
         };
         assert!(!patched(&link(false).1));

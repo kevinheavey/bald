@@ -20,7 +20,7 @@ fn symbol_size(image: &Path, name: &str) -> u64 {
 #[test]
 fn size_relocations_follow_deleted_instructions_for_local_and_resolved_definitions() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let functions = t.obj(
+    let functions = t.object(
         "functions.s",
         r#"
 .section .text.f,"ax",@progbits
@@ -52,9 +52,8 @@ probes:
 .reloc probes+20,R_X86_64_SIZE64,endpoint+13
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
-    let consumer = t.obj(
+    let consumer = t.object(
         "consumer.s",
         r#"
 .text
@@ -65,7 +64,6 @@ mov $60,%eax
 syscall
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
     for optimized in [false, true] {
         for threads in ["--threads=1", "--threads=4"] {
@@ -109,7 +107,7 @@ fn discarded_local_size_records_keep_size_expressions() {
 
 fn check_discarded_local_records(check_size: bool) {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "retained.s",
         r#"
 .section .text.f,"ax",@progbits
@@ -137,7 +135,6 @@ gsize: .quad 0
 .reloc gsize,R_X86_64_SIZE64,g+7
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
     for optimized in [false, true] {
         for discard in ["--discard-none", "--discard-all"] {

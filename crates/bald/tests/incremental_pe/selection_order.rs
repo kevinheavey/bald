@@ -37,19 +37,10 @@ fn ordered_archive_references_refresh_selection_and_hashed_guid() {
         ]));
         let link = |tag: &str| {
             let output = Command::new(bald_executable())
-                .args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--stats",
-                    "--build-id",
-                    "/incremental",
-                    "/nodefaultlib",
-                    "/entry:entry",
-                    "/subsystem:console",
-                    "/opt:noref",
-                    "/safeseh:no",
-                    "/machine:x64",
-                ])
+                .args(bald_test_support_incremental::SERIAL_STATS)
+                .arg("--build-id")
+                .args(crate::support::RETAIN_INPUTS)
+                .arg("/machine:x64")
                 .args(if auto_import { &["--enable-auto-import"][..] } else { &[][..] })
                 .arg(format!("/out:{}", t.path(&format!("{tag}.exe")).display()))
                 .arg(t.path("consumer.obj"))
@@ -132,18 +123,9 @@ fn new_codegen_units_keep_native_patching_with_archive_dependency_tracking() {
                     );
                     let link = |tag: &str, units: usize| {
                         let mut c = Command::new(bald_executable());
-                        c.args([
-                            "--no-fork",
-                            "--threads=1",
-                            "--stats",
-                            "/incremental",
-                            "/nodefaultlib",
-                            "/entry:entry",
-                            "/subsystem:console",
-                            "/opt:noref",
-                            "/safeseh:no",
-                            "/machine:x64",
-                        ]);
+                        c.args(bald_test_support_incremental::SERIAL_STATS)
+                            .args(crate::support::RETAIN_INPUTS)
+                            .arg("/machine:x64");
                         if auto {
                             c.arg("--enable-auto-import");
                         }

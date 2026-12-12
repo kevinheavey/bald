@@ -1,7 +1,8 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{macho_sections, section, symbol_table};
 use bald_test_support_macho::macho::{
-    Md, assert_success, can_execute_macho, exit_code, exports_text, have_tools, ld64, llvm_tool, nm_with, objdump, run,
+    Md, can_execute_macho, exit_code, exports_text, have_tools, ld64, llvm_tool, nm_with, objdump, run,
 };
 use std::{
     path::{Path, PathBuf},
@@ -15,8 +16,7 @@ fn host_cxx(t: &Md, name: &str, src: &str) -> PathBuf {
 
 /// Link `inputs` into `exe` with the host clang++ (ld64 underneath).
 fn clangxx_link(inputs: &[&Path], exe: &Path) {
-    let out = Command::new("clang++").args(inputs).arg("-o").arg(exe).output().unwrap();
-    assert_success(&out, "clang++ link");
+    Command::new("clang++").args(inputs).arg("-o").arg(exe).checked_as("clang++ link");
 }
 
 /// Size of every `__cstring` section in the image at `p`.
@@ -269,14 +269,12 @@ fn r_merges_weak_no_dead_strip_annotations() {
                         }
                     }
                     let reference = t.path("reference.dylib");
-                    let result = Command::new(ld64())
+                    Command::new(ld64())
                         .args(["-arch", arch, "-platform_version", "macos", "11", "11", "-dylib", "-dead_strip"])
                         .args(inputs)
                         .arg("-o")
                         .arg(&reference)
-                        .output()
-                        .unwrap();
-                    assert_success(&result, "ld64 retention");
+                        .checked_as("ld64 retention");
                     assert_eq!(nm_with(&["-m"], &reference).lines().any(|l| l.ends_with(" _keep")), retained);
                 }
             }
@@ -351,8 +349,10 @@ fn r_preserves_dwarf_for_self_contained_relinking() {
     assert_eq!(symbols.iter().filter(|symbol| symbol.n_type == 0x66).count(), 2);
     std::fs::remove_file(a).unwrap();
     std::fs::remove_file(b).unwrap();
-    let output = Command::new("llvm-dwarfdump").arg("--verify").arg(&partial).output().unwrap();
-    assert_success(&output, "partial DWARF verification after removing inputs");
+    Command::new("llvm-dwarfdump")
+        .arg("--verify")
+        .arg(&partial)
+        .checked_as("partial DWARF verification after removing inputs");
 }
 
 /// Weak definitions that lose the merge are left out of a `-r` output
@@ -501,8 +501,7 @@ fn r_drops_orphaned_exception_tables_but_no_live_ones() {
 
     // A missing LSDA aborts at throw time rather than failing the link.
     let exe = t.path("eh_exe");
-    let link = Command::new("clang++").arg(&partial).arg("-o").arg(&exe).output().unwrap();
-    assert_success(&link, "clang++");
+    Command::new("clang++").input_output(&partial, &exe).checked_as("clang++");
     let result = run(&exe);
     assert_eq!(
         result.status.code(),
@@ -589,8 +588,7 @@ fn r_emits_a_debug_map_so_the_result_stays_debuggable() {
     // Through ld64 (via clang), which segfaulted on a malformed map, so the
     // link succeeding is part of the assertion.
     let via_ld64 = t.path("dm_ld64");
-    let link = Command::new("clang").arg(&partial).arg("-o").arg(&via_ld64).output().unwrap();
-    assert_success(&link, "ld64 could not link the -r output");
+    Command::new("clang").input_output(&partial, &via_ld64).checked_as("ld64 could not link the -r output");
     assert_eq!(exit_code(&via_ld64), Some(16));
     // The partial keeps its DWARF, so ld64 maps the partial itself.
     assert!(entries(&via_ld64) >= 1, "ld64 found no debug map in the -r output");
@@ -601,8 +599,7 @@ fn r_emits_a_debug_map_so_the_result_stays_debuggable() {
     assert_eq!(entries(&via_bald), 2, "bald's own final link dropped the debug map the -r output carried");
 
     // The .dSYM built from the map has line info from the original object.
-    let ds = Command::new("dsymutil").arg(&via_bald).output().unwrap();
-    assert_success(&ds, "dsymutil");
+    Command::new("dsymutil").arg(&via_bald).checked_as("dsymutil");
     // dsymutil appends .dSYM to the whole file name.
     let name = via_bald.file_name().unwrap().to_string_lossy().into_owned();
     let dwarf = via_bald.with_file_name(format!("{name}.dSYM")).join("Contents/Resources/DWARF").join(&name);
@@ -658,8 +655,7 @@ fn r_gives_x86_64_frame_pointers_extern_subtractor_pairs() {
     let platform = ["-arch", "x86_64", "-platform_version", "macos", "12.0", "12.0", "-dylib"];
     let lld = |name: &str, inputs: &[&Path]| {
         let out = t.path(name);
-        let output = Command::new(ld64()).args(platform).args(inputs).arg("-o").arg(&out).output().unwrap();
-        assert_success(&output, "ld64.lld");
+        Command::new(ld64()).args(platform).args(inputs).arg("-o").arg(&out).checked_as("ld64.lld");
         out
     };
     assert_eq!(fdes(&lld("lr.dylib", &[&partial])), fdes(&lld("ld.dylib", &[&a, &b])));
@@ -689,9 +685,7 @@ fn r_outputs_are_not_executable_even_after_a_null_link() {
             .args(extra)
             .arg(&object)
             .env("BALD_CACHE", t.path("cache"))
-            .output()
-            .unwrap();
-        assert_success(&result, "bald");
+            .checked_as("bald");
         let stats = String::from_utf8_lossy(&result.stderr).into_owned();
         let mode = std::fs::metadata(&out).unwrap().permissions().mode() & 0o777;
         (mode, stats)

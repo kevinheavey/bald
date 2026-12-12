@@ -1,15 +1,6 @@
 //! Batch b37: GNU ld PRs 30499-31009.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-
-/// The address of `name` in `nm` output, if listed.
-fn b37_symbol(symbols: &str, name: &str) -> Option<u64> {
-    symbols.lines().find_map(|line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        (fields.len() == 3 && fields[2] == name).then(|| u64::from_str_radix(fields[0], 16).unwrap())
-    })
-}
 
 /// `(name, start, target)` of each AArch64 `adrp x16; add x16, x16, #imm;
 /// br x16` veneer in `objdump -d` output.
@@ -59,8 +50,7 @@ fn pr_30590_bare_archive_name_file_pattern_selects_its_members() {
     let three = gcc_with(&t, &flags, "t3.c", "int func3(void) { return 0; }\n");
     checked(Command::new("ar").arg("cr").arg(t.path("lib1.a")).args([&one, &two]));
     checked(Command::new("ar").arg("cr").arg(t.path("lib2.a")).arg(&three));
-    write(
-        &t,
+    t.write(
         "linker.ld",
         "ENTRY (func2)\nSECTIONS\n{\n  . = 0x1000;\n  .init-text ALIGN(4) :\n  {\n    lib1.a(*)\n  }\n\
          \n  . = 0x100000;\n  .text ALIGN(4) :\n  {\n    *(.text)\n  }\n}\n",
@@ -72,10 +62,10 @@ fn pr_30590_bare_archive_name_file_pattern_selects_its_members() {
     assert_success(&link_with(command, &["-T", "linker.ld"], &inputs, &exe));
     let symbols = nm(&[], &exe);
     for name in ["func1", "func2"] {
-        let address = b37_symbol(&symbols, name).expect(&symbols);
+        let address = find_nm_symbol(&symbols, name).expect(&symbols);
         assert!((0x1000..0x100000).contains(&address), "{name} not in .init-text:\n{symbols}");
     }
-    assert!(b37_symbol(&symbols, "func3").expect(&symbols) >= 0x100000, "{symbols}");
+    assert!(find_nm_symbol(&symbols, "func3").expect(&symbols) >= 0x100000, "{symbols}");
 }
 
 /// PR ld/30697: on ppc32, a hidden TLS symbol accessed both local-dynamic
@@ -94,9 +84,8 @@ fn pr_30697_ppc32_mixed_ld_and_gd_tls_pairs_get_dtpmod() {
          \t.text\n_start:\n addi 3,30,x@got@tlsgd\n bl __tls_get_addr(x@tlsgd)@plt\n\n\
          addi 3,30,x@got@tlsld\n bl __tls_get_addr(x@tlsld)@plt\n addis 3,3,x@dtprel@ha\n addi 3,3,x@dtprel@l\n",
     );
-    let lib = t.path("tls.so");
-    assert_success(&ld(&["-shared", "-melf32ppc"], &[&object], &lib));
-    let got = b37_symbol(&nm(&[], &lib), "_GLOBAL_OFFSET_TABLE_").expect("_GLOBAL_OFFSET_TABLE_");
+    let lib = linked(t.path("tls.so"), &["-shared", "-melf32ppc"], &[&object]);
+    let got = find_nm_symbol(&nm(&[], &lib), "_GLOBAL_OFFSET_TABLE_").expect("_GLOBAL_OFFSET_TABLE_");
     let disassembly = tool_stdout("powerpc-linux-gnu-objdump", &["-d"], &lib);
     let pairs: Vec<u64> = disassembly
         .lines()
@@ -146,14 +135,13 @@ fn pr_30811_ir_archive_member_with_common_symbol() {
 #[test]
 fn pr_30824_ppc64_relr_with_words_on_four_byte_boundaries() {
     let Some(t) = fixture(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) else { return };
-    write(
-        &t,
+    t.write(
         "main.c",
         "extern char tab[];\nint x = 42, y = 7;\nint main(void) {\n  int *a, *b, *c;\n\
          __builtin_memcpy(&a, tab + 4, 8);\n  __builtin_memcpy(&b, tab + 12, 8);\n\
          __builtin_memcpy(&c, tab + 22, 8);\n  return *a + *b + *c == 91 ? 0 : 1;\n}\n",
     );
-    write(&t, "tab.s", " .data\n .p2align 3\n .globl tab\ntab:\n .long 0\n .quad x\n .quad y\n .short 0\n .quad x\n");
+    t.write("tab.s", " .data\n .p2align 3\n .globl tab\ntab:\n .long 0\n .quad x\n .quad y\n .short 0\n .quad x\n");
     driver(&t, "powerpc64le-linux-gnu-gcc")
         .args(["-O1", "-fPIE", "-pie", "-Wl,-z,pack-relative-relocs", "main.c", "tab.s", "-o", "main"])
         .checked_output();
@@ -172,8 +160,7 @@ fn pr_30824_ppc64_relr_with_words_on_four_byte_boundaries() {
 fn pr_30865_fill_hex_literal_and_numeric_forms() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "fill.s", " .text\n .byte 1,1,1,1\n");
-    write(
-        &t,
+    t.write(
         "fill.t",
         "SECTIONS {\n  .foo :\n  {\n    . += 4;\n    FILL (144)\n    . += 4;\n    FILL (0x91)\n    . += 4;\n\
          FILL ($92)\n    . += 4;\n    FILL (93H)\n    . += 4;\n    FILL (0x94K)\n    . += 4;\n\
@@ -181,8 +168,7 @@ fn pr_30865_fill_hex_literal_and_numeric_forms() {
          . += 8;\n    FILL ($0001020304050607)\n    . += 8;\n    FILL (0x08090a0b0c0d0e0f)\n    . += 4;\n\
          LONG(0xffffffff)\n  } =0\n  /DISCARD/ : { *(*) }\n}\n",
     );
-    let exe = t.path("fill");
-    assert_success(&ld(&["-T", t.path("fill.t").to_str().unwrap()], &[&object], &exe));
+    let exe = linked(t.path("fill"), &["-T", t.path("fill.t").to_str().unwrap()], &[&object]);
     let dump = readelf_stdout(&["-x", ".foo"], &exe);
     let words: Vec<&str> = dump
         .lines()
@@ -211,7 +197,7 @@ fn pr_30865_fill_hex_literal_and_numeric_forms() {
 #[test]
 fn pr_30877_riscv_relro_covers_the_got() {
     let Some(t) = fixture(&["riscv64-linux-gnu-gcc"]) else { return };
-    write(&t, "t.c", "#include <stdio.h>\nint main(void) { printf(\"hi %d\\n\", 1); return 0; }\n");
+    t.write("t.c", "#include <stdio.h>\nint main(void) { printf(\"hi %d\\n\", 1); return 0; }\n");
     for (binding, protected) in [("now", &[".got", ".got.plt"][..]), ("lazy", &[".got"][..])] {
         let exe = t.path(binding);
         let relro = format!("-Wl,-z,relro,-z,{binding}");
@@ -258,12 +244,11 @@ fn pr_30930_aarch64_bti_veneer_does_not_branch_to_itself() {
         "b.s",
         ".zero 0x01000000\n.global foo\n.type foo, %function\nfoo:\n mov x0, #42\n mov x8, #93\n svc #0\n",
     );
-    let exe = t.path("a.out");
-    assert_success(&ld(&["-m", "aarch64linux", "-z", "force-bti"], &[&a, &b], &exe));
+    let exe = linked(t.path("a.out"), &["-m", "aarch64linux", "-z", "force-bti"], &[&a, &b]);
     std::fs::remove_file(&a).unwrap();
     std::fs::remove_file(&b).unwrap();
     let disassembly = tool_stdout("aarch64-linux-gnu-objdump", &["-d", "--start-address=0x7000000"], &exe);
-    let foo = b37_symbol(&nm(&[], &exe), "foo").expect("foo");
+    let foo = find_nm_symbol(&nm(&[], &exe), "foo").expect("foo");
     let veneers = b37_aarch64_veneers(&disassembly);
     assert!(!veneers.is_empty(), "no long-branch veneer:\n{disassembly}");
     for (name, start, target) in &veneers {
@@ -291,11 +276,10 @@ fn pr_30944_loongarch_relaxation_keeps_balign() {
         "t.s",
         &format!(".text\n.balign 256\nfunc1:\n{body}\n.balign 256\nfunc2:\n{body}"),
     );
-    let lib = t.path("t.so");
-    assert_success(&ld(&["-m", "elf64loongarch", "-shared"], &[&object], &lib));
+    let lib = linked(t.path("t.so"), &["-m", "elf64loongarch", "-shared"], &[&object]);
     let symbols = nm(&[], &lib);
-    let func1 = b37_symbol(&symbols, "func1").expect(&symbols);
-    let func2 = b37_symbol(&symbols, "func2").expect(&symbols);
+    let func1 = find_nm_symbol(&symbols, "func1").expect(&symbols);
+    let func2 = find_nm_symbol(&symbols, "func2").expect(&symbols);
     assert_eq!((func1 % 256, func2 % 256), (0, 0), "{symbols}");
     assert_eq!(func2 - func1, 0x100, "{symbols}");
 }
@@ -333,8 +317,8 @@ fn pr_30957_aarch64_no_bti_veneer_for_bti_target() {
     assert!(!symbols.contains("bti_veneer"), "{symbols}");
     let disassembly = tool_stdout("aarch64-linux-gnu-objdump", &["-d"], &exe);
     let veneers = b37_aarch64_veneers(&disassembly);
-    let a_func = b37_symbol(&symbols, "a_func").expect(&symbols);
-    let b_func = b37_symbol(&symbols, "b_func").expect(&symbols);
+    let a_func = find_nm_symbol(&symbols, "a_func").expect(&symbols);
+    let b_func = find_nm_symbol(&symbols, "b_func").expect(&symbols);
     let mut targets: Vec<u64> = veneers.iter().map(|(_, _, target)| *target).collect();
     targets.sort();
     assert_eq!(targets, [a_func, b_func], "{disassembly}");
@@ -354,8 +338,7 @@ fn pr_30984_section_named_abs_is_an_ordinary_orphan() {
          push eax\n  push message\n  add esp, 8\n  ret\n.section *ABS*\nmessage: .asciz \"Register = %08X\"\n",
     );
     for flags in [&["-m", "elf_i386", "-e", "main"][..], &["-m", "elf_i386", "-pie", "-e", "main"]] {
-        let exe = t.path("out");
-        assert_success(&ld(flags, &[&object], &exe));
+        let exe = linked(t.path("out"), flags, &[&object]);
         let sections = readelf_stdout(&["-SW"], &exe);
         let line = sections.lines().find(|line| line.contains("*ABS*")).expect(&sections);
         let fields: Vec<&str> = line.split(']').nth(1).unwrap().split_whitespace().collect();
@@ -372,9 +355,8 @@ fn pr_30984_section_named_abs_is_an_ordinary_orphan() {
 fn pr_30875_readonly_type_applies_to_section_kept_by_dot_assignment() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "a.s", ".text\n.globl _start\n_start: ret\n");
-    write(&t, "s.t", "SECTIONS {\n  .text : { *(.text) }\n  foo (READONLY) :\n  {\n    *(bar)\n    . = . ;\n  }\n}\n");
-    let exe = t.path("out");
-    assert_success(&ld(&["-T", t.path("s.t").to_str().unwrap()], &[&object], &exe));
+    t.write("s.t", "SECTIONS {\n  .text : { *(.text) }\n  foo (READONLY) :\n  {\n    *(bar)\n    . = . ;\n  }\n}\n");
+    let exe = linked(t.path("out"), &["-T", t.path("s.t").to_str().unwrap()], &[&object]);
     let sections = readelf_stdout(&["-SW"], &exe);
     let line = sections.lines().find(|line| line.contains(" foo ")).expect(&sections);
     let fields: Vec<&str> = line.split(']').nth(1).unwrap().split_whitespace().collect();

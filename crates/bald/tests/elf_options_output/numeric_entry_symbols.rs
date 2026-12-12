@@ -2,8 +2,7 @@
 //! A numeric `-e` is an address, not a symbol name.
 
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in, write_fixture};
 use std::process::Command;
 
 /// GNU ld 2.44 (and lld) take `-e 0x401002` as the entry address and add
@@ -20,15 +19,11 @@ fn numeric_entry_adds_no_undefined_symbol() {
     let object = dir.join("s.o");
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", "x86_64-linux-gnu"])
-        .arg(&source)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&source, &object)
         .checked_output();
     for (flavor, extra) in [("ld.bfd", &[][..]), ("ld.bfd", &["-shared"]), ("ld.lld", &[])] {
         let entry = if extra.is_empty() { "0x401002" } else { "0x1000" };
-        let out = Command::new(bald_as(dir, flavor))
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
+        let out = uncached_in(bald_as(dir, flavor), dir)
             .args(["s.o", "-o", "out", "-e", entry])
             .args(extra)
             .output()

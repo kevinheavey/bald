@@ -2,7 +2,7 @@ use crate::support::bald_as;
 use crate::support::{cc_for, lld_link};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use bald_test_support_pe::pe::{P, has, pe_command, run, stderr};
+use bald_test_support_pe::pe::{P, PeCommand, has, pe_command, run, stderr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -127,8 +127,8 @@ fn dll_exporting_t(t: &P, lld: &Path) -> PathBuf {
     let object = cc_for(t, MSVC, "lib.c", "__declspec(dllexport) int t(void) { return 7; }\n", &[]);
     let output = Command::new(lld)
         .args(["/nologo", "/dll", "/noentry", "/nodefaultlib"])
-        .arg(format!("/out:{}", t.path("lib.dll").display()))
-        .arg(format!("/implib:{}", t.path("lib.lib").display()))
+        .path_arg("/out", &t.path("lib.dll"))
+        .path_arg("/implib", &t.path("lib.lib"))
         .arg(&object)
         .output()
         .unwrap();

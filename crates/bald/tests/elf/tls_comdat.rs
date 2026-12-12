@@ -4,7 +4,6 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_fixtures::{CXX_SHARED, EXIT_HELPERS, PLAIN, TLS_SETUP, text_size};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
@@ -150,18 +149,16 @@ fn references_into_a_discarded_comdat_copy_are_errors() {
     // ld.bfd and lld refuse the link rather than write 0. Debug info may
     // still refer to the discarded copy.
     let Some(mut t) = TestDir::x86_64() else { return };
-    let early = t.compile(
+    let early = t.add_source(
         "early.s",
         ".globl _start\n_start: call cf\n mov $60, %eax\n syscall\n\
          .section .text.cf,\"axG\",@progbits,cf,comdat\n.globl cf\ncf: ret\n",
-        &[],
     );
-    let late = t.compile(
+    let late = t.add_source(
         "late.s",
         ".section .text.cf,\"axG\",@progbits,cf,comdat\n.globl cf\ncf: nop\nlab: ret\n\
          .section .debug_info,\"\",@progbits\n.quad lab\n\
          .section .data.ref,\"aw\",@progbits\n.quad lab\n",
-        &[],
     );
     let (_, out) = t.link(&[]);
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -223,7 +220,7 @@ fn text_bytes(exe: &Path) -> Vec<u8> {
 #[test]
 fn initial_exec_relaxes_to_local_exec_in_executables() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "ie.s",
         r#"
 .text
@@ -241,7 +238,6 @@ _start:
 .globl tv
 tv: .zero 8
 "#,
-        &[],
     );
     let exe = t.link_ok(&[]);
     let text = text_bytes(&exe);
@@ -260,8 +256,8 @@ tv: .zero 8
 #[test]
 fn apx_got_and_tls_relocations_relax_like_their_legacy_forms() {
     let Some(t) = TestDir::x86_64() else { return };
-    let source = write_fixture(
-        t.path("apx.s"),
+    let source = t.write(
+        "apx.s",
         r#"
 .text
 .globl _start
@@ -284,8 +280,8 @@ tv: .zero 8
         Command::new("as").arg("-o").arg(&object).arg(&source).status().is_ok_and(|status| status.success()),
         "skipping: assembler without APX support"
     );
-    let descriptor_source = write_fixture(
-        t.path("descriptor-only.s"),
+    let descriptor_source = t.write(
+        "descriptor-only.s",
         std::fs::read_to_string(&source).unwrap().replace("    movq tv@gottpoff(%rip), %r17\n", ""),
     );
     let descriptor_object = t.path("descriptor-only.o");
@@ -364,18 +360,16 @@ tv: .zero 8
 #[test]
 fn reference_to_a_symbol_only_in_a_discarded_comdat_copy_is_an_error() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "winner.s",
         ".section .text.foo,\"axG\",@progbits,grp,comdat\n.globl foo\nfoo: ret\n\
          .text\n.globl _start\n_start: call use_bar\n mov $60,%eax\n xor %edi,%edi\n syscall\n",
-        &[],
     );
-    t.compile(
+    t.add_source(
         "loser.s",
         ".section .text.foo,\"axG\",@progbits,grp,comdat\n.globl foo\nfoo: ret\n\
          .section .text.bar,\"axG\",@progbits,grp,comdat\n.globl bar\nbar: ret\n\
          .text\n.globl use_bar\nuse_bar: call bar\n ret\n",
-        &[],
     );
     let (_, output) = t.link(&[]);
     assert!(!output.status.success());
@@ -393,19 +387,17 @@ fn weak_reference_to_a_discarded_comdat_copy_binds_to_zero() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let link = |user: &str| {
         let mut t = TestDir::new();
-        t.compile(
+        t.add_source(
             "winner.s",
             ".section .bss.cnt,\"awG\",@nobits,cnt,comdat\ncnt:\n .zero 4\n\
              .text\n.globl _start\n_start:\n call g\n mov %eax, %edi\n mov $60, %eax\n syscall\n",
-            &[],
         );
-        t.compile(
+        t.add_source(
             "loser.s",
             &format!(
                 ".section .bss.cnt,\"awG\",@nobits,cnt,comdat\n.weak cnt\ncnt:\n .zero 4\n\
                  .text\n.globl g\ng:\n{user} ret\n"
             ),
-            &[],
         );
         let (exe, output) = t.link(&["-static"]);
         (t, exe, output)
@@ -428,14 +420,13 @@ fn weak_reference_to_a_discarded_comdat_copy_binds_to_zero() {
 #[test]
 fn weak_reference_to_a_name_only_in_a_discarded_weak_comdat_copy_is_zero() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("o2.s", ".section .text.G,\"axG\",@progbits,G,comdat\n.weak b\nb: ret\n", &[]);
-    t.compile(
+    t.add_source("o2.s", ".section .text.G,\"axG\",@progbits,G,comdat\n.weak b\nb: ret\n");
+    t.add_source(
         "o1.s",
         ".section .text.G,\"axG\",@progbits,G,comdat\n.weak a\na: ret\n\
          .text\n.globl _start\n_start:\n mov ptr(%rip), %rdi\n add $7, %edi\n mov $60, %eax\n syscall\n",
-        &[],
     );
-    t.compile("o3.s", ".data\n.globl ptr\nptr:\n.weak a\n.quad a\n", &[]);
+    t.add_source("o3.s", ".data\n.globl ptr\nptr:\n.weak a\n.quad a\n");
     let (exe, output) = t.link(&["-static"]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(run(&exe).status.code(), Some(7));
@@ -448,32 +439,28 @@ fn weak_reference_to_a_name_only_in_a_discarded_weak_comdat_copy_is_zero() {
 fn tls_type_mismatches_are_refused() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let tls_ref =
-        t.obj("tls_ref.s", ".globl _start\n_start:\n movq x@gottpoff(%rip), %rcx\n mov $60, %eax\n syscall\n", &[]);
-    let weak_tls_ref = t.obj(
+        t.object("tls_ref.s", ".globl _start\n_start:\n movq x@gottpoff(%rip), %rcx\n mov $60, %eax\n syscall\n");
+    let weak_tls_ref = t.object(
         "weak_tls_ref.s",
         ".weak x\n.globl _start\n_start:\n movq x@gottpoff(%rip), %rcx\n mov $60, %eax\n syscall\n",
-        &[],
     );
-    let start = t.obj("start.s", ".globl _start\n_start:\n mov $60, %eax\n syscall\n", &[]);
-    let plain_ref = t.obj("plain_ref.s", ".globl f\nf:\n lea x(%rip), %rax\n ret\n", &[]);
-    let object_def = t.obj("object_def.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 1\n", &[]);
-    let common_def = t.obj("common_def.s", ".comm x,4,4\n", &[]);
-    let tls_def = t.obj(
+    let start = t.object("start.s", ".globl _start\n_start:\n mov $60, %eax\n syscall\n");
+    let plain_ref = t.object("plain_ref.s", ".globl f\nf:\n lea x(%rip), %rax\n ret\n");
+    let object_def = t.object("object_def.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 1\n");
+    let common_def = t.object("common_def.s", ".comm x,4,4\n");
+    let tls_def = t.object(
         "tls_def.s",
         ".section .tdata,\"awT\",@progbits\n.globl x\n.type x,@tls_object\n.size x,4\nx: .long 1\n",
-        &[],
     );
-    let weak_tls_def = t.obj(
+    let weak_tls_def = t.object(
         "weak_tls_def.s",
         ".section .tdata,\"awT\",@progbits\n.weak x\n.type x,@tls_object\nx: .long 7\n\
          .text\nf: movq x@gottpoff(%rip), %rax\nret\n",
-        &[],
     );
-    let weak_object_def = t.obj(
+    let weak_object_def = t.object(
         "weak_object_def.s",
         ".data\n.weak x\n.type x,@object\nx: .long 9\n\
          .text\nf: movl x(%rip), %eax\nret\n",
-        &[],
     );
     let link = |inputs: &[&std::path::PathBuf], extra: &[&str]| {
         Command::new(bald_bfd_executable()).arg("-o").arg(t.path("out")).args(extra).args(inputs).output().unwrap()
@@ -560,13 +547,12 @@ fn tls_rewrites_validate_the_paired_resolver_relocation() {
         ("large", "leaq x@tlsgd(%rip), %rdi\nmovabs $wrong@PLTOFF, %rax\nadd %rbx, %rax\ncall *%rax\n"),
         ("ld_large", "leaq x@tlsld(%rip), %rdi\nmovabs $wrong@PLTOFF, %rax\nadd %rbx, %rax\ncall *%rax\n"),
     ] {
-        let object = t.obj(
+        let object = t.object(
             &format!("{model}.s"),
             &format!(
                 ".section .tdata,\"awT\",@progbits\n.globl x\n.type x,@tls_object\nx: .quad 7\n\
                       .text\n.globl _start\n_start:\n{sequence}ret\n.globl wrong\nwrong: ret\n"
             ),
-            &[],
         );
         let out = Command::new(bald_bfd_executable())
             .args(["--no-fork", "-static", "-o"])
@@ -579,14 +565,13 @@ fn tls_rewrites_validate_the_paired_resolver_relocation() {
         assert!(stderr.contains("TLS") && stderr.contains("resolver relocation"), "{model}: {stderr}");
         // The corresponding resolver call must still relax without a
         // __tls_get_addr definition, including indirect and large forms.
-        let valid = t.obj(
+        let valid = t.object(
             &format!("{model}_valid.s"),
             &format!(
                 ".section .tdata,\"awT\",@progbits\n.globl x\n.type x,@tls_object\nx: .quad 7\n\
                       .text\n.globl _start\n_start:\n{}ret\n",
                 sequence.replace("wrong", "__tls_get_addr")
             ),
-            &[],
         );
         output_ok(
             Command::new(bald_bfd_executable()).args(["--no-fork", "-static", "-o"]).arg(t.path("valid")).arg(valid),

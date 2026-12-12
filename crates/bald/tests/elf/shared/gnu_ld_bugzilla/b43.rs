@@ -1,22 +1,6 @@
 //! Batch b43: GNU ld bugzilla PRs 33499-33864 (versioning, scripts, plugins, SFrame and scale cases).
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
-
-/// Address of `symbol` according to `nm`.
-fn b43_nm_address(file: &Path, symbol: &str) -> u64 {
-    let listing = nm(&[], file);
-    let line = listing
-        .lines()
-        .find(|line| line.split_whitespace().nth(2) == Some(symbol))
-        .unwrap_or_else(|| panic!("{symbol} not in nm output:\n{listing}"));
-    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
-}
-
-fn b43_hex(text: &str) -> u64 {
-    u64::from_str_radix(text.trim_start_matches("0x"), 16).unwrap()
-}
 
 /// PR ld/33524: `ld --oformat=binary` refused AArch64 links ("can not make
 /// object file: invalid operation") although x86-64 worked.
@@ -31,8 +15,8 @@ fn pr_33524_aarch64_oformat_binary() {
          mov x8, 93\n svc #0\n",
     );
     let main = aarch64_asm(&t, "main.s", ".text\n.globl main\nmain:\n mov w0, #42\n ret\n");
-    let script = write_fixture(
-        t.path("link.ld"),
+    let script = t.write(
+        "link.ld",
         "SECTIONS\n{\n . = 0x0;\n .text : { *(.text.start) *(.text) }\n .data : { *(.data) }\n .bss : { *(.bss) }\n}\n",
     );
     let out = t.path("out.bin");
@@ -100,8 +84,7 @@ fn pr_33633_build_id_covers_symbol_names() {
         let ids: Vec<String> = [(&a, "a.out"), (&b, "b.out")]
             .iter()
             .map(|(obj, name)| {
-                let exe = t.path(name);
-                assert_success(&ld(&[style], &[obj.as_path()], &exe));
+                let exe = linked(t.path(name), &[style], &[obj.as_path()]);
                 let notes = readelf_stdout(&["-n"], &exe);
                 notes.lines().find(|line| line.contains("Build ID:")).expect("a build ID note").trim().to_string()
             })
@@ -117,9 +100,9 @@ fn pr_33633_build_id_covers_symbol_names() {
 fn pr_33676_binary_input_in_noload_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let main = native_asm(&t, "main.s", ".text\n.globl main\nmain: xor %eax, %eax\n ret\n");
-    write_fixture(t.path("test.bin"), "DUMMY_BINARY_DATA\n");
-    write_fixture(
-        t.path("linker.ld"),
+    t.write("test.bin", "DUMMY_BINARY_DATA\n");
+    t.write(
+        "linker.ld",
         "MEMORY\n{\n FLASH (rx) : ORIGIN = 0x60000000, LENGTH = 16M\n RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 1M\n}\n\
          ENTRY(main)\nTARGET(binary)\nINPUT(test.bin)\nOUTPUT_FORMAT(default)\nSECTIONS\n{\n\
          .text : { *(.text*) } > FLASH\n\
@@ -133,7 +116,7 @@ fn pr_33676_binary_input_in_noload_section() {
     let sections = readelf_stdout(&["-SW"], &exe);
     let row = sections.lines().find(|line| line.contains(" .data_noload ")).expect(".data_noload is output");
     assert!(row.contains("NOBITS"), "{row}");
-    let size = b43_nm_address(&exe, "__binary_end") - b43_nm_address(&exe, "__binary_start");
+    let size = nm_address(&exe, "__binary_end") - nm_address(&exe, "__binary_start");
     assert_eq!(size, 18, "the 18-byte binary input is in the section");
 }
 
@@ -153,8 +136,7 @@ fn pr_33722_aarch64_no_section_symbols_in_dynsym() {
          .section .init,\"ax\",%progbits\n.globl _init\n.type _init, %function\n_init:\n bl call_weak_fn\n ret\n\
          .data\n.globl i\ni: .word 0\n",
     );
-    let lib = t.path("t.so");
-    assert_success(&ld(&["-m", "aarch64linux", "-shared"], &[&obj], &lib));
+    let lib = linked(t.path("t.so"), &["-m", "aarch64linux", "-shared"], &[&obj]);
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &lib);
     assert!(!dynsyms.contains(" SECTION "), "{dynsyms}");
     assert!(dynsyms.contains(" _init"), "{dynsyms}");
@@ -172,8 +154,8 @@ fn pr_33726_symbols_of_removed_empty_section() {
         "bug.s",
         ".text\n.global _start\n.type _start, @function\n_start:\n ret\n.size _start, . - _start\n",
     );
-    let script = write_fixture(
-        t.path("test.ld"),
+    let script = t.write(
+        "test.ld",
         "MEMORY\n{\n TLS (r): ORIGIN = 0, LENGTH = 64K\n ROM (r): ORIGIN = 0x10000000, LENGTH = 64K\n\
          RAM : ORIGIN = 0x20000000, LENGTH = 64K\n}\nENTRY(_start)\nSECTIONS\n{\n\
          .text : { *(.text .text.*) } > ROM\n\
@@ -182,8 +164,7 @@ fn pr_33726_symbols_of_removed_empty_section() {
          .noinit (NOLOAD) : { _noinit_start = .; *(.noinit .noinit.*) _noinit_end = .; } >RAM\n\
          .tdata : { *(.tdata .tdata.*) . = ALIGN(4); __tls_tdata_size = .; } >TLS\n}\n",
     );
-    let exe = t.path("bug.elf");
-    assert_success(&ld(&["-T", script.to_str().unwrap()], &[&obj], &exe));
+    let exe = linked(t.path("bug.elf"), &["-T", script.to_str().unwrap()], &[&obj]);
     let table = objdump(&["-t"], &exe);
     for symbol in ["_noinit_start", "_noinit_end"] {
         let line = table
@@ -191,7 +172,7 @@ fn pr_33726_symbols_of_removed_empty_section() {
             .find(|line| line.split_whitespace().last() == Some(symbol))
             .unwrap_or_else(|| panic!("{symbol} missing:\n{table}"));
         assert!(!line.contains(".tdata"), "{symbol} is not in the TLS region's section: {line}");
-        assert_eq!(b43_hex(line.split_whitespace().next().unwrap()), 0x2000_0000, "{line}");
+        assert_eq!(parse_hex(line.split_whitespace().next().unwrap()), 0x2000_0000, "{line}");
     }
 }
 
@@ -253,8 +234,8 @@ fn pr_33773_riscv_relax_code_in_flagless_sections() {
          .weak msi_irq_handler\n.set msi_irq_handler, default_trap_handler\n\
          .section .text.main,\"ax\",@progbits\n.globl main\nmain:\n ret\n",
     );
-    let script = write_fixture(
-        t.path("rvx.ld"),
+    let script = t.write(
+        "rvx.ld",
         "ENTRY(rvx_boot)\nMEMORY { RVX_TCM (wx) : ORIGIN = 0x00000000, LENGTH = 32K }\nSECTIONS\n{\n\
          .text : { *(.init.rvx_boot) *(.init.rvx_trap_vector) *(.text*) } > RVX_TCM\n\
          .data : ALIGN(4) { *(.data*) . = ALIGN(8); PROVIDE(__global_pointer$ = . + 0x800); *(.sdata*) } > RVX_TCM\n\
@@ -265,7 +246,7 @@ fn pr_33773_riscv_relax_code_in_flagless_sections() {
     let exe = t.path("rvx.elf");
     let out = ld(&["-m", "elf64lriscv", "-T", script.to_str().unwrap(), "--gc-sections"], &[&obj], &exe);
     assert_success(&out);
-    assert_eq!(b43_nm_address(&exe, "__stack_top"), 0x8000);
+    assert_eq!(nm_address(&exe, "__stack_top"), 0x8000);
     let disassembly = tool_stdout("riscv64-linux-gnu-objdump", &["-d"], &exe);
     assert!(
         disassembly.lines().any(|line| line.contains("jal") && line.contains("<main>")),
@@ -286,8 +267,8 @@ fn pr_33830_no_linker_created_sframe_without_inputs() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let obj =
         native_asm(&t, "a.s", ".text\n.globl f\nf: call ext@PLT\n ret\n.section .note.GNU-stack,\"\",@progbits\n");
-    let script = write_fixture(
-        t.path("s.ld"),
+    let script = t.write(
+        "s.ld",
         "SECTIONS {\n .hash : { *(.hash) } .gnu.hash : { *(.gnu.hash) } .dynsym : { *(.dynsym) } \
          .dynstr : { *(.dynstr) }\n .rela.dyn : { *(.rela.*) }\n .text : { *(.text*) *(.plt) *(.plt.*) *(.iplt) }\n\
          .eh_frame : { *(.eh_frame) }\n .dynamic : { *(.dynamic) }\n .got : { *(.got) *(.got.plt) *(.igot*) }\n\
@@ -317,8 +298,7 @@ fn pr_33851_mixed_note_gnu_stack_types() {
          .section .note.GNU-stack,\"\",@note\n",
     );
     let b = native_asm(&t, "b.s", ".text\n.globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n");
-    let partial = t.path("r.o");
-    assert_success(&ld(&["-r"], &[&a, &b], &partial));
+    let partial = linked(t.path("r.o"), &["-r"], &[&a, &b]);
     let sections = readelf_stdout(&["-SW"], &partial);
     assert_eq!(sections.matches(".note.GNU-stack").count(), 1, "{sections}");
     for (inputs, name) in [(vec![&partial], "from-r"), (vec![&a, &b], "direct")] {
@@ -346,8 +326,7 @@ fn pr_33863_x86_64_baseline_with_isa_needed_inputs() {
     };
     let a = native_asm(&t, "n1.s", &format!("{}.text\n.globl _start\n_start: ret\n", note(1)));
     let b = native_asm(&t, "n2.s", &format!("{}.text\n.globl s2\ns2: ret\n", note(2)));
-    let exe = t.path("out");
-    assert_success(&ld(&["-z", "x86-64-baseline"], &[&a, &b], &exe));
+    let exe = linked(t.path("out"), &["-z", "x86-64-baseline"], &[&a, &b]);
     let notes = readelf_stdout(&["-n"], &exe);
     let isa = notes.lines().find(|line| line.contains("x86 ISA needed")).expect("an ISA needed property");
     assert!(isa.contains("x86-64-baseline") && isa.contains("x86-64-v2"), "{isa}");
@@ -369,9 +348,8 @@ fn pr_33577_undefined_symbol_not_bound_to_base_version() {
         "extern void show_undef_weak (void) __attribute__((weak));\n\
          void foo (void) { if (show_undef_weak) show_undef_weak (); }\n",
     );
-    let map = write_fixture(t.path("vers33.map"), "VERS_1 {\n  global:\n    foo;\n  local:\n    *;\n};\n");
-    let lib = t.path("vers33.so");
-    assert_success(&ld(&["-shared", "--version-script", map.to_str().unwrap()], &[&obj], &lib));
+    let map = t.write("vers33.map", "VERS_1 {\n  global:\n    foo;\n  local:\n    *;\n};\n");
+    let lib = linked(t.path("vers33.so"), &["-shared", "--version-script", map.to_str().unwrap()], &[&obj]);
     let versym = b43_section_bytes(&lib, ".gnu.version");
     let version = |symbol: &str| {
         let index = b43_dynsym_index(&lib, symbol);
@@ -398,8 +376,8 @@ fn pr_33720_orphan_note_does_not_overlap_load_segments() {
          .section .note.gnu.property,\"a\",@note\n.p2align 3\n.long 4, 16, 5\n.string \"GNU\"\n\
          .long 0xc0000002, 4, 3\n.p2align 3\n.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let script = write_fixture(
-        t.path("s.x"),
+    let script = t.write(
+        "s.x",
         "ENTRY(_start)\nPHDRS {\n text PT_LOAD FILEHDR PHDRS;\n data PT_LOAD;\n r_debug PT_LOAD;\n note PT_NOTE;\n}\n\
          SECTIONS {\n . = 0x10000 + SIZEOF_HEADERS;\n\
          .note.gnu.build-id : { *(.note.gnu.build-id) } :text :note\n\
@@ -420,7 +398,7 @@ fn pr_33720_orphan_note_does_not_overlap_load_segments() {
         .filter(|line| line.trim_start().starts_with("LOAD"))
         .map(|line| {
             let cols: Vec<&str> = line.split_whitespace().collect();
-            (b43_hex(cols[2]), b43_hex(cols[2]) + b43_hex(cols[5]))
+            (parse_hex(cols[2]), parse_hex(cols[2]) + parse_hex(cols[5]))
         })
         .filter(|(start, end)| end > start)
         .collect();
@@ -445,8 +423,8 @@ fn pr_33720_orphan_note_does_not_overlap_load_segments() {
 #[test]
 fn pr_33764_plugin_added_linker_script() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let plugin_src = write_fixture(
-        t.path("plugin.c"),
+    let plugin_src = t.write(
+        "plugin.c",
         r#"#include <string.h>
 #include <sys/types.h>
 struct input_file { const char *name; int fd; off_t offset; off_t filesize; void *handle; };
@@ -478,8 +456,8 @@ int onload(struct tv *tv) {
     );
     let plugin = t.path("plugin.so");
     checked(Command::new("gcc").args(["-shared", "-fPIC", "-O"]).arg(&plugin_src).arg("-o").arg(&plugin));
-    write_fixture(t.path("captured.in"), "");
-    write_fixture(t.path("inserted.ld"), "ENTRY(alt)\n");
+    t.write("captured.in", "");
+    t.write("inserted.ld", "ENTRY(alt)\n");
     // GNU ld needs two shared libraries in the link to loop.
     for name in ["h", "z"] {
         let obj = native_asm(&t, &format!("{name}.s"), &format!(".text\n.globl {name}\n{name}: ret\n"));
@@ -499,7 +477,7 @@ int onload(struct tv *tv) {
             .arg(&main)
             .args(["captured.in", "libz.so", "-L.", "-lh", "-plugin"])
             .arg(&plugin);
-        let out = b43_output_within_timeout(&mut command);
+        let out = output_within_timeout(&mut command);
         assert_success(&out);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(stderr.contains(&unloaded), "{personality}: the unused plugin is reported:\n{stderr}");
@@ -516,12 +494,12 @@ int onload(struct tv *tv) {
         .arg(&main)
         .args(["ir.o", "-L.", "-lh", "-plugin"])
         .arg(&plugin);
-    let out = b43_output_within_timeout(&mut command);
+    let out = output_within_timeout(&mut command);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "a plugin-added linker script is not ignored:\n{stderr}");
     assert!(stderr.contains("inserted.ld") && stderr.contains("not an ELF object"), "{stderr}");
     // gcc passes its liblto_plugin to every link; without IR that is silent.
-    let source = write_fixture(t.path("quiet.c"), "int main(void) { return 0; }\n");
+    let source = t.write("quiet.c", "int main(void) { return 0; }\n");
     let out = driver(&t, "gcc").arg(&source).arg("-o").arg(t.path("quiet")).checked_output();
     assert!(out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
 }
@@ -534,24 +512,22 @@ int onload(struct tv *tv) {
 #[test]
 fn pr_33673_base_symbol_resolves_unversioned_references() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let unversioned = write_fixture(
-        t.path("pr33577-unversioned.c"),
-        "extern void bar (void);\nint foo (void) { bar (); return 0; }\n",
-    );
-    let versioned = write_fixture(
-        t.path("pr33577-versioned.c"),
+    let unversioned =
+        t.write("pr33577-unversioned.c", "extern void bar (void);\nint foo (void) { bar (); return 0; }\n");
+    let versioned = t.write(
+        "pr33577-versioned.c",
         "extern void bar (void);\nint foo (void) { return 1; }\nint foo_base (void) { bar (); return 0; }\n\
          asm (\".symver foo_base, foo@\");\n",
     );
-    let map = write_fixture(t.path("pr33577.map"), "VERS_1 {\n  global:\n    foo;\n  local:\n    *;\n};\n");
+    let map = t.write("pr33577.map", "VERS_1 {\n  global:\n    foo;\n  local:\n    *;\n};\n");
     let main = |expect: i32| {
         format!(
             "#include <stdio.h>\nextern int foo (void);\nvoid bar (void) {{}}\n\
              int main () {{ if (foo () == {expect}) printf (\"PASS\\n\"); return 0; }}\n"
         )
     };
-    let main_a = write_fixture(t.path("pr33577a.c"), main(0));
-    let main_b = write_fixture(t.path("pr33577b.c"), main(1));
+    let main_a = t.write("pr33577a.c", main(0));
+    let main_b = t.write("pr33577b.c", main(1));
     for style in ["sysv", "gnu", "both"] {
         let hash = format!("-Wl,--hash-style={style}");
         let dir_un = t.path(&format!("un-{style}"));
@@ -617,22 +593,6 @@ fn pr_33849_sframe_version_mismatch_names_input() {
     );
 }
 
-/// Run `command`, failing the test if it has not finished within two minutes.
-fn b43_output_within_timeout(command: &mut Command) -> Output {
-    use std::process::Stdio;
-    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    let start = std::time::Instant::now();
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            return child.wait_with_output().unwrap();
-        }
-        if start.elapsed() > std::time::Duration::from_secs(120) {
-            child.kill().ok();
-            panic!("link did not finish (hang)");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-}
 /// The contents of section `name` of a little-endian ELF64 file.
 fn b43_section_bytes(file: &Path, name: &str) -> Vec<u8> {
     let data = std::fs::read(file).unwrap();

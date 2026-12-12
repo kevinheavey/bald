@@ -5,7 +5,7 @@
 //! mismatch.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::process::Command;
 
 #[test]
@@ -19,11 +19,9 @@ fn a_dropped_as_needed_tls_definition_is_no_mismatch() {
             .arg(&object)
             .checked_output();
     }
-    let main = t.obj("m.s", ".text\n.globl _start\n_start:\n  mov x(%rip), %edi\n  mov $60, %eax\n  syscall\n", &[]);
+    let main = t.object("m.s", ".text\n.globl _start\n_start:\n  mov x(%rip), %edi\n  mov $60, %eax\n  syscall\n");
     let run = |order: &[&str]| {
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .current_dir(t.dir.path())
+        uncached_in(bald_bfd_executable(), t.dir.path())
             .args([
                 "-flavor",
                 "ld.bfd",

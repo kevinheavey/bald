@@ -86,7 +86,7 @@ fn pr_16728_hidden_tls_symbol_not_in_dynamic_relocs() {
     assert!(!relocs.contains("foo"), "dynamic relocations name the hidden TLS symbol:\n{relocs}");
     let dynsyms = f.readelf(&["--dyn-syms"], "libfoo.so");
     assert!(!dynsyms.lines().any(|line| line.ends_with(" foo")), "{dynsyms}");
-    f.cc("gcc", "main.c", "int _Z3barv(void);\nint main(void) { return _Z3barv(); }\n", &[]);
+    f.gcc("main.c", "int _Z3barv(void);\nint main(void) { return _Z3barv(); }\n", &[]);
     f.driver_link_ok("gcc", &["main.o", "-L.", "-lfoo", "-o", "main"]);
     let run = f.exec("main");
     assert_eq!(run.status.code(), Some(0), "{}", stderr(&run));
@@ -137,8 +137,8 @@ fn pr_16794_i386_gotoff_addend_into_merged_strings() {
         put(0),
         put(4)
     );
-    f.gas("as", "test1", &test1, &["--32"]);
-    f.gas("as", "test2", &test2, &["--32"]);
+    f.asm32("test1", &test1);
+    f.asm32("test2", &test2);
     for opt in ["-O0", "-O2"] {
         let exe = format!("test{opt}");
         f.driver_link_ok("gcc", &["-m32", &format!("-Wl,{opt}"), "test1.o", "test2.o", "-o", &exe]);
@@ -154,10 +154,10 @@ fn pr_16794_i386_gotoff_addend_into_merged_strings() {
 #[test]
 fn pr_16870_large_model_pie_external_data_and_function() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "lib.c", "int foo = 30;\nint bar(void) { return 12; }\n", &["-fPIC"]);
+    f.gcc_pic("lib.c", "int foo = 30;\nint bar(void) { return 12; }\n");
     f.driver_link_ok("gcc", &["-shared", "lib.o", "-o", "libfb.so"]);
     let src = "extern int foo;\nextern int bar();\nint main () { return foo + bar(); }\n";
-    f.cc("gcc", "foo.c", src, &["-fpie", "-mcmodel=large"]);
+    f.gcc("foo.c", src, &["-fpie", "-mcmodel=large"]);
     let relocs = f.readelf(&["-r"], "foo.o");
     assert!(relocs.contains("R_X86_64_PLTOFF64") && relocs.contains("R_X86_64_GOT64"), "{relocs}");
     f.driver_link_ok("gcc", &["-pie", "foo.o", "-L.", "-lfb", "-o", "foo"]);
@@ -172,7 +172,7 @@ fn pr_16870_large_model_pie_external_data_and_function() {
 fn pr_16945_large_model_pie_got64_offset() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let src = "#include <stdio.h>\nint main() { fprintf(stdout, \"Hello\\n\"); return 0; }\n";
-    f.cc("gcc", "hello.c", src, &["-fpie", "-mcmodel=large"]);
+    f.gcc("hello.c", src, &["-fpie", "-mcmodel=large"]);
     f.driver_link_ok("gcc", &["-pie", "hello.o", "-o", "hello"]);
     let run = f.exec("hello");
     assert!(run.status.success(), "{:?}\n{}", run.status, stderr(&run));
@@ -186,8 +186,8 @@ fn pr_16945_large_model_pie_got64_offset() {
 #[test]
 fn pr_16900_got_plt_first_word_is_dynamic_without_plt() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "bla.c", "void h(void);\nvoid f(void) { h(); }\n", &["-m32", "-fpic"]);
-    f.cc("gcc", "bla2.c", "void h(void) { }\n", &["-m32", "-fpic"]);
+    f.gcc("bla.c", "void h(void);\nvoid f(void) { h(); }\n", &["-m32", "-fpic"]);
+    f.gcc("bla2.c", "void h(void) { }\n", &["-m32", "-fpic"]);
     f.gold_ok(&["-m", "elf_i386", "-Bshareable", "-e", "f", "-Bsymbolic", "-o", "gold.bin", "bla2.o", "bla.o"]);
     let dynamic = f.symbol("gold.bin", "_DYNAMIC").expect("_DYNAMIC");
     let got_plt = f.section_bytes("gold.bin", ".got.plt");

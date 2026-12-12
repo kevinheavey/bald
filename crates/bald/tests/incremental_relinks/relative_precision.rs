@@ -1,20 +1,10 @@
-use bald_test_support_incremental::{compile, fixture, fresh_equal, link, relocated};
+use bald_test_support_incremental::{compile, fixture, fresh_equal, link, relocated, wasm_c};
 
 fn pe_translation(triple: &str, arm: bool) {
     let temp = fixture();
     let dir = temp.path();
-    let args = [
-        "--no-fork",
-        "--stats",
-        "/incremental",
-        "/release",
-        "/timestamp:0",
-        "/entry:entry",
-        "/subsystem:console",
-        "/nodefaultlib",
-        "prefix.o",
-        "edit.o",
-    ];
+    let linker = bald_test_support_incremental::pe_release(dir);
+    let args = ["prefix.o", "edit.o"];
     for step in 0..4 {
         compile(dir, triple, "prefix", &format!(".section .text$a,\"xr\"\n.space {}\n", step * 4096), false);
         let body = if arm { "bl target\nret" } else { "call target\nret" };
@@ -28,10 +18,10 @@ fn pe_translation(triple: &str, arm: bool) {
             ),
             false,
         );
-        let log = link(dir, &args, false);
+        let log = linker.link(&args);
         // PE and Mach-O apply relocations directly: nothing is replayed.
         assert_eq!(relocated(&log), 0, "step={step}: {log}");
-        fresh_equal(dir, &args);
+        linker.fresh_equal(&args);
     }
 }
 #[test]
@@ -55,26 +45,8 @@ fn macho_symbols(arm: bool) {
     } else {
         ("x86_64-apple-macos11", "x86_64", "call _target; ret")
     };
-    let args = [
-        "--no-fork",
-        "--stats",
-        "--incremental",
-        "-static",
-        "-arch",
-        arch,
-        "-e",
-        "_entry",
-        "-why_live",
-        "_entry",
-        "-no_uuid",
-        "-no_adhoc_codesign",
-        "-platform_version",
-        "macos",
-        "11",
-        "11",
-        "entry.o",
-        "target.o",
-    ];
+    let linker = bald_test_support_incremental::macho_static(dir, arch);
+    let args = ["entry.o", "target.o"];
     for step in 0..5 {
         let local = if step == 0 {
             ".set short,17"
@@ -91,10 +63,10 @@ fn macho_symbols(arm: bool) {
             &format!(".text\n.space {}\n.globl _target\n_target: ret\n", if step == 3 { 16 } else { 0 }),
             false,
         );
-        let log = link(dir, &args, false);
+        let log = linker.link(&args);
         // PE and Mach-O apply relocations directly: nothing is replayed.
         assert_eq!(relocated(&log), 0, "step={step}: {log}");
-        fresh_equal(dir, &args);
+        linker.fresh_equal(&args);
     }
 }
 #[test]
@@ -110,27 +82,18 @@ fn macho_arm64_atoms_ignore_symbol_table_bookkeeping() {
 fn wasm_calls_ignore_unread_definition_flags() {
     let temp = fixture();
     let dir = temp.path();
-    compile(dir, "wasm32", "entry", "int target(int); int fixed(int x){return target(x);}", true);
+    wasm_c(dir, "entry", "int target(int); int fixed(int x){return target(x);}");
     for step in 0..4 {
         let hidden = match step {
             1 => "__attribute__((used))",
             2 => "__attribute__((weak))",
             _ => "",
         };
-        compile(dir, "wasm32", "target", &format!("{hidden} int target(int x){{return x+7;}}"), true);
-        let args = [
-            "-flavor",
-            "wasm",
-            "--stats",
-            "--incremental",
-            "--no-entry",
-            "--print-gc-sections",
-            "--export=fixed",
-            "entry.o",
-            "target.o",
-        ];
-        link(dir, &args, false);
-        fresh_equal(dir, &args);
+        wasm_c(dir, "target", &format!("{hidden} int target(int x){{return x+7;}}"));
+        let linker = bald_test_support_incremental::wasm_fixed(dir);
+        let args = ["entry.o", "target.o"];
+        linker.link(&args);
+        linker.fresh_equal(&args);
     }
 }
 
@@ -257,9 +220,9 @@ fn reverse_wasm_symbols(bytes: &[u8]) -> Vec<u8> {
 fn wasm_calls_follow_bindings_after_physical_symbol_reordering() {
     let temp = fixture();
     let dir = temp.path();
-    compile(dir, "wasm32", "entry", "int target(int); int fixed(int x){return target(x);}", true);
-    compile(dir, "wasm32", "target", "int target(int x){return x+7;}", true);
-    compile(dir, "wasm32", "before", "int before(int x){return x+11;}", true);
+    wasm_c(dir, "entry", "int target(int); int fixed(int x){return target(x);}");
+    wasm_c(dir, "target", "int target(int x){return x+7;}");
+    wasm_c(dir, "before", "int before(int x){return x+11;}");
     let original = std::fs::read(dir.join("entry.o")).unwrap();
     let reordered = reverse_wasm_symbols(&original);
     for step in 0..4 {
@@ -348,26 +311,9 @@ fn macho_x86_section_relative_fields_keep_the_input_pc() {
         ".section __DATA,__target\nLtarget: .quad 0\n.section __TEXT,__caller,regular,pure_instructions\n.globl _entry\n_entry: leaq Ltarget(%rip), %rax; ret\n",
         false,
     );
-    let args = [
-        "--no-fork",
-        "--stats",
-        "--incremental",
-        "-static",
-        "-arch",
-        "x86_64",
-        "-e",
-        "_entry",
-        "-why_live",
-        "_entry",
-        "-no_uuid",
-        "-no_adhoc_codesign",
-        "-platform_version",
-        "macos",
-        "11",
-        "11",
-        "entry.o",
-    ];
-    link(dir, &args, false);
+    let linker = bald_test_support_incremental::macho_static(dir, "x86_64");
+    let args = ["entry.o"];
+    linker.link(&args);
     let before = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
     // Move only the source section coordinate and its symbols. Keep the input
     // displacement and target coordinate fixed, so the input PC changes the
@@ -408,8 +354,8 @@ fn macho_x86_section_relative_fields_keep_the_input_pc() {
         }
     }
     std::fs::write(dir.join("entry.o"), object).unwrap();
-    let log = link(dir, &args, false);
+    let log = linker.link(&args);
     assert_eq!(relocated(&log), 0, "{log}");
-    fresh_equal(dir, &args);
+    linker.fresh_equal(&args);
     assert_ne!(before, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
 }

@@ -1,6 +1,6 @@
+use crate::support::gnu_link_both;
 use crate::support::kernel32_import;
-use crate::support::{exit_code, gnu_ld, have, link_both, mingw_cc};
-use bald_test_support_base::bald_as;
+use crate::support::{assert_exit_codes, gnu_ld, have, link_both, linked_images, mingw_cc};
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, has, readobj, run, stderr};
@@ -149,10 +149,7 @@ fn lto_weak_undefined_reference_covers_a_plain_reference() {
     let [(reference, ref_out), (bald, bald_out)] = link_both(&t, "weak", "exe", &args);
     assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
     assert!(bald_out.status.success(), "bald refuses the link: {}", stderr(&bald_out));
-    if let (Some(expected), Some(actual)) = (exit_code(&reference), exit_code(&bald)) {
-        assert_eq!(expected, 42);
-        assert_eq!(actual, expected, "exit status");
-    }
+    assert_exit_codes(&reference, &bald, 42, format_args!("exit status"));
 }
 
 /// lld-link adds an undefined symbol of an LLVM bitcode module as an ordinary
@@ -173,19 +170,14 @@ fn lto_weak_undefined_reference_loads_the_archive_member() {
     let lib = t.llvm_lib("hooks.lib", &[&hook]);
     let args: [&Path; 5] =
         [&main, &lib, Path::new("/entry:start"), Path::new("/subsystem:console"), Path::new("/nodefaultlib")];
-    let [(reference, ref_out), (bald, bald_out)] = link_both(&t, "hook", "exe", &args);
-    assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
-    assert!(bald_out.status.success(), "bald: {}", stderr(&bald_out));
+    let [reference, bald] = linked_images(link_both(&t, "hook", "exe", &args));
     let defines =
         |image: &Path| run(Command::new("llvm-objdump").args(["-d"]).arg(image)).contains("movl\t$0x2a, %eax");
     if has("llvm-objdump") {
         assert!(defines(&reference), "the reference links hook.obj");
         assert!(defines(&bald), "bald leaves hooks.lib(hook.obj) out");
     }
-    if let (Some(expected), Some(actual)) = (exit_code(&reference), exit_code(&bald)) {
-        assert_eq!(expected, 42);
-        assert_eq!(actual, expected, "exit status");
-    }
+    assert_exit_codes(&reference, &bald, 42, format_args!("exit status"));
 }
 
 /// lld-link exports a symbol whose definition carries `dllexport` in any loaded
@@ -208,9 +200,7 @@ fn losing_bitcode_dllexport_copy_still_exports_the_winner() {
         &["-O1", "-flto=thin"],
     );
     let args: [&Path; 5] = [&used, &exported, Path::new("/dll"), Path::new("/noentry"), Path::new("/nodefaultlib")];
-    let [(reference, ref_out), (bald, bald_out)] = link_both(&t, "box", "dll", &args);
-    assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
-    assert!(bald_out.status.success(), "bald: {}", stderr(&bald_out));
+    let [reference, bald] = linked_images(link_both(&t, "box", "dll", &args));
     let expected = exports(&reference);
     assert!(expected.iter().any(|name| name == "?get@?$Box@H@@QEBAHXZ"), "{expected:?}");
     assert_eq!(exports(&bald), expected, "export table");
@@ -238,13 +228,13 @@ fn forced_duplicate_weak_definitions_take_the_last_fallback() {
     for (stem, first, second) in [("ab", &w1, &w2), ("ba", &w2, &w1)] {
         let mut args: Vec<&Path> = vec![first, second];
         args.extend(tail);
-        let [(reference, ref_out), (bald, bald_out)] = link_both(&t, stem, "exe", &args);
-        assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
-        assert!(bald_out.status.success(), "bald: {}", stderr(&bald_out));
-        if let (Some(expected), Some(actual)) = (exit_code(&reference), exit_code(&bald)) {
-            assert_eq!(expected, if stem == "ab" { 2 } else { 1 });
-            assert_eq!(actual, expected, "{stem}: which weak default f resolves to");
-        }
+        let [reference, bald] = linked_images(link_both(&t, stem, "exe", &args));
+        assert_exit_codes(
+            &reference,
+            &bald,
+            if stem == "ab" { 2 } else { 1 },
+            format_args!("{stem}: which weak default f resolves to"),
+        );
     }
 }
 
@@ -318,19 +308,14 @@ fn bitcode_weak_definition_does_not_load_an_archive_member() {
     let lib = t.llvm_lib("l.lib", &[&s]);
     let args: [&Path; 6] =
         [&a, &w, &lib, Path::new("/entry:start"), Path::new("/subsystem:console"), Path::new("/nodefaultlib")];
-    let [(reference, ref_out), (bald, bald_out)] = link_both(&t, "weakdef", "exe", &args);
-    assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
-    assert!(bald_out.status.success(), "bald: {}", stderr(&bald_out));
+    let [reference, bald] = linked_images(link_both(&t, "weakdef", "exe", &args));
     if has("llvm-objdump") {
         let library_f0 =
             |image: &Path| run(Command::new("llvm-objdump").args(["-d"]).arg(image)).contains("movl\t$0x2, %eax");
         assert!(!library_f0(&reference), "the reference leaves l.lib(s.obj) out");
         assert!(!library_f0(&bald), "bald loads l.lib(s.obj) for a name the bitcode object defines");
     }
-    if let (Some(expected), Some(actual)) = (exit_code(&reference), exit_code(&bald)) {
-        assert_eq!(expected, 1);
-        assert_eq!(actual, expected, "which f0 runs");
-    }
+    assert_exit_codes(&reference, &bald, 1, format_args!("which f0 runs"));
 }
 
 /// lld-link keeps a COMDAT (`inline`) definition over a later weak one, as it
@@ -351,19 +336,14 @@ fn bitcode_comdat_definition_prevails_over_a_later_bitcode_weak_one() {
     let w = cc(&t, "w.c", "__attribute__((weak)) int f1(void) { return 5; }\n", &["-O1", "-flto"]);
     let args: [&Path; 6] =
         [&a, &c, &w, Path::new("/entry:start"), Path::new("/subsystem:console"), Path::new("/nodefaultlib")];
-    let [(reference, ref_out), (bald, bald_out)] = link_both(&t, "comdat", "exe", &args);
-    assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
-    assert!(bald_out.status.success(), "bald: {}", stderr(&bald_out));
+    let [reference, bald] = linked_images(link_both(&t, "comdat", "exe", &args));
     if has("llvm-objdump") {
         let weak_copy =
             |image: &Path| run(Command::new("llvm-objdump").args(["-d"]).arg(image)).contains("movl\t$0x5, %eax");
         assert!(!weak_copy(&reference), "the reference keeps the inline copy");
         assert!(!weak_copy(&bald), "bald keeps w.obj's weak copy");
     }
-    if let (Some(expected), Some(actual)) = (exit_code(&reference), exit_code(&bald)) {
-        assert_eq!(expected, 2);
-        assert_eq!(actual, expected, "which f1 runs");
-    }
+    assert_exit_codes(&reference, &bald, 2, format_args!("which f1 runs"));
 }
 
 /// The GNU-personality tools, or `None` (with a skip message).
@@ -379,17 +359,6 @@ fn mingw(extra: &[&str]) -> bool {
         return false;
     }
     true
-}
-
-fn gnu_link_both(t: &P, stem: &str, args: &[&str]) -> [PathBuf; 2] {
-    let link = bald_as(t.dir.path(), "x86_64-w64-mingw32-ld");
-    [(Command::new(gnu_ld()), "ref"), (Command::new(&link), "bald")].map(|(mut command, who)| {
-        let out = t.path(&format!("{stem}.{who}.exe"));
-        let output =
-            command.env("BALD_CACHE", "0").current_dir(t.dir.path()).args(args).arg("-o").arg(&out).output().unwrap();
-        assert!(output.status.success(), "{who}: {}", stderr(&output));
-        out
-    })
 }
 
 /// A kernel32 import library with `ExitProcess`, as `libk32.a`.
@@ -431,7 +400,8 @@ fn gnu_default_layout_places_archive_members_at_the_archive_position() {
     mingw_cc(&t, "o0.c", &ctor(0).replace("+ 0;", "+ 1;"));
     let o3 = mingw_cc(&t, "o3.c", &format!("{}int f0(void) {{ return 0; }}\n", ctor(3)));
     run(Command::new("x86_64-w64-mingw32-ar").arg("rcs").arg(t.path("libl.a")).arg(&o3));
-    let [reference, bald] = gnu_link_both(&t, "order", &["-e", "start", "m.o", "-L.", "-ll", "o0.o", "-lk32"]);
+    let [reference, bald] =
+        linked_images(gnu_link_both(&t, "order", &["-e", "start", "m.o", "-L.", "-ll", "o0.o", "-lk32"]));
     let data_order = |image: &Path| {
         let nm = run(Command::new("llvm-nm").arg("-n").arg(image));
         nm.lines()
@@ -442,10 +412,7 @@ fn gnu_default_layout_places_archive_members_at_the_archive_position() {
     };
     assert_eq!(data_order(&reference), ["data_o3", "data_o0"]);
     assert_eq!(data_order(&bald), data_order(&reference), ".data input order");
-    if let (Some(expected), Some(actual)) = (exit_code(&reference), exit_code(&bald)) {
-        assert_eq!(expected, 61);
-        assert_eq!(actual, expected, "selectany copy and initializer order");
-    }
+    assert_exit_codes(&reference, &bald, 61, format_args!("selectany copy and initializer order"));
 }
 
 /// lld-link resolves a name for good when the first input defining it is
@@ -482,16 +449,11 @@ fn earlier_import_thunk_beats_a_later_weak_definition() {
         Path::new("/subsystem:console"),
         Path::new("/nodefaultlib"),
     ];
-    let [(reference, ref_out), (bald, bald_out)] = link_both(&t, "thunk", "exe", &args);
-    assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
-    assert!(bald_out.status.success(), "bald: {}", stderr(&bald_out));
+    let [reference, bald] = linked_images(link_both(&t, "thunk", "exe", &args));
     let expected = (b"dl.dll".to_vec(), b"f2".to_vec());
     assert_eq!(PeEntry::new(&reference).first_call_import(), expected, "the reference calls dl.dll's f2");
     assert_eq!(PeEntry::new(&bald).first_call_import(), expected, "the entry must call the earlier import");
-    if let (Some(expected), Some(actual)) = (exit_code(&reference), exit_code(&bald)) {
-        assert_eq!(expected, 9);
-        assert_eq!(actual, expected, "which f2 runs");
-    }
+    assert_exit_codes(&reference, &bald, 9, format_args!("which f2 runs"));
 }
 
 /// Under `/FORCE:MULTIPLE` lld-link keeps the first definition it loads and
@@ -518,13 +480,8 @@ fn forced_duplicates_keep_the_first_copy_across_ir_comdats() {
     ];
     let mut args: Vec<&Path> = vec![&a, &c, &s];
     args.extend(tail);
-    let [(reference, ref_out), (bald, bald_out)] = link_both(&t, "forced", "exe", &args);
-    assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
-    assert!(bald_out.status.success(), "bald: {}", stderr(&bald_out));
+    let [reference, bald] = linked_images(link_both(&t, "forced", "exe", &args));
     assert_eq!(PeEntry::new(&reference).entry_return(), 3, "the reference keeps c.obj's first copy");
     assert_eq!(PeEntry::new(&bald).entry_return(), 3, "the entry must reach c.obj's first copy");
-    if let (Some(expected), Some(actual)) = (exit_code(&reference), exit_code(&bald)) {
-        assert_eq!(expected, 3);
-        assert_eq!(actual, expected, "which f0 runs");
-    }
+    assert_exit_codes(&reference, &bald, 3, format_args!("which f0 runs"));
 }

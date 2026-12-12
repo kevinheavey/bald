@@ -9,19 +9,16 @@ use bald_test_support_drivers::CheckedCommand;
 #[test]
 fn trace_lines_follow_lld() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let lib = t.obj(
+    let lib = t.object(
         "l.s",
         ".globl libf, cmn\n.type libf,@function\nlibf: jmp nowhere@PLT\n.data\n.type cmn,@object\n.size cmn,4\ncmn: .long 1\n\
-         .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
-    );
+         .section .note.GNU-stack,\"\",@progbits\n");
     let library = t.path("libu.so");
     let library = library.to_str().unwrap();
     t.link_ok(&["-flavor", "ld.lld", "-shared", lib.to_str().unwrap(), "-o", library]);
-    let main = t.obj(
+    let main = t.object(
         "t.s",
         ".comm cmn,4,4\n.globl _start\n_start: call libf@PLT\nret\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let output = std::process::Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["-flavor", "ld.lld", "-o", t.path("out").to_str().unwrap(), main.to_str().unwrap(), library])

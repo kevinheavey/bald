@@ -9,7 +9,7 @@ mod malformed_objects;
 mod option_semantics;
 
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_pe::pe::{P, bald_as_lld_link, has, output_with_timeout, run, stderr, tools};
+use bald_test_support_pe::pe::{P, has, output_with_timeout, run, stderr, tools};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
@@ -40,7 +40,7 @@ fn patch(path: &Path, offset: usize, bytes: &[u8]) {
 
 /// Bald as `lld-link` with `args`, bounded so a runaway link fails the test.
 fn bald_link(t: &P, args: &[&str]) -> Output {
-    let mut command = bald_as_lld_link(t.dir.path());
+    let mut command = t.as_lld_link();
     command.env_remove("LINK").env_remove("_LINK_").args(args);
     let (output, timed_out) = output_with_timeout(&mut command, Duration::from_secs(120));
     assert!(!timed_out, "bald {args:?} did not finish: {}", stderr(&output));

@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::{command_in, scratch_dir};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -52,8 +53,7 @@ fn functions_and_mcount_records(image: &Path) -> (Vec<String>, u64) {
 /// sections, and bald's GNU personality matches it.)
 #[test]
 fn lld_keep_of_a_link_order_section_does_not_root_the_function_it_describes() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     std::fs::write(
         dir.join("f.c"),
         "volatile int sink;\n\
@@ -62,9 +62,8 @@ fn lld_keep_of_a_link_order_section_does_not_root_the_function_it_describes() {
          void _start(void) { live_fn(1); for (;;); }\n",
     )
     .unwrap();
-    let compiled = Command::new("clang")
+    let compiled = command_in("clang", dir)
         .args(["-O2", "-ffunction-sections", "-fpatchable-function-entry=2", "-fno-pic", "-c", "f.c", "-o", "f.o"])
-        .current_dir(dir)
         .output();
     bald_test_support_host_tools::skip_unless!(
         compiled.is_ok_and(|out| out.status.success()),

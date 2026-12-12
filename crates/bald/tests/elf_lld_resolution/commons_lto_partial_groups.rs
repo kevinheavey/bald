@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -49,18 +49,14 @@ fn lld_relocatable_thin_lto_commons_keep_the_largest_size() {
     let reference = reference_lld_path(Flavor::LdLld);
     let bald = bald_as(&dir, "ld.lld");
     for (linker, out) in [(&reference, "ref.o"), (&bald, "bald.o")] {
-        output_ok(
-            Command::new(linker).current_dir(&dir).env("BALD_CACHE", "0").args(["-r", "a.o", "b.o", "-o", out]),
-            out,
-        );
+        output_ok(uncached_in(linker, &dir).args(["-r", "a.o", "b.o", "-o", out]), out);
     }
     assert_eq!(symbol_size(&dir.join("ref.o"), "table").as_deref(), Some("32"), "reference COMMON size");
     let mut runs = Vec::new();
     for partial in ["ref.o", "bald.o"] {
         let exe = format!("{partial}.out");
         output_ok(
-            Command::new("clang")
-                .current_dir(&dir)
+            command_in("clang", &dir)
                 .arg("-fuse-ld=lld")
                 .arg(format!("--ld-path={}", reference.display()))
                 .args(["-pie", "m.o", partial, "-o", &exe]),
@@ -83,9 +79,7 @@ fn lld_relocatable_thin_lto_commons_keep_the_largest_size() {
 /// Link a PIE with clang through `linker` and run it: `Ok(stdout)` or
 /// `Err(link diagnostics)`.
 fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<String, String> {
-    let linked = Command::new("clang")
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    let linked = uncached_in("clang", dir)
         .arg("-fuse-ld=lld")
         .arg(format!("--ld-path={}", linker.display()))
         .args(["-pie", "-L."])
@@ -196,9 +190,7 @@ fn lld_lto_default_version_definition_is_the_definition_of_its_plain_name() {
         let mut runs = Vec::new();
         for (linker, lib) in [(&reference, "ref"), (&bald, "bald")] {
             output_ok(
-                Command::new("clang")
-                    .current_dir(&dir)
-                    .env("BALD_CACHE", "0")
+                uncached_in("clang", &dir)
                     .arg("-fuse-ld=lld")
                     .arg(format!("--ld-path={}", linker.display()))
                     .args(["-shared", "api.o", "fallback.o", "-Wl,--version-script=v.map"])

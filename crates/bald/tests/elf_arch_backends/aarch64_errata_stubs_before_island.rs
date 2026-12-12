@@ -4,8 +4,7 @@
 //! veneer island at that section's end must go past them.
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::{bald_bfd_executable, bald_executable};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in, write_fixture};
 use std::process::Command;
 
 #[test]
@@ -28,9 +27,7 @@ fn erratum_stubs_and_a_veneer_island_do_not_overlap() {
     Command::new("aarch64-linux-gnu-as").current_dir(t.dir.path()).args(["e.s", "-o", "e.o"]).checked_output();
     for driver in [bald_bfd_executable(), bald_executable()] {
         let exe = t.path("out");
-        Command::new(&driver)
-            .env("BALD_CACHE", "0")
-            .current_dir(t.dir.path())
+        uncached_in(&driver, t.dir.path())
             .args(["-static", "-T", "gap.ld", "--fix-cortex-a53-835769", "e.o", "-o"])
             .arg(&exe)
             .checked_output();

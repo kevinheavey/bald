@@ -4,12 +4,11 @@ use crate::support::host;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::bald_as_ld;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn library(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(t.path(&format!("{name}.c")), source);
+    let src = t.write(&format!("{name}.c"), source);
     let library = t.path(&format!("lib{name}.so"));
     output_ok(Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&library).arg(src), "compile reference DSO");
     library

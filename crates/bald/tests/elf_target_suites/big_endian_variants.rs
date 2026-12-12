@@ -493,9 +493,7 @@ impl T {
             .args(&compiler[1..])
             .args(["-O2", "-ffreestanding", "-fno-builtin", "-ffunction-sections", "-fdata-sections", "-c"])
             .args(flags)
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj)
+            .input_output(&src, &obj)
             .output()
             .expect("run the compiler");
         assert!(out.status.success(), "{} {name}: {}", self.v.name, String::from_utf8_lossy(&out.stderr));
@@ -1062,9 +1060,7 @@ fn shared_libraries_and_their_users_match_reference_linkers() {
                 .args(["-shared", "-soname", "libt.so", "--hash-style=both"])
                 .arg(&lib)
                 .args(Some(t.path("lib-desc-be.o")).filter(|desc| desc.exists()))
-                .arg(t.path("libc-be.so"))
-                .arg("-o")
-                .arg(&gnu)
+                .input_output(t.path("libc-be.so"), &gnu)
                 .checked_output();
             // GNU ld adds section symbols and, on aarch64, the TLSDESC tags
             // of a lazy descriptor scheme it keeps for every library.
@@ -1128,9 +1124,7 @@ fn thunks_and_veneers_reach_their_targets() {
             Command::new(compiler[0])
                 .args(&compiler[1..])
                 .arg("-c")
-                .arg(&filler)
-                .arg("-o")
-                .arg(&filler_obj)
+                .input_output(&filler, &filler_obj)
                 .checked_output();
             let mut objs = [vec![t.start(big, false)], t.program(big, false)].concat();
             // main, the gap, then the Thumb code main calls.

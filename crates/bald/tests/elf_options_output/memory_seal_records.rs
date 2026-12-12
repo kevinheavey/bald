@@ -7,7 +7,7 @@ use std::process::Command;
 #[test]
 fn memory_seal_without_input_properties_covers_elf_classes_and_endianness() {
     let t = TestDir::new();
-    std::fs::write(t.path("data.s"), ".data\n.long 7\n").unwrap();
+    t.write("data.s", ".data\n.long 7\n");
     for (triple, big) in [
         ("x86_64-linux-gnu", false),
         ("i686-linux-gnu", false),
@@ -19,9 +19,7 @@ fn memory_seal_without_input_properties_covers_elf_classes_and_endianness() {
         let object = t.path("data.o");
         let out = Command::new("llvm-mc")
             .args(["-filetype=obj", "-triple", triple])
-            .arg(t.path("data.s"))
-            .arg("-o")
-            .arg(&object)
+            .input_output(t.path("data.s"), &object)
             .output()
             .unwrap();
         assert!(out.status.success(), "{triple}: {}", String::from_utf8_lossy(&out.stderr));
@@ -62,12 +60,10 @@ fn memory_seal_without_input_properties_covers_elf_classes_and_endianness() {
 #[test]
 fn lld_warns_and_ignores_memory_sealing_like_the_pinned_reference() {
     let t = TestDir::new();
-    std::fs::write(t.path("data.s"), ".data\n.long 7\n").unwrap();
+    t.write("data.s", ".data\n.long 7\n");
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple=x86_64-linux-gnu"])
-        .arg(t.path("data.s"))
-        .arg("-o")
-        .arg(t.path("data.o"))
+        .input_output(t.path("data.s"), t.path("data.o"))
         .checked_output();
     for reference in [true, false] {
         let mut linker = if reference {

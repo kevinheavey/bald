@@ -2,14 +2,14 @@
 use crate::support::{run, symbol};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::command_in;
 use std::path::Path;
-use std::process::Command;
 
 const GNU_LD: &str = "/opt/bald-test/binutils-2.44/bin/ld";
 
 /// `(p_vaddr, p_memsz, writable, executable)` of each `PT_LOAD`.
 fn loads(dir: &Path, image: &str) -> Vec<(u64, u64, bool, bool)> {
-    let output = run(Command::new("readelf").current_dir(dir).args(["-lW", image]), "readelf");
+    let output = run(command_in("readelf", dir).args(["-lW", image]), "readelf");
     String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter(|line| line.trim_start().starts_with("LOAD "))
@@ -25,7 +25,7 @@ fn loads(dir: &Path, image: &str) -> Vec<(u64, u64, bool, bool)> {
 fn compile(dir: &Path, source: &str) {
     std::fs::write(dir.join("f.c"), source).unwrap();
     run(
-        Command::new("gcc").current_dir(dir).args([
+        command_in("gcc", dir).args([
             "-O1",
             "-ffreestanding",
             "-fno-pic",
@@ -61,12 +61,12 @@ fn gnu_insert_before_data_of_an_empty_aligned_label_section_does_not_move_data()
     std::fs::write(dir.join("h.ld"), "SECTIONS { .hooks : ALIGN(0x10000) { *(.hooks) } } INSERT BEFORE .data;\n")
         .unwrap();
     let link = ["-static", "-T", "h.ld", "f.o", "-o"];
-    run(Command::new(dir.join("ld")).current_dir(dir).args(link).arg("bald.out"), "bald ld");
+    run(command_in(dir.join("ld"), dir).args(link).arg("bald.out"), "bald ld");
     let hooks = symbol(dir, "bald.out", "hooks_start");
     let counter = symbol(dir, "bald.out", "counter");
     let buffer = symbol(dir, "bald.out", "buffer");
     if Path::new(GNU_LD).exists() {
-        run(Command::new(GNU_LD).current_dir(dir).args(link).arg("gnu.out"), "GNU ld 2.44");
+        run(command_in(GNU_LD, dir).args(link).arg("gnu.out"), "GNU ld 2.44");
         assert_eq!(
             (counter, buffer),
             (symbol(dir, "gnu.out", "counter"), symbol(dir, "gnu.out", "buffer")),
@@ -115,7 +115,7 @@ fn gnu_insert_of_an_empty_writable_section_does_not_make_code_writable() {
         }
         for (linker, image) in outputs {
             let program = if linker == "bald" { dir.join("ld") } else { Path::new(GNU_LD).to_path_buf() };
-            run(Command::new(program).current_dir(dir).args(["-static", "-T", &script, "f.o", "-o", &image]), linker);
+            run(command_in(program, dir).args(["-static", "-T", &script, "f.o", "-o", &image]), linker);
             let address = symbol(dir, &image, symbol_name);
             let load = loads(dir, &image)
                 .into_iter()

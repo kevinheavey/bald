@@ -31,7 +31,7 @@ fn no_cache_files(t: &W) -> bool {
 #[test]
 fn stdout_output_is_a_usable_module() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("stdout", "int result(void){return 42;}", &[]);
+    let obj = t.cc("stdout", "int result(void){return 42;}");
     for linker in LINKERS {
         let mut variants: Vec<&[&str]> = vec![&[], &["-r"], &["--build-id=sha1"]];
         if linker == Linker::Bald {
@@ -54,7 +54,7 @@ fn stdout_output_is_a_usable_module() {
 #[test]
 fn print_map_overrides_map_file_in_either_order() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("map_precedence", "int result(void){return 42;}", &[]);
+    let obj = t.cc("map_precedence", "int result(void){return 42;}");
     for linker in LINKERS {
         for flags in [["--print-map", "--Map=unused.map"], ["--Map=unused.map", "--print-map"]] {
             let args =
@@ -93,8 +93,8 @@ fn archive_destructor_dispatcher_runs_after_commands() {
 #[test]
 fn ignored_destructor_dispatcher_imports_nothing() {
     let Some(t) = W::new() else { return };
-    let main = t.obj("command", "int result(void){return 42;}", &[]);
-    let poison = t.obj("ignored_dtor", "extern void missing(void); void __wasm_call_dtors(void){missing();}", &[]);
+    let main = t.cc("command", "int result(void){return 42;}");
+    let poison = t.cc("ignored_dtor", "extern void missing(void); void __wasm_call_dtors(void){missing();}");
     for flags in [
         &["--export=__wasm_call_ctors"][..],
         &["--export-if-defined=__wasm_call_ctors"],
@@ -113,12 +113,11 @@ fn ignored_destructor_dispatcher_imports_nothing() {
 #[test]
 fn dead_constructor_reference_disables_command_wrappers() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj(
+    let obj = t.cc(
         "dead_ctor_reference",
         "volatile int count; __attribute__((constructor)) void init(void){count++;}\
          extern void __wasm_call_ctors(void); void dead(void){__wasm_call_ctors();}\
          int result(void){return count;}",
-        &[],
     );
     t.compare_with(&[obj], &["--export=result"], "[e.result(),e.result()]", json!([0, 0]), "{}");
 }
@@ -159,7 +158,7 @@ fn constructor_reference_from_archive_matches_wasm_ld() {
 #[test]
 fn user_constructor_dispatcher_is_a_duplicate_symbol() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("user_ctors", "void __wasm_call_ctors(void){}", &[]);
+    let obj = t.cc("user_ctors", "void __wasm_call_ctors(void){}");
     for linker in LINKERS {
         for input in [obj.clone(), t.partial(&[&obj], &[], linker)] {
             let output = t.path("duplicate-ctors.wasm");
@@ -176,12 +175,9 @@ fn user_constructor_dispatcher_is_a_duplicate_symbol() {
 #[test]
 fn weak_stub_dependencies_are_exported() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj(
-        "weak_stub",
-        "__attribute__((weak)) extern int host(void);int result(void){return host ? host() : 0;}",
-        &[],
-    );
-    let glue = t.obj("weak_glue", "int glue(void){return 42;}", &[]);
+    let obj =
+        t.cc("weak_stub", "__attribute__((weak)) extern int host(void);int result(void){return host ? host() : 0;}");
+    let glue = t.cc("weak_glue", "int glue(void){return 42;}");
     let archive = t.ar("rcs", "glue.a", &[glue]);
     let stub = write_fixture(t.path("host.so"), "#STUB\nhost: glue\n");
     for linker in LINKERS {

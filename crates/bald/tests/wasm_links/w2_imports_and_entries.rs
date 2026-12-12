@@ -5,11 +5,7 @@ use std::path::PathBuf;
 #[test]
 fn dead_undefined_reference_is_discarded() {
     let Some(w) = W::new() else { return };
-    let a = w.obj(
-        "a",
-        "extern int missing(void); int dead(void) { return missing(); } int result(void) { return 42; }",
-        &[],
-    );
+    let a = w.cc("a", "extern int missing(void); int dead(void) { return missing(); } int result(void) { return 42; }");
     w.compare(&[&a], &["--export=result"], "e.result()", json!(42));
     let kept =
         w.fail(BALD, &["--no-entry", "--no-gc-sections", "--export=result", p(&a), "-o", p(&w.path("fail.wasm"))]);
@@ -19,12 +15,8 @@ fn dead_undefined_reference_is_discarded() {
 #[test]
 fn explicit_import_module_and_wasi_call() {
     let Some(w) = W::new() else { return };
-    let a = w.obj(
-        "a",
-        "__attribute__((import_module(\"wasi_snapshot_preview1\"), import_name(\"proc_exit\"))) extern void leave(int); \
-         void result(void) { leave(42); }",
-        &[],
-    );
+    let a = w.cc("a", "__attribute__((import_module(\"wasi_snapshot_preview1\"), import_name(\"proc_exit\"))) extern void leave(int); \
+         void result(void) { leave(42); }");
     w.compare_with(
         &[&a],
         &["--export=result"],
@@ -39,10 +31,9 @@ fn explicit_import_module_and_wasi_call() {
 #[test]
 fn import_module_alone_needs_an_undefined_policy() {
     let Some(w) = W::new() else { return };
-    let a = w.obj(
+    let a = w.cc(
         "import_module_only",
         "__attribute__((import_module(\"host\"))) int hostfn(int); int result(void) { return hostfn(21); }",
-        &[],
     );
     for linker in [BALD, LLD] {
         let failed = w.fail(linker, &["--no-entry", "--export=result", p(&a), "-o", p(&w.path("import-module.wasm"))]);
@@ -62,13 +53,12 @@ fn import_module_alone_needs_an_undefined_policy() {
 fn import_attributes_are_per_symbol() {
     let Some(w) = W::new() else { return };
     let importer = |name: &str, attributes: &str, export: &str, symbol: &str| {
-        w.obj(
+        w.cc(
             name,
             &format!(
                 "{attributes} int {symbol}(int); \
                  __attribute__((export_name(\"{export}\"))) int {export}(void) {{ return {symbol}(1); }}"
             ),
-            &[],
         )
     };
     let m1x = importer("m1x", "__attribute__((import_module(\"m1\"), import_name(\"x\")))", "a", "foo");
@@ -93,11 +83,10 @@ fn import_attributes_are_per_symbol() {
     // Symbols share an import only when its module, name and type agree.
     let module_only = importer("m1only", "__attribute__((import_module(\"m1\")))", "b", "foo");
     let same = importer("same", "__attribute__((import_module(\"m1\"), import_name(\"x\")))", "c", "bar");
-    let wide = w.obj(
+    let wide = w.cc(
         "wide",
         "__attribute__((import_module(\"m1\"), import_name(\"x\"))) long long baz(long long); \
          __attribute__((export_name(\"d\"))) int d(void) { return baz(1); }",
-        &[],
     );
     for inputs in [[&module_only, &m1x, &same, &wide], [&m1x, &module_only, &same, &wide]] {
         for linker in [BALD, LLD] {
@@ -116,12 +105,9 @@ fn import_attributes_are_per_symbol() {
 #[test]
 fn pic_ignore_all_traps_without_an_import_policy() {
     let Some(w) = W::new() else { return };
-    let a = w.obj("pic_ignore_all", "extern int callback(int); int result(void) { return callback(21); }", &["-fPIC"]);
-    let address = w.obj(
-        "pic_ignore_all_address",
-        "extern int callback(int); long result(void) { return (long)callback; }",
-        &["-fPIC"],
-    );
+    let a = w.pic("pic_ignore_all", "extern int callback(int); int result(void) { return callback(21); }");
+    let address =
+        w.pic("pic_ignore_all_address", "extern int callback(int); long result(void) { return (long)callback; }");
     let policies = [
         (&["--unresolved-symbols=ignore-all"][..], false),
         (&["--unresolved-symbols=ignore-all", "--import-undefined"], true),
@@ -150,18 +136,14 @@ fn pic_ignore_all_traps_without_an_import_policy() {
 #[test]
 fn constructor_results_are_dropped() {
     let Some(w) = W::new() else { return };
-    let a = w.obj(
-        "ctor_result",
-        "volatile int x; __attribute__((constructor)) int init(void) { x+=42; return x; } int result(void) { return x; }",
-        &[],
-    );
+    let a = w.cc("ctor_result", "volatile int x; __attribute__((constructor)) int init(void) { x+=42; return x; } int result(void) { return x; }");
     w.compare(
         &[&a],
         &["--export=result", "--export=__wasm_call_ctors"],
         "(e.__wasm_call_ctors(), e.result())",
         json!(42),
     );
-    let b = w.obj("ctor_argument", "__attribute__((constructor)) void init(int y) { (void)y; }", &[]);
+    let b = w.cc("ctor_argument", "__attribute__((constructor)) void init(int y) { (void)y; }");
     for linker in [BALD, LLD] {
         let failed = w.fail(linker, &["--no-entry", p(&b), "-o", p(&w.path("ctor.wasm"))]);
         assert!(
@@ -178,8 +160,8 @@ fn constructor_results_are_dropped() {
 #[test]
 fn output_to_dev_null() {
     let Some(w) = W::new() else { return };
-    let small = w.obj("null_small", "int value = 5; int result(void) { return value; }", &[]);
-    let large = w.obj("null_large", "char big[64<<20] = {1}; char *result(void) { return big; }", &[]);
+    let small = w.cc("null_small", "int value = 5; int result(void) { return value; }");
+    let large = w.cc("null_large", "char big[64<<20] = {1}; char *result(void) { return big; }");
     for obj in [&small, &large] {
         for flags in [&["--no-entry", "--export=result"][..], &["-r"]] {
             w.run_ok(BALD, &[flags, &[p(obj), "-o", "/dev/null"]].concat());
@@ -192,7 +174,7 @@ fn output_to_dev_null() {
 #[test]
 fn default_entry_is_exported() {
     let Some(w) = W::new() else { return };
-    let a = w.obj("a", "int _start(void) { return 42; }", &[]);
+    let a = w.cc("a", "int _start(void) { return 42; }");
     let out = w.path("entry.wasm");
     w.run_ok(BALD, &[p(&a), "-o", p(&out)]);
     assert_eq!(execute(&out, "e._start()"), json!(42));
@@ -202,7 +184,7 @@ fn default_entry_is_exported() {
 #[test]
 fn empty_entry_means_no_entry() {
     let Some(w) = W::new() else { return };
-    let a = w.obj("no_start", "int value(void) { return 42; }", &[]);
+    let a = w.cc("no_start", "int value(void) { return 42; }");
     let out = w.path("empty_entry.wasm");
     for linker in [BALD, LLD] {
         for flag in [&["--entry="][..], &["-e", ""]] {
@@ -215,8 +197,8 @@ fn empty_entry_means_no_entry() {
 #[test]
 fn allow_multiple_definitions_keeps_the_first() {
     let Some(w) = W::new() else { return };
-    let a = w.obj("first", "int value=12; int result(void){return value;}", &[]);
-    let b = w.obj("second", "int value=42; int result(void){return value+1;}", &[]);
+    let a = w.cc("first", "int value=12; int result(void){return value;}");
+    let b = w.cc("second", "int value=42; int result(void){return value+1;}");
     let lld_allows = w.run_ok(LLD, &["--help"]).stdout.contains("--allow-multiple-definition");
     for linker in if lld_allows { vec![BALD, LLD] } else { vec![BALD] } {
         for partial in [false, true] {
@@ -248,11 +230,10 @@ fn allow_multiple_definitions_keeps_the_first() {
 #[test]
 fn undefined_error_limit_and_warning_color() {
     let Some(w) = W::new() else { return };
-    let obj = w.obj(
+    let obj = w.cc(
         "missing_many",
         "extern int missing_a(void), missing_b(void), missing_c(void); \
          int result(void){return missing_a()+missing_b()+missing_c();}",
-        &[],
     );
     let out = w.path("missing.wasm");
     for linker in [BALD, LLD] {

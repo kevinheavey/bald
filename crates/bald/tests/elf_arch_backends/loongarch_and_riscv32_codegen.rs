@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -37,9 +37,7 @@ fn la32_call30_from_the_call_pseudo_instruction_links() {
         let obj = dir.path().join(format!("start{attr}.o"));
         let st = Command::new(&llc)
             .args(["-filetype=obj", &format!("-mattr={attr}")])
-            .arg(dir.path().join("start.ll"))
-            .arg("-o")
-            .arg(&obj)
+            .input_output(dir.path().join("start.ll"), &obj)
             .status()
             .expect("run llc");
         assert!(st.success(), "llc failed");
@@ -53,11 +51,8 @@ fn la32_call30_from_the_call_pseudo_instruction_links() {
         }
         for personality in ["ld.lld", "ld"] {
             let image = dir.path().join(format!("{personality}{attr}"));
-            let out = Command::new(bald_as(dir.path(), personality))
-                .env("BALD_CACHE", "0")
-                .arg(&obj)
-                .arg("-o")
-                .arg(&image)
+            let out = uncached(bald_as(dir.path(), personality))
+                .input_output(&obj, &image)
                 .args(extra)
                 .output()
                 .expect("run bald");
@@ -82,7 +77,7 @@ fn assemble(dir: &Path, bits: u32, name: &str, assembly: &str) -> PathBuf {
     let input = dir.join(format!("{name}.ll"));
     let object = dir.join(format!("{name}.o"));
     std::fs::write(&input, ir).unwrap();
-    Command::new(llc).args(["-filetype=obj", "-mattr=+relax"]).arg(input).arg("-o").arg(&object).checked_output();
+    Command::new(llc).args(["-filetype=obj", "-mattr=+relax"]).input_output(input, &object).checked_output();
     object
 }
 
@@ -98,14 +93,7 @@ fn link_object(
     flags: &[&str],
 ) -> (PathBuf, std::process::Output) {
     let image = dir.join(name);
-    let out = Command::new(linker(dir, personality))
-        .env("BALD_CACHE", "0")
-        .arg(object)
-        .args(flags)
-        .arg("-o")
-        .arg(&image)
-        .output()
-        .unwrap();
+    let out = uncached(linker(dir, personality)).arg(object).args(flags).arg("-o").arg(&image).output().unwrap();
     (image, out)
 }
 
@@ -299,13 +287,10 @@ fn call30_imports_target_the_plt_entry_in_both_personalities() {
         );
         for personality in ["reference", "ld.lld", "ld"] {
             let image = dir.path().join("import.elf");
-            let out = Command::new(linker(dir.path(), personality))
-                .env("BALD_CACHE", "0")
+            let out = uncached(linker(dir.path(), personality))
                 .args(["--no-relax", "--no-as-needed"])
                 .arg(&caller)
-                .arg(&library)
-                .arg("-o")
-                .arg(&image)
+                .input_output(&library, &image)
                 .output()
                 .unwrap();
             assert!(out.status.success(), "{bits} {personality}: {}", String::from_utf8_lossy(&out.stderr));

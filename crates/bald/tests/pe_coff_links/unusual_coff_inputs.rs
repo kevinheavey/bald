@@ -3,7 +3,7 @@ use crate::support::header_section_names;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_pe::pe::{P, bald_as_lld_link, pe_section};
+use bald_test_support_pe::pe::{P, PeCommand, pe_section};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -122,11 +122,12 @@ fn function_aux(size: u32) -> [u8; 18] {
 
 fn lld_link(t: &P, out: &str, inputs: &[&Path], extra: &[&str]) -> (Output, PathBuf) {
     let image = t.path(out);
-    let output = bald_as_lld_link(t.dir.path())
+    let output = t
+        .as_lld_link()
         .env("BALD_CACHE", "0")
         .current_dir(t.dir.path())
         .args(["/entry:main", "/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", image.display()))
+        .path_arg("/out", &image)
         .args(inputs)
         .args(extra)
         .output()
@@ -504,10 +505,10 @@ fn a34_coffin_13_only_the_last_directive_section_counts() {
     object.symbol("bar", 2, 1, 0x20, EXTERNAL, &[]);
     let input = object.write(&t, "a.obj");
     let image = t.path("a.dll");
-    bald_as_lld_link(t.dir.path())
+    t.as_lld_link()
         .env("BALD_CACHE", "0")
         .args(["/dll", "/noentry", "/nodefaultlib"])
-        .arg(format!("/out:{}", image.display()))
+        .path_arg("/out", &image)
         .arg(&input)
         .checked_output();
     let export_rva = u64::from(Image::read(&image).directory(0).0);

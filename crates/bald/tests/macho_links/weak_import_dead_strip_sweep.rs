@@ -1,7 +1,10 @@
 #![cfg(any(target_os = "linux", windows))]
+use bald_test_support_drivers::uncached;
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_wasm_objects::wasm_link_output as wasm_link;
+use bald_test_support_wasm_reader::{export_names, import_names};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_base::{bald_as, bald_executable};
@@ -27,8 +30,7 @@ fn macho_sdk(t: &Md) -> PathBuf {
 /// The load commands naming `/usr/lib/liblog.dylib` in the image `linker`
 /// writes for `inputs` and `flags`.
 fn liblog_loads(linker: &Path, arch: &str, root: &Path, out: &Path, inputs: &[&Path], flags: &[&str]) -> Vec<u32> {
-    Command::new(linker)
-        .env("BALD_CACHE", "0")
+    uncached(linker)
         .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
         .arg(root)
         .arg("-o")
@@ -155,104 +157,15 @@ fn wasm_compile(dir: &Path, target: &str, name: &str, source: &str, flags: &[&st
         .arg(format!("--target={target}"))
         .args(["-O1", "-c"])
         .args(flags)
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&c, &object)
         .checked_output();
     object
-}
-
-fn wasm_link(reference: bool, args: &[&std::ffi::OsStr], out: &Path) -> Output {
-    let mut command = if reference {
-        Command::new(reference_lld_path(Flavor::WasmLd))
-    } else {
-        let mut command = Command::new(bald_executable());
-        command.env("BALD_CACHE", "0").args(["-flavor", "wasm"]);
-        command
-    };
-    let output = command.args(args).arg("-o").arg(out).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{} failed: {}",
-        if reference { "wasm-ld" } else { "bald" },
-        String::from_utf8_lossy(&output.stderr)
-    );
-    output
-}
-
-fn leb(bytes: &[u8], at: &mut usize) -> u64 {
-    let mut value = 0u64;
-    let mut shift = 0;
-    loop {
-        let byte = bytes[*at];
-        *at += 1;
-        value |= u64::from(byte & 0x7f) << shift;
-        if byte & 0x80 == 0 {
-            return value;
-        }
-        shift += 7;
-    }
-}
-
-fn wasm_name(bytes: &[u8], at: &mut usize) -> String {
-    let length = leb(bytes, at) as usize;
-    let text = String::from_utf8_lossy(&bytes[*at..*at + length]).into_owned();
-    *at += length;
-    text
-}
-
-fn limits(bytes: &[u8], at: &mut usize) {
-    let flags = bytes[*at];
-    *at += 1;
-    leb(bytes, at);
-    if flags & 1 != 0 {
-        leb(bytes, at);
-    }
 }
 
 /// (imports as `module.name`, export names), in section order.
 fn imports_exports(module: &Path) -> (Vec<String>, Vec<String>) {
     let bytes = std::fs::read(module).unwrap();
-    let mut at = 8;
-    let (mut imports, mut exports) = (Vec::new(), Vec::new());
-    while at < bytes.len() {
-        let id = bytes[at];
-        at += 1;
-        let size = leb(&bytes, &mut at) as usize;
-        let end = at + size;
-        if id == 2 {
-            for _ in 0..leb(&bytes, &mut at) {
-                let module = wasm_name(&bytes, &mut at);
-                let field = wasm_name(&bytes, &mut at);
-                imports.push(format!("{module}.{field}"));
-                let kind = bytes[at];
-                at += 1;
-                match kind {
-                    0 => {
-                        leb(&bytes, &mut at);
-                    }
-                    1 => {
-                        at += 1;
-                        limits(&bytes, &mut at);
-                    }
-                    2 => limits(&bytes, &mut at),
-                    3 => at += 2,
-                    _ => {
-                        at += 1;
-                        leb(&bytes, &mut at);
-                    }
-                }
-            }
-        } else if id == 7 {
-            for _ in 0..leb(&bytes, &mut at) {
-                exports.push(wasm_name(&bytes, &mut at));
-                at += 1;
-                leb(&bytes, &mut at);
-            }
-        }
-        at = end;
-    }
-    (imports, exports)
+    (import_names(&bytes, true), export_names(&bytes))
 }
 
 /// wasm-ld 23 merges symbol binding at resolution time: an undefined symbol stays strong once any input (native or bitcode) refers to
@@ -353,9 +266,7 @@ fn clang_macho_common(dir: &Path, name: &str, source: &str) -> PathBuf {
     let object = dir.join(format!("{name}.o"));
     Command::new("clang")
         .args(["--target=x86_64-apple-macos11", "-O1", "-fcommon", "-c"])
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&c, &object)
         .checked_output();
     object
 }

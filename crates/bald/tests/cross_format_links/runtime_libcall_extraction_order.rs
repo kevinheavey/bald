@@ -15,9 +15,7 @@ fn lto_compile(dir: &Path, target: &str, name: &str, source: &str) -> PathBuf {
     Command::new("clang")
         .arg(format!("--target={target}"))
         .args(["-O2", "-flto", "-fno-builtin", "-c"])
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&c, &object)
         .checked_output();
     object
 }
@@ -138,9 +136,7 @@ fn wasm_thin_lto_runtime_member_definitions_bind_generated_libcalls() {
     .unwrap();
     Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-O2", "-fno-builtin", "-c"])
-        .arg(dir.join("multi3.c"))
-        .arg("-o")
-        .arg(&multi3)
+        .input_output(dir.join("multi3.c"), &multi3)
         .checked_output();
     let int128 = dir.join("int128.o");
     std::fs::write(
@@ -151,9 +147,7 @@ fn wasm_thin_lto_runtime_member_definitions_bind_generated_libcalls() {
     .unwrap();
     Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-O2", "-flto=thin", "-fno-builtin", "-c"])
-        .arg(dir.join("int128.c"))
-        .arg("-o")
-        .arg(&int128)
+        .input_output(dir.join("int128.c"), &int128)
         .checked_output();
     let native = llvm_ar(dir, "libint128.a", &[&multi3]);
     let builtins = llvm_ar(dir, "libbuiltins.a", &[&int128]);

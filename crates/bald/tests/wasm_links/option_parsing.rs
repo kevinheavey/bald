@@ -3,6 +3,7 @@
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached;
 use std::process::Command;
 
 #[test]
@@ -18,8 +19,7 @@ fn joined_short_options_and_bsymbolic_follow_wasm_ld() {
         .unwrap();
     bald_test_support_host_tools::skip_unless!(compiled.status.success(), "skipping: clang cannot target wasm32");
     let link = |args: &[&str]| {
-        Command::new(bald_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_executable())
             .current_dir(t.dir.path())
             .args(["-flavor", "wasm", "--no-entry", "--export=foo", "a.o"])
             .args(args)

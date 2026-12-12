@@ -3,7 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::process::Command;
 
@@ -181,12 +181,7 @@ far: .word 3
             ("bald -r", bald_bfd_executable(), &relocatable),
         ] {
             if input == &relocatable {
-                Command::new(bald_bfd_executable())
-                    .env("BALD_CACHE", "0")
-                    .args(["-r", "-o"])
-                    .arg(&relocatable)
-                    .arg(&object)
-                    .checked_output();
+                uncached(bald_bfd_executable()).args(["-r", "-o"]).arg(&relocatable).arg(&object).checked_output();
             }
             let image = t.path("pcrel");
             let mut command = Command::new(&linker);

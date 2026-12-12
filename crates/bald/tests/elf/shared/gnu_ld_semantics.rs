@@ -1,5 +1,6 @@
 use super::*;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::command_in;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
 
 fn run_here(t: &TestDir, program: &str) -> String {
@@ -11,32 +12,28 @@ fn gnu_export_nominations_match_across_worker_counts() {
     bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && glibc_static_available());
     let t = TestDir::new();
     for name in ["one", "two"] {
-        write(
-            &t,
+        t.write(
             &format!("{name}.c"),
-            &format!(
+            format!(
                 "extern int keep, duplicate; extern int absent(void) __attribute__((weak));\n\
                  int live_{name}(void) {{ return keep + duplicate + (absent ? absent() : 0); }}\n"
             ),
         );
-        Command::new("gcc")
-            .current_dir(t.dir.path())
+        command_in("gcc", t.dir.path())
             .args(["-shared", "-fPIC", &format!("{name}.c"), "-o", &format!("lib{name}.so")])
             .checked_as("build duplicate DSO nominations");
     }
-    write(&t, "drop.c", "extern int discard; int unused(void) { return discard; }\n");
-    Command::new("gcc")
-        .current_dir(t.dir.path())
+    t.write("drop.c", "extern int discard; int unused(void) { return discard; }\n");
+    command_in("gcc", t.dir.path())
         .args(["-shared", "-fPIC", "drop.c", "-o", "libdrop.so"])
         .checked_as("build dropped DSO nomination");
-    write(
-        &t,
+    t.write(
         "main.c",
         "int keep_impl = 19; __asm__(\".symver keep_impl,keep@@V1\");\n\
          int duplicate = 23, discard = 99; int live_one(void); int live_two(void);\n\
          int main(void) { return live_one() != 42 || live_two() != 42; }\n",
     );
-    write(&t, "versions.map", "V1 { };\n");
+    t.write("versions.map", "V1 { };\n");
     Command::new("gcc").current_dir(t.dir.path()).args(["-c", "main.c", "-o", "main.o"]).checked_as("main object");
     let mut expected = None;
     for threads in ["--threads=1", "--threads=2"] {
@@ -76,8 +73,7 @@ fn preinit_arrays_run_in_executables_and_are_refused_in_libraries() {
     // DT_PREINIT_ARRAY runs before the program's constructors; a shared
     // library may not have one (GNU ld's error).
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "p.c",
         "#include <stdio.h>\nstatic int seen;\nstatic void pre(void) { seen = 7; }\n\
          void (*const pre_array[])(void) __attribute__((section(\".preinit_array\"), used)) = { pre };\n\
@@ -103,10 +99,9 @@ fn a_shared_librarys_undefined_reference_extracts_archive_members() {
     // GNU ld pulls in the archive member that defines what a shared library
     // on the command line needs, and exports it for the library to bind.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "dl.c", "int helper(void);\nint lib_fn(void) { return helper(); }\n");
-    write(&t, "hp.c", "int helper(void) { return 42; }\n");
-    write(
-        &t,
+    t.write("dl.c", "int helper(void);\nint lib_fn(void) { return helper(); }\n");
+    t.write("hp.c", "int helper(void) { return 42; }\n");
+    t.write(
         "mn.c",
         "#include <stdio.h>\nint lib_fn(void);\nint main(void) { printf(\"%d\\n\", lib_fn()); return 0; }\n",
     );
@@ -126,12 +121,12 @@ fn an_unneeded_as_needed_librarys_references_extract_nothing() {
     // library something needs, directly or through a member extracted
     // before it, keeps extracting what it references.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "l.c", "int q0(void);\nint q2(void) { return 2; }\nint l(void) { return q0(); }\n");
-    write(&t, "a.c", "int q2(void);\nint q0(void) { return q2(); }\n");
-    write(&t, "f.c", "int l(void);\nint foo(void) { return l(); }\n");
-    write(&t, "m.c", "int main(void) { return 0; }\n");
-    write(&t, "ml.c", "int l(void);\nint main(void) { return l(); }\n");
-    write(&t, "mf.c", "int foo(void);\nint main(void) { return foo(); }\n");
+    t.write("l.c", "int q0(void);\nint q2(void) { return 2; }\nint l(void) { return q0(); }\n");
+    t.write("a.c", "int q2(void);\nint q0(void) { return q2(); }\n");
+    t.write("f.c", "int l(void);\nint foo(void) { return l(); }\n");
+    t.write("m.c", "int main(void) { return 0; }\n");
+    t.write("ml.c", "int l(void);\nint main(void) { return l(); }\n");
+    t.write("mf.c", "int foo(void);\nint main(void) { return foo(); }\n");
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-c", "l.c", "a.c", "f.c", "m.c", "ml.c", "mf.c"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "l.o", "-o", "libl.so"]);
     for (archive, member) in [("liba.a", "a.o"), ("libf.a", "f.o")] {
@@ -157,10 +152,10 @@ fn a_kept_librarys_reference_keeps_a_later_as_needed_library() {
     // (libA calls libB's b without a DT_NEEDED on it), and libB's own
     // references then extract archive members (z from libz.a).
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "a.c", "int b(void);\nint a(void) { return b() + 1; }\n");
-    write(&t, "b.c", "int z(void);\nint b(void) { return z() + 1; }\n");
-    write(&t, "z.c", "int z(void) { return 40; }\n");
-    write(&t, "m.c", "int a(void);\nint main(void) { return a(); }\n");
+    t.write("a.c", "int b(void);\nint a(void) { return b() + 1; }\n");
+    t.write("b.c", "int z(void);\nint b(void) { return z() + 1; }\n");
+    t.write("z.c", "int z(void) { return 40; }\n");
+    t.write("m.c", "int a(void);\nint main(void) { return a(); }\n");
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-c", "a.c", "b.c", "z.c", "m.c"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "a.o", "-o", "libA.so"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "b.o", "-o", "libB.so"]);
@@ -185,16 +180,15 @@ fn a_shared_definition_read_before_a_reference_keeps_an_earlier_archive_out() {
     // (GNU ld drops an unneeded --as-needed library's definitions, so the
     // libraries here are linked unconditionally.)
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "v.map", "V1 { global: helper; local: *; };\n");
-    write(&t, "dso.c", "int helper(void) { return 1; }\n");
-    write(&t, "hp.c", "int helper(void) { return 2; }\n");
-    write(&t, "user.c", "int helper(void);\nint lib_fn(void) { return helper(); }\n");
-    write(
-        &t,
+    t.write("v.map", "V1 { global: helper; local: *; };\n");
+    t.write("dso.c", "int helper(void) { return 1; }\n");
+    t.write("hp.c", "int helper(void) { return 2; }\n");
+    t.write("user.c", "int helper(void);\nint lib_fn(void) { return helper(); }\n");
+    t.write(
         "mn.c",
         "#include <stdio.h>\nint helper(void);\nint main(void) { printf(\"%d\\n\", helper()); return 0; }\n",
     );
-    write(&t, "mu.c", "int lib_fn(void);\nint main(void) { return lib_fn(); }\n");
+    t.write("mu.c", "int lib_fn(void);\nint main(void) { return lib_fn(); }\n");
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-c", "dso.c", "hp.c", "user.c", "mn.c", "mu.c"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "dso.o", "-o", "libplain.so"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "dso.o", "-Wl,--version-script=v.map", "-o", "libver.so"]);
@@ -208,8 +202,7 @@ fn a_shared_definition_read_before_a_reference_keeps_an_earlier_archive_out() {
     // A reference first discovered inside an extracted member obeys the
     // same rule; resolving only the initial objects misses this case.
     Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libuser.a", "user.o"]).checked_output();
-    write(
-        &t,
+    t.write(
         "ma.c",
         "#include <stdio.h>\nint lib_fn(void);\nint main(void) { printf(\"%d\\n\", lib_fn()); return 0; }\n",
     );
@@ -236,10 +229,10 @@ fn a_reference_no_later_archive_provides_binds_to_a_later_shared_definition() {
     // an --as-needed libfs.so needed. lld's fallback, the first provider
     // on the command line, is not taken, so --warn-backrefs is quiet.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "f1.c", "int foo(void) { return 1; }\n");
-    write(&t, "fs.c", "int foo(void) { return 7; }\n");
-    write(&t, "b.c", "int foo(void);\nint bar(void) { return foo(); }\n");
-    write(&t, "m.c", "int bar(void);\nint main(void) { return bar(); }\n");
+    t.write("f1.c", "int foo(void) { return 1; }\n");
+    t.write("fs.c", "int foo(void) { return 7; }\n");
+    t.write("b.c", "int foo(void);\nint bar(void) { return foo(); }\n");
+    t.write("m.c", "int bar(void);\nint main(void) { return bar(); }\n");
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-c", "f1.c", "fs.c", "b.c", "m.c"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "fs.o", "-o", "libfs.so"]);
     for (archive, member) in [("libf1.a", "f1.o"), ("libb.a", "b.o")] {
@@ -263,10 +256,9 @@ fn a_hidden_reference_extracts_a_member_despite_an_earlier_shared_definition() {
     // shared library read before the archive does not satisfy it: GNU ld
     // and lld extract the member, which the reference then binds to.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "dso.c", "int helper(void) { return 1; }\n");
-    write(&t, "hp.c", "int helper(void) { return 2; }\n");
-    write(
-        &t,
+    t.write("dso.c", "int helper(void) { return 1; }\n");
+    t.write("hp.c", "int helper(void) { return 2; }\n");
+    t.write(
         "mn.c",
         "#include <stdio.h>\n__attribute__((visibility(\"hidden\"))) int helper(void);\n\
          int main(void) { printf(\"%d\\n\", helper()); return 0; }\n",
@@ -284,16 +276,14 @@ fn a_members_hidden_reference_extracts_a_member_despite_an_earlier_shared_defini
     // extract the member defining the name rather than letting the shared
     // library's definition satisfy it.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "dso.c", "int helper(void) { return 1; }\n");
-    write(&t, "hp.c", "int helper(void) { return 2; }\n");
-    write(
-        &t,
+    t.write("dso.c", "int helper(void) { return 1; }\n");
+    t.write("hp.c", "int helper(void) { return 2; }\n");
+    t.write(
         "user.c",
         "__attribute__((visibility(\"hidden\"))) int helper(void);\n\
          int use_helper(void) { return helper(); }\n",
     );
-    write(
-        &t,
+    t.write(
         "mn.c",
         "#include <stdio.h>\nint use_helper(void);\n\
          int main(void) { printf(\"%d\\n\", use_helper()); return 0; }\n",
@@ -313,15 +303,13 @@ fn function_pointers_in_data_stay_symbolic_so_protected_functions_compare_equal(
     // entry would break pointer equality). A call-only import gets a plain
     // PLT entry: no address in the executable's symbol table.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "lib.c",
         "__attribute__((visibility(\"protected\"))) int prot(void) { return 5; }\n\
          int called(void) { return 6; }\n\
          void *prot_address(void) { return prot; }\n",
     );
-    write(
-        &t,
+    t.write(
         "main.c",
         "#include <stdio.h>\nint prot(void); int called(void); void *prot_address(void);\n\
          int (*ptr)(void) = prot;\n\
@@ -351,8 +339,7 @@ fn mark_plt_tags_the_plt_and_names_each_entry_in_its_jump_slot() {
     // entry), and a GLIBC_2.36 requirement on libc so an older loader, which
     // would add those addends to the target, refuses the object.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "m.c",
         "#include <stdio.h>\n#include <stdlib.h>\n\
          int main(void) { printf(\"%d\\n\", abs(-4)); return 0; }\n",
@@ -387,8 +374,8 @@ fn a_protected_variable_in_a_library_cannot_be_copied() {
     // A copy relocation would leave the library using its own copy of a
     // protected variable: GNU ld refuses, and glibc's configure probes it.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "lib.c", "__attribute__((visibility(\"protected\"))) int pv = 3;\n");
-    write(&t, "main.c", "extern int pv;\nint main(void) { return pv; }\n");
+    t.write("lib.c", "__attribute__((visibility(\"protected\"))) int pv = 3;\n");
+    t.write("main.c", "extern int pv;\nint main(void) { return pv; }\n");
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-shared", "lib.c", "-o", "libpv.so"]);
     let refused = with_bald("gcc", &t)
         .current_dir(t.dir.path())
@@ -405,8 +392,8 @@ fn a_protected_variable_in_a_library_cannot_be_copied() {
 #[test]
 fn z_defs_allows_weak_and_ignored_undefined_references_and_f_names_a_filter() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "w.c", "extern int w __attribute__((weak));\nint get(void) { return &w ? w : 1; }\n");
-    write(&t, "s.c", "extern int s;\nint get(void) { return s; }\n");
+    t.write("w.c", "extern int w __attribute__((weak));\nint get(void) { return &w ? w : 1; }\n");
+    t.write("s.c", "extern int s;\nint get(void) { return s; }\n");
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-shared", "w.c", "-Wl,-z,defs", "-o", "libw.so"]);
     with_bald_in_dir(
         &t,
@@ -430,8 +417,7 @@ fn every_note_in_a_property_section_counts() {
     // glibc's assembly carries an ISA note and a feature note in one
     // .note.gnu.property section; the IBT/SHSTK bits live in the second.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "p.s",
         ".section .note.gnu.property,\"a\"\n.p2align 3\n\
          .long 4, 16, 5\n.asciz \"GNU\"\n.long 0xc0008002, 4, 1, 0\n\
@@ -449,15 +435,14 @@ fn start_stop_gc_lets_bracketed_sections_be_collected() {
     // brackets; `-z start-stop-gc` keeps only those otherwise live, here
     // the SHF_GNU_RETAIN one.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "s.c",
         "#include <stdio.h>\n\
          extern const int __start_mysec[] __attribute__((weak)), __stop_mysec[] __attribute__((weak));\n\
          static const int a __attribute__((section(\"mysec\"), used)) = 1;\n\
          int main(void) { printf(\"%d\\n\", (int)(__stop_mysec - __start_mysec)); return 0; }\n",
     );
-    write(&t, "r.c", "static const int b __attribute__((section(\"mysec\"), used, retain)) = 2;\n");
+    t.write("r.c", "static const int b __attribute__((section(\"mysec\"), used, retain)) = 2;\n");
     for (z, expected) in [("nostart-stop-gc", "2\n"), ("start-stop-gc", "1\n")] {
         let flags = format!("-Wl,--gc-sections,-z,{z}");
         with_bald_in_dir(&t, "gcc", &["s.c", "r.c", &flags, "-o", "s"]);
@@ -469,7 +454,7 @@ fn start_stop_gc_lets_bracketed_sections_be_collected() {
     with_bald_in_dir(&t, "gcc", &["s.c", flags, "-o", "s"]);
     assert_eq!(run_here(&t, "s"), "0\n");
     let strong = std::fs::read_to_string(t.path("s.c")).unwrap().replace(" __attribute__((weak))", "");
-    write(&t, "strong.c", &strong);
+    t.write("strong.c", &strong);
     let refused =
         with_bald("gcc", &t).current_dir(t.dir.path()).args(["strong.c", flags, "-o", "strong"]).output().unwrap();
     assert!(!refused.status.success(), "{refused:?}");
@@ -478,14 +463,13 @@ fn start_stop_gc_lets_bracketed_sections_be_collected() {
 #[test]
 fn start_stop_visibility_takes_every_elf_visibility() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "v.c",
         "extern const int __start_mysec[], __stop_mysec[];\n\
          static const int a __attribute__((section(\"mysec\"), used)) = 1;\n\
          long n(void) { return __stop_mysec - __start_mysec; }\n",
     );
-    write(&t, "main.c", "long n(void); int main(void) { return n() != 1; }\n");
+    t.write("main.c", "long n(void); int main(void) { return n() != 1; }\n");
     for lld in [false, true] {
         for (visibility, shown, exported) in [
             ("default", "DEFAULT", true),
@@ -518,10 +502,7 @@ fn start_stop_visibility_takes_every_elf_visibility() {
             assert_eq!(bald_test_support_base::elf_tools::sym_addr(&image, "__stop_mysec"), start + size);
             let dynamic = readelf_stdout(&["--dyn-syms", "-W"], &image);
             assert_eq!(dynamic.contains("__start_mysec"), exported, "{visibility}");
-            Command::new("gcc")
-                .current_dir(t.dir.path())
-                .args(["main.c", "-L.", "-lv", "-o", "main"])
-                .checked_as("marker user");
+            command_in("gcc", t.dir.path()).args(["main.c", "-L.", "-lv", "-o", "main"]).checked_as("marker user");
             assert_eq!(run_here(&t, "main"), "");
         }
     }
@@ -532,8 +513,7 @@ fn a_librarys_own_interp_section_gets_a_program_header() {
     // glibc's libc.so.6 carries `.interp` so it runs as a program (printing
     // its version); GNU ld describes it with PT_INTERP even in a library.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "i.c",
         "#include <unistd.h>\n\
          const char interp[] __attribute__((section(\".interp\"))) = \"/lib64/ld-linux-x86-64.so.2\";\n\
@@ -546,24 +526,18 @@ fn a_librarys_own_interp_section_gets_a_program_header() {
 #[test]
 fn sort_section_orders_input_sections_by_name_or_alignment() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "s1.c",
         "__attribute__((section(\".text.zeta\"))) void zeta(void) {}\n\
          __attribute__((section(\".text.alpha\"), aligned(64))) void alpha(void) {}\n",
     );
-    write(&t, "s2.c", "__attribute__((section(\".text.mid\"), aligned(16))) void mid(void) {}\nvoid _start(void) {}\n");
-    write(&t, "s.lds", "SECTIONS { .text : { *(.text*) } }\n");
-    Command::new("cc")
-        .current_dir(t.dir.path())
+    t.write("s2.c", "__attribute__((section(\".text.mid\"), aligned(16))) void mid(void) {}\nvoid _start(void) {}\n");
+    t.write("s.lds", "SECTIONS { .text : { *(.text*) } }\n");
+    command_in("cc", t.dir.path())
         .args(["-O0", "-fno-pic", "-fcf-protection=none", "-c", "s1.c", "s2.c"])
         .checked_output();
     let order = |args: &[&str]| {
-        Command::new(bald_bfd_executable())
-            .current_dir(t.dir.path())
-            .args(args)
-            .args(["s1.o", "s2.o", "-o", "out"])
-            .checked_output();
+        command_in(bald_bfd_executable(), t.dir.path()).args(args).args(["s1.o", "s2.o", "-o", "out"]).checked_output();
         let output = Command::new("nm").arg("-n").arg(t.path("out")).checked_output();
         String::from_utf8_lossy(&output.stdout)
             .lines()
@@ -586,19 +560,14 @@ fn sort_section_orders_input_sections_by_name_or_alignment() {
 #[test]
 fn raw_output_formats_write_what_gnu_ld_writes() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "r.s",
         ".text\n.globl _start\n_start: jmp _start\n.section .rodata,\"a\"\n\
          msg: .ascii \"hello, ihex world\"\n.data\n.p2align 2\ncounter: .long 5\n",
     );
     Command::new("as").current_dir(t.dir.path()).args(["r.s", "-o", "r.o"]).checked_output();
     let link = |args: &[&str], output: &str| {
-        Command::new(bald_bfd_executable())
-            .current_dir(t.dir.path())
-            .args(args)
-            .args(["r.o", "-o", output])
-            .checked_output();
+        command_in(bald_bfd_executable(), t.dir.path()).args(args).args(["r.o", "-o", output]).checked_output();
         std::fs::read(t.path(output)).unwrap()
     };
     // GNU ld 2.42's files for this input: no headers are loaded, so `.text`
@@ -621,8 +590,7 @@ fn raw_output_formats_write_what_gnu_ld_writes() {
     assert_eq!(&image[0x400..0x411], b"hello, ihex world");
     assert_eq!(&image[0x1414..], &5u32.to_le_bytes());
     // A script's OUTPUT_FORMAT(binary) asks for the same image.
-    write(
-        &t,
+    t.write(
         "boot.ld",
         "OUTPUT_FORMAT(binary)\nSECTIONS { . = 0x7c00; .text : { *(.text) } \
          .sig 0x7dfe : { SHORT(0xaa55) } }\n",
@@ -640,23 +608,21 @@ fn raw_output_formats_write_what_gnu_ld_writes() {
 #[test]
 fn pc_relative_reference_to_absolute_symbol_is_refused_in_pic_output() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let direct = t.obj(
+    let direct = t.object(
         "direct.s",
         ".text\n.globl f\nf: leaq abs1(%rip), %rax\nret\n.globl abs1\n.hidden abs1\nabs1 = 0x5000\n",
-        &[],
     );
     // A local one too, as `.set` makes it (the assembler would fold an
     // instruction's reference to it, so the record is spelled out).
-    let local = t.obj(
+    let local = t.object(
         "local.s",
         ".text\n.globl f\nf: .byte 0x48, 0x8d, 0x05\n.reloc ., R_X86_64_PC32, abs1-4\n\
          .long 0\nret\n.set abs1, 0x5000\n",
-        &[],
     );
     let got =
-        t.obj("got.s", ".text\n.globl f\nf: movq abs1@GOTPCREL(%rip), %rax\nret\n.globl abs1\nabs1 = 0x5000\n", &[]);
+        t.object("got.s", ".text\n.globl f\nf: movq abs1@GOTPCREL(%rip), %rax\nret\n.globl abs1\nabs1 = 0x5000\n");
     let local_got =
-        t.obj("local_got.s", ".text\n.globl f\nf: movq abs1@GOTPCREL(%rip), %rax\nret\n.set abs1, 0x5000\n", &[]);
+        t.object("local_got.s", ".text\n.globl f\nf: movq abs1@GOTPCREL(%rip), %rax\nret\n.set abs1, 0x5000\n");
     let link = |mode: &str, object: &Path| {
         Command::new(bald_bfd_executable())
             .args([mode, "--no-undefined", "-e", "f", "-o"])
@@ -694,11 +660,11 @@ fn call_to_absolute_symbol_is_refused_in_pic_output() {
         let hidden = if hidden { ".hidden abs1\n" } else { "" };
         format!(".text\n.globl f\nf: {instruction}\nret\n{hidden}{tail}")
     };
-    let call = t.obj("call.s", &source("call abs1", false), &[]);
-    let hidden_call = t.obj("hidden_call.s", &source("call abs1", true), &[]);
-    let pltoff = t.obj("pltoff.s", &source("movabsq $abs1@PLTOFF, %rax", true), &[]);
-    let gotoff = t.obj("gotoff.s", &source("movabsq $abs1@GOTOFF, %rax", true), &[]);
-    let defsym = t.obj("defsym.s", ".text\n.globl f\nf: call abs1\nret\n", &[]);
+    let call = t.object("call.s", &source("call abs1", false));
+    let hidden_call = t.object("hidden_call.s", &source("call abs1", true));
+    let pltoff = t.object("pltoff.s", &source("movabsq $abs1@PLTOFF, %rax", true));
+    let gotoff = t.object("gotoff.s", &source("movabsq $abs1@GOTOFF, %rax", true));
+    let defsym = t.object("defsym.s", ".text\n.globl f\nf: call abs1\nret\n");
     let link = |mode: &str, object: &Path, extra: &[&str]| {
         Command::new(bald_bfd_executable())
             .args([mode, "--no-undefined", "-e", "f", "-o"])
@@ -737,7 +703,7 @@ fn call_to_absolute_symbol_is_refused_in_pic_output() {
 fn pc_relative_reference_to_preemptible_symbol_is_refused_in_shared_library() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let object =
-        t.obj("direct.s", ".text\n.globl f\nf: leaq dat(%rip), %rax\nret\n.data\n.globl dat\ndat: .quad 1\n", &[]);
+        t.object("direct.s", ".text\n.globl f\nf: leaq dat(%rip), %rax\nret\n.data\n.globl dat\ndat: .quad 1\n");
     let link = |extra: &[&str]| {
         Command::new(bald_bfd_executable())
             .args(["-shared", "-o"])
@@ -763,19 +729,17 @@ fn pc_relative_reference_to_preemptible_symbol_is_refused_in_shared_library() {
 #[test]
 fn canonical_plt_for_protected_function_is_refused() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "l.c",
         "__attribute__((visibility(\"protected\"))) int pfun(void) { return 3; }\n\
          void *lib_pfun(void) { return (void *)pfun; }\n",
     );
-    write(
-        &t,
+    t.write(
         "addr.c",
         "int pfun(void); void *lib_pfun(void);\n\
          int main(void) { return (void *)pfun != lib_pfun(); }\n",
     );
-    write(&t, "call.c", "int pfun(void);\nint main(void) { return pfun() != 3; }\n");
+    t.write("call.c", "int pfun(void);\nint main(void) { return pfun() != 3; }\n");
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-shared", "l.c", "-o", "libl.so"]);
     let refused = with_bald("gcc", &t)
         .current_dir(t.dir.path())
@@ -799,9 +763,8 @@ fn canonical_plt_for_protected_function_is_refused() {
 #[test]
 fn pie_refuses_32_bit_absolute_reference_to_dso_data() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "l.c", "int dv = 5;\n");
-    write(
-        &t,
+    t.write("l.c", "int dv = 5;\n");
+    t.write(
         "m.s",
         ".text\n.globl main\nmain: movl $dv, %eax\nmovl (%rax), %eax\nret\n\
          .section .note.GNU-stack,\"\",@progbits\n",
@@ -839,10 +802,10 @@ fn shared_refuses_narrow_absolute_references_to_preemptible_absolute_symbols() {
     ] {
         // Defined in another object: the assembler folds a value it knows.
         let source = format!("{name}.s");
-        write(&t, &source, &format!(".data\n{use_}\n"));
+        t.write(&source, format!(".data\n{use_}\n"));
         for hidden in [false, true] {
             let visibility = if hidden { ".hidden A\n" } else { "" };
-            write(&t, "a.s", &format!(".globl A\n{visibility}.set A, 0x12\n"));
+            t.write("a.s", format!(".globl A\n{visibility}.set A, 0x12\n"));
             let out = with_bald("gcc", &t)
                 .current_dir(t.dir.path())
                 .args(["-nostdlib", "-shared", &source, "a.s", "-o", "lib.so"])
@@ -866,8 +829,7 @@ fn shared_refuses_narrow_absolute_references_to_preemptible_absolute_symbols() {
 #[test]
 fn diagnostics_name_section_symbols_by_their_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "m.s",
         ".section .rodata.str1.8,\"aMS\",@progbits,1\n.LC0: .string \"hi\"\n\
          .text\n.globl main\nmain: movl $.LC0, %eax\nret\n\
@@ -891,26 +853,23 @@ fn diagnostics_name_section_symbols_by_their_section() {
 #[test]
 fn pc_relative_address_of_an_import_is_its_canonical_address() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "l.c",
         "int f(void) { return 1; }\nvoid *lf(void) { return (void *)f; }\n\
          __asm__(\".data\\n.globl nt\\nnt: .long 0x55667788\\n.text\");\n",
     );
-    write(
-        &t,
+    t.write(
         "lea.c",
         "#include <stdio.h>\nextern int f(void); extern void *lf(void);\n\
          void *g(void) { void *p; __asm__(\"leaq f(%%rip), %0\" : \"=r\"(p)); return p; }\n\
          int main(void) { printf(\"%d %d\\n\", g() == lf(), f()); return 0; }\n",
     );
-    write(
-        &t,
+    t.write(
         "array.c",
         "#include <stdio.h>\nextern char f[]; extern void *lf(void);\n\
          int main(void) { printf(\"%d\\n\", (void *)f == lf()); return 0; }\n",
     );
-    write(&t, "notype.c", "extern char nt[];\nint main(void) { return nt[0]; }\n");
+    t.write("notype.c", "extern char nt[];\nint main(void) { return nt[0]; }\n");
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-shared", "l.c", "-o", "libl.so"]);
     for flags in [["-fPIE", "-pie"], ["-fno-pic", "-no-pie"]] {
         with_bald_in_dir(&t, "gcc", &[flags[0], flags[1], "lea.c", "-L.", "-ll", "-o", "lea"]);

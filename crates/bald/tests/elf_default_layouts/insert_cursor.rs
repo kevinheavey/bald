@@ -73,7 +73,7 @@ fn gnu_insert_cursor_and_bss_padding_follow_default_statement_positions() {
         } else {
             ""
         };
-        let object = t.obj(
+        let object = t.object(
             "entry.s",
             &format!(
                 r#".globl _start
@@ -104,7 +104,6 @@ data_value: .byte 7
 bss_value: .zero 3
 "#
             ),
-            &[],
         );
         let script = format!(
             "SECTIONS {{ __cursor_before = .; {leading} __cursor_ready = .; \
@@ -112,7 +111,7 @@ bss_value: .zero 3
              {trailing} __cursor_after = .; }} INSERT {} {anchor};",
             if before { "BEFORE" } else { "AFTER" }
         );
-        std::fs::write(t.path("insert.ld"), &script).unwrap();
+        t.write("insert.ld", &script);
         for (program, output) in [(std::path::PathBuf::from("ld"), "reference"), (bald_bfd_executable(), "candidate")] {
             let image = t.path(output);
             let mut command = Command::new(program);

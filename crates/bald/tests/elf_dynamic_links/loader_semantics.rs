@@ -2,10 +2,8 @@
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::cross::sysroot_path;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -30,9 +28,7 @@ fn assemble(dir: &Path, triple: &str, name: &str, source: &str) {
         write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", triple])
-        .arg(&src)
-        .arg("-o")
-        .arg(dir.join(format!("{name}.o")))
+        .input_output(&src, dir.join(format!("{name}.o")))
         .checked_output();
 }
 
@@ -62,8 +58,7 @@ const X86_IFUNC: &str = ".text\n.type two,@function\ntwo: mov $2, %eax\n ret\n.t
 
 #[test]
 fn a34_loadersem_01_irelative_written_without_jump_slots() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(dir, "x86_64-linux-gnu", "o", ".globl other\n.type other,@function\nother: ret\n");
     for personality in ["ld", "ld.lld"] {
         linked(dir, personality, &["-shared", "o.o", "-soname", "libo.so", "-o", "libo.so"]);
@@ -127,8 +122,7 @@ fn a34_loadersem_01_irelative_written_without_jump_slots() {
 #[test]
 fn a34_loadersem_02_aarch64_ignores_nodynamic_undefined_weak() {
     let Some((qemu, sysroot)) = aarch64_runtime() else { return };
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(dir, "aarch64-linux-gnu", "o", ".globl other\n.type other,%function\nother: ret\n");
     assemble(dir, "aarch64-linux-gnu", "p", ".globl wk\n.type wk,%function\nwk: mov w0, #5\n ret\n");
     assemble(

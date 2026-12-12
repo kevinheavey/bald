@@ -2,8 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -230,9 +229,7 @@ fn a34_fixregress11_03_lld_ifunc_alias_beside_other_assignments_shares_its_addre
             [("defsyms", &["-Wl,--defsym=ds=g_ifunc", "-Wl,--defsym=n2=7"][..]), ("script", &["alias.t"][..])]
         {
             let image = format!("prog{mode}-{label}");
-            let out = Command::new("gcc")
-                .current_dir(&case.dir)
-                .env("BALD_CACHE", "0")
+            let out = uncached_in("gcc", &case.dir)
                 .arg(format!("-B{}/", case.dir.display()))
                 .args(["-fuse-ld=lld", mode, &obj])
                 .args(extra)

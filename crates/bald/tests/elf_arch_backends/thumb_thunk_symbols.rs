@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -67,16 +67,14 @@ fn thumb_long_branch_thunk_has_a_function_symbol() {
     let obj = dir.path().join("ramfunc.o");
     Command::new("clang")
         .args(["--target=thumbv7em-none-eabi", "-mcpu=cortex-m4", "-O1", "-c"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     let script = dir.path().join("stm32.ld");
     std::fs::write(&script, RAMFUNC_SCRIPT).expect("write script");
 
     let reference = dir.path().join("lld.elf");
     let lld = reference_lld_path(Flavor::LdLld);
-    Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&reference).checked_as("LLD");
+    Command::new(&lld).arg("-T").arg(&script).input_output(&obj, &reference).checked_as("LLD");
     assert!(thunk_symbol(&reference, "ram_copy").is_some(), "premise: LLD names its thunk");
 
     let mut missing = Vec::new();
@@ -131,9 +129,7 @@ fn arm_thunk_function_entries_and_synthetic_strip_policy() {
         let obj = dir.path().join("reference.o");
         Command::new("clang")
             .args(["--target=thumbv7em-none-eabi", "-mcpu=cortex-m4", "-O1", "-c"])
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj)
+            .input_output(&src, &obj)
             .checked_as("reference fixture");
         Command::new(reference_lld_path(Flavor::LdLld))
             .arg("-T")
@@ -161,9 +157,7 @@ fn arm_thunk_function_entries_and_synthetic_strip_policy() {
         let obj = dir.path().join("input.o");
         Command::new("clang")
             .args([&format!("--target={target}"), &format!("-mcpu={cpu}"), "-O1", "-c"])
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj)
+            .input_output(&src, &obj)
             .checked_as("compile thunk entry fixture");
         for personality in ["ld", "ld.lld"] {
             for flags in [
@@ -176,8 +170,7 @@ fn arm_thunk_function_entries_and_synthetic_strip_policy() {
                 vec!["--emit-relocs"],
             ] {
                 let out = dir.path().join("bald.elf");
-                Command::new(bald_as(dir.path(), personality))
-                    .env("BALD_CACHE", "0")
+                uncached(bald_as(dir.path(), personality))
                     .arg("-T")
                     .arg(&script)
                     .arg(&obj)

@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -9,14 +9,7 @@ use std::process::{Command, Output};
 use crate::support::clang_assemble;
 
 fn link(dir: &Path, args: &[&str], inputs: &[&Path], out: &Path) -> Output {
-    Command::new(bald_as(dir, "ld.lld"))
-        .env("BALD_CACHE", "0")
-        .args(args)
-        .args(inputs)
-        .arg("-o")
-        .arg(out)
-        .output()
-        .expect("run bald as ld.lld")
+    uncached(bald_as(dir, "ld.lld")).args(args).args(inputs).arg("-o").arg(out).output().expect("run bald as ld.lld")
 }
 
 /// `(address, mnemonic and operands)` of each instruction of `symbol`.
@@ -212,9 +205,7 @@ fn elf32_thread_local_label_below_the_tls_segment_is_written_wrapped() {
     let obj = dir.path().join("desc.o");
     let out = Command::new("clang")
         .args(["--target=riscv32-linux-gnu", "-O2", "-fPIC", "-mtls-dialect=desc", "-c"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .output()
         .expect("run clang");
     skip_unless!(
@@ -240,13 +231,7 @@ fn elf32_thread_local_label_below_the_tls_segment_is_written_wrapped() {
          .section .tdata,\"awT\",@progbits\n.globl tl\n.type tl,@tls_object\ntl: .long 1\n",
     );
     let gnu = bald_as(dir.path(), "ld.bfd");
-    Command::new(&gnu)
-        .env("BALD_CACHE", "0")
-        .args(["-m", "elf_i386", "-shared"])
-        .arg(&label)
-        .arg("-o")
-        .arg(&image)
-        .checked_output();
+    uncached(&gnu).args(["-m", "elf_i386", "-shared"]).arg(&label).arg("-o").arg(&image).checked_output();
     let symbols = Command::new("llvm-readelf").arg("-s").arg(&image).output().expect("run llvm-readelf");
     let symbols = String::from_utf8_lossy(&symbols.stdout);
     let value = symbols.lines().find(|line| line.ends_with(" loc")).and_then(|line| line.split_whitespace().nth(1));

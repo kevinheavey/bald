@@ -32,22 +32,14 @@ fn link(dir: &Path, arm: bool, fresh: bool) -> String {
     )
 }
 fn run(arm: bool) {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = bald_test_support_incremental::fixture();
     let dir = tmp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
-    std::fs::write(
-        dir.join("fixed.s"),
-        ".text\n.globl _fixed\n_fixed: ret\n.data_region jt8\n.byte 0x22\n.end_data_region\n.subsections_via_symbols\n",
-    )
-    .unwrap();
-    checked(Command::new("clang").current_dir(dir).args([
-        "-target",
+    bald_test_support_incremental::compile_asm(
+        dir,
         if arm { "arm64-apple-macos11" } else { "x86_64-apple-macos11" },
-        "-c",
-        "fixed.s",
-        "-o",
-        "fixed.o",
-    ]));
+        "fixed",
+        ".text\n.globl _fixed\n_fixed: ret\n.data_region jt8\n.byte 0x22\n.end_data_region\n.subsections_via_symbols\n",
+    );
     for (step, (region, count)) in
         [("", 0), ("jt32", 1), ("jt16", 2), ("jt32", 3), ("jt32", 17), ("", 0), ("jt32", 1)].into_iter().enumerate()
     {
@@ -56,19 +48,13 @@ fn run(arm: bool) {
         } else {
             format!(".data_region {region}\n{}.end_data_region\n", ".long 0x11111111\n".repeat(count))
         };
-        std::fs::write(
-            dir.join("input.s"),
+        bald_test_support_incremental::clang_object(
+            dir,
+            "input",
+            "s",
             format!(".text\n.globl _entry\n_entry: ret\n{data}.subsections_via_symbols\n"),
-        )
-        .unwrap();
-        checked(Command::new("clang").current_dir(dir).args([
-            "-target",
-            if arm { "arm64-apple-macos11" } else { "x86_64-apple-macos11" },
-            "-c",
-            "input.s",
-            "-o",
-            "input.o",
-        ]));
+            &["-target", if arm { "arm64-apple-macos11" } else { "x86_64-apple-macos11" }],
+        );
         let log = link(dir, arm, false);
         if step > 0 {
             assert!(log.contains("patch-link"), "arm={arm} step={step}: {log}");

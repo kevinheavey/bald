@@ -4,6 +4,7 @@
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::scratch_dir;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -65,8 +66,7 @@ fn ld_lld_output_is_identical_at_every_thread_count() {
         cfg!(target_arch = "x86_64") && available("gcc") && available("ar"),
         "skipping: needs an x86-64 host with gcc and ar"
     );
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     build_inputs(dir);
     let default = link(dir, None, "default");
     for threads in [1, 3] {

@@ -1,7 +1,6 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, readelf_stdout, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -82,10 +81,9 @@ impl Fixture {
     }
 
     fn link(&self, name: &str, inputs: &[&Path], flags: &[&str]) -> Output {
-        Command::new(bald_bfd_executable())
+        uncached(bald_bfd_executable())
             .args(flags)
             .args(["--no-fork", "--threads=1"])
-            .env("BALD_CACHE", "0")
             .args(inputs)
             .arg("-o")
             .arg(self.path(name))
@@ -356,9 +354,7 @@ fn kept_traditional_tls_movw_can_end_its_section() {
                 assert!(out.status.success(), "{target} partial={partial}: {out:?}");
                 Command::new("aarch64-linux-gnu-ld")
                     .args(["-shared", if target == "aarch64_be" { "-EB" } else { "-EL" }])
-                    .arg(&input)
-                    .arg("-o")
-                    .arg(t.path("tls-gnu"))
+                    .input_output(&input, t.path("tls-gnu"))
                     .checked_output();
                 assert_eq!(t.word("tls-bald"), 0xd2a0_0005);
                 assert_eq!(t.word("tls-bald"), t.word("tls-gnu"));

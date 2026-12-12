@@ -12,6 +12,7 @@ mod resolution;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_reader::{leb, name, section};
 use serde_json::Value;
@@ -86,9 +87,7 @@ impl T {
             Command::new("clang")
                 .args(["--target=wasm32-unknown-unknown", "-c"])
                 .args(flags)
-                .arg(&c)
-                .arg("-o")
-                .arg(self.path(&object)),
+                .input_output(&c, self.path(&object)),
         );
         object
     }
@@ -101,9 +100,7 @@ impl T {
             Command::new("llvm-mc")
                 .args(["-triple=wasm32-unknown-unknown", "-filetype=obj"])
                 .args(flags)
-                .arg(&s)
-                .arg("-o")
-                .arg(self.path(&object)),
+                .input_output(&s, self.path(&object)),
         );
         object
     }
@@ -112,7 +109,7 @@ impl T {
     fn yaml(&self, name: &str, yaml: &str) -> String {
         let y = self.write(&format!("{name}.yaml"), yaml);
         let object = format!("{name}.o");
-        run_tool(Command::new("yaml2obj").arg(&y).arg("-o").arg(self.path(&object)));
+        run_tool(Command::new("yaml2obj").input_output(&y, self.path(&object)));
         object
     }
 
@@ -131,22 +128,19 @@ impl T {
             run_tool(
                 Command::new("llc")
                     .args(["-mtriple=wasm32-unknown-unknown", "-filetype=obj"])
-                    .arg(&ll)
-                    .arg("-o")
-                    .arg(self.path(&out)),
+                    .input_output(&ll, self.path(&out)),
             );
             out
         } else {
             let out = format!("{name}.bc");
-            run_tool(Command::new("llvm-as").arg(&ll).arg("-o").arg(self.path(&out)));
+            run_tool(Command::new("llvm-as").input_output(&ll, self.path(&out)));
             out
         }
     }
 
     /// Runs Bald as `wasm-ld` with `args` in the scratch directory.
     fn link(&self, args: &[&str]) -> Out {
-        let output = Command::new(&self.linker)
-            .env("BALD_CACHE", "0")
+        let output = uncached(&self.linker)
             .env("LLVM_DISABLE_SYMBOLIZATION", "1")
             .current_dir(self.dir.path())
             .args(args)

@@ -4,7 +4,6 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
@@ -71,7 +70,7 @@ fn observe(image: &Path) -> String {
 /// Link with `-T script` plus `args` in both tools; return what each saw,
 /// or `None` when the reference is unavailable.
 fn compare(t: &TestDir, lld: bool, script: &str, args: &[&str]) -> Option<(String, String)> {
-    let path = write_fixture(t.path("case.ld"), script);
+    let path = t.write("case.ld", script);
     let mut seen = Vec::new();
     for reference in [true, false] {
         let image: PathBuf = t.path(if reference { "reference" } else { "candidate" });
@@ -112,9 +111,9 @@ fn fixture() -> Option<TestDir> {
         return None;
     }
     let mut t = TestDir::new();
-    t.obj("a.s", CODE, &[]);
-    write_fixture(t.path("entry.ld"), "ENTRY(alt2)\n");
-    write_fixture(t.path("binary.ld"), "OUTPUT_FORMAT(binary)\n");
+    t.object("a.s", CODE);
+    t.write("entry.ld", "ENTRY(alt2)\n");
+    t.write("binary.ld", "OUTPUT_FORMAT(binary)\n");
     Some(t)
 }
 
@@ -215,8 +214,8 @@ fn sort_none_patterns_stay_unsorted_under_sort_section() {
         return;
     }
     let mut t = TestDir::new();
-    t.obj("s1.s", SORTED, &[]);
-    t.obj("s2.s", SORTED2, &[]);
+    t.object("s1.s", SORTED);
+    t.object("s2.s", SORTED2);
     let case = |body: &str| {
         format!(
             "SECTIONS {{ .text 0x401000 : {{ *(.text) }} .out 0x500000 : {{ {body} }} \
@@ -251,7 +250,7 @@ fn overlay_group_effects_do_not_depend_on_emitted_members() {
         return;
     }
     let mut t = TestDir::new();
-    t.obj("o.s", OVERLAID, &[]);
+    t.object("o.s", OVERLAID);
     let case = |overlay: &str| {
         format!(
             "SECTIONS {{ .text 0x400000 : {{ *(.text) }} {overlay} marker = .; \
@@ -302,8 +301,8 @@ fn insert_final_expression_environment() {
     let Some(mut t) = fixture() else {
         return;
     };
-    t.obj("extra.s", ".section .tag,\"aw\"\n.byte 0x42\n.balign 16\n.byte 0x43\n", &[]);
-    t.obj("extra2.s", ".section .tag,\"aw\"\n.byte 0x44\n", &[]);
+    t.object("extra.s", ".section .tag,\"aw\"\n.byte 0x42\n.balign 16\n.byte 0x43\n");
+    t.object("extra2.s", ".section .tag,\"aw\"\n.byte 0x44\n");
     for expression in [
         "SIZEOF(.data) * 32",
         "256 / SIZEOF(.data)",
@@ -345,7 +344,7 @@ fn insert_final_expression_environment() {
             }
         }
     }
-    t.obj("native.s", ".text\n.globl helper\nhelper: .cfi_startproc\nret\n.cfi_endproc\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.asciz \"hello\"\n", &[]);
+    t.object("native.s", ".text\n.globl helper\nhelper: .cfi_startproc\nret\n.cfi_endproc\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.asciz \"hello\"\n");
     for name in [".text", ".rodata", ".eh_frame"] {
         let script = format!("SECTIONS {{ {name} : {{ *(.tag) }} }} INSERT AFTER .bss;");
         if let Some((reference, candidate)) = compare(&t, false, &script, &["a.o", "extra.o", "extra2.o", "native.o"]) {

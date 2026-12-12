@@ -1,7 +1,6 @@
 //! Batch b19: GNU ld PRs 17553-18355.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 /// One section header of a little-endian ELF file.
@@ -63,16 +62,6 @@ fn b19_read_elf(path: &Path) -> B19Elf {
     B19Elf { bytes, shoff, sections }
 }
 
-/// Does `gcc -m32` link a program (32-bit C library present)?
-fn b19_have_m32(t: &TestDir) -> bool {
-    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
-    if !link_with(driver(t, "gcc"), &["-m32"], &[&probe], &t.path("probe32")).status.success() {
-        eprintln!("skipping: no i386 C library");
-        return false;
-    }
-    true
-}
-
 /// PR ld/17553: SH-4 shared libraries built from C++ objects sharing an
 /// inline throwing function (a COMDAT with its own FDE) failed with
 /// ".eh_frame_hdr table[0] FDE at ... overlaps table[1] FDE".
@@ -92,8 +81,7 @@ fn pr_17553_sh4_eh_frame_hdr_with_comdat_fdes() {
     let stderr = assert_success(&out);
     assert!(!stderr.contains("overlaps"), "{stderr}");
     assert!(readelf_stdout(&["-lW"], &lib).contains("GNU_EH_FRAME"));
-    write(
-        &t,
+    t.write(
         "main.cpp",
         "#include <cstdio>\nint f1(); int f2();\n\
          int main() { int n = 0; try { f1(); } catch (int e) { n += e; }\n\
@@ -101,8 +89,7 @@ fn pr_17553_sh4_eh_frame_hdr_with_comdat_fdes() {
     );
     let exe = t.path("main");
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
-    let out = driver(&t, "sh4-linux-gnu-g++").args(["main.cpp", "libtest.so", &rpath, "-o"]).arg(&exe).output();
-    assert_success(&out.unwrap());
+    driver(&t, "sh4-linux-gnu-g++").args(["main.cpp", "libtest.so", &rpath, "-o"]).arg(&exe).checked_output();
     let ran = qemu_run("qemu-sh4-static", "/usr/sh4-linux-gnu", &exe);
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "8\n", "{ran:?}");
 }
@@ -119,8 +106,7 @@ fn pr_17666_relocatable_link_sorts_relocations() {
     // Remove the empty sections, as the PR does.
     checked(Command::new("objcopy").args(["-R", ".text", "-R", ".bss"]).arg(&text1));
     checked(Command::new("objcopy").args(["-R", ".bss"]).arg(&text));
-    let out = t.path("out.o");
-    assert_success(&ld(&["-r"], &[&text1, &text], &out));
+    let out = linked(t.path("out.o"), &["-r"], &[&text1, &text]);
     let relocs = objdump(&["-r", "-j", ".data"], &out);
     let offsets: Vec<u64> = relocs
         .lines()
@@ -179,8 +165,7 @@ fn pr_17742_ppc64_abiv1_library_with_unmarked_object() {
     // A function gives the library an `.opd` and so the abiv1 marking.
     let lib_object =
         cc(&t, "powerpc64-linux-gnu-gcc", &["-mabi=elfv1", "-fPIC"], "lib.c", "int y;\nint f(void) { return y; }\n");
-    let lib = t.path("foo.so");
-    assert_success(&ld(&["-shared"], &[&lib_object], &lib));
+    let lib = linked(t.path("foo.so"), &["-shared"], &[&lib_object]);
     assert!(readelf_stdout(&["-h"], &lib).contains("abiv1"));
     for flags in [&["-shared", "--eh-frame-hdr"][..], &["-shared", "--eh-frame-hdr", "--as-needed"]] {
         let stderr = assert_success(&ld(flags, &[&object, &lib], &t.path("a.out")));
@@ -199,25 +184,22 @@ fn pr_17900_included_memory_attributes_with_exclamation_mark() {
     let object = asm64(&t, "m.s", ".text\n.globl _start\n_start: ret\n.data\n.long 1\n");
     let cases = [("(!rx)", "> rom", "> ram"), ("(w!x)", "", "")];
     for (attributes, text_region, data_region) in cases {
-        write(
-            &t,
+        t.write(
             "mem.ld",
-            &format!(
+            format!(
                 "MEMORY\n{{\n  rom (rx) : ORIGIN = 0x400000, LENGTH = 64M\n\
                  \x20 ram {attributes} : ORIGIN = 0x48000000, LENGTH = 32M\n}}\n"
             ),
         );
-        write(
-            &t,
+        t.write(
             "main.ld",
-            &format!(
+            format!(
                 "INCLUDE mem.ld\nSECTIONS\n{{\n  .text : {{ *(.text) }} {text_region}\n\
                  \x20 .data : {{ *(.data) }} {data_region}\n}}\n"
             ),
         );
         let exe = t.path("m");
-        let out = gnu().current_dir(t.dir.path()).args(["-T", "main.ld"]).arg(&object).arg("-o").arg(&exe).output();
-        assert_success(&out.unwrap());
+        gnu().current_dir(t.dir.path()).args(["-T", "main.ld"]).arg(&object).arg("-o").arg(&exe).checked_output();
         let elf = b19_read_elf(&exe);
         assert_eq!(elf.section(".text").addr, 0x400000, "{attributes}");
         assert_eq!(elf.section(".data").addr, 0x4800_0000, "{attributes}");
@@ -285,8 +267,7 @@ fn pr_17975_forced_local_symbols_follow_null_file_symbol() {
     let foo = asm64(&t, "foo.s", "\t.data\nfoo:\n\t.dc.a bar\n");
     let bar = asm64(&t, "bar.s", "\t.data\nfoo:\n\t.dc.a bar\n");
     let global = asm64(&t, "global.s", "\t.data\n\t.hidden foo\n\t.global foo\nfoo:\n\t.dc.a bar\n");
-    let lib = t.path("hidden.so");
-    assert_success(&ld(&["-shared"], &[&foo, &bar, &global], &lib));
+    let lib = linked(t.path("hidden.so"), &["-shared"], &[&foo, &bar, &global]);
     let symbols = readelf_stdout(&["-sW"], &lib);
     let symtab = symbols.split("'.symtab'").nth(1).unwrap_or_else(|| panic!("{symbols}"));
     let mut file = None;
@@ -337,8 +318,7 @@ fn pr_18176_relro_alignment_does_not_pad_a_max_page() {
         })
         .collect();
     let object = asm64(&t, "pr18176.s", &source);
-    write(
-        &t,
+    let script = t.write(
         "pr18176.t",
         "SECTIONS\n{\n  . = SEGMENT_START(\"text-segment\", 0) + SIZEOF_HEADERS;\n\
          \x20 .hash : { *(.hash) }\n  .gnu.hash : { *(.gnu.hash) }\n  .dynsym : { *(.dynsym) }\n\
@@ -355,7 +335,6 @@ fn pr_18176_relro_alignment_does_not_pad_a_max_page() {
          \x20 _end = .; PROVIDE (end = .);\n  . = DATA_SEGMENT_END (.);\n  /DISCARD/ : { *(*) }\n}\n",
     );
     let lib = t.path("pr18176.so");
-    let script = t.path("pr18176.t");
     let page_sizes = ["-z", "max-page-size=0x200000", "-z", "common-page-size=0x1000"];
     let flags = [&["-shared", "-z", "relro", "-T", script.to_str().unwrap()][..], &page_sizes].concat();
     assert_success(&ld(&flags, &[&object], &lib));
@@ -436,11 +415,7 @@ fn pr_18270_aarch64_got_reference_to_local_symbol() {
     );
     let relocs = tool_stdout("aarch64-linux-gnu-objdump", &["-r"], &get);
     assert!(relocs.contains("R_AARCH64_LD64_GOT_LO12_NC  .data"), "{relocs}");
-    write(
-        &t,
-        "m.c",
-        "#include <stdio.h>\nlong *get(void);\nint main(void) { printf(\"%lx\\n\", *get()); return 0; }\n",
-    );
+    t.write("m.c", "#include <stdio.h>\nlong *get(void);\nint main(void) { printf(\"%lx\\n\", *get()); return 0; }\n");
     let lib = t.path("libget.so");
     assert_success(&link_with(driver(&t, "aarch64-linux-gnu-gcc"), &["-shared"], &[&get], &lib));
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
@@ -448,8 +423,7 @@ fn pr_18270_aarch64_got_reference_to_local_symbol() {
         [("pie", vec!["-pie", "get.o"]), ("static", vec!["-static", "get.o"]), ("dso", vec!["libget.so", &rpath])];
     for (name, args) in links {
         let exe = t.path(name);
-        let out = driver(&t, "aarch64-linux-gnu-gcc").arg("m.c").args(&args).arg("-o").arg(&exe).output();
-        assert_success(&out.unwrap());
+        driver(&t, "aarch64-linux-gnu-gcc").arg("m.c").args(&args).arg("-o").arg(&exe).checked_output();
         let ran = qemu_run("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe);
         assert_eq!(String::from_utf8_lossy(&ran.stdout), "1234\n", "{name}: {ran:?}");
     }
@@ -496,7 +470,7 @@ fn pr_18277_compression_never_grows_debug_sections() {
 #[test]
 fn pr_18289_i386_pie_gotoff_to_library_variable() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    skip_unless!(b19_have_m32(&t));
+    skip_unless!(gcc_m32_available(&t));
     let get = asm32(
         &t,
         "get.s",
@@ -506,15 +480,13 @@ fn pr_18289_i386_pie_gotoff_to_library_variable() {
          \t.globl __x86.get_pc_thunk.ax\n\t.hidden __x86.get_pc_thunk.ax\n\t.type __x86.get_pc_thunk.ax, @function\n\
          __x86.get_pc_thunk.ax:\n\tmovl (%esp), %eax\n\tret\n\t.section .note.GNU-stack,\"\",@progbits\n",
     );
-    write(
-        &t,
+    t.write(
         "m.c",
         "#include <stdio.h>\n#include <unistd.h>\nint get(void);\n\
          int main(void) { optopt = 4; printf(\"%d\\n\", get()); return 0; }\n",
     );
     let exe = t.path("pie");
-    let out = driver(&t, "gcc").args(["-m32", "-fPIE", "-pie", "m.c"]).arg(&get).arg("-o").arg(&exe).output();
-    assert_success(&out.unwrap());
+    driver(&t, "gcc").args(["-m32", "-fPIE", "-pie", "m.c"]).arg(&get).arg("-o").arg(&exe).checked_output();
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "4\n");
 }
 
@@ -527,12 +499,12 @@ fn pr_18344_newlines_in_input_lists_are_not_echoed() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
     asm64(&t, "start.s", "\t.text\n\t.globl _start\n_start:\n\tret\n");
     asm64(&t, "v.s", "\t.data\n\t.globl v\nv:\n\t.long 1\n");
-    write(&t, "good.t", "INPUT(\nstart.o\n)\nGROUP(\nv.o\n)\n");
+    t.write("good.t", "INPUT(\nstart.o\n)\nGROUP(\nv.o\n)\n");
     let out = gnu().current_dir(t.dir.path()).args(["-T", "good.t", "-o", "good"]).output().unwrap();
     let stderr = assert_success(&out);
     assert!(out.stdout.is_empty(), "stdout: {:?}", String::from_utf8_lossy(&out.stdout));
     assert!(!stderr.lines().any(|l| l.trim().is_empty()), "{stderr:?}");
-    write(&t, "bad.t", "INPUT(\nstart.o\n\n\n)\n.text : { *(.text) }\n");
+    t.write("bad.t", "INPUT(\nstart.o\n\n\n)\n.text : { *(.text) }\n");
     let out = gnu().current_dir(t.dir.path()).args(["-T", "bad.t", "-o", "bad"]).output().unwrap();
     let stderr = rejected(&out);
     assert!(out.stdout.is_empty(), "stdout: {:?}", String::from_utf8_lossy(&out.stdout));
@@ -547,8 +519,7 @@ fn pr_18344_newlines_in_input_lists_are_not_echoed() {
 fn pr_17773_i386_strip_all_leaves_no_gap_before_section_headers() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = asm32(&t, "gap.s", ".global _start\n_start: hlt\n");
-    let exe = t.path("gap");
-    assert_success(&ld(&["-m", "elf_i386", "-s"], &[&object], &exe));
+    let exe = linked(t.path("gap"), &["-m", "elf_i386", "-s"], &[&object]);
     b19_assert_no_gap_before_section_headers(&exe);
 }
 
@@ -567,8 +538,7 @@ fn pr_17618_plt_displacement_overflow_is_not_silent() {
         "\t.text\n\t.globl foo\n\t.type foo, @function\nfoo:\n\tcall bar@PLT\n\tret\n\
          \t.section .note.GNU-stack,\"\",@progbits\n",
     );
-    write(
-        &t,
+    t.write(
         "pr17618.t",
         "SECTIONS {\n  . = 0x1000;\n  .plt : { *(.plt) }\n  .text : { *(.text) }\n  . = 0x90000000;\n\
          \x20 .dynamic : { *(.dynamic) }\n  .got : { *(.got) }\n  .got.plt : { *(.got.plt) }\n}\n",
@@ -609,8 +579,7 @@ fn pr_17618_plt_displacement_overflow_is_not_silent() {
 fn pr_17842_arm_strip_all_leaves_no_gap_before_section_headers() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let object = arm_asm(&t, "gap.s", " .text\n .global _start\n_start:\n .long 0\n");
-    let exe = t.path("gap");
-    assert_success(&ld(&["-s"], &[&object], &exe));
+    let exe = linked(t.path("gap"), &["-s"], &[&object]);
     b19_assert_no_gap_before_section_headers(&exe);
 }
 
@@ -648,8 +617,7 @@ fn pr_17955_pe_x86_64_cross_section_quad_difference() {
     );
     let relocs = tool_stdout("x86_64-w64-mingw32-objdump", &["-r"], &object);
     assert!(relocs.contains("R_X86_64_PC64"), "{relocs}");
-    let exe = t.path("pr17955.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "mainCRTStartup"], &[&object], &exe));
+    let exe = linked(t.path("pr17955.exe"), &["-m", "i386pep", "-e", "mainCRTStartup"], &[&object]);
     let dump = tool_stdout("x86_64-w64-mingw32-objdump", &["-s", "-j", ".text"], &exe);
     let bytes: Vec<u8> = dump
         .lines()

@@ -20,7 +20,7 @@ fn devirt_case(source: &str) -> Option<Case> {
     t.tool("opt", &["-thinlto-bc", "-thinlto-split-lto-unit", "-o", "tmp.o", t.source()]);
     t.opt_with_guids(&["-o", "tmp4.o", t.source()]);
     for (object, module) in MODULES {
-        let output = t.link(&["-m", "elf_x86_64", WHOLE_PROGRAM, SAVE_TEMPS, REMARKS, object, "-o", "tmp3"]);
+        let output = t.link_x86_64(&[WHOLE_PROGRAM, SAVE_TEMPS, REMARKS, object, "-o", "tmp3"]);
         t.check(&combined_output(output), &[t.source(), "--check-prefix=REMARK"]);
         check_ir(&t, module, "--check-prefix=CHECK-IR");
     }
@@ -53,18 +53,8 @@ fn devirt_vcall_vis_export_dynamic() {
         } else {
             t.tool("opt", &args);
         }
-        t.link(&["-m", "elf_x86_64", "tmp5.o", "-o", "tmp5.so", "-shared"]);
-        let output = t.link(&[
-            "-m",
-            "elf_x86_64",
-            WHOLE_PROGRAM,
-            REMARKS,
-            "tmp5.o",
-            "tmp5.so",
-            "-o",
-            "tmp5",
-            "--export-dynamic",
-        ]);
+        t.link_x86_64(&["tmp5.o", "-o", "tmp5.so", "-shared"]);
+        let output = t.link_x86_64(&[WHOLE_PROGRAM, REMARKS, "tmp5.o", "tmp5.so", "-o", "tmp5", "--export-dynamic"]);
         assert!(!String::from_utf8_lossy(&combined_output(output)).contains("single-impl"), "{flags:?}");
     }
 }
@@ -96,24 +86,13 @@ fn devirt_vcall_vis_shared_def() {
                 t.tool("opt", &args);
             }
         }
-        let output = t.link(&[
-            "-m",
-            "elf_x86_64",
-            WHOLE_PROGRAM,
-            SAVE_TEMPS,
-            WPD,
-            &first,
-            &second,
-            "-o",
-            &format!("tmp3{suffix}"),
-        ]);
+        let output = t.link_x86_64(&[WHOLE_PROGRAM, SAVE_TEMPS, WPD, &first, &second, "-o", &format!("tmp3{suffix}")]);
         t.check(&combined_output(output), &[t.source(), "--check-prefix=REMARK"]);
         check_ir(&t, module, "--check-prefix=CHECK-IR");
     }
-    t.link(&["-m", "elf_x86_64", "tmp2c.o", "-o", "tmp.so", "-shared"]);
+    t.link_x86_64(&["tmp2c.o", "-o", "tmp.so", "-shared"]);
     let check_shared = |object, target| {
-        let output =
-            t.link(&["-m", "elf_x86_64", WHOLE_PROGRAM, WPD, object, "tmp.so", "-o", target, "--export-dynamic"]);
+        let output = t.link_x86_64(&[WHOLE_PROGRAM, WPD, object, "tmp.so", "-o", target, "--export-dynamic"]);
         assert_eq!(line_count(&combined_output(output)), 0, "{object}");
     };
     check_shared("tmp1a.o", "tmp4a");
@@ -129,9 +108,7 @@ fn disable_verify() {
     skip_unless!(t.llvm_assertions_enabled());
     t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
     t.check(
-        &combined_output(t.link(&[
-            "-m",
-            "elf_x86_64",
+        &combined_output(t.link_x86_64(&[
             "--plugin-opt=disable-verify",
             "--plugin-opt=debug-pass-manager",
             "-shared",
@@ -142,15 +119,7 @@ fn disable_verify() {
         &[t.source()],
     );
     t.check(
-        &combined_output(t.link(&[
-            "-m",
-            "elf_x86_64",
-            "--plugin-opt=debug-pass-manager",
-            "-shared",
-            "tmp.o",
-            "-o",
-            "tmp2.o",
-        ])),
+        &combined_output(t.link_x86_64(&["--plugin-opt=debug-pass-manager", "-shared", "tmp.o", "-o", "tmp2.o"])),
         &[t.source(), "-check-prefix=VERIFY"],
     );
 }
@@ -176,9 +145,7 @@ fn merge_functions() {
     skip_unless!(t.llvm_at_least(20));
     t.tool("llvm-as", &[t.source(), "-o", "tmp.bc"]);
     t.tool("llvm-as", &[&t.fixture("Inputs/merge-functions-foo.ll"), "-o", "tmp-foo.bc"]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
+    t.link_x86_64(&[
         "-plugin-opt=merge-functions",
         "-plugin-opt=save-temps",
         "-u",
@@ -196,10 +163,7 @@ fn new_pm() {
     let Some(t) = Case::new("X86/new-pm.ll", &["FileCheck", "opt"]) else { return };
     t.tool("opt", &["-module-summary", t.source(), "-o", "tmp.o"]);
     t.check(
-        &combined_output(t.link(&[
-            "-m",
-            "elf_x86_64",
-            "--plugin-opt=thinlto",
+        &combined_output(t.thin_lto(&[
             "--plugin-opt=new-pass-manager",
             "--plugin-opt=debug-pass-manager",
             "--plugin-opt=cache-dir=tmp.cache",
@@ -264,11 +228,8 @@ fn opt_level() {
 
 #[test]
 fn opt_remarks() {
-    let Some(t) = Case::new("X86/opt-remarks.ll", &["FileCheck", "llvm-as", "llvm-dis"]) else { return };
-    t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
+    let Some(t) = Case::assembled("X86/opt-remarks.ll", &["FileCheck", "llvm-as", "llvm-dis"]) else { return };
+    t.link_x86_64(&[
         "-shared",
         "-plugin-opt=save-temps",
         "-plugin-opt=opt-remarks-passes=inline",
@@ -279,9 +240,7 @@ fn opt_remarks() {
         "tmp2.o",
     ]);
     t.check(&t.tool("llvm-dis", &["tmp2.o.0.4.opt.bc", "-o", "-"]).stdout, &[t.source()]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
+    t.link_x86_64(&[
         "-shared",
         "-plugin-opt=opt-remarks-passes=inline",
         "-plugin-opt=opt-remarks-format=yaml",
@@ -291,9 +250,7 @@ fn opt_remarks() {
         "-o",
         "tmp2.o",
     ]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
+    t.link_x86_64(&[
         "-shared",
         "-plugin-opt=opt-remarks-passes=inline",
         "-plugin-opt=opt-remarks-format=yaml",
@@ -304,9 +261,7 @@ fn opt_remarks() {
         "-o",
         "tmp2.o",
     ]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
+    t.link_x86_64(&[
         "-shared",
         "-plugin-opt=opt-remarks-passes=inline",
         "-plugin-opt=opt-remarks-format=yaml",
@@ -325,8 +280,7 @@ fn opt_remarks() {
 
 #[test]
 fn remarks() {
-    let Some(t) = Case::new("X86/remarks.ll", &["FileCheck", "llvm-as"]) else { return };
-    t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
+    let Some(t) = Case::assembled("X86/remarks.ll", &["FileCheck", "llvm-as"]) else { return };
     t.check(
         &combined_output(t.link_error(&[
             "-m",
@@ -349,10 +303,7 @@ fn slp_vectorize_pm() {
     let Some(t) = Case::new("X86/slp-vectorize-pm.ll", &["FileCheck", "llvm-dis", "opt"]) else { return };
     t.tool("opt", &["-module-summary", t.source(), "-o", "tmp.o"]);
     t.check(
-        &combined_output(t.link(&[
-            "-m",
-            "elf_x86_64",
-            "--plugin-opt=thinlto",
+        &combined_output(t.thin_lto(&[
             "--plugin-opt=new-pass-manager",
             "--plugin-opt=debug-pass-manager",
             "--plugin-opt=cache-dir=tmp.cache",
@@ -367,10 +318,7 @@ fn slp_vectorize_pm() {
     );
     t.check(&t.tool("llvm-dis", &["tmp.o.4.opt.bc", "-o", "-"]).stdout, &[t.source(), "--check-prefix=CHECK-O0-LPV"]);
     t.check(
-        &combined_output(t.link(&[
-            "-m",
-            "elf_x86_64",
-            "--plugin-opt=thinlto",
+        &combined_output(t.thin_lto(&[
             "--plugin-opt=new-pass-manager",
             "--plugin-opt=debug-pass-manager",
             "--plugin-opt=cache-dir=tmp.cache",
@@ -385,10 +333,7 @@ fn slp_vectorize_pm() {
     );
     t.check(&t.tool("llvm-dis", &["tmp.o.4.opt.bc", "-o", "-"]).stdout, &[t.source(), "--check-prefix=CHECK-O1-LPV"]);
     t.check(
-        &combined_output(t.link(&[
-            "-m",
-            "elf_x86_64",
-            "--plugin-opt=thinlto",
+        &combined_output(t.thin_lto(&[
             "--plugin-opt=new-pass-manager",
             "--plugin-opt=debug-pass-manager",
             "--plugin-opt=cache-dir=tmp.cache",
@@ -403,10 +348,7 @@ fn slp_vectorize_pm() {
     );
     t.check(&t.tool("llvm-dis", &["tmp.o.4.opt.bc", "-o", "-"]).stdout, &[t.source(), "--check-prefix=CHECK-O2-LPV"]);
     t.check(
-        &combined_output(t.link(&[
-            "-m",
-            "elf_x86_64",
-            "--plugin-opt=thinlto",
+        &combined_output(t.thin_lto(&[
             "--plugin-opt=new-pass-manager",
             "--plugin-opt=debug-pass-manager",
             "--plugin-opt=cache-dir=tmp.cache",
@@ -424,9 +366,8 @@ fn slp_vectorize_pm() {
 
 #[test]
 fn slp_vectorize() {
-    let Some(t) = Case::new("X86/slp-vectorize.ll", &["FileCheck", "llvm-as", "llvm-dis"]) else { return };
-    t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
-    t.link(&["-m", "elf_x86_64", "--plugin-opt=save-temps", "-shared", "tmp.o", "-o", "tmp2.o"]);
+    let Some(t) = Case::assembled("X86/slp-vectorize.ll", &["FileCheck", "llvm-as", "llvm-dis"]) else { return };
+    t.link_x86_64(&["--plugin-opt=save-temps", "-shared", "tmp.o", "-o", "tmp2.o"]);
     t.check(&t.tool("llvm-dis", &["tmp2.o.0.4.opt.bc", "-o", "-"]).stdout, &[t.source()]);
 }
 
@@ -479,11 +420,10 @@ fn stats() {
 
 #[test]
 fn strip_names() {
-    let Some(t) = Case::new("X86/strip_names.ll", &["FileCheck", "llvm-as", "llvm-dis"]) else { return };
-    t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
-    t.link(&["-m", "elf_x86_64", "--plugin-opt=save-temps", "-shared", "tmp.o", "-o", "tmp2.o"]);
+    let Some(t) = Case::assembled("X86/strip_names.ll", &["FileCheck", "llvm-as", "llvm-dis"]) else { return };
+    t.link_x86_64(&["--plugin-opt=save-temps", "-shared", "tmp.o", "-o", "tmp2.o"]);
     t.check(&t.tool("llvm-dis", &["tmp2.o.0.2.internalize.bc", "-o", "-"]).stdout, &[t.source()]);
-    t.link(&["-m", "elf_x86_64", "--plugin-opt=emit-llvm", "-shared", "tmp.o", "-o", "tmp2.o"]);
+    t.link_x86_64(&["--plugin-opt=emit-llvm", "-shared", "tmp.o", "-o", "tmp2.o"]);
     t.check(&t.tool("llvm-dis", &["tmp2.o", "-o", "-"]).stdout, &["--check-prefix=NONAME", t.source()]);
 }
 
@@ -494,11 +434,9 @@ fn time_trace() {
         return;
     }
     t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
-    t.link(&["-m", "elf_x86_64", "--plugin-opt=time-trace=tmp2.json", "-shared", "tmp.o", "-o", "discarded"]);
+    t.link_x86_64(&["--plugin-opt=time-trace=tmp2.json", "-shared", "tmp.o", "-o", "discarded"]);
     t.check_file("tmp2.json", &[t.source()]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
+    t.link_x86_64(&[
         "--plugin-opt=time-trace=tmp2.json",
         "--plugin-opt=time-trace-granularity=250",
         "-shared",
@@ -530,7 +468,7 @@ fn devirt_vcall_vis_export_dynamic_gold_1_16() {
     let Some(t) = devirt_case("X86/v1.16/devirt_vcall_vis_export_dynamic.ll") else { return };
     let check_export = |flag| {
         for (object, module) in MODULES {
-            let output = t.link(&["-m", "elf_x86_64", WHOLE_PROGRAM, SAVE_TEMPS, REMARKS, object, "-o", "tmp3", flag]);
+            let output = t.link_x86_64(&[WHOLE_PROGRAM, SAVE_TEMPS, REMARKS, object, "-o", "tmp3", flag]);
             t.check(&combined_output(output), &[t.source(), "--check-prefix=REMARK-AONLY"]);
             check_ir(&t, module, "--check-prefix=CHECK-AONLY-IR");
         }
@@ -542,19 +480,9 @@ fn devirt_vcall_vis_export_dynamic_gold_1_16() {
 
 #[test]
 fn vectorize() {
-    let Some(t) = Case::new("X86/vectorize.ll", &["FileCheck", "llvm-as", "llvm-dis"]) else { return };
-    t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
-    t.link(&["-m", "elf_x86_64", "--plugin-opt=save-temps", "-shared", "tmp.o", "-o", "tmp2.o"]);
+    let Some(t) = Case::assembled("X86/vectorize.ll", &["FileCheck", "llvm-as", "llvm-dis"]) else { return };
+    t.link_x86_64(&["--plugin-opt=save-temps", "-shared", "tmp.o", "-o", "tmp2.o"]);
     t.check(&t.tool("llvm-dis", &["tmp2.o.0.4.opt.bc", "-o", "-"]).stdout, &[t.source()]);
-    t.link(&[
-        "-m",
-        "elf_x86_64",
-        "--plugin-opt=save-temps",
-        "--plugin-opt=-vectorize-loops=0",
-        "-shared",
-        "tmp.o",
-        "-o",
-        "tmp3.so",
-    ]);
+    t.link_x86_64(&["--plugin-opt=save-temps", "--plugin-opt=-vectorize-loops=0", "-shared", "tmp.o", "-o", "tmp3.so"]);
     t.check(&t.tool("llvm-dis", &["tmp3.so.0.4.opt.bc", "-o", "-"]).stdout, &[t.source(), "--check-prefix=NOVEC"]);
 }

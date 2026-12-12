@@ -1,9 +1,8 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
-use std::process::Command;
 
 fn word(bytes: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap())
@@ -22,8 +21,8 @@ fn body<'a>(bytes: &'a [u8], s: &[u8]) -> &'a [u8] {
 }
 fn link(script: &str, lld: bool, extra: &[&str]) -> Vec<u8> {
     let mut t = TestDir::new();
-    let obj = t.obj("input.s", ".text\n.globl _start\n_start: call external@PLT\nret\n.section .data.rel.local,\"aw\"\n.balign 8\np: .quad _start\nq: .quad p\nr: .quad external\n", &[]);
-    std::fs::write(t.path("s.ld"), script).unwrap();
+    let obj = t.object("input.s", ".text\n.globl _start\n_start: call external@PLT\nret\n.section .data.rel.local,\"aw\"\n.balign 8\np: .quad _start\nq: .quad p\nr: .quad external\n");
+    t.write("s.ld", script);
     let linker = if lld {
         let path = t.path("ld.lld");
         bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &path).unwrap();
@@ -31,14 +30,11 @@ fn link(script: &str, lld: bool, extra: &[&str]) -> Vec<u8> {
     } else {
         bald_bfd_executable()
     };
-    Command::new(linker)
-        .env("BALD_CACHE", "0")
+    uncached(linker)
         .args(["--no-fork", "-shared", "-T"])
         .arg(t.path("s.ld"))
         .args(extra)
-        .arg(obj)
-        .arg("-o")
-        .arg(t.path("out"))
+        .input_output(obj, t.path("out"))
         .checked_output();
     std::fs::read(t.path("out")).unwrap()
 }

@@ -1,5 +1,5 @@
 //! Input names and section types need not describe the output transformation.
-use bald_test_support_incremental::{checked, compile, fixture, fresh_equal, link};
+use bald_test_support_incremental::{checked, fixture, fresh_equal, link, x86_64_object};
 use std::process::Command;
 
 #[test]
@@ -40,14 +40,12 @@ fn compressed_contributions_are_proved_after_output_name_mapping() {
                         })
                         .collect();
                     std::fs::write(dir.join("payload"), payload).unwrap();
-                    compile(
+                    x86_64_object(
                         dir,
-                        "x86_64-linux-gnu",
                         "entry",
                         &format!(
                             ".text\n.globl entry\nentry: ret\n.section {name},\"\",@progbits\n.incbin \"payload\"\n"
                         ),
-                        false,
                     );
                     pack(dir, archive);
                     link(dir, &args, false);
@@ -56,12 +54,10 @@ fn compressed_contributions_are_proved_after_output_name_mapping() {
                 }
                 // Loose-object code edits still patch when the derived contribution
                 // is unchanged, including with the linker script and legacy name.
-                compile(
+                x86_64_object(
                     dir,
-                    "x86_64-linux-gnu",
                     "entry",
                     &format!(".text\n.globl entry\nentry: nop\n.section {name},\"\",@progbits\n.incbin \"payload\"\n"),
-                    false,
                 );
                 pack(dir, archive);
                 let log = link(dir, &args, false);
@@ -84,14 +80,12 @@ fn gnu_property_payload_edits_rebuild_metadata_even_with_progbits_type() {
             args.push("--incremental");
         }
         for value in [1, 3, 1] {
-            compile(
+            x86_64_object(
                 dir,
-                "x86_64-linux-gnu",
                 "entry",
                 &format!(
                     ".text\n.globl entry\nentry: ret\n.section .note.gnu.property,\"a\",@note\n.p2align 3\n.long 4,16,5\n.asciz \"GNU\"\n.long 0xc0000002,4,{value},0\n"
                 ),
-                false,
             );
             // The linker recognizes this metadata by name, independently of
             // sh_type. Keep the file otherwise identical across generations.
@@ -182,9 +176,8 @@ fn gdb_index_ranges_follow_mapped_debug_inputs() {
                 args.extend(["-T", "layout.ld"]);
             }
             for (opcode, range) in [("ret", 4), ("ret", 8), ("ret", 4), ("nop", 4)] {
-                compile(
+                x86_64_object(
                     dir,
-                    "x86_64-linux-gnu",
                     "entry",
                     &format!(
                         ".text\n.globl entry\nentry: {opcode}\n.space 16\n\
@@ -193,7 +186,6 @@ fn gdb_index_ranges_follow_mapped_debug_inputs() {
                      .section {name},\"\",@progbits\n\
                      .long 20\n.short 4\n.long 0\n.byte 8,1\n.quad entry\n.long {range}\n"
                     ),
-                    false,
                 );
                 let log = link(dir, &args, false);
                 if opcode == "nop" {

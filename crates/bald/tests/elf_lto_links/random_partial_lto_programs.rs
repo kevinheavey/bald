@@ -1,23 +1,22 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::{ScratchDir, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for name in ["ld", "ld.bfd"] {
             bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join(name)).unwrap();
         }
-        Self { _tmp: tmp, dir }
+        Self { dir }
     }
 
     fn gcc(&self, args: &[&str]) -> std::process::Output {
@@ -25,13 +24,7 @@ impl Case {
     }
 
     fn driver(&self, driver: &str, args: &[&str]) -> std::process::Output {
-        Command::new(driver)
-            .arg(format!("-B{}/", self.dir.display()))
-            .args(args)
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
-            .output()
-            .unwrap()
+        uncached_in(driver, &self.dir).arg(format!("-B{}/", self.dir.display())).args(args).output().unwrap()
     }
 }
 

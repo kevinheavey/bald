@@ -18,13 +18,12 @@ fn contested_large_batch_replays_late_references_and_keeps_the_eager_weak_winner
             root.push_str(&format!(".quad seed_{member}_{alias}\n"));
         }
     }
-    let main = t.obj("main.s", &root, &[]);
+    let main = t.object("main.s", &root);
     let decoys: Vec<_> = (0..2)
         .map(|i| {
-            t.obj(
+            t.object(
                 &format!("decoy{i}.s"),
                 &format!(".text\n.globl hook,decoy_{i}\nhook: mov $7,%eax; ret\ndecoy_{i}: ret\n"),
-                &[],
             )
         })
         .collect();
@@ -40,7 +39,7 @@ fn contested_large_batch_replays_late_references_and_keeps_the_eager_weak_winner
         if member == 0 {
             body.push_str(".text\n.globl entry\nentry: call hook; ret\n");
         }
-        members.push(t.obj(&format!("seed{member}.s"), &body, &[]));
+        members.push(t.object(&format!("seed{member}.s"), &body));
     }
     let seeds = t.path("libseeds.a");
     output_ok(Command::new("ar").arg("rcs").arg(&seeds).args(&members), "archive seeds");
@@ -48,15 +47,15 @@ fn contested_large_batch_replays_late_references_and_keeps_the_eager_weak_winner
     for member in 0..128 {
         tail.push_str(&format!(".globl target_{member}\ntarget_{member}: .quad {member}\n"));
     }
-    let late = t.obj("late.s", &tail, &[]);
+    let late = t.object("late.s", &tail);
     let last = t.path("liblast.a");
     output_ok(Command::new("ar").arg("rcs").arg(&last).arg(&late), "archive late definitions");
-    let empty = t.obj("empty.s", ".text\n", &[]);
+    let empty = t.object("empty.s", ".text\n");
     let mut unused = String::from(".data\n");
     for index in 0..20_000 {
         unused.push_str(&format!(".globl unused_{index}\nunused_{index}: .byte 0\n"));
     }
-    let unused = t.obj("unused.s", &unused, &[]);
+    let unused = t.object("unused.s", &unused);
     // Large definition counts select the partitioned table; repeated empty
     // eager inputs keep the existing member-majority shortcut disabled.
     output_ok(Command::new("ar").arg("rcs").arg(&first).arg(&unused), "archive unused definitions");

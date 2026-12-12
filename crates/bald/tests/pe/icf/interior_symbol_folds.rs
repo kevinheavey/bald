@@ -8,7 +8,7 @@ use bald_test_support_pe::coff_object::{
     COMDAT, DATA, READ, RawSection, RawSymbol, TEXT, coff_object, section, section_aux, sym,
 };
 use bald_test_support_pe::pe::P;
-use bald_test_support_pe::pe::bald_as_lld_link;
+use bald_test_support_pe::pe::PeCommand;
 use bald_test_support_pe::pe::pe_section;
 
 use std::path::PathBuf;
@@ -48,13 +48,12 @@ impl Image {
 
 fn link(t: &P, inputs: &[&PathBuf], flags: &[&str], reference: bool, cache: bool) -> Image {
     let output = t.path(if reference { "lld.exe" } else { "bald.exe" });
-    let mut command =
-        if reference { Command::new(reference_lld_path(Flavor::LldLink)) } else { bald_as_lld_link(t.dir.path()) };
+    let mut command = if reference { Command::new(reference_lld_path(Flavor::LldLink)) } else { t.as_lld_link() };
     let cache = if cache { PathBuf::from(format!("{}.cache", output.display())) } else { PathBuf::from("0") };
     command
         .env("BALD_CACHE", &cache)
         .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/safeseh:no", "/opt:noref"])
-        .arg(format!("/out:{}", output.display()))
+        .path_arg("/out", &output)
         .args(flags)
         .args(inputs)
         .checked_output();

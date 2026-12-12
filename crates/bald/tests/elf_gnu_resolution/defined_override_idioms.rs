@@ -2,10 +2,9 @@
 
 use crate::support::full_script;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
-use std::path::PathBuf;
 use std::process::Command;
 
 /// A scratch directory with `bald/ld` and `ref/ld` (GNU ld 2.44) for
@@ -14,8 +13,7 @@ use std::process::Command;
 /// `user.o` (also archived as `libuser.a`) defines the override `hook`
 /// (returns `7000 + x`) and has a constructor printing `ctor user`.
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
@@ -27,13 +25,12 @@ impl Case {
             eprintln!("skipping: GNU ld 2.44 missing");
             return None;
         }
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for (sub, target) in [("bald", bald_bfd_executable()), ("ref", gnu_ld())] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
             bald_test_support_lld::stage_elf_linker(target, dir.join(sub).join("ld")).unwrap();
         }
-        let case = Self { _tmp: tmp, dir };
+        let case = Self { dir };
         for (name, text) in [
             (
                 "main",
@@ -53,29 +50,19 @@ impl Case {
         Some(case)
     }
 
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
-    }
-
     /// `gcc -B<linker>/ <args>`, then run the program.
     fn run(&self, linker: &str, args: &[&str]) -> Result<String, String> {
         let exe = format!("{linker}.out");
-        let out = Command::new("gcc")
+        let out = uncached_in("gcc", &self.dir)
             .arg(format!("-B{}/", self.dir.join(linker).display()))
             .args(["-o", &exe])
             .args(args)
-            .env("BALD_CACHE", "0")
-            .current_dir(&self.dir)
             .output()
             .unwrap();
         if !out.status.success() {
             return Err(String::from_utf8_lossy(&out.stderr).into_owned());
         }
-        let run = Command::new(self.dir.join(&exe))
-            .env("LD_LIBRARY_PATH", &self.dir)
-            .current_dir(&self.dir)
-            .output()
-            .unwrap();
+        let run = command_in(self.dir.join(&exe), &self.dir).env("LD_LIBRARY_PATH", &self.dir).output().unwrap();
         if !run.status.success() {
             return Err(format!("{exe} exited with {}", run.status));
         }
@@ -97,8 +84,8 @@ fn gnu_assignment_with_a_later_operand_does_not_preempt_an_archive_override() {
     let Some(case) = Case::new() else {
         return;
     };
-    case.write("hooks.ld", "hook = DEFINED(hook) ? hook : default_hook;\n");
-    case.write("alias.ld", "hook = default_hook;\n");
+    case.dir.write("hooks.ld", "hook = DEFINED(hook) ? hook : default_hook;\n");
+    case.dir.write("alias.ld", "hook = default_hook;\n");
     let args = ["main.o", "hooks.ld", "dflt.o", "libuser.a"];
     let alias = ["main.o", "alias.ld", "dflt.o", "libuser.a"];
     assert_eq!(case.run("ref", &args).as_deref(), Ok("ctor user\n7005\n"), "GNU ld 2.44");
@@ -122,7 +109,7 @@ fn gnu_self_defined_provide_sees_a_later_object_override() {
     let Some(case) = Case::new() else {
         return;
     };
-    case.write("hooks.ld", "PROVIDE(hook = DEFINED(hook) ? hook : default_hook);\n");
+    case.dir.write("hooks.ld", "PROVIDE(hook = DEFINED(hook) ? hook : default_hook);\n");
     let args = ["main.o", "dflt.o", "hooks.ld", "user.o"];
     assert_eq!(case.run("ref", &args).as_deref(), Ok("ctor user\n7005\n"), "GNU ld 2.44");
     assert_eq!(
@@ -150,12 +137,12 @@ fn gnu_defined_guard_true_at_the_script_does_not_extract_the_fallback() {
              __attribute__((constructor)) static void c(void) { puts(\"ctor fallback\"); }\n",
         ),
     ] {
-        case.write(&format!("{name}.c"), text);
+        case.dir.write(&format!("{name}.c"), text);
         Command::new("gcc").args(["-O1", "-c", &format!("{name}.c")]).current_dir(&case.dir).checked_output();
     }
     Command::new("ar").args(["rcs", "libfb.a", "fb.o"]).current_dir(&case.dir).checked_output();
-    case.write("self.ld", "hook = DEFINED(hook) ? hook : fallback;\n");
-    case.write("select.ld", "PROVIDE(hook = DEFINED(impl) ? impl : fallback);\n");
+    case.dir.write("self.ld", "hook = DEFINED(hook) ? hook : fallback;\n");
+    case.dir.write("select.ld", "PROVIDE(hook = DEFINED(impl) ? impl : fallback);\n");
     let forms: [(&[&str], &str); 2] = [
         (&["main.o", "user.o", "self.ld", "libfb.a"], "ctor user\n7005\n"),
         (&["main.o", "impl.o", "select.ld", "libfb.a"], "105\n"),
@@ -199,17 +186,16 @@ fn gnu_provide_that_drops_an_as_needed_library_drops_its_backward_demand() {
             "extern void platform_hook(void);\nvoid board_init(void) {}\nvoid board_late(void) { platform_hook(); }\n",
         ),
     ] {
-        case.write(&format!("{name}.c"), text);
+        case.dir.write(&format!("{name}.c"), text);
         Command::new("gcc").args(["-O1", "-c", &format!("{name}.c")]).current_dir(&case.dir).checked_output();
     }
-    case.write("plat.c", "extern void core_hook(void);\nvoid platform_hook(void) { core_hook(); }\n");
-    Command::new("gcc")
+    case.dir.write("plat.c", "extern void core_hook(void);\nvoid platform_hook(void) { core_hook(); }\n");
+    command_in("gcc", &case.dir)
         .args(["-O1", "-fPIC", "-shared", "plat.c", "-o", "libplat.so", "-Wl,-soname,libplat.so"])
-        .current_dir(&case.dir)
         .checked_output();
     Command::new("ar").args(["rcs", "libcore.a", "core.o"]).current_dir(&case.dir).checked_output();
     Command::new("ar").args(["rcs", "libboard.a", "board.o"]).current_dir(&case.dir).checked_output();
-    case.write("defaults.ld", "PROVIDE(platform_hook = board_init);\n");
+    case.dir.write("defaults.ld", "PROVIDE(platform_hook = board_init);\n");
     let args =
         ["app.o", "libcore.a", "libboard.a", "defaults.ld", "-Wl,--as-needed", "libplat.so", "-Wl,--no-as-needed"];
     let link = |linker: &str| {
@@ -249,11 +235,11 @@ fn gnu_provide_taken_in_a_group_pass_keeps_its_value_over_a_rescan_member() {
         ),
         ("board", "void board_setup(void) {}\nconst char *board_hook(void) { return \"board_hook\"; }\n"),
     ] {
-        case.write(&format!("{name}.c"), text);
+        case.dir.write(&format!("{name}.c"), text);
         Command::new("gcc").args(["-O1", "-c", &format!("{name}.c")]).current_dir(&case.dir).checked_output();
     }
     Command::new("ar").args(["rcs", "libboard.a", "dhook.o", "board.o"]).current_dir(&case.dir).checked_output();
-    case.write("grouphooks.ld", "PROVIDE(board_hook = default_hook);\n");
+    case.dir.write("grouphooks.ld", "PROVIDE(board_hook = default_hook);\n");
     let args = ["weakmain.o", "-Wl,--start-group", "libboard.a", "grouphooks.ld", "-Wl,--end-group"];
     assert_eq!(case.run("ref", &args).as_deref(), Ok("default_hook\n"), "GNU ld 2.44");
     assert_eq!(
@@ -288,12 +274,12 @@ fn gnu_full_script_after_an_insert_script_folds_its_provide_at_its_own_position(
              const char *board_init(void) { return \"board_init\"; }\n",
         ),
     ] {
-        case.write(&format!("{name}.c"), text);
+        case.dir.write(&format!("{name}.c"), text);
         Command::new("gcc").args(["-O1", "-c", &format!("{name}.c")]).current_dir(&case.dir).checked_output();
     }
     Command::new("ar").args(["rcs", "libboard.a", "boardw.o"]).current_dir(&case.dir).checked_output();
-    case.write("extra.ld", "SECTIONS { .text.extra : { *(.text.extra) } } INSERT AFTER .text;\n");
-    case.write("full.ld", &full_script("PROVIDE(board_hook = board_init);"));
+    case.dir.write("extra.ld", "SECTIONS { .text.extra : { *(.text.extra) } } INSERT AFTER .text;\n");
+    case.dir.write("full.ld", full_script("PROVIDE(board_hook = board_init);"));
     let args = ["hookmain.o", "-Wl,-T,extra.ld", "libboard.a", "-Wl,-T,full.ld"];
     assert_eq!(case.run("ref", &args).as_deref(), Ok("board_hook\n"), "GNU ld 2.44");
     assert_eq!(
@@ -305,7 +291,7 @@ fn gnu_full_script_after_an_insert_script_folds_its_provide_at_its_own_position(
 
 /// Whether `gcc -flto` objects can be archived and linked.
 fn have_gcc_lto(case: &Case) -> bool {
-    case.write("probe.c", "int probe(void) { return 0; }\n");
+    case.dir.write("probe.c", "int probe(void) { return 0; }\n");
     let built = Command::new("gcc").args(["-O1", "-flto", "-c", "probe.c"]).current_dir(&case.dir).output();
     let archived = Command::new("gcc-ar").args(["rcs", "libprobe.a", "probe.o"]).current_dir(&case.dir).output();
     let usable = built.is_ok_and(|out| out.status.success()) && archived.is_ok_and(|out| out.status.success());
@@ -329,13 +315,13 @@ fn gnu_provide_after_an_archive_definition_stays_inactive_with_a_later_ir_member
         return;
     };
     skip_unless!(have_gcc_lto(&case));
-    case.write(
+    case.dir.write(
         "app.c",
         "#include <stdio.h>\nextern const char *hook(void);\nextern const char *util_name(void);\n\
          int main(void) { printf(\"%s %s\\n\", hook(), util_name()); return 0; }\n",
     );
-    case.write("hookimpl.c", "const char *hook(void) { return \"libhook\"; }\n");
-    case.write(
+    case.dir.write("hookimpl.c", "const char *hook(void) { return \"libhook\"; }\n");
+    case.dir.write(
         "util.c",
         "const char *default_hook(void) { return \"default_hook\"; }\n\
          const char *util_name(void) { return \"util\"; }\n",
@@ -344,7 +330,7 @@ fn gnu_provide_after_an_archive_definition_stays_inactive_with_a_later_ir_member
     Command::new("gcc").args(["-O1", "-flto", "-c", "util.c"]).current_dir(&case.dir).checked_output();
     Command::new("ar").args(["rcs", "libhook.a", "hookimpl.o"]).current_dir(&case.dir).checked_output();
     Command::new("gcc-ar").args(["rcs", "libutil.a", "util.o"]).current_dir(&case.dir).checked_output();
-    case.write("ltodefaults.ld", "PROVIDE(hook = default_hook);\n");
+    case.dir.write("ltodefaults.ld", "PROVIDE(hook = default_hook);\n");
     let args = ["-flto", "app.o", "libhook.a", "ltodefaults.ld", "libutil.a"];
     assert_eq!(case.run("ref", &args).as_deref(), Ok("libhook util\n"), "GNU ld 2.44");
     assert_eq!(
@@ -382,11 +368,11 @@ fn gnu_group_provide_defined_on_a_later_pass_keeps_the_rescanned_member_out() {
         ("x", "extern const char *use_hook(void);\nconst char *x(void) { return use_hook(); }\n"),
         ("fallback", "const char *fallback(void) { return \"fallback\"; }\n"),
     ] {
-        case.write(&format!("{name}.c"), text);
+        case.dir.write(&format!("{name}.c"), text);
         Command::new("gcc").args(["-O1", "-c", &format!("{name}.c")]).current_dir(&case.dir).checked_output();
     }
     Command::new("ar").args(["rcs", "libhook.a", "huser.o", "himpl.o"]).current_dir(&case.dir).checked_output();
-    case.write("grouphook.ld", "PROVIDE(hook = fallback);\n");
+    case.dir.write("grouphook.ld", "PROVIDE(hook = fallback);\n");
     let args = ["weakhook.o", "-Wl,--start-group", "grouphook.ld", "libhook.a", "x.o", "fallback.o", "-Wl,--end-group"];
     assert_eq!(case.run("ref", &args).as_deref(), Ok("fallback\n"), "GNU ld 2.44");
     assert_eq!(
@@ -407,21 +393,17 @@ fn gnu_lto_reference_and_a_collected_native_reference_are_not_an_undefined_error
         return;
     };
     skip_unless!(have_gcc_lto(&case));
-    case.write(
+    case.dir.write(
         "gcmain.c",
         "#include <stdio.h>\nextern void drv_init(void);\nextern void hal_init(void);\n\
          int main(void) { drv_init(); hal_init(); puts(\"main\"); return 0; }\n",
     );
-    case.write("drv.c", "extern void hal_util(void);\nvoid drv_init(void) {}\nvoid drv_unused(void) { hal_util(); }\n");
-    case.write("hal.c", "extern void hal_util(void);\nvoid hal_init(void) {}\nvoid hal_unused(void) { hal_util(); }\n");
-    Command::new("gcc")
-        .args(["-O1", "-ffunction-sections", "-c", "gcmain.c", "drv.c"])
-        .current_dir(&case.dir)
-        .checked_output();
-    Command::new("gcc")
-        .args(["-O1", "-flto", "-ffunction-sections", "-c", "hal.c"])
-        .current_dir(&case.dir)
-        .checked_output();
+    case.dir
+        .write("drv.c", "extern void hal_util(void);\nvoid drv_init(void) {}\nvoid drv_unused(void) { hal_util(); }\n");
+    case.dir
+        .write("hal.c", "extern void hal_util(void);\nvoid hal_init(void) {}\nvoid hal_unused(void) { hal_util(); }\n");
+    command_in("gcc", &case.dir).args(["-O1", "-ffunction-sections", "-c", "gcmain.c", "drv.c"]).checked_output();
+    command_in("gcc", &case.dir).args(["-O1", "-flto", "-ffunction-sections", "-c", "hal.c"]).checked_output();
     let args = ["-flto", "gcmain.o", "drv.o", "hal.o", "-Wl,--gc-sections"];
     assert_eq!(case.run("ref", &args).as_deref(), Ok("main\n"), "GNU ld 2.44");
     assert_eq!(
@@ -444,23 +426,22 @@ fn gnu_rooted_provide_with_a_later_operand_keeps_an_as_needed_definer() {
     let Some(case) = Case::new() else {
         return;
     };
-    case.write(
+    case.dir.write(
         "rootmain.c",
         "#include <stdio.h>\nextern const char *hook(void);\nint main(void) { puts(hook()); return 0; }\n",
     );
-    case.write("dfltfn.c", "const char *dflt(void) { return \"dflt\"; }\n");
-    case.write(
+    case.dir.write("dfltfn.c", "const char *dflt(void) { return \"dflt\"; }\n");
+    case.dir.write(
         "libhook.c",
         "#include <stdio.h>\nconst char *hook(void) { return \"libhook\"; }\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor libhook\"); }\n",
     );
     Command::new("gcc").args(["-O1", "-c", "rootmain.c", "dfltfn.c"]).current_dir(&case.dir).checked_output();
-    Command::new("gcc")
+    command_in("gcc", &case.dir)
         .args(["-O1", "-fPIC", "-shared", "libhook.c", "-o", "libhook.so", "-Wl,-soname,libhook.so"])
-        .current_dir(&case.dir)
         .checked_output();
     Command::new("ar").args(["rcs", "libdflt.a", "dfltfn.o"]).current_dir(&case.dir).checked_output();
-    case.write("roots.ld", "EXTERN(hook);\nPROVIDE(hook = dflt);\n");
+    case.dir.write("roots.ld", "EXTERN(hook);\nPROVIDE(hook = dflt);\n");
     let args = ["rootmain.o", "roots.ld", "-Wl,--as-needed", "libhook.so", "-Wl,--no-as-needed", "libdflt.a"];
     let link = |linker: &str| {
         case.run(linker, &args).map(|run| {

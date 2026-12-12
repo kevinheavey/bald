@@ -3,7 +3,6 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::loader_probe::{Lookup, check};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -23,7 +22,7 @@ fn link(t: &TestDir, inputs: &[&Path], flags: &[&str]) -> Output {
 }
 
 fn version_script(t: &TestDir) -> String {
-    std::fs::write(t.path("v.map"), "V { global: foo; local: *; };\n").unwrap();
+    t.write("v.map", "V { global: foo; local: *; };\n");
     format!("--version-script={}", t.path("v.map").display())
 }
 
@@ -32,7 +31,7 @@ fn version_folding_preserves_tls_type_conflicts() {
     let Some(mut t) = TestDir::x86_64() else { return };
     for tls_definition in [false, true] {
         for explicit_version in [false, true] {
-            let provider = t.obj(
+            let provider = t.object(
                 "provider.s",
                 &format!(
                     ".section {},\"{}\",@progbits\n.globl impl\n.type impl,@{}\n\
@@ -41,16 +40,14 @@ fn version_folding_preserves_tls_type_conflicts() {
                     if tls_definition { "awT" } else { "aw" },
                     if tls_definition { "tls_object" } else { "object" },
                 ),
-                &[],
             );
-            let reference = t.obj(
+            let reference = t.object(
                 "reference.s",
                 &format!(
                     ".globl foo\n.type foo,@{}\n{}\n.data\n.quad foo\n",
                     if tls_definition { "object" } else { "tls_object" },
                     if explicit_version { ".symver foo,foo@V" } else { "" },
                 ),
-                &[],
             );
             for inputs in [[&reference, &provider], [&provider, &reference]] {
                 let out = link(&t, &[inputs[0], inputs[1]], &["-shared", &version_script(&t)]);
@@ -71,22 +68,20 @@ fn matching_tls_versions_still_link() {
     for version in ["@V", "@@V"] {
         // A distinct implementation name avoids GNU's duplicate self-alias rule.
         let definition = if version == "@@V" { "impl" } else { "foo" };
-        let provider = t.obj(
+        let provider = t.object(
             "provider.s",
             &format!(
                 ".section .tdata,\"awT\",@progbits\n.globl {definition}\n.type {definition},@tls_object\n\
                  {definition}: .long 7\n.symver {definition},foo{version}\n"
             ),
-            &[],
         );
         for explicit_version in [false, true] {
-            let reference = t.obj(
+            let reference = t.object(
                 "reference.s",
                 &format!(
                     ".globl foo\n.type foo,@tls_object\n{}\n.data\n.quad foo@dtpoff\n",
                     if explicit_version { ".symver foo,foo@V" } else { "" },
                 ),
-                &[],
             );
             for lld in [false, true] {
                 let out = link(
@@ -112,10 +107,9 @@ fn matching_tls_versions_still_link() {
 fn default_tls_version_self_alias_folds_in_both_dialects() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let script = version_script(&t);
-    let object = t.obj(
+    let object = t.object(
         "self.s",
         ".section .tdata,\"awT\",@progbits\n.globl foo\n.type foo,@tls_object\nfoo: .long 7\n.symver foo,foo@@V\n",
-        &[],
     );
     for lld in [false, true] {
         let out = link(&t, &[&object], &["-flavor", if lld { "ld.lld" } else { "ld.bfd" }, "-shared", &script]);
@@ -129,16 +123,15 @@ fn default_tls_version_self_alias_folds_in_both_dialects() {
 #[test]
 fn losing_default_version_still_constrains_visibility() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let plain = t.obj("plain.s", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n", &[]);
+    let plain = t.object("plain.s", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n");
     let script = version_script(&t);
     for visibility in ["hidden", "internal", "protected"] {
-        let versioned = t.obj(
+        let versioned = t.object(
             "versioned.s",
             &format!(
                 ".text\n.weak impl\n.{visibility} impl\n.type impl,@function\n\
                  impl: ret\n.symver impl,foo@@V\n"
             ),
-            &[],
         );
         for inputs in [[&plain, &versioned], [&versioned, &plain]] {
             let out = link(&t, &[inputs[0], inputs[1]], &["-shared", &script]);
@@ -166,7 +159,7 @@ fn versioned_weak_definition_cannot_change_the_tls_model() {
     let script = version_script(&t);
     for tls_winner in [false, true] {
         let mut object = |name: &str, symbol: &str, tls: bool, weak: bool| {
-            t.obj(
+            t.object(
                 name,
                 &format!(
                     ".section {},\"{}\",@progbits\n.{} {symbol}\n.type {symbol},@{}\n\
@@ -177,7 +170,6 @@ fn versioned_weak_definition_cannot_change_the_tls_model() {
                     if tls { "tls_object" } else { "object" },
                     if weak { ".symver impl,foo@@V\n" } else { "" },
                 ),
-                &[],
             )
         };
         let plain = object("plain.s", "foo", tls_winner, false);
@@ -197,11 +189,9 @@ fn absolute_defsym_overrides_default_version_export() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let script = version_script(&t);
     for binding in ["globl", "weak"] {
-        let versioned = t.obj(
+        let versioned = t.object(
             "versioned.s",
-            &format!(".text\n.{binding} impl\n.type impl,@function\nimpl: ret\n.symver impl,foo@@V\n.section .note.GNU-stack,\"\",@progbits\n"),
-            &[],
-        );
+            &format!(".text\n.{binding} impl\n.type impl,@function\nimpl: ret\n.symver impl,foo@@V\n.section .note.GNU-stack,\"\",@progbits\n"));
         let out = link(&t, &[&versioned], &["-shared", &script, "--defsym=foo=123"]);
         assert!(out.status.success(), "{out:?}");
         let symbols = readelf_stdout(&["--dyn-syms", "-W"], &t.path("out"));
@@ -221,18 +211,16 @@ fn absolute_defsym_overrides_default_version_export() {
 #[test]
 fn explicit_version_keeps_its_body_when_a_plain_definition_came_first() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let plain = t.obj("plain.s", ".text\n.globl foo\n.type foo,@function\nfoo: mov $11,%eax\nret\n", &[]);
-    let versioned = t.obj(
+    let plain = t.object("plain.s", ".text\n.globl foo\n.type foo,@function\nfoo: mov $11,%eax\nret\n");
+    let versioned = t.object(
         "versioned.s",
         ".text\n.weak impl\n.type impl,@function\nimpl: mov $44,%eax\nret\n.symver impl,foo@@V\n",
-        &[],
     );
-    let main = t.obj(
+    let main = t.object(
         "main.s",
         ".text\n.symver requested,foo@V\n.globl _start\n_start:\n\
          call requested\n cmp $44,%eax\n jne 1f\n call foo\n cmp $11,%eax\n jne 1f\n\
          xor %edi,%edi\n jmp 2f\n1: mov $1,%edi\n2: mov $60,%eax\n syscall\n",
-        &[],
     );
     let out = link(&t, &[&main, &plain, &versioned], &["-static"]);
     assert!(out.status.success(), "{out:?}");
@@ -242,8 +230,8 @@ fn explicit_version_keeps_its_body_when_a_plain_definition_came_first() {
 #[test]
 fn multiple_version_dependencies_emit_complete_reversed_auxiliary_chains() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj("versions.s", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n", &[]);
-    let script = write_fixture(t.path("versions.map"), "V1 {}; V2 {}; V3 { foo; } V2 V1;");
+    let object = t.object("versions.s", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n");
+    let script = t.write("versions.map", "V1 {}; V2 {}; V3 { foo; } V2 V1;");
     let flag = format!("--version-script={}", script.display());
     let out = link(&t, &[&object], &["-shared", &flag]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));

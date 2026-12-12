@@ -38,19 +38,16 @@ fn pr_17639_lto_gc_sections_eh_frame() {
 fn pr_18106_i386_gd_to_ie_non_sib_lea() {
     let Some(f) = Fixture::native(&["gcc", "as"]) else { return };
     skip_unless!(bald_test_support_base::i386::toolchain("gcc"));
-    f.cc("gcc", "tlsmod.c", "__thread int x = 42;\n", &["-m32", "-fPIC"]);
+    f.gcc("tlsmod.c", "__thread int x = 42;\n", &["-m32", "-fPIC"]);
     f.driver_link_ok("gcc", &["-m32", "-shared", "-o", "libtlsmod.so", "tlsmod.o"]);
-    f.gas(
-        "as",
+    f.asm32(
         "getx",
         "\t.text\n\t.globl getx\n\t.type getx,@function\ngetx:\n\tpushl %ebx\n\tcall 1f\n1:\tpopl %ebx\n\
          \taddl $_GLOBAL_OFFSET_TABLE_+[.-1b], %ebx\n\tleal x@tlsgd(%ebx), %eax\n\
          \tcall ___tls_get_addr@PLT\n\tnop\n\tmovl (%eax), %eax\n\tpopl %ebx\n\tret\n\t.size getx,.-getx\n\
          \t.section .note.GNU-stack,\"\",@progbits\n",
-        &["--32"],
     );
-    f.cc(
-        "gcc",
+    f.gcc(
         "main.c",
         "#include <stdio.h>\nint getx(void);\nint main(void) { printf(\"%d\\n\", getx()); return 0; }\n",
         &["-m32", "-fno-pie"],
@@ -83,8 +80,8 @@ fn pr_18288_stt_common_in_shared_library_is_data() {
     let dynsyms = f.readelf(&["--dyn-syms"], "libcd.so");
     assert!(dynsyms.lines().any(|l| l.contains(" COMMON ") && l.ends_with(" cvar")), "{dynsyms}");
     let source = "#include <stdio.h>\nextern int cvar;\nint main(void) { printf(\"%d\\n\", cvar); return 0; }\n";
-    f.cc("gcc", "main.c", source, &["-O2", "-fno-pie"]);
-    f.cc("gcc", "pie.c", source, &["-O2", "-fpie"]);
+    f.gcc("main.c", source, &["-O2", "-fno-pie"]);
+    f.gcc("pie.c", source, &["-O2", "-fpie"]);
     for (mode, obj) in [("-no-pie", "main.o"), ("-pie", "pie.o")] {
         f.driver_link_ok("gcc", &[mode, "-o", "prog", obj, "-L.", "-lcd"]);
         let out = f.exec("prog");
@@ -107,8 +104,7 @@ fn pr_18288_stt_common_in_shared_library_is_data() {
 fn pr_18296_i386_pie_gotoff_to_shared_variable() {
     let Some(f) = Fixture::native(&["gcc", "as"]) else { return };
     skip_unless!(bald_test_support_base::i386::toolchain("gcc"));
-    f.cc(
-        "gcc",
+    f.gcc(
         "bar.c",
         "#include <stdio.h>\nchar *bar = \"PASS\";\n\
          extern char *bar_alias __attribute__ ((weak, alias (\"bar\")));\n\
@@ -116,8 +112,7 @@ fn pr_18296_i386_pie_gotoff_to_shared_variable() {
         &["-m32", "-O2", "-fpic"],
     );
     f.driver_link_ok("gcc", &["-m32", "-shared", "-o", "libbar.so", "bar.o"]);
-    f.gas(
-        "as",
+    f.asm32(
         "x",
         "\t.section .text.startup,\"ax\",@progbits\n\t.p2align 4,,15\n\t.globl main\n\t.type main, @function\n\
          main:\n\tleal 4(%esp), %ecx\n\tandl $-16, %esp\n\tpushl -4(%ecx)\n\tpushl %ebp\n\tmovl %esp, %ebp\n\
@@ -131,7 +126,6 @@ fn pr_18296_i386_pie_gotoff_to_shared_variable() {
          \t.section .text.__x86.get_pc_thunk.bx,\"axG\",@progbits,__x86.get_pc_thunk.bx,comdat\n\
          \t.globl __x86.get_pc_thunk.bx\n\t.hidden __x86.get_pc_thunk.bx\n\t.type __x86.get_pc_thunk.bx, @function\n\
          __x86.get_pc_thunk.bx:\n\tmovl (%esp), %ebx\n\tret\n\t.section .note.GNU-stack,\"\",@progbits\n",
-        &["--32"],
     );
     f.driver_link_ok("gcc", &["-m32", "-pie", "-o", "x", "x.o", "-L.", "-lbar"]);
     let out = f.exec("x");

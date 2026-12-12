@@ -3,6 +3,7 @@
 //! extract the same members and run.
 
 use bald_test_support_base::elf_core::elf_x86_64_host;
+use bald_test_support_drivers::uncached_in;
 use bald_test_support_host_tools::gcc_links::GccLinks;
 use bald_test_support_host_tools::have;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -140,11 +141,9 @@ fn weak_original_does_not_satisfy_the_shared_undefined_check() {
     let main = t.obj("m", "__attribute__((weak)) int x(void); int main(void){return x ? 1 : 0;}", &[]);
     let library = t.dso("libu", "int x(void); int use(void){return x();}");
     let (_, folder) = &modes(&t)[1];
-    let out = std::process::Command::new("gcc")
+    let out = uncached_in("gcc", t.path(""))
         .arg(format!("-B{}/", folder.display()))
         .args(["-fuse-ld=lld", &main, "-Wl,--no-as-needed", &library, "-Wl,--wrap=x", "-o", "bald.out"])
-        .current_dir(t.path(""))
-        .env("BALD_CACHE", "0")
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);

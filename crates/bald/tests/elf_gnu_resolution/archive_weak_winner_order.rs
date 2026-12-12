@@ -4,14 +4,13 @@ use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::Path;
 use std::process::Command;
 
 fn assemble(t: &TestDir, name: &str, source: &str) {
-    let input = write_fixture(t.path(&format!("{name}.s")), source);
-    Command::new("as").arg(input).arg("-o").arg(t.path(&format!("{name}.o"))).checked_output();
+    let input = t.write(&format!("{name}.s"), source);
+    Command::new("as").input_output(input, t.path(&format!("{name}.o"))).checked_output();
 }
 
 fn archive(t: &TestDir) {
@@ -108,7 +107,7 @@ fn one_global_object_keeps_self_relocations_and_metadata() {
         "start",
         ".text\n.globl _start\n_start:\nmovabs $node,%rax\ncmp %rax,(%rax)\njne 1f\nmov $42,%edi\njmp 2f\n1: mov $1,%edi\n2: mov $60,%eax\nsyscall\n",
     );
-    let keep = write_fixture(t.path("keep.txt"), "_start\nnode\n");
+    let keep = t.write("keep.txt", "_start\nnode\n");
     let bald = bald_bfd_executable();
     for file_local in [false, true] {
         let prefix = if file_local { ".file \"provider.c\"\n" } else { "" };
@@ -133,14 +132,11 @@ fn one_global_object_keeps_self_relocations_and_metadata() {
             vec!["--retain-symbols-file", keep.to_str().unwrap()],
         ] {
             let image = t.path("single.out");
-            Command::new(&bald)
+            uncached(&bald)
                 .args(&flags)
                 .arg("--no-fork")
                 .arg(t.path("start.o"))
-                .arg(t.path("node.o"))
-                .arg("-o")
-                .arg(&image)
-                .env("BALD_CACHE", "0")
+                .input_output(t.path("node.o"), &image)
                 .checked_output();
             assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
             let bytes = std::fs::read(&image).unwrap();

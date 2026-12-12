@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_input_fingerprint::fingerprint;
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::{fs, process::Command};
 
 #[test]
@@ -8,18 +8,16 @@ fn cached_windows_keep_real_execution_and_full_link_bytes_through_protected_edit
     for (incremental, width) in [(false, 4), (true, 4), (false, 8), (true, 8)] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "entry",
             ".text\n.globl entry\nentry: movzbl value(%rip),%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
         );
         let stride = width + 8;
         let stage = |value, protected, addend| {
             let field = if width == 4 { format!(".long entry+{addend} - .") } else { format!(".quad entry+{addend}") };
-            compile_asm(
+            x86_64_asm(
                 dir,
-                "x86_64-linux-gnu",
                 "input",
                 &format!(
                     ".data\n.globl value\n.rept 64\n{field}\n.byte {value}\n.space 7\n.endr\n{field}\nvalue: .byte {value}\n.space 7\n.fill 64,1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"
@@ -39,10 +37,7 @@ fn cached_windows_keep_real_execution_and_full_link_bytes_through_protected_edit
             if incremental {
                 command.arg("--incremental");
             }
-            checked(command.args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
+            checked(command.args(bald_test_support_incremental::SERIAL_STATS).args([
                 "--build-id=none",
                 "-e",
                 "entry",
@@ -99,9 +94,8 @@ fn certified_size32_windows_preserve_cross_object_size_dependencies() {
     for incremental in [false, true] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "entry",
             ".text\n.globl entry\nentry: mov reference(%rip),%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
         );
@@ -111,10 +105,7 @@ fn certified_size32_windows_preserve_cross_object_size_dependencies() {
             if incremental {
                 command.arg("--incremental");
             }
-            checked(command.args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
+            checked(command.args(bald_test_support_incremental::SERIAL_STATS).args([
                 "--build-id=none",
                 "-e",
                 "entry",
@@ -128,17 +119,15 @@ fn certified_size32_windows_preserve_cross_object_size_dependencies() {
         for (step, (size, gap, patch)) in
             [(1, 1, false), (1, 2, true), (2, 3, false), (2, 4, true), (3, 5, false)].into_iter().enumerate()
         {
-            compile_asm(
+            x86_64_asm(
                 dir,
-                "x86_64-linux-gnu",
                 "provider",
                 &format!(
                     ".text\n.globl foo\n.type foo,@function\nfoo: ret\n.space 63\n.size foo,{size}\n.section .note.GNU-stack,\"\",@progbits\n"
                 ),
             );
-            compile_asm(
+            x86_64_asm(
                 dir,
-                "x86_64-linux-gnu",
                 "observer",
                 &format!(
                     ".data\n.globl reference\nreference: .rept 65\n.long foo@SIZE\n.byte {gap}\n.space 7\n.endr\n.section .note.GNU-stack,\"\",@progbits\n"

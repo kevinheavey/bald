@@ -25,14 +25,12 @@ fn copy_relocated_data_keeps_its_shared_library_alignment() {
     // trailing zeros of the definition's address (lld): a 64-byte vector
     // and a page-aligned buffer, which a fixed 16/32 broke.
     let t = TestDir::new();
-    write(
-        &t,
+    t.write(
         "al.c",
         "int pad1 = 1;\n__attribute__((aligned(64))) float v[16] = {1};\n\
          __attribute__((aligned(4096))) char page[4096] = {2};\n",
     );
-    write(
-        &t,
+    t.write(
         "ale.c",
         "extern int pad1; extern char page[4096]; extern float v[16];\n\
          int main(void) { return pad1 + page[0] + (int)v[0] - 4; }\n",
@@ -55,16 +53,15 @@ fn symbolic_binding_variants_match_lld() {
     // loader interposed: -Bsymbolic-non-weak* keep WEAK definitions
     // interposable, and -Bno-symbolic cancels an earlier -Bsymbolic*.
     let t = TestDir::new();
-    write(
-        &t,
+    t.write(
         "lib.c",
         "#include <stdio.h>\nint fn(void){return 1;}\n\
          __attribute__((weak)) int wfn(void){return 1;}\nint dat = 1;\n\
          __attribute__((weak)) int wdat = 1;\n\
          void report(void){printf(\"%d %d %d %d\\n\", fn(), wfn(), dat, wdat);}\n",
     );
-    write(&t, "pre.c", "int fn(void){return 2;} int wfn(void){return 2;} int dat = 2; int wdat = 2;\n");
-    write(&t, "exe.c", "void report(void); int main(void){ report(); return 0; }\n");
+    t.write("pre.c", "int fn(void){return 2;} int wfn(void){return 2;} int dat = 2; int wdat = 2;\n");
+    t.write("exe.c", "void report(void); int main(void){ report(); return 0; }\n");
     with_bald_in_dir(&t, "gcc", &["-shared", "-fPIC", "pre.c", "-o", "libpre.so"]);
     for (flags, want) in [
         ("-Wl,-Bsymbolic-non-weak", "1 2 1 2\n"),
@@ -95,8 +92,7 @@ fn copies_of_one_library_address_share_one_copy_relocation() {
     // lld, one COPY record, each name exported once, and an alias nothing
     // references keeps the library's WEAK binding.
     let t = TestDir::new();
-    write(
-        &t,
+    t.write(
         "env.c",
         "#include <stdlib.h>\nextern char **environ, **__environ;\n\
          int main(void){ setenv(\"FOO\", \"bar\", 1);\n\
@@ -124,7 +120,7 @@ fn init_and_fini_naming_undefined_symbols_leave_the_tags_out() {
     // GNU ld and lld write no DT_INIT/DT_FINI for an -init/-fini symbol
     // nothing defines, rather than falling back to .init/.fini.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "a.c", "int f(void) { return 1; }\n");
+    t.write("a.c", "int f(void) { return 1; }\n");
     with_bald_in_dir(&t, "gcc", &["-shared", "-fPIC", "a.c", "-o", "l.so", "-Wl,-init,nosuch,-fini,nosuch2"]);
     let dynamic = readelf_stdout(&["-d"], &t.path("l.so"));
     assert!(!dynamic.contains("(INIT)") && !dynamic.contains("(FINI)"), "{dynamic}");
@@ -136,8 +132,7 @@ fn init_and_fini_naming_undefined_symbols_leave_the_tags_out() {
 #[test]
 fn init_array_entry_size_is_a_word() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "m.c",
         "static void c(void) {}\nvoid (*const ctor)(void) __attribute__((section(\".init_array\"), used)) = c;\n\
          int main(void) { return 0; }\n",
@@ -163,7 +158,7 @@ fn gnu_hash_spreads_exports_over_buckets_and_finds_them_all() {
     for i in 0..400 {
         lib.push_str(&format!("int sym_{i}(void) {{ return {i}; }}\n"));
     }
-    write(&t, "lib.c", &lib);
+    t.write("lib.c", &lib);
     with_bald_in_dir(&t, "gcc", &["-shared", "-fPIC", "lib.c", "-o", "libh.so", "-Wl,--hash-style=gnu"]);
     let histogram = readelf_stdout(&["-I"], &t.path("libh.so"));
     assert!(histogram.contains("total of 100 buckets"), "{histogram}");
@@ -189,7 +184,7 @@ fn gnu_hash_spreads_exports_over_buckets_and_finds_them_all() {
          int (*f)(void) = (int (*)(void))dlsym(self, name);\n    if (!f || f() != i) return 6;\n  }\n\
          setenv(\"FOO\", \"bar\", 1);\n  return environ[0] && getenv(\"FOO\") ? 0 : 5;\n}\n",
     );
-    write(&t, "main.c", &main);
+    t.write("main.c", &main);
     with_bald_in_dir(&t, "gcc", &["-no-pie", "-fno-pic", "main.c", "-o", "main", "-ldl", "-Wl,-E,--hash-style=gnu"]);
     assert_eq!(run_in(&t, &t.path("main")).status.code(), Some(0));
 }

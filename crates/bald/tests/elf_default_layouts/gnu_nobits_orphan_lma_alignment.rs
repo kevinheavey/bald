@@ -3,21 +3,16 @@
 //! NOBITS orphans included.
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn a_nobits_orphan_load_address_is_aligned() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "a.s",
         ".globl _start\n.text\n_start: mov $60,%eax; xor %edi,%edi; syscall\n.data\n.quad 1\n\
          .section .bss.c,\"aw\",@nobits\n.p2align 5\n.zero 64\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
-    let script = write_fixture(
-        t.path("t.ld"),
-        "SECTIONS { . = 0x10000; .text : { *(.text) } .data : AT(0x600010) { *(.data) } }\n",
-    );
+    let script = t.write("t.ld", "SECTIONS { . = 0x10000; .text : { *(.text) } .data : AT(0x600010) { *(.data) } }\n");
     let exe = t.link_ok(&["-flavor", "ld.bfd", "-static", "-T", script.to_str().unwrap()]);
     let headers = readelf_stdout(&["-lW"], &exe);
     let load = headers.lines().rfind(|line| line.contains("LOAD")).unwrap();

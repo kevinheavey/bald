@@ -1,15 +1,13 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
 use bald_test_support_host_tools::{gnu_ld, ok};
-use std::path::PathBuf;
 use std::process::Command;
 
 /// A scratch directory with `bald/ld.bfd` and `ref/ld.bfd` (GNU ld 2.44),
 /// for `clang++ -fuse-ld=bfd -B<dir>/`.
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
@@ -18,20 +16,16 @@ impl Case {
             eprintln!("skipping: GNU ld 2.44 missing");
             return None;
         }
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for (sub, linker) in [("bald", bald_bfd_executable()), ("ref", gnu_ld())] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
             for name in ["ld", "ld.bfd"] {
                 bald_test_support_lld::stage_elf_linker(&linker, dir.join(sub).join(name)).unwrap();
             }
         }
-        let case = Self { _tmp: tmp, dir };
-        case.write("probe.cpp", "int probe() { return 0; }\n");
-        let probe = Command::new("clang++")
-            .args(["-flto=thin", "-c", "probe.cpp", "-o", "probe.o"])
-            .current_dir(&case.dir)
-            .output();
+        let case = Self { dir };
+        case.dir.write("probe.cpp", "int probe() { return 0; }\n");
+        let probe = command_in("clang++", &case.dir).args(["-flto=thin", "-c", "probe.cpp", "-o", "probe.o"]).output();
         if !probe.is_ok_and(|out| out.status.success()) {
             eprintln!("skipping: clang++ -flto=thin unavailable");
             return None;
@@ -39,31 +33,20 @@ impl Case {
         Some(case)
     }
 
-    fn write(&self, file: &str, text: &str) {
-        std::fs::write(self.dir.join(file), text).unwrap();
-    }
-
     /// Write `file` and compile it with `clang++ -O1 -fPIC <flags> -c`.
     fn compile(&self, flags: &[&str], file: &str, text: &str) {
-        self.write(file, text);
-        Command::new("clang++")
-            .args(["-O1", "-fPIC"])
-            .args(flags)
-            .args(["-c", file])
-            .current_dir(&self.dir)
-            .checked_output();
+        self.dir.write(file, text);
+        command_in("clang++", &self.dir).args(["-O1", "-fPIC"]).args(flags).args(["-c", file]).checked_output();
     }
 
     /// `clang++ -fuse-ld=bfd -B<linker>/ <args>` (LLVMgold when `args` asks
     /// for LTO).
     fn link(&self, linker: &str, args: &[&str]) {
         ok(
-            Command::new("clang++")
+            uncached_in("clang++", &self.dir)
                 .arg("-fuse-ld=bfd")
                 .arg(format!("-B{}/", self.dir.join(linker).display()))
-                .args(args)
-                .env("BALD_CACHE", "0")
-                .current_dir(&self.dir),
+                .args(args),
             &format!("{linker} link"),
         );
     }
@@ -132,7 +115,7 @@ impl Case {
     /// Write `file` and compile it with `gcc -O1 -fPIC <flags> -c`; false
     /// when gcc (or its LTO plugin) cannot.
     fn gcc(&self, flags: &[&str], file: &str, text: &str) -> bool {
-        self.write(file, text);
+        self.dir.write(file, text);
         let out =
             Command::new("gcc").args(["-O1", "-fPIC"]).args(flags).args(["-c", file]).current_dir(&self.dir).output();
         let compiled = out.is_ok_and(|out| out.status.success());
@@ -144,11 +127,9 @@ impl Case {
 
     /// `gcc -B<linker>/ <args>`; the failure output when the link fails.
     fn gcc_link(&self, linker: &str, args: &[&str]) -> Result<(), String> {
-        let out = Command::new("gcc")
+        let out = uncached_in("gcc", &self.dir)
             .arg(format!("-B{}/", self.dir.join(linker).display()))
             .args(args)
-            .env("BALD_CACHE", "0")
-            .current_dir(&self.dir)
             .output()
             .unwrap();
         if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).into_owned()) }
@@ -197,7 +178,7 @@ fn gnu_gcc_lto_default_version_definition_preempts_a_weak_ir_definition_of_the_p
          int main(void) { printf(\"%d %d\\n\", foo(), call_foo()); return 0; }\n",
         )
     );
-    case.write("lib.map", "V1 { global: call_foo; local: *; };\nV2 { global: foo; } V1;\n");
+    case.dir.write("lib.map", "V1 { global: call_foo; local: *; };\nV2 { global: foo; } V1;\n");
     let mut results = Vec::new();
     for linker in ["ref", "bald"] {
         let library = format!("libfoo_{linker}.so");

@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -12,7 +12,7 @@ use bald_test_support_base::elf_tools::available;
 fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
     let src = write(dir, name, source);
     let obj = src.with_extension("o");
-    Command::new("aarch64-linux-gnu-as").arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("aarch64-linux-gnu-as").input_output(&src, &obj).checked_output();
     obj
 }
 
@@ -194,8 +194,7 @@ fn aarch64_gnu_bti_shared_library_plt_entries_match_gnu_ld() {
     let mut tagged = vec![dir.join("libuser.so")];
     if available("aarch64-linux-gnu-ld") {
         let reference = dir.join("libuser-gnu.so");
-        Command::new("aarch64-linux-gnu-ld")
-            .current_dir(dir)
+        command_in("aarch64-linux-gnu-ld", dir)
             .args(["-shared", user.to_str().unwrap(), "libdep.so", "-o"])
             .arg(&reference)
             .checked_as("GNU BTI reference");

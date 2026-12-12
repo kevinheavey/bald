@@ -27,10 +27,9 @@ fn trace_symbol_reports_shared_library_and_linker_definitions() {
     w.obj("main", "extern int ext_var; int ext_fn(int); void _start(void) { ext_fn(ext_var); }\n", &pic);
     let args = ["-pie", "libx.so", "main.o", "-y", "ext_fn", "-y", "ext_var", "-o", "out.wasm"];
     assert_eq!(traces(&w, BALD, &args), traces(&w, LLD, &args));
-    w.obj(
+    w.cc(
         "ls",
         "extern char __heap_base[], __data_end[];\nvoid *arr[] = {__heap_base, __data_end};\nvoid _start(void) {}\n",
-        &[],
     );
     let args = ["ls.o", "--export=arr", "-y", "__heap_base", "-y", "__data_end", "-o", "out.wasm"];
     assert_eq!(traces(&w, BALD, &args), traces(&w, LLD, &args));
@@ -56,11 +55,10 @@ fn pic_memory_with_byte_pages_is_not_rounded_for_a_stack() {
 #[test]
 fn heap_base_alignment_follows_references_not_liveness() {
     let Some(w) = W::new() else { return };
-    w.obj(
+    w.cc(
         "odd",
         "char odd[5] = {1, 2, 3, 4, 5};\nextern char __heap_base[];\n\
          void *hb(void) { return __heap_base; }\nvoid _start(void) { odd[1]++; }\n",
-        &[],
     );
     let sizes = [BALD, LLD].map(|linker| {
         w.run_ok(linker, &["odd.o", "--page-size=1", "-o", "out.wasm"]);

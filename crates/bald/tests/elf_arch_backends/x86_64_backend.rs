@@ -1,8 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::support::{function_bytes, link, tool};
-use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -29,8 +27,7 @@ fn linked_as(dir: &Path, personality: &str, args: &[&str]) -> Output {
 /// `subl $foo, %r11d` (`41 81 eb`) / `testl $foo, %r10d` (`41 f7 c2`).
 #[test]
 fn a34_x86_64_01_rex_gotpcrelx_without_rex_w_is_relaxed() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "a",
@@ -61,8 +58,7 @@ fn a34_x86_64_01_rex_gotpcrelx_without_rex_w_is_relaxed() {
 /// warning, and `--fatal-warnings` links.
 #[test]
 fn a34_x86_64_02_gnu_shared_undefined_references_do_not_warn_about_type_and_size() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "a",
@@ -81,8 +77,7 @@ fn a34_x86_64_02_gnu_shared_undefined_references_do_not_warn_about_type_and_size
 /// it under `-Bsymbolic` too, and bald's ld.lld personality agrees.
 #[test]
 fn a34_x86_64_03_gnu_bsymbolic_pc32_to_a_global_ifunc_links() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "a",
@@ -102,8 +97,7 @@ fn a34_x86_64_03_gnu_bsymbolic_pc32_to_a_global_ifunc_links() {
 /// words naming an IFUNC, and `.rela.plt` slots).
 #[test]
 fn a34_x86_64_04_report_relative_reloc_lists_got_slots_and_irelative() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "g",
@@ -123,8 +117,7 @@ fn a34_x86_64_04_report_relative_reloc_lists_got_slots_and_irelative() {
 /// no `.got.plt`, no `_GLOBAL_OFFSET_TABLE_` and two `LOAD` segments.
 #[test]
 fn a34_x86_64_05_gnu_fully_relaxed_gotpcrelx_link_has_no_got_plt() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(dir, "a", ".globl _start\n_start: mov foo@GOTPCREL(%rip), %rax\n call *foo@GOTPCREL(%rip)\n ret\n");
     assemble(dir, "b", ".globl foo\nfoo: ret\n");
     linked_as(dir, "ld", &["a.o", "b.o", "-o", "out"]);
@@ -140,8 +133,7 @@ fn a34_x86_64_05_gnu_fully_relaxed_gotpcrelx_link_has_no_got_plt() {
 /// bald's ld.lld mode link it too.
 #[test]
 fn a34_x86_64_06_gnu_gotpcrel_to_an_expression_symbol_links() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(dir, "a", ".globl _start\n_start:\n mov ab@GOTPCREL(%rip), %rax\n ret\n");
     linked_as(dir, "ld", &["a.o", "--defsym", "ab=_start+16", "-o", "out"]);
     let code = function_bytes(&dir.join("out"), "_start");

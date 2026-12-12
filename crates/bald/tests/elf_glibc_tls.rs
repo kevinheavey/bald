@@ -5,7 +5,7 @@ use bald_par::Once;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::{bald_as_ld, glibc_static_available};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::fmt::Write as _;
@@ -49,11 +49,7 @@ fn drive_tunable(t: &TestDir, case: &str, static_driver: bool, tunable: &str) {
     let cache = if static_driver { &STATIC } else { &DYNAMIC };
     let driver = cache.get_or_init(|| build_driver(static_driver)).path("driver");
     output_ok(
-        Command::new(driver)
-            .current_dir(t.dir.path())
-            .env_remove("LD_LIBRARY_PATH")
-            .env("GLIBC_TUNABLES", tunable)
-            .arg(case),
+        command_in(driver, t.dir.path()).env_remove("LD_LIBRARY_PATH").env("GLIBC_TUNABLES", tunable).arg(case),
         &format!("run glibc tst-tls{case} fixture"),
     );
 }

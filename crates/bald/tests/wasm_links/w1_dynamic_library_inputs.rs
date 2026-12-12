@@ -28,7 +28,7 @@ fn provider(t: &W, source: &str) -> PathBuf {
 fn shared_library_inputs_and_search() {
     let Some(t) = W::new() else { return };
     let provider = provider(&t, "int callback(int x){return x*2;}");
-    let source = t.obj("dependent", "extern int callback(int); int result(void){return callback(21);}", &["-fPIC"]);
+    let source = t.pic("dependent", "extern int callback(int); int result(void){return callback(21);}");
     let search = format!("-L{}", t.path("").display());
     for inputs in [
         argv(&[&source, &provider]),
@@ -45,7 +45,7 @@ fn shared_library_inputs_and_search() {
 #[test]
 fn runtime_search_path_metadata() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("paths", "int result(void){return 42;}", &["-fPIC"]);
+    let obj = t.pic("paths", "int result(void){return 42;}");
     for mode in ["--shared", "--pie"] {
         for input in [obj.clone(), t.partial(&[&obj], &[], BALD)] {
             let flags = [
@@ -74,8 +74,8 @@ fn runtime_search_path_metadata() {
 fn static_dynamic_library_selection() {
     let Some(t) = W::new() else { return };
     let provider = provider(&t, "int callback(int x){return x*2;}");
-    let source = t.obj("selection", "extern int callback(int); int result(void){return callback(21);}", &["-fPIC"]);
-    let fallback = t.obj("selection_fallback", "int callback(int x){return 42;}", &["-fPIC"]);
+    let source = t.pic("selection", "extern int callback(int); int result(void){return callback(21);}");
+    let fallback = t.pic("selection_fallback", "int callback(int x){return 42;}");
     let archive = t.ar("rcs", "libprovider.a", &[fallback]);
     let search = format!("-L{}", t.path("").display());
     let provider_arg = provider.display().to_string();
@@ -125,8 +125,8 @@ fn static_dynamic_library_selection() {
 fn shared_provider_prevents_archive_extraction() {
     let Some(t) = W::new() else { return };
     let provider = provider(&t, "int callback(int x){return x*2;}");
-    let source = t.obj("dependent", "extern int callback(int); int result(void){return callback(21);}", &["-fPIC"]);
-    let fallback = t.obj("fallback", "int callback(int x){return 99;}", &["-fPIC"]);
+    let source = t.pic("dependent", "extern int callback(int); int result(void){return callback(21);}");
+    let fallback = t.pic("fallback", "int callback(int x){return 99;}");
     let archive = t.ar("rcs", "fallback.a", std::slice::from_ref(&fallback));
     let out = t.link(&[&source, &provider, &archive], &["--shared", "--export=result"], BALD);
     assert_eq!(t.shared(&out, "[a.result(),b.result()]"), json!([42, 42]));
@@ -138,7 +138,7 @@ fn shared_provider_prevents_archive_extraction() {
 fn shared_signature_check_override() {
     let Some(t) = W::new() else { return };
     let provider = provider(&t, "int callback(int x){return x;}");
-    let obj = t.obj("sigcheck", "extern int callback(void); int result(void){return callback();}", &["-fPIC"]);
+    let obj = t.pic("sigcheck", "extern int callback(void); int result(void){return callback();}");
     let imports = "{env:{callback:()=>42,memory:new WebAssembly.Memory({initial:4}),__memory_base:0,__table_base:0,\
         __stack_pointer:new WebAssembly.Global({value:'i32',mutable:true},200000),\
         __indirect_function_table:new WebAssembly.Table({initial:16,element:'anyfunc'})}}";
@@ -156,7 +156,7 @@ fn shared_interface_mismatches_preserve_output() {
     for (declaration, expression) in
         [("extern int callback(void);", "callback()"), ("extern int data(void);", "data()")]
     {
-        let obj = t.obj("bad_interface", &format!("{declaration}int result(void){{return {expression};}}"), &["-fPIC"]);
+        let obj = t.pic("bad_interface", &format!("{declaration}int result(void){{return {expression};}}"));
         let p = t.run(BALD, &argv(&[&"--shared", &"--export=result", &obj, &provider, &"-o", &out]));
         assert!(!p.ok());
         assert!(p.stderr.contains("symbol type mismatch"), "{}", p.stderr);
@@ -175,7 +175,7 @@ fn shared_interface_mismatches_preserve_output() {
 fn malformed_shared_metadata_and_unsupported_modes() {
     let Some(t) = W::new() else { return };
     let provider = provider(&t, "int callback(int x){return x;}");
-    let obj = t.obj("dependent", "extern int callback(int); int result(void){return callback(42);}", &["-fPIC"]);
+    let obj = t.pic("dependent", "extern int callback(int); int result(void){return callback(42);}");
     for flags in [&[][..], &["-r"], &["-r", "-Bdynamic"]] {
         let mut args = os(&["--no-entry"]);
         args.extend(os(flags));

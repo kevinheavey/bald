@@ -1,7 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, has, pe_command, pe_section, run, run_err, stderr};
+use bald_test_support_pe::pe::{P, PeCommand, has, pe_command, pe_section, run, run_err, stderr};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -189,8 +189,8 @@ fn dll_inputs_classify_reordered_forwarded_and_custom_exports() {
             // LLVM 18's i386 DEF parser prefixes the forwarder's DLL name
             // with '_'; the command-line export preserves the requested name.
             .args(["/dll", "/noentry", "/nodefaultlib", "/safeseh:no", "/export:forwarded=provider.a_func"])
-            .arg(format!("/out:{}", forward.display()))
-            .arg(format!("/implib:{}", forward_lib.display()))
+            .path_arg("/out", &forward)
+            .path_arg("/implib", &forward_lib)
             .arg(dummy));
         let (rva, data) = pe_section(&forward, b".rdata");
         assert!(rva != 0 && data.windows(16).any(|s| s == b"provider.a_func\0"));
@@ -366,7 +366,7 @@ fn dll_inputs_import_like_gnu_ld() {
     let error = run_err(
         Command::new(BALD)
             .args(["--no-fork", "/machine:x64", "/entry:main", "/nodefaultlib"])
-            .arg(format!("/out:{}", t.path("lld.exe").display()))
+            .path_arg("/out", &t.path("lld.exe"))
             .arg(&main)
             .arg(&dll),
     );

@@ -3,8 +3,7 @@
 //! LLD, as in GNU ld, whether one object or two holds them.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::write_fixture;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn a_default_and_a_hidden_version_with_two_bodies_are_duplicates() {
@@ -15,15 +14,12 @@ fn a_default_and_a_hidden_version_with_two_bodies_are_duplicates() {
          int bar_b(void) { return 3; } __asm__(\".symver bar_b,bar@V3\");\n",
         &["-fPIC"],
     );
-    let map = write_fixture(t.path("v.map"), "V3 { };\n");
+    let map = t.write("v.map", "V3 { };\n");
     for personality in ["lld", "gnu"] {
-        let output = Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        let output = uncached(bald_bfd_executable())
             .args(["-flavor", bald_test_support_drivers::elf_flavor(personality), "-shared"])
             .arg(format!("--version-script={}", map.display()))
-            .arg(&object)
-            .arg("-o")
-            .arg(t.path("x.so"))
+            .input_output(&object, t.path("x.so"))
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);

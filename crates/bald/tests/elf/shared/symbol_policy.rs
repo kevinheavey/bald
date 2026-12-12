@@ -60,10 +60,9 @@ fn nodynamic_undefined_weak_settles_unbound_weak_references_to_zero() {
         "extern int wvar __attribute__((weak));\nint get(void) { return &wvar ? wvar : -1; }\n",
         &["-fPIC"],
     );
-    let main = t.obj(
+    let main = t.object(
         "main.c",
         "#include <stdio.h>\nint get(void);\nint main(void) { printf(\"%d\\n\", get()); return 0; }\n",
-        &[],
     );
     let rpath = format!("-Wl,-rpath,{}", t.path("").display());
     let lib_dir = format!("-L{}", t.path("").display());
@@ -193,8 +192,8 @@ fn execstack_if_needed_follows_the_inputs_quietly() {
         (flags, String::from_utf8_lossy(&result.stderr).into_owned())
     };
     let mut t = TestDir::new();
-    let wants = t.obj("wants.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"x\",@progbits\n", &[]);
-    let plain = t.obj("plain.s", ".globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    let wants = t.object("wants.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"x\",@progbits\n");
+    let plain = t.object("plain.s", ".globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let both = [wants.as_path(), plain.as_path()];
 
     let (flags, stderr) = stack(&both, &["-z", "execstack-if-needed"]);
@@ -205,7 +204,7 @@ fn execstack_if_needed_follows_the_inputs_quietly() {
     assert_eq!(stack(&both, &["-z", "execstack-if-needed", "-z", "noexecstack"]).0, "RWE");
     assert_eq!(stack(&both, &["-z", "noexecstack", "-z", "execstack-if-needed"]).0, "RWE");
     let plain_start =
-        t.obj("plain_start.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+        t.object("plain_start.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     assert_eq!(stack(&[plain_start.as_path()], &["-z", "execstack-if-needed"]).0, "RW");
     assert_eq!(stack(&[plain_start.as_path()], &["-z", "execstack-if-needed", "-z", "execstack"]).0, "RWE");
     // Without it the same input still gets its stack, with the warning.

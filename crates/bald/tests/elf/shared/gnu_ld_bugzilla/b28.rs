@@ -1,20 +1,10 @@
 //! Batch b28: GNU ld PRs 24156-24685.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
-
-/// Link with `compiler <args>` through the GNU personality into `name` in
-/// the temp dir; the link must succeed.
-fn b28_driver_link(t: &TestDir, compiler: &str, args: &[&str], name: &str) -> PathBuf {
-    let exe = t.path(name);
-    driver(t, compiler).args(args).arg("-o").arg(&exe).checked_output();
-    exe
-}
 
 /// Write `bytes` to `name` in the temp dir.
 fn b28_file(t: &TestDir, name: &str, bytes: &str) -> PathBuf {
-    write_fixture(t.path(name), bytes)
+    t.write(name, bytes)
 }
 
 /// `(vaddr, memsz)` of every program header of `kind` in `readelf -lW`.
@@ -74,7 +64,7 @@ fn pr_24156_omagic_program_headers_are_loaded_or_refused() {
     } else {
         assert!(stderr.contains("PHDR"), "{stderr}");
     }
-    let exe = b28_driver_link(&t, "gcc", &["-no-pie", "-fno-pie", "-N", "-nostdlib", source], "t-exe");
+    let exe = driver_link(&t, "gcc", &["-no-pie", "-fno-pie", "-N", "-nostdlib", source], "t-exe");
     b28_assert_phdr_covered(&exe);
 }
 
@@ -93,8 +83,7 @@ fn pr_24302_aarch64_bind_now_omits_lazy_tlsdesc_tags() {
          \tadd x0, x0, :tlsdesc_lo12:var\n\t.tlsdesccall var\n\tblr x1\n\
          \tmrs x1, tpidr_el0\n\tadd x0, x1, x0\n\tldr w0, [x0]\n\tret\n",
     );
-    let library = t.path("t.so");
-    assert_success(&ld(&["-m", "aarch64linux", "-shared", "-z", "now"], &[&object], &library));
+    let library = linked(t.path("t.so"), &["-m", "aarch64linux", "-shared", "-z", "now"], &[&object]);
     let dynamic = readelf_stdout(&["-dW"], &library);
     assert!(dynamic.contains("BIND_NOW") || dynamic.contains("NOW"), "{dynamic}");
     assert!(!dynamic.contains("TLSDESC_PLT") && !dynamic.contains("TLSDESC_GOT"), "{dynamic}");
@@ -122,7 +111,7 @@ fn pr_24389_riscv_binary_blob_links_into_double_float_program() {
          \t _binary_data_bin_start);\n  return 0;\n}\n",
     );
     let inputs = [main.to_str().unwrap(), blob.to_str().unwrap()];
-    let exe = b28_driver_link(&t, "riscv64-linux-gnu-gcc", &inputs, "m");
+    let exe = driver_link(&t, "riscv64-linux-gnu-gcc", &inputs, "m");
     let result = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
     assert_eq!(String::from_utf8_lossy(&result.stdout), "hello\n", "{result:?}");
 }
@@ -142,7 +131,7 @@ fn pr_24406_lto_wrap_redirects_call_to_regular_definition() {
          int main(void) { if (cook() == -1) __builtin_abort(); return 0; }\n",
     );
     let inputs = ["-O2", "-flto", main.to_str().unwrap(), real.to_str().unwrap(), "-Wl,--wrap=cook"];
-    let exe = b28_driver_link(&t, "gcc", &inputs, "a");
+    let exe = driver_link(&t, "gcc", &inputs, "a");
     let result = run(&exe);
     assert_eq!(result.status.code(), Some(0), "{result:?}");
     assert_eq!(String::from_utf8_lossy(&result.stdout), "PASS\n");
@@ -163,8 +152,7 @@ fn pr_24411_memory_length_accepts_division() {
          SECTIONS { .text : { *(.text*) } > ROM }\n\
          rom_len = LENGTH(ROM);\nram_len = LENGTH(RAM);\n",
     );
-    let exe = t.path("t");
-    assert_success(&ld(&["-e", "entry", "-T", script.to_str().unwrap()], &[&object], &exe));
+    let exe = linked(t.path("t"), &["-e", "entry", "-T", script.to_str().unwrap()], &[&object]);
     assert_eq!(b28_symbol("nm", &exe, "rom_len"), Some(0x101000));
     assert_eq!(b28_symbol("nm", &exe, "ram_len"), Some(0x10000));
 }
@@ -195,8 +183,7 @@ fn pr_24426_riscv_script_without_global_pointer() {
         "ENTRY(_start)\nSECTIONS {\n  . = 0x10000;\n  .text : { *(.text*) }\n  . = ALIGN(0x1000);\n\
          .data : { *(.data* .sdata* .sbss* .bss*) }\n}\n",
     );
-    let exe = t.path("s");
-    assert_success(&ld(&["-m", "elf64lriscv", "-static", "-T", script.to_str().unwrap()], &[&object], &exe));
+    let exe = linked(t.path("s"), &["-m", "elf64lriscv", "-static", "-T", script.to_str().unwrap()], &[&object]);
     let result = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
     assert_eq!(result.status.code(), Some(42), "{result:?}");
 }
@@ -210,11 +197,11 @@ fn pr_24486_lto_does_not_report_library_weak_undefined() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let weak =
         b28_file(&t, "b.c", "extern void bar(void) __attribute__((weak));\nvoid foo(void) { if (bar) bar(); }\n");
-    b28_driver_link(&t, "gcc", &["-shared", "-fpic", "-O2", weak.to_str().unwrap()], "libb.so");
+    driver_link(&t, "gcc", &["-shared", "-fpic", "-O2", weak.to_str().unwrap()], "libb.so");
     let flags = b28_file(&t, "c.c", "int FLAGS_verbose;\n");
     let libb = t.path("libb.so");
     let args = ["-shared", "-fpic", "-O2", flags.to_str().unwrap(), "-Wl,--no-as-needed", libb.to_str().unwrap()];
-    let libc_ = b28_driver_link(&t, "gcc", &args, "libc_.so");
+    let libc_ = driver_link(&t, "gcc", &args, "libc_.so");
     let main = gcc_lto(
         &t,
         "a.c",
@@ -223,7 +210,7 @@ fn pr_24486_lto_does_not_report_library_weak_undefined() {
     );
     let (main, libc_, libb) = (main.to_str().unwrap(), libc_.to_str().unwrap(), libb.to_str().unwrap());
     let args = ["-O2", "-flto", main, libc_, "-Wl,--as-needed", libb];
-    let exe = b28_driver_link(&t, "gcc", &args, "a");
+    let exe = driver_link(&t, "gcc", &args, "a");
     let result = run_with_library_path(&exe, t.dir.path());
     assert_eq!(result.status.code(), Some(0), "{result:?}");
 }
@@ -247,7 +234,7 @@ fn pr_24567_lto_definition_is_not_overridden_by_common() {
         let archive = t.path(name);
         checked(Command::new("ar").arg("rcs").arg(&archive).args(members));
         let args = ["-O2", "-flto", main.to_str().unwrap(), "-Wl,--start-group", archive.to_str().unwrap()];
-        let exe = b28_driver_link(&t, "gcc", &[&args[..], &["-Wl,--end-group"]].concat(), &format!("{name}.exe"));
+        let exe = driver_link(&t, "gcc", &[&args[..], &["-Wl,--end-group"]].concat(), &format!("{name}.exe"));
         let result = run(&exe);
         assert_eq!(String::from_utf8_lossy(&result.stdout), "15\n", "{name}: {result:?}");
     }
@@ -278,8 +265,7 @@ fn pr_24574_pe_auto_import_does_not_name_the_iat_slot() {
     let args = ["-m", "i386pep", "--shared", "--export-all-symbols", "-e", "0", &implib_arg];
     assert_success(&ld(&args, &[&producer], &dll));
     for (name, import) in [("direct.dll", &dll), ("implib.dll", &implib)] {
-        let out = t.path(name);
-        assert_success(&ld(&["-m", "i386pep", "--shared", "-e", "0"], &[&user, &runtime, import], &out));
+        let out = linked(t.path(name), &["-m", "i386pep", "--shared", "-e", "0"], &[&user, &runtime, import]);
         let nm = "x86_64-w64-mingw32-nm";
         let iat = b28_symbol(nm, &out, "__imp_pcode_st").expect("__imp_pcode_st");
         assert_ne!(b28_symbol(nm, &out, "pcode_st"), Some(iat), "{name}");
@@ -297,8 +283,7 @@ fn pr_24601_aarch64_local_exec_against_undefined_thread_local() {
     let body = "\t.text\n\t.globl _start\n_start:\n\tmrs x0, tpidr_el0\n\
                 \tadd x0, x0, #:tprel_hi12:tls, lsl #12\n\tadd x0, x0, #:tprel_lo12_nc:tls\n\tret\n";
     let weak = aarch64_asm(&t, "weak.s", &format!("{body}\t.weak tls\n"));
-    let exe = t.path("weak");
-    assert_success(&ld(&["-m", "aarch64linux"], &[&weak], &exe));
+    let exe = linked(t.path("weak"), &["-m", "aarch64linux"], &[&weak]);
     let out = Command::new("aarch64-linux-gnu-objdump").arg("-d").arg(&exe).output().unwrap();
     let code = String::from_utf8_lossy(&out.stdout).into_owned();
     let adds: Vec<&str> = code.lines().filter(|line| line.contains("\tadd\t")).collect();
@@ -333,7 +318,7 @@ fn pr_24355_ppc32_local_longcall_with_dropped_plt_reference() {
     for mode in ["-static", "-no-pie"] {
         let name = format!("l{mode}");
         let args = [mode, "-Wl,--gc-sections", object.to_str().unwrap()];
-        let exe = b28_driver_link(&t, "powerpc-linux-gnu-gcc", &args, &name);
+        let exe = driver_link(&t, "powerpc-linux-gnu-gcc", &args, &name);
         let result = qemu_run("qemu-ppc-static", "/usr/powerpc-linux-gnu", &exe);
         assert_eq!(String::from_utf8_lossy(&result.stdout), "42\n", "{mode}: {result:?}");
     }
@@ -356,7 +341,7 @@ fn pr_24673_riscv_local_tls_gd_has_no_spurious_dynamic_relocs() {
          int main(void) { printf(\"%d\\n\", foo()); return 0; }\n",
     );
     for mode in ["-no-pie", "-pie"] {
-        let exe = b28_driver_link(&t, "riscv64-linux-gnu-gcc", &[mode, object.to_str().unwrap()], &format!("d{mode}"));
+        let exe = driver_link(&t, "riscv64-linux-gnu-gcc", &[mode, object.to_str().unwrap()], &format!("d{mode}"));
         let relocs = readelf_stdout(&["-rW"], &exe);
         assert!(!relocs.contains("R_RISCV_NONE"), "{mode}: {relocs}");
         if mode == "-no-pie" {
@@ -377,7 +362,7 @@ fn pr_24676_riscv_gd_to_executable_thread_local_needs_no_dynamic_reloc() {
     let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     let lib_src = b28_file(&t, "lib.c", "__thread int b = 7;\n");
     let lib_args = ["-fPIC", "-shared", "-Wl,-soname,libb.so", lib_src.to_str().unwrap()];
-    let library = b28_driver_link(&t, "riscv64-linux-gnu-gcc", &lib_args, "libb.so");
+    let library = driver_link(&t, "riscv64-linux-gnu-gcc", &lib_args, "libb.so");
     let object = cc(
         &t,
         "riscv64-linux-gnu-gcc",
@@ -387,7 +372,7 @@ fn pr_24676_riscv_gd_to_executable_thread_local_needs_no_dynamic_reloc() {
          int main(void) { printf(\"%d\\n\", a + b); return 0; }\n",
     );
     let args = ["-no-pie", object.to_str().unwrap(), library.to_str().unwrap()];
-    let exe = b28_driver_link(&t, "riscv64-linux-gnu-gcc", &args, "m");
+    let exe = driver_link(&t, "riscv64-linux-gnu-gcc", &args, "m");
     let relocs = readelf_stdout(&["-rW"], &exe);
     assert!(!relocs.contains("R_RISCV_NONE"), "{relocs}");
     let tls: Vec<&str> = relocs.lines().filter(|line| line.contains("R_RISCV_TLS_")).collect();
@@ -418,8 +403,7 @@ fn pr_24683_riscv_call_reloc_goes_through_plt_in_shared_library() {
          \tcall bar@plt\n\tret\n",
     );
     let callee = riscv64_asm(&t, "b.s", "\t.globl bar\n\t.text\nbar:\n\tret\n");
-    let library = t.path("c.so");
-    assert_success(&ld(&["-m", "elf64lriscv", "-shared"], &[&caller, &callee], &library));
+    let library = linked(t.path("c.so"), &["-m", "elf64lriscv", "-shared"], &[&caller, &callee]);
     let out = Command::new("riscv64-linux-gnu-objdump").arg("-d").arg(&library).output().unwrap();
     let code = String::from_utf8_lossy(&out.stdout).into_owned();
     let test: Vec<&str> =
@@ -456,7 +440,7 @@ fn pr_24523_m68k_binary_input_relocatable_link() {
          \t _binary_data_bin_start);\n  return 0;\n}\n",
     );
     let blob = t.path("data.o");
-    let exe = b28_driver_link(&t, "m68k-linux-gnu-gcc", &[main.to_str().unwrap(), blob.to_str().unwrap()], "m");
+    let exe = driver_link(&t, "m68k-linux-gnu-gcc", &[main.to_str().unwrap(), blob.to_str().unwrap()], "m");
     let result = qemu_run("qemu-m68k-static", "/usr/m68k-linux-gnu", &exe);
     assert_eq!(String::from_utf8_lossy(&result.stdout), "hello\n", "{result:?}");
 }

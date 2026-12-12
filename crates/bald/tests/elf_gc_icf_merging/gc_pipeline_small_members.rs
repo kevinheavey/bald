@@ -9,15 +9,15 @@ use std::process::Command;
 #[test]
 fn small_member_edges_keep_file_ids_across_pipeline_and_cache_paths() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("entry.s", ".text\n.globl _start\n_start: call member_0\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    t.add_source("entry.s", ".text\n.globl _start\n_start: call member_0\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n");
     let mut members = Vec::new();
     for i in 0..32 {
         // Unselected members interleave the selected chain: loaded indices
         // must remain distinct from compacted live-file positions.
         if i % 3 == 0 {
-            members.push(t.obj(&format!("unused_{i}.s"), &format!(
+            members.push(t.object(&format!("unused_{i}.s"), &format!(
                 ".section .text.never_{i},\"ax\",@progbits\n.globl never_{i}\nnever_{i}: ret\n.section .note.GNU-stack,\"\",@progbits\n"
-            ), &[]));
+            )));
         }
         let body = if i == 31 { "mov $42,%eax".into() } else { format!("call member_{}", i + 1) };
         let source = format!(
@@ -25,16 +25,15 @@ fn small_member_edges_keep_file_ids_across_pipeline_and_cache_paths() {
              .section .text.dead_{i},\"ax\",@progbits\n.globl dead_{i}\ndead_{i}: ret\n\
              .section .note.GNU-stack,\"\",@progbits\n"
         );
-        let member = t.obj(&format!("member_{i}.s"), &source, &[]);
+        let member = t.object(&format!("member_{i}.s"), &source);
         assert!(std::fs::metadata(&member).unwrap().len() < 4096);
         members.push(member);
     }
     // Unselected bytes enable the large-archive pipeline without changing
     // the selected members' deliberately small parse work.
-    members.push(t.obj(
+    members.push(t.object(
         "padding.s",
         ".section .padding,\"\",@progbits\n.zero 8388608\n.globl unused_padding\nunused_padding: .byte 0\n",
-        &[],
     ));
     let refs: Vec<_> = members.iter().map(|p| p.as_path()).collect();
     t.archive("members.a", &refs, "rcs");

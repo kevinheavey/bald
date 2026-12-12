@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::process::Command;
 
 #[test]
@@ -9,18 +9,16 @@ fn medium_batches_match_full_links_and_keep_relocation_changes_out_of_patches() 
     {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "entry",
             ".text\n.globl entry\nentry: movzbl value(%rip), %edi\nmov $60, %eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
         );
         for (name, value, addend) in [("base", 1, 0), ("body", 2, 0), ("reloc", 3, 8)] {
             for first in [false, true] {
                 let symbol = if first { ".globl value\nvalue:\n" } else { "" };
-                compile_asm(
+                x86_64_asm(
                     dir,
-                    "x86_64-linux-gnu",
                     &format!("{name}-{first}"),
                     &format!(
                         ".data\n.quad entry+{addend}\n.fill 32,1,0\n{symbol}.fill 81920,1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"

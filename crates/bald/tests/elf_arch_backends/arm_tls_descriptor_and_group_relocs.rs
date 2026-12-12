@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::scratch_dir;
 use std::path::Path;
 use std::process::Command;
 
@@ -44,8 +44,7 @@ fn relro(dir: &Path, image: &str) -> (u64, u64) {
 /// `.got.plt`+0x20.., RELRO ends before them.
 #[test]
 fn gnu_lazy_tls_descriptors_stay_outside_relro() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     std::fs::write(
         dir.join("t.s"),
         ".section .tdata,\"awT\",@progbits\n.globl x\nx: .long 1\n.text\n.globl f, g\n\
@@ -94,8 +93,7 @@ fn gnu_arm_thumb_function_with_an_odd_addend_is_s_plus_a_or_t() {
         eprintln!("skipping: qemu-arm not found");
         return;
     };
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     std::fs::write(
         dir.join("w.s"),
         " .syntax unified\n .text\n .arm\n .globl _start\n_start:\n ldr r3, 1f\n mov lr, pc\n bx r3\n\
@@ -117,8 +115,7 @@ fn arm_static_base_is_the_same_for_mov_group_and_word_relocations() {
         eprintln!("skipping: qemu-arm not found");
         return;
     };
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     std::fs::write(
         dir.join("w.s"),
         ".syntax unified\n.arm\n.text\n.globl _start\n_start:\n\

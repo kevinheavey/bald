@@ -119,14 +119,9 @@ fn pr_21712_i386_pie_got32_data_word() {
     skip_unless!(bald_test_support_base::i386::toolchain("gcc"));
     f.write("lib.c", "int qt_version_tag = 5;\n");
     f.driver_link_ok("gcc", &["-m32", "-fPIC", "-shared", "lib.c", "-o", "libq.so"]);
-    f.cc(
-        "gcc",
-        "m.c",
-        "extern int qt_version_tag;\n__asm__(\".section .qtversion, \\\"aG\\\", @progbits, qt_version_tag, comdat\\n\"\n\
+    f.gcc("m.c", "extern int qt_version_tag;\n__asm__(\".section .qtversion, \\\"aG\\\", @progbits, qt_version_tag, comdat\\n\"\n\
          \".align 4\\n.long qt_version_tag@GOT\\n.long 0x50900\\n.previous\");\n\
-         int main(void) { return 0; }\n",
-        &["-m32", "-fPIE"],
-    );
+         int main(void) { return 0; }\n", &["-m32", "-fPIE"]);
     assert!(f.readelf(&["-r"], "m.o").contains("R_386_GOT32 "));
     f.driver_link_ok("gcc", &["-m32", "-pie", "m.o", "-L.", "-lq", "-Wl,-rpath,.", "-o", "m"]);
     let got = f.symbol("m", "_GLOBAL_OFFSET_TABLE_").expect("no _GLOBAL_OFFSET_TABLE_");
@@ -160,8 +155,7 @@ fn pr_22011_program_overrides_non_default_versioned_symbols() {
          int check(void) { return mode == 1 ? hook() : -1; }\n",
     );
     f.driver_link_ok("gcc", &["-fPIC", "-shared", "-O1", "lib.c", "-Wl,--version-script=v.map", "-o", "libm3.so"]);
-    f.cc(
-        "gcc",
+    f.gcc(
         "p.c",
         "extern int mode;\n__asm__(\".symver mode,mode@V1\");\n__asm__(\".symver hook,hook@V1\");\n\
          int check(void);\nint hook(void) { return 42; }\n\
@@ -208,8 +202,7 @@ fn pr_22291_start_stop_symbols_are_per_module() {
          \treturn *((int *) __start___verbose);\n}\n",
     );
     f.driver_link_ok("gcc", &["-g", "-O2", "-shared", "-fPIC", "lib.c", "-o", "lib_conftest.so"]);
-    f.cc(
-        "gcc",
+    f.gcc(
         "conftest.c",
         "#include <stdio.h>\nextern int __start___verbose[], __stop___verbose[];\nint test(void);\n\
          int main ()\n{\n\tstatic int my_var __attribute__((section(\"__verbose\"))) = 5;\n\

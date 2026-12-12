@@ -6,9 +6,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::bald_bin;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, bald_bin, uncached_in, write_fixture};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
@@ -19,25 +17,20 @@ use std::process::Output;
 pub(crate) fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
     let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
-    Command::new("as").arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("as").input_output(&src, &obj).checked_output();
     obj
 }
 
 pub(crate) fn assemble_with(t: &TestDir, tool: &[&str], name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(t.path(&format!("{name}.s")), source);
+    let src = t.write(&format!("{name}.s"), source);
     let obj = t.path(&format!("{name}.o"));
-    let out = Command::new(tool[0]).args(&tool[1..]).arg(&src).arg("-o").arg(&obj).output().expect("run assembler");
+    let out = Command::new(tool[0]).args(&tool[1..]).input_output(&src, &obj).output().expect("run assembler");
     assert!(out.status.success(), "{tool:?}: {}", String::from_utf8_lossy(&out.stderr));
     obj
 }
 
 pub(crate) fn bald(t: &TestDir, args: &[&str]) -> Output {
-    Command::new(bald_as(t.dir.path(), "ld.bfd"))
-        .env("BALD_CACHE", "0")
-        .current_dir(t.dir.path())
-        .args(args)
-        .output()
-        .expect("run bald")
+    uncached_in(bald_as(t.dir.path(), "ld.bfd"), t.dir.path()).args(args).output().expect("run bald")
 }
 
 pub(crate) fn exit_code(exe: &Path) -> Option<i32> {
@@ -105,7 +98,7 @@ pub(crate) fn x86_64_tools() -> bool {
 pub(crate) fn llvm_mc(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
     let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).input_output(&src, &obj).checked_output();
     obj
 }
 
@@ -114,9 +107,7 @@ pub(crate) fn llvm_mc(dir: &Path, triple: &str, name: &str, source: &str) -> Pat
 pub(crate) fn gcc_lld(dir: &Path, source: &str, args: &[&str], out: &str) -> PathBuf {
     let src = write_fixture(dir.join(format!("{out}.c")), source);
     let exe = dir.join(out);
-    let result = Command::new("gcc")
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    let result = uncached_in("gcc", dir)
         .args(["-O1", "-w", "-fuse-ld=lld"])
         .arg(format!("-B{}", bald_bin(dir, &["ld.lld"]).display()))
         .arg(&src)

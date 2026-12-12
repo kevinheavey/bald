@@ -1,18 +1,14 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::uncached_in;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn run(dir: &Path, program: &Path, args: &[&str]) -> Output {
-    Command::new(program)
-        .args(args)
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
-        .output()
-        .unwrap_or_else(|error| panic!("run {}: {error}", program.display()))
+    uncached_in(program, dir).args(args).output().unwrap_or_else(|error| panic!("run {}: {error}", program.display()))
 }
 
 fn run_ok(dir: &Path, program: &Path, args: &[&str]) -> Output {

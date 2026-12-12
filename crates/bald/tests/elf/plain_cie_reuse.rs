@@ -97,8 +97,8 @@ syscall
 #[test]
 fn large_cross_file_plain_cies_preserve_signal_and_personality_distinctions() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", &format!(".set number,0\n{LEAVES}{SIGNAL}"), &[]);
-    t.compile("b.s", &format!(".set number,32768\n{LEAVES}{PERSONALITIES}{START}"), &[]);
+    t.add_source("a.s", &format!(".set number,0\n{LEAVES}{SIGNAL}"));
+    t.add_source("b.s", &format!(".set number,32768\n{LEAVES}{PERSONALITIES}{START}"));
     let image = t.link_ok(&["--no-fork", "--icf=all"]);
     let result = Command::new(image).checked_as("run CIE identity fixture");
     assert!(result.stdout.is_empty());

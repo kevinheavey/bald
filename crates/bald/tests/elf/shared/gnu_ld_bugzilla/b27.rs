@@ -1,15 +1,6 @@
 //! Batch b27: GNU ld PRs 23470-24146.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-
-/// Link through `gcc`-style `compiler` with the GNU personality inside the
-/// temp dir; the link must succeed. Returns the output path.
-fn b27_driver_link(t: &TestDir, compiler: &str, args: &[&str], name: &str) -> PathBuf {
-    let out = t.path(name);
-    driver(t, compiler).args(args).arg("-o").arg(&out).checked_output();
-    out
-}
 
 /// The value `nm` gives `symbol` in `image`, if listed.
 fn b27_symbol(image: &Path, symbol: &str) -> Option<u64> {
@@ -42,17 +33,15 @@ fn pr_23499_script_assigned_symbol_drops_the_shared_definitions_version() {
         "\t.data\n\t.globl _edata\n\t.type _edata, @object\n\t.size _edata, 4\n_edata:\t.long 7\n\
          \t.globl v_data\n\t.type v_data, @object\n\t.size v_data, 4\nv_data:\t.long 1\n",
     );
-    write(&t, "v.map", "V1 { global: *; };\n");
-    let libv = t.path("libv.so");
-    assert_success(&ld(&["-shared", "--version-script", t.path("v.map").to_str().unwrap()], &[&v], &libv));
+    t.write("v.map", "V1 { global: *; };\n");
+    let libv = linked(t.path("libv.so"), &["-shared", "--version-script", t.path("v.map").to_str().unwrap()], &[&v]);
     assert!(readelf_ok(&["--dyn-syms", "-W"], &libv).contains("_edata@@V1"));
     let u = gcc_pic(
         &t,
         "u.c",
         "extern char _edata[];\nextern int v_data;\nchar *u_edata(void) { return _edata + v_data; }\n",
     );
-    let libu = t.path("libu.so");
-    assert_success(&ld(&["-shared"], &[&u, &libv], &libu));
+    let libu = linked(t.path("libu.so"), &["-shared"], &[&u, &libv]);
     let dynsyms = readelf_ok(&["--dyn-syms", "-W"], &libu);
     let edata: Vec<&str> = dynsyms.lines().filter(|line| line.contains(" _edata")).collect();
     assert_eq!(edata.len(), 1, "{dynsyms}");
@@ -60,8 +49,7 @@ fn pr_23499_script_assigned_symbol_drops_the_shared_definitions_version() {
     assert!(!edata[0].contains(" UND "), "{dynsyms}");
     let versions = readelf_ok(&["-V"], &libu);
     assert!(!versions.contains("Version definition"), "{versions}");
-    let w = t.path("libw.so");
-    assert_success(&ld(&["-shared"], &[&u, &libu, &libv], &w));
+    linked(t.path("libw.so"), &["-shared"], &[&u, &libu, &libv]);
 }
 
 /// PR ld/23560: AArch64 long-branch veneers kept the branch target computed
@@ -80,14 +68,12 @@ fn pr_23560_aarch64_veneer_follows_target_moved_by_stub_layout() {
          \t.section .text.far, \"ax\"\n\t.p2align 4\n\tmov w0, #1\n\tret\n\tnop\n\tnop\n\
          far1:\n\tmov w0, #40\n\tret\nfar2:\n\tmov w0, #2\n\tret\n",
     );
-    write(
-        &t,
+    t.write(
         "t.ld",
         "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text) }\n\
          \x20 .far (ADDR(.text) + SIZEOF(.text) + 0x8000000) : { *(.text.far) }\n}\n",
     );
-    let exe = t.path("a.out");
-    assert_success(&ld(&["-static", "-T", t.path("t.ld").to_str().unwrap()], &[&object], &exe));
+    let exe = linked(t.path("a.out"), &["-static", "-T", t.path("t.ld").to_str().unwrap()], &[&object]);
     let result = qemu_run("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe);
     assert_eq!(result.status.code(), Some(42), "{result:?}");
 }
@@ -122,8 +108,7 @@ fn pr_23591_start_symbol_survives_discarded_comdat_input() {
          \t.section .text,\"axG\",%progbits,foo2,comdat\n\t.globl foo2\n\t.type foo2, %function\n\
          foo2:\n\t.long 1\n",
     );
-    let exe = t.path("a.out");
-    assert_success(&ld(&["-e", "_start"], &[&a, &b, &c], &exe));
+    let exe = linked(t.path("a.out"), &["-e", "_start"], &[&a, &b, &c]);
     let sections = readelf_ok(&["-SW"], &exe);
     let index = sections
         .lines()
@@ -153,8 +138,8 @@ fn pr_23600_lto_object_named_by_script_input() {
         "main.c",
         "#include <stdio.h>\nint main(void) { puts(\"lto-input ok\"); return 0; }\n",
     );
-    write(&t, "main.ld", "INPUT(main.o)\n");
-    let exe = b27_driver_link(&t, "gcc", &["-flto", "-O2", "main.ld"], "main");
+    t.write("main.ld", "INPUT(main.o)\n");
+    let exe = driver_link(&t, "gcc", &["-flto", "-O2", "main.ld"], "main");
     let out = run(&exe);
     assert_eq!(String::from_utf8_lossy(&out.stdout), "lto-input ok\n");
 }
@@ -169,8 +154,7 @@ fn pr_23653_sparc_object_in_x86_64_shared_link_is_rejected() {
     let sparc =
         cc(&t, "sparc64-linux-gnu-gcc", &["-fPIC"], "bug.c", "extern int b(void);\nint a(void) { return b(); }\n");
     let x86 = gcc_pic(&t, "b.c", "int b(void) { return 1; }\n");
-    let lib = t.path("libb.so");
-    assert_success(&ld(&["-shared"], &[&x86], &lib));
+    let lib = linked(t.path("libb.so"), &["-shared"], &[&x86]);
     let out = t.path("bug.so");
     rejected(&ld(&["--eh-frame-hdr", "-m", "elf_x86_64", "-shared"], &[&sparc, &lib], &out));
     rejected(&ld(&["--eh-frame-hdr", "-m", "elf_x86_64", "-shared"], &[&lib, &sparc], &out));
@@ -186,8 +170,8 @@ fn pr_23818_lto_discarded_ir_symbol_does_not_leak() {
     let flags = ["-flto", "-ffat-lto-objects", "-fPIC", "-O2", "-g"];
     gcc_with(&t, &flags, "a.c", "void\nfoo ()\n{\n}\n");
     gcc_with(&t, &flags, "b.c", "void foo (void);\n\nvoid\nbar (void)\n{\n  foo ();\n}\n");
-    write(&t, "v.t", "{\n  global: bar;\n  local: *;\n};\n");
-    let lib = b27_driver_link(
+    t.write("v.t", "{\n  global: bar;\n  local: *;\n};\n");
+    let lib = driver_link(
         &t,
         "gcc",
         &["-shared", "-flto", "-fPIC", "-O2", "-g", "a.o", "b.o", "-Wl,--version-script,v.t"],
@@ -209,16 +193,15 @@ fn pr_23818_lto_discarded_ir_symbol_does_not_leak() {
 #[test]
 fn pr_23825_riscv_executable_reads_shared_library_tls() {
     let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
-    write(&t, "tmp2.c", "__thread int a = 10;\n");
-    write(
-        &t,
+    t.write("tmp2.c", "__thread int a = 10;\n");
+    t.write(
         "tmp.c",
         "#include <stdio.h>\nextern __thread int a;\nint main (void) { printf (\"a = %d\\n\", a); return 0; }\n",
     );
-    b27_driver_link(&t, "riscv64-linux-gnu-gcc", &["-shared", "-fpic", "tmp2.c"], "libtmp.so");
+    driver_link(&t, "riscv64-linux-gnu-gcc", &["-shared", "-fpic", "tmp2.c"], "libtmp.so");
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
     for (pie, name) in [("-pie", "pie"), ("-no-pie", "nopie")] {
-        let exe = b27_driver_link(&t, "riscv64-linux-gnu-gcc", &[pie, "tmp.c", "libtmp.so", &rpath], name);
+        let exe = driver_link(&t, "riscv64-linux-gnu-gcc", &[pie, "tmp.c", "libtmp.so", &rpath], name);
         let relocs = readelf_ok(&["-rW"], &exe);
         assert!(!relocs.contains("R_RISCV_COPY"), "{relocs}");
         let result = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
@@ -246,14 +229,12 @@ fn pr_23839_arm_exidx_relocs_stay_inside_the_section_in_ld_r() {
          \t.global __aeabi_unwind_cpp_pr1\n\t.type __aeabi_unwind_cpp_pr1, %function\n\
          __aeabi_unwind_cpp_pr1:\n\t.fnstart\n\t.cantunwind\n\tbx lr\n\t.fnend\n",
     );
-    write(
-        &t,
+    t.write(
         "r.ld",
         "SECTIONS\n{\n  .text 0x8000 : { *(.before) *(.text) *(.after) }\n\
          \x20 .ARM.exidx 0x9000 : { *(.ARM.exidx*) }\n}\n",
     );
-    let out = t.path("r.o");
-    assert_success(&ld(&["-r", "-T", t.path("r.ld").to_str().unwrap()], &[&object], &out));
+    let out = linked(t.path("r.o"), &["-r", "-T", t.path("r.ld").to_str().unwrap()], &[&object]);
     let sections = readelf_ok(&["-SW"], &out);
     let exidx: Vec<&str> = sections
         .lines()
@@ -321,8 +302,7 @@ fn pr_23872_pe_pseudo_reloc_list_start_is_aligned() {
 #[test]
 fn pr_23904_aarch64_erratum_843419_with_tls_adrp_in_pie() {
     let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
-    write(
-        &t,
+    t.write(
         "g.s",
         "\t.text\n\t.p2align 12\npad:\n\t.rept 1022\n\tnop\n\t.endr\n\t.globl get\n\t.type get, %function\n\
          get:\n\tadrp x0, :gottprel:tv\n\tldr x1, [sp]\n\tldr x0, [x0, #:gottprel_lo12:tv]\n\
@@ -330,13 +310,9 @@ fn pr_23904_aarch64_erratum_843419_with_tls_adrp_in_pie() {
          \t.section .tdata,\"awT\",%progbits\n\t.p2align 2\n\t.globl tv\n\t.type tv, %object\n\
          \t.size tv, 4\ntv:\t.long 42\n",
     );
-    write(&t, "m.c", "#include <stdio.h>\nint get(void);\nint main(void) { printf(\"tv=%d\\n\", get()); return 0; }\n");
-    let exe = b27_driver_link(
-        &t,
-        "aarch64-linux-gnu-gcc",
-        &["-pie", "-fPIE", "-Wl,--fix-cortex-a53-843419", "m.c", "g.s"],
-        "p",
-    );
+    t.write("m.c", "#include <stdio.h>\nint get(void);\nint main(void) { printf(\"tv=%d\\n\", get()); return 0; }\n");
+    let exe =
+        driver_link(&t, "aarch64-linux-gnu-gcc", &["-pie", "-fPIE", "-Wl,--fix-cortex-a53-843419", "m.c", "g.s"], "p");
     let result = qemu_run("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe);
     assert_eq!(String::from_utf8_lossy(&result.stdout), "tv=42\n", "{result:?}");
 }
@@ -355,7 +331,7 @@ fn pr_23929_lto_output_keeps_gnu_property_note() {
         "void _start(void) { __asm__ volatile(\"mov $60, %%eax; xor %%edi, %%edi; syscall\" ::: \"memory\"); }\n",
     );
     let args = ["-O2", "-flto", "-fcf-protection=full", "-nostdlib", "-static", "s.o"];
-    let exe = b27_driver_link(&t, "gcc", &args, "s");
+    let exe = driver_link(&t, "gcc", &args, "s");
     let notes = readelf_ok(&["-n"], &exe);
     assert!(notes.contains("IBT") && notes.contains("SHSTK"), "{notes}");
     assert!(run(&exe).status.success());
@@ -377,7 +353,7 @@ fn pr_23935_fat_lto_archive_resolves_reference_added_by_lto() {
     checked(Command::new("gcc-ar").current_dir(t.dir.path()).args(["rcs", "libfoo.a", "libfoo.o"]));
     gcc_with(&t, &["-flto"], "prog.c", "#include <stdio.h>\nint main() { printf(\"hi\\n\"); return 0; }\n");
     let args = ["-flto", "-Wl,-emain", "-L.", "-static", "-nostdlib", "prog.o", "-lfoo"];
-    let exe = b27_driver_link(&t, "gcc", &args, "p");
+    let exe = driver_link(&t, "gcc", &args, "p");
     let symbols = nm(&[], &exe);
     assert!(symbols.lines().any(|line| line.ends_with(" T puts")), "{symbols}");
 }
@@ -407,8 +383,7 @@ fn pr_23937_ppc64le_local_ifunc_irelative_uses_global_entry() {
          \tmflr 0\n\tstd 0,16(1)\n\tstdu 1,-32(1)\n\tbl magic\n\tnop\n\taddi 1,1,32\n\tld 0,16(1)\n\
          \tmtlr 0\n\tblr\n\t.size main,.-main\n",
     );
-    let exe = t.path("a.out");
-    assert_success(&ld(&["-melf64lppc", "--defsym", "_start=0"], &[&object], &exe));
+    let exe = linked(t.path("a.out"), &["-melf64lppc", "--defsym", "_start=0"], &[&object]);
     let relocs = readelf_ok(&["-rW"], &exe);
     let irelative =
         relocs.lines().find(|line| line.contains("R_PPC64_IRELATIVE")).unwrap_or_else(|| panic!("{relocs}"));
@@ -435,8 +410,8 @@ fn pr_23958_lto_whole_archive_symver_default_version() {
          __asm__ (\".symver dwarf_bytesize,dwarf_bytesize@@@ELFUTILS_0.143\");\n",
     );
     checked(Command::new("gcc-ar").current_dir(t.dir.path()).args(["cr", "libdw_pic.a", "d.o"]));
-    write(&t, "libdw.map", "ELFUTILS_0.143 {\nglobal:\n  dwarf_bytesize;\n};\n");
-    let lib = b27_driver_link(
+    t.write("libdw.map", "ELFUTILS_0.143 {\nglobal:\n  dwarf_bytesize;\n};\n");
+    let lib = driver_link(
         &t,
         "gcc",
         &[
@@ -468,8 +443,7 @@ fn pr_23980_ppc64_objects_with_version_script_under_foreign_emulation() {
         "w.c",
         "extern int __libc_interposing[];\nint w(void) { return __libc_interposing[0]; }\nint x(void) { return 2; }\n",
     );
-    write(&t, "v.map", "FBSD_1.0 { global: w; local: *; };\n");
-    let map = t.path("v.map");
+    let map = t.write("v.map", "FBSD_1.0 { global: w; local: *; };\n");
     let map = map.to_str().unwrap();
     let out = t.path("t.so");
     rejected(&ld(&["-m", "elf_x86_64", "-shared", "--version-script", map], &[&object], &out));
@@ -517,15 +491,13 @@ fn pr_23648_gc_sections_evaluates_memory_region_lengths() {
          \x20.section .text.test0,\"ax\",%progbits\n .global test0\ntest0:\n .dc.a 0\n\
          \x20.section .text.test1,\"ax\",%progbits\n .global test1\ntest1:\n .dc.a 1\n",
     );
-    write(
-        &t,
+    t.write(
         "t.ld",
         "MEMORY { code : ORIGIN = 0, LENGTH = 8M }\nSECTIONS\n{\n  ENTRY (entry)\n\
          \x20 .text 1M : { *(.text*) } >code\n  /DISCARD/ : { *(*) }\n}\n\
          foo = LENGTH (code) != 8M ? test0 : test1;\n",
     );
-    let exe = t.path("a.out");
-    assert_success(&ld(&["--gc-sections", "-T", t.path("t.ld").to_str().unwrap()], &[&object], &exe));
+    let exe = linked(t.path("a.out"), &["--gc-sections", "-T", t.path("t.ld").to_str().unwrap()], &[&object]);
     let symbols = nm(&[], &exe);
     let test1 = b27_symbol(&exe, "test1").unwrap_or_else(|| panic!("test1 discarded: {symbols}"));
     assert_eq!(b27_symbol(&exe, "foo"), Some(test1), "{symbols}");

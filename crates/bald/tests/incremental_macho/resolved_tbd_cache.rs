@@ -32,20 +32,8 @@ fn closed_rows_track_imports_roots_targets_directives_and_corruption() {
     };
     let run = |input: &std::path::Path, arch, min, extra: &[&str], cold| {
         let output = Command::new(env!("CARGO_BIN_EXE_bald"))
-            .args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "-dylib",
-                "-arch",
-                arch,
-                "-platform_version",
-                "macos",
-                min,
-                "15",
-                "-install_name",
-                "/resolved-test",
-            ])
+            .args(bald_test_support_incremental::SERIAL_STATS)
+            .args(["-dylib", "-arch", arch, "-platform_version", "macos", min, "15", "-install_name", "/resolved-test"])
             .args(extra)
             .arg(input)
             .arg(t.path("stub.tbd"))

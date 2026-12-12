@@ -4,7 +4,6 @@ use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_libc::{gnu_stack_flags, link_via_gcc};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_host_tools::skip_unless;
@@ -27,11 +26,11 @@ fn stack_non_executable_by_default() {
 fn as_needed_drops_unused_dso() {
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let libsrc = write_fixture(t.path("u.c"), "int unused_export(void){return 7;}\n");
+    let libsrc = t.write("u.c", "int unused_export(void){return 7;}\n");
     let so = t.path("libunused.so");
     Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_output();
     let dir = t.dir.path().to_str().unwrap().to_string();
-    let src = write_fixture(t.path("m.c"), "int main(void){return 0;}");
+    let src = t.write("m.c", "int main(void){return 0;}");
 
     let needed = |flag: &str| -> bool {
         let exe = t.path("m.out");
@@ -49,7 +48,7 @@ fn as_needed_drops_unused_dso() {
 
     // An input script's AS_NEEDED (with a quoted path) overrides the
     // surrounding --no-as-needed.
-    let script = write_fixture(t.path("unused.ld"), "GROUP(AS_NEEDED(\"libunused.so\"))\n");
+    let script = t.write("unused.ld", "GROUP(AS_NEEDED(\"libunused.so\"))\n");
     let scripted = t.path("scripted.out");
     with_bald("gcc", &t)
         .args(["-Wl,--no-as-needed", "-o"])

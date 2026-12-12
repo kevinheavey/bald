@@ -1,5 +1,5 @@
 use bald_input_fingerprint::fingerprint;
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::fs;
 use std::process::Command;
 
@@ -7,11 +7,10 @@ use std::process::Command;
 fn dense_field_runs_patch_the_gap_and_refuse_paired_window_edits() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(dir, "x86_64-linux-gnu", "entry", ".text\n.globl entry\nentry: ret\n");
+    x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
     for (name, gap, tail) in [("base", 7, 1), ("body", 9, 2)] {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             name,
             &format!(".data\n.rept 513\n.quad entry\n.endr\n.byte {gap}\n.quad entry\n.fill 1024,1,{tail}\n"),
         );

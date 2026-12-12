@@ -4,7 +4,7 @@ use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::uncached;
 use bald_test_support_dynamic::driver::{
     compile_with, dynsym_defines, readelf_ok, run_with_library_path, with_bald, with_bald_in_dir,
 };
@@ -27,14 +27,14 @@ fn gnu_extensions_claim_the_gnu_osabi() {
     // IFUNC is only decodable under the GNU OS/ABI, which a program using no
     // GNU extension must not claim.
     let t = TestDir::new();
-    write_fixture(
-        t.path("ifunc.c"),
+    t.write(
+        "ifunc.c",
         "static int real_impl(int x) { return x + 1; }\n\
          static void *resolver(void) { void *p = (void *)(real_impl); __asm__(\"\" : \"+r\"(p)); return p; }\n\
          int fn(int) __attribute__((ifunc(\"resolver\")));\n\
          int main(void) { return fn(41) == 42 ? 0 : 1; }\n",
     );
-    write_fixture(t.path("plain.c"), "int main(void) { return 0; }\n");
+    t.write("plain.c", "int main(void) { return 0; }\n");
     with_bald_in_dir(&t, "gcc", &["-O1", "-o", "ifunc.out", "ifunc.c"]);
     with_bald_in_dir(&t, "gcc", &["-O1", "-o", "plain.out", "plain.c"]);
 
@@ -58,9 +58,9 @@ fn gnu_extensions_claim_the_gnu_osabi() {
 #[test]
 fn force_group_allocation_writes_no_groups() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("g1.s", ".section .text.f,\"axG\",@progbits,f,comdat\n.globl f\nf: ret\n.section .data.d,\"awG\",@progbits,f,comdat\n.quad 1\n.text\n.globl a\na: call f\n", &[]);
-    t.compile("g2.s", ".section .text.f,\"axG\",@progbits,f,comdat\n.globl f\nf: ret\n.section .data.d,\"awG\",@progbits,f,comdat\n.quad 1\n.text\n.globl b\nb: call f\n", &[]);
-    let script = write_fixture(t.path("force.ld"), "FORCE_GROUP_ALLOCATION\n");
+    t.add_source("g1.s", ".section .text.f,\"axG\",@progbits,f,comdat\n.globl f\nf: ret\n.section .data.d,\"awG\",@progbits,f,comdat\n.quad 1\n.text\n.globl a\na: call f\n");
+    t.add_source("g2.s", ".section .text.f,\"axG\",@progbits,f,comdat\n.globl f\nf: ret\n.section .data.d,\"awG\",@progbits,f,comdat\n.quad 1\n.text\n.globl b\nb: call f\n");
+    let script = t.write("force.ld", "FORCE_GROUP_ALLOCATION\n");
     let sections = |object: &Path| readelf_stdout(&["-SW"], object);
     let grouped = t.link_ok(&["-r"]);
     assert!(sections(&grouped).contains("GROUP"), "{}", sections(&grouped));
@@ -82,10 +82,10 @@ fn relocatable_output_keeps_merge_flags() {
     let t = TestDir::new();
     let literal = "a_long_shared_string_literal_here";
     for (name, func) in [("s1.c", "p1"), ("s2.c", "p2")] {
-        write_fixture(t.path(name), format!("const char *{func}(void) {{ return \"{literal}\"; }}\n"));
+        t.write(name, format!("const char *{func}(void) {{ return \"{literal}\"; }}\n"));
     }
-    write_fixture(
-        t.path("main.c"),
+    t.write(
+        "main.c",
         "#include <stdio.h>\n\
          const char *p1(void); const char *p2(void);\n\
          int main(void) { printf(\"%s%s\\n\", p1(), p2()); return 0; }\n",
@@ -120,7 +120,7 @@ fn relocatable_output_drops_merge_flags_its_inputs_disagree_on() {
         ("m3.s", ".section .rodata.y,\"aM\",@progbits,8\n.quad 2\n"),
     ];
     for (name, text) in sources {
-        write_fixture(t.path(name), text);
+        t.write(name, text);
     }
     let args = ["-r", "-nostdlib", "-o", "mixed.o", "m1.s", "m2.s", "m3.s"];
     with_bald_in_dir(&t, "gcc", &args);
@@ -139,14 +139,14 @@ fn relocatable_output_keeps_function_section_granularity() {
     // A -r output that fuses function sections leaves a final --gc-sections
     // nothing to collect.
     let t = TestDir::new();
-    write_fixture(
-        t.path("lib.c"),
+    t.write(
+        "lib.c",
         "#include <stdio.h>\n\
          void used_one(void) { puts(\"used_one\"); }\n\
          void dead_alpha(void) { puts(\"dead_alpha\"); }\n\
          void dead_beta(void) { puts(\"dead_beta\"); }\n",
     );
-    write_fixture(t.path("main.c"), "void used_one(void);\nint main(void) { used_one(); return 0; }\n");
+    t.write("main.c", "void used_one(void);\nint main(void) { used_one(); return 0; }\n");
     let gcc = |args: &[&str]| {
         let flags = ["-O1", "-ffunction-sections", "-fdata-sections"];
         with_bald_in_dir(&t, "gcc", &[&flags[..], args].concat());
@@ -180,7 +180,7 @@ fn relocatable_output_past_65k_sections_uses_extended_indices() {
     for i in 0..count {
         asm.push_str(&format!(".section .text.f{i},\"ax\",@progbits\n.globl f{i}\nf{i}: ret\n"));
     }
-    write_fixture(t.path("many.s"), asm);
+    t.write("many.s", asm);
     Command::new("as").args(["-o", "many.o", "many.s"]).current_dir(t.dir.path()).checked_output();
 
     with_bald_in_dir(&t, "gcc", &["-r", "-nostdlib", "-o", "stage.o", "many.o"]);
@@ -210,7 +210,7 @@ fn relocatable_output_past_65k_sections_uses_extended_indices() {
     );
 
     // A linker must be able to read the encoding back.
-    write_fixture(t.path("m.c"), "int f0(void);\nint main(void) { f0(); return 0; }\n");
+    t.write("m.c", "int f0(void);\nint main(void) { f0(); return 0; }\n");
     with_bald_in_dir(&t, "gcc", &["-O1", "-o", "big.out", "m.c", "stage.o"]);
     assert_eq!(run(&t.path("big.out")).status.code(), Some(0));
 }
@@ -229,7 +229,7 @@ fn final_link_past_65k_sections_uses_extended_symbol_indices() {
         asm.push_str(&format!(".section sec{i},\"a\",@progbits\n.globl o{i}\no{i}:\n.byte {}\n", i & 0xff));
     }
     asm.push_str(".text\n.globl _start\n_start:\nmovzbl o65999(%rip), %edi\nmovl $60, %eax\nsyscall\n");
-    write_fixture(t.path("many.s"), asm);
+    t.write("many.s", asm);
     Command::new("as").args(["-o", "many.o", "many.s"]).current_dir(t.dir.path()).checked_output();
     for lld in [false, true] {
         for (out, args) in [("exe", &["-static"][..]), ("lib.so", &["-shared", "-Bsymbolic"][..])] {
@@ -249,9 +249,7 @@ fn final_link_past_65k_sections_uses_extended_symbol_indices() {
                 if let Some(reference) = bald_test_support_elf::elf_script::system_ld_path() {
                     let result = Command::new(reference)
                         .args(args)
-                        .arg(t.path("many.o"))
-                        .arg("-o")
-                        .arg(t.path("reference.so"))
+                        .input_output(t.path("many.o"), t.path("reference.so"))
                         .output()
                         .unwrap();
                     assert!(!result.status.success(), "GNU reference accepted extended dynsym indices");
@@ -299,18 +297,18 @@ fn relocatable_output_keeps_init_priority_section_names() {
     skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build/run x86-64 Linux ELF");
     // `.init_array.NNNNN` is the final link's sort key, so -r must keep it.
     let t = TestDir::new();
-    write_fixture(
-        t.path("prio.c"),
+    t.write(
+        "prio.c",
         "#include <stdio.h>\n\
          __attribute__((constructor(101))) static void first(void) { puts(\"first\"); }\n\
          __attribute__((constructor(500))) static void last(void) { puts(\"last\"); }\n",
     );
-    write_fixture(
-        t.path("plain.c"),
+    t.write(
+        "plain.c",
         "#include <stdio.h>\n\
          __attribute__((constructor)) static void plain(void) { puts(\"plain\"); }\n",
     );
-    write_fixture(t.path("main.c"), "int main(void) { return 0; }\n");
+    t.write("main.c", "int main(void) { return 0; }\n");
 
     with_bald_in_dir(&t, "gcc", &["-O1", "-r", "-nostdlib", "-o", "stage.o", "prio.c"]);
     let sections = readelf_stdout(&["-SW"], &t.path("stage.o"));
@@ -335,7 +333,7 @@ fn no_eh_frame_hdr_drops_the_index_and_its_segment() {
     // --no-eh-frame-hdr drops .eh_frame_hdr and PT_GNU_EH_FRAME but keeps
     // .eh_frame, and the output is still a valid ELF file.
     let t = TestDir::new();
-    let src = write_fixture(t.path("unwind.c"), "int main(void) { return 0; }\n");
+    let src = t.write("unwind.c", "int main(void) { return 0; }\n");
 
     let build = |name: &str, extra: &[&str]| -> PathBuf {
         let exe = t.path(name);
@@ -369,8 +367,8 @@ fn section_start_places_a_section_without_padding_the_file() {
     // own instead of the gap being written to the file.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("placed.c"),
+    let src = t.write(
+        "placed.c",
         "__attribute__((section(\".mysec\"))) int placed_var = 42;\n\
          int main(void) { return placed_var == 42 ? 0 : 1; }\n",
     );
@@ -412,7 +410,7 @@ fn section_start_places_a_section_without_padding_the_file() {
 fn spare_dynamic_tags_reserves_room_past_the_terminator() {
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_fixture(t.path("spare.c"), "int main(void) { return 0; }\n");
+    let src = t.write("spare.c", "int main(void) { return 0; }\n");
     let size_with = |spare: u32| -> u64 {
         let exe = t.path("spare.out");
         with_bald("gcc", &t)
@@ -442,7 +440,7 @@ fn unresolved_symbols_modes_match_gnu() {
     // object's undefined reference even when linking a shared library.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_fixture(t.path("undef.c"), "extern int nowhere(void);\nint main(void) { return nowhere(); }\n");
+    let src = t.write("undef.c", "extern int nowhere(void);\nint main(void) { return nowhere(); }\n");
     let obj = t.path("undef.o");
     Command::new("gcc").args(["-O1", "-fpic", "-c", "-o"]).arg(&obj).arg(&src).checked_output();
     let links = |mode: &str, shared: bool| -> bool {
@@ -478,8 +476,8 @@ fn gc_sections_keeps_the_personality_reference_alive() {
     // --gc-sections must still treat that as an edge.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("unwind.cc"),
+    let src = t.write(
+        "unwind.cc",
         "struct E { int v; };\n\
          int deep(int n) { if (n == 0) throw E{7}; return deep(n - 1); }\n\
          int main() { try { deep(3); } catch (const E &e) { return e.v == 7 ? 0 : 1; }\n\
@@ -505,8 +503,8 @@ fn tlsdesc_relaxes_from_any_register_and_defines_the_module_base() {
     // moving it to %rax, and local-dynamic code names `_TLS_MODULE_BASE_`.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("tlsdesc.c"),
+    let src = t.write(
+        "tlsdesc.c",
         "#include <pthread.h>\n\
          __attribute__((tls_model(\"local-dynamic\"))) __thread int ld_a = 5;\n\
          __attribute__((tls_model(\"local-dynamic\"))) __thread int ld_b = 6;\n\
@@ -594,16 +592,16 @@ fn lto_keeps_definitions_that_shadow_a_library_export() {
     // by the library, so it must be an LTO root and stay exported.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let libsrc = write_fixture(
-        t.path("shadowlib.c"),
+    let libsrc = t.write(
+        "shadowlib.c",
         "int shadowed(void) { return 3; }\n\
          int probe(void) { return shadowed(); }\n",
     );
     let so = t.path("libshadow.so");
     Command::new("gcc").args(["-shared", "-fpic", "-O2", "-o"]).arg(&so).arg(&libsrc).checked_output();
 
-    let mainsrc = write_fixture(
-        t.path("shadowmain.c"),
+    let mainsrc = t.write(
+        "shadowmain.c",
         "int shadowed(void) { return 7; }\n\
          extern int probe(void);\n\
          int main(void) { return probe(); }\n",
@@ -635,15 +633,15 @@ fn dynamic_list_symbols_survive_lto_internalization() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("ltolist.c"),
+    let src = t.write(
+        "ltolist.c",
         "int ps_published(void) { return 7; }\n\
          int not_published(void) { return 8; }\n\
          int main(void) { return 0; }\n",
     );
     let obj = t.path("ltolist.o");
     Command::new("gcc").args(["-O2", "-flto", "-c"]).arg(&src).arg("-o").arg(&obj).checked_output();
-    write_fixture(t.path("ps.list"), "{ ps_published; };\n");
+    t.write("ps.list", "{ ps_published; };\n");
     let exe = t.path("ltolist.out");
     with_bald("gcc", &t)
         .args(["-O2", "-flto", "-o"])
@@ -666,14 +664,14 @@ fn dynamic_list_selectively_exports_from_an_executable() {
     // named symbols join .dynsym, and --dynamic-list-data names all data.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("exports.c"),
+    let src = t.write(
+        "exports.c",
         "int listed_fn(void) { return 1; }\n\
          int unlisted_fn(void) { return 2; }\n\
          int listed_data = 3;\n\
          int main(void) { return listed_fn() + unlisted_fn() + listed_data - 6; }\n",
     );
-    write_fixture(t.path("exp.txt"), "{ listed_fn; };\n");
+    t.write("exp.txt", "{ listed_fn; };\n");
     let exports = |flag: &str| -> Vec<String> {
         let exe = t.path("exports.out");
         with_bald("gcc", &t).args(["-O1", "-o"]).arg(&exe).arg(&src).arg(format!("-Wl,{flag}")).checked_output();
@@ -719,8 +717,8 @@ fn canonical_plt_is_published_only_for_address_taken_imports() {
     }
 
     let t = TestDir::new();
-    let libsrc = write_fixture(
-        t.path("provider.c"),
+    let libsrc = t.write(
+        "provider.c",
         "int taken_fn(void) { return 7; }\n\
          int called_fn(void) { return 5; }\n\
          void *addr_of_taken(void) { return (void *)&taken_fn; }\n",
@@ -728,8 +726,8 @@ fn canonical_plt_is_published_only_for_address_taken_imports() {
     let so = t.path("libcanon.so");
     Command::new("gcc").args(["-shared", "-fpic", "-O1", "-o"]).arg(&so).arg(&libsrc).checked_output();
 
-    let mainsrc = write_fixture(
-        t.path("main.c"),
+    let mainsrc = t.write(
+        "main.c",
         r"
 extern int taken_fn(void);
 extern int called_fn(void);
@@ -773,8 +771,7 @@ fn relocatable_output_over_an_old_file_is_deterministic() {
     let object =
         t.compile("a.c", "char text[3] = \"ab\";\nint f(int x) { return x + 1; }\nlong g = 5;\n", &["-O1", "-g"]);
     let link = |out: &str| {
-        let status = Command::new(bald_test_support_base::bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        let status = uncached(bald_test_support_base::bald_bfd_executable())
             .args(["--no-fork", "-r", "-o"])
             .arg(t.path(out))
             .arg(&object)
@@ -784,7 +781,7 @@ fn relocatable_output_over_an_old_file_is_deterministic() {
         std::fs::read(t.path(out)).unwrap()
     };
     let fresh = link("fresh.o");
-    write_fixture(t.path("reused.o"), vec![0xa5; fresh.len() + 4096]);
+    t.write("reused.o", vec![0xa5; fresh.len() + 4096]);
     assert_eq!(link("reused.o"), fresh);
 }
 
@@ -901,12 +898,11 @@ fn relocatable_output_keeps_weak_references_to_linker_defined_names() {
     // A later final link defines these; a weak reference must stay weak
     // there (as with ld -r and ld.lld -r), and a strong one strong.
     let mut t = TestDir::new();
-    t.compile(
+    t.add_source(
         "refs.s",
         ".weak _DYNAMIC\n.weak __ehdr_start\n.weak _end\n.globl _start\n\
          _start: mov $_DYNAMIC,%rax\nmov $__ehdr_start,%rax\nmov $_end,%rax\n\
          mov $etext,%rax\nret\n",
-        &[],
     );
     assert_eq!(
         partial_symbols(&t, &[], &["_DYNAMIC", "__ehdr_start", "_end", "etext"]),
@@ -919,8 +915,8 @@ fn relocatable_script_aliases_keep_their_targets_type() {
     skip_unless!(elf_x86_64_host(), "skipping: x86-64 ELF assembler unavailable");
     // `alias = f;` in a -r script is a function, as ld -r and ld.lld -r say.
     let mut t = TestDir::new();
-    t.compile("f.s", ".text\n.globl f\n.type f,@function\nf: ret\n.size f,1\n", &[]);
-    let script = write_fixture(t.path("alias.ld"), "f_alias = f;\n");
+    t.add_source("f.s", ".text\n.globl f\n.type f,@function\nf: ret\n.size f,1\n");
+    let script = t.write("alias.ld", "f_alias = f;\n");
     assert_eq!(
         partial_symbols(&t, &["-T", script.to_str().unwrap()], &["f", "f_alias"]),
         ["f FUNC GLOBAL", "f_alias FUNC GLOBAL"]

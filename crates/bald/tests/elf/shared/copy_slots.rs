@@ -1,5 +1,4 @@
 use super::*;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
 
 /// LLD groups strong aliases by address and copies their largest extent.
@@ -8,22 +7,22 @@ use bald_test_support_dynamic::driver::with_bald_in_dir;
 #[test]
 fn a_copy_slot_holds_the_largest_object_at_its_address() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write_fixture(
-        t.path("d.s"),
+    t.write(
+        "d.s",
         "\t.data\n\t.globl arr, first\n\t.type arr,@object\n\t.type first,@object\n\
          \t.size arr,16\n\t.size first,4\n\t.align 16\narr:\nfirst:\t.long 1,2,3,4\n\
          \t.text\n\t.globl sumarr\n\t.type sumarr,@function\n\
          sumarr:\tmovq arr@GOTPCREL(%rip),%rax\n\tmovl 4(%rax),%edx\n\taddl 12(%rax),%edx\n\
          \tmovl %edx,%eax\n\tret\n\t.section .note.GNU-stack,\"\",@progbits\n",
     );
-    write_fixture(t.path("f.c"), "extern int first; int getfirst(void) { return first; }\n");
-    write_fixture(
-        t.path("m.c"),
+    t.write("f.c", "extern int first; int getfirst(void) { return first; }\n");
+    t.write(
+        "m.c",
         "#include <stdio.h>\nextern int arr[4]; int sumarr(void); int getfirst(void);\n\
          int main(void) { arr[3] = 40; printf(\"%d %d %d %d\\n\", getfirst(), arr[1], arr[3], sumarr()); return 0; }\n",
     );
-    write_fixture(
-        t.path("m2.c"),
+    t.write(
+        "m2.c",
         "#include <stdio.h>\nextern int first; int sumarr(void);\n\
          int main(void) { printf(\"%d %d\\n\", first, sumarr()); return 0; }\n",
     );

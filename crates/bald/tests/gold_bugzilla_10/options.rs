@@ -29,7 +29,7 @@ fn pr_19172_gnu_ld_emulation_names_accepted() {
 #[test]
 fn pr_19197_output_format_overrides_m_option() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "foo.c", "void foo(void) {}\n", &["-m16"]);
+    f.gcc("foo.c", "void foo(void) {}\n", &["-m16"]);
     f.write("setup.ld", "OUTPUT_FORMAT(\"elf32-i386\", \"elf32-i386\", \"elf32-i386\")\nOUTPUT_ARCH(i386)\n");
     f.gold_ok(&["-m", "elf_x86_64", "-T", "setup.ld", "foo.o", "-o", "setup"]);
     let header = f.readelf(&["-h"], "setup");
@@ -43,7 +43,7 @@ fn pr_19197_output_format_overrides_m_option() {
 #[test]
 fn pr_19959_incremental_with_strip_all_no_internal_error() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "test.c", "int main(int argc, char **argv) { return 0; }\n", &[]);
+    f.gcc("test.c", "int main(int argc, char **argv) { return 0; }\n", &[]);
     for round in 0..2 {
         let out = f.driver_link("gcc", &["-fno-use-linker-plugin", "-Wl,--incremental", "-s", "-o", "test", "test.o"]);
         let text = no_crash(&out, "--incremental -s");
@@ -65,7 +65,7 @@ fn pr_20245_incremental_link_without_plt() {
         let source = format!(
             "#include <stdlib.h>\n#include <unistd.h>\nvoid _start(void) {{ if (write(1, \"ok\\n\", 3) != 3) exit(1); exit({code}); }}\n"
         );
-        f.cc("gcc", "start.c", &source, &["-O2", "-fno-plt", "-fno-pie"]);
+        f.gcc("start.c", &source, &["-O2", "-fno-plt", "-fno-pie"]);
         let relocs = f.readelf(&["-r"], "start.o");
         assert!(relocs.contains("R_X86_64_GOTPCRELX"), "expected GOT calls:\n{relocs}");
         f.driver_link_ok("gcc", &["-no-pie", "-nostartfiles", "-Wl,--incremental", "start.o", "-o", "noplt"]);

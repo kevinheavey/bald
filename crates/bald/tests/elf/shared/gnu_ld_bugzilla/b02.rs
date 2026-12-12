@@ -1,29 +1,6 @@
 //! Batch b02: GNU ld PRs 360-850.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
-
-/// `(address, file offset, size)` of section `name` in `readelf -SW` output.
-fn b02_section(sections: &str, name: &str) -> (u64, u64, u64) {
-    let line = sections
-        .lines()
-        .filter_map(|l| l.split_once(']').map(|(_, rest)| rest))
-        .find(|rest| rest.split_whitespace().next() == Some(name))
-        .unwrap_or_else(|| panic!("no {name} in:\n{sections}"));
-    let fields: Vec<_> = line.split_whitespace().collect();
-    let hex = |s: &str| u64::from_str_radix(s, 16).unwrap();
-    (hex(fields[2]), hex(fields[3]), hex(fields[4]))
-}
-
-/// The value of the `.symtab` symbol `name` in `readelf -sW` output.
-fn b02_symbol(symbols: &str, name: &str) -> u64 {
-    let fields: Vec<_> = symbols
-        .lines()
-        .map(|l| l.split_whitespace().collect::<Vec<_>>())
-        .find(|f| f.len() >= 8 && f[7] == name)
-        .unwrap_or_else(|| panic!("no {name} in:\n{symbols}"));
-    u64::from_str_radix(fields[1], 16).unwrap()
-}
 
 /// The `ImageBase` of a PE image, from `objdump -p`.
 fn b02_image_base(image: &Path) -> u64 {
@@ -49,11 +26,10 @@ fn pr_389_emit_relocs_writes_valid_records() {
     }
     for (assembler, emulation, reloc) in targets {
         let object = gas(&t, assembler, &[], &format!("{emulation}.s"), "\t.globl _start\n_start:\na:\t.long a\n");
-        let exe = t.path(emulation);
-        assert_success(&ld(&["-m", emulation, "-q"], &[&object], &exe));
+        let exe = linked(t.path(emulation), &["-m", emulation, "-q"], &[&object]);
         let relocs = readelf_stdout(&["-rW"], &exe);
         assert!(!relocs.contains("bad symbol") && !relocs.contains("unrecognized"), "{relocs}");
-        let a = b02_symbol(&readelf_stdout(&["-sW"], &exe), "a");
+        let a = readelf_symbol(&readelf_stdout(&["-sW"], &exe), "a");
         let records: Vec<Vec<_>> = relocs
             .lines()
             .filter(|l| l.contains(reloc))
@@ -80,8 +56,7 @@ fn pr_414_non_tls_reference_to_shared_tls_definition_is_diagnosed() {
     let targets = [("elf_x86_64", "--64", "movl errno_v(%rip), %eax"), ("elf_i386", "--32", "movl errno_v, %eax")];
     for (emulation, flag, load) in targets {
         let lib_object = gas(&t, "as", &[flag], &format!("foo_{emulation}.s"), tls);
-        let lib = t.path(&format!("libfoo_{emulation}.so"));
-        assert_success(&ld(&["-m", emulation, "-shared"], &[&lib_object], &lib));
+        let lib = linked(t.path(&format!("libfoo_{emulation}.so")), &["-m", emulation, "-shared"], &[&lib_object]);
         let main =
             gas(&t, "as", &[flag], &format!("x_{emulation}.s"), &format!("\t.globl _start\n_start:\t{load}\n\tret\n"));
         let out = ld(&["-m", emulation], &[&main, &lib], &t.path(&format!("x_{emulation}")));
@@ -113,8 +88,8 @@ fn pr_418_udata4_lsda_in_shared_library_decodes_to_the_lsda() {
         return;
     }
     let sections = readelf_stdout(&["-SW"], &lib);
-    let (eh_frame, eh_offset, _) = b02_section(&sections, ".eh_frame");
-    let (lsda, _, _) = b02_section(&sections, ".gcc_except_table");
+    let (eh_frame, eh_offset, _) = readelf_section(&sections, ".eh_frame");
+    let (lsda, _, _) = readelf_section(&sections, ".gcc_except_table");
     let frames = readelf_stdout(&["--debug-dump=frames"], &lib);
     let cie_data = frames.lines().find_map(|l| l.trim().strip_prefix("Augmentation data:"));
     let encoding = cie_data.and_then(|d| d.split_whitespace().next()).unwrap_or_else(|| panic!("{frames}"));
@@ -148,8 +123,7 @@ fn pr_418_udata4_lsda_in_shared_library_decodes_to_the_lsda() {
 fn pr_437_executable_as_link_input_is_refused() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let hello = "#include <stdio.h>\nint main(void) { printf(\"hello world\\n\"); return 0; }\n";
-    write(&t, "hello.c", hello);
-    let hello_c = t.path("hello.c");
+    let hello_c = t.write("hello.c", hello);
     let object = gcc(&t, "hello2.c", hello);
     for (name, flags) in [("run_pie", &["-pie"][..]), ("run_nopie", &["-no-pie"][..])] {
         let run = t.path(name);
@@ -170,7 +144,7 @@ fn pr_459_script_named_shared_library_before_trailing_bstatic() {
     let libfoo = t.path("libfoo.so");
     assert_success(&ld(&["-shared", "-soname", "libfoo.so"], &[&foo], &libfoo));
     native_asm(&t, "bar.s", "\t.globl bar\nbar:\tcall foo@PLT\n\taddl $4, %eax\n\tret\n");
-    write(&t, "libbar.so", "GROUP (libfoo.so bar.o)\n");
+    t.write("libbar.so", "GROUP (libfoo.so bar.o)\n");
     let start = native_asm(
         &t,
         "x.s",
@@ -208,23 +182,20 @@ fn pr_477_i386_object_in_x86_64_link_is_refused() {
 #[test]
 fn pr_583_sparc64_versioned_pic_shared_libraries() {
     let Some(t) = fixture(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) else { return };
-    write(
-        &t,
+    t.write(
         "vers1.c",
         "int bar(void) { return 3; }\nint hide_old_foo(void) { return 10 + bar(); }\n\
          int hide_new_foo(void) { return 1000 + bar(); }\n__asm__(\".symver hide_old_foo,show_foo@VERS_1.1\");\n\
          __asm__(\".symver hide_new_foo,show_foo@@VERS_2.0\");\n",
     );
-    write(&t, "vers1.map", "VERS_1.1 { global: bar; local: *; };\nVERS_2.0 {} VERS_1.1;\n");
-    write(
-        &t,
+    t.write("vers1.map", "VERS_1.1 { global: bar; local: *; };\nVERS_2.0 {} VERS_1.1;\n");
+    t.write(
         "vers2.c",
         "extern int show_foo(void);\n#pragma weak foo\nextern void foo(void);\n\
          int show_xyzzy(void) { if (foo) foo(); return show_foo(); }\n",
     );
-    write(&t, "vers2.map", "VERS_XXX_1.1 { show_xyzzy; };\n");
-    write(
-        &t,
+    t.write("vers2.map", "VERS_XXX_1.1 { show_xyzzy; };\n");
+    t.write(
         "main.c",
         "#include <stdio.h>\nextern int show_xyzzy(void);\n\
          int main(void) { printf(\"%d\\n\", show_xyzzy()); return 0; }\n",
@@ -264,8 +235,7 @@ fn pr_584_pc32_call_to_protected_function_in_shared_library() {
          \t.section .note.GNU-stack,\"\",@progbits\n",
     );
     assert!(objdump(&["-r"], &object).contains("R_X86_64_PC32     foo"));
-    let lib = t.path("libprot.so");
-    assert_success(&ld(&["-shared"], &[&object], &lib));
+    let lib = linked(t.path("libprot.so"), &["-shared"], &[&object]);
     let relocs = readelf_stdout(&["-rW"], &lib);
     assert!(!relocs.contains(" foo"), "{relocs}");
     let disassembly = objdump(&["-d"], &lib);
@@ -292,14 +262,13 @@ fn pr_594_non_alloc_section_in_pt_note_segment() {
         "notedata.s",
         "\t.section notedata\n\t.byte 0\n\t.byte 1\n\t.byte 42\n\t.text\n\t.globl _start\n_start:\tret\n",
     );
-    let script = write_fixture(
-        t.path("test.ld"),
+    let script = t.write(
+        "test.ld",
         "PHDRS\n{\n  note PT_NOTE ;\n  prog PT_LOAD ;\n}\nSECTIONS\n{\n  notedata : { *(notedata) } :note\n\
          .text 0x10000 : { *(.data .text .bss) } :prog\n}\n",
     );
-    let exe = t.path("test2");
-    assert_success(&ld(&["-T", script.to_str().unwrap()], &[&object], &exe));
-    let (_, offset, size) = b02_section(&readelf_stdout(&["-SW"], &exe), "notedata");
+    let exe = linked(t.path("test2"), &["-T", script.to_str().unwrap()], &[&object]);
+    let (_, offset, size) = readelf_section(&readelf_stdout(&["-SW"], &exe), "notedata");
     assert_eq!(size, 3);
     let headers = readelf_stdout(&["-lW"], &exe);
     let note: Vec<_> = headers
@@ -361,8 +330,7 @@ fn pr_679_pc32_access_to_protected_data_in_shared_library() {
          \t.section .note.GNU-stack,\"\",@progbits\n",
     );
     assert!(objdump(&["-r"], &object).contains("R_X86_64_PC32     var"));
-    let lib = t.path("libx.so");
-    assert_success(&ld(&["-shared"], &[&object], &lib));
+    let lib = linked(t.path("libx.so"), &["-shared"], &[&object]);
     let relocs = readelf_stdout(&["-rW"], &lib);
     assert!(!relocs.contains(" var"), "{relocs}");
     let main = t.path("main.c");
@@ -408,8 +376,7 @@ fn pr_753_malformed_def_base_is_a_clean_error() {
         rejected(&ld(&["-m", "i386pep", "--shared", "-e", "g"], &[&object, &def], &dll));
     }
     std::fs::write(&def, "LIBRARY foo.dll BASE=0x1c000000\nEXPORTS\n g\n").unwrap();
-    let dll = t.path("foo.dll");
-    assert_success(&ld(&["-m", "i386pep", "--shared", "-e", "g"], &[&object, &def], &dll));
+    let dll = linked(t.path("foo.dll"), &["-m", "i386pep", "--shared", "-e", "g"], &[&object, &def]);
     assert_eq!(b02_image_base(&dll), 0x1c00_0000);
 }
 
@@ -421,7 +388,7 @@ fn pr_753_malformed_def_base_is_a_clean_error() {
 fn pr_754_image_base_options_apply_with_def_file() {
     let t = TestDir::new();
     let Some(object) = b02_pe_object(&t) else { return };
-    let def = write_fixture(t.path("foo.def"), "LIBRARY foo.dll\nEXPORTS\n g\n");
+    let def = t.write("foo.def", "LIBRARY foo.dll\nEXPORTS\n g\n");
     let link = |name: &str, options: &[&str], inputs: &[&Path]| {
         let dll = t.path(name);
         let args = [&["-m", "i386pep", "--shared", "-e", "g"][..], options].concat();
@@ -445,9 +412,9 @@ fn pr_754_image_base_options_apply_with_def_file() {
 #[test]
 fn pr_815_as_needed_library_satisfies_shared_library_references() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "b.c", "int f(void) { return 5; }\n");
-    write(&t, "a.c", "extern int f(void);\nint a(void) { return f() + 1; }\n");
-    write(&t, "m.c", "extern int a(void);\nint main(void) { return a(); }\n");
+    t.write("b.c", "int f(void) { return 5; }\n");
+    t.write("a.c", "extern int f(void);\nint a(void) { return f() + 1; }\n");
+    t.write("m.c", "extern int a(void);\nint main(void) { return a(); }\n");
     let dir = t.dir.path().to_str().unwrap();
     let shared = |name: &str, extra: &[&str]| {
         let lib = t.path(name);
@@ -487,8 +454,8 @@ fn pr_579_map_file_with_etherboot_style_script() {
          \t.section .rodata\n\t.long main_loop\n\t.data\n\t.long 1\n\t.bss\n\t.zero 16\n\t.comm heap, 64, 32\n\
          \t.section .stack,\"aw\",@nobits\n\t.zero 256\n\t.section .comment\n\t.string \"x\"\n",
     );
-    let script = write_fixture(
-        t.path("etherboot.lds"),
+    let script = t.write(
+        "etherboot.lds",
         "OUTPUT_FORMAT(\"elf32-i386\", \"elf32-i386\", \"elf32-i386\")\nOUTPUT_ARCH(i386)\nENTRY(_in_call)\n\
          SECTIONS {\n\
          \t.prefix : {\n\t\t_prefix_start = . ;\n\t\t*(.prefix)\n\t\t. = ALIGN(16);\n\t\t_prefix_end = . ;\n\
@@ -509,8 +476,8 @@ fn pr_579_map_file_with_etherboot_style_script() {
     let map = std::fs::read_to_string(&map).unwrap();
     assert!(map.contains(".text.compress") && map.contains("decompress"), "{map}");
     let symbols = readelf_stdout(&["-sW"], &exe);
-    let (data, _, data_size) = b02_section(&readelf_stdout(&["-SW"], &exe), ".data");
-    assert_eq!(b02_symbol(&symbols, "_text"), 0x20000, "{symbols}");
-    assert_eq!(b02_symbol(&symbols, "decompress"), 0, "{symbols}");
-    assert_eq!(b02_symbol(&symbols, "_binary_end"), data + data_size, "{symbols}");
+    let (data, _, data_size) = readelf_section(&readelf_stdout(&["-SW"], &exe), ".data");
+    assert_eq!(readelf_symbol(&symbols, "_text"), 0x20000, "{symbols}");
+    assert_eq!(readelf_symbol(&symbols, "decompress"), 0, "{symbols}");
+    assert_eq!(readelf_symbol(&symbols, "_binary_end"), data + data_size, "{symbols}");
 }

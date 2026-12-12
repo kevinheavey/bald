@@ -8,6 +8,7 @@
 //! member), then how many more. Both name a missing `-l` library in their
 //! own words.
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::uncached_in;
 use std::process::Command;
 
 #[test]
@@ -35,8 +36,7 @@ fn undefined_reports_and_missing_libraries_follow_each_reference() {
     }
     assert!(Command::new("ar").current_dir(&dir).args(["rcs", "libm.a", "m.o"]).status().unwrap().success());
     let stderr = |args: &[&str]| {
-        let out =
-            Command::new(bald_bfd_executable()).env("BALD_CACHE", "0").current_dir(&dir).args(args).output().unwrap();
+        let out = uncached_in(bald_bfd_executable(), &dir).args(args).output().unwrap();
         assert!(!out.status.success());
         String::from_utf8(out.stderr).unwrap()
     };
@@ -81,9 +81,7 @@ fn undefined_reports_name_source_lines_from_dwarf() {
     assert!(compiled.unwrap().success());
     assert!(Command::new("as").current_dir(&dir).args(["s.s", "-o", "s.o"]).status().unwrap().success());
     let stderr = |personality: &str| {
-        let out = Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .current_dir(&dir)
+        let out = uncached_in(bald_bfd_executable(), &dir)
             .args(["-flavor", personality, "s.o", "u.o", "-o", "out"])
             .output()
             .unwrap();

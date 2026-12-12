@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::process::Command;
 
 #[test]
@@ -6,16 +6,14 @@ fn small_absolute_words_keep_current_bindings_without_result_publication() {
     for (sites, mixed) in [(1, false), (4, false), (32, false), (1, true)] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        compile_asm(dir, "x86_64-linux-gnu", "entry", ".text\n.globl entry\nentry: ret\n");
+        x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
         let link = |cold| {
             checked(
                 Command::new(env!("CARGO_BIN_EXE_bald"))
                     .current_dir(dir)
                     .env("BALD_CACHE", if cold { "0" } else { "cache" })
+                    .args(bald_test_support_incremental::SERIAL_STATS)
                     .args([
-                        "--no-fork",
-                        "--threads=1",
-                        "--stats",
                         "--build-id=none",
                         "-e",
                         "entry",
@@ -29,12 +27,7 @@ fn small_absolute_words_keep_current_bindings_without_result_publication() {
         let mut previous = None;
         for addend in [0, 19, 0] {
             let relative = if mixed { ".long entry-.\n" } else { "" };
-            compile_asm(
-                dir,
-                "x86_64-linux-gnu",
-                "input",
-                &format!(".data\n.rept {sites}\n.quad entry+{addend}\n.endr\n{relative}"),
-            );
+            x86_64_asm(dir, "input", &format!(".data\n.rept {sites}\n.quad entry+{addend}\n.endr\n{relative}"));
             link(false);
             // x86-64 applies every word directly, mixed or not.
             assert!(!dir.join("cache.elf-reuse").exists());
@@ -53,35 +46,19 @@ fn small_absolute_words_keep_current_bindings_without_result_publication() {
 fn sparse_history_and_body_edits_match_cold_without_result_publication() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(
-        dir,
-        "x86_64-linux-gnu",
-        "entry",
-        ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n",
-    );
+    x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let link = |cold: bool| {
         checked(
             Command::new(env!("CARGO_BIN_EXE_bald"))
                 .current_dir(dir)
                 .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                .args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--stats",
-                    "--build-id=none",
-                    "-e",
-                    "entry",
-                    "entry.o",
-                    "input.o",
-                    "-o",
-                    "out",
-                ]),
+                .args(bald_test_support_incremental::SERIAL_STATS)
+                .args(["--build-id=none", "-e", "entry", "entry.o", "input.o", "-o", "out"]),
         )
     };
     let stage = |size, value| {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "input",
             &format!(
                 ".data\n.quad entry\n.fill 32,1,0\n.fill {size},1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"
@@ -122,9 +99,8 @@ fn sparse_history_and_body_edits_match_cold_without_result_publication() {
     assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
     assert_ne!(patched, reused);
     // The word's semantic dependencies remain authoritative.
-    compile_asm(
+    x86_64_asm(
         dir,
-        "x86_64-linux-gnu",
         "input",
         &format!(
             ".data\n.quad entry+17\n.fill 32,1,0\n.fill {},1,100\n.section .note.GNU-stack,\"\",@progbits\n",
@@ -157,7 +133,7 @@ fn data_words_choose_direct_rebuild_across_types_and_densities() {
     ] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        compile_asm(dir, "x86_64-linux-gnu", "entry", ".text\n.globl entry\nentry: ret\n");
+        x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
         let link = |cold| {
             checked(
                 Command::new(env!("CARGO_BIN_EXE_bald"))
@@ -185,13 +161,13 @@ fn data_words_choose_direct_rebuild_across_types_and_densities() {
             )
         };
         for generation in 0..2 {
-            compile_asm(dir, "x86_64-linux-gnu", "input", &source(generation, generation + 3));
+            x86_64_asm(dir, "input", &source(generation, generation + 3));
             let log = link(false);
             assert!(!log.contains("patch-link") && !log.contains("null-link"), "{log}");
             assert!(!dir.join("cache.elf-reuse").exists());
             assert!(link(false).contains("null-link"));
             if generation == 1 {
-                compile_asm(dir, "x86_64-linux-gnu", "input", &source(generation, 9));
+                x86_64_asm(dir, "input", &source(generation, 9));
                 let patch = link(false);
                 assert!(patch.contains("patch-link"), "sites={sites}, tail={tail}: {patch}");
                 assert!(link(false).contains("null-link"));

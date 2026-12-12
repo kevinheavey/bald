@@ -9,13 +9,13 @@ use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_elf::elf_cache::{GC_FODDER, sym_addrs, sym_addrs_opt};
 use bald_test_support_elf::elf_fixtures::EXIT_HELPERS;
 use bald_test_support_elf::elf_harness::link_lld_ok;
-use bald_test_support_elf::elf_harness::{driver, link_image, plain_with, write_file, x86_64_host};
+use bald_test_support_elf::elf_harness::{driver, link_image, plain_with, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
 fn gxx_icf(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let src = write_file(t, name, source);
+    let src = t.write(name, source);
     let exe = t.path("out");
     driver(t, "g++")
         .args(["-O1", "-ffunction-sections", "-no-pie", "-o"])
@@ -159,7 +159,7 @@ gfn:
 .Lfde_end:
 "#;
     let mut t = TestDir::new();
-    t.compile("h.s", HAND_FDE, &[]);
+    t.add_source("h.s", HAND_FDE);
     t.compile(
         "main.c",
         &format!("{EXIT_HELPERS} extern int gfn(void); void _start(void) {{ exit(gfn() + 35); }}"),
@@ -189,7 +189,7 @@ void _start(void) {{ exit(used(41)); }}"
     );
     let mut t = TestDir::new();
     t.compile("m.c", &src, &flags);
-    t.compile("pin.s", PINNED, &[]);
+    t.add_source("pin.s", PINNED);
     let exe = t.link_ok(&["--gc-sections"]);
     assert_eq!(run(&exe).status.code(), Some(42));
     assert!(readelf_stdout(&["-sW"], &exe).contains("retained_fn"), "retain-attributed function was collected");
@@ -234,7 +234,7 @@ _start: call live
 "
     );
     let mut t = TestDir::new();
-    t.compile("counted.s", &counted, &[]);
+    t.add_source("counted.s", &counted);
     let exe = link_lld_ok(&t, &["--gc-sections"]);
     assert_eq!(run(&exe).status.code(), Some(2));
     assert!(!readelf_stdout(&["-sW"], &exe).contains(" dead"));
@@ -262,7 +262,7 @@ _start: call live
 "
     );
     let mut t = TestDir::new();
-    t.compile("unreferenced.s", &unreferenced, &[]);
+    t.add_source("unreferenced.s", &unreferenced);
     let exe = link_lld_ok(&t, &["--gc-sections"]);
     assert_eq!(run(&exe).status.code(), Some(0));
     let sections = readelf_stdout(&["-SW"], &exe);
@@ -294,7 +294,7 @@ fn gc_start_stop_references_count_only_from_live_sections() {
         ("lea __stop_myset(%rip), %rax", &["-z", "nostart-stop-gc"], true),
     ] {
         let mut t = TestDir::new();
-        t.compile("ss.s", &source(reference), &[]);
+        t.add_source("ss.s", &source(reference));
         let mut all = vec!["--gc-sections"];
         all.extend_from_slice(args);
         let exe = t.link_ok(&all);
@@ -308,13 +308,12 @@ fn gc_start_stop_references_count_only_from_live_sections() {
 #[test]
 fn gc_keeps_comdat_groups_whole() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "g.s",
         ".globl _start\n_start: call gf\nret\n\
          .section .text.gf,\"axG\",@progbits,grp,comdat\n.globl gf\ngf: ret\n\
          .section .data.gd,\"awG\",@progbits,grp,comdat\n.quad 7\n\
          .section .text.unrelated,\"ax\"\nur: ret\n",
-        &[],
     );
     let exe = t.link_ok(&["--gc-sections"]);
     let sections = readelf_stdout(&["-SW"], &exe);
@@ -329,8 +328,7 @@ fn shared_lib_keeps_local_dynamic_tls() {
     // tls_index GOT entry, each variable to its DTPOFF from there.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let libsrc = write_file(
-        &t,
+    let libsrc = t.write(
         "tls.c",
         "static __thread int ta = 30;
 static __thread int tb = 10;
@@ -344,8 +342,7 @@ int get(int x) { ta += x; return ta + tb; }
         .arg(&libsrc)
         .checked_as("gcc/bald");
 
-    let mainsrc = write_file(
-        &t,
+    let mainsrc = t.write(
         "main.c",
         format!(
             r#"
@@ -372,11 +369,11 @@ fn tlsdesc_against_dso_symbol_relaxes_to_ie() {
     // mov from a GOTTPOFF slot.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let libsrc = write_file(&t, "impl.c", "__thread int tvar = 40;\n");
+    let libsrc = t.write("impl.c", "__thread int tvar = 40;\n");
     let so = t.path("libdesctls.so");
     Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_output();
 
-    let mainsrc = write_file(&t, "main.c", "extern __thread int tvar;\nint main(void) { tvar += 2; return tvar; }\n");
+    let mainsrc = t.write("main.c", "extern __thread int tvar;\nint main(void) { tvar += 2; return tvar; }\n");
     let mobj = t.path("main.o");
     Command::new("gcc")
         .args(["-c", "-O1", "-fpic", "-mtls-dialect=gnu2", "-o"])
@@ -402,14 +399,13 @@ fn version_script_and_versioned_imports_share_the_index_space() {
     // space, and a library's UND imports carry st_value 0.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let libsrc = write_file(
-        &t,
+    let libsrc = t.write(
         "v.c",
         "#include <stdlib.h>\n#include <string.h>\n\
          void *api_alloc(int n){ void *p = malloc(n); memset(p, 0, n); return p; }\n\
          int api_probe(void){ char *p = api_alloc(8); int r = p ? 42 : 1; free(p); return r; }\n",
     );
-    let map = write_file(&t, "v.map", "VLIB_1.0 { global: api_alloc; api_probe; local: *; };\n");
+    let map = t.write("v.map", "VLIB_1.0 { global: api_alloc; api_probe; local: *; };\n");
     let so = t.path("libvboth.so");
     driver(&t, "gcc")
         .args(["-shared", "-fpic", "-O1", "-o"])
@@ -430,8 +426,7 @@ fn version_script_and_versioned_imports_share_the_index_space() {
     assert!(dtext.contains("api_alloc@@VLIB_1.0"), "export lost its version:\n{dtext}");
 
     // Functional: the loader must accept it.
-    let mainsrc = write_file(
-        &t,
+    let mainsrc = t.write(
         "main.c",
         format!(
             r#"
@@ -555,14 +550,13 @@ void _start(void) {{ exit(twin_a(5) + twin_b(6)); }}"
 #[test]
 fn icf_emits_relocations_of_the_kept_copy_only() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "twins.s",
         ".section .text.f1,\"ax\",@progbits\n.globl f1\nf1: movabs $x, %rax\nret\n\
          .section .text.f2,\"ax\",@progbits\n.globl f2\nf2: movabs $x, %rax\nret\n\
          .text\n.globl _start\n_start: call f1\ncall f2\n\
          mov $60, %eax\nxor %edi, %edi\nsyscall\n\
          .data\n.globl x\nx: .quad 0\n",
-        &[],
     );
     let exe = t.link_ok(&["--icf=all", "--emit-relocs"]);
     assert_eq!(run(&exe).status.code(), Some(0));
@@ -578,7 +572,7 @@ fn icf_refinement_keeps_structural_seeds_in_recursive_classes() {
     // Two recursive partitions with the same topology but different bytes:
     // each folds internally, and neither they nor their callers merge.
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "recursive-icf.s",
         r#"
 .section .text.a1,"ax",@progbits
@@ -624,7 +618,6 @@ _start:
   syscall
 .size _start,.-_start
 "#,
-        &[],
     );
     let exe = t.link_ok(&["--icf=all"]);
     assert_eq!(run(&exe).status.code(), Some(5));
@@ -662,8 +655,7 @@ fn icf_safe_honors_address_significance() {
     let have_clang = Command::new("clang").arg("--version").output().is_ok();
     skip_unless!(have_clang, "skipping: clang not available");
     let t = TestDir::new();
-    let src = write_file(
-        &t,
+    let src = t.write(
         "s.c",
         "int taken_a(int x) { return x * 5 + 2; }
 int taken_b(int x) { return x * 5 + 2; }
@@ -773,7 +765,7 @@ int small_user2() { S s; may_throw(); return 2; }
 ";
     let mut objects = Vec::new();
     for (name, source) in [("big.cc", big.as_str()), ("small.cc", small)] {
-        let src = write_file(&t, name, source);
+        let src = t.write(name, source);
         let obj = t.path(&format!("{name}.o"));
         Command::new("g++")
             .args(["-O2", "-fPIC", "-ffunction-sections", "-c", "-o"])
@@ -830,8 +822,7 @@ fn icf_never_folds_across_different_cfi() {
     // opcodes are part of the fold identity.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let asm = write_file(
-        &t,
+    let asm = t.write(
         "f.s",
         r#"
     .section .text.cfi_good,"ax",@progbits
@@ -863,8 +854,7 @@ cfi_bad:
     );
     let fobj = t.path("f.o");
     Command::new("gcc").arg("-c").arg(&asm).arg("-o").arg(&fobj).checked_output();
-    let src = write_file(
-        &t,
+    let src = t.write(
         "m.cpp",
         r#"
 struct E { int v; };
@@ -966,7 +956,7 @@ fn icf_deep_chains_converge_without_losing_valid_folds() {
             writeln!(source, ".size {prefix}{i},.-{prefix}{i}").unwrap();
         }
     }
-    t.compile("deep-icf.s", &source, &[]);
+    t.add_source("deep-icf.s", &source);
     let names: Vec<_> =
         ['a', 'b', 'c'].into_iter().flat_map(|prefix| (0..depth).map(move |i| format!("{prefix}{i}"))).collect();
     let refs: Vec<_> = names.iter().map(String::as_str).collect();
@@ -1019,7 +1009,7 @@ fn icf_target_fields_keep_registers_and_implicit_addends() {
             source.push_str(&format!(".section .text.{name},\"ax\",@progbits\n.globl {name}\n{name}:\n{body}\n"));
         }
         source.push_str(".data\n.globl datum\ndatum: .quad 0\n");
-        let src = write_file(&t, "fields.s", source);
+        let src = t.write("fields.s", source);
         let obj = t.path("fields.o");
         Command::new("clang").args(["-target", target, "-c"]).arg(src).arg("-o").arg(&obj).checked_output();
         t.objects.push(obj);
@@ -1040,11 +1030,10 @@ fn gc_sections_keeps_definitions_shared_libraries_bind_to() {
     // binds the libraries' references to them. They must survive
     // --gc-sections and be exported at their real addresses.
     let t = TestDir::new();
-    let lib = write_file(&t, "lib.c", "int hook(void); int call_hook(void) { return hook(); }");
+    let lib = t.write("lib.c", "int hook(void); int call_hook(void) { return hook(); }");
     let so = t.path("libhook.so");
     driver(&t, "gcc").args(["-shared", "-fPIC", "-o"]).arg(&so).arg(&lib).checked_as("gcc/bald -shared");
-    let main = write_file(
-        &t,
+    let main = t.write(
         "main.c",
         r#"
 #include <stdio.h>
@@ -1085,12 +1074,11 @@ int main(void) { char *s = strdup("hi"); printf("%s %d\n", s, calls > 0); return
 #[test]
 fn stats_separates_enabled_icf_without_changing_the_image() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "stats.s",
         ".globl _start\n_start: mov $60,%eax\nmov $42,%edi\nsyscall\n\
          .section .text.a,\"ax\"\n.globl a\n.type a,@function\na: ret\n\
          .section .text.b,\"ax\"\n.globl b\n.type b,@function\nb: ret\n",
-        &[],
     );
     for (mode, enabled) in [("--icf=none", false), ("--icf=all", true)] {
         let expected = link_image(&t, "plain", &[mode], &[("BALD_CACHE", "0")]);

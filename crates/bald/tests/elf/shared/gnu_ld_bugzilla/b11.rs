@@ -1,7 +1,6 @@
 //! Batch b11: GNU ld PRs 12001-12451.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
 
 /// The address and contents of section `name` in the ELF file `path` (any
 /// class and byte order).
@@ -44,17 +43,6 @@ fn b11_section(path: &Path, name: &str) -> (u64, Vec<u8>) {
     panic!("no section {name} in {}", path.display());
 }
 
-/// The value of symbol `name` as `nm` prints it.
-#[track_caller]
-fn b11_sym(file: &Path, name: &str) -> u64 {
-    let symbols = nm(&[], file);
-    let line = symbols
-        .lines()
-        .find(|line| line.split_whitespace().nth(2) == Some(name))
-        .unwrap_or_else(|| panic!("no {name} in\n{symbols}"));
-    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
-}
-
 /// `ar cr <archive> <members>`.
 fn b11_archive(t: &TestDir, name: &str, members: &[&Path]) -> PathBuf {
     let archive = t.path(name);
@@ -65,16 +53,6 @@ fn b11_archive(t: &TestDir, name: &str, members: &[&Path]) -> PathBuf {
 /// `gcc <args> <inputs> -o <out>` linking through Bald.
 fn b11_gcc(t: &TestDir, args: &[&str], inputs: &[&Path], out: &Path) -> Output {
     link_with(driver(t, "gcc"), args, inputs, out)
-}
-
-/// Does `gcc -m32` link a program (32-bit C library present)?
-fn b11_have_m32(t: &TestDir) -> bool {
-    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
-    if !b11_gcc(t, &["-m32"], &[&probe], &t.path("probe32")).status.success() {
-        eprintln!("skipping: no i386 C library");
-        return false;
-    }
-    true
 }
 
 /// PR ld/12001: an archive member was extracted for a symbol that
@@ -93,19 +71,21 @@ fn pr_12001_defsym_definition_stops_archive_extraction() {
     assert_success(&b11_gcc(&t, &["-Wl,--defsym=f=4"], &[&main, &lib], &exe));
     let symbols = nm(&[], &exe);
     assert!(symbols.lines().any(|line| line.ends_with(" A f")), "{symbols}");
-    assert_eq!(b11_sym(&exe, "f"), 4);
+    assert_eq!(nm_address(&exe, "f"), 4);
     assert!(!symbols.contains("f_marker"), "archive member was extracted:\n{symbols}");
 
     let text = native_asm(&t, "text.s", "\t.text\n\t.global text\ntext:\n\t.long 0\n");
-    write(
-        &t,
+    t.write(
         "default.t",
         "_START = DEFINED(_START) ? _START : 0x900;\nSECTIONS\n{\n  . = _START;\n  .text : {*(.text)}\n  \
          .data : {*(.data)}\n  .bss : {*(.bss)}\n  /DISCARD/ : {*(*)}\n}\n",
     );
-    let out = t.path("script.out");
-    assert_success(&ld(&["-T", t.path("default.t").to_str().unwrap(), "--defsym", "_START=0x800"], &[&text], &out));
-    assert_eq!(b11_sym(&out, "_START"), 0x800);
+    let out = linked(
+        t.path("script.out"),
+        &["-T", t.path("default.t").to_str().unwrap(), "--defsym", "_START=0x800"],
+        &[&text],
+    );
+    assert_eq!(nm_address(&out, "_START"), 0x800);
 }
 
 /// PR ld/12066: `. = (0x6803 - code16_start)` inside an output section placed
@@ -123,8 +103,7 @@ fn pr_12066_absolute_dot_assignments_inside_output_section_are_relative() {
          \t.section .text.b,\"ax\",@progbits\n\t.globl entry_b\nentry_b: .byte 0x90\n\
          \t.section .fixedaddr.0xfff0,\"ax\",@progbits\n\t.globl fixed\nfixed: .byte 0xc3\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "rom16.lds",
         "SECTIONS\n{\n    code16_start = 0x67f0 ;\n    .text16 code16_start : {\n\
          . = ( 0x67f0 - code16_start ) ;\n*(.text.a)\n\
@@ -133,11 +112,10 @@ fn pr_12066_absolute_dot_assignments_inside_output_section_are_relative() {
          /DISCARD/ : { *(.text*) *(.data*) *(.bss*) *(.note*) }\n}\n",
     );
     let out = t.path("rom16");
-    let script = t.path("rom16.lds");
     assert_success(&ld(&["-m", "elf_i386", "-T", script.to_str().unwrap()], &[&object], &out));
-    assert_eq!(b11_sym(&out, "entry_a"), 0x67f0);
-    assert_eq!(b11_sym(&out, "entry_b"), 0x6803);
-    assert_eq!(b11_sym(&out, "fixed"), 0xfff0);
+    assert_eq!(nm_address(&out, "entry_a"), 0x67f0);
+    assert_eq!(nm_address(&out, "entry_b"), 0x6803);
+    assert_eq!(nm_address(&out, "fixed"), 0xfff0);
 }
 
 /// PR ld/12131: on ARM, `.word _GLOBAL_OFFSET_TABLE_-(here+8)` and the same
@@ -157,16 +135,14 @@ fn pr_12131_arm_got_relative_word_and_movw_movt_agree() {
          \tldr r1, littab\nhere:\nlittab:\n\t.word _GLOBAL_OFFSET_TABLE_-(here+8)\n\
          \t.section .jcr, \"aw\"\n\t.space 1000\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "gottest.ld",
         "ENTRY(_start)\nSECTIONS\n{\n .text : { *(.text) }\n .data : ALIGN (8)\n {\n    KEEP (*(.jcr))\n\
              *(.got.plt) *(.got)\n    *(.data)\n }\n}\n",
     );
     let out = t.path("gottest");
-    let script = t.path("gottest.ld");
     assert_success(&ld(&["-T", script.to_str().unwrap()], &[&object], &out));
-    let expected = b11_sym(&out, "_GLOBAL_OFFSET_TABLE_").wrapping_sub(b11_sym(&out, "here") + 8) & 0xffff_ffff;
+    let expected = nm_address(&out, "_GLOBAL_OFFSET_TABLE_").wrapping_sub(nm_address(&out, "here") + 8) & 0xffff_ffff;
     let (_, text) = b11_section(&out, ".text");
     let word = |index: usize| u32::from_le_bytes(text[index * 4..index * 4 + 4].try_into().unwrap());
     let imm16 = |insn: u32| ((insn >> 4) & 0xf000) | (insn & 0xfff);
@@ -183,7 +159,7 @@ fn pr_12131_arm_got_relative_word_and_movw_movt_agree() {
 #[test]
 fn pr_12246_lto_common_symbols_give_no_alignment_warning() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    bald_test_support_host_tools::skip_unless!(b11_have_m32(&t));
+    bald_test_support_host_tools::skip_unless!(gcc_m32_available(&t));
     let a_source = "int dconst0[6];\nint dconst1[6];\n";
     let b_source = "extern int dconst0[6];\nint dconst1[6];\n\
                     int main (void) { dconst0[1] = 3; dconst1[2] = 4; return dconst0[1] + dconst1[2] - 7; }\n";
@@ -209,10 +185,10 @@ fn pr_12246_lto_common_symbols_give_no_alignment_warning() {
 fn pr_12247_unloadable_plugin_is_named_in_the_diagnostic() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = gcc_with(&t, &["-flto"], "m.c", "int main (void) { return 0; }\n");
-    write(&t, "textplug.so", "not a shared library\n");
+    t.write("textplug.so", "not a shared library\n");
     let mut plugins = vec![t.path("textplug.so")];
     let lib32 = t.path("plug32.so");
-    let source = write_fixture(t.path("e.c"), "int x;\n");
+    let source = t.write("e.c", "int x;\n");
     let built = Command::new("gcc").args(["-m32", "-shared"]).arg(&source).arg("-o").arg(&lib32).output().unwrap();
     if built.status.success() {
         plugins.push(lib32);
@@ -253,15 +229,14 @@ fn pr_12253_eh_frame_hdr_sorted_with_mixed_fde_encodings() {
          \t.text\n\t.globl _start\n_start:\t.cfi_startproc\n\tcall fb\n\tcall fa\n\tmov $60,%eax\n\
          \txor %edi,%edi\n\tsyscall\n\t.cfi_endproc\n",
     );
-    let exe = t.path("t");
-    assert_success(&ld(&["--eh-frame-hdr"], &[&absptr, &pcrel], &exe));
+    let exe = linked(t.path("t"), &["--eh-frame-hdr"], &[&absptr, &pcrel]);
     assert_eq!(run(&exe).status.code(), Some(0));
     let (hdr_address, hdr) = b11_section(&exe, ".eh_frame_hdr");
     assert_eq!((hdr[0], hdr[2], hdr[3]), (1, 0x03, 0x3b), "{hdr:x?}");
     let word = |offset: usize| i32::from_le_bytes(hdr[offset..offset + 4].try_into().unwrap());
     let count = word(8) as usize;
     let table: Vec<u64> = (0..count).map(|i| hdr_address.wrapping_add_signed(i64::from(word(12 + 8 * i)))).collect();
-    let mut functions = vec![b11_sym(&exe, "fa"), b11_sym(&exe, "fb"), b11_sym(&exe, "_start")];
+    let mut functions = vec![nm_address(&exe, "fa"), nm_address(&exe, "fb"), nm_address(&exe, "_start")];
     functions.sort_unstable();
     assert_eq!(table, functions, "search table must list every FDE in address order");
 }
@@ -317,8 +292,7 @@ fn pr_12291_relocatable_link_of_ir_main_and_regular_foo() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let main = gcc_with(&t, &["-O", "-flto"], "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
     let foo = gcc_with(&t, &["-O"], "foo.c", "int foo (void) { return 9; }\n");
-    let partial = t.path("prog.o");
-    assert_success(&ld(&["-r"], &[&main, &foo], &partial));
+    let partial = linked(t.path("prog.o"), &["-r"], &[&main, &foo]);
     let exe = t.path("prog");
     assert_success(&b11_gcc(&t, &["-flto", "-fuse-linker-plugin"], &[&partial], &exe));
     assert_eq!(run(&exe).status.code(), Some(9));
@@ -494,19 +468,17 @@ fn pr_12339_arm_plt_call_to_warning_symbol_runs() {
 fn pr_12356_script_assignment_overrides_object_definition() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "defined5.s", "\t.globl\tdefined\n\t.data\n\t.byte 0\n\t.text\n\t.byte 0\ndefined:\n");
-    write(
-        &t,
+    let script = t.write(
         "defined5.t",
         "defined = addr1;\nSECTIONS {\n\t.text : { *(.text .pr) }\n\t. = ALIGN (0x1000);\n\
          \t.data : { *(.data .rw) }\n\taddr1  = ADDR (.data);\n}\n",
     );
     let out = t.path("defined5");
-    let script = t.path("defined5.t");
     let stderr = no_crash(&ld(&["-T", script.to_str().unwrap(), "--no-error-rwx-segments"], &[&object], &out));
     assert!(out.exists(), "{stderr}");
     let (data, _) = b11_section(&out, ".data");
-    assert_eq!(b11_sym(&out, "addr1"), data);
-    assert_eq!(b11_sym(&out, "defined"), data);
+    assert_eq!(nm_address(&out, "addr1"), data);
+    assert_eq!(nm_address(&out, "defined"), data);
 }
 
 /// PR ld/12364: an LTO program referring to the linker-defined `_etext`
@@ -518,7 +490,7 @@ fn pr_12364_lto_reference_to_linker_defined_etext() {
     let object = gcc_with(&t, &["-flto"], "1.c", "extern char _etext[];\nint main (void) { return _etext[0]; }\n");
     let exe = t.path("prog");
     assert_success(&b11_gcc(&t, &["-flto", "-fuse-linker-plugin"], &[&object], &exe));
-    b11_sym(&exe, "_etext");
+    nm_address(&exe, "_etext");
     assert!(run(&exe).status.code().is_some());
 }
 
@@ -551,8 +523,7 @@ fn pr_12366_shared_pointer_to_hidden_ifunc_in_later_object() {
          void (*get_foo (void)) (void) { return &doit; }\n\
          void __attribute__ ((ifunc (\"get_foo\"), visibility (\"hidden\"))) foo (void);\n",
     );
-    let lib = t.path("libx.so");
-    assert_success(&ld(&["-shared"], &[&foo, &bar], &lib));
+    let lib = linked(t.path("libx.so"), &["-shared"], &[&foo, &bar]);
     let relocs = readelf_ok(&["-rW"], &lib);
     assert!(relocs.contains("R_X86_64_IRELATIVE"), "{relocs}");
     let main = gcc(&t, "m.c", "int run (void);\nint main (void) { return run (); }\n");
@@ -590,8 +561,8 @@ fn pr_12369_lto_optimized_out_ir_symbols_are_not_in_symtab() {
 fn pr_12380_failed_script_assert_is_reported_once() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "x.s", "\t.text\n\tnop\n");
-    write(&t, "top.lds", "ASSERT(2 * 2 == 5, \"violation of the fundamental laws\");\n");
-    write(&t, "inner.lds", "SECTIONS { .text : { *(.text) ASSERT(. == 99, \"dot is not 99\"); } }\n");
+    t.write("top.lds", "ASSERT(2 * 2 == 5, \"violation of the fundamental laws\");\n");
+    t.write("inner.lds", "SECTIONS { .text : { *(.text) ASSERT(. == 99, \"dot is not 99\"); } }\n");
     for (script, message) in [("top.lds", "violation of the fundamental laws"), ("inner.lds", "dot is not 99")] {
         let path = t.path(script);
         let stderr = rejected(&ld(&["-T", path.to_str().unwrap()], &[&object], &t.path("x")));
@@ -607,8 +578,7 @@ fn pr_12430_relocatable_link_of_regular_main_and_ir_foo() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let main = gcc(&t, "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
     let foo = gcc_with(&t, &["-flto"], "foo.c", "int foo (void) { return 9; }\n");
-    let partial = t.path("prog.o");
-    assert_success(&ld(&["-r"], &[&main, &foo], &partial));
+    let partial = linked(t.path("prog.o"), &["-r"], &[&main, &foo]);
     let exe = t.path("prog");
     assert_success(&b11_gcc(&t, &["-flto", "-fuse-linker-plugin"], &[&partial], &exe));
     assert_eq!(run(&exe).status.code(), Some(9));
@@ -648,8 +618,7 @@ fn pr_12439_regular_archive_between_ir_objects() {
 fn pr_12451_build_id_covers_section_contents() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let build_id = |object: &Path, style: &str, name: &str| -> String {
-        let out = t.path(name);
-        assert_success(&ld(&[format!("--build-id={style}").as_str()], &[object], &out));
+        let out = linked(t.path(name), &[format!("--build-id={style}").as_str()], &[object]);
         let notes = readelf_ok(&["-n"], &out);
         let line = notes.lines().find(|line| line.contains("Build ID:")).unwrap_or_else(|| panic!("{notes}"));
         line.split_whitespace().last().unwrap().to_owned()
@@ -691,9 +660,8 @@ fn pr_12152_sparc64_stab_ua32_overflow_is_not_an_error() {
         "\t.stabs \"stab.c\",100,0,0,.Ltext0\n\t.text\n.Ltext0:\n\t.global _start\n_start:\n\
          \t.stabs \"_start:F1\",36,0,0,_start\n\tnop\n\t.stabn 68,0,3,.LM1\n.LM1:\n\tnop\n",
     );
-    let out = t.path("stab");
-    assert_success(&ld(&["-m", "elf64_sparc", "-Ttext=0x100000000"], &[&object], &out));
-    assert_eq!(b11_sym(&out, "_start"), 0x1_0000_0000);
+    let out = linked(t.path("stab"), &["-m", "elf64_sparc", "-Ttext=0x100000000"], &[&object]);
+    assert_eq!(nm_address(&out, "_start"), 0x1_0000_0000);
     let (_, stab) = b11_section(&out, ".stab");
     let entries: Vec<(u8, u16, u32)> = stab
         .as_chunks::<12>()

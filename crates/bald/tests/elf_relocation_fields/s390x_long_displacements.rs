@@ -12,9 +12,7 @@ impl Fixture {
         let source = write_fixture(t.0.path().join("probe.s"), ".text\n lghi %r2,42\n");
         if Command::new("clang")
             .args(["--target=s390x-linux-gnu", "-c"])
-            .arg(source)
-            .arg("-o")
-            .arg(t.0.path().join("probe.o"))
+            .input_output(source, t.0.path().join("probe.o"))
             .output()
             .is_ok_and(|out| out.status.success())
         {
@@ -29,7 +27,7 @@ impl Fixture {
         let file = self.0.path().join("input.s");
         let obj = file.with_extension("o");
         std::fs::write(&file, source).unwrap();
-        Command::new("clang").args(["--target=s390x-linux-gnu", "-c"]).arg(file).arg("-o").arg(&obj).checked_output();
+        Command::new("clang").args(["--target=s390x-linux-gnu", "-c"]).input_output(file, &obj).checked_output();
         obj
     }
 

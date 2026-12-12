@@ -29,14 +29,6 @@ fn b15_section_ok(file: &Path, name: &str) -> B15Section {
     b15_section(file, name).unwrap_or_else(|| panic!("no {name} in {}", file.display()))
 }
 
-/// The value of symbol `name` in `nm` output.
-#[track_caller]
-fn b15_nm_value(listing: &str, name: &str) -> u64 {
-    let line = listing.lines().find(|l| l.split_whitespace().nth(2) == Some(name));
-    let line = line.unwrap_or_else(|| panic!("no {name} in:\n{listing}"));
-    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
-}
-
 /// The `(VirtAddr, MemSiz)` of the program header of type `kind`, from
 /// `readelf -lW`.
 fn b15_segment(listing: &str, kind: &str) -> Option<(u64, u64)> {
@@ -69,8 +61,7 @@ fn pr_13909_eh_frame_hdr_table_counts_plt_fde() {
         "bar.s",
         ".text\n.globl bar\n.type bar,@function\nbar:\n.cfi_startproc\n call foo@PLT\n ret\n.cfi_endproc\n",
     );
-    let lib = t.path("libbar.so");
-    assert_success(&ld(&["-m", "elf_i386", "-shared", "--eh-frame-hdr"], &[&object], &lib));
+    let lib = linked(t.path("libbar.so"), &["-m", "elf_i386", "-shared", "--eh-frame-hdr"], &[&object]);
     let frames = tool_stdout("readelf", &["-wf"], &lib);
     let fdes = frames.lines().filter(|l| l.contains(" FDE ")).count() as u64;
     let plt = b15_section_ok(&lib, ".plt");
@@ -117,8 +108,7 @@ fn pr_13990_gc_forced_local_plt_reference() {
         "\t.text\n\t.globl hidfn\n\t.hidden hidfn\n\t.type hidfn, %function\nhidfn:\n\tldmfd sp!, {pc}\n\
          \t.size hidfn, . - hidfn\n",
     );
-    write(&t, "hideall.ld", "NS { local: *; };\n");
-    let script = t.path("hideall.ld");
+    let script = t.write("hideall.ld", "NS { local: *; };\n");
     let lib = t.path("gc-hidden-1.so");
     let args = ["-m", "armelf_linux_eabi", "--gc-sections", "--shared", "--version-script", script.to_str().unwrap()];
     let out = ld(&args, &[&main, &gcd, &hid], &lib);
@@ -127,8 +117,8 @@ fn pr_13990_gc_forced_local_plt_reference() {
     assert!(b15_section(&lib, ".plt").is_none(), "{}", tool_stdout("readelf", &["-SW"], &lib));
     let symbols = nm(&[], &lib);
     assert!(!symbols.contains("gcdfn"), "{symbols}");
-    let start = b15_nm_value(&symbols, "_start");
-    let hidfn = b15_nm_value(&symbols, "hidfn");
+    let start = nm_value(&symbols, "_start");
+    let hidfn = nm_value(&symbols, "hidfn");
     // `bl` at _start+4 with imm24 = (hidfn - (_start + 4) - 8) / 4.
     let text = b15_section_ok(&lib, ".text");
     let bytes = std::fs::read(&lib).unwrap();
@@ -152,26 +142,22 @@ fn pr_13991_just_symbols_usable_in_script_expressions() {
         "hello.s",
         ".text\n.globl __rtems_start\n__rtems_start:\n nop\n.globl other\nother:\n blr\n",
     );
-    let exe = t.path("hello.exe");
-    assert_success(&ld(&["-m", "elf32ppc", "-Ttext=0x10000", "-e", "__rtems_start"], &[&hello], &exe));
+    let exe = linked(t.path("hello.exe"), &["-m", "elf32ppc", "-Ttext=0x10000", "-e", "__rtems_start"], &[&hello]);
     let boot = gas(&t, "powerpc-linux-gnu-as", &[], "boot.s", ".text\n.globl start\nstart:\n nop\n");
-    write(&t, "rtems.gz", "blob");
-    write(
-        &t,
+    let blob = t.write("rtems.gz", "blob");
+    let script = t.write(
         "boot.lds",
         "OUTPUT_FORMAT(\"elf32-powerpc\")\nSECTIONS {\n .text 0x100000 : { *(.text) }\n .data : { *(.data) }\n\
          rtems_entry = __rtems_start;\n other_entry = other + 4;\n}\n",
     );
-    let script = t.path("boot.lds");
     let just = format!("--just-symbols={}", exe.display());
-    let blob = t.path("rtems.gz");
     let out = t.path("hello.ralf");
     let (blob, script) = (blob.to_str().unwrap(), script.to_str().unwrap());
     let args = ["-m", "elf32ppc", just.as_str(), "-b", "binary", blob, "-T", script];
     assert_success(&ld(&args, &[&boot], &out));
     let symbols = nm(&[], &out);
-    assert_eq!(b15_nm_value(&symbols, "rtems_entry"), 0x10000, "{symbols}");
-    assert_eq!(b15_nm_value(&symbols, "other_entry"), 0x10008, "{symbols}");
+    assert_eq!(nm_value(&symbols, "rtems_entry"), 0x10000, "{symbols}");
+    assert_eq!(nm_value(&symbols, "other_entry"), 0x10008, "{symbols}");
 }
 
 /// PR ld/14105: the PLT got no `.eh_frame` FDE when the first input had no
@@ -185,8 +171,7 @@ fn pr_14105_plt_fde_when_first_input_has_no_eh_frame() {
     for (flag, emulation, width) in [("--64", "elf_x86_64", 16), ("--32", "elf_i386", 8)] {
         let dummy = gas(&t, "as", &[flag], &format!("dummy{width}.s"), ".section .note.GNU-stack,\"\",@progbits\n");
         let x = gas(&t, "as", &[flag], &format!("x{width}.s"), source);
-        let lib = t.path(&format!("y{width}.so"));
-        assert_success(&ld(&["-m", emulation, "-shared"], &[&dummy, &x], &lib));
+        let lib = linked(t.path(&format!("y{width}.so")), &["-m", emulation, "-shared"], &[&dummy, &x]);
         let plt = b15_section_ok(&lib, ".plt");
         let frames = tool_stdout("readelf", &["-wf"], &lib);
         let wanted = format!("pc={:0width$x}..", plt.addr, width = width);
@@ -201,7 +186,7 @@ fn pr_14105_plt_fde_when_first_input_has_no_eh_frame() {
 #[test]
 fn pr_14158_ppc64_eh_frame_terminator_only_at_end() {
     let Some(t) = fixture(&["powerpc64-linux-gnu-gcc"]) else { return };
-    write(&t, "hello.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
+    t.write("hello.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
     let lib = t.path("hello.so");
     let mut command = driver(&t, "powerpc64-linux-gnu-gcc");
     command.args(["-fpic", "-fexceptions", "-shared", "hello.c", "-o"]).arg(&lib);
@@ -291,8 +276,8 @@ fn pr_14215_relro_excludes_data_without_got_plt() {
     for (flag, emulation, data) in [("--64", "elf_x86_64", 24), ("--32", "elf_i386", 12)] {
         let source = format!("\t.section .got\n\t.space 0x2a8, 4\n\t.data\n\t.zero {data}\n");
         let object = gas(&t, "as", &[flag], &format!("pr14215{data}.s"), &source);
-        let lib = t.path(&format!("pr14215{data}.so"));
-        assert_success(&ld(&["-m", emulation, "-shared", "-z", "relro"], &[&object], &lib));
+        let lib =
+            linked(t.path(&format!("pr14215{data}.so")), &["-m", emulation, "-shared", "-z", "relro"], &[&object]);
         let headers = tool_stdout("readelf", &["-lW"], &lib);
         let (start, size) = b15_segment(&headers, "GNU_RELRO").unwrap_or_else(|| panic!("{headers}"));
         let got = b15_section_ok(&lib, ".got");
@@ -310,7 +295,7 @@ fn pr_14215_relro_excludes_data_without_got_plt() {
 #[test]
 fn pr_14339_pe_delay_import_slot_points_at_stub() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-dlltool"]) else { return };
-    write(&t, "foo.def", "LIBRARY foo.dll\nEXPORTS\nfoo\n");
+    t.write("foo.def", "LIBRARY foo.dll\nEXPORTS\nfoo\n");
     let delay = t.path("libfoo_delay.a");
     checked(Command::new("x86_64-w64-mingw32-dlltool").arg("-d").arg(t.path("foo.def")).arg("-y").arg(&delay));
     let start = mingw64_asm(
@@ -319,11 +304,10 @@ fn pr_14339_pe_delay_import_slot_points_at_stub() {
         ".text\n.globl start\nstart:\n call *__imp_foo(%rip)\n ret\n\
          .globl __delayLoadHelper2\n__delayLoadHelper2:\n ret\n",
     );
-    let exe = t.path("d.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "start"], &[&start, &delay], &exe));
+    let exe = linked(t.path("d.exe"), &["-m", "i386pep", "-e", "start"], &[&start, &delay]);
     let symbols = nm(&[], &exe);
-    let foo = b15_nm_value(&symbols, "foo");
-    let slot = b15_nm_value(&symbols, "__imp_foo");
+    let foo = nm_value(&symbols, "foo");
+    let slot = nm_value(&symbols, "__imp_foo");
     let sections = objdump(&["-h"], &exe);
     let (vma, offset) = sections
         .lines()
@@ -392,10 +376,8 @@ fn pr_14397_arm_script_without_rel_plt() {
          \t.size lib_func1, . - lib_func1\n\t.data\n\t.globl data_obj\n\t.type data_obj, %object\n\
          data_obj:\n\t.long 0\n\t.size data_obj, . - data_obj\n",
     );
-    let so = t.path("arm-lib.so");
-    assert_success(&ld(&["-m", "armelf_linux_eabi", "-shared"], &[&lib], &so));
-    write(
-        &t,
+    let so = linked(t.path("arm-lib.so"), &["-m", "armelf_linux_eabi", "-shared"], &[&lib]);
+    let script = t.write(
         "no-rel-plt.ld",
         "ENTRY(_start)\nSECTIONS\n{\n  . = 0x8000 + SIZEOF_HEADERS;\n  .interp : { *(.interp) }\n\
          .hash : { *(.hash) }\n  .dynsym : { *(.dynsym) }\n  .dynstr : { *(.dynstr) }\n\
@@ -403,7 +385,6 @@ fn pr_14397_arm_script_without_rel_plt() {
          .text : { *(.text) }\n  . = ALIGN(0x1000);\n  .dynamic : { *(.dynamic) }\n\
          .got : { *(.got.plt) *(.got) }\n  .data : { *(.data) }\n  .bss : { *(.dynbss) *(.bss) }\n}\n",
     );
-    let script = t.path("no-rel-plt.ld");
     let exe = t.path("arm-app");
     let out = ld(&["-m", "armelf_linux_eabi", "-T", script.to_str().unwrap()], &[&app, &so], &exe);
     no_crash(&out);
@@ -430,15 +411,14 @@ fn pr_14397_arm_script_without_rel_plt() {
 #[test]
 fn pr_14464_ppc64_opd_script_alias_call() {
     let Some(t) = fixture(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) else { return };
-    write(
-        &t,
+    t.write(
         "t_main.c",
         "#include <stdio.h>\nextern void x (void);\nextern void y (void);\nint main (void) {\n\
          setvbuf (stdout, 0, _IONBF, 0);\n  printf (\"about to call x\\n\");\n  x ();\n\
          printf (\"about to call y\\n\");\n  y ();\n  return 0;\n}\n",
     );
-    write(&t, "x.c", "#include <stdio.h>\nvoid x (void) { printf (\"  in x\\n\"); }\n");
-    write(&t, "y.ldscript", "SECTIONS\n{\n  .opd : { y = x ; }\n}\n");
+    t.write("x.c", "#include <stdio.h>\nvoid x (void) { printf (\"  in x\\n\"); }\n");
+    t.write("y.ldscript", "SECTIONS\n{\n  .opd : { y = x ; }\n}\n");
     let exe = t.path("t_main");
     let mut command = driver(&t, "powerpc64-linux-gnu-gcc");
     command.args(["-mabi=elfv1", "t_main.c", "x.c", "y.ldscript", "-o"]).arg(&exe);
@@ -468,7 +448,7 @@ fn pr_14788_s390x_static_local_ifunc() {
     let out = ld(&["-m", "elf64_s390"], &[&object], &exe);
     no_crash(&out);
     assert_success(&out);
-    let foo = b15_nm_value(&nm(&[], &exe), "foo");
+    let foo = nm_value(&nm(&[], &exe), "foo");
     let relocs = tool_stdout("readelf", &["-rW"], &exe);
     let line = relocs.lines().find(|l| l.contains("R_390_IRELATIVE")).unwrap_or_else(|| panic!("{relocs}"));
     let addend = u64::from_str_radix(line.split_whitespace().last().unwrap(), 16).unwrap();
@@ -510,10 +490,8 @@ fn pr_14814_arm_farcall_veneers_after_relocatable_link() {
         "c.s",
         " .global bar_c\n .space 0x02000008\n.type bar_c,%function\nbar_c:\n add r0, r0, #4\n bx lr\n",
     );
-    let ac = t.path("ac.o");
-    assert_success(&ld(&["-m", "armelf_linux_eabi", "-r"], &[&a, &c], &ac));
-    let exe = t.path("acb");
-    assert_success(&ld(&["-m", "armelf_linux_eabi"], &[&ac, &b], &exe));
+    let ac = linked(t.path("ac.o"), &["-m", "armelf_linux_eabi", "-r"], &[&a, &c]);
+    let exe = linked(t.path("acb"), &["-m", "armelf_linux_eabi"], &[&ac, &b]);
     let ran = Command::new("qemu-arm-static").arg(&exe).output().unwrap();
     assert_eq!(ran.status.code(), Some(7), "{ran:?}");
 }
@@ -545,8 +523,7 @@ fn pr_14851_pe_weak_alias_calls() {
         ("strong-last", &[&start, &g2, &g1], ["f", "g"]),
     ];
     for (name, inputs, wanted) in cases {
-        let exe = t.path(&format!("{name}.exe"));
-        assert_success(&ld(&["-m", "i386pep", "-e", "start"], inputs, &exe));
+        let exe = linked(t.path(&format!("{name}.exe")), &["-m", "i386pep", "-e", "start"], inputs);
         let symbols = nm(&[], &exe);
         let disassembly = objdump(&["-d"], &exe);
         let run = disassembly.split("<run>:").nth(1).unwrap_or_else(|| panic!("{disassembly}"));
@@ -559,7 +536,7 @@ fn pr_14851_pe_weak_alias_calls() {
                 u64::from_str_radix(operand, 16).unwrap()
             })
             .collect();
-        let expected: Vec<u64> = wanted.iter().map(|sym| b15_nm_value(&symbols, sym)).collect();
+        let expected: Vec<u64> = wanted.iter().map(|sym| nm_value(&symbols, sym)).collect();
         assert_eq!(targets, expected, "{name}: {wanted:?}\n{symbols}\n{run}");
     }
 }
@@ -577,7 +554,7 @@ fn pr_14904_plugin_load_errors_say_why() {
         ("noonload.c", "int unrelated(void) { return 0; }\n"),
     ];
     for (source, text) in plugins {
-        write(&t, source, text);
+        t.write(source, text);
         let plugin = t.path(source).with_extension("so");
         checked(Command::new("gcc").args(["-shared", "-fPIC"]).arg(t.path(source)).arg("-o").arg(&plugin));
         let out = t.path("a.out");

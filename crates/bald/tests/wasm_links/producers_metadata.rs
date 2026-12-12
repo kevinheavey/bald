@@ -38,9 +38,7 @@ fn assemble_with_producers(dir: &Path, name: &str, language: &str, tool: &str, v
     let assembly = write_fixture(dir.join(format!("{name}.s")), source);
     Command::new("llvm-mc")
         .args(["-triple=wasm32-unknown-unknown", "-filetype=obj"])
-        .arg(&assembly)
-        .arg("-o")
-        .arg(dir.join(format!("{name}.o")))
+        .input_output(&assembly, dir.join(format!("{name}.o")))
         .checked_output();
 }
 

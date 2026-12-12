@@ -4,7 +4,7 @@ use crate::support::bald_dir;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, readobj, run};
@@ -55,12 +55,7 @@ fn gnu_short_import_descriptors_in_one_archive_follow_member_names() {
     for (name, calls) in [("one", "callq alpha_v\ncallq zeta_v"), ("two", "callq zeta_v\ncallq alpha_v")] {
         let object = t.assemble(name, "x86_64-w64-mingw32", &format!(".text\n.globl start\nstart:\n{calls}\nretq\n"));
         let image = t.path(&format!("{name}.exe"));
-        run(Command::new(&linker)
-            .env("BALD_CACHE", "0")
-            .args(["-m", "i386pep", "-e", "start", "-o"])
-            .arg(&image)
-            .arg(&object)
-            .arg(&umbrella));
+        run(uncached(&linker).args(["-m", "i386pep", "-e", "start", "-o"]).arg(&image).arg(&object).arg(&umbrella));
         let dlls: Vec<String> = readobj(&["--coff-imports"], &image)
             .lines()
             .filter_map(|line| line.trim().strip_prefix("Name: "))
@@ -96,7 +91,7 @@ fn gnu_arm_verbose_script_keeps_lazy_plt_slots_writable() {
     );
     let t = TestDir::new();
     let bin = format!("-B{}/", bald_dir(&t, "ld").display());
-    write_fixture(t.path("p.c"), "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
+    t.write("p.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
     let gcc = || {
         let mut c = Command::new("arm-linux-gnueabihf-gcc");
         c.current_dir(t.path("")).arg(&bin);
@@ -114,7 +109,7 @@ fn gnu_arm_verbose_script_keeps_lazy_plt_slots_writable() {
         }
     }
     assert!(script.contains("SECTIONS"), "no script in --verbose output:\n{verbose}");
-    write_fixture(t.path("verbose.lds"), script);
+    t.write("verbose.lds", script);
     run_ok(gcc().args(["-O1", "-no-pie", "p.c", "-Wl,-T,verbose.lds", "-o", "scripted"]), "scripted link");
     for image in ["default", "scripted"] {
         let out = Command::new("qemu-arm-static")
@@ -146,8 +141,8 @@ fn lld_gc_keeps_live_weak_imports_on_i386_and_s390x() {
     skip_unless!(reference.is_file(), "skipping: reference LLD is not available");
     let t = TestDir::new();
     let bald = bald_dir(&t, "ld.lld").join("ld.lld");
-    write_fixture(
-        t.path("main.c"),
+    t.write(
+        "main.c",
         "extern void hook(void) __attribute__((weak));\nextern int weak_var __attribute__((weak));\n\
          extern void hidden_hook(void) __attribute__((weak, visibility(\"hidden\")));\n\
          extern int hidden_var __attribute__((weak, visibility(\"hidden\")));\n\
@@ -155,7 +150,7 @@ fn lld_gc_keeps_live_weak_imports_on_i386_and_s390x() {
          int _start(void) { provided(); if (hook) hook(); if (hidden_hook) hidden_hook();\n\
          return (&weak_var ? weak_var : -1) + (&hidden_var ? hidden_var : 0); }\n",
     );
-    write_fixture(t.path("lib.c"), "void provided(void) {}\n");
+    t.write("lib.c", "void provided(void) {}\n");
     let weak_imports = |image: &Path| -> Vec<String> {
         let out = run_ok(Command::new("llvm-readelf").arg("--dyn-syms").arg(image), "llvm-readelf");
         let mut names: Vec<String> = out
@@ -173,26 +168,22 @@ fn lld_gc_keeps_live_weak_imports_on_i386_and_s390x() {
         run_ok(
             Command::new("clang")
                 .args([&format!("--target={triple}"), "-O2", "-fno-pic", "-ffunction-sections", "-c"])
-                .arg(t.path("main.c"))
-                .arg("-o")
-                .arg(&main),
+                .input_output(t.path("main.c"), &main),
             "clang main",
         );
         run_ok(
             Command::new("clang")
                 .args([&format!("--target={triple}"), "-O2", "-fPIC", "-c"])
-                .arg(t.path("lib.c"))
-                .arg("-o")
-                .arg(&lib),
+                .input_output(t.path("lib.c"), &lib),
             "clang lib",
         );
         let so = t.path(&format!("lib-{triple}.so"));
-        run_ok(Command::new(&reference).arg("-shared").arg(&lib).arg("-o").arg(&so), "LLD -shared");
+        run_ok(Command::new(&reference).arg("-shared").input_output(&lib, &so), "LLD -shared");
         let mut images = Vec::new();
         for (who, linker) in [("lld", &reference), ("bald", &bald)] {
             let image = t.path(&format!("{who}-{triple}"));
             run_ok(
-                Command::new(linker).arg("--gc-sections").arg(&main).arg(&so).arg("-o").arg(&image),
+                Command::new(linker).arg("--gc-sections").arg(&main).input_output(&so, &image),
                 &format!("{who} link"),
             );
             images.push(weak_imports(&image));

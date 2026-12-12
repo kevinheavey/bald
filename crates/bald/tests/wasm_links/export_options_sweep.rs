@@ -2,7 +2,8 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Output;
 
-use crate::support::{wasm_compile_o1, wasm_linker, wasm_setup};
+use crate::support::{wasm_compile_o1, wasm_setup};
+use bald_test_support_wasm_objects::wasm_linker;
 use bald_test_support_wasm_reader::export_names;
 
 fn run(reference: bool, args: &[&OsStr], out: &Path) -> Output {

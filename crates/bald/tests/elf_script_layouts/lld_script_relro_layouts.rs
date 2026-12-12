@@ -12,7 +12,6 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
@@ -139,7 +138,7 @@ fn run(image: &Path, library_dir: &Path) -> Option<i32> {
 }
 
 fn script(t: &TestDir, name: &str, body: &str) -> String {
-    let path = write_fixture(t.path(name), body);
+    let path = t.write(name, body);
     path.to_str().unwrap().to_owned()
 }
 
@@ -173,9 +172,9 @@ fn allocated(image: &Path) -> Vec<String> {
 #[test]
 fn lld_orphans_rank_as_relro_by_z_flags() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let fixed = t.obj("static.s", STATIC, &[]);
-    let dynamic = t.obj("dynamic.s", DYNAMIC, &[]);
-    let library = t.obj("library.s", LIBRARY, &[]);
+    let fixed = t.object("static.s", STATIC);
+    let dynamic = t.object("dynamic.s", DYNAMIC);
+    let library = t.object("library.s", LIBRARY);
     let (fixed, dynamic) = (fixed.to_str().unwrap(), dynamic.to_str().unwrap());
     link(&t, Linker::Lld, &["-shared", "-soname", "libseven.so", library.to_str().unwrap()], "libseven.so");
     let search = format!("-L{}", t.path("").display());
@@ -210,9 +209,9 @@ fn lld_orphans_rank_as_relro_by_z_flags() {
 #[test]
 fn lld_script_relro_sections_end_a_load_and_make_a_gnu_relro() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let fixed = t.obj("static.s", STATIC, &[]);
-    let dynamic = t.obj("dynamic.s", DYNAMIC, &[]);
-    let library = t.obj("library.s", LIBRARY, &[]);
+    let fixed = t.object("static.s", STATIC);
+    let dynamic = t.object("dynamic.s", DYNAMIC);
+    let library = t.object("library.s", LIBRARY);
     let fixed = fixed.to_str().unwrap();
     let dynamic = dynamic.to_str().unwrap();
     let library = library.to_str().unwrap();
@@ -324,8 +323,8 @@ fn lld_script_relro_sections_end_a_load_and_make_a_gnu_relro() {
 #[test]
 fn lld_data_segment_scripts_pad_relro_to_the_page() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let dynamic = t.obj("dynamic.s", DYNAMIC, &[]);
-    let library = t.obj("library.s", LIBRARY, &[]);
+    let dynamic = t.object("dynamic.s", DYNAMIC);
+    let library = t.object("library.s", LIBRARY);
     let dynamic = dynamic.to_str().unwrap();
     link(&t, Linker::Lld, &["-shared", "-soname", "libseven.so", library.to_str().unwrap()], "libseven.so");
     let library_dir = t.path("");
@@ -368,9 +367,9 @@ fn gnu_script_relro_needs_data_segment_relro_end() {
         return;
     };
     let mut t = TestDir::new();
-    let fixed = t.obj("static.s", STATIC, &[]);
-    let dynamic = t.obj("dynamic.s", DYNAMIC, &[]);
-    let library = t.obj("library.s", LIBRARY, &[]);
+    let fixed = t.object("static.s", STATIC);
+    let dynamic = t.object("dynamic.s", DYNAMIC);
+    let library = t.object("library.s", LIBRARY);
     let (fixed, dynamic) = (fixed.to_str().unwrap(), dynamic.to_str().unwrap());
     link(&t, Linker::Gnu, &["-shared", "-soname", "libseven.so", library.to_str().unwrap()], "libseven.so");
     let library_dir = t.path("");
@@ -413,8 +412,8 @@ fn gnu_script_relro_needs_data_segment_relro_end() {
 #[test]
 fn synthetic_only_relro_hosts_anchor_array_orphans() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj("dynamic.s", DYNAMIC, &[]);
-    let library = t.obj("library.s", LIBRARY, &[]);
+    let object = t.object("dynamic.s", DYNAMIC);
+    let library = t.object("library.s", LIBRARY);
     link(&t, Linker::Lld, &["-shared", library.to_str().unwrap()], "libseven.so");
     for now in [false, true] {
         let script = script(

@@ -183,7 +183,7 @@ fn bl_target(f: &Fixture, exe: &str, at: u64) -> u64 {
 #[test]
 fn pr_20807_aarch64_branch_into_merge_section_no_crash() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-as"]) else { return };
-    f.gas("aarch64-linux-gnu-as", "goldbug", GOLDBUG, &[]);
+    f.aarch64_asm("goldbug", GOLDBUG);
     no_crash(&f.gold(&["-o", "goldbug", "goldbug.o"]), "bl into .rodata.cst16");
 }
 
@@ -193,7 +193,7 @@ fn pr_20807_aarch64_branch_into_merge_section_no_crash() {
 #[test]
 fn pr_20920_aarch64_branch_into_merge_section_resolves() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-as"]) else { return };
-    f.gas("aarch64-linux-gnu-as", "goldbug", GOLDBUG, &[]);
+    f.aarch64_asm("goldbug", GOLDBUG);
     f.gold_ok(&["-o", "goldbug", "goldbug.o"]);
     let start = f.symbol("goldbug", "_start").expect("_start");
     assert_eq!(Some(bl_target(&f, "goldbug", start)), f.symbol("goldbug", "cst16_sym"));
@@ -211,25 +211,16 @@ const GOLDBUG: &str = ".text\n.globl _start\n_start:\nbl cst16_sym\n\n.type cst1
 #[test]
 fn pr_20765_aarch64_erratum_843419_with_long_branch_stubs() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
-    f.gas(
-        "aarch64-linux-gnu-as",
-        "ea",
-        ".text\n.globl _start\n_start:\n\tbl far_func\n\tbl check\n\tmov x8, #93\n\tsvc #0\n",
-        &[],
-    );
-    f.gas(
-        "aarch64-linux-gnu-as",
+    f.aarch64_asm("ea", ".text\n.globl _start\n_start:\n\tbl far_func\n\tbl check\n\tmov x8, #93\n\tsvc #0\n");
+    f.aarch64_asm(
         "eb",
         ".text\n.p2align 12\n.globl check\ncheck:\n\tb 1f\n\t.space 0xff8 - 4\n\
          1:\tadrp x9, data\n\tstr x1, [sp, #-16]!\n\tldr x0, [x9, #:lo12:data]\n\tadd sp, sp, #16\n\tret\n",
-        &[],
     );
-    f.gas(
-        "aarch64-linux-gnu-as",
+    f.aarch64_asm(
         "ef",
         ".section .far,\"ax\",@progbits\n.globl far_func\nfar_func:\n\tmov x1, #5\n\tret\n\
          .section .fardata,\"aw\",@progbits\n.p2align 3\n.globl data\ndata: .quad 42\n",
-        &[],
     );
     f.write(
         "e.t",

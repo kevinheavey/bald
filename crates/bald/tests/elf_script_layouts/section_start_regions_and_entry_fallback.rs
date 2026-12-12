@@ -3,7 +3,6 @@
 //! meet the rest of the script, against GNU ld 2.42 and LLD 23.
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -32,7 +31,7 @@ fn address(image: &Path, name: &str) -> u64 {
 }
 
 fn script(t: &TestDir, text: &str) -> String {
-    let path = write_fixture(t.path("link.t"), text);
+    let path = t.write("link.t", text);
     path.to_str().unwrap().to_string()
 }
 
@@ -42,8 +41,8 @@ fn script(t: &TestDir, text: &str) -> String {
 #[test]
 fn gnu_fallback_start_entry_extracts_nothing() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("b.s", ".text\n.globl foo\nnop\nfoo: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
-    let member = t.obj("s.s", ".text\n.globl start\nstart: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    t.add_source("b.s", ".text\n.globl foo\nnop\nfoo: ret\n.section .note.GNU-stack,\"\",@progbits\n");
+    let member = t.object("s.s", ".text\n.globl start\nstart: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     Command::new("ar").arg("rcs").arg(t.path("libs.a")).arg(&member).checked_output();
     let path = script(&t, "SECTIONS { . = 0x1000; .text : { *(.text) } }");
     let libs = t.path("libs.a");
@@ -60,7 +59,7 @@ fn gnu_fallback_start_entry_extracts_nothing() {
 #[test]
 fn lld_insert_script_keeps_read_only_data_before_code() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("a.s", INPUT, &[]);
+    t.add_source("a.s", INPUT);
     let path = script(&t, "SECTIONS { .myo : { *(.orph1) } } INSERT AFTER .data;");
     let exe = t.link_ok(&["-flavor", "ld.lld", "-z", "noseparate-code", "-T", &path]);
     assert!(address(&exe, ".rodata") < address(&exe, ".text"), "{:?}", sections(&exe));
@@ -74,7 +73,7 @@ fn lld_insert_script_keeps_read_only_data_before_code() {
 #[test]
 fn gnu_section_start_orphan_loads_at_its_address_under_memory() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("a.s", INPUT, &[]);
+    t.add_source("a.s", INPUT);
     let path = script(&t, REGIONS);
     let exe = t.link_ok(&["-flavor", "ld.bfd", "-T", &path, "--section-start=.orph1=0x30000"]);
     let segments = Command::new("readelf").arg("-lW").arg(&exe).checked_output();
@@ -90,7 +89,7 @@ fn gnu_section_start_orphan_loads_at_its_address_under_memory() {
 #[test]
 fn lld_section_start_outside_its_region_overflows() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("a.s", INPUT, &[]);
+    t.add_source("a.s", INPUT);
     let path = script(&t, REGIONS);
     let (_, output) = t.link(&["-flavor", "ld.lld", "-T", &path, "--section-start=.orph1=0x30000"]);
     let stderr = String::from_utf8_lossy(&output.stderr);

@@ -1,15 +1,6 @@
 //! Batch b23: GNU ld PRs 20737-21342.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-
-/// Link through `gcc`-style `compiler` with the GNU personality inside the
-/// temp dir; the link must succeed. Returns the output path.
-fn b23_driver_link(t: &TestDir, compiler: &str, args: &[&str], name: &str) -> PathBuf {
-    let out = t.path(name);
-    driver(t, compiler).args(args).arg("-o").arg(&out).checked_output();
-    out
-}
 
 /// The `(start, end)` address ranges of every FDE `objdump -Wf` lists.
 fn b23_fde_ranges(image: &Path) -> Vec<(u64, u64)> {
@@ -82,11 +73,11 @@ fn pr_20737_static_pie_has_only_relative_relocations() {
 fn pr_20784_rpath_tokens_in_needed_search() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::create_dir(t.path("sub")).unwrap();
-    write(&t, "b.c", "int b(void) { return 7; }\n");
-    write(&t, "a.c", "int b(void);\nint a(void) { return b(); }\n");
-    write(&t, "m.c", "int a(void);\nint main(void) { return a(); }\n");
-    b23_driver_link(&t, "gcc", &["-shared", "-fPIC", "b.c"], "sub/libb.so");
-    b23_driver_link(&t, "gcc", &["-shared", "-fPIC", "a.c", "-Lsub", "-lb"], "liba.so");
+    t.write("b.c", "int b(void) { return 7; }\n");
+    t.write("a.c", "int b(void);\nint a(void) { return b(); }\n");
+    t.write("m.c", "int a(void);\nint main(void) { return a(); }\n");
+    driver_link(&t, "gcc", &["-shared", "-fPIC", "b.c"], "sub/libb.so");
+    driver_link(&t, "gcc", &["-shared", "-fPIC", "a.c", "-Lsub", "-lb"], "liba.so");
     for unknown in ["-Wl,-rpath,$FOO/sub", "-Wl,-rpath,$LIB/x:${FOO}/y"] {
         let out = driver(&t, "gcc").args(["m.c", "-L.", "-la", unknown, "-o", "m"]).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -95,7 +86,7 @@ fn pr_20784_rpath_tokens_in_needed_search() {
         assert!(stderr.contains("libb.so"), "{unknown}: {stderr}");
     }
     for origin in ["-Wl,-rpath,${ORIGIN}/sub", "-Wl,-rpath,$ORIGIN/sub"] {
-        let exe = b23_driver_link(&t, "gcc", &["m.c", "-L.", "-la", origin], "m");
+        let exe = driver_link(&t, "gcc", &["m.c", "-L.", "-la", origin], "m");
         // DT_RUNPATH does not apply to liba.so's own dependency at run time.
         let path = format!("{}:{}", t.dir.path().display(), t.path("sub").display());
         assert_eq!(run_with_library_path(&exe, path).status.code(), Some(7), "{origin}");
@@ -114,11 +105,11 @@ fn b23_m68k_none_relocs(image: &Path) -> Vec<String> {
 #[test]
 fn pr_20796_m68k_gc_sections_undefined_option_no_none_plt_relocs() {
     let Some(t) = fixture(&["m68k-linux-gnu-gcc", "qemu-m68k-static"]) else { return };
-    write(&t, "a.c", "#include <stdio.h>\nint main(void) { printf(\"hello!\\n\"); return 0; }\n");
-    write(&t, "b.c", "void buggy_symbol(void) {}\n");
-    b23_driver_link(&t, "m68k-linux-gnu-gcc", &["-shared", "-fPIC", "b.c"], "libb.so");
+    t.write("a.c", "#include <stdio.h>\nint main(void) { printf(\"hello!\\n\"); return 0; }\n");
+    t.write("b.c", "void buggy_symbol(void) {}\n");
+    driver_link(&t, "m68k-linux-gnu-gcc", &["-shared", "-fPIC", "b.c"], "libb.so");
     let args = ["a.c", "-L.", "-Wl,--gc-sections", "-Wl,-rpath=$ORIGIN", "-u", "buggy_symbol", "-lb"];
-    let exe = b23_driver_link(&t, "m68k-linux-gnu-gcc", &args, "bug");
+    let exe = driver_link(&t, "m68k-linux-gnu-gcc", &args, "bug");
     let none = b23_m68k_none_relocs(&exe);
     assert!(none.is_empty(), "R_68K_NONE relocations:\n{}", none.join("\n"));
     let out = qemu_run("qemu-m68k-static", "/usr/m68k-linux-gnu", &exe);
@@ -132,8 +123,8 @@ fn pr_20796_m68k_gc_sections_undefined_option_no_none_plt_relocs() {
 #[test]
 fn pr_20797_m68k_executable_no_none_relocs() {
     let Some(t) = fixture(&["m68k-linux-gnu-gcc", "qemu-m68k-static"]) else { return };
-    write(&t, "a.c", "int main(void) { return 0; }\n");
-    let exe = b23_driver_link(&t, "m68k-linux-gnu-gcc", &["a.c"], "a");
+    t.write("a.c", "int main(void) { return 0; }\n");
+    let exe = driver_link(&t, "m68k-linux-gnu-gcc", &["a.c"], "a");
     let none = b23_m68k_none_relocs(&exe);
     assert!(none.is_empty(), "R_68K_NONE relocations:\n{}", none.join("\n"));
     let out = qemu_run("qemu-m68k-static", "/usr/m68k-linux-gnu", &exe);
@@ -153,7 +144,7 @@ fn pr_20800_large_model_pltoff64_in_group() {
     let object = object.to_str().unwrap();
     for (mode, name) in [("-pie", "pie"), ("-no-pie", "nopie")] {
         let args = [mode, "-Wl,-rpath,/lib64", "-m64", "-Wl,--start-group", object, "-Wl,--end-group"];
-        let exe = b23_driver_link(&t, "gcc", &args, name);
+        let exe = driver_link(&t, "gcc", &args, name);
         let out = run(&exe);
         assert!(out.status.success(), "{mode}");
         assert_eq!(String::from_utf8_lossy(&out.stdout), "Hello World\n", "{mode}");
@@ -167,9 +158,9 @@ fn pr_20800_large_model_pltoff64_in_group() {
 #[test]
 fn pr_20815_low_script_section_keeps_program_headers_loaded() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "test.c", "int main(void) { return 0; }\n");
-    write(&t, "pad.ld", "SECTIONS\n{\n  .empty (0x200001) : {\n    __empty_segment = .;\n    . = . + 4;\n  }\n}\n");
-    let exe = b23_driver_link(&t, "gcc", &["-no-pie", "test.c", "pad.ld"], "test");
+    t.write("test.c", "int main(void) { return 0; }\n");
+    t.write("pad.ld", "SECTIONS\n{\n  .empty (0x200001) : {\n    __empty_segment = .;\n    . = . + 4;\n  }\n}\n");
+    let exe = driver_link(&t, "gcc", &["-no-pie", "test.c", "pad.ld"], "test");
     let headers = readelf_ok(&["-lW"], &exe);
     let segments: Vec<(String, u64, u64)> = headers
         .lines()
@@ -249,8 +240,7 @@ fn pr_20882_gc_sections_debug_info_relocations() {
         "\t.section .debug_info,\"\",@progbits\n\t.hidden t.c.4903c230\n\t.globl t.c.4903c230\n\
          t.c.4903c230:\n\t.long 0x28\n",
     );
-    let out = t.path("t");
-    assert_success(&ld(&["--gc-sections", "--entry=main"], &[&t1, &t2], &out));
+    let out = linked(t.path("t"), &["--gc-sections", "--entry=main"], &[&t1, &t2]);
     let dump = readelf_ok(&["-x", ".debug_info"], &out);
     assert!(dump.contains("06000000 28000000"), "{dump}");
 
@@ -273,8 +263,7 @@ fn pr_20882_gc_sections_debug_info_relocations() {
         "\t.section .debug_info,\"\",%progbits\n\t.hidden t.c.4903c231\n\t.globl t.c.4903c231\n\
          t.c.4903c231:\n\t.byte 0x29\n",
     );
-    let out = t.path("upstream");
-    assert_success(&ld(&["--gc-sections", "-e", "main"], &[&a, &b, &c], &out));
+    let out = linked(t.path("upstream"), &["--gc-sections", "-e", "main"], &[&a, &b, &c]);
     let info = readelf_ok(&["-x", ".debug_info"], &out);
     assert!(info.contains("0x00000000 0a000000 00000000 00000000 00000000"), "{info}");
     let abbrev = readelf_ok(&["-x", ".debug_abbrev"], &out);
@@ -300,8 +289,7 @@ fn pr_20989_sparc64_gdop_undefined_weak_hidden_is_null() {
          \tldx\t[%l7 + %l1], %l2, %gdop(foo)\n\tmov\t0, %o0\n\tbrz,pn\t%l2, 1f\n\t nop\n\
          \tcall\tfoo\n\t nop\n\tmov\t3, %o0\n1:\tmov\t1, %g1\n\tta\t0x6d\n",
     );
-    let exe = t.path("a");
-    assert_success(&ld(&["-m", "elf64_sparc", "-static"], &[&object], &exe));
+    let exe = linked(t.path("a"), &["-m", "elf64_sparc", "-static"], &[&object]);
     let out = Command::new("qemu-sparc64-static").arg(&exe).output().unwrap();
     assert_eq!(out.status.code(), Some(0), "undefined weak hidden `foo` was not null");
 }
@@ -313,9 +301,9 @@ fn pr_20989_sparc64_gdop_undefined_weak_hidden_is_null() {
 fn pr_21086_static_with_dynamic_list_stays_static() {
     bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && glibc_static_available());
     let t = TestDir::new();
-    write(&t, "a.c", "#include <stdio.h>\nint main(void) { printf(\"PASS\\n\"); return 0; }\n");
-    write(&t, "foo.list", "{\n  main;\n};\n");
-    let exe = b23_driver_link(&t, "gcc", &["-static", "-Wl,--dynamic-list=foo.list", "a.c"], "a");
+    t.write("a.c", "#include <stdio.h>\nint main(void) { printf(\"PASS\\n\"); return 0; }\n");
+    t.write("foo.list", "{\n  main;\n};\n");
+    let exe = driver_link(&t, "gcc", &["-static", "-Wl,--dynamic-list=foo.list", "a.c"], "a");
     let headers = readelf_ok(&["-lW"], &exe);
     assert!(!headers.contains("INTERP"), "{headers}");
     assert!(!headers.contains("DYNAMIC"), "{headers}");
@@ -347,12 +335,10 @@ fn pr_21251_sysroot_token_in_library_path_and_input() {
     checked(Command::new("ar").arg("rc").arg(t.path("sr/lib/libv.a")).arg(&value));
     let main = native_asm(&t, "m.s", ".globl _start\n.text\n_start: mov val(%rip), %edi\nmov $60, %eax\nsyscall\n");
     let sysroot = format!("--sysroot={}", t.path("sr").display());
-    let exe = t.path("a1");
-    assert_success(&ld(&[&sysroot, "-L$SYSROOT/lib", main.to_str().unwrap(), "-lv"], &[], &exe));
+    let exe = linked(t.path("a1"), &[&sysroot, "-L$SYSROOT/lib", main.to_str().unwrap(), "-lv"], &[]);
     assert_eq!(run(&exe).status.code(), Some(42));
-    write(&t, "in.ld", "INPUT($SYSROOT/lib/vobj.o)\n");
-    let exe = t.path("a2");
-    assert_success(&ld(&[&sysroot], &[&main, &t.path("in.ld")], &exe));
+    t.write("in.ld", "INPUT($SYSROOT/lib/vobj.o)\n");
+    let exe = linked(t.path("a2"), &[&sysroot], &[&main, &t.path("in.ld")]);
     assert_eq!(run(&exe).status.code(), Some(42));
 }
 

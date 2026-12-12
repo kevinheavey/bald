@@ -7,8 +7,8 @@ mod lto;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
-    P, assert_runs_42, bald, bald_as_lld_link, has, header_field, pdb_stream, readobj, reference_mingw_ld, run,
-    run_err, stderr, tools,
+    P, PeCommand, assert_runs_42, bald, has, header_field, pdb_stream, readobj, reference_mingw_ld, run, run_err,
+    stderr, tools,
 };
 use std::{fs, path::Path, process::Command};
 
@@ -103,7 +103,7 @@ fn precompiled_codeview_types_match_lld() {
         command
             .args(["/entry:entry", "/nodefaultlib", "/subsystem:console", "/debug:full"])
             .arg(format!("/out:{}", t.path(&format!("{stem}.exe")).display()))
-            .arg(format!("/pdb:{}", pdb.display()))
+            .path_arg("/pdb", &pdb)
             .arg(&consumer)
             .arg(&provider);
         run(&mut command);
@@ -171,8 +171,8 @@ fn cyclic_codeview_types_link() {
     command
         .args(["--no-fork", "/incremental", "--stats"])
         .args(["/entry:entry", "/nodefaultlib", "/subsystem:console", "/debug:full"])
-        .arg(format!("/out:{}", t.path("cyclic.exe").display()))
-        .arg(format!("/pdb:{}", pdb.display()))
+        .path_arg("/out", &t.path("cyclic.exe"))
+        .path_arg("/pdb", &pdb)
         .arg(&object);
     run(&mut command);
     let check = || {
@@ -212,8 +212,8 @@ fn msvc_precompiled_types_survive_archive_relocation() {
     let pdb = t.path("pch.pdb");
     run(Command::new(env!("CARGO_BIN_EXE_bald"))
         .args(["--no-fork", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug:full"])
-        .arg(format!("/out:{}", image.display()))
-        .arg(format!("/pdb:{}", pdb.display()))
+        .path_arg("/out", image)
+        .path_arg("/pdb", pdb)
         .arg(t.path("consumer.obj"))
         .arg(archive));
     assert_eq!(Command::new(image).status().unwrap().code(), Some(42));
@@ -252,7 +252,7 @@ fn msvc_type_server_pdb_survives_archive_relocation() {
     fs::create_dir(&relocated).unwrap();
     fs::rename(&compiler_pdb, relocated.join("compiler.pdb")).unwrap();
     let archive = relocated.join("input.lib");
-    run(Command::new("llvm-lib").arg(format!("/out:{}", archive.display())).args(&objects));
+    run(Command::new("llvm-lib").path_arg("/out", &archive).args(&objects));
     let image = t.path("typeserver.exe");
     let pdb = t.path("typeserver.pdb");
     let mut linker = Command::new(env!("CARGO_BIN_EXE_bald"));
@@ -267,8 +267,8 @@ fn msvc_type_server_pdb_survives_archive_relocation() {
             "/nodefaultlib",
             "/debug:full",
         ])
-        .arg(format!("/out:{}", image.display()))
-        .arg(format!("/pdb:{}", pdb.display()))
+        .path_arg("/out", image)
+        .path_arg("/pdb", pdb)
         .arg(&archive);
     run(&mut linker);
     assert_eq!(Command::new(image).status().unwrap().code(), Some(42));
@@ -325,8 +325,8 @@ fn msvc_type_server_edits_patch() {
     linker
         .args(["/incremental", "--stats", "--no-fork", "/machine:x64", "/entry:entry", "/subsystem:console"])
         .args(["/nodefaultlib", "/debug:full"])
-        .arg(format!("/out:{}", image.display()))
-        .arg(format!("/pdb:{}", pdb.display()))
+        .path_arg("/out", image)
+        .path_arg("/pdb", pdb)
         .args([t.path("first.obj"), t.path("second.obj")]);
     link_log(&mut linker);
     assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
@@ -382,9 +382,9 @@ fn uncached_links_still_reproduce_compiler_pdbs() {
     run(Command::new(env!("CARGO_BIN_EXE_bald"))
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "/machine:x64", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug:full"])
-        .arg(format!("/out:{}", image.display()))
-        .arg(format!("/pdb:{}", t.path("repro.pdb").display()))
-        .arg(format!("/reproduce:{}", tar.display()))
+        .path_arg("/out", image)
+        .path_arg("/pdb", &t.path("repro.pdb"))
+        .path_arg("/reproduce", &tar)
         .arg(&obj));
     assert_eq!(Command::new(image).status().unwrap().code(), Some(42));
     // The object names the PDB too: look only at the archive's entry names.
@@ -456,8 +456,8 @@ fn unusable_type_server_pdbs_drop_only_that_objects_debug_info() {
         command
             .args(["--no-fork", "/entry:entry", "/subsystem:console"])
             .args(["/nodefaultlib", "/debug"])
-            .arg(format!("/out:{}", t.path("user.exe").display()))
-            .arg(format!("/pdb:{}", t.path("user.pdb").display()))
+            .path_arg("/out", &t.path("user.exe"))
+            .path_arg("/pdb", &t.path("user.pdb"))
             .arg(&user);
         link_log(&mut command)
     };
@@ -471,9 +471,9 @@ fn unusable_type_server_pdbs_drop_only_that_objects_debug_info() {
     run(Command::new(env!("CARGO_BIN_EXE_bald"))
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug"])
-        .arg(format!("/out:{}", t.path("repro.exe").display()))
-        .arg(format!("/pdb:{}", t.path("repro.pdb").display()))
-        .arg(format!("/reproduce:{}", tar.display()))
+        .path_arg("/out", &t.path("repro.exe"))
+        .path_arg("/pdb", &t.path("repro.pdb"))
+        .path_arg("/reproduce", &tar)
         .arg(&user));
     if has("tar") {
         let members = run(Command::new("tar").arg("-tf").arg(&tar));
@@ -748,10 +748,10 @@ fn pe_large_address_aware_can_be_disabled() {
         let option = if enabled { "/largeaddressaware" } else { "/largeaddressaware:no" };
         for reference in [false, true] {
             let image = t.path(if reference { "reference.exe" } else { "lld.exe" });
-            let mut command = if reference { reference_lld(Flavor::LldLink) } else { bald_as_lld_link(t.dir.path()) };
+            let mut command = if reference { reference_lld(Flavor::LldLink) } else { t.as_lld_link() };
             run(command
                 .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", option])
-                .arg(format!("/out:{}", image.display()))
+                .path_arg("/out", &image)
                 .arg(&object));
             assert_eq!(laa(&image), enabled);
         }
@@ -982,12 +982,12 @@ fn pdb_public_function_flags_follow_each_linker() {
         flags(
             command
                 .args(["/entry:start", "/subsystem:console", "/debug"])
-                .arg(format!("/out:{}", t.path("lld.exe").display()))
-                .arg(format!("/pdb:{}", lld_pdb.display())),
+                .path_arg("/out", &t.path("lld.exe"))
+                .path_arg("/pdb", &lld_pdb),
             &lld_pdb,
         )
     };
-    let bald = lld_link(&mut bald_as_lld_link(t.dir.path()));
+    let bald = lld_link(&mut t.as_lld_link());
     assert_eq!(bald, ["flags = function", "flags = none", "flags = none"], "{bald:?}");
     assert_eq!(bald, lld_link(&mut reference_lld(Flavor::LldLink)));
 }
@@ -996,7 +996,7 @@ fn pdb_public_function_flags_follow_each_linker() {
 /// first 65265 bytes, as lld-link writes it, rather than failing the link.
 #[test]
 fn pdb_publics_truncate_overlong_names() {
-    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-pdbutil") else {
         return;
     };
     let long = format!("long_{}", "x".repeat(70_000));
@@ -1006,11 +1006,11 @@ fn pdb_publics_truncate_overlong_names() {
         run(command
             .args(["/entry:entry", "/subsystem:console", "/debug", "/nodefaultlib"])
             .arg(format!("/out:{}", t.path(&format!("{name}.exe")).display()))
-            .arg(format!("/pdb:{}", pdb.display()))
+            .path_arg("/pdb", &pdb)
             .arg(&object));
         pdbutil(&["dump", "--publics", "--public-extras"], &pdb)
     };
-    let bald = publics(&mut bald_as_lld_link(t.dir.path()), "bald");
+    let bald = publics(&mut t.as_lld_link(), "bald");
     let record = format!("S_PUB32 [size = 65280] `long_{}`", "x".repeat(65260));
     assert!(bald.contains(&record), "{}", &bald[..bald.len().min(400)]);
     assert_eq!(bald, publics(&mut reference_lld(Flavor::LldLink), "lld"));
@@ -1021,7 +1021,7 @@ fn pdb_publics_truncate_overlong_names() {
 /// duplicate.
 #[test]
 fn incremental_pdb_patches_replace_overlong_publics() {
-    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-pdbutil") else {
         return;
     };
     let long = "L".repeat(70_000);
@@ -1071,7 +1071,7 @@ fn fpo_dump(t: &P, command: &mut Command, name: &str, objects: &[std::path::Path
         .args(["/entry:entry", "/subsystem:console", "/debug", "/nodefaultlib"])
         .args(["/machine:x86", "/safeseh:no"])
         .arg(format!("/out:{}", t.path(&format!("{name}.exe")).display()))
-        .arg(format!("/pdb:{}", pdb.display()))
+        .path_arg("/pdb", &pdb)
         .args(objects));
     pdbutil(&["dump", "-fpo"], &pdb)
 }
@@ -1081,7 +1081,7 @@ fn fpo_dump(t: &P, command: &mut Command, name: &str, objects: &[std::path::Path
 /// with, as lld-link writes it.
 #[test]
 fn i386_pdbs_carry_new_fpo_frame_data() {
-    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-pdbutil") else {
         return;
     };
     let object = t.cc_flags(
@@ -1092,7 +1092,7 @@ fn i386_pdbs_carry_new_fpo_frame_data() {
          int entry(void) { int v[3] = {1, 2, 3}; return mix(v, 3); }\n",
         &["-O2", "-g", "-gcodeview"],
     );
-    let bald = fpo_dump(&t, &mut bald_as_lld_link(t.dir.path()), "bald", std::slice::from_ref(&object));
+    let bald = fpo_dump(&t, &mut t.as_lld_link(), "bald", std::slice::from_ref(&object));
     assert!(bald.contains("$T0 .raSearch = $eip $T0 ^ = $esp $T0 4 + ="), "{bald}");
     assert_eq!(bald, fpo_dump(&t, &mut reference_lld(Flavor::LldLink), "lld", &[object]));
 }
@@ -1101,7 +1101,7 @@ fn i386_pdbs_carry_new_fpo_frame_data() {
 /// FPO stream takes them, relocated and in input order, as lld-link's does.
 #[test]
 fn i386_pdbs_carry_old_fpo_records() {
-    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-pdbutil") else {
         return;
     };
     let fpo = |name: &str, symbol: &str, fields: &str| {
@@ -1113,7 +1113,7 @@ fn i386_pdbs_carry_old_fpo_records() {
     let objects =
         [("a.s", "_entry", ".long 2, 1\n.short 2, 0x0101"), ("b.s", "_helper", ".long 2, 4\n.short 8, 0x4103")]
             .map(|(name, symbol, fields)| t.cc_flags("i686-pc-windows-msvc", name, &fpo(name, symbol, fields), &[]));
-    let bald = fpo_dump(&t, &mut bald_as_lld_link(t.dir.path()), "bald", &objects);
+    let bald = fpo_dump(&t, &mut t.as_lld_link(), "bald", &objects);
     assert!(bald.contains("00001000 |    2 |      1 |      2 |"), "{bald}");
     assert!(bald.contains("|   false |      Trap"), "{bald}");
     assert_eq!(bald, fpo_dump(&t, &mut reference_lld(Flavor::LldLink), "lld", &objects));
@@ -1124,7 +1124,7 @@ fn i386_pdbs_carry_old_fpo_records() {
 /// as lld-link writes it, instead of failing the link.
 #[test]
 fn pdbs_keep_separated_code_and_skip_unknown_symbols() {
-    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-pdbutil") else {
         return;
     };
     let object = t.cc(
@@ -1138,10 +1138,11 @@ fn pdbs_keep_separated_code_and_skip_unknown_symbols() {
          .short 2, 6, 2, 6\n.short 2f-1f\n1:\n.short 0x115c\n.long 5, 6, 7\n2:\nend:\n",
     );
     let pdb = t.path("sep.pdb");
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .args(["/entry:entry", "/subsystem:console", "/debug", "/nodefaultlib"])
-        .arg(format!("/out:{}", t.path("sep.exe").display()))
-        .arg(format!("/pdb:{}", pdb.display()))
+        .path_arg("/out", &t.path("sep.exe"))
+        .path_arg("/pdb", &pdb)
         .arg(&object));
     let symbols = pdbutil(&["dump", "-symbols", "-modi=0"], &pdb);
     let kinds: Vec<&str> = symbols
@@ -1176,7 +1177,8 @@ fn unnamed_pdbs_follow_each_linker() {
     assert!(t.path("a.b.pdb").exists());
     assert!(!t.path("sub/a.b.pdb").exists());
     assert_eq!(record(&t.path("sub/a.b.exe")), "PDBFileName: a.b.pdb");
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .current_dir(t.dir.path())
         .args(["/entry:start", "/subsystem:console", "/debug", "/pdb:"])
         .args(["/out:sub/l.exe"])
@@ -1189,7 +1191,8 @@ fn unnamed_pdbs_follow_each_linker() {
     let pdb = if cfg!(unix) { pdb.canonicalize().unwrap() } else { pdb };
     let expected = format!("PDBFileName: {}", pdb.display());
     assert_eq!(record(&t.path("sub/l.exe")), expected);
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .current_dir(t.dir.path())
         .args(["/entry:start", "/subsystem:console", "/debug"])
         .args(["/out:sub/l.exe", "/pdb:./sub/./l.pdb"])
@@ -1371,7 +1374,7 @@ fn gnu_build_id_guid_after_a_new_import_matches_a_fresh_link() {
 /// a fresh link's.
 #[test]
 fn build_id_guid_after_pulling_members_matches_a_fresh_link() {
-    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-lib") else {
         return;
     };
     let guid = |image: &Path| {
@@ -1389,7 +1392,7 @@ fn build_id_guid_after_pulling_members_matches_a_fresh_link() {
     ];
     // llvm-lib's index lists names sorted, so a patch meets ma before mc.
     let lib = t.path("lib.lib");
-    output_ok(Command::new("llvm-lib").arg(format!("/out:{}", lib.display())).args(&members), "llvm-lib");
+    output_ok(Command::new("llvm-lib").path_arg("/out", &lib).args(&members), "llvm-lib");
     let a = |src: &str| cc("a.c", src);
     let link = |out: &str, incremental: bool, a: &Path| {
         let mut command = Command::new(bald_test_support_base::bald_executable());
@@ -1415,7 +1418,7 @@ fn build_id_guid_after_pulling_members_matches_a_fresh_link() {
 /// makes `.text` writable.
 #[test]
 fn gnu_discard_retain_and_omagic_apply_to_pe() {
-    let Some(t) = P::requiring(&["llvm-nm"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-nm") else {
         return;
     };
     let object = t.cc_flags(
@@ -1510,7 +1513,7 @@ fn incremental_relink_defining_a_missing_entry_starts_there() {
 /// ld copy it, not the path the link read it from.
 #[test]
 fn pdb_object_names_come_from_the_object() {
-    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-pdbutil") else {
         return;
     };
     for (target, link) in [("x86_64-pc-windows-msvc", true), ("x86_64-w64-mingw32", false)] {
@@ -1519,11 +1522,11 @@ fn pdb_object_names_come_from_the_object() {
         fs::copy(&object, &moved).unwrap();
         let pdb = t.path("o.pdb");
         let mut command = if link {
-            let mut command = bald_as_lld_link(t.dir.path());
+            let mut command = t.as_lld_link();
             command
                 .args(["/entry:start", "/subsystem:console", "/debug"])
-                .arg(format!("/out:{}", t.path("o.exe").display()))
-                .arg(format!("/pdb:{}", pdb.display()));
+                .path_arg("/out", &t.path("o.exe"))
+                .path_arg("/pdb", &pdb);
             command
         } else {
             let mut command = bald("start", &t.path("o.exe"));
@@ -1605,8 +1608,8 @@ fn failed_image_or_pdb_write_cleans_up_both_outputs() {
                     "/debug:full",
                 ])
                 .env("BALD_THREADS", "2")
-                .arg(format!("/out:{}", image.display()))
-                .arg(format!("/pdb:{}", pdb.display()))
+                .path_arg("/out", &image)
+                .path_arg("/pdb", &pdb)
                 .arg(&object)
                 .output()
                 .unwrap();
@@ -1646,8 +1649,8 @@ fn a_shared_compiler_pdb_another_link_grew_keeps_the_patch() {
     linker
         .args(["/incremental", "--stats", "--no-fork", "/machine:x64", "/entry:entry", "/subsystem:console"])
         .args(["/nodefaultlib", "/debug:full"])
-        .arg(format!("/out:{}", t.path("mine.exe").display()))
-        .arg(format!("/pdb:{}", pdb.display()))
+        .path_arg("/out", &t.path("mine.exe"))
+        .path_arg("/pdb", &pdb)
         .arg(t.path("mine.obj"));
     run(&mut linker);
     // Another link's object gains a type, which cl appends to the shared PDB.

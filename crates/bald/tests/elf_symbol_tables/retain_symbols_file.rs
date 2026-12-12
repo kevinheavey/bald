@@ -2,15 +2,14 @@
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::collections::BTreeSet;
 use std::process::Command;
 
 #[test]
 fn retain_symbols_file_matches_complete_local_names() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj(
+    let object = t.object(
         "locals.s",
         ".text\n.globl _start, drop_global\n\
          _start: mov $42,%edi\nmov $60,%eax\nsyscall\n\
@@ -18,21 +17,17 @@ fn retain_symbols_file_matches_complete_local_names() {
          .local keep_local, keep_local_suffix, drop_local\n.data\n\
          keep_local: .long 1\nkeep_local_suffix: .long 2\ndrop_local: .long 3\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
-    let keep = write_fixture(t.path("keep"), "_start\nkeep_local\n");
+    let keep = t.write("keep", "_start\nkeep_local\n");
     let lld = bald_as(t.dir.path(), "ld.lld");
     for driver in [bald_bfd_executable(), lld] {
         let mut previous = None;
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("image");
-            Command::new(&driver)
-                .env("BALD_CACHE", "0")
+            uncached(&driver)
                 .args(["--no-fork", "-e", "_start", threads, "--retain-symbols-file"])
                 .arg(&keep)
-                .arg(&object)
-                .arg("-o")
-                .arg(&image)
+                .input_output(&object, &image)
                 .checked_as("retain local symbols");
             assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
             let bytes = std::fs::read(&image).unwrap();

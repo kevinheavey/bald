@@ -1,7 +1,6 @@
 //! Batch b32: GNU ld PRs 26655-27230.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 /// The `readelf -h` OS/ABI line of `image`.
 fn b32_osabi(image: &Path) -> String {
@@ -26,7 +25,7 @@ fn pr_26655_ppc64_power10_got_pcrel_no_none_dynrelocs() {
          \tpld 3,var@got@pcrel\n\tlwa 3,0(3)\n\tblr\n\t.size get,.-get\n\
          \t.data\n\t.globl var\n\t.type var,@object\nvar:\n\t.long 42\n\t.size var,4\n",
     );
-    write(&t, "p.ver", "{ global: get; local: *; };\n");
+    t.write("p.ver", "{ global: get; local: *; };\n");
     let lib = t.path("p.so");
     let ver = format!("--version-script={}", t.path("p.ver").display());
     assert_success(&ld(&["-shared", &ver], &[&object], &lib));
@@ -57,18 +56,16 @@ fn pr_26656_ppc64_power10_tls_get_addr_notoc_stub() {
     let disassembly = tool_stdout("powerpc64le-linux-gnu-objdump", &["-dr"], &object);
     assert!(disassembly.contains("R_PPC64_REL24_NOTOC\t__tls_get_addr"), "{disassembly}");
     let lib = t.path("libl.so");
-    let out = driver(&t, "powerpc64le-linux-gnu-gcc").arg("-shared").arg(&object).arg("-o").arg(&lib).output();
-    assert_success(&out.unwrap());
-    write(&t, "m.c", "int get(void);\nint main(void) { return get() == 42 && get() == 42 ? 0 : 1; }\n");
+    driver(&t, "powerpc64le-linux-gnu-gcc").arg("-shared").arg(&object).arg("-o").arg(&lib).checked_output();
+    t.write("m.c", "int get(void);\nint main(void) { return get() == 42 && get() == 42 ? 0 : 1; }\n");
     let exe = t.path("m");
-    let out = driver(&t, "powerpc64le-linux-gnu-gcc")
+    driver(&t, "powerpc64le-linux-gnu-gcc")
         .args(["-mcpu=power10", "m.c"])
         .arg(&lib)
         .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
         .arg("-o")
         .arg(&exe)
-        .output();
-    assert_success(&out.unwrap());
+        .checked_output();
     let result = Command::new("qemu-ppc64le-static")
         .args(["-cpu", "power10", "-L", "/usr/powerpc64le-linux-gnu"])
         .arg(&exe)
@@ -144,14 +141,12 @@ fn pr_26681_link_order_note_collected_with_its_section() {
 #[test]
 fn pr_26806_lto_drops_symbol_optimized_away() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "p.c",
         "#include <unistd.h>\nint foo (int x) { if (__builtin_constant_p (x)) return getpid (); return 0; }\n",
     );
     let lib = t.path("p.so");
-    let out = driver(&t, "gcc").args(["-shared", "-fpic", "-O2", "-flto", "p.c", "-o"]).arg(&lib).output();
-    assert_success(&out.unwrap());
+    driver(&t, "gcc").args(["-shared", "-fpic", "-O2", "-flto", "p.c", "-o"]).arg(&lib).checked_output();
     let symtab = nm(&[], &lib);
     assert!(!symtab.contains("getpid"), "{symtab}");
     let dynsym = nm(&["-D"], &lib);
@@ -174,12 +169,10 @@ fn pr_26815_protected_function_address_in_shared_library() {
     );
     let relocs = readelf_stdout(&["-rW"], &object);
     assert!(relocs.contains("R_X86_64_PC32") && relocs.contains(" f - 4"), "{relocs}");
-    let lib = t.path("libpf.so");
-    assert_success(&ld(&["-shared"], &[&object], &lib));
-    write(&t, "m.c", "void *g(void);\nint main(void) { return ((int (*)(void))g())() == 42 ? 0 : 1; }\n");
+    let lib = linked(t.path("libpf.so"), &["-shared"], &[&object]);
+    t.write("m.c", "void *g(void);\nint main(void) { return ((int (*)(void))g())() == 42 ? 0 : 1; }\n");
     let exe = t.path("m");
-    let out = driver(&t, "gcc").arg("m.c").arg(&lib).arg("-o").arg(&exe).output();
-    assert_success(&out.unwrap());
+    driver(&t, "gcc").arg("m.c").arg(&lib).arg("-o").arg(&exe).checked_output();
     let result = run_with_library_path(&exe, t.dir.path());
     assert_eq!(result.status.code(), Some(0), "{}", String::from_utf8_lossy(&result.stderr));
 }
@@ -195,8 +188,7 @@ fn pr_26822_synthesized_file_symbol_has_no_directory() {
     let symbols = readelf_stdout(&["-sW"], &object);
     assert!(!symbols.contains(" FILE "), "{symbols}");
     let absolute = std::fs::canonicalize(&object).unwrap();
-    let exe = t.path("nf");
-    assert_success(&ld(&[], &[&absolute], &exe));
+    let exe = linked(t.path("nf"), &[], &[&absolute]);
     let symbols = readelf_stdout(&["-sW"], &exe);
     assert!(symbols.lines().any(|l| l.ends_with(" loc")), "{symbols}");
     for line in symbols.lines().filter(|l| l.contains(" FILE ")) {
@@ -212,8 +204,7 @@ fn pr_26822_synthesized_file_symbol_has_no_directory() {
 fn pr_26869_i386_got_ehdr_start_relative() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = asm32(&t, "e.s", "\t.text\nfoo:\n\tpushl __ehdr_start@GOT(%ebx)\n");
-    let lib = t.path("e.so");
-    assert_success(&ld(&["-shared", "-melf_i386"], &[&object], &lib));
+    let lib = linked(t.path("e.so"), &["-shared", "-melf_i386"], &[&object]);
     let relocs = readelf_stdout(&["-rW"], &lib);
     let dynamic: Vec<&str> = relocs.lines().filter(|l| l.contains("R_386_")).collect();
     assert_eq!(dynamic.len(), 1, "{relocs}");
@@ -229,8 +220,7 @@ fn pr_26869_i386_got_ehdr_start_relative() {
 fn pr_26918_s390x_discard_all_and_static_gotent() {
     let Some(t) = fixture(&["s390x-linux-gnu-gcc", "s390x-linux-gnu-as"]) else { return };
     let object = cc(&t, "s390x-linux-gnu-gcc", &["-O2"], "t.c", "int add (int a, int b) { return a + b; }\n");
-    write(&t, "t.lds", "SECTIONS { /DISCARD/ : { *(*) } }\n");
-    let script = t.path("t.lds");
+    let script = t.write("t.lds", "SECTIONS { /DISCARD/ : { *(*) } }\n");
     assert_success(&ld(&["-T", script.to_str().unwrap()], &[&object], &t.path("t")));
     let object = gas(
         &t,
@@ -241,8 +231,7 @@ fn pr_26918_s390x_discard_all_and_static_gotent() {
          \tlarl %r1,foo@GOTENT\n\tlg %r1,0(%r1)\n\tlgf %r2,0(%r1)\n\tbr %r14\n\t.size start, .-start\n\
          \t.globl foo\n\t.bss\n\t.align 4\n\t.type foo, @object\n\t.size foo, 4\nfoo:\n\t.zero 4\n",
     );
-    let exe = t.path("g");
-    assert_success(&ld(&["-m", "elf64_s390", "-e", "start", "-static"], &[&object], &exe));
+    let exe = linked(t.path("g"), &["-m", "elf64_s390", "-e", "start", "-static"], &[&object]);
     let relocs = readelf_stdout(&["-rW"], &exe);
     assert!(relocs.contains("There are no relocations"), "{relocs}");
 }
@@ -305,7 +294,7 @@ fn pr_26978_default_and_hidden_version_weak_mix() {
     };
     let (def_weak, def_global) = (def("dw.s", ".weak"), def("dg.s", ".globl"));
     let (hid_weak, hid_global) = (hid("hw.s", ".weak"), hid("hg.s", ".globl"));
-    write(&t, "v.ver", "v1 {};\n");
+    t.write("v.ver", "v1 {};\n");
     let ver = format!("--version-script={}", t.path("v.ver").display());
     for (first, second, global) in [
         (&def_weak, &hid_global, "foo_v1"),
@@ -313,8 +302,7 @@ fn pr_26978_default_and_hidden_version_weak_mix() {
         (&def_global, &hid_weak, "foo@@v1"),
         (&hid_weak, &def_global, "foo@@v1"),
     ] {
-        let lib = t.path("v.so");
-        assert_success(&ld(&["-shared", &ver], &[first.as_path(), second.as_path()], &lib));
+        let lib = linked(t.path("v.so"), &["-shared", &ver], &[first.as_path(), second.as_path()]);
         let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &lib);
         let value = |name: &str| {
             let suffix = format!(" {name}");
@@ -343,8 +331,7 @@ fn pr_27016_gotpcrel_absolute_symbol_rex_register() {
     for relax in ["no", "yes"] {
         let flag = format!("-mrelax-relocations={relax}");
         let object = gas(&t, "as", &[flag.as_str()], &format!("m{relax}.s"), source);
-        let exe = t.path(&format!("m{relax}"));
-        assert_success(&ld(&["--section-start=.mydata=0x500000"], &[&object, &abs], &exe));
+        let exe = linked(t.path(&format!("m{relax}")), &["--section-start=.mydata=0x500000"], &[&object, &abs]);
         let result = run(&exe);
         assert_eq!(result.status.code(), Some(42), "relax={relax}\n{}", objdump(&["-dw"], &exe));
     }
@@ -357,8 +344,7 @@ fn pr_27016_gotpcrel_absolute_symbol_rex_register() {
 fn pr_27050_single_dash_no_pie() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "s.s", "\t.text\n\t.globl _start\n_start:\n\tret\n");
-    let exe = t.path("s");
-    assert_success(&ld(&["-pie", "-no-pie"], &[&object], &exe));
+    let exe = linked(t.path("s"), &["-pie", "-no-pie"], &[&object]);
     let header = readelf_stdout(&["-h"], &exe);
     assert!(header.contains("EXEC (Executable file)"), "{header}");
 }
@@ -375,11 +361,9 @@ fn pr_27091_retain_section_no_gnu_osabi_in_final_link() {
         "\t.type _start,\"function\"\n\t.section .text,\"axR\",%progbits\n\t.global _start\n_start:\n\t.nop\n",
     );
     assert!(b32_osabi(&object).contains("GNU"), "{}", b32_osabi(&object));
-    let exe = t.path("r");
-    assert_success(&ld(&["-e", "_start"], &[&object], &exe));
+    let exe = linked(t.path("r"), &["-e", "_start"], &[&object]);
     assert!(b32_osabi(&exe).contains("UNIX - System V"), "{}", b32_osabi(&exe));
-    let lib = t.path("r.so");
-    assert_success(&ld(&["-shared"], &[&object], &lib));
+    let lib = linked(t.path("r.so"), &["-shared"], &[&object]);
     assert!(b32_osabi(&lib).contains("UNIX - System V"), "{}", b32_osabi(&lib));
 }
 
@@ -392,11 +376,9 @@ fn pr_27122_relocatable_mixed_lto_and_plain_objects() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let a = gcc_o2(&t, "a.c", "#include <stdio.h>\nvoid a(void) { puts(\"a\"); }\n");
     let b = gcc_lto(&t, "b.c", "void a(void);\nint main(void) { a(); return 0; }\n");
-    let merged = t.path("o.o");
-    assert_success(&ld(&["-r"], &[&a, &b], &merged));
+    let merged = linked(t.path("o.o"), &["-r"], &[&a, &b]);
     let exe = t.path("o2");
-    let out = driver(&t, "gcc").args(["-O2", "-flto"]).arg(&merged).arg("-o").arg(&exe).output();
-    assert_success(&out.unwrap());
+    driver(&t, "gcc").args(["-O2", "-flto"]).arg(&merged).arg("-o").arg(&exe).checked_output();
     let result = run(&exe);
     assert_eq!(String::from_utf8_lossy(&result.stdout), "a\n");
 }
@@ -408,7 +390,7 @@ fn pr_27122_relocatable_mixed_lto_and_plain_objects() {
 #[test]
 fn pr_27200_riscv_binary_blob_float_abi() {
     let Some(t) = fixture(&["riscv64-linux-gnu-gcc"]) else { return };
-    write(&t, "font.psf", "hello");
+    t.write("font.psf", "hello");
     let blob = t.path("font.o");
     gnu()
         .current_dir(t.dir.path())
@@ -422,8 +404,7 @@ fn pr_27200_riscv_binary_blob_float_abi() {
         for blob_first in [false, true] {
             let (blob, code) = (blob.as_path(), code.as_path());
             let inputs: [&Path; 2] = if blob_first { [blob, code] } else { [code, blob] };
-            let exe = t.path("k");
-            assert_success(&ld(&["-m", "elf64lriscv", "-e", "_start"], &inputs, &exe));
+            let exe = linked(t.path("k"), &["-m", "elf64lriscv", "-e", "_start"], &inputs);
             let header = readelf_stdout(&["-h"], &exe);
             assert!(header.contains(abi), "{inputs:?}\n{header}");
         }
@@ -437,8 +418,7 @@ fn pr_27200_riscv_binary_blob_float_abi() {
 #[test]
 fn pr_27230_dwarf5_sections_non_allocated() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "d5.c",
         "#include <stdio.h>\n\
          __attribute__((noinline)) static int sq(int x) { int y = x * x; printf(\"%d\\n\", y); return y + 1; }\n\
@@ -447,8 +427,7 @@ fn pr_27230_dwarf5_sections_non_allocated() {
          return r == 37 ? 0 : 1;\n}\n",
     );
     let exe = t.path("d5");
-    let out = driver(&t, "gcc").args(["-O2", "-gdwarf-5", "d5.c", "-o"]).arg(&exe).output();
-    assert_success(&out.unwrap());
+    driver(&t, "gcc").args(["-O2", "-gdwarf-5", "d5.c", "-o"]).arg(&exe).checked_output();
     assert_eq!(run(&exe).status.code(), Some(0));
     let sections = readelf_stdout(&["-SW"], &exe);
     for name in [".debug_line_str", ".debug_loclists", ".debug_rnglists"] {
@@ -477,9 +456,9 @@ fn pr_27180_riscv_emit_relocs_absolute_pcrel_rewrite() {
         "rv.c",
         "extern int mysymbol[0];\nint *_start(void) { return mysymbol; }\n",
     );
-    write(&t, "rv.ld", "ENTRY(_start)\nSECTIONS\n{\n  mysymbol = 0x1000;\n  .text 0x90000000 : { *(.text) }\n}\n");
+    let script =
+        t.write("rv.ld", "ENTRY(_start)\nSECTIONS\n{\n  mysymbol = 0x1000;\n  .text 0x90000000 : { *(.text) }\n}\n");
     let exe = t.path("rv");
-    let script = t.path("rv.ld");
     assert_success(&ld(&["-T", script.to_str().unwrap(), "--emit-relocs"], &[&object], &exe));
     let disassembly = tool_stdout("riscv64-linux-gnu-objdump", &["-d"], &exe);
     assert!(disassembly.contains("90000000:\t00001537"), "{disassembly}");

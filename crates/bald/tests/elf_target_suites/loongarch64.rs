@@ -47,9 +47,7 @@ impl La {
         Command::new(bald_test_support_base::bald_bfd_executable())
             .args(["-e", "f"])
             .args(args)
-            .arg(input)
-            .arg("-o")
-            .arg(self.path("out"))
+            .input_output(input, self.path("out"))
             .output()
             .unwrap()
     }
@@ -60,7 +58,7 @@ impl La {
 
     /// Compile `src` to the object `out` without linking.
     fn object(&self, src: &Path, out: &Path, flags: &[&str]) {
-        Command::new(GCC).args(flags).arg("-c").arg(src).arg("-o").arg(out).checked_output();
+        Command::new(GCC).args(flags).arg("-c").input_output(src, out).checked_output();
     }
 
     /// Run the cross gcc driver; `ld` selects the linker ("bald", "gnu",
@@ -664,9 +662,7 @@ int main() {
                 "-c",
             ])
             .args(extra)
-            .arg(src)
-            .arg("-o")
-            .arg(&o)
+            .input_output(src, &o)
             .output()
             .ok()?;
         out.status.success().then_some(o)
@@ -1274,9 +1270,7 @@ fn high_parts_out_of_reach_are_refused() {
         let obj = assemble(name, &text);
         let out = Command::new(&bald)
             .args(["-m", "elf64loongarch", "-Ttext=0x10000", place])
-            .arg(&obj)
-            .arg("-o")
-            .arg(la.path("out"))
+            .input_output(&obj, la.path("out"))
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -1304,7 +1298,7 @@ fn malformed_relocations_are_refused() {
         let src = la.write(&format!("{name}.s"), &format!(".text\n.globl _start\n_start: nop\nret\n{text}"));
         let obj = la.path(&format!("{name}.o"));
         la.object(&src, &obj, &[]);
-        let out = Command::new(&bald).arg(&obj).arg("-o").arg(la.path("out")).output().unwrap();
+        let out = Command::new(&bald).input_output(&obj, la.path("out")).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.code() == Some(1) && stderr.contains(expected), "{name}: {:?} {stderr}", out.status);
     }

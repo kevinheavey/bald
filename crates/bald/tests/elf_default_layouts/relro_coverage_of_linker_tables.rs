@@ -3,7 +3,7 @@ use crate::support::hex;
 use crate::support::x86_64_tools;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -18,13 +18,7 @@ fn bald_dir(t: &TestDir) -> PathBuf {
 
 fn gcc_bald(t: &TestDir, args: &[&str]) -> Output {
     let dir = bald_dir(t);
-    Command::new("gcc")
-        .env("BALD_CACHE", "0")
-        .current_dir(t.path(""))
-        .arg(format!("-B{}/", dir.display()))
-        .args(args)
-        .output()
-        .expect("run gcc")
+    uncached_in("gcc", t.path("")).arg(format!("-B{}/", dir.display())).args(args).output().expect("run gcc")
 }
 
 fn must_link(t: &TestDir, args: &[&str]) {

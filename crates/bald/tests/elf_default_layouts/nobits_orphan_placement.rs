@@ -6,23 +6,14 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn link(t: &TestDir, script: &str, object: &Path) -> PathBuf {
     let driver = bald_as(t.dir.path(), "ld");
-    let script_path = write_fixture(t.path("layout.ld"), script);
+    let script_path = t.write("layout.ld", script);
     let image = t.path("image");
-    Command::new(driver)
-        .env("BALD_CACHE", "0")
-        .arg("-T")
-        .arg(script_path)
-        .arg(object)
-        .arg("-o")
-        .arg(&image)
-        .checked_as("ld");
+    uncached(driver).arg("-T").arg(script_path).input_output(object, &image).checked_as("ld");
     image
 }
 
@@ -39,12 +30,11 @@ fn order(image: &Path) -> Vec<String> {
 #[test]
 fn gnu_orphan_bss_follows_the_scripts_last_nobits_output() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj(
+    let object = t.object(
         "nobits.s",
         ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.long 1\n\
          .section .foo,\"aw\"\n.long 2\n.bss\n.zero 64\n.section .tdata,\"awT\"\n.long 3\n\
          .section .tbss,\"awT\",@nobits\n.zero 16\n.section .nb2,\"aw\",@nobits\n.zero 8\n",
-        &[],
     );
     for (script, expected) in [
         // `.tbss` is the only NOBITS output when `.bss` is placed.
@@ -80,11 +70,10 @@ fn gnu_orphan_bss_follows_the_scripts_last_nobits_output() {
 #[test]
 fn gnu_orphan_bss_does_not_follow_a_noload_output() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj(
+    let object = t.object(
         "noload.s",
         ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 5\n\
          .section .rw2,\"aw\"\n.long 6\n.section .nb1,\"aw\",@nobits\n.zero 40\n.bss\n.zero 100\n",
-        &[],
     );
     for (script, expected) in [
         (

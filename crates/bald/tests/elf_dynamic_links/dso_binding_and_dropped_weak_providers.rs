@@ -1,13 +1,12 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{bald_ok, readelf_stdout};
-use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn exported_waived_strong_is_loader_bound() {
     let mut t = TestDir::new();
-    let obj = t.obj("main.s", ".globl _start\n_start: mov missing@GOTPCREL(%rip),%rax; call missing@PLT; ret\n", &[]);
-    let list = write_fixture(t.path("dynamic.list"), "{ missing; };");
+    let obj = t.object("main.s", ".globl _start\n_start: mov missing@GOTPCREL(%rip),%rax; call missing@PLT; ret\n");
+    let list = t.write("dynamic.list", "{ missing; };");
     let list_flag = format!("--dynamic-list={}", list.display());
     for export in ["-E", "--export-dynamic-symbol=missing", &list_flag] {
         let image = t.path("main");
@@ -24,9 +23,9 @@ fn exported_waived_strong_is_loader_bound() {
 #[test]
 fn forced_dso_definition_remains_an_import() {
     let mut t = TestDir::new();
-    let obj = t.obj("lib.s", ".globl foo\n.type foo,@function\nfoo: ret\n", &[]);
+    let obj = t.object("lib.s", ".globl foo\n.type foo,@function\nfoo: ret\n");
     let lib = t.path("lib.so");
-    let versions = write_fixture(t.path("versions"), "VA { global: foo; }; ");
+    let versions = t.write("versions", "VA { global: foo; }; ");
     let version_flag = format!("--version-script={}", versions.display());
     bald_ok(&lib, &["-shared", &version_flag], &[&obj]);
     let image = t.path("main.so");
@@ -39,12 +38,11 @@ fn forced_dso_definition_remains_an_import() {
 #[test]
 fn weak_readonly_words_preserve_loader_got() {
     let mut t = TestDir::new();
-    let obj = t.obj(
+    let obj = t.object(
         "weak.s",
         ".weak wk\n.globl _start\n_start: mov wk@GOTPCREL(%rip),%rax; ret\n.section .rodata\n.quad wk+3\n",
-        &[],
     );
-    let def = t.obj("lib.s", ".globl unused\nunused: ret\n", &[]);
+    let def = t.object("lib.s", ".globl unused\nunused: ret\n");
     let lib = t.path("lib.so");
     bald_ok(&lib, &["-shared"], &[&def]);
     for mode in ["-pie", "-no-pie"] {
@@ -62,7 +60,7 @@ fn weak_readonly_words_preserve_loader_got() {
 fn gc_ignores_unused_visibility_declarations() {
     let mut t = TestDir::new();
     for visibility in ["hidden", "protected", "internal"] {
-        let obj = t.obj("vis.s", &format!(".globl _start\n_start: ret\n.globl missing\n.{visibility} missing\n"), &[]);
+        let obj = t.object("vis.s", &format!(".globl _start\n_start: ret\n.globl missing\n.{visibility} missing\n"));
         for mode in ["-pie", "-no-pie", "-shared"] {
             bald_ok(&t.path("main"), &[mode, "--gc-sections"], &[&obj]);
         }
@@ -72,10 +70,10 @@ fn gc_ignores_unused_visibility_declarations() {
 #[test]
 fn dropped_weak_provider_matches_no_provider() {
     let mut t = TestDir::new();
-    let def = t.obj("lib.s", ".globl baz\n.type baz,@function\nbaz: ret\n", &[]);
+    let def = t.object("lib.s", ".globl baz\n.type baz,@function\nbaz: ret\n");
     let lib = t.path("lib.so");
     bald_ok(&lib, &["-shared"], &[&def]);
-    let obj = t.obj("main.s", ".weak baz\n.globl _start\n_start: call baz@PLT; ret\n.data\n.quad baz\n", &[]);
+    let obj = t.object("main.s", ".weak baz\n.globl _start\n_start: call baz@PLT; ret\n.data\n.quad baz\n");
     for mode in ["-pie", "-no-pie"] {
         let plain = t.path("plain");
         let dropped = t.path("dropped");
@@ -90,10 +88,10 @@ fn dropped_weak_provider_matches_no_provider() {
 #[test]
 fn ignored_regular_weak_exempts_dso_undefined() {
     let mut t = TestDir::new();
-    let def = t.obj("lib.s", ".globl f\nf: mov zz@GOTPCREL(%rip),%rax; ret\n", &[]);
+    let def = t.object("lib.s", ".globl f\nf: mov zz@GOTPCREL(%rip),%rax; ret\n");
     let lib = t.path("lib.so");
     bald_ok(&lib, &["-shared"], &[&def]);
-    let obj = t.obj("main.s", ".weak zz\n.globl _start\n_start: mov zz@GOTPCREL(%rip),%rax; ret\n", &[]);
+    let obj = t.object("main.s", ".weak zz\n.globl _start\n_start: mov zz@GOTPCREL(%rip),%rax; ret\n");
     bald_ok(&t.path("main"), &["--unresolved-symbols=ignore-in-object-files"], &[&obj, &lib]);
 }
 
@@ -127,10 +125,10 @@ fn i386_readonly_absolute_weak_does_not_settle_got() {
 #[test]
 fn dso_reference_keeps_waived_regular_name_dynamic() {
     let mut t = TestDir::new();
-    let def = t.obj("lib.s", ".globl use_missing\nuse_missing: call missing@PLT; ret\n", &[]);
+    let def = t.object("lib.s", ".globl use_missing\nuse_missing: call missing@PLT; ret\n");
     let lib = t.path("lib.so");
     bald_ok(&lib, &["-shared"], &[&def]);
-    let obj = t.obj("main.s", ".globl _start\n_start: call missing@PLT; ret\n", &[]);
+    let obj = t.object("main.s", ".globl _start\n_start: call missing@PLT; ret\n");
     let image = t.path("main");
     bald_ok(&image, &["-pie", "--unresolved-symbols=ignore-in-object-files"], &[&obj, &lib]);
     let rel = readelf_stdout(&["-Wr"], &image);

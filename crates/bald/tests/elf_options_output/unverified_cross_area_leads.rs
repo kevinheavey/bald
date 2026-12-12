@@ -1,26 +1,19 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
-use std::path::PathBuf;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir};
 use std::process::{Command, Output};
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for name in ["ld", "ld.lld", "lld-link"] {
             bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join(name)).unwrap();
         }
-        Self { _tmp: tmp, dir }
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Self { dir }
     }
 
     fn tool(&self, tool: &str, args: &[&str]) -> String {
@@ -31,7 +24,7 @@ impl Case {
 
     /// Assemble `source` with GNU as (extra flags first) into `name`.
     fn assemble_with(&self, flags: &[&str], name: &str, source: &str) {
-        self.write(&format!("{name}.s"), source);
+        self.dir.write(&format!("{name}.s"), source);
         let input = format!("{name}.s");
         let mut args = flags.to_vec();
         args.extend([input.as_str(), "-o", name]);
@@ -141,13 +134,13 @@ fn lld_exclude_libs_keeps_the_members_own_visibility() {
 fn lld_sections_before_any_phdr_go_to_the_first_load() {
     let case = Case::new();
     case.assemble("a.o", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
-    case.write(
+    case.dir.write(
         "none.ld",
         "PHDRS { text PT_LOAD FILEHDR PHDRS; data PT_LOAD; }\nSECTIONS { . = 0x10000 + SIZEOF_HEADERS; .text : { *(.text) } .data : { *(.data) } }\n",
     );
     case.link("ld.lld", &["-T", "none.ld", "a.o", "-o", "none"]);
     assert_eq!(case.segment_sections("none")[0], ".text .data", "LLD 23: the first PT_LOAD takes them");
-    case.write(
+    case.dir.write(
         "later.ld",
         "PHDRS { text PT_LOAD FILEHDR PHDRS; data PT_LOAD; }\nSECTIONS { . = 0x10000 + SIZEOF_HEADERS; .text : { *(.text) } .data : { *(.data) } :data }\n",
     );
@@ -217,7 +210,7 @@ fn gnu_forward_phdr_scan_sees_a_failed_constraint_statement() {
             ".text : { *(.text) } .empty : { *(.missing) } :text .data : { *(.data) } :data",
         ),
     ] {
-        case.write(name, &format!("PHDRS {{ {declarations} }} SECTIONS {{ . = {base}; {body} }}\n"));
+        case.dir.write(name, format!("PHDRS {{ {declarations} }} SECTIONS {{ . = {base}; {body} }}\n"));
         case.link("ld", &["-T", name, "a.o", "-o", "out"]);
         if name == "duplicate.ld" {
             // `.text` is in `text` only, not reserved again in `data`.
@@ -287,9 +280,9 @@ fn gnu_gc_drops_the_cie_and_personality_of_collected_functions() {
 #[test]
 fn lld_mingw_i386_needs_the_decorated_runtime_relocator() {
     let Some(case) = have(&["clang", "llvm-dlltool"]).then(Case::new) else { return };
-    case.write("p.def", "LIBRARY provider.dll\nEXPORTS\nvalues DATA\n");
+    case.dir.write("p.def", "LIBRARY provider.dll\nEXPORTS\nvalues DATA\n");
     case.tool("llvm-dlltool", &["-m", "i386", "-d", "p.def", "-l", "p.lib"]);
-    case.write(
+    case.dir.write(
         "in.s",
         ".text\n.globl _entry, _pei386_runtime_relocator\n_entry:\n_pei386_runtime_relocator: ret\n.data\n.long _values+12\n",
     );
@@ -320,7 +313,7 @@ fn gnu_entry_of_a_number_is_a_syntax_error() {
     let case = Case::new();
     case.assemble("s.o", ".globl _start\n.text\n_start: ret\n");
     for text in ["ENTRY(0x1234)\n", "ENTRY(1234)\n"] {
-        case.write("e.ld", text);
+        case.dir.write("e.ld", text);
         let out = case.run("ld", &["s.o", "-T", "e.ld", "-o", "out"]);
         assert!(!out.status.success(), "GNU ld 2.44 rejects {text:?} as a syntax error");
     }

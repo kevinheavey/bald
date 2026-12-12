@@ -7,7 +7,7 @@ use bald_test_support_base::elf_core::TestDir;
 #[test]
 fn bare_size_keys_fail_in_lld_mode() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("t.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    t.add_source("t.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     for key in ["max-page-size", "common-page-size", "stack-size"] {
         let (_, output) = t.link(&["-flavor", "ld.lld", "-z", key]);
         let stderr = String::from_utf8_lossy(&output.stderr);

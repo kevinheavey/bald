@@ -6,16 +6,10 @@ fn local_only_inputs_keep_null_reuse_and_rebuild_resized_bodies() {
     for bytes in [64, 8 << 20] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        bald_test_support_incremental::compile_asm(
-            dir,
-            "x86_64-linux-gnu",
-            "entry",
-            ".text\n.globl entry\nentry: ret\n",
-        );
+        bald_test_support_incremental::x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
         for (name, length, value) in [("base", bytes, 3), ("grown", bytes + 16, 5)] {
-            bald_test_support_incremental::compile_asm(
+            bald_test_support_incremental::x86_64_asm(
                 dir,
-                "x86_64-linux-gnu",
                 name,
                 &format!(".data\n.local payload\npayload:\n.fill {length},1,{value}\n"),
             );
@@ -24,18 +18,8 @@ fn local_only_inputs_keep_null_reuse_and_rebuild_resized_bodies() {
             let output = Command::new(env!("CARGO_BIN_EXE_bald"))
                 .current_dir(dir)
                 .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                .args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--stats",
-                    "--build-id=none",
-                    "-e",
-                    "entry",
-                    "entry.o",
-                    "input.o",
-                    "-o",
-                    "out",
-                ])
+                .args(bald_test_support_incremental::SERIAL_STATS)
+                .args(["--build-id=none", "-e", "entry", "entry.o", "input.o", "-o", "out"])
                 .checked_output();
             String::from_utf8(output.stderr).unwrap()
         };

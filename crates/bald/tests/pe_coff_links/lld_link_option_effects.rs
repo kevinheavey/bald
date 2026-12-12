@@ -5,7 +5,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, pe_data_directory, pe_has_section, pe_section, read_at_rva};
+use bald_test_support_pe::pe::{P, PeCommand, pe_data_directory, pe_has_section, pe_section, read_at_rva};
 use std::path::{Path, PathBuf};
 
 /// Link `inputs` into `out` as a console program entered at
@@ -227,9 +227,9 @@ fn a34_lldlinkopts_11_import_thunks_take_lld_alignment() {
     for (machine, triple, entry, body, size) in cases {
         let lib = t.path(&format!("k_{machine}.lib"));
         let status = std::process::Command::new("llvm-lib")
-            .arg(format!("/def:{}", t.path("k.def").display()))
+            .path_arg("/def", &t.path("k.def"))
             .arg(format!("/machine:{machine}"))
-            .arg(format!("/out:{}", lib.display()))
+            .path_arg("/out", &lib)
             .status()
             .unwrap();
         assert!(status.success());
@@ -283,9 +283,9 @@ fn a34_lldlinkopts_14_delay_load_code_is_lld_tail_merge() {
     write_fixture(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\n  kf1\n  kf2\n");
     let lib = t.path("k.lib");
     let status = std::process::Command::new("llvm-lib")
-        .arg(format!("/def:{}", t.path("k.def").display()))
+        .path_arg("/def", &t.path("k.def"))
         .arg("/machine:x64")
-        .arg(format!("/out:{}", lib.display()))
+        .path_arg("/out", &lib)
         .status()
         .unwrap();
     assert!(status.success());
@@ -311,9 +311,9 @@ fn k_lib(t: &P, machine: &str) -> PathBuf {
     let def = write_fixture(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\n  kf1\n  kf2\n");
     let lib = t.path(&format!("k_{machine}.lib"));
     let status = std::process::Command::new("llvm-lib")
-        .arg(format!("/def:{}", def.display()))
+        .path_arg("/def", &def)
         .arg(format!("/machine:{machine}"))
-        .arg(format!("/out:{}", lib.display()))
+        .path_arg("/out", &lib)
         .status()
         .unwrap();
     assert!(status.success());
@@ -384,7 +384,7 @@ fn a34_lldlinkopts_16_arm64_delay_helper_has_precise_unwind() {
             let mut command = reference_lld(Flavor::LldLink);
             command
                 .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
-                .arg(format!("/out:{}", reference.display()))
+                .path_arg("/out", &reference)
                 .args([&object, &lib])
                 .args(flags)
                 .checked_output();

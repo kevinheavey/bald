@@ -3,9 +3,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::driver_dir;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, driver_dir, uncached, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -82,27 +80,23 @@ fn glibc_237_shlib_lds(verbose: &str) -> String {
 #[test]
 fn glibc_237_shlib_lds_from_verbose_parses() {
     let Some(t) = setup() else { return };
-    let verbose = Command::new(driver_dir(&t, &["ld"]).join("ld"))
-        .env("BALD_CACHE", "0")
+    let verbose = uncached(driver_dir(&t, &["ld"]).join("ld"))
         .args(["-shared", "-O1", "-z", "relro", "--verbose"])
         .output()
         .expect("run bald --verbose");
-    write_fixture(t.path("shlib.lds"), glibc_237_shlib_lds(&String::from_utf8_lossy(&verbose.stdout)));
-    write_fixture(
-        t.path("freeres.c"),
+    t.write("shlib.lds", glibc_237_shlib_lds(&String::from_utf8_lossy(&verbose.stdout)));
+    t.write(
+        "freeres.c",
         "__attribute__((section(\"__libc_freeres_ptrs\"), used)) static void *saved_buffer;\n\
          extern void *__start___libc_freeres_ptrs[] __attribute__((visibility(\"hidden\")));\n\
          extern void *__stop___libc_freeres_ptrs[] __attribute__((visibility(\"hidden\")));\n\
          void keep(void *p) { saved_buffer = p; }\n\
          long freeres_count(void) { return __stop___libc_freeres_ptrs - __start___libc_freeres_ptrs; }\n",
     );
-    Command::new("gcc")
-        .current_dir(t.path(""))
+    command_in("gcc", t.path(""))
         .args(["-O1", "-fPIC", "-c", "freeres.c", "-o", "freeres.o"])
         .checked_as("compile freeres.c");
-    let link = Command::new("gcc")
-        .current_dir(t.path(""))
-        .env("BALD_CACHE", "0")
+    let link = uncached_in("gcc", t.path(""))
         .arg(format!("-B{}/", driver_dir(&t, &["ld"]).display()))
         .args(["-shared", "-nostdlib", "-Wl,-O1", "-Wl,-z,relro", "-Wl,-T,shlib.lds", "freeres.o", "-o", "libfr.so"])
         .output()
@@ -126,19 +120,18 @@ fn glibc_237_shlib_lds_from_verbose_parses() {
 #[test]
 fn script_note_output_led_by_build_id_stays_a_note() {
     let Some(t) = setup() else { return };
-    write_fixture(
-        t.path("main.c"),
+    t.write(
+        "main.c",
         "void _start(void) {\n\
              __asm__ volatile(\"syscall\" ::\"a\"(60), \"D\"(0) : \"rcx\", \"r11\", \"memory\");\n\
              for (;;) {}\n\
          }\n",
     );
-    Command::new("gcc")
-        .current_dir(t.path(""))
+    command_in("gcc", t.path(""))
         .args(["-O1", "-ffreestanding", "-fno-pic", "-fcf-protection=none", "-c", "main.c", "-o", "main.o"])
         .checked_as("compile main.c");
-    write_fixture(
-        t.path("n.ld"),
+    t.write(
+        "n.ld",
         "ENTRY(_start)\n\
          SECTIONS\n\
          {\n\
@@ -148,9 +141,7 @@ fn script_note_output_led_by_build_id_stays_a_note() {
            .rodata : { *(.rodata .rodata.*) }\n\
          }\n",
     );
-    Command::new(bald_bfd_executable())
-        .current_dir(t.path(""))
-        .env("BALD_CACHE", "0")
+    uncached_in(bald_bfd_executable(), t.path(""))
         .args(["--build-id", "-T", "n.ld", "main.o", "-o", "image"])
         .checked_as("bald link");
     let image: &Path = &t.path("image");
@@ -200,8 +191,8 @@ fn symbol(image: &Path, name: &str) -> u64 {
 #[test]
 fn script_less_link_without_data_keeps_bss_start_at_bss() {
     let Some(t) = setup() else { return };
-    write_fixture(
-        t.path("k.c"),
+    t.write(
+        "k.c",
         format!(
             "{BSS_BOUNDS}void _start(void) {{\n\
                  __asm__ volatile(\"syscall\" ::\"a\"(60), \"D\"(check()) : \"rcx\", \"r11\", \"memory\");\n\
@@ -209,18 +200,12 @@ fn script_less_link_without_data_keeps_bss_start_at_bss() {
              }}\n"
         ),
     );
-    Command::new("gcc")
-        .current_dir(t.path(""))
+    command_in("gcc", t.path(""))
         .args(["-O1", "-ffreestanding", "-fno-pic", "-fno-stack-protector", "-c", "k.c", "-o", "k.o"])
         .checked_as("compile k.c");
     let mut bad = Vec::new();
     for flags in [&["-static"][..], &["-Ttext=0x100000"]] {
-        Command::new(bald_bfd_executable())
-            .current_dir(t.path(""))
-            .env("BALD_CACHE", "0")
-            .args(flags)
-            .args(["k.o", "-o", "k"])
-            .checked_as("bald link");
+        uncached_in(bald_bfd_executable(), t.path("")).args(flags).args(["k.o", "-o", "k"]).checked_as("bald link");
         let image = t.path("k");
         let (start, edata, buf) = (symbol(&image, "__bss_start"), symbol(&image, "_edata"), symbol(&image, "buf"));
         if flags == ["-static"] {
@@ -235,16 +220,11 @@ fn script_less_link_without_data_keeps_bss_start_at_bss() {
     }
     if available("riscv64-linux-gnu-gcc") {
         let source = format!("{BSS_BOUNDS}void _start(void) {{ check(); for (;;) {{}} }}\n");
-        write_fixture(t.path("r.c"), source);
-        Command::new("riscv64-linux-gnu-gcc")
-            .current_dir(t.path(""))
+        t.write("r.c", source);
+        command_in("riscv64-linux-gnu-gcc", t.path(""))
             .args(["-O1", "-ffreestanding", "-fno-pic", "-c", "r.c", "-o", "r.o"])
             .checked_as("compile r.c");
-        Command::new(bald_bfd_executable())
-            .current_dir(t.path(""))
-            .env("BALD_CACHE", "0")
-            .args(["r.o", "-o", "r"])
-            .checked_as("bald riscv64 link");
+        uncached_in(bald_bfd_executable(), t.path("")).args(["r.o", "-o", "r"]).checked_as("bald riscv64 link");
         let image = t.path("r");
         let (start, counter) = (symbol(&image, "__bss_start"), symbol(&image, "counter"));
         if start > counter {

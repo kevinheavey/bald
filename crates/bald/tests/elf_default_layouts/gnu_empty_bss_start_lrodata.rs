@@ -14,11 +14,10 @@ fn address(sections: &str, name: &str) -> u64 {
 #[test]
 fn a_bss_start_without_bss_leaves_text_and_data_in_place() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "l.s",
         ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .lrodata,\"al\"\n.quad 5\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let exe = t.link_ok(&["-flavor", "ld.bfd", "-Tbss=0xa00000"]);
     let sections = readelf_stdout(&["-SW"], &exe);

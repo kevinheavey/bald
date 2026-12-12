@@ -3,8 +3,7 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::process::Command;
 
 #[test]
@@ -12,7 +11,7 @@ fn ordinary_groups_survive_gc_and_partial_links_without_deduplication() {
     let Some(mut t) = TestDir::x86_64() else { return };
     // Equal signatures do not make ordinary groups interchangeable.
     for (file, name, value) in [("a.s", "_start", 42), ("b.s", "other", 77)] {
-        t.compile(
+        t.add_source(
             file,
             &format!(
                 ".section .text.item,\"axG\",@progbits,sig\n\
@@ -20,7 +19,6 @@ fn ordinary_groups_survive_gc_and_partial_links_without_deduplication() {
              .section .data.item,\"awG\",@progbits,sig\n\
              .globl data_{name}\ndata_{name}: .long {value}\n"
             ),
-            &[],
         );
     }
     let partial = t.link_ok(&["-r"]);
@@ -59,15 +57,13 @@ fn ordinary_groups_survive_gc_and_partial_links_without_deduplication() {
 #[test]
 fn partial_links_preserve_section_symbol_signatures() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("group.s", ".section .text.f,\"axG\",@progbits,.text.f,comdat\n.globl f\nf: ret\n", &[]);
+    t.add_source("group.s", ".section .text.f,\"axG\",@progbits,.text.f,comdat\n.globl f\nf: ret\n");
     let partial = t.link_ok(&["-r"]);
     let groups = readelf_stdout(&["-gW"], &partial);
     assert!(groups.contains("COMDAT") && groups.contains(".text.f"), "{groups}");
     Command::new("ld")
         .arg("-r")
-        .arg(partial)
-        .arg("-o")
-        .arg(t.path("second.o"))
+        .input_output(partial, t.path("second.o"))
         .checked_as("GNU consumes section-signature group");
 }
 
@@ -77,18 +73,16 @@ fn partial_links_preserve_section_symbol_signatures() {
 #[test]
 fn scripted_partial_links_keep_comdat_members_apart_as_gnu_ld_does() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "main.s",
         ".text\n.globl main\nmain: call inl\n\
          .section .text.inl,\"axG\",@progbits,inl,comdat\n.weak inl\ninl: ret\n",
-        &[],
     );
-    let script = write_fixture(t.path("r.ld"), "SECTIONS { .text : { *(.text .text.*) } }\n");
+    let script = t.write("r.ld", "SECTIONS { .text : { *(.text .text.*) } }\n");
     let lld = bald_as(t.dir.path(), "ld.lld");
     for (linker, kept) in [(bald_bfd_executable(), true), (lld, false), ("ld".into(), true)] {
         let partial = t.path("partial.o");
-        Command::new(&linker)
-            .env("BALD_CACHE", "0")
+        uncached(&linker)
             .args(["-r", "-T"])
             .arg(&script)
             .args(&t.objects)
@@ -144,8 +138,7 @@ fn linkonce_sections_dedupe_against_single_member_comdat_groups() {
         // The first copy wins, either way round, as in GNU ld and ld.lld.
         for (inputs, code) in [([&group, &linkonce], 1), ([&linkonce, &group], 2)] {
             let exe = t.path("thunk");
-            Command::new(&linker)
-                .env("BALD_CACHE", "0")
+            uncached(&linker)
                 .args(["-m", "elf_i386"])
                 .args(inputs)
                 .arg("-o")

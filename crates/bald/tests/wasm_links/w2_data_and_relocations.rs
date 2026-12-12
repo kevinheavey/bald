@@ -93,7 +93,7 @@ fn cross_object_programs_run_alike() {
         ),
     ];
     for (sources, flags, expression, imports, expected) in cases {
-        let objects: Vec<PathBuf> = sources.iter().map(|(name, source)| w.obj(name, source, &[])).collect();
+        let objects: Vec<PathBuf> = sources.iter().map(|(name, source)| w.cc(name, source)).collect();
         w.compare_with(&objects, flags, expression, expected.clone(), imports);
     }
 }
@@ -103,10 +103,9 @@ fn cross_object_programs_run_alike() {
 #[test]
 fn data_symbol_size_may_pass_its_segment() {
     let Some(w) = W::new() else { return };
-    let obj = w.assembled(
+    let obj = w.asm(
         "sized",
         ".globl first,second\n.section .data,\"\",@\nfirst:\n.int32 7\n.size first,8\nsecond:\n.size second,4\n",
-        &[],
     );
     w.compare(&[&obj], &["--export=first", "--export=second"], "e.second.value - e.first.value", json!(4));
 }
@@ -285,8 +284,7 @@ fn mergeable_strings_and_suffixes() {
 #[test]
 fn data_merging_and_zero_fill() {
     let Some(w) = W::new() else { return };
-    let obj =
-        w.obj("segments", "int a=20,b=22; int zeros[16384]; int result(void){return a+b+zeros[0]+zeros[16383];}", &[]);
+    let obj = w.cc("segments", "int a=20,b=22; int zeros[16384]; int result(void){return a+b+zeros[0]+zeros[16383];}");
     for linker in [BALD, LLD] {
         let sizes: Vec<usize> = ["--no-merge-data-segments", "--merge-data-segments"]
             .iter()

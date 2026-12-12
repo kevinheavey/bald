@@ -210,6 +210,23 @@ impl Linker {
     }
 }
 
+/// Select wasm-ld for reference links and a cacheless bald otherwise.
+pub fn wasm_linker(reference: bool) -> Command {
+    if reference { Linker::Lld } else { Linker::Bald }.command()
+}
+
+#[track_caller]
+pub fn wasm_link_output(reference: bool, args: &[&std::ffi::OsStr], out: &Path) -> Output {
+    let output = wasm_linker(reference).args(args).arg("-o").arg(out).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{} failed: {}",
+        if reference { "wasm-ld" } else { "bald" },
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
+}
+
 fn run(command: &mut Command) -> Output {
     command.output().unwrap()
 }

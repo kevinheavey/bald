@@ -3,7 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::process::Command;
 
@@ -16,9 +16,7 @@ fn s390x_weak_plt_literals_and_short_calls_use_the_allocated_entry() {
     let library = t.path("helper.so");
     Command::new(reference_lld_path(Flavor::LdLld))
         .arg("-shared")
-        .arg(&helper)
-        .arg("-o")
-        .arg(&library)
+        .input_output(&helper, &library)
         .checked_as("s390x runtime provider");
     for section in [".text", ".rodata", ".data"] {
         for (kind, width, doubled, got_relative) in [
@@ -61,8 +59,7 @@ fn s390x_weak_plt_literals_and_short_calls_use_the_allocated_entry() {
                             continue;
                         }
                         let image = t.path("image");
-                        Command::new(bald_bfd_executable())
-                            .env("BALD_CACHE", "0")
+                        uncached(bald_bfd_executable())
                             .args([
                                 "--no-fork",
                                 mode,
@@ -74,9 +71,7 @@ fn s390x_weak_plt_literals_and_short_calls_use_the_allocated_entry() {
                                 if dynamic { "dynamic-undefined-weak" } else { "nodynamic-undefined-weak" },
                             ])
                             .arg(&object)
-                            .arg(&library)
-                            .arg("-o")
-                            .arg(&image)
+                            .input_output(&library, &image)
                             .checked_as("s390x weak PLT reference");
                         let field = sym_addr(&image, "field");
                         let bytes = read_at_va(&image, field, width);

@@ -91,8 +91,7 @@ fn pr_18780_arm_plt_reaches_distant_got() {
 #[test]
 fn pr_18845_emit_relocs_with_icf() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "test.c",
         "int f1(int x) { return x * 3 + 1; }\nint f2(int x) { return x * 3 + 1; }\n\
          int main(void) { return (f1(1) == 4 && f2(1) == 4) ? 0 : 1; }\n",
@@ -210,7 +209,7 @@ fn pr_19042_aarch64_static_pic_local_ifunc_got() {
 #[test]
 fn pr_19060_compression_header_reserved_word_is_ignored() {
     let Some(f) = Fixture::native(&["gcc", "objcopy"]) else { return };
-    f.cc("gcc", "t.c", "int x = 1;\nint main(void) { return x; }\n", &["-g"]);
+    f.gcc("t.c", "int x = 1;\nint main(void) { return x; }\n", &["-g"]);
     f.run_ok("objcopy", &["--compress-debug-sections=zlib-gabi", "t.o", "z.o"]);
     let mut bytes = std::fs::read(f.path("z.o")).unwrap();
     let mut patched = 0;
@@ -233,7 +232,7 @@ fn pr_19060_compression_header_reserved_word_is_ignored() {
 #[test]
 fn pr_19119_bogus_or_mismatched_emulation_is_rejected() {
     let Some(f) = Fixture::native(&["as"]) else { return };
-    f.gas("as", "x", "\t.text\n\t.type _start,\"function\"\n\t.global _start\n_start:\n\tret\n", &["--32"]);
+    f.asm32("x", "\t.text\n\t.type _start,\"function\"\n\t.global _start\n_start:\n\tret\n");
     let text = rejected(&f.gold(&["-m", "elf_foobar", "-o", "x", "x.o"]), "-m elf_foobar");
     assert!(text.contains("elf_foobar"), "{text}");
     rejected(&f.gold(&["-m", "elf_x86_64", "-o", "x", "x.o"]), "i386 input with -m elf_x86_64");
@@ -245,12 +244,10 @@ fn pr_19119_bogus_or_mismatched_emulation_is_rejected() {
 #[test]
 fn pr_19163_aarch64_no_apply_dynamic_relocs_zeroes_targets() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-as"]) else { return };
-    f.gas(
-        "aarch64-linux-gnu-as",
+    f.aarch64_asm(
         "t",
         "\t.data\n\t.globl ptr, gsym\nptr:\n\t.quad local_target\n\t.quad gsym+4\n\t.quad ext_sym\n\
          gsym:\nlocal_target:\n\t.quad 0\n",
-        &[],
     );
     f.gold_ok(&["-shared", "t.o", "-o", "applied.so"]);
     assert_ne!(f.section_bytes("applied.so", ".data")[..8], [0; 8], "RELATIVE target not applied by default");

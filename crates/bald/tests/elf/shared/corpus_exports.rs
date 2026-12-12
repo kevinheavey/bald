@@ -44,9 +44,9 @@ int main(void) {
 #[test]
 fn archive_before_dso_keeps_its_implementation() {
     let Some(mut t) = supported().then(TestDir::new) else { return };
-    let main = t.compile("main.c", "int top(void); int main(void) { return top(); }", &[]);
-    let top = t.compile("top.c", "int collision(void); int top(void) { return collision(); }", &[]);
-    let collision = t.compile("archive.c", "int collision(void) { return 42; }", &[]);
+    let main = t.add_source("main.c", "int top(void); int main(void) { return top(); }");
+    let top = t.add_source("top.c", "int collision(void); int top(void) { return collision(); }");
+    let collision = t.add_source("archive.c", "int collision(void) { return 42; }");
     let shared = t.compile("shared.c", "int collision(void) { return 17; }", &["-fPIC"]);
     let archive = t.path("libarchive.a");
     checked(Command::new("ar").arg("crs").arg(&archive).args([top, collision]));
@@ -74,8 +74,7 @@ int main(void) { return collision() - 42; }
 ",
         &["-O2", "-flto"],
     );
-    let native =
-        t.compile("native.c", "__attribute__((visibility(\"hidden\"))) int collision(void) { return 17; }", &[]);
+    let native = t.add_source("native.c", "__attribute__((visibility(\"hidden\"))) int collision(void) { return 17; }");
     let archive = t.path("libnative.a");
     checked(Command::new("ar").arg("crs").arg(&archive).arg(native));
     let output = t.path("lto.out");

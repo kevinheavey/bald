@@ -3,7 +3,7 @@
 //! zero as a `nop` (unless --no-relax, or when the registers differ).
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached};
 use std::process::Command;
 
 #[test]
@@ -11,25 +11,17 @@ fn a_zero_high_tprel_add_becomes_a_nop() {
     let Some(t) = TestDir::requiring(&["clang", "llvm-objdump"], "clang and llvm-objdump required") else {
         return;
     };
-    std::fs::write(
-        t.path("t.s"),
+    t.write("t.s",
         ".text\n.globl _start\n_start:\n  mrs x0, tpidr_el0\n  add x0, x0, #:tprel_hi12:v\n  add x0, x0, #:tprel_lo12_nc:v\n\
          \x20 add x1, x0, #:tprel_hi12:v\n  ret\n.section .tbss,\"awT\",%nobits\n.p2align 2\nv: .space 4\n",
-    )
-    .unwrap();
-    Command::new("clang")
-        .current_dir(t.dir.path())
-        .args(["--target=aarch64-linux-gnu", "-c", "t.s", "-o", "t.o"])
-        .checked_output();
+    );
+    command_in("clang", t.dir.path()).args(["--target=aarch64-linux-gnu", "-c", "t.s", "-o", "t.o"]).checked_output();
     for (extra, nops) in [(None, 1), (Some("--no-relax"), 0)] {
         let out = t.path("out");
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_bfd_executable())
             .args(["-flavor", "ld.lld", "-static"])
             .args(extra)
-            .arg(t.path("t.o"))
-            .arg("-o")
-            .arg(&out)
+            .input_output(t.path("t.o"), &out)
             .checked_output();
         let dump = Command::new("llvm-objdump").arg("-d").arg(&out).checked_output();
         let text = String::from_utf8_lossy(&dump.stdout);

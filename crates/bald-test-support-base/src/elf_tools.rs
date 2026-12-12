@@ -12,7 +12,7 @@ pub const AARCH64_PIC: &[&str] =
 pub fn clang_object(src: &Path, text: &str, flags: &[&str]) -> PathBuf {
     std::fs::write(src, text).unwrap();
     let obj = src.with_extension("o");
-    output_ok(Command::new("clang").args(flags).arg("-c").arg(src).arg("-o").arg(&obj), "clang");
+    crate::cross::compile_object("clang", src, &obj, flags);
     obj
 }
 
@@ -31,34 +31,22 @@ pub fn available(program: &str) -> bool {
 /// Are all of `names` [`available`]? Names the first missing one, so the
 /// caller skips visibly ("skipping:").
 pub fn tools_available(names: &[&str]) -> bool {
-    match names.iter().find(|name| !available(name)) {
-        Some(name) => {
-            eprintln!("skipping: {name} is not available");
-            false
-        }
-        None => true,
-    }
+    let Some(name) = names.iter().find(|name| !available(name)) else { return true };
+    eprintln!("skipping: {name} is not available");
+    false
 }
 
 /// Can `compiler -m32` (`gcc` or `g++`) link and run a program? Compiling
 /// alone is not enough: hosts often have the i386 headers without its
 /// startup files or C++ runtime.
 pub fn m32_links(compiler: &str) -> bool {
-    let dir = std::env::temp_dir().join(format!("bald-m32-probe-{compiler}-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    let source = dir.join(if compiler.ends_with("++") { "probe.cc" } else { "probe.c" });
-    let image = dir.join("probe");
-    let ok = std::fs::write(&source, "int main(void) { return 0; }\n").is_ok()
-        && Command::new(compiler)
-            .arg("-m32")
-            .arg(&source)
-            .arg("-o")
-            .arg(&image)
-            .output()
-            .is_ok_and(|out| out.status.success())
-        && Command::new(&image).status().is_ok_and(|status| status.success());
-    let _ = std::fs::remove_dir_all(&dir);
-    ok
+    let Ok(dir) = tempfile::tempdir() else { return false };
+    let source = dir.path().join(if compiler.ends_with("++") { "probe.cc" } else { "probe.c" });
+    let image = dir.path().join("probe");
+    let mut cc = Command::new(compiler);
+    std::fs::write(&source, "int main(void) { return 0; }\n").is_ok()
+        && cc.arg("-m32").arg(&source).arg("-o").arg(&image).output().is_ok_and(|out| out.status.success())
+        && Command::new(&image).status().is_ok_and(|status| status.success())
 }
 
 /// Whether the GNU ld at `linker` is of binutils `since` (major, minor) or

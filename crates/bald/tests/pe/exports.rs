@@ -2,7 +2,7 @@ use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
-    P, assembler, assert_runs_42, bald_as_lld_link, contains_bytes, has, header_field, hex, read_at_rva, readobj,
+    P, PeCommand, assembler, assert_runs_42, contains_bytes, has, header_field, hex, read_at_rva, readobj,
     reference_mingw_ld, run, run_err,
 };
 use std::ffi::OsString;
@@ -17,15 +17,15 @@ fn reference_import_libraries<T>(
     definition: &Path,
     inspect: impl Fn(&Path) -> T,
 ) -> Vec<T> {
-    [("bald", bald_as_lld_link(t.dir.path())), ("lld", reference_lld(Flavor::LldLink))]
+    [("bald", t.as_lld_link()), ("lld", reference_lld(Flavor::LldLink))]
         .into_iter()
         .map(|(tag, mut linker)| {
             let implib = t.path(&format!("{stem}_{tag}.lib"));
             run(linker
                 .args(["/dll", "/noentry", "/nodefaultlib"])
-                .arg(format!("/def:{}", definition.display()))
+                .path_arg("/def", definition)
                 .arg(format!("/out:{}", t.path(&format!("{stem}_{tag}.dll")).display()))
-                .arg(format!("/implib:{}", implib.display()))
+                .path_arg("/implib", &implib)
                 .arg(object));
             inspect(&implib)
         })
@@ -40,15 +40,15 @@ fn bald_dll(dll: &Path) -> Command {
 }
 
 fn bald_lld_dll(t: &P, dll: &Path) -> Command {
-    let mut command = bald_as_lld_link(t.dir.path());
-    command.args(["/dll", "/noentry", "/nodefaultlib"]).arg(format!("/out:{}", dll.display()));
+    let mut command = t.as_lld_link();
+    command.args(["/dll", "/noentry", "/nodefaultlib"]).path_arg("/out", dll);
     command
 }
 
 /// `lld-link /dll /noentry /nodefaultlib /out:<dll>`, ready for flags and inputs.
 fn lld_dll(dll: &Path) -> Command {
     let mut command = reference_lld(Flavor::LldLink);
-    command.args(["/dll", "/noentry", "/nodefaultlib"]).arg(format!("/out:{}", dll.display()));
+    command.args(["/dll", "/noentry", "/nodefaultlib"]).path_arg("/out", dll);
     command
 }
 
@@ -122,7 +122,7 @@ fn short_import_types(implib: &Path) -> (Vec<String>, String) {
 /// ignores it with a warning, as link.exe does (LNK4017, LLD #48151).
 #[test]
 fn definition_constant_and_description_match_the_references() {
-    let Some(t) = P::requiring(&["llvm-nm"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-nm") else {
         return;
     };
     let object = t.cc("constant.c", "int value = 1;\nint get(void){ return 2; }\nint both = 3;\n");
@@ -138,8 +138,8 @@ fn definition_constant_and_description_match_the_references() {
     fs::write(&described, "LIBRARY described\nDESCRIPTION \"a library\"\nEXPORTS\n get constant\n").unwrap();
     let lld = reference_lld(Flavor::LldLink)
         .args(["/dll", "/noentry", "/nodefaultlib"])
-        .arg(format!("/def:{}", described.display()))
-        .arg(format!("/out:{}", t.path("described_lld.dll").display()))
+        .path_arg("/def", &described)
+        .path_arg("/out", &t.path("described_lld.dll"))
         .arg(&object)
         .output()
         .unwrap();
@@ -148,7 +148,7 @@ fn definition_constant_and_description_match_the_references() {
     let described_msvc =
         write_fixture(t.path("described_msvc.def"), "LIBRARY described\nDESCRIPTION \"a library\"\nEXPORTS\n get\n");
     let bald = bald_lld_dll(&t, &t.path("described_bald.dll"))
-        .arg(format!("/def:{}", described_msvc.display()))
+        .path_arg("/def", &described_msvc)
         .arg(&object)
         .output()
         .unwrap();
@@ -202,9 +202,9 @@ fn constant_imports_bind_their_bare_name_to_the_slot() {
     let implib = t.path("constant.lib");
     run(reference_lld(Flavor::LldLink)
         .args(["/dll", "/noentry", "/nodefaultlib"])
-        .arg(format!("/def:{}", definition.display()))
-        .arg(format!("/out:{}", t.path("constant.dll").display()))
-        .arg(format!("/implib:{}", implib.display()))
+        .path_arg("/def", &definition)
+        .path_arg("/out", &t.path("constant.dll"))
+        .path_arg("/implib", &implib)
         .arg(&object));
     let client = t.cc("client.c", "extern int value;\nint entry(void){ return value; }\n");
     // `movl value(%rip), %eax`: the rel32 at .text+2 must reach the IAT.
@@ -217,13 +217,14 @@ fn constant_imports_bind_their_bare_name_to_the_slot() {
     let lld = t.path("lld.exe");
     run(reference_lld(Flavor::LldLink)
         .args(["/entry:entry", "/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", lld.display()))
+        .path_arg("/out", &lld)
         .args([&client, &implib]));
     reads_the_slot(&lld);
     let bald = t.path("bald.exe");
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .args(["/entry:entry", "/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", bald.display()))
+        .path_arg("/out", &bald)
         .args([&client, &implib]));
     reads_the_slot(&bald);
     let gnu = t.path("gnu.exe");
@@ -237,7 +238,7 @@ fn constant_imports_bind_their_bare_name_to_the_slot() {
 /// MEM_EXECUTE alone, without CNT_CODE, makes a section code.
 #[test]
 fn executable_sections_without_cnt_code_export_code() {
-    let Some(t) = P::requiring(&["llvm-nm"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-nm") else {
         return;
     };
     let source = write_fixture(t.path("xonly.s"), ".section .xtext,\"xr\"\n.globl f\nf: movl $42, %eax\nret\n");
@@ -256,12 +257,12 @@ fn executable_sections_without_cnt_code_export_code() {
     }
     fs::write(&object, bytes).unwrap();
     let mut libraries = Vec::new();
-    for (tag, mut linker) in [("bald", bald_as_lld_link(t.dir.path())), ("lld", reference_lld(Flavor::LldLink))] {
+    for (tag, mut linker) in [("bald", t.as_lld_link()), ("lld", reference_lld(Flavor::LldLink))] {
         let implib = t.path(&format!("xonly_{tag}.lib"));
         run(linker
             .args(["/dll", "/noentry", "/nodefaultlib", "/export:f"])
             .arg(format!("/out:{}", t.path(&format!("xonly_{tag}.dll")).display()))
-            .arg(format!("/implib:{}", implib.display()))
+            .path_arg("/implib", &implib)
             .arg(&object));
         libraries.push(short_import_types(&implib));
     }
@@ -332,7 +333,7 @@ fn dll_export_aliases_resolve_targets_and_feed_import_libraries() {
     );
     let dll = t.path("alias.dll");
     let implib = t.path("alias.lib");
-    run(bald_lld_dll(&t, &dll).arg(format!("/implib:{}", implib.display())).arg(&object));
+    run(bald_lld_dll(&t, &dll).path_arg("/implib", &implib).arg(&object));
     let lld = t.path("alias-lld.dll");
     run(lld_dll(&lld).arg(&object));
     let exports = |image: &Path| readobj(&["--coff-exports"], image);
@@ -382,7 +383,7 @@ int internal_data = 9;
     let dll = t.path("ordinal_options.dll");
     let implib = t.path("ordinal_options.lib");
     let definition = t.path("ordinal_options.def");
-    run(bald_lld_dll(&t, &dll).arg(format!("/implib:{}", implib.display())).arg(&object));
+    run(bald_lld_dll(&t, &dll).path_arg("/implib", &implib).arg(&object));
     // Definition-file emission belongs to the GNU frontend.
     let input_definition = write_fixture(
         t.path("ordinal_input.def"),
@@ -392,7 +393,7 @@ int internal_data = 9;
 
     let lld = t.path("ordinal_options_lld.dll");
     let lld_implib = t.path("ordinal_options_lld.lib");
-    run(lld_dll(&lld).arg(format!("/implib:{}", lld_implib.display())).arg(&object));
+    run(lld_dll(&lld).path_arg("/implib", &lld_implib).arg(&object));
 
     let export_identity = |image: &Path| {
         readobj(&["--coff-exports"], image)
@@ -517,7 +518,7 @@ fn forwarded_exports_match_lld_and_bind_through_the_loader() {
 /// member before the export table resolves the alias.
 #[test]
 fn local_export_aliases_pull_archive_members() {
-    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-lib") else {
         return;
     };
     let root = t.cc(
@@ -530,7 +531,7 @@ fn local_export_aliases_pull_archive_members() {
 
     let dll = t.path("archive_export.dll");
     let implib = t.path("archive_export_import.lib");
-    run(bald_lld_dll(&t, &dll).arg(format!("/implib:{}", implib.display())).args([&root, &library]));
+    run(bald_lld_dll(&t, &dll).path_arg("/implib", &implib).args([&root, &library]));
     let lld = t.path("archive_export_lld.dll");
     run(lld_dll(&lld).args([&root, &library]));
     for image in [&dll, &lld] {
@@ -554,7 +555,7 @@ fn local_export_aliases_pull_archive_members() {
 /// library must bind both forms for a real consumer.
 #[test]
 fn command_line_exports_match_lld_and_pull_archive_members() {
-    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-lib") else {
         return;
     };
     let root = t.cc("command_export_root.c", "int root_marker = 1;\n");
@@ -624,7 +625,7 @@ fn export_points_at(image: &Path, name: &str) -> String {
 /// export a short import library's thunk too, as GNU ld does.
 #[test]
 fn exports_of_imports_and_the_image_base_match_lld() {
-    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-dlltool") else {
         return;
     };
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
@@ -637,9 +638,10 @@ fn exports_of_imports_and_the_image_base_match_lld() {
     ] {
         let name = if case == "plain" { "ExitProcess" } else { "myexit" };
         let dll = t.path(&format!("export_{case}.dll"));
-        run(bald_as_lld_link(t.dir.path())
+        run(t
+            .as_lld_link()
             .args(["/dll", "/noentry", "/nodefaultlib"])
-            .arg(format!("/out:{}", dll.display()))
+            .path_arg("/out", &dll)
             .args(options)
             .args([&object, &kernel32]));
         assert_eq!(export_points_at(&dll, name), expected, "{case}");
@@ -652,10 +654,11 @@ fn exports_of_imports_and_the_image_base_match_lld() {
     // slot export reads as the IAT's resolved address.
     let dll = t.path("export_runtime.dll");
     let implib = t.path("export_runtime.lib");
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .args(["/dll", "/noentry", "/nodefaultlib"])
-        .arg(format!("/out:{}", dll.display()))
-        .arg(format!("/implib:{}", implib.display()))
+        .path_arg("/out", &dll)
+        .path_arg("/implib", &implib)
         .args(["/export:myexit=ExitProcess", "/export:slot=__imp_ExitProcess,DATA"])
         .args([&object, &kernel32]));
     assert_client_exits_42(
@@ -674,11 +677,10 @@ fn exports_of_imports_and_the_image_base_match_lld() {
     let object_i386 = t.cc_target("i686-pc-windows-msvc", "export_import_i386.c", "int dummy(void){ return 0; }\n");
     for (linker, dll) in [("bald", "export_i386.dll"), ("lld", "export_i386_lld.dll")] {
         let dll = t.path(dll);
-        let mut command =
-            if linker == "bald" { bald_as_lld_link(t.dir.path()) } else { reference_lld(Flavor::LldLink) };
+        let mut command = if linker == "bald" { t.as_lld_link() } else { reference_lld(Flavor::LldLink) };
         run(command
             .args(["/dll", "/noentry", "/nodefaultlib", "/machine:x86"])
-            .arg(format!("/out:{}", dll.display()))
+            .path_arg("/out", &dll)
             .args(["/export:myexit=ExitProcess", "/export:ExitProcess"])
             .args([&object_i386, &kernel32_i386]));
         assert_eq!(export_points_at(&dll, "myexit"), "thunk", "{linker}");
@@ -690,9 +692,10 @@ fn exports_of_imports_and_the_image_base_match_lld() {
     run(assembler("x86_64-pc-windows-msvc").arg("-o").arg(&absolute_object).arg(&absolute));
     // An unrepresentable PE32+ export must not wrap to another address.
     let dll = t.path("absolute_bald.dll");
-    let out = bald_as_lld_link(t.dir.path())
+    let out = t
+        .as_lld_link()
         .args(["/dll", "/noentry", "/nodefaultlib", "/export:absval"])
-        .arg(format!("/out:{}", dll.display()))
+        .path_arg("/out", &dll)
         .args([&object, &absolute_object])
         .output()
         .unwrap();
@@ -711,7 +714,7 @@ fn exports_of_imports_and_the_image_base_match_lld() {
 /// as `/EXPORT:`, and supplies the DLL name recorded in the import library.
 #[test]
 fn module_definition_exports_match_lld_and_bind_at_runtime() {
-    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-lib") else {
         return;
     };
     let member = t.cc("definition_export_member.c", "int definition_answer(void){ return 42; }\n");
@@ -731,14 +734,14 @@ fn module_definition_exports_match_lld_and_bind_at_runtime() {
     let implib = t.path("definition_export_import.lib");
     run(bald_lld_dll(&t, &dll)
         .args(["/base:0x180000000", "/stack:0x500000,0xa000", "/heap:0x600000,0xb000", "/version:2.3"])
-        .arg(format!("/implib:{}", implib.display()))
-        .arg(format!("/DeF:{}", definition.display()))
+        .path_arg("/implib", &implib)
+        .path_arg("/DeF", &definition)
         .arg(&library));
 
     let lld = t.path("definition_export_lld.dll");
     run(lld_dll(&lld)
         .args(["/base:0x180000000", "/stack:0x500000,0xa000", "/heap:0x600000,0xb000", "/version:2.3"])
-        .arg(format!("/def:{}", definition.display()))
+        .path_arg("/def", &definition)
         .arg(&library));
     for image in [&dll, &lld] {
         assert_answer_and_forwarder_exports(image);
@@ -767,7 +770,7 @@ fn module_definition_exports_match_lld_and_bind_at_runtime() {
     let forward_definition =
         write_fixture(t.path("forward_only.input"), "LIBRARY forward_only.dll\nEXPORTS tick=KERNEL32.GetTickCount\n");
     let forward_dll = t.path("forward_only.dll");
-    run(bald_dll(&forward_dll).arg(format!("/DEF:{}", forward_definition.display())));
+    run(bald_dll(&forward_dll).path_arg("/DEF", &forward_definition));
     let exports = readobj(&["--coff-exports"], &forward_dll);
     assert!(exports.contains("Name: tick"), "{exports}");
     assert!(exports.contains("ForwardedTo: KERNEL32.GetTickCount"), "{exports}");
@@ -804,7 +807,7 @@ fn extensionless_library_names_take_dll() {
     let lld_link = |linker: &mut Command, name: &str| {
         run(linker
             .args(["/dll", "/noentry", "/nodefaultlib"])
-            .arg(format!("/def:{}", definition.display()))
+            .path_arg("/def", &definition)
             .arg(format!("/out:{}", t.path(&format!("{name}.dll")).display()))
             .arg(format!("/implib:{}", t.path(&format!("{name}.lib")).display()))
             .arg(&object));
@@ -812,7 +815,7 @@ fn extensionless_library_names_take_dll() {
         assert!(contains_bytes(&library, b"answer\0mylib.dll\0"), "{name}");
         dll_name(&t.path(&format!("{name}.dll")))
     };
-    assert_eq!(lld_link(&mut bald_as_lld_link(t.dir.path()), "bald"), "DLL name: bald.dll");
+    assert_eq!(lld_link(&mut t.as_lld_link(), "bald"), "DLL name: bald.dll");
     assert_eq!(lld_link(&mut reference_lld(Flavor::LldLink), "lld"), "DLL name: lld.dll");
     let gnu = t.path("gnu.dll");
     let gnu_implib = t.path("gnu.lib");
@@ -836,12 +839,12 @@ fn definition_numbers_with_a_leading_zero_are_octal() {
     let fields =
         |image: &Path| ["ImageBase", "SizeOfStackReserve", "SizeOfStackCommit"].map(|key| header_field(image, key));
     let expected = ["0x200000", "65536", "8"].map(str::to_owned);
-    for (tag, mut linker) in [("bald", bald_as_lld_link(t.dir.path())), ("lld", reference_lld(Flavor::LldLink))] {
+    for (tag, mut linker) in [("bald", t.as_lld_link()), ("lld", reference_lld(Flavor::LldLink))] {
         let dll = t.path(&format!("octal_{tag}.dll"));
         run(linker
             .args(["/dll", "/noentry", "/nodefaultlib"])
-            .arg(format!("/def:{}", definition.display()))
-            .arg(format!("/out:{}", dll.display()))
+            .path_arg("/def", &definition)
+            .path_arg("/out", &dll)
             .arg(&object));
         assert_eq!(fields(&dll), expected, "{tag}");
     }
@@ -859,14 +862,14 @@ fn library_names_lose_their_directory_in_lld_link_import_libraries() {
     let definition = t.path("library_dir.def");
     for (library, expected) in [("\"d/x\"", "x.dll"), ("d/x.y/z", "z.dll")] {
         std::fs::write(&definition, format!("LIBRARY {library}\nEXPORTS answer\n")).unwrap();
-        let mut linkers = [bald_as_lld_link(t.dir.path()), reference_lld(Flavor::LldLink)];
+        let mut linkers = [t.as_lld_link(), reference_lld(Flavor::LldLink)];
         for linker in &mut linkers {
             let implib = t.path("library_dir.lib");
             run(linker
                 .args(["/dll", "/noentry", "/nodefaultlib"])
-                .arg(format!("/def:{}", definition.display()))
-                .arg(format!("/out:{}", t.path("library_dir.dll").display()))
-                .arg(format!("/implib:{}", implib.display()))
+                .path_arg("/def", &definition)
+                .path_arg("/out", &t.path("library_dir.dll"))
+                .path_arg("/implib", &implib)
                 .arg(&object));
             let bytes = std::fs::read(&implib).unwrap();
             let named = format!("answer\0{expected}\0");
@@ -895,8 +898,7 @@ fn definition_names_the_output_without_out() {
             fs::create_dir_all(dir.join("d")).unwrap();
             fs::copy(&object, dir.join("sub/g.obj")).unwrap();
             fs::write(dir.join("n.def"), definition).unwrap();
-            let mut command =
-                if linker == "bald" { bald_as_lld_link(t.dir.path()) } else { reference_lld(Flavor::LldLink) };
+            let mut command = if linker == "bald" { t.as_lld_link() } else { reference_lld(Flavor::LldLink) };
             run(command.current_dir(&dir).args(["/dll", "/noentry", "/nodefaultlib", "/def:n.def", "sub/g.obj"]));
             for output in outputs {
                 assert!(dir.join(output).exists(), "{linker}: {definition} gave no {output}");
@@ -917,9 +919,10 @@ fn pe_executables_honor_export_directives() {
          void mainCRTStartup(void){}\n",
     );
     let bald = t.path("exe_export.exe");
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .args(["/nodefaultlib", "/entry:mainCRTStartup", "/subsystem:console"])
-        .arg(format!("/out:{}", bald.display()))
+        .path_arg("/out", &bald)
         .arg(&object));
     let lld = t.link_lld("exe_export_lld.exe", "mainCRTStartup", &[&object]);
     for image in [&bald, &lld] {
@@ -1089,26 +1092,18 @@ fn i386_lld_link_exports_with_an_at_name_symbols_as_spelled() {
     let def = format!("/def:{}", t.path("mul.def").display());
     for option in ["/export:mul@8", def.as_str()] {
         let flags = ["/dll", "/noentry", "/nodefaultlib", "/machine:x86", option];
-        let theirs = run_err(
-            reference_lld(Flavor::LldLink)
-                .args(flags)
-                .arg(format!("/out:{}", t.path("theirs.dll").display()))
-                .arg(&object),
-        );
+        let theirs =
+            run_err(reference_lld(Flavor::LldLink).args(flags).path_arg("/out", &t.path("theirs.dll")).arg(&object));
         assert!(theirs.contains("undefined symbol: mul@8"), "{theirs}");
-        let ours = run_err(
-            bald_as_lld_link(t.dir.path())
-                .args(flags)
-                .arg(format!("/out:{}", t.path("ours.dll").display()))
-                .arg(&object),
-        );
+        let ours = run_err(t.as_lld_link().args(flags).path_arg("/out", &t.path("ours.dll")).arg(&object));
         assert!(ours.contains("`mul@8` is undefined"), "{ours}");
     }
     // Its decorated spelling exports it, by that name.
     let dll = t.path("mul.dll");
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .args(["/dll", "/noentry", "/nodefaultlib", "/export:_mul@8"])
-        .arg(format!("/out:{}", dll.display()))
+        .path_arg("/out", &dll)
         .arg(&object));
     assert!(readobj(&["--coff-exports"], &dll).contains("Name: _mul@8"));
 }
@@ -1156,7 +1151,7 @@ fn i386_exports_name_c_symbols_even_beside_their_own_spelling() {
             let ld = Command::new("i686-w64-mingw32-ld");
             assert_eq!(gnu(ld, "gnu_ld"), defined, "{name} GNU ld");
         }
-        let bald = bald_as_lld_link(t.dir.path());
+        let bald = t.as_lld_link();
         assert_eq!(lld_link(bald, "bald"), defined, "{name} lld-link style");
         let lld = reference_lld(Flavor::LldLink);
         assert_eq!(lld_link(lld, "lld"), defined, "{name} lld-link");
@@ -1181,7 +1176,7 @@ fn i386_exports_resolve_weak_and_alternate_names_before_gc() {
             run(bald_lld_dll(&t, &dll)
                 .arg("/EXPORT:chosen")
                 .arg(if gc { "/opt:ref" } else { "/opt:noref" })
-                .arg(format!("/implib:{}", library.display()))
+                .path_arg("/implib", &library)
                 .arg(&object));
             let reference = t.path("reference.dll");
             run(lld_dll(&reference).arg("/EXPORT:chosen").arg(if gc { "/opt:ref" } else { "/opt:noref" }).arg(&object));
@@ -1266,12 +1261,12 @@ fn decorated_exports_pull_static_library_members() {
             let mut bald = Command::new(bald_executable());
             bald.args(["--no-fork", "/DLL", "/NOENTRY", "/OPT:REF"])
                 .arg(format!("/MACHINE:{machine}"))
-                .arg(format!("/OUT:{}", dll.display()));
+                .path_arg("/OUT", &dll);
             let mut lld = lld_dll(&reference);
             lld.arg(format!("/MACHINE:{machine}")).arg("/OPT:REF");
             for command in [&mut bald, &mut lld] {
                 if definition {
-                    command.arg(format!("/DEF:{}", def.display()));
+                    command.path_arg("/DEF", &def);
                 } else {
                     command
                         .args(["/EXPORT:public_answer=chosen,@9", "/EXPORT:process_id=KERNEL32.GetCurrentProcessId"]);
@@ -1306,10 +1301,9 @@ fn a_default_library_can_supply_a_decorated_export() {
         let dll = t.path("decorated.dll");
         let reference = t.path("reference.dll");
         let mut bald = Command::new(bald_executable());
-        bald.args(["--no-fork", "/DLL", "/NOENTRY", "/MACHINE:X86", "/EXPORT:chosen"])
-            .arg(format!("/OUT:{}", dll.display()));
+        bald.args(["--no-fork", "/DLL", "/NOENTRY", "/MACHINE:X86", "/EXPORT:chosen"]).path_arg("/OUT", &dll);
         let mut lld = reference_lld(Flavor::LldLink);
-        lld.args(["/DLL", "/NOENTRY", "/MACHINE:X86", "/EXPORT:chosen"]).arg(format!("/OUT:{}", reference.display()));
+        lld.args(["/DLL", "/NOENTRY", "/MACHINE:X86", "/EXPORT:chosen"]).path_arg("/OUT", &reference);
         for command in [&mut bald, &mut lld] {
             run(command.arg(format!("/LIBPATH:{}", t.path("").display())).args([&root, &library]));
         }
@@ -1336,7 +1330,7 @@ fn decorated_archive_candidates_do_not_replace_existing_exports() {
         let reference = t.path("reference.dll");
         run(Command::new(bald_executable())
             .args(["--no-fork", "/DLL", "/NOENTRY", "/MACHINE:X86", "/EXPORT:chosen"])
-            .arg(format!("/OUT:{}", dll.display()))
+            .path_arg("/OUT", &dll)
             .args([&object, &library]));
         run(lld_dll(&reference).args(["/MACHINE:X86", "/EXPORT:chosen"]).args([&object, &library]));
         for image in [&dll, &reference] {
@@ -1366,8 +1360,8 @@ fn a_weak_export_does_not_pull_an_unreferenced_strong_archive_definition() {
     let implib = t.path("weak-exports.lib");
     run(Command::new(bald_executable())
         .args(["--no-fork", "/DLL", "/NOENTRY", "/MACHINE:X86", "/EXPORT:chosen"])
-        .arg(format!("/OUT:{}", dll.display()))
-        .arg(format!("/IMPLIB:{}", implib.display()))
+        .path_arg("/OUT", &dll)
+        .path_arg("/IMPLIB", &implib)
         .args([&weak, &library]));
     let reference = t.path("reference.dll");
     run(lld_dll(&reference).args(["/MACHINE:X86", "/EXPORT:chosen"]).args([&weak, &library]));
@@ -1391,7 +1385,7 @@ fn a_weak_export_does_not_pull_an_unreferenced_strong_archive_definition() {
 /// ordinal requested twice fails the link, even for one export.
 #[test]
 fn conflicting_duplicate_exports_resolve_like_lld() {
-    let Some(t) = P::requiring(&["llvm-nm"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-nm") else {
         return;
     };
     let first = t.cc(
@@ -1430,19 +1424,13 @@ int three(void){ return 3; }
     for (case, extra, warns) in cases {
         let dll = t.path(&format!("duplicate_{case}.dll"));
         let implib = t.path(&format!("duplicate_{case}.lib"));
-        let output = bald_lld_dll(&t, &dll)
-            .arg(format!("/implib:{}", implib.display()))
-            .arg(&first)
-            .args(&extra)
-            .output()
-            .unwrap();
+        let output = bald_lld_dll(&t, &dll).path_arg("/implib", &implib).arg(&first).args(&extra).output().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{case}: {stderr}");
         assert_eq!(stderr.contains("specified multiple times"), warns, "{case}: {stderr}");
         let lld = t.path(&format!("duplicate_{case}_lld.dll"));
         let lld_implib = t.path(&format!("duplicate_{case}_lld.lib"));
-        let output =
-            lld_dll(&lld).arg(format!("/implib:{}", lld_implib.display())).arg(&first).args(&extra).output().unwrap();
+        let output = lld_dll(&lld).path_arg("/implib", &lld_implib).arg(&first).args(&extra).output().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{case}: {stderr}");
         assert_eq!(stderr.contains("duplicate"), warns, "{case}: {stderr}");
@@ -1479,9 +1467,10 @@ fn ignored_duplicate_exports_still_need_their_targets() {
         (&["/export:baz=bar", "/export:baz=foo"][..], true),
     ] {
         let dll = t.path("duplicate_undefined.dll");
-        let output = bald_as_lld_link(t.dir.path())
+        let output = t
+            .as_lld_link()
             .args(["/dll", "/noentry", "/nodefaultlib"])
-            .arg(format!("/out:{}", dll.display()))
+            .path_arg("/out", &dll)
             .arg(&object)
             .args(options)
             .output()
@@ -1584,7 +1573,7 @@ fn definition_exports(t: &P, name: &str, definition: &str, gnu: bool) -> Option<
         ld.arg("--shared");
         [("bald", bald), ("ld", ld)]
     } else {
-        [("bald", bald_as_lld_link(t.dir.path())), ("lld", reference_lld(Flavor::LldLink))]
+        [("bald", t.as_lld_link()), ("lld", reference_lld(Flavor::LldLink))]
     };
     Some(links.map(|(tag, mut command)| {
         let out = t.path(&format!("{name}_{tag}.dll"));
@@ -1592,8 +1581,8 @@ fn definition_exports(t: &P, name: &str, definition: &str, gnu: bool) -> Option<
             command.arg("-o").arg(&out);
         } else {
             command.args(["/dll", "/noentry", "/nodefaultlib"]);
-            command.arg(format!("/out:{}", out.display()));
-            command.arg(format!("/def:{}", def.display()));
+            command.path_arg("/out", &out);
+            command.path_arg("/def", &def);
         }
         command.arg(&object);
         if gnu {
@@ -1761,7 +1750,7 @@ fn gnu_style_duplicate_exports_keep_the_first_listed_name() {
 /// every symbol and a reference to DLL data is auto-imported.
 #[test]
 fn lldmingw_selects_mingw_semantics() {
-    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-dlltool") else {
         return;
     };
     let assemble = |name: &str, source: &str| {
@@ -1781,19 +1770,15 @@ fn lldmingw_selects_mingw_semantics() {
     run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&library));
     for flag in ["-lldmingw", "/lldmingw"] {
         let mut tables = Vec::new();
-        for (tag, mut command) in [("bald", bald_as_lld_link(t.dir.path())), ("lld", reference_lld(Flavor::LldLink))] {
+        for (tag, mut command) in [("bald", t.as_lld_link()), ("lld", reference_lld(Flavor::LldLink))] {
             let dll = t.path(&format!("mingw_{tag}.dll"));
-            run(command
-                .args([flag, "/dll", "/noentry", "/nodefaultlib"])
-                .arg(format!("/out:{}", dll.display()))
-                .arg(&functions));
+            run(command.args([flag, "/dll", "/noentry", "/nodefaultlib"]).path_arg("/out", &dll).arg(&functions));
             tables.push(export_table(&dll));
             let exe = t.path(&format!("mingw_{tag}.exe"));
-            let mut command =
-                if tag == "bald" { bald_as_lld_link(t.dir.path()) } else { reference_lld(Flavor::LldLink) };
+            let mut command = if tag == "bald" { t.as_lld_link() } else { reference_lld(Flavor::LldLink) };
             run(command
                 .args([flag, "/entry:entry", "/subsystem:console", "/nodefaultlib"])
-                .arg(format!("/out:{}", exe.display()))
+                .path_arg("/out", &exe)
                 .args([&user, &library]));
             let imports = readobj(&["--coff-imports"], &exe);
             assert!(imports.contains("Symbol: var"), "{tag} {flag}: {imports}");
@@ -1832,12 +1817,12 @@ _DllMainCRTStartup@12: ret $12
     );
     for (name, object, dll) in [("dll64", &x64, true), ("exe64", &x64, false), ("dll32", &x86, true)] {
         let mut headers = Vec::new();
-        for (tag, mut command) in [("bald", bald_as_lld_link(t.dir.path())), ("lld", reference_lld(Flavor::LldLink))] {
+        for (tag, mut command) in [("bald", t.as_lld_link()), ("lld", reference_lld(Flavor::LldLink))] {
             let image = t.path(&format!("{name}_{tag}.{}", if dll { "dll" } else { "exe" }));
             if dll {
                 command.args(["/dll", "/export:DllMainCRTStartup"]);
             }
-            run(command.args(["-lldmingw", "/nodefaultlib"]).arg(format!("/out:{}", image.display())).arg(object));
+            run(command.args(["-lldmingw", "/nodefaultlib"]).path_arg("/out", &image).arg(object));
             let header = readobj(&["--file-headers"], &image);
             let fields: Vec<String> = header
                 .lines()
@@ -1867,7 +1852,7 @@ fn os(args: &[&str]) -> Vec<OsString> {
 /// Each linker's output and stderr for `args`, run as Bald (as lld-link)
 /// and as lld-link 23, in that order; `None` for a failed link.
 fn bald_and_lld(t: &P, args: &[OsString]) -> [(Option<String>, String); 2] {
-    [bald_as_lld_link(t.dir.path()), reference_lld(Flavor::LldLink)].map(|mut command| {
+    [t.as_lld_link(), reference_lld(Flavor::LldLink)].map(|mut command| {
         let output = command.args(args).output().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -1896,12 +1881,12 @@ fn lldmingw_decorates_i386_exports_and_merges_same_size_comdats() {
     for tag in ["bald", "lld"] {
         let dll = t.path(&format!("mingw_i386_{tag}.dll"));
         let lib = t.path(&format!("mingw_i386_{tag}.lib"));
-        let mut command = if tag == "bald" { bald_as_lld_link(t.dir.path()) } else { reference_lld(Flavor::LldLink) };
+        let mut command = if tag == "bald" { t.as_lld_link() } else { reference_lld(Flavor::LldLink) };
         run(command
             .args(["-lldmingw", "/dll", "/noentry", "/machine:x86"])
             .args(["/export:plain", "/export:sc"])
-            .arg(format!("/out:{}", dll.display()))
-            .arg(format!("/implib:{}", lib.display()))
+            .path_arg("/out", &dll)
+            .path_arg("/implib", &lib)
             .arg(&exports));
         let mut members: Vec<String> = readobj(&[], &lib)
             .lines()
@@ -1952,7 +1937,7 @@ fn lldmingw_decorates_i386_exports_and_merges_same_size_comdats() {
 /// redirects a reference to the object's own definition).
 #[test]
 fn lldmingw_takes_lld_link_mingw_options() {
-    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-dlltool") else {
         return;
     };
     let assemble = |name: &str, triple: &str, source: &str| t.assemble(name, triple, source);
@@ -1975,12 +1960,11 @@ fn lldmingw_takes_lld_link_mingw_options() {
         for tag in ["bald", "lld"] {
             let dll = t.path(&format!("options_{tag}.dll"));
             let def = t.path(&format!("options_{tag}.def"));
-            let mut command =
-                if tag == "bald" { bald_as_lld_link(t.dir.path()) } else { reference_lld(Flavor::LldLink) };
+            let mut command = if tag == "bald" { t.as_lld_link() } else { reference_lld(Flavor::LldLink) };
             run(command
                 .args(["-lldmingw", "/dll", "/noentry", "/machine:x86"])
                 .args(flags)
-                .arg(format!("/out:{}", dll.display()))
+                .path_arg("/out", &dll)
                 .arg(format!("-output-def:{}", def.display()))
                 .arg(&stdcall));
             outputs.push((export_table(&dll), fs::read_to_string(&def).unwrap()));
@@ -2046,11 +2030,11 @@ fn lldmingw_takes_lld_link_mingw_options() {
     let second = assemble("mingw_weak_second", x64, "  .text\n  .weak foo\nfoo: movl $7, %eax\n  ret\n");
     for tag in ["bald", "lld"] {
         let image = t.path(&format!("wrap_{tag}.exe"));
-        let mut command = if tag == "bald" { bald_as_lld_link(t.dir.path()) } else { reference_lld(Flavor::LldLink) };
+        let mut command = if tag == "bald" { t.as_lld_link() } else { reference_lld(Flavor::LldLink) };
         run(command
             .args(["-lldmingw", "-lld-allow-duplicate-weak", "-wrap:foo"])
             .args(["/entry:entry", "/subsystem:console", "/nodefaultlib"])
-            .arg(format!("/out:{}", image.display()))
+            .path_arg("/out", &image)
             .args([&first, &second]));
         assert_runs_42(&image);
     }

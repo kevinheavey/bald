@@ -15,9 +15,8 @@ fn pe_new_initializer_runs_in_its_objects_place_after_a_patch() {
         available("clang") && available("wine"),
         "skipping: clang or wine not available"
     );
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     std::fs::write(
         dir.join("crt.c"),
         "typedef void (*pfn)(void);\n#pragma section(\".CRT$XCA\", long, read)\n\

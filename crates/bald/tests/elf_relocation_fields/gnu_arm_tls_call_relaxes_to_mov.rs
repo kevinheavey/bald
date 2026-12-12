@@ -4,8 +4,7 @@
 //! `msr CPSR_, #0` to a pre-v6K core.
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 
 #[test]
 fn gnu_arm_tls_call_relaxes_to_mov() {
@@ -18,21 +17,16 @@ fn gnu_arm_tls_call_relaxes_to_mov() {
          \t.section .tbss,\"awT\",%nobits\ntv: .space 4\n",
     )
     .unwrap();
-    let mc = Command::new("llvm-mc")
-        .current_dir(&dir)
+    let mc = command_in("llvm-mc", &dir)
         .args(["-triple=armv5te-linux-gnueabi", "-filetype=obj", "t.s", "-o", "t.o"])
         .status()
         .unwrap();
     assert!(mc.success());
-    Command::new(bald_bfd_executable())
-        .current_dir(&dir)
-        .env("BALD_CACHE", "0")
-        .args(["-flavor", "ld.bfd", "t.o", "-o", "out"])
-        .checked_output();
+    uncached_in(bald_bfd_executable(), &dir).args(["-flavor", "ld.bfd", "t.o", "-o", "out"]).checked_output();
     let image = std::fs::read(dir.join("out")).unwrap();
     // The call is the second instruction of _start, the entry point.
     let entry = u32::from_le_bytes(image[0x18..0x1c].try_into().unwrap());
-    let text = Command::new("llvm-objdump").current_dir(&dir).args(["-d", "out"]).output().unwrap();
+    let text = command_in("llvm-objdump", &dir).args(["-d", "out"]).output().unwrap();
     let text = String::from_utf8(text.stdout).unwrap();
     let call = text.lines().find(|line| line.trim_start().starts_with(&format!("{:x}:", entry + 4))).expect(&text);
     assert!(call.contains("e1a00000"), "{call}");

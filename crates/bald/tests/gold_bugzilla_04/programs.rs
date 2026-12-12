@@ -16,8 +16,7 @@ fn text_size(f: &Fixture, file: &str) -> u64 {
 #[test]
 fn pr_12388_icf_folds_with_build_id() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "icf.c",
         "int common(void) { return 1; }\n\
          int kept_func(void) { int a = common(); return a * 2 + 7; }\n\
@@ -54,12 +53,10 @@ fn pr_12392_static_links_define_iplt_bounds_without_ifuncs() {
         ".globl _start\n_start:\n  lea __rela_iplt_start(%rip), %rax\n  lea __rela_iplt_end(%rip), %rdi\n\
          sub %rax, %rdi\n  mov $60, %eax\n  syscall\n.section .note.GNU-stack,\"\",@progbits\n",
     );
-    f.gas(
-        "as",
+    f.asm32(
         "ip32",
         ".globl _start\n_start:\n  mov $__rel_iplt_end, %ebx\n  sub $__rel_iplt_start, %ebx\n\
          mov $1, %eax\n  int $0x80\n.section .note.GNU-stack,\"\",@progbits\n",
-        &["--32"],
     );
     f.gold_ok(&["-static", "-o", "ip64", "ip64.o"]);
     f.gold_ok(&["-m", "elf_i386", "-static", "-o", "ip32", "ip32.o"]);
@@ -103,8 +100,8 @@ fn pr_12571_plt_has_eh_frame_fde() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     bald_test_support_host_tools::skip_unless!(bald_test_support_base::i386::toolchain("gcc"));
     let source = "#include <unistd.h>\nint main(void) { return pause() == 12345; }\n";
-    f.cc("gcc", "p64.c", source, &["-fcf-protection=none"]);
-    f.cc("gcc", "p32.c", source, &["-m32", "-fcf-protection=none"]);
+    f.gcc("p64.c", source, &["-fcf-protection=none"]);
+    f.gcc("p32.c", source, &["-m32", "-fcf-protection=none"]);
     f.driver_link_ok("gcc", &["-Wl,-z,lazy", "p64.o", "-o", "p64"]);
     f.driver_link_ok("gcc", &["-m32", "-Wl,-z,lazy", "p32.o", "-o", "p32"]);
     for exe in ["p64", "p32"] {
@@ -210,7 +207,7 @@ fn pr_12879_symver_same_name_alias_links() {
 #[test]
 fn pr_12893_symver_and_version_script_both_version_a_symbol() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "test-lib.c", "void a() {\n}\n\n__asm__ (\".symver a,a@TEST\");\n", &["-fPIC"]);
+    f.gcc_pic("test-lib.c", "void a() {\n}\n\n__asm__ (\".symver a,a@TEST\");\n");
     f.write("test.ver", "TEST {\nglobal:\n  a;\nlocal:\n  *;\n};\n");
     f.driver_link_ok("gcc", &["-Wl,--version-script=test.ver", "-shared", "test-lib.o", "-o", "libtest.so"]);
     let dynsyms = f.readelf(&["--dyn-syms"], "libtest.so");
@@ -226,20 +223,17 @@ fn pr_12893_symver_and_version_script_both_version_a_symbol() {
 #[test]
 fn pr_12952_weak_alias_with_another_version() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc_pic(
         "alias.c",
         "int versioned_symbol = 1;\n__asm__(\".symver versioned_symbol,versioned_symbol@@VER1\");\n\
          extern int versioned_alias __attribute__ ((weak, alias(\"versioned_symbol\")));\n\
          __asm__(\".symver versioned_alias,versioned_alias@@VER2\");\n",
-        &["-fPIC"],
     );
     f.write("alias.map", "VER1 {\n  global:\n    versioned_symbol;\n};\nVER2 {\n  global:\n    versioned_alias;\n};\n");
     f.driver_link_ok("gcc", &["-shared", "alias.o", "-Wl,--version-script,alias.map", "-o", "libalias.so"]);
     let dynsyms = f.readelf(&["--dyn-syms"], "libalias.so");
     assert!(dynsyms.contains("versioned_symbol@@VER1") && dynsyms.contains("versioned_alias@@VER2"), "{dynsyms}");
-    f.cc(
-        "gcc",
+    f.gcc(
         "main.c",
         "extern int versioned_symbol, versioned_alias;\nint main(void) {\n\
          if (versioned_symbol != 1 || versioned_alias != 1) return 1;\n\

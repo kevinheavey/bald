@@ -1,5 +1,5 @@
 use bald_performance_policy::fast_relink::PRODUCTION;
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::fs;
 use std::process::Command;
 
@@ -8,13 +8,12 @@ fn an_oversized_candidate_rebuilds_without_bypassing_the_byte_limit() {
     assert_eq!(PRODUCTION.max_rehash_bytes(), 64 << 20);
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(dir, "x86_64-linux-gnu", "entry", ".text\n.globl entry\nentry: ret\n");
+    x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
     for (name, value) in [("base", 1), ("body", 2)] {
         // The large stripped section keeps this a large-input, small-output
         // test. The allocated payload still changes the resulting bytes.
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             name,
             &format!(
                 ".data\n.quad entry\n.fill 64,1,{value}\n.section .debug_custom,\"\",@progbits\n.fill {},1,{value}\n",

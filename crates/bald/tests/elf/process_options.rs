@@ -1,6 +1,8 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::command_in;
 use bald_test_support_dynamic::driver::assert_success;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
@@ -26,8 +28,8 @@ fn chroot_tree(t: &mut TestDir) -> PathBuf {
     for dir in ["src", "libs", "out"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
-    let start = t.obj("start.s", START, &[]);
-    let bar = t.obj("bar.s", BAR, &[]);
+    let start = t.object("start.s", START);
+    let bar = t.object("bar.s", BAR);
     std::fs::rename(&start, root.join("src/start.o")).unwrap();
     output_ok(Command::new("ar").arg("crs").arg(root.join("libs/libbar.a")).arg(&bar), "ar");
     std::fs::write(root.join("src/exports.map"), "V1 { global: *; };\n").unwrap();
@@ -124,8 +126,8 @@ fn repro_writes_a_reproducer_beside_the_output() {
 #[test]
 fn reproduce_replays_absolute_script_paths_from_the_tar() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let start = t.obj("start.s", START, &[]);
-    let bar = t.obj("bar.s", BAR, &[]);
+    let start = t.object("start.s", START);
+    let bar = t.object("bar.s", BAR);
     let dir = std::fs::canonicalize(t.path("")).unwrap();
     std::fs::create_dir_all(dir.join("lib")).unwrap();
     std::fs::create_dir_all(dir.join("out")).unwrap();
@@ -138,15 +140,12 @@ fn reproduce_replays_absolute_script_paths_from_the_tar() {
     let reference = bald_test_support_lld::reference_lld_path(bald_test_support_lld::Flavor::LdLld);
     for (name, linker) in [("bald", PathBuf::from(BALD)), ("lld", reference)] {
         let tar = dir.join(format!("{name}.tar"));
-        let link = Command::new(linker)
-            .current_dir(&dir)
+        command_in(linker, &dir)
             .arg(&start)
             .args(["-L.", "-lscript", &map, "-o"])
             .arg(&output)
             .arg(format!("--reproduce={}", tar.display()))
-            .output()
-            .unwrap();
-        assert_success(&link);
+            .checked_output();
         std::fs::copy(&output, dir.join(format!("{name}.out"))).unwrap();
         untar(&tar, &dir.join("unpacked"));
         let text = std::fs::read_to_string(dir.join(format!("unpacked/{name}/response.txt")));
@@ -177,7 +176,7 @@ fn reproduce_replays_absolute_script_paths_from_the_tar() {
 #[test]
 fn repro_response_quoting_matches_the_replay() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let bar = t.obj("bar.s", BAR, &[]);
+    let bar = t.object("bar.s", BAR);
     let dir = t.dir.path().to_owned();
     let args = ["-shared", "-soname", r"lib\bar.so", bar.to_str().unwrap()];
     let tar = dir.join("q.tar");
@@ -202,11 +201,10 @@ fn repro_response_quoting_matches_the_replay() {
 #[test]
 fn repro_records_the_explicit_gnu_driver() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let input = t.obj("bar.s", BAR, &[]);
+    let input = t.object("bar.s", BAR);
     let root = t.dir.path();
     assert_success(
-        &Command::new(BALD)
-            .current_dir(root)
+        &command_in(BALD, root)
             .args(["--flavor", "ld.bfd", "--no-incremental", "-e", "bar", "-o", "image", "--reproduce=run.tar"])
             .arg(input)
             .output()
@@ -239,7 +237,7 @@ fn run_mode_is_refused_by_name() {
 #[test]
 fn process_lifetime_options_do_not_change_the_output() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("start.s", START, &[]);
+    t.add_source("start.s", START);
     t.compile("bar.s", BAR, &["-g"]);
     let baseline = std::fs::read(t.link_ok(&["--separate-debug-file"])).unwrap();
     let debug = std::fs::read(t.path("out.dbg")).unwrap();
@@ -272,8 +270,8 @@ fn process_lifetime_options_do_not_change_the_output() {
 #[test]
 fn no_quick_exit_runs_exit_handlers() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("start.s", START, &[]);
-    t.compile("bar.s", BAR, &[]);
+    t.add_source("start.s", START);
+    t.add_source("bar.s", BAR);
     let src = t.path("marker.c");
     std::fs::write(
         &src,
@@ -286,15 +284,13 @@ fn no_quick_exit_runs_exit_handlers() {
     let shim = t.path("marker.so");
     output_ok(Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&shim).arg(&src), "cc");
     let marker = t.path("marker");
-    let out = Command::new(BALD)
+    Command::new(BALD)
         .env("LD_PRELOAD", &shim)
         .env("MARKER", &marker)
         .args(["--no-fork", "--no-quick-exit", "-o"])
         .arg(t.path("out"))
         .args(&t.objects)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     assert!(marker.exists(), "exit handlers did not run");
 }
 
@@ -418,14 +414,12 @@ fn symbolic_link_outputs_are_written_through() {
     let stdout = t.path("stdout");
     bald_test_support_lld::stage_elf_linker("/proc/self/fd/1", &stdout).unwrap();
     let captured = t.path("captured.bin");
-    let output = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .arg("-o")
         .arg(&stdout)
         .args(&t.objects)
         .stdout(std::fs::File::create(&captured).unwrap())
-        .output()
-        .unwrap();
-    assert_success(&output);
+        .checked_output();
     assert!(is_link(&stdout));
     assert_eq!(std::fs::read(&captured).unwrap(), expected);
 
@@ -460,13 +454,12 @@ fn ld_lld_replaces_a_symbolic_link_output() {
     );
     let lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(BALD, &lld).unwrap();
-    std::fs::write(t.path("target.bin"), b"previous output").unwrap();
+    t.write("target.bin", b"previous output");
     bald_test_support_lld::stage_elf_linker("target.bin", t.path("link")).unwrap();
     bald_test_support_lld::stage_elf_linker("lb", t.path("la")).unwrap();
     bald_test_support_lld::stage_elf_linker("la", t.path("lb")).unwrap();
     for name in ["link", "la"] {
-        let output = Command::new(&lld).arg("-o").arg(t.path(name)).args(&t.objects).output().unwrap();
-        assert_success(&output);
+        Command::new(&lld).arg("-o").arg(t.path(name)).args(&t.objects).checked_output();
         let metadata = std::fs::symlink_metadata(t.path(name)).unwrap();
         assert!(metadata.is_file(), "{name} is still a link");
     }
@@ -497,15 +490,12 @@ fn symbolic_link_loops_and_descriptor_outputs() {
     );
     assert!(std::fs::symlink_metadata(t.path("la")).unwrap().is_symlink());
 
-    std::fs::write(t.path("f"), b"previous output").unwrap();
+    t.write("f", b"previous output");
     std::fs::hard_link(t.path("f"), t.path("f2")).unwrap();
     let script = format!("exec \"$0\" -o /dev/fd/3 {} 3>f", t.objects[0].display());
-    let output = Command::new("sh")
-        .current_dir(t.path(""))
+    command_in("sh", t.path(""))
         .args(["-c", &script, bald_test_support_base::bald_bfd_executable().to_str().unwrap()])
-        .output()
-        .unwrap();
-    assert_success(&output);
+        .checked_output();
     assert_eq!(std::fs::read(t.path("f2")).unwrap(), expected);
 
     // The file reached is made executable as GNU ld makes it: its mode
@@ -513,15 +503,12 @@ fn symbolic_link_loops_and_descriptor_outputs() {
     // umask 022); a -r link's object keeps its mode.
     use std::os::unix::fs::PermissionsExt;
     for (args, mode) in [("", 0o711), ("-r", 0o600)] {
-        std::fs::write(t.path("g"), b"previous output").unwrap();
+        t.write("g", b"previous output");
         std::fs::set_permissions(t.path("g"), std::fs::Permissions::from_mode(0o600)).unwrap();
         let script = format!("umask 022; exec \"$0\" {args} -o /dev/fd/3 {} 3>g", t.objects[0].display());
-        let output = Command::new("sh")
-            .current_dir(t.path(""))
+        command_in("sh", t.path(""))
             .args(["-c", &script, bald_test_support_base::bald_bfd_executable().to_str().unwrap()])
-            .output()
-            .unwrap();
-        assert_success(&output);
+            .checked_output();
         let actual = std::fs::metadata(t.path("g")).unwrap().permissions().mode() & 0o777;
         assert_eq!(actual, mode, "{args:?}: {actual:o}");
     }
@@ -560,10 +547,10 @@ fn symbolic_link_outputs_keep_their_name() {
 #[test]
 fn inputs_that_are_the_output_file_are_refused() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.compile("start.s", ".globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
+    let object = t.add_source("start.s", ".globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n");
     let original = std::fs::read(&object).unwrap();
     let dir = t.path("");
-    std::fs::write(t.path("in.ld"), "INPUT(start.o)\n").unwrap();
+    t.write("in.ld", "INPUT(start.o)\n");
     std::fs::copy(&object, t.path("copy.o")).unwrap();
     bald_test_support_lld::stage_elf_linker("start.o", t.path("link.out")).unwrap();
     for args in [
@@ -585,7 +572,7 @@ fn inputs_that_are_the_output_file_are_refused() {
     bald_test_support_lld::stage_elf_linker("start.o", t.path("alias")).unwrap();
     std::fs::create_dir(t.path("sub")).unwrap();
     bald_test_support_lld::stage_elf_linker("..", t.path("sub/up")).unwrap();
-    std::fs::write(t.path("alias.ld"), "GROUP(alias)\n").unwrap();
+    t.write("alias.ld", "GROUP(alias)\n");
     for (args, name) in [
         (&["alias", "-o", "start.o"][..], "alias"),
         (&["-r", "sub/up/alias", "-o", "start.o"], "sub/up/alias"),
@@ -608,12 +595,11 @@ fn inputs_that_are_the_output_file_are_refused() {
     // A script that is an input is read after GNU ld opens the output, so
     // ld.bfd links its INPUT and GROUP entries though one is the output,
     // as bald now does; the output replaces the name.
-    std::fs::write(t.path("group.ld"), "GROUP(alias)\n").unwrap();
+    t.write("group.ld", "GROUP(alias)\n");
     for script in ["in.ld", "group.ld"] {
         for linker in [PathBuf::from(BALD), PathBuf::from("ld.bfd")] {
             std::fs::write(&object, &original).unwrap();
-            let output = Command::new(&linker).current_dir(&dir).args([script, "-o", "start.o"]).output().unwrap();
-            assert_success(&output);
+            Command::new(&linker).current_dir(&dir).args([script, "-o", "start.o"]).checked_output();
             assert_eq!(std::fs::read(&object).unwrap()[16], 2, "{linker:?} {script}");
         }
     }
@@ -633,7 +619,7 @@ fn inputs_that_are_the_output_file_are_refused() {
 #[test]
 fn ld_lld_links_an_input_that_is_the_output() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.compile("start.s", ".globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
+    let object = t.add_source("start.s", ".globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n");
     let original = std::fs::read(&object).unwrap();
     let dir = t.path("");
     let lld = t.path("ld.lld");
@@ -643,16 +629,14 @@ fn ld_lld_links_an_input_that_is_the_output() {
     for linker in [&lld, &reference] {
         let mut kinds = Vec::new();
         for args in [&["-r", "x.o", "-o", "x.o"][..], &["x.o", "-o", "x.o"]] {
-            std::fs::write(t.path("x.o"), &original).unwrap();
-            let output = Command::new(linker).current_dir(&dir).args(args).output();
-            assert_success(&output.unwrap());
+            t.write("x.o", &original);
+            Command::new(linker).current_dir(&dir).args(args).checked_output();
             kinds.push(std::fs::read(t.path("x.o")).unwrap()[16]);
         }
-        std::fs::write(t.path("a.o"), &original).unwrap();
+        t.write("a.o", &original);
         let _ = std::fs::remove_file(t.path("out"));
         bald_test_support_lld::stage_elf_linker("a.o", t.path("out")).unwrap();
-        let output = Command::new(linker).current_dir(&dir).args(["a.o", "-o", "out"]).output();
-        assert_success(&output.unwrap());
+        Command::new(linker).current_dir(&dir).args(["a.o", "-o", "out"]).checked_output();
         assert!(std::fs::symlink_metadata(t.path("out")).unwrap().is_file());
         assert_eq!(std::fs::read(t.path("a.o")).unwrap(), original);
         outputs.push(kinds);
@@ -724,9 +708,9 @@ fn a_link_killed_outright_never_leaves_a_torn_output() {
     // place complete, so the path holds the old output, the new one, or
     // (when the old file's storage was being reused) nothing; never a mix.
     let mut t = TestDir::new();
-    t.compile("start.s", ".globl _start\n.text\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
+    t.add_source("start.s", ".globl _start\n.text\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n");
     let mut data =
-        |name: &str, fill: u8| t.compile(&format!("{name}.s"), &format!(".data\n.fill {}, 1, {fill}\n", 96 << 20), &[]);
+        |name: &str, fill: u8| t.add_source(&format!("{name}.s"), &format!(".data\n.fill {}, 1, {fill}\n", 96 << 20));
     let (old, new) = (data("old", 7), data("new", 9));
     let link = |data: &Path| {
         let mut command = Command::new(BALD);
@@ -776,8 +760,8 @@ fn an_interrupted_link_removes_its_working_file() {
     // SIGTERM to a --no-fork link (no parent to clean up after it): the
     // link process removes its own working file before it dies.
     let mut t = TestDir::new();
-    t.compile("start.s", ".globl _start\n.text\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
-    t.compile("big.s", &format!(".data\n.fill {}, 1, 7\n", 96 << 20), &[]);
+    t.add_source("start.s", ".globl _start\n.text\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n");
+    t.add_source("big.s", &format!(".data\n.fill {}, 1, 7\n", 96 << 20));
     for delay_ms in [5, 10, 20, 40, 60, 80, 120, 160] {
         let mut child = Command::new(BALD)
             .env("BALD_CACHE", "0")
@@ -801,7 +785,7 @@ fn a_link_sweeps_working_files_of_dead_links() {
     // the previous output moved aside. The next link of that output removes
     // a dead process's leftovers and keeps a live one's.
     let mut t = TestDir::new();
-    t.compile("start.s", ".globl _start\n.text\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
+    t.add_source("start.s", ".globl _start\n.text\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n");
     let dead = {
         let mut child = Command::new("true").spawn().unwrap();
         let pid = child.id();
@@ -812,12 +796,10 @@ fn a_link_sweeps_working_files_of_dead_links() {
     // Untouched for an hour: past the sweep's staleness guard.
     let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
     for name in [format!(".out.bald-{dead}"), format!(".out.bald-old-{dead}"), format!(".out.bald-{live}")] {
-        std::fs::write(t.path(&name), b"leftover").unwrap();
+        t.write(&name, b"leftover");
         std::fs::File::options().write(true).open(t.path(&name)).unwrap().set_modified(hour_ago).unwrap();
     }
-    let out =
-        Command::new(BALD).env("BALD_CACHE", "0").arg("-o").arg(t.path("out")).arg(t.path("start.o")).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    Command::new(BALD).env("BALD_CACHE", "0").arg("-o").arg(t.path("out")).arg(t.path("start.o")).checked_output();
     // The sweep runs in the forked teardown child, after the parent returns.
     let expected = vec![format!(".out.bald-{live}")];
     for _ in 0..100 {

@@ -1,7 +1,6 @@
 //! Batch b48: GNU ld bugzilla PRs 34865-35104 (crafted-input robustness, relaxation and unwind cases).
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
 
 /// A section header's location and extent in an ELF file.
 struct B48Section {
@@ -85,34 +84,7 @@ fn b48_symbol64(data: &[u8], name: &str) -> usize {
 fn b48_patched(t: &TestDir, src: &Path, name: &str, edit: impl FnOnce(&mut Vec<u8>)) -> PathBuf {
     let mut data = std::fs::read(src).unwrap();
     edit(&mut data);
-    write_fixture(t.path(name), data)
-}
-
-/// Run `command`, failing the test if it has not finished within two minutes.
-fn b48_output_within_timeout(command: &mut Command) -> Output {
-    use std::process::Stdio;
-    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    let start = std::time::Instant::now();
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            return child.wait_with_output().unwrap();
-        }
-        if start.elapsed() > std::time::Duration::from_secs(120) {
-            child.kill().ok();
-            panic!("link did not finish (hang)");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-}
-
-/// Address of `symbol` according to `nm`.
-fn b48_nm_address(file: &Path, symbol: &str) -> u64 {
-    let listing = nm(&[], file);
-    let line = listing
-        .lines()
-        .find(|line| line.split_whitespace().nth(2) == Some(symbol))
-        .unwrap_or_else(|| panic!("{symbol} not in nm output:\n{listing}"));
-    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
+    t.write(name, data)
 }
 
 /// PR ld/34865: reserved symbol binding 5 and undefined symbol type 7 were
@@ -204,8 +176,7 @@ fn pr_34874_output_format_foreign_elf_target() {
     .iter()
     .enumerate()
     {
-        let script =
-            write_fixture(t.path(&format!("s{i}.ld")), format!("{head}\nSECTIONS {{ .text : {{ *(.text) }} }}\n"));
+        let script = t.write(&format!("s{i}.ld"), format!("{head}\nSECTIONS {{ .text : {{ *(.text) }} }}\n"));
         let out = ld(&["-melf_x86_64", "-T", script.to_str().unwrap()], &[&obj], &t.path("out"));
         rejected(&out);
     }
@@ -346,8 +317,8 @@ fn pr_34942_gc_sections_fde_pc_begin_with_eh_frame_below_text() {
     let eh = relocs.split("'.rela.eh_frame'").nth(1).expect("no .rela.eh_frame");
     let line = eh.lines().find(|l| l.contains(".text.used1 + 0")).expect("no FDE relocation for used1");
     let offset = u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap();
-    let script = write_fixture(
-        t.path("f.ld"),
+    let script = t.write(
+        "f.ld",
         format!(
             "SECTIONS {{\n  . = 0x10000;\n  .rodata : {{ *(.rodata*) }}\n  .eh_frame : {{ KEEP(*(.eh_frame)) }}\n  \
              .text (ADDR(.eh_frame) + {offset:#x}) : {{ *(.text.used1) *(.text*) }}\n  \
@@ -369,7 +340,7 @@ fn pr_34942_gc_sections_fde_pc_begin_with_eh_frame_below_text() {
             .collect();
         assert!(!starts.contains(&0), "{frames}");
         for function in ["used1", "used2", "main"] {
-            let address = b48_nm_address(&exe, function);
+            let address = nm_address(&exe, function);
             assert!(starts.contains(&address), "no FDE starts at {function} ({address:#x}):\n{frames}");
         }
     }
@@ -386,8 +357,7 @@ fn pr_34957_riscv_tls_le_partial_relax_group() {
                .option norelax\n  ld a0, %tprel_lo(tvar)(a0)\n.option pop\n  ret\n";
     let tle = cc(&t, "riscv64-linux-gnu-gcc", &[], "tle.s", asm);
     let main = t.path("main.c");
-    write(
-        &t,
+    t.write(
         "main.c",
         "long ct_load(long *p);\nlong thirteen = 13;\nint main(void) { return ct_load(&thirteen) == 7 ? 0 : 1; }\n",
     );
@@ -406,18 +376,16 @@ fn pr_34960_start_stop_gc_repeated_start_reference() {
     let mut inputs = Vec::new();
     for i in 1..=5 {
         let name = format!("cp{i}.c");
-        write(
-            &t,
+        t.write(
             &name,
-            &format!(
+            format!(
                 "static int f{i}(void) {{ return {i}; }}\n\
                  __attribute__((section(\"ctprov\"))) int (*const e{i})(void) = f{i};\n"
             ),
         );
         inputs.push(t.path(&name));
     }
-    write(
-        &t,
+    t.write(
         "main.c",
         "#include <stdio.h>\n\
          extern int (*const __start_ctprov[])(void) __attribute__((weak));\n\
@@ -455,8 +423,7 @@ fn pr_34961_loongarch_tls_le_relax_marker_order() {
         data[b..b + 24].copy_from_slice(&first);
     });
     for (i, input) in [&obj, &swapped].into_iter().enumerate() {
-        let exe = t.path(&format!("out{i}"));
-        assert_success(&ld(&["-m", "elf64loongarch"], &[input], &exe));
+        let exe = linked(t.path(&format!("out{i}")), &["-m", "elf64loongarch"], &[input]);
         let out = checked(Command::new("loongarch64-linux-gnu-objdump").arg("-d").arg(&exe));
         let dis = String::from_utf8_lossy(&out.stdout).into_owned();
         let body: Vec<&str> = dis.lines().skip_while(|l| !l.contains("<_start>:")).skip(1).take(4).collect();
@@ -478,9 +445,8 @@ fn pr_34979_riscv_call_relaxation_after_headers_grow() {
     let asm = ".text\n.globl _start\n_start:\n  call target\n  .space 0xffffe\n\n\
                .section __lcxx_override,\"ax\",@progbits\n.globl target\ntarget:\n  ret\n";
     let obj = gas(&t, "riscv64-linux-gnu-as", &["-march=rv64gc", "-mabi=lp64d", "-mrelax"], "rj.s", asm);
-    let exe = t.path("rj.elf");
-    assert_success(&ld(&["-pie"], &[&obj], &exe));
-    let start = b48_nm_address(&exe, "_start");
+    let exe = linked(t.path("rj.elf"), &["-pie"], &[&obj]);
+    let start = nm_address(&exe, "_start");
     let out = checked(
         Command::new("riscv64-linux-gnu-objdump")
             .arg("-d")
@@ -543,8 +509,7 @@ fn pr_34988_local_ifunc_referenced_only_from_debug_info() {
 fn pr_34997_linker_script_shift_count_too_large() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let obj = native_asm(&t, "foo.s", ".globl _start\n_start: nop\n");
-    write(&t, "s.ld", "SECTIONS { . = 0 >> 100000000000000; x = 1 << 73; .text : { *(.text) } }\n");
-    let script = t.path("s.ld");
+    let script = t.write("s.ld", "SECTIONS { . = 0 >> 100000000000000; x = 1 << 73; .text : { *(.text) } }\n");
     no_crash(&ld(&["-T", script.to_str().unwrap()], &[&obj], &t.path("out")));
 }
 
@@ -561,12 +526,11 @@ fn pr_34998_ifunc_reference_from_custom_nonalloc_section() {
         ".text\n.type f, @gnu_indirect_function\n.globl f\nf: ret\n.type lf, @gnu_indirect_function\nlf: ret\n\
          .globl _start\n_start: ret\n.section .foo,\"\",@progbits\n.quad f\n.quad lf\n",
     );
-    let exe = t.path("out");
-    assert_success(&ld(&[], &[&obj], &exe));
+    let exe = linked(t.path("out"), &[], &[&obj]);
     let data = std::fs::read(&exe).unwrap();
     let foo = b48_section(&data, ".foo");
-    assert_eq!(b48_rd(&data, foo.offset, 8, true), b48_nm_address(&exe, "f"));
-    assert_eq!(b48_rd(&data, foo.offset + 8, 8, true), b48_nm_address(&exe, "lf"));
+    assert_eq!(b48_rd(&data, foo.offset, 8, true), nm_address(&exe, "f"));
+    assert_eq!(b48_rd(&data, foo.offset + 8, 8, true), nm_address(&exe, "lf"));
 }
 
 /// PR ld/34999: a symbol with STB_WEAK binding and SHN_COMMON made
@@ -604,10 +568,8 @@ fn pr_35006_loongarch_rodata_pointer_to_library_function() {
         "main.s",
         ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.p2align 3\nt: .dword libf\n.dword libg\n",
     );
-    let lib = t.path("libl.so");
-    assert_success(&ld(&["-m", "elf64loongarch", "-shared"], &[&lib_obj], &lib));
-    let exe = t.path("m");
-    assert_success(&ld(&["-m", "elf64loongarch", "-z", "text"], &[&main_obj, &lib], &exe));
+    let lib = linked(t.path("libl.so"), &["-m", "elf64loongarch", "-shared"], &[&lib_obj]);
+    let exe = linked(t.path("m"), &["-m", "elf64loongarch", "-z", "text"], &[&main_obj, &lib]);
     let dynamic = readelf_stdout(&["-dW"], &exe);
     assert!(!dynamic.contains("TEXTREL"), "{dynamic}");
     let data = std::fs::read(&exe).unwrap();
@@ -648,8 +610,7 @@ void _start(void) { startup_fn(1); text_fn1(2); text_fn2(3); fn_ptr(4); }
 "#;
     let flags = ["-mcpu=cortex-m33", "-mthumb", "-O2", "-ffunction-sections", "-funwind-tables"];
     let obj = cc(&t, "arm-linux-gnueabihf-gcc", &flags, "repro.c", src);
-    write(
-        &t,
+    let script = t.write(
         "repro.ld",
         "MEMORY {\n  FLASH (rx) : ORIGIN = 0x08040000, LENGTH = 128K\n  \
          RAM (rwx) : ORIGIN = 0x20050000, LENGTH = 64K\n}\n\
@@ -659,7 +620,6 @@ void _start(void) { startup_fn(1); text_fn1(2); text_fn2(3); fn_ptr(4); }
          .ARM.exidx : ALIGN(8) { *(.ARM.exidx*) } > FLASH\n  .ARM.extab : ALIGN(8) { *(.ARM.extab*) } > FLASH\n}\n",
     );
     let exe = t.path("repro.elf");
-    let script = t.path("repro.ld");
     assert_success(&ld(&["-T", script.to_str().unwrap()], &[&obj], &exe));
     let unwind = readelf_stdout(&["-u"], &exe);
     // (address, word) for each table entry, in table order.
@@ -673,7 +633,7 @@ void _start(void) { startup_fn(1); text_fn1(2); text_fn2(3); fn_ptr(4); }
         .collect();
     assert!(entries.windows(2).all(|w| w[0].0 < w[1].0), ".ARM.exidx not sorted by address:\n{unwind}");
     let governing = |function: &str| {
-        let address = b48_nm_address(&exe, function) & !1;
+        let address = nm_address(&exe, function) & !1;
         let entry = entries.iter().rev().find(|(a, _)| *a <= address);
         entry.unwrap_or_else(|| panic!("no entry covers {function}:\n{unwind}")).1.clone()
     };
@@ -701,7 +661,7 @@ fn pr_35058_pdb_codeview_record_length_wrap() {
         let mut command = gnu();
         command.args(["-m", "i386pep", pdb.as_str(), "-e", "start"]).arg(&obj);
         command.arg("-o").arg(t.path(&format!("p{i}.exe")));
-        no_crash(&b48_output_within_timeout(&mut command));
+        no_crash(&output_within_timeout(&mut command));
     }
 }
 
@@ -739,8 +699,7 @@ fn pr_35080_entry_is_absolute_symbol_from_shared_object() {
         ".globl _start\n.protected _start\n.type _start,@function\n.set _start, 0\n\
          .weak f\n.type f,@function\n.set f, 0\n",
     );
-    let lib = t.path("libab.so");
-    assert_success(&ld(&["-shared"], &[&lib_obj], &lib));
+    let lib = linked(t.path("libab.so"), &["-shared"], &[&lib_obj]);
     let main_obj = native_asm(&t, "main.s", &format!(".text\nm:\n{}.quad f\n", ".word f - .\n".repeat(32)));
     no_crash(&ld(&["-pie"], &[&main_obj, &lib], &t.path("out")));
 }
@@ -786,8 +745,7 @@ fn pr_35086_aarch64_rejected_reloc_then_local_tls_ie() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     let obj =
         b48_aarch64_rejected_then_local_tls(&t, "ie.s", "  adrp x0, :gottprel:x\n  ldr x0, [x0, :gottprel_lo12:x]\n");
-    let relocatable = t.path("ie-r.o");
-    assert_success(&ld(&["-r"], &[&obj], &relocatable));
+    let relocatable = linked(t.path("ie-r.o"), &["-r"], &[&obj]);
     for input in [&obj, &relocatable] {
         rejected(&ld(&["-shared"], &[input], &t.path("out.so")));
     }
@@ -805,8 +763,7 @@ fn pr_35087_aarch64_rejected_reloc_then_local_tlsdesc() {
         "  adrp x1, :tlsdesc:x\n  ldr x2, [x1, :tlsdesc_lo12:x]\n  add x1, x1, :tlsdesc_lo12:x\n  \
          .tlsdesccall x\n  blr x2\n",
     );
-    let relocatable = t.path("desc-r.o");
-    assert_success(&ld(&["-r"], &[&obj], &relocatable));
+    let relocatable = linked(t.path("desc-r.o"), &["-r"], &[&obj]);
     for input in [&obj, &relocatable] {
         rejected(&ld(&["-shared"], &[input], &t.path("out.so")));
     }
@@ -856,8 +813,7 @@ fn pr_35099_sparc64_relocatable_ifunc_across_objects() {
     );
     let ref_src = "extern void foo (void);\nvoid bar (void) { foo (); }\n";
     let refr = cc(&t, "sparc64-linux-gnu-gcc", &["-fPIC"], "ref.c", ref_src);
-    let out = t.path("out.os");
-    assert_success(&ld(&["-r"], &[&def, &refr], &out));
+    let out = linked(t.path("out.os"), &["-r"], &[&def, &refr]);
     let symbols = readelf_stdout(&["-sW"], &out);
     assert!(symbols.lines().any(|l| l.contains("IFUNC") && l.ends_with(" foo")), "{symbols}");
     let relocs = readelf_stdout(&["-rW"], &out);
@@ -901,8 +857,8 @@ fn pr_35104_ppc32_protected_data_addressed_from_nonexec_code() {
         "def.s",
         ".data\n.globl extvar\n.protected extvar\n.type extvar,@object\n.size extvar,4\nextvar: .long 1\n",
     );
-    let lib = t.path("libprotected.so");
-    assert_success(&ld(&["-m", "elf32ppclinux", "-shared", "-soname", "libprotected.so"], &[&def], &lib));
+    let lib =
+        linked(t.path("libprotected.so"), &["-m", "elf32ppclinux", "-shared", "-soname", "libprotected.so"], &[&def]);
     for (i, flags) in ["\"ax\"", "\"a\""].into_iter().enumerate() {
         let src = format!(
             ".section .code,{flags},@progbits\n.globl _start\n_start: lis 3,extvar@ha\naddi 3,3,extvar@l\nblr\n"
@@ -927,8 +883,8 @@ fn pr_34958_dynamic_list_exact_entry_matches_symver_default() {
         "int prov_impl(void) { return 1; }\n__asm__(\".symver prov_impl, prov@@V1\");\nint prov(void);\n\
          int call_prov(void) { return prov(); }\n",
     );
-    write(&t, "sv.map", "V1 { global: prov; call_prov; local: *; };\n");
-    write(&t, "sv.dl", "{\n  prov;\n};\n");
+    t.write("sv.map", "V1 { global: prov; call_prov; local: *; };\n");
+    t.write("sv.dl", "{\n  prov;\n};\n");
     let lib = t.path("libsv.so");
     let map = format!("--version-script={}", t.path("sv.map").display());
     let list = format!("--dynamic-list={}", t.path("sv.dl").display());

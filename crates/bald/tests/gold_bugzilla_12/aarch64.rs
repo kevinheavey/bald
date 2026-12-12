@@ -54,13 +54,11 @@ fn assert_erratum_fixed(f: &Fixture, file: &str, name: &str, site: u64) {
 #[test]
 fn pr_21430_relaxed_section_is_not_written_over_its_neighbour() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-as"]) else { return };
-    f.gas(
-        "aarch64-linux-gnu-as",
+    f.aarch64_asm(
         "t",
         ".globl _start, foo, bar\n.section \".text.start\", \"ax\"\n_start:\n    bl foo\n    .space 0x7000000\n\
          .section \".text.bar\", \"ax\"\nbar:\n    .space 0x1000000\n    .size bar, .-bar\n\
          .section \".text.foo\", \"ax\"\nfoo:\n    b _start\n",
-        &[],
     );
     f.gold_ok(&["t.o", "-o", "t"]);
     let (bar, size) = f.symbol_with_size("t", "bar").expect("no bar");
@@ -80,14 +78,8 @@ fn pr_21430_relaxed_section_is_not_written_over_its_neighbour() {
 #[test]
 fn pr_21491_erratum_stub_keeps_relocated_store_offset() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-as"]) else { return };
-    f.gas(
-        "aarch64-linux-gnu-as",
-        "first",
-        "\t.section .last, \"xa\", %progbits\n\t.align 2\n\t.global fn\n\t.type fn, %function\nfn:\tret\n\t.size fn, .-fn\n",
-        &[],
-    );
-    f.gas(
-        "aarch64-linux-gnu-as",
+    f.aarch64_asm("first", "\t.section .last, \"xa\", %progbits\n\t.align 2\n\t.global fn\n\t.type fn, %function\nfn:\tret\n\t.size fn, .-fn\n");
+    f.aarch64_asm(
         "e",
         "\t.text\n\t.global main\n\t.type main, %function\nmain:\n\tb e843419\n\t.size main, .-main\n\
          \t.section .e843419, \"xa\"\n\t.align 2\n\t.global e843419\n\t.type e843419, %function\ne843419:\n\
@@ -95,7 +87,6 @@ fn pr_21491_erratum_stub_keeps_relocated_store_offset() {
          e843419_1:\n\tadrp x0, data0\n\tstr x7, [x0,12]\n\tmov x8, 9\n\tstr x8, [x0, :lo12:data0 + 0x100]\n\
          \tadd x0, x1, x5\n\tadd sp, sp, 16\n\tret\n\t.size e843419, .-e843419\n\
          \t.data\ndata0:\n\t.fill 512,1,255\n",
-        &[],
     );
     f.write(
         "e.t",
@@ -124,7 +115,7 @@ fn pr_21868_erratum_fix_in_shared_library_link() {
         return;
     };
     skip_unless!(have_sysroot());
-    f.gas("aarch64-linux-gnu-as", "internal", &erratum_source("e1", "d1"), &[]);
+    f.aarch64_asm("internal", &erratum_source("e1", "d1"));
     let crt = |name: &str| f.stdout("aarch64-linux-gnu-gcc", &[&format!("-print-file-name={name}")]).trim().to_string();
     let (crtbegin, crtend, crtn) = (crt("crtbeginS.o"), crt("crtendS.o"), crt("crtn.o"));
     f.gold_ok(&[
@@ -161,8 +152,8 @@ fn pr_22233_erratum_fixes_in_stub_table_owner_section() {
         return;
     };
     skip_unless!(have_sysroot());
-    f.gas("aarch64-linux-gnu-as", "a", &erratum_source("e1", "d1"), &[]);
-    f.gas("aarch64-linux-gnu-as", "b", &erratum_source("e2", "d2"), &[]);
+    f.aarch64_asm("a", &erratum_source("e1", "d1"));
+    f.aarch64_asm("b", &erratum_source("e2", "d2"));
     f.driver_link_ok(
         "aarch64-linux-gnu-gcc",
         &["-shared", "-Wl,--fix-cortex-a53-843419", "a.o", "b.o", "-o", "liberr.so"],

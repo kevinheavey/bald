@@ -3,7 +3,7 @@
 
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_dynamic::driver::{run_with_library_path, with_bald};
 use bald_test_support_host_tools::gcc_links::GccLinks;
 use bald_test_support_host_tools::skip_unless;
@@ -12,9 +12,8 @@ use std::process::Command;
 
 fn library(t: &TestDir, name: &str, source: &str, dependencies: &[&str]) {
     let input = format!("{name}.c");
-    std::fs::write(t.path(&input), source).unwrap();
-    Command::new("cc")
-        .current_dir(t.dir.path())
+    t.write(&input, source);
+    command_in("cc", t.dir.path())
         .args(["-shared", "-fPIC", &input, "-L."])
         .args(dependencies)
         .args(["-o", &format!("lib{name}.so")])
@@ -24,7 +23,7 @@ fn library(t: &TestDir, name: &str, source: &str, dependencies: &[&str]) {
 /// Check both the executable's own references and the loader's binding of
 /// references from its libraries. GNU ld establishes the runtime oracle.
 fn check(t: &TestDir, source: &str, libraries: &[&str], expected: &str, other_count: usize) {
-    std::fs::write(t.path("main.c"), source).unwrap();
+    t.write("main.c", source);
     for pie in [false, true] {
         for style in ["sysv", "gnu", "both"] {
             for threads in ["1", "8"] {
@@ -164,7 +163,7 @@ fn gnu_copy_definitions_keep_the_library_binding() {
                 t.link(folder, "bfd", &[pie, "main.c", "./libcopy.so", &rpath], "out");
                 assert!(readelf_stdout(&["-rW"], &t.path("out")).contains("COPY"), "{why}");
                 assert_eq!(object_binding(&t, "out", name), binding, "{why}");
-                let status = Command::new(t.path("out")).current_dir(t.path("")).status().unwrap();
+                let status = command_in(t.path("out"), t.path("")).status().unwrap();
                 assert_eq!(status.code(), Some(5), "{why}");
             }
         }

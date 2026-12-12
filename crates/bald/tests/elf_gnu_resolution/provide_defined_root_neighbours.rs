@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use std::path::PathBuf;
+use bald_test_support_drivers::{ScratchDir, scratch_dir};
 use std::process::Command;
 
 use bald_test_support_base::bald_bfd_executable;
@@ -8,8 +8,7 @@ use bald_test_support_host_tools::{gnu_ld, have, ok};
 
 /// A scratch directory with `bald/ld` and `ref/ld` (GNU ld 2.44) for `gcc -B`.
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
@@ -21,17 +20,12 @@ impl Case {
             eprintln!("skipping: GNU ld 2.44 missing");
             return None;
         }
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for (sub, target) in [("bald", bald_bfd_executable()), ("ref", gnu_ld())] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
             bald_test_support_lld::stage_elf_linker(&target, dir.join(sub).join("ld")).unwrap();
         }
-        Some(Self { _tmp: tmp, dir })
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Some(Self { dir })
     }
 
     fn gcc(&self, args: &[&str]) {
@@ -39,7 +33,7 @@ impl Case {
     }
 
     fn lto(&self) -> bool {
-        self.write("probe.c", "int probe(void) { return 0; }\n");
+        self.dir.write("probe.c", "int probe(void) { return 0; }\n");
         let ok = Command::new("gcc")
             .args(["-flto", "-c", "probe.c", "-o", "probe.o"])
             .current_dir(&self.dir)
@@ -82,20 +76,20 @@ fn gnu_defsym_over_an_ir_object_definition_keeps_the_script_provide_inactive() {
         return;
     };
     bald_test_support_host_tools::skip_unless!(case.lto());
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nextern char heap_base[], big_heap[], small_heap[];\n\
          int main(void) { puts(heap_base == big_heap ? \"big\" : heap_base == small_heap ? \"small\" : \"own\"); return 0; }\n",
     );
-    case.write("pools.c", "char big_heap[16], small_heap[16];\n");
-    case.write("own.c", "char heap_base[16];\n");
+    case.dir.write("pools.c", "char big_heap[16], small_heap[16];\n");
+    case.dir.write("own.c", "char heap_base[16];\n");
     case.gcc(&["-O1", "-c", "main.c", "pools.c"]);
     case.gcc(&["-O1", "-flto", "-c", "own.c"]);
-    case.write(
+    case.dir.write(
         "heap.ld",
         "SECTIONS\n{\n  .text.extra : { *(.text.extra) }\n  PROVIDE(heap_base = small_heap);\n}\nINSERT AFTER .text;\n",
     );
-    case.write("board.ld", "PROVIDE(heap_base = board_heap);\n");
+    case.dir.write("board.ld", "PROVIDE(heap_base = board_heap);\n");
     let forms: [&[&str]; 2] = [
         &["-flto", "main.o", "pools.o", "own.o", "-Wl,-T,heap.ld", "-Wl,--defsym=heap_base=big_heap"],
         &["-flto", "main.o", "pools.o", "own.o", "board.ld", "-Wl,--defsym=heap_base=big_heap"],
@@ -118,16 +112,16 @@ fn gnu_self_defined_provide_ahead_of_the_objects_takes_its_default_over_a_librar
     let Some(case) = Case::new() else {
         return;
     };
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nextern void p0(void);\nint main(void) { puts(\"main\"); p0(); return 0; }\n",
     );
-    case.write("b.c", "#include <stdio.h>\nvoid t3(void) { puts(\"t3@b_t3\"); }\n");
-    case.write("s1.c", "#include <stdio.h>\nvoid p0(void) { puts(\"p0@s1\"); }\n");
+    case.dir.write("b.c", "#include <stdio.h>\nvoid t3(void) { puts(\"t3@b_t3\"); }\n");
+    case.dir.write("s1.c", "#include <stdio.h>\nvoid p0(void) { puts(\"p0@s1\"); }\n");
     case.gcc(&["-O1", "-c", "main.c", "b.c"]);
     case.gcc(&["-O1", "-fPIC", "-shared", "s1.c", "-o", "libs1.so", "-Wl,-soname,libs1.so"]);
-    case.write("defaults.ld", "PROVIDE(p0 = DEFINED(p0) ? p0 : t3);\n");
-    case.write(
+    case.dir.write("defaults.ld", "PROVIDE(p0 = DEFINED(p0) ? p0 : t3);\n");
+    case.dir.write(
         "ins.ld",
         "SECTIONS\n{\n  .text.extra : { *(.text.extra) }\n  PROVIDE(p0 = DEFINED(p0) ? p0 : t3);\n}\nINSERT AFTER .text;\n",
     );
@@ -161,13 +155,13 @@ fn gnu_lto_provide_after_a_native_definition_stays_inactive_when_an_ir_file_foll
         return;
     };
     bald_test_support_host_tools::skip_unless!(case.lto());
-    case.write("main.c", "extern void p1(void);\nint main(void) { p1(); return 0; }\n");
-    case.write("ir1.c", "#include <stdio.h>\nvoid t2(void) { puts(\"t2 default\"); }\n");
-    case.write("native.c", "#include <stdio.h>\nvoid p1(void) { puts(\"p1 native\"); }\n");
-    case.write("ir2.c", "int ir2_unused(void) { return 2; }\n");
+    case.dir.write("main.c", "extern void p1(void);\nint main(void) { p1(); return 0; }\n");
+    case.dir.write("ir1.c", "#include <stdio.h>\nvoid t2(void) { puts(\"t2 default\"); }\n");
+    case.dir.write("native.c", "#include <stdio.h>\nvoid p1(void) { puts(\"p1 native\"); }\n");
+    case.dir.write("ir2.c", "int ir2_unused(void) { return 2; }\n");
     case.gcc(&["-O1", "-c", "main.c", "native.c"]);
     case.gcc(&["-O1", "-flto", "-c", "ir1.c", "ir2.c"]);
-    case.write("defaults.ld", "PROVIDE(p1 = t2);\n");
+    case.dir.write("defaults.ld", "PROVIDE(p1 = t2);\n");
     let args = ["-flto", "main.o", "ir1.o", "native.o", "defaults.ld", "ir2.o"];
     assert_eq!(case.run("ref", &args).as_deref(), Ok("p1 native\n"), "GNU ld 2.44");
     assert_eq!(
@@ -190,15 +184,15 @@ fn gnu_provide_taken_for_an_ir_reference_keeps_a_later_archive_member_out() {
         return;
     };
     bald_test_support_host_tools::skip_unless!(case.lto() && have(&["ar"]));
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nextern void t3(void);\nint main(void) { puts(\"main\"); t3(); return 0; }\n",
     );
-    case.write(
+    case.dir.write(
         "a01.c",
         "#include <stdio.h>\nvoid t3(void) { puts(\"t3@a01\"); }\nextern void p1(void);\nvoid helper_p1(void) { p1(); }\n",
     );
-    case.write(
+    case.dir.write(
         "extra.c",
         "#include <stdio.h>\nvoid p1(void) { puts(\"p1 extra\"); }\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor extra\"); }\n",
@@ -206,7 +200,7 @@ fn gnu_provide_taken_for_an_ir_reference_keeps_a_later_archive_member_out() {
     case.gcc(&["-O1", "-c", "main.c", "extra.c"]);
     case.gcc(&["-O1", "-flto", "-c", "a01.c"]);
     ok(Command::new("ar").args(["rcs", "libextra.a", "extra.o"]).current_dir(&case.dir), "ar");
-    case.write("defaults.ld", "PROVIDE(p1 = t3);\n");
+    case.dir.write("defaults.ld", "PROVIDE(p1 = t3);\n");
     let args = ["-flto", "main.o", "a01.o", "defaults.ld", "libextra.a"];
     assert_eq!(case.run("ref", &args).as_deref(), Ok("main\nt3@a01\n"), "GNU ld 2.44");
     assert_eq!(
@@ -224,11 +218,11 @@ fn gnu_provide_taken_for_an_ir_reference_keeps_a_later_archive_member_out() {
 #[test]
 fn gnu_script_definition_answers_a_reference_pinned_to_the_default_version() {
     let Some(case) = Case::new() else { return };
-    case.write("L2.map", "L2_1 { global: *; };\n");
-    case.write("mine.c", "const char *mine(void) { return \"local mine\"; }\n");
+    case.dir.write("L2.map", "L2_1 { global: *; };\n");
+    case.dir.write("mine.c", "const char *mine(void) { return \"local mine\"; }\n");
     case.gcc(&["-O1", "-c", "mine.c"]);
     for default in [false, true] {
-        case.write(
+        case.dir.write(
             "l2.c",
             if default {
                 "const char *f3(void) { return \"L2:f3\"; }\n"
@@ -247,16 +241,16 @@ fn gnu_script_definition_answers_a_reference_pinned_to_the_default_version() {
             "-Wl,--version-script=L2.map",
         ]);
         for pinned in [false, true] {
-            case.write(
+            case.dir.write(
                 "main.c",
-                &format!(
+                format!(
                     "#include <stdio.h>\nextern const char *f3(void);\n{}int main(void) {{ puts(f3()); return 0; }}\n",
                     if pinned { "__asm__(\".symver f3,f3@L2_1\");\n" } else { "" }
                 ),
             );
             case.gcc(&["-O1", "-c", "main.c"]);
             for hidden in [false, true] {
-                case.write(
+                case.dir.write(
                     "fallback.ld",
                     if hidden { "PROVIDE_HIDDEN(f3 = mine);\n" } else { "PROVIDE(f3 = mine);\n" },
                 );
@@ -298,17 +292,17 @@ fn gnu_script_definition_answers_a_reference_pinned_to_the_default_version() {
 #[test]
 fn gnu_static_defaults_with_versioned_objects_need_no_shared_provider() {
     let Some(case) = Case::new() else { return };
-    case.write(
+    case.dir.write(
         "start.s",
         ".text\n.globl _start\n_start: movabs $used_default,%rdi\nsub $17,%edi\nmov $60,%eax\nsyscall\n\
          .section .note.GNU-stack,\"\",@progbits\n",
     );
-    case.write(
+    case.dir.write(
         "versioned.s",
         ".text\n.globl versioned\nversioned: ret\n.symver versioned,versioned@V1\n\
          .section .note.GNU-stack,\"\",@progbits\n",
     );
-    case.write("defaults.ld", "PROVIDE(used_default = 17);\nPROVIDE(unused_default = missing_operand);\n");
+    case.dir.write("defaults.ld", "PROVIDE(used_default = 17);\nPROVIDE(unused_default = missing_operand);\n");
     case.gcc(&["-c", "start.s", "versioned.s"]);
     let input = ok(Command::new("readelf").args(["-sW", "versioned.o"]).current_dir(&case.dir), "versioned input");
     assert!(String::from_utf8_lossy(&input.stdout).contains("versioned@V1"));

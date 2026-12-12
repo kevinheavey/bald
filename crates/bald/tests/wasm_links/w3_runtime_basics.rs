@@ -2,6 +2,7 @@
 //! segment forms that run the same after bald and wasm-ld.
 
 use crate::harness::{W, execute, p, run_ok, sorted_function_names, wide_flag, wide_target, widths};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker, parts, read_u, u, write};
 use serde_json::json;
@@ -12,10 +13,9 @@ const BALD: Linker = Linker::Bald;
 #[test]
 fn automatic_constructor_wrappers_run_constructors_once() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
+    let a = t.cc(
         "a",
         "volatile int x; __attribute__((constructor)) void init(void) { x += 21; } int result(int y) { return x+y; }",
-        &[],
     );
     t.compare(&[&a], &["--export=result"], "[e.result(1), e.result(1)]", json!([22, 43]));
 }
@@ -23,11 +23,10 @@ fn automatic_constructor_wrappers_run_constructors_once() {
 #[test]
 fn weak_undefined_function_and_data() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
+    let a = t.cc(
         "a",
         "__attribute__((weak)) extern int absent(void); __attribute__((weak)) extern int data; \
          int result(void) { return (absent ? absent() : 21) + (&data ? data : 21); }",
-        &[],
     );
     t.compare(&[&a], &["--export=result"], "e.result()", json!(42));
     // wasm-ld defines the weak function as a hidden stub, so --export finds
@@ -35,14 +34,13 @@ fn weak_undefined_function_and_data() {
     t.compare(&[&a], &["--export=result", "--export=absent"], "Object.keys(e).sort()", json!(["memory", "result"]));
     // Trap stubs are named for what they stand in for, demangled behind
     // their prefix, never as the missing function itself.
-    let stubs = t.obj(
+    let stubs = t.cc(
         "stubs",
         "__attribute__((weak)) extern int absent(void) __asm__(\"_Z6absentv\"); \
          extern int value(void) __asm__(\"_Z5valuev\"); int stubs(void) { return (absent ? absent() : 0) + value(); }",
-        &[],
     );
     let definition =
-        t.obj("stub_value", "double value(double x) __asm__(\"_Z5valuev\"); double value(double x) { return x; }", &[]);
+        t.cc("stub_value", "double value(double x) __asm__(\"_Z5valuev\"); double value(double x) { return x; }");
     let names =
         LINKERS.map(|linker| sorted_function_names(&t.link(&[&stubs, &definition], &["--export=stubs"], linker)));
     assert_eq!(names[0], names[1]);
@@ -70,9 +68,7 @@ fn cpp_comdat_groups_fold_directly_and_from_archives() {
         run_ok(
             Command::new("clang")
                 .args(["--target=wasm32-unknown-unknown", "-O1", "-fno-exceptions", "-c"])
-                .arg(&source)
-                .arg("-o")
-                .arg(&obj),
+                .input_output(&source, &obj),
         );
         obj
     })
@@ -101,9 +97,7 @@ fn defined_and_imported_globals() {
     run_ok(
         Command::new("clang")
             .args(["--target=wasm32-unknown-unknown", "-mmutable-globals", "-c"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&obj),
+            .input_output(&source, &obj),
     );
     t.compare_with(
         &[&obj],

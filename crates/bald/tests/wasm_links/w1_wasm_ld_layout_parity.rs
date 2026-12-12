@@ -21,16 +21,15 @@ fn rodata_bounds_cover_read_only_data() {
     let bounds = "extern const char __rodata_start, __rodata_end; \
         unsigned long start(void){return (unsigned long)&__rodata_start;} \
         unsigned long end(void){return (unsigned long)&__rodata_end;} ";
-    let full = t.obj(
+    let full = t.cc(
         "rodata_full",
         &format!(
             "{bounds}const int table[5]={{1,2,3,4,5}}; int data=3; const char *s=\"hello\";\
              const int *t(void){{return table;}} int *d(void){{return &data;}} const char *str(void){{return s;}}"
         ),
-        &[],
     );
-    let other = t.obj("rodata_other", "const short other[3]={7,8,9}; const short *o(void){return other;}", &[]);
-    let empty = t.obj("rodata_empty", &format!("{bounds}int data=3; int *d(void){{return &data;}}"), &[]);
+    let other = t.cc("rodata_other", "const short other[3]={7,8,9}; const short *o(void){return other;}");
+    let empty = t.cc("rodata_empty", &format!("{bounds}int data=3; int *d(void){{return &data;}}"));
     let exports = ["--export=start", "--export=end", "--export=d"];
     for flags in [&[][..], &["--no-merge-data-segments"], &["--no-stack-first"]] {
         for linker in LINKERS {
@@ -52,7 +51,7 @@ fn rodata_bounds_cover_read_only_data() {
             assert_eq!(execute_with(&out, "[e.start(), e.end()]", "{}"), json!([0, 0]), "{flags:?} {linker:?}");
         }
     }
-    let shared = t.obj("rodata_shared", bounds, &["-fPIC"]);
+    let shared = t.pic("rodata_shared", bounds);
     for linker in LINKERS {
         let p = t.run(
             linker,
@@ -239,16 +238,15 @@ fn archive_members_load_where_wasm_ld_loads_them() {
 #[test]
 fn table_slots_follow_first_reference_as_in_wasm_ld() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
+    let a = t.cc(
         "slots_a",
         "int fb1(void); int fb2(void); int fa2(void);\
          int (*code_pointer(void))(void){return fb2;}\
          int (*table[])(void)={fb1,fa2,fb2};\
          int fa2(void){return 2;}",
-        &[],
     );
-    let b = t.obj("slots_b", "int fb1(void){return 3;} int fb2(void){return 4;}int (*late[])(void)={fb1};", &[]);
-    let c = t.obj("slots_c", "int fc(void){return 5;} int (*c_table[])(void)={fc,fc};", &[]);
+    let b = t.cc("slots_b", "int fb1(void){return 3;} int fb2(void){return 4;}int (*late[])(void)={fb1};");
+    let c = t.cc("slots_c", "int fc(void){return 5;} int (*c_table[])(void)={fc,fc};");
     for inputs in [[&a, &b, &c], [&c, &b, &a]] {
         let results = LINKERS.map(|linker| {
             let out = t.link(&inputs, &["--export-all"], linker);
@@ -437,7 +435,7 @@ fn export_all_exports_what_wasm_ld_defines() {
     let src = "__attribute__((section(\"items\"))) int item=1; int counter=3; static int helper(int x){return x*2;} \
         int (*fptr)(int)=helper; extern int ext_data; int ext_fn(int); int get(void){return counter+fptr(counter);} \
         int call_ext(int x){return ext_fn(x)+ext_data;}";
-    let plain = t.obj("export_all_plain", src, &[]);
+    let plain = t.cc("export_all_plain", src);
     let pic = t.obj("export_all_pic", src, &["-fPIC", "-fvisibility=default"]);
     let threads = t.obj("export_all_threads", src, &["-mcpu=mvp", "-matomics", "-mbulk-memory"]);
     let common = [
@@ -552,7 +550,7 @@ fn global_names(path: &Path) -> Vec<String> {
 #[test]
 fn non_pic_base_globals_are_globals_wasm_ld_names() {
     let Some(t) = W::with(&["obj2yaml"]) else { return };
-    let obj = t.obj("base_globals", "int counter=3; int get(void){return counter;}", &[]);
+    let obj = t.cc("base_globals", "int counter=3; int get(void){return counter;}");
     let js = "const i=new WebAssembly.Instance(new WebAssembly.Module(require('fs').readFileSync(process.argv[1])),{});\
         console.log(JSON.stringify(['__memory_base','__table_base'].map(n=>i.exports[n]&&i.exports[n].value)))";
     for flags in [

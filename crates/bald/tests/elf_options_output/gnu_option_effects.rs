@@ -1,9 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::tool;
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -59,8 +57,7 @@ fn instruction_bytes(image: &Path) -> Vec<String> {
 /// unique-symbol a.o` writes `_DYNAMIC`, as without the option.
 #[test]
 fn a34_gnuopts_02_unique_symbol_keeps_linker_made_local_names() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(&dir, "a", ".text\nloc: ret\n.globl f\nf: ret\n");
     linked(&dir, &["-shared", "-z", "unique-symbol", "a.o", "-o", "out"]);
     let syms = tool("llvm-readelf", &["-s", "-W"], &dir.join("out"));
@@ -74,8 +71,7 @@ fn a34_gnuopts_02_unique_symbol_keeps_linker_made_local_names() {
 /// output section '.text.hot' must already exist"), and fails the link.
 #[test]
 fn a34_gnuopts_03_section_ordering_file_refuses_a_new_output_section() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(&dir, "a", ".globl _start\n_start: ret\n.section .text.c,\"ax\"\nc: ret\n");
     std::fs::write(dir.join("o.txt"), ".text.hot : { *(.text.c) }\n").unwrap();
     let out = link(&dir, &["--section-ordering-file", "o.txt", "a.o", "-o", "out"]);
@@ -90,8 +86,7 @@ fn a34_gnuopts_03_section_ordering_file_refuses_a_new_output_section() {
 /// `.text` (0x401004).
 #[test]
 fn a34_gnuopts_04_section_ordering_file_keeps_script_match_order() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(
         &dir,
         "a",
@@ -118,8 +113,7 @@ fn a34_gnuopts_04_section_ordering_file_keeps_script_match_order() {
 /// always uses `lea`.)
 #[test]
 fn a34_gnuopts_05_gnu_non_pic_gotpcrelx_mov_becomes_mov_immediate() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(
         &dir,
         "a",
@@ -138,8 +132,7 @@ fn a34_gnuopts_05_gnu_non_pic_gotpcrelx_mov_becomes_mov_immediate() {
 /// back end does for `GOTPCRELX`. GNU ld 2.42: `-pie` and plain executables.
 #[test]
 fn a34_gnuopts_07_i386_got32x_call_and_jump_become_direct() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble_for(
         &dir,
         "i386-linux-gnu",
@@ -166,8 +159,7 @@ fn a34_gnuopts_07_i386_got32x_call_and_jump_become_direct() {
 /// elf_i386`, no `-pie`).
 #[test]
 fn a34_gnuopts_08_i386_non_pic_got32x_loads_become_immediates() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble_for(
         &dir,
         "i386-linux-gnu",
@@ -192,8 +184,7 @@ fn a34_gnuopts_08_i386_non_pic_got32x_loads_become_immediates() {
 /// fails the link.
 #[test]
 fn a34_gnuopts_09_textrel_with_ifunc_warns() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(
         &dir,
         "a",
@@ -210,8 +201,7 @@ fn a34_gnuopts_09_textrel_with_ifunc_warns() {
 /// and non-PIE links (and say "-z dynamic-undefined-weak ignored").
 #[test]
 fn a34_gnuopts_10_no_dynamic_linker_resolves_undefined_weak_to_zero() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(&dir, "e", ".globl ext\n.type ext,@function\next: ret\n");
     linked(&dir, &["-shared", "e.o", "-soname", "libe.so", "-o", "libe.so"]);
     assemble(
@@ -237,8 +227,7 @@ fn a34_gnuopts_10_no_dynamic_linker_resolves_undefined_weak_to_zero() {
 /// (`.rodata`), `RW`.
 #[test]
 fn a34_gnuopts_11_rosegment_merges_read_only_segments() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(&dir, "a", ".globl _start\n_start: ret\n.section .rodata,\"a\"\n.long 1\n.data\n.long 2\n");
     linked(&dir, &["--rosegment", "a.o", "-o", "out"]);
     let phdrs = tool("llvm-readelf", &["-l", "-W"], &dir.join("out"));
@@ -253,8 +242,7 @@ fn a34_gnuopts_11_rosegment_merges_read_only_segments() {
 /// links, `bf` is defined in `.text` from the member.
 #[test]
 fn a34_gnuopts_12_just_symbols_archive_is_read_as_an_archive() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(&dir, "b", ".text\n.globl bf\n.type bf,@function\nbf: ret\n");
     Command::new("llvm-ar").current_dir(&dir).args(["rcs", "libb.a", "b.o"]).checked_output();
     assemble(&dir, "u", ".globl _start\n_start: call bf\n ret\n");
@@ -271,8 +259,7 @@ fn a34_gnuopts_12_just_symbols_archive_is_read_as_an_archive() {
 /// relaxed.
 #[test]
 fn a34_gnuopts_14_loongarch_relaxation_survives_an_empty_bss() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     let src = write_fixture(
         dir.join("a.s"),
         ".text\n.globl _start\n_start:\n la.local $a0, d\n ret\n.data\nd: .word 1\n.bss\n",
@@ -297,8 +284,7 @@ fn a34_gnuopts_14_loongarch_relaxation_survives_an_empty_bss() {
 /// refuses it.
 #[test]
 fn a34_gnuopts_15_pie_nocopyreloc_keeps_pc32_as_text_relocation() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(&dir, "l", ".data\n.globl v\n.type v,@object\n.size v,4\nv: .long 1\n");
     linked(&dir, &["-shared", "l.o", "-soname", "libl.so", "-o", "libl.so"]);
     assemble(&dir, "a", ".globl _start\n_start: movl v(%rip), %eax\n ret\n");
@@ -313,8 +299,7 @@ fn a34_gnuopts_15_pie_nocopyreloc_keeps_pc32_as_text_relocation() {
 /// second PLT `.plt.sec` right after `.plt`, before `.text`.
 #[test]
 fn a34_gnuopts_16_plt_sec_precedes_text() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(&dir, "l", ".globl f\n.type f,@function\nf: ret\n");
     linked(&dir, &["-shared", "l.o", "-soname", "libl.so", "-o", "libl.so"]);
     assemble(&dir, "a", ".globl _start\n_start: call f@PLT\n ret\n");
@@ -339,8 +324,7 @@ fn a34_gnuopts_16_plt_sec_precedes_text() {
 /// rewritten to `mov %fs:0,%rax; add tv@gottpoff(%rip),%rax`.
 #[test]
 fn a34_gnuopts_17_shared_gd_relaxes_to_ie_when_ie_is_used() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(&dir, "t", ".globl __tls_get_addr\n.type __tls_get_addr,@function\n__tls_get_addr: ret\n");
     linked(&dir, &["-shared", "t.o", "-soname", "libtga.so", "-o", "libtga.so"]);
     assemble(
@@ -368,8 +352,7 @@ fn a34_gnuopts_17_shared_gd_relaxes_to_ie_when_ie_is_used() {
 /// (`.text : { *(SORT(.text.*)) }` orders `.text.a .text.b .text.c`).
 #[test]
 fn a34_gnuopts_18_section_ordering_fragment_assignments_and_sorting() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(
         &dir,
         "a",
@@ -396,8 +379,7 @@ fn a34_gnuopts_18_section_ordering_fragment_assignments_and_sorting() {
 /// x86-64-v2` on AArch64 likewise only warn.
 #[test]
 fn a34_gnuopts_19_x86_z_keywords_are_ignored_on_other_targets() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble_for(&dir, "i386-linux-gnu", "i", ".globl _start\n_start: ret\n");
     linked(&dir, &["-m", "elf_i386", "-z", "lam-u48", "i.o", "-o", "out32"]);
     // The inputs carry no property note, so any note is the option's.
@@ -411,8 +393,7 @@ fn a34_gnuopts_19_x86_z_keywords_are_ignored_on_other_targets() {
 
 #[test]
 fn a34_gnuopts_19_unsupported_x86_keywords_warn_after_inferred_target_selection() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble_for(&dir, "aarch64-linux-gnu", "a", ".globl _start\n_start: ret\n");
     std::fs::copy(dir.join("a.o"), dir.join("ibt")).unwrap();
     let warning = linked(&dir, &["ibt", "-o", "named-input"]);

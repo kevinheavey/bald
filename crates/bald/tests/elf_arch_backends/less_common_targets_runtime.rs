@@ -1,11 +1,11 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::{CheckedCommand, bald};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::support::ppc32_gcc;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::bald;
 
 fn qemu(candidates: &[&'static str]) -> Option<&'static str> {
     candidates.iter().copied().find(|q| available(q))
@@ -44,9 +44,7 @@ fn ppc32_object(dir: &Path, gcc: (&str, &[&str]), flags: &[&str]) -> PathBuf {
             .args(gcc.1)
             .args(["-O2", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-c"])
             .args(flags)
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj),
+            .input_output(&src, &obj),
         gcc.0,
     );
     obj

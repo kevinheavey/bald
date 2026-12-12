@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -16,16 +16,13 @@ fn clang(dir: &Path, triple: &str, name: &str, source: &str, flags: &[&str]) -> 
         .args(["-O2", "-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-asynchronous-unwind-tables"])
         .args(flags)
         .arg("-c")
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }
 
 fn bald(args: &[&str], inputs: &[&Path], out: &Path) -> Output {
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_test_support_base::bald_bfd_executable())
         .args(args)
         .args(inputs)
         .arg("-o")
@@ -141,12 +138,9 @@ fn ppc64_conditional_branch_to_misaligned_target_is_refused() {
             let obj = clang_assemble(dir.path(), triple, "branch.s", &format!(".text\n{insn}\n"));
             let out_path = dir.path().join("branch.out");
             let definition = format!("--defsym=T={target}");
-            let out = Command::new(&lld)
-                .env("BALD_CACHE", "0")
+            let out = uncached(&lld)
                 .args(["-e", "0", "-Ttext=0x10010000", &definition])
-                .arg(&obj)
-                .arg("-o")
-                .arg(&out_path)
+                .input_output(&obj, &out_path)
                 .output()
                 .expect("run bald as ld.lld");
             assert!(

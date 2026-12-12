@@ -5,21 +5,13 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn link(t: &TestDir, lld: bool, output: &str, args: &[&str], inputs: &[&Path]) -> Output {
     let program = if lld { bald_as(t.dir.path(), "ld.lld") } else { bald_bfd_executable() };
-    Command::new(program)
-        .env("BALD_CACHE", "0")
-        .args(["--no-fork", "-o"])
-        .arg(t.path(output))
-        .args(args)
-        .args(inputs)
-        .output()
-        .unwrap()
+    uncached(program).args(["--no-fork", "-o"]).arg(t.path(output)).args(args).args(inputs).output().unwrap()
 }
 
 fn success(out: &Output) -> String {
@@ -48,11 +40,10 @@ fn dynsym(t: &TestDir, output: &str) -> String {
 #[test]
 fn lld_local_patterns_hide_non_default_symver_definitions() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj(
+    let object = t.object(
         "lib.s",
         ".text\n.globl foo_old, foo_new\nfoo_old: ret\nfoo_new: ret\n\
          .symver foo_old, foo@V1\n.symver foo_new, foo@@V2\n",
-        &[],
     );
     let ver = script(&t, "lib.ver", "V1 { local: *; };\nV2 { global: foo; } V1;\n");
     for lld in [false, true] {
@@ -68,7 +59,7 @@ fn lld_local_patterns_hide_non_default_symver_definitions() {
 #[test]
 fn lld_warns_about_a_name_both_local_and_global() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj("a.s", ".text\n.globl foo, bar\nfoo: ret\nbar: ret\n", &[]);
+    let object = t.object("a.s", ".text\n.globl foo, bar\nfoo: ret\nbar: ret\n");
     let ver = script(&t, "a.ver", "V1 { local: foo; };\nV2 { global: foo; bar; };\n");
     let error = failure(&link(&t, false, "a.so", &["-shared", &ver], &[&object]));
     assert!(error.contains("duplicate expression `foo'"), "{error}");
@@ -84,11 +75,10 @@ fn lld_warns_about_a_name_both_local_and_global() {
 #[test]
 fn lld_local_names_may_have_only_versioned_definitions() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj(
+    let object = t.object(
         "t.s",
         ".text\n.globl a1, a2, bar, baz\na1: ret\na2: ret\nbar: ret\nbaz: ret\n\
          .symver a1, foo@V1\n.symver a2, foo@V2\n",
-        &[],
     );
     let ver = script(&t, "t.ver", "V1 { global: bar; local: foo; };\nV2 { global: baz; };\n");
     success(&link(&t, true, "t.so", &["-shared", &ver], &[&object]));
@@ -106,14 +96,13 @@ fn lld_local_names_may_have_only_versioned_definitions() {
 #[test]
 fn gnu_unique_objects_stay_preemptible_under_symbolic_binding() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj(
+    let object = t.object(
         "u.s",
         ".section .data.uvar,\"awG\",@progbits,uvar,comdat\n.globl uvar\n\
          .type uvar, @gnu_unique_object\n.size uvar, 4\nuvar: .long 0\n\
          .text\n.globl bump\nbump: movq uvar@GOTPCREL(%rip), %rax\n incl (%rax)\n ret\n",
-        &[],
     );
-    std::fs::write(t.path("dl.list"), "{ bump; };\n").unwrap();
+    t.write("dl.list", "{ bump; };\n");
     let list = format!("--dynamic-list={}", t.path("dl.list").display());
     for flag in ["-Bsymbolic", "-Bsymbolic-functions", list.as_str()] {
         for lld in [false, true] {
@@ -132,15 +121,14 @@ fn gnu_unique_objects_stay_preemptible_under_symbolic_binding() {
 #[test]
 fn non_pie_undefined_weak_words_resolve_to_zero() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let other = t.obj("o.s", ".text\n.globl other\nother: ret\n", &[]);
+    let other = t.object("o.s", ".text\n.globl other\nother: ret\n");
     let library = shared(&t, "libo.so", &other);
-    let main = t.obj(
+    let main = t.object(
         "m.s",
         ".weak wfn, wvar, wgot\n.text\n.globl _start\n_start: call other\n\
          movl $wvar, %eax\n movl $wfn, %eax\n movl wvar(%rip), %eax\n\
          movq wgot@GOTPCREL(%rip), %rax\n ret\n\
          .data\n.quad wfn\n.quad wvar\n",
-        &[],
     );
     for lld in [false, true] {
         success(&link(&t, lld, "m", &[], &[&main, &library]));
@@ -156,14 +144,14 @@ fn non_pie_undefined_weak_words_resolve_to_zero() {
 #[test]
 fn command_line_roots_find_an_as_needed_definition_an_object_needs() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let dso = t.obj("d.s", ".data\n.globl y\ny: .long 1\n", &[]);
+    let dso = t.object("d.s", ".data\n.globl y\ny: .long 1\n");
     let library = shared(&t, "libd.so", &dso);
-    let member = t.obj("a.s", ".data\n.globl y, other_arc\ny: .long 3\nother_arc: .long 3\n", &[]);
+    let member = t.object("a.s", ".data\n.globl y, other_arc\ny: .long 3\nother_arc: .long 3\n");
     let archive = t.path("liba.a");
     let ar = Command::new("ar").arg("rc").arg(&archive).arg(&member).status();
     assert!(ar.unwrap().success());
-    let refers = t.obj("m.s", ".text\n.globl _start\n_start: movq y@GOTPCREL(%rip), %rax\n ret\n", &[]);
-    let alone = t.obj("n.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    let refers = t.object("m.s", ".text\n.globl _start\n_start: movq y@GOTPCREL(%rip), %rax\n ret\n");
+    let alone = t.object("n.s", ".text\n.globl _start\n_start: ret\n");
     for (main, extracted) in [(&refers, false), (&alone, true)] {
         let args = ["-pie", "--as-needed"];
         let inputs = [main.as_path(), &library, Path::new("-u"), Path::new("y"), &archive];
@@ -182,15 +170,14 @@ fn command_line_roots_find_an_as_needed_definition_an_object_needs() {
 #[test]
 fn executable_weak_reference_does_not_cover_a_loaded_library_reference() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let lib = t.obj("l.s", ".text\n.globl maybe\nmaybe: jmp foo@PLT\n", &[]);
+    let lib = t.object("l.s", ".text\n.globl maybe\nmaybe: jmp foo@PLT\n");
     let library = shared(&t, "libl.so", &lib);
-    let weak = t.obj(
+    let weak = t.object(
         "m.s",
         ".weak foo\n.text\n.globl _start\n_start: call maybe@PLT\n\
          movq foo@GOTPCREL(%rip), %rax\n ret\n",
-        &[],
     );
-    let none = t.obj("n.s", ".text\n.globl _start\n_start: call maybe@PLT\n ret\n", &[]);
+    let none = t.object("n.s", ".text\n.globl _start\n_start: call maybe@PLT\n ret\n");
     let error = failure(&link(&t, true, "m", &["-pie"], &[&weak, &library]));
     assert!(error.contains("foo"), "{error}");
     let error = failure(&link(&t, false, "m", &["-pie"], &[&weak, &library]));
@@ -199,7 +186,7 @@ fn executable_weak_reference_does_not_cover_a_loaded_library_reference() {
         let error = failure(&link(&t, lld, "m", &["-pie"], &[&none, &library]));
         assert!(error.contains("foo"), "lld={lld}: {error}");
     }
-    let unused = t.obj("u.s", ".weak foo\n.text\n.globl _start\n_start: movq foo@GOTPCREL(%rip), %rax\n ret\n", &[]);
+    let unused = t.object("u.s", ".weak foo\n.text\n.globl _start\n_start: movq foo@GOTPCREL(%rip), %rax\n ret\n");
     let as_needed = [Path::new("--as-needed"), &library];
     success(&link(&t, true, "m", &["-pie"], &[&unused, as_needed[0], as_needed[1]]));
 }
@@ -207,11 +194,8 @@ fn executable_weak_reference_does_not_cover_a_loaded_library_reference() {
 #[test]
 fn gnu_export_dynamic_preserves_explicit_shared_versions() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj(
-        "versions.s",
-        ".text\n.globl old, new\nold: ret\nnew: ret\n.symver old,foo@V1\n.symver new,foo@@V2\n",
-        &[],
-    );
+    let object =
+        t.object("versions.s", ".text\n.globl old, new\nold: ret\nnew: ret\n.symver old,foo@V1\n.symver new,foo@@V2\n");
     let ver = script(&t, "hidden.ver", "V1 { local: *; }; V2 { local: *; } V1;");
     for lld in [false, true] {
         for export in [false, true] {
@@ -232,7 +216,7 @@ fn gnu_export_dynamic_preserves_explicit_shared_versions() {
 fn gnu_anonymous_script_hides_explicit_executable_versions() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object =
-        t.obj("anon.s", ".text\n.globl _start,old,bar\n_start: ret\nold: ret\nbar: ret\n.symver old,foo@V0\n", &[]);
+        t.object("anon.s", ".text\n.globl _start,old,bar\n_start: ret\nold: ret\nbar: ret\n.symver old,foo@V0\n");
     let ver = script(&t, "anon.ver", "{ global: bar; local: *; };");
     success(&link(&t, false, "anon", &["-pie", "-E", &ver], &[&object]));
     let syms = dynsym(&t, "anon");
@@ -253,12 +237,10 @@ fn gnu_got_definitions_export_only_on_s390() {
         ("aarch64-linux-gnu", false),
         ("x86_64-linux-gnu", false),
     ] {
-        std::fs::write(t.path("got.c"), "int gv=5; int *get(void){return &gv;}").unwrap();
+        t.write("got.c", "int gv=5; int *get(void){return &gv;}");
         let status = Command::new("clang")
             .args(["-target", target, "-fPIC", "-O1", "-c"])
-            .arg(t.path("got.c"))
-            .arg("-o")
-            .arg(t.path("got.o"))
+            .input_output(t.path("got.c"), t.path("got.o"))
             .output()
             .unwrap();
         assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stderr));
@@ -285,16 +267,14 @@ fn gnu_symbolic_tls_binding_follows_backend() {
         ("riscv64-linux-gnu", false),
         ("s390x-linux-gnu", false),
     ] {
-        std::fs::write(t.path("tls.c"), "__thread int tlsvar=4; int get(void){return tlsvar;}").unwrap();
+        t.write("tls.c", "__thread int tlsvar=4; int get(void){return tlsvar;}");
         let status = Command::new("clang")
             .args(["-target", target, "-fPIC", "-O1", "-c"])
-            .arg(t.path("tls.c"))
-            .arg("-o")
-            .arg(t.path("tls.o"))
+            .input_output(t.path("tls.c"), t.path("tls.o"))
             .output()
             .unwrap();
         assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stderr));
-        let list = write_fixture(t.path("list"), "{ get; };");
+        let list = t.write("list", "{ get; };");
         for flag in [
             "-Bsymbolic-functions".to_owned(),
             format!("--dynamic-list={}", list.display()),
@@ -311,12 +291,10 @@ fn gnu_symbolic_tls_binding_follows_backend() {
 }
 
 fn compile_target(t: &TestDir, target: &str, source: &str) -> PathBuf {
-    write_fixture(t.path("case.c"), source);
+    t.write("case.c", source);
     let out = Command::new("clang")
         .args(["-target", target, "-fPIC", "-O1", "-c"])
-        .arg(t.path("case.c"))
-        .arg("-o")
-        .arg(t.path("case.o"))
+        .input_output(t.path("case.c"), t.path("case.o"))
         .output()
         .unwrap();
     success(&out);
@@ -351,7 +329,7 @@ fn exported_weak_tls_is_loader_bound_on_x86() {
     for target in ["x86_64-linux-gnu", "i386-linux-gnu"] {
         let obj =
             compile_target(&t, target, "extern __thread int tv __attribute__((weak)); int *get(void){return &tv;}");
-        let list = write_fixture(t.path("tls.list"), "{ tv; };");
+        let list = t.write("tls.list", "{ tv; };");
         let dynamic_list = format!("--dynamic-list={}", list.display());
         for flag in ["", "-E", "--export-dynamic-symbol=tv", &dynamic_list] {
             let mut args = vec!["-pie", "-e", "get", "--dynamic-linker=/lib/ld.so"];
@@ -402,15 +380,14 @@ fn dso_referenced_weak_tls_receives_dynamic_binding() {
 #[test]
 fn dso_referenced_weak_tls_binds_to_preload_at_runtime() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let reader = t.obj("reader.s", ".text\n.globl lread\n.type lread,@function\nlread: mov tv@gottpoff(%rip),%rax\nmov %fs:(%rax),%eax\nret\n.weak tv\n.type tv,@tls_object\n", &[]);
+    let reader = t.object("reader.s", ".text\n.globl lread\n.type lread,@function\nlread: mov tv@gottpoff(%rip),%rax\nmov %fs:(%rax),%eax\nret\n.weak tv\n.type tv,@tls_object\n");
     let library = shared(&t, "reader.so", &reader);
-    let definition = t.obj(
+    let definition = t.object(
         "definition.s",
         ".section .tdata,\"awT\",@progbits\n.globl tv\n.type tv,@tls_object\n.size tv,4\ntv: .long 77\n",
-        &[],
     );
     let preload = shared(&t, "definition.so", &definition);
-    let main = t.obj("main.s", ".text\n.globl _start\n_start: mov tv@gottpoff(%rip),%rax\nmov %fs:(%rax),%edi\ncall lread@PLT\ncmp $77,%eax\njne 1f\ncmp $77,%edi\njne 1f\nxor %edi,%edi\njmp 2f\n1: mov $1,%edi\n2: mov $60,%eax\nsyscall\n.weak tv\n.type tv,@tls_object\n", &[]);
+    let main = t.object("main.s", ".text\n.globl _start\n_start: mov tv@gottpoff(%rip),%rax\nmov %fs:(%rax),%edi\ncall lread@PLT\ncmp $77,%eax\njne 1f\ncmp $77,%edi\njne 1f\nxor %edi,%edi\njmp 2f\n1: mov $1,%edi\n2: mov $60,%eax\nsyscall\n.weak tv\n.type tv,@tls_object\n");
     for output in ["-pie", "-no-pie"] {
         success(&link(
             &t,
@@ -521,9 +498,7 @@ fn x86_static_exported_tls_and_preloaded_exported_weak_tls_run() {
                 .arg(format!("-B{}", driver.display()))
                 .args(["-Wl,--no-fork", "-Wl,-E", if weak { "-pie" } else { "-static" }])
                 .arg(&main)
-                .arg(&getter)
-                .arg("-o")
-                .arg(t.path("run"))
+                .input_output(&getter, t.path("run"))
                 .output()
                 .unwrap();
             success(&out);

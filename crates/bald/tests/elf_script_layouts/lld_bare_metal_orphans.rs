@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -16,9 +17,7 @@ fn clang(t: &TestDir, target: &str, name: &str, source: &str, flags: &[&str]) ->
         .arg(format!("--target={target}"))
         .args(flags)
         .arg("-c")
-        .arg(&src)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&src, &object)
         .output();
     match out {
         Ok(out) if out.status.success() => Some(object),
@@ -127,12 +126,11 @@ fn a_later_flash_section_does_not_join_a_load_across_another_image() {
     let source = ".section .text,\"ax\"\n.globl _start\n_start: .fill 6,1,0xc3\n\
                   .section .data,\"aw\"\n.quad 1\n.section .ro_after,\"a\"\n.quad 3\n";
     let Some(object) = clang(&t, "x86_64-unknown-linux-gnu", "fw.s", source, &[]) else { return };
-    std::fs::write(
-        t.path("fw.ld"),
+    t.write(
+        "fw.ld",
         "MEMORY { FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 1M RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 64K }\n\
          SECTIONS { .text : { *(.text) } >FLASH .data : { *(.data) } >RAM AT>FLASH .ro : { *(.ro_after) } >FLASH }\n",
-    )
-    .unwrap();
+    );
     let object = object.to_str().unwrap();
     let args = |out: &'static str| ["-T", "fw.ld", object, "-o", out];
     link(&reference_lld_path(Flavor::LdLld), t.dir.path(), &args("fw.lld"), "reference ld.lld");

@@ -1,24 +1,7 @@
 //! Batch b22: GNU ld bugzilla PRs 20060-20688 (large commons, i386 GOT forms, LTO archives, ppc64 ifunc, ARM PLT).
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
-
-/// Parse a hex number with or without a `0x` prefix.
-fn b22_hex(text: &str) -> u64 {
-    u64::from_str_radix(text.trim().trim_start_matches("0x"), 16).unwrap()
-}
-
-/// The value `nm` reports for `name` in `image`.
-fn b22_symbol(image: &Path, name: &str) -> u64 {
-    nm(&[], image)
-        .lines()
-        .find_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields.len() == 3 && fields[2] == name).then(|| b22_hex(fields[0]))
-        })
-        .unwrap_or_else(|| panic!("no symbol {name} in {}", image.display()))
-}
 
 /// `(address, file offset, size, type, flags)` of section `name` from `readelf -SW`.
 fn b22_sections(image: &Path) -> Vec<(String, String, u64, u64, u64, String)> {
@@ -35,9 +18,9 @@ fn b22_sections(image: &Path) -> Vec<(String, String, u64, u64, u64, String)> {
             Some((
                 fields[0].to_owned(),
                 fields[1].to_owned(),
-                b22_hex(fields[2]),
-                b22_hex(fields[3]),
-                b22_hex(fields[4]),
+                parse_hex_field(fields[2]),
+                parse_hex_field(fields[3]),
+                parse_hex_field(fields[4]),
                 flags,
             ))
         })
@@ -67,7 +50,7 @@ fn b22_instructions(disassembly: &str, function: &str) -> Vec<(u64, Vec<u8>)> {
         .take_while(|line| !line.trim().is_empty())
         .filter_map(|line| {
             let mut columns = line.split('\t');
-            let address = b22_hex(columns.next()?.trim().trim_end_matches(':'));
+            let address = parse_hex_field(columns.next()?.trim().trim_end_matches(':'));
             let bytes = columns.next()?.split_whitespace().map(|byte| u8::from_str_radix(byte, 16).unwrap()).collect();
             Some((address, bytes))
         })
@@ -91,8 +74,7 @@ fn pr_20093_gotpcrel_load_of_large_common() {
          \tret\n",
     );
     for (name, args) in [("static", &["-m", "elf_x86_64"][..]), ("pie", &["-m", "elf_x86_64", "-pie"])] {
-        let exe = t.path(name);
-        assert_success(&ld(args, &[&object], &exe));
+        let exe = linked(t.path(name), args, &[&object]);
         let code = b22_instructions(&objdump(&["-dw"], &exe), "_start");
         for (index, symbol) in ["foo1", "foo2", "foo3"].into_iter().enumerate() {
             let (address, bytes) = &code[index];
@@ -105,7 +87,7 @@ fn pr_20093_gotpcrel_load_of_large_common() {
                 [0x48, 0x8b, 0x05] => u64::from_le_bytes(b22_bytes_at(&exe, next, 8).try_into().unwrap()),
                 _ => panic!("{name}: unexpected form for {symbol}: {bytes:x?}"),
             };
-            assert_eq!(value, b22_symbol(&exe, symbol), "{name}: {symbol} via {bytes:x?}");
+            assert_eq!(value, nm_symbol(&exe, symbol), "{name}: {symbol} via {bytes:x?}");
         }
     }
 }
@@ -124,16 +106,15 @@ fn pr_20117_i386_mov_imm_got32_is_not_converted() {
         "\t.comm DEBUGLEVEL,4,4\n\t.text\n\t.globl _start\n\t.type _start, @function\n_start:\n\
          \t.byte 0xeb, 0x8b\n\tmovl $DEBUGLEVEL@GOT, %ebp\n",
     );
-    let exe = t.path("got");
-    assert_success(&ld(&["-m", "elf_i386"], &[&object], &exe));
+    let exe = linked(t.path("got"), &["-m", "elf_i386"], &[&object]);
     let code = b22_instructions(&objdump(&["-dw"], &exe), "_start");
     assert_eq!(code[0].1, [0xeb, 0x8b], "{code:x?}");
     assert_eq!(code[1].1.len(), 5, "{code:x?}");
     assert_eq!(code[1].1[0], 0xbd, "{code:x?}");
     let offset = u32::from_le_bytes(code[1].1[1..5].try_into().unwrap()) as i32 as i64;
-    let got = b22_symbol(&exe, "_GLOBAL_OFFSET_TABLE_").wrapping_add(offset as u64);
+    let got = nm_symbol(&exe, "_GLOBAL_OFFSET_TABLE_").wrapping_add(offset as u64);
     let slot = u32::from_le_bytes(b22_bytes_at(&exe, got, 4).try_into().unwrap());
-    assert_eq!(u64::from(slot), b22_symbol(&exe, "DEBUGLEVEL"), "GOT slot at {got:#x}");
+    assert_eq!(u64::from(slot), nm_symbol(&exe, "DEBUGLEVEL"), "GOT slot at {got:#x}");
 }
 
 /// PR ld/20244: GNU ld resolved `movl $0, bar@GOT` and `cmpl $0, foo@GOT`
@@ -152,8 +133,7 @@ fn pr_20244_i386_op_imm_on_got_operand() {
          \tcmpl $0, foo@GOT\n\tje 1f\n\tmovl $0, bar@GOT\n\tcmpl $0, bar@GOT\n\tjne 1f\n\tmovl $bar@GOT, %ecx\n\
          \tmovl $0, %ebx\n\tmovl $1, %eax\n\tint $0x80\n1:\tmovl $1, %ebx\n\tmovl $1, %eax\n\tint $0x80\n",
     );
-    let exe = t.path("got");
-    assert_success(&ld(&["-m", "elf_i386"], &[&object], &exe));
+    let exe = linked(t.path("got"), &["-m", "elf_i386"], &[&object]);
     let ran = run_i386(&exe);
     assert_eq!(ran.status.code(), Some(0), "{ran:?}");
 }
@@ -184,10 +164,9 @@ fn pr_20515_i386_pc32_call_to_ifunc_in_shared_library_is_rejected() {
 fn pr_20402_pie_absolute_symbol_gets_no_relative_reloc() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     let object = aarch64_asm(&t, "abs.s", "\t.text\n\t.quad foo, bar\n");
-    write(&t, "abs.lds", "HIDDEN(foo = ABSOLUTE(0xff00ff11ff22ff33));\nbar = ABSOLUTE(0xff44ff55ff66ff77);\n");
-    let script = t.path("abs.lds");
-    let exe = t.path("abs");
-    assert_success(&ld(&["-m", "aarch64linux", "-pie", "-T", script.to_str().unwrap()], &[&object], &exe));
+    let script =
+        t.write("abs.lds", "HIDDEN(foo = ABSOLUTE(0xff00ff11ff22ff33));\nbar = ABSOLUTE(0xff44ff55ff66ff77);\n");
+    let exe = linked(t.path("abs"), &["-m", "aarch64linux", "-pie", "-T", script.to_str().unwrap()], &[&object]);
     let relocs = readelf_stdout(&["-rW"], &exe);
     assert!(!relocs.contains("RELATIVE"), "{relocs}");
     let text = objdump(&["-s", "-j", ".text"], &exe);
@@ -211,7 +190,7 @@ fn pr_20402_pie_absolute_symbol_gets_no_relative_reloc() {
         assert_success(&ld(&args, &[&object], &exe));
         let relocs = readelf_stdout(&["-rW"], &exe);
         assert!(!relocs.contains("RELATIVE"), "{emulation}: {relocs}");
-        let start = b22_symbol(&exe, "_start");
+        let start = nm_symbol(&exe, "_start");
         assert_eq!(b22_bytes_at(&exe, start, 16), [1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0], "{emulation}");
     }
 }
@@ -234,8 +213,8 @@ fn pr_20428_ppc64_branch_in_non_exec_section() {
     let exe = t.path("test");
     no_crash(&ld(&["-m", "elf64lppc", "-e", "main"], &[&main, &foo], &exe));
     assert!(exe.exists());
-    let from = b22_symbol(&exe, "foo");
-    let offset = b22_symbol(&exe, "main").wrapping_sub(from);
+    let from = nm_symbol(&exe, "foo");
+    let offset = nm_symbol(&exe, "main").wrapping_sub(from);
     let word = u32::from_le_bytes(b22_bytes_at(&exe, from, 4).try_into().unwrap());
     assert_eq!(word, 0x4082_0000 | (offset as u32 & 0xfffc), "bne at {from:#x}");
 }
@@ -264,8 +243,7 @@ fn pr_20513_symbols_in_excluded_sections_do_not_clash() {
     let excluded = native_asm(&t, "b.s", &format!("\t.section .text.exclude,\"axe\",\"progbits\"\n{names}\t.long 0\n"));
     for (order, inputs) in [("ab", [&kept, &excluded]), ("ba", [&excluded, &kept])] {
         for (kind, args) in [("exe", &[][..]), ("so", &["-shared"])] {
-            let out = t.path(&format!("{order}.{kind}"));
-            assert_success(&ld(args, &[inputs[0].as_path(), inputs[1].as_path()], &out));
+            let out = linked(t.path(&format!("{order}.{kind}")), args, &[inputs[0].as_path(), inputs[1].as_path()]);
             let sections = readelf_stdout(&["-SW"], &out);
             assert!(!sections.contains(".text.exclude"), "{order} {kind}:\n{sections}");
         }
@@ -293,8 +271,7 @@ fn pr_20528_relocatable_keeps_excluded_section_separate() {
         "\t.section .text.startup,\"axe\",%progbits\n\t.globl main1\n\t.type main1, %function\nmain1:\n\t.byte 0\n",
     );
     for (name, inputs) in [("xy.o", [&plain, &excluded]), ("yx.o", [&excluded, &plain])] {
-        let out = t.path(name);
-        assert_success(&ld(&["-r"], &[inputs[0].as_path(), inputs[1].as_path()], &out));
+        let out = linked(t.path(name), &["-r"], &[inputs[0].as_path(), inputs[1].as_path()]);
         let mut flags: Vec<String> = b22_sections(&out)
             .into_iter()
             .filter(|section| section.0 == ".text.startup")
@@ -313,9 +290,9 @@ fn pr_20528_relocatable_keeps_excluded_section_separate() {
 fn pr_20535_origin_in_needed_library_runpath() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     std::fs::create_dir(t.path("dsos")).unwrap();
-    write(&t, "dso1.c", "void fun1(void) {}\n");
-    write(&t, "dso2.c", "void fun1(void);\nvoid fun2(void) { fun1(); }\n");
-    write(&t, "main.c", "void fun2(void);\nint main(void) { fun2(); return 0; }\n");
+    t.write("dso1.c", "void fun1(void) {}\n");
+    t.write("dso2.c", "void fun1(void);\nvoid fun2(void) { fun1(); }\n");
+    t.write("main.c", "void fun2(void);\nint main(void) { fun2(); return 0; }\n");
     driver(&t, "gcc").args(["-shared", "-fPIC", "-o", "dsos/libdso1.so", "dso1.c"]).checked_output();
     driver(&t, "gcc")
         .args(["-shared", "-fPIC", "-o", "dsos/libdso2.so", "-Wl,-soname,libdso2.so", "-Wl,-rpath=$ORIGIN", "dso2.c"])
@@ -335,7 +312,7 @@ fn pr_20535_origin_in_needed_library_runpath() {
 #[test]
 fn pr_20537_no_eh_frame_hdr_option() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(&t, "m.c", "int main(void) { return 3; }\n");
+    t.write("m.c", "int main(void) { return 3; }\n");
     driver(&t, "gcc").args(["m.c", "-o", "with"]).checked_output();
     assert!(readelf_stdout(&["-lW"], &t.path("with")).contains("GNU_EH_FRAME"));
     driver(&t, "gcc").args(["m.c", "-Wl,--no-eh-frame-hdr", "-o", "without"]).checked_output();
@@ -353,16 +330,15 @@ fn pr_20537_no_eh_frame_hdr_option() {
 #[test]
 fn pr_20159_regular_definition_preempts_versioned_ifunc() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(
-        &t,
+    t.write(
         "bar.c",
         "#include <stdio.h>\nstatic void ok(void) { printf(\"IFUNC\\n\"); }\n\
          static void (*get_bar(void))(void) { return ok; }\nvoid bar(void) __attribute__((ifunc(\"get_bar\")));\n",
     );
-    write(&t, "bar.v", "BAR {\nglobal:\n  bar;\nlocal:\n  *;\n};\n");
-    write(&t, "foo.c", "extern void bar(void);\nvoid foo(void) { bar(); }\n");
-    write(&t, "main.c", "extern void foo(void);\nint main(void) { foo(); return 0; }\n");
-    write(&t, "ok.c", "#include <stdio.h>\nvoid bar(void) { printf(\"PASS\\n\"); }\n");
+    t.write("bar.v", "BAR {\nglobal:\n  bar;\nlocal:\n  *;\n};\n");
+    t.write("foo.c", "extern void bar(void);\nvoid foo(void) { bar(); }\n");
+    t.write("main.c", "extern void foo(void);\nint main(void) { foo(); return 0; }\n");
+    t.write("ok.c", "#include <stdio.h>\nvoid bar(void) { printf(\"PASS\\n\"); }\n");
     let steps: [&[&str]; 3] = [
         &["-fPIC", "-shared", "bar.c", "-Wl,--version-script=bar.v", "-o", "libbar.so"],
         &["-fPIC", "-shared", "foo.c", "libbar.so", "-o", "libfoo.so"],
@@ -399,10 +375,13 @@ fn pr_20060_ppc64_gc_sections_tls_get_addr_opt() {
          \t.size __tls_get_addr_opt,. - __tls_get_addr_opt\n\t.section \".tbss\",\"awT\",@nobits\n\t.p2align 3\n\
          gd:\t.space 8\n\t.section \".tdata\",\"awT\",@progbits\n\t.p2align 2\nld:\t.long 0xc0ffee\n",
     );
-    write(&t, "tlsdll.ver", "GLIBC_2.3 {\n  __tls_get_addr;\n};\nGLIBC_2.22 {\n  __tls_get_addr_opt;\n} GLIBC_2.3;\n");
-    let version = t.path("tlsdll.ver");
-    let lib = t.path("tlsdll.so");
-    assert_success(&ld(&["-m", "elf64lppc", "-shared", "--version-script", version.to_str().unwrap()], &[&dll], &lib));
+    let version = t
+        .write("tlsdll.ver", "GLIBC_2.3 {\n  __tls_get_addr;\n};\nGLIBC_2.22 {\n  __tls_get_addr_opt;\n} GLIBC_2.3;\n");
+    let lib = linked(
+        t.path("tlsdll.so"),
+        &["-m", "elf64lppc", "-shared", "--version-script", version.to_str().unwrap()],
+        &[&dll],
+    );
     let user = gas(
         &t,
         "powerpc64le-linux-gnu-as",
@@ -411,21 +390,22 @@ fn pr_20060_ppc64_gc_sections_tls_get_addr_opt() {
         " .globl _start\n .weak aaaaa\n_start:\n .cfi_startproc\n addi 3,2,gd@got@tlsgd\n\
           bl __tls_get_addr(gd@tlsgd)\n nop\n bl aaaaa\n nop\n .cfi_endproc\n",
     );
-    let out = t.path("tlsopt5.so");
-    assert_success(&ld(&["-m", "elf64lppc", "-shared", "--gc-sections"], &[&user, &lib], &out));
+    let out = linked(t.path("tlsopt5.so"), &["-m", "elf64lppc", "-shared", "--gc-sections"], &[&user, &lib]);
     let relocs = readelf_stdout(&["-rW"], &out);
     assert!(relocs.contains("__tls_get_addr"), "{relocs}");
 
-    write(&t, "l.c", "__thread int tv = 7;\nint get(void) { return tv; }\n");
-    write(&t, "m.c", "int get(void);\nint main(void) { return get() == 7 ? 0 : 1; }\n");
+    t.write("l.c", "__thread int tv = 7;\nint get(void) { return tv; }\n");
+    t.write("m.c", "int get(void);\nint main(void) { return get() == 7 ? 0 : 1; }\n");
     let gc = ["-O2", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"];
-    let out =
-        driver(&t, "powerpc64le-linux-gnu-gcc").args(gc).args(["-fPIC", "-shared", "l.c", "-o", "libl.so"]).output();
-    assert_success(&out.unwrap());
+    driver(&t, "powerpc64le-linux-gnu-gcc")
+        .args(gc)
+        .args(["-fPIC", "-shared", "l.c", "-o", "libl.so"])
+        .checked_output();
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
-    let out =
-        driver(&t, "powerpc64le-linux-gnu-gcc").args(gc).args(["m.c", "libl.so", rpath.as_str(), "-o", "m"]).output();
-    assert_success(&out.unwrap());
+    driver(&t, "powerpc64le-linux-gnu-gcc")
+        .args(gc)
+        .args(["m.c", "libl.so", rpath.as_str(), "-o", "m"])
+        .checked_output();
     let ran = qemu_run("qemu-ppc64le-static", "/usr/powerpc64le-linux-gnu", &t.path("m"));
     assert_eq!(ran.status.code(), Some(0), "{}", String::from_utf8_lossy(&ran.stderr));
 }
@@ -440,8 +420,7 @@ fn pr_20060_ppc64_gc_sections_tls_get_addr_opt() {
 #[test]
 fn pr_20519_ppc64_weak_alias_and_hidden_undefweak_dyn_relocs() {
     let Some(t) = fixture(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) else { return };
-    write(
-        &t,
+    t.write(
         "a.c",
         "int real_var = 5;\nextern int weak_var __attribute__((weak, alias(\"real_var\")));\n\
          extern int hidden_undef __attribute__((weak, visibility(\"hidden\")));\n\
@@ -467,9 +446,8 @@ fn pr_20519_ppc64_weak_alias_and_hidden_undefweak_dyn_relocs() {
 fn pr_20608_arm_thumb_jump24_to_plt_at_range_limit() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
     let compiler = "arm-linux-gnueabihf-gcc";
-    write(&t, "shared.c", "int func(void) { return 42; }\n");
-    let out = driver(&t, compiler).args(["-shared", "-fPIC", "shared.c", "-o", "libshared.so"]).output();
-    assert_success(&out.unwrap());
+    t.write("shared.c", "int func(void) { return 42; }\n");
+    driver(&t, compiler).args(["-shared", "-fPIC", "shared.c", "-o", "libshared.so"]).checked_output();
     cc(
         &t,
         compiler,
@@ -483,19 +461,17 @@ fn pr_20608_arm_thumb_jump24_to_plt_at_range_limit() {
              \t.thumb_func\nfunc2:\n\tb.w after\n\t.space {pad}\nafter:\n\tb.w func\n"
         );
         let object = arm_asm(&t, "space.s", &source);
-        let out = driver(&t, compiler)
+        driver(&t, compiler)
             .args(["-shared", "-nostdlib", "-o", "libt.so"])
             .arg(&object)
             .arg("libshared.so")
-            .output();
-        assert_success(&out.unwrap());
+            .checked_output();
         let lib = t.path("libt.so");
         let plt = b22_sections(&lib).into_iter().find(|section| section.0 == ".plt").expect("no .plt").2;
-        b22_symbol(&lib, "after") as i64 - plt as i64
+        nm_symbol(&lib, "after") as i64 - plt as i64
     };
     let probe = build(16);
-    let out = driver(&t, compiler).args(["main.o", "-L.", "-lt", "-lshared", "-o", "main"]).output();
-    assert_success(&out.unwrap());
+    driver(&t, compiler).args(["main.o", "-L.", "-lt", "-lshared", "-o", "main"]).checked_output();
     for distance in (0..=40i64).step_by(2).map(|extra| (1 << 24) - 8 + extra) {
         let pad = (16 + distance - probe) as u64;
         assert_eq!(build(pad), distance);
@@ -549,8 +525,7 @@ fn pr_20636_arm_relocatable_link_exidx_relocations() {
              \t.type __aeabi_unwind_cpp_pr0,%function\n__aeabi_unwind_cpp_pr0:\n\tbx lr\n"
         ),
     );
-    write(
-        &t,
+    t.write(
         "main.c",
         "#include <stdio.h>\nint warm(int);\nint plain(int);\n\
                          int main(void) { printf(\"%d %d\\n\", warm(41), plain(39)); return 0; }\n",
@@ -559,8 +534,7 @@ fn pr_20636_arm_relocatable_link_exidx_relocations() {
     for (index, order) in orders.into_iter().enumerate() {
         let archive = t.path(&format!("lib{index}.a"));
         checked(Command::new("ar").arg("rc").arg(&archive).args(order));
-        let merged = t.path(&format!("merged{index}.o"));
-        assert_success(&ld(&["-r", "--whole-archive"], &[&archive], &merged));
+        let merged = linked(t.path(&format!("merged{index}.o")), &["-r", "--whole-archive"], &[&archive]);
         let relocs = readelf_stdout(&["-rW"], &merged);
         for (name, kind, _, _, size, _) in b22_sections(&merged) {
             if kind != "ARM_EXIDX" {
@@ -574,13 +548,12 @@ fn pr_20636_arm_relocatable_link_exidx_relocations() {
                 let prel31 = table
                     .lines()
                     .filter(|line| line.contains("R_ARM_PREL31"))
-                    .any(|line| line.split_whitespace().next().map(b22_hex) == Some(entry));
+                    .any(|line| line.split_whitespace().next().map(parse_hex_field) == Some(entry));
                 assert!(prel31, "order {index}: {name}+{entry:#x} has no R_ARM_PREL31:\n{relocs}");
             }
         }
         let exe = t.path(&format!("main{index}"));
-        let out = driver(&t, "arm-linux-gnueabihf-gcc").arg("main.c").arg(&merged).arg("-o").arg(&exe).output();
-        assert_success(&out.unwrap());
+        driver(&t, "arm-linux-gnueabihf-gcc").arg("main.c").arg(&merged).arg("-o").arg(&exe).checked_output();
         let ran = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
         assert_eq!(String::from_utf8_lossy(&ran.stdout), "42 42\n", "order {index}: {ran:?}");
     }
@@ -614,14 +587,13 @@ fn pr_20103_lto_archive_rescan_after_all_symbols_read() {
             assert_success(&out);
         }
         let exe = t.path(&format!("{kind}-group"));
-        let out = driver(&t, "gcc")
+        driver(&t, "gcc")
             .args(["-O2", "-flto", "-Wl,--start-group"])
             .args(&archives)
             .arg("-Wl,--end-group")
             .arg("-o")
             .arg(&exe)
-            .output();
-        assert_success(&out.unwrap());
+            .checked_output();
         assert_eq!(run(&exe).status.code(), Some(0));
     }
 }
@@ -683,14 +655,13 @@ fn pr_20070_llvm_lto_grouped_archives_ir_only_symbols() {
             }
         }
         let exe = t.path(&format!("m{opt}"));
-        let out = driver(&t, "clang")
+        driver(&t, "clang")
             .args([opt, "-flto", "-Wl,--gc-sections", "-Wl,-q", format!("a{opt}.o").as_str(), "-Wl,--start-group"])
             .args([format!("libb{opt}.a"), format!("libc{opt}.a")])
             .arg("-Wl,--end-group")
             .arg("-o")
             .arg(&exe)
-            .output();
-        assert_success(&out.unwrap());
+            .checked_output();
         assert_eq!(run(&exe).status.code(), Some(0), "{opt}");
     }
 }
@@ -734,8 +705,7 @@ fn pr_20273_lto_common_pulls_ir_archive_definition() {
     checked(Command::new("ar").current_dir(t.dir.path()).arg("scr").arg("libplain.a").arg(&slim));
     for archive in ["libfoo.a", "libfat.a", "libplain.a"] {
         let exe = t.path(&format!("x-{archive}"));
-        let out = driver(&t, "gcc").args(["-O2", "-flto", "-fcommon", "main.o", archive, "-o"]).arg(&exe).output();
-        assert_success(&out.unwrap());
+        driver(&t, "gcc").args(["-O2", "-flto", "-fcommon", "main.o", archive, "-o"]).arg(&exe).checked_output();
         assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "PASS\n", "{archive}");
     }
 }
@@ -758,8 +728,7 @@ fn pr_20276_non_lto_common_with_lto_definition() {
     let foo = gcc_with(&t, &["-O2", "-flto", "-fcommon"], "foo.c", "int global_var = 20;\n");
     checked(Command::new("gcc-ar").current_dir(t.dir.path()).arg("cr").arg("libfoo.a").arg(&foo));
     for (name, input) in [("x", "libfoo.a"), ("y", "foo.o")] {
-        let out = driver(&t, "gcc").args(["-O2", "-flto", "main.o", input, "-o", name]).output();
-        assert_success(&out.unwrap());
+        driver(&t, "gcc").args(["-O2", "-flto", "main.o", input, "-o", name]).checked_output();
         assert_eq!(String::from_utf8_lossy(&run(&t.path(name)).stdout), "PASS\n", "{input}");
     }
 }
@@ -796,14 +765,13 @@ fn pr_20634_pe_no_insert_timestamp_is_zero() {
 #[test]
 fn pr_20321_lto_duplicated_plugin_with_strip_all() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(&t, "Z.c", "int main ()\n{\n  ;\n  return 0;\n}\n");
+    t.write("Z.c", "int main ()\n{\n  ;\n  return 0;\n}\n");
     let plugin = Command::new("gcc").arg("-print-prog-name=liblto_plugin.so").output().unwrap();
     let plugin = String::from_utf8_lossy(&plugin.stdout).trim().to_owned();
     let flags = ["-pipe", "-O3", "-fno-fat-lto-objects", "-flto", "-Wl,-O1,-s", "Z.c"];
     driver(&t, "gcc").args(flags).args(["-o", "once"]).checked_output();
     assert_eq!(run(&t.path("once")).status.code(), Some(0));
-    let twice = driver(&t, "gcc").args(flags).arg(format!("-Wl,-plugin,{plugin}")).args(["-o", "twice"]).output();
-    assert_success(&twice.unwrap());
+    driver(&t, "gcc").args(flags).arg(format!("-Wl,-plugin,{plugin}")).args(["-o", "twice"]).checked_output();
     assert_eq!(run(&t.path("twice")).status.code(), Some(0));
 }
 
@@ -860,8 +828,7 @@ fn pr_20472_ppc64_fpic_executable_ifuncs() {
             );
             let main = cc(&t, &compiler, &["-O2", "-fpic"], &format!("{name}.c"), &source);
             let exe = t.path(name);
-            let out = driver(&t, &compiler).arg(&main).arg(&module).arg("-o").arg(&exe).output();
-            assert_success(&out.unwrap());
+            driver(&t, &compiler).arg(&main).arg(&module).arg("-o").arg(&exe).checked_output();
             let ran = qemu_run(qemu, &format!("/usr/{triple}"), &exe);
             assert_eq!(String::from_utf8_lossy(&ran.stdout), format!("{expected}\n"), "{triple} {name}: {ran:?}");
         }

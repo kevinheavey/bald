@@ -1,21 +1,19 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
-        Self { _tmp: tmp, dir }
+        let dir = scratch_dir();
+        Self { dir }
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -26,20 +24,14 @@ impl Case {
     fn asm(&self, triple: &str, name: &str, source: &str) -> String {
         std::fs::write(self.path(&format!("{name}.s")), source).unwrap();
         let obj = format!("{name}.o");
-        Command::new("llvm-mc")
+        command_in("llvm-mc", &self.dir)
             .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &obj])
-            .current_dir(&self.dir)
             .checked_output();
         obj
     }
 
     fn link(&self, args: &[&str]) {
-        let out = Command::new(bald_bfd_executable())
-            .args(args)
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
-            .output()
-            .unwrap();
+        let out = uncached_in(bald_bfd_executable(), &self.dir).args(args).output().unwrap();
         assert!(out.status.success(), "bald {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     }
 

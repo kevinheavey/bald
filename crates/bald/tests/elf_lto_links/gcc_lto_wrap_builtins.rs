@@ -6,6 +6,7 @@
 
 use crate::support::have_gcc_lto;
 use bald_test_support_base::{bald_as, bald_executable};
+use bald_test_support_drivers::command_in;
 use std::process::Command;
 
 /// GCC's IR symbol table lists no builtin its code calls (`malloc`, or
@@ -45,8 +46,7 @@ fn gcc_lto_wraps_builtins_under_default_linker_names() {
         let fuses: &[Option<&str>] = if symbol == "puts" { &[None] } else { &[None, Some("-fuse-ld=gold")] };
         for &fuse in fuses {
             let exe = dir.join(format!("{symbol}-{}", fuse.is_some()));
-            let out = Command::new("gcc")
-                .current_dir(dir)
+            let out = command_in("gcc", dir)
                 .arg(format!("-B{}/", bin.display()))
                 .args(fuse)
                 .args(["-O2", "-flto", &format!("{symbol}.c"), &format!("-Wl,--wrap={symbol}"), "-o"])

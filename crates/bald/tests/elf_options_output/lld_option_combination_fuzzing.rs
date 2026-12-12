@@ -1,25 +1,22 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::reference_lld_dir;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("bin/ld.lld")).unwrap();
-        Self { _tmp: tmp, dir }
+        Self { dir }
     }
 
     fn write(&self, name: &str, text: &str) -> PathBuf {
@@ -37,13 +34,11 @@ impl Case {
     /// (`bald == false`) or bald, into `output`.
     fn link(&self, bald: bool, driver: &str, output: &str, args: &[&str]) {
         let ld = if bald { self.dir.join("bin/ld.lld") } else { reference_lld_dir().join("ld.lld") };
-        let out = Command::new(driver)
+        let out = uncached_in(driver, &self.dir)
             .arg("-fuse-ld=lld")
             .arg(format!("--ld-path={}", ld.display()))
             .args(args)
             .args(["-o", output])
-            .env("BALD_CACHE", "0")
-            .current_dir(&self.dir)
             .output()
             .unwrap();
         let who = if bald { "bald" } else { "LLD 23" };

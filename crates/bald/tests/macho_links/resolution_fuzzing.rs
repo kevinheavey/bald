@@ -253,7 +253,7 @@ fn full_lto_mixed_weak_and_strong_references_import_strongly() {
             let inputs = [main.as_path(), util.as_path(), libnew.as_path()];
             for (who, program) in [("ref", reference_lld_path(Flavor::Ld64Lld)), ("bald", bald_executable())] {
                 let image = t.path(&format!("{who}_{tag}"));
-                let out = Command::new(&program)
+                Command::new(&program)
                     .env("BALD_CACHE", "0")
                     .args(["-arch", arch, "-platform_version", "macos", platform, platform, "-syslibroot"])
                     .arg(&root)
@@ -261,9 +261,7 @@ fn full_lto_mixed_weak_and_strong_references_import_strongly() {
                     .arg(&image)
                     .args(inputs)
                     .arg("-lSystem")
-                    .output()
-                    .unwrap();
-                assert_success(&out, who);
+                    .checked_as(who);
                 let data = std::fs::read(&image).unwrap();
                 let weak_dylib =
                     dylib_commands(&data).iter().any(|c| c.name == "/usr/lib/libnew.dylib" && c.cmd == 0x8000_0018);
@@ -316,7 +314,7 @@ fn dead_strip_keeps_a_hidden_definition_that_replaced_a_common_symbol_in_a_dylib
         );
         for (who, program) in [("ref", reference_lld_path(Flavor::Ld64Lld)), ("bald", bald_executable())] {
             let image = t.path(&format!("{who}_{arch}.dylib"));
-            let out = Command::new(&program)
+            Command::new(&program)
                 .env("BALD_CACHE", "0")
                 .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
                 .arg(&root)
@@ -325,9 +323,7 @@ fn dead_strip_keeps_a_hidden_definition_that_replaced_a_common_symbol_in_a_dylib
                 .arg(&ptr)
                 .arg(&value)
                 .arg("-lSystem")
-                .output()
-                .unwrap();
-            assert_success(&out, who);
+                .checked_as(who);
             let data = std::fs::read(&image).unwrap();
             let slot =
                 symbol_table(&data).into_iter().find(|s| s.name == "_counter_ptr").expect("_counter_ptr").n_value;

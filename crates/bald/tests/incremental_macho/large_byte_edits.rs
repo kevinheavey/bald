@@ -43,22 +43,9 @@ fn plain_edits_then_general_placement_keep_state_and_coordinates_current() {
         };
         let link = |cold: bool, input: &std::path::Path| {
             let mut cmd = bald_test_support_macho::macho::link_command();
-            cmd.args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "--incremental",
-                "-dylib",
-                "-arch",
-                "arm64",
-                "-platform_version",
-                "macos",
-                "11",
-                "11",
-                "-install_name",
-                "/plain",
-            ])
-            .arg(&fixed);
+            cmd.args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+                .args(bald_test_support_incremental::dylib_args("arm64", "11", "/plain"))
+                .arg(&fixed);
             if archive {
                 cmd.arg("-force_load");
             }
@@ -147,21 +134,8 @@ fn oversized_structural_growth_declines_before_patch_loading_but_small_growth_pa
         };
         let link = |cold: bool, input: &std::path::Path| {
             let result = Command::new(env!("CARGO_BIN_EXE_bald"))
-                .args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--stats",
-                    "--incremental",
-                    "-dylib",
-                    "-arch",
-                    "arm64",
-                    "-platform_version",
-                    "macos",
-                    "11",
-                    "11",
-                    "-install_name",
-                    "/grow",
-                ])
+                .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+                .args(bald_test_support_incremental::dylib_args("arm64", "11", "/grow"))
                 .arg(&anchor)
                 .arg(input)
                 .arg("-o")

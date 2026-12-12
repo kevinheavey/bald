@@ -5,8 +5,7 @@
 //! veneer pointed at empty space and the program died with SIGILL.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in, write_fixture};
 use std::process::Command;
 
 #[test]
@@ -29,9 +28,7 @@ fn a_bti_pad_after_a_script_gap_keeps_the_gap_once() {
     Command::new("aarch64-linux-gnu-as").current_dir(t.dir.path()).args(["pad.s", "-o", "pad.o"]).checked_output();
     for personality in ["ld.bfd", "ld.lld"] {
         let exe = t.path("out");
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .current_dir(t.dir.path())
+        uncached_in(bald_bfd_executable(), t.dir.path())
             .args(["-flavor", personality, "-static", "-T", "gap.ld", "pad.o", "-o"])
             .arg(&exe)
             .checked_output();

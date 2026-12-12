@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::fs;
 use std::process::Command;
 
@@ -8,9 +8,8 @@ fn first_middle_last_and_all_gaps_match_full_links_and_run() {
     for incremental in [false, true] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "entry",
             ".text\n.globl entry\nentry: movzbl value(%rip), %edi\nmov $60, %eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
         );
@@ -33,7 +32,7 @@ fn first_middle_last_and_all_gaps_match_full_links_and_run() {
                 body.push_str(&format!(".byte {value}\n.space 7\n"));
             }
             body.push_str(&format!(".fill 128,1,{tail}\n.section .note.GNU-stack,\"\",@progbits\n"));
-            compile_asm(dir, "x86_64-linux-gnu", "input", &body);
+            x86_64_asm(dir, "input", &body);
         };
         let link = |cold| {
             let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));

@@ -2,21 +2,14 @@
 use crate::support::llvm_mc;
 use crate::support::{assemble, exit_code, w_in_relro_pages};
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::bald_bin;
+use bald_test_support_drivers::{bald_bin, uncached_in};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// Links with bald run under the personality `name` (`ld` or `ld.lld`).
 fn link(dir: &Path, name: &str, args: &[&str]) -> Result<PathBuf, String> {
     let exe = dir.join(format!("{name}-{}.out", args.len()));
-    let out = Command::new(bald_bin(dir, &["ld", "ld.lld"]).join(name))
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
-        .args(args)
-        .arg("-o")
-        .arg(&exe)
-        .output()
-        .unwrap();
+    let out =
+        uncached_in(bald_bin(dir, &["ld", "ld.lld"]).join(name), dir).args(args).arg("-o").arg(&exe).output().unwrap();
     if out.status.success() { Ok(exe) } else { Err(String::from_utf8_lossy(&out.stderr).into_owned()) }
 }
 

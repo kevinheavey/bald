@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,8 +9,7 @@ use std::process::Command;
 const REFERENCE: &str = "/opt/bald-test/binutils-2.44/bin/ld";
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 fn works(program: &str, arg: &str) -> bool {
@@ -32,15 +31,10 @@ impl Case {
         } else {
             bald_bfd_executable()
         };
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         std::fs::create_dir(dir.join("bin")).unwrap();
         bald_test_support_lld::stage_elf_linker(linker, dir.join("bin/ld")).unwrap();
-        Some(Self { _tmp: tmp, dir })
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Some(Self { dir })
     }
 
     fn cc(&self, args: &[&str]) {
@@ -55,14 +49,12 @@ impl Case {
     /// Link with `gcc -B<dir>/bin/ -pie -L. <inputs>` through the linker
     /// under test and run the program.
     fn link_and_run(&self, out: &str, inputs: &[&str]) -> String {
-        let link = Command::new("gcc")
+        let link = uncached_in("gcc", &self.dir)
             .arg(format!("-B{}/bin/", self.dir.display()))
             .args(["-pie", "-L."])
             .args(inputs)
             .arg(format!("-Wl,-rpath,{}", self.dir.display()))
             .args(["-o", out])
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
             .output()
             .unwrap();
         assert!(link.status.success(), "link {out} {inputs:?}: {}", String::from_utf8_lossy(&link.stderr));
@@ -74,14 +66,12 @@ impl Case {
     /// Like `link_and_run`, but report the program's exit status instead of
     /// asserting success.
     fn link_and_run_status(&self, out: &str, inputs: &[&str]) -> (std::process::ExitStatus, String) {
-        let link = Command::new("gcc")
+        let link = uncached_in("gcc", &self.dir)
             .arg(format!("-B{}/bin/", self.dir.display()))
             .args(["-pie", "-L."])
             .args(inputs)
             .arg(format!("-Wl,-rpath,{}", self.dir.display()))
             .args(["-o", out])
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
             .output()
             .unwrap();
         assert!(link.status.success(), "link {out} {inputs:?}: {}", String::from_utf8_lossy(&link.stderr));
@@ -98,9 +88,10 @@ impl Case {
 #[test]
 fn gnu_undefined_root_extracts_an_archive_member_a_later_as_needed_library_also_defines() {
     let Some(case) = Case::new() else { return };
-    case.write("pa.c", "int pick(void) { return 1; }\n");
-    case.write("pb.c", "int pick(void) { return 2; }\n");
-    case.write("m.c", "#include <stdio.h>\nint pick(void);\nint main(void) { printf(\"%d\\n\", pick()); return 0; }\n");
+    case.dir.write("pa.c", "int pick(void) { return 1; }\n");
+    case.dir.write("pb.c", "int pick(void) { return 2; }\n");
+    case.dir
+        .write("m.c", "#include <stdio.h>\nint pick(void);\nint main(void) { printf(\"%d\\n\", pick()); return 0; }\n");
     case.cc(&["-O1", "-fPIE", "-c", "pa.c", "m.c"]);
     case.ar("libpa.a", &["pa.o"]);
     case.cc(&["-O1", "-fPIC", "-shared", "pb.c", "-o", "libpick.so"]);
@@ -119,13 +110,13 @@ fn gnu_undefined_root_extracts_an_archive_member_a_later_as_needed_library_also_
 #[test]
 fn gnu_versioned_weak_shared_definition_does_not_displace_a_later_common() {
     let Some(case) = Case::new() else { return };
-    case.write(
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nextern int var1[];\nint main(void) { printf(\"%d\\n\", var1[0]); return 0; }\n",
     );
-    case.write("v.c", "__attribute__((weak)) int var1[1] = {102};\n");
-    case.write("v.map", "V1 { global: *; };\n");
-    case.write("c.c", "int var1[1];\n");
+    case.dir.write("v.c", "__attribute__((weak)) int var1[1] = {102};\n");
+    case.dir.write("v.map", "V1 { global: *; };\n");
+    case.dir.write("c.c", "int var1[1];\n");
     case.cc(&["-O1", "-fPIC", "-shared", "v.c", "-Wl,--version-script=v.map", "-o", "libv.so"]);
     case.cc(&["-O1", "-fPIE", "-fcommon", "-c", "m.c", "c.c"]);
     let out = case.link_and_run("prog", &["-Wl,--no-as-needed", "m.o", "-lv", "c.o"]);
@@ -142,10 +133,11 @@ fn gnu_versioned_weak_shared_definition_does_not_displace_a_later_common() {
 fn gnu_lto_rescan_does_not_revisit_an_as_needed_library_before_the_ir_objects() {
     let Some(case) = Case::new() else { return };
     skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
-    case.write("a.c", "int foo(void) { return 1; }\n");
-    case.write("b.c", "int foo(void) { return 2; }\n");
-    case.write("m.c", "#include <stdio.h>\nint foo(void);\nint main(void) { printf(\"%d\\n\", foo()); return 0; }\n");
-    case.write("u.c", "int unrelated(void) { return 1; }\n");
+    case.dir.write("a.c", "int foo(void) { return 1; }\n");
+    case.dir.write("b.c", "int foo(void) { return 2; }\n");
+    case.dir
+        .write("m.c", "#include <stdio.h>\nint foo(void);\nint main(void) { printf(\"%d\\n\", foo()); return 0; }\n");
+    case.dir.write("u.c", "int unrelated(void) { return 1; }\n");
     case.cc(&["-O1", "-fPIC", "-shared", "a.c", "-o", "libfirst.so"]);
     case.cc(&["-O1", "-fPIC", "-shared", "b.c", "-o", "libsecond.so"]);
     case.cc(&["-O1", "-fPIE", "-c", "m.c"]);
@@ -163,14 +155,14 @@ fn gnu_lto_rescan_does_not_revisit_an_as_needed_library_before_the_ir_objects() 
 #[test]
 fn gnu_regular_weak_definition_after_a_shared_ifunc_keeps_its_function_type() {
     let Some(case) = Case::new() else { return };
-    case.write(
+    case.dir.write(
         "i.c",
         "static int impl(void) { return 1; }\nstatic void *resolve(void) { return (void *)impl; }\n\
          int fn(void) __attribute__((ifunc(\"resolve\")));\n",
     );
-    case.write("r.c", "int fn(void);\nint call_fn(void) { return fn(); }\n");
-    case.write("w.c", "__attribute__((weak)) int fn(void) { return 2; }\n");
-    case.write(
+    case.dir.write("r.c", "int fn(void);\nint call_fn(void) { return fn(); }\n");
+    case.dir.write("w.c", "__attribute__((weak)) int fn(void) { return 2; }\n");
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nint fn(void);\nint call_fn(void);\n\
          int main(void) { printf(\"%d %d\\n\", fn(), call_fn()); return 0; }\n",
@@ -193,15 +185,16 @@ fn gnu_regular_weak_definition_after_a_shared_ifunc_keeps_its_function_type() {
 fn gnu_lto_as_needed_library_is_not_needed_for_a_hidden_reference() {
     let Some(case) = Case::new() else { return };
     skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
-    case.write(
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nextern int var1[];\nint d_fn(void) __attribute__((weak));\n\
          int main(void) { printf(\"%d %d\\n\", var1[0], d_fn ? d_fn() : -1); return 0; }\n",
     );
-    case.write("r.c", "extern int var1[] __attribute__((visibility(\"hidden\")));\nint gr(void) { return var1[0]; }\n");
-    case.write("d.c", "int var1[1] = {101};\nint d_fn(void) { return 7; }\n");
-    case.write("w.c", "__attribute__((weak)) int var1[1] = {202};\n");
-    case.write("u.c", "int unrelated(void) { return 1; }\n");
+    case.dir
+        .write("r.c", "extern int var1[] __attribute__((visibility(\"hidden\")));\nint gr(void) { return var1[0]; }\n");
+    case.dir.write("d.c", "int var1[1] = {101};\nint d_fn(void) { return 7; }\n");
+    case.dir.write("w.c", "__attribute__((weak)) int var1[1] = {202};\n");
+    case.dir.write("u.c", "int unrelated(void) { return 1; }\n");
     case.cc(&["-O1", "-fPIC", "-shared", "d.c", "-o", "libd.so"]);
     case.cc(&["-O1", "-fPIE", "-c", "m.c", "r.c", "w.c"]);
     case.cc(&["-O1", "-fPIE", "-flto", "-c", "u.c", "-o", "u_ir.o"]);
@@ -221,18 +214,18 @@ fn gnu_lto_as_needed_library_is_not_needed_for_a_hidden_reference() {
 fn gnu_lto_ir_common_does_not_extract_a_common_only_archive_member() {
     let Some(case) = Case::new() else { return };
     skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
-    case.write(
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nextern int var1[];\nint g3(void) __attribute__((weak));\n\
          int main(void) { printf(\"%d %d\\n\", var1[0], g3 ? 1 : 0); return 0; }\n",
     );
-    case.write("c.c", "__attribute__((common)) int var1[1];\n");
-    case.write(
+    case.dir.write("c.c", "__attribute__((common)) int var1[1];\n");
+    case.dir.write(
         "h.c",
         "__attribute__((common, visibility(\"hidden\"))) int var1[1];\nint g3(void) { return var1[0]; }\n",
     );
-    case.write("p.c", "__attribute__((common)) int var1[1];\nint g3(void) { return var1[0]; }\n");
-    case.write("d.c", "int var1[1] = {185};\n");
+    case.dir.write("p.c", "__attribute__((common)) int var1[1];\nint g3(void) { return var1[0]; }\n");
+    case.dir.write("d.c", "int var1[1] = {185};\n");
     case.cc(&["-O1", "-fPIC", "-shared", "d.c", "-o", "libd.so"]);
     case.cc(&["-O1", "-fPIE", "-fcommon", "-c", "m.c", "h.c", "p.c"]);
     case.cc(&["-O1", "-fPIE", "-fcommon", "-flto", "-c", "c.c", "-o", "c_ir.o"]);

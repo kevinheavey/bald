@@ -3,8 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::cross::{Cross, Ld};
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 
 fn arm() -> Option<Cross> {
     Cross::glibc::<false>(
@@ -93,11 +92,7 @@ fn waived_arm_float_mismatches_run_and_keep_gnus_first_abi() {
 #[test]
 fn textrel_warning_overrides_match_gnu_for_inferred_x86_and_non_x86_targets() {
     let t = TestDir::new();
-    std::fs::write(
-        t.path("table.c"),
-        "static int levels[4]={1,2,3,4}; const int *const table[]={&levels[0],&levels[2]};\n",
-    )
-    .unwrap();
+    t.write("table.c", "static int levels[4]={1,2,3,4}; const int *const table[]={&levels[0],&levels[2]};\n");
     for (compiler, reference, x86) in [
         ("gcc", "ld", true),
         ("aarch64-linux-gnu-gcc", "aarch64-linux-gnu-ld", false),
@@ -108,10 +103,7 @@ fn textrel_warning_overrides_match_gnu_for_inferred_x86_and_non_x86_targets() {
             continue;
         }
         let object = format!("{compiler}.o");
-        Command::new(compiler)
-            .current_dir(t.dir.path())
-            .args(["-O2", "-fno-pic", "-c", "table.c", "-o", &object])
-            .checked_output();
+        command_in(compiler, t.dir.path()).args(["-O2", "-fno-pic", "-c", "table.c", "-o", &object]).checked_output();
         for options in [vec![], vec!["--warn-textrel"], vec!["-z", "notext"], vec!["-z", "notext", "--warn-textrel"]] {
             let expect_warning = match options.last().copied() {
                 Some("--warn-textrel") => true,
@@ -126,9 +118,7 @@ fn textrel_warning_overrides_match_gnu_for_inferred_x86_and_non_x86_targets() {
                 reference.into()
             };
             for linker in [reference, bald_bfd_executable()] {
-                let output = Command::new(&linker)
-                    .env("BALD_CACHE", "0")
-                    .current_dir(t.dir.path())
+                let output = uncached_in(&linker, t.dir.path())
                     .args(["-shared", "--fatal-warnings", "-o", "libtable.so", &object])
                     .args(&options)
                     .output()

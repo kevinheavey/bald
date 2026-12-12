@@ -10,7 +10,7 @@ mod layout;
 mod resolution;
 
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_pe::pe::{P, bald_as_lld_link, has, header_field, hex, read_at_rva, run, tools};
+use bald_test_support_pe::pe::{P, PeCommand, has, header_field, hex, read_at_rva, run, tools};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -40,10 +40,8 @@ fn asm(t: &P, name: &str, source: &str) -> PathBuf {
 /// Bald as `lld-link`, linking a console program entered at
 /// `mainCRTStartup` without default libraries into `out`.
 fn console(t: &P, out: &Path) -> Command {
-    let mut command = bald_as_lld_link(t.dir.path());
-    command
-        .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", out.display()));
+    let mut command = t.as_lld_link();
+    command.args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"]).path_arg("/out", out);
     command
 }
 

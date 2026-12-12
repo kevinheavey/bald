@@ -12,11 +12,10 @@ use std::process::Command;
 fn large_common_is_lbss_storage_in_both_personalities() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     // Store 7 in the block, read it back and exit with it.
-    let object = t.obj(
+    let object = t.object(
         "large.s",
         ".text\n.globl _start\n_start:\n  movabs $big, %rax\n  movl $7, 12(%rax)\n  movl 12(%rax), %edi\n\
          \x20 mov $60, %eax\n  syscall\n.largecomm big, 16, 16\n",
-        &[],
     );
     for personality in ["ld", "ld.lld"] {
         let driver = bald_as(t.dir.path(), personality);

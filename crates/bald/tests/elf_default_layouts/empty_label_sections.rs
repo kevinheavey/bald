@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::command_in;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -11,7 +12,7 @@ fn run(command: &mut Command, context: &str) -> Output {
 }
 
 fn symbol(dir: &Path, image: &str, name: &str) -> u64 {
-    let output = run(Command::new("nm").current_dir(dir).arg(image), "nm");
+    let output = run(command_in("nm", dir).arg(image), "nm");
     String::from_utf8_lossy(&output.stdout)
         .lines()
         .find_map(|line| {
@@ -49,7 +50,7 @@ fn gnu_insert_of_an_empty_aligned_label_section_does_not_move_bss() {
     std::fs::write(dir.join("h.ld"), "SECTIONS { .hooks : ALIGN(0x10000) { *(.hooks) } } INSERT AFTER .data;\n")
         .unwrap();
     run(
-        Command::new("gcc").current_dir(dir).args([
+        command_in("gcc", dir).args([
             "-O1",
             "-ffreestanding",
             "-fno-pic",
@@ -63,14 +64,14 @@ fn gnu_insert_of_an_empty_aligned_label_section_does_not_move_bss() {
     );
     bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), dir.join("ld")).unwrap();
     let link = ["-static", "-T", "h.ld", "f.o", "-o"];
-    run(Command::new(dir.join("ld")).current_dir(dir).args(link).arg("bald.out"), "bald ld");
+    run(command_in(dir.join("ld"), dir).args(link).arg("bald.out"), "bald ld");
     let hooks = symbol(dir, "bald.out", "hooks_start");
     let counter = symbol(dir, "bald.out", "counter");
     let buffer = symbol(dir, "bald.out", "buffer");
     assert_eq!(hooks, 0x41_0000, "the label keeps the removed section's aligned address");
     let gnu = Path::new("/opt/bald-test/binutils-2.44/bin/ld");
     if gnu.exists() {
-        run(Command::new(gnu).current_dir(dir).args(link).arg("gnu.out"), "GNU ld 2.44");
+        run(command_in(gnu, dir).args(link).arg("gnu.out"), "GNU ld 2.44");
         assert_eq!(buffer, symbol(dir, "gnu.out", "buffer"), "GNU ld 2.44 keeps .bss after .data");
     }
     assert!(

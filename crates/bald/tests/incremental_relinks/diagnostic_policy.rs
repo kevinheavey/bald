@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{compile_asm, fixture, link};
+use bald_test_support_incremental::{fixture, link, x86_64_asm};
 
 fn warning_lines(log: &str) -> Vec<&str> {
     log.lines().filter(|line| line.contains("warning:")).collect()
@@ -23,9 +23,8 @@ fn exercise(color: bool) {
         args.push("--color-diagnostics=always");
     }
     for value in [7, 8, 9] {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "edit",
             &format!(
                 ".text\n.globl _start\n_start:mov ${value},%edi;mov $60,%eax;syscall\n.section .note.GNU-stack,\"x\",@progbits\n"
@@ -54,18 +53,8 @@ fn ordinary_layout_warnings_survive_null_and_patch_links() {
 fn replay_respects_diagnostic_color_policy() {
     let temp = fixture();
     let dir = temp.path();
-    compile_asm(
-        dir,
-        "x86_64-linux-gnu",
-        "edit",
-        ".text\n.globl _start\n_start:call foo;mov $60,%eax;xor %edi,%edi;syscall\n",
-    );
-    compile_asm(
-        dir,
-        "x86_64-linux-gnu",
-        "defs",
-        ".text\n.globl foo\nfoo:ret\n.section .gnu.warning.foo\n.asciz \"use another function\"\n",
-    );
+    x86_64_asm(dir, "edit", ".text\n.globl _start\n_start:call foo;mov $60,%eax;xor %edi,%edi;syscall\n");
+    x86_64_asm(dir, "defs", ".text\n.globl foo\nfoo:ret\n.section .gnu.warning.foo\n.asciz \"use another function\"\n");
     let args = &[
         "-flavor",
         "ld.bfd",

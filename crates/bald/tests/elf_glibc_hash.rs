@@ -112,7 +112,7 @@ fn tst_hash_collision3() {
             writeln!(calls, "printf(\"%d\\n\", ref{id}());").unwrap();
         }
     }
-    std::fs::write(t.path("versions.map"), script).unwrap();
+    t.write("versions.map", script);
     let obj = t.obj("versions.c", &definitions, &["-fPIC"]);
     let dso = link(&t, "versions.so", &[&obj], &["-shared", "-Wl,-soname,versions.so,--version-script=versions.map"]);
     check(&mut t, &declarations, &calls, &[dso], 10);

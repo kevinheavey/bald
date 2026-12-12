@@ -1,7 +1,6 @@
 //! Batch b18: GNU ld PRs 16807-17492.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
 
 /// `(vma, bytes)` of section `name` in `image`, from `objdump -s`.
 fn b18_section(image: &Path, name: &str) -> (u64, Vec<u8>) {
@@ -26,26 +25,6 @@ fn b18_u64(bytes: &[u8], offset: usize) -> u64 {
     u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
 }
 
-/// The address `nm` gives `symbol` in `image`.
-fn b18_symbol(image: &Path, symbol: &str) -> u64 {
-    let symbols = nm(&[], image);
-    let line = symbols
-        .lines()
-        .find(|line| line.split_whitespace().nth(2) == Some(symbol))
-        .unwrap_or_else(|| panic!("{symbol} missing:\n{symbols}"));
-    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
-}
-
-/// Can `gcc -m32` link a C program through Bald?
-fn b18_i386_ok(t: &TestDir) -> bool {
-    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
-    let ok = link_with(driver(t, "gcc"), &["-m32"], &[&probe], &t.path("probe32")).status.success();
-    if !ok {
-        eprintln!("skipping: no i386 C library");
-    }
-    ok
-}
-
 /// PR ld/16807: merging the `.rsrc` sections of several resource objects
 /// placed resource data at unaligned offsets, so Windows looked up the wrong
 /// resources.
@@ -59,13 +38,12 @@ fn pr_16807_pe_merged_resources_are_aligned_and_intact() {
         ("a", "1 RCDATA { \"abc\" }\n2 RCDATA { \"hello\" }\n"),
         ("b", "3 RCDATA { \"xyzzy12\" }\n7 RCDATA { \"q\" }\n"),
     ] {
-        let source = write_fixture(t.path(&format!("{name}.rc")), rc);
+        let source = t.write(&format!("{name}.rc"), rc);
         let object = t.path(&format!("{name}.res.o"));
         checked(bald_test_support_base::cross::mingw_windres().arg(&source).args(["-O", "coff", "-o"]).arg(&object));
         resources.push(object);
     }
-    let exe = t.path("x.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "start"], &[&main, &resources[0], &resources[1]], &exe));
+    let exe = linked(t.path("x.exe"), &["-m", "i386pep", "-e", "start"], &[&main, &resources[0], &resources[1]]);
     let headers = objdump(&["-p"], &exe);
     let image_base = headers
         .lines()
@@ -105,8 +83,8 @@ fn pr_16821_pe_script_symbols_above_4gib_keep_high_bits() {
         "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\
          \t.quad __image_base__\n\t.quad __ImageBase\n\t.quad abs_end\n\t.quad list\n",
     );
-    let script = write_fixture(
-        t.path("s.ld"),
+    let script = t.write(
+        "s.ld",
         "SECTIONS {\n  .text __image_base__ + __section_alignment__ : { *(.text) }\n\
          \x20 .data ALIGN(__section_alignment__) : { start_d = .; *(.data) end_d = .; abs_end = ABSOLUTE(.); }\n\
          \x20 d_size = end_d - start_d;\n  list = . - d_size;\n\
@@ -141,8 +119,7 @@ fn pr_16833_link_order_and_plain_inputs_mix() {
     );
     let plain = native_asm(&t, "b.s", "\t.section .meta,\"a\",@progbits\n\t.byte 0xcc\n");
     for (name, inputs) in [("x", [&ordered, &plain]), ("y", [&plain, &ordered])] {
-        let exe = t.path(name);
-        assert_success(&ld(&[], &[inputs[0], inputs[1]], &exe));
+        let exe = linked(t.path(name), &[], &[inputs[0], inputs[1]]);
         let (_, meta) = b18_section(&exe, ".meta");
         assert_eq!(meta.len(), 3, "{meta:x?}");
         assert!(meta.contains(&0xcc), "{meta:x?}");
@@ -161,9 +138,8 @@ fn pr_16835_def_file_base_sets_image_base_symbols() {
         "a.s",
         "\t.text\n\t.globl foo\nfoo:\n\tret\n\t.data\n\t.quad __image_base__\n\t.quad __ImageBase\n",
     );
-    let def = write_fixture(t.path("x.def"), "LIBRARY x.dll BASE=0x180000000\nEXPORTS\n foo\n");
-    let dll = t.path("x.dll");
-    assert_success(&ld(&["-m", "i386pep", "--shared"], &[&object, &def], &dll));
+    let def = t.write("x.def", "LIBRARY x.dll BASE=0x180000000\nEXPORTS\n foo\n");
+    let dll = linked(t.path("x.dll"), &["-m", "i386pep", "--shared"], &[&object, &def]);
     let headers = objdump(&["-p"], &dll);
     let base = headers.lines().any(|line| line.starts_with("ImageBase") && line.ends_with("0000000180000000"));
     assert!(base, "{headers}");
@@ -216,10 +192,7 @@ fn pr_16924_ppc_addr16_overflow_is_signed() {
     let source = "\t.text\n\t.globl _start\n_start:\n\tlwz 3, foo(0)\nfoo:\n";
     let object = gas(&t, "powerpc-linux-gnu-as", &[], "a.s", source);
     for (base, fits) in [("0xFFFE0000", false), ("0xFFFF0000", false), ("0xFFFF8000", true)] {
-        let script = write_fixture(
-            t.path(&format!("{base}.ld")),
-            format!("SECTIONS {{ . = {base}; .all . : {{ *(.text) }} }}\n"),
-        );
+        let script = t.write(&format!("{base}.ld"), format!("SECTIONS {{ . = {base}; .all . : {{ *(.text) }} }}\n"));
         let exe = t.path(&format!("{base}.out"));
         let out = ld(&["-m", "elf32ppc", "-T", script.to_str().unwrap()], &[&object], &exe);
         if fits {
@@ -263,7 +236,7 @@ fn pr_16937_aarch64_executable_does_not_export_unreferenced_tls() {
 #[test]
 fn pr_17057_i386_tlsdesc_shared_libraries_work() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    if !b18_i386_ok(&t) {
+    if !gcc_m32_available(&t) {
         return;
     }
     let flags = ["-m32", "-fPIC", "-O2", "-mtls-dialect=gnu2"];
@@ -277,8 +250,7 @@ fn pr_17057_i386_tlsdesc_shared_libraries_work() {
          int main(void) { *my_tls_addr() += 41; printf(\"%d\\n\", *my_tls_addr()); return 0; }\n",
     );
     for (name, inputs) in [("x", vec![call.as_path(), tls.as_path()]), ("y", vec![tls.as_path()])] {
-        let lib = t.path(&format!("lib{name}.so"));
-        assert_success(&ld(&["-m", "elf_i386", "-shared"], &inputs, &lib));
+        let lib = linked(t.path(&format!("lib{name}.so")), &["-m", "elf_i386", "-shared"], &inputs);
         let relocs = readelf_stdout(&["-rW"], &lib);
         assert!(relocs.contains("R_386_TLS_DESC"), "{relocs}");
         let exe = t.path(&format!("m{name}"));
@@ -297,7 +269,7 @@ fn pr_17057_i386_tlsdesc_shared_libraries_work() {
 #[test]
 fn pr_17085_lto_hello_world_gets_no_extra_dynamic_deps() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(&t, "h.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
+    t.write("h.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
     let mut shapes = Vec::new();
     for (name, flags) in [("plain", &["-O2"][..]), ("lto", &["-O2", "-flto"][..])] {
         let exe = t.path(name);
@@ -377,8 +349,7 @@ fn pr_17277_arm_movw_movt_pcrel_shared_has_no_textrel() {
          foo:\tmovw r0, #:lower16:symbol - 1f - 8\n\tmovt r0, #:upper16:symbol - 1f - 8\n1:\tadd r0, pc\n\tbx lr\n\
          \t.data\n\t.globl symbol\n\t.hidden symbol\nsymbol:\t.long 22\n",
     );
-    let lib = t.path("p.so");
-    assert_success(&ld(&["-m", "armelf_linux_eabi", "-shared"], &[&object], &lib));
+    let lib = linked(t.path("p.so"), &["-m", "armelf_linux_eabi", "-shared"], &[&object]);
     let dynamic = readelf_stdout(&["-dW"], &lib);
     assert!(!dynamic.contains("TEXTREL"), "{dynamic}");
     let relocs = readelf_stdout(&["-rW"], &lib);
@@ -390,7 +361,7 @@ fn pr_17277_arm_movw_movt_pcrel_shared_has_no_textrel() {
         value.parse::<u64>().unwrap()
     };
     let offset = (immediate("movt\tr0") << 16) | immediate("movw\tr0");
-    assert_eq!(b18_symbol(&lib, "foo") + 16 + offset, b18_symbol(&lib, "symbol"), "{disassembly}");
+    assert_eq!(nm_address(&lib, "foo") + 16 + offset, nm_address(&lib, "symbol"), "{disassembly}");
 }
 
 /// PR ld/17287: under `--as-needed`, a library that was itself not needed
@@ -428,8 +399,7 @@ fn pr_17287_as_needed_ignores_needed_entries_of_unneeded_libraries() {
 fn pr_17321_pe_enable_reloc_section_for_executables() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = mingw64_asm(&t, "a.s", "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\nptr:\t.quad start\n");
-    let exe = t.path("a.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "start", "--enable-reloc-section"], &[&object], &exe));
+    let exe = linked(t.path("a.exe"), &["-m", "i386pep", "-e", "start", "--enable-reloc-section"], &[&object]);
     let headers = objdump(&["-h"], &exe);
     assert!(headers.contains(".reloc"), "{headers}");
     let private = objdump(&["-p"], &exe);
@@ -442,9 +412,9 @@ fn pr_17321_pe_enable_reloc_section_for_executables() {
 #[test]
 fn pr_17369_phdr_segment_is_not_executable() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let source = write_fixture(t.path("x.c"), "int main () { return 0; }\n");
+    let source = t.write("x.c", "int main () { return 0; }\n");
     let mut flavors = vec![("x64", &[][..])];
-    if b18_i386_ok(&t) {
+    if gcc_m32_available(&t) {
         flavors.push(("x32", &["-m32"][..]));
     }
     for (name, flags) in flavors {
@@ -511,15 +481,13 @@ fn pr_17467_relocatable_link_drops_fdes_of_discarded_comdat_copies() {
             ),
         ));
     }
-    let merged = t.path("r.o");
-    assert_success(&ld(&["-r"], &[&objects[0], &objects[1]], &merged));
+    let merged = linked(t.path("r.o"), &["-r"], &[&objects[0], &objects[1]]);
     let frames = readelf_stdout(&["--debug-dump=frames"], &merged);
     assert_eq!(frames.lines().filter(|line| line.contains(" FDE ")).count(), 3, "{frames}");
     assert!(frames.contains("DW_CFA_def_cfa_offset: 16"), "{frames}");
     assert!(!frames.contains("DW_CFA_def_cfa_offset: 24"), "{frames}");
     let start = native_asm(&t, "m.s", "\t.globl _start\n_start:\n\tcall g1\n\tcall g2\n\thlt\n");
-    let exe = t.path("x");
-    assert_success(&ld(&["--eh-frame-hdr"], &[&start, &merged], &exe));
+    linked(t.path("x"), &["--eh-frame-hdr"], &[&start, &merged]);
 }
 
 /// PR ld/17480: a MinGW DLL exporting a weak data symbol
@@ -530,8 +498,7 @@ fn pr_17467_relocatable_link_drops_fdes_of_discarded_comdat_copies() {
 fn pr_17480_pe_dll_exports_weak_data() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-gcc"]) else { return };
     let object = cc(&t, "x86_64-w64-mingw32-gcc", &[], "t.c", "__attribute__((__dllexport__, weak)) void* p = 0;\n");
-    let dll = t.path("t.dll");
-    assert_success(&ld(&["-m", "i386pep", "--shared"], &[&object], &dll));
+    let dll = linked(t.path("t.dll"), &["-m", "i386pep", "--shared"], &[&object]);
     let private = objdump(&["-p"], &dll);
     assert!(pe_exports(&private).any(|(_, name)| name == "p"), "{private}");
 }
@@ -580,8 +547,7 @@ fn pr_17492_oformat_binary_with_gnu_symbol_types() {
          \t.globl sel\n\t.type sel,@gnu_indirect_function\nsel:\n\tlea impl(%rip),%rax\n\tret\n\
          \t.data\n\t.type uniq,@gnu_unique_object\n\t.globl uniq\nuniq:\t.long 0x11223344\n",
     );
-    let image = t.path("i.bin");
-    assert_success(&ld(&["--oformat=binary", "-Ttext=0x1000", "-Tdata=0x1010"], &[&object], &image));
+    let image = linked(t.path("i.bin"), &["--oformat=binary", "-Ttext=0x1000", "-Tdata=0x1010"], &[&object]);
     let bytes = std::fs::read(&image).unwrap();
     assert_eq!(bytes.len(), 0x14, "{bytes:x?}");
     assert_eq!(bytes[..2], [0xc3, 0xc3], "{bytes:x?}");
@@ -617,7 +583,7 @@ fn pr_16910_wrap_leaves_debug_info_references_unwrapped() {
         let out =
             link_with(Command::new(bald_as(t.dir.path(), driver)), &["--wrap", "main"], &[&real, &dwz, &wrapper], &exe);
         assert_success(&out);
-        let (main, wrap) = (b18_symbol(&exe, "main"), b18_symbol(&exe, "__wrap_main"));
+        let (main, wrap) = (nm_address(&exe, "main"), nm_address(&exe, "__wrap_main"));
         assert_ne!(main, wrap);
         let (_, info) = b18_section(&exe, ".debug_info");
         assert_eq!(b18_u64(&info, 0), main, "{driver}: DW_AT_low_pc names __wrap_main, not main");
@@ -676,10 +642,8 @@ fn pr_17323_arm_relocatable_link_adds_cantunwind_entries() {
         "b.s",
         "\t.syntax unified\n\t.arm\n\t.text\n\t.globl f2\n\t.type f2,%function\nf2:\n\tbx lr\n\tnop\n",
     );
-    let merged = t.path("r.o");
-    assert_success(&ld(&["-m", "armelf_linux_eabi", "-r"], &[&unwound, &bare], &merged));
-    let lib = t.path("x.so");
-    assert_success(&ld(&["-m", "armelf_linux_eabi", "-shared"], &[&merged], &lib));
+    let merged = linked(t.path("r.o"), &["-m", "armelf_linux_eabi", "-r"], &[&unwound, &bare]);
+    let lib = linked(t.path("x.so"), &["-m", "armelf_linux_eabi", "-shared"], &[&merged]);
     let unwind = readelf_stdout(&["-u"], &lib);
     assert!(
         unwind.lines().any(|line| line.contains("<f2>:") && line.contains("cantunwind")),

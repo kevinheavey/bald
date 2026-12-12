@@ -3,7 +3,6 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -15,7 +14,7 @@ fn bald(t: &TestDir, personality: &str, args: &[&str]) -> Output {
 
 /// Link `objects` with `script` under `personality`, requiring success.
 fn link(t: &TestDir, personality: &str, script: &str, objects: &[&Path], args: &[&str], out: &str) -> PathBuf {
-    let script_path = write_fixture(t.path(&format!("{out}.ld")), script);
+    let script_path = t.write(&format!("{out}.ld"), script);
     let image = t.path(out);
     let mut all: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
     all.extend(["-T".to_string(), script_path.display().to_string()]);
@@ -29,14 +28,12 @@ fn link(t: &TestDir, personality: &str, script: &str, objects: &[&Path], args: &
 
 /// Assemble `source` for `triple` with llvm-mc.
 fn llvm_mc(t: &TestDir, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(t.path(&format!("{name}.s")), source);
+    let src = t.write(&format!("{name}.s"), source);
     let obj = t.path(&format!("{name}.o"));
     Command::new("llvm-mc")
         .arg(format!("-triple={triple}"))
         .arg("-filetype=obj")
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }
@@ -133,7 +130,7 @@ _relocate:
 #[test]
 fn script_assigned_dynamic_symbol_stays_hidden() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let crt0 = t.obj("crt0.s", GNU_EFI_CRT0, &[]);
+    let crt0 = t.object("crt0.s", GNU_EFI_CRT0);
     for personality in ["ld", "ld.lld"] {
         // gnu-efi's own command line: -shared -Bsymbolic.
         let image = link(
@@ -337,15 +334,14 @@ SECTIONS
 #[test]
 fn lld_assignment_before_insert_beats_a_later_provide() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "rt.s",
         ".section .vector_table.reset_vector,\"a\",@progbits\n.long 0x20001000, 0x10000101\n\
          .section .start_block,\"a\",@progbits\n.long 0xffffded3, 0x10210142, 0x1ff, 0, 0xab123579\n\
          .section .bi_entries,\"a\",@progbits\n.long 0x10000300\n\
          .text\n.globl Reset\nReset: jmp Reset\n",
-        &[],
     );
-    write_fixture(t.path("memory.x"), RP235X_MEMORY_X);
+    t.write("memory.x", RP235X_MEMORY_X);
     let dir = t.path("");
     let image = link(&t, "ld.lld", CORTEX_M_RT_LINK_X, &[&object], &["-L", dir.to_str().unwrap()], "firmware.elf");
     let sections = readelf_stdout(&["-SW"], &image);
@@ -428,14 +424,12 @@ INCLUDE \"nrf_common.ld\"
 #[test]
 fn gnu_assignment_between_sections_survives_an_insert_fragment() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "app.s",
         ".section .isr_vector,\"a\"\n.long 0x20010000, Reset_Handler\n\
          .text\n.globl Reset_Handler\nReset_Handler: mov $__etext, %eax\n mov $__data_start__, %ebx\n jmp Reset_Handler\n\
-         .section .sdh_soc_observers0,\"a\"\n.long 0x55\n.data\n.long 3, 4\n.bss\n.zero 8\n",
-        &[],
-    );
-    write_fixture(t.path("nrf_common.ld"), NRF_COMMON_LD);
+         .section .sdh_soc_observers0,\"a\"\n.long 0x55\n.data\n.long 3, 4\n.bss\n.zero 8\n");
+    t.write("nrf_common.ld", NRF_COMMON_LD);
     let dir = t.path("");
     let image = link(&t, "ld", NRF52832_LD, &[&object], &["-L", dir.to_str().unwrap()], "app.elf");
     // GNU ld 2.44: __etext = 0x18, the RW LOAD's p_paddr.

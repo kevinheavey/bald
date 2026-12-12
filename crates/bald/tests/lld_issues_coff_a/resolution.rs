@@ -1,6 +1,6 @@
 use crate::{asm, console, first_rip_load_value, ready, stderr_of, wine_exit};
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_pe::pe::{assert_runs_42, bald_as_lld_link, has, readobj, run};
+use bald_test_support_pe::pe::{PeCommand, assert_runs_42, has, readobj, run};
 use std::process::Command;
 
 /// LLD #31950: `lld-link foo1.lib main.obj foo2.obj`, with `foo` in both the
@@ -49,12 +49,8 @@ fn lld_33600_same_member_path_in_two_libraries_with_pdb() {
     );
     let image = t.path("pd.exe");
     let pdb = t.path("pd.pdb");
-    let output = console(&t, &image)
-        .arg("/debug")
-        .arg(format!("/pdb:{}", pdb.display()))
-        .args([&main, &first, &second])
-        .output()
-        .unwrap();
+    let output =
+        console(&t, &image).arg("/debug").path_arg("/pdb", &pdb).args([&main, &first, &second]).output().unwrap();
     assert!(output.status.success(), "{}", stderr_of(&output));
     assert!(pdb.exists());
     if has("llvm-pdbutil") {
@@ -132,12 +128,7 @@ fn lld_38324_unresolved_extern_weak_is_null_in_dll() {
     let object = t.path("t.obj");
     run(Command::new("clang").args(["--target=x86_64-pc-windows-msvc", "-O0", "-c"]).arg(&ir).arg("-o").arg(&object));
     let dll = t.path("t.dll");
-    let output = bald_as_lld_link(t.dir.path())
-        .args(["/dll", "/nodefaultlib"])
-        .arg(format!("/out:{}", dll.display()))
-        .arg(&object)
-        .output()
-        .unwrap();
+    let output = t.as_lld_link().args(["/dll", "/nodefaultlib"]).path_arg("/out", &dll).arg(&object).output().unwrap();
     assert!(output.status.success(), "{}", stderr_of(&output));
     assert_eq!(first_rip_load_value(&dll), 0);
 }
@@ -166,9 +157,10 @@ fn lld_41971_i686_lto_with_user_memcpy_links() {
     let main_lib = t.llvm_lib("main.lib", &[&main]);
     let memcpy_lib = t.llvm_lib("memcpy.lib", &[&memcpy]);
     let dll = t.path("f.dll");
-    let output = bald_as_lld_link(t.dir.path())
+    let output = t
+        .as_lld_link()
         .args(["/MACHINE:X86", "/DLL", "/ENTRY:TlsDriverEntryPoint"])
-        .arg(format!("/OUT:{}", dll.display()))
+        .path_arg("/OUT", &dll)
         .args([&main_lib, &memcpy_lib])
         .output()
         .unwrap();
@@ -202,10 +194,11 @@ fn lld_44670_lto_without_exceptions_has_no_eh_frame() {
         ],
     );
     let dll = t.path("test.dll");
-    let output = bald_as_lld_link(t.dir.path())
+    let output = t
+        .as_lld_link()
         .args(["/NOLOGO", "/NODEFAULTLIB", "/OPT:REF", "/Machine:X86", "/DLL", "/ENTRY:entry"])
         .args(["/SUBSYSTEM:EFI_BOOT_SERVICE_DRIVER", "/BASE:0", "/DEBUG", "/SAFESEH:NO"])
-        .arg(format!("/OUT:{}", dll.display()))
+        .path_arg("/OUT", &dll)
         .arg(&object)
         .output()
         .unwrap();

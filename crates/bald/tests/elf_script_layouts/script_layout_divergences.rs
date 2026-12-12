@@ -3,8 +3,7 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, readelf_stdout, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -12,18 +11,11 @@ use std::process::Command;
 /// `ld.lld`), returning the output path.
 fn link(t: &TestDir, personality: &str, script: &str, objects: &[&Path], args: &[&str]) -> PathBuf {
     let linker = bald_as(t.dir.path(), personality);
-    let script_path = write_fixture(t.path("script.ld"), script);
+    let script_path = t.write("script.ld", script);
     let image = t.path("image");
     let _ = std::fs::remove_file(&image);
     output_ok(
-        Command::new(&linker)
-            .env("BALD_CACHE", "0")
-            .args(args)
-            .arg("-T")
-            .arg(&script_path)
-            .args(objects)
-            .arg("-o")
-            .arg(&image),
+        uncached(&linker).args(args).arg("-T").arg(&script_path).args(objects).arg("-o").arg(&image),
         personality,
     );
     image
@@ -65,12 +57,11 @@ const NOTE: &str = ".section .note.ABI-tag,\"a\",@note\n.balign 4\n.long 4,16,1\
 #[test]
 fn gnu_orphan_rodata_goes_ahead_of_an_earlier_orphan_note() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let note = t.obj("note.s", NOTE, &[]);
-    let main = t.obj(
+    let note = t.object("note.s", NOTE);
+    let main = t.object(
         "main.s",
         ".text\n.globl _start\n_start: lea msg(%rip), %rdi\n mov $60, %eax\n syscall\n\
          .section .rodata,\"a\"\nmsg: .asciz \"hi\"\n.data\n.long 3\n",
-        &[],
     );
     let script = "SECTIONS { . = 0x10000; .text : { *(.text) } .data : { *(.data) } .bss : { *(.bss) } }\n";
     let image = link(&t, "ld", script, &[&note, &main], &[]);
@@ -90,8 +81,7 @@ fn gnu_orphan_rodata_goes_ahead_of_an_earlier_orphan_note() {
 #[test]
 fn gnu_script_eh_frame_keeps_its_unwind_section_type() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object =
-        t.obj("unwind.s", ".text\n.globl _start\n_start: ret\n.section .eh_frame,\"a\",@unwind\n.long 0\n", &[]);
+    let object = t.object("unwind.s", ".text\n.globl _start\n_start: ret\n.section .eh_frame,\"a\",@unwind\n.long 0\n");
     for script in [
         "SECTIONS { . = 0x10000; .text : { *(.text) } .eh_frame : { *(.eh_frame) } .data : { *(.data) } }\n",
         "SECTIONS { . = 0x10000; .text : { *(.text) } .data : { *(.data) } .bss : { *(.bss) } }\n",
@@ -112,11 +102,10 @@ fn gnu_script_eh_frame_keeps_its_unwind_section_type() {
 #[test]
 fn lld_relro_covers_a_renamed_got() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "got.s",
         ".text\n.globl _start\n_start: movq ext@GOTPCREL(%rip), %rax\n ret\n\
          .data\n.globl ext\next: .quad 1\n.section .data.rel.ro,\"aw\"\n.quad ext\n",
-        &[],
     );
     let script = "SECTIONS { . = 0x10000 + SIZEOF_HEADERS; .text : { *(.text) } . = ALIGN(0x1000);\n\
                   .mygot : { *(.got) } .dynamic : { *(.dynamic) } . = ALIGN(0x1000); .data : { *(.data) } }\n";
@@ -146,11 +135,8 @@ fn lld_relro_covers_a_renamed_got() {
 #[test]
 fn lld_empty_section_with_other_flags_ends_the_load() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
-        "far.s",
-        ".text\n.globl _start\n_start: call far\n ret\n.section .far,\"ax\"\n.globl far\nfar: ret\n",
-        &[],
-    );
+    let object =
+        t.object("far.s", ".text\n.globl _start\n_start: call far\n ret\n.section .far,\"ax\"\n.globl far\nfar: ret\n");
     for gap in [".mydata : { x = .; }", ".data : { *(.data) }"] {
         let script = format!("SECTIONS {{ .text 0x10000 : {{ *(.text) }} {gap} .far 0x110000 : {{ *(.far) }} }}\n");
         let image = link(&t, "ld.lld", &script, &[&object], &[]);
@@ -173,7 +159,7 @@ fn lld_empty_section_with_other_flags_ends_the_load() {
 #[test]
 fn gnu_empty_hold_named_statement_anchors_orphan_bss() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj("bss.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n.bss\n.zero 8\n", &[]);
+    let object = t.object("bss.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n.bss\n.zero 8\n");
     for empty in [".interp : { *(.interp) }", ".text : { *(.nothing) }"] {
         let script = format!("SECTIONS {{ . = 0x400000; .text2 : {{ *(.text) }} {empty} .x : {{ *(.x) }} }}\n");
         let image = link(&t, "ld", &script, &[&object], &[]);
@@ -197,7 +183,7 @@ fn lld_empty_section_keeps_the_at_load_offset() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let source = ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n.section .gap,\"aw\"\n\
                   .section .data2,\"aw\"\n.quad 2\n";
-    let object = t.obj("lma.s", source, &[]);
+    let object = t.object("lma.s", source);
     for gap in [".gap : { gap = .; }", ".gap : { *(.gap) }", ".gap : { *(.nothing) }"] {
         let script = format!(
             "SECTIONS {{ .text 0x1000 : {{ *(.text) }} .data 0x2000 : AT(0x4000) {{ *(.data) }} {gap}\n\
@@ -216,7 +202,7 @@ fn lld_empty_section_keeps_the_at_load_offset() {
         "skipping the AArch64 case: no aarch64-linux-gnu-as"
     );
     let object = t.path("lma-a64.o");
-    let source_path = write_fixture(t.path("lma-a64.s"), source);
+    let source_path = t.write("lma-a64.s", source);
     Command::new("aarch64-linux-gnu-as").arg("-o").arg(&object).arg(&source_path).checked_output();
     let script = "SECTIONS { .text 0x1000 : { *(.text) } .data 0x2000 : AT(0x4000) { *(.data) } .gap : { gap = .; }\n\
                   .data2 : { *(.data2) } lma2 = LOADADDR(.data2); }\n";
@@ -232,7 +218,7 @@ fn lld_script_with_more_loads_than_predicted_sizes_the_header_table() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let source = ".section .text,\"ax\",@progbits\n.fill 16,1,0x90\n.section .data,\"aw\",@progbits\n.quad 1\n\
                   .section .bss,\"aw\",@nobits\n.zero 85\n";
-    let object = t.obj("split.s", source, &[]);
+    let object = t.object("split.s", source);
     let script = "SECTIONS { . = 0x1000; .text : { *(.text) } .bss 0x300 : { *(.bss) } }\n";
     let image = link(&t, "ld.lld", script, &[&object], &["-e", "0"]);
     let loads = phdrs(&image, "LOAD");
@@ -276,7 +262,7 @@ fn symtab_entries(image: &Path, names: &[&str]) -> Vec<(String, u64, String)> {
 #[test]
 fn gnu_top_level_dot_symbol_reads_as_an_address_inside_a_later_section() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj("dotsym.s", ".data\n.quad 1\n.section .foo,\"aw\"\n.quad 2\n", &[]);
+    let object = t.object("dotsym.s", ".data\n.quad 1\n.section .foo,\"aw\"\n.quad 2\n");
     let script = "SECTIONS { . = 0x200000; .data : { *(.data) } s1 = .; . = ALIGN(0x100);\n\
                   .foo : { *(.foo) s = s1; e = MAX(s1, .); } after = s1 + 4; }\n";
     let image = link(&t, "ld", script, &[&object], &["-e", "0"]);
@@ -297,19 +283,16 @@ fn gnu_top_level_dot_symbol_reads_as_an_address_inside_a_later_section() {
 #[test]
 fn gnu_dot_set_to_an_earlier_location_symbol_moves_backwards() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj("dotback.s", ".data\n.quad 1\n.section .foo,\"aw\"\n.quad 2\n", &[]);
+    let object = t.object("dotback.s", ".data\n.quad 1\n.section .foo,\"aw\"\n.quad 2\n");
     let script = t.path("back.ld");
     let text =
         "SECTIONS { . = 0x200000; .data : { *(.data) } s1 = .; . = ALIGN(0x100);\n.foo : { *(.foo) . = s1; } }\n";
     std::fs::write(&script, text).unwrap();
     for personality in ["ld", "ld.lld"] {
-        let out = Command::new(bald_as(t.dir.path(), personality))
-            .env("BALD_CACHE", "0")
+        let out = uncached(bald_as(t.dir.path(), personality))
             .args(["-e", "0", "-T"])
             .arg(&script)
-            .arg(&object)
-            .arg("-o")
-            .arg(t.path("back"))
+            .input_output(&object, t.path("back"))
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -327,7 +310,7 @@ fn gnu_dot_set_to_an_earlier_location_symbol_moves_backwards() {
 #[test]
 fn gnu_removed_aligned_empty_section_does_not_move_the_next_section() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj("emptyalign.s", ".text\n.globl _start\n_start: ret\n.section .tl,\"aw\"\n.byte 2\n", &[]);
+    let object = t.object("emptyalign.s", ".text\n.globl _start\n_start: ret\n.section .tl,\"aw\"\n.byte 2\n");
     for (between, tail) in [("", 0x8001), ("after = .;", 0x8008)] {
         let script = format!(
             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .empty : ALIGN(8) {{ a = .; }} {between}\n\
@@ -348,22 +331,19 @@ fn gnu_removed_aligned_empty_section_does_not_move_the_next_section() {
 #[test]
 fn gnu_guarded_read_of_a_provided_symbol_settles() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj("guarded.s", ".section .text.a,\"ax\"\n.globl _start\n_start: ret\n", &[]);
-    let script = write_fixture(
-        t.path("script.ld"),
+    let object = t.object("guarded.s", ".section .text.a,\"ax\"\n.globl _start\n_start: ret\n");
+    let script = t.write(
+        "script.ld",
         "SECTIONS {\n.text : ALIGN(0x1000) { *(.text.a) s2 = DEFINED(nosuch) ? (s1) : MAX(ALIGN(0x1000), ALIGN(2)); }\n\
          PROVIDE(s3 = s2);\n\
          .bss (s4 << 1) : { PROVIDE_HIDDEN(s6 = MIN(s5, DEFINED(s3) ? s5 : (s5 - s3))); *(.bss.z) s7 = s6; }\n}\n",
     );
     let linker = t.path("ld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &linker).unwrap();
-    let mut child = Command::new(&linker)
-        .env("BALD_CACHE", "0")
+    let mut child = uncached(&linker)
         .arg("-T")
         .arg(&script)
-        .arg(&object)
-        .arg("-o")
-        .arg(t.path("image"))
+        .input_output(&object, t.path("image"))
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -380,24 +360,20 @@ fn gnu_guarded_read_of_a_provided_symbol_settles() {
 #[test]
 fn lld_static_default_version_is_localized_before_its_name_is_trimmed() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "version.s",
         ".text\n.globl _start\n_start: ret\n.globl real\n.type real,@function\nreal: ret\n\
          .symver real,foo@@V2\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
-    let version_script = write_fixture(t.path("versions.map"), "V1 {global: foo;}; V2 {local: foo;};");
+    let version_script = t.write("versions.map", "V1 {global: foo;}; V2 {local: foo;};");
     let linker = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &linker).unwrap();
     let image = t.path("image");
-    Command::new(linker)
-        .env("BALD_CACHE", "0")
+    uncached(linker)
         .arg("--no-fork")
         .arg("--version-script")
         .arg(version_script)
-        .arg(object)
-        .arg("-o")
-        .arg(&image)
+        .input_output(object, &image)
         .checked_as("static LLD version localization");
     let symbols = readelf_stdout(&["-sW"], &image);
     let aliases: Vec<Vec<&str>> = symbols

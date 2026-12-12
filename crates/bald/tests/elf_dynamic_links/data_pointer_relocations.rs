@@ -2,9 +2,8 @@
 
 use crate::support::{llvm_mc, run};
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{command_in, scratch_dir, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -26,8 +25,7 @@ fn lld_pie_notext_readonly_word_naming_a_copied_import_is_relocated() {
         println!("skipping: gcc/as not available");
         return;
     }
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     write(dir, "lib.c", "int l_data[4] = {1, 2, 3, 4};\nint l_func(void) { return 51; }\n");
     write(
         dir,
@@ -48,14 +46,11 @@ int main(void) {
     write(dir, "pc.s", ".data\n.globl pc_func\npc_func: .8byte l_func - .\n.section .note.GNU-stack,\"\",@progbits\n");
     let bin = driver_dir(dir, "ld.lld");
     let b = format!("-B{}", bin.display());
-    run(Command::new("gcc").current_dir(dir).args(["-O1", "-fPIC", "-c", "lib.c"]), "cc lib");
-    run(Command::new("gcc").current_dir(dir).args(["-O1", "-fPIE", "-c", "main.c"]), "cc main");
-    run(Command::new("gcc").current_dir(dir).args(["-O1", "-fno-pic", "-c", "tab.c"]), "cc tab");
-    run(Command::new("as").current_dir(dir).args(["pc.s", "-o", "pc.o"]), "as");
-    run(
-        Command::new("gcc").current_dir(dir).args([b.as_str(), "-fuse-ld=lld", "-shared", "-o", "libx.so", "lib.o"]),
-        "link lib",
-    );
+    run(command_in("gcc", dir).args(["-O1", "-fPIC", "-c", "lib.c"]), "cc lib");
+    run(command_in("gcc", dir).args(["-O1", "-fPIE", "-c", "main.c"]), "cc main");
+    run(command_in("gcc", dir).args(["-O1", "-fno-pic", "-c", "tab.c"]), "cc tab");
+    run(command_in("as", dir).args(["pc.s", "-o", "pc.o"]), "as");
+    run(command_in("gcc", dir).args([b.as_str(), "-fuse-ld=lld", "-shared", "-o", "libx.so", "lib.o"]), "link lib");
     for (name, flavor, extra) in [
         ("plain", "ld.lld", &[][..]),
         ("relr", "ld.lld", &["-Wl,-z,pack-relative-relocs"][..]),
@@ -87,8 +82,7 @@ fn gnu_ppc64_shared_notext_readonly_pc_relative_word_to_a_preemptible_symbol_lin
         println!("skipping: llvm-mc/readelf not available");
         return;
     }
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     for (triple, abi) in [("powerpc64le-linux-gnu", 2), ("powerpc64-linux-gnu", 2), ("powerpc64-linux-gnu", 1)] {
         let data = llvm_mc(
             dir,
@@ -108,8 +102,7 @@ fn gnu_ppc64_shared_notext_readonly_pc_relative_word_to_a_preemptible_symbol_lin
         );
         let bin = driver_dir(dir, "ld");
         run(
-            Command::new(bin.join("ld"))
-                .current_dir(dir)
+            command_in(bin.join("ld"), dir)
                 .args(["-shared", "-z", "notext", "-soname", "libw.so", "-o", "libw.so"])
                 .arg(&words)
                 .arg(&data),
@@ -128,9 +121,7 @@ fn gnu_ppc64_shared_notext_readonly_pc_relative_word_to_a_preemptible_symbol_lin
         if triple == "powerpc64le-linux-gnu" {
             ppc64_pc_relative_runtime(dir, &bin, &image);
             let lld = driver_dir(dir, "ld.lld");
-            let out = Command::new(lld.join("ld.lld"))
-                .current_dir(dir)
-                .env("BALD_CACHE", "0")
+            let out = uncached_in(lld.join("ld.lld"), dir)
                 .args(["-shared", "-z", "notext", "-o", "lld.so"])
                 .arg(&words)
                 .arg(&data)
@@ -164,7 +155,7 @@ void check(void) {
 "#,
     );
     run(
-        Command::new("clang").current_dir(dir).args([
+        command_in("clang", dir).args([
             "--target=powerpc64le-linux-gnu",
             "-O1",
             "-fPIC",
@@ -184,8 +175,7 @@ void check(void) {
         ".abiversion 2\n.text\n.globl _start\n_start:\n bl 1f\n1: mflr 12\n addis 12,12,(check-1b)@ha\n addi 12,12,(check-1b)@l\n mtctr 12\n bctr\n",
     );
     run(
-        Command::new(bin.join("ld"))
-            .current_dir(dir)
+        command_in(bin.join("ld"), dir)
             .args(["-dynamic-linker", "/lib64/ld64.so.2", "check.o"])
             .arg(&start)
             .arg(image)

@@ -3,7 +3,6 @@
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_libc::{bald_as_ld, ctor_dtor_program, glibc_static_available, link_via_gcc};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_host_tools::skip_unless;
@@ -13,8 +12,8 @@ use std::process::Command;
 fn dynamic_cxx_exceptions_shared_libstdcxx() {
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("exc.cpp"),
+    let src = t.write(
+        "exc.cpp",
         r#"
 #include <stdexcept>
 #include <cstdio>
@@ -37,8 +36,8 @@ fn pie_default_gcc_link_and_aslr() {
     // A default gcc link is an ET_DYN PIE whose addresses vary under ASLR.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("aslr.c"),
+    let src = t.write(
+        "aslr.c",
         r#"
 #include <stdio.h>
 int global_var = 42;
@@ -66,8 +65,8 @@ int main(void) { printf("%p %d\n", (void *)&global_var, global_var); return 7; }
 fn pie_cxx_exceptions_and_data() {
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("p.cpp"),
+    let src = t.write(
+        "p.cpp",
         r#"
 #include <stdexcept>
 #include <cstdio>
@@ -94,8 +93,8 @@ fn pie_rust_program() {
         return;
     }
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("hi.rs"),
+    let src = t.write(
+        "hi.rs",
         r#"
 fn main() {
     let v: Vec<String> = (1..=3).map(|i| format!("r{i}")).collect();
@@ -147,8 +146,8 @@ fn cxx_static_initializer_runs_pie() {
     // effect, linked as a default PIE.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("g.cpp"),
+    let src = t.write(
+        "g.cpp",
         r#"
 #include <cstdio>
 struct G { int v; G() { v = 88; } ~G() { fputs("gone\n", stderr); } };
@@ -171,8 +170,8 @@ int main() { printf("v=%d\n", g.v); return g.v == 88 ? 0 : 1; }
 fn over_page_aligned_data_stays_aligned_in_pie_and_shared_library() {
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let lib = write_fixture(
-        t.path("big.c"),
+    let lib = t.write(
+        "big.c",
         "_Alignas(1 << 20) char big[16] = {1};\n\
          long misalign(void) { return (long)big & ((1 << 20) - 1); }\n",
     );

@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in, write_fixture};
 use bald_test_support_host_tools::ok;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -11,7 +10,7 @@ use std::process::Command;
 
 fn have_gcc_lto(dir: &Path) -> bool {
     let probe = write_fixture(dir.join("probe.c"), "int main(void){return 0;}\n");
-    let out = Command::new("gcc").args(["-flto", "-c"]).arg(&probe).arg("-o").arg(dir.join("probe.o")).output();
+    let out = Command::new("gcc").args(["-flto", "-c"]).input_output(&probe, dir.join("probe.o")).output();
     if !out.is_ok_and(|out| out.status.success()) {
         eprintln!("skipping: gcc -flto unavailable");
         return false;
@@ -21,13 +20,10 @@ fn have_gcc_lto(dir: &Path) -> bool {
 
 fn cc(dir: &Path, name: &str, flags: &[&str], source: &str) {
     std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
-    Command::new("gcc")
+    command_in("gcc", dir)
         .args(["-fcommon", "-O1", "-c"])
         .args(flags)
-        .arg(format!("{name}.c"))
-        .arg("-o")
-        .arg(format!("{name}.o"))
-        .current_dir(dir)
+        .input_output(format!("{name}.c"), format!("{name}.o"))
         .checked_output();
 }
 
@@ -41,13 +37,7 @@ fn link_and_run(dir: &Path, linker: &Path, tag: &str, args: &[&str]) -> String {
     }
     let exe = dir.join(format!("{tag}.out"));
     ok(
-        Command::new("gcc")
-            .arg(format!("-B{}/", bin.display()))
-            .args(args)
-            .arg("-o")
-            .arg(&exe)
-            .current_dir(dir)
-            .env("BALD_CACHE", "0"),
+        uncached_in("gcc", dir).arg(format!("-B{}/", bin.display())).args(args).arg("-o").arg(&exe),
         &format!("{tag} link"),
     );
     String::from_utf8_lossy(&ok(&mut Command::new(&exe), &format!("{tag} run")).stdout).into_owned()
@@ -63,8 +53,7 @@ fn gnu_gcc_ir_common_or_weak_probe_contributes_no_code() {
         eprintln!("skipping: GNU reference unavailable for plugin-dependent probe behavior");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     skip_unless!(have_gcc_lto(dir));
     cc(
         dir,
@@ -117,19 +106,15 @@ fn gnu_gcc_ir_common_or_weak_probe_contributes_no_code() {
 /// `libblk.a(blk.o)`: the program prints `91 5`.
 #[test]
 fn lld_fortran_common_upgrades_a_common_after_a_shared_definition() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     let clang = Command::new("clang").arg("--version").output();
     skip_unless!(clang.is_ok_and(|out| out.status.success()), "skipping: clang unavailable");
     let compile = |name: &str, flags: &[&str], source: &str| {
         std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
-        Command::new("clang")
+        command_in("clang", dir)
             .args(["-fcommon", "-O1"])
             .args(flags)
-            .arg(format!("{name}.c"))
-            .arg("-o")
-            .arg(name)
-            .current_dir(dir)
+            .input_output(format!("{name}.c"), name)
             .checked_output();
     };
     compile(
@@ -149,12 +134,15 @@ fn lld_fortran_common_upgrades_a_common_after_a_shared_definition() {
     let mut results = Vec::new();
     for (linker, tag) in [(reference, "ref"), (bald, "bald")] {
         ok(
-            Command::new("clang")
-                .arg("-fuse-ld=lld")
-                .arg(format!("--ld-path={}", linker.display()))
-                .args(["-Wl,--fortran-common", "prog.o", "libs.so", "libblk.a", "-Wl,-rpath,$ORIGIN", "-o", tag])
-                .current_dir(dir)
-                .env("BALD_CACHE", "0"),
+            uncached_in("clang", dir).arg("-fuse-ld=lld").arg(format!("--ld-path={}", linker.display())).args([
+                "-Wl,--fortran-common",
+                "prog.o",
+                "libs.so",
+                "libblk.a",
+                "-Wl,-rpath,$ORIGIN",
+                "-o",
+                tag,
+            ]),
             &format!("{tag} link"),
         );
         let out = ok(&mut Command::new(dir.join(tag)), &format!("{tag} run"));

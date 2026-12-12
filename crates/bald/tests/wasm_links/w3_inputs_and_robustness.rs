@@ -2,6 +2,7 @@
 
 use crate::harness::{W, execute, p, run_command, run_ok, tool};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
@@ -12,8 +13,8 @@ const BALD: Linker = Linker::Bald;
 #[test]
 fn response_files_and_library_search() {
     let Some(t) = W::new() else { return };
-    let a = t.obj("input with spaces", "extern int helper(void); int result(void) { return helper(); }", &[]);
-    let b = t.obj("b", "int helper(void) { return 42; }", &[]);
+    let a = t.cc("input with spaces", "extern int helper(void); int result(void) { return helper(); }");
+    let b = t.cc("b", "int helper(void) { return 42; }");
     t.archive("libhelper.a", &[&b]);
     let out = t.path("response.wasm");
     let rsp = write_fixture(
@@ -34,9 +35,7 @@ fn clang_driver_links_with_bald() {
             .args(["--target=wasm32-unknown-unknown", "-nostdlib"])
             .arg(format!("-fuse-ld={}", bald_executable().display()))
             .args(["-Wl,--no-entry", "-Wl,--export=result"])
-            .arg(&c)
-            .arg("-o")
-            .arg(&out)
+            .input_output(&c, &out)
             .env("BALD_CACHE", "0"),
     );
     assert_eq!(execute(&out, "e.result()"), 42);
@@ -45,7 +44,7 @@ fn clang_driver_links_with_bald() {
 #[test]
 fn wasi_command_runs_under_node() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
+    let a = t.cc(
         "wasi",
         r#"typedef unsigned int u32;
 struct iovec { const char *ptr; u32 len; };
@@ -59,7 +58,6 @@ void _start(void) {
     u32 error = fd_write(1, &v, 1, &written);
     proc_exit(error || written != 21);
 }"#,
-        &[],
     );
     let js = "const fs = require('fs'); const {WASI} = require('wasi');\
               const wasi = new WASI({version: 'preview1', args: [], env: {}, returnOnExit: true});\
@@ -76,27 +74,24 @@ void _start(void) {
 #[test]
 fn data_addends_and_alignment() {
     let Some(t) = W::new() else { return };
-    let a = t.obj("a", "extern int array[4]; int *p = &array[2]; int result(void) { return *p; }", &[]);
-    let b = t.obj("b", "__attribute__((aligned(64))) int array[4] = {1,2,42,4};", &[]);
+    let a = t.cc("a", "extern int array[4]; int *p = &array[2]; int result(void) { return *p; }");
+    let b = t.cc("b", "__attribute__((aligned(64))) int array[4] = {1,2,42,4};");
     t.compare(&[&a, &b], &["--export=result"], "e.result()", json!(42));
 }
 
 #[test]
 fn function_address_in_code() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
-        "a",
-        "extern int apply(int (*)(int)); extern int twice(int); int result(void) { return apply(twice); }",
-        &[],
-    );
-    let b = t.obj("b", "int twice(int x) { return x*2; } int apply(int (*f)(int)) { return f(21); }", &[]);
+    let a =
+        t.cc("a", "extern int apply(int (*)(int)); extern int twice(int); int result(void) { return apply(twice); }");
+    let b = t.cc("b", "int twice(int x) { return x*2; } int apply(int (*f)(int)) { return f(21); }");
     t.compare(&[&a, &b], &["--export=result"], "e.result()", json!(42));
 }
 
 #[test]
 fn mutated_inputs_never_panic() {
     let Some(t) = W::new() else { return };
-    let a = t.obj("a", "int x=42; int result(void) { return x; }", &[]);
+    let a = t.cc("a", "int x=42; int result(void) { return x; }");
     let data = std::fs::read(&a).unwrap();
     let bad = t.path("mutated.o");
     let out = t.path("mutated.wasm");
@@ -146,7 +141,7 @@ fn truncated_archive_headers_preserve_output() {
 #[test]
 fn truncated_inputs_never_panic() {
     let Some(t) = W::new() else { return };
-    let a = t.obj("a", "int result(void) { return 42; }", &[]);
+    let a = t.cc("a", "int result(void) { return 42; }");
     let data = std::fs::read(&a).unwrap();
     let bad = t.path("bad.o");
     let out = t.path("bad.wasm");
@@ -165,7 +160,7 @@ fn truncated_inputs_never_panic() {
 #[test]
 fn reproduction_archives_replay_with_either_response_quoting() {
     let Some(t) = W::with(&["tar"]) else { return };
-    let obj = t.obj("input with spaces", "int result(void){return 42;}", &[]);
+    let obj = t.cc("input with spaces", "int result(void){return 42;}");
     let saved = obj.with_extension("saved");
     for quoting in ["posix", "windows"] {
         let archive = t.path(&format!("{quoting}.tar"));
@@ -188,7 +183,7 @@ fn reproduction_archives_replay_with_either_response_quoting() {
         assert!(result.ok(), "{}", result.stderr);
         assert_eq!(execute(&root.join(out.file_name().unwrap()), "e.result()"), 42);
     }
-    let missing = t.obj("missing", "extern int absent(void); int result(void){return absent();}", &[]);
+    let missing = t.cc("missing", "extern int absent(void); int result(void){return absent();}");
     let archive = t.path("failure.tar");
     let failed = t.run(
         BALD,

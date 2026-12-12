@@ -3,7 +3,6 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_elf::elf_harness::write_file;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -92,9 +91,8 @@ fn link(t: &TestDir, linker: Linker, args: &[&str], inputs: &[&Path], name: &str
 #[test]
 fn script_without_room_for_headers_writes_no_null_program_header() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let obj = t.obj("p.s", PROGRAM, &[]);
-    let script = write_file(
-        &t,
+    let obj = t.object("p.s", PROGRAM);
+    let script = t.write(
         "s.ld",
         "SECTIONS { . = 0x20000; .rodata : { *(.rodata) } .text ALIGN(0x1000) : { *(.text) }\n\
          .dynamic ALIGN(0x1000) : { *(.dynamic) } .data ALIGN(0x1000) : { *(.data) } }\n",
@@ -175,17 +173,15 @@ fn script_without_room_for_headers_writes_no_null_program_header() {
 #[test]
 fn script_layouts_follow_omagic_and_nmagic_segments() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let obj = t.obj("p.s", PROGRAM, &[]);
-    let spread = write_file(
-        &t,
+    let obj = t.object("p.s", PROGRAM);
+    let spread = t.write(
         "spread.ld",
         "SECTIONS { .text 0x400000 : { *(.text) } .rodata 0x401000 : { *(.rodata) }\n\
          .data 0x402000 : { *(.data) } }\n",
     );
     // A page skipped after the code ends GNU ld's segment; lld's -N LOAD
     // spans the gap.
-    let gap = write_file(
-        &t,
+    let gap = t.write(
         "gap.ld",
         "SECTIONS { .text 0x400000 : { *(.text) } .rodata 0x403000 : { *(.rodata) }\n\
          .data 0x404000 : { *(.data) } }\n",
@@ -227,8 +223,7 @@ fn script_layouts_follow_omagic_and_nmagic_segments() {
     // Under -N one LOAD spans the script's virtual gaps. Matching the first
     // VMA to its header-sized file offset makes the whole image page-congruent
     // without adding page padding, for GNU, LLD23 and both Bald personalities.
-    let runnable = write_file(
-        &t,
+    let runnable = t.write(
         "runnable.ld",
         "SECTIONS { .text (0x400000 + SIZEOF_HEADERS) : { *(.text) }\n\
          .rodata 0x401000 : { *(.rodata) } .data 0x402000 : { *(.data) } }\n",
@@ -255,9 +250,8 @@ fn script_layouts_follow_omagic_and_nmagic_segments() {
 #[test]
 fn declared_header_segments_take_the_headers_alignment() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let obj = t.obj("p.s", PROGRAM, &[]);
-    let script = write_file(
-        &t,
+    let obj = t.object("p.s", PROGRAM);
+    let script = t.write(
         "phdrs.ld",
         "PHDRS { hdr PT_PHDR PHDRS; ehdr PT_NOTE FILEHDR; interp PT_INTERP;\n\
          text PT_LOAD FILEHDR PHDRS; data PT_LOAD; dyn PT_DYNAMIC; }\n\

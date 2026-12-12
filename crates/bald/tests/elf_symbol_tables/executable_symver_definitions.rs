@@ -5,19 +5,13 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::uncached;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn link(t: &TestDir, lld: bool, flags: &[&str], inputs: &[&Path]) -> Output {
     let program = if lld { bald_as(t.dir.path(), "ld.lld") } else { bald_bfd_executable() };
-    Command::new(program)
-        .env("BALD_CACHE", "0")
-        .args(["--no-fork", "-o"])
-        .arg(t.path("image"))
-        .args(flags)
-        .args(inputs)
-        .output()
-        .unwrap()
+    uncached(program).args(["--no-fork", "-o"]).arg(t.path("image")).args(flags).args(inputs).output().unwrap()
 }
 
 fn success(out: &Output) -> String {
@@ -31,11 +25,10 @@ fn success(out: &Output) -> String {
 #[test]
 fn executable_symver_versions_get_definitions_in_gnu_mode() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj(
+    let object = t.object(
         "e.s",
         ".text\n.globl _start, foo_old, foo_new\n_start: ret\nfoo_old: ret\nfoo_new: ret\n\
          .symver foo_old, foo@V1\n.symver foo_new, foo@@V2\n",
-        &[],
     );
     for lld in [false, true] {
         success(&link(&t, lld, &["-pie", "-E"], &[&object]));

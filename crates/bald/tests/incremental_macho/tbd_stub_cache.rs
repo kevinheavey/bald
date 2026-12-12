@@ -45,22 +45,9 @@ fn warm_stub_rows_match_cold_and_invalidate_changed_content_targets_and_modes() 
         };
         let link = |input: &std::path::Path, cold| {
             let result = Command::new(env!("CARGO_BIN_EXE_bald"))
-                .args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--stats",
-                    "-dylib",
-                    "-arch",
-                    arch,
-                    "-platform_version",
-                    "macos",
-                    "11",
-                    "11",
-                    "-install_name",
-                    "/stub-cache",
-                    "-dylib_file",
-                    "/unused:/unused",
-                ])
+                .args(bald_test_support_incremental::SERIAL_STATS)
+                .args(bald_test_support_incremental::dylib_args(arch, "11", "/stub-cache"))
+                .args(["-dylib_file", "/unused:/unused"])
                 .arg(input)
                 .arg(t.path("stub.tbd"))
                 .arg("-o")

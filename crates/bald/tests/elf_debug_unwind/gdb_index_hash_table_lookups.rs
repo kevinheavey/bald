@@ -3,13 +3,13 @@
 //! capacity transitions, every probe sequence, and real GDB lookups, compared
 //! with LLD and between fresh, warm and parallel bald links.
 
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::have;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const OTHER: &str = "int auxiliary_value=7; int helper(void){return 3;}";
 const DWARF4_GNU_PUBNAMES: &[&str] = &["-gdwarf-4", "-ggnu-pubnames"];
@@ -178,8 +178,7 @@ impl Case {
         }
         script += "print(\"AUDIT:\"+json.dumps(result,sort_keys=True))\nend\n";
         self.t.write("lookup.gdb", &script);
-        let output = Command::new("gdb")
-            .current_dir(self.t.path(""))
+        let output = command_in("gdb", self.t.path(""))
             .env("DEBUGINFOD_URLS", "")
             .args(["-q", "-nx", "-batch"])
             .arg(image)

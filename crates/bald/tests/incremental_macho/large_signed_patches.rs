@@ -32,36 +32,26 @@ fn large_loose_and_archived_patches_preserve_relocations_and_signatures() {
                 object
             }
         };
-        let link = |cold: bool, input: &std::path::Path| {
-            let mut command = bald_test_support_macho::macho::link_command();
-            command.args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "-dylib",
-                "-arch",
-                "arm64",
-                "-platform_version",
-                "macos",
-                "11",
-                "11",
-                "-install_name",
-                "/large-patch",
-            ]);
-            command.arg(&anchor);
-            if archive {
-                command.arg("-force_load");
-            }
-            let result = command
-                .arg(input)
-                .arg("-o")
-                .arg(t.path("out"))
-                .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-                .output()
-                .unwrap();
-            assert_success(&result, "Mach-O link");
-            String::from_utf8_lossy(&result.stderr).into_owned()
-        };
+        let link =
+            |cold: bool, input: &std::path::Path| {
+                let mut command = bald_test_support_macho::macho::link_command();
+                command
+                    .args(bald_test_support_incremental::SERIAL_STATS)
+                    .args(bald_test_support_incremental::dylib_args("arm64", "11", "/large-patch"));
+                command.arg(&anchor);
+                if archive {
+                    command.arg("-force_load");
+                }
+                let result = command
+                    .arg(input)
+                    .arg("-o")
+                    .arg(t.path("out"))
+                    .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
+                    .output()
+                    .unwrap();
+                assert_success(&result, "Mach-O link");
+                String::from_utf8_lossy(&result.stderr).into_owned()
+            };
         let input = stage(1, false, false);
         link(false, &input);
         let input = stage(2, false, false);
@@ -132,19 +122,8 @@ fn ordinary_patches_keep_archives_with_resized_unselected_members() {
     };
     let link = |archive: &std::path::Path, cold: bool| {
         let result = Command::new(env!("CARGO_BIN_EXE_bald"))
-            .args([
-                "--no-fork",
-                "--stats",
-                "-dylib",
-                "-arch",
-                "arm64",
-                "-platform_version",
-                "macos",
-                "11",
-                "11",
-                "-install_name",
-                "/unselected",
-            ])
+            .args(["--no-fork", "--stats"])
+            .args(bald_test_support_incremental::dylib_args("arm64", "11", "/unselected"))
             .arg(&entry)
             .arg(archive)
             .arg("-o")
@@ -194,20 +173,9 @@ fn native_copy_hashes_are_persisted_and_null_relinks_keep_their_proof() {
             let original = std::fs::read(&input).unwrap();
             let link = |cache: &std::ffi::OsStr| {
                 let mut command = bald_test_support_macho::macho::link_command();
-                command.args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--stats",
-                    "-dylib",
-                    "-arch",
-                    "arm64",
-                    "-platform_version",
-                    "macos",
-                    "11",
-                    "11",
-                    "-install_name",
-                    "/copied-data",
-                ]);
+                command
+                    .args(bald_test_support_incremental::SERIAL_STATS)
+                    .args(bald_test_support_incremental::dylib_args("arm64", "11", "/copied-data"));
                 if archive {
                     command.arg("-force_load");
                 }

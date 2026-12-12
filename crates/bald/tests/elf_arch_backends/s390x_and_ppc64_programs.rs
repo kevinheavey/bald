@@ -2,7 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -99,8 +99,7 @@ fn ppc64le_plt_call_stubs_are_labelled_with_their_own_imports() {
     bald_ok(dir.path(), "ld", &["-shared", lib, "-o", "liblib.so"]);
     if available("powerpc64le-linux-gnu-ld") {
         let reference = dir.path().join("ref.so");
-        Command::new("powerpc64le-linux-gnu-ld")
-            .current_dir(dir.path())
+        command_in("powerpc64le-linux-gnu-ld", dir.path())
             .args(["-shared", user, "liblib.so", "-o"])
             .arg(&reference)
             .checked_output();
@@ -207,7 +206,7 @@ fn ppc64_elfv1_ifunc_address_is_the_same_from_code_and_data() {
         "prog",
     ];
     bald_ok(dir.path(), "ld", &args);
-    let run = output_ok(Command::new(qemu).current_dir(dir.path()).args(["-L", ELFV1_SYSROOT, "./prog"]), qemu);
+    let run = output_ok(command_in(qemu, dir.path()).args(["-L", ELFV1_SYSROOT, "./prog"]), qemu);
     assert_eq!(
         String::from_utf8_lossy(&run.stdout),
         "300 300 1\n",
@@ -345,8 +344,7 @@ fn s390x_gnu_bsymbolic_functions_keeps_exported_ifunc_preemptible() {
         with(&mut program);
         let exe = format!("prog_{name}");
         output_ok(program.arg("-no-pie").arg(&main).args([&library, "-Wl,-rpath,.", "-o", &exe]), "link program");
-        let out =
-            output_ok(Command::new(qemu).current_dir(dir.path()).args(["-L", sysroot, &format!("./{exe}")]), qemu);
+        let out = output_ok(command_in(qemu, dir.path()).args(["-L", sysroot, &format!("./{exe}")]), qemu);
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
     if available("s390x-linux-gnu-ld") {

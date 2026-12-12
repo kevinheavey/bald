@@ -10,14 +10,13 @@ fn whole_section_aliases_respect_string_eligibility() {
     bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for terminated in [true, false] {
         let mut t = TestDir::new();
-        let main = t.obj("main.s", ".text\n.globl _start\n_start: mov $60,%eax; xor %edi,%edi; syscall\n", &[]);
-        let merge = t.obj(
+        let main = t.object("main.s", ".text\n.globl _start\n_start: mov $60,%eax; xor %edi,%edi; syscall\n");
+        let merge = t.object(
             "merge.s",
             &format!(
                 ".section .comment,\"MS\",@progbits,1\n.{} \"whole-merge-alias-payload\"\n",
                 if terminated { "asciz" } else { "ascii" }
             ),
-            &[],
         );
         let image = t.path("image");
         let mut link = Command::new(bald_bfd_executable());

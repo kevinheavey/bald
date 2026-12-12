@@ -1,7 +1,6 @@
 //! Batch b08: GNU ld bugzilla PRs 6938-10317 (linkonce pairs, IFUNC in executables, ARM/SPARC/PPC64 relocs, PE TLS).
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 /// The lines of `readelf <args> <file>` output that contain `needle`.
 fn b08_lines(args: &[&str], file: &Path, needle: &str) -> Vec<String> {
@@ -96,7 +95,7 @@ fn pr_7047_version_script_names_beat_earlier_wildcards() {
     ];
     for (index, script) in scripts.iter().enumerate() {
         let map = format!("v{index}.map");
-        write(&t, &map, script);
+        t.write(&map, script);
         let lib = t.path(&format!("libv{index}.so"));
         let version_script = format!("--version-script={}", t.path(&map).display());
         let out = ld(&["-m", "elf_x86_64", "-shared", &version_script], &[&object], &lib);
@@ -119,7 +118,7 @@ fn pr_7047_version_script_names_beat_earlier_wildcards() {
 #[test]
 fn pr_7093_arm_relocatable_from_binary_input() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
-    write(&t, "blob", "hello blob\n");
+    t.write("blob", "hello blob\n");
     let blob = t.path("blob.o");
     gnu()
         .args(["-m", "armelf_linux_eabi", "-r", "-b", "binary", "blob", "-o"])
@@ -131,8 +130,7 @@ fn pr_7093_arm_relocatable_from_binary_input() {
     for name in ["_binary_blob_start", "_binary_blob_end", "_binary_blob_size"] {
         assert!(symbols.contains(name), "{name}:\n{symbols}");
     }
-    write(
-        &t,
+    t.write(
         "main.c",
         "#include <stdio.h>\nextern const char _binary_blob_start[], _binary_blob_end[];\n\
          int main(void) {\n  int n = (int)(_binary_blob_end - _binary_blob_start);\n\
@@ -179,7 +177,7 @@ fn pr_9679_weak_hidden_definition_hides_the_overriding_one() {
 #[test]
 fn pr_9827_emit_relocs_in_dynamic_executable() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(&t, "t.c", "int main(void) { return 0; }\n");
+    t.write("t.c", "int main(void) { return 0; }\n");
     b08_driver_ok(&t, "gcc", &["-no-pie", "t.c", "-Wl,-q", "-Wl,--eh-frame-hdr", "-o", "t"]);
     assert_eq!(run(&t.path("t")).status.code(), Some(0));
     let rela = b08_lines(&["-SW"], &t.path("t"), ".rela.text");
@@ -251,8 +249,7 @@ fn pr_9863_arm_weak_dynamic_symbols_without_data_start_warning() {
          \t.size bar,1\n\t.data\nfoo:\nbar:\n\t.byte 1\n",
     );
     let main = arm_asm(&t, "weak-dyn-1b.s", "\t.data\n\t.dc.a foo\n");
-    write(
-        &t,
+    t.write(
         "weak-dyn-1.ld",
         "SECTIONS\n{\n  . = SIZEOF_HEADERS;\n  . = 0x800000;\n  PROVIDE (bar = .);\n\
          .data : {\n    *(.data)\n  }\n}\n",
@@ -369,8 +366,7 @@ fn pr_10073_arm_thm_pc8_relocation() {
 #[test]
 fn pr_10205_ifunc_defined_in_executable() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(
-        &t,
+    t.write(
         "foo.c",
         "#include <stdio.h>\nint global = 1;\n\
          static int minus_one(int x) { printf(\"minus_one %d\\n\", x); return -1; }\n\
@@ -378,7 +374,7 @@ fn pr_10205_ifunc_defined_in_executable() {
          void *foo_ifunc(void) __asm__(\"foo\");\nvoid *foo_ifunc(void) { return global ? minus_one : zero; }\n\
          __asm__(\".type foo, %gnu_indirect_function\");\n",
     );
-    write(&t, "prog.c", "extern int foo(int);\nint main(void) { return foo(-3) + 1; }\n");
+    t.write("prog.c", "extern int foo(int);\nint main(void) { return foo(-3) + 1; }\n");
     for mode in ["-no-pie", "-pie", "-static"] {
         let exe = format!("prog{mode}");
         b08_driver_ok(&t, "gcc", &[mode, "prog.c", "foo.c", "-o", &exe]);
@@ -396,8 +392,7 @@ fn pr_10205_ifunc_defined_in_executable() {
 #[test]
 fn pr_10269_local_ifunc_in_executable() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(
-        &t,
+    t.write(
         "local.c",
         "extern void abort(void);\nstatic int foo1(void) { return 1; }\nstatic int foo2(void) { return 2; }\n\
          extern __typeof(foo1) foo1 __attribute__((used));\nextern __typeof(foo2) foo2 __attribute__((used));\n\
@@ -420,14 +415,12 @@ fn pr_10269_local_ifunc_in_executable() {
 #[test]
 fn pr_10270_executable_ifunc_address_matches_shared_library() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(
-        &t,
+    t.write(
         "lib.c",
         "int foo(void) { return 10; }\nvoid *lib_foo_addr(void) { return (void *)foo; }\n\
          int lib_call_foo(void) { return foo(); }\n",
     );
-    write(
-        &t,
+    t.write(
         "main.c",
         "#include <stdio.h>\nstatic int impl(void) { return 42; }\nstatic void *resolve(void) { return impl; }\n\
          int foo(void) __attribute__((ifunc(\"resolve\")));\nvoid *lib_foo_addr(void);\nint lib_call_foo(void);\n\
@@ -456,8 +449,7 @@ fn pr_10317_section_address_from_its_own_size() {
         "\t.text\n\t.globl _start\n_start:\n\tret\n\t.quad _foo_begin, _foo_end\n\
          \t.section .foo,\"aw\",@progbits\n\t.fill 0x123,1,1\n",
     );
-    write(
-        &t,
+    t.write(
         "foo.ld",
         "SECTIONS {\n  .text 0x1000 : { *(.text) }\n  .foo 16K - SIZEOF(.foo) :\n  {\n\
          PROVIDE (_foo_begin = .);\n    *(.foo)\n  }\n  PROVIDE (_foo_end = .);\n}\n",

@@ -1,14 +1,13 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::{path::Path, process::Command};
 
 fn compile(t: &TestDir, mode: &str, source: &str, name: &str) {
-    std::fs::write(t.path(&format!("{name}.c")), source).unwrap();
-    Command::new("clang")
-        .current_dir(t.dir.path())
+    t.write(&format!("{name}.c"), source);
+    command_in("clang", t.dir.path())
         .args(["-O2", mode, "-c", &format!("{name}.c"), "-o", &format!("{name}.o")])
         .checked_as("compile fixture");
 }
@@ -33,9 +32,7 @@ fn vary(file: &Path, kind: &str) {
     std::fs::write(file, changed).unwrap();
 }
 fn link(t: &TestDir, linker: &Path, tag: &str, files: &[&str], options: &[&str]) -> String {
-    Command::new("clang")
-        .current_dir(t.dir.path())
-        .env("BALD_CACHE", "0")
+    uncached_in("clang", t.dir.path())
         .arg(format!("--ld-path={}", linker.display()))
         .args(files)
         .args(options)
@@ -147,9 +144,7 @@ fn rebuilt_metadata_keeps_non_utf8_input_names() {
     let object = t.dir.path().join(OsString::from_vec(b"module-\xff.o".to_vec()));
     std::fs::rename(t.path("dead.o"), &object).unwrap();
     for (linker, tag) in [(reference_lld_path(Flavor::LdLld), "ref"), (bald_as(t.dir.path(), "ld.lld"), "out")] {
-        Command::new("clang")
-            .current_dir(t.dir.path())
-            .env("BALD_CACHE", "0")
+        uncached_in("clang", t.dir.path())
             .arg(format!("--ld-path={}", linker.display()))
             .arg(&object)
             .args(["-flto=thin", LLD_GC, "-o", tag])

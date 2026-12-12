@@ -5,8 +5,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::write_fixture;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn a_plain_definition_and_a_default_version_share_one_object() {
@@ -22,15 +21,12 @@ fn a_plain_definition_and_a_default_version_share_one_object() {
         // gives plain foo the non-default foo@VB.
         ("VA { }; VB { global: foo; };", &["foo@@VA", "foo@VB", "foo_impl"]),
     ] {
-        let map = write_fixture(t.path("v.map"), script);
+        let map = t.write("v.map", script);
         let library = t.path("x.so");
-        let output = Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        let output = uncached(bald_bfd_executable())
             .args(["-flavor", "ld.bfd", "-shared"])
             .arg(format!("--version-script={}", map.display()))
-            .arg(&object)
-            .arg("-o")
-            .arg(&library)
+            .input_output(&object, &library)
             .output()
             .unwrap();
         assert!(output.status.success(), "{script}: {}", String::from_utf8_lossy(&output.stderr));

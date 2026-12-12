@@ -2,22 +2,14 @@
 use crate::support::run;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::bald_bin;
+use bald_test_support_drivers::{CheckedCommand, bald_bin, command_in, scratch_dir, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
 fn cc_link(dir: &Path, cc: &str, args: &[&str], out: &str) -> Result<(), String> {
     let bin = bald_bin(dir, &["ld", "ld.lld"]);
-    let result = Command::new(cc)
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
-        .arg(format!("-B{}", bin.display()))
-        .args(args)
-        .arg("-o")
-        .arg(out)
-        .output()
-        .unwrap();
+    let result =
+        uncached_in(cc, dir).arg(format!("-B{}", bin.display())).args(args).arg("-o").arg(out).output().unwrap();
     if result.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&result.stderr).into_owned()) }
 }
 
@@ -66,8 +58,7 @@ int main(void) {
             eprintln!("skipping {cc}: toolchain or qemu missing");
             continue;
         }
-        let scratch = TestDir::new();
-        let dir = scratch.dir.path().to_path_buf();
+        let dir = scratch_dir();
         std::fs::write(dir.join("m.c"), source).unwrap();
         std::fs::write(dir.join("m.ld"), script).unwrap();
         for mode in ["-no-pie", "-pie"] {
@@ -125,8 +116,7 @@ fn lld_orphan_small_data_is_not_moved_past_an_input_less_bss_kept_by_its_symbols
     .unwrap();
     // Keep .bss input-less: these globals must be emitted into .sdata/.sbss
     // even on compiler releases that default to disabling small data.
-    Command::new("clang")
-        .current_dir(&dir)
+    command_in("clang", &dir)
         .args([
             "--target=riscv64-linux-gnu",
             "-msmall-data-limit=8",
@@ -149,11 +139,7 @@ fn lld_orphan_small_data_is_not_moved_past_an_input_less_bss_kept_by_its_symbols
     )
     .unwrap();
     let ld = bald_bin(&dir, &["ld", "ld.lld"]).join("ld.lld");
-    Command::new(&ld)
-        .current_dir(&dir)
-        .env("BALD_CACHE", "0")
-        .args(["-T", "fw.ld", "fw.o", "-o", "fw"])
-        .checked_output();
+    uncached_in(&ld, &dir).args(["-T", "fw.ld", "fw.o", "-o", "fw"]).checked_output();
     let exe = dir.join("fw");
     let (end, counter, ready) = (symbol(&exe, "end"), symbol(&exe, "counter"), symbol(&exe, "ready"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -188,17 +174,14 @@ int main(void) {
     return 0;
 }
 "#;
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     std::fs::write(dir.join("e.c"), source).unwrap();
     std::fs::write(dir.join("ie.ld"), "SECTIONS { .image_end : { KEEP(*(.image_end)) } } INSERT AFTER .bss;\n")
         .unwrap();
     let ld = bald_bin(&dir, &["ld", "ld.lld"]).join("ld.lld");
     let mut failures = Vec::new();
     for mode in ["-no-pie", "-pie", "-static"] {
-        let out = Command::new("clang")
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
+        let out = uncached_in("clang", &dir)
             .arg("-fuse-ld=lld")
             .arg(format!("--ld-path={}", ld.display()))
             .args(["e.c", mode, "-Wl,-T,ie.ld", "-o", "prog"])

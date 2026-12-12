@@ -1,7 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{
-    P, bald_msvc, has, header_field, hex, lld_link, pe_section, read_at_rva, run, run_err, tools,
+    P, PeCommand, bald_msvc, has, header_field, hex, lld_link, pe_section, read_at_rva, run, run_err, tools,
 };
 use std::{path::Path, process::Command};
 
@@ -64,8 +64,8 @@ fn runtime_owned_addr32_wraps_and_ordinary_addr32_stays_checked() {
         let library = t.path("provider.lib");
         run(Command::new("llvm-lib")
             .arg(format!("/machine:{machine}"))
-            .arg(format!("/def:{}", def.display()))
-            .arg(format!("/out:{}", library.display())));
+            .path_arg("/def", &def)
+            .path_arg("/out", &library));
         let root = t.cc_target(
             triple,
             "root.s",

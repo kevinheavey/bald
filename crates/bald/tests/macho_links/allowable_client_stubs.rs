@@ -46,9 +46,7 @@ fn client_restricted_libraries_admit_only_their_clients() {
     let binary = t.path("clients.dylib");
     Command::new(ld64())
         .args(["-arch", "arm64", "-platform_version", "macos", "13", "13", "-dylib", "-allowable_client", "Allowed"])
-        .arg(&provider)
-        .arg("-o")
-        .arg(&binary)
+        .input_output(&provider, &binary)
         .checked_output();
     for library in [&yaml, &old, &v5, &binary] {
         for reference in [false, true] {

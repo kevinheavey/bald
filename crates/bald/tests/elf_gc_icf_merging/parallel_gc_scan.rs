@@ -6,7 +6,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::fmt::Write as _;
 use std::process::Command;
 
@@ -38,9 +38,7 @@ fn source() -> String {
 }
 
 fn link(t: &TestDir, personality: &str, threads: &str, output: &str) -> Vec<u8> {
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
-        .current_dir(t.dir.path())
+    uncached_in(bald_bfd_executable(), t.dir.path())
         .args([
             "-flavor",
             bald_test_support_drivers::elf_flavor(personality),
@@ -55,7 +53,7 @@ fn link(t: &TestDir, personality: &str, threads: &str, output: &str) -> Vec<u8> 
 #[test]
 fn parallel_gc_scan_matches_one_worker() {
     let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
-    std::fs::write(t.path("big.s"), source()).unwrap();
+    t.write("big.s", source());
     Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
     for personality in ["gnu", "lld"] {
         let whole = link(&t, personality, "1", "whole");

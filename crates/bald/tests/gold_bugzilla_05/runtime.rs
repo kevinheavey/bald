@@ -39,7 +39,7 @@ int main (void) {
 #[test]
 fn pr_13249_local_ifunc_got_entry_in_pie_is_plt_address() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "ifuncmain7.c", IFUNCMAIN7, &["-O0", "-fpie"]);
+    f.gcc("ifuncmain7.c", IFUNCMAIN7, &["-O0", "-fpie"]);
     f.driver_link_ok("gcc", &["-pie", "ifuncmain7.o", "-o", "ifuncmain7pie"]);
     let run = f.exec("ifuncmain7pie");
     assert!(run.status.success(), "{:?}\n{}", run.status, stderr(&run));
@@ -56,8 +56,8 @@ fn pr_13359_tls_gd_access_without_own_tls_segment() {
     let main = "extern __thread void *tv;\nvoid *get(void);\nstatic int x;\n\
                 int main(void) { tv = &x; return (tv == &x && get() == &x) ? 0 : 1; }\n";
     for mode in ["-m64", "-m32"] {
-        f.cc("gcc", &format!("lib{mode}.c"), lib, &[mode, "-fPIC", "-O0"]);
-        f.cc("gcc", &format!("main{mode}.c"), main, &[mode, "-fPIC", "-O0"]);
+        f.gcc(&format!("lib{mode}.c"), lib, &[mode, "-fPIC", "-O0"]);
+        f.gcc(&format!("main{mode}.c"), main, &[mode, "-fPIC", "-O0"]);
         let so = format!("libtv{mode}.so");
         let out = f.driver_link("gcc", &[mode, "-shared", &format!("lib{mode}.o"), "-o", &so]);
         if mode == "-m32" && !out.status.success() {
@@ -105,10 +105,10 @@ fn pr_13521_reference_binds_default_version_over_unversioned() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let lib = "int foo_old(void) { return 1; }\nint foo_new(void) { return 2; }\n\
                __asm__(\".symver foo_old,foo@\");\n__asm__(\".symver foo_new,foo@@V1\");\n";
-    f.cc("gcc", "lib.c", lib, &["-fPIC"]);
+    f.gcc_pic("lib.c", lib);
     f.write("v.map", "V1 { global: foo; local: *; };\n");
     f.gold_ok(&["-shared", "-soname", "libt.so", "--version-script", "v.map", "lib.o", "-o", "libt.so"]);
-    f.cc("gcc", "main.c", "int foo(void);\nint main(void) { return foo(); }\n", &[]);
+    f.gcc("main.c", "int foo(void);\nint main(void) { return foo(); }\n", &[]);
     f.driver_link_ok("gcc", &["main.o", "./libt.so", "-o", "main"]);
     let dynsyms = f.readelf(&["--dyn-syms"], "main");
     assert!(dynsyms.lines().any(|line| line.ends_with(" foo@V1 (2)") || line.contains(" foo@V1")), "{dynsyms}");
@@ -160,7 +160,7 @@ fn pr_14271_lto_with_static_libgcc_catches_exceptions() {
 fn pr_14324_large_code_model_pic_links_and_runs() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let src = "int puts(const char *s);\nint main(int argc, char **argv) {\n  puts(\"test\");\n  return 0;\n}\n";
-    f.cc("gcc", "test.c", src, &["-mcmodel=large", "-fPIC"]);
+    f.gcc("test.c", src, &["-mcmodel=large", "-fPIC"]);
     f.driver_link_ok("gcc", &["-mcmodel=large", "-fPIC", "test.o", "-o", "test"]);
     let run = f.exec("test");
     assert!(run.status.success(), "{:?}\n{}", run.status, stderr(&run));
@@ -174,7 +174,7 @@ fn pr_14324_large_code_model_pic_links_and_runs() {
 #[test]
 fn pr_14342_lto_reference_to_shared_tls_symbol() {
     let Some(f) = Fixture::native(&["gcc", "g++"]) else { return };
-    f.cc("gcc", "l.c", "__thread int tv = 5;\nint get(void) { return tv; }\n", &["-fPIC"]);
+    f.gcc_pic("l.c", "__thread int tv = 5;\nint get(void) { return tv; }\n");
     f.driver_link_ok("gcc", &["-shared", "l.o", "-o", "libl.so"]);
     f.write(
         "m.c",

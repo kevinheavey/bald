@@ -1,5 +1,5 @@
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link};
+use bald_test_support_pe::pe::P;
 use std::process::Command;
 
 /// lld-link takes its joined double-dash options (`--rsp-quoting=`,
@@ -43,7 +43,7 @@ fn joined_double_dash_options_do_not_warn_under_wx() {
         };
         let (reference_ok, reference_err) = link(reference_lld(Flavor::LldLink));
         assert!(reference_ok, "reference lld-link rejected {option}: {reference_err}");
-        let (bald_ok, bald_err) = link(bald_as_lld_link(t.dir.path()));
+        let (bald_ok, bald_err) = link(t.as_lld_link());
         assert!(bald_ok, "bald fails a /WX link with {option}, which lld-link accepts silently: {bald_err}");
     }
 }

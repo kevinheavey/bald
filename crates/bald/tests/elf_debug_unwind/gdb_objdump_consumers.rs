@@ -2,7 +2,7 @@
 use crate::support::{have_all, run_ok_uncached, write};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::driver_dir;
+use bald_test_support_drivers::{CheckedCommand, driver_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -35,18 +35,14 @@ fn gnu_ibt_plt_lets_gdb_break_on_library_function_before_run() {
     run_ok_uncached(
         Command::new("gcc")
             .args(["-g", "-O0", "-fPIC", "-shared", "-fcf-protection=full", &bin])
-            .arg(&lib)
-            .arg("-o")
-            .arg(&so),
+            .input_output(&lib, &so),
         "gcc -shared",
     );
     run_ok_uncached(
         Command::new("gcc")
             .args(["-g", "-O0", "-fcf-protection=full", "-Wl,-z,ibt", &bin])
             .arg(&main)
-            .arg(&so)
-            .arg("-o")
-            .arg(&app),
+            .input_output(&so, &app),
         "gcc link",
     );
     let out =
@@ -74,9 +70,7 @@ fn gnu_i386_ibt_plt_stubs_are_recognised_by_binutils() {
         run_ok_uncached(
             Command::new("clang")
                 .args(["--target=i686-linux-gnu", "-fcf-protection=full", "-fPIC", "-O1", "-c"])
-                .arg(src)
-                .arg("-o")
-                .arg(t.path(obj)),
+                .input_output(src, t.path(obj)),
             "clang -c",
         );
     }
@@ -85,18 +79,14 @@ fn gnu_i386_ibt_plt_stubs_are_recognised_by_binutils() {
     run_ok_uncached(
         Command::new(bald_bfd_executable())
             .args(["-m", "elf_i386", "-shared", "-z", "ibt", "-soname", "libl.so"])
-            .arg(t.path("l.o"))
-            .arg("-o")
-            .arg(&so),
+            .input_output(t.path("l.o"), &so),
         "bald -shared",
     );
     run_ok_uncached(
         Command::new(bald_bfd_executable())
             .args(["-m", "elf_i386", "-pie", "-z", "ibt", "--dynamic-linker", "/lib/ld-linux.so.2"])
             .arg(t.path("m.o"))
-            .arg(&so)
-            .arg("-o")
-            .arg(&app),
+            .input_output(&so, &app),
         "bald -pie",
     );
     let text = objdump_disassembly(&app);
@@ -122,18 +112,14 @@ fn lld_ibt_plt_stubs_are_recognised_by_binutils() {
     run_ok_uncached(
         Command::new("clang")
             .args(["-O0", "-fPIC", "-shared", "-fcf-protection=full", "-fuse-ld=lld", &ld_path])
-            .arg(&lib)
-            .arg("-o")
-            .arg(&so),
+            .input_output(&lib, &so),
         "clang -shared",
     );
     run_ok_uncached(
         Command::new("clang")
             .args(["-O0", "-fcf-protection=full", "-fuse-ld=lld", "-Wl,-z,force-ibt", &ld_path])
             .arg(&main)
-            .arg(&so)
-            .arg("-o")
-            .arg(&app),
+            .input_output(&so, &app),
         "clang link",
     );
     let text = objdump_disassembly(&app);

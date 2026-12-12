@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_lld::fuse_ld_lld;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -12,8 +12,7 @@ fn bald_lld_link(dir: &TestDir, args: &[&str], objects: &[&Path], out: &Path) ->
     let bin = dir.path("bin");
     std::fs::create_dir_all(&bin).unwrap();
     bald_as(&bin, "ld.lld");
-    Command::new("cc")
-        .env("BALD_CACHE", "0")
+    uncached("cc")
         .arg(format!("-B{}/", bin.display()))
         .arg("-fuse-ld=lld")
         .args(args)
@@ -29,15 +28,13 @@ fn lld_direct_reference_to_shared_thread_local_is_refused() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let lib_obj = t.obj("tv.c", "__thread int tv = 7;\n", &["-fPIC"]);
     let lib = t.path("libtv.so");
-    output_ok(Command::new("cc").arg("-shared").arg(&lib_obj).arg("-o").arg(&lib), "libtv.so");
+    output_ok(Command::new("cc").arg("-shared").input_output(&lib_obj, &lib), "libtv.so");
     let main = t.obj("main.c", "extern int tv;\nint main(void) { return tv; }\n", &["-fno-pic"]);
     let reference = Command::new("cc")
         .args(fuse_ld_lld())
         .arg("-no-pie")
         .arg(&main)
-        .arg(&lib)
-        .arg("-o")
-        .arg(t.path("ref"))
+        .input_output(&lib, t.path("ref"))
         .output()
         .unwrap();
     assert!(!reference.status.success(), "LLD 23 refuses the link");
@@ -57,9 +54,7 @@ fn lld_direct_reference_to_shared_thread_local_is_refused() {
         .args(fuse_ld_lld())
         .arg("-no-pie")
         .arg(&valid)
-        .arg(&lib)
-        .arg("-o")
-        .arg(t.path("valid-ref"))
+        .input_output(&lib, t.path("valid-ref"))
         .checked_output();
     let valid_out = t.path("valid-out");
     let result = bald_lld_link(&t, &["-no-pie"], &[&valid, &lib], &valid_out);

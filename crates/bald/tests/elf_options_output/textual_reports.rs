@@ -1,25 +1,22 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for name in ["ld", "ld.lld"] {
             bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join(name)).unwrap();
         }
-        Self { _tmp: tmp, dir }
+        Self { dir }
     }
 
     fn write(&self, name: &str, text: &str) -> PathBuf {
@@ -28,11 +25,8 @@ impl Case {
 
     fn assemble(&self, name: &str, source: &str) {
         self.write(&format!("{name}.s"), source);
-        let out = Command::new("as")
-            .args([format!("{name}.s"), "-o".into(), format!("{name}.o")])
-            .current_dir(&self.dir)
-            .output()
-            .unwrap();
+        let out =
+            command_in("as", &self.dir).args([format!("{name}.s"), "-o".into(), format!("{name}.o")]).output().unwrap();
         assert!(out.status.success(), "as {name}.s: {}", String::from_utf8_lossy(&out.stderr));
     }
 
@@ -286,14 +280,12 @@ fn macho_map_attributes_commons_to_their_object() {
     skip_unless!(available("clang"), "skipping: no clang");
     let case = Case::new();
     case.write("mc.s", ".globl _f\n_f: ret\n.comm _cv, 4, 2\n");
-    Command::new("clang")
+    command_in("clang", &case.dir)
         .args(["-target", "arm64-apple-macos11", "-c", "mc.s", "-o", "mc.o"])
-        .current_dir(&case.dir)
         .checked_output();
-    Command::new(bald_bfd_executable())
+    command_in(bald_bfd_executable(), &case.dir)
         .args(["-flavor", "darwin", "-arch", "arm64", "-platform_version", "macos", "11.0", "11.0", "-dylib"])
         .args(["-o", "mc.dylib", "mc.o", "-map", "mc.map"])
-        .current_dir(&case.dir)
         .checked_output();
     let map = case.read("mc.map");
     let row = map.lines().find(|line| line.ends_with(" _cv")).unwrap_or_else(|| panic!("_cv missing:\n{map}"));

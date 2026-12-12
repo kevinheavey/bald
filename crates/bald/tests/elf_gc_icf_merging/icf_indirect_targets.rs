@@ -46,23 +46,22 @@ implementation:
         );
         let mut objects = vec!["functions.o"];
         if local {
-            t.compile("functions.s", &source, &[]);
+            t.add_source("functions.s", &source);
         } else {
             // The wrappers' undefined NOTYPE references must also observe
             // the resolved definition's IFUNC type in another object.
             let (wrappers, definition) = source.split_once(".section .text.resolve").unwrap();
-            t.compile("functions.s", wrappers, &[]);
-            t.compile("definition.s", &format!(".section .text.resolve{definition}"), &[]);
+            t.add_source("functions.s", wrappers);
+            t.add_source("definition.s", &format!(".section .text.resolve{definition}"));
             objects.push("definition.o");
         }
         for revision in [1, 2] {
-            t.compile(
+            t.add_source(
                 "main.c",
                 &format!(
                     "#include <stdint.h>\nextern uintptr_t f(void),g(void),h(void);\n\
                  int revision={revision};\nint main(void){{return f()!=42 || g()==42 || h()!=42;}}\n"
                 ),
-                &[],
             );
             for (tag, flags) in [("plain", "--icf=none"), ("folded", "--icf=all")] {
                 if revision == 2 {
@@ -99,7 +98,7 @@ fn got_slot_addresses_keep_aliases_distinct() {
 #[test]
 fn indirect_tail_calls_to_folded_functions_still_fold() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "tail.s",
         r#"
 .text
@@ -129,7 +128,6 @@ b: mov $42,%eax
 probes: .quad f,g
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
     let image = t.link_ok(&["--no-fork", "--icf=all"]);
     assert_eq!(run(&image).status.code(), Some(0));
@@ -181,7 +179,7 @@ probes: .quad f,g,h
         );
         for revision in [1, 2] {
             t.objects.clear();
-            let object = t.compile("got.s", &format!("{source}.quad {revision}\n"), &[]);
+            let object = t.add_source("got.s", &format!("{source}.quad {revision}\n"));
             for mode in ["none", "all"] {
                 let image = t.path(mode);
                 if revision == 2 {
@@ -190,9 +188,7 @@ probes: .quad f,g,h
                 Command::new(bald_bfd_executable())
                     .args(["--no-fork", "--threads=2", "--incremental", "--stats"])
                     .arg(format!("--icf={mode}"))
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(&image)
+                    .input_output(&object, &image)
                     .env("BALD_CACHE", t.path(&format!("cache-{mode}")))
                     .checked_as("link GOT identity regression");
                 assert_eq!(run(&image).status.code(), Some(1), "{mode}, local={local}");

@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, ok};
 use std::path::Path;
@@ -28,14 +27,7 @@ fn link_and_run(dir: &Path, linker: &Path, tag: &str, flags: &[&str], sources: &
     }
     let exe = dir.join(format!("{tag}.out"));
     ok(
-        Command::new("gcc")
-            .arg(format!("-B{}/", bin.display()))
-            .args(flags)
-            .args(sources)
-            .arg("-o")
-            .arg(&exe)
-            .current_dir(dir)
-            .env("BALD_CACHE", "0"),
+        uncached_in("gcc", dir).arg(format!("-B{}/", bin.display())).args(flags).args(sources).arg("-o").arg(&exe),
         &format!("{tag} link"),
     );
     String::from_utf8_lossy(&ok(&mut Command::new(&exe), &format!("{tag} run")).stdout).into_owned()
@@ -49,8 +41,7 @@ fn link_and_run(dir: &Path, linker: &Path, tag: &str, flags: &[&str], sources: &
 /// Same on x86-64, AArch64 and RISC-V, and in `-shared` links.
 #[test]
 fn gnu_lto_larger_ir_common_prevails_over_an_earlier_smaller_one() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     skip_unless!(have_gcc_lto(dir));
     std::fs::write(
         dir.join("d1.c"),
@@ -112,8 +103,7 @@ fn link_dynsyms(dir: &Path, linker: &Path, tag: &str, flags: &[&str], sources: &
 /// it.
 #[test]
 fn gnu_lto_dynamic_list_data_exports_an_ir_common() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     skip_unless!(have_gcc_lto(dir));
     std::fs::write(
         dir.join("dd.c"),

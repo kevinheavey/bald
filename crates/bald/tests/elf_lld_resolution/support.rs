@@ -6,8 +6,7 @@
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in, write_fixture};
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
 use std::path::Path;
@@ -17,7 +16,7 @@ use std::process::Output;
 
 pub(crate) fn archive(dir: &Path, name: &str, members: &[&str]) {
     let _ = std::fs::remove_file(dir.join(name));
-    Command::new("llvm-ar").current_dir(dir).arg("rcs").arg(name).args(members).checked_output();
+    command_in("llvm-ar", dir).arg("rcs").arg(name).args(members).checked_output();
 }
 
 /// Write `source` to `<stem>.c` and compile it with `clang -c -O1 -fPIE`
@@ -26,13 +25,7 @@ pub(crate) fn compile(dir: &Path, stem: &str, source: &str, flags: &[&str]) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
     output_ok(
-        Command::new("clang")
-            .current_dir(dir)
-            .args(["-c", "-O1", "-fPIE"])
-            .args(flags)
-            .arg(&file)
-            .arg("-o")
-            .arg(format!("{stem}.o")),
+        command_in("clang", dir).args(["-c", "-O1", "-fPIE"]).args(flags).input_output(&file, format!("{stem}.o")),
         &file,
     );
 }
@@ -43,14 +36,11 @@ pub(crate) fn shared(dir: &Path, stem: &str, source: &str) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
     output_ok(
-        Command::new("clang")
-            .current_dir(dir)
+        command_in("clang", dir)
             .args(["-O1", "-fPIC", "-shared", "-fuse-ld=lld"])
             .arg(format!("--ld-path={}", reference_lld_path(Flavor::LdLld).display()))
             .arg(format!("-Wl,-soname,lib{stem}.so"))
-            .arg(&file)
-            .arg("-o")
-            .arg(format!("lib{stem}.so")),
+            .input_output(&file, format!("lib{stem}.so")),
         &file,
     );
 }
@@ -90,9 +80,7 @@ impl Case {
             .args(["-c", "-O1"])
             .args(self.cflags)
             .args(flags)
-            .arg(&c)
-            .arg("-o")
-            .arg(self.dir.join(format!("{name}.o")))
+            .input_output(&c, self.dir.join(format!("{name}.o")))
             .output()
             .unwrap();
         assert!(out.status.success(), "clang {name}: {}", String::from_utf8_lossy(&out.stderr));
@@ -108,25 +96,23 @@ impl Case {
     }
 
     pub(crate) fn link(&self, bald: bool, out: &str, args: &[&str]) -> Output {
-        Command::new("clang")
-            .env("BALD_CACHE", "0")
+        uncached_in("clang", &self.dir)
             .arg("-fuse-ld=lld")
             .arg(format!("--ld-path={}", self.linker(bald).display()))
             .arg("-o")
             .arg(out)
             .args(args)
-            .current_dir(&self.dir)
             .output()
             .unwrap()
     }
 
     pub(crate) fn run(&self, exe: &str) -> String {
-        let out = Command::new(self.dir.join(exe)).current_dir(&self.dir).output().unwrap();
+        let out = command_in(self.dir.join(exe), &self.dir).output().unwrap();
         format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
     }
 
     pub(crate) fn run_ok(&self, exe: &str) -> String {
-        let out = Command::new(self.dir.join(exe)).current_dir(&self.dir).output().unwrap();
+        let out = command_in(self.dir.join(exe), &self.dir).output().unwrap();
         assert!(out.status.success(), "{exe} failed: {}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8_lossy(&out.stdout).into_owned()
     }

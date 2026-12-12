@@ -16,17 +16,9 @@ use std::process::Command;
 
 fn link(t: &P, marker: &str) -> String {
     let output = Command::new(bald_executable())
-        .args([
-            "--no-fork",
-            "--stats",
-            "/incremental",
-            "/nodefaultlib",
-            "/entry:entry",
-            "/subsystem:console",
-            "/opt:noref",
-            "/safeseh:no",
-            "/machine:x64",
-        ])
+        .args(["--no-fork", "--stats"])
+        .args(crate::support::RETAIN_INPUTS)
+        .arg("/machine:x64")
         .arg(format!("/out:{}", t.path("app.exe").display()))
         .args(["consumer.obj", "data.obj", marker].iter().map(|input| t.path(input)))
         .env("BALD_CACHE", t.path("app.cache"))

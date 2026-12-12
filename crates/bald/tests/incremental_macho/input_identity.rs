@@ -30,23 +30,9 @@ fn exercise(policy_change: bool, incremental: bool) {
     let link = |reversed: bool, fresh: bool| {
         let mut command = bald_test_support_macho::macho::link_command();
         command
-            .args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "-dylib",
-                "-arch",
-                "arm64",
-                "-platform_version",
-                "macos",
-                "11",
-                "11",
-                "-install_name",
-                "/identity",
-                "-S",
-                "-no_fixup_chains",
-                "-o",
-            ])
+            .args(bald_test_support_incremental::SERIAL_STATS)
+            .args(bald_test_support_incremental::dylib_args("arm64", "11", "/identity"))
+            .args(["-S", "-no_fixup_chains", "-o"])
             .arg(t.path("out"));
         if incremental {
             command.arg("--incremental");

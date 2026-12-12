@@ -79,16 +79,16 @@ fn fixture() -> Option<TestDir> {
 #[test]
 fn positional_script_search_dir_reaches_later_libraries() {
     let Some(mut t) = fixture() else { return };
-    t.obj("main.s", ".globl _start\n_start: call foo\n ret\n", &[]);
-    let foo = t.obj("foo.s", ".globl foo\nfoo: ret\n", &[]);
+    t.object("main.s", ".globl _start\n_start: call foo\n ret\n");
+    let foo = t.object("foo.s", ".globl foo\nfoo: ret\n");
     for dir in ["libdir", "d\u{ef}r"] {
         std::fs::create_dir(t.path(dir)).unwrap();
         let archive = t.path(&format!("{dir}/libfoo.a"));
         let status = Command::new("ar").arg("rcs").arg(&archive).arg(&foo).status().unwrap();
         assert!(status.success());
     }
-    std::fs::write(t.path("sd.ld"), "SEARCH_DIR(libdir)\n").unwrap();
-    std::fs::write(t.path("sdu.ld"), "SEARCH_DIR(\"d\u{ef}r\")\n").unwrap();
+    t.write("sd.ld", "SEARCH_DIR(libdir)\n");
+    t.write("sdu.ld", "SEARCH_DIR(\"d\u{ef}r\")\n");
     assert_cases(
         &t,
         &[
@@ -105,17 +105,17 @@ fn positional_script_search_dir_reaches_later_libraries() {
 #[test]
 fn positional_script_search_dir_reaches_dependent_libraries() {
     let Some(mut t) = fixture() else { return };
-    t.obj("main.s", ".globl _start\n_start: call wants\n ret\n", &[]);
+    t.object("main.s", ".globl _start\n_start: call wants\n ret\n");
     let wants = ".globl wants\nwants: call dep\n ret\n\
         .section .deplibs,\"MS\",@llvm_dependent_libraries,1\n.asciz \"dep\"\n";
     let wants = clang_object(&t.path("wants.s"), wants, &["--target=x86_64-linux-gnu"]);
-    let dep = t.obj("dep.s", ".globl dep\ndep: ret\n", &[]);
+    let dep = t.object("dep.s", ".globl dep\ndep: ret\n");
     std::fs::create_dir(t.path("libdir")).unwrap();
     for (archive, member) in [("libwants.a", &wants), ("libdir/libdep.a", &dep)] {
         let status = Command::new("ar").arg("rcs").arg(t.path(archive)).arg(member).status().unwrap();
         assert!(status.success());
     }
-    std::fs::write(t.path("sd.ld"), "SEARCH_DIR(libdir)\n").unwrap();
+    t.write("sd.ld", "SEARCH_DIR(libdir)\n");
     for args in [["main.o", "sd.ld", "libwants.a"], ["sd.ld", "libwants.a", "main.o"]] {
         let Some((reference, candidate)) = compare(&t, true, &args) else {
             return;

@@ -2,6 +2,7 @@
 use crate::support::{have_all, run_ok_uncached, write};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -41,9 +42,7 @@ fn s390x_plt_stubs_are_named_for_their_own_imports_by_binutils() {
         run_ok_uncached(
             Command::new("clang")
                 .args(["--target=s390x-linux-gnu", "-fPIC", "-O1", "-c"])
-                .arg(src)
-                .arg("-o")
-                .arg(t.path(obj)),
+                .input_output(src, t.path(obj)),
             "clang -c",
         );
     }
@@ -51,9 +50,7 @@ fn s390x_plt_stubs_are_named_for_their_own_imports_by_binutils() {
     run_ok_uncached(
         Command::new(bald_bfd_executable())
             .args(["-m", "elf64_s390", "-shared", "-soname", "libl.so"])
-            .arg(t.path("l.o"))
-            .arg("-o")
-            .arg(&so),
+            .input_output(t.path("l.o"), &so),
         "bald -shared libl.so",
     );
     let lld_dir = t.path("lld-bin");

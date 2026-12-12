@@ -1,11 +1,13 @@
+use bald_test_support_drivers::uncached;
 use bald_test_support_host_tools::skip_unless;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::support::{wasm_compile_o2, wasm_link_output, wasm_setup};
+use crate::support::{wasm_compile_o2, wasm_setup};
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_wasm_objects::wasm_link_output;
 use bald_test_support_wasm_reader::export_names;
 
 /// The module's export names, in section order.
@@ -118,8 +120,7 @@ fn runtime_libcall_providers_are_extracted_one_libcall_at_a_time() {
 }
 
 fn bald_link(args: &[&OsStr], out: &Path) -> (bool, String) {
-    let output = Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
+    let output = uncached(bald_executable())
         .env("RUST_BACKTRACE", "0")
         .args(["-flavor", "wasm"])
         .args(args)

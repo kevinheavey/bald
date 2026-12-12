@@ -149,7 +149,7 @@ fn pr_27182_threads_with_gdb_index_links_reliably() {
 #[test]
 fn pr_27246_dwarf5_line_info_in_undefined_reference_error() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "gets-chk.c", "void gets();\nint __gets_chk() { gets(); return 0; }\n", &["-g", "-gdwarf-5", "-fPIC"]);
+    f.gcc("gets-chk.c", "void gets();\nint __gets_chk() { gets(); return 0; }\n", &["-g", "-gdwarf-5", "-fPIC"]);
     let out = f.gold(&["gets-chk.o", "-o", "out"]);
     let text = rejected(&out, "undefined gets");
     assert!(text.contains("gets") && text.contains("gets-chk.c:2"), "{text}");
@@ -216,16 +216,14 @@ fn pr_27897_local_initial_exec_tls_after_global_dynamic() {
 fn pr_27971_dwarf5_undefined_reference_to_versioned_local() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let flags = ["-O0", "-g3", "-gdwarf-5", "-fPIC"];
-    f.cc(
-        "gcc",
+    f.gcc(
         "foobarbaz.c",
         "int foo(int x) { return x + 1; }\nint bar(int x) { return x + 2; }\nint baz(int x) { return x + 3; }\n",
         &flags,
     );
     f.write("foobarbaz.ver", "{ global:\nfoo;\nbar;\nlocal: *; };\n");
     f.driver_link_ok("gcc", &["-shared", "-o", "libfoobarbaz.so", "foobarbaz.o", "-Wl,-version-script,foobarbaz.ver"]);
-    f.cc(
-        "gcc",
+    f.gcc(
         "test.c",
         "extern int foo(int);\nextern int bar(int);\nextern int baz(int);\n\nint\n\
          main (int argc, char *argv[])\n{\n  return foo (argc) + bar (argc) + baz (argc);\n}\n",

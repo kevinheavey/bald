@@ -1,17 +1,6 @@
 //! Batch b01: GNU ld PRs 42-354.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
-
-/// Value of the `.symtab` symbol `name` in `readelf -sW` output.
-fn b01_symbol(symbols: &str, name: &str) -> u64 {
-    let fields: Vec<_> = symbols
-        .lines()
-        .map(|l| l.split_whitespace().collect::<Vec<_>>())
-        .find(|f| f.len() >= 8 && f[7] == name)
-        .unwrap_or_else(|| panic!("no {name} in:\n{symbols}"));
-    u64::from_str_radix(fields[1], 16).unwrap()
-}
 
 /// `(address, file offset)` of section `name` in `readelf -SW` output.
 fn b01_section(sections: &str, name: &str) -> (u64, usize) {
@@ -39,8 +28,8 @@ fn pr_44_nocrossrefs_violation_with_stabs_is_a_clean_error() {
          \t.data\n\t.globl i\ni:\t.long 4\n\t.text\n\t.stabs \"\",100,0,0,.Letext\n.Letext:\n",
     );
     assert!(readelf_stdout(&["-SW"], &object).contains(".stab"));
-    let script = write_fixture(
-        t.path("cross2.t"),
+    let script = t.write(
+        "cross2.t",
         "NOCROSSREFS ( .text .data )\nSECTIONS\n{\n  .text : { *(.text) }\n  .data : { *(.data) }\n}\n",
     );
     let out = ld(&["-T", script.to_str().unwrap()], &[&object], &t.path("cross2"));
@@ -141,10 +130,8 @@ fn pr_91_existing_n_excl_stab_survives_relinking() {
          \t.stabs \"int:t(1,1)=r(1,1);0;-1;\",128,0,0,0\n\t.stabs \"\",0xa2,0,0,0\n\
          \t.stabs \"other.h\",0xc2,0,0,4321\n\t.globl _start\n_start:\tret\n",
     );
-    let partial = t.path("partial.o");
-    assert_success(&ld(&["-r"], &[&object], &partial));
-    let exe = t.path("excl");
-    assert_success(&ld(&[], &[&partial], &exe));
+    let partial = linked(t.path("partial.o"), &["-r"], &[&object]);
+    let exe = linked(t.path("excl"), &[], &[&partial]);
     for file in [&partial, &exe] {
         let stabs = objdump(&["-G"], file);
         let excl = stabs.lines().find(|l| l.split_whitespace().nth(1) == Some("EXCL"));
@@ -163,9 +150,9 @@ fn pr_113_weak_undefined_resolved_by_differently_sized_definition() {
     for sub in ["one", "two"] {
         std::fs::create_dir_all(t.path(sub)).unwrap();
     }
-    write(&t, "bar.c", "#include <stdio.h>\nvoid bar (void) { printf (\"Hello\\n\"); }\n");
-    write(&t, "foo.c", "#pragma weak bar\nextern void bar (void);\nvoid foo (void) { bar (); }\n");
-    write(&t, "main.c", "extern void foo (void);\nint main (void) { foo (); return 0; }\n");
+    t.write("bar.c", "#include <stdio.h>\nvoid bar (void) { printf (\"Hello\\n\"); }\n");
+    t.write("foo.c", "#pragma weak bar\nextern void bar (void);\nvoid foo (void) { bar (); }\n");
+    t.write("main.c", "extern void foo (void);\nint main (void) { foo (); return 0; }\n");
     let gcc = |args: &[&str]| {
         let mut command = driver(&t, "gcc");
         assert_success(&command.arg("-Wl,--no-as-needed").args(args).output().unwrap());
@@ -208,8 +195,7 @@ fn pr_159_i386_shared_relro_tls_has_room_for_program_headers() {
          \t.section .ctors,\"aw\"\n\t.long get\n\t.section .dtors,\"aw\"\n\t.long get\n\
          \t.section .jcr,\"aw\"\n\t.long 0\n\t.section .rodata\n\t.long 1, 2\n",
     );
-    let lib = t.path("librelro.so");
-    assert_success(&ld(&["-m", "elf_i386", "-shared", "-z", "relro"], &[&object], &lib));
+    let lib = linked(t.path("librelro.so"), &["-m", "elf_i386", "-shared", "-z", "relro"], &[&object]);
     let out = Command::new("readelf").args(["-lW"]).arg(&lib).output().unwrap();
     let headers = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success() && out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -229,8 +215,7 @@ fn pr_161_linkonce_and_comdat_group_of_same_name_combine_in_ld_r() {
     let x = asm32(&t, "x.s", &format!("\t.section .gnu.linkonce.t.__i686.get_pc_thunk.bx,\"ax\",@progbits\n{body}"));
     let y = asm32(&t, "y.s", &format!("\t.section .text,\"axG\",@progbits,__i686.get_pc_thunk.bx,comdat\n{body}"));
     for (name, inputs) in [("xy.o", [&x, &y]), ("yx.o", [&y, &x])] {
-        let out = t.path(name);
-        assert_success(&ld(&["-m", "elf_i386", "-r"], &[inputs[0], inputs[1]], &out));
+        let out = linked(t.path(name), &["-m", "elf_i386", "-r"], &[inputs[0], inputs[1]]);
         let symbols = readelf_stdout(&["-sW"], &out);
         let definitions = symbols.lines().filter(|l| l.ends_with(" __i686.get_pc_thunk.bx")).count();
         assert_eq!(definitions, 1, "{name}:\n{symbols}");
@@ -259,7 +244,7 @@ fn pr_247_gcc_except_table_reference_to_discarded_linkonce_is_accepted() {
     let stderr = assert_success(&ld(&[], &[&a, &b, &m], &exe));
     assert!(!stderr.contains("discarded"), "{stderr}");
     assert_eq!(run(&exe).status.code(), Some(7));
-    let f = b01_symbol(&readelf_stdout(&["-sW"], &exe), "f");
+    let f = readelf_symbol(&readelf_stdout(&["-sW"], &exe), "f");
     let (_, offset) = b01_section(&readelf_stdout(&["-SW"], &exe), ".gcc_except_table");
     let bytes = std::fs::read(&exe).unwrap();
     let table = &bytes[offset..offset + 20];
@@ -288,7 +273,7 @@ fn pr_247_lld_mode_links_dead_except_table_records() {
     let exe = t.path("except");
     let out = link_with(Command::new(&lld), &[], &[&a, &b, &m], &exe);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let f = b01_symbol(&readelf_stdout(&["-sW"], &exe), "f");
+    let f = readelf_symbol(&readelf_stdout(&["-sW"], &exe), "f");
     let (_, offset) = b01_section(&readelf_stdout(&["-SW"], &exe), ".gcc_except_table");
     let bytes = std::fs::read(&exe).unwrap();
     let words: Vec<u64> =
@@ -312,10 +297,8 @@ fn pr_251_ld_r_keeps_reloc_sections_in_section_group() {
          \t.text\n\t.globl bar\nbar:\tret\n",
     );
     assert!(readelf_stdout(&["-gW"], &object).contains(".rela.text.foo"));
-    let partial = t.path("partial.o");
-    assert_success(&ld(&["-r"], &[&object], &partial));
-    let again = t.path("again.o");
-    assert_success(&ld(&["-r"], &[&partial], &again));
+    let partial = linked(t.path("partial.o"), &["-r"], &[&object]);
+    let again = linked(t.path("again.o"), &["-r"], &[&partial]);
     for file in [&partial, &again] {
         let out = Command::new("readelf").args(["-gW"]).arg(file).output().unwrap();
         let groups = String::from_utf8_lossy(&out.stdout);
@@ -325,8 +308,7 @@ fn pr_251_ld_r_keeps_reloc_sections_in_section_group() {
         }
         assert!(!groups.contains("[    0]"), "{groups}");
     }
-    let exe = t.path("group");
-    assert_success(&ld(&["-e", "foo"], &[&again], &exe));
+    linked(t.path("group"), &["-e", "foo"], &[&again]);
 }
 
 /// PR ld/338: a symbol referenced by an object, then assigned in the
@@ -345,17 +327,16 @@ fn pr_338_script_assignment_of_previously_undefined_symbol() {
     );
     let bar_c = "extern long jiffies;\nint bar (void) { return jiffies != 0; }\n";
     let bar = gcc_with(&t, &["-O0", "-fno-pie"], "bar.c", bar_c);
-    let script = write_fixture(
-        t.path("undefined.ld"),
+    let script = t.write(
+        "undefined.ld",
         "jiffies_64 = jiffies;\nSECTIONS {\n .text : { *(.text*); }\n .data : { *(.data*); }\n\
          jiffies = LOADADDR (.data);\n}\n",
     );
-    let exe = t.path("a.out");
-    assert_success(&ld(&["-T", script.to_str().unwrap()], &[&foo, &bar], &exe));
+    let exe = linked(t.path("a.out"), &["-T", script.to_str().unwrap()], &[&foo, &bar]);
     let (data, _) = b01_section(&readelf_stdout(&["-SW"], &exe), ".data");
     let symbols = readelf_stdout(&["-sW"], &exe);
-    assert_eq!(b01_symbol(&symbols, "jiffies"), data, "{symbols}");
-    assert_eq!(b01_symbol(&symbols, "jiffies_64"), data, "{symbols}");
+    assert_eq!(readelf_symbol(&symbols, "jiffies"), data, "{symbols}");
+    assert_eq!(readelf_symbol(&symbols, "jiffies_64"), data, "{symbols}");
 }
 
 /// PR ld/349: `ld -r` silently renamed the second of two same-named input
@@ -366,8 +347,7 @@ fn pr_349_ld_r_keeps_same_named_sections_with_different_flags() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let one = native_asm(&t, "pr349-1.s", " .section \".abcxyz\",\"ax\",%progbits\n .long 1\n");
     let two = native_asm(&t, "pr349-2.s", " .section \".abcxyz\",\"\",%progbits\n .long 2\n");
-    let out = t.path("pr349.o");
-    assert_success(&ld(&["-r"], &[&one, &two], &out));
+    let out = linked(t.path("pr349.o"), &["-r"], &[&one, &two]);
     let sections = readelf_stdout(&["-SW"], &out);
     let named: Vec<_> = sections
         .lines()

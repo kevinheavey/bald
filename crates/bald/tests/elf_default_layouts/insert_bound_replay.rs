@@ -2,26 +2,22 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::sym_addr;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::process::Command;
 
 #[test]
 fn inserted_cursor_replays_each_following_default_assignment() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj("bounds.s", ".globl _start\n_start: ret\n.data\n.balign 4096\n.globl dv\ndv: .quad 7\n.section .data1,\"aw\"\n.balign 8\n.quad 9\n.bss\n.balign 8\n.zero 8\n.section .lbss,\"aw\",@nobits\n.balign 8\n.zero 8\n.section .tag,\"a\"\n.byte 1\n", &[]);
+    let object = t.object("bounds.s", ".globl _start\n_start: ret\n.data\n.balign 4096\n.globl dv\ndv: .quad 7\n.section .data1,\"aw\"\n.balign 8\n.quad 9\n.bss\n.balign 8\n.zero 8\n.section .lbss,\"aw\",@nobits\n.balign 8\n.zero 8\n.section .tag,\"a\"\n.byte 1\n");
     for anchor in [".data", ".data1", ".bss", ".lbss"] {
         for side in ["BEFORE", "AFTER"] {
             for dot in ["", ". += 0x101;", ". = ALIGN(16);"] {
-                let script = write_fixture(
-                    t.path("insert.ld"),
-                    format!("SECTIONS {{ .ins : {{ *(.tag) }} {dot} }} INSERT {side} {anchor};"),
-                );
+                let script =
+                    t.write("insert.ld", format!("SECTIONS {{ .ins : {{ *(.tag) }} {dot} }} INSERT {side} {anchor};"));
                 let image = t.path("bald");
                 let reference = t.path("gnu");
                 for (linker, path) in [(bald_bfd_executable(), &image), ("ld".into(), &reference)] {
-                    Command::new(linker)
-                        .env("BALD_CACHE", "0")
+                    uncached(linker)
                         .arg(&object)
                         .arg("-T")
                         .arg(&script)
@@ -45,19 +41,12 @@ fn inserted_cursor_replays_each_following_default_assignment() {
 #[test]
 fn plt_payload_in_same_name_insert_host_has_file_storage() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let library = t.obj("lib.s", ".globl callee\ncallee: ret\n", &[]);
+    let library = t.object("lib.s", ".globl callee\ncallee: ret\n");
     let shared = t.path("lib.so");
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
-        .arg("-shared")
-        .arg(&library)
-        .arg("-o")
-        .arg(&shared)
-        .checked_as("shared");
-    let object = t.obj(
+    uncached(bald_bfd_executable()).arg("-shared").input_output(&library, &shared).checked_as("shared");
+    let object = t.object(
         "main.s",
         ".globl _start\n_start: call callee@PLT\nmov $60,%eax\nxor %edi,%edi\nsyscall\n.data\n.quad 3\n.bss\n.zero 8\n",
-        &[],
     );
     for anchor in [".dynamic", ".got", ".data", ".bss"] {
         for side in ["BEFORE", "AFTER"] {
@@ -65,13 +54,10 @@ fn plt_payload_in_same_name_insert_host_has_file_storage() {
                 .into_iter()
                 .flat_map(|mode| ["*(.rela.plt)", "*(.data .data.*) *(.rela.plt)"].map(|body| (mode, body)))
             {
-                let script = write_fixture(
-                    t.path("plt.ld"),
-                    format!("SECTIONS {{ .rela.plt : {{ {body} }} }} INSERT {side} {anchor};"),
-                );
+                let script =
+                    t.write("plt.ld", format!("SECTIONS {{ .rela.plt : {{ {body} }} }} INSERT {side} {anchor};"));
                 let image = t.path("plt");
-                Command::new(bald_bfd_executable())
-                    .env("BALD_CACHE", "0")
+                uncached(bald_bfd_executable())
                     .arg(mode)
                     .arg("--dynamic-linker=/lib64/ld-linux-x86-64.so.2")
                     .arg(&object)
@@ -118,18 +104,13 @@ fn empty_data_pie_exports_all_default_bounds_with_section_identity() {
             Command::new("clang")
                 .arg(format!("--target={target}"))
                 .arg("-c")
-                .arg(&source)
-                .arg("-o")
-                .arg(&object)
+                .input_output(&source, &object)
                 .checked_as("cross assemble");
             for flag in ["noseparate-code", "separate-code"] {
                 let image = t.path("empty");
-                Command::new(bald_bfd_executable())
-                    .env("BALD_CACHE", "0")
+                uncached(bald_bfd_executable())
                     .args(["-pie", "-E", "-z", flag])
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(&image)
+                    .input_output(&object, &image)
                     .checked_as("empty PIE");
                 let table = readelf_stdout(&["--dyn-syms", "-W"], &image);
                 for name in names {

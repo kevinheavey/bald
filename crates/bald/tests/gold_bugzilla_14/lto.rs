@@ -53,8 +53,7 @@ fn pr_24415_wrap_with_lto() {
 #[test]
 fn pr_25176_lto_keeps_init_and_fini_functions() {
     let Some(f) = lto_fixture() else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "ini.c",
         "#include <stdio.h>\n\
          void my_init(void) { puts(\"init ran\"); }\n\
@@ -88,15 +87,13 @@ fn pr_25176_lto_keeps_init_and_fini_functions() {
 #[test]
 fn pr_24123_incremental_relink_with_new_merge_strings() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "v1.c",
         "#include <stdio.h>\nstatic const char *msgs[] = {\"one\", \"two\"};\n\
          int main(void) { printf(\"%s %s v1\\n\", msgs[0], msgs[1]); return 0; }\n",
         &["-O2", "-fmerge-constants"],
     );
-    f.cc(
-        "gcc",
+    f.gcc(
         "v2.c",
         "#include <stdio.h>\n\
          static const char *msgs[] = {\"one\", \"two\", \"three and a much longer string literal than before\"};\n\

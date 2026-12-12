@@ -3,9 +3,9 @@ use bald_test_support_base::bald_executable;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{
-    P, assert_runs_42, assert_windows_exit, bald_as_lld_link, bald_msvc, contains_bytes, file_has_u64, has,
-    header_field, hex, lld_link, pe_command, pe_data_directory, pe_has_section, pe_section, pe_section_bytes, readobj,
-    run, run_err, stderr, tools,
+    P, PeCommand, assert_runs_42, assert_windows_exit, bald_msvc, contains_bytes, file_has_u64, has, header_field, hex,
+    lld_link, pe_command, pe_data_directory, pe_has_section, pe_section, pe_section_bytes, readobj, run, run_err,
+    stderr, tools,
 };
 use std::{
     path::{Path, PathBuf},
@@ -39,8 +39,8 @@ fn defaultlib_primary_definition_replaces_a_previous_fallback() {
             run(Command::new(linker)
                 .env("LIB", "")
                 .args(["/ENTRY:entry", "/SUBSYSTEM:CONSOLE", "/OPT:NOREF"])
-                .arg(format!("/LIBPATH:{}", t.dir.path().display()))
-                .arg(format!("/OUT:{}", image.display()))
+                .path_arg("/LIBPATH", t.dir.path())
+                .path_arg("/OUT", &image)
                 .arg(&object)
                 .arg(&fallback));
             assert_eq!(file_has_u64(&image, 0x9712_38ef_ab64_50cd), with_primary);
@@ -82,8 +82,8 @@ fn defaultlib_reconsiders_failed_lookups_even_when_later_members_define_them() {
                 command
                     .env("LIB", "")
                     .args(["/ENTRY:entry", "/SUBSYSTEM:CONSOLE", "/OPT:NOREF"])
-                    .arg(format!("/LIBPATH:{}", t.dir.path().display()))
-                    .arg(format!("/OUT:{}", t.path("result.exe").display()))
+                    .path_arg("/LIBPATH", t.dir.path())
+                    .path_arg("/OUT", &t.path("result.exe"))
                     .arg(&root)
                     .arg(&carrier);
                 if explicit {
@@ -112,8 +112,8 @@ fn defaultlib_eager_objects_are_loaded_once_and_report_duplicates() {
         Command::new(bald_executable())
             .env("LIB", "")
             .args(["/ENTRY:entry", "/SUBSYSTEM:CONSOLE"])
-            .arg(format!("/LIBPATH:{}", t.dir.path().display()))
-            .arg(format!("/OUT:{}", t.path("result.exe").display()))
+            .path_arg("/LIBPATH", t.dir.path())
+            .path_arg("/OUT", &t.path("result.exe"))
             .arg(root)
             .arg(library),
     );
@@ -139,8 +139,8 @@ fn repeated_archives_preserve_first_definitions_and_pdb_bytes() {
     for order in [vec![0, 1], vec![0, 0, 1, 0, 1, 0]] {
         run(Command::new(bald_executable())
             .args(["/ENTRY:entry", "/SUBSYSTEM:CONSOLE", "/NODEFAULTLIB", "/DEBUG:FULL"])
-            .arg(format!("/OUT:{}", image.display()))
-            .arg(format!("/PDB:{}", pdb.display()))
+            .path_arg("/OUT", &image)
+            .path_arg("/PDB", &pdb)
             .arg(&main)
             .args(order.into_iter().map(|i| &libraries[i])));
         let bytes = (std::fs::read(&image).unwrap(), std::fs::read(&pdb).unwrap());
@@ -154,7 +154,7 @@ fn repeated_archives_preserve_first_definitions_and_pdb_bytes() {
     let error = run_err(
         Command::new(bald_executable())
             .args(["/ENTRY:entry", "/SUBSYSTEM:CONSOLE", "/NODEFAULTLIB"])
-            .arg(format!("/OUT:{}", t.path("duplicate.exe").display()))
+            .path_arg("/OUT", &t.path("duplicate.exe"))
             .args([&main, &copy, &libraries[0]]),
     );
     assert!(error.contains("duplicate"));
@@ -176,7 +176,7 @@ fn defaultlib_reuses_an_explicit_archive_outside_the_search_path() {
             .env("LIB", "")
             .current_dir(t.dir.path())
             .args(["/ENTRY:entry", "/SUBSYSTEM:CONSOLE"])
-            .arg(format!("/OUT:{}", image.display()))
+            .path_arg("/OUT", &image)
             .arg(&main)
             .arg(&library));
         assert_windows_exit(&image, 42);
@@ -200,7 +200,7 @@ fn bigobj_archive_and_wide_associative_comdat_sections_link() {
             let image = t.path("big.exe");
             run(Command::new(linker)
                 .args(["/ENTRY:entry", "/SUBSYSTEM:CONSOLE", "/OPT:REF,ICF"])
-                .arg(format!("/OUT:{}", image.display()))
+                .path_arg("/OUT", &image)
                 .arg(input));
             let (_, data) = pe_section(&image, b".rdata");
             assert!(contains_bytes(&data, &42u32.to_le_bytes()));
@@ -248,7 +248,7 @@ int mainCRTStartup(void){ return a(3) + b(2); }
 /// Only static-library members that define a referenced symbol are pulled.
 #[test]
 fn static_archive_members_are_pulled_lazily() {
-    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-lib") else {
         return;
     };
     let used = t.cc("used.c", "int lib_used(int x){ return x*100; }\n");
@@ -278,7 +278,7 @@ fn static_archive_members_are_pulled_lazily() {
 /// relocation; directives in a pulled member can force further members.
 #[test]
 fn include_directives_force_transitive_archive_members() {
-    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-lib") else {
         return;
     };
     let root = t.cc(
@@ -359,7 +359,7 @@ int mainCRTStartup(void){ return 0; }
 /// The entry point is a link root, so it may live only in a static library.
 #[test]
 fn archive_entry_symbol_is_pulled_without_an_eager_reference() {
-    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-lib") else {
         return;
     };
     let entry = t.cc("entry.c", "int mainCRTStartup(void){ volatile int value = 42; return value; }\n");
@@ -453,7 +453,8 @@ fn comdat_selection_constraints_match_lld() {
 
     for (name, first, second, should_succeed) in cases {
         let inputs = [&entry, &first, &second];
-        let bald = bald_as_lld_link(t.dir.path())
+        let bald = t
+            .as_lld_link()
             .args(["/entry:entry", "/subsystem:console"])
             .arg(format!("/out:{}", t.path(&format!("{name}-bald.exe")).display()))
             .args(inputs)
@@ -518,10 +519,7 @@ large_marker:
         ("largest-last", [entry.as_path(), small.as_path(), large.as_path()]),
     ] {
         let bald = t.path(&format!("{name}-bald.exe"));
-        run(bald_as_lld_link(t.dir.path())
-            .args(["/entry:entry", "/subsystem:console"])
-            .arg(format!("/out:{}", bald.display()))
-            .args(inputs));
+        run(t.as_lld_link().args(["/entry:entry", "/subsystem:console"]).path_arg("/out", &bald).args(inputs));
         let lld = t.link_lld(&format!("{name}-lld.exe"), "entry", &inputs);
         for image in [&bald, &lld] {
             let image = std::fs::read(image).unwrap();
@@ -544,10 +542,11 @@ fn import_free_images_omit_import_sections_and_directories() {
         let object = t.cc_target(target, &format!("no_imports_{tag}.c"), "void mainCRTStartup(void) {}\n");
         // This omission is the lld-link policy; GNU ld emits a null .idata.
         let bald = t.path(&format!("no_imports_{tag}.exe"));
-        run(bald_as_lld_link(t.dir.path())
+        run(t
+            .as_lld_link()
             .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
             .arg(format!("/machine:{machine}"))
-            .arg(format!("/out:{}", bald.display()))
+            .path_arg("/out", &bald)
             .arg(&object));
         let lld = t.path(&format!("no_imports_{tag}_lld.exe"));
         run(lld_link("mainCRTStartup", &lld).arg(format!("/machine:{machine}")).arg(&object));
@@ -616,7 +615,7 @@ fn nonadjacent_static_comdat_leaders_remain_object_local() {
     let output = t.path("static-comdats.exe");
     run(Command::new(bald_executable())
         .args(["--no-fork", "/OPT:REF,ICF", "/ENTRY:mainCRTStartup", "/SUBSYSTEM:CONSOLE"])
-        .arg(format!("/OUT:{}", output.display()))
+        .path_arg("/OUT", &output)
         .args(&objects));
     assert_runs_42(&output);
 }
@@ -652,7 +651,7 @@ shared_type: .long 22
             let output = t.path(&format!("rtti-{tag}-{gc}.exe"));
             let mut cmd = Command::new(bald_executable());
             cmd.args(["--no-fork", "/ENTRY:mainCRTStartup", "/SUBSYSTEM:CONSOLE"])
-                .arg(format!("/OUT:{}", output.display()))
+                .path_arg("/OUT", &output)
                 .args([a, b, &main]);
             if gc {
                 cmd.arg("/OPT:REF,ICF");
@@ -709,7 +708,7 @@ mainCRTStartup:
         let output = t.path(&format!("static-leader-{gc}.exe"));
         let mut cmd = Command::new(bald_executable());
         cmd.args(["--no-fork", "/ENTRY:mainCRTStartup", "/SUBSYSTEM:CONSOLE"])
-            .arg(format!("/OUT:{}", output.display()))
+            .path_arg("/OUT", &output)
             .args([&winner, &user]);
         let reference = t.path(&format!("static-leader-{gc}-lld.exe"));
         let mut reference_cmd = lld_link("mainCRTStartup", &reference);
@@ -749,7 +748,7 @@ fn infer_wide_crt_startup_before_archive_extraction() {
             command
                 .args(["/nodefaultlib", "/opt:ref"])
                 .arg(format!("/subsystem:{subsystem}"))
-                .arg(format!("/out:{}", output.display()))
+                .path_arg("/out", &output)
                 .arg(&library);
             if !lazy {
                 command.arg(&app);
@@ -804,8 +803,8 @@ fn entry_inference_ignores_libraries_only_the_entry_names() {
         run(Command::new(&linker)
             .env("LIB", "")
             .args(["/SUBSYSTEM:WINDOWS", "/OPT:NOREF"])
-            .arg(format!("/LIBPATH:{}", t.dir.path().display()))
-            .arg(format!("/OUT:{}", image.display()))
+            .path_arg("/LIBPATH", t.dir.path())
+            .path_arg("/OUT", &image)
             .arg(&root)
             .arg(&imports));
         if cfg!(windows) {
@@ -849,7 +848,7 @@ fn parallel_comdat_and_reachability_match_serial_on_a_large_cyclic_graph() {
         run(Command::new(bald_executable())
             .env("BALD_THREADS", threads.to_string())
             .args(["--no-fork", "/ENTRY:mainCRTStartup", "/SUBSYSTEM:CONSOLE", "/OPT:REF,NOICF", "/TIMESTAMP:0"])
-            .arg(format!("/OUT:{}", output.display()))
+            .path_arg("/OUT", &output)
             .args([&object, &duplicate]));
         let (_, text) = pe_section(&output, b".text");
         // 9000 live nine-byte nodes plus the entry; file padding is below one
@@ -896,7 +895,7 @@ fn archive_prefetch_ignores_unused_malformed_members_but_rejects_selected_ones()
             command
                 .env("BALD_THREADS", threads.to_string())
                 .args(["--no-fork", "/ENTRY:entry", "/SUBSYSTEM:CONSOLE"])
-                .arg(format!("/OUT:{}", t.path("prefetch.exe").display()))
+                .path_arg("/OUT", &t.path("prefetch.exe"))
                 .args([&root, &library]);
             if selected {
                 command.arg("/INCLUDE:bad");
@@ -940,7 +939,7 @@ fn a_weak_alias_keeps_archive_definitions_out_unless_queued_first() {
         let image = t.path("weak_alias.exe");
         run(Command::new(bald_executable())
             .args(["/entry:entry", "/subsystem:console", "/nodefaultlib"])
-            .arg(format!("/out:{}", image.display()))
+            .path_arg("/out", &image)
             .args(order));
         let mut images = vec![image];
         images.push(t.link_lld("weak_alias_lld.exe", "entry", &order));
@@ -990,7 +989,7 @@ fn archive_members_load_in_symbol_table_order() {
             run(Command::new(bald_executable())
                 .args(["/entry:entry", "/subsystem:console", "/nodefaultlib"])
                 .args(mingw.then_some("-lldmingw"))
-                .arg(format!("/out:{}", image.display()))
+                .path_arg("/out", &image)
                 .args(inputs));
             let reference = t.path("sel_lld.exe");
             run(lld_link("entry", &reference).args(mingw.then_some("-lldmingw")).args(inputs));
@@ -1022,11 +1021,7 @@ fn a_later_definition_does_not_cancel_a_queued_member() {
     let comdat = t.cc("late_z.c", "__declspec(selectany) int s_ma = 7;\n");
     let plain = t.cc("late_zp.c", "int s_ma = 7;\n");
     let link = |command: &mut Command, later: &Path, image: &Path| {
-        command
-            .arg(format!("/out:{}", image.display()))
-            .args([main.as_path(), library.as_path(), later])
-            .output()
-            .unwrap()
+        command.path_arg("/out", image).args([main.as_path(), library.as_path(), later]).output().unwrap()
     };
     let bald = || {
         let mut command = Command::new(bald_executable());
@@ -1057,7 +1052,7 @@ fn a_later_definition_does_not_cancel_a_queued_member() {
 /// (LLD #82050, fixed by #146610).
 #[test]
 fn import_libraries_never_provide_dll_main() {
-    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-lib") else {
         return;
     };
     let Some(xinput) = t.import_lib("xinput1_4.dll", &["DllMain", "XInputGetState"]) else {

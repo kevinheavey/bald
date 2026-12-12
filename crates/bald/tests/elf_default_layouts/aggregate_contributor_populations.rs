@@ -3,6 +3,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_drivers::command_in;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::Path;
@@ -100,19 +101,19 @@ fn fixture() -> Option<TestDir> {
     }
     let mut t = TestDir::new();
     let start = ".text\n.globl _start\n_start: ret\n";
-    t.obj("cet.s", &format!("{NOTE}{STACK}{start}"), &[]);
-    t.obj("nostack.s", &format!("{NOTE}{start}"), &[]);
-    t.obj("bare.s", ".section .text.unused,\"ax\"\n.globl unused\nunused: ret\n", &[]);
-    t.obj("data.s", ".data\n.globl datum\ndatum: .long 1\n", &[]);
-    t.obj("empty.s", "", &[]);
-    t.obj("stack.s", STACK, &[]);
-    t.obj("xstack.s", ".section .note.GNU-stack,\"x\",@progbits\n", &[]);
+    t.object("cet.s", &format!("{NOTE}{STACK}{start}"));
+    t.object("nostack.s", &format!("{NOTE}{start}"));
+    t.object("bare.s", ".section .text.unused,\"ax\"\n.globl unused\nunused: ret\n");
+    t.object("data.s", ".data\n.globl datum\ndatum: .long 1\n");
+    t.object("empty.s", "");
+    t.object("stack.s", STACK);
+    t.object("xstack.s", ".section .note.GNU-stack,\"x\",@progbits\n");
     let ibt = NOTE.replace(", 3, 0", ", 1, 0");
-    t.obj("ibt.s", &format!("{ibt}.text\n.globl ibtfn\nibtfn: ret\n"), &[]);
+    t.object("ibt.s", &format!("{ibt}.text\n.globl ibtfn\nibtfn: ret\n"));
     let bare = t.path("bare.o");
     let archive = Command::new("ar").arg("rcs").arg(t.path("libbare.a")).arg(&bare).status().unwrap();
     assert!(archive.success());
-    std::fs::write(t.path("blob.bin"), b"blob").unwrap();
+    t.write("blob.bin", b"blob");
     Some(t)
 }
 
@@ -185,12 +186,8 @@ fn reference_default_execstack(t: &TestDir) -> bool {
     static EXEC: bald_par::Once<bool> = bald_par::Once::new();
     *EXEC.get_or_init(|| {
         let output = t.path("stack-policy-probe");
-        let status = Command::new(system_ld().unwrap())
-            .current_dir(t.path(""))
-            .args(["cet.o", "bare.o", "-o"])
-            .arg(&output)
-            .output()
-            .unwrap();
+        let status =
+            command_in(system_ld().unwrap(), t.path("")).args(["cet.o", "bare.o", "-o"]).arg(&output).output().unwrap();
         assert!(status.status.success(), "{status:?}");
         observe(&output, false).starts_with("stack RWE")
     })

@@ -20,8 +20,7 @@ fn pr_31092_pe_secrel32_into_tls_subsection() {
          .section .rdata,\"dr\"\n.globl _tls_used\n_tls_used: .quad _tls_start\n.quad _tls_end\n.quad _tls_index\n\
          .quad 0\n.long 0\n.long 0\n",
     );
-    let exe = t.path("t.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "_start"], &[&object], &exe));
+    let exe = linked(t.path("t.exe"), &["-m", "i386pep", "-e", "_start"], &[&object]);
     let disasm = objdump(&["-d"], &exe);
     // .tls holds _tls_start (8 bytes), then .tls$: 7, my_value, other.
     assert!(disasm.contains("0xc(%rax),%edx"), "{disasm}");
@@ -56,18 +55,16 @@ fn pr_31100_riscv_ifunc_resolver_calls_executable_function() {
     for (name, flags) in [("libc1.so", &[][..]), ("libcn.so", &["-Wl,-z,now"][..])] {
         let lib = t.path(name);
         let mut command = driver(&t, "riscv64-linux-gnu-gcc");
-        let out = command.arg("-shared").args(flags).arg(&lib_object).arg("-o").arg(&lib).output();
-        assert_success(&out.unwrap());
+        command.arg("-shared").args(flags).arg(&lib_object).arg("-o").arg(&lib).checked_output();
         let exe = t.path("pr18841");
-        let out = driver(&t, "riscv64-linux-gnu-gcc")
+        driver(&t, "riscv64-linux-gnu-gcc")
             .arg("-no-pie")
             .arg(&main)
             .arg(&lib)
             .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
             .arg("-o")
             .arg(&exe)
-            .output();
-        assert_success(&out.unwrap());
+            .checked_output();
         let result = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
         assert!(result.status.success(), "{name}: {result:?}");
         assert_eq!(String::from_utf8_lossy(&result.stdout), "OK\n", "{name}");
@@ -81,15 +78,13 @@ fn pr_31100_riscv_ifunc_resolver_calls_executable_function() {
 fn pr_31120_wide_fill_values() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = asm64(&t, "f.s", ".text\n.byte 1,1,1,1\n");
-    write(
-        &t,
+    t.write(
         "f.t",
         "SECTIONS {\n  .foo : {\n    FILL (0x0001020304050607)\n    . += 8;\n    FILL ($0001020304050607)\n\
          . += 8;\n    FILL (0x08090a0b0c0d0e0f)\n    . += 4;\n    LONG(0xffffffff)\n  } =0\n\
          /DISCARD/ : { *(*) }\n}\n",
     );
-    let exe = t.path("f");
-    assert_success(&ld(&["-T", t.path("f.t").to_str().unwrap()], &[&object], &exe));
+    let exe = linked(t.path("f"), &["-T", t.path("f.t").to_str().unwrap()], &[&object]);
     let dump = readelf_stdout(&["-x", ".foo"], &exe);
     assert!(dump.contains("00010203 04050607 04050607 04050607"), "{dump}");
     assert!(dump.contains("08090a0b ffffffff"), "{dump}");
@@ -137,7 +132,7 @@ fn pr_31299_fatal_execstack_warning_has_no_deprecation_note() {
 #[test]
 fn pr_31615_lto_as_needed_versioned_override_links() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(&t, "v.ver", "BAR {\nglobal:\n  bar;\n};\n");
+    t.write("v.ver", "BAR {\nglobal:\n  bar;\n};\n");
     let version = format!("-Wl,--version-script={}", t.path("v.ver").display());
     let sources = [
         ("libpb.so", "#include <stdio.h>\nvoid bar (void) { printf (\"PASS\\n\"); }\n"),
@@ -146,15 +141,14 @@ fn pr_31615_lto_as_needed_versioned_override_links() {
     ];
     for (name, source) in sources {
         let src = format!("{name}.c");
-        write(&t, &src, source);
+        t.write(&src, source);
         let mut command = driver(&t, "gcc");
-        let out = command.args(["-shared", "-fPIC", &version]).arg(t.path(&src)).arg("-o").arg(t.path(name)).output();
-        assert_success(&out.unwrap());
+        command.args(["-shared", "-fPIC", &version]).arg(t.path(&src)).arg("-o").arg(t.path(name)).checked_output();
     }
-    write(&t, "a.c", "extern void bar ();\nint main() { bar (); return 0; }\n");
+    t.write("a.c", "extern void bar ();\nint main() { bar (); return 0; }\n");
     for first in ["libpb.so", "libpc.so"] {
         let exe = t.path("a.out");
-        let out = driver(&t, "gcc")
+        driver(&t, "gcc")
             .args(["-O3", "-flto"])
             .arg(t.path("a.c"))
             .arg("-Wl,--as-needed")
@@ -164,8 +158,7 @@ fn pr_31615_lto_as_needed_versioned_override_links() {
             .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
             .arg("-o")
             .arg(&exe)
-            .output();
-        assert_success(&out.unwrap());
+            .checked_output();
         let result = run(&exe);
         assert_eq!(String::from_utf8_lossy(&result.stdout), "PASS\n", "{first}: {result:?}");
     }
@@ -183,12 +176,11 @@ fn pr_31644_lto_does_not_extract_unreferenced_archive_member() {
     checked(Command::new("ar").arg("rc").arg(&archive).arg(&member));
     let lib_object = gcc_pic(&t, "c.c", "__attribute__ ((weak)) void foo (void) { }\n");
     let lib = t.path("libweak.so");
-    let out = driver(&t, "gcc").arg("-shared").arg(&lib_object).arg("-o").arg(&lib).output();
-    assert_success(&out.unwrap());
-    write(&t, "a.c", "#include <stdio.h>\nvoid bar (void) { }\nint main() { printf (\"PASS\\n\"); return 0; }\n");
+    driver(&t, "gcc").arg("-shared").arg(&lib_object).arg("-o").arg(&lib).checked_output();
+    t.write("a.c", "#include <stdio.h>\nvoid bar (void) { }\nint main() { printf (\"PASS\\n\"); return 0; }\n");
     for needed in ["-Wl,--no-as-needed", "-Wl,--as-needed"] {
         let exe = t.path("a.out");
-        let out = driver(&t, "gcc")
+        driver(&t, "gcc")
             .arg("-flto")
             .arg(t.path("a.c"))
             .arg(needed)
@@ -197,8 +189,7 @@ fn pr_31644_lto_does_not_extract_unreferenced_archive_member() {
             .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
             .arg("-o")
             .arg(&exe)
-            .output();
-        assert_success(&out.unwrap());
+            .checked_output();
         let result = run(&exe);
         assert_eq!(String::from_utf8_lossy(&result.stdout), "PASS\n", "{needed}: {result:?}");
     }
@@ -211,13 +202,11 @@ fn pr_31644_lto_does_not_extract_unreferenced_archive_member() {
 #[test]
 fn pr_31847_aarch64_discarded_got_reference() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
-    write(
-        &t,
+    let script = t.write(
         "bug.ld",
         "OUTPUT_ARCH(aarch64)\nSECTIONS\n{\n  /DISCARD/ : { *(.discard) }\n  . = 0x10000;\n  .text : { *(.text) }\n\
          . = 0x20000;\n  .got  : { *(.got) }\n}\n",
     );
-    let script = t.path("bug.ld");
     let got = ".section .discard,\"ax\"\nadrp x0, :got:foo\nldr x0, [x0, :got_lo12:foo]\n";
     let hidden_source = format!(".text\n.global foo\n.hidden foo\nfoo: nop\n{got}");
     let hidden = aarch64_asm(&t, "hidden.s", &hidden_source);
@@ -270,8 +259,7 @@ fn pr_31398_riscv_pie_does_not_export_start_symbol() {
          int main () { if (bar () == 0) printf (\"PASS\\n\"); return 0; }\n",
     );
     let exe = t.path("pr21964-4");
-    let out = driver(&t, "riscv64-linux-gnu-gcc").arg("-pie").arg(&object).arg("-ldl").arg("-o").arg(&exe).output();
-    assert_success(&out.unwrap());
+    driver(&t, "riscv64-linux-gnu-gcc").arg("-pie").arg(&object).arg("-ldl").arg("-o").arg(&exe).checked_output();
     let dynsym = objdump(&["-T"], &exe);
     assert!(!dynsym.contains("__start___verbose"), "{dynsym}");
     let result = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);

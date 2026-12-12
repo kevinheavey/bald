@@ -1,11 +1,12 @@
 #![cfg(any(target_os = "linux", windows))]
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
-use bald_test_support_macho::macho::{Md, assert_success};
+use bald_test_support_macho::macho::Md;
 use bald_test_support_macho::tbd::{Tbd, stub_sdk};
 
 const LC_LOAD_DYLIB: u32 = 0xc;
@@ -19,8 +20,7 @@ fn sdk(t: &Md) -> PathBuf {
 }
 
 fn link(program: &Path, arch: &str, root: &Path, out: &Path, args: &[&Path], flags: &[&str]) {
-    let output = Command::new(program)
-        .env("BALD_CACHE", "0")
+    uncached(program)
         .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
         .arg(root)
         .arg("-o")
@@ -28,9 +28,7 @@ fn link(program: &Path, arch: &str, root: &Path, out: &Path, args: &[&Path], fla
         .args(args)
         .args(flags)
         .arg("-lSystem")
-        .output()
-        .unwrap();
-    assert_success(&output, &program.display().to_string());
+        .checked_as(&program.display().to_string());
 }
 
 /// (load command, install name) of every dylib the image loads.

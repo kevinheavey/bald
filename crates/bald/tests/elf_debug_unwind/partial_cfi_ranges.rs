@@ -4,19 +4,16 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn assemble(t: &TestDir, triple: &str, source: &str) -> PathBuf {
-    let input = write_fixture(t.path("input.s"), source);
+    let input = t.write("input.s", source);
     let object = t.path("input.o");
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", triple])
-        .arg(&input)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&input, &object)
         .checked_as("assemble partial CFI fixture");
     object
 }

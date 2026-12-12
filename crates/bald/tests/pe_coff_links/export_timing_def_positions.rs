@@ -4,7 +4,7 @@ use crate::support::gnu_ld;
 use crate::support::mingw_cc;
 use bald_test_support_base::bald_as;
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, has, pe_command, run};
+use bald_test_support_pe::pe::{P, PeCommand, has, pe_command, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -53,14 +53,14 @@ fn lto_output_follows_native_archive_members() {
     let library = t.llvm_lib("lib.lib", &[&native, &bitcode]);
     let main =
         cc(&t, "m.c", "int impl_d(void);\nint impl_e(void);\nint pmain(void) { return impl_d() + impl_e(); }\n", &[]);
-    let mut bald = bald_as_lld_link(t.dir.path());
+    let mut bald = t.as_lld_link();
     bald.env("BALD_CACHE", "0");
     let images = [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
         let out = t.path(&format!("lto.{who}.exe"));
         let output = command
             .current_dir(t.dir.path())
             .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
-            .arg(format!("/out:{}", out.display()))
+            .path_arg("/out", &out)
             .arg(format!("/map:{}", out.with_extension("map").display()))
             .arg(&runtime)
             .arg(&main)
@@ -146,14 +146,14 @@ fn bitcode_references_load_lazy_members_in_symbol_table_order() {
          int pmain(void) { return impl_g() + impl_c() + impl_b() + impl_a(); }\n",
         &["-flto"],
     );
-    let mut bald = bald_as_lld_link(t.dir.path());
+    let mut bald = t.as_lld_link();
     bald.env("BALD_CACHE", "0");
     let images = [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
         let out = t.path(&format!("order.{who}.exe"));
         let output = command
             .current_dir(t.dir.path())
             .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
-            .arg(format!("/out:{}", out.display()))
+            .path_arg("/out", &out)
             .arg(format!("/map:{}", out.with_extension("map").display()))
             .arg(&runtime)
             .arg(&library)

@@ -1,44 +1,29 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_drivers::CheckedCommand;
-use std::path::PathBuf;
+use bald_test_support_drivers::{ScratchDir, scratch_dir};
+use bald_test_support_drivers::{command_in, uncached_in};
 use std::process::{Command, Output};
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for name in ["ld", "ld.lld"] {
             bald_test_support_base::bald_as(&dir, name);
         }
-        Self { _tmp: tmp, dir }
-    }
-
-    fn write(&self, name: &str, bytes: &[u8]) {
-        std::fs::write(self.dir.join(name), bytes).unwrap();
+        Self { dir }
     }
 
     fn assemble(&self, name: &str, source: &str) {
-        self.write(&format!("{name}.s"), source.as_bytes());
-        Command::new("as")
-            .args([format!("{name}.s"), "-o".into(), format!("{name}.o")])
-            .current_dir(&self.dir)
-            .checked_output();
+        self.dir.write(&format!("{name}.s"), source.as_bytes());
+        command_in("as", &self.dir).args([format!("{name}.s"), "-o".into(), format!("{name}.o")]).checked_output();
     }
 
     fn run(&self, linker: &str, args: &[&str]) -> Output {
-        Command::new(self.dir.join(linker))
-            .arg("--no-fork")
-            .args(args)
-            .args(["-o", "out"])
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
-            .output()
-            .unwrap()
+        uncached_in(self.dir.join(linker), &self.dir).arg("--no-fork").args(args).args(["-o", "out"]).output().unwrap()
     }
 
     fn link(&self, linker: &str, args: &[&str]) -> String {
@@ -105,7 +90,7 @@ fn raw_output_does_not_warn_about_rwx_segments() {
 #[test]
 fn link_without_text_section_aligns_the_first_data_like_gnu() {
     let case = Case::new();
-    case.write("blob", b"AB");
+    case.dir.write("blob", b"AB");
     case.link("ld", &["-m", "elf_x86_64", "-b", "binary", "blob"]);
     assert_eq!(case.addr(".data"), 0x401000, "GNU ld 2.42 x86-64");
     case.link("ld", &["-m", "aarch64linux", "-b", "binary", "blob"]);
@@ -118,7 +103,7 @@ fn link_without_text_section_aligns_the_first_data_like_gnu() {
 #[test]
 fn lld_binary_only_inputs_need_an_emulation() {
     let case = Case::new();
-    case.write("blob", b"AB");
+    case.dir.write("blob", b"AB");
     for args in [&["-b", "binary", "blob"][..], &["-r", "-b", "binary", "blob"]] {
         let out = case.run("ld.lld", args);
         assert_eq!(out.status.code(), Some(1), "ld.lld {args:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -135,8 +120,10 @@ fn lld_binary_only_inputs_need_an_emulation() {
 fn removed_description_with_empty_inputs_still_sets_dot() {
     let case = Case::new();
     case.assemble("e", ".globl _start\n_start: nop\n.section .s0,\"a\"\n.section .s1,\"aw\"\n.long 7\n");
-    case.write("a.ld", b"SECTIONS { .text 0x1000 : { *(.text) } .s0 0x5000 : { *(.s0) } .s1 . + 0x30 : { *(.s1) } }");
-    case.write("b.ld", b"SECTIONS { .text 0x1000 : { *(.text) } .s0 0x5000 : { *(.s0) } .s1 ALIGN(16) : { *(.s1) } }");
+    case.dir
+        .write("a.ld", b"SECTIONS { .text 0x1000 : { *(.text) } .s0 0x5000 : { *(.s0) } .s1 . + 0x30 : { *(.s1) } }");
+    case.dir
+        .write("b.ld", b"SECTIONS { .text 0x1000 : { *(.text) } .s0 0x5000 : { *(.s0) } .s1 ALIGN(16) : { *(.s1) } }");
     case.link("ld", &["-T", "a.ld", "e.o"]);
     assert_eq!(case.addr(".s1"), 0x5030, "GNU ld 2.42");
     case.link("ld", &["-T", "b.ld", "e.o"]);
@@ -158,7 +145,7 @@ fn raw_cursor_ignores_addressed_noload_after_noload() {
          .section .s1,\"aw\",@nobits\n.zero 0x100\n.section .s2,\"aw\",@nobits\n.zero 8\n\
          .section .s3,\"a\"\n.long 0x33333333\n",
     );
-    case.write(
+    case.dir.write(
         "n.ld",
         b"SECTIONS { .text 0x1000 : { *(.text) } .s0 : { *(.s0) } .s1 (NOLOAD) : { *(.s1) } \
           .s2 0x8000 (NOLOAD) : { *(.s2) } .s3 : { *(.s3) } }",
@@ -343,7 +330,7 @@ fn orphan_below_the_image_keeps_a_leading_note_in_place() {
 fn ihex_records_break_at_each_data_statement() {
     let case = Case::new();
     case.assemble("z", ".globl _start\n.text\n_start: nop\n");
-    case.write("z.ld", b"SECTIONS { .text 0x1000 : { *(.text) BYTE(1) SHORT(2) } }");
+    case.dir.write("z.ld", b"SECTIONS { .text 0x1000 : { *(.text) BYTE(1) SHORT(2) } }");
     case.link("ld", &["-T", "z.ld", "z.o", "--oformat", "ihex"]);
     assert_eq!(
         String::from_utf8(case.out()).unwrap(),

@@ -1,7 +1,6 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -94,9 +93,7 @@ impl Fixture {
             .args(["--no-fork", "--threads=1"])
             .args(flags)
             .arg(object)
-            .arg(library)
-            .arg("-o")
-            .arg(self.path(output))
+            .input_output(library, self.path(output))
             .output()
             .unwrap()
     }
@@ -313,9 +310,7 @@ fn runtime(target: &'static str, client: &str, qemu: &str, loader: &str, default
         );
         Command::new("clang")
             .args([t.clang_target(), "-fPIC".into(), "-c".into()])
-            .arg(source)
-            .arg("-o")
-            .arg(t.path("provider.o"))
+            .input_output(source, t.path("provider.o"))
             .checked_output();
         t.library(&t.path("provider.o"))
     };
@@ -332,9 +327,7 @@ fn runtime(target: &'static str, client: &str, qemu: &str, loader: &str, default
                 .args(["-flavor", "gnu", "--no-fork"])
                 .args(flags)
                 .arg(&object)
-                .arg(&library)
-                .arg("-o")
-                .arg(t.path("exe"))
+                .input_output(&library, t.path("exe"))
                 .output()
                 .unwrap()
         } else {

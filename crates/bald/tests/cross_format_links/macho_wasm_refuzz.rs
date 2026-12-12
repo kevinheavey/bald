@@ -1,3 +1,4 @@
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -32,9 +33,7 @@ fn compile(dir: &Path, compiler: &str, target: &str, name: &str, ext: &str, sour
         .arg(format!("--target={target}"))
         .args(["-O1", "-c"])
         .args(flags)
-        .arg(&src)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&src, &object)
         .output()
         .unwrap();
     assert!(output.status.success(), "{compiler}: {}", String::from_utf8_lossy(&output.stderr));

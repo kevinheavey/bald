@@ -1,8 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -11,9 +9,7 @@ fn assemble(dir: &Path, triple: &str, attrs: &str, name: &str, source: &str) -> 
     let obj = dir.join(format!("{name}.o"));
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", triple, &format!("-mattr={attrs}")])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }
@@ -36,8 +32,7 @@ fn a34_panichunt_01_riscv_align_inside_deleted_tprel_add_does_not_panic() {
     if Command::new("llvm-mc").arg("--version").output().is_err() {
         return;
     }
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     let obj = assemble(
         &dir,
         "riscv64",
@@ -59,9 +54,7 @@ fn a34_panichunt_01_riscv_align_inside_deleted_tprel_add_does_not_panic() {
     b[align + 16..align + 24].copy_from_slice(&2i64.to_le_bytes());
     std::fs::write(&obj, &b).unwrap();
     for personality in ["ld", "ld.lld"] {
-        let out = Command::new(bald_as(&dir, personality))
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
+        let out = uncached_in(bald_as(&dir, personality), &dir)
             .env("RUST_BACKTRACE", "0")
             .args(["t.o", "-o", "t.out"])
             .output()

@@ -15,23 +15,9 @@ fn identical_images_cannot_revive_snapshots_from_an_earlier_policy() {
     };
     let link = |policy, fresh| {
         let output = Command::new(bald_executable())
-            .args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "-dylib",
-                "-arch",
-                "arm64",
-                "-platform_version",
-                "macos",
-                "11",
-                "11",
-                "-install_name",
-                "/policy",
-                "-no_fixup_chains",
-                policy,
-                "-o",
-            ])
+            .args(bald_test_support_incremental::SERIAL_STATS)
+            .args(bald_test_support_incremental::dylib_args("arm64", "11", "/policy"))
+            .args(["-no_fixup_chains", policy, "-o"])
             .arg(t.path("out"))
             .args([t.path("foo.o"), t.path("bar.o")])
             .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })

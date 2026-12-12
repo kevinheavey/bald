@@ -4,7 +4,6 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_debug::relr_places;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -23,26 +22,23 @@ fn relr_follows_reversed_legacy_constructor_and_destructor_slots() {
 
 fn check_legacy_slots(count: u64) {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let provider = t.obj(
+    let provider = t.object(
         "provider.s",
         ".text\n.globl remote_hook\n.type remote_hook,@function\nremote_hook: ret\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
-    let versions = write_fixture(t.path("versions.ld"), "GLIBC_ABI_DT_RELR { remote_hook; };\n");
+    let versions = t.write("versions.ld", "GLIBC_ABI_DT_RELR { remote_hook; };\n");
     let library = t.path("provider.so");
     Command::new("ld")
         .args(["-shared", "--version-script"])
         .arg(&versions)
-        .arg(&provider)
-        .arg("-o")
-        .arg(&library)
+        .input_output(&provider, &library)
         .checked_as("link RELR ABI provider");
     for (legacy, array) in [(".ctors", "init"), (".dtors", "fini")] {
         for local_first in [false, true] {
             let (entries, local_offset, remote_offset) =
                 if local_first { ("local_hook,remote_hook", 8, 0) } else { ("remote_hook,local_hook", 0, 8) };
-            let object = t.obj(
+            let object = t.object(
                 "hooks.s",
                 &format!(
                     ".text\n.globl _start\n_start:\n\
@@ -54,7 +50,6 @@ fn check_legacy_slots(count: u64) {
                      .section {legacy},\"aw\",@progbits\n.balign 8\n.rept {count}\n.quad {entries}\n.endr\n\
                      .section .note.GNU-stack,\"\",@progbits\n"
                 ),
-                &[],
             );
             for packed in [false, true] {
                 for threads in ["--threads=1", "--threads=4"] {
@@ -95,7 +90,7 @@ fn subalign_keeps_unaligned_sites_out_of_relr_without_disabling_other_packing() 
 
 fn check_subalign(count: u64) {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "pointers.s",
         &format!(
             ".text\n.globl _start\n_start:\n\
@@ -108,11 +103,9 @@ fn check_subalign(count: u64) {
          .globl target\n.hidden target\ntarget: .quad 42\n\
          .section .note.GNU-stack,\"\",@progbits\n"
         ),
-        &[],
     );
     for alignment in [1, 2, 4, 8] {
-        let script = write_fixture(
-            t.path("layout.ld"),
+        let script = t.write("layout.ld",
             format!(
                 "SECTIONS {{ .pointers : SUBALIGN({alignment}) {{ BYTE(0x55); *(.data.pointers) }} }} INSERT AFTER .data;\n"
             ),
@@ -172,14 +165,12 @@ fn check_deferred(count: usize) {
         ".data\n.globl imported\n.type imported,@object\n.size imported,8\nimported: .quad 42\n",
         &["--target=riscv64-linux-gnu"],
     );
-    let versions = write_fixture(t.path("versions.ld"), "GLIBC_ABI_DT_RELR { imported; };\n");
+    let versions = t.write("versions.ld", "GLIBC_ABI_DT_RELR { imported; };\n");
     let library = t.path("provider.so");
     Command::new(reference)
         .args(["-shared", "--version-script"])
         .arg(&versions)
-        .arg(&provider)
-        .arg("-o")
-        .arg(&library)
+        .input_output(&provider, &library)
         .checked_as("link RISC-V provider");
     for (calls, padding) in [(1, 0), (2, 0), (1, 4)] {
         for symbolic in [false, true] {

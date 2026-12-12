@@ -1,5 +1,5 @@
+use bald_test_support_drivers::uncached;
 use std::path::Path;
-use std::process::Command;
 
 use crate::support::{bald_in_bin, compile, elf_lto_setup, first_line, llvm_ar, setup, static_link_matches_reference};
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -16,8 +16,7 @@ fn lld_link_accepts_arm64_spelled_windows_bitcode() {
     let dir = dir.path();
     let main = compile(dir, "arm64-pc-windows-msvc", "main", "int start(int n) { return n * 3; }\n", &[]);
     let link = |linker: &Path, out: &str| {
-        Command::new(linker)
-            .env("BALD_CACHE", "0")
+        uncached(linker)
             .env("RUST_BACKTRACE", "0")
             .args(["/dll", "/noentry", "/nodefaultlib", "/machine:arm64", "/export:start"])
             .arg(&main)

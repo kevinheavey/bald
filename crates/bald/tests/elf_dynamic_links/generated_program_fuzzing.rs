@@ -3,16 +3,16 @@
 use crate::support::{bald_dir, ok, output};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn write(t: &TestDir, name: &str, text: &str) -> PathBuf {
-    write_fixture(t.path(name), text)
+    t.write(name, text)
 }
 
 fn compile(compiler: &str, flags: &[&str], source: &Path, object: &Path) {
-    ok(Command::new(compiler).args(flags).arg("-c").arg(source).arg("-o").arg(object), compiler);
+    ok(Command::new(compiler).args(flags).arg("-c").input_output(source, object), compiler);
 }
 
 /// A generated program defined `__thread int t10
@@ -111,9 +111,7 @@ fn aarch64_tiny_model_got_literal_load_of_ifunc_in_pie_links() {
                 .args(extra)
                 .arg("-pie")
                 .arg(&main_o)
-                .arg(&user_o)
-                .arg("-o")
-                .arg(&exe),
+                .input_output(&user_o, &exe),
         );
         if !link.status.success() {
             bad.push(format!("{personality}: link refused: {}", String::from_utf8_lossy(&link.stderr)));

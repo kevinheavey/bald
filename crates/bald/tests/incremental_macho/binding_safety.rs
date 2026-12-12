@@ -41,22 +41,9 @@ impl Project {
         std::fs::create_dir_all(&directory).unwrap();
         let output = directory.join("app.dylib");
         let result = Command::new(bald_executable())
-            .args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "--incremental",
-                "-dylib",
-                "-arch",
-                self.arch,
-                "-platform_version",
-                "macos",
-                "14",
-                "14",
-                "-install_name",
-                "/bindings.dylib",
-                if self.chained { "-fixup_chains" } else { "-no_fixup_chains" },
-            ])
+            .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+            .args(bald_test_support_incremental::dylib_args(self.arch, "14", "/bindings.dylib"))
+            .arg(if self.chained { "-fixup_chains" } else { "-no_fixup_chains" })
             .args(inputs.iter().map(|name| self.t.path(name)))
             .arg("-o")
             .arg(&output)
@@ -478,23 +465,10 @@ fn dead_strip_archive_link(p: &Project, fresh: bool) -> (PathBuf, String) {
     std::fs::create_dir_all(&directory).unwrap();
     let output = directory.join("app.dylib");
     let result = Command::new(bald_executable())
-        .args([
-            "--no-fork",
-            "--threads=1",
-            "--stats",
-            "--incremental",
-            "-dead_strip",
-            "-dylib",
-            "-arch",
-            p.arch,
-            "-platform_version",
-            "macos",
-            "14",
-            "14",
-            "-install_name",
-            "/bindings.dylib",
-            if p.chained { "-fixup_chains" } else { "-no_fixup_chains" },
-        ])
+        .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+        .arg("-dead_strip")
+        .args(bald_test_support_incremental::dylib_args(p.arch, "14", "/bindings.dylib"))
+        .arg(if p.chained { "-fixup_chains" } else { "-no_fixup_chains" })
         .args(["entry.o", "libb.a", "a.o"].map(|name| p.t.path(name)))
         .arg("-o")
         .arg(&output)

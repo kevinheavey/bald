@@ -1,27 +1,8 @@
 //! Batch b13: GNU ld PRs 12761-13201.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 
 const B13_BAD_MANGLED: &str = "_ZSt10_ConstructI10CellBorderIS0_EEvPT_DpOT0_";
-
-/// Can `gcc -m32` link a C program through Bald?
-fn b13_i386_ok(t: &TestDir) -> bool {
-    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
-    let ok = link_with(driver(t, "gcc"), &["-m32"], &[&probe], &t.path("probe32")).status.success();
-    if !ok {
-        eprintln!("skipping: no i386 C library");
-    }
-    ok
-}
-
-/// Link `inputs` with `compiler` (through Bald) and `args`, asserting success.
-fn b13_driver_link(t: &TestDir, compiler: &str, args: &[&str], inputs: &[&Path], name: &str) -> PathBuf {
-    let out = t.path(name);
-    assert_success(&link_with(driver(t, compiler), args, inputs, &out));
-    out
-}
 
 /// The raw 8-byte `Name` fields of a PE image's section headers.
 fn b13_pe_section_names(image: &Path) -> Vec<Vec<u8>> {
@@ -74,7 +55,7 @@ fn pr_12772_gc_sections_drops_dynamic_reloc_of_discarded_code() {
            if (!getcwd(buf, sizeof(buf))) buf[0] = 0;\n  memcpy(ptr, \"test_string\", 12);\n  return buf;\n}\n",
     );
     assert!(nm(&[], &object).contains("getcwd"), "the input must reference getcwd");
-    let lib = b13_driver_link(&t, "gcc", &["-shared", "-Wl,--gc-sections"], &[&object], "test.so");
+    let lib = driver_link_inputs(&t, "gcc", &["-shared", "-Wl,--gc-sections"], &[&object], "test.so");
     let dynamic = readelf_stdout(&["-rW", "--dyn-syms"], &lib);
     assert!(!dynamic.contains("getcwd"), "{dynamic}");
     assert!(!dynamic.contains("R_X86_64_NONE"), "{dynamic}");
@@ -97,7 +78,7 @@ fn pr_12778_arm_gc_sections_pie_relro() {
          int main(void) { printf(\"%d\\n\", *used_ptr); return 0; }\n",
     );
     let exe =
-        b13_driver_link(&t, "arm-linux-gnueabihf-gcc", &["-pie", "-Wl,--gc-sections,-z,relro"], &[&object], "a.out");
+        driver_link_inputs(&t, "arm-linux-gnueabihf-gcc", &["-pie", "-Wl,--gc-sections,-z,relro"], &[&object], "a.out");
     let ran = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
     assert!(ran.status.success(), "{ran:?}");
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "1\n");
@@ -125,7 +106,7 @@ fn pr_12809_tpoff64_in_executable() {
         flags.push("-static");
     }
     for flag in flags {
-        let exe = b13_driver_link(&t, "gcc", &[flag], &[&object], "tp");
+        let exe = driver_link_inputs(&t, "gcc", &[flag], &[&object], "tp");
         assert_eq!(run(&exe).status.code(), Some(42), "{flag}");
     }
 }
@@ -150,7 +131,7 @@ fn pr_12842_mixed_i386_and_x86_64_inputs_rejected() {
 #[test]
 fn pr_12882_i386_local_dynamic_tls_in_pie() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    if !b13_i386_ok(&t) {
+    if !gcc_m32_available(&t) {
         return;
     }
     let object = gcc_with(
@@ -165,7 +146,7 @@ fn pr_12882_i386_local_dynamic_tls_in_pie() {
     );
     assert!(objdump(&["-r"], &object).contains("R_386_TLS_LDO_32"));
     for flag in ["-pie", "-no-pie"] {
-        let exe = b13_driver_link(&t, "gcc", &["-m32", flag], &[&object], "ld32");
+        let exe = driver_link_inputs(&t, "gcc", &["-m32", flag], &[&object], "ld32");
         assert_eq!(run(&exe).status.code(), Some(0), "{flag}");
     }
 }
@@ -203,7 +184,7 @@ fn pr_12920_lto_tls_definition_matches_ir_symbol() {
          int get_ie (void);\nint *get_iep (void);\n\
          int main (void) { return get_ie () == 4 && *get_iep () == 4 && tls_ie == 4 ? 0 : 1; }\n",
     );
-    let exe = b13_driver_link(&t, "gcc", &["-O2", "-flto"], &[&main, &def], "ie");
+    let exe = driver_link_inputs(&t, "gcc", &["-O2", "-flto"], &[&main, &def], "ie");
     assert_eq!(run(&exe).status.code(), Some(0));
 }
 
@@ -220,7 +201,7 @@ const B13_PR12942_H: &str = "extern void link_error ();\n\
 #[test]
 fn pr_12942_lto_comdat_resolution() {
     let Some(t) = x86_64_fixture(&["g++"]) else { return };
-    write(&t, "pr12942a.h", B13_PR12942_H);
+    t.write("pr12942a.h", B13_PR12942_H);
     let a = cc(
         &t,
         "g++",
@@ -233,7 +214,7 @@ fn pr_12942_lto_comdat_resolution() {
     let b = cc(&t, "g++", &["-O0"], "pr12942b.cc", b_source);
     let c = cc(&t, "g++", &["-flto", "-O2"], "pr12942c.cc", b_source);
     for (name, other) in [("pr12942a", &b), ("pr12942c", &c)] {
-        let exe = b13_driver_link(&t, "g++", &["-O2", "-flto"], &[&a, other], name);
+        let exe = driver_link_inputs(&t, "g++", &["-O2", "-flto"], &[&a, other], name);
         let ran = run(&exe);
         assert!(ran.status.success(), "{name}: {ran:?}");
         assert_eq!(String::from_utf8_lossy(&ran.stdout), "OK\n", "{name}");
@@ -260,7 +241,7 @@ fn pr_12965_arm_thumb_jump24_to_far_plt() {
     );
     assert!(readelf_stdout(&["-rW"], &object).contains("R_ARM_THM_JUMP24"));
     for flag in ["-no-pie", "-pie"] {
-        let exe = b13_driver_link(&t, "arm-linux-gnueabihf-gcc", &[flag], &[&pad, &object], "th");
+        let exe = driver_link_inputs(&t, "arm-linux-gnueabihf-gcc", &[flag], &[&pad, &object], "th");
         let ran = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
         assert!(ran.status.success(), "{flag}: {ran:?}");
         assert_eq!(String::from_utf8_lossy(&ran.stdout), "hello thumb\n", "{flag}");
@@ -296,7 +277,7 @@ fn pr_12969_pe_dll_more_than_65535_exports_rejected() {
 fn pr_12982_lto_stack_not_executable() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = gcc_lto(&t, "pr12982.c", "int\nmain (void)\n{\n  return 0;\n}\n");
-    let exe = b13_driver_link(&t, "gcc", &["-O2", "-flto"], &[&object], "pr12982");
+    let exe = driver_link_inputs(&t, "gcc", &["-O2", "-flto"], &[&object], "pr12982");
     let headers = readelf_stdout(&["-lW"], &exe);
     let stack = headers.lines().find(|l| l.contains("GNU_STACK")).unwrap_or_else(|| panic!("{headers}"));
     assert!(!stack.contains("RWE"), "{stack}");
@@ -321,7 +302,7 @@ fn pr_13049_stub_named_data_sections_relocated() {
         let t = TestDir::new();
         let object = cc(&t, &compiler, &["-fPIE", "-fdata-sections"], "sfm.c", source);
         assert!(readelf_stdout(&["-SW"], &object).contains(".stub "), "{triple}");
-        let exe = b13_driver_link(&t, &compiler, &["-pie"], &[&object], "sfm");
+        let exe = driver_link_inputs(&t, &compiler, &["-pie"], &[&object], "sfm");
         let ran = qemu_run(qemu, &format!("/usr/{triple}"), &exe);
         assert!(ran.status.success(), "{triple}: {ran:?}");
         assert_eq!(String::from_utf8_lossy(&ran.stdout), "abc\n", "{triple}");
@@ -336,8 +317,8 @@ fn pr_13049_stub_named_data_sections_relocated() {
 #[test]
 fn pr_13066_lto_cxx_program_runs() {
     let Some(t) = x86_64_fixture(&["g++"]) else { return };
-    let source = write_fixture(
-        t.path("pr13066.cc"),
+    let source = t.write(
+        "pr13066.cc",
         "#include <stdio.h>\n\
          template <typename V> struct S\n{\n  V *f, *l;\n\
            __attribute__ ((noinline)) S (void) { f = 0, l = 0; }\n\
@@ -359,7 +340,7 @@ fn pr_13066_lto_cxx_program_runs() {
          H g;\nint\nmain (void)\n{\n  g = baz ();\n  if (g.a->k.f != &g)\n    __builtin_abort ();\n\
            printf (\"OK\\n\");\n  return 0;\n}\n",
     );
-    let exe = b13_driver_link(&t, "g++", &["-O2", "-flto"], &[&source], "pr13066");
+    let exe = driver_link_inputs(&t, "g++", &["-O2", "-flto"], &[&source], "pr13066");
     let ran = run(&exe);
     assert!(ran.status.success(), "{ran:?}");
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "OK\n");
@@ -380,8 +361,7 @@ fn pr_13130_pe_image_section_names_truncated() {
          .section .longname_data,\"dw\"\n.long 1\n",
     );
     for (name, args) in [("pel.exe", &["-m", "i386pep"][..]), ("pel.dll", &["-m", "i386pep", "--shared"][..])] {
-        let image = t.path(name);
-        assert_success(&ld(args, &[&object], &image));
+        let image = linked(t.path(name), args, &[&object]);
         let names = b13_pe_section_names(&image);
         assert!(names.iter().any(|n| n == b".longnam"), "{name}: {names:?}");
         assert!(!names.iter().any(|n| n.starts_with(b"/")), "{name}: {names:?}");
@@ -397,7 +377,7 @@ fn pr_13130_pe_image_section_names_truncated() {
 fn pr_13141_symbol_only_in_indirect_library_clear_error() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let b = gcc_pic(&t, "b.c", "int bfun (void) { return 1; }\n");
-    b13_driver_link(&t, "gcc", &["-shared", "-Wl,--no-as-needed", "-lm"], &[&b], "libb.so");
+    driver_link_inputs(&t, "gcc", &["-shared", "-Wl,--no-as-needed", "-lm"], &[&b], "libb.so");
     let main = gcc_with(
         &t,
         &["-O0", "-fno-builtin"],
@@ -430,14 +410,13 @@ fn pr_13178_ifunc_called_only_via_plt_has_no_got_reloc() {
          asm (\".type f, %gnu_indirect_function\");\n\
          int g (int a) { return f(a) + 42; }\nint h (int a) { return g (a) + 1; }\n",
     );
-    let lib = t.path("libu.so");
-    assert_success(&ld(&["-shared", "-soname", "libu.so"], &[&object], &lib));
+    let lib = linked(t.path("libu.so"), &["-shared", "-soname", "libu.so"], &[&object]);
     let relocs = readelf_stdout(&["-rW"], &lib);
     let against_f: Vec<&str> = relocs.lines().filter(|l| l.trim_end().ends_with(" f + 0")).collect();
     assert_eq!(against_f.len(), 1, "{relocs}");
     assert!(against_f[0].contains("R_X86_64_JUMP_SLOT"), "{relocs}");
     let main = gcc(&t, "m.c", "int h (int);\nint main (void) { return h (1) == 44 ? 0 : 1; }\n");
-    let exe = b13_driver_link(&t, "gcc", &[], &[&main, &lib], "m");
+    let exe = driver_link_inputs(&t, "gcc", &[], &[&main, &lib], "m");
     assert_eq!(run_with_library_path(&exe, t.dir.path()).status.code(), Some(0));
 }
 
@@ -458,7 +437,7 @@ fn pr_13183_lto_member_of_thin_archive() {
     );
     let archive = t.path("libpr13183.a");
     checked(Command::new("ar").arg("rcT").arg(&archive).arg(&a));
-    let exe = b13_driver_link(&t, "gcc", &["-O2", "-flto"], &[&b, &archive], "pr13183");
+    let exe = driver_link_inputs(&t, "gcc", &["-O2", "-flto"], &[&b, &archive], "pr13183");
     assert_eq!(run(&exe).status.code(), Some(0));
     let symbols = nm(&[], &exe);
     assert!(!symbols.lines().any(|l| l.ends_with(" foo")), "{symbols}");
@@ -537,7 +516,7 @@ fn pr_13030_invalid_mangled_name_does_not_crash() {
              .globl _ZN10CellBorder1fEv\n_ZN10CellBorder1fEv: ret\n"
         ),
     );
-    write(&t, "v.ver", "V1 { global: extern \"C++\" { CellBorder::*; std::*; }; local: *; };\n");
+    t.write("v.ver", "V1 { global: extern \"C++\" { CellBorder::*; std::*; }; local: *; };\n");
     let lib = t.path("lib.so");
     let out = ld(&["-shared", "--version-script", t.path("v.ver").to_str().unwrap()], &[&defs], &lib);
     assert_success(&out);

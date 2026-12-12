@@ -9,7 +9,7 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,23 +19,20 @@ const OBJECT: &str = ".section .text,\"ax\"\n.globl _start\n_start: .long 0\n\
 .section .data,\"aw\"\n.long 0x44\n.section .note.GNU-stack,\"\",@progbits\n";
 
 fn object(t: &mut TestDir) -> PathBuf {
-    t.obj("o.s", OBJECT, &[])
+    t.object("o.s", OBJECT)
 }
 
 /// Link with `script`, as `ld.lld` when `lld`; the image's path.
 fn link(t: &TestDir, object: &Path, script: &str, flags: &[&str], lld: bool) -> PathBuf {
-    std::fs::write(t.path("script.ld"), script).unwrap();
+    t.write("script.ld", script);
     let program = if lld { bald_as(t.dir.path(), "ld.lld") } else { bald_bfd_executable() };
     let image = t.path("image");
     let _ = std::fs::remove_file(&image);
-    let out = Command::new(program)
-        .env("BALD_CACHE", "0")
+    let out = uncached(program)
         .args(["--no-fork", "-T"])
         .arg(t.path("script.ld"))
         .args(flags)
-        .arg(object)
-        .arg("-o")
-        .arg(&image)
+        .input_output(object, &image)
         .output()
         .unwrap();
     assert!(out.status.success(), "{script}: {}", String::from_utf8_lossy(&out.stderr));
@@ -227,18 +224,15 @@ fn riscv_code_padding_is_zeros() {
         return;
     }
     let t = TestDir::new();
-    std::fs::write(
-        t.path("rv.s"),
+    t.write(
+        "rv.s",
         ".section .text,\"ax\"\n.globl _start\n_start: .word 0x13\n\
          .section .text.b,\"ax\"\n.half 1\n",
-    )
-    .unwrap();
+    );
     let object = t.path("rv.o");
     Command::new("riscv64-linux-gnu-as")
         .args(["-march=rv64i", "-mabi=lp64"])
-        .arg(t.path("rv.s"))
-        .arg("-o")
-        .arg(&object)
+        .input_output(t.path("rv.s"), &object)
         .checked_output();
     // Gaps between inputs and `ALIGN` gaps in code: GNU ld and ld.lld both
     // write zeros, not `nop`/`c.nop`.

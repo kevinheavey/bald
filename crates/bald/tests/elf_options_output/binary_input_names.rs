@@ -1,12 +1,12 @@
 #![cfg(unix)]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn ok(t: &AsmLinks, linker: &Path, args: &[&str], cache: &str) -> Output {
     let cache = if cache == "0" { "0".into() } else { t.path(cache).into_os_string() };
@@ -43,12 +43,7 @@ fn replays(t: &AsmLinks, archive: &str, dir: &str, output: &str) {
     std::fs::create_dir_all(t.path(dir)).unwrap();
     t.tool("tar", &["-xf", archive, "-C", dir]);
     let replay = t.path(dir).join(archive.trim_end_matches(".tar"));
-    let result = Command::new(bald_bfd_executable())
-        .current_dir(&replay)
-        .env("BALD_CACHE", "0")
-        .args(["--no-fork", "@response.txt"])
-        .output()
-        .unwrap();
+    let result = uncached_in(bald_bfd_executable(), &replay).args(["--no-fork", "@response.txt"]).output().unwrap();
     assert!(result.status.success(), "{archive}: {}", String::from_utf8_lossy(&result.stderr));
     assert!(std::fs::read(t.path(output)).unwrap() == std::fs::read(replay.join(output)).unwrap(), "{archive}");
 }
@@ -182,9 +177,7 @@ fn non_utf8_binary_input_names_link() {
     let Some(t) = AsmLinks::ready(&[], false) else { return };
     let name = std::ffi::OsStr::from_bytes(b"\xff");
     std::fs::write(t.path("").join(name), "raw filename payload").unwrap();
-    Command::new(t.bald("ld.bfd"))
-        .current_dir(t.path(""))
-        .env("BALD_CACHE", "0")
+    uncached_in(t.bald("ld.bfd"), t.path(""))
         .args(["--no-fork", "-m", "elf_x86_64", "-r", "-b", "binary"])
         .arg(name)
         .args(["-o", "raw.o"])

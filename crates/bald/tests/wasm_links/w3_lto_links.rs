@@ -3,6 +3,7 @@
 //! providers, compared with wasm-ld.
 
 use crate::harness::{W, execute, files, p, run_ok, tool, trace_events, wide_flag, widths};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
@@ -119,7 +120,7 @@ fn full_and_thin_lto_with_lazy_archives() {
     for (name, mode) in [("full", LTO_MODES[0]), ("thin", LTO_MODES[1])] {
         let a = t.obj("a", "extern int middle(void); int result(void) { return middle(); }", &[mode]);
         let b = t.obj("b", "extern int last(void); int middle(void) { return last(); }", &[mode]);
-        let c = t.obj("c", "int last(void) { return 42; }", &[]);
+        let c = t.cc("c", "int last(void) { return 42; }");
         let unused = t.obj("unused", "extern int missing(void); int unused(void) { return missing(); }", &[mode]);
         let archive = t.archive(&format!("{name}.a"), &[&unused, &b, &c]);
         let cache = t.path("cache");
@@ -297,7 +298,7 @@ fn lto_archive_members_with_duplicate_names() {
                     std::fs::create_dir_all(&folder).unwrap();
                     let source = write_fixture(folder.join("same.c"), format!("int {function}(void) {{ return {value}; }} __attribute__((weak)) int pick(void) {{ return {value}; }}"));
                     let obj = folder.join("same.o");
-                    run_ok(Command::new("clang").args(&flags).args(["-O1", "-c"]).arg(&source).arg("-o").arg(&obj));
+                    run_ok(Command::new("clang").args(&flags).args(["-O1", "-c"]).input_output(&source, &obj));
                     obj
                 })
                 .collect();

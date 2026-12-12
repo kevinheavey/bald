@@ -72,7 +72,7 @@ fn pr_18614_local_common_symbol_is_allocated_or_rejected() {
 #[test]
 fn pr_18698_archive_before_any_object_links() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    let obj = f.cc("gcc", "t.c", "int proc(int a) { return a; }\n", &[]);
+    let obj = f.gcc("t.c", "int proc(int a) { return a; }\n", &[]);
     f.archive("t.a", &[&obj]);
     no_crash(&f.gold(&["t.a", "-r", "-o", "r.o"]), "archive-only -r link");
     f.gold_ok(&["-u", "proc", "t.a", "-r", "-o", "u.o"]);
@@ -85,14 +85,13 @@ fn pr_18698_archive_before_any_object_links() {
 #[test]
 fn pr_18745_start_lib_members_follow_archive_rules() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "foo.c",
         "#include <stdio.h>\n__attribute__((weak)) int foo(void) { puts(\"weak\"); return 0; }\n\
          int main(void) { return foo(); }\n",
         &[],
     );
-    f.cc("gcc", "bar.c", "#include <stdio.h>\nint foo(void) { puts(\"strong\"); return 0; }\n", &[]);
+    f.gcc("bar.c", "#include <stdio.h>\nint foo(void) { puts(\"strong\"); return 0; }\n", &[]);
     f.driver_link_ok("gcc", &["-Wl,--start-lib", "foo.o", "bar.o", "-Wl,--end-lib", "-o", "t"]);
     let run = f.exec("t");
     assert!(run.status.success(), "{:?}", run.status);
@@ -105,9 +104,9 @@ fn pr_18745_start_lib_members_follow_archive_rules() {
 #[test]
 fn pr_18859_no_as_needed_mention_adds_needed() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "u.c", "int util_fn(void) { return 1; }\n", &["-fPIC"]);
+    f.gcc_pic("u.c", "int util_fn(void) { return 1; }\n");
     f.run_ok("gcc", &["-shared", "u.o", "-o", "libu.so", "-Wl,-soname,libu.so"]);
-    f.cc("gcc", "main.c", "int main(void) { return 0; }\n", &[]);
+    f.gcc("main.c", "int main(void) { return 0; }\n", &[]);
     f.driver_link_ok("gcc", &["main.o", "-L.", "-Wl,--as-needed", "-lu", "-Wl,--no-as-needed", "-lu", "-o", "t"]);
     let dynamic = f.readelf(&["-d"], "t");
     assert!(dynamic.contains("Shared library: [libu.so]"), "{dynamic}");
@@ -120,7 +119,7 @@ fn pr_18859_no_as_needed_mention_adds_needed() {
 #[test]
 fn pr_18865_keep_unique_function_is_not_folded_into() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "foo.c", "void f() {}\nvoid g() {}\nint main() { return 0; }\n", &["-O1", "-ffunction-sections"]);
+    f.gcc("foo.c", "void f() {}\nvoid g() {}\nint main() { return 0; }\n", &["-O1", "-ffunction-sections"]);
     for keep in ["f", "g"] {
         f.driver_link_ok("gcc", &["-Wl,--icf=all", &format!("-Wl,--keep-unique={keep}"), "foo.o", "-o", "foo"]);
         let (sf, sg) = (f.symbol("foo", "f"), f.symbol("foo", "g"));
@@ -135,20 +134,18 @@ fn pr_18865_keep_unique_function_is_not_folded_into() {
 #[test]
 fn pr_18866_object_definition_overrides_versioned_dso_definition() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc_pic(
         "vs.c",
         "int vf_old(void) { return 1; }\nint vf_new(void) { return 2; }\n\
          __asm__(\".symver vf_old,vf@V1\");\n__asm__(\".symver vf_new,vf@@V2\");\n",
-        &["-fPIC"],
     );
     f.write("vs.map", "V1 { global: vf; local: *; };\nV2 { global: vf; } V1;\n");
     f.run_ok("gcc", &["-shared", "vs.o", "-Wl,--version-script=vs.map", "-o", "libvs.so"]);
     let dynsym = f.readelf(&["--dyn-syms"], "libvs.so");
     assert!(dynsym.contains("vf@V1") && dynsym.contains("vf@@V2"), "{dynsym}");
-    let def = f.cc("gcc", "def.c", "int vf(void) { return 7; }\n", &[]);
+    let def = f.gcc("def.c", "int vf(void) { return 7; }\n", &[]);
     f.archive("libdef.a", &[&def]);
-    f.cc("gcc", "main.c", "int vf(void);\nint main(void) { return vf(); }\n", &[]);
+    f.gcc("main.c", "int vf(void);\nint main(void) { return vf(); }\n", &[]);
     f.driver_link_ok(
         "gcc",
         &["-Wl,--whole-archive", "libdef.a", "-Wl,--no-whole-archive", "main.o", "-L.", "-lvs", "-o", "t"],
@@ -158,12 +155,10 @@ fn pr_18866_object_definition_overrides_versioned_dso_definition() {
 
 /// Shared library `libifl.so` whose `ifn` is an IFUNC returning 42.
 fn ifunc_library(f: &Fixture) {
-    f.cc(
-        "gcc",
+    f.gcc_pic(
         "ifl.c",
         "static int impl(void) { return 42; }\nstatic int (*resolve(void))(void) { return impl; }\n\
          int ifn(void) __attribute__((ifunc(\"resolve\")));\n",
-        &["-fPIC"],
     );
     f.run_ok("gcc", &["-shared", "ifl.o", "-o", "libifl.so"]);
 }
@@ -195,10 +190,9 @@ fn pr_18886_dso_ifunc_via_got_needs_no_plt() {
 fn pr_18930_ifunc_in_one_dso_function_in_another() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     ifunc_library(&f);
-    f.cc("gcc", "ifb.c", "int ifn(void) { return 7; }\n", &["-fPIC"]);
+    f.gcc_pic("ifb.c", "int ifn(void) { return 7; }\n");
     f.run_ok("gcc", &["-shared", "ifb.o", "-o", "libifb.so"]);
-    f.cc(
-        "gcc",
+    f.gcc(
         "main.c",
         "int ifn(void);\nint (*p)(void) = ifn;\n\
          int main(void) { return (p == ifn && p() == 42 && ifn() == 42) ? 0 : 1; }\n",
@@ -219,10 +213,10 @@ fn pr_18930_ifunc_in_one_dso_function_in_another() {
 fn pr_18989_push_state_pop_state_restore_as_needed() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     for lib in ["u", "v"] {
-        f.cc("gcc", &format!("{lib}.c"), &format!("int {lib}_fn(void) {{ return 1; }}\n"), &["-fPIC"]);
+        f.gcc_pic(&format!("{lib}.c"), &format!("int {lib}_fn(void) {{ return 1; }}\n"));
         f.run_ok("gcc", &["-shared", &format!("{lib}.o"), "-o", &format!("lib{lib}.so")]);
     }
-    f.cc("gcc", "main.c", "int main(void) { return 0; }\n", &[]);
+    f.gcc("main.c", "int main(void) { return 0; }\n", &[]);
     f.driver_link_ok(
         "gcc",
         &["main.o", "-L.", "-Wl,--as-needed,--push-state,--no-as-needed", "-lu", "-Wl,--pop-state", "-lv", "-o", "t"],

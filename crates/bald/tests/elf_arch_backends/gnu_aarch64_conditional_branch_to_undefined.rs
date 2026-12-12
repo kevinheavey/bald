@@ -4,7 +4,7 @@
 //! reach; a weak undefined one stays a branch to zero.
 
 use bald_test_support_base::bald_bfd_executable;
-use std::process::Command;
+use bald_test_support_drivers::{command_in, uncached_in};
 
 #[test]
 fn gnu_aarch64_conditional_branch_to_undefined() {
@@ -13,15 +13,12 @@ fn gnu_aarch64_conditional_branch_to_undefined() {
     std::fs::create_dir_all(&dir).unwrap();
     let link = |source: &str| {
         std::fs::write(dir.join("c.s"), source).unwrap();
-        let mc = Command::new("llvm-mc")
-            .current_dir(&dir)
+        let mc = command_in("llvm-mc", &dir)
             .args(["-triple=aarch64-linux-gnu", "-filetype=obj", "c.s", "-o", "c.o"])
             .status()
             .unwrap();
         assert!(mc.success());
-        let out = Command::new(bald_bfd_executable())
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
+        let out = uncached_in(bald_bfd_executable(), &dir)
             .args(["-flavor", "ld.bfd", "-shared", "c.o", "-o", "out.so"])
             .output()
             .unwrap();

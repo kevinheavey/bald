@@ -5,19 +5,12 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(linker: &Path, output: &Path, inputs: &[PathBuf], flags: &[&str]) {
-    Command::new(linker)
-        .env("BALD_CACHE", "0")
-        .args(flags)
-        .arg("-o")
-        .arg(output)
-        .args(inputs)
-        .checked_as("cold definition-metadata link");
+    uncached(linker).args(flags).arg("-o").arg(output).args(inputs).checked_as("cold definition-metadata link");
 }
 
 fn symbol_count(output: &Path, name: &str) -> usize {
@@ -76,16 +69,15 @@ fn executable_exports_explicit_definitions_needed_by_a_dso() {
 }
 
 fn tls_fixture(t: &mut TestDir) -> (PathBuf, PathBuf) {
-    let object = t.obj(
+    let object = t.object(
         "tls.s",
         ".section .tdata,\"awT\",@progbits\n\
          .globl value\n.type value,@tls_object\n.size value,4\nvalue: .long 7\n\
          .text\n.globl other\n.type other,@function\nother: ret\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
-    let source = write_fixture(
-        t.path("loader.c"),
+    let source = t.write(
+        "loader.c",
         "#include <dlfcn.h>\n#include <stdio.h>\n\
          int main(int argc, char **argv) {\n\
            void *h = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);\n\

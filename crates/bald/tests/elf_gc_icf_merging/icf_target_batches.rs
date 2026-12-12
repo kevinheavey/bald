@@ -46,7 +46,7 @@ b: mov $43,%eax
         source.push_str(&format!(".quad f{i}\n"));
     }
     source.push_str(".section .note.GNU-stack,\"\",@progbits\n");
-    let object = t.obj("batches.s", &source, &[]);
+    let object = t.object("batches.s", &source);
     let directory = object.parent().unwrap();
     let output = t.path("out");
     let mut golden = None;
@@ -58,9 +58,7 @@ b: mov $43,%eax
             .args(["--no-fork", "--icf=all", "--build-id=none", "--stats", "-e", "_start"])
             .arg(format!("--threads={threads}"))
             .env("BALD_CACHE", cache(directory, !cached))
-            .arg(&object)
-            .arg("-o")
-            .arg(&output)
+            .input_output(&object, &output)
             .checked_as("link ICF target batches");
         assert_eq!(run(&output).status.code(), Some(0));
         let words = read_at_va(&output, sym_addr(&output, "probes"), 4096 * 8);

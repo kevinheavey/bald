@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::bald_bin;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, bald_bin, command_in, scratch_dir, uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -23,22 +22,11 @@ fn cc_link(
     for (name, text) in sources {
         let src = write_fixture(dir.join(name), text);
         let obj = dir.join(format!("{name}.o"));
-        let result = Command::new(cc)
-            .current_dir(dir)
-            .arg("-w")
-            .args(cflags)
-            .arg("-c")
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj)
-            .output()
-            .unwrap();
+        let result = command_in(cc, dir).arg("-w").args(cflags).arg("-c").input_output(&src, &obj).output().unwrap();
         assert!(result.status.success(), "{cc} {name}: {}", String::from_utf8_lossy(&result.stderr));
         objects.push(obj);
     }
-    let result = Command::new(cc)
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    let result = uncached_in(cc, dir)
         .arg(format!("-B{}", bin.display()))
         .args(&objects)
         .args(args)
@@ -112,8 +100,7 @@ SECTIONS {
 #[test]
 fn a34_scriptrun_01_static_rela_dyn_holding_rela_iplt_before_other_relocations_links() {
     skip_unless!(available("gcc") && Path::new("/usr/lib/x86_64-linux-gnu/libc.a").exists());
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     std::fs::write(dir.join("script.ld"), RELA_DYN_SCRIPT).unwrap();
     gcc_link(dir, STATIC_PROGRAM, &["-static", "-Wl,-T,script.ld"], "prog")
         .unwrap_or_else(|err| panic!("GNU ld 2.44 links this static program; bald refused it: {err}"));
@@ -138,8 +125,7 @@ int main(void) { z64[1] = 3; printf("%ld %ld\n", a8, z64[1]); return 0; }
 #[test]
 fn a34_scriptrun_02_lld_static_separate_code_aligns_pt_tls() {
     skip_unless!(available("gcc") && Path::new("/usr/lib/x86_64-linux-gnu/libc.a").exists());
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     gcc_link(dir, TLS_PROGRAM, &["-static", "-fuse-ld=lld", "-Wl,-z,separate-code"], "prog").unwrap();
     let readelf = Command::new("readelf").args(["-lW"]).arg(dir.join("prog")).output().unwrap();
     let tls = String::from_utf8_lossy(&readelf.stdout)
@@ -200,8 +186,7 @@ fn a34_scriptrun_04_riscv_gnu_insert_script_with_relaxation_settles() {
     let cc = "riscv64-linux-gnu-gcc";
     let sysroot = std::env::var("BALD_TEST_RISCV64_SYSROOT").unwrap_or_else(|_| RISCV_SYSROOT.into());
     skip_unless!(available(cc) && available("qemu-riscv64-static") && Path::new(&sysroot).exists());
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     std::fs::write(
         dir.join("k.ld"),
         "SECTIONS {
@@ -315,8 +300,7 @@ fn a34_scriptrun_05_gnu_pie_insert_before_data_with_inner_align_settles() {
 #[test]
 fn a34_scriptrun_06_lld_insert_keeps_tbss_after_tdata() {
     skip_unless!(available("gcc") && Path::new("/usr/lib/x86_64-linux-gnu/libc.a").exists());
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     std::fs::write(dir.join("reg.ld"), "SECTIONS { reg40 ALIGN(256) : { LONG(1) } } INSERT AFTER .eh_frame;\n")
         .unwrap();
     let mut broken = Vec::new();

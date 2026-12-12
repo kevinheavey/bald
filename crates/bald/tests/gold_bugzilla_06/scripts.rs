@@ -42,7 +42,7 @@ fn pr_14746_script_symbol_takes_eh_frame_address() {
 #[test]
 fn pr_14746_common_symbol_with_discarded_bss_does_not_crash() {
     let Some(f) = Fixture::native(&["as"]) else { return };
-    f.gas("as", "c", ".text\n.globl foo\nfoo: ret\n.comm __gnu_lto_v1,1,1\n", &["--32"]);
+    f.asm32("c", ".text\n.globl foo\nfoo: ret\n.comm __gnu_lto_v1,1,1\n");
     f.write(
         "rom.ld",
         "OUTPUT_FORMAT(\"elf32-i386\", \"elf32-i386\", \"elf32-i386\")\nOUTPUT_ARCH(i386)\n\
@@ -264,7 +264,7 @@ const ALIGNED_SCRIPT: &str = r#"SECTIONS
 fn pr_15860_aligned_got_and_plt_script_runs() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.write("aligned.ld", ALIGNED_SCRIPT);
-    f.cc("gcc", "main.c", "#include <stdio.h>\nint main(void) { puts(\"ok\"); return 0; }\n", &[]);
+    f.gcc("main.c", "#include <stdio.h>\nint main(void) { puts(\"ok\"); return 0; }\n", &[]);
     f.driver_link_ok("gcc", &["-Wl,-T,aligned.ld", "main.o", "-o", "main"]);
     let run = f.exec("main");
     assert!(run.status.success(), "{:?}", run.status);
@@ -295,8 +295,7 @@ fn pr_15861_relocatable_script_naming_rela_sections() {
     let out = f.gold(&["-T", "rel.ld", "-X", "-N", "-r", "--fatal-warnings", "-o", "something.o", "file.o"]);
     let text = no_crash(&out, "relocatable script");
     assert!(out.status.success(), "{text}");
-    f.cc(
-        "gcc",
+    f.gcc(
         "main.c",
         "#include <stdio.h>\nextern const char *_version;\nvoid _options(void);\n\
          void use(const char *s) { puts(s); }\nint main(void) { _options(); puts(_version); return 0; }\n",

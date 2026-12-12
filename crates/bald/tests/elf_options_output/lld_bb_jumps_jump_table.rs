@@ -9,7 +9,6 @@ use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
@@ -22,12 +21,10 @@ fn jump_tables_survive_bb_jump_optimization() {
     let driver = t.path("driver");
     std::fs::create_dir(&driver).unwrap();
     make_file_link(bald_bfd_executable(), driver.join("ld.lld")).unwrap();
-    write_fixture(
-        t.path("s.c"),
+    t.write("s.c",
         "int sw(int x) { switch (x) { case 0: return 1; case 1: return 2; case 2: return 4; case 4: return -1; default: return 0; } }\n",
     );
-    write_fixture(
-        t.path("t.c"),
+    t.write("t.c",
         "#include <stdio.h>\nint sw(int);\nint main(void) { for (int i = 0; i < 6; i++) printf(\"%d \", sw(i)); return 0; }\n",
     );
     let cc = |args: &[&str]| {

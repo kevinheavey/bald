@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{
-    P, assert_runs_42, has, pe_command, pe_has_section, pe_section, read_at_rva, readobj, run,
+    P, PeCommand, assert_runs_42, has, pe_command, pe_has_section, pe_section, read_at_rva, readobj, run,
 };
 use std::path::Path;
 use std::process::Command;
@@ -40,7 +40,7 @@ __declspec(noinline) int entry(void) { volatile int x=38; return x+values[3]; }
                     .arg("/safeseh:no")
                     .arg(format!("/merge:{rule}"))
                     .arg("/merge:middle=.rdata")
-                    .arg(format!("/out:{}", image.display()))
+                    .path_arg("/out", &image)
                     .arg(&object));
                 let (rva, size) = directory(&image, 3);
                 assert!(rva != 0 && size != 0, "{target} {rule}");
@@ -90,8 +90,8 @@ int entry(void) { if (!GetCurrentProcessId()) return 1; for (int i=0;i<64;i++) i
             let mut command = Command::new(linker);
             command
                 .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug", "/section:.text,ERW"])
-                .arg(format!("/out:{}", image.display()))
-                .arg(format!("/pdb:{}", pdb.display()));
+                .path_arg("/out", &image)
+                .path_arg("/pdb", &pdb);
             for rule in &rules {
                 command.arg(format!("/merge:{rule}"));
             }
@@ -167,7 +167,7 @@ fn merged_directory_section_relocations_use_physical_numbers_and_offsets() {
                 .arg(format!("/machine:{machine}"))
                 .arg("/safeseh:no")
                 .args(["/merge:.data=.tls", "/merge:.rdata=.tls"])
-                .arg(format!("/out:{}", image.display()))
+                .path_arg("/out", &image)
                 .arg(t.path("section.obj")));
             let (_, bytes) = pe_section(&image, b".tls");
             assert_eq!(Le::get_at::<u32>(&bytes, 0), 17);
@@ -188,8 +188,8 @@ fn merged_delay_imports_keep_their_tables_and_helper_thunks() {
         run(Command::new(bald_executable())
             .args(["/dll", "/noentry", "/nodefaultlib", "/safeseh:no"])
             .arg(format!("/machine:{machine}"))
-            .arg(format!("/out:{}", t.path("payload.dll").display()))
-            .arg(format!("/implib:{}", t.path("payload.lib").display()))
+            .path_arg("/out", &t.path("payload.dll"))
+            .path_arg("/implib", &t.path("payload.lib"))
             .arg(payload));
         let entry=t.cc_target(target,"delay.c",r#"
 int replacement(void) { return 42; }
@@ -215,7 +215,7 @@ int entry(void) { return answer(); }
                     "/merge:.pdata=.rdata",
                 ])
                 .arg(format!("/machine:{machine}"))
-                .arg(format!("/out:{}", image.display()))
+                .path_arg("/out", &image)
                 .arg(&entry)
                 .arg(t.path("payload.lib")));
             let (rva, size) = directory(&image, 13);

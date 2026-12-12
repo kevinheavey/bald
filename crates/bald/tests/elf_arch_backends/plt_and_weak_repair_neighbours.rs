@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -402,11 +402,9 @@ fn gcc_lto_run(case: &Case, linker: &std::path::Path, tag: &str) -> Option<Strin
         bald_test_support_lld::stage_elf_linker(linker, &ld).unwrap();
     }
     let exe = format!("{tag}.out");
-    let out = Command::new("gcc")
+    let out = uncached_in("gcc", &case.dir)
         .arg(format!("-B{}/", bin.display()))
         .args(["-flto", "main.o", "common.o", "lib.a", "-o", &exe])
-        .current_dir(&case.dir)
-        .env("BALD_CACHE", "0")
         .output()
         .ok()?;
     assert!(out.status.success(), "{tag} link: {}", String::from_utf8_lossy(&out.stderr));
@@ -428,10 +426,9 @@ fn gnu_probed_gcc_ir_member_still_contributes_its_code() {
     let case = Case::new();
     let gcc = |args: &[&str], name: &str, source: &str| {
         std::fs::write(case.path(&format!("{name}.c")), source).unwrap();
-        Command::new("gcc")
+        command_in("gcc", &case.dir)
             .args(args)
             .args(["-c", &format!("{name}.c"), "-o", &format!("{name}.o")])
-            .current_dir(&case.dir)
             .output()
             .is_ok_and(|o| o.status.success())
     };
@@ -676,10 +673,9 @@ fn lld_imported_ifunc_keeps_lld_dynamic_relocation_order() {
     let case = Case::new();
     let cc = |name: &str, source: &str| {
         std::fs::write(case.path(&format!("{name}.c")), source).unwrap();
-        Command::new("clang")
+        command_in("clang", &case.dir)
             .args(["-target", "x86_64-linux-gnu", "-fPIC", "-O0", "-c", &format!("{name}.c"), "-o"])
             .arg(format!("{name}.o"))
-            .current_dir(&case.dir)
             .checked_output();
     };
     cc(

@@ -13,7 +13,7 @@ fn bald(t: &TestDir, personality: &str, args: &[&str]) -> Output {
 
 /// Link with `script` under `personality`, requiring success.
 fn link(t: &TestDir, personality: &str, script: &str, args: &[&str], out: &str) -> PathBuf {
-    std::fs::write(t.path(&format!("{out}.lds")), script).unwrap();
+    t.write(&format!("{out}.lds"), script);
     let script_name = format!("{out}.lds");
     let mut all: Vec<&str> = args.to_vec();
     all.extend(["-T", &script_name, "-o", out]);

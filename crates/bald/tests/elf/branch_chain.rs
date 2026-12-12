@@ -3,7 +3,7 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_elf::elf_harness::{touch_future, write_file};
+use bald_test_support_elf::elf_harness::touch_future;
 use std::path::Path;
 use std::process::Command;
 
@@ -47,17 +47,12 @@ fn branch_chains_preserve_addresses_and_collapse_without_a_depth_limit() {
         source += &format!(".section .text.cycle_b,\"ax\"\n.globl cycle_b\ncycle_b:\n{jump} cycle_a\n");
         source += ".data\n.globl pointer\npointer: .quad chain_0\n";
         if aarch64 {
-            let src = write_file(&t, "chain.s", &source);
+            let src = t.write("chain.s", &source);
             let obj = t.path("chain.o");
-            Command::new("clang")
-                .args(["--target=aarch64-linux-gnu", "-c"])
-                .arg(&src)
-                .arg("-o")
-                .arg(&obj)
-                .checked_output();
+            Command::new("clang").args(["--target=aarch64-linux-gnu", "-c"]).input_output(&src, &obj).checked_output();
             t.objects.push(obj);
         } else {
-            t.compile("chain.s", &source, &[]);
+            t.add_source("chain.s", &source);
         }
         let plain = t.path("plain");
         t.link_ok(&["--no-branch-to-branch", "-o", plain.to_str().unwrap()]);
@@ -124,7 +119,7 @@ assert checked >= 65, checked
 #[test]
 fn shared_branch_chains_keep_interposable_calls_on_the_plt() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "shared.s",
         r#"
 .section .text.call,"ax"
@@ -139,7 +134,6 @@ trampoline: jmp answer@PLT
 answer: mov $42, %eax
 ret
 "#,
-        &[],
     );
     let plain = t.path("plain.so");
     t.link_ok(&["-shared", "--no-branch-to-branch", "-o", plain.to_str().unwrap()]);
@@ -150,7 +144,7 @@ ret
 #[test]
 fn changing_a_trampoline_opcode_invalidates_warm_rewrites() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let obj = t.compile(
+    let obj = t.add_source(
         "trampoline.s",
         r#"
 .section .text._start,"ax"
@@ -168,7 +162,6 @@ trampoline: jmp answer
 answer: mov $42, %eax
 ret
 "#,
-        &[],
     );
     let exe = t.link_ok(&["--no-fork"]);
     assert_eq!(run(&exe).status.code(), Some(42));
@@ -186,7 +179,7 @@ ret
 #[test]
 fn basic_block_fallthrough_deletes_jumps_and_inverts_conditions() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "blocks.s",
         r#"
 .section .text.choose,"ax"
@@ -241,7 +234,6 @@ fail: mov $1,%edi
 exit: mov $60,%eax
 syscall
 "#,
-        &[],
     );
     let plain = t.path("plain");
     t.link_ok(&["--no-branch-to-branch", "-o", plain.to_str().unwrap()]);
@@ -304,8 +296,7 @@ for r in s:
 #[test]
 fn compiler_basic_blocks_preserve_exception_unwinding() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let source = write_file(
-        &t,
+    let source = t.write(
         "exceptions.cpp",
         r"
 volatile int input;
@@ -330,9 +321,7 @@ int main() {
             .args(["-O2", "-g", "-fbasic-block-sections=all"])
             .arg(format!("--ld-path={}", linker.display()))
             .arg("-Wl,--optimize-bb-jumps,--no-fork")
-            .arg(&source)
-            .arg("-o")
-            .arg(&exe)
+            .input_output(&source, &exe)
             .checked_output();
         assert_eq!(run(&exe).status.code(), Some(0));
     }
@@ -341,7 +330,7 @@ int main() {
 #[test]
 fn empty_folded_jump_blocks_keep_aliases_and_converge() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "folded.s",
         r#"
 .section .text.a,"ax"
@@ -363,7 +352,6 @@ syscall
 .globl _start
 _start: call a
 "#,
-        &[],
     );
     let out = t.link_ok(&["--icf=all", "--optimize-bb-jumps", "--emit-relocs"]);
     assert_eq!(run(&out).status.code(), Some(42));
@@ -379,7 +367,7 @@ _start: call a
 #[test]
 fn basic_blocks_do_not_fall_through_script_data() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "gap.s",
         r#"
 .section .text.start,"ax"
@@ -391,10 +379,8 @@ jmp done
 done: mov $60,%eax
 syscall
 "#,
-        &[],
     );
-    let script =
-        write_file(&t, "gap.ld", "SECTIONS { . = 0x400000; .text : { *(.text.start) BYTE(0xcc) *(.text.done) } }");
+    let script = t.write("gap.ld", "SECTIONS { . = 0x400000; .text : { *(.text.start) BYTE(0xcc) *(.text.done) } }");
     let out = t.link_ok(&["--optimize-bb-jumps", "-T", script.to_str().unwrap()]);
     assert_eq!(run(&out).status.code(), Some(42));
 }
@@ -404,7 +390,7 @@ fn branch_chains_across_files_are_identical_at_one_and_many_workers() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     for index in 0..32 {
         let target = if index == 31 { "answer".to_owned() } else { format!("step_{}", index + 1) };
-        t.compile(
+        t.add_source(
             &format!("step_{index}.s"),
             &format!(
                 r#"
@@ -414,10 +400,9 @@ fn branch_chains_across_files_are_identical_at_one_and_many_workers() {
 step_{index}: jmp {target}
 "#
             ),
-            &[],
         );
     }
-    t.compile(
+    t.add_source(
         "entry.s",
         r#"
 .section .text.answer,"ax"
@@ -432,7 +417,6 @@ mov %eax, %edi
 mov $60, %eax
 syscall
 "#,
-        &[],
     );
     let serial = t.link_ok(&["--branch-to-branch", "--threads=1", "--build-id"]);
     let serial_bytes = std::fs::read(serial).unwrap();
@@ -446,7 +430,7 @@ syscall
 #[test]
 fn branch_chains_use_the_complete_plt32_destination() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "entries.s",
         r#"
 .section .text.start,"ax"
@@ -476,7 +460,6 @@ alternate: ret
 answer: mov $7,%eax
 ret
 "#,
-        &[],
     );
     for mode in ["--no-branch-to-branch", "--branch-to-branch"] {
         let image = t.link_ok(&[mode, "--emit-relocs", "--no-fork"]);

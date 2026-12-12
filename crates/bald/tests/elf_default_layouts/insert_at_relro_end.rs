@@ -3,23 +3,15 @@ use crate::support::hex;
 use crate::support::llvm_mc;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::bald_bin;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, bald_bin, command_in, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Links with bald run under the personality `name` (`ld` or `ld.lld`).
 fn link(dir: &Path, name: &str, out: &str, args: &[&str]) -> Result<PathBuf, String> {
     let exe = dir.join(out);
-    let result = Command::new(bald_bin(dir, &["ld", "ld.lld"]).join(name))
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
-        .args(args)
-        .arg("-o")
-        .arg(&exe)
-        .output()
-        .unwrap();
+    let result =
+        uncached_in(bald_bin(dir, &["ld", "ld.lld"]).join(name), dir).args(args).arg("-o").arg(&exe).output().unwrap();
     if result.status.success() { Ok(exe) } else { Err(String::from_utf8_lossy(&result.stderr).into_owned()) }
 }
 
@@ -344,8 +336,7 @@ fn a34_insertrun3_07_gnu_insert_before_data_with_align_and_tbss_stays_writable()
              int main(void) { wtab[1] = 13; printf(\"%d %d\\n\", wtab[0], wtab[1]); return 0; }\n",
         )
         .unwrap();
-        Command::new("clang")
-            .current_dir(&dir)
+        command_in("clang", &dir)
             .arg("--target=riscv64-linux-gnu")
             .arg(format!("--sysroot={}", sysroot.display()))
             .args(["-O1", "-fno-pic", "-c", "w.c"])
@@ -405,7 +396,7 @@ fn a34_insertrun3_08_gnu_insert_reflow_with_tbss_below_base_links() {
             ),
         );
         let obj = dir.join(format!("{name}.o"));
-        Command::new("as").arg(&src).arg("-o").arg(&obj).checked_output();
+        Command::new("as").input_output(&src, &obj).checked_output();
         obj
     };
     let dynamic = source("d", " mov zb+4(%rip), %edi\n");

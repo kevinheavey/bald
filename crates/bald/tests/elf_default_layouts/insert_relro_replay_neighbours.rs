@@ -1,36 +1,29 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use bald_test_support_base::bald_bfd_executable;
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), dir.join("ld")).unwrap();
-        Self { _tmp: tmp, dir }
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Self { dir }
     }
 
     /// Assemble `source` for `triple` with LLVM MC into `name`.o.
     fn asm(&self, triple: &str, name: &str, source: &str) -> String {
-        self.write(&format!("{name}.s"), source);
+        self.dir.write(&format!("{name}.s"), source);
         let obj = format!("{name}.o");
-        Command::new("llvm-mc")
+        command_in("llvm-mc", &self.dir)
             .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &obj])
-            .current_dir(&self.dir)
             .checked_output();
         obj
     }
@@ -104,7 +97,7 @@ zero: .zero 64
 fn a34_script_01_insert_before_bss_stays_below_bss_start_on_aarch64_and_arm() {
     skip_unless!(available("llvm-mc") && available("llvm-nm"), "skipping: llvm-mc or llvm-nm missing");
     let case = Case::new();
-    case.write("keep.ld", "SECTIONS { .keep (NOLOAD) : { *(.keep) } } INSERT BEFORE .bss;\n");
+    case.dir.write("keep.ld", "SECTIONS { .keep (NOLOAD) : { *(.keep) } } INSERT BEFORE .bss;\n");
     let reference = Path::new("/opt/bald-test/binutils-2.44-aarch64-linux-gnu/bin/aarch64-linux-gnu-ld");
     let mut failures = Vec::new();
     for (triple, source) in [("aarch64-linux-gnu", AARCH64_KEEP), ("armv7-linux-gnueabihf", ARM_KEEP)] {
@@ -163,17 +156,17 @@ fn a34_script_02_implicit_script_assignments_keep_their_position_against_t_scrip
     skip_unless!(available("llvm-mc") && available("llvm-nm"), "skipping: llvm-mc or llvm-nm missing");
     let case = Case::new();
     let obj = case.asm("x86_64-linux-gnu", "start", X86_64_CALLER);
-    case.write("extra.ld", "SECTIONS\n{\n  .text.extra : { *(.text.extra) }\n}\nINSERT AFTER .text;\n");
-    case.write(
+    case.dir.write("extra.ld", "SECTIONS\n{\n  .text.extra : { *(.text.extra) }\n}\nINSERT AFTER .text;\n");
+    case.dir.write(
         "extrap.ld",
         "SECTIONS { .text.extra : { *(.text.extra) } PROVIDE_HIDDEN(handler = default_handler); } INSERT AFTER .text;\n",
     );
     let body = ". = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } .data : { *(.data) }";
-    case.write("app.ld", &format!("SECTIONS {{ {body} handler = board_handler; }}\n"));
-    case.write("app0.ld", &format!("SECTIONS {{ {body} }}\n"));
-    case.write("appp.ld", &format!("SECTIONS {{ {body} PROVIDE(handler = default_handler); }}\n"));
-    case.write("defaults.ld", "handler = default_handler;\n");
-    case.write("provide.ld", "PROVIDE(handler = board_handler);\n");
+    case.dir.write("app.ld", format!("SECTIONS {{ {body} handler = board_handler; }}\n"));
+    case.dir.write("app0.ld", format!("SECTIONS {{ {body} }}\n"));
+    case.dir.write("appp.ld", format!("SECTIONS {{ {body} PROVIDE(handler = default_handler); }}\n"));
+    case.dir.write("defaults.ld", "handler = default_handler;\n");
+    case.dir.write("provide.ld", "PROVIDE(handler = board_handler);\n");
     let defsym = "--defsym=handler=board_handler";
     let cases: [&[&str]; 6] = [
         &[&obj, "-T", "extra.ld", "defaults.ld", defsym],
@@ -235,7 +228,7 @@ fn a34_script_03_provide_activated_by_an_earlier_provide_expression_skips_the_ar
     case.asm("x86_64-linux-gnu", "generic", ".text\n.globl generic\ngeneric:\n  mov $0, %eax\n  ret\n");
     case.asm("x86_64-linux-gnu", "fallback", ".text\n.globl fallback\nfallback:\n  mov $1, %eax\n  ret\n");
     Command::new("ar").args(["rcs", "libsupport.a", "generic.o", "fallback.o"]).current_dir(&case.dir).checked_output();
-    case.write("defaults.ld", "PROVIDE(handler = fallback);\nPROVIDE(fallback = generic);\n");
+    case.dir.write("defaults.ld", "PROVIDE(handler = fallback);\nPROVIDE(fallback = generic);\n");
     let reference = Path::new("/opt/bald-test/binutils-2.44/bin/ld");
     let linkers: &[Option<&Path>] = if reference.exists() { &[Some(reference), None] } else { &[None] };
     let mut failures = Vec::new();
@@ -262,12 +255,12 @@ fn a34_script_03_provide_activated_by_an_earlier_provide_expression_skips_the_ar
 fn a34_script_04_defined_is_true_for_a_shared_library_definition() {
     skip_unless!(available("gcc") && available("llvm-nm"), "skipping: gcc or llvm-nm missing");
     let case = Case::new();
-    case.write("main.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
-    case.write("feature.ld", "have_puts = DEFINED(puts) ? 1 : 2;\n");
+    case.dir.write("main.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
+    case.dir.write("feature.ld", "have_puts = DEFINED(puts) ? 1 : 2;\n");
     Command::new("gcc").args(["-O1", "-c", "main.c"]).current_dir(&case.dir).checked_output();
     let reference = Path::new("/opt/bald-test/binutils-2.44/bin/ld");
     let gnu = case.dir.join("gnu");
-    let mut drivers = vec![("bald", case.dir.clone())];
+    let mut drivers = vec![("bald", case.dir.to_path_buf())];
     if reference.exists() {
         std::fs::create_dir(&gnu).unwrap();
         bald_test_support_lld::stage_elf_linker(reference, gnu.join("ld")).unwrap();
@@ -282,12 +275,10 @@ fn a34_script_04_defined_is_true_for_a_shared_library_definition() {
             &["main.o", "-Wl,--defsym=have_puts=DEFINED(puts)?1:2"],
             &["main.o", "-Wl,--no-as-needed", "-lc", "-Wl,--defsym=have_puts=DEFINED(puts)?1:2"],
         ] {
-            let out = Command::new("gcc")
+            let out = uncached_in("gcc", &case.dir)
                 .arg(format!("-B{}", dir.display()))
                 .args(inputs)
                 .args(["-o", "a.out"])
-                .current_dir(&case.dir)
-                .env("BALD_CACHE", "0")
                 .output()
                 .unwrap();
             assert!(out.status.success(), "gcc {inputs:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -318,9 +309,9 @@ fn a34_script_05_insert_fragments_providing_one_name_before_the_main_script_link
     skip_unless!(available("llvm-mc") && available("llvm-nm"), "skipping: llvm-mc or llvm-nm missing");
     let case = Case::new();
     let obj = case.asm("x86_64-linux-gnu", "start", ".text\n.globl _start\n_start:\n  ret\n.data\n.quad v\n");
-    case.write("a.ld", "SECTIONS { PROVIDE(v = 1); } INSERT BEFORE .data;\n");
-    case.write("b.ld", "SECTIONS { PROVIDE(v = 2); } INSERT AFTER .data;\n");
-    case.write("main.ld", "SECTIONS { .text : { *(.text) } .data : { *(.data) } .bss : { *(.bss) } }\n");
+    case.dir.write("a.ld", "SECTIONS { PROVIDE(v = 1); } INSERT BEFORE .data;\n");
+    case.dir.write("b.ld", "SECTIONS { PROVIDE(v = 2); } INSERT AFTER .data;\n");
+    case.dir.write("main.ld", "SECTIONS { .text : { *(.text) } .data : { *(.data) } .bss : { *(.bss) } }\n");
     let reference = Path::new("/opt/bald-test/binutils-2.44/bin/ld");
     let linkers: &[Option<&Path>] = if reference.exists() { &[Some(reference), None] } else { &[None] };
     for linker in linkers {
@@ -346,16 +337,16 @@ fn a34_script_06_two_self_defaults_across_an_insert_fragment_settle() {
     skip_unless!(available("llvm-mc") && available("llvm-nm"), "skipping: llvm-mc or llvm-nm missing");
     let case = Case::new();
     let obj = case.asm("x86_64-linux-gnu", "start", ".text\n.globl _start\n_start:\n  ret\n.data\n.long 1\n");
-    case.write(
+    case.dir.write(
         "stack.ld",
         "SECTIONS\n{\n  __stack_size = DEFINED(__stack_size) ? __stack_size : 0x4000;\n  \
          .stack (NOLOAD) : { . = ALIGN(16); . += __stack_size; }\n}\nINSERT AFTER .bss;\n",
     );
-    case.write(
+    case.dir.write(
         "plain.ld",
         "SECTIONS\n{\n  __stack_size = DEFINED(__stack_size) ? __stack_size : 0x4000;\n}\nINSERT AFTER .text;\n",
     );
-    case.write("defaults.ld", "__stack_size = DEFINED(__stack_size) ? __stack_size : 0x2000;\n");
+    case.dir.write("defaults.ld", "__stack_size = DEFINED(__stack_size) ? __stack_size : 0x2000;\n");
     let reference = Path::new("/opt/bald-test/binutils-2.44/bin/ld");
     let mut linkers = vec![case.dir.join("ld")];
     if reference.exists() {

@@ -5,8 +5,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::fs::make_file_link;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_elf::elf_script::{symbol_value, system_ld};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -32,11 +31,10 @@ fn fixture() -> Option<Fixture> {
         return None;
     }
     let mut t = TestDir::new();
-    let library_object = t.obj(
+    let library_object = t.object(
         "lib.s",
         ".text\n.globl dfunc\n.type dfunc,@function\ndfunc: mov $7, %eax\nret\n\
          .data\n.globl dvar\n.type dvar,@object\n.size dvar,4\ndvar: .long 7\n",
-        &[],
     );
     let library = t.path("libd.so");
     Command::new(bald_bfd_executable())
@@ -44,15 +42,14 @@ fn fixture() -> Option<Fixture> {
         .arg(&library)
         .arg(&library_object)
         .checked_as("library");
-    let main = t.obj(
+    let main = t.object(
         "main.s",
         ".globl _start\n.text\n_start:\nmov valias(%rip), %edi\ncall falias\n\
          add %eax, %edi\nsub $7, %edi\nmov $60, %eax\nsyscall\n",
-        &[],
     );
-    let call = t.obj("call.s", ".text\n.globl touch\ntouch: call dfunc\nmov dvar(%rip), %eax\nret\n", &[]);
+    let call = t.object("call.s", ".text\n.globl touch\ntouch: call dfunc\nmov dvar(%rip), %eax\nret\n");
     let canonical =
-        t.obj("canonical.s", ".text\n.globl touch\ntouch: movq $dfunc, %rax\nmov dvar(%rip), %eax\nret\n", &[]);
+        t.object("canonical.s", ".text\n.globl touch\ntouch: movq $dfunc, %rax\nmov dvar(%rip), %eax\nret\n");
     let bald_lld = t.path("ld.lld");
     make_file_link(bald_bfd_executable(), &bald_lld).unwrap();
     Some(Fixture { t, main, library, call, canonical, bald_lld })
@@ -76,8 +73,7 @@ impl Fixture {
         }
         let out = self.t.path(name);
         let _ = std::fs::remove_file(&out);
-        let output = Command::new(linker)
-            .env("BALD_CACHE", "0")
+        let output = uncached(linker)
             .args(["-dynamic-linker", LOADER, "-rpath"])
             .arg(self.t.dir.path())
             .arg("-o")
@@ -203,10 +199,10 @@ fn icf_keeps_script_output_section_ownership() {
     // whose matched output names separation reads; the plain object asks the
     // script directly.
     let objects = [
-        ("direct", t.obj("icf.s", source, &[])),
+        ("direct", t.object("icf.s", source)),
         (
             "prescan",
-            t.obj("icf_merge.s", &format!("{source}.section .rodata.str1.1,\"aMS\",@progbits,1\n.asciz \"x\"\n"), &[]),
+            t.object("icf_merge.s", &format!("{source}.section .rodata.str1.1,\"aMS\",@progbits,1\n.asciz \"x\"\n")),
         ),
     ];
     let bald_lld = t.path("ld.lld");
@@ -226,16 +222,13 @@ fn icf_keeps_script_output_section_ownership() {
             cases.iter().flat_map(|case| objects.iter().map(move |object| (case, object)))
         {
             let name = format!("{name}-{route}");
-            let script_path = write_fixture(t.path(&format!("{name}.ld")), script);
+            let script_path = t.write(&format!("{name}.ld"), script);
             let out = t.path(&format!("{name}.out"));
             let _ = std::fs::remove_file(&out);
-            let output = Command::new(&linker)
-                .env("BALD_CACHE", "0")
+            let output = uncached(&linker)
                 .args(["--icf=all", "-e", "_start", "-T"])
                 .arg(&script_path)
-                .arg(object)
-                .arg("-o")
-                .arg(&out)
+                .input_output(object, &out)
                 .output()
                 .unwrap();
             let context = format!("{} {name}", linker.display());

@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::{gcc_link_and_run, run_ok};
+use bald_test_support_drivers::{command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 use std::path::{Path, PathBuf};
@@ -13,11 +14,7 @@ fn scratch(name: &str) -> PathBuf {
 fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
     std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
     run_ok(
-        Command::new("gcc")
-            .arg("-O2")
-            .args(flags)
-            .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-            .current_dir(dir),
+        command_in("gcc", dir).arg("-O2").args(flags).args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")]),
         "gcc -c",
     );
 }
@@ -55,10 +52,9 @@ fn gcc_ir_common_member_does_not_bring_duplicate_definitions() {
 fn shared(dir: &Path, stem: &str, source: &str) {
     std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
     run_ok(
-        Command::new("gcc")
+        command_in("gcc", dir)
             .args(["-O1", "-fPIC", "-shared", &format!("{stem}.c"), "-o", &format!("lib{stem}.so")])
-            .arg(format!("-Wl,-soname,lib{stem}.so"))
-            .current_dir(dir),
+            .arg(format!("-Wl,-soname,lib{stem}.so")),
         "gcc -shared",
     );
 }
@@ -222,12 +218,10 @@ fn lto_reference_to_a_dropped_as_needed_library_is_still_undefined() {
     shared(&dir, "s", "int f(void) { return 100; }\n");
     let args = ["-flto", "-L.", "main.o", "-Wl,--as-needed", "-ls", "libA.a"];
     let link = |linker: &str| {
-        Command::new("gcc")
+        uncached_in("gcc", &dir)
             .arg(format!("-B{}", dir.join(linker).display()))
             .args(args)
             .args(["-o", &format!("{linker}.out")])
-            .env("BALD_CACHE", "0")
-            .current_dir(&dir)
             .output()
             .unwrap()
     };

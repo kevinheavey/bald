@@ -1,6 +1,5 @@
 use super::*;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_host_tools::skip_unless;
 
@@ -26,8 +25,8 @@ int bump_shared(int d) { shared_counter += d; return shared_counter; }
     assert!(text.contains("DTPMOD64"), "GD/LD need DTPMOD64 records:\n{text}");
     assert!(!text.contains("STATIC_TLS"), "dynamic TLS must not force static TLS:\n{text}");
 
-    let mainsrc = write_fixture(
-        t.path("main.c"),
+    let mainsrc = t.write(
+        "main.c",
         r"
 extern __thread int shared_counter;
 int bump(int); int bump_shared(int);
@@ -73,8 +72,8 @@ long run_worker(void) {
 ",
         &[],
     );
-    let mainsrc = write_fixture(
-        t.path("main.c"),
+    let mainsrc = t.write(
+        "main.c",
         r#"
 #include <dlfcn.h>
 #include <stdio.h>
@@ -126,8 +125,8 @@ int td_bump_exported(int d) { exported_counter += d; return exported_counter; }
     assert!(text.contains("TLSDESC"), "expected R_X86_64_TLSDESC records:\n{text}");
     assert!(!text.contains("STATIC_TLS"), "TLSDESC must not force static TLS:\n{text}");
 
-    let mainsrc = write_fixture(
-        t.path("main.c"),
+    let mainsrc = t.write(
+        "main.c",
         r"
 extern __thread int exported_counter;
 int td_bump(int); int td_bump_exported(int);
@@ -153,8 +152,8 @@ fn large_model_tls_sequences_relax_in_an_executable() {
     let t = TestDir::new();
     bald_shared_lib(&t, "libev.so", "ev.c", "__thread int ev = 100;\n", &[]);
     let dir = t.dir.path().to_str().unwrap();
-    let src = write_fixture(
-        t.path("main.c"),
+    let src = t.write(
+        "main.c",
         r"
 __thread int tv = 42;                        /* GD -> LE */
 extern __thread int ev;                      /* GD -> IE */

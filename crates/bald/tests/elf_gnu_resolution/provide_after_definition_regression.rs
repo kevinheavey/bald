@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{scratch_dir, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -31,14 +31,12 @@ fn compile(dir: &Path, name: &str, source: &str) -> PathBuf {
 /// linker behind `bin` through gcc, runs the program and returns stdout.
 fn link_and_run(dir: &Path, bin: &Path, out: &str, inputs: &[&str]) -> String {
     let output = dir.join(out);
-    let link = Command::new("gcc")
-        .current_dir(dir)
+    let link = uncached_in("gcc", dir)
         .arg(format!("-B{}", bin.display()))
         .arg("-no-pie")
         .args(inputs)
         .arg("-o")
         .arg(&output)
-        .env("BALD_CACHE", "0")
         .output()
         .unwrap();
     assert!(link.status.success(), "link {out} {inputs:?}: {}", String::from_utf8_lossy(&link.stderr));
@@ -57,8 +55,7 @@ fn link_and_run(dir: &Path, bin: &Path, out: &str, inputs: &[&str]) -> String {
 #[test]
 fn a34_fixregress15_01_provide_after_a_definition_of_the_same_name_stays_inactive() {
     bald_test_support_host_tools::skip_unless!(available("gcc"), "skipping: gcc is not available");
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     compile(
         dir,
         "main.c",

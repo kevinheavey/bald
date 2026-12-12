@@ -5,7 +5,7 @@
 //! empty `.data` every `as` object carries stood in) and relaxed nothing.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::process::Command;
 
 #[test]
@@ -22,14 +22,9 @@ fn small_data_relaxes_against_gp_without_a_data_section() {
          \x20.section .sbss,\"aw\",@nobits\n .p2align 2\n .space 256\nv: .space 4\n",
     )
     .unwrap();
-    Command::new("riscv64-linux-gnu-as")
-        .current_dir(t.dir.path())
-        .args(["-march=rv64gc", "a.s", "-o", "a.o"])
-        .checked_output();
+    command_in("riscv64-linux-gnu-as", t.dir.path()).args(["-march=rv64gc", "a.s", "-o", "a.o"]).checked_output();
     let exe = t.path("out");
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
-        .current_dir(t.dir.path())
+    uncached_in(bald_bfd_executable(), t.dir.path())
         .args(["-flavor", "ld.bfd", "a.o", "-o"])
         .arg(&exe)
         .checked_output();

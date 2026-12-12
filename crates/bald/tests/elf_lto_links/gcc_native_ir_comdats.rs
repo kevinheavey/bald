@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::cc;
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::{command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -69,20 +70,22 @@ fn gnu_deferred_versioned_as_needed_library_reference_exports_the_ir_definition(
     std::fs::write(dir.join("v.map"), "V1 { global: use; local: *; };\n").unwrap();
     // The library comes from GNU ld for both final links.
     ok(
-        Command::new("gcc")
-            .arg(format!("-B{}", dir.join("ref").display()))
-            .args(["-shared", "l.o", "-Wl,--version-script=v.map", "-Wl,-soname,libl.so", "-o", "libl.so"])
-            .current_dir(&dir),
+        command_in("gcc", &dir).arg(format!("-B{}", dir.join("ref").display())).args([
+            "-shared",
+            "l.o",
+            "-Wl,--version-script=v.map",
+            "-Wl,-soname,libl.so",
+            "-o",
+            "libl.so",
+        ]),
         "shared library",
     );
     let mut outputs = Vec::new();
     for linker in ["ref", "bald"] {
-        let link = Command::new("gcc")
+        let link = uncached_in("gcc", &dir)
             .arg(format!("-B{}", dir.join(linker).display()))
             .args(["-O1", "-flto", "main.o", "-Wl,--as-needed", "libl.so", "-Wl,-rpath,$ORIGIN"])
             .args(["-o", &format!("{linker}.out")])
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
             .output()
             .unwrap();
         assert!(link.status.success(), "{linker} link failed: {}", String::from_utf8_lossy(&link.stderr));
@@ -117,30 +120,40 @@ fn gnu_ir_comdat_also_defined_by_an_as_needed_library_is_not_forced_global() {
     std::fs::write(dir.join("l.map"), "L_1 { global: *; };\n").unwrap();
     let compiled = [("l.cpp", ["-fPIC", "-DSIDE=\"lib\""]), ("m.cpp", ["-flto", "-DSIDE=\"prog\""])].iter().all(
         |(source, flags)| {
-            Command::new("g++")
+            command_in("g++", &dir)
                 .args(["-O1", "-c", source])
                 .args(flags)
-                .current_dir(&dir)
                 .status()
                 .is_ok_and(|status| status.success())
         },
     );
     skip_unless!(compiled, "skipping: g++ -flto unavailable");
     ok(
-        Command::new("g++")
-            .arg(format!("-B{}", dir.join("ref").display()))
-            .args(["-shared", "l.o", "-Wl,--version-script=l.map", "-Wl,-soname,libL.so", "-o", "libL.so"])
-            .current_dir(&dir),
+        command_in("g++", &dir).arg(format!("-B{}", dir.join("ref").display())).args([
+            "-shared",
+            "l.o",
+            "-Wl,--version-script=l.map",
+            "-Wl,-soname,libL.so",
+            "-o",
+            "libL.so",
+        ]),
         "shared library",
     );
     let mut results = Vec::new();
     for linker in ["ref", "bald"] {
         let out = format!("{linker}.out");
         ok(
-            Command::new("g++")
-                .arg(format!("-B{}", dir.join(linker).display()))
-                .args(["-O1", "-flto", "m.o", "-L.", "-Wl,--as-needed", "-lL", "-Wl,-rpath,$ORIGIN", "-o", &out])
-                .current_dir(&dir),
+            command_in("g++", &dir).arg(format!("-B{}", dir.join(linker).display())).args([
+                "-O1",
+                "-flto",
+                "m.o",
+                "-L.",
+                "-Wl,--as-needed",
+                "-lL",
+                "-Wl,-rpath,$ORIGIN",
+                "-o",
+                &out,
+            ]),
             &format!("{linker} link"),
         );
         let run = ok(&mut Command::new(dir.join(&out)), "program");

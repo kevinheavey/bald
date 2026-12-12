@@ -2,22 +2,18 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::Path;
 use std::process::Command;
 
 fn link(t: &TestDir, script: &str, object: &Path, args: &[&str]) -> std::path::PathBuf {
-    let script_path = write_fixture(t.path("script.ld"), script);
+    let script_path = t.write("script.ld", script);
     let image = t.path("image");
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_bfd_executable())
         .args(args)
         .arg("-T")
         .arg(&script_path)
-        .arg(object)
-        .arg("-o")
-        .arg(&image)
+        .input_output(object, &image)
         .checked_output();
     image
 }
@@ -42,11 +38,10 @@ fn load_flags(image: &Path) -> Vec<String> {
 #[test]
 fn insert_without_sections_keeps_the_default_layout() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "start.s",
         ".text\n.globl _start\n_start: movq $my_const, %rdi\n mov $60, %eax\n syscall\n\
          .data\n.quad my_const\n",
-        &[],
     );
     let image = link(&t, "my_const = 42;\nINSERT AFTER .text;\n", &object, &["-static"]);
     let start = sym_addr(&image, "_start");
@@ -71,12 +66,11 @@ fn insert_without_sections_keeps_the_default_layout() {
 #[test]
 fn insert_with_leading_assignment_stays_in_the_data_segment() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "table.s",
         ".text\n.globl _start\n_start: lea __tab_start(%rip), %rax\n lea __tab_end(%rip), %rbx\n\
          mov (%rax), %edi\n mov $60, %eax\n syscall\n\
          .section .mytab,\"aw\"\n.long 9\n.data\n.long 1\n",
-        &[],
     );
     let image = link(
         &t,
@@ -93,11 +87,10 @@ fn insert_with_leading_assignment_stays_in_the_data_segment() {
     assert_eq!(mark, sym_addr(&image, "__tab_start"), "{headers}");
     assert_eq!(Command::new(&image).status().unwrap().code(), Some(9));
 
-    let object = t.obj(
+    let object = t.object(
         "rodata.s",
         ".text\n.globl _start\n_start: lea __tab_start(%rip), %rax\n mov (%rax), %edi\n mov $60, %eax\n syscall\n\
          .section .mytab,\"aw\"\n.long 9\n.section .rodata,\"a\"\n.long 3\n.data\n.long 1\n",
-        &[],
     );
     let image = link(
         &t,
@@ -144,12 +137,11 @@ fn segments_of(image: &Path, section: &str) -> Vec<String> {
 #[test]
 fn section_after_pinned_nonalloc_sections_continues_the_image() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "tail.s",
         ".text\n.globl _start\n_start: mov myval(%rip), %edi\n mov $60, %eax\n syscall\n\
          .section .myro,\"a\"\nmyval: .long 7\n\
          .section .comment,\"MS\",@progbits,1\n.asciz \"hello\"\n",
-        &[],
     );
     let image = link(
         &t,
@@ -178,27 +170,18 @@ fn section_after_pinned_nonalloc_sections_continues_the_image() {
 #[test]
 fn lld_overwrite_sections_keeps_default_output_names() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "ctors.s",
         ".text\n.globl _start\n_start: lea __init_array_start(%rip), %rax\n\
          lea __init_array_end(%rip), %rdi\n sub %rax, %rdi\n mov $60, %eax\n syscall\n\
          .section .init_array.00200,\"aw\",@init_array\n.quad 0x1111\n\
          .section .init_array,\"aw\",@init_array\n.quad 0x2222\n",
-        &[],
     );
     let ld_lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &ld_lld).unwrap();
-    let script = write_fixture(t.path("overwrite.ld"), "OVERWRITE_SECTIONS { .data : { *(.data) } }\n");
+    let script = t.write("overwrite.ld", "OVERWRITE_SECTIONS { .data : { *(.data) } }\n");
     let image = t.path("image");
-    Command::new(&ld_lld)
-        .env("BALD_CACHE", "0")
-        .arg("-static")
-        .arg("-T")
-        .arg(&script)
-        .arg(&object)
-        .arg("-o")
-        .arg(&image)
-        .checked_as("bald as ld.lld");
+    uncached(&ld_lld).arg("-static").arg("-T").arg(&script).input_output(&object, &image).checked_as("bald as ld.lld");
     let sections = readelf_stdout(&["-SW"], &image);
     assert!(!sections.contains(".init_array.00200"), "{sections}");
     // The exit status is __init_array_end - __init_array_start: both entries.

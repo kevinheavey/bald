@@ -9,8 +9,8 @@ use crate::harness::{BALD, LLD, W};
 #[test]
 fn archive_member_of_the_other_memory_width_is_refused() {
     let Some(w) = W::new() else { return };
-    let main = w.obj("main", "extern int foo(void);\nint _start(void) { return foo(); }\n", &[]);
-    let foo = w.obj("foo", "int foo(void) { return 1; }\n", &[]);
+    let main = w.cc("main", "extern int foo(void);\nint _start(void) { return foo(); }\n");
+    let foo = w.cc("foo", "int foo(void) { return 1; }\n");
     let wide = w.obj("wide", "int g(void) { return 2; }\n", &["--target=wasm64-unknown-unknown"]);
     for (name, members) in [("first.a", [&wide, &foo]), ("last.a", [&foo, &wide])] {
         let archive = w.archive(name, &members);

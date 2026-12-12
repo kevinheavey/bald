@@ -52,10 +52,8 @@ fn reordered_import_roots_keep_the_native_guid_equal_to_a_fresh_link() {
             let link = |fresh: bool| {
                 let mut command = Command::new(bald_executable());
                 command
+                    .args(bald_test_support_incremental::SERIAL_STATS)
                     .args([
-                        "--no-fork",
-                        "--threads=1",
-                        "--stats",
                         "--enable-auto-import",
                         "--build-id",
                         "--incremental",

@@ -1,15 +1,7 @@
 //! Batch b21: GNU ld PRs 19263-20059.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
-
-/// The value of `field` (a hexadecimal number) in `objdump -p` output.
-fn b21_pe_field(private: &str, field: &str) -> u64 {
-    let line = private.lines().find(|l| l.split_whitespace().next() == Some(field)).expect(field);
-    u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
-}
 
 /// PR ld/19263: s390x's 64-bit back end lacked the 31-bit back end's GOTOFF
 /// handling, so links using `@GOTOFF` crashed or went wrong.
@@ -30,16 +22,14 @@ fn pr_19263_s390x_gotoff64_resolves_to_got_relative_offset() {
     );
     let relocs = tool_stdout("s390x-linux-gnu-objdump", &["-r"], &get);
     assert!(relocs.contains("R_390_GOTOFF64"), "{relocs}");
-    write(
-        &t,
+    t.write(
         "m.c",
         "#include <stdio.h>\nint var = 7;\nint *get(void);\n\
          int main(void) { int *p = get(); printf(\"%s %d\\n\", p == &var ? \"ok\" : \"bad\", *p); return 0; }\n",
     );
     for (name, flags) in [("pie", &[][..]), ("static", &["-static"][..])] {
         let exe = t.path(name);
-        let out = driver(&t, "s390x-linux-gnu-gcc").args(flags).arg("m.c").arg(&get).arg("-o").arg(&exe).output();
-        assert_success(&out.unwrap());
+        driver(&t, "s390x-linux-gnu-gcc").args(flags).arg("m.c").arg(&get).arg("-o").arg(&exe).checked_output();
         let ran = qemu_run("qemu-s390x-static", "/usr/s390x-linux-gnu", &exe);
         assert_eq!(String::from_utf8_lossy(&ran.stdout), "ok 7\n", "{name}: {ran:?}");
     }
@@ -104,7 +94,7 @@ fn pr_19368_arm_irelative_sorted_after_glob_dat() {
         "R_ARM_IRELATIVE must come last in .rel.dyn:\n{relocs}"
     );
     assert!(dyn_section.iter().any(|l| l.contains("R_ARM_GLOB_DAT") && l.contains("global")), "{relocs}");
-    write(&t, "m.c", "#include <stdio.h>\nint call(void);\nint main(void) { printf(\"%d\\n\", call()); return 0; }\n");
+    t.write("m.c", "#include <stdio.h>\nint call(void);\nint main(void) { printf(\"%d\\n\", call()); return 0; }\n");
     let exe = t.path("m");
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
     driver(&t, "arm-linux-gnueabihf-gcc")
@@ -121,8 +111,7 @@ fn pr_19368_arm_irelative_sorted_after_glob_dat() {
 #[test]
 fn pr_19539_script_hidden_symbol_in_pie_relative_reloc() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "pr19539.t", "HIDDEN (foo = .);\n\nSECTIONS\n{\n  . = SIZEOF_HEADERS;\n}\n");
-    let script = t.path("pr19539.t");
+    let script = t.write("pr19539.t", "HIDDEN (foo = .);\n\nSECTIONS\n{\n  . = SIZEOF_HEADERS;\n}\n");
     let source = "\t.text\n\t.global _start\n_start:\n\t.dc.a 0\n\t.section .prefix,\"a\",%progbits\n\t.dc.a foo\n";
     for (flag, emulation, relative) in
         [("--64", "elf_x86_64", "R_X86_64_RELATIVE"), ("--32", "elf_i386", "R_386_RELATIVE")]
@@ -146,7 +135,7 @@ fn pr_19539_script_hidden_symbol_in_pie_relative_reloc() {
 #[test]
 fn pr_19541_pe_short_import_data_symbol() {
     let Some(t) = fixture(&["llvm-lib", "x86_64-w64-mingw32-gcc"]) else { return };
-    write(&t, "foo.def", "LIBRARY foo.dll\nEXPORTS\n  dvar DATA\n  fn\n");
+    t.write("foo.def", "LIBRARY foo.dll\nEXPORTS\n  dvar DATA\n  fn\n");
     // llvm-lib writes MSVC-style short import members.
     let mut lib = Command::new("llvm-lib");
     checked(lib.current_dir(t.dir.path()).args(["/def:foo.def", "/machine:x64", "/out:libfoo.a"]));
@@ -158,8 +147,7 @@ fn pr_19541_pe_short_import_data_symbol() {
         "__declspec(dllimport) extern int dvar;\nint fn(void);\nint use(void) { return dvar + fn(); }\n\
          void start(void) { use(); }\n",
     );
-    let exe = t.path("m.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "start"], &[&object, &t.path("libfoo.a")], &exe));
+    let exe = linked(t.path("m.exe"), &["-m", "i386pep", "-e", "start"], &[&object, &t.path("libfoo.a")]);
     let private = objdump(&["-p"], &exe);
     let imports = &private[private.find("DLL Name: foo.dll").expect(&private)..];
     let imports = &imports[..imports.find("\n\n").unwrap_or(imports.len())];
@@ -225,7 +213,7 @@ fn pr_19572_i386_text_segment_beyond_32_bits_rejected() {
 #[test]
 fn pr_19601_i386_got32x_after_got32_same_got_entry() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let probe = write_fixture(t.path("probe.c"), "int main (void) { return 0; }\n");
+    let probe = t.write("probe.c", "int main (void) { return 0; }\n");
     skip_unless!(
         link_with(driver(&t, "gcc"), &["-m32"], &[&probe], &t.path("probe")).status.success(),
         "skipping: no i386 C library"
@@ -268,9 +256,8 @@ fn pr_19698_script_defined_old_symbol_version_kept() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "pr19698.s", "\t.text\n\t.globl\tfoo\n\t.type\tfoo, %function\nfoo:\n\t.byte 0\n");
     let script = "\"foo@VERS.1\" = foo;\n\nVERSION {\nVERS.2 {\n  global:\n    foo;\n};\n\nVERS.1 {\n};\n}\n";
-    write(&t, "pr19698.t", script);
-    let lib = t.path("pr19698.so");
-    assert_success(&ld(&["-shared"], &[&t.path("pr19698.t"), &object], &lib));
+    t.write("pr19698.t", script);
+    let lib = linked(t.path("pr19698.so"), &["-shared"], &[&t.path("pr19698.t"), &object]);
     let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &lib);
     for name in ["foo@VERS.1", "foo@@VERS.2"] {
         assert!(
@@ -295,7 +282,7 @@ fn pr_19803_pe_dll_gc_sections_keeps_exported_data() {
     let exports = &private[private.find("Export Address Table -- Ordinal Base").unwrap()..];
     let entry = exports.lines().find(|l| l.contains("Export RVA")).expect(exports);
     let rva = u64::from_str_radix(entry.split_whitespace().rev().nth(2).unwrap(), 16).unwrap();
-    let address = b21_pe_field(&private, "ImageBase") + rva;
+    let address = pe_field(&private, "ImageBase") + rva;
     let (start, stop) = (format!("--start-address={address:#x}"), format!("--stop-address={:#x}", address + 8));
     let dump = objdump(&["-s", start.as_str(), stop.as_str()], &dll);
     assert!(dump.contains("01000000 02000000"), "{dump}");
@@ -309,13 +296,12 @@ fn pr_19878_pe_base_of_code_with_uncommon_section_names() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object =
         mingw64_asm(&t, "u.s", ".section .mycode,\"xr\"\n.globl start\nstart: ret\n.section .mydata,\"dw\"\n.long 1\n");
-    let exe = t.path("u.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "start"], &[&object], &exe));
+    let exe = linked(t.path("u.exe"), &["-m", "i386pep", "-e", "start"], &[&object]);
     let private = objdump(&["-p"], &exe);
-    let base = b21_pe_field(&private, "BaseOfCode");
-    let size = b21_pe_field(&private, "SizeOfCode");
-    let entry = b21_pe_field(&private, "AddressOfEntryPoint");
-    assert!(base < b21_pe_field(&private, "SizeOfImage"), "{private}");
+    let base = pe_field(&private, "BaseOfCode");
+    let size = pe_field(&private, "SizeOfCode");
+    let entry = pe_field(&private, "AddressOfEntryPoint");
+    assert!(base < pe_field(&private, "SizeOfImage"), "{private}");
     assert!(base <= entry && entry < base + size, "{private}");
 }
 
@@ -396,8 +382,7 @@ fn pr_19962_arm_aarch64_nocopyreloc_makes_no_copy_reloc() {
                  data_object:\n\t{word} 123\n"
             ),
         );
-        let lib = t.path("libdata.so");
-        assert_success(&ld(&["-shared", "-soname", "libdata.so"], &[&lib_object], &lib));
+        let lib = linked(t.path("libdata.so"), &["-shared", "-soname", "libdata.so"], &[&lib_object]);
         for (section, writable) in [(".data", true), (".section .rodata,\"a\",%progbits", false)] {
             let object = gas(
                 &t,
@@ -436,10 +421,10 @@ fn pr_19962_arm_aarch64_nocopyreloc_makes_no_copy_reloc() {
 fn pr_20026_included_script_parsed_like_direct_script() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "x.s", "");
-    write(&t, "s.ld", "SECTIONS {\n    a*b = 0;\n    =1  = 0;\n}\n");
-    write(&t, "t.ld", "INCLUDE \"s.ld\"\n");
-    write(&t, "ok.ld", "SECTIONS {\n    ab = 0x1234;\n}\n");
-    write(&t, "tok.ld", "INCLUDE \"ok.ld\"\n");
+    t.write("s.ld", "SECTIONS {\n    a*b = 0;\n    =1  = 0;\n}\n");
+    t.write("t.ld", "INCLUDE \"s.ld\"\n");
+    t.write("ok.ld", "SECTIONS {\n    ab = 0x1234;\n}\n");
+    t.write("tok.ld", "INCLUDE \"ok.ld\"\n");
     for script in ["s.ld", "t.ld"] {
         let out = gnu().current_dir(t.dir.path()).args(["-T", script, "-o", "out"]).arg(&object).output().unwrap();
         rejected(&out);
@@ -478,8 +463,7 @@ fn pr_20030_stm32l4xx_double_precision_vldm_veneers() {
          24,25,26,27,28,29,30,31\n\t.word \\n\n\t.endr\nwords_end:\n\t.section .note.GNU-stack,\"\",%progbits\n",
     );
     for flag in ["--fix-stm32l4xx-629360", "--fix-stm32l4xx-629360=all"] {
-        let exe = t.path("dp");
-        assert_success(&ld(&[flag], &[&object], &exe));
+        let exe = linked(t.path("dp"), &[flag], &[&object]);
         let code = tool_stdout("arm-linux-gnueabihf-objdump", &["-d"], &exe);
         for site in ["s1", "s2", "s3", "s4"] {
             let header = format!("<{site}>:");

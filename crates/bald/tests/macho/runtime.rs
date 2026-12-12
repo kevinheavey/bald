@@ -1,8 +1,9 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::last_segment_end;
 use bald_test_support_macho::macho::{
-    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, fixups_text, have_tools, llvm_tool, native_sdk,
-    objdump, objdump_d, run,
+    ARM64, Md, Sdk, can_execute_macho, exit_code, fixups_text, have_tools, llvm_tool, native_sdk, objdump, objdump_d,
+    run,
 };
 use std::{
     path::{Path, PathBuf},
@@ -35,13 +36,8 @@ fn cxx_or_skip(t: &Md, name: &str, src: &str) -> Option<PathBuf> {
     let source = t.path(name);
     std::fs::write(&source, src).unwrap();
     let object = source.with_extension("o");
-    let cc = Command::new("clang++")
-        .args(["-target", ARM64, "-O1", "-c"])
-        .arg(&source)
-        .arg("-o")
-        .arg(&object)
-        .output()
-        .unwrap();
+    let cc =
+        Command::new("clang++").args(["-target", ARM64, "-O1", "-c"]).input_output(&source, &object).output().unwrap();
     if !cc.status.success() {
         eprintln!("skipping: clang++ unavailable");
         return None;
@@ -401,8 +397,7 @@ fn macho_image_ends_at_the_signature_and_codesign_validates() {
         data.len()
     );
 
-    let cs = Command::new("codesign").args(["-vvv"]).arg(&exe).output().unwrap();
-    assert_success(&cs, "codesign rejected the image");
+    Command::new("codesign").args(["-vvv"]).arg(&exe).checked_as("codesign rejected the image");
 }
 
 /// A C++ class exception unwinds at runtime: the LSDA type table reaches the

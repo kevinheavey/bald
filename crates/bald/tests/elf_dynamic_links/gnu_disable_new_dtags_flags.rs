@@ -19,15 +19,14 @@ fn tags(t: &TestDir, args: &[&str]) -> Vec<String> {
 #[test]
 fn legacy_dtags_follow_gnu_ld() {
     let Some(mut plain) = TestDir::x86_64_quiet() else { return };
-    plain.compile("l.s", ".globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    plain.add_source("l.s", ".globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     assert_eq!(tags(&plain, &["-z", "origin"]), ["(FLAGS_1) Flags: ORIGIN"]);
     assert_eq!(tags(&plain, &["-z", "now"]), ["(BIND_NOW)", "(FLAGS_1) Flags: NOW"]);
     let mut tls = TestDir::new();
-    tls.compile(
+    tls.add_source(
         "tr.s",
         ".globl f\nf: movq x@gottpoff(%rip), %rax\nret\n.section .tbss,\"awT\",@nobits\nx: .zero 4\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     assert_eq!(
         tags(&tls, &["-z", "now", "-Bsymbolic"]),

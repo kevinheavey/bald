@@ -176,18 +176,9 @@ pub(crate) fn provider_library(t: &P, machine: &str, exports: &str) {
 pub(crate) fn provider_link(t: &P, prefix: &str, machine: &str, inputs: &[&str]) -> Command {
     let mut command = Command::new(bald_executable());
     command
-        .args([
-            "--no-fork",
-            "--threads=1",
-            "--stats",
-            "--enable-auto-import",
-            "/incremental",
-            "/nodefaultlib",
-            "/entry:entry",
-            "/subsystem:console",
-            "/opt:noref",
-            "/safeseh:no",
-        ])
+        .args(bald_test_support_incremental::SERIAL_STATS)
+        .arg("--enable-auto-import")
+        .args(crate::support::RETAIN_INPUTS)
         .arg(format!("/machine:{machine}"))
         .arg(format!("/out:{}", t.path(&format!("{prefix}.exe")).display()))
         .args(inputs.iter().map(|name| t.path(name)))
@@ -217,20 +208,17 @@ pub(crate) fn link_common_provider(t: &P, prefix: &str, bindings: &[(&[u8], &[u8
 /// An /INCREMENTAL link of `inputs` into `app.exe`, with its cache, and its log.
 pub(crate) fn link_incremental(t: &P, inputs: &[&str]) -> String {
     let output = Command::new(bald_executable())
-        .args([
-            "--no-fork",
-            "--stats",
-            "/incremental",
-            "/nodefaultlib",
-            "/entry:entry",
-            "/subsystem:console",
-            "/opt:noref",
-            "/safeseh:no",
-            "/machine:x64",
-        ])
+        .args(["--no-fork", "--stats"])
+        .args(crate::support::RETAIN_INPUTS)
+        .arg("/machine:x64")
         .arg(format!("/out:{}", t.path("app.exe").display()))
         .args(inputs.iter().map(|input| t.path(input)))
         .env("BALD_CACHE", t.path("app.cache"))
         .checked_output();
     String::from_utf8(output.stderr).unwrap()
 }
+
+/// Incremental PE console image retaining otherwise unreferenced inputs.
+pub(crate) const RETAIN_INPUTS: [&str; 6] =
+    ["/incremental", "/nodefaultlib", "/entry:entry", "/subsystem:console", "/opt:noref", "/safeseh:no"];
+pub(crate) const CONSOLE: [&str; 4] = ["/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"];

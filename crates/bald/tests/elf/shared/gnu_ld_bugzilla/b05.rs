@@ -1,19 +1,6 @@
 //! Batch b05: GNU ld PRs 3111-4424.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
-
-/// `(address, file offset, size)` of section `name` in `readelf -SW` output.
-fn b05_section(sections: &str, name: &str) -> (u64, u64, u64) {
-    let line = sections
-        .lines()
-        .filter_map(|l| l.split_once(']').map(|(_, rest)| rest))
-        .find(|rest| rest.split_whitespace().next() == Some(name))
-        .unwrap_or_else(|| panic!("no {name} in:\n{sections}"));
-    let fields: Vec<_> = line.split_whitespace().collect();
-    let hex = |s: &str| u64::from_str_radix(s, 16).unwrap();
-    (hex(fields[2]), hex(fields[3]), hex(fields[4]))
-}
 
 /// `(value, section index column)` of the `.symtab` symbol `name` in
 /// `readelf -sW` output.
@@ -50,8 +37,8 @@ fn pr_3206_arm_exidx_for_discarded_exit_text_is_not_kept() {
          void __aeabi_unwind_cpp_pr0(void) {}\nint _start(void) { return setup(3); }\n",
     );
     assert!(readelf_stdout(&["-SW"], &object).contains(".ARM.exidx.exit.text"));
-    let script = write_fixture(
-        t.path("kernel.ld"),
+    let script = t.write(
+        "kernel.ld",
         "SECTIONS {\n  . = 0x8000;\n  .text : { *(.text) *(.init.text) }\n  .ARM.exidx : { *(.ARM.exidx*) }\n\
          /DISCARD/ : { *(.exit.text) *(.exit.data) *(.exitcall.exit) }\n  .data : { *(.data) }\n}\n",
     );
@@ -62,8 +49,8 @@ fn pr_3206_arm_exidx_for_discarded_exit_text_is_not_kept() {
         return;
     }
     let sections = readelf_stdout(&["-SW"], &exe);
-    let (text, _, text_size) = b05_section(&sections, ".text");
-    let (exidx, offset, size) = b05_section(&sections, ".ARM.exidx");
+    let (text, _, text_size) = readelf_section(&sections, ".text");
+    let (exidx, offset, size) = readelf_section(&sections, ".ARM.exidx");
     let bytes = std::fs::read(&exe).unwrap();
     let table = &bytes[offset as usize..(offset + size) as usize];
     assert!(!table.is_empty(), "{sections}");
@@ -97,11 +84,9 @@ fn pr_3249_relocatable_link_keeps_linkonce_wi_sections() {
     };
     let a = unit("a.s", "main");
     let c = unit("c.s", "doprintf");
-    let b = t.path("b.o");
-    assert_success(&ld(&["-r"], &[&a], &b));
+    let b = linked(t.path("b.o"), &["-r"], &[&a]);
     assert!(readelf_stdout(&["-SW"], &b).contains(".gnu.linkonce.wi.z.h.aabf8719"));
-    let exe = t.path("z");
-    assert_success(&ld(&["-e", "main"], &[&b, &c], &exe));
+    linked(t.path("z"), &["-e", "main"], &[&b, &c]);
 }
 
 /// PR ld/3267: symbols assigned inside an output section with no input
@@ -112,15 +97,14 @@ fn pr_3249_relocatable_link_keeps_linkonce_wi_sections() {
 fn pr_3267_symbols_in_empty_output_section_stay_section_relative() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "smp.s", "\t.text\n\t.globl _start\n_start:\tret\n\t.data\n\t.quad __smp_alt_begin\n");
-    let script = write_fixture(
-        t.path("smp.ld"),
+    let script = t.write(
+        "smp.ld",
         "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text) }\n\
          .smp_altinstructions : { __smp_alt_begin = .; *(.smp_altinstructions) __smp_alt_end = .; }\n\
          .data : { *(.data) }\n}\n",
     );
     let script = script.to_str().unwrap();
-    let exe = t.path("smp");
-    assert_success(&ld(&["-T", script, "--emit-relocs"], &[&object], &exe));
+    let exe = linked(t.path("smp"), &["-T", script, "--emit-relocs"], &[&object]);
     let symbols = readelf_stdout(&["-sW"], &exe);
     for name in ["__smp_alt_begin", "__smp_alt_end"] {
         assert_ne!(b05_symbol(&symbols, name).1, "ABS", "{symbols}");
@@ -170,8 +154,7 @@ fn pr_3666_linkonce_symbol_visibility_is_merged() {
          int get_foo () { return foo; }\nint get_bar () { return bar (); }\n",
     );
     for (name, inputs) in [("lib1.so", [&bar, &foo]), ("lib2.so", [&foo, &bar])] {
-        let lib = t.path(name);
-        assert_success(&ld(&["-shared"], &[inputs[0], inputs[1]], &lib));
+        let lib = linked(t.path(name), &["-shared"], &[inputs[0], inputs[1]]);
         let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &lib);
         assert!(dynsym.contains(" get_foo"), "{dynsym}");
         assert!(!dynsym.lines().any(|l| l.ends_with(" foo") || l.ends_with(" bar")), "{name}:\n{dynsym}");
@@ -239,7 +222,7 @@ fn pr_3966_i386_text_at_top_of_address_space() {
     let (out, exe) = b05_reset_vector(&t);
     let stderr = assert_success(&out);
     assert!(!stderr.contains("backwards"), "{stderr}");
-    assert_eq!(b05_section(&readelf_stdout(&["-SW"], &exe), ".text").0, 0xffff_fff0);
+    assert_eq!(readelf_section(&readelf_stdout(&["-SW"], &exe), ".text").0, 0xffff_fff0);
 }
 
 /// PR ld/4068: a C++ template instantiation with a ~1000-character mangled
@@ -283,8 +266,8 @@ fn pr_4090_at_using_addr_of_later_section() {
         "foo.s",
         "\t.section .bar,\"ax\",\"progbits\"\n\t.byte 0\n\t.section .foo,\"aw\",\"progbits\"\n\t.byte 0\n",
     );
-    let script = write_fixture(
-        t.path("foo.t"),
+    let script = t.write(
+        "foo.t",
         "SECTIONS\n{\n  .bar : AT ((ADDR(.foo) + 4095) & ~(4095)) { *(.bar) }\n  .foo : { *(.foo) }\n\
          /DISCARD/ : { *(.*) }\n}\n",
     );
@@ -315,15 +298,18 @@ fn pr_4210_pe_size_of_image_covers_section_gaps() {
         "image_size.s",
         "\t.text\n\t.global _start\n_start:\n\t.byte 1\n\t.global data\n\t.data\ndata:\n\t.byte 2\n",
     );
-    let script = write_fixture(
-        t.path("image_size.t"),
+    let script = t.write(
+        "image_size.t",
         "SECTIONS\n{\n  . = SIZEOF_HEADERS;\n  . = ALIGN(__section_alignment__);\n\
          .text  __image_base__ + ( __section_alignment__ < 0x1000 ? . : __section_alignment__ ) :\n\
          {\n    *(.text)\n  }\n  . = . + 0x1000;\n  .data BLOCK(__section_alignment__) :\n  {\n    *(.data)\n  }\n\
          /DISCARD/ : { *(.*) }\n}\n",
     );
-    let exe = t.path("image_size.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "_start", "-T", script.to_str().unwrap()], &[&object], &exe));
+    let exe = linked(
+        t.path("image_size.exe"),
+        &["-m", "i386pep", "-e", "_start", "-T", script.to_str().unwrap()],
+        &[&object],
+    );
     let header = objdump(&["-p"], &exe);
     let (base, align) = (b05_pe_field(&header, "ImageBase"), b05_pe_field(&header, "SectionAlignment"));
     let size_of_image = b05_pe_field(&header, "SizeOfImage");
@@ -380,11 +366,9 @@ fn pr_4424_weak_reference_to_library_function_stays_weak() {
         "extern void xxxx () __attribute__((weak));\nvoid _start (void) { if (&xxxx != 0) xxxx (); }\n",
     );
     let bar = gcc_o2_pic(&t, "bar.c", "int __attribute__((weak)) xxxx (void) { return 7; }\n");
-    let lib = t.path("libbar.so");
-    assert_success(&ld(&["-shared", "-soname", "libbar.so"], &[&bar], &lib));
+    let lib = linked(t.path("libbar.so"), &["-shared", "-soname", "libbar.so"], &[&bar]);
     for emulation in ["elf_x86_64", "elf_x86_64_fbsd"] {
-        let exe = t.path(&format!("foo-{emulation}"));
-        assert_success(&ld(&["-m", emulation], &[&foo, &lib], &exe));
+        let exe = linked(t.path(&format!("foo-{emulation}")), &["-m", emulation], &[&foo, &lib]);
         let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &exe);
         let import = dynsym.lines().find(|l| l.ends_with(" xxxx")).unwrap_or_else(|| panic!("{dynsym}"));
         assert!(import.contains(" WEAK ") && import.contains(" UND "), "{emulation}: {import}");
@@ -440,8 +424,7 @@ fn pr_3314_empty_init_array_is_not_page_aligned() {
         "\t.text\n\t.globl _start\n_start:\tmovq __init_array_start(%rip), %rax\n\tret\n\
          \t.data\n\t.globl xxx\nxxx:\t.long 10\n",
     );
-    let exe = t.path("foo");
-    assert_success(&ld(&["-z", "max-page-size=0x200000", "-z", "noseparate-code"], &[&object], &exe));
+    let exe = linked(t.path("foo"), &["-z", "max-page-size=0x200000", "-z", "noseparate-code"], &[&object]);
     assert!(std::fs::metadata(&exe).unwrap().len() < 0x10000);
     let headers = readelf_stdout(&["-lW"], &exe);
     let (start, end) = headers
@@ -471,8 +454,7 @@ fn pr_4317_relaxed_tls_get_addr_is_not_left_undefined() {
         "__thread int x;\nint _start (void) { return x; }\n",
     );
     assert!(readelf_stdout(&["-rW"], &object).contains("__tls_get_addr"));
-    let exe = t.path("foo");
-    assert_success(&ld(&[], &[&object], &exe));
+    let exe = linked(t.path("foo"), &[], &[&object]);
     let undefined = nm(&["-u"], &exe);
     assert!(undefined.trim().is_empty(), "undefined symbols in a static executable:\n{undefined}");
 }

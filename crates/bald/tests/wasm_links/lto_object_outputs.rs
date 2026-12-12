@@ -4,6 +4,7 @@
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
@@ -18,9 +19,7 @@ fn bitcode(dir: &Path, source: &str, mode: &str, out: &str) {
     let src = write_fixture(dir.join(format!("{out}.c")), source);
     let status = Command::new("clang")
         .args(["--target=wasm32", "-O2", &format!("-flto={mode}"), "-c"])
-        .arg(&src)
-        .arg("-o")
-        .arg(dir.join(out))
+        .input_output(&src, dir.join(out))
         .status()
         .unwrap();
     assert!(status.success(), "clang {out}");

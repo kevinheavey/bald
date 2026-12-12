@@ -36,18 +36,14 @@ fn link(dir: &Path, wide: bool, fresh: bool, partial: bool) -> String {
     )
 }
 fn data_geometry(wide: bool, partial: bool) {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     compile(dir, wide, "fixed", "extern int values[]; int run(void){return values[0];}", true);
     for size in [2, 32, 64, 2] {
         compile(dir, wide, "edit", &format!("int values[{size}]={{7,9}};"), true);
         link(dir, wide, false, partial);
         link(dir, wide, true, partial);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-        );
+        bald_test_support_incremental::assert_scratch(dir);
     }
 }
 #[test]
@@ -67,9 +63,8 @@ fn wasm64_partial_data_growth_remains_fresh_equivalent() {
     data_geometry(true, true);
 }
 fn relocated_edges(wide: bool) {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     compile(dir, wide, "fixed", "int target(void){return 7;} int spare(void){return 9;}", true);
     for (step, (padding, target)) in
         [(0, "target"), (128, "target"), (128, "spare"), (0, "target")].into_iter().enumerate()
@@ -90,10 +85,7 @@ fn relocated_edges(wide: bool) {
         }
         link(dir, wide, false, false);
         link(dir, wide, true, false);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-        );
+        bald_test_support_incremental::assert_scratch(dir);
     }
 }
 #[test]

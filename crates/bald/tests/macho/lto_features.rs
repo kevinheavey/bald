@@ -23,9 +23,7 @@ fn apple_bitcode_reports_missing_compatible_backend_without_aborting() {
     // on every host without depending on its installed compiler versions.
     let output = bald_test_support_macho::macho::link_command()
         .args(["--no-fork", "-static", "-e", "_main", "-arch", "arm64"])
-        .arg(&bitcode)
-        .arg("-o")
-        .arg(t.path("out"))
+        .input_output(&bitcode, t.path("out"))
         .env("PATH", t.dir.path())
         .env("BALD_CACHE", "0")
         .output()
@@ -42,7 +40,7 @@ fn apple_bitcode_reports_missing_compatible_backend_without_aborting() {
 fn xcrun_cc(t: &Md, flags: &[&str], name: &str, src: &str) -> Option<PathBuf> {
     let source = write_fixture(t.path(name), src);
     let object = source.with_extension("o");
-    let out = Command::new("xcrun").arg("clang").args(flags).arg("-c").arg(&source).arg("-o").arg(&object).output();
+    let out = Command::new("xcrun").arg("clang").args(flags).arg("-c").input_output(&source, &object).output();
     matches!(out, Ok(o) if o.status.success()).then_some(object)
 }
 
@@ -84,9 +82,7 @@ fn lto_links_and_preserves_exactly_what_is_needed() {
         .arg("-flto")
         .arg(format!("-B{}", stage.display()))
         .arg(&lto_o)
-        .arg(&plain_o)
-        .arg("-o")
-        .arg(&exe)
+        .input_output(&plain_o, &exe)
         .checked_output();
     assert_eq!(exit_code(&exe), Some(42), "the LTO-linked program misbehaved");
 
@@ -178,9 +174,7 @@ fn thin_lto_bitcode_links_and_optimises() {
         .arg("-flto=thin")
         .arg(format!("-B{}", stage.display()))
         .arg(&lib_o)
-        .arg(&main_o)
-        .arg("-o")
-        .arg(&exe)
+        .input_output(&main_o, &exe)
         .checked_output();
     assert_eq!(exit_code(&exe), Some(42), "the ThinLTO-linked program misbehaved");
     assert!(!nm_has(&exe, "_unused_thin"), "ThinLTO input linked but nothing was internalised:\n{}", nm(&exe));
@@ -246,9 +240,7 @@ fn arm64e_authenticated_pointers_link_and_run() {
         .arg("clang")
         .args(["-arch", "arm64e"])
         .arg(format!("-B{}", stage.display()))
-        .arg(&src)
-        .arg("-o")
-        .arg(&exe)
+        .input_output(&src, &exe)
         .output()
         .unwrap();
     if !out.status.success() {
@@ -684,9 +676,7 @@ fn thinlto_cache_and_retained_objects_support_incremental_debug_builds() {
             std::fs::write(&src, code).unwrap();
             run(Command::new("xcrun")
                 .args(["clang", if mixed && name == "changing" { "-flto" } else { "-flto=thin" }, "-O2", "-g", "-c"])
-                .arg(src)
-                .arg("-o")
-                .arg(&obj));
+                .input_output(src, &obj));
             obj
         };
         let root =
@@ -716,9 +706,7 @@ fn thinlto_cache_and_retained_objects_support_incremental_debug_builds() {
             .arg("-cache_path_lto")
             .arg(&cache)
             .arg("-object_path_lto")
-            .arg(&retained)
-            .arg("-o")
-            .arg(&exe)
+            .input_output(&retained, &exe)
             .args([&root, &changing, &stable])
             .env("BALD_CACHE", "0");
         run(c.arg("--threads=1"));
@@ -732,7 +720,7 @@ fn thinlto_cache_and_retained_objects_support_incremental_debug_builds() {
         assert_eq!(cache_snapshot(&cache), cold);
         assert_eq!(std::fs::read(&exe).unwrap(), first);
         assert_eq!(std::fs::read_dir(&retained).unwrap().count(), 3);
-        run(Command::new("dsymutil").arg(&exe).arg("-o").arg(t.path("app.dSYM")));
+        run(Command::new("dsymutil").input_output(&exe, t.path("app.dSYM")));
         compile(
             "changing",
             "int from_thin(void); __attribute__((noinline)) int changing(void) { return from_thin() + 2; }",
@@ -774,7 +762,7 @@ fn mixed_lto_weak_definitions_follow_native_link_order() {
         let src = t.path(&format!("{name}.c"));
         let obj = t.path(&format!("{name}.o"));
         std::fs::write(&src, body).unwrap();
-        run(Command::new("xcrun").args(["clang", mode, "-O2", "-c"]).arg(src).arg("-o").arg(&obj));
+        run(Command::new("xcrun").args(["clang", mode, "-O2", "-c"]).input_output(src, &obj));
         obj
     };
     let main = compile("main", "int a(void),b(void),c(void); int main(void){return a()+b()+c();}", "-fno-lto");
@@ -823,9 +811,7 @@ fn lto_backend_options_change_macho_codegen() {
         let object = t.path("code.o");
         Command::new("xcrun")
             .args(["clang", mode, "-O0", "-Xclang", "-disable-O0-optnone", "-c"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&object)
+            .input_output(&source, &object)
             .checked_output();
         let mut sizes = Vec::new();
         for level in ["-lto-O0", "-lto-O3"] {
@@ -958,9 +944,7 @@ fn compile_xcrun(t: &Md, name: &str, source: &str, mode: &str) -> std::path::Pat
     Command::new("xcrun")
         .args(["clang", "-O1", "-c"])
         .arg(format!("-flto={mode}"))
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }

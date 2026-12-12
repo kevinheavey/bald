@@ -2,6 +2,7 @@
 //! clang against the little-endian libstdc++ headers (the interface is the
 //! same) and linked against the sysroot's libstdc++.so.6.
 
+use bald_test_support_drivers::command_in;
 use bald_test_support_dynamic::elf_cross_dynamic::{DSO_LIB_CPP, DSO_MAIN_CPP};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -37,8 +38,7 @@ fn cxx_headers() -> Option<(PathBuf, PathBuf)> {
 }
 
 fn cxx_object(t: &Cross, (include, arch): &(PathBuf, PathBuf), args: &[&str]) {
-    let out = Command::new("clang++")
-        .current_dir(t.dir.path())
+    let out = command_in("clang++", t.dir.path())
         .args(["--target=powerpc64-linux-gnu", "-nostdinc++", "-c"])
         .arg("-isystem")
         .arg(include)

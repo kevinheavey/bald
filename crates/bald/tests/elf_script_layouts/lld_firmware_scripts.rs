@@ -2,8 +2,7 @@
 use crate::support::bald_lld;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -17,9 +16,7 @@ fn clang(dir: &Path, target: &str, name: &str, source: &str) -> PathBuf {
         // the compiler release's default threshold.
         .args(target.starts_with("riscv").then_some("-msmall-data-limit=8"))
         .args(["-O2", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables", "-c"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }
@@ -28,15 +25,7 @@ fn clang(dir: &Path, target: &str, name: &str, source: &str) -> PathBuf {
 fn link(dir: &Path, script: &str, obj: &Path, out: &str) -> PathBuf {
     let script_path = write_fixture(dir.join(format!("{out}.ld")), script);
     let exe = dir.join(out);
-    Command::new(bald_lld(dir))
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
-        .arg("-T")
-        .arg(&script_path)
-        .arg(obj)
-        .arg("-o")
-        .arg(&exe)
-        .checked_output();
+    uncached_in(bald_lld(dir), dir).arg("-T").arg(&script_path).input_output(obj, &exe).checked_output();
     exe
 }
 
@@ -178,9 +167,7 @@ fn lld_nmagic_script_page_size_constants_are_one() {
     std::fs::write(dir.join("fw.ld"), script).unwrap();
     for magic in ["--nmagic", "-N"] {
         let exe = dir.join(format!("fw{magic}"));
-        let result = Command::new(bald_lld(dir))
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
+        let result = uncached_in(bald_lld(dir), dir)
             .args(["-T", "fw.ld"])
             .arg(&obj)
             .arg(magic)

@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached_in;
 use std::process::Command;
 
 use bald_test_support_base::bald_as;
@@ -39,9 +40,7 @@ fn gnu_gc_keeps_direct_personality_of_non_pic_cie() {
     Command::new("g++").current_dir(&dir).args(["-O1", "-fno-pie", "-c", "a.cc"]).checked_output();
     Command::new("gcc").current_dir(&dir).args(["-O1", "-fno-pie", "-fexceptions", "-c", "c.c"]).checked_output();
     bald_as(&dir, "ld");
-    let link = Command::new("g++")
-        .env("BALD_CACHE", "0")
-        .current_dir(&dir)
+    let link = uncached_in("g++", &dir)
         .arg(format!("-B{}", dir.display()))
         .args(["-no-pie", "a.o", "c.o", "-static-libstdc++", "-static-libgcc", "-Wl,--gc-sections", "-o", "x"])
         .output()

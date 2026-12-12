@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, readelf_stdout, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -32,9 +31,7 @@ impl Fixture {
         let out = Command::new("clang")
             .arg(format!("--target={target}"))
             .arg("-c")
-            .arg(&probe)
-            .arg("-o")
-            .arg(t.path("probe.o"))
+            .input_output(&probe, t.path("probe.o"))
             .output()
             .unwrap();
         if !out.status.success() {
@@ -55,24 +52,12 @@ impl Fixture {
             format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"),
         );
         let obj = self.path(&format!("{name}.o"));
-        Command::new("clang")
-            .arg(format!("--target={}", self.1))
-            .arg("-c")
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj)
-            .checked_output();
+        Command::new("clang").arg(format!("--target={}", self.1)).arg("-c").input_output(&src, &obj).checked_output();
         obj
     }
 
     fn link(&self, args: &[&str]) -> Output {
-        Command::new(self.path("ld"))
-            .current_dir(self.0.path())
-            .env("BALD_CACHE", "0")
-            .args(["-m", self.2])
-            .args(args)
-            .output()
-            .unwrap()
+        uncached_in(self.path("ld"), self.0.path()).args(["-m", self.2]).args(args).output().unwrap()
     }
 
     fn linked(&self, args: &[&str]) {

@@ -10,8 +10,8 @@ use super::*;
 #[test]
 fn pr_16341_script_input_relative_to_current_directory() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "lib/split/Magic__1.c", "int m1(void) { return 1; }\n", &[]);
-    f.cc("gcc", "lib/split/Magic__2.c", "int m2(void) { return 2; }\n", &[]);
+    f.gcc("lib/split/Magic__1.c", "int m1(void) { return 1; }\n", &[]);
+    f.gcc("lib/split/Magic__2.c", "int m2(void) { return 2; }\n", &[]);
     f.write("tmp/ghc_4.ldscript", "INPUT(lib/split/Magic__1.o lib/split/Magic__2.o)\n");
     f.gold_ok(&["-r", "--build-id=none", "-o", "Magic.o", "tmp/ghc_4.ldscript"]);
     let syms = f.nm(&[], "Magic.o");
@@ -192,7 +192,7 @@ bss:
 	.section .zinfo,"a",@progbits
 	.ascii "COPY"
 "#;
-    f.gas("as", "ipxe", src, &["--32"]);
+    f.asm32("ipxe", src);
     f.write("i386.lds", IPXE_LDS);
     f.gold_ok(&[
         "-N",
@@ -244,7 +244,7 @@ const GOLDBUG_S: &str = "\t.text\n\t.globl entry\nentry:\n\thlt\n\tret\n\t.bss\n
     a:\t.zero 4\nb:\t.zero 4\n\t.balign 4096\nbug:\t.zero 4096\n";
 
 fn pr_16781_link(f: &Fixture, discarded: &str) -> std::process::Output {
-    f.gas("as", "goldbug", GOLDBUG_S, &["--32"]);
+    f.asm32("goldbug", GOLDBUG_S);
     f.write("goldbug.ld", &GOLDBUG_LD.replace("DISCARDED", discarded));
     f.gold(&["-T", "goldbug.ld", "-m", "elf_i386", "goldbug.o", "-o", "goldbug"])
 }
@@ -313,7 +313,7 @@ fn pr_16804_fill_expression_followed_by_discard() {
 #[test]
 fn pr_16895_version_command_in_implicit_script() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "lib.c", "int mysql_close(void) { return 18; }\nint get_charset(void) { return 5; }\n", &["-fPIC"]);
+    f.gcc_pic("lib.c", "int mysql_close(void) { return 18; }\nint get_charset(void) { return 5; }\n");
     let script = "\"mysql_close@libmysqlclient_16\" = mysql_close;\nmysql_get_charset = get_charset;\n\
                   VERSION {\nlibmysqlclient_18 {\n  global:\n\tmysql_close;\n\tget_charset;\n\tmysql_get_charset;\n  \
                   local:\n\t*;\n};\nlibmysqlclient_16 {\n  /* empty here. aliases are added above */\n};\n}\n";
@@ -345,11 +345,11 @@ fn pr_16895_version_command_in_implicit_script() {
 fn pr_17451_partial_script_after_input_files() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let src = "__attribute__((section(\".foo\")))\nvoid foo() {}\nint bar() { return 7; }\n";
-    f.cc("gcc", "test.c", src, &["-fPIC"]);
+    f.gcc_pic("test.c", src);
     f.write("test.ld", "SECTIONS {\n/DISCARD/ : {\n*(.foo)\n}\n}\n");
     f.driver_link_ok("gcc", &["-shared", "test.o", "test.ld", "-o", "libtest.so"]);
     assert!(f.section("libtest.so", ".foo").is_none());
-    f.cc("gcc", "main.c", "int bar(void);\nint main(void) { return bar(); }\n", &[]);
+    f.gcc("main.c", "int bar(void);\nint main(void) { return bar(); }\n", &[]);
     f.driver_link_ok("gcc", &["main.o", "-L.", "-ltest", "-o", "main"]);
     assert_eq!(f.exec("main").status.code(), Some(7));
 }

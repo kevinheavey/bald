@@ -2,14 +2,14 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 fn check(source: &str, script: &str, flags: &[&str]) -> Vec<u8> {
     let mut t = TestDir::new();
-    let object = t.obj("input.s", source, &[]);
-    std::fs::write(t.path("script.ld"), script).unwrap();
+    let object = t.object("input.s", source);
+    t.write("script.ld", script);
     let exe = if flags.is_empty() {
         bald_bfd_executable()
     } else {
@@ -17,14 +17,11 @@ fn check(source: &str, script: &str, flags: &[&str]) -> Vec<u8> {
         bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &exe).unwrap();
         exe
     };
-    Command::new(exe)
-        .env("BALD_CACHE", "0")
+    uncached(exe)
         .args(["--no-fork", "-T"])
         .arg(t.path("script.ld"))
         .args([] as [&str; 0])
-        .arg(object)
-        .arg("-o")
-        .arg(t.path("image"))
+        .input_output(object, t.path("image"))
         .checked_output();
     std::fs::read(t.path("image")).unwrap()
 }
@@ -126,16 +123,14 @@ fn generated_relocations_follow_script_prefix() {
         [("QUAD(0)", "ALIGN(16)", 8), (". = ALIGN(16);", "ALIGN(16)", 0), (". = ALIGN(16);", "0x20018", 8)]
     {
         let mut t = TestDir::new();
-        let obj = t.obj("rela.s", ".globl _start\n_start: ret\n.data\n.quad _start,_start\n", &[]);
+        let obj = t.object("rela.s", ".globl _start\n_start: ret\n.data\n.quad _start,_start\n");
         for lld in [false, true] {
             let exe = if lld { bald_as(t.dir.path(), "ld.lld") } else { bald_bfd_executable() };
-            std::fs::write(t.path("rela.ld"),format!("SECTIONS {{ . = 0x10000; .text : {{ *(.text) }} .data : {{ *(.data) }} .rela.dyn {address} : {{ {prefix} *(.rela.*) }} .dynsym ALIGN(16) : {{ . = ALIGN(16); *(.dynsym) }} }}")).unwrap();
+            t.write("rela.ld",format!("SECTIONS {{ . = 0x10000; .text : {{ *(.text) }} .data : {{ *(.data) }} .rela.dyn {address} : {{ {prefix} *(.rela.*) }} .dynsym ALIGN(16) : {{ . = ALIGN(16); *(.dynsym) }} }}"));
             Command::new(exe)
                 .args(["--no-fork", "-pie", "-T"])
                 .arg(t.path("rela.ld"))
-                .arg(&obj)
-                .arg("-o")
-                .arg(t.path("image"))
+                .input_output(&obj, t.path("image"))
                 .checked_output();
             let out = Command::new("readelf").arg("-dW").arg(t.path("image")).output().unwrap();
             let text = String::from_utf8_lossy(&out.stdout);

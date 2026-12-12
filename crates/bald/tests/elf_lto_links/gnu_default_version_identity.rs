@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::GnuCase as Case;
 use crate::support::have_gcc_lto;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::{have, ok};
 use std::process::Command;
 
@@ -56,10 +56,7 @@ fn gnu_implicit_script_extern_keeps_a_bitcode_definition_prevailing() {
 fn gnu_undefined_root_beside_ir_demand_extracts_the_member_after_an_as_needed_library() {
     let Some(case) = Case::with_lto(&["gcc", "ar", "readelf"], &[]) else { return };
     case.compile(&["-fPIC"], "l.c", "const char *f(void) { return \"L\"; }\n");
-    Command::new("gcc")
-        .args(["-shared", "l.o", "-o", "libLu.so", "-Wl,-soname,libLu.so"])
-        .current_dir(&case.dir)
-        .checked_output();
+    command_in("gcc", &case.dir).args(["-shared", "l.o", "-o", "libLu.so", "-Wl,-soname,libLu.so"]).checked_output();
     case.compile(
         &[],
         "ar.c",
@@ -87,10 +84,9 @@ fn gnu_undefined_root_beside_ir_demand_extracts_the_member_after_an_as_needed_li
 fn versioned_library(case: &Case, name: &str) {
     case.compile(&["-fPIC"], &format!("{name}.c"), &format!("const char *f(void) {{ return \"{name}\"; }}\n"));
     case.write(&format!("{name}.map"), &format!("{name}_1 {{ global: *; }};\n"));
-    Command::new("gcc")
+    command_in("gcc", &case.dir)
         .args(["-shared", &format!("{name}.o"), &format!("-Wl,--version-script={name}.map")])
         .args([format!("-Wl,-soname,lib{name}.so"), "-o".to_owned(), format!("lib{name}.so")])
-        .current_dir(&case.dir)
         .checked_as("versioned library");
 }
 
@@ -128,9 +124,8 @@ fn gnu_ir_default_version_reference_binds_the_first_library() {
         "l1g.c",
         "const char *f(void) { return \"L1\"; }\nconst char *g(void) { return \"g\"; }\n",
     );
-    Command::new("gcc")
+    command_in("gcc", &case.dir)
         .args(["-shared", "l1g.o", "-Wl,--version-script=L1.map", "-Wl,-soname,libL1.so", "-o", "libL1.so"])
-        .current_dir(&case.dir)
         .checked_as("libL1.so with g");
     case.compile(
         &["-O1", "-flto"],
@@ -238,10 +233,9 @@ fn gnu_post_plugin_rescan_does_not_reopen_an_earlier_library_for_a_settled_dso_r
         ("LS", "const char *f(void);\nconst char *h(void) { return f(); }\n"),
     ] {
         case.compile(&["-fPIC"], &format!("{name}.c"), source);
-        Command::new("gcc")
+        command_in("gcc", &case.dir)
             .args(["-shared", &format!("{name}.o"), "-Wl,--allow-shlib-undefined"])
             .args([format!("-Wl,-soname,lib{name}.so"), "-o".to_owned(), format!("lib{name}.so")])
-            .current_dir(&case.dir)
             .checked_as("shared library");
     }
     case.compile(
@@ -280,9 +274,8 @@ fn gnu_lto_definition_shadowing_a_deferred_versioned_library_is_exported() {
         "const char *f4(void) { return \"L\"; }\nconst char *g(void) { return f4(); }\n",
     );
     case.write("l.map", "L1_1 { global: *; };\n");
-    Command::new("gcc")
+    command_in("gcc", &case.dir)
         .args(["-shared", "l.o", "-Wl,--version-script=l.map", "-Wl,-soname,libL1.so", "-o", "libL1.so"])
-        .current_dir(&case.dir)
         .checked_output();
     case.compile(
         &["-O1", "-flto"],
@@ -353,12 +346,10 @@ fn gnu_rescan_member_comdat_group_yields_to_the_bitcode_owner() {
     case.ar("libL1.a", &["a10.o"]);
     let link = |linker: &str, out: &str| {
         ok(
-            Command::new("g++")
+            uncached_in("g++", &case.dir)
                 .arg(format!("-B{}/", case.dir.join(linker).display()))
                 .args(["-flto", "-o", out, "main2.o", "libL2.a", "-L.", "-Wl,--no-as-needed", "-lS2", "libL1.a"])
-                .args(["-Wl,-rpath,."])
-                .env("BALD_CACHE", "0")
-                .current_dir(&case.dir),
+                .args(["-Wl,-rpath,."]),
             &format!("{linker} link"),
         );
     };
@@ -386,9 +377,8 @@ fn gnu_undefined_root_beside_a_pinned_ir_reference_is_not_an_ir_error() {
          const char *other(void) { return \"o\"; }\n",
     );
     case.write("l.map", "L1_0 { };\nL1_1 { global: *; } L1_0;\n");
-    Command::new("gcc")
+    command_in("gcc", &case.dir)
         .args(["-shared", "l.o", "-Wl,--version-script=l.map", "-Wl,-soname,libL1.so", "-o", "libL1.so"])
-        .current_dir(&case.dir)
         .checked_output();
     case.compile(
         &["-O1", "-flto"],

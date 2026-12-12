@@ -5,7 +5,7 @@
 
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -68,10 +68,10 @@ int check(void) {
 fn dlvsym_resolves_a_version_whose_elf_hash_is_zero() {
     // glibc elf/tst-version-hash-zero uses this version string.
     let mut t = TestDir::new();
-    std::fs::write(t.path("versions.map"), "PPPPPPPPPPPP { global: test_value; local: *; };").unwrap();
+    t.write("versions.map", "PPPPPPPPPPPP { global: test_value; local: *; };");
     let data = t.obj("data.c", "int test_value = 42;", &["-fPIC"]);
     link(&t, "libzero.so", &[&data], &["-shared", "-Wl,--version-script=versions.map"]);
-    let main = t.obj(
+    let main = t.object(
         "version.c",
         r#"
 #define _GNU_SOURCE
@@ -86,10 +86,9 @@ int main(void) {
     return dlclose(lib);
 }
 "#,
-        &[],
     );
     let exe = link(&t, "version", &[&main], &["-ldl"]);
-    Command::new(exe).current_dir(t.dir.path()).checked_as("check zero-hash symbol version");
+    command_in(exe, t.dir.path()).checked_as("check zero-hash symbol version");
 }
 
 #[test]
@@ -125,7 +124,7 @@ unsigned int la_version(unsigned int version) {
         &["-fPIC"],
     );
     let auditor = link(&t, "libaudit.so", &[&audit], &["-shared"]);
-    let main = t.obj(
+    let main = t.object(
         "main.c",
         r#"
 #include <pthread.h>
@@ -153,13 +152,10 @@ int main(void) {
     return dlclose(mod);
 }
 "#,
-        &[],
     );
     let exe = link(&t, "tls", &[&main], &["-ldl", "-pthread"]);
-    let result = Command::new(exe)
-        .current_dir(t.dir.path())
-        .env("LD_AUDIT", auditor)
-        .checked_as("run audited TLS descriptor fixture");
+    let result =
+        command_in(exe, t.dir.path()).env("LD_AUDIT", auditor).checked_as("run audited TLS descriptor fixture");
     assert_eq!(result.stderr, b"audit active\n");
 }
 
@@ -190,10 +186,7 @@ int main(int argc, char **argv) {
         ("self-exec", "-no-pie", "cannot dynamically load executable"),
     ] {
         let exe = link(&t, name, &[&main], &[mode, "-ldl"]);
-        Command::new(format!("./{name}"))
-            .current_dir(exe.parent().unwrap())
-            .arg(message)
-            .checked_as("dlopen of executable");
+        command_in(format!("./{name}"), exe.parent().unwrap()).arg(message).checked_as("dlopen of executable");
     }
 }
 
@@ -206,7 +199,7 @@ fn dlmopen_reuses_empty_namespaces_without_sharing_dso_state() {
     let dep = link(&t, "libcounter.so", &[&dep], &["-shared", "-Wl,-soname,libcounter.so"]);
     let runner = t.obj("runner.c", "int tick(void); int next(void) { return tick(); }", &["-fPIC"]);
     let runner = link(&t, "librunner.so", &[&runner, &dep], &["-shared", "-Wl,-rpath,$ORIGIN"]);
-    let main = t.obj(
+    let main = t.object(
         "namespaces.c",
         r#"
 #define _GNU_SOURCE
@@ -229,12 +222,11 @@ int main(void) {
     return 0;
 }
 "#,
-        &[],
     );
     let exe = link(&t, "namespaces", &[&main], &["-ldl"]);
     let needed = readelf_stdout(&["-Wd"], &runner);
     assert!(needed.contains("libcounter.so") && needed.contains("$ORIGIN"), "{needed}");
-    Command::new(exe).current_dir(t.dir.path()).checked_as("check independent loader namespaces");
+    command_in(exe, t.dir.path()).checked_as("check independent loader namespaces");
 }
 
 #[test]
@@ -273,7 +265,7 @@ void selected(int bind_late) { if (bind_late) late(); }
     let front = link(&t, "libfront.so", &[&front, &dep], &["-shared", "-Wl,-rpath,$ORIGIN,-z,lazy"]);
     let relocs = readelf_stdout(&["-Wr"], &front);
     assert!(relocs.lines().any(|line| line.contains("JUMP_SLOT") && line.contains(" late ")), "{relocs}");
-    let main = t.obj(
+    let main = t.object(
         "loader.c",
         r#"
 #include <dlfcn.h>
@@ -283,11 +275,9 @@ int main(void) {
     return dlclose(lib);
 }
 "#,
-        &[],
     );
     let exe = link(&t, "dlclose", &[&main], &["-ldl"]);
-    let result =
-        Command::new(exe).current_dir(t.dir.path()).env_remove("LD_BIND_NOW").checked_as("run lazy destructor fixture");
+    let result = command_in(exe, t.dir.path()).env_remove("LD_BIND_NOW").checked_as("run lazy destructor fixture");
     assert_eq!(result.stdout, b"front\ninterposed\n");
 }
 
@@ -313,7 +303,7 @@ int lookup(void) {
 "#,
         &["-fPIC"],
     );
-    let main = t.obj(
+    let main = t.object(
         "direct.c",
         r#"
 #include <dlfcn.h>
@@ -324,7 +314,6 @@ int main(void) {
     return lookup() != 42;
 }
 "#,
-        &[],
     );
     for (option, tag) in [("--disable-new-dtags", "(RPATH)"), ("--enable-new-dtags", "(RUNPATH)")] {
         let dtag = format!("-Wl,{option},-rpath,$ORIGIN/private,-soname,libcaller.so");
@@ -341,7 +330,7 @@ fn audit_objsearch_replacement_satisfies_a_versioned_dependency() {
     // glibc elf/tst-audit11: the loader must resolve the version need
     // against the object selected by the auditing callback.
     let mut t = TestDir::new();
-    std::fs::write(t.path("version.map"), "ABI_7 { global: provide; local: *; };").unwrap();
+    t.write("version.map", "ABI_7 { global: provide; local: *; };");
     let provider = t.obj("provider.c", "int provide(void) { return 42; }", &["-fPIC"]);
     let provider = link(
         &t,
@@ -367,7 +356,7 @@ char *la_objsearch(const char *name, uintptr_t *cookie, unsigned int flag) {
         &["-fPIC"],
     );
     let audit = link(&t, "libsearch.so", &[&audit], &["-shared"]);
-    let main = t.obj(
+    let main = t.object(
         "main.c",
         r#"
 #include <dlfcn.h>
@@ -384,7 +373,6 @@ int main(int argc, char **argv) {
     return !verify || verify() || dlclose(lib);
 }
 "#,
-        &[],
     );
     let exe = link(&t, "search", &[&main], &["-ldl"]);
     Command::new(&exe).env_remove("LD_AUDIT").checked_as("confirm the original dependency is absent");
@@ -404,7 +392,7 @@ fn nodelete_data_relocation_preserves_its_dlopen_provider() {
     assert!(!tags.contains("libstate.so"), "{tags}");
     let relocs = readelf_stdout(&["-Wr"], &keeper);
     assert!(relocs.lines().any(|line| line.contains("R_X86_64_64") && line.contains(" shared_state ")), "{relocs}");
-    let main = t.obj(
+    let main = t.object(
         "main.c",
         r#"
 #define _GNU_SOURCE
@@ -426,10 +414,9 @@ int main(void) {
     return !after || after != state || *after != 42 || dlclose(provider);
 }
 "#,
-        &[],
     );
     let exe = link(&t, "nodelete", &[&main], &["-ldl"]);
-    Command::new(exe).current_dir(t.dir.path()).checked_as("check NODELETE propagation through a data relocation");
+    command_in(exe, t.dir.path()).checked_as("check NODELETE propagation through a data relocation");
 }
 
 #[test]
@@ -495,7 +482,7 @@ int *access_tls(void) { return &first; }
     let library = link(&t, "liballoc.so", &[&values], &["-shared"]);
     let relocations = readelf_stdout(&["-Wr"], &library);
     assert!(relocations.lines().any(|line| line.contains("DTPMOD64") && line.contains(" first ")), "{relocations}");
-    let main = t.obj(
+    let main = t.object(
         "main.c",
         r#"
 #define _GNU_SOURCE
@@ -516,10 +503,9 @@ int main(void) {
     return dlsym(lib, "first") != value || dlclose(lib);
 }
 "#,
-        &[],
     );
     let exe = link(&t, "tls-info", &[&main], &["-ldl"]);
-    Command::new(exe).current_dir(t.dir.path()).checked_as("inspect allocation of the linked TLS module");
+    command_in(exe, t.dir.path()).checked_as("inspect allocation of the linked TLS module");
 }
 
 #[test]

@@ -9,16 +9,14 @@ use std::collections::BTreeMap;
 #[test]
 fn emit_relocs_symbol_and_relocation_listing_matches_wasm_ld() {
     let Some(w) = W::with(&["llvm-readobj"]) else { return };
-    let a = w.obj(
+    let a = w.cc(
         "relocs_symbols_a",
         "typedef int (*fp)(int); static int sq(int x){return x*x;} int inc(int x){return x+1;} \
          fp table[] = {sq, inc}; const char *msg = \"hello\"; int counter = 3; extern int other(int); \
          extern int ext_import(int) __attribute__((import_module(\"m\"), import_name(\"ext_field\"))); \
          int run(int i){return table[i&1](i) + counter + msg[1] + other(i) + ext_import(i);}",
-        &[],
     );
-    let b =
-        w.obj("relocs_symbols_b", "static int cache[64]; int other(int i){cache[i&63]+=i; return cache[i&63];}", &[]);
+    let b = w.cc("relocs_symbols_b", "static int cache[64]; int other(int i){cache[i&63]+=i; return cache[i&63];}");
     for inputs in [[&a, &b], [&b, &a]] {
         for flags in [&[][..], &["--import-table"]] {
             let listings = [BALD, LLD].map(|linker| {
@@ -42,7 +40,7 @@ fn pic_data_and_imports_match_wasm_ld() {
                   extern int extfn(void); static int sfn(void){return 2;} \
                   int *ptrs[] = {&local, &global_def, &ext, (int*)&fn, (int*)&extfn, &local+3, (int*)&sfn}; \
                   int use(void){return *ptrs[0];}";
-    let hidden = w.obj("pic_words_hidden", source, &["-fPIC"]);
+    let hidden = w.pic("pic_words_hidden", source);
     let visible = w.obj("pic_words_visible", source, &["-fPIC", "-fvisibility=default"]);
     for (obj, flags) in [
         (&hidden, &["--shared", "--export=use"][..]),
@@ -115,10 +113,9 @@ fn summary(path: &str) -> Summary {
 #[test]
 fn relocatable_shared_and_import_dynamic_match_wasm_ld() {
     let Some(w) = W::new() else { return };
-    let code = w.obj("partial_pic_code", "int other(int); int call(int x){return other(x)+1;}", &["-fPIC"]);
-    let data =
-        w.obj("partial_pic_data", "long long wide = 5; int narrow = 2; int get(void){return narrow;}", &["-fPIC"]);
-    let absolute = w.obj("partial_absolute", "extern int far; int read(void){return far;}", &[]);
+    let code = w.pic("partial_pic_code", "int other(int); int call(int x){return other(x)+1;}");
+    let data = w.pic("partial_pic_data", "long long wide = 5; int narrow = 2; int get(void){return narrow;}");
+    let absolute = w.cc("partial_absolute", "extern int far; int read(void){return far;}");
     let memory_import = ("env.memory".to_owned(), 2);
     for linker in [BALD, LLD] {
         let plain = summary(p(&w.partial(&[&code], &[], linker)));
@@ -175,7 +172,7 @@ fn relocatable_diagnostic(stderr: &str) -> bool {
 #[test]
 fn relocatable_option_diagnostics_match_wasm_ld() {
     let Some(w) = W::new() else { return };
-    let obj = w.obj("partial_options", "int result(void){return 42;}", &[]);
+    let obj = w.cc("partial_options", "int result(void){return 42;}");
     let out = write_fixture(w.path("partial.o"), b"previous output");
     for (flags, message) in [
         (&["--entry=result"][..], "entry point specified for relocatable output file"),

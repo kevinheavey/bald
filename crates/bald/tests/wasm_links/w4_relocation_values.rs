@@ -58,11 +58,10 @@ fn apply_data_relocs_reference_after_memory_init() {
 #[test]
 fn apply_data_relocs_references_stay_undefined() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj(
+    let obj = t.pic(
         "apply_reference",
         "extern void __wasm_apply_data_relocs(void); int x=5; int *px=&x;
          int get(void){__wasm_apply_data_relocs(); return *px;}",
-        &["-fPIC"],
     );
     for mode in [&["--shared"][..], &["--pie", "--import-memory"]] {
         let mut seen = Vec::new();
@@ -86,7 +85,7 @@ fn apply_data_relocs_references_stay_undefined() {
 #[test]
 fn table_index_relocation_in_custom_section() {
     let Some(t) = W::new() else { return };
-    let obj = t.assembled(
+    let obj = t.asm(
         "custom_table_index",
         r#"
 .functype f () -> (i32)
@@ -108,7 +107,6 @@ end_function
 .int32 f
 .int32 f@FUNCINDEX
 "#,
-        &[],
     );
     // The assembler emits FUNCTION_OFFSET_I32 for `.int32 f`; turn it into
     // TABLE_INDEX_I32 (kind 2), as other producers can emit.
@@ -139,17 +137,15 @@ end_function
 #[test]
 fn local_relative_data_relocations_use_containing_chunk() {
     let Some(t) = W::new() else { return };
-    let obj = t.assembled(
+    let obj = t.asm(
         "local_relative",
         ".section .data.z_target,\"\",@\n.globl target\ntarget:\n.int32 42\n.size target, 4\n\
          .section .data.a_delta,\"\",@\n.globl delta\ndelta:\n.int32 target - .\n.int32 target - .\n.size delta, 8\n",
-        &[],
     );
-    let entry = t.obj(
+    let entry = t.cc(
         "read_relative",
         "extern int delta[2]; int result(void) {\
          return *(int*)((char*)&delta[0]+delta[0])+*(int*)((char*)&delta[1]+delta[1]);}",
-        &[],
     );
     for flags in [&["--export=result"][..], &["--export=result", "--emit-relocs"]] {
         t.compare_with(&[entry.clone(), obj.clone()], flags, "e.result()", json!(84), "{}");
@@ -181,10 +177,9 @@ fn compressed_relocations() {
 #[test]
 fn compressed_pic_function_addresses() {
     let Some(t) = W::new() else { return };
-    let a = t.obj(
+    let a = t.pic(
         "pic",
         "int twice(int n) { return n*2; } int (*volatile ptr)(int)=twice; int result(void) { return ptr(21); }",
-        &["-fPIC"],
     );
     let flags = ["--export=result", "--strip-all", "--compress-relocations", "--table-base=127"];
     t.compare_with(&[a], &flags, "e.result()", json!(42), "{}");

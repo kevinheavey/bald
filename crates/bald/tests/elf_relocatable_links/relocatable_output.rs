@@ -1,43 +1,35 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{ScratchDir, scratch_dir};
+use bald_test_support_drivers::{command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
-use std::path::PathBuf;
 use std::process::Command;
 
 use bald_test_support_base::elf_tools::available;
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for name in ["ld", "ld.lld"] {
             bald_test_support_base::bald_as(&dir, name);
         }
-        Self { _tmp: tmp, dir }
+        Self { dir }
     }
 
     /// Assemble `source` with `llvm-mc -triple triple` into `name.o`.
     fn assemble(&self, triple: &str, name: &str, source: &str) {
         std::fs::write(self.dir.join(format!("{name}.s")), source).unwrap();
-        Command::new("llvm-mc")
+        command_in("llvm-mc", &self.dir)
             .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &format!("{name}.o")])
-            .current_dir(&self.dir)
             .checked_output();
     }
 
     fn link(&self, linker: &str, args: &[&str]) {
-        let out = Command::new(self.dir.join(linker))
-            .arg("--no-fork")
-            .args(args)
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
-            .output()
-            .unwrap();
+        let out = uncached_in(self.dir.join(linker), &self.dir).arg("--no-fork").args(args).output().unwrap();
         assert!(out.status.success(), "{linker} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     }
 
@@ -142,13 +134,7 @@ fn lld_binary_only_partial_link_without_emulation_is_refused() {
     let case = Case::new();
     std::fs::write(case.dir.join("blob.bin"), b"\x01\x02\x03\x04\x05").unwrap();
     for args in [&["-r", "-b", "binary", "blob.bin", "-o", "r.o"][..], &["-b", "binary", "blob.bin", "-o", "x"]] {
-        let out = Command::new(case.dir.join("ld.lld"))
-            .arg("--no-fork")
-            .args(args)
-            .current_dir(&case.dir)
-            .env("BALD_CACHE", "0")
-            .output()
-            .unwrap();
+        let out = uncached_in(case.dir.join("ld.lld"), &case.dir).arg("--no-fork").args(args).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "ld.lld {args:?}: {stderr}");
         assert!(stderr.contains("target emulation unknown"), "ld.lld {args:?}: {stderr}");
@@ -272,9 +258,8 @@ fn partial_link_fills_trailing_script_gaps_in_code_sections() {
     let gnu: &[u8] = &[0x66, 0x2e, 0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0, 0x0f, 0x1f, 0x40, 0];
     for (linker, fill) in [("ld", gnu.to_vec()), ("ld.lld", vec![0xcc; 14])] {
         case.link(linker, &["-r", "-T", "v.ld", "c.o", "-o", "x.o"]);
-        Command::new("llvm-objcopy")
+        command_in("llvm-objcopy", &case.dir)
             .args(["-O", "binary", "--only-section=.text", "x.o", "text.bin"])
-            .current_dir(&case.dir)
             .checked_output();
         let text = std::fs::read(case.dir.join("text.bin")).unwrap();
         assert_eq!(text.len(), 16, "{linker}");

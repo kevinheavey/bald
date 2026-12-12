@@ -1,7 +1,6 @@
 use super::*;
 use bald_test_support_base::elf_tools::compiler_archiver;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 #[test]
@@ -108,7 +107,7 @@ fn hidden_and_localized_lto_definitions_can_specialize() {
     let native = t.path("native.o");
     std::fs::write(&native_source, "int secret(int); int native_answer(void){return secret(8);}").unwrap();
     command(&["-O2", "-fPIC", "-c"], &[&native_source], &native);
-    let script = write_fixture(t.path("exports.map"), "{ global: answer; native_answer; local: *; };");
+    let script = t.write("exports.map", "{ global: answer; native_answer; local: *; };");
     for hidden in [true, false] {
         std::fs::write(
             &source,
@@ -139,8 +138,8 @@ fn hidden_and_localized_lto_definitions_can_specialize() {
             } else {
                 assert!(!asm.contains("imul") && asm.contains("$0x31"), "{asm}");
             }
-            let caller = write_fixture(
-                t.path("check.c"),
+            let caller = t.write(
+                "check.c",
                 if native_root {
                     "int answer(void),native_answer(void); int main(void){return answer()!=49 || native_answer()!=64;}"
                 } else {
@@ -168,7 +167,7 @@ fn mllvm_options_reach_the_elf_lto_backend() {
     );
     let t = TestDir::new();
     let bdir = bald_as_ld(&t);
-    let source = write_fixture(t.path("backend.c"), "int main(void) { return 0; }\n");
+    let source = t.write("backend.c", "int main(void) { return 0; }\n");
     for mode in ["-flto=full", "-flto=thin"] {
         let exe = t.path("backend.out");
         let link = |option: &str| {
@@ -176,9 +175,7 @@ fn mllvm_options_reach_the_elf_lto_backend() {
                 .arg(format!("-fuse-ld={}", bdir.join("ld").display()))
                 .args([mode, "-Wl,--no-fork,--lto-O0,-mllvm"])
                 .arg(format!("-Wl,{option}"))
-                .arg(&source)
-                .arg("-o")
-                .arg(&exe)
+                .input_output(&source, &exe)
                 .output()
                 .unwrap()
         };
@@ -286,7 +283,7 @@ fn library_calls_lto_adds_take_an_earlier_archive_member_over_an_as_needed_libra
     // reference. Bald keeps that IR copy global, so the member shares main's
     // counter: its __divti3 adds the second bump() to 21 / 7 and main exits 1.
     let t = TestDir::new();
-    write_fixture(t.path("uniq.h"), "inline int bump() { static int cnt; return ++cnt; }\n");
+    t.write("uniq.h", "inline int bump() { static int cnt; return ++cnt; }\n");
     let include = format!("-I{}", t.dir.path().display());
     let main = compile_with(
         &t,
@@ -397,9 +394,7 @@ fn foreign_target_bitcode_is_refused_before_codegen() {
         let output = Command::new(bald_bfd_executable())
             .env("TMPDIR", &temporaries)
             .arg(&main)
-            .arg(&foreign)
-            .arg("-o")
-            .arg(t.path("foreign.out"))
+            .input_output(&foreign, t.path("foreign.out"))
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -424,9 +419,7 @@ fn gcc_ir_offered_to_llvmgold_names_the_plugin_it_needs() {
     let output = Command::new("clang")
         .arg(format!("--ld-path={}", bald_bfd_executable().display()))
         .arg("-flto")
-        .arg(&gcc_ir)
-        .arg("-o")
-        .arg(t.path("gcc-ir.out"))
+        .input_output(&gcc_ir, t.path("gcc-ir.out"))
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -488,12 +481,9 @@ fn bitcode_from_a_newer_llvm_links_with_that_llvms_plugin() {
     std::fs::create_dir_all(&lld).unwrap();
     bald_as(&lld, "ld.lld");
     let path = llvm.path_with_versioned_clang(&t.path("versioned"));
-    write_fixture(
-        t.path("m.c"),
-        "#include <stdio.h>\nint lib(int);\nint main(void){ printf(\"%d\\n\", lib(40)); return 0; }\n",
-    );
-    write_fixture(
-        t.path("l.c"),
+    t.write("m.c", "#include <stdio.h>\nint lib(int);\nint main(void){ printf(\"%d\\n\", lib(40)); return 0; }\n");
+    t.write(
+        "l.c",
         "__attribute__((noinline)) int helper(int x){ return x + 2; }\nint lib(int x){ return helper(x); }\n",
     );
     for mode in ["-flto=full", "-flto=thin"] {
@@ -503,9 +493,7 @@ fn bitcode_from_a_newer_llvm_links_with_that_llvms_plugin() {
                 let object = t.path(&format!("{name}{mode}.o"));
                 Command::new(llvm.tool("clang"))
                     .args(["-O2", mode, "-c"])
-                    .arg(t.path(&format!("{name}.c")))
-                    .arg("-o")
-                    .arg(&object)
+                    .input_output(t.path(&format!("{name}.c")), &object)
                     .checked_as("newer clang -flto -c");
                 object
             })
@@ -541,9 +529,7 @@ fn bitcode_from_a_newer_llvm_links_with_that_llvms_plugin() {
             let older = t.path(&format!("m-system{mode}.o"));
             Command::new("clang")
                 .args(["-O2", mode, "-c"])
-                .arg(t.path("m.c"))
-                .arg("-o")
-                .arg(&older)
+                .input_output(t.path("m.c"), &older)
                 .checked_as("system clang -flto -c");
             let archive = t.path(&format!("l{mode}.a"));
             Command::new(llvm.tool("llvm-ar")).arg("crs").arg(&archive).arg(&objects[1]).checked_output();

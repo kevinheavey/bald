@@ -6,14 +6,14 @@
 
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, assert_runs_42, bald_as_lld_link, readobj, run, tools};
+use bald_test_support_pe::pe::{P, PeCommand, assert_runs_42, readobj, run, tools};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The reference lld-link, or bald as `lld-link` with a cache in `t`.
 fn linker(t: &P, reference: bool) -> Command {
-    let mut command = if reference { reference_lld(Flavor::LldLink) } else { bald_as_lld_link(t.dir.path()) };
+    let mut command = if reference { reference_lld(Flavor::LldLink) } else { t.as_lld_link() };
     command.current_dir(t.dir.path());
     command
 }
@@ -59,8 +59,8 @@ fn dll_with_noexp_and_many_drectve_exports() {
             .args(["/MANIFEST:NO", "/DEBUG:FULL", "/NOEXP", "/DLL", "/NOENTRY", "/NODEFAULTLIB"])
             .arg(&exports)
             .arg(&other)
-            .arg(format!("/IMPLIB:{}", lib.display()))
-            .arg(format!("/OUT:{}", dll.display()))
+            .path_arg("/IMPLIB", &lib)
+            .path_arg("/OUT", &dll)
             .arg(format!("/PDB:{}", t.path(&format!("{name}.pdb")).display())));
         let names = export_names(&dll);
         assert_eq!(names.len(), COUNT, "{name}");
@@ -100,8 +100,8 @@ fn exports_of_symbols_without_function_type_link() {
             let lib = t.path(&format!("{name}.lib"));
             run(linker(&t, reference)
                 .args(["/ENTRY:entry", "/SUBSYSTEM:CONSOLE", "/NODEFAULTLIB"])
-                .arg(format!("/OUT:{}", exe.display()))
-                .arg(format!("/IMPLIB:{}", lib.display()))
+                .path_arg("/OUT", &exe)
+                .path_arg("/IMPLIB", &lib)
                 .arg(&object)
                 .arg(&entry));
             assert_eq!(export_names(&exe), ["main"], "{name}");
@@ -132,12 +132,12 @@ fn cmake_incremental_override_and_manifest_file() {
         command
             .arg("/nologo")
             .arg(&object)
-            .arg(format!("/out:{}", exe.display()))
+            .path_arg("/out", &exe)
             .arg(format!("/implib:{}", t.path(&format!("{name}.lib")).display()))
             .arg(format!("/pdb:{}", t.path(&format!("{name}.pdb")).display()))
             .args(["/version:0.0", "/machine:x64", "/INCREMENTAL:NO", "/debug", "/INCREMENTAL"])
             .args(["/subsystem:console", "/nodefaultlib", "/MANIFEST"])
-            .arg(format!("/MANIFESTFILE:{}", manifest.display()));
+            .path_arg("/MANIFESTFILE", &manifest);
         run(&mut command);
         assert!(std::fs::read_to_string(&manifest).unwrap().contains("<assembly"), "{name}");
         assert_runs_42(&exe);
@@ -161,7 +161,7 @@ fn archive_member_that_is_not_coff_is_ignored() {
         let exe = t.path(&format!("{}.exe", tag(reference)));
         run(linker(&t, reference)
             .args(["/ENTRY:mainCRTStartup", "/SUBSYSTEM:CONSOLE", "/NODEFAULTLIB", "/OPT:REF,NOICF", "/DEBUG"])
-            .arg(format!("/OUT:{}", exe.display()))
+            .path_arg("/OUT", &exe)
             .arg(&main)
             .arg(&rlib));
         assert_runs_42(&exe);
@@ -212,7 +212,7 @@ fn empty_resources_link() {
                 .arg("/nologo")
                 .arg(&object)
                 .arg(res)
-                .arg(format!("/out:{}", exe.display()))
+                .path_arg("/out", &exe)
                 .arg(format!("/pdb:{}", t.path(&format!("{name}.pdb")).display()))
                 .args(["/machine:x64", "/debug", "/INCREMENTAL", "/subsystem:console", "/nodefaultlib"])
                 .args(["/entry:mainCRTStartup", "/MANIFEST:NO"]);
@@ -274,7 +274,7 @@ fn icon_resources_are_embedded() {
         let exe = t.path(&format!("{}.exe", tag(reference)));
         run(linker(&t, reference)
             .args(["/nologo", "/incremental:no", "/subsystem:console", "/nodefaultlib", "/entry:mainCRTStartup"])
-            .arg(format!("/out:{}", exe.display()))
+            .path_arg("/out", &exe)
             .arg(&object)
             .arg(t.path("demo.res")));
         let image = std::fs::read(&exe).unwrap();

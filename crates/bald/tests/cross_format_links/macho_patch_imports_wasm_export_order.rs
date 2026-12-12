@@ -1,3 +1,4 @@
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_wasm_reader::export_names;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -46,8 +47,7 @@ fn incremental_patch_drops_an_import_only_dead_code_references() {
         } else {
             command.env("BALD_CACHE", "0");
         }
-        let output = command.args(args).arg(main).arg(&helper).arg(&library).arg("-o").arg(out).output().unwrap();
-        bald_test_support_macho::macho::assert_success(&output, "bald");
+        let output = command.args(args).arg(main).arg(&helper).input_output(&library, out).checked_as("bald");
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
     let cache = t.path("cache");
@@ -69,16 +69,7 @@ fn incremental_patch_drops_an_import_only_dead_code_references() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
     if reference.exists() {
         let out = t.path("reference");
-        let output = Command::new(reference)
-            .args(args)
-            .arg(&main)
-            .arg(&helper)
-            .arg(&library)
-            .arg("-o")
-            .arg(&out)
-            .output()
-            .unwrap();
-        bald_test_support_macho::macho::assert_success(&output, "ld64.lld");
+        Command::new(reference).args(args).arg(&main).arg(&helper).input_output(&library, &out).checked_as("ld64.lld");
         let names = undefined_symbols(&out);
         assert!(!names.iter().any(|name| name == "_q0"), "ld64.lld imports {names:?}");
     }
@@ -93,9 +84,7 @@ fn wasm_compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf
     let output = Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-c"])
         .args(flags)
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&c, &object)
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -103,20 +92,7 @@ fn wasm_compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf
 }
 
 fn wasm_link(reference: bool, args: &[&OsStr], out: &Path) -> Vec<u8> {
-    let mut command = if reference {
-        Command::new(reference_lld_path(Flavor::WasmLd))
-    } else {
-        let mut command = Command::new(bald_executable());
-        command.env("BALD_CACHE", "0").args(["-flavor", "wasm"]);
-        command
-    };
-    let output = command.args(args).arg("-o").arg(out).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{} failed: {}",
-        if reference { "wasm-ld" } else { "bald" },
-        String::from_utf8_lossy(&output.stderr)
-    );
+    bald_test_support_wasm_objects::wasm_link_output(reference, args, out);
     std::fs::read(out).unwrap()
 }
 
@@ -216,8 +192,12 @@ fn incremental_import_membership_and_strength_survive_repeated_edits() {
                 } else {
                     cmd.env("BALD_CACHE", "0");
                 }
-                let out = cmd.arg(main).arg(&helper).arg(&dead).arg(&library).arg("-o").arg(out).output().unwrap();
-                bald_test_support_macho::macho::assert_success(&out, "repeated import patch");
+                let out = cmd
+                    .arg(main)
+                    .arg(&helper)
+                    .arg(&dead)
+                    .input_output(&library, out)
+                    .checked_as("repeated import patch");
                 String::from_utf8_lossy(&out.stderr).into_owned()
             };
             let main = compile(

@@ -5,13 +5,13 @@ use bald_test_support_drivers::CheckedCommand;
 fn repeated_dso_imports_keep_each_error_origin_and_accept_late_providers() {
     bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && glibc_static_available());
     let mut t = TestDir::new();
-    let importer = t.obj("audit-import.s", ".text\n.globl audit_import\naudit_import: jmp audit_target@PLT\n", &[]);
-    let target = t.obj("audit-target.s", ".text\n.globl audit_target\naudit_target: mov $42,%eax\n ret\n", &[]);
+    let importer = t.object("audit-import.s", ".text\n.globl audit_import\naudit_import: jmp audit_target@PLT\n");
+    let target = t.object("audit-target.s", ".text\n.globl audit_target\naudit_target: mov $42,%eax\n ret\n");
     let main =
-        t.obj("audit-main.c", "extern int audit_import(void); int main(void) { return audit_import() != 42; }\n", &[]);
+        t.object("audit-main.c", "extern int audit_import(void); int main(void) { return audit_import() != 42; }\n");
     // An unlisted DT_NEEDED provider defers these references to the later
     // shared-library audit rather than the positional demand check.
-    let needed_obj = t.obj("audit-needed.s", ".text\n.globl audit_unused\naudit_unused: ret\n", &[]);
+    let needed_obj = t.object("audit-needed.s", ".text\n.globl audit_unused\naudit_unused: ret\n");
     let needed = t.path("libaudit-needed.so");
     Command::new(bald_bfd_executable())
         .args(["--no-fork", "-shared", "-soname", "libaudit-needed.so", "-o"])
@@ -98,7 +98,7 @@ fn repeated_dso_imports_keep_each_error_origin_and_accept_late_providers() {
 fn forced_undefined_name_is_not_a_library_undefined_reference() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let lib_obj = t.obj("u-lib.s", ".text\n.globl lf\nlf: call s1@PLT\n ret\n", &["-fPIC"]);
-    let main = t.obj("u-main.s", ".globl _start\n_start: ret\n", &[]);
+    let main = t.object("u-main.s", ".globl _start\n_start: ret\n");
     let lib = t.path("libu.so");
     Command::new(bald_bfd_executable()).args(["--no-fork", "-shared", "-o"]).arg(&lib).arg(&lib_obj).checked_output();
     let link = |extra: &[&str]| {

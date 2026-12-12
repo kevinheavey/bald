@@ -641,9 +641,7 @@ int main(void) {
     let cc = Command::new("xcrun")
         .arg("clang")
         .args(["-target", ARM64, "-isysroot", &sdk.path, "-fobjc-arc", "-O1", "-c"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .output()
         .unwrap();
     skip_unless!(cc.status.success(), "skipping: cannot compile Objective-C here");

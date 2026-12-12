@@ -6,7 +6,6 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::{compile_with, with_bald};
 use bald_test_support_host_tools::elf_image::Image;
 use std::path::{Path, PathBuf};
@@ -70,14 +69,13 @@ void *second(void) { return &right; }
 "#,
         &["-fPIC", "-ffunction-sections", "-O2"],
     );
-    let caller = t.obj(
+    let caller = t.object(
         "main.c",
         r#"
 #include <stdint.h>
 void *first(void), *second(void);
 int main(void) { return (uintptr_t)first() != 0x1100 || (uintptr_t)second() != 0x2300; }
 "#,
-        &[],
     );
     let (exe, _) = link(
         &t,
@@ -141,7 +139,7 @@ int main(void) {
 #[test]
 fn icf_string_literal() {
     let mut t = TestDir::new();
-    let a = t.obj(
+    let a = t.object(
         "a.s",
         r#"
 .section .rodata.str1.1,"aMS",@progbits,1
@@ -152,9 +150,8 @@ fn icf_string_literal() {
 first: lea .Lstr(%rip), %rax; ret
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
-    let b = t.obj(
+    let b = t.object(
         "b.s",
         r#"
 .section .rodata.str1.1,"aMS",@progbits,1
@@ -164,16 +161,14 @@ first: lea .Lstr(%rip), %rax; ret
 second: lea .Lstr(%rip), %rax; ret
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
-    let main = t.obj(
+    let main = t.object(
         "main.c",
         r#"
 #include <string.h>
 const char *first(void), *second(void);
 int main(void) { return strcmp(first(), "test!") || strcmp(second(), "test!"); }
 "#,
-        &[],
     );
     let (exe, _) = link(&t, "strings", &[&a, &b, &main], &["-Wl,--icf=all"]);
     assert!(run(&exe).is_empty());
@@ -184,7 +179,7 @@ int main(void) { return strcmp(first(), "test!") || strcmp(second(), "test!"); }
 #[test]
 fn icf_fde_padding() {
     let mut t = TestDir::new();
-    let funcs = t.obj(
+    let funcs = t.object(
         "frames.s",
         r#"
 .section .text.first,"ax",@progbits
@@ -203,10 +198,9 @@ second: mov $5, %eax; ret
 .long 20, . - .Lcie, second - ., 6, 0, 0
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
     let main =
-        t.obj("main.c", "int first(void), second(void); int main(void) { return first() != 5 || second() != 5; }", &[]);
+        t.object("main.c", "int first(void), second(void); int main(void) { return first() != 5 || second() != 5; }");
     let (exe, _) = link(&t, "frames", &[&funcs, &main], &["-Wl,--icf=all"]);
     assert!(run(&exe).is_empty());
     let image = Image::read(&exe);
@@ -230,7 +224,7 @@ Func *from_data = chosen;
         &["-fPIC"],
     );
     let (library, _) = link(&t, "libchoice.so", &[&dso], &["-shared", "-Wl,-soname,libchoice.so"]);
-    let main = t.obj(
+    let main = t.object(
         "main.c",
         r#"
 typedef int Func(void);
@@ -240,7 +234,6 @@ Func *from_address(void);
 extern Func *from_data;
 int main(void) { return from_call() != 42 || from_address() != chosen || from_data != chosen; }
 "#,
-        &[],
     );
     let (exe, _) = link(&t, "preempt", &[&main, &library], &["-Wl,-rpath,$ORIGIN"]);
     assert!(run(&exe).is_empty());
@@ -269,8 +262,8 @@ int main(void) { return selected() != 3 || pointer() != 3; }
 
 fn bsd_archive(short_index_name: bool) {
     let mut t = TestDir::new();
-    let member = t.obj("member.c", "int archive_member(void) { return 43; }", &[]);
-    let caller = t.obj("main.c", "int archive_member(void); int main(void) { return archive_member() != 43; }", &[]);
+    let member = t.object("member.c", "int archive_member(void) { return 43; }");
+    let caller = t.object("main.c", "int archive_member(void); int main(void) { return archive_member() != 43; }");
     let object = std::fs::read(member).unwrap();
     let mut bytes = b"!<arch>\n".to_vec();
     // BSD short member names are space padded and have no trailing slash.
@@ -285,7 +278,7 @@ fn bsd_archive(short_index_name: bool) {
             bytes.push(b'\n');
         }
     }
-    let archive = write_fixture(t.path("libbsd.a"), bytes);
+    let archive = t.write("libbsd.a", bytes);
     let (exe, trace) = link(&t, "bsd", &[&caller, &archive], &["-Wl,-t,-t"]);
     let trace = String::from_utf8_lossy(&trace.stdout);
     assert!(trace.lines().any(|line| line.ends_with("libbsd.a)member.o")), "{trace}");
@@ -306,7 +299,7 @@ fn archive_bsd_short_index_name() {
 #[test]
 fn no_error_rwx_segments() {
     let mut t = TestDir::new();
-    let main = t.obj("main.c", "int main(void) { return 0; }", &[]);
+    let main = t.object("main.c", "int main(void) { return 0; }");
     let (exe, _) =
         link(&t, "rwx", &[&main], &["-Wl,--no-warn-rwx-segments,--no-error-rwx-segments,--no-error-execstack"]);
     assert!(run(&exe).is_empty());
@@ -315,7 +308,7 @@ fn no_error_rwx_segments() {
 #[test]
 fn no_mmap_output_file() {
     let mut t = TestDir::new();
-    let main = t.obj("main.c", "int main(void) { return 0; }", &[]);
+    let main = t.object("main.c", "int main(void) { return 0; }");
     let (normal, _) = link(&t, "normal", &[&main], &[]);
     let (buffered, _) = link(&t, "buffered", &[&main], &["-Wl,--no-mmap-output-file"]);
     assert!(std::fs::read(normal).unwrap() == std::fs::read(&buffered).unwrap());
@@ -329,8 +322,8 @@ fn relocatable_many_sections() {
     for n in 0..65_400 {
         input.push_str(&format!(".section .data.probe{n},\"aw\",@progbits\n.byte 1\n"));
     }
-    t.compile("sections.s", &input, &[]);
-    t.compile("main.c", "int main(void) { return 0; }", &[]);
+    t.add_source("sections.s", &input);
+    t.add_source("main.c", "int main(void) { return 0; }");
     let combined = t.link_ok(&["-r"]);
     let header = std::fs::read(&combined).unwrap();
     let shoff = u64::from_le_bytes(header[40..48].try_into().unwrap()) as usize;
@@ -376,7 +369,7 @@ int main(void) {
 "#,
         &["-fno-PIC", "-fno-PIE"],
     );
-    write_fixture(t.path("versions.map"), "V1 {}; V2 { global: get_*; call_*; local: *; };");
+    t.write("versions.map", "V1 {}; V2 { global: get_*; call_*; local: *; };");
     let check = |objects: &[&Path], flags: &[&str]| {
         let mut so_options = vec!["-shared", "-Wl,--version-script=versions.map,-soname,libversioned.so"];
         so_options.extend(flags);
@@ -411,7 +404,7 @@ fn z_global() {
 #[ignore = "Bald does not synthesize PT_OPENBSD_RANDOMIZE for .openbsd.randomdata"]
 fn openbsd_randomdata() {
     let mut t = TestDir::new();
-    let main = t.obj(
+    let main = t.object(
         "main.c",
         r#"
 #include <errno.h>
@@ -428,7 +421,6 @@ int main(void) {
     return 0;
 }
 "#,
-        &[],
     );
     let (protected, _) = link(&t, "protected", &[&main], &["-Wl,-z,relro"]);
     let segments = readelf_stdout(&["-Wl"], &protected);

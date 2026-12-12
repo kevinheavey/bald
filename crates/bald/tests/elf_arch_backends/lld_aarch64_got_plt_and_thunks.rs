@@ -4,8 +4,7 @@
 //! range thunk for a section-symbol target takes that symbol's empty name.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use std::process::Command;
 
 const SHF_AARCH64_PURECODE: u64 = 0x2000_0000;
@@ -37,11 +36,10 @@ fn lld_aarch64_got_has_no_header_and_plt_is_purecode() {
     let Some(t) = TestDir::requiring(&["aarch64-linux-gnu-as"], "aarch64 assembler missing") else {
         return;
     };
-    std::fs::write(t.path("lib.s"), ".globl g\n.data\ng: .quad 1\n.text\n.globl f\nf: ret\n").unwrap();
-    write_fixture(t.path("m.s"), ".globl _start\n_start: adrp x0, :got:g\nldr x0, [x0, :got_lo12:g]\nbl f\nret\n");
+    t.write("lib.s", ".globl g\n.data\ng: .quad 1\n.text\n.globl f\nf: ret\n");
+    t.write("m.s", ".globl _start\n_start: adrp x0, :got:g\nldr x0, [x0, :got_lo12:g]\nbl f\nret\n");
     for name in ["lib", "m"] {
-        Command::new("aarch64-linux-gnu-as")
-            .current_dir(t.dir.path())
+        command_in("aarch64-linux-gnu-as", t.dir.path())
             .args([&format!("{name}.s"), "-o"])
             .arg(format!("{name}.o"))
             .checked_output();
@@ -65,16 +63,13 @@ fn lld_aarch64_thunk_for_a_section_symbol_has_an_empty_name() {
         return;
     };
     // `far` is local: the branch is against `.far`'s section symbol.
-    write_fixture(
-        t.path("a.s"),
-        ".globl _start\n.text\n_start: bl far\nret\n.section .far,\"ax\",@progbits\nfar: ret\n",
-    );
-    Command::new("aarch64-linux-gnu-as").current_dir(t.dir.path()).args(["a.s", "-o", "a.o"]).checked_output();
+    t.write("a.s", ".globl _start\n.text\n_start: bl far\nret\n.section .far,\"ax\",@progbits\nfar: ret\n");
+    command_in("aarch64-linux-gnu-as", t.dir.path()).args(["a.s", "-o", "a.o"]).checked_output();
     link(
         &t,
         &["-flavor", "ld.lld", "--section-start=.text=0x400000", "--section-start=.far=0x20000000", "a.o", "-o", "out"],
     );
-    let symbols = Command::new("readelf").current_dir(t.dir.path()).args(["-sW", "out"]).output().unwrap();
+    let symbols = command_in("readelf", t.dir.path()).args(["-sW", "out"]).output().unwrap();
     let text = String::from_utf8(symbols.stdout).unwrap();
     let thunks: Vec<&str> =
         text.lines().filter_map(|line| line.split_whitespace().nth(7)).filter(|name| name.contains("Thunk")).collect();

@@ -1,7 +1,6 @@
 //! Batch b14: GNU ld PRs 13229-13855.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
 
 /// The bytes of `section` in `file`, read from `objdump -s -j <section>`.
 fn b14_section_bytes(file: &Path, section: &str) -> Vec<u8> {
@@ -38,16 +37,6 @@ fn b14_code1_instructions(file: &Path) -> Vec<String> {
         }
     }
     instructions
-}
-
-/// Can `gcc -m32` build and link a C program through Bald?
-fn b14_i386_ok(t: &TestDir) -> bool {
-    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
-    let ok = link_with(driver(t, "gcc"), &["-m32"], &[&probe], &t.path("probe32")).status.success();
-    if !ok {
-        eprintln!("skipping: no i386 C library");
-    }
-    ok
 }
 
 /// PR ld/13229: ld did not support the plugin's IRONLY_EXP resolution, so
@@ -165,9 +154,9 @@ fn pr_13273_arm_identical_pcs_config_does_not_warn() {
 #[test]
 fn pr_13287_lto_as_needed_cxx_program_links() {
     let Some(t) = x86_64_fixture(&["g++"]) else { return };
-    let source = write_fixture(t.path("pr13287.cc"), "int main() {return 0; }\n");
+    let source = t.write("pr13287.cc", "int main() {return 0; }\n");
     let mut modes = vec![vec!["-flto", "-fuse-linker-plugin", "-Wl,--as-needed"]];
-    if b14_i386_ok(&t) {
+    if gcc_m32_available(&t) {
         modes.push(vec!["-m32", "-flto", "-fuse-linker-plugin", "-Wl,--as-needed"]);
     }
     for (i, flags) in modes.iter().enumerate() {
@@ -225,10 +214,9 @@ fn pr_13301_sparc_tls_call_relaxation_keeps_delay_slot() {
 fn pr_13343_backwards_location_counter_error_names_its_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gcc(&t, "a.s", ".text\n.globl _start\n_start: ret\n ret\n");
-    write(&t, "script.ld", "SECTIONS {\n    text_test_section : {\n        *(.text)\n\n        . += -1;\n    }\n}\n");
-    write(&t, "empty.ld", "\n");
-    let script = t.path("script.ld");
-    let empty = t.path("empty.ld");
+    let script =
+        t.write("script.ld", "SECTIONS {\n    text_test_section : {\n        *(.text)\n\n        . += -1;\n    }\n}\n");
+    let empty = t.write("empty.ld", "\n");
     let args = ["-T", script.to_str().unwrap(), "-T", empty.to_str().unwrap()];
     let stderr = rejected(&ld(&args, &[&object], &t.path("a")));
     assert!(stderr.contains("text_test_section"), "{stderr}");
@@ -242,15 +230,12 @@ fn pr_13343_backwards_location_counter_error_names_its_section() {
 fn pr_13400_script_padding_above_four_gib() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gcc(&t, "toobig.s", "\t.text\n\t.globl _start\n_start:\thlt\n");
-    write(
-        &t,
+    let script = t.write(
         "toobig.x",
         "SECTIONS {\n  . = 0x10000;\n  .text : { *(.text) }\n  . = ALIGN(0x1000);\n  RESERVE_START = .;\n\
          .reserve : { . = 0x1500000000 - RESERVE_START; }\n}\n",
     );
-    let script = t.path("toobig.x");
-    let exe = t.path("toobig");
-    assert_success(&ld(&["-m", "elf_x86_64", "-static", "-T", script.to_str().unwrap()], &[&object], &exe));
+    let exe = linked(t.path("toobig"), &["-m", "elf_x86_64", "-static", "-T", script.to_str().unwrap()], &[&object]);
     let sections = readelf_ok(&["-SW"], &exe);
     let line = sections.lines().find(|l| l.contains(" .reserve ")).unwrap_or_else(|| panic!("{sections}"));
     let fields: Vec<&str> = line.split(']').nth(1).unwrap().split_whitespace().collect();
@@ -268,8 +253,7 @@ fn pr_13468_z_text_without_shared() {
     let source = ".text\n.globl foo\nfoo: ret\n.globl _start\n_start: call foo\n hlt\n";
     let i386 = asm32(&t, "a32.s", source);
     let x86_64 = native_asm(&t, "a64.s", source);
-    let exe = t.path("a32");
-    assert_success(&ld(&["-z", "text", "-m", "elf_i386"], &[&i386], &exe));
+    let exe = linked(t.path("a32"), &["-z", "text", "-m", "elf_i386"], &[&i386]);
     let header = readelf_ok(&["-h"], &exe);
     assert!(header.contains("EXEC"), "{header}");
     assert_success(&ld(&["-z", "text", "-m", "elf_x86_64"], &[&x86_64], &t.path("a64")));
@@ -318,8 +302,7 @@ fn pr_13491_pe_secrel32_against_external_symbol() {
         ".text\n.globl main\nmain: ret\n.section .rdata,\"dr\"\nref: .secrel32 var\n.secrel32 loc\n\
          .data\nloc: .long 5\n",
     );
-    let exe = t.path("s.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "main"], &[&user, &def], &exe));
+    let exe = linked(t.path("s.exe"), &["-m", "i386pep", "-e", "main"], &[&user, &def]);
     let headers = objdump(&["-h"], &exe);
     let data = headers.lines().find(|l| l.split_whitespace().nth(1) == Some(".data")).unwrap();
     let data_vma = u64::from_str_radix(data.split_whitespace().nth(3).unwrap(), 16).unwrap();
@@ -345,8 +328,7 @@ fn pr_13600_protected_function_pc32_in_shared_library() {
         "\t.text\n\t.globl foo\n\t.protected foo\n\t.type foo, @function\nfoo:\n\tleaq foo(%rip), %rax\n\
          \tret\n\t.size foo, .-foo\n\t.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let lib = t.path("libt1.so");
-    assert_success(&ld(&["-shared"], &[&object], &lib));
+    let lib = linked(t.path("libt1.so"), &["-shared"], &[&object]);
     let relocs = readelf_ok(&["-rW"], &lib);
     assert!(relocs.contains("no relocations"), "{relocs}");
     let code = objdump(&["-d"], &lib);
@@ -361,8 +343,7 @@ fn pr_13600_protected_function_pc32_in_shared_library() {
 fn pr_13616_x86_64_code_padding_is_nops() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "foo.s", ".section code1,\"ax\",@progbits\n.align 32\n\tret\n");
-    let exe = t.path("foo");
-    assert_success(&ld(&["-e", "0"], &[&object, &object], &exe));
+    let exe = linked(t.path("foo"), &["-e", "0"], &[&object, &object]);
     let bytes = b14_section_bytes(&exe, "code1");
     assert_eq!(bytes.len(), 33, "{bytes:x?}");
     assert_eq!((bytes[0], bytes[32]), (0xc3, 0xc3), "{bytes:x?}");
@@ -381,10 +362,8 @@ fn pr_13710_def_file_library_after_exports() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object =
         mingw64_asm(&t, "a.s", ".text\n.globl my_func\nmy_func: ret\n.globl DllMain\nDllMain: mov $1, %eax\n ret\n");
-    write(&t, "a.def", "EXPORTS\nmy_func\nLIBRARY mylib.dll\n");
-    let def = t.path("a.def");
-    let dll = t.path("out.dll");
-    assert_success(&ld(&["-m", "i386pep", "--shared", "-e", "DllMain"], &[&object, &def], &dll));
+    let def = t.write("a.def", "EXPORTS\nmy_func\nLIBRARY mylib.dll\n");
+    let dll = linked(t.path("out.dll"), &["-m", "i386pep", "--shared", "-e", "DllMain"], &[&object, &def]);
     let private = objdump(&["-p"], &dll);
     assert!(pe_exports(&private).any(|(_, name)| name == "my_func"), "{private}");
     assert!(private.lines().any(|l| l.starts_with("Name ") && l.trim_end().ends_with(" mylib.dll")), "{private}");
@@ -397,8 +376,7 @@ fn pr_13710_def_file_library_after_exports() {
 fn pr_13779_lto_object_through_script_input() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     gcc_with(&t, &["-flto"], "a.c", "int main (){return 7;}\n");
-    write(&t, "a.ld", "INPUT(a.o)\n");
-    let script = t.path("a.ld");
+    let script = t.write("a.ld", "INPUT(a.o)\n");
     let exe = t.path("a");
     assert_success(&link_with(driver(&t, "gcc"), &["-flto"], &[&script], &exe));
     assert_eq!(run(&exe).status.code(), Some(7));
@@ -438,8 +416,7 @@ fn pr_13802_arm_common_overridden_by_shared_definition_stays_undefined() {
         "\t.text\n\t.globl\t_start\n_start:\n\t.comm\tfoo, 4, 4\n\t.section .debug_foo,\"\",%progbits\n\
          \t.balign\t16\n\t.4byte\tfoo\n\t.balign\t16\n",
     );
-    let lib = t.path("libcomm-data.so");
-    assert_success(&ld(&["-m", "armelf_linux_eabi", "-shared"], &[&lib_object], &lib));
+    linked(t.path("libcomm-data.so"), &["-m", "armelf_linux_eabi", "-shared"], &[&lib_object]);
     let exe = t.path("comm-data");
     let dir = format!("-L{}", t.dir.path().display());
     assert_success(&ld(&["-m", "armelf_linux_eabi", &dir, "-lcomm-data"], &[&object], &exe));
@@ -491,7 +468,7 @@ fn pr_13811_gc_sections_exclude_libs_drops_collected_references() {
 #[test]
 fn pr_13817_i386_pointer_to_local_ifunc_in_shared_library() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    if !b14_i386_ok(&t) {
+    if !gcc_m32_available(&t) {
         return;
     }
     let lib_object = gcc_with(
@@ -525,8 +502,7 @@ fn pr_13817_i386_pointer_to_local_ifunc_in_shared_library() {
 fn pr_13675_i386_code_padding_avoids_long_nops() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = asm32(&t, "foo.s", ".section code1,\"ax\",@progbits\n.align 32\n\tret\n");
-    let exe = t.path("foo");
-    assert_success(&ld(&["-m", "elf_i386", "-e", "0"], &[&object, &object], &exe));
+    let exe = linked(t.path("foo"), &["-m", "elf_i386", "-e", "0"], &[&object, &object]);
     let bytes = b14_section_bytes(&exe, "code1");
     assert_eq!(bytes.len(), 33, "{bytes:x?}");
     assert_eq!((bytes[0], bytes[32]), (0xc3, 0xc3), "{bytes:x?}");

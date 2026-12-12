@@ -2,24 +2,22 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{ScratchDir, scratch_dir, uncached, uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), bin.join("ld")).unwrap();
-        Self { _tmp: tmp, dir }
+        Self { dir }
     }
 
     fn write(&self, name: &str, text: &str) -> PathBuf {
@@ -27,7 +25,7 @@ impl Case {
     }
 
     fn gcc(&self, args: &[&str], what: &str) {
-        let out = Command::new("gcc").env("BALD_CACHE", "0").args(args).current_dir(&self.dir).output().unwrap();
+        let out = uncached("gcc").args(args).current_dir(&self.dir).output().unwrap();
         assert!(out.status.success(), "{what}: {}", String::from_utf8_lossy(&out.stderr));
     }
 
@@ -53,13 +51,11 @@ impl Case {
 
     /// Link with gcc driving bald as GNU ld and run the program.
     fn link_run(&self, args: &[&str]) -> String {
-        let out = Command::new("gcc")
-            .env("BALD_CACHE", "0")
+        let out = uncached_in("gcc", &self.dir)
             .arg(format!("-B{}", self.dir.join("bin").display()))
             .args(["-o", "prog", "-L."])
             .args(args)
             .arg("-Wl,-rpath,$ORIGIN")
-            .current_dir(&self.dir)
             .output()
             .unwrap();
         assert!(out.status.success(), "bald link of {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));

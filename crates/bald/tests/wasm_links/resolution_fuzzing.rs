@@ -1,6 +1,7 @@
-use crate::support::{archive, setup_with, wasm_compile_o1, wasm_linker};
+use crate::support::{archive, setup_with, wasm_compile_o1};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_wasm_objects::wasm_linker;
 use bald_test_support_wasm_reader::export_names;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

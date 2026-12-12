@@ -48,9 +48,8 @@ fn elf_branch_route_changes_keep_unrelated_relocations_and_update_current_calls(
     // Retain a relative data field alongside the directly applied absolute word.
     for (triple, arm) in [("x86_64-linux-gnu", false), ("aarch64-linux-gnu", true), ("aarch64_be-linux-gnu", true)] {
         for local_bridge in [false, true] {
-            let temp = tempfile::tempdir().unwrap();
+            let temp = bald_test_support_incremental::fixture();
             let dir = temp.path();
-            std::fs::create_dir(dir.join("scratch")).unwrap();
             let assemble =
                 |name: &str, source: &str| bald_test_support_incremental::compile_asm(dir, triple, name, source);
             let (call, jump, returns, exit) = if arm {
@@ -141,17 +140,13 @@ fn elf_report_and_lto_vetoes_keep_independently_proved_work() {
             eprintln!("skipping: ELF LTO incremental proof check requires clang's LLVMgold.so");
             continue;
         }
-        let temp = tempfile::tempdir().unwrap();
+        let temp = bald_test_support_incremental::fixture();
         let dir = temp.path();
-        std::fs::create_dir(dir.join("scratch")).unwrap();
         compile(dir, "x86_64-linux-gnu", "fixed", "volatile int data=7; int fixed(void){return data;}");
         success(Command::new("llvm-ar").current_dir(dir).args(["crs", "lib.a", "fixed.o"]).output().unwrap());
         let link = |scratch| {
             let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-            command.current_dir(dir).args([
-                "--no-fork",
-                "--stats",
-                "--incremental",
+            command.current_dir(dir).args(bald_test_support_incremental::INCREMENTAL_STATS).args([
                 "--no-relax",
                 "--build-id=sha1",
                 "-e",
@@ -213,9 +208,8 @@ fn elf_report_and_lto_vetoes_keep_independently_proved_work() {
 fn elf_merge_proofs_follow_referenced_fragments_instead_of_whole_maps() {
     // Mixed absolute/relative data still exercises a real cached transformation.
     for triple in ["x86_64-linux-gnu", "aarch64-linux-gnu", "aarch64_be-linux-gnu"] {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = bald_test_support_incremental::fixture();
         let dir = temp.path();
-        std::fs::create_dir(dir.join("scratch")).unwrap();
         let asm = |name: &str, text: &str| bald_test_support_incremental::compile_asm(dir, triple, name, text);
         asm(
             "fixed",
@@ -349,10 +343,8 @@ fn macho_range_thunk_side_writes_survive_structural_relinks() {
     let link = |scratch| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
         command
+            .args(bald_test_support_incremental::INCREMENTAL_STATS)
             .args([
-                "--no-fork",
-                "--stats",
-                "--incremental",
                 "-static",
                 "-arch",
                 "arm64",
@@ -496,9 +488,8 @@ fn wasm_archive_gc_and_metadata_reuse_while_compressed_code_changes() {
 #[test]
 fn wasm_reports_and_replaced_outputs_retain_independent_transforms() {
     for partial in [false, true] {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = bald_test_support_incremental::fixture();
         let dir = temp.path();
-        std::fs::create_dir(dir.join("scratch")).unwrap();
         compile(dir, "wasm32", "fixed", "volatile int fixed_value=7; int fixed(void){return fixed_value;}");
         let link = |scratch| {
             let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
@@ -971,9 +962,8 @@ fn nonallocated_comdat_twins_match_scratch_across_unrelated_symbol_edits() {
 
 #[test]
 fn macho_live_support_rebuilds_current_why_live_parents() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     let run = |scratch| {
         cached_link(
             dir,

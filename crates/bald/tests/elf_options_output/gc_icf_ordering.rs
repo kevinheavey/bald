@@ -3,8 +3,7 @@ use crate::support::have;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::PathBuf;
@@ -22,9 +21,7 @@ fn lld_path(t: &TestDir, reference: bool) -> PathBuf {
 fn lld_link(t: &TestDir, driver: &str, reference: bool, output: &str, args: &[&str]) {
     let ld = lld_path(t, reference);
     output_ok(
-        Command::new(driver)
-            .current_dir(t.dir.path())
-            .env("BALD_CACHE", "0")
+        uncached_in(driver, t.dir.path())
             .arg("-fuse-ld=lld")
             .arg(format!("--ld-path={}", ld.display()))
             .args(args)
@@ -61,12 +58,8 @@ fn lld_keeps_the_lsda_of_a_collected_function_but_bald_does_not() {
          int may(int x) { if (x > 100) throw 5; return x; }\n\
          int main(int c, char **) { std::printf(\"%d\\n\", may(c)); return 0; }\n",
     );
-    Command::new("clang++")
-        .current_dir(t.dir.path())
-        .args(["-O1", "-fPIC", "-shared", "e.cc", "-o", "libexc.so"])
-        .checked_output();
-    Command::new("clang++")
-        .current_dir(t.dir.path())
+    command_in("clang++", t.dir.path()).args(["-O1", "-fPIC", "-shared", "e.cc", "-o", "libexc.so"]).checked_output();
+    command_in("clang++", t.dir.path())
         .args(["-O1", "-ffunction-sections", "-c", "m.cc", "-o", "m.o"])
         .checked_output();
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
@@ -105,10 +98,7 @@ fn lld_call_graph_edge_to_a_folded_function_counts_for_its_survivor() {
          int main(int argc, char **a) { return pad1(argc) + pad2(argc) + y(argc); }\n\
          __asm__(\".cg_profile main, y, 1000\\n.cg_profile main, pad2, 10\\n\");\n",
     );
-    Command::new("clang")
-        .current_dir(t.dir.path())
-        .args(["-O1", "-ffunction-sections", "-c", "i.c", "-o", "c.o"])
-        .checked_output();
+    command_in("clang", t.dir.path()).args(["-O1", "-ffunction-sections", "-c", "i.c", "-o", "c.o"]).checked_output();
     let mut orders = Vec::new();
     for (reference, output) in [(true, "ref"), (false, "bald")] {
         lld_link(&t, "clang", reference, output, &["c.o", "-Wl,--icf=all"]);
@@ -146,7 +136,7 @@ fn lld_lto_keeps_c_identifier_section_symbols_visible_only_for_referenced_start_
          printf(\"ds_a %d %d\\n\", (int)(__stop_ds_a - __start_ds_a), used_handler(c));\n\
          return 0;\n}\n",
     );
-    Command::new("clang").current_dir(t.dir.path()).args(["-O2", "-flto", "-c", "c.c", "-o", "c.o"]).checked_output();
+    command_in("clang", t.dir.path()).args(["-O2", "-flto", "-c", "c.c", "-o", "c.o"]).checked_output();
     let mut runs = Vec::new();
     for (reference, output) in [(true, "ref"), (false, "bald")] {
         // Explicit: Bald defaults to `-z nostart-stop-gc` in every
@@ -174,10 +164,7 @@ fn lld_ordering_file_entry_for_a_folded_function_orders_its_survivor() {
          int main(int argc, char **a) { return pad1(argc) + pad2(argc) + y(argc) + x(argc); }\n",
     );
     write_fixture(t.path("order.txt"), "pad2\ny\nmain\n");
-    Command::new("clang")
-        .current_dir(t.dir.path())
-        .args(["-O1", "-ffunction-sections", "-c", "o.c", "-o", "o.o"])
-        .checked_output();
+    command_in("clang", t.dir.path()).args(["-O1", "-ffunction-sections", "-c", "o.c", "-o", "o.o"]).checked_output();
     let mut orders = Vec::new();
     for (reference, output) in [(true, "ref"), (false, "bald")] {
         lld_link(&t, "clang", reference, output, &["o.o", "-Wl,--icf=all,--symbol-ordering-file=order.txt"]);
@@ -208,17 +195,15 @@ fn gnu_ld() -> PathBuf {
 fn gnu_section_ordering_fragment_may_name_an_empty_default_output_section() {
     skip_unless!(gnu_ld().exists() && have("gcc") && have("nm"));
     let t = TestDir::new();
-    write_fixture(
-        t.path("fo.c"),
+    t.write(
+        "fo.c",
         "int a_fn(int x){return x+1;}\nint b_fn(int x){return x*3;}\nint c_fn(int x){return x-7;}\n\
          void _start(void){ for(;;){ a_fn(b_fn(c_fn(1))); } }\n",
     );
-    Command::new("gcc")
-        .current_dir(t.dir.path())
+    command_in("gcc", t.dir.path())
         .args(["-O1", "-ffunction-sections", "-fno-pic", "-c", "fo.c", "-o", "fo.o"])
         .checked_output();
-    write_fixture(
-        t.path("order.t"),
+    t.write("order.t",
         ".text : {\n  *(.text.c_fn)\n  *(.text.a_fn)\n}\n.tdata : { *(.tdata.tls_hot) }\n.tbss : { *(.tbss.tls_cold) }\n",
     );
     let ld = t.path("ld");
@@ -226,13 +211,7 @@ fn gnu_section_ordering_fragment_may_name_an_empty_default_output_section() {
     let mut orders = Vec::new();
     for (linker, output) in [(gnu_ld(), "ref"), (ld, "bald")] {
         output_ok(
-            Command::new(linker).current_dir(t.dir.path()).env("BALD_CACHE", "0").args([
-                "fo.o",
-                "--section-ordering-file",
-                "order.t",
-                "-o",
-                output,
-            ]),
+            uncached_in(linker, t.dir.path()).args(["fo.o", "--section-ordering-file", "order.t", "-o", output]),
             output,
         );
         let nm = stdout(Command::new("nm").args(["-n"]).arg(t.path(output)), "nm -n");
@@ -256,30 +235,23 @@ fn gnu_section_ordering_fragment_may_name_an_empty_default_output_section() {
 fn gnu_section_ordering_fragment_captures_orphan_inputs() {
     skip_unless!(gnu_ld().exists() && have("gcc") && have("readelf"));
     let t = TestDir::new();
-    write_fixture(
-        t.path("fp.c"),
+    t.write(
+        "fp.c",
         "__attribute__((section(\"hotvars\"))) int hot = 5;\nint cold = 1;\n\
          int slow_fn(int x) { return x + cold; }\n\
          __attribute__((section(\"fastpath\"))) int fast_fn(int x) { return x * 2 + hot; }\n\
          void _start(void) { for (;;) { slow_fn(fast_fn(1)); } }\n",
     );
-    Command::new("gcc")
-        .current_dir(t.dir.path())
+    command_in("gcc", t.dir.path())
         .args(["-O1", "-ffunction-sections", "-fdata-sections", "-fno-pic", "-c", "fp.c", "-o", "fp.o"])
         .checked_output();
-    write_fixture(t.path("order.t"), ".text : { *(fastpath) }\n.data : { *(hotvars) }\n");
+    t.write("order.t", ".text : { *(fastpath) }\n.data : { *(hotvars) }\n");
     let ld = t.path("ld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &ld).unwrap();
     let mut layouts = Vec::new();
     for (linker, output) in [(gnu_ld(), "ref"), (ld, "bald")] {
         output_ok(
-            Command::new(linker).current_dir(t.dir.path()).env("BALD_CACHE", "0").args([
-                "fp.o",
-                "--section-ordering-file",
-                "order.t",
-                "-o",
-                output,
-            ]),
+            uncached_in(linker, t.dir.path()).args(["fp.o", "--section-ordering-file", "order.t", "-o", output]),
             output,
         );
         let sections = stdout(Command::new("readelf").args(["-SW"]).arg(t.path(output)), "readelf -S");

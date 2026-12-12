@@ -3,8 +3,7 @@ use crate::lld_script_relro::{link, link_both};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -53,8 +52,8 @@ fn lld_insert_inputless_section_inherits_write_flag() {
         "#include <stdio.h>\nlong arena_fill(void);\nint main(void) { printf(\"%ld\\n\", arena_fill()); return 0; }\n",
         &["-O1"],
     );
-    write_fixture(
-        t.path("heap.lds"),
+    t.write(
+        "heap.lds",
         "SECTIONS {\n  .heap (NOLOAD) : {\n    . = ALIGN(16);\n    __heap_start = .;\n    . += 0x10000;\n\
          __heap_end = .;\n  }\n} INSERT AFTER .data;\n",
     );
@@ -111,8 +110,8 @@ fn lld_symbol_after_dropped_synthetic_section_stays_in_previous_section() {
          .section .rodata,\"a\"\n.globl banner\nbanner: .asciz \"Linux\"\n.data\n.quad 1\n",
         &["--target=aarch64-linux-gnu"],
     );
-    write_fixture(
-        t.path("vmlinux.lds"),
+    t.write(
+        "vmlinux.lds",
         "OUTPUT_ARCH(aarch64)\nENTRY(_text)\nSECTIONS\n{\n . = 0xffff800008000000;\n\
          .head.text : { _text = .; KEEP(*(.head.text)) }\n\
          .text : ALIGN(0x00010000) {\n  _stext = .;\n  *(.text.hot .text.hot.*) *(.text .text.fixup)\n  *(.got)\n }\n\
@@ -156,8 +155,8 @@ fn lld_sizeof_headers_counts_load_after_nobits() {
          .section .lbss,\"awl\",@nobits\n.globl big_bss\nbig_bss: .zero 4096\n",
         &["--target=x86_64-linux-gnu"],
     );
-    write_fixture(
-        t.path("default.x"),
+    t.write(
+        "default.x",
         "ENTRY(_start)\nSECTIONS\n{\n\
          PROVIDE (__executable_start = SEGMENT_START(\"text-segment\", 0x400000)); \
          . = SEGMENT_START(\"text-segment\", 0x400000) + SIZEOF_HEADERS;\n\
@@ -186,14 +185,7 @@ fn lld_sizeof_headers_counts_load_after_nobits() {
     assert_eq!(status.code(), Some(7), "the LLD-linked program reads its large data");
     let ld_lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &ld_lld).unwrap();
-    Command::new(&ld_lld)
-        .env("BALD_CACHE", "0")
-        .arg("--no-fork")
-        .current_dir(t.path(""))
-        .args(args)
-        .arg("-o")
-        .arg(t.path("a.bald"))
-        .checked_output();
+    uncached_in(&ld_lld, t.path("")).arg("--no-fork").args(args).arg("-o").arg(t.path("a.bald")).checked_output();
     let status = Command::new(t.path("a.bald")).status().unwrap();
     assert_eq!(status.code(), Some(7), "bald's program does not run like LLD's");
 }

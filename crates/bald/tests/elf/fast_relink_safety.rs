@@ -2,8 +2,7 @@
 
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
-use bald_test_support_elf::elf_cache::{FAST_A_ASM, FAST_START_ASM, assert_verdict, relink_verdict};
+use bald_test_support_elf::elf_cache::{FAST_A_ASM, FAST_START_ASM, assert_verdict, expect_link, relink_verdict};
 use bald_test_support_elf::elf_harness::{link_image, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_relink::coarse_mount::CoarseMount;
@@ -24,8 +23,8 @@ fn edit_value(t: &TestDir, old: u8, value: u8) {
 
 fn fast_objects() -> TestDir {
     let mut t = TestDir::new();
-    t.compile("a.s", FAST_A_ASM, &[]);
-    t.compile("start.s", FAST_START_ASM, &[]);
+    t.add_source("a.s", FAST_A_ASM);
+    t.add_source("start.s", FAST_START_ASM);
     t
 }
 
@@ -33,28 +32,24 @@ fn fast_objects() -> TestDir {
 fn converted_legacy_arrays_require_full_relinks_after_literal_edits() {
     skip_unless!(x86_64_host());
     let mut t = fast_objects();
-    let object = t.compile(
+    let object = t.add_source(
         "legacy.s",
         ".section .ctors,\"aw\",@progbits\n\
         .quad 0x1122334455667788, 0x2233445566778899\n\
         .section .dtors,\"aw\",@progbits\n\
         .quad 0x33445566778899aa, 0x445566778899aabb\n",
-        &[],
     );
-    let (_, output) = t.link(&["--no-fork", "--stats"]);
-    assert_verdict(&output, Verdict::Full);
+    expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Full);
     for value in [0x1122334455667788u64, 0x33445566778899aa] {
         let mut bytes = std::fs::read(&object).unwrap();
         let at = bytes.windows(8).position(|word| word == value.to_le_bytes()).unwrap();
         bytes[at] ^= 1;
         std::fs::write(&object, bytes).unwrap();
-        let (cached, output) = t.link(&["--no-fork", "--stats"]);
-        assert_verdict(&output, Verdict::Full);
+        let cached = expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Full);
         let fresh = link_image(&t, "fresh", &[], UNCACHED);
         assert_eq!(std::fs::read(cached).unwrap(), fresh, "legacy pointer order differs from a fresh link");
     }
-    let (_, output) = t.link(&["--no-fork", "--stats"]);
-    assert_verdict(&output, Verdict::Null);
+    expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Null);
 }
 
 #[test]
@@ -71,14 +66,12 @@ fn relocatable_body_edits_patch_and_keep_build_ids_and_file_mode() {
             }
             let mut args = vec!["--no-fork", "--stats"];
             args.extend_from_slice(&options);
-            let (cached, out) = t.link(&args);
-            assert_verdict(&out, Verdict::Full);
+            let cached = expect_link(t.link(&args), Verdict::Full);
             let mode = std::fs::metadata(&cached).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode & 0o111, 0, "partial output must be a regular file");
             for (old, value) in [(0x2a, 0x2b), (0x2b, 0x2c), (0x2c, 0x2a)] {
                 edit_value(&t, old, value);
-                let (cached, out) = t.link(&args);
-                assert_verdict(&out, Verdict::Patch);
+                let cached = expect_link(t.link(&args), Verdict::Patch);
                 let final_image = t.path("final");
                 Command::new(bald_test_support_base::bald_bfd_executable())
                     .args(["--no-fork", "-o"])
@@ -90,8 +83,7 @@ fn relocatable_body_edits_patch_and_keep_build_ids_and_file_mode() {
                 let fresh = link_image(&t, "fresh.o", &options, UNCACHED);
                 assert!(std::fs::read(&cached).unwrap() == fresh, "stale -r output: {id}");
                 assert_eq!(std::fs::metadata(cached).unwrap().permissions().mode() & 0o777, mode);
-                let (_, out) = t.link(&args);
-                assert_verdict(&out, Verdict::Null);
+                expect_link(t.link(&args), Verdict::Null);
             }
         }
     }
@@ -101,13 +93,11 @@ fn relocatable_body_edits_patch_and_keep_build_ids_and_file_mode() {
 fn patch_links_leave_hard_link_peers_alone() {
     skip_unless!(x86_64_host());
     let t = fast_objects();
-    let (exe, out) = t.link(&["--no-fork", "--stats"]);
-    assert_verdict(&out, Verdict::Full);
+    let exe = expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Full);
     let peer = t.path("peer");
     std::fs::hard_link(&exe, &peer).unwrap();
     edit_value(&t, 0x2a, 0x2b);
-    let (exe, out) = t.link(&["--no-fork", "--stats"]);
-    assert_verdict(&out, Verdict::Full);
+    let exe = expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Full);
     assert_eq!(run(&exe).status.code(), Some(0x2b));
     assert_eq!(run(&peer).status.code(), Some(0x2a), "patched through a hard link");
 
@@ -119,8 +109,7 @@ fn patch_links_leave_hard_link_peers_alone() {
     std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(unusual_mode)).unwrap();
     let before = std::fs::read(&exe).unwrap();
     edit_value(&t, 0x2b, 0x2c);
-    let (exe, out) = t.link(&["--no-fork", "--stats"]);
-    assert_verdict(&out, Verdict::Full);
+    let exe = expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Full);
     assert_eq!(run(&exe).status.code(), Some(0x2c));
     let mode = std::fs::metadata(&exe).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, normal_mode, "patched an output whose mode a full link replaces");
@@ -147,16 +136,13 @@ fn patch_links_honour_the_umask() {
                 .unwrap();
             (exe, out)
         };
-        let (exe, out) = link();
-        assert_verdict(&out, Verdict::Full);
+        let exe = expect_link(link(), Verdict::Full);
         let created = std::fs::metadata(&exe).unwrap().permissions().mode() & 0o7777;
         assert_eq!(created, mode, "umask {umask}");
         edit_value(&t, 0x2a, 0x2b);
-        let (exe, out) = link();
-        assert_verdict(&out, Verdict::Patch);
+        let exe = expect_link(link(), Verdict::Patch);
         assert_eq!(run(&exe).status.code(), Some(0x2b));
-        let (_, out) = link();
-        assert_verdict(&out, Verdict::Null);
+        expect_link(link(), Verdict::Null);
         edit_value(&t, 0x2b, 0x2a);
     }
 }
@@ -171,8 +157,7 @@ fn null_and_patch_links_keep_side_reports() {
     let dep = t.path("dep.d");
     let dep_arg = format!("--dependency-file={}", dep.display());
     let link = || t.link(&["--no-fork", "--stats", &dep_arg]);
-    let (_, out) = link();
-    assert_verdict(&out, Verdict::Full);
+    expect_link(link(), Verdict::Full);
     let listed = |what: &str| {
         let rule = std::fs::read_to_string(&dep).unwrap();
         for input in ["a.o", "start.o"] {
@@ -181,12 +166,10 @@ fn null_and_patch_links_keep_side_reports() {
         std::fs::remove_file(&dep).unwrap();
     };
     listed("full link");
-    let (_, out) = link();
-    assert_verdict(&out, Verdict::Null);
+    expect_link(link(), Verdict::Null);
     listed("null link");
     edit_value(&t, 0x2a, 0x2b);
-    let (_, out) = link();
-    assert_verdict(&out, Verdict::Patch);
+    expect_link(link(), Verdict::Patch);
     listed("patch");
     for report in ["--why-extract=", "--print-archive-stats=", "--print-symbol-counts=", "--reproduce="] {
         let path = t.path("report");
@@ -194,8 +177,7 @@ fn null_and_patch_links_keep_side_reports() {
         let (_, out) = t.link(&["--no-fork", "--stats", &arg]);
         assert!(out.status.success(), "{report}");
         std::fs::remove_file(&path).unwrap();
-        let (_, out) = t.link(&["--no-fork", "--stats", &arg]);
-        assert_verdict(&out, Verdict::Full);
+        expect_link(t.link(&["--no-fork", "--stats", &arg]), Verdict::Full);
         assert!(path.exists(), "{report} was not written again");
     }
     let (_, out) = t.link(&["--no-fork", "--stats", "-y", "value"]);
@@ -218,8 +200,7 @@ fn patches_rolled_back_after_publication_leave_no_reusable_generation() {
     let dep = t.path("dep.d");
     let dep_arg = format!("--dependency-file={}", dep.display());
     let args = ["--no-fork", "--stats", &dep_arg];
-    let (exe, out) = t.link(&args);
-    assert_verdict(&out, Verdict::Full);
+    let exe = expect_link(t.link(&args), Verdict::Full);
     for (old, value) in [(0x2a, 0x2b), (0x2b, 0x2c)] {
         edit_value(&t, old, value);
         std::fs::remove_file(&dep).unwrap();
@@ -229,12 +210,10 @@ fn patches_rolled_back_after_publication_leave_no_reusable_generation() {
         assert_eq!(relink_verdict(&out), Verdict::Patch, "{out:?}");
         assert!(!exe.exists(), "a failed link leaves no output");
         std::fs::remove_dir(&dep).unwrap();
-        let (_, out) = t.link(&args);
-        assert_verdict(&out, Verdict::Full);
+        expect_link(t.link(&args), Verdict::Full);
         assert_eq!(run(&exe).status.code(), Some(i32::from(value)));
         assert_eq!(std::fs::read(&exe).unwrap(), link_image(&t, "fresh", &[], UNCACHED));
-        let (_, out) = t.link(&args);
-        assert_verdict(&out, Verdict::Null);
+        expect_link(t.link(&args), Verdict::Null);
     }
 }
 
@@ -245,9 +224,9 @@ fn patches_rolled_back_after_publication_leave_no_reusable_generation() {
 #[test]
 fn archives_returning_to_earlier_contents_relink() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("start.s", FAST_START_ASM, &[]);
+    t.add_source("start.s", FAST_START_ASM);
     let member = |t: &mut TestDir, value: u8| {
-        let object = t.obj("value.s", &format!(".globl value\nvalue:\n movl ${value}, %eax\n ret\n"), &[]);
+        let object = t.object("value.s", &format!(".globl value\nvalue:\n movl ${value}, %eax\n ret\n"));
         let _ = std::fs::remove_file(t.path("libvalue.a"));
         let archive = t.path("libvalue.a");
         Command::new("ar").arg("rcs").arg(&archive).arg(&object).checked_output();
@@ -285,11 +264,9 @@ fn symbol_list_file_edits_relink() {
         let list = t.path("list");
         let args = ["--no-fork", "--stats", option, list.to_str().unwrap()];
         std::fs::write(&list, before).unwrap();
-        let (_, out) = t.link(&args);
-        assert_verdict(&out, Verdict::Full);
+        expect_link(t.link(&args), Verdict::Full);
         std::fs::write(&list, after).unwrap();
-        let (cached, out) = t.link(&args);
-        assert_verdict(&out, Verdict::Full);
+        let cached = expect_link(t.link(&args), Verdict::Full);
         let fresh = link_image(&t, "fresh", &args[2..], UNCACHED);
         assert!(std::fs::read(cached).unwrap() == fresh, "{option}: stale output");
     }
@@ -304,12 +281,10 @@ fn creating_a_dash_r_file_relinks() {
     t.compile("f.c", "int f(void) { return 0; }\n", &["-fPIC"]);
     let r = t.path("rj");
     let args = ["--no-fork", "--stats", "-shared", "-R", r.to_str().unwrap()];
-    let (_, out) = t.link(&args);
-    assert_verdict(&out, Verdict::Full);
-    t.obj("j.s", ".globl jsym\n.set jsym, 0x55\n", &[]);
+    expect_link(t.link(&args), Verdict::Full);
+    t.object("j.s", ".globl jsym\n.set jsym, 0x55\n");
     std::fs::rename(t.path("j.o"), &r).unwrap();
-    let (cached, out) = t.link(&args);
-    assert_verdict(&out, Verdict::Full);
+    let cached = expect_link(t.link(&args), Verdict::Full);
     let fresh = link_image(&t, "fresh", &args[2..], UNCACHED);
     assert!(std::fs::read(cached).unwrap() == fresh, "stale -R output");
 }
@@ -319,8 +294,7 @@ fn creating_a_dash_r_file_relinks() {
 fn assert_rename_relinks(t: &mut TestDir, args: &[&str], from: &str, to: &str) {
     let mut cached_args = vec!["--no-fork", "--stats"];
     cached_args.extend_from_slice(args);
-    let (_, out) = t.link(&cached_args);
-    assert_verdict(&out, Verdict::Full);
+    expect_link(t.link(&cached_args), Verdict::Full);
     let (from, to) = (t.path(from), t.path(to));
     std::fs::rename(&from, &to).unwrap();
     for object in &mut t.objects {
@@ -328,8 +302,7 @@ fn assert_rename_relinks(t: &mut TestDir, args: &[&str], from: &str, to: &str) {
             object.clone_from(&to);
         }
     }
-    let (cached, out) = t.link(&cached_args);
-    assert_verdict(&out, Verdict::Full);
+    let cached = expect_link(t.link(&cached_args), Verdict::Full);
     let fresh = link_image(t, "fresh", args, UNCACHED);
     assert!(std::fs::read(cached).unwrap() == fresh, "{from:?} -> {to:?}");
 }
@@ -353,15 +326,15 @@ fn renamed_inputs_whose_names_reach_the_output_relink() {
 
     // A linker script places sections by the name of their file.
     let mut t = fast_objects();
-    let script = write_fixture(t.path("s.ld"), "SECTIONS { .mine : { *a.o(.data) } .text : { *(.text) } }\n");
+    let script = t.write("s.ld", "SECTIONS { .mine : { *a.o(.data) } .text : { *(.text) } }\n");
     assert_rename_relinks(&mut t, &["-T", script.to_str().unwrap()], "a.o", "b.o");
 
     // So does one read as an input file, which the options never see. It
     // adds to the default layout (GNU ld takes no `INSERT` from one), so it
     // places only what that layout has no place for.
     let mut t = fast_objects();
-    t.compile("n.s", ".section .custom,\"aw\",@progbits\n.quad 0x1122334455667788\n", &[]);
-    let script = write_fixture(t.path("i.ld"), "SECTIONS { .mine : { *n.o(.custom) } }\n");
+    t.add_source("n.s", ".section .custom,\"aw\",@progbits\n.quad 0x1122334455667788\n");
+    let script = t.write("i.ld", "SECTIONS { .mine : { *n.o(.custom) } }\n");
     assert_rename_relinks(&mut t, &[script.to_str().unwrap()], "n.o", "m.o");
 
     // `.ctors` folds into `.init_array` except in crtbegin/crtend, whose
@@ -369,7 +342,7 @@ fn renamed_inputs_whose_names_reach_the_output_relink() {
     // set reroutes it.
     for (from, to) in [("legacy.o", "crtend.o"), ("crtend.o", "legacy.o")] {
         let mut t = fast_objects();
-        t.compile(&from.replace(".o", ".s"), ".section .ctors,\"aw\",@progbits\n.quad 0x1122334455667788\n", &[]);
+        t.add_source(&from.replace(".o", ".s"), ".section .ctors,\"aw\",@progbits\n.quad 0x1122334455667788\n");
         assert_rename_relinks(&mut t, &[], from, to);
     }
 }
@@ -381,16 +354,15 @@ fn renamed_inputs_whose_names_reach_the_output_relink() {
 fn renaming_a_library_a_deplibs_request_names_relinks() {
     skip_unless!(x86_64_host());
     let mut t = fast_objects();
-    t.compile("deps.s", ".section .deplibs,\"MS\",@0x6fff4c04,1\n.asciz \"foo\"\n", &[]);
-    let member = t.compile("x.s", ".globl x_value\nx_value: ret\n", &[]);
+    t.add_source("deps.s", ".section .deplibs,\"MS\",@0x6fff4c04,1\n.asciz \"foo\"\n");
+    let member = t.add_source("x.s", ".globl x_value\nx_value: ret\n");
     t.objects.retain(|object| *object != member);
     let (from, to) = (t.path("libfoo.a"), t.path("libbar.a"));
     Command::new("ar").arg("rc").arg(&from).arg(&member).checked_output();
     t.objects.push(from.clone());
     // The resolver compares the selected file against direct inputs.
     let args = ["--no-fork", "--stats", "-L", from.parent().unwrap().to_str().unwrap()];
-    let (_, out) = t.link(&args);
-    assert_verdict(&out, Verdict::Full);
+    expect_link(t.link(&args), Verdict::Full);
     std::fs::rename(&from, &to).unwrap();
     *t.objects.last_mut().unwrap() = to;
     let (_, out) = t.link(&args);
@@ -412,21 +384,19 @@ fn incremental_patches_keep_reordered_neighbours() {
         "-T",
     ] {
         let mut t = TestDir::new();
-        t.compile("a.s", ".section .text.fa,\"ax\",@progbits\n.globl fa\nfa: movl $0x2a, %eax\nret\n", &[]);
-        t.compile("b.s", ".section .text.fb,\"ax\",@progbits\n.globl fb\nfb: movl $1, %eax\nret\n", &[]);
-        t.compile(
+        t.add_source("a.s", ".section .text.fa,\"ax\",@progbits\n.globl fa\nfa: movl $0x2a, %eax\nret\n");
+        t.add_source("b.s", ".section .text.fb,\"ax\",@progbits\n.globl fb\nfb: movl $1, %eax\nret\n");
+        t.add_source(
             "start.s",
             ".section .text.start,\"ax\",@progbits\n.globl _start\n_start: call fa\n\
              mov %eax, %edi\ncall fb\nadd %eax, %edi\nmov $60, %eax\nsyscall\n",
-            &[],
         );
-        let file = write_fixture(t.path("arg"), if option == "-T" { script } else { "fb\nfa\n" });
+        let file = t.write("arg", if option == "-T" { script } else { "fb\nfa\n" });
         let mut args = vec!["--no-fork", "--stats", "--incremental", option];
         if !option.starts_with("--s") && !option.starts_with("--r") || option.ends_with("file") {
             args.push(file.to_str().unwrap());
         }
-        let (exe, out) = t.link(&args);
-        assert_verdict(&out, Verdict::Full);
+        let exe = expect_link(t.link(&args), Verdict::Full);
         assert_eq!(run(&exe).status.code(), Some(0x2b), "{option}");
         edit_value(&t, 0x2a, 0x30);
         let (exe, out) = t.link(&args);
@@ -448,9 +418,9 @@ fn same_size_same_mtime_rewrites_never_reuse_cached_tables() {
              .globl {second}\n{second}: mov $2, %eax\nret\n"
         )
     };
-    let one = t.obj("y1.s", &swap("aaa1", "aaa2"), &[]);
-    let two = t.obj("y2.s", &swap("aaa2", "aaa1"), &[]);
-    t.compile("start.s", ".globl _start\n_start: call aaa1\nmov %eax, %edi\nmov $60, %eax\nsyscall\n", &[]);
+    let one = t.object("y1.s", &swap("aaa1", "aaa2"));
+    let two = t.object("y2.s", &swap("aaa2", "aaa1"));
+    t.add_source("start.s", ".globl _start\n_start: call aaa1\nmov %eax, %edi\nmov $60, %eax\nsyscall\n");
     let object = t.path("y.o");
     t.objects.push(object.clone());
     let mtime = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
@@ -460,13 +430,11 @@ fn same_size_same_mtime_rewrites_never_reuse_cached_tables() {
         std::fs::File::options().write(true).open(&object).unwrap().set_modified(mtime).unwrap();
     };
     place(&one);
-    let (exe, out) = t.link(&["--no-fork", "--stats"]);
-    assert_verdict(&out, Verdict::Full);
+    let exe = expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Full);
     assert_eq!(run(&exe).status.code(), Some(1));
     // A full link for another reason, so the cached tables are consulted.
     std::thread::sleep(std::time::Duration::from_millis(50));
-    let (exe, out) = t.link(&["--no-fork", "--stats", "--build-id=sha1"]);
-    assert_verdict(&out, Verdict::Full);
+    let exe = expect_link(t.link(&["--no-fork", "--stats", "--build-id=sha1"]), Verdict::Full);
     assert_eq!(run(&exe).status.code(), Some(1));
     place(&two);
     let (exe, _) = t.link(&["--no-fork", "--stats", "--build-id=sha1"]);
@@ -502,7 +470,7 @@ fn damaged_caches_are_ignored() {
             let mut damaged = pristine.clone();
             damaged[offset] ^= 0x40;
             std::fs::write(&cache, damaged).unwrap();
-            write_fixture(t.path("out"), &base);
+            t.write("out", &base);
             if edit {
                 edit_value(&t, 0x2a, 0x2b);
             }
@@ -528,8 +496,7 @@ fn damaged_input_notes_never_hide_an_edit() {
     let cache = t.path(".out.bald-cache.d/out.bald-cache");
     let link = || t.link(&["--no-fork", "--stats"]);
     edit_value(&t, 0x2a, 0x2b);
-    let (_, out) = link();
-    assert_verdict(&out, Verdict::Full);
+    expect_link(link(), Verdict::Full);
     let header = std::fs::read(&cache).unwrap();
     let word = |at: usize| u64::from_le_bytes(header[at..at + 8].try_into().unwrap()) as usize;
     let (notes, len) = (word(72), word(80));
@@ -545,8 +512,7 @@ fn damaged_input_notes_never_hide_an_edit() {
         edit_value(&t, 0x2b, 0x2a);
         let (_, out) = link();
         assert!(out.status.success());
-        let (_, out) = link();
-        assert_verdict(&out, Verdict::Null);
+        expect_link(link(), Verdict::Null);
         let mut damaged = std::fs::read(&cache).unwrap();
         damaged[offset] = byte.unwrap_or(damaged[offset] ^ 0x01);
         let file = std::fs::File::options().write(true).open(&cache).unwrap();
@@ -570,10 +536,8 @@ fn output_edits_that_restore_the_mtime_relink() {
     // `touch -r` or a timestamp-preserving tool would: size, mtime, inode and
     // device all match the cache, only the ctime moved.
     let t = fast_objects();
-    let (_, out) = t.link(&["--no-fork", "--stats"]);
-    assert_verdict(&out, Verdict::Full);
-    let (exe, out) = t.link(&["--no-fork", "--stats"]);
-    assert_verdict(&out, Verdict::Null);
+    expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Full);
+    let exe = expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Null);
     let reference = std::fs::read(&exe).unwrap();
     let mtime = std::fs::metadata(&exe).unwrap().modified().unwrap();
     let mut edited = reference.clone();
@@ -584,11 +548,9 @@ fn output_edits_that_restore_the_mtime_relink() {
     std::os::unix::fs::FileExt::write_all_at(&file, &edited[last..], last as u64).unwrap();
     file.set_modified(mtime).unwrap();
     drop(file);
-    let (exe, out) = t.link(&["--no-fork", "--stats"]);
-    assert_verdict(&out, Verdict::Full);
+    let exe = expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Full);
     assert!(std::fs::read(&exe).unwrap() == reference, "kept the edited output");
-    let (_, out) = t.link(&["--no-fork", "--stats"]);
-    assert_verdict(&out, Verdict::Null);
+    expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Null);
 }
 
 /// On a filesystem with coarse timestamps, an in-place edit of the output at
@@ -605,8 +567,8 @@ fn output_edits_within_a_coarse_timestamp_tick_relink() {
     };
     for build_id in [None, Some("--build-id=md5"), Some("--build-id=0x1234abcd")] {
         let mut t = TestDir { dir: tempfile::tempdir_in(mount.path()).unwrap(), objects: Vec::new() };
-        t.compile("a.s", FAST_A_ASM, &[]);
-        t.compile("start.s", FAST_START_ASM, &[]);
+        t.add_source("a.s", FAST_A_ASM);
+        t.add_source("start.s", FAST_START_ASM);
         let link = |t: &TestDir, want: Verdict| {
             let args: Vec<&str> = ["--no-fork", "--stats"].into_iter().chain(build_id).collect();
             let (exe, out) = t.link(&args);
@@ -657,8 +619,8 @@ fn output_edits_before_a_forked_teardown_relink() {
         for build_id in [None, Some("--build-id")] {
             let case = format!("tick {tick}, {build_id:?}");
             let mut t = TestDir { dir: tempfile::tempdir_in(mount.path()).unwrap(), objects: Vec::new() };
-            t.compile("a.s", FAST_A_ASM, &[]);
-            t.compile("start.s", FAST_START_ASM, &[]);
+            t.add_source("a.s", FAST_A_ASM);
+            t.add_source("start.s", FAST_START_ASM);
             let args = |extra: &[&'static str]| -> Vec<&str> { extra.iter().copied().chain(build_id).collect() };
             // A forked link, the output it released, and that output edited
             // in place at its size before teardown records it.
@@ -727,17 +689,15 @@ fn a_crash_before_the_commit_marker_forces_a_full_link() {
             (Some(mount), true) => TestDir { dir: tempfile::tempdir_in(mount.path()).unwrap(), objects: Vec::new() },
             (None, true) => continue,
         };
-        t.compile("a.s", FAST_A_ASM, &[]);
-        t.compile("start.s", FAST_START_ASM, &[]);
+        t.add_source("a.s", FAST_A_ASM);
+        t.add_source("start.s", FAST_START_ASM);
         if coarse {
             CoarseMount::start_of_second();
         }
-        let (_, output) = t.link(&["--no-fork", "--stats"]);
-        assert_verdict(&output, Verdict::Full);
+        expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Full);
         edit_value(&t, 0x2a, 0x2b);
         crashed_relink(&t);
-        let (cached, output) = t.link(&["--no-fork", "--stats"]);
-        assert_verdict(&output, Verdict::Full);
+        let cached = expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Full);
         let fresh = link_image(&t, "fresh", &[], UNCACHED);
         assert_eq!(std::fs::read(cached).unwrap(), fresh, "coarse: {coarse}");
     }

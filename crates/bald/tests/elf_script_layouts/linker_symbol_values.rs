@@ -1,8 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -87,8 +85,7 @@ const START: &str = ".text\n.globl _start\n_start: ret\n";
 /// `LOCAL INTERNAL`); only GNU ld clears it.
 #[test]
 fn a34_symval_01_lld_demoted_hidden_symbols_keep_visibility() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(
         t,
         "h",
@@ -110,8 +107,7 @@ fn a34_symval_01_lld_demoted_hidden_symbols_keep_visibility() {
 /// `.symtab` and, under `-pie -E`, in `.dynsym`.
 #[test]
 fn a34_symval_02_gnu_executable_start_is_image_relative() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(t, "a", &format!("{START}.data\n.quad __executable_start, __ehdr_start\n"));
     for (mode, tables) in [(&["-pie", "-E"][..], &[false, true][..]), (&[], &[false])] {
         let args: Vec<&str> = mode.iter().copied().chain(["a.o", "-o", "out"]).collect();
@@ -133,8 +129,7 @@ fn a34_symval_02_gnu_executable_start_is_image_relative() {
 /// `SHN_ABS`.
 #[test]
 fn a34_symval_03_lld_reserved_symbols_are_local_hidden_and_relative() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(
         t,
         "a",
@@ -163,8 +158,7 @@ fn a34_symval_03_lld_reserved_symbols_are_local_hidden_and_relative() {
 /// without IRELATIVE records both are the image base (0x200000).
 #[test]
 fn a34_symval_04_lld_empty_rela_iplt_bounds_are_the_image_base() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(t, "a", &format!("{START}.data\n.quad __rela_iplt_start, __rela_iplt_end, __ehdr_start\n"));
     linked(t, "ld.lld", &["a.o", "-o", "out"]);
     let out = t.join("out");
@@ -182,8 +176,7 @@ fn a34_symval_04_lld_empty_rela_iplt_bounds_are_the_image_base() {
 /// `.init_array` statement) to `.init_array`.
 #[test]
 fn a34_symval_05_gnu_end_symbols_name_the_section_they_end() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(
         t,
         "a",
@@ -205,8 +198,7 @@ fn a34_symval_05_gnu_end_symbols_name_the_section_they_end() {
 /// -1)` of `.init_array` itself.
 #[test]
 fn a34_symval_06_lld_end_symbols_name_the_section_they_end() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(
         t,
         "a",
@@ -230,8 +222,7 @@ fn a34_symval_06_lld_end_symbols_name_the_section_they_end() {
 /// (`LOCAL DEFAULT` in `.symtab`).
 #[test]
 fn a34_symval_07_gnu_referenced_dynamic_and_got_are_objects() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(t, "a", &format!("{START}.data\n.quad _DYNAMIC, _GLOBAL_OFFSET_TABLE_\n"));
     for mode in ["-shared", "-pie"] {
         linked(t, "ld", &[mode, "a.o", "-o", "out"]);
@@ -252,8 +243,7 @@ fn a34_symval_07_gnu_referenced_dynamic_and_got_are_objects() {
 /// not.
 #[test]
 fn a34_symval_08_lld_dynamic_and_got_are_notype_hidden() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(t, "a", &format!("{START}.data\n.quad _DYNAMIC, _GLOBAL_OFFSET_TABLE_\n"));
     gas(t, "b", &format!("{START}.data\n.quad 0\n"));
     for object in ["a.o", "b.o"] {
@@ -297,8 +287,7 @@ fn section_symbols(image: &Path) -> Vec<(u32, u16)> {
 /// section's name from `st_shndx`).
 #[test]
 fn a34_symval_09_emit_relocs_section_symbols_are_unnamed() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(t, "a", &format!("{START}.data\n.quad _start\n"));
     for personality in ["ld", "ld.lld"] {
         linked(t, personality, &["-q", "a.o", "-o", "out"]);
@@ -315,8 +304,7 @@ fn a34_symval_09_emit_relocs_section_symbols_are_unnamed() {
 /// get none.
 #[test]
 fn a34_symval_10_lld_emit_relocs_has_no_synthetic_section_symbols() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(t, "a", &format!("{START}.data\n.quad _start\n.quad _GLOBAL_OFFSET_TABLE_\n"));
     linked(t, "ld.lld", &["-q", "-pie", "a.o", "-o", "out"]);
     let out = t.join("out");
@@ -336,8 +324,7 @@ fn a34_symval_10_lld_emit_relocs_has_no_synthetic_section_symbols() {
 /// `.symtab` (`UND OBJECT`), as the common it was.
 #[test]
 fn a34_symval_11_gnu_no_define_common_imports_stay_objects() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(t, "a", ".comm cm,8,8\n.data\n.quad cm\n");
     linked(t, "ld", &["-shared", "--no-define-common", "a.o", "-o", "out"]);
     let out = t.join("out");
@@ -354,8 +341,7 @@ fn a34_symval_11_gnu_no_define_common_imports_stay_objects() {
 /// does; LLD 23 localizes them in every link.)
 #[test]
 fn a34_symval_12_gnu_static_executable_ignores_version_script_locals() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(t, "a", ".globl _start, keep, hide\n.text\n_start: ret\nkeep: ret\nhide: ret\n");
     std::fs::write(t.join("v.map"), "{ global: keep; local: *; };\n").unwrap();
     for mode in [&[][..], &["-static"]] {

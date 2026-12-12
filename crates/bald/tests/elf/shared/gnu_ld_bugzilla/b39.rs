@@ -1,7 +1,6 @@
 //! Batch b39: GNU ld bugzilla PRs 31848-32367 (GOT/TLS checks, LTO wrapping, PLT SFrame, note placement).
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 /// `(name, address, file offset, size, flags)` of each section in `readelf -SW` order (index 0 left out).
@@ -46,7 +45,7 @@ fn b39_loads(image: &Path) -> Vec<(u64, u64, u64, u64, String)> {
 
 /// Does the host assembler emit SFrame and objdump dump it?
 fn b39_sframe_tools(t: &TestDir) -> bool {
-    write(t, "probe.s", ".text\n.cfi_startproc\nret\n.cfi_endproc\n");
+    t.write("probe.s", ".text\n.cfi_startproc\nret\n.cfi_endproc\n");
     let probe = Command::new("as").arg("--gsframe").arg(t.path("probe.s")).arg("-o").arg(t.path("probe.o")).output();
     let dump = Command::new("objdump").arg("--help").output();
     let ok = probe.is_ok_and(|o| o.status.success())
@@ -113,11 +112,10 @@ fn pr_31848_aarch64_got_entries_of_absolute_symbols_are_not_relocated() {
          .global sym_forced_local_abs\n.set sym_forced_local_abs, 42\n.set sym_local_abs, 42\n",
     );
     let obj = aarch64_asm(&t, "abs-got.s", &src);
-    write(&t, "abs-got.lds", "{ local: sym_forced_local_abs; };\n");
+    t.write("abs-got.lds", "{ local: sym_forced_local_abs; };\n");
     let script = format!("--version-script={}", t.path("abs-got.lds").display());
     for extra in [&[][..], &["-z", "pack-relative-relocs"]] {
-        let out = t.path("a.out");
-        assert_success(&ld(&[&["-pie", script.as_str()][..], extra].concat(), &[&obj], &out));
+        let out = linked(t.path("a.out"), &[&["-pie", script.as_str()][..], extra].concat(), &[&obj]);
         let relocs = readelf_stdout(&["-rW"], &out);
         assert!(!relocs.contains("R_AARCH64_"), "{extra:?}: an absolute value needs no relocation:\n{relocs}");
         assert!(!relocs.contains("Relocation section '.relr"), "{extra:?}:\n{relocs}");
@@ -145,14 +143,12 @@ fn pr_31850_aarch64_discarded_references_need_no_got_entries() {
          .section .discard.text,\"ax\"\ndiscard_text:\n adrp x0, :got:sym_local\n adrp x0, :got:sym_global\n\
          .section .discard.data,\"a\"\ndiscard_data:\n.xword sym_global\n.xword sym_hidden\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "bug.ld",
         "OUTPUT_ARCH(aarch64)\nSECTIONS\n{\n  /DISCARD/ : { *(.discard.*) }\n  . = 0x10000;\n\
          .text : { *(.text) }\n  . = 0x20000;\n  .got  : { *(.got) }\n}\n",
     );
     let out = t.path("a.so");
-    let script = t.path("bug.ld");
     assert_success(&ld(&["-shared", "-T", script.to_str().unwrap()], &[&obj], &out));
     let relocs = readelf_stdout(&["-rW"], &out);
     assert!(!relocs.contains("R_AARCH64_"), "relocations for discarded references:\n{relocs}");
@@ -188,8 +184,7 @@ fn pr_31921_arm_init_after_exidx_in_lma_vma_section_stays_whole() {
          .save {r4, lr}\n push {r4, lr}\n pop {r4, pc}\n .fnend\n .global __aeabi_unwind_cpp_pr0\n .thumb_func\n\
          __aeabi_unwind_cpp_pr0: bx lr\n .data\n .word 1\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "bad.ld",
         "MEMORY { FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 64K\n RAM (xrw) : ORIGIN = 0x20000000, LENGTH = 64K }\n\
          ENTRY(_start)\nSECTIONS {\n  .text : { *(.text*) } >FLASH\n  .data : {\n    *(.data*)\n    . = ALIGN(4);\n\
@@ -197,7 +192,6 @@ fn pr_31921_arm_init_after_exidx_in_lma_vma_section_stays_whole() {
          } >RAM AT> FLASH\n}\n",
     );
     let out = t.path("bad.elf");
-    let script = t.path("bad.ld");
     assert_success(&ld(&["-T", script.to_str().unwrap()], &[&main, &crti, &crtn], &out));
     let dis = tool_stdout("arm-linux-gnueabihf-objdump", &["-d", "-j", ".data"], &out);
     let init = dis.split("<_init>:").nth(1).and_then(|s| s.split("<_fini>:").next()).expect(&dis);
@@ -276,8 +270,7 @@ fn pr_32017_invalid_tls_transition_sequences_are_rejected() {
         rejected(&ld(&[emulation], &[&obj], &out));
     }
     // xorq %rax, foo@GOTTPOFF(%rip), %rax (APX NDD): it cannot become local-exec.
-    write(
-        &t,
+    t.write(
         "tlsie5.s",
         ".text\n.globl _start\n_start:\n.byte 0x62, 0xf4, 0xfc, 0x18, 0x33, 0x05\n\
          .reloc ., R_X86_64_CODE_6_GOTTPOFF, foo-4\n.long 0\nmovq (%rax), %rax\n.globl foo\n\
@@ -303,8 +296,8 @@ fn pr_32017_invalid_tls_transition_sequences_are_rejected() {
 #[test]
 fn pr_32067_oformat_binary_through_the_driver() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "start.s", ".text\n.globl _start\n_start: call foo\n hlt\n.section .note.GNU-stack\n");
-    write(&t, "pr32067.s", ".text\n.globl foo\nfoo:\n ret\n.section .note.GNU-stack\n");
+    t.write("start.s", ".text\n.globl _start\n_start: call foo\n hlt\n.section .note.GNU-stack\n");
+    t.write("pr32067.s", ".text\n.globl foo\nfoo:\n ret\n.section .note.GNU-stack\n");
     for mode in ["-m32", "-m64"] {
         let out = t.path(&format!("bin{mode}"));
         let flags = [mode, "-nostdlib", "-nostartfiles", "-Wl,--oformat,binary"];
@@ -436,8 +429,7 @@ fn pr_32296_sframe_for_ibt_plt_entries_and_plt_sec() {
         ".text\n.globl foo\n.type foo, @function\nfoo:\n.cfi_startproc\n call bar@PLT\n xorl %eax, %eax\n ret\n\
          .cfi_endproc\n.size foo, .-foo\n.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let out = t.path("pltsec.so");
-    assert_success(&ld(&["-shared", "-z", "ibtplt"], &[&foo_object, &bar], &out));
+    let out = linked(t.path("pltsec.so"), &["-shared", "-z", "ibtplt"], &[&foo_object, &bar]);
     let fdes = b39_sframe_fdes(&out);
     let (plt, _, plt_size) = b39_section(&out, ".plt");
     let (sec, _, _) = b39_section(&out, ".plt.sec");
@@ -457,8 +449,7 @@ fn pr_32297_sframe_ibtplt_with_address_taken_function() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     skip_unless!(b39_sframe_tools(&t));
     let (foo_object, bar) = b39_plt_objects(&t);
-    let out = t.path("pltsec.so");
-    assert_success(&ld(&["-shared", "-z", "ibtplt"], &[&foo_object, &bar], &out));
+    let out = linked(t.path("pltsec.so"), &["-shared", "-z", "ibtplt"], &[&foo_object, &bar]);
     b39_assert_plt_sframe_coverage(&out, "-z ibtplt");
 }
 
@@ -470,8 +461,7 @@ fn pr_32298_sframe_covers_every_plt_section() {
     skip_unless!(b39_sframe_tools(&t));
     let (foo_object, bar) = b39_plt_objects(&t);
     for bind in ["now", "lazy"] {
-        let out = t.path(&format!("plt-{bind}.so"));
-        assert_success(&ld(&["-shared", "-z", bind], &[&foo_object, &bar], &out));
+        let out = linked(t.path(&format!("plt-{bind}.so")), &["-shared", "-z", bind], &[&foo_object, &bar]);
         b39_assert_plt_sframe_coverage(&out, bind);
     }
 }
@@ -512,8 +502,7 @@ fn pr_32341_alloc_section_indices_stay_contiguous() {
     for (name, flags) in
         [("pr", &["--build-id", "-z", "separate-code", "-z", "relro", "--rosegment"][..]), ("plain", &["--build-id"])]
     {
-        let out = t.path(name);
-        assert_success(&ld(flags, &[&obj], &out));
+        let out = linked(t.path(name), flags, &[&obj]);
         let sections = b39_sections(&out);
         let alloc: Vec<usize> = (0..sections.len()).filter(|&i| sections[i].4.contains('A')).collect();
         assert!(!alloc.is_empty());
@@ -551,8 +540,7 @@ fn pr_32100_rosegment_keeps_the_build_id_in_the_first_page() {
         ("pie", &["--rosegment", "-pie"]),
         ("so", &["--rosegment", "-shared"]),
     ] {
-        let out = t.path(name);
-        assert_success(&ld(&[&["--build-id"][..], flags].concat(), &[&obj], &out));
+        let out = linked(t.path(name), &[&["--build-id"][..], flags].concat(), &[&obj]);
         let (_, offset, size) = b39_section(&out, ".note.gnu.build-id");
         let first = b39_loads(&out).into_iter().find(|l| l.0 == 0).expect("a PT_LOAD at offset 0");
         assert!(
@@ -619,7 +607,7 @@ fn pr_32131_i386_gd_sequence_with_mov_is_not_silently_broken() {
         "extern int * get_gd (void);\n__thread int gd = 4;\nint main () { return get_gd () == &gd ? 0 : 1; }\n",
     )
     .unwrap();
-    let probe = write_fixture(t.path("probe.c"), "int main (void) { return 0; }\n");
+    let probe = t.write("probe.c", "int main (void) { return 0; }\n");
     skip_unless!(
         link_with(driver(&t, "gcc"), &["-m32"], &[&probe], &t.path("probe")).status.success(),
         "skipping: no i386 C library"

@@ -1,7 +1,6 @@
 use super::*;
 use bald_test_support_base::elf_tools::compiler_archiver;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 fn gcc_lto_host() -> bool {
@@ -105,7 +104,7 @@ fn exclude_libs_hides_symver_aliases_of_gcc_ir() {
          int impl_v1(void) { return 1; }\nint api(void) { return 2; }\n",
     );
     let lib = archive(&t, "l.a", &[&member]);
-    let map = write_fixture(t.path("v.map"), "VER_1 { global: *; };\nVER_2 { global: api; } VER_1;\n");
+    let map = t.write("v.map", "VER_1 { global: *; };\nVER_2 { global: api; } VER_1;\n");
     let so = t.path("o.so");
     with_bald("gcc", &t)
         .args(["-O2", "-flto", "-shared", "-Wl,--whole-archive"])
@@ -166,7 +165,7 @@ fn ld_lld_defsym_and_script_assignments_preempt_ir_definitions() {
     let main =
         ir("m.c", "#include <stdio.h>\nint foo(void);\nint main(void) { printf(\"%d\\n\", foo()); return 0; }\n");
     let lld = bald_as(t.dir.path(), "ld.lld");
-    let script = write_fixture(t.path("s.lds"), "foo = bar;\n");
+    let script = t.write("s.lds", "foo = bar;\n");
     for (name, option) in
         [("defsym", "-Wl,--defsym,foo=bar".to_string()), ("script", format!("-Wl,{}", script.display()))]
     {

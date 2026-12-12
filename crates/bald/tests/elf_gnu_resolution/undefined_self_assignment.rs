@@ -8,7 +8,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 #[test]
 fn an_assignment_reading_only_itself_is_undefined() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("e.s", ".globl _start\n_start: ret\n.data\n.quad sym1\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    t.add_source("e.s", ".globl _start\n_start: ret\n.data\n.quad sym1\n.section .note.GNU-stack,\"\",@progbits\n");
     let script = t.path("s.t");
     for (text, value) in [
         ("sym1 = sym1;\n", None),

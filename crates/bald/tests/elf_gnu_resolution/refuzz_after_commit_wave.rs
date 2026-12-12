@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::{command_in, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
@@ -41,18 +42,12 @@ fn gnu_later_hidden_reference_keeps_the_weak_definition_that_replaced_a_shared_o
     for (name, text) in files {
         std::fs::write(dir.join(name), text).expect("write source");
     }
-    run_ok(
-        Command::new("gcc").current_dir(dir).args(["-O1", "-fcommon", "-fPIC", "-c", "c.c", "w.c", "w2.c", "lib.c"]),
-        "gcc -c",
-    );
-    run_ok(Command::new("gcc").current_dir(dir).args(["-O1", "-fPIE", "-c", "m.c", "public.c"]), "gcc -c m.c");
+    run_ok(command_in("gcc", dir).args(["-O1", "-fcommon", "-fPIC", "-c", "c.c", "w.c", "w2.c", "lib.c"]), "gcc -c");
+    run_ok(command_in("gcc", dir).args(["-O1", "-fPIE", "-c", "m.c", "public.c"]), "gcc -c m.c");
     let ref_dir = linker_dir(dir, "ref", &reference);
     let bald_dir = linker_dir(dir, "bald", &bald_bfd_executable());
     run_ok(
-        Command::new("gcc")
-            .current_dir(dir)
-            .arg(format!("-B{}", ref_dir.display()))
-            .args(["-shared", "lib.o", "-o", "libL.so"]),
+        command_in("gcc", dir).arg(format!("-B{}", ref_dir.display())).args(["-shared", "lib.o", "-o", "libL.so"]),
         "gcc -shared",
     );
     let rpath = format!("-Wl,-rpath,{}", dir.display());
@@ -69,8 +64,7 @@ fn gnu_later_hidden_reference_keeps_the_weak_definition_that_replaced_a_shared_o
         for (side, ld_dir) in [("ref", &ref_dir), ("bald", &bald_dir)] {
             let exe = dir.join(format!("{label}-{side}.out"));
             run_ok(
-                Command::new("gcc")
-                    .current_dir(dir)
+                command_in("gcc", dir)
                     .arg(format!("-B{}", ld_dir.display()))
                     .args(["-pie", "-L."])
                     .args(inputs)
@@ -113,17 +107,16 @@ fn gnu_positional_provide_with_an_ir_defined_operand_keeps_the_rescanned_member_
     for (name, text) in files {
         std::fs::write(dir.join(name), text).expect("write source");
     }
-    run_ok(Command::new("gcc").current_dir(dir).args(["-O1", "-c", "main.c", "hook.c"]), "gcc -c native");
-    run_ok(Command::new("gcc").current_dir(dir).args(["-O1", "-flto", "-c", "o0.c", "helper.c"]), "gcc -flto -c");
-    run_ok(Command::new("ar").current_dir(dir).args(["rcs", "libhook.a", "helper.o", "hook.o"]), "ar");
+    run_ok(command_in("gcc", dir).args(["-O1", "-c", "main.c", "hook.c"]), "gcc -c native");
+    run_ok(command_in("gcc", dir).args(["-O1", "-flto", "-c", "o0.c", "helper.c"]), "gcc -flto -c");
+    run_ok(command_in("ar", dir).args(["rcs", "libhook.a", "helper.o", "hook.o"]), "ar");
     let ref_dir = linker_dir(dir, "ref", &reference);
     let bald_dir = linker_dir(dir, "bald", &bald_bfd_executable());
     let mut outputs = Vec::new();
     for (side, ld_dir) in [("ref", &ref_dir), ("bald", &bald_dir)] {
         let exe = dir.join(format!("{side}.out"));
         run_ok(
-            Command::new("gcc")
-                .current_dir(dir)
+            command_in("gcc", dir)
                 .arg(format!("-B{}", ld_dir.display()))
                 .args(["-O1", "-flto", "main.o", "o0.o", "-Wl,defaults.ld", "libhook.a", "-o"])
                 .arg(&exe),
@@ -160,16 +153,9 @@ fn gnu_defined_conditional_provide_with_an_undefined_untaken_branch_leaves_an_as
     for (name, text) in files {
         std::fs::write(dir.join(name), text).expect("write source");
     }
-    run_ok(Command::new("gcc").current_dir(dir).args(["-O1", "-c", "main.c"]), "gcc -c main.c");
+    run_ok(command_in("gcc", dir).args(["-O1", "-c", "main.c"]), "gcc -c main.c");
     run_ok(
-        Command::new("gcc").current_dir(dir).args([
-            "-fPIC",
-            "-shared",
-            "s1.c",
-            "-o",
-            "libs1.so",
-            "-Wl,-soname,libs1.so",
-        ]),
+        command_in("gcc", dir).args(["-fPIC", "-shared", "s1.c", "-o", "libs1.so", "-Wl,-soname,libs1.so"]),
         "gcc libs1.so",
     );
     let ref_dir = linker_dir(dir, "ref", &reference);
@@ -179,8 +165,7 @@ fn gnu_defined_conditional_provide_with_an_undefined_untaken_branch_leaves_an_as
     for (side, ld_dir) in [("ref", &ref_dir), ("bald", &bald_dir)] {
         let exe = dir.join(format!("{side}.out"));
         run_ok(
-            Command::new("gcc")
-                .current_dir(dir)
+            command_in("gcc", dir)
                 .arg(format!("-B{}", ld_dir.display()))
                 .args(["main.o", "defaults.ld", "-Wl,--as-needed", "-L.", "-ls1", "-Wl,--no-as-needed", &rpath, "-o"])
                 .arg(&exe),
@@ -205,8 +190,7 @@ fn gnu_positional_provide_predicates_keep_script_and_dso_chronology() {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     for (name, source) in [
         (
             "main.c",
@@ -224,10 +208,10 @@ fn gnu_positional_provide_predicates_keep_script_and_dso_chronology() {
     ] {
         std::fs::write(dir.join(name), source).unwrap();
     }
-    run_ok(Command::new("gcc").current_dir(dir).args(["-O1", "-c", "main.c", "late.c"]), "compile inputs");
+    run_ok(command_in("gcc", dir).args(["-O1", "-c", "main.c", "late.c"]), "compile inputs");
     for name in ["trigger", "hook"] {
         run_ok(
-            Command::new("gcc").current_dir(dir).args([
+            command_in("gcc", dir).args([
                 "-fPIC",
                 "-shared",
                 &format!("{name}.c"),
@@ -252,8 +236,7 @@ fn gnu_positional_provide_predicates_keep_script_and_dso_chronology() {
         for (side, linker) in [("GNU", &reference), ("bald", &bald)] {
             let exe = dir.join(format!("{label}-{side}.out"));
             run_ok(
-                Command::new("gcc")
-                    .current_dir(dir)
+                command_in("gcc", dir)
                     .arg(format!("-B{}", linker.display()))
                     .args(["-no-pie", "main.o", "-L."])
                     .args(&inputs)

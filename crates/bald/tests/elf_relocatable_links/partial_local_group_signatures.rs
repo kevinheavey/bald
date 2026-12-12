@@ -4,8 +4,8 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::wait_child;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::fmt::Write;
-use std::process::Command;
 use std::time::Duration;
 
 #[test]
@@ -15,14 +15,11 @@ fn partial_link_with_many_sections_and_locals() {
     for i in 0..100_000 {
         writeln!(source, ".section .data.part{i},\"aw\",@progbits\nlocal_{i}: .byte 1").unwrap();
     }
-    let object = t.compile("many.s", &source, &[]);
+    let object = t.add_source("many.s", &source);
     let partial = t.path("partial.o");
-    let mut child = Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    let mut child = uncached(bald_bfd_executable())
         .args(["--no-fork", "--threads=1", "-r"])
-        .arg(object)
-        .arg("-o")
-        .arg(&partial)
+        .input_output(object, &partial)
         .spawn()
         .unwrap();
     // A generous ceiling catches the former minute-long quadratic scan.
@@ -37,7 +34,7 @@ fn partial_link_filters_only_discarded_local_group_signatures() {
     let Some(mut t) = TestDir::x86_64() else { return };
     // Both groups use the same local COMDAT signature; only one survives.
     for (file, signature) in [("a.s", "a"), ("b.s", "b")] {
-        t.compile(
+        t.add_source(
             file,
             &format!(
                 ".local sig\n\
@@ -45,7 +42,6 @@ fn partial_link_filters_only_discarded_local_group_signatures() {
                  sig: .byte 0\n\
                  .text\n.local ordinary_{signature}\nordinary_{signature}: .byte 1\n"
             ),
-            &[],
         );
     }
     for flags in [vec!["-r"], vec!["-r", "--force-group-allocation"]] {

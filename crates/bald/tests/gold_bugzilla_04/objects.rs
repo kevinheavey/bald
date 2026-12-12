@@ -12,11 +12,11 @@ const STACK: &str = ".section .note.GNU-stack,\"\",@progbits\n";
 #[test]
 fn pr_12431_relocatable_link_keeps_lto_sections() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "lib.c", "int f(void) { return 3; }\n", &["-flto"]);
+    f.gcc("lib.c", "int f(void) { return 3; }\n", &["-flto"]);
     f.gold_ok(&["-r", "lib.o", "-o", "partial.o"]);
     let sections = f.readelf(&["-S"], "partial.o");
     assert!(sections.contains(".gnu.lto_"), "the LTO sections were dropped:\n{sections}");
-    f.cc("gcc", "main.c", "int f(void);\nint main(void) { return f(); }\n", &["-flto"]);
+    f.gcc("main.c", "int f(void);\nint main(void) { return f(); }\n", &["-flto"]);
     f.driver_link_ok("gcc", &["-flto", "main.o", "partial.o", "-o", "prog"]);
     assert_eq!(f.exec("prog").status.code(), Some(3));
 }

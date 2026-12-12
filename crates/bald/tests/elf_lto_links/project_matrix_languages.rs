@@ -1,94 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use super::project_matrix::{Case, Probe::Dependencies};
 use bald_test_support_host_tools::skip_unless;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
-use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_host_tools::works;
-
-const GNU_LD: &str = "/opt/bald-test/binutils-2.44/bin/ld";
-
-struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
-}
-
-impl Case {
-    fn new(tools: &[&str]) -> Option<Self> {
-        Self::with_gnu(tools, Path::new(GNU_LD))
-    }
-
-    fn with_gnu(tools: &[&str], reference: &Path) -> Option<Self> {
-        for tool in tools {
-            if !works(tool, &["--version"]) {
-                eprintln!("skipping: {tool} unavailable");
-                return None;
-            }
-        }
-        let tmp = tempfile::tempdir().expect("temp dir");
-        let dir = tmp.path().to_path_buf();
-        for (name, linker) in [("bald", bald_bfd_executable()), ("gnu", reference.to_path_buf())] {
-            let bin = dir.join(name);
-            std::fs::create_dir(&bin).unwrap();
-            for alias in ["ld", "ld.bfd"] {
-                bald_test_support_lld::stage_elf_linker(&linker, bin.join(alias)).unwrap();
-            }
-        }
-        Some(Self { _tmp: tmp, dir })
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
-    }
-
-    fn run(&self, program: &str, args: &[&str]) -> bool {
-        let out = Command::new(program).args(args).current_dir(&self.dir).output().unwrap();
-        if !out.status.success() {
-            eprintln!("skipping: {program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        }
-        out.status.success()
-    }
-
-    /// `<driver> <driver_args> -B<linker>/ -L. <args> -o <out>`, then runs
-    /// the program: its output and its `DT_NEEDED` names, or
-    /// `link failed: <diagnostics>`.
-    fn link_and_run(&self, driver: &[&str], linker: &str, out: &str, args: &[&str]) -> String {
-        let link = Command::new(driver[0])
-            .args(&driver[1..])
-            .arg(format!("-B{}/{linker}/", self.dir.display()))
-            .arg("-L.")
-            .args(args)
-            .arg("-o")
-            .arg(out)
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
-            .output()
-            .unwrap();
-        if !link.status.success() {
-            return format!("link failed: {}", String::from_utf8_lossy(&link.stderr));
-        }
-        let run =
-            Command::new(self.dir.join(out)).current_dir(&self.dir).env("LD_LIBRARY_PATH", &self.dir).output().unwrap();
-        assert!(run.status.success(), "{linker} {out} runtime failed: {run:?}");
-        let dynamic = Command::new("readelf").args(["-dW", out]).current_dir(&self.dir).output().unwrap();
-        let needed: Vec<String> = String::from_utf8_lossy(&dynamic.stdout)
-            .lines()
-            .filter(|line| line.contains("(NEEDED)"))
-            .filter_map(|line| line.split('[').nth(1).map(|name| name.trim_end_matches(']').to_owned()))
-            .collect();
-        format!("{}needed: {}\n", String::from_utf8_lossy(&run.stdout), needed.join(" "))
-    }
-
-    /// Links with bald; when GNU ld 2.44 is installed, first checks that it still
-    /// gives `expected`.
-    fn reference_then_bald(&self, driver: &[&str], out: &str, args: &[&str], expected: &str) -> String {
-        if Path::new(GNU_LD).is_file() {
-            let reference = self.link_and_run(driver, "gnu", &format!("{out}.gnu"), args);
-            assert_eq!(reference, expected, "GNU ld 2.44 reference changed ({out})");
-        }
-        self.link_and_run(driver, "bald", &format!("{out}.bald"), args)
-    }
-}
 
 /// A COMMON probe's dead `lib_fn` reference must not retain libext.so. Under
 /// GNU ld legacy GCC hooks retain the member's live body; claim-file-v2 drops
@@ -100,7 +12,7 @@ fn gnu_gcc_lto_common_probed_member_references_do_not_need_an_as_needed_library(
         return;
     };
     let Some(case) = Case::with_gnu(&["gcc", "gcc-ar"], &reference) else { return };
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\n\
          __attribute__((weak)) int member_fn(int);\n\
@@ -113,14 +25,14 @@ fn gnu_gcc_lto_common_probed_member_references_do_not_need_an_as_needed_library(
          \x20 return 0;\n\
          }\n",
     );
-    case.write(
+    case.dir.write(
         "member.c",
         "int lib_fn(int);\n\
          int member_fn(int x) { return x * 6; }\n\
          int member_other(int x) { return lib_fn(x); }\n\
          int shared_common;\n",
     );
-    case.write("ext.c", "int lib_fn(int x) { return x * 2; }\n");
+    case.dir.write("ext.c", "int lib_fn(int x) { return x * 2; }\n");
     skip_unless!(
         case.run("gcc", &["-O2", "-fPIC", "-shared", "ext.c", "-o", "libext.so"])
             && case.run("gcc", &["-O2", "-fcommon", "-flto=auto", "-fPIC", "-c", "member.c"])
@@ -128,7 +40,7 @@ fn gnu_gcc_lto_common_probed_member_references_do_not_need_an_as_needed_library(
             && case.run("gcc", &["-O2", "-fcommon", "-flto=auto", "-fPIE", "-c", "main.c"])
     );
     let args = ["-O2", "-flto=auto", "-pie", "main.o", "-lprobe", "-Wl,--as-needed", "-lext"];
-    let expected = case.link_and_run(&["gcc"], "gnu", "app.gnu", &args);
+    let expected = case.link_and_run(Dependencies(&["gcc"]), "gnu", "app.gnu", &args);
     assert!(
         [
             "member_fn 6\nlib_fn -1\ncommon 0\nneeded: libc.so.6\n",
@@ -137,7 +49,7 @@ fn gnu_gcc_lto_common_probed_member_references_do_not_need_an_as_needed_library(
         .contains(&expected.as_str()),
         "GNU probe behavior changed: {expected:?}"
     );
-    let bald = case.link_and_run(&["gcc"], "bald", "app.bald", &args);
+    let bald = case.link_and_run(Dependencies(&["gcc"]), "bald", "app.bald", &args);
     assert_eq!(
         bald, "member_fn -1\nlib_fn -1\ncommon 0\nneeded: libc.so.6\n",
         "the probe is not linked and its dead reference must not demand libext.so"
@@ -152,7 +64,7 @@ fn gnu_gcc_lto_common_probed_member_references_do_not_need_an_as_needed_library(
 #[test]
 fn gnu_clang_lto_common_probed_member_definition_is_not_final_for_a_weak_reference() {
     let Some(case) = Case::new(&["clang", "llvm-ar"]) else { return };
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\n\
          __attribute__((weak)) int member_fn(int);\n\
@@ -162,7 +74,7 @@ fn gnu_clang_lto_common_probed_member_definition_is_not_final_for_a_weak_referen
          \x20 return 0;\n\
          }\n",
     );
-    case.write(
+    case.dir.write(
         "member.c",
         "#include <stdio.h>\n\
          int member_fn(int x) { return x * 6; }\n\
@@ -174,10 +86,10 @@ fn gnu_clang_lto_common_probed_member_definition_is_not_final_for_a_weak_referen
             && case.run("llvm-ar", &["rcs", "libprobe.a", "member.o"])
     );
     // Skip when clang's GNU-ld driver cannot load LLVMgold here.
-    case.write("probe.c", "int main(void) { return 0; }\n");
+    case.dir.write("probe.c", "int main(void) { return 0; }\n");
     skip_unless!(case.run("clang", &["-fuse-ld=bfd", "-flto", "probe.c", "-o", "probe"]));
     let args = ["-O2", "-flto", "-pie", "main.o", "-lprobe"];
-    let bald = case.link_and_run(&["clang", "-fuse-ld=bfd"], "bald", "app.bald", &args);
+    let bald = case.link_and_run(Dependencies(&["clang", "-fuse-ld=bfd"]), "bald", "app.bald", &args);
     let expected = "member_fn -1 common 0\nneeded: libc.so.6\n";
     assert_eq!(bald, expected, "the probed member is not linked and `member_fn` is not final");
 }
@@ -196,13 +108,13 @@ fn gnu_clang_lto_common_probed_member_definition_is_not_final_for_a_weak_referen
 #[test]
 fn gnu_lto_weak_ir_definition_is_ir_only_beside_an_unneeded_as_needed_library() {
     let Some(case) = Case::new(&["gcc", "gcc-ar"]) else { return };
-    case.write(
+    case.dir.write(
         "s.c",
         "#include <stdio.h>\n\
          __attribute__((weak)) int dup0(int x) { puts(\"dup0 from libS\"); return x + 3; }\n\
          int s_call(int x) { return dup0(x); }\n",
     );
-    case.write(
+    case.dir.write(
         "a.c",
         "#include <stdio.h>\n\
          int s_call(int);\n\
@@ -210,7 +122,7 @@ fn gnu_lto_weak_ir_definition_is_ir_only_beside_an_unneeded_as_needed_library() 
          int a_fn(int x) { return s_call(x); }\n\
          int a_dead(int x) { return dup0(x); }\n",
     );
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nint a_fn(int);\nint main(void) { printf(\"%d\\n\", a_fn(1)); return 0; }\n",
     );
@@ -221,7 +133,7 @@ fn gnu_lto_weak_ir_definition_is_ir_only_beside_an_unneeded_as_needed_library() 
     );
     let args = ["-O2", "-flto=auto", "-pie", "main.o", "-Wl,--as-needed", "-lS", "-lA"];
     let expected = "dup0 from libS\n4\nneeded: libS.so libc.so.6\n";
-    let bald = case.reference_then_bald(&["gcc"], "app", &args, expected);
+    let bald = case.reference_then_bald(Dependencies(&["gcc"]), "app", &args, expected);
     assert_eq!(bald, expected, "the member's weak `dup0` must stay IR-only and libS.so must keep its own");
 }
 
@@ -242,15 +154,15 @@ fn gnu_lto_weak_ir_definition_is_ir_only_beside_an_unneeded_as_needed_library() 
 #[test]
 fn gnu_lto_dead_ir_reference_does_not_need_a_library_a_needed_library_lists() {
     let Some(case) = Case::new(&["gcc", "gcc-ar"]) else { return };
-    case.write("l3.c", "int l3_fn(int x) { return x + 3; }\n");
-    case.write("l2.c", "int l3_fn(int);\nint l2_fn(int x) { return l3_fn(x) + 1; }\n");
-    case.write(
+    case.dir.write("l3.c", "int l3_fn(int x) { return x + 3; }\n");
+    case.dir.write("l2.c", "int l3_fn(int);\nint l2_fn(int x) { return l3_fn(x) + 1; }\n");
+    case.dir.write(
         "m.c",
         "int l3_fn(int);\n\
          int member_data[4] = {1, 2, 3, 4};\n\
          int member_dead(int x) { return l3_fn(x); }\n",
     );
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\n\
          extern int member_data[4];\n\
@@ -265,6 +177,6 @@ fn gnu_lto_dead_ir_reference_does_not_need_a_library_a_needed_library_lists() {
     );
     let args = ["-O2", "-flto=auto", "-pie", "main.o", "-lA", "-Wl,--as-needed", "-ll2", "-ll3"];
     let expected = "2 5\nneeded: libl2.so libc.so.6\n";
-    let bald = case.reference_then_bald(&["gcc"], "app", &args, expected);
+    let bald = case.reference_then_bald(Dependencies(&["gcc"]), "app", &args, expected);
     assert_eq!(bald, expected, "libl3.so is on libl2.so's DT_NEEDED list; the dead IR reference must not need it");
 }
