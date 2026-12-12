@@ -107,7 +107,7 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
                     );
                     let dynamic = if pic && base_relative {
                         counts.address_dependent |= dependent;
-                        let offset = deleted.map_or(rela.r_offset, |map| map.remap(rela.r_offset));
+                        let offset = deleted.map_or(rela.r_offset, |map| map.remap(rela.r_offset.into()).get());
                         let address = base + offset;
                         let unaligned = address & unaligned_mask != 0
                             || typed_fields && bald_elf_arch_dynamic::typed_relative_site(arch, lld, rela.rtype());

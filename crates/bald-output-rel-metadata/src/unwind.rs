@@ -112,8 +112,8 @@ pub fn bytes<'a>(
             continue;
         }
         let old_cie = (record.id_offset() as u64).checked_sub(record.id()).context("invalid FDE CIE reference")?;
-        let at = deletions.remap(id, record.id_offset() as u64);
-        let distance = at - deletions.remap(id, old_cie);
+        let at = deletions.remap(id, (record.id_offset() as u64).into()).get();
+        let distance = at - deletions.remap(id, old_cie.into()).get();
         let encoded = match record.format() {
             Format::Dwarf32 => {
                 let value = u32::try_from(distance)?;

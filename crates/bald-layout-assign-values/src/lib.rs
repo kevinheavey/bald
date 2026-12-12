@@ -956,7 +956,8 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 && placement.out_sec.output_section().is_some()
             {
                 let section = InputSectionId::from_usize_unchecked(reference.file.index(), shndx as usize);
-                let offset = if RELAXED { self.deletions.remap(section, symbol.st_value) } else { symbol.st_value };
+                let offset =
+                    if RELAXED { self.deletions.remap(section, symbol.st_value.into()).get() } else { symbol.st_value };
                 let value = self.layout.sections.outsecs[placement.out_sec.output_index()]
                     .addr
                     .wrapping_add(placement.offset)
