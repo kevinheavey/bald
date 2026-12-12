@@ -5,18 +5,22 @@ use bald_test_support_fuzz::{Case, Rng, checked, ensure_candidate, finding, inte
 use bald_test_support_host_tools::elf_image::{Image, SHT_NOBITS};
 use bald_test_support_host_tools::elf_symbols::Symbol;
 use bald_test_support_incremental::loader_view::loads_like;
-use model::{Unit, apply_edit, entry_source, generate};
+use model::{Unit, add_foreign_call, apply_edit, entry_source, generate};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::fs;
 use std::time::{Duration, Instant};
 
 type Tally = BTreeMap<&'static str, usize>;
+/// The unit an edit of `_start`'s roots changes.
+const ENTRY: usize = usize::MAX;
 
-fn compile(c: &Case, stem: &str, source: String) -> Result<()> {
+/// `opt`: unoptimized code keeps every call a call, as a debug build's does,
+/// so an edit that takes one away leaves chains of definitions to collect.
+fn compile(c: &Case, opt: &str, stem: &str, source: String) -> Result<()> {
     let file = format!("{stem}.c");
     c.write(&file, source)?;
-    checked(c.cmd("cc").args(["-c", "-O1", "-ffunction-sections", "-fdata-sections", "-fno-pic", &file]), 60, false)?;
+    checked(c.cmd("cc").args(["-c", opt, "-ffunction-sections", "-fdata-sections", "-fno-pic", &file]), 60, false)?;
     Ok(())
 }
 
@@ -127,10 +131,17 @@ fn check(c: &Case, options: &[&str], units: &[Unit], allow_layout: bool) -> Resu
 
 fn case(c: &Case, rng: &mut Rng, cycles: &mut Tally, performed: &mut Tally) -> Result<()> {
     let (mut units, entries) = generate(rng);
-    for (i, unit) in units.iter().enumerate() {
-        compile(c, &format!("u{i}"), unit.source())?;
+    let opt = rng.choice(&["-O0", "-O1", "-O2"]);
+    // `_start` calls only some entries: an edit that drops a root or a call
+    // leaves what only it reached for a collecting link to drop.
+    let mut roots: Vec<String> = entries.iter().filter(|_| rng.chance(0.6)).cloned().collect();
+    if roots.is_empty() {
+        roots.push(entries[0].clone());
     }
-    compile(c, "entry", entry_source(&entries))?;
+    for (i, unit) in units.iter().enumerate() {
+        compile(c, opt, &format!("u{i}"), unit.source())?;
+    }
+    compile(c, opt, "entry", entry_source(&roots))?;
     let mut options = Vec::new();
     if rng.chance(0.4) {
         options.push("--gc-sections");
@@ -142,6 +153,7 @@ fn case(c: &Case, rng: &mut Rng, cycles: &mut Tally, performed: &mut Tally) -> R
     check(c, &options, &units, false)?;
 
     let mut tally = Tally::from([("null", 0), ("patch", 0), ("replace", 0), ("full", 0)]);
+    *tally.entry(opt).or_default() += 1;
     let output = c.dir.join("out");
     let previous = fs::read(&output)?;
     *tally.entry(link(c, &options, &units, true)?).or_default() += 1;
@@ -152,18 +164,39 @@ fn case(c: &Case, rng: &mut Rng, cycles: &mut Tally, performed: &mut Tally) -> R
     // How long the last cached link took: an interruption lands within it.
     let mut last = Duration::from_millis(20);
     for _ in 0..rng.int(4, 10) {
-        let mut batch = vec![apply_edit(&mut units, rng)];
+        let mut edit = |units: &mut Vec<Unit>, rng: &mut Rng| match rng.below(8) {
+            0 => add_foreign_call(units, rng),
+            1 => {
+                let name = rng.choice(&entries);
+                match roots.iter().position(|root| *root == name) {
+                    Some(_) if roots.len() == 1 => (ENTRY, "skip"),
+                    Some(at) => {
+                        roots.remove(at);
+                        (ENTRY, "drop_root")
+                    }
+                    None => {
+                        roots.push(name);
+                        (ENTRY, "add_root")
+                    }
+                }
+            }
+            _ => apply_edit(units, rng),
+        };
+        let mut batch = vec![edit(&mut units, rng)];
         if rng.chance(0.34) {
-            batch.push(apply_edit(&mut units, rng));
+            batch.push(edit(&mut units, rng));
         }
         edits.extend(batch.iter().map(|&(_, edit)| edit));
         if batch.iter().all(|&(_, edit)| edit == "skip") {
             continue;
         }
+        if batch.iter().any(|&(j, edit)| j == ENTRY && edit != "skip") {
+            compile(c, opt, "entry", entry_source(&roots))?;
+        }
         // Only edited translation units need recompiling.
         for (i, unit) in units.iter().enumerate() {
             if batch.iter().any(|&(j, edit)| i == j && edit != "skip") {
-                compile(c, &format!("u{i}"), unit.source())?;
+                compile(c, opt, &format!("u{i}"), unit.source())?;
             }
         }
         // A build interrupted mid-link leaves the output and cache for the
@@ -188,7 +221,7 @@ fn case(c: &Case, rng: &mut Rng, cycles: &mut Tally, performed: &mut Tally) -> R
         replaced = retains_layout(route, replaced);
         check(c, &options, &units, replaced).with_context(|| format!("{route} after {batch:?}"))?;
     }
-    let manifest = json!({"units":units.len(),"entries":entries,"options":options,"edits":edits,"verdicts":tally,"coverage":tally});
+    let manifest = json!({"units":units.len(),"entries":entries,"roots":roots,"options":options,"edits":edits,"verdicts":tally,"coverage":tally});
     c.write("manifest.json", serde_json::to_vec_pretty(&manifest)?)?;
     for (route, count) in tally {
         *cycles.entry(route).or_default() += count;

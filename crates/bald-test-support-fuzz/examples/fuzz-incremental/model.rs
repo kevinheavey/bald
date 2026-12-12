@@ -224,6 +224,27 @@ pub fn apply_edit(units: &mut [Unit], rng: &mut Rng) -> (usize, &'static str) {
     (i, edit)
 }
 
+/// A call from a function of one unit to an original function of a later
+/// one: across objects, as a collecting link follows them, and acyclic.
+/// Returns the caller's unit.
+pub fn add_foreign_call(units: &mut [Unit], rng: &mut Rng) -> (usize, &'static str) {
+    if units.len() < 2 {
+        return (0, "skip");
+    }
+    let i = rng.below(units.len() - 1);
+    let k = i + 1 + rng.below(units.len() - i - 1);
+    // Only `apply_edit`'s own additions (`g...`) are ever removed.
+    let callees: Vec<_> = units[k].funcs.iter().map(|f| f.name.clone()).filter(|n| !n.starts_with('g')).collect();
+    let funcs = &mut units[i].funcs;
+    let caller = rng.below(funcs.len());
+    let callee = rng.choice(&callees);
+    if funcs[caller].calls.contains(&callee) {
+        return (i, "skip");
+    }
+    funcs[caller].calls.push(callee);
+    (i, "foreign_call")
+}
+
 #[test]
 fn replay_original_edit_sequence() {
     let mut rng = Rng::new(2025);
