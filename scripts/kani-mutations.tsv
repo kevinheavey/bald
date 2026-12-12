@@ -28,6 +28,7 @@ INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	a
 INIT16.section	output-build	spans_order_nonempty_sections_by_file_offset	base[section.index()] = cursor;	base[section.index()] = 0;	base[0] == expected[0]
 INIT17.full	output-reloc-order/partition.rs	counts_drive_stable_publication	counts[usize::from(category)] += 1;	counts[usize::from(category)] = 1;	index < self.1 && self.0[index].replace(Some(value)).is_none()
 INIT17.short	output-reloc-order/partition.rs	short_tail_preserves_order_and_neighbor	counts[usize::from(category)] += 1;	counts[usize::from(category)] += usize::from(chunk.len() == CHUNK);	index < self.1 && self.0[index].replace(Some(value)).is_none()
+INIT18	pdb-msf/stream.rs	reserved_gather_uses_only_the_stream_prefix	let at = pages[first] as usize * self.block_size;	let at = pages[0] as usize * self.block_size;	out[probe] == expected[probe]
 INIT19	pdb-type-giant/parse.rs	scaled_chunks_keep_records_and_rebase_references	record.refs_start += references.len() as u32;	record.refs_start += chunk.len() as u32;	rows[i].refs_start == i as u32 && rows[i].refs_len == 1 + u16::from(i == 2)
 INIT20	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	writer.write(at, parsed)	writer.write(at % workers, parsed)	at < 3 && self.1.get() & (1 << at) == 0
 INIT20.error	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	Err(_) if matches!(source.input, Input::Server(_))	Err(_) if matches!(source.input, Input::Embedded(_))	first_error == Some(id as usize)
@@ -69,6 +70,7 @@ MEM9	icf-partition	collisions_preserve_earliest_class	next[i] = *head;	next[i] =
 OPT6	input-rank	one_step_per_group_run	input.group == 0 || input.group != group	input.group != group	ranks[i] == base + 1024 * ((i + 1 - joins) as u32)
 PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size - residue + 1	block_size - residue + 2	u64::from(next) == expected.min(u64::from(u32::MAX))
 PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page(*next);	blocks.page(next.saturating_add(1));	p == page(i)
+PDB2	pdb-msf/claims.rs	page_claims_preserve_multiplicity	if *mark {	if *mark && page < 3 {	actual == valid
 PDB5	pdb-dbi	checksum_positions_follow_serialized_order	module_end + 4 + 28 * k + 20	module_end + 4 + 28 * k + 16	result[i][0] + expected[i] == pos
 PE1	pe-write-reloc	ordinary_amd64_rel32_writes_only_representable_displacements	target as i64 - site as i64 - 4 - i64::from(extra)	target as i64 - site as i64 - 4 + i64::from(extra)	result.is_ok() == fits
 PE2.direct	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	|| fits_signed(delta, bits)	|| thunk.is_none() && fits_signed(delta, bits)	branch == expected
