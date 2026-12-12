@@ -15,6 +15,8 @@
 //! It also restores the strong binding of references the IR made strongly
 //! (`strengthen_references`).
 
+use std::borrow::Cow;
+
 const SHT_SYMTAB: u32 = 2;
 const SHT_RELA: u32 = 4;
 const SHT_REL: u32 = 9;
@@ -46,6 +48,11 @@ impl Layout {
         }
     }
 
+    fn symbol_name<'a>(self, data: &[u8], symbol: usize, strings: &'a [u8]) -> Option<&'a [u8]> {
+        let name = strings.get(self.get(data, symbol, 4)? as usize..)?;
+        name.get(..memchr::memchr(0, name)?)
+    }
+
     fn word(self) -> usize {
         if self.wide { 8 } else { 4 }
     }
@@ -69,29 +76,42 @@ struct Table {
     layout: Layout,
     section_offset: usize,
     entry_size: usize,
-    count: usize,
     sections: Vec<Section>,
+}
+
+impl Table {
+    fn symbols<'a>(&self, data: &'a [u8]) -> Option<(&Section, &'a [u8])> {
+        let symtab = self.sections.iter().find(|s| s.kind == SHT_SYMTAB)?;
+        let strtab = self.sections.get(symtab.link)?;
+        Some((symtab, data.get(strtab.offset..strtab.offset.checked_add(strtab.size)?)?))
+    }
+}
+
+fn section_headers(data: &[u8]) -> Option<(Layout, usize, usize, usize)> {
+    if data.get(..4)? != b"\x7fELF" {
+        return None;
+    }
+    let layout = Layout { wide: *data.get(4)? == 2, big: *data.get(5)? == 2 };
+    let (offset_at, size_at) = if layout.wide { (0x28, 0x3a) } else { (0x20, 0x2e) };
+    let offset = usize::try_from(layout.get(data, offset_at, layout.word())?).ok()?;
+    let size = layout.get(data, size_at, 2)? as usize;
+    let mut count = layout.get(data, size_at + 2, 2)? as usize;
+    if count == 0 {
+        // Extended numbering keeps the count in section 0's size.
+        count =
+            usize::try_from(layout.get(data, offset.checked_add(header_fields(layout)[1])?, layout.word())?).ok()?;
+    }
+    Some((layout, offset, size, count))
 }
 
 /// Read the section headers of the ELF object `data`. `None` for anything
 /// else, and for MIPS64, which packs relocation info differently.
 fn read_sections(data: &[u8]) -> Option<Table> {
-    if data.get(..4)? != b"\x7fELF" {
-        return None;
-    }
-    let layout = Layout { wide: *data.get(4)? == 2, big: *data.get(5)? == 2 };
+    let (layout, section_offset, entry_size, count) = section_headers(data)?;
     if layout.get(data, 18, 2)? == u64::from(EM_MIPS) {
         return None;
     }
     let word = layout.word();
-    let (shoff_at, shentsize_at) = if layout.wide { (0x28, 0x3a) } else { (0x20, 0x2e) };
-    let section_offset = usize::try_from(layout.get(data, shoff_at, word)?).ok()?;
-    let entry_size = layout.get(data, shentsize_at, 2)? as usize;
-    let mut count = layout.get(data, shentsize_at + 2, 2)? as usize;
-    if count == 0 {
-        // Extended numbering keeps the count in section 0's size.
-        count = usize::try_from(layout.get(data, section_offset + header_fields(layout)[1], word)?).ok()?;
-    }
     let [offset_field, size_field, link_field, info_field] = header_fields(layout);
     let mut sections = Vec::with_capacity(count);
     for index in 0..count {
@@ -104,7 +124,7 @@ fn read_sections(data: &[u8]) -> Option<Table> {
             info: layout.get(data, header + info_field, 4)? as usize,
         });
     }
-    Some(Table { layout, section_offset, entry_size, count, sections })
+    Some(Table { layout, section_offset, entry_size, sections })
 }
 
 /// Rewrite `data` so that its weak undefined symbols that `strong` names are
@@ -125,10 +145,9 @@ pub fn strengthen_definitions(data: &[u8], strong: impl Fn(&[u8]) -> bool) -> Op
 
 fn strengthen<const DEFINED: bool>(data: &[u8], strong: impl Fn(&[u8]) -> bool) -> Option<Vec<u8>> {
     const STB_WEAK: u8 = 2;
-    let Table { layout, sections, .. } = read_sections(data)?;
-    let symtab = sections.iter().find(|s| s.kind == SHT_SYMTAB)?;
-    let strtab = sections.get(symtab.link)?;
-    let strings = data.get(strtab.offset..strtab.offset.checked_add(strtab.size)?)?;
+    let table = read_sections(data)?;
+    let layout = table.layout;
+    let (symtab, strings) = table.symbols(data)?;
     let (symbol_size, info_at, shndx_at) = if layout.wide { (24, 4, 6) } else { (16, 12, 14) };
     let mut out: Option<Vec<u8>> = None;
     for index in symtab.info..symtab.size / symbol_size {
@@ -137,8 +156,7 @@ fn strengthen<const DEFINED: bool>(data: &[u8], strong: impl Fn(&[u8]) -> bool) 
         if info >> 4 != STB_WEAK || (layout.get(data, symbol + shndx_at, 2)? != 0) != DEFINED {
             continue;
         }
-        let name = strings.get(layout.get(data, symbol, 4)? as usize..)?;
-        if strong(&name[..memchr::memchr(0, name)?]) {
+        if strong(layout.symbol_name(data, symbol, strings)?) {
             out.get_or_insert_with(|| data.to_vec())[symbol + info_at] = 0x10 | (info & 15);
         }
     }
@@ -158,14 +176,12 @@ pub fn suppress_definitions_and_groups(
     losing_group: Option<impl Fn(&[u8]) -> bool>,
 ) -> Option<Vec<u8>> {
     let table = read_sections(data)?;
-    let Table { layout, ref sections, .. } = table;
-    let symtab = sections.iter().find(|s| s.kind == SHT_SYMTAB)?;
-    let strtab = sections.get(symtab.link)?;
-    let strings = data.get(strtab.offset..strtab.offset.checked_add(strtab.size)?)?;
+    let layout = table.layout;
+    let (symtab, strings) = table.symbols(data)?;
     let (size, info_at, shndx_at, value_at) = if layout.wide { (24, 4, 6, 8) } else { (16, 12, 14, 4) };
     let mut out = losing_group
         .and_then(|losing| signature_mask(data, &table, losing))
-        .and_then(|mask| discard_groups(data, &mask));
+        .and_then(|mask| discard_in_table(data, &table, Cow::Owned(mask)));
     for index in symtab.info..symtab.size / size {
         let symbol = symtab.offset.checked_add(index * size)?;
         // Keep COMMON declarations so generated COMMON merges size and alignment.
@@ -173,8 +189,7 @@ pub fn suppress_definitions_and_groups(
         if matches!(layout.get(data, symbol + shndx_at, 2)?, 0 | 0xfff2) {
             continue;
         }
-        let name = strings.get(layout.get(data, symbol, 4)? as usize..)?;
-        let name = &name[..memchr::memchr(0, name)?];
+        let name = layout.symbol_name(data, symbol, strings)?;
         if losing(name, *data.get(symbol + info_at)? >> 4) {
             let bytes = out.get_or_insert_with(|| data.to_vec());
             layout.put(bytes, symbol + shndx_at, 2, 0);
@@ -193,24 +208,13 @@ pub fn suppress_groups(data: &[u8], losing: impl Fn(&[u8]) -> bool) -> Option<Ve
     }
     let table = read_sections(data)?;
     let mask = signature_mask(data, &table, losing)?;
-    discard_groups(data, &mask)
+    discard_in_table(data, &table, Cow::Owned(mask))
 }
 
 // Most unselected members have no groups. Read only section kinds before
 // allocating/decoding the full table needed to inspect actual signatures.
 fn has_groups(data: &[u8]) -> Option<bool> {
-    if data.get(..4)? != b"\x7fELF" {
-        return None;
-    }
-    let layout = Layout { wide: *data.get(4)? == 2, big: *data.get(5)? == 2 };
-    let (offset_at, size_at) = if layout.wide { (0x28, 0x3a) } else { (0x20, 0x2e) };
-    let offset = usize::try_from(layout.get(data, offset_at, layout.word())?).ok()?;
-    let size = layout.get(data, size_at, 2)? as usize;
-    let mut count = layout.get(data, size_at + 2, 2)? as usize;
-    if count == 0 {
-        count =
-            usize::try_from(layout.get(data, offset.checked_add(header_fields(layout)[1])?, layout.word())?).ok()?;
-    }
+    let (layout, offset, size, count) = section_headers(data)?;
     for index in 0..count {
         let kind_at = offset.checked_add(index.checked_mul(size)?)?.checked_add(4)?;
         let bytes = data.get(kind_at..kind_at.checked_add(4)?)?.try_into().ok()?;
@@ -233,11 +237,8 @@ fn signature_mask(data: &[u8], table: &Table, losing: impl Fn(&[u8]) -> bool) ->
         let strings = sections.get(symbols.link)?;
         let size = if layout.wide { 24 } else { 16 };
         let symbol = symbols.offset.checked_add(group.info.checked_mul(size)?)?;
-        let name_offset = layout.get(data, symbol, 4)? as usize;
         let names = data.get(strings.offset..strings.offset.checked_add(strings.size)?)?;
-        let name = names.get(name_offset..)?;
-        let name = &name[..memchr::memchr(0, name)?];
-        if !losing(name) {
+        if !losing(layout.symbol_name(data, symbol, names)?) {
             continue;
         }
         let mask = discarded.get_or_insert_with(|| vec![false; sections.len()]);
@@ -253,26 +254,25 @@ fn signature_mask(data: &[u8], table: &Table, losing: impl Fn(&[u8]) -> bool) ->
 /// Excluded members retain their relocation/symbol provenance but cannot claim
 /// the signature ahead of the winning generated group.
 pub fn discard_groups(data: &[u8], discarded: &[bool]) -> Option<Vec<u8>> {
-    let Table { layout, section_offset, entry_size, sections, .. } = read_sections(data)?;
+    discard_in_table(data, &read_sections(data)?, Cow::Borrowed(discarded))
+}
+
+fn discard_in_table(data: &[u8], table: &Table, mut discarded: Cow<'_, [bool]>) -> Option<Vec<u8>> {
+    let Table { layout, section_offset, entry_size, ref sections } = *table;
     // Link-order metadata belongs to its anchor even when the producer put it
     // outside the COMDAT group. Follow reverse edges so chained associations
     // are discarded in linear time, independently of section-header order.
-    let mut edges = Vec::new();
+    let mut dependents = None;
     for (index, section) in sections.iter().enumerate() {
         let header = section_offset.checked_add(index.checked_mul(entry_size)?)?;
         if layout.get(data, header + 8, layout.word())? & 0x80 != 0 && section.link < sections.len() {
-            edges.push((section.link, index));
+            let edges = dependents.get_or_insert_with(|| vec![Vec::new(); sections.len()]);
+            edges[section.link].push(index);
         }
     }
-    let discarded = if edges.is_empty() {
-        std::borrow::Cow::Borrowed(discarded)
-    } else {
-        let mut discarded = discarded.to_vec();
+    if let Some(dependents) = dependents {
+        let discarded = discarded.to_mut();
         discarded.resize(sections.len(), false);
-        let mut dependents = vec![Vec::new(); sections.len()];
-        for (anchor, dependent) in edges {
-            dependents[anchor].push(dependent);
-        }
         let mut pending: Vec<_> = discarded.iter().enumerate().filter_map(|(i, &lost)| lost.then_some(i)).collect();
         while let Some(anchor) = pending.pop() {
             for &dependent in &dependents[anchor] {
@@ -282,8 +282,7 @@ pub fn discard_groups(data: &[u8], discarded: &[bool]) -> Option<Vec<u8>> {
                 }
             }
         }
-        std::borrow::Cow::Owned(discarded)
-    };
+    }
     let mut out = data.to_vec();
     for (index, section) in sections.iter().enumerate() {
         let header = section_offset.checked_add(index.checked_mul(entry_size)?)?;
@@ -331,17 +330,15 @@ pub fn discard_groups(data: &[u8], discarded: &[bool]) -> Option<Vec<u8>> {
 /// only when a global's visibility actually changes, retaining ABI-specific
 /// bits in st_other and supporting both ELF classes and byte orders.
 pub fn constrain_visibility(data: &[u8], visibility: impl Fn(&[u8], u8) -> u8) -> Option<Vec<u8>> {
-    let Table { layout, sections, .. } = read_sections(data)?;
-    let symtab = sections.iter().find(|s| s.kind == SHT_SYMTAB)?;
-    let strtab = sections.get(symtab.link)?;
-    let strings = data.get(strtab.offset..strtab.offset.checked_add(strtab.size)?)?;
+    let table = read_sections(data)?;
+    let layout = table.layout;
+    let (symtab, strings) = table.symbols(data)?;
     let (symbol_size, other_at) = if layout.wide { (24, 5) } else { (16, 13) };
     let mut out: Option<Vec<u8>> = None;
     for index in symtab.info..symtab.size / symbol_size {
         let symbol = symtab.offset.checked_add(index * symbol_size)?;
         let other = *data.get(symbol + other_at)?;
-        let name = strings.get(layout.get(data, symbol, 4)? as usize..)?;
-        let name = &name[..memchr::memchr(0, name)?];
+        let name = layout.symbol_name(data, symbol, strings)?;
         let merged = (other & !3) | visibility(name, other & 3);
         if merged != other {
             out.get_or_insert_with(|| data.to_vec())[symbol + other_at] = merged;
@@ -357,7 +354,7 @@ pub fn redirect_wrapped_references(data: &[u8], wrap: &[String]) -> Option<Vec<u
     if wrap.is_empty() {
         return None;
     }
-    let Table { layout, section_offset, entry_size, count, sections } = read_sections(data)?;
+    let Table { layout, section_offset, entry_size, sections } = read_sections(data)?;
     let word = layout.word();
     let shoff_at = if layout.wide { 0x28 } else { 0x20 };
     let [offset_field, size_field, ..] = header_fields(layout);
@@ -378,75 +375,74 @@ pub fn redirect_wrapped_references(data: &[u8], wrap: &[String]) -> Option<Vec<u
         if layout.get(data, symbol + shndx_at, 2)? == 0 {
             continue;
         }
-        let name_offset = layout.get(data, symbol, 4)? as usize;
-        let name = strings.get(name_offset..)?;
-        let name = &name[..memchr::memchr(0, name)?];
+        let name = layout.symbol_name(data, symbol, strings)?;
         if wrap.iter().any(|wrapped| wrapped.as_bytes() == name) {
             redirect.insert(index as u64, (symbol_count + names.len()) as u64);
-            names.push([b"__wrap_".as_slice(), name].concat());
+            names.push((b"__wrap_".as_slice(), name));
         } else if let Some(base) = name.strip_prefix(b"__real_")
             && wrap.iter().any(|wrapped| wrapped.as_bytes() == base)
         {
             redirect.insert(index as u64, (symbol_count + names.len()) as u64);
-            names.push(base.to_vec());
+            names.push((b"".as_slice(), base));
         }
     }
     if redirect.is_empty() {
         return None;
     }
 
-    let mut out = data.to_vec();
-    let mut redirected = false;
+    let mut out = Cow::Borrowed(data);
     for section in &sections {
         if !matches!(section.kind, SHT_REL | SHT_RELA) || section.link != symtab_index {
             continue;
         }
         let entry = word * if section.kind == SHT_RELA { 3 } else { 2 };
         for start in (section.offset..section.offset + section.size).step_by(entry) {
-            if start + entry > out.len() {
+            if start + entry > data.len() {
                 return None;
             }
             let info = layout.get(&out, start + word, word)?;
             let (symbol, kind) = if layout.wide { (info >> 32, info & 0xffff_ffff) } else { (info >> 8, info & 0xff) };
             if let Some(&replacement) = redirect.get(&symbol) {
                 let info = if layout.wide { replacement << 32 | kind } else { replacement << 8 | kind };
-                layout.put(&mut out, start + word, word, info);
-                redirected = true;
+                layout.put(out.to_mut(), start + word, word, info);
             }
         }
     }
-    if !redirected {
-        return None;
-    }
+    let Cow::Owned(mut out) = out else { return None };
 
     // Move the grown tables to the end of the file, followed by a section
     // header table that points at them. The old copies become dead bytes.
     let align = |out: &mut Vec<u8>| out.resize(out.len().next_multiple_of(8), 0);
-    let mut grown_strings = strings.to_vec();
-    let mut symbols = data.get(symtab.offset..symtab.offset + symbol_count * symbol_size)?.to_vec();
-    for name in &names {
-        let mut symbol = vec![0u8; symbol_size];
-        layout.put(&mut symbol, 0, 4, grown_strings.len() as u64);
-        // STB_GLOBAL, STT_NOTYPE; undefined.
-        symbol[if layout.wide { 4 } else { 12 }] = 0x10;
-        symbols.extend_from_slice(&symbol);
-        grown_strings.extend_from_slice(name);
-        grown_strings.push(0);
-    }
-    let mut moved = vec![(symtab_index, symbols), (symtab.link, grown_strings)];
-    if let Some(index) = sections.iter().position(|s| s.kind == SHT_SYMTAB_SHNDX && s.link == symtab_index) {
-        let table = &sections[index];
-        let mut indices = data.get(table.offset..table.offset + symbol_count * 4)?.to_vec();
-        indices.resize(indices.len() + names.len() * 4, 0);
-        moved.push((index, indices));
-    }
-    let mut headers = data.get(section_offset..section_offset + count * entry_size)?.to_vec();
-    for (index, bytes) in moved {
-        align(&mut out);
+    let mut headers = data.get(section_offset..section_offset + sections.len() * entry_size)?.to_vec();
+    let mut append_table = |out: &mut Vec<u8>, index: usize, original: &[u8], extra: usize| {
+        align(out);
         let header = index * entry_size;
         layout.put(&mut headers, header + offset_field, word, out.len() as u64);
-        layout.put(&mut headers, header + size_field, word, bytes.len() as u64);
-        out.extend_from_slice(&bytes);
+        layout.put(&mut headers, header + size_field, word, (original.len() + extra) as u64);
+        out.extend_from_slice(original);
+    };
+    let symbols = data.get(symtab.offset..symtab.offset + symbol_count * symbol_size)?;
+    append_table(&mut out, symtab_index, symbols, names.len() * symbol_size);
+    let mut string_size = strings.len();
+    for &(prefix, name) in &names {
+        let symbol = out.len();
+        out.resize(symbol + symbol_size, 0);
+        layout.put(&mut out, symbol, 4, string_size as u64);
+        // STB_GLOBAL, STT_NOTYPE; undefined.
+        out[symbol + if layout.wide { 4 } else { 12 }] = 0x10;
+        string_size += prefix.len() + name.len() + 1;
+    }
+    append_table(&mut out, symtab.link, strings, string_size - strings.len());
+    for &(prefix, name) in &names {
+        out.extend_from_slice(prefix);
+        out.extend_from_slice(name);
+        out.push(0);
+    }
+    if let Some(index) = sections.iter().position(|s| s.kind == SHT_SYMTAB_SHNDX && s.link == symtab_index) {
+        let table = &sections[index];
+        let indices = data.get(table.offset..table.offset + symbol_count * 4)?;
+        append_table(&mut out, index, indices, names.len() * 4);
+        out.resize(out.len() + names.len() * 4, 0);
     }
     align(&mut out);
     let new_section_offset = out.len() as u64;

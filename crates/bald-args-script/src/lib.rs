@@ -12,6 +12,7 @@ impl<'arg> LinkConfiguration<'_, 'arg> {
 use anyhow::Result;
 use bald_args_common::{Input, InputKind};
 use bald_args_defsym_order::append_assignments;
+use bald_args_implicit_directives::Replay;
 use bald_args_values::fnv1a;
 use bald_error::ResultExt as _;
 use bald_error::implementation::{boundary_context_message, io_context_message, message};
@@ -173,7 +174,7 @@ fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>) -> Resu
     let path = mapped.as_deref().unwrap_or(&found);
     let text = bald_args_script_files::read_aux_file::<9>(state.aux_files, root, path, state.aux_hash)
         .map_err(|error| io_context_message(error, format!("cannot read linker script {path}")))?;
-    let dirs = state.lib_dirs.clone();
+    let dirs = state.lib_dirs.as_slice();
     let parsed_dirs = std::rc::Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
     let replay = std::cell::RefCell::new(Vec::<Vec<u8>>::new().into_iter());
     let texts = std::cell::RefCell::new(Vec::<Vec<u8>>::new());
@@ -184,9 +185,8 @@ fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>) -> Resu
         if let Some(text) = replay.borrow_mut().next() {
             return Ok(text);
         }
-        let direct = name.to_path_buf();
-        let found = if chroot(root, &direct).exists() {
-            Some(direct)
+        let found = if chroot(root, name).exists() {
+            Some(name.to_path_buf())
         } else {
             dirs.iter().chain(parsed_dirs.borrow().iter()).map(|d| d.join(name)).find(|p| chroot(root, p).exists())
         };
@@ -197,24 +197,29 @@ fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>) -> Resu
             .map_err(|error| io_context_message(error, format!("cannot read INCLUDEd script {}", found.display())))
             .with_kind(ErrorKind::Environment)?;
         include_hash.set(include_hash.get().rotate_left(9) ^ bald_args_values::content_hash(&bytes));
-        let text = bytes;
-        texts.borrow_mut().push(text.clone());
-        Ok(text)
+        texts.borrow_mut().push(bytes.clone());
+        Ok(bytes)
     };
+    let parse = |text: &[u8],
+                 memory: Option<&bald_script_types::memory::Memory>,
+                 classes: Option<&bald_script_sections::Classes>| {
+        bald_script_parse::parse_linking_bytes_with_context(
+            text,
+            Some(&load),
+            state.linker_version,
+            state.lld,
+            state.pages,
+            state.default_max_page_size,
+            bald_script_parse::Context::deferred(
+                (!state.no_standard_libraries).then(|| parsed_dirs.clone()),
+                memory,
+                classes,
+            ),
+        )
+    };
+    let classes = state.sections.as_ref().and_then(|s| s.classes.as_deref());
     let mut memory = bald_script_types::memory::Memory::capture(state.sections.as_ref());
-    let mut parsed = bald_script_parse::parse_linking_bytes_with_context(
-        &text,
-        Some(&load),
-        state.linker_version,
-        state.lld,
-        state.pages,
-        state.default_max_page_size,
-        bald_script_parse::Context::deferred(
-            (!state.no_standard_libraries).then(|| parsed_dirs.clone()),
-            memory.as_ref(),
-            state.sections.as_ref().and_then(|s| s.classes.as_deref()),
-        ),
-    );
+    let mut parsed = parse(&text, memory.as_ref(), classes);
     if parsed.is_err() && state.lld {
         let (prior, files) = bald_args_script_files::memory::before(
             state.inputs,
@@ -231,19 +236,7 @@ fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>) -> Resu
                 include_hash.set(include_hash.get().rotate_left(9) ^ bald_args_values::content_hash(&bytes));
             }
             parsed_dirs.borrow_mut().clear();
-            parsed = bald_script_parse::parse_linking_bytes_with_context(
-                &text,
-                Some(&load),
-                state.linker_version,
-                true,
-                state.pages,
-                state.default_max_page_size,
-                bald_script_parse::Context::deferred(
-                    (!state.no_standard_libraries).then(|| parsed_dirs.clone()),
-                    memory.as_ref(),
-                    state.sections.as_ref().and_then(|s| s.classes.as_deref()),
-                ),
-            );
+            parsed = parse(&text, memory.as_ref(), classes);
         }
     }
     let replay_memory = memory.as_ref().map(|memory| {
@@ -271,25 +264,17 @@ fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>) -> Resu
     state.search_dirs.1 |= !script.sections.as_ref().is_some_and(inserting);
     if !state.insert_text.text.is_empty() && state.sections.as_ref().is_some() && script.sections.is_some() {
         // Parse all fragments together; defer INSERT moves until every anchor exists.
-        let earlier = std::mem::take(state.insert_text);
-        text = [earlier.text, vec![b'\n'], text].concat();
-        includes = [earlier.includes, includes].concat();
+        let mut earlier = std::mem::take(state.insert_text);
+        earlier.text.reserve(1 + text.len());
+        earlier.text.push(b'\n');
+        earlier.text.extend(text);
+        text = earlier.text;
+        earlier.includes.extend(includes);
+        includes = earlier.includes;
         *replay.borrow_mut() = includes.clone().into_iter();
         parsed_dirs.borrow_mut().clear();
-        let joined = bald_script_parse::parse_linking_bytes_with_context(
-            &text,
-            Some(&load),
-            state.linker_version,
-            state.lld,
-            state.pages,
-            state.default_max_page_size,
-            bald_script_parse::Context::deferred(
-                (!state.no_standard_libraries).then(|| parsed_dirs.clone()),
-                replay_memory.as_ref(),
-                None,
-            ),
-        )
-        .map_err(|error| boundary_context_message(error, format!("failed to parse linker script {path}")))?;
+        let joined = parse(&text, replay_memory.as_ref(), None)
+            .map_err(|error| boundary_context_message(error, format!("failed to parse linker script {path}")))?;
         script.sections = joined.sections;
         if full
             && !state.lld
@@ -552,7 +537,8 @@ pub fn implicit_script_args<'view, 'arg>(
     args: &bald_args_elf::LinkArgs<'view, 'arg>,
     scripts: &mut Vec<bald_input_script::ImplicitScript>,
 ) -> Result<Option<(std::borrow::Cow<'view, bald_args_common::CommonArgs<'arg>>, bald_args_elf::ElfArgs)>> {
-    implicit_script_args_for(args.common, args.elf, scripts)
+    let replay = implicit_replay(args.common, args.elf, scripts)?;
+    implicit_script_args_for(args.common, args.elf, scripts, replay)
 }
 /// Bind invocation-owned layouts without copying immutable argument groups.
 /// Other directives retain the complete owned replay and its validation.
@@ -561,17 +547,12 @@ pub fn implicit_script_args_mut<'view, 'arg>(
     elf: &mut bald_args_elf::ElfArgs,
     scripts: &mut Vec<bald_input_script::ImplicitScript>,
 ) -> Result<Option<(std::borrow::Cow<'view, bald_args_common::CommonArgs<'arg>>, bald_args_elf::ElfArgs)>> {
-    scripts.retain(bald_input_script::ImplicitScript::has_directives);
-    if !scripts.is_empty()
-        && matches!(
-            bald_args_implicit_directives::replay(common, elf, scripts)?,
-            bald_args_implicit_directives::Replay::Bindings
-        )
-    {
+    let replay = implicit_replay(common, elf, scripts)?;
+    if matches!(replay, Replay::Bindings) {
         bind_implicit_inputs(elf, scripts);
         return Ok(None);
     }
-    implicit_script_args_for(common, elf, scripts)
+    implicit_script_args_for(common, elf, scripts, replay)
 }
 fn bind_implicit_inputs(elf: &mut bald_args_elf::ElfArgs, scripts: &mut Vec<bald_input_script::ImplicitScript>) {
     if let Some(bindings) = std::mem::take(scripts).into_iter().filter_map(|script| script.bindings).last()
@@ -580,11 +561,11 @@ fn bind_implicit_inputs(elf: &mut bald_args_elf::ElfArgs, scripts: &mut Vec<bald
         bald_input_script::registration::bind_sections(std::sync::Arc::make_mut(sections), &bindings);
     }
 }
-fn implicit_script_args_for<'view, 'arg>(
-    common: &'view bald_args_common::CommonArgs<'arg>,
+fn implicit_replay(
+    common: &bald_args_common::CommonArgs<'_>,
     elf: &bald_args_elf::ElfArgs,
     scripts: &mut Vec<bald_input_script::ImplicitScript>,
-) -> Result<Option<(std::borrow::Cow<'view, bald_args_common::CommonArgs<'arg>>, bald_args_elf::ElfArgs)>> {
+) -> Result<Replay> {
     scripts.retain(bald_input_script::ImplicitScript::has_directives);
     if scripts.is_empty()
         && !elf.script.cli_script_order.as_ref().is_some_and(|order| {
@@ -596,19 +577,27 @@ fn implicit_script_args_for<'view, 'arg>(
                 })
         })
     {
-        return Ok(None);
+        return Ok(Replay::None);
     }
-    match bald_args_implicit_directives::replay(common, elf, scripts)? {
-        bald_args_implicit_directives::Replay::None => {
+    bald_args_implicit_directives::replay(common, elf, scripts)
+}
+fn implicit_script_args_for<'view, 'arg>(
+    common: &'view bald_args_common::CommonArgs<'arg>,
+    elf: &bald_args_elf::ElfArgs,
+    scripts: &mut Vec<bald_input_script::ImplicitScript>,
+    replay: Replay,
+) -> Result<Option<(std::borrow::Cow<'view, bald_args_common::CommonArgs<'arg>>, bald_args_elf::ElfArgs)>> {
+    match replay {
+        Replay::None => {
             scripts.clear();
             return Ok(None);
         }
-        bald_args_implicit_directives::Replay::Bindings => {
+        Replay::Bindings => {
             let mut elf = elf.clone();
             bind_implicit_inputs(&mut elf, scripts);
             return Ok(Some((std::borrow::Cow::Borrowed(common), elf)));
         }
-        bald_args_implicit_directives::Replay::Directives => {}
+        Replay::Directives => {}
     }
     let (mut common, mut elf) = (common.clone(), elf.clone());
     bald_args_implicit_directives::prepare_formats(&mut elf, scripts);

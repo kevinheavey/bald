@@ -1,13 +1,11 @@
 //! Preserve pre-codegen resolution while generated sections follow native ones.
 use anyhow::Result;
 use bald_input_parse::parse_object;
-use bald_input_scan::scan_member_retained;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{MemberUnit, ObjectFile, RawInput};
+use bald_input_types::{ObjectFile, RawInput};
 use bald_lto_abi::{LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY, LDPR_PREVAILING_DEF_IRONLY_EXP};
 use bald_lto_resolution::{ClaimedFile, Resolutions};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::sync::atomic::Ordering;
 
 pub fn prevailing(claimed: &[ClaimedFile<'_>], resolutions: &Resolutions) -> FxHashMap<Vec<u8>, u8> {
     let mut names = FxHashMap::default();
@@ -74,10 +72,8 @@ pub fn retain_members<'link>(
             if let Some(ranks) = ranks {
                 origin = origin.with_load_order(ranks[index] as u32 + 1, extracted[index] != 0);
             }
-            *unit = storage.with_arena(|arena| {
-                // SAFETY: the object and every borrowed view belong to link storage.
-                RawInput::Object(unsafe { arena.boxed_borrowed(ObjectFile { origin, ..object.clone() }) })
-            });
+            object.origin = origin;
+            *unit = RawInput::Object(object);
         } else if live[index]
             && let (Some(ranks), RawInput::Object(object)) = (ranks, &*unit)
         {
@@ -138,10 +134,9 @@ pub fn suppress_native_groups<'link>(
         names.contains(name)
     };
     for unit in before.iter_mut().chain(after) {
-        let (name, bytes, versioned) = match unit {
-            RawInput::Object(object) => (object.name, object.data, object.versioned_globals),
+        let (bytes, versioned) = match unit {
+            RawInput::Object(object) => (object.data, object.versioned_globals),
             RawInput::Member(member) => (
-                member.name,
                 member.data,
                 member
                     .meta
@@ -184,40 +179,7 @@ pub fn suppress_native_groups<'link>(
         ) else {
             continue;
         };
-        let bytes = storage.retain(bytes).as_slice();
-        *unit = match unit {
-            RawInput::Object(original) => {
-                let parsed = parse_object(par, storage, name, bytes)?;
-                bald_input_parse_object_only::preserve_native_payload(parsed, original);
-                storage.with_arena(|arena| {
-                    // SAFETY: all borrowed metadata belongs to link storage.
-                    RawInput::Object(unsafe {
-                        arena.boxed_borrowed(ObjectFile { origin: original.origin, ..parsed.clone() })
-                    })
-                })
-            }
-            RawInput::Member(original) => {
-                let summary = scan_member_retained(par, storage, name, bytes)?;
-                let (symbols, metadata) = crate::retained_catalog(storage, original, summary.symbols, summary.metadata);
-                storage.with_arena(|arena| {
-                    // SAFETY: bytes and symbol metadata belong to link storage.
-                    RawInput::Member(unsafe {
-                        arena.boxed_borrowed(MemberUnit {
-                            grouped: original.grouped.load(std::sync::atomic::Ordering::Relaxed).into(),
-                            name,
-                            data: bytes,
-                            syms: symbols,
-                            meta: metadata,
-                            has_deplibs: summary.has_deplibs,
-                            archive_name_len: original.archive_name_len,
-                            rank: original.rank,
-                            read_until: original.read_until.load(Ordering::Relaxed).into(),
-                        })
-                    })
-                })
-            }
-            RawInput::Lto(_) | RawInput::Dso(_) => unreachable!(),
-        };
+        *unit = crate::rewritten_native(par, storage, unit, bytes)?;
     }
     Ok(())
 }

@@ -1,9 +1,8 @@
 //! Keep the regular symbol state established before LLD replaces IR inputs.
 use anyhow::Result;
 use bald_dynamic::DsoRefKind;
-use bald_input_parse::parse_object;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{LazySym, MemberUnit, ObjectFile, RawInput};
+use bald_input_types::{LazySym, MemberUnit, RawInput};
 use bald_lto_abi::{LDPK_COMMON, LDPK_DEF, LDPK_UNDEF, LDPK_WEAKDEF, LDPK_WEAKUNDEF};
 use bald_lto_resolution::{ClaimedFile, NativeSymbols, lookup_name};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -99,13 +98,7 @@ pub fn preserve<'link>(
                 else {
                     continue;
                 };
-                let bytes = storage.retain(bytes).as_slice();
-                let parsed = parse_object(par, storage, object.name, bytes)?;
-                bald_input_parse_object_only::preserve_native_payload(parsed, object);
-                let origin = object.origin;
-                *unit = storage.with_arena(|arena| {
-                    RawInput::Object(unsafe { arena.boxed_borrowed(ObjectFile { origin, ..parsed.clone() }) })
-                });
+                *unit = crate::rewritten_object(par, storage, object, bytes)?;
             }
             RawInput::Dso(dso) if !weak.is_empty() => {
                 for reference in &mut dso.refs {

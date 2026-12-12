@@ -62,33 +62,31 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
     if bald_args_pe_gnu::header_switch(arg, pe) {
         return Ok(true);
     }
-    let option = arg.split('=').next().unwrap_or(arg);
-    let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
-    {
-        use bald_args_pe::explicit::{
-            HEAP_RESERVE, IMAGE_MAJOR, IMAGE_MINOR, OS_MAJOR, OS_MINOR, STACK_RESERVE, SUBSYSTEM_MAJOR, SUBSYSTEM_MINOR,
-        };
-        pe.header.gnu_explicit |= match option {
-            "--major-os-version" => OS_MAJOR,
-            "--minor-os-version" => OS_MINOR,
-            "--major-image-version" => IMAGE_MAJOR,
-            "--minor-image-version" => IMAGE_MINOR,
-            "--major-subsystem-version" => SUBSYSTEM_MAJOR,
-            "--minor-subsystem-version" => SUBSYSTEM_MINOR,
-            "--stack" => STACK_RESERVE,
-            "--heap" => HEAP_RESERVE,
-            _ => 0,
-        };
+    let (option, joined) = arg.split_once('=').map_or((arg, None), |(name, value)| (name, Some(value)));
+    let mut operand = || joined.map_or_else(|| bald_args_values::required_value(argv, option), Ok);
+    use bald_args_pe::explicit::{
+        HEAP_RESERVE, IMAGE_MAJOR, IMAGE_MINOR, OS_MAJOR, OS_MINOR, STACK_RESERVE, SUBSYSTEM_MAJOR, SUBSYSTEM_MINOR,
+    };
+    let version = match option {
+        "--major-os-version" => Some(OS_MAJOR),
+        "--minor-os-version" => Some(OS_MINOR),
+        "--major-image-version" => Some(IMAGE_MAJOR),
+        "--minor-image-version" => Some(IMAGE_MINOR),
+        "--major-subsystem-version" => Some(SUBSYSTEM_MAJOR),
+        "--minor-subsystem-version" => Some(SUBSYSTEM_MINOR),
+        _ => None,
+    };
+    if let Some(bit) = version {
+        pe.header.gnu_explicit |= bit;
+        bald_args_pe_values::mingw::set_version(pe, option, operand()?, lld)?;
+        return Ok(true);
     }
-    match arg {
-        "--appcontainer" if lld => pe.header.app_container = true,
-        s if matches!(option, "--stack" | "--heap") => {
-            let value = match s.get(option.len() + 1..) {
-                Some(value) => value,
-                None => next(option)?,
-            };
-            let parsed = size_pair(value, option, lld);
+    match option {
+        "--stack" | "--heap" => {
             let stack = option == "--stack";
+            pe.header.gnu_explicit |= if stack { STACK_RESERVE } else { HEAP_RESERVE };
+            let value = operand()?;
+            let parsed = size_pair(value, option, lld);
             if lld {
                 let field = if stack { SizeField::Stack } else { SizeField::Heap };
                 size_errors.set_llvm(pe, field, parsed);
@@ -105,65 +103,38 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
                 }
             }
         }
-        "--file-alignment" => {
-            pe.header.file_alignment = alignment(next(arg)?, "--file-alignment", lld)?;
-        }
-        s if s.starts_with("--file-alignment=") => {
-            pe.header.file_alignment = alignment(&s["--file-alignment=".len()..], "--file-alignment", lld)?;
-        }
+        "--file-alignment" => pe.header.file_alignment = alignment(operand()?, option, lld)?,
         "--section-alignment" => {
             pe.note_section_alignment();
-            pe.header.section_alignment = alignment(next(arg)?, "--section-alignment", lld)?;
+            pe.header.section_alignment = alignment(operand()?, option, lld)?;
         }
-        s if s.starts_with("--section-alignment=") => {
-            pe.note_section_alignment();
-            pe.header.section_alignment = alignment(&s["--section-alignment=".len()..], "--section-alignment", lld)?;
-        }
-        s if matches!(
-            s.split('=').next(),
-            Some(
-                "--major-os-version"
-                    | "--minor-os-version"
-                    | "--major-image-version"
-                    | "--minor-image-version"
-                    | "--major-subsystem-version"
-                    | "--minor-subsystem-version"
-            )
-        ) =>
-        {
-            let (option, value) = match s.split_once('=') {
-                Some(pair) => pair,
-                None => (s, next(s)?),
-            };
-            bald_args_pe_values::mingw::set_version(pe, option, value, lld)?;
-        }
-        "--pdb" => pe.pdb = Some(PathBuf::from(next("--pdb")?)),
         // An empty name: the output's, with `.pdb` (resolved at the end).
-        s if s.starts_with("--pdb=") => pe.pdb = Some(PathBuf::from(&s["--pdb=".len()..])),
-        "--base-file" => pe.base_file = Some(PathBuf::from(next(arg)?)),
-        s if s.starts_with("--base-file=") => {
-            pe.base_file = Some(PathBuf::from(&s["--base-file=".len()..]));
-        }
-        "--out-implib" => pe.out_implib = bald_driver_options::report_path(next("--out-implib")?),
-        s if s.starts_with("--out-implib=") => {
-            let path = &s["--out-implib=".len()..];
-            pe.out_implib = bald_driver_options::report_path(path);
-        }
-        "--output-def" => pe.output_def = Some(PathBuf::from(next("--output-def")?)),
-        s if s.starts_with("--output-def=") => {
-            let path = &s["--output-def=".len()..];
-            if path.is_empty() {
+        "--pdb" => pe.pdb = Some(PathBuf::from(operand()?)),
+        "--base-file" => pe.base_file = Some(PathBuf::from(operand()?)),
+        "--out-implib" => pe.out_implib = bald_driver_options::report_path(operand()?),
+        "--output-def" => {
+            if joined == Some("") {
                 bail!("--output-def: missing output path");
             }
-            pe.output_def = Some(PathBuf::from(path));
+            pe.output_def = Some(PathBuf::from(operand()?));
         }
-        s if s == "--exclude-symbols" || s.starts_with("--exclude-symbols=") => {
-            let value = match s.strip_prefix("--exclude-symbols=") {
-                Some(value) => value,
-                None => next(s)?,
-            };
-            pe.excluded_symbols.extend(value.split([',', ':']).filter(|s| !s.is_empty()).map(str::to_owned));
+        "--exclude-symbols" | "--exclude-modules-for-implib" => {
+            let names = if option == "--exclude-symbols" { &mut pe.excluded_symbols } else { &mut pe.excluded_modules };
+            names.extend(operand()?.split([',', ':']).filter(|s| !s.is_empty()).map(str::to_owned));
         }
+        "--export" => {
+            let value = operand()?;
+            if value.is_empty() || value.starts_with('\0') {
+                bail!("--export: missing export specification");
+            }
+            pe.exports.push(value.to_string());
+        }
+        "--dll-search-prefix" => pe.dll_search_prefix = Some(operand()?.to_owned()),
+        // GNU documents --base_file but rejects it; so does bald.
+        "--base_file" => bail!("{arg} is not an option: GNU ld documents it, but takes --base-file"),
+        // All remaining switches require an exact spelling.
+        _ if joined.is_some() => return Ok(false),
+        "--appcontainer" if lld => pe.header.app_container = true,
         "--export-all-symbols" => pe.export_all_symbols = true,
         "--kill-at" => pe.stdcall.kill_at = true,
         "--warn-duplicate-exports" => pe.stdcall.warn_duplicates = true,
@@ -183,26 +154,8 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
             pe.export_all_symbols &= lld;
             pe.exclude_all_symbols = true;
         }
-        "--export" => {
-            let value = next("--export")?;
-            if value.is_empty() || value.starts_with('\0') {
-                bail!("--export: missing export specification");
-            }
-            pe.exports.push(value.to_string());
-        }
-        s if s.starts_with("--export=") => {
-            let value = &s["--export=".len()..];
-            if value.is_empty() || value.starts_with('\0') {
-                bail!("--export: missing export specification");
-            }
-            pe.exports.push(value.to_string());
-        }
         "--large-address-aware" => pe.large_address_aware = Some(true),
         "--disable-large-address-aware" => pe.large_address_aware = Some(false),
-        "--dll-search-prefix" => pe.dll_search_prefix = Some(next(arg)?.to_owned()),
-        s if s.starts_with("--dll-search-prefix=") => {
-            pe.dll_search_prefix = Some(s["--dll-search-prefix=".len()..].to_owned());
-        }
         "--force-exe-suffix" => pe.force_exe_suffix = true,
         "--enable-auto-import" => pe.auto_import = Some(true),
         "--disable-auto-import" => pe.auto_import = Some(false),
@@ -219,23 +172,12 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
         "--disable-runtime-pseudo-reloc" => pe.disable_runtime_pseudo_reloc = true,
         // Accepted and ignored.
         "--use-nul-prefixed-import-tables" => {}
-        "--exclude-modules-for-implib" => {
-            let modules = next(arg)?;
-            pe.excluded_modules.extend(modules.split([',', ':']).filter(|m| !m.is_empty()).map(str::to_owned));
-        }
-        s if s.starts_with("--exclude-modules-for-implib=") => pe.excluded_modules.extend(
-            s["--exclude-modules-for-implib=".len()..].split([',', ':']).filter(|m| !m.is_empty()).map(str::to_owned),
-        ),
         // --compat-implib needs GNU long-format import members, not weak aliases.
         "--support-old-code" => pe.support_old_code = true,
         "--enable-extra-pe-debug" | "--enable-extra-pep-debug" => {}
         "--compat-implib" => pe.compat_implib = true,
         "--thumb-entry" => {
             bail!("{arg} is not implemented by bald's PE/COFF backend")
-        }
-        // GNU documents --base_file but rejects it; so does bald.
-        s if s.split('=').next() == Some("--base_file") => {
-            bail!("{arg} is not an option: GNU ld documents it, but takes --base-file")
         }
         _ => return Ok(false),
     }
