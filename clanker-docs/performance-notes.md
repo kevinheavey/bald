@@ -1737,6 +1737,14 @@ loads 23 ms longer than on the 32-worker ELF-sized pool it had before
 the PE route; a merge pool on the idle hardware threads did not shorten
 the wait.
 
+`cargo test` binaries keep rustc's full links (the dev-link exception needs
+`CARGO_BIN_NAME` and excludes tests and build scripts). With incremental
+forced on, ruff_linter's test binary patched in 0.137 s against 0.41-0.45 s
+full, but each edit took 5.8 against 6.2 s because compiling dominates, and a
+change that rebuilds many test binaries would pay for each one's patch
+layout and relink cache. Cross-linker edit-loop numbers are in
+[BENCHMARKS](BENCHMARKS.md#pecoff-windows).
+
 ## Large pages acquired ahead on helper threads: not kept (EPYC, 2026-12-12)
 
 What large pages are worth, in a fresh state (8 rounds against Bald with
