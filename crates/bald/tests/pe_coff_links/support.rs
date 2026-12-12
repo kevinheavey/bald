@@ -5,9 +5,9 @@
 
 use crate::lld_link_fixture::Image;
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_drivers::{CheckedCommand, command_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_lld::Flavor;
-use bald_test_support_lld::reference_lld;
+use bald_test_support_lld::{reference_lld, reference_lld_path};
 use bald_test_support_pe::pe::P;
 use bald_test_support_pe::pe::PeCommand;
 use bald_test_support_pe::pe::has;
@@ -51,9 +51,7 @@ pub(crate) fn cc(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
     run(Command::new("clang")
         .args(["--target=x86_64-pc-windows-msvc", "-O1", "-c"])
         .args(flags)
-        .arg(&path)
-        .arg("-o")
-        .arg(&object));
+        .input_output(&path, &object));
     object
 }
 
@@ -66,20 +64,28 @@ pub(crate) fn cc_for(t: &P, target: &str, name: &str, source: &str, flags: &[&st
         .arg(format!("--target={target}"))
         .args(["-O1", "-c"])
         .args(flags)
-        .arg(&path)
-        .arg("-o")
-        .arg(&object));
+        .input_output(&path, &object));
     object
 }
 
-pub(crate) fn clang_tools(extra: &[&str]) -> bool {
-    for tool in ["clang", "llvm-readobj"].iter().chain(extra) {
-        if !has(tool) {
-            eprintln!("skipping: {tool} missing");
-            return false;
-        }
+pub(crate) fn lld_tools(extra: &[&str]) -> bool {
+    if !reference_lld_path(Flavor::LldLink).is_file() {
+        eprintln!("skipping: no reference lld-link");
+        return false;
+    }
+    clang_tools(extra)
+}
+
+fn tool_available(tool: &str) -> bool {
+    if !has(tool) {
+        eprintln!("skipping: {tool} missing");
+        return false;
     }
     true
+}
+
+pub(crate) fn clang_tools(extra: &[&str]) -> bool {
+    ["clang", "llvm-readobj"].iter().chain(extra).copied().all(tool_available)
 }
 
 /// A tiny CRT: runs the `.CRT$XCU` constructors, then exits with `pmain()`.
@@ -226,6 +232,13 @@ pub(crate) fn gcc(t: &P, name: &str, source: &str) {
     run(command_in("x86_64-w64-mingw32-gcc", t.path("")).args(["-O1", "-c", &format!("{name}.c")]));
 }
 
+pub(crate) fn gnu_pe_link(t: &P, args: &[&str]) -> Output {
+    uncached_in(bald_test_support_base::bald_executable(), t.dir.path())
+        .args(["-flavor", "ld.bfd", "--no-fork"])
+        .args(args)
+        .checked_output()
+}
+
 pub(crate) fn gnu_ld() -> PathBuf {
     std::env::var_os("BALD_REFERENCE_MINGW_LD").map_or_else(|| PathBuf::from(GNU_LD), PathBuf::from)
 }
@@ -245,13 +258,7 @@ pub(crate) fn have(extra: &[&str]) -> bool {
         eprintln!("skipping: clang or llvm-readobj missing");
         return false;
     }
-    for tool in extra {
-        if !has(tool) {
-            eprintln!("skipping: {tool} missing");
-            return false;
-        }
-    }
-    true
+    extra.iter().copied().all(tool_available)
 }
 
 /// The GNU-personality tools (MinGW gcc/ar/dlltool, GNU ld 2.44), or a skip.
@@ -260,11 +267,8 @@ pub(crate) fn have_mingw() -> bool {
 }
 
 pub(crate) fn have_mingw_tools(tools: &[&str]) -> bool {
-    for tool in tools {
-        if !has(tool) {
-            eprintln!("skipping: {tool} missing");
-            return false;
-        }
+    if !tools.iter().copied().all(tool_available) {
+        return false;
     }
     if !gnu_ld().exists() {
         eprintln!("skipping: {} missing", gnu_ld().display());
@@ -337,6 +341,38 @@ pub(crate) fn linkers(t: &P) -> [(Command, &'static str); 2] {
     [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")]
 }
 
+/// Link a console program entered at main in the test directory.
+pub(crate) fn link_console(
+    t: &P,
+    command: &mut Command,
+    stem: &str,
+    who: &str,
+    args: &[&str],
+    inputs: &[&Path],
+) -> (PathBuf, Output) {
+    let image = t.path(&format!("{stem}.{who}.exe"));
+    let output = command
+        .current_dir(t.dir.path())
+        .args(["/nologo", "/nodefaultlib", "/subsystem:console", "/entry:main"])
+        .path_arg("/out", &image)
+        .args(args)
+        .args(inputs)
+        .output()
+        .unwrap();
+    (image, output)
+}
+
+/// An address and symbol name in an /lldmap or -Map record.
+pub(crate) fn map_symbol(line: &str) -> Option<(u64, &str)> {
+    let mut fields = line.split_whitespace();
+    let address = u64::from_str_radix(fields.next()?, 16).ok()?;
+    let name = fields.nth(2)?;
+    if fields.next().is_some() || name.contains(':') {
+        return None;
+    }
+    Some((address, name))
+}
+
 pub(crate) fn link_both(t: &P, stem: &str, ext: &str, args: &[impl AsRef<OsStr>]) -> [(PathBuf, Output); 2] {
     linkers(t).map(|(mut command, who)| {
         let out = t.path(&format!("{stem}.{who}.{ext}"));
@@ -349,18 +385,20 @@ pub(crate) fn link_both(t: &P, stem: &str, ext: &str, args: &[impl AsRef<OsStr>]
 pub(crate) fn mingw_cc(t: &P, name: &str, source: &str) -> PathBuf {
     let path = write_fixture(t.path(name), source);
     let object = path.with_extension("o");
-    run(Command::new("x86_64-w64-mingw32-gcc").args(["-O1", "-c"]).arg(&path).arg("-o").arg(&object));
+    run(Command::new("x86_64-w64-mingw32-gcc").args(["-O1", "-c"]).input_output(&path, &object));
     object
 }
 
 pub(crate) fn mc_tools(extra: &[&str]) -> bool {
-    for tool in ["llvm-mc", "llvm-readobj"].iter().chain(extra) {
-        if !has(tool) {
-            eprintln!("skipping: {tool} missing");
-            return false;
-        }
-    }
-    true
+    ["llvm-mc", "llvm-readobj"].iter().chain(extra).copied().all(tool_available)
+}
+
+/// Check GNU ld first when installed, and always check bald.
+pub(crate) fn gnu_outputs<'a>(
+    bald: &'a Path,
+    names: [&'static str; 2],
+) -> impl Iterator<Item = (&'a Path, &'static str)> {
+    [reference(), Some(bald)].into_iter().zip(names).filter_map(|(linker, name)| Some((linker?, name)))
 }
 
 pub(crate) fn reference() -> Option<&'static Path> {

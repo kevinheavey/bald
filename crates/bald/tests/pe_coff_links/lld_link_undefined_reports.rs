@@ -3,21 +3,11 @@
 //! writes. Unreferenced code and `/OPT:REF` do not hide a name; members an
 //! archive does not extract report nothing.
 
-use crate::support::{cc_for, clang_tools};
-use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
-use bald_test_support_pe::pe::{P, PeCommand};
+use crate::support::{cc_for, link_console, lld_tools};
+use bald_test_support_lld::{Flavor, reference_lld};
+use bald_test_support_pe::pe::P;
 use std::collections::BTreeSet;
 use std::path::Path;
-
-const BASE: [&str; 4] = ["/nologo", "/nodefaultlib", "/subsystem:console", "/entry:main"];
-
-fn ready() -> bool {
-    if !reference_lld_path(Flavor::LldLink).is_file() {
-        eprintln!("skipping: no reference lld-link");
-        return false;
-    }
-    clang_tools(&["llvm-lib"])
-}
 
 /// One link's outcome: success, the undefined names it reported, and
 /// whether it wrote an image.
@@ -46,26 +36,14 @@ fn names(stderr: &str) -> BTreeSet<String> {
 
 #[track_caller]
 fn same(t: &P, stem: &str, args: &[&str], inputs: &[&Path], expected: &Outcome) {
-    let outcomes: Vec<Outcome> = [(reference_lld(Flavor::LldLink), "ref"), (t.as_lld_link(), "bald")]
-        .into_iter()
-        .map(|(mut command, who)| {
-            let image = t.path(&format!("{stem}.{who}.exe"));
-            let output = command
-                .current_dir(t.dir.path())
-                .env("BALD_CACHE", "0")
-                .args(BASE)
-                .path_arg("/out", &image)
-                .args(args)
-                .args(inputs)
-                .output()
-                .unwrap();
-            Outcome {
-                ok: output.status.success(),
-                names: names(&String::from_utf8_lossy(&output.stderr)),
-                image: image.is_file(),
-            }
-        })
-        .collect();
+    let outcomes = [(reference_lld(Flavor::LldLink), "ref"), (t.as_lld_link(), "bald")].map(|(mut command, who)| {
+        let (image, output) = link_console(t, command.env("BALD_CACHE", "0"), stem, who, args, inputs);
+        Outcome {
+            ok: output.status.success(),
+            names: names(&String::from_utf8_lossy(&output.stderr)),
+            image: image.is_file(),
+        }
+    });
     assert_eq!(&outcomes[0], expected, "{stem}: LLD");
     assert_eq!(outcomes[1], outcomes[0], "{stem}: bald fails, reports and writes as LLD does");
 }
@@ -78,7 +56,7 @@ fn outcome(ok: bool, names: &[&str], image: bool) -> Outcome {
 /// under `/OPT:REF`; `/force` writes the image anyway.
 #[test]
 fn every_undefined_name_is_reported_and_force_writes_the_image() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&["llvm-lib"]).then(P::new) else { return };
     let object = cc_for(
         &t,
         "x86_64-pc-windows-msvc",
@@ -100,7 +78,7 @@ fn every_undefined_name_is_reported_and_force_writes_the_image() {
 /// undefined; an archive member nothing extracts reports nothing.
 #[test]
 fn imports_roots_alternate_names_and_archives_report_as_lld_link_does() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&["llvm-lib"]).then(P::new) else { return };
     let cc = |name: &str, source: &str| cc_for(&t, "x86_64-pc-windows-msvc", name, source, &["-O0"]);
     let import = cc(
         "imp.c",

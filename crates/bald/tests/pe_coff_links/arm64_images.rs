@@ -15,9 +15,7 @@ fn assemble(dir: &Path, name: &str, source: &str) -> String {
     let obj = format!("{name}.obj");
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", "aarch64-windows-msvc"])
-        .arg(&src)
-        .arg("-o")
-        .arg(dir.join(&obj))
+        .input_output(&src, dir.join(&obj))
         .checked_output();
     obj
 }

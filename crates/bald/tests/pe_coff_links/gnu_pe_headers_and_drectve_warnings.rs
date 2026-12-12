@@ -3,22 +3,15 @@
 //! are enabled), and an unrecognized `.drectve` option is quoted the way
 //! `pe-dll.c` quotes it, without the section's NUL padding.
 
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use crate::support::gnu_pe_link as gnu_ld;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_pe::pe::P;
-use std::process::Output;
 
 fn assemble(t: &P, arch: &str, name: &str, source: &str) {
     std::fs::write(t.path(&format!("{name}.s")), source).unwrap();
     command_in(format!("{arch}-w64-mingw32-as"), t.dir.path())
         .args([&format!("{name}.s"), "-o", &format!("{name}.o")])
         .checked_output();
-}
-
-fn gnu_ld(t: &P, args: &[&str]) -> Output {
-    uncached_in(bald_test_support_base::bald_executable(), t.dir.path())
-        .args(["-flavor", "ld.bfd", "--no-fork"])
-        .args(args)
-        .checked_output()
 }
 
 fn size_of_headers(t: &P, image: &str) -> u32 {

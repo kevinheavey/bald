@@ -3,7 +3,7 @@
 //! `.drectve` `/include` and `/export`, data references, alternate names,
 //! static constructors and templates, with ICF, `/debug` and in DLLs.
 
-use crate::support::{cc_for, clang_tools};
+use crate::support::{cc_for, lld_tools, map_symbol};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_pe::pe::P;
@@ -31,25 +31,14 @@ const ROOTS: &str = "int used(void) { return 1; }\n\
 const KEPT_FROM_MAIN: [&str; 9] =
     ["drectve_exp", "drectve_inc", "exported_root", "fp", "main", "used", "used_data", "via_data", "inc_root"];
 
-fn ready() -> bool {
-    if !reference_lld_path(Flavor::LldLink).is_file() {
-        eprintln!("skipping: no reference lld-link");
-        return false;
-    }
-    clang_tools(&[])
-}
-
 /// The symbol names an `/lldmap` or `-Map` lists.
 fn kept(map: &Path) -> BTreeSet<String> {
     std::fs::read_to_string(map)
         .unwrap()
         .lines()
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            let [address, _, _, name] = fields[..] else { return None };
-            u64::from_str_radix(address, 16).ok()?;
-            (!name.contains(':') && !name.starts_with('.')).then(|| name.to_owned())
-        })
+        .filter_map(map_symbol)
+        .filter(|(_, name)| !name.starts_with('.'))
+        .map(|(_, name)| name.to_owned())
         .collect()
 }
 
@@ -82,7 +71,7 @@ fn lld_link_keeps(t: &P, stem: &str, args: &[&str], input: &Path, expected: &[&s
 /// a DLL without an entry keeps its exports alone.
 #[test]
 fn roots_keep_what_lld_link_keeps() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&[]).then(P::new) else { return };
     let object = cc_for(
         &t,
         "x86_64-pc-windows-msvc",
@@ -110,7 +99,7 @@ fn roots_keep_what_lld_link_keeps() {
 /// inline functions do not, with ICF or without.
 #[test]
 fn constructors_templates_and_alternate_names_keep_what_lld_link_keeps() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&[]).then(P::new) else { return };
     let object = cc_for(
         &t,
         "x86_64-pc-windows-msvc",
@@ -147,7 +136,7 @@ fn constructors_templates_and_alternate_names_keep_what_lld_link_keeps() {
 /// without `--export-all-symbols`.
 #[test]
 fn mingw_gc_sections_keeps_what_ld_lld_keeps() {
-    skip_unless!(ready());
+    skip_unless!(lld_tools(&[]));
     let ld_lld = reference_lld_path(Flavor::LdLld);
     skip_unless!(ld_lld.is_file(), "skipping: no reference ld.lld");
     let t = P::new();
@@ -182,7 +171,7 @@ fn mingw_gc_sections_keeps_what_ld_lld_keeps() {
 /// into `.rdata`, right after the data before it: whole maps match.
 #[test]
 fn export_directories_lay_out_as_lld_link_lays_them_out() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&[]).then(P::new) else { return };
     let object = cc_for(
         &t,
         "x86_64-pc-windows-msvc",

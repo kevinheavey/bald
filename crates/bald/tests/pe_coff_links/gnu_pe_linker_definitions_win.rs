@@ -6,12 +6,8 @@
 //!   script defines (libgcc's `.bss` `__CTOR_LIST__`).
 
 use crate::support::header_section_names;
-use bald_test_support_pe::pe::{P, has, tools};
+use bald_test_support_pe::pe::P;
 use std::process::Command;
-
-fn available() -> bool {
-    tools() && has("x86_64-w64-mingw32-as") && has("ar")
-}
 
 fn run(t: &P, program: &str, args: &[&str]) -> std::process::Output {
     let output = Command::new(program).env("BALD_CACHE", "0").current_dir(t.dir.path()).args(args).output().unwrap();
@@ -33,7 +29,7 @@ fn gnu_ld(t: &P, args: &[&str]) {
 
 #[test]
 fn gnu_pe_script_assignment_does_not_extract_a_member_defining_it() {
-    let Some(t) = available().then(P::new) else { return };
+    let Some(t) = P::with_extra_tools(&["x86_64-w64-mingw32-as", "ar"]) else { return };
     assemble(&t, "a", ".text\n.globl start\nstart: movq foo(%rip), %rax\nret\n");
     assemble(&t, "m", ".data\n.globl foo\nfoo: .quad 1\n.globl bar\nbar: .quad 7\n");
     run(&t, "ar", &["rcs", "libm.a", "m.o"]);
@@ -50,7 +46,7 @@ fn gnu_pe_script_assignment_does_not_extract_a_member_defining_it() {
 
 #[test]
 fn gnu_pe_gc_drops_the_archive_copy_of_a_linker_runtime_list() {
-    let Some(t) = available().then(P::new) else { return };
+    let Some(t) = P::with_extra_tools(&["x86_64-w64-mingw32-as", "ar"]) else { return };
     assemble(&t, "a", ".text\n.globl start\nstart: leaq __CTOR_LIST__(%rip), %rax\nret\n");
     assemble(&t, "c", ".bss\n.globl __CTOR_LIST__\n__CTOR_LIST__: .space 0x100\n");
     run(&t, "ar", &["rcs", "libc.a", "c.o"]);

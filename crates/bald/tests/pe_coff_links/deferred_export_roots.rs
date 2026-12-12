@@ -49,19 +49,8 @@ fn noref_keeps_imports_resolved_by_bitcode_references() {
     let Some(t) = P::requiring(&["llvm-dlltool"], "clang, llvm-readobj or llvm-dlltool missing") else {
         return;
     };
-    let compile = |name: &str, source: &str, flags: &[&str]| {
-        let path = write_fixture(t.path(name), source);
-        let object = path.with_extension("obj");
-        run(Command::new("clang")
-            .args(["--target=x86_64-pc-windows-msvc", "-O1", "-c"])
-            .args(flags)
-            .arg(&path)
-            .arg("-o")
-            .arg(&object));
-        object
-    };
-    let main = compile("m.c", "int start(void) { return 0; }\n", &[]);
-    let user = compile("u.c", "int f1(void);\nint ref_o1_f1(void) { return f1(); }\n", &["-flto=thin"]);
+    let main = cc(&t, "m.c", "int start(void) { return 0; }\n", &[]);
+    let user = cc(&t, "u.c", "int f1(void);\nint ref_o1_f1(void) { return f1(); }\n", &["-flto=thin"]);
     let dl = t.import_lib("dl", &["f1"]).unwrap();
     let images = linkers(&t).map(|(mut command, who)| {
         let out = t.path(&format!("noref.{who}.exe"));

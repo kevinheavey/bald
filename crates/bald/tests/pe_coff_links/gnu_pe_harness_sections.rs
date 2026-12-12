@@ -1,4 +1,4 @@
-use crate::support::{bald_as, gcc, imported, link, reference};
+use crate::support::{bald_as, gcc, gnu_outputs, imported, link, reference};
 use bald_test_support_drivers::command_in;
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::Path;
@@ -61,9 +61,9 @@ fn gnu_singleton_import_address_table_lies_in_a_writable_section() {
     gcc(&t, "m", "extern int s[];\nint start(void) { return s[0]; }\n");
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
     // the DLL and its import library come from GNU ld when installed (bald otherwise)
-    let dll_linker = reference().map(Path::to_path_buf).unwrap_or_else(|| bald.clone());
-    link(&t, &dll_linker, &["-shared", "-e", "0", "d.o", "-o", "d.dll", "--out-implib=libd.dll.a"]);
-    let check = |linker: &Path, out: &str| {
+    let dll_linker = reference().unwrap_or(&bald);
+    link(&t, dll_linker, &["-shared", "-e", "0", "d.o", "-o", "d.dll", "--out-implib=libd.dll.a"]);
+    for (linker, out) in gnu_outputs(&bald, ["ref.exe", "bald.exe"]) {
         link(&t, linker, &["-e", "start", "--disable-runtime-pseudo-reloc", "m.o", "libd.dll.a", "-o", out]);
         let image = t.path(out);
         let secs = sections(&image);
@@ -87,11 +87,7 @@ fn gnu_singleton_import_address_table_lies_in_a_writable_section() {
             seen += 1;
         }
         assert_eq!(seen, 1, "{out}: one singleton d.dll descriptor outside .idata: {tables:x?}");
-    };
-    if let Some(reference) = reference() {
-        check(reference, "ref.exe");
     }
-    check(&bald, "bald.exe");
 }
 
 /// GNU ld scans the import library at its position, while `s` is still
@@ -107,8 +103,8 @@ fn gnu_import_library_member_extracted_before_a_later_definition_stays_imported(
     gcc(&t, "o", "int s[1] = {5};\n");
     t.llvm_ar("libo.a", &[&t.path("o.o")]);
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
-    let dll_linker = reference().map(Path::to_path_buf).unwrap_or_else(|| bald.clone());
-    link(&t, &dll_linker, &["-shared", "-e", "0", "d.o", "-o", "d.dll", "--out-implib=libd.dll.a"]);
+    let dll_linker = reference().unwrap_or(&bald);
+    link(&t, dll_linker, &["-shared", "-e", "0", "d.o", "-o", "d.dll", "--out-implib=libd.dll.a"]);
     let mut libraries = vec!["libd.dll.a"];
     if has("llvm-dlltool") {
         std::fs::write(t.path("short.def"), "LIBRARY d.dll\nEXPORTS\n  s DATA\n").unwrap();
@@ -116,7 +112,7 @@ fn gnu_import_library_member_extracted_before_a_later_definition_stays_imported(
         libraries.push("short.a");
     }
     let expected = [("d.dll".to_owned(), "s".to_owned())];
-    let check = |linker: &Path, out: &str| {
+    for (linker, out) in gnu_outputs(&bald, ["ref.exe", "bald.exe"]) {
         for &library in &libraries {
             for provider in ["o.o", "libo.a"] {
                 link(&t, linker, &["-e", "start", "m.o", library, provider, "-o", out]);
@@ -129,11 +125,7 @@ fn gnu_import_library_member_extracted_before_a_later_definition_stays_imported(
                 );
             }
         }
-    };
-    if let Some(reference) = reference() {
-        check(reference, "ref.exe");
     }
-    check(&bald, "bald.exe");
 }
 
 #[test]
@@ -148,10 +140,10 @@ fn gnu_import_library_definition_replaces_a_weak_default() {
     );
     gcc(&t, "w", "__attribute__((weak)) int s[1] = {1};\n");
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
-    let dll_linker = reference().map(Path::to_path_buf).unwrap_or_else(|| bald.clone());
-    link(&t, &dll_linker, &["-shared", "-e", "0", "d.o", "-o", "d.dll", "--out-implib=libd.dll.a"]);
+    let dll_linker = reference().unwrap_or(&bald);
+    link(&t, dll_linker, &["-shared", "-e", "0", "d.o", "-o", "d.dll", "--out-implib=libd.dll.a"]);
     let expected = [("d.dll".to_owned(), "s".to_owned())];
-    let check = |linker: &Path, out: &str| {
+    for (linker, out) in gnu_outputs(&bald, ["ref.dll", "bald.dll"]) {
         for inputs in [["e.o", "w.o", "libd.dll.a"], ["e.o", "libd.dll.a", "w.o"]] {
             let mut args = vec!["-shared", "-e", "0", "-o", out];
             args.extend(inputs);
@@ -162,9 +154,5 @@ fn gnu_import_library_definition_replaces_a_weak_default() {
                 "{out} {inputs:?}: GNU ld lets the import library's `s` replace the weak default"
             );
         }
-    };
-    if let Some(reference) = reference() {
-        check(reference, "ref.dll");
     }
-    check(&bald, "bald.dll");
 }

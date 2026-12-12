@@ -4,9 +4,8 @@
 //! repeated lines.
 
 use crate::support::linkers;
-use crate::support::{cc_for, clang_tools};
+use crate::support::{cc_for, lld_tools, map_symbol};
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, PeCommand};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -25,14 +24,6 @@ const PROGRAM: &str = "int fa(void) { return 1; }\n\
     int fy(int x) { return x * 7 + 1; }\n\
     int unused_listed(void) { return 8; }\n\
     int main(void) { return fa() + fb() + fc() + ra + rb + da + db + fx(1) + fy(2); }\n";
-
-fn ready() -> bool {
-    if !reference_lld_path(Flavor::LldLink).is_file() {
-        eprintln!("skipping: no reference lld-link");
-        return false;
-    }
-    clang_tools(&[])
-}
 
 /// One link's map, as `(address, symbol)` in address order, and its stderr.
 struct Linked {
@@ -90,12 +81,8 @@ fn link_both(t: &P, stem: &str, order: &str, args: &[&str], inputs: &[&Path]) ->
         let symbols = std::fs::read_to_string(&map)
             .unwrap()
             .lines()
-            .filter_map(|line| {
-                let fields: Vec<&str> = line.split_whitespace().collect();
-                let [address, _, _, name] = fields[..] else { return None };
-                let address = u64::from_str_radix(address, 16).ok()?;
-                (!name.contains(':')).then(|| (address, name.to_owned()))
-            })
+            .filter_map(map_symbol)
+            .map(|(address, name)| (address, name.to_owned()))
             .collect();
         Linked { symbols, stderr }
     })
@@ -112,7 +99,7 @@ fn assert_same(stem: &str, [reference, bald]: &[Linked; 2], names: &[&str], expe
 /// blank lines, CRLF and `#` comments are not names.
 #[test]
 fn listed_leaders_lead_their_sections_in_file_order() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&[]).then(P::new) else { return };
     let program = compile(&t, X64, "m.c", PROGRAM);
     let other = compile(&t, X64, "o.c", "int fo(void) { return 5; }\n");
     let functions = ["fa", "fb", "fc", "fo", "main"];
@@ -129,7 +116,7 @@ fn listed_leaders_lead_their_sections_in_file_order() {
 /// names ordered before that line; equal places keep the input order.
 #[test]
 fn repeated_names_take_their_last_place() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&[]).then(P::new) else { return };
     let program = compile(&t, X64, "m.c", PROGRAM);
     let names = ["fa", "fb", "fc"];
     for (index, (order, expected)) in [
@@ -154,7 +141,7 @@ fn repeated_names_take_their_last_place() {
 /// missing; a static function's COMDAT and one `/OPT:REF` drops are not.
 #[test]
 fn missing_names_follow_lld_link() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&[]).then(P::new) else { return };
     let program = compile(
         &t,
         X64,
@@ -184,7 +171,7 @@ fn missing_names_follow_lld_link() {
 /// C++ names are matched as mangled.
 #[test]
 fn decorated_and_mangled_names_match_as_lld_link_matches_them() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&[]).then(P::new) else { return };
     let program = compile(&t, I386, "m32.c", PROGRAM);
     let linked = link_both(&t, "i386", "fb\nmain\nfa\n", &["/machine:x86"], &[&program]);
     assert_same("i386", &linked, &["_fa", "_fb", "_fc", "_main"], &["_fb", "_main", "_fa", "_fc"]);
@@ -225,7 +212,7 @@ fn decorated_and_mangled_names_match_as_lld_link_matches_them() {
 /// ARM64 code and its `.pdata` follow the order as on x64.
 #[test]
 fn arm64_and_unwind_data_follow_the_order() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&[]).then(P::new) else { return };
     let program = compile(&t, "aarch64-pc-windows-msvc", "ma.c", PROGRAM);
     let linked = link_both(&t, "arm64", "fc\nmain\nfa\n", &["/machine:arm64"], &[&program]);
     assert_same("arm64", &linked, &["fa", "fb", "fc", "main"], &["fc", "main", "fa", "fb"]);
