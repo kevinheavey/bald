@@ -198,7 +198,9 @@ fn keep_unique(objects: &[CoffObject<'_>], options: IcfOptions<'_>) -> Result<Ve
             for names in &names {
                 for &(name, at) in &names.definitions[index] {
                     match definitions.first.entry(name) {
-                        Entry::Occupied(first) => definitions.more.entry(name).or_insert_with(|| vec![*first.get()]).push(at),
+                        Entry::Occupied(first) => {
+                            definitions.more.entry(name).or_insert_with(|| vec![*first.get()]).push(at)
+                        }
                         Entry::Vacant(first) => {
                             first.insert(at);
                         }
