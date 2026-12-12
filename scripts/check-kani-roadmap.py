@@ -4,6 +4,8 @@ import argparse
 from collections import Counter
 from pathlib import Path
 import re
+import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "clanker-docs/kani-roadmap.md"
@@ -79,6 +81,13 @@ def main():
     parser.add_argument("--open", action="store_true", help="list outstanding core properties")
     args = parser.parse_args()
     rows = audit()
+    # Reject stale edits and newly closed rows with no replay case. This
+    # checks the catalog only, never launching a solver during the audit.
+    check = subprocess.run(
+        [sys.executable, ROOT / "scripts/kani-mutations.py", "--check"], stdout=subprocess.DEVNULL
+    )
+    if check.returncode:
+        raise SystemExit(check.returncode)
     for tier in "SABC":
         counts = Counter(state for t, state, _ in rows.values() if t == tier)
         print(tier, counts.total(), " · ".join(f"{state} {counts[state]}" for state in STATES))
