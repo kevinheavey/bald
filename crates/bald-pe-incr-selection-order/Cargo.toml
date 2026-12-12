@@ -22,6 +22,7 @@ bald-pe-incr-roots.workspace = true
 bald-pe-incr-selection.workspace = true
 bald-pe-incr-selection-deps.workspace = true
 bald-pe-incr-source-state.workspace = true
+bald-pe-incr-load-order.workspace = true
 bald-pe-incr-state.workspace = true
 bald-pe-write-plan.workspace = true
 bald-relink-reason.workspace = true

@@ -5,7 +5,7 @@ use bald_coff::CoffObject;
 use bald_input_cache_state::CacheRead;
 use bald_pe_incr_namespace::{self as namespace, semantic};
 use bald_pe_incr_roots::order::{Form, INLINE_LIMIT};
-use bald_pe_incr_selection_deps::{indices, require_physical_order};
+use bald_pe_incr_selection_deps::{indices, require_recorded_membership};
 use bald_pe_incr_source_state::Pending;
 use bald_pe_incr_state::state::State;
 use bald_relink_reason::{Cause, Decline};
@@ -161,7 +161,8 @@ pub(super) fn prepare(
         small.promote(state, cache, pending)?;
         return Ok(false);
     }
-    let super::DirtyOwners { retired, independent } = dirty_owners(state, objects, (needs_guid_order, selection_proven))?;
+    let super::DirtyOwners { retired, independent } =
+        dirty_owners(state, objects, (needs_guid_order, selection_proven))?;
     let native_selection = !needs_guid_order && independent && small.flags & NATIVE != 0;
     let mut valid = small.flags & COMMUTATIVE != 0 && !retired;
     let mut born = false;
@@ -197,13 +198,8 @@ pub(super) fn prepare(
     if !valid {
         // As the paged form: a current, proven selection is the order proof.
         if !selection_proven {
-            if small.flags & IDENTITY == 0 {
-                return Err(Decline::because(
-                    Cause::ArchiveSelectionChanged,
-                    "changed namespace needs a current order proof",
-                ));
-            }
-            require_physical_order(state).map_err(|why| Decline::because(Cause::ArchiveSelectionChanged, why))?;
+            require_recorded_membership(state).map_err(|why| Decline::because(Cause::ArchiveSelectionChanged, why))?;
+            super::require_stable(state, objects)?;
         }
         small.flags &= !COMMUTATIVE;
     }

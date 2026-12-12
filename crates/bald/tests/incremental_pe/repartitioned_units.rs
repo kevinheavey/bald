@@ -7,22 +7,38 @@ use bald_test_support_base::bald_executable;
 use bald_test_support_pe::pe::{P, has, run, tools};
 use std::process::Command;
 
+/// An rlib's codegen units: each (unit, its functions: (name, value, shared)).
+type Units<'a> = [(&'a str, &'a [(&'a str, u32, bool)])];
+
 /// A function `name` returning `value`, as rustc emits one: in a COMDAT of its
 /// own, unique (`one_only`), or a generic instance any unit may define
 /// (`discard`).
 fn function(name: &str, value: u32, shared: bool) -> String {
     let policy = if shared { "discard" } else { "one_only" };
-    format!(".section .text${name},\"xr\",{policy},{name}\n.globl {name}\n.p2align 4\n{name}: movl ${value}, %eax\nret\n")
+    format!(
+        ".section .text${name},\"xr\",{policy},{name}\n.globl {name}\n.p2align 4\n{name}: movl ${value}, %eax\nret\n"
+    )
 }
 
 fn compile(t: &P, file: &str, source: &str) {
     std::fs::write(t.path("unit.s"), source).unwrap();
-    run(Command::new("clang").args(["-target", "x86_64-pc-windows-msvc", "-c"]).arg(t.path("unit.s")).arg("-o").arg(t.path(file)));
+    run(Command::new("clang")
+        .args(["-target", "x86_64-pc-windows-msvc", "-c"])
+        .arg(t.path("unit.s"))
+        .arg("-o")
+        .arg(t.path(file)));
 }
 
 /// The rlib of `units`: each (codegen unit, its functions).
-fn rlib(t: &P, token: &str, units: &[(&str, &[(&str, u32, bool)])]) {
-    archive(t, "dep", token, units.iter().map(|(unit, functions)| (*unit, functions.iter().map(|&(name, value, shared)| function(name, value, shared)).collect())));
+fn rlib(t: &P, token: &str, units: &Units<'_>) {
+    archive(
+        t,
+        "dep",
+        token,
+        units.iter().map(|(unit, functions)| {
+            (*unit, functions.iter().map(|&(name, value, shared)| function(name, value, shared)).collect())
+        }),
+    );
 }
 
 /// Crate `krate`'s rlib of `units`: each (codegen unit, its assembly).
@@ -100,15 +116,30 @@ fn repartition(pdb: bool) {
     };
     // (token, units): f_b moves from unit B to a new unit C, which also
     // instantiates the shared `g`; then B comes back.
-    let steps: &[(&str, &[(&str, &[(&str, u32, bool)])])] = &[
-        ("1111111", &[("aaaa", &[("f_a", 1, false), ("g", 100, true)]), ("bbbb", &[("f_b", 10, false), ("g", 100, true)])]),
-        ("2222222", &[("aaaa", &[("f_a", 2, false), ("g", 100, true)]), ("cccc", &[("f_b", 20, false), ("g", 100, true)])]),
+    let steps: &[(&str, &Units<'_>)] = &[
+        (
+            "1111111",
+            &[("aaaa", &[("f_a", 1, false), ("g", 100, true)]), ("bbbb", &[("f_b", 10, false), ("g", 100, true)])],
+        ),
+        (
+            "2222222",
+            &[("aaaa", &[("f_a", 2, false), ("g", 100, true)]), ("cccc", &[("f_b", 20, false), ("g", 100, true)])],
+        ),
         // The same units, after the order no longer matches the state's.
-        ("5555555", &[("aaaa", &[("f_a", 5, false), ("g", 100, true)]), ("cccc", &[("f_b", 25, false), ("g", 100, true)])]),
+        (
+            "5555555",
+            &[("aaaa", &[("f_a", 5, false), ("g", 100, true)]), ("cccc", &[("f_b", 25, false), ("g", 100, true)])],
+        ),
         ("3333333", &[("aaaa", &[("f_a", 3, false), ("g", 100, true)]), ("cccc", &[("f_b", 30, false)])]),
         // The binary now calls `f_b` first: its unit is selected first.
-        ("6666666", &[("aaaa", &[("f_a", 6, false), ("g", 100, true)]), ("cccc", &[("f_b", 60, false), ("g", 100, true)])]),
-        ("4444444", &[("aaaa", &[("f_a", 4, false), ("g", 100, true)]), ("bbbb", &[("f_b", 40, false), ("g", 100, true)])]),
+        (
+            "6666666",
+            &[("aaaa", &[("f_a", 6, false), ("g", 100, true)]), ("cccc", &[("f_b", 60, false), ("g", 100, true)])],
+        ),
+        (
+            "4444444",
+            &[("aaaa", &[("f_a", 4, false), ("g", 100, true)]), ("bbbb", &[("f_b", 40, false), ("g", 100, true)])],
+        ),
     ];
     for (step, (token, units)) in steps.iter().enumerate() {
         if *token == "6666666" {
@@ -213,4 +244,54 @@ fn across_rlibs(pdb: bool, initializers: bool) {
         let expected = exit_code(&t, &fresh);
         assert_eq!(exit_code(&t, "warm"), expected, "initializers={initializers} step {step}: {log}");
     }
+}
+
+/// After a patch that admitted units selected in another order, a unit the
+/// reorder moved nothing across compares its recorded selection
+/// dependencies, which are the same in either order: an edit to it patches
+/// without selecting again.
+#[test]
+fn units_the_reorder_moved_nothing_across_patch_without_selecting_again() {
+    if !tools() || !has("llvm-ar") {
+        return;
+    }
+    let t = P::new();
+    let bin = |first: &str, second: &str| {
+        compile(
+            &t,
+            "bin.0.rcgu.o",
+            &format!(
+                ".text\n.globl entry\nentry: subq $40, %rsp\ncall {first}\nmovl %eax, %ecx\ncall {second}\naddl %eax, %ecx\n\
+                 call f_d\naddl %ecx, %eax\naddq $40, %rsp\nret\n"
+            ),
+        )
+    };
+    let dep = |a: u32, b: u32| {
+        let units: &Units<'_> = &[("aaaa", &[("f_a", a, false)]), ("bbbb", &[("f_b", b, false)])];
+        rlib(&t, "1111111", units);
+    };
+    let dep2 = |d: u32| archive(&t, "dep2", "1111111", [("dddd", function("f_d", d, false))]);
+    let step = |name: &str| {
+        let log = link(&t, "warm", true);
+        link(&t, name, true);
+        assert_eq!(exit_code(&t, "warm"), exit_code(&t, name), "{name}: {log}");
+        log
+    };
+    bin("f_a", "f_b");
+    dep(1, 10);
+    dep2(100);
+    step("fresh0");
+    // The binary calls `f_b` first: dep's units load the other way round.
+    bin("f_b", "f_a");
+    let log = step("fresh1");
+    assert!(log.contains("patch-link:"), "{log}");
+    // dep2's unit still loads after both.
+    dep2(200);
+    let log = step("fresh2");
+    assert!(log.contains("patch-link:") && !log.contains("pe-selection-replayed"), "{log}");
+    // dep's moved; it refers to nothing, so its dependencies are alike in
+    // either order too.
+    dep(2, 10);
+    let log = step("fresh3");
+    assert!(log.contains("patch-link:"), "{log}");
 }

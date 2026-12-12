@@ -16592,9 +16592,14 @@ dependencies = [
 name = "bald-pe-incr-budget"
 version = "1.0.0"
 dependencies = [
+ "bald-coff",
+ "bald-coff-types",
  "bald-env",
  "bald-input-cache-state",
+ "bald-pe-comdat",
  "bald-pe-incr-files",
+ "bald-pe-incr-model",
+ "bald-pe-incr-state",
  "bald-relink-reason",
 ]
 
@@ -16777,6 +16782,13 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-codecs",
  "memmap2",
+]
+
+[[package]]
+name = "bald-pe-incr-load-order"
+version = "1.0.0"
+dependencies = [
+ "bald-pe-incr-state",
 ]
 
 [[package]]
@@ -17309,6 +17321,7 @@ dependencies = [
  "bald-coff-types",
  "bald-par",
  "bald-pe-comdat",
+ "bald-pe-incr-load-order",
  "bald-pe-incr-model",
  "bald-pe-incr-state",
  "bald-rayon",
@@ -17341,6 +17354,7 @@ dependencies = [
  "bald-coff-types",
  "bald-par",
  "bald-pe-incr-live-users",
+ "bald-pe-incr-load-order",
  "bald-pe-incr-model",
  "bald-pe-incr-namespace",
  "bald-pe-incr-state",
@@ -17357,6 +17371,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-storage",
  "bald-par",
+ "bald-pe-incr-load-order",
  "bald-pe-incr-model",
  "bald-pe-incr-names",
  "bald-pe-incr-namespace",

@@ -9,7 +9,7 @@ use bald_pe_incr_record_types::Inputs;
 use bald_pe_incr_roots::order::{Form, Order};
 use bald_pe_incr_selection::Selected;
 use bald_pe_incr_selection_deps::{
-    dependencies, indices, require_physical_order, same_dependencies, without_additions,
+    dependencies, indices, require_recorded_membership, same_dependencies, without_additions,
 };
 use bald_pe_incr_source_state::Pending;
 use bald_pe_incr_state::state::{State, name_key};
@@ -403,9 +403,10 @@ fn begin_present(
                 for id in bald_pe_incr_ordered_state::OrderedGroup::ALL {
                     let mut rows = groups.proof.rows(id).ok_or("ordered placement proof is unreadable")?;
                     rows.sort_by(|a, b| (&a.name, a.output, a.offset).cmp(&(&b.name, b.output, b.offset)));
-                    if rows.chunk_by(|a, b| a.name == b.name).any(|rows| {
-                        !rows.iter().filter_map(|row| rank.get(&row.owner)).is_sorted()
-                    }) {
+                    if rows
+                        .chunk_by(|a, b| a.name == b.name)
+                        .any(|rows| !rows.iter().filter_map(|row| rank.get(&row.owner)).is_sorted())
+                    {
                         return Err("the selected order reorders a CRT or TLS table's entries".into());
                     }
                 }
@@ -416,6 +417,8 @@ fn begin_present(
         prior
     };
     state.roots.as_mut().unwrap().selection_order.as_mut().unwrap().owners = Some(owners.into_boxed_slice());
+    state.load_ranks = Default::default();
+    state.order_stable = Default::default();
     Ok(admitted)
 }
 /// Whether the changed objects alone show that [`prepare`] will ask for a
@@ -523,6 +526,25 @@ fn owner_witness(
     Ok((row, valid))
 }
 
+/// Decline, for want of a current selection, a changed owner that a
+/// reordered selection moved members across (`bald_pe_incr_load_order::order_stable`): its
+/// recorded dependencies were worked out in another load order.
+fn require_stable(state: &State<'_>, objects: &[(usize, CoffObject<'_>)]) -> Result<(), Decline> {
+    match objects
+        .iter()
+        .find(|(oi, _)| semantic(&state.objects[*oi].name) && !bald_pe_incr_load_order::order_stable(state, *oi))
+    {
+        Some((oi, _)) => Err(Decline::because(
+            Cause::ArchiveSelectionChanged,
+            format!(
+                "changed namespace needs a current order proof: the selection order moved members across {}",
+                state.objects[*oi].name
+            ),
+        )),
+        None => Ok(()),
+    }
+}
+
 #[inline(never)]
 fn prepare_present(
     par: &bald_par::Par,
@@ -603,19 +625,16 @@ fn prepare_present(
         owners.set(*oi as u128, Some(&row)).ok_or("selected owner publication failed")?;
     }
     if !valid {
-        // Keep dependency tracking when an identity-order graph leaves the
-        // commutative scope. Future edits still require current selection when
-        // their external declarations change. A current, proven selection is
-        // that proof itself: its order (published below) may then differ from
-        // physical order, and a later patch asks for a selection again.
+        // Keep dependency tracking when the graph leaves the commutative
+        // scope. Future edits still require current selection when their
+        // external declarations change. A current, proven selection is that
+        // proof itself: its order (published below) may then differ from
+        // physical order. A later patch compares the recorded dependencies of
+        // a changed owner the reorder moved nothing across, which are the same
+        // in either order, and asks for a selection again for the rest.
         if !selection_proven {
-            if tree.get(5).flatten().as_deref() != Some(&[1]) {
-                return Err(Decline::because(
-                    Cause::ArchiveSelectionChanged,
-                    "changed namespace needs a current order proof",
-                ));
-            }
-            require_physical_order(state).map_err(|why| Decline::because(Cause::ArchiveSelectionChanged, why))?;
+            require_recorded_membership(state).map_err(|why| Decline::because(Cause::ArchiveSelectionChanged, why))?;
+            require_stable(state, objects)?;
         }
         tree.set(6, Some(&[0])).ok_or("selected dependency mode publication failed")?;
     }

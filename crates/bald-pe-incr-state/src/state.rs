@@ -178,6 +178,9 @@ pub struct State<'a> {
     /// The objects' contributions as sorted (start, end, object), built at
     /// first use (`owner_of`; not recorded).
     pub owners: bald_par::Once<Vec<(u64, u64, u32)>>,
+    /// `bald_pe_incr_load_order`'s, per object (not recorded).
+    pub load_ranks: bald_par::Once<Vec<u32>>,
+    pub order_stable: bald_par::Once<Vec<bool>>,
     /// The contributions of the objects the patch under way has laid out
     /// so far, which `owners` predates (not recorded).
     pub placed: bald_pe_incr_placed::Placed,
@@ -986,6 +989,8 @@ impl<'proof> State<'proof> {
             content_comdats,
             guid_imports,
             owners: Default::default(),
+            load_ranks: Default::default(),
+            order_stable: Default::default(),
             placed: Default::default(),
         })
     }

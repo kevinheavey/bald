@@ -59,15 +59,20 @@ fn digest_proof_survives_renaming_and_rejects_changed_sources() {
         path.to_string_lossy().into_owned()
     };
     let mut sources = Sources::default();
+    // Found serially, then read and checked (in parallel, in a replay).
+    let read = |sources: &mut Sources, changed: &BTreeMap<String, Vec<u8>>| {
+        let place = sources.locate(&input, changed, &resolve)?;
+        sources.load(&input, &place, changed)
+    };
     let mut changed = BTreeMap::<String, Vec<u8>>::new();
-    assert_eq!(sources.load(&input, &changed, &resolve).unwrap(), object);
+    assert_eq!(read(&mut sources, &changed).unwrap(), object);
     // Header timestamp is deliberately outside the semantic input digest.
     Le::put_at(&mut object, 4, 123u32);
     changed.insert(input.name.clone(), object.clone());
-    assert_eq!(sources.load(&input, &changed, &resolve).unwrap(), object);
+    assert_eq!(read(&mut sources, &changed).unwrap(), object);
     object[18] = 1;
     changed.insert(input.name.clone(), object);
-    assert!(sources.load(&input, &changed, &resolve).is_err());
+    assert!(read(&mut sources, &changed).is_err());
     drop(sources);
     std::fs::remove_file(path).unwrap();
 }

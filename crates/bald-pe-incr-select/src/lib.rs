@@ -38,7 +38,10 @@ pub fn selection(
         |si: usize, key: &[u8]| leader_keys.and_then(|keys| keys.get(si).copied()).unwrap_or_else(|| name_key(key));
     // Whether the full link kept the name as an ANY COMDAT (`State::any_comdats`).
     let was_any = |key: u128| {
-        state.names.search(key).is_ok_and(|at| state.any_comdats.get(at / 64).is_some_and(|word| word >> (at % 64) & 1 == 1))
+        state
+            .names
+            .search(key)
+            .is_ok_and(|at| state.any_comdats.get(at / 64).is_some_and(|word| word >> (at % 64) & 1 == 1))
     };
     let first = |si: usize| -> Result<Option<bool>, String> {
         if skipped(object, si) {

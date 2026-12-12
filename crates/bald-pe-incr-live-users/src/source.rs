@@ -124,7 +124,12 @@ impl Sources {
 
     /// `input`'s bytes, from where `locate` found them, checked against its
     /// recorded digest.
-    fn load<D: AsRef<[u8]>>(&self, input: &Input, place: &Place, changed: &BTreeMap<String, D>) -> Result<Vec<u8>, String> {
+    fn load<D: AsRef<[u8]>>(
+        &self,
+        input: &Input,
+        place: &Place,
+        changed: &BTreeMap<String, D>,
+    ) -> Result<Vec<u8>, String> {
         let map = |path: &str| self.maps.get(path).map(|map| &map[..]).ok_or_else(|| format!("{path} is not mapped"));
         let bytes = match place {
             Place::Changed => changed.get(&input.name).ok_or("a changed user went")?.as_ref().to_vec(),
@@ -134,7 +139,9 @@ impl Sources {
                     Some(bytes) => bytes.as_ref(),
                     None => map(actual)?,
                 };
-                bald_ar::member_body(bytes, *at, *len).ok_or("the affected archive member is outside its file")?.to_vec()
+                bald_ar::member_body(bytes, *at, *len)
+                    .ok_or("the affected archive member is outside its file")?
+                    .to_vec()
             }
             Place::Thin(path) => std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?,
         };
