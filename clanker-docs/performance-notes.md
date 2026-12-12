@@ -1554,3 +1554,59 @@ The child's `exit_mmap` is 1.3-1.5 ms per test_aes link (6.2k file and
 the parent has exited, so it costs CPU and drained wall only; bpftrace's
 per-VMA times there are misleading, as freed pages are batched and charged
 to whichever VMA flushes the batch.
+
+## Windows fresh full links on a host full of page cache (EPYC 9254, 2026-12-12)
+
+The EPYC had 316 GB of its 382 GB on the standby list after a Chromium
+build, 41 GB free. Large pages then come slowly and erratically: a Clang
+link took 4.5 GB in 0.19 s or tripped the too-slow cutoff after 1.9 s,
+chrome.dll's summed acquisition time reached 54-119 s before
+50e858bd07 bounded it. A tripped link runs on small pages: O3DE 2.1 s
+against 1.65 s, Clang 0.74 against 0.64. Sort A/B samples by whether
+`--stats` reports "too slow" before comparing them, or the large-page
+state decides the result.
+
+Measuring on Windows:
+
+- A WPR trace distorts what it records. Clang's traced link waited
+  29 ms at `pe-sections` for the GUID hash and 0 ms untraced; O3DE's
+  `pe-import-plan` took 47 ms traced (and tripped) and 21 ms untraced.
+  Confirm a target in untraced `--stats` before working on it.
+- The `xN cpus` column of `--stats` does not show a phase's width on
+  Windows: `pe-pdb-streams` read x0.97 while a trace showed 16 threads
+  busy in it.
+- A harness that copies a fresh `bald.exe` before each sample times a
+  first launch (an extra 300 ms here): keep each arm's binary at a fixed
+  path. Arms at different paths write different PDBs (the linker module
+  records its path), so compare images exactly and PDBs by size.
+- `Copy-Item` keeps the source's modification time, so restoring a file
+  that way leaves Cargo's fingerprint stale: touch it before rebuilding.
+
+What paid:
+
+| Change | Effect (paired wall ratios unless stated) |
+|---|---|
+| Size hints when the type merge ends, every 128 MiB of module streams, and after the index streams (673769f50f) | `pe-pdb-msf` Clang 53 -> 27 ms, O3DE 71 -> 44, Godot 44 -> 21; Clang 0.95 |
+| Prefault the PDB after large pages tripped (5120345595) | Clang's write 114 -> 32 ms when tripped |
+| ICF's reuse of GC definitions hashed in 256-ID chunks; placement's re-sort as a stable sort of (key, contribution) (fa363ac6b3) | Godot 0.916, O3DE -5% |
+| PE pool route for any fan-in (eb667c3604) | Blender 0.863: beyond 128 inputs it had run on the ELF sizing's 12 workers |
+| Compiler PDBs count towards the background merge pool (06de28a9eb) | O3DE -4% |
+| Archive speculation without per-level barriers (c68eeeb335) | Blender 0.977 |
+| Outputs written in 8 MiB pieces (595e6d0d07) | One 462 MB WriteFile took 314-682 ms, 1-16 MiB pieces 110-130; Clang 0.846, LLD 0.897 |
+| Images of any size written beside the PDB (211dd69221) | chrome.dll ends 5-45 ms after its PDB instead of 117-158 |
+
+Measured and not kept:
+
+| Candidate | Observation |
+|---|---|
+| Positional WriteFile from 4-16 threads instead of the mapped PDB | 828 MB in 235-253 ms against 105-117 mapped; faulting the mapping ahead, then copying, takes 13 ms |
+| Background merge pool sized from the CPUs, not the link's pool | Blender -3.7% before the route change, nothing after it |
+| PE bootstrap pool at full width | Extraction unchanged; Blender 1.02 |
+| GUID hash pool at half the CPUs | Nothing: its wait exists only under tracing |
+| `BALD_THREADS=48` (all hardware threads) | Blender 982 ms against 925 at 24; small links 1.2-1.8x slower, losing their routes |
+| Parallel first-use dedupe of import names | `pe-import-plan` unchanged untraced (21 ms on O3DE) |
+| Parallel tail of `ArchiveNames::intern_all` and its batch | chrome.dll's interning 106 -> 97 ms of an 8 s link |
+
+O3DE's extraction (200 ms at about five CPUs) is one speculation round of
+1,647 members, depth 33: about 1 CPU-second of parsing, bounded by its
+268,000 page faults on mapped members rather than by the traversal.
