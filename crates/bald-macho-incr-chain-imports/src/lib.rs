@@ -73,12 +73,7 @@ pub fn extend(blob: &mut Vec<u8>, requests: &[Request<'_>]) -> Result<Vec<u32>, 
     let symbols = read(12)? as usize;
     let count = read(16)? as usize;
     let old_format = read(20)?;
-    let width = match old_format {
-        DYLD_CHAINED_IMPORT => 4,
-        DYLD_CHAINED_IMPORT_ADDEND => 8,
-        DYLD_CHAINED_IMPORT_ADDEND64 => 16,
-        _ => return Err("unsupported chained-import format".into()),
-    };
+    let width = record_width(old_format).ok_or("unsupported chained-import format")?;
     let end = count.checked_mul(width).and_then(|n| imports.checked_add(n)).ok_or("chained import size overflows")?;
     if imports < 28 || end > symbols || symbols > blob.len() {
         return Err("chained-import ranges overlap".into());
@@ -200,9 +195,22 @@ fn record_format(records: &[Record<'_>], old_format: u32) -> u32 {
     }
 }
 
+#[inline]
+fn record_width(format: u32) -> Option<usize> {
+    match format {
+        DYLD_CHAINED_IMPORT => Some(4),
+        DYLD_CHAINED_IMPORT_ADDEND => Some(8),
+        DYLD_CHAINED_IMPORT_ADDEND64 => Some(16),
+        _ => None,
+    }
+}
+
 #[inline(always)]
 fn encode_records(records: &[Record<'_>], format: u32) -> Vec<u8> {
-    let mut bytes = Vec::new();
+    // Each wire format is smaller than Record. Reserve the complete
+    // table once, including when widening the original rows.
+    let width = record_width(format).expect("record_format selects a supported width");
+    let mut bytes = Vec::with_capacity(records.len() * width);
     for r in records {
         if format == DYLD_CHAINED_IMPORT_ADDEND64 {
             let field = u64::from(r.identity.ordinal as u16)
