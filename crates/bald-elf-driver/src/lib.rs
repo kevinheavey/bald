@@ -434,8 +434,9 @@ fn link_full<'arg: 'link, 'link>(
         })
     }) {
         let pool = input_context.retain_executor(build_route_pool(post_workers, runtime.riscv64)?);
-        bald_par::Par::install(pool, |_| {
+        bald_par::Par::install(pool, |par| {
             let prepared = prepare_link_expanded(
+                par,
                 input_context,
                 diagnostics,
                 output_transaction,
@@ -447,15 +448,18 @@ fn link_full<'arg: 'link, 'link>(
             finish_link_expanded(input_context, diagnostics, output_transaction, args, timer, layout_tuning, prepared)
         })
     } else {
-        let prepared = prepare_link_expanded(
-            input_context,
-            diagnostics,
-            output_transaction,
-            args,
-            timer,
-            (raw, &expanded.input_positions),
-            layout_prepopulate,
-        )?;
+        let prepared = bald_par::temp_root(|par| {
+            prepare_link_expanded(
+                par,
+                input_context,
+                diagnostics,
+                output_transaction,
+                args,
+                timer,
+                (raw, &expanded.input_positions),
+                layout_prepopulate,
+            )
+        })?;
         finish_link_expanded(input_context, diagnostics, output_transaction, args, timer, layout_tuning, prepared)
     }
 }
@@ -654,15 +658,18 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     timer.phase("route-pool");
     let post_pool = input_context.retain_executor(post_pool);
     bald_par::Par::install(post_pool, |_| {
-        let mut prepared = prepare_link_expanded(
-            input_context,
-            diagnostics,
-            output_transaction,
-            args,
-            timer,
-            (raw, &expanded.input_positions),
-            layout_prepopulate,
-        )?;
+        let mut prepared = bald_par::temp_root(|par| {
+            prepare_link_expanded(
+                par,
+                input_context,
+                diagnostics,
+                output_transaction,
+                args,
+                timer,
+                (raw, &expanded.input_positions),
+                layout_prepopulate,
+            )
+        })?;
         if !refined {
             prepared.write_workers = plan.write_workers;
         }

@@ -782,22 +782,25 @@ pub fn finish_link_expanded<'link>(
     let data_end = layout_prepopulate.as_ref().filter(|_| image_lower_bound).map(|p| p.data_end_hook(symbol_tail()));
     opts.image.data_end = data_end.as_deref();
     opts.dynamic.required_providers = required.providers();
-    let mut layout = bald_elf_header_symbols::compute(
-        diagnostics,
-        input_context.cache_recorder(),
-        bald_layout::LayoutInputs {
-            storage,
-            output_transaction,
-            files: &files,
-            dsos: &dsos,
-            discarded: &discarded,
-            options: &opts,
-            folds: &icf_folds,
-        },
-        &mut resolution,
-        pre_core,
-        args,
-    )?;
+    let mut layout = bald_par::temp_root(|par| {
+        bald_elf_header_symbols::compute(
+            par,
+            diagnostics,
+            input_context.cache_recorder(),
+            bald_layout::LayoutInputs {
+                storage,
+                output_transaction,
+                files: &files,
+                dsos: &dsos,
+                discarded: &discarded,
+                options: &opts,
+                folds: &icf_folds,
+            },
+            &mut resolution,
+            pre_core,
+            args,
+        )
+    })?;
     required.finish(&resolution, &dsos, diagnostics).map_err(bald_error::resolution)?;
     timer.phase("layout");
     bald_elf_gc_report::merge_sections(
