@@ -72,7 +72,7 @@ fn ifunc_resolver(layout: &SymbolLayout<'_, '_>, obj: &ObjectFile, r: InputSymbo
     let Some(section) = obj.sym_real_section(r.sym.index()) else {
         return 0;
     };
-    let value = layout.deletions.remap(InputSectionId::new(r.file, section), sym.st_value);
+    let value = layout.deletions.remap(InputSectionId::new(r.file, section), sym.st_value.into()).get();
     layout
         .placements
         .get(r.file.index())

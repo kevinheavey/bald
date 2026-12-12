@@ -44,7 +44,7 @@ fn clear<const SPARC: bool, const M68K: bool>(
     let deleted = layout.deletions.section(job.section);
     for site in sites {
         let rela = &relas.at(site.relocation().index());
-        let offset = deleted.map_or(rela.r_offset, |deleted| deleted.remap(rela.r_offset));
+        let offset = deleted.map_or(rela.r_offset, |deleted| deleted.remap(rela.r_offset.into()).get());
         let address = output.addr
             + placement.offset
             + bald_layout_placement::legacy::offset(obj, section.index(), output, offset, layout.lld)?;

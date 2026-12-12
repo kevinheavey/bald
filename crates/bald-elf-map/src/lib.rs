@@ -44,7 +44,7 @@ fn symtab_value(
         && p.out_sec.output_section().is_some()
     {
         let id = input::InputSectionId::new(origin.file, section);
-        let value = layout.deletions.map_or(sym.st_value, |d| d.remap(id, sym.st_value));
+        let value = layout.deletions.map_or(sym.st_value, |d| d.remap(id, sym.st_value.into()).get());
         return layout.outsecs[p.out_sec.output_index()].addr + p.offset + value;
     }
     assigned.resolved_value()

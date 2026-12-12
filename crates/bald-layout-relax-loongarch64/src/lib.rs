@@ -459,7 +459,7 @@ mod tests {
             vec![(24, RebaseKind::LoongArchGotToAddi), (16, RebaseKind::LoongArchGotToAddi)],
         )
         .unwrap();
-        assert_eq!(plan.remap(12), 4);
+        assert_eq!(plan.remap(12.into()).get(), 4);
         assert_eq!(plan.rebased(16), Some(RebaseKind::LoongArchGotToAddi));
         assert_eq!(plan.rebased(24), Some(RebaseKind::LoongArchGotToAddi));
         assert!(sorted_plan(vec![(0, 8), (4, 4)], Vec::new()).is_none());
