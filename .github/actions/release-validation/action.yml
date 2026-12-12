@@ -1,12 +1,9 @@
 name: Release validation
-description: Build shipping binaries with a shared compiler cache and run release checks or export a binary group
+description: Build one group of shipping binaries with a shared compiler cache
 inputs:
-  suite:
-    description: Release checks to run with the compiler cache
-    default: all
   group:
-    description: Build and upload one group of release binaries
-    default: ''
+    description: Release binary group to build and upload
+    required: true
   build-image:
     description: Digest-pinned container image used to build the release group
     default: ''
@@ -17,7 +14,7 @@ runs:
   using: composite
   steps:
     - name: Prepare Linux release sources
-      if: inputs.group != ''
+      if: runner.os == 'Linux'
       id: source
       shell: bash
       env:
@@ -56,7 +53,7 @@ runs:
           echo "Previous artifact unavailable. Building from source."
         fi
     - name: Install uv for release input checks
-      if: inputs.group == 'elf'
+      if: runner.os == 'Linux' && inputs.group == 'elf'
       uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
       with:
         resolution-strategy: lowest
@@ -80,21 +77,13 @@ runs:
       env:
         RESTORED_CACHE: ${{ steps.cache.outputs.cache-matched-key }}
         RELEASE_GROUP: ${{ inputs.group }}
-        RELEASE_SUITE: ${{ inputs.suite }}
-        BALD_RELEASE_RUSTC_WRAPPER: sccache
+        RUSTC_WRAPPER: sccache
         SCCACHE_DIR: ${{ runner.temp }}/bald-release-sccache
         SCCACHE_CACHE_SIZE: 1G
         SCCACHE_IDLE_TIMEOUT: '0'
       run: |
-        # The Linux test subreaper waits for every descendant, including daemons.
         sccache --start-server
         trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
-        if [[ -z "$RELEASE_GROUP" ]]; then
-          scripts/test-all.sh --release-checks "$RELEASE_SUITE"
-          exit
-        fi
-
-        export RUSTC_WRAPPER="$BALD_RELEASE_RUSTC_WRAPPER"
         # Select packages jointly to preserve Cargo's dependency features, then
         # request just the binary targets assigned to this runner.
         packages=(-p bald-elf -p bald-pe -p bald-wasm)
@@ -112,10 +101,16 @@ runs:
         esac
         targets=()
         for binary in "${binaries[@]}"; do targets+=(--bin "$binary"); done
-        src="$RUNNER_TEMP/bald-release-source"
-        mkdir "$src"
-        tar -xf "$RUNNER_TEMP/bald-release-source.tar" -C "$src"
-        rm -f "$RUNNER_TEMP/bald-release-source.tar"
+        if [[ "$RUNNER_OS" == macOS ]]; then
+          # Preserve the package selection and build paths of the single-runner build.
+          packages=(-p bald -p bald-elf -p bald-macho -p bald-pe -p bald-wasm)
+          src="$GITHUB_WORKSPACE"
+        else
+          src="$RUNNER_TEMP/bald-release-source"
+          mkdir "$src"
+          tar -xf "$RUNNER_TEMP/bald-release-source.tar" -C "$src"
+          rm -f "$RUNNER_TEMP/bald-release-source.tar"
+        fi
         (cd "$src" && cargo build --release --locked "${packages[@]}" "${targets[@]}")
         artifacts="$RUNNER_TEMP/release-binaries"
         mkdir -p "$artifacts"
@@ -130,20 +125,20 @@ runs:
           fi
         fi
     - name: Verify ELF dependencies and build the native helper
-      if: inputs.group == 'elf'
+      if: runner.os == 'Linux' && inputs.group == 'elf'
       shell: bash
       run: |
         cargo test --locked -p bald-test-support-base --test standalone_dependencies -- --ignored
         cargo run --quiet --locked -p bald-lto-build -- --output "$RUNNER_TEMP/release-binaries/libbald-lto.so"
     - uses: actions/upload-artifact@v7
       id: artifact
-      if: inputs.group != '' && (steps.binaries.outputs.hit != 'true' || inputs.upload-on-hit == 'true')
+      if: steps.binaries.outputs.hit != 'true' || inputs.upload-on-hit == 'true'
       with:
         name: release-binaries-${{ inputs.group }}
         path: ${{ runner.temp }}/release-binaries/
         compression-level: 0
         if-no-files-found: error
-        retention-days: 30
+        retention-days: ${{ runner.os == 'Linux' && 30 || 1 }}
         overwrite: true
     - name: Remember the current release group
       if: steps.source.outputs.key != '' && steps.artifact.outputs.artifact-id != ''
@@ -162,7 +157,7 @@ runs:
     # The universal linker builds the shared dependencies of all four formats.
     - uses: actions/cache/save@v5
       if: >-
-        steps.binaries.outputs.hit != 'true' && (inputs.group == '' || inputs.group == 'universal') &&
+        steps.binaries.outputs.hit != 'true' && inputs.group == 'universal' &&
         steps.cache.outputs.cache-hit != 'true' && steps.build.outputs.reuse-cache != 'true'
       with:
         path: ${{ runner.temp }}/bald-release-sccache

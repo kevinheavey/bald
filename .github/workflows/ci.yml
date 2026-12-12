@@ -182,7 +182,11 @@ jobs:
   release-validation:
     needs: build-release
     # A partial rerun can retain a successful sibling's outputs from the first attempt.
-    if: github.run_attempt != '1' || !contains(needs.build-release.outputs.*, 'true')
+    if: >-
+      github.run_attempt != '1' ||
+      (needs.build-release.outputs.universal != 'true' &&
+       needs.build-release.outputs.elf != 'true' &&
+       needs.build-release.outputs.macho-pe-wasm != 'true')
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
     container:

@@ -3,9 +3,14 @@ set -eu -o pipefail
 
 # Build from the release source set, including Cargo's host configuration.
 inputs=(Cargo.toml Cargo.lock rust-toolchain.toml .cargo crates third-party LICENSE scripts/link-ordered.sh)
-# The bald package ships src, build.rs and symbol-order. Its integration suite
-# runs from the checkout and does not participate in any release binary build.
+# Integration tests run from the checkout. Exclude them from both the build
+# and its key. Cargo still needs to discover explicitly named [[test]] targets
+# without a path, even for --bin. The bald manifest gives explicit paths.
 inputs+=(':(exclude)crates/bald/tests')
+while IFS= read -r manifest; do
+    crate=${manifest#HEAD:}
+    inputs+=(":(exclude)${crate%/Cargo.toml}/tests")
+done < <(git grep -L -F '[[test]]' HEAD -- ':(glob)crates/*/Cargo.toml')
 src="$RUNNER_TEMP/bald-release-source"
 archive="$RUNNER_TEMP/bald-release-source.tar"
 # A tree and fixed mtimes keep unrelated commit IDs and dates out of the tar.
