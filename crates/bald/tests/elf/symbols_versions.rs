@@ -21,17 +21,28 @@ use std::{
     process::Command,
 };
 
+const GCC_IR: &[&str] = &["-O2", "-flto", "-fno-fat-lto-objects"];
+
+fn compile_object(compiler: &str, flags: &[&str], source: &Path) -> PathBuf {
+    let object = source.with_extension("o");
+    Command::new(compiler).args(flags).arg("-c").output_file(&object).arg(source).checked_output();
+    object
+}
+
+fn gcc_link(t: &TestDir, flags: &[&str], output: &Path) -> Command {
+    let mut gcc = with_bald("gcc", t);
+    gcc.args(flags).output_file(output);
+    gcc
+}
+
 #[test]
 fn defsym_injects_absolute_symbol() {
     let Some(t) = glibc_fixture_or_skip("skipping: glibc/gcc not available") else { return };
     let src = t.write("ds.c", "#include <stdio.h>\nextern char cfg[];\nint main(void){unsigned long v=(unsigned long)cfg;printf(\"v=0x%lx\\n\",v);return v==0x40000?66:1;}\n");
-    let obj = t.path("ds.o");
-    Command::new("cc").args(["-O2", "-fno-pic", "-c", "-o"]).arg(&obj).arg(&src).checked_output();
+    let obj = compile_object("cc", &["-O2", "-fno-pic"], &src);
     let exe = t.path("ds.out");
     // A forward multi-hop chain that ends in an absolute value.
-    with_bald("gcc", &t)
-        .args(["-no-pie", "-o"])
-        .arg(&exe)
+    gcc_link(&t, &["-no-pie"], &exe)
         .arg(&obj)
         .args(["-Wl,--defsym=cfg=middle_cfg", "-Wl,--defsym=middle_cfg=base_cfg", "-Wl,--defsym=base_cfg=0x40000"])
         .checked_output();
@@ -54,11 +65,8 @@ fn defsym_aliases_one_symbol_to_another() {
     let (ao, mo) = (obj("da.c"), obj("dm.c"));
     let exe = t.path("da.out");
     // A multi-hop alias chain, listed from its defined target outward.
-    with_bald("gcc", &t)
-        .args(["-no-pie", "-o"])
-        .arg(&exe)
-        .arg(&mo)
-        .arg(&ao)
+    gcc_link(&t, &["-no-pie"], &exe)
+        .args([&mo, &ao])
         .args([
             "-Wl,--defsym,middle_data=real_data",
             "-Wl,--defsym,middle_func=real_func",
@@ -69,11 +77,8 @@ fn defsym_aliases_one_symbol_to_another() {
     assert_eq!(run(&exe).status.code(), Some(0)); // 77 + 42 - 119 == 0
 
     // Aliasing to an undefined target is a clear error.
-    let bad = with_bald("gcc", &t)
-        .args(["-no-pie", "-o"])
-        .arg(t.path("bad.out"))
-        .arg(&mo)
-        .arg(&ao)
+    let bad = gcc_link(&t, &["-no-pie"], &t.path("bad.out"))
+        .args([&mo, &ao])
         .args(["-Wl,--defsym,alias_data=real_data", "-Wl,--defsym,alias_func=no_such_symbol"])
         .output()
         .unwrap();
@@ -158,9 +163,7 @@ fn wrap_redirects_undefined_references() {
         &["-O2"],
     );
     let exe = t.path("w.out");
-    with_bald("gcc", &t)
-        .args(["-O2", "-o"])
-        .arg(&exe)
+    gcc_link(&t, &["-O2"], &exe)
         .arg(t.path("wm.o"))
         .arg(t.path("wt.o"))
         .arg(t.path("ww.o"))
@@ -187,9 +190,7 @@ fn wrap_real_reference_extracts_archive_member() {
     );
     let real_archive = t.archive("libwrap-real-only.a", &[&real], "rcs");
     let exe = t.path("wra.out");
-    with_bald("gcc", &t)
-        .args(["-O2", "-o"])
-        .arg(&exe)
+    gcc_link(&t, &["-O2"], &exe)
         .arg(t.path("wra-main.o"))
         .arg(t.path("wra-wrap.o"))
         .arg(&real_archive)
@@ -227,21 +228,26 @@ fn default_version_archive_definition_answers_plain_and_versioned_references() {
     }
 }
 
+fn versioned_library(mut driver: Command, flags: &[&str], output: &Path, input: &Path, script: &Path) -> Command {
+    driver
+        .arg("-shared")
+        .args(flags)
+        .output_file(output)
+        .arg(input)
+        .arg(format!("-Wl,--version-script={}", script.display()));
+    driver
+}
+
 #[test]
 fn nondefault_dso_symbol_does_not_satisfy_unversioned_archive_reference() {
     let Some(mut t) = glibc_fixture_or_skip("skipping: glibc/gcc not available") else { return };
-    t.write(
+    let source = t.write(
         "compat.c",
         "int compat_impl(int x){return x*9;}\n__asm__(\".symver compat_impl,versioned_choice@COMPAT_1\");\n",
     );
-    t.write("compat.map", "COMPAT_1 { global: versioned_choice; local: *; };\n");
+    let script = t.write("compat.map", "COMPAT_1 { global: versioned_choice; local: *; };\n");
     let compat = t.path("libcompat-only.so");
-    Command::new("gcc")
-        .args(["-shared", "-fpic", "-o"])
-        .arg(&compat)
-        .arg(t.path("compat.c"))
-        .arg(format!("-Wl,--version-script={}", t.path("compat.map").display()))
-        .checked_output();
+    versioned_library(Command::new("gcc"), &["-fpic"], &compat, &source, &script).checked_output();
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &compat);
     assert!(dynsyms.contains("versioned_choice@COMPAT_1"));
     assert!(!dynsyms.contains("versioned_choice@@COMPAT_1"));
@@ -254,13 +260,7 @@ fn nondefault_dso_symbol_does_not_satisfy_unversioned_archive_reference() {
     );
     let real_archive = t.archive("libchoice.a", &[&real], "rcs");
     let exe = t.path("choice.out");
-    with_bald("gcc", &t)
-        .args(["-O2", "-o"])
-        .arg(&exe)
-        .arg(t.path("choice-main.o"))
-        .arg(&real_archive)
-        .arg(&compat)
-        .checked_output();
+    gcc_link(&t, &["-O2"], &exe).arg(t.path("choice-main.o")).arg(&real_archive).arg(&compat).checked_output();
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "r=10\n");
     assert_eq!(res.status.code(), Some(57));
@@ -272,15 +272,10 @@ fn version_script_filters_and_versions_exports() {
     // records the version it bound to.
     let Some(t) = glibc_fixture_or_skip("skipping: glibc/gcc not available") else { return };
     let libsrc = t.write("vl.c", "int public_api(int x){return x+1;}\nint internal_helper(int x){return x*2;}\n");
-    let libobj = t.path("vl.o");
-    Command::new("cc").args(["-O2", "-fpic", "-c", "-o"]).arg(&libobj).arg(&libsrc).checked_output();
+    let libobj = compile_object("cc", &["-O2", "-fpic"], &libsrc);
     let script = t.write("v.map", "LIBV_1.0 {\n global: public_api;\n local: *;\n};\n");
     let libso = t.path("vl.so");
-    with_bald("gcc", &t)
-        .args(["-shared", "-fpic", "-o"])
-        .arg(&libso)
-        .arg(&libobj)
-        .arg(format!("-Wl,--version-script={}", script.display()))
+    versioned_library(with_bald("gcc", &t), &["-fpic"], &libso, &libobj, &script)
         .args(["-Wl,-soname,vl.so"])
         .checked_output();
 
@@ -305,16 +300,10 @@ fn version_script_extern_cpp_matches_demangled_exports() {
     let t = TestDir::new();
     let source =
         t.write("cpp-version.cc", "namespace ns { int visible(int x){return x+1;} int hidden(int x){return x-1;} }\n");
-    let object = t.path("cpp-version.o");
-    Command::new("c++").args(["-O2", "-fpic", "-c", "-o"]).arg(&object).arg(&source).checked_output();
+    let object = compile_object("c++", &["-O2", "-fpic"], &source);
     let script = t.write("cpp-version.map", "CPP_1 { global: extern \"C++\" { ns::visible*; }; local: *; };\n");
     let library = t.path("libcpp-version.so");
-    with_bald("c++", &t)
-        .args(["-shared", "-o"])
-        .arg(&library)
-        .arg(&object)
-        .arg(format!("-Wl,--version-script={}", script.display()))
-        .checked_output();
+    versioned_library(with_bald("c++", &t), &[], &library, &object, &script).checked_output();
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &library);
     assert!(symbols.contains("_ZN2ns7visibleEi@@CPP_1"), "{symbols}");
     assert!(!symbols.contains("_ZN2ns6hiddenEi"), "{symbols}");
@@ -337,9 +326,7 @@ fn whole_archive_forces_unreferenced_members() {
         "#include <stdio.h>\nextern int used_fn(void);\nint main(void){printf(\"u=%d\\n\", used_fn());return 0;}\n",
     );
     let exe = t.path("wa.out");
-    with_bald("gcc", &t)
-        .args(["-O2", "-o"])
-        .arg(&exe)
+    gcc_link(&t, &["-O2"], &exe)
         .arg(&main_src)
         .arg("-Wl,--whole-archive")
         .arg(&lib)
@@ -453,7 +440,7 @@ int main(void) {
     );
     let exe = t.path("main.out");
     let dir = t.dir.path().to_str().unwrap();
-    with_bald("gcc", &t).args(["-no-pie", "-o"]).arg(&exe).arg(&mainsrc).args(["-L", dir, "-lown"]).checked_output();
+    gcc_link(&t, &["-no-pie"], &exe).arg(&mainsrc).args(["-L", dir, "-lown"]).checked_output();
     let res = run_with_library_path(&exe, dir);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "lib_data = 40\n");
     assert_eq!(res.status.code(), Some(40));
@@ -468,18 +455,20 @@ fn versioned_copy_relocation_keeps_provider_version() {
     // A COPY definition keeps its provider's version, and the internal
     // `name@version` lookup key never becomes a second dynsym entry.
     let t = TestDir::new();
-    t.write("versioned-copy.c", "long feature_data = 35;\nint verify(long x) { return x == feature_data ? 0 : 1; }\n");
-    t.write("versioned-copy.map", "PROBE_1 { global: feature_data; verify; local: *; };\n");
+    let source = t.write(
+        "versioned-copy.c",
+        "long feature_data = 35;\nint verify(long x) { return x == feature_data ? 0 : 1; }\n",
+    );
+    let script = t.write("versioned-copy.map", "PROBE_1 { global: feature_data; verify; local: *; };\n");
     let so = t.path("libversioned-copy.so");
-    Command::new("gcc")
-        .args(["-shared", "-fpic", "-o"])
-        .arg(&so)
-        .arg(t.path("versioned-copy.c"))
-        .arg(format!("-Wl,--version-script={}", t.path("versioned-copy.map").display()))
+    versioned_library(Command::new("gcc"), &["-fpic"], &so, &source, &script)
         .arg("-Wl,-soname,libversioned-copy.so")
         .checked_output();
 
-    t.write(
+    let link_copy = |source: &Path, output: &Path| {
+        gcc_link(&t, &["-no-pie", "-fno-pic"], output).arg(source).arg(&so).arg("-Wl,-rpath,$ORIGIN").checked_output();
+    };
+    let source = t.write(
         "versioned-copy-main.c",
         r"
 extern long feature_data;
@@ -492,13 +481,7 @@ int main(void) {
 ",
     );
     let exe = t.path("versioned-copy.out");
-    with_bald("gcc", &t)
-        .args(["-no-pie", "-fno-pic", "-o"])
-        .arg(&exe)
-        .arg(t.path("versioned-copy-main.c"))
-        .arg(&so)
-        .arg("-Wl,-rpath,$ORIGIN")
-        .checked_output();
+    link_copy(&source, &exe);
     assert_eq!(run(&exe).status.code(), Some(0));
 
     let feature_rows = |dynsyms: &str| -> Vec<String> {
@@ -531,7 +514,7 @@ int main(void) {
 
     // Requesting the default version explicitly swaps the two lookup keys;
     // the base name still must not become an alias.
-    t.write(
+    let source = t.write(
         "versioned-copy-explicit.c",
         r#"
 extern long requested_feature_data;
@@ -545,13 +528,7 @@ int main(void) {
 "#,
     );
     let explicit = t.path("versioned-copy-explicit.out");
-    with_bald("gcc", &t)
-        .args(["-no-pie", "-fno-pic", "-o"])
-        .arg(&explicit)
-        .arg(t.path("versioned-copy-explicit.c"))
-        .arg(&so)
-        .arg("-Wl,-rpath,$ORIGIN")
-        .checked_output();
+    link_copy(&source, &explicit);
     assert_eq!(run(&explicit).status.code(), Some(0));
     let explicit_dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &explicit);
     let explicit_feature_rows = feature_rows(&explicit_dynsyms);
@@ -773,28 +750,16 @@ fn lto_keeps_defsym_targets_and_excluded_archive_symbols() {
     // apply to members the plugin regenerates.
     let Some(t) = glibc_fixture() else { return };
     let src = t.write("dsx.c", "int aliased(void) { return 7; }\nint main(void) { return 0; }\n");
-    let object = t.path("dsx.o");
-    Command::new("gcc")
-        .args(["-O2", "-flto", "-fno-fat-lto-objects", "-c", "-o"])
-        .arg(&object)
-        .arg(&src)
-        .checked_output();
+    let object = compile_object("gcc", GCC_IR, &src);
     let exe = t.path("dsx.out");
-    with_bald("gcc", &t)
-        .args(["-O2", "-flto", "-o"])
-        .arg(&exe)
+    gcc_link(&t, &["-O2", "-flto"], &exe)
         .arg(&object)
         .arg("-Wl,--defsym=alias_for_aliased=aliased")
         .checked_as("LTO link keeping a --defsym target");
 
     // --exclude-libs over an archive of IR.
     let libsrc = t.write("exlib.c", "int archive_api(void) { return 3; }\n");
-    let libobj = t.path("exlib.o");
-    Command::new("gcc")
-        .args(["-O2", "-flto", "-fno-fat-lto-objects", "-fpic", "-c", "-o"])
-        .arg(&libobj)
-        .arg(&libsrc)
-        .checked_output();
+    let libobj = compile_object("gcc", &["-O2", "-flto", "-fno-fat-lto-objects", "-fpic"], &libsrc);
     let archive = t.path("libexcluded.a");
     Command::new("ar").arg("rcs").arg(&archive).arg(&libobj).checked_output();
     let mainsrc = t.write(
@@ -803,9 +768,7 @@ fn lto_keeps_defsym_targets_and_excluded_archive_symbols() {
          int main(void) { return archive_api() + own_api() - 7; }\n",
     );
     let exe = t.path("exmain.out");
-    with_bald("gcc", &t)
-        .args(["-O2", "-flto", "-o"])
-        .arg(&exe)
+    gcc_link(&t, &["-O2", "-flto"], &exe)
         .arg(&mainsrc)
         .arg(&archive)
         .args(["-Wl,--export-dynamic", "-Wl,--exclude-libs,libexcluded.a"])
@@ -1018,9 +981,7 @@ fn copy_aliases_stay_with_their_provider_across_many_imports() {
     std::fs::write(&main, format!("{declarations}\nint main(void) {{ {writes} return verify_a() || verify_b(); }}\n"))
         .unwrap();
     let exe = t.path("copy-main");
-    with_bald("gcc", &t)
-        .args(["-no-pie", "-fno-pic", "-o"])
-        .arg(&exe)
+    gcc_link(&t, &["-no-pie", "-fno-pic"], &exe)
         .arg(&main)
         .args(&libraries)
         .args(["-Wl,-rpath,$ORIGIN", "-Wl,--hash-style=both"])
@@ -1112,6 +1073,15 @@ fn overwritten_undefined_defsym_targets_are_still_errors() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("missing"));
 }
 
+const CALL_F_AND_EXIT: &str = ".text\n.globl _start\n_start:\n call f\n mov %eax, %edi\n mov $60, %eax\n syscall\n";
+const EXIT_EAX: &str = " mov %eax, %edi\n mov $60, %eax\n syscall\n";
+const EXIT_EDI: &str = " mov $60, %eax\n syscall\n";
+
+fn single_member(t: &mut TestDir, archive: &str, name: &str, source: &str) -> PathBuf {
+    let member = t.object(name, source);
+    t.archive(archive, &[&member], "rcs")
+}
+
 /// An object after an archive does not keep the archive's member out for a
 /// reference read before the archive: as in GNU ld and lld, the member is
 /// extracted, its strong definition beats the later weak one, the first of
@@ -1120,7 +1090,6 @@ fn overwritten_undefined_defsym_targets_are_still_errors() {
 #[test]
 fn later_object_definition_does_not_shadow_an_earlier_archive_reference() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
-    const MAIN: &str = ".text\n.globl _start\n_start:\n call f\n mov %eax, %edi\n mov $60, %eax\n syscall\n";
     const LATE_MAIN: &str = ".text\n.globl _start\n_start:\n call g\n mov %eax, %edi\n mov $60, %eax\n syscall\n";
     const CALL_F: &str = ".text\n.globl g\ng:\n jmp f\n";
     let define = |bind: &str, value: u8| format!(".text\n{bind} f\nf:\n mov ${value}, %eax\n ret\n");
@@ -1129,8 +1098,7 @@ fn later_object_definition_does_not_shadow_an_earlier_archive_reference() {
     let link = |main: &str, member: &str, later: &str, after: Option<&str>| {
         let mut t = TestDir::new();
         t.add_source("main.s", main);
-        let member = t.object("member.s", member);
-        t.archive("libm.a", &[&member], "rcs");
+        single_member(&mut t, "libm.a", "member.s", member);
         t.add_source("later.s", later);
         if let Some(after) = after {
             t.add_source("after.s", after);
@@ -1144,15 +1112,15 @@ fn later_object_definition_does_not_shadow_an_earlier_archive_reference() {
         run(&exe).status.code()
     };
     // Strong member, later weak object.
-    assert_eq!(exit_code(MAIN, &define(".globl", 1), &define(".weak", 2), None), Some(1));
+    assert_eq!(exit_code(CALL_F_AND_EXIT, &define(".globl", 1), &define(".weak", 2), None), Some(1));
     // Two weak definitions: the member, read first, wins.
-    assert_eq!(exit_code(MAIN, &define(".weak", 1), &define(".weak", 2), None), Some(1));
+    assert_eq!(exit_code(CALL_F_AND_EXIT, &define(".weak", 1), &define(".weak", 2), None), Some(1));
     // COMDAT copies: the member's group is first.
-    assert_eq!(exit_code(MAIN, &comdat(1), &comdat(2), None), Some(1));
+    assert_eq!(exit_code(CALL_F_AND_EXIT, &comdat(1), &comdat(2), None), Some(1));
     // A reference read only after the later object binds to it.
     assert_eq!(exit_code(LATE_MAIN, &define(".globl", 1), &define(".weak", 2), Some(CALL_F)), Some(2));
     // Two strong definitions are a duplicate.
-    let (_t, _, out) = link(MAIN, &define(".globl", 1), &define(".globl", 2), None);
+    let (_t, _, out) = link(CALL_F_AND_EXIT, &define(".globl", 1), &define(".globl", 2), None);
     assert!(!out.status.success(), "linked a duplicate f");
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("duplicate symbol: f"),
@@ -1248,10 +1216,9 @@ fn default_version_satisfies_a_shared_library_reference() {
 #[test]
 fn object_after_an_archive_extracts_nothing_for_names_already_defined() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
-    const EXIT: &str = " mov %eax, %edi\n mov $60, %eax\n syscall\n";
     let link = |main: &str, members: &[&str], late: &str, late_first: bool| {
         let mut t = TestDir::new();
-        t.add_source("main.s", &format!(".text\n.globl _start\n_start:\n{main}{EXIT}"));
+        t.add_source("main.s", &format!(".text\n.globl _start\n_start:\n{main}{EXIT_EAX}"));
         let members: Vec<PathBuf> =
             members.iter().enumerate().map(|(index, source)| t.object(&format!("m{index}.s"), source)).collect();
         let members: Vec<&Path> = members.iter().map(PathBuf::as_path).collect();
@@ -1289,11 +1256,10 @@ fn object_after_an_archive_extracts_nothing_for_names_already_defined() {
 #[test]
 fn late_reference_waits_for_earlier_member_chains() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
-    const EXIT: &str = " mov %eax, %edi\n mov $60, %eax\n syscall\n";
     // Each archive is a list of members; `late` follows them all.
     let link = |main: &str, archives: &[&[&str]], late: &str| {
         let mut t = TestDir::new();
-        t.add_source("main.s", &format!(".text\n.globl _start\n_start:\n{main}{EXIT}"));
+        t.add_source("main.s", &format!(".text\n.globl _start\n_start:\n{main}{EXIT_EAX}"));
         for (archive, members) in archives.iter().enumerate() {
             let members: Vec<PathBuf> = members
                 .iter()
@@ -1345,8 +1311,7 @@ fn link_backref_case(items: &[(&str, &str)], extra: &[&str]) -> (Option<i32>, St
                 t.add_source(&name.replace(".o", ".s"), source);
             }
             _ => {
-                let member = t.object(&format!("m{index}.s"), source);
-                t.archive(name, &[&member], "rcs");
+                single_member(&mut t, name, &format!("m{index}.s"), source);
             }
         }
     }
@@ -1432,6 +1397,17 @@ fn common_read_between_two_providers_takes_the_later_definition() {
     assert_eq!(exit_code(&[("lib1.a", &one), common]), Some(0));
 }
 
+fn add_callees(t: &mut TestDir, count: usize, callers: &[&str]) {
+    let mut callees = String::from(".text\n");
+    for index in 0..count {
+        for caller in callers {
+            callees.push_str(&format!(".globl {caller}_{index}\n{caller}_{index}:\n"));
+        }
+    }
+    callees.push_str(" ret\n");
+    single_member(t, "libg.a", "callees.s", &callees);
+}
+
 /// Two archives in a group each have a member defining `foo` and a member
 /// calling it, and both callers are extracted, as with libgcc.a's and
 /// libc.a's `__clz_tab` in a static glibc link. Each caller's own archive
@@ -1466,15 +1442,7 @@ fn references_in_a_group_extract_one_provider_of_a_name() {
             t.archive(archive, &[&calls, &defines], "rcs");
         }
         t.objects.push(PathBuf::from("--end-group"));
-        let mut callees = String::from(".text\n");
-        for index in 0..count {
-            for caller in ["bar", "baz"] {
-                callees.push_str(&format!(".globl {caller}_{index}\n{caller}_{index}:\n"));
-            }
-        }
-        callees.push_str(" ret\n");
-        let callees = t.object("callees.s", &callees);
-        t.archive("libg.a", &[&callees], "rcs");
+        add_callees(&mut t, count, &["bar", "baz"]);
         let (gnu, exe) = static_reference_pair(&t);
         // liba.a's member, extracted first, defines foo for both.
         assert_eq!(run(&gnu).status.code(), Some(11));
@@ -1537,8 +1505,7 @@ fn gnu_and_bald_line_exit_codes(main: &str, items: &[(&str, &[&str])], count: us
         pad.push_str(&format!(".globl pad_{index}\npad_{index}:\n"));
     }
     pad.push_str(" ret\n");
-    let pad = t.object("pad.s", &pad);
-    t.archive("libpad.a", &[&pad], "rcs");
+    single_member(&mut t, "libpad.a", "pad.s", &pad);
     let gnu = t.path("gnu.out");
     let linked = Command::new("ld")
         .args(["-static", "-o"])
@@ -1826,8 +1793,7 @@ fn a_provider_extracted_for_one_name_settles_its_other_names() {
     let objects = t.objects.clone();
     for count in [0, 300] {
         t.objects.clone_from(&objects);
-        let first = t.object("x1.s", &twin(1));
-        t.archive("libx1.a", &[&first], "rcs");
+        single_member(&mut t, "libx1.a", "x1.s", &twin(1));
         // geta also calls `count` functions of a later archive: enough
         // references in one wave for the speculative drain.
         let mut geta = String::from(".text\n.globl geta\ngeta:\n");
@@ -1835,17 +1801,9 @@ fn a_provider_extracted_for_one_name_settles_its_other_names() {
             geta.push_str(&format!(" call geta_{index}\n"));
         }
         geta.push_str(" jmp x\n");
-        let geta = t.object("a.s", &geta);
-        t.archive("liba.a", &[&geta], "rcs");
-        let second = t.object("x2.s", &twin(3));
-        t.archive("libx2.a", &[&second], "rcs");
-        let mut callees = String::from(".text\n");
-        for index in 0..count {
-            callees.push_str(&format!(".globl geta_{index}\ngeta_{index}:\n"));
-        }
-        callees.push_str(" ret\n");
-        let callees = t.object("callees.s", &callees);
-        t.archive("libg.a", &[&callees], "rcs");
+        single_member(&mut t, "liba.a", "a.s", &geta);
+        single_member(&mut t, "libx2.a", "x2.s", &twin(3));
+        add_callees(&mut t, count, &["geta"]);
         let (gnu, exe) = static_reference_pair(&t);
         // libx1.a's member defines both: 1 + 10 * 2.
         assert_eq!(run(&gnu).status.code(), Some(21));
@@ -1890,19 +1848,22 @@ fn warn_backrefs_reports_members_gnu_ld_would_not_extract() {
     quiet(&[("(", ""), ("lib1.a", &one), bar, (")", "")], &["--warn-backrefs"]);
 }
 
+fn stage_lld(t: &TestDir) -> PathBuf {
+    let bald_lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &bald_lld).unwrap();
+    bald_lld
+}
+
 /// As ld.lld, --warn-backrefs is quiet about a backward extraction when an
 /// archive after the referrer defines the name too: lld drops the pending
 /// warning on that lazy definition, as a traditional linker would extract it.
 #[test]
 fn lld_warn_backrefs_skips_names_a_later_archive_defines() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let first = t.object("f1.s", &define_foo(".globl", 1));
-    t.archive("lib1.a", &[&first], "rcs");
-    let last = t.object("f3.s", &define_foo(".globl", 3));
-    t.archive("lib3.a", &[&last], "rcs");
+    single_member(&mut t, "lib1.a", "f1.s", &define_foo(".globl", 1));
+    single_member(&mut t, "lib3.a", "f3.s", &define_foo(".globl", 3));
     t.object("main.s", ".text\n.globl _start\n_start:\n call foo\n mov %eax, %edi\n mov $60, %eax\n syscall\n");
-    let bald_lld = t.path("ld.lld");
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &bald_lld).unwrap();
+    let bald_lld = stage_lld(&t);
     let link = |linker: &Path, inputs: &[&str]| {
         let exe = t.path("out");
         let out = command_in(linker, t.path(""))
@@ -1923,34 +1884,32 @@ fn lld_warn_backrefs_skips_names_a_later_archive_defines() {
     }
 }
 
+/// Both drivers see the same archive order. The middle archive's bar calls
+/// foo, with a different definition available on each side.
+fn lto_providers(t: &TestDir, compiler: &str, archiver: &str, flags: &[&str]) -> (PathBuf, [PathBuf; 3]) {
+    let compile = |name: &str, source: &str| compile_object(compiler, flags, &t.write(name, source));
+    let main = compile("main.c", "int bar(void);\nint main(void) { return bar(); }\n");
+    let archives = [
+        ("lib1.a", "int foo(void) { return 1; }\n"),
+        ("lib2.a", "int foo(void);\nint bar(void) { return foo(); }\n"),
+        ("lib3.a", "int foo(void) { return 3; }\n"),
+    ]
+    .map(|(archive, source)| {
+        let member = compile(&archive.replace(".a", ".c"), source);
+        let path = t.path(archive);
+        Command::new(archiver).arg("rcs").arg(&path).arg(&member).checked_output();
+        path
+    });
+    (main, archives)
+}
+
 /// The provider choice holds for LTO archive members too.
 #[test]
 fn lto_archive_reference_extracts_the_provider_gnu_ld_reaches_first() {
     let Some(t) = TestDir::x86_64() else { return };
-    let ir = ["-O2", "-flto", "-fno-fat-lto-objects"];
-    let compile = |name: &str, source: &str| {
-        let src = t.write(name, source);
-        let object = src.with_extension("o");
-        Command::new("gcc").args(ir).arg("-c").arg("-o").arg(&object).arg(&src).checked_output();
-        object
-    };
-    let main = compile("main.c", "int bar(void);\nint main(void) { return bar(); }\n");
-    for (archive, source) in [
-        ("lib1.a", "int foo(void) { return 1; }\n"),
-        ("lib2.a", "int foo(void);\nint bar(void) { return foo(); }\n"),
-        ("lib3.a", "int foo(void) { return 3; }\n"),
-    ] {
-        let member = compile(&archive.replace(".a", ".c"), source);
-        Command::new("gcc-ar").arg("rcs").arg(t.path(archive)).arg(&member).checked_output();
-    }
+    let (main, archives) = lto_providers(&t, "gcc", "gcc-ar", GCC_IR);
     let exe = t.path("lto.out");
-    with_bald("gcc", &t)
-        .args(ir)
-        .arg("-o")
-        .arg(&exe)
-        .arg(&main)
-        .args(["lib1.a", "lib2.a", "lib3.a"].map(|archive| t.path(archive)))
-        .checked_as("LTO link over three archives");
+    gcc_link(&t, GCC_IR, &exe).arg(&main).args(archives).checked_as("LTO link over three archives");
     assert_eq!(run(&exe).status.code(), Some(3));
 }
 
@@ -1966,9 +1925,12 @@ fn own_default_version_keeps_an_archive_definition_out() {
         ".text\n.globl foo_v2\nfoo_v2:\n mov $2, %eax\n ret\n.symver foo_v2, foo@@V2\n\
          .globl call\ncall:\n jmp foo@PLT\n",
     );
-    let member =
-        t.object("m.s", ".text\n.globl foo\nfoo:\n mov $9, %eax\n ret\n.data\n.globl marker\nmarker:\n .long 1\n");
-    t.archive("lib.a", &[&member], "rcs");
+    single_member(
+        &mut t,
+        "lib.a",
+        "m.s",
+        ".text\n.globl foo\nfoo:\n mov $9, %eax\n ret\n.data\n.globl marker\nmarker:\n .long 1\n",
+    );
     let script = t.write("v.vs", "V2 { global: *; };\n");
     let script = format!("--version-script={}", script.display());
     let (library, out) = t.link(&["-shared", &script]);
@@ -1985,11 +1947,10 @@ fn own_default_version_keeps_an_archive_definition_out() {
 #[test]
 fn default_version_unifies_with_common_hidden_and_defsym_names() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
-    const EXIT: &str = " mov %eax, %edi\n mov $60, %eax\n syscall\n";
     let mut t = TestDir::new();
     let script = t.write("v.map", "V2 { global: foo; g; };\n");
     let script = format!("--version-script={}", script.display());
-    t.add_source("main.s", &format!(".text\n.globl _start\n_start:\n mov foo(%rip), %eax\n{EXIT}.comm foo,4,4\n"));
+    t.add_source("main.s", &format!(".text\n.globl _start\n_start:\n mov foo(%rip), %eax\n{EXIT_EAX}.comm foo,4,4\n"));
     t.add_source("v.s", ".data\n.globl foo_v2\nfoo_v2:\n .long 5\n.symver foo_v2,foo@@V2\n");
     let exe = t.link_ok(&[&script, "-static"]);
     assert_eq!(run(&exe).status.code(), Some(5));
@@ -2005,7 +1966,7 @@ fn default_version_unifies_with_common_hidden_and_defsym_names() {
     t.add_source(
         "main.s",
         &format!(
-            ".text\n.globl _start\n_start:\n call foo\n{EXIT}\
+            ".text\n.globl _start\n_start:\n call foo\n{EXIT_EAX}\
              .globl foo_v2\nfoo_v2:\n mov $2, %eax\n ret\n.symver foo_v2,foo@@V2\n\
              .globl bar\nbar:\n mov $3, %eax\n ret\n"
         ),
@@ -2068,6 +2029,14 @@ fn defsym_alias_of_a_linker_made_symbol_is_exported() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("_end"), "{}", String::from_utf8_lossy(&out.stderr));
 }
 
+const STRONG_X_3: &str = ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 3\n";
+const STRONG_X_9: &str = ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 9\n";
+
+const LATE_COMMON_X: &str = ".text\n.globl _start\n_start:\n mov x(%rip), %edi\n mov $60, %eax\n syscall\n\
+    .comm x,4,4\n";
+
+const COMMON_X_READER: &str = ".text\n.globl f\nf:\n mov x(%rip), %eax\n ret\n.comm x,4,4\n";
+
 /// Inside `--start-group`, GNU ld rescans the group's archives after its
 /// later inputs, so a common read after an archive in the same group still
 /// pulls in the member defining the name and takes its data; an archive
@@ -2075,13 +2044,8 @@ fn defsym_alias_of_a_linker_made_symbol_is_exported() {
 #[test]
 fn common_after_an_archive_in_the_same_group_takes_the_member_definition() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let member = t.object("m.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 9\n");
-    let archive = t.archive("lib.a", &[&member], "rcs");
-    let late = t.object(
-        "late.s",
-        ".text\n.globl _start\n_start:\n mov x(%rip), %edi\n mov $60, %eax\n syscall\n\
-         .comm x,4,4\n",
-    );
+    let archive = single_member(&mut t, "lib.a", "m.s", STRONG_X_9);
+    let late = t.object("late.s", LATE_COMMON_X);
     let link = |args: &[&OsStr]| {
         let exe = t.path("out");
         bald_ld().arg("-static").arg("-o").arg(&exe).args(args).checked_output();
@@ -2127,6 +2091,16 @@ fn defsym_alias_of_a_common_is_an_object_in_dynsym_and_shares_its_slot_under_r()
     assert!(symbol(&symbols, "f0").contains(" FUNC WEAK "), "{symbols}");
 }
 
+fn run_fixed_layout(t: &TestDir, args: &[&str]) -> Option<i32> {
+    let exe = t.path("out");
+    command_in(bald_bfd_executable(), t.path(""))
+        .args(["-static", "-Ttext=0x401000", "-Tdata=0x402000", "-Tbss=0x403000", "-e", "_start", "-o"])
+        .arg(&exe)
+        .args(args)
+        .checked_output();
+    run(&exe).status.code()
+}
+
 /// A linker script's `GROUP(...)` is a group of its own, as GNU ld reads
 /// it: a common in it after an archive it lists still takes the member's
 /// definition, while `INPUT(...)` or a separate `GROUP` has passed the
@@ -2134,22 +2108,11 @@ fn defsym_alias_of_a_common_is_an_object_in_dynsym_and_shares_its_slot_under_r()
 #[test]
 fn script_group_upgrades_a_common_like_start_group() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let member = t.object("m.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 9\n");
-    t.archive("lib.a", &[&member], "rcs");
-    t.object(
-        "late.s",
-        ".text\n.globl _start\n_start:\n mov x(%rip), %edi\n mov $60, %eax\n syscall\n\
-         .comm x,4,4\n",
-    );
+    single_member(&mut t, "lib.a", "m.s", STRONG_X_9);
+    t.object("late.s", LATE_COMMON_X);
     let link = |args: &[&str], script: &str| {
         t.write("s.ld", script);
-        let exe = t.path("out");
-        command_in(bald_bfd_executable(), t.path(""))
-            .args(["-static", "-Ttext=0x401000", "-Tdata=0x402000", "-Tbss=0x403000", "-e", "_start", "-o"])
-            .arg(&exe)
-            .args(args)
-            .checked_output();
-        run(&exe).status.code()
+        run_fixed_layout(&t, args)
     };
     for spelling in [&["s.ld"][..], &["-T", "s.ld"]] {
         assert_eq!(link(spelling, "GROUP(lib.a late.o)"), Some(9));
@@ -2174,29 +2137,25 @@ fn script_group_upgrades_a_common_like_start_group() {
 #[test]
 fn common_takes_the_definition_of_an_archive_read_again_after_it() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let member = t.object("m.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 9\n");
+    let member = t.object("m.s", STRONG_X_9);
     t.archive("lib.a", &[&member], "rcs");
     t.archive("other.a", &[&member], "rcs");
-    t.object(
-        "late.s",
-        ".text\n.globl _start\n_start:\n mov x(%rip), %edi\n mov $60, %eax\n syscall\n\
-         .comm x,4,4\n",
-    );
+    t.object("late.s", LATE_COMMON_X);
     t.write("s.ld", "INPUT(lib.a late.o lib.a)");
-    let link = |args: &[&str]| {
-        let exe = t.path("out");
-        command_in(bald_bfd_executable(), t.path(""))
-            .args(["-static", "-Ttext=0x401000", "-Tdata=0x402000", "-Tbss=0x403000", "-e", "_start", "-o"])
-            .arg(&exe)
-            .args(args)
-            .checked_output();
-        run(&exe).status.code()
-    };
+    let link = |args: &[&str]| run_fixed_layout(&t, args);
     assert_eq!(link(&["lib.a", "late.o", "lib.a"]), Some(9));
     assert_eq!(link(&["lib.a", "late.o", "other.a"]), Some(9));
     assert_eq!(link(&["s.ld"]), Some(9));
     assert_eq!(link(&["lib.a", "late.o"]), Some(0));
     assert_eq!(link(&["lib.a", "other.a", "late.o"]), Some(0));
+}
+
+fn bfd_linkers() -> Vec<PathBuf> {
+    let mut linkers = vec![bald_bfd_executable()];
+    if Command::new("ld.bfd").arg("--version").output().is_ok() {
+        linkers.push(PathBuf::from("ld.bfd"));
+    }
+    linkers
 }
 
 /// Each entry of an input script, however many it lists or however deeply
@@ -2207,13 +2166,8 @@ fn common_takes_the_definition_of_an_archive_read_again_after_it() {
 #[test]
 fn common_upgrade_follows_every_entry_of_a_long_or_nested_script() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let member = t.object("m.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 9\n");
-    t.archive("lib.a", &[&member], "rcs");
-    t.object(
-        "late.s",
-        ".text\n.globl _start\n_start:\n mov x(%rip), %edi\n mov $60, %eax\n syscall\n\
-         .comm x,4,4\n",
-    );
+    single_member(&mut t, "lib.a", "m.s", STRONG_X_9);
+    t.object("late.s", LATE_COMMON_X);
     t.object("f.s", ".data\n");
     let script = |name: &str, entries: &[&str]| {
         let body = format!("INPUT({})", entries.join(" "));
@@ -2242,11 +2196,7 @@ fn common_upgrade_follows_every_entry_of_a_long_or_nested_script() {
         (&["late.o", "lib.ld"], 9),
         (&["--start-group", "lib.ld", "late.o", "--end-group"], 9),
     ];
-    let mut linkers = vec![bald_bfd_executable()];
-    if Command::new("ld.bfd").arg("--version").output().is_ok() {
-        linkers.push(PathBuf::from("ld.bfd"));
-    }
-    for linker in &linkers {
+    for linker in &bfd_linkers() {
         for (args, code) in cases {
             let exe = t.path("out");
             command_in(linker, t.path("")).args(["-static", "-o"]).arg(&exe).args(args).checked_as("link");
@@ -2266,8 +2216,7 @@ fn common_upgrade_follows_every_entry_of_a_long_or_nested_script() {
 fn archives_after_a_claimed_file_upgrade_a_later_common() {
     skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build x86-64 LTO programs");
     let mut t = TestDir::new();
-    let member = t.object("m.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 9\n");
-    t.archive("lib.a", &[&member], "rcs");
+    single_member(&mut t, "lib.a", "m.s", STRONG_X_9);
     let ir = t.obj("ir.c", "int ir_fn(void) { return 0; }\n", &["-flto", "-O2"]);
     t.archive("libir.a", &[&ir], "rcs");
     t.object("a.s", ".text\n.globl a_start\na_start:\n call ir_fn\n ret\n");
@@ -2304,11 +2253,7 @@ fn archives_after_a_claimed_file_upgrade_a_later_common() {
         return;
     };
     command_in("clang", t.path("")).args(["-flto", "-O2", "-c", "-o", "ir.o", "ir.c"]).checked_output();
-    let mut linkers = vec![bald_bfd_executable()];
-    if Command::new("ld.bfd").arg("--version").output().is_ok() {
-        linkers.push(PathBuf::from("ld.bfd"));
-    }
-    for linker in &linkers {
+    for linker in &bfd_linkers() {
         for (inputs, code) in &cases[..3] {
             let exe = t.path("out");
             command_in(linker, t.path(""))
@@ -2360,6 +2305,24 @@ fn defsym_aliases_have_size_zero_like_gnu_ld() {
     }
 }
 
+fn reference_pairs(t: &TestDir) -> [(PathBuf, PathBuf); 2] {
+    let lld = stage_lld(t);
+    let reference = reference_lld_path(Flavor::LdLld);
+    [(bald_bfd_executable(), PathBuf::from("ld.bfd")), (lld, reference)]
+}
+
+fn sorted_symbols(output: &Path, select: impl Fn(&[&str]) -> Option<String>) -> Vec<String> {
+    let mut symbols: Vec<String> = readelf_stdout(&["-sW", "--dyn-syms"], output)
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            if fields.len() == 8 { select(&fields) } else { None }
+        })
+        .collect();
+    symbols.sort();
+    symbols
+}
+
 /// A script assignment outside SECTIONS (`--defsym aln=f+1` among them) is
 /// typed and placed alike in .symtab and .dynsym, as the reference linker
 /// does it: under the GNU driver as ld.bfd (the type of the one symbol the
@@ -2392,31 +2355,21 @@ fn script_assignments_are_typed_and_placed_like_the_reference_linker() {
                 })
                 .unwrap_or_default()
         };
-        let mut placed: Vec<String> = readelf_stdout(&["-sW", "--dyn-syms"], output)
-            .lines()
-            .filter_map(|line| {
-                let fields: Vec<&str> = line.split_whitespace().collect();
-                let named = ["x", "y", "z", "q", "r"].contains(fields.get(7)?) || fields[7].starts_with("al");
-                (fields.len() == 8 && named).then(|| format!("{} {} {}", fields[7], fields[3], section(fields[6])))
-            })
-            .collect();
-        placed.sort();
-        placed
+        sorted_symbols(output, |fields| {
+            let named = ["x", "y", "z", "q", "r"].contains(&fields[7]) || fields[7].starts_with("al");
+            named.then(|| format!("{} {} {}", fields[7], fields[3], section(fields[6])))
+        })
     };
-    let lld = t.path("ld.lld");
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
-    let reference = bald_test_support_lld::reference_lld_path(bald_test_support_lld::Flavor::LdLld);
-    for (bald, other) in [(bald_bfd_executable(), PathBuf::from("ld.bfd")), (lld, reference)] {
+    for (bald, other) in reference_pairs(&t) {
         for mode in [&[][..], &["-pie", "--export-dynamic"], &["-shared"]] {
-            let mut outputs = Vec::new();
-            for (name, linker) in [("bald", &bald), ("reference", &other)] {
+            let outputs = [("bald", &bald), ("reference", &other)].map(|(name, linker)| {
                 let output = t.path(&format!("assigned-{name}"));
                 output_ok(
                     Command::new(linker).args(mode).args(defsyms).arg(&object).arg(&script).arg("-o").arg(&output),
                     name,
                 );
-                outputs.push(placed(&output));
-            }
+                placed(&output)
+            });
             assert_eq!(outputs[0], outputs[1], "{other:?} {mode:?}");
         }
     }
@@ -2425,11 +2378,7 @@ fn script_assignments_are_typed_and_placed_like_the_reference_linker() {
 /// Link each case with bald and, where it is installed, ld.bfd, and check
 /// the program's exit status (`None`: the link fails).
 fn exits_as_in_gnu_ld(t: &TestDir, cases: &[(&[&str], Option<i32>)]) {
-    let mut linkers = vec![bald_bfd_executable()];
-    if Command::new("ld.bfd").arg("--version").output().is_ok() {
-        linkers.push(PathBuf::from("ld.bfd"));
-    }
-    for linker in &linkers {
+    for linker in &bfd_linkers() {
         for (args, code) in cases {
             let exe = t.path("out");
             let _ = std::fs::remove_file(&exe);
@@ -2458,19 +2407,15 @@ fn exits_as_in_gnu_ld(t: &TestDir, cases: &[(&[&str], Option<i32>)]) {
 #[test]
 fn member_common_keeps_other_providers_of_its_name_out() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let member = t.object("m.s", ".data\n.comm c,4,4\n.globl d\nd: .long 1\n");
-    t.archive("lib.a", &[&member], "rcs");
-    let common = t.object("m0.s", ".data\n.comm s2,8,8\n.globl s0\ns0: .long 5\n");
-    t.archive("lib1.a", &[&common], "rcs");
-    let weak = t.object("n0.s", ".data\n.weak s2\ns2: .long 7\n.globl mk\nmk = 7\n");
-    t.archive("lib0.a", &[&weak], "rcs");
-    const EXIT: &str = " mov $60, %eax\n syscall\n";
-    t.object("main.s", &format!(".text\n.globl _start\n_start:\n mov d(%rip), %edi\n{EXIT}"));
+    single_member(&mut t, "lib.a", "m.s", ".data\n.comm c,4,4\n.globl d\nd: .long 1\n");
+    single_member(&mut t, "lib1.a", "m0.s", ".data\n.comm s2,8,8\n.globl s0\ns0: .long 5\n");
+    single_member(&mut t, "lib0.a", "n0.s", ".data\n.weak s2\ns2: .long 7\n.globl mk\nmk = 7\n");
+    t.object("main.s", &format!(".text\n.globl _start\n_start:\n mov d(%rip), %edi\n{EXIT_EDI}"));
     t.object(
         "main0.s",
         &format!(
             ".text\n.globl _start\n_start:\n mov s0(%rip), %edi\n add s2(%rip), %edi\n\
-             .weak mk\n add $mk, %edi\n{EXIT}"
+             .weak mk\n add $mk, %edi\n{EXIT_EDI}"
         ),
     );
     t.object("o.s", ".data\n.quad c\n");
@@ -2489,21 +2434,18 @@ fn member_common_keeps_other_providers_of_its_name_out() {
 fn weak_member_does_not_upgrade_a_late_common() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let data = |binding: &str, value: u8| format!(".data\n{binding} x\n.type x,@object\n.size x,4\nx: .long {value}\n");
-    let first = t.object("first.s", &data(".globl", 2));
-    t.archive("first.a", &[&first], "rcs");
+    single_member(&mut t, "first.a", "first.s", &data(".globl", 2));
     let weak = t.object("weak.s", &(data(".weak", 5) + ".globl mark\nmark = 7\n"));
     t.archive("weak.a", &[&weak], "rcs");
-    let strong = t.object("strong.s", &data(".globl", 9));
-    t.archive("strong.a", &[&strong], "rcs");
-    const EXIT: &str = " mov $60, %eax\n syscall\n";
+    single_member(&mut t, "strong.a", "strong.s", STRONG_X_9);
     // The common's own object reads it.
-    t.object("late.s", &format!(".text\n.globl _start\n_start:\n mov x(%rip), %edi\n{EXIT}.comm x,4,4\n"));
+    t.object("late.s", LATE_COMMON_X);
     // A reference read before the common, which extracts the weak member.
     t.object(
         "main.s",
         &format!(
             ".text\n.globl _start\n_start:\n mov x(%rip), %edi\n.weak mark\n add $mark, %edi\n\
-             {EXIT}"
+             {EXIT_EDI}"
         ),
     );
     t.object("common.s", ".comm x,4,4\n");
@@ -2515,7 +2457,7 @@ fn weak_member_does_not_upgrade_a_late_common() {
         "grouped.s",
         &format!(
             ".text\n.globl _start\n_start:\n call y\n mov %eax, %edi\n.weak mark\n \
-             add $mark, %edi\n{EXIT}.comm x,4,4\n"
+             add $mark, %edi\n{EXIT_EDI}.comm x,4,4\n"
         ),
     );
     exits_as_in_gnu_ld(
@@ -2536,17 +2478,15 @@ fn weak_member_does_not_upgrade_a_late_common() {
 #[test]
 fn a_grouped_common_leaves_earlier_references_undefined() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    const EXIT: &str = " mov %eax, %edi\n mov $60, %eax\n syscall\n";
     // Exits with x, and with the weak member's mark, if extracted.
-    t.object("main.s", &format!(".text\n.globl _start\n_start:\n call y\n{EXIT}"));
-    t.object("marked.s", &format!(".text\n.globl _start\n_start:\n call y\n.weak mark\n mov $mark, %eax\n{EXIT}"));
+    t.object("main.s", &format!(".text\n.globl _start\n_start:\n call y\n{EXIT_EAX}"));
+    t.object("marked.s", &format!(".text\n.globl _start\n_start:\n call y\n.weak mark\n mov $mark, %eax\n{EXIT_EAX}"));
     let user = t.object("user.s", ".text\n.globl y\ny:\n mov x(%rip), %eax\n ret\n");
     let strong = t.object("strong.s", ".data\n.globl x\nx: .long 3\n");
     t.archive("lib.a", &[&user, &strong], "rcs");
     let weak = t.object("weak.s", ".data\n.weak x\nx: .long 5\n.globl mark\nmark = 7\n");
     t.archive("group.a", &[&user, &weak], "rcs");
-    let member_common = t.object("member-common.s", ".comm x,4,4\n");
-    t.archive("commons.a", &[&member_common], "rcs");
+    single_member(&mut t, "commons.a", "member-common.s", ".comm x,4,4\n");
     t.object("common.s", ".comm x,4,4\n");
     exits_as_in_gnu_ld(
         &t,
@@ -2564,15 +2504,9 @@ fn a_grouped_common_leaves_earlier_references_undefined() {
 #[test]
 fn strong_object_before_the_rescan_keeps_a_late_common_from_upgrading() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let data = |value: u8| format!(".data\n.globl x\n.type x,@object\n.size x,4\nx: .long {value}\n");
-    let member = t.object("m.s", &data(9));
-    t.archive("lib.a", &[&member], "rcs");
-    t.object("strong.s", &data(3));
-    t.object(
-        "late.s",
-        ".text\n.globl _start\n_start:\n mov x(%rip), %edi\n mov $60, %eax\n syscall\n\
-         .comm x,4,4\n",
-    );
+    single_member(&mut t, "lib.a", "m.s", STRONG_X_9);
+    t.object("strong.s", STRONG_X_3);
+    t.object("late.s", LATE_COMMON_X);
     exits_as_in_gnu_ld(
         &t,
         &[
@@ -2589,12 +2523,15 @@ fn strong_object_before_the_rescan_keeps_a_late_common_from_upgrading() {
 #[test]
 fn member_common_takes_no_definition_from_a_passed_archive() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let strong = t.object("m1.s", ".data\n.globl y\ny: .long 1\n");
-    t.archive("lib1.a", &[&strong], "rcs");
+    single_member(&mut t, "lib1.a", "m1.s", ".data\n.globl y\ny: .long 1\n");
     // Only the member reads y, after main.o pulled it in for f.
-    let common = t.object("m2.s", ".text\n.globl f\nf:\n mov y(%rip), %eax\n add $2, %eax\n ret\n.comm y,4,4\n");
-    t.archive("lib2.a", &[&common], "rcs");
-    t.object("main.s", ".text\n.globl _start\n_start:\n call f\n mov %eax, %edi\n mov $60, %eax\n syscall\n");
+    single_member(
+        &mut t,
+        "lib2.a",
+        "m2.s",
+        ".text\n.globl f\nf:\n mov y(%rip), %eax\n add $2, %eax\n ret\n.comm y,4,4\n",
+    );
+    t.object("main.s", CALL_F_AND_EXIT);
     exits_as_in_gnu_ld(
         &t,
         &[
@@ -2613,10 +2550,8 @@ fn member_common_takes_no_definition_from_a_passed_archive() {
 #[test]
 fn group_reference_after_its_provider_takes_it_on_the_next_pass() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let strong = t.object("m1.s", ".data\n.globl s2\ns2: .long 4\n");
-    t.archive("a1.a", &[&strong], "rcs");
-    let weak = t.object("m2.s", ".data\n.weak s2\ns2: .long 10\n.globl s3\ns3: .long 11\n");
-    t.archive("a2.a", &[&weak], "rcs");
+    single_member(&mut t, "a1.a", "m1.s", ".data\n.globl s2\ns2: .long 4\n");
+    single_member(&mut t, "a2.a", "m2.s", ".data\n.weak s2\ns2: .long 10\n.globl s3\ns3: .long 11\n");
     t.object(
         "o7.s",
         ".text\n.globl _start\n_start:\n mov s2(%rip), %edi\n add s3(%rip), %edi\n mov $60, %eax\n \
@@ -2640,15 +2575,11 @@ fn group_reference_after_its_provider_takes_it_on_the_next_pass() {
 fn ld_lld_extracts_the_first_provider_on_the_command_line() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let foo = |value: u8| format!(".text\n.globl foo\nfoo:\n mov ${value}, %eax\n ret\n");
-    let first = t.object("f1.s", &foo(1));
-    t.archive("lib1.a", &[&first], "rcs");
-    let caller = t.object("g.s", ".text\n.globl g\ng:\n jmp foo\n");
-    t.archive("lib2.a", &[&caller], "rcs");
-    let last = t.object("f3.s", &foo(3));
-    t.archive("lib3.a", &[&last], "rcs");
+    single_member(&mut t, "lib1.a", "f1.s", &foo(1));
+    single_member(&mut t, "lib2.a", "g.s", ".text\n.globl g\ng:\n jmp foo\n");
+    single_member(&mut t, "lib3.a", "f3.s", &foo(3));
     t.object("main.s", ".text\n.globl _start\n_start:\n call g\n mov %eax, %edi\n mov $60, %eax\n syscall\n");
-    let bald_lld = t.path("ld.lld");
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &bald_lld).unwrap();
+    let bald_lld = stage_lld(&t);
     let inputs = ["main.o", "lib1.a", "lib2.a", "lib3.a"];
     let link = |linker: &Path, args: &[&str]| {
         let exe = t.path("out");
@@ -2695,8 +2626,7 @@ fn ld_lld_extracts_depth_first() {
     t.object("mc.s", &main("c"));
     t.object("mz.s", &main("z"));
     t.object("ml.s", &main("l"));
-    let bald_lld = t.path("ld.lld");
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &bald_lld).unwrap();
+    let bald_lld = stage_lld(&t);
     let link = |linker: &Path, args: &[&str]| {
         let exe = t.path("out");
         let _ = std::fs::remove_file(&exe);
@@ -2727,8 +2657,7 @@ fn member_commons_are_upgraded_in_scan_order() {
     let commons = t.object("m0.s", ".data\n.comm a,8,8\n.comm b,8,8\n");
     let strong_b = t.object("m1.s", ".data\n.globl b\nb: .long 3\n");
     t.archive("lib0.a", &[&commons, &strong_b], "rcs");
-    let both = t.object("n.s", ".data\n.globl a\na: .long 1\n.globl b\nb: .long 5\n");
-    t.archive("lib1.a", &[&both], "rcs");
+    single_member(&mut t, "lib1.a", "n.s", ".data\n.globl a\na: .long 1\n.globl b\nb: .long 5\n");
     t.object("main.s", ".text\n.globl _start\n_start:\n mov b(%rip), %edi\n mov $60, %eax\n syscall\n");
     exits_as_in_gnu_ld(&t, &[(&["main.o", "lib0.a", "lib1.a"], None)]);
 }
@@ -2740,13 +2669,10 @@ fn member_commons_are_upgraded_in_scan_order() {
 #[test]
 fn strong_object_keeps_a_member_common_from_upgrading() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let common = t.object("m.s", ".text\n.globl f\nf:\n mov x(%rip), %eax\n ret\n.comm x,4,4\n");
-    t.archive("lib.a", &[&common], "rcs");
-    let data = |value: u8| format!(".data\n.globl x\n.type x,@object\n.size x,4\nx: .long {value}\n");
-    let later = t.object("n.s", &data(9));
-    t.archive("later.a", &[&later], "rcs");
-    t.object("strong.s", &data(3));
-    t.object("main.s", ".text\n.globl _start\n_start:\n call f\n mov %eax, %edi\n mov $60, %eax\n syscall\n");
+    single_member(&mut t, "lib.a", "m.s", COMMON_X_READER);
+    single_member(&mut t, "later.a", "n.s", STRONG_X_9);
+    t.object("strong.s", STRONG_X_3);
+    t.object("main.s", CALL_F_AND_EXIT);
     exits_as_in_gnu_ld(
         &t,
         &[
@@ -2763,15 +2689,11 @@ fn strong_object_keeps_a_member_common_from_upgrading() {
 #[test]
 fn ld_lld_upgrades_commons_only_with_fortran_common() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let member = t.object("m.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 9\n");
-    t.archive("lib.a", &[&member], "rcs");
-    let common = t.object("mc.s", ".text\n.globl f\nf:\n mov x(%rip), %eax\n ret\n.comm x,4,4\n");
-    t.archive("libc.a", &[&common], "rcs");
-    const EXIT: &str = " mov $60, %eax\n syscall\n";
-    t.object("late.s", &format!(".text\n.globl _start\n_start:\n mov x(%rip), %edi\n{EXIT}.comm x,4,4\n"));
-    t.object("main.s", &format!(".text\n.globl _start\n_start:\n call f\n mov %eax, %edi\n{EXIT}"));
-    let bald_lld = t.path("ld.lld");
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &bald_lld).unwrap();
+    single_member(&mut t, "lib.a", "m.s", STRONG_X_9);
+    single_member(&mut t, "libc.a", "mc.s", COMMON_X_READER);
+    t.object("late.s", LATE_COMMON_X);
+    t.object("main.s", CALL_F_AND_EXIT);
+    let bald_lld = stage_lld(&t);
     let link = |linker: &Path, option: Option<&str>, args: &[&str]| {
         let exe = t.path("out");
         command_in(linker, t.path("")).args(option).args(["-static", "-o"]).arg(&exe).args(args).checked_as("link");
@@ -2803,23 +2725,8 @@ fn ld_lld_lto_keeps_the_ir_provider_lld_extracts() {
         "skipping: host cannot build clang LTO programs"
     );
     let t = TestDir::new();
-    let compile = |name: &str, source: &str| {
-        let src = t.write(name, source);
-        let object = src.with_extension("o");
-        Command::new("clang").args(["-O2", "-flto", "-c", "-o"]).arg(&object).arg(&src).checked_output();
-        object
-    };
-    let main = compile("main.c", "int bar(void);\nint main(void) { return bar(); }\n");
-    for (archive, source) in [
-        ("lib1.a", "int foo(void) { return 1; }\n"),
-        ("lib2.a", "int foo(void);\nint bar(void) { return foo(); }\n"),
-        ("lib3.a", "int foo(void) { return 3; }\n"),
-    ] {
-        let member = compile(&archive.replace(".a", ".c"), source);
-        Command::new("ar").arg("rcs").arg(t.path(archive)).arg(&member).checked_output();
-    }
-    let bald_lld = t.path("ld.lld");
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &bald_lld).unwrap();
+    let (main, archives) = lto_providers(&t, "clang", "ar", &["-O2", "-flto"]);
+    let bald_lld = stage_lld(&t);
     for linker in [reference_lld_path(Flavor::LdLld), bald_lld] {
         let exe = t.path("lto.out");
         Command::new("clang")
@@ -2828,7 +2735,7 @@ fn ld_lld_lto_keeps_the_ir_provider_lld_extracts() {
             .arg("-o")
             .arg(&exe)
             .arg(&main)
-            .args(["lib1.a", "lib2.a", "lib3.a"].map(|archive| t.path(archive)))
+            .args(&archives)
             .checked_as("clang -flto -fuse-ld=lld");
         assert_eq!(run(&exe).status.code(), Some(1), "{}", linker.display());
     }
@@ -2854,8 +2761,7 @@ fn equal_absolute_redefinitions_are_not_duplicates() {
     let lib5 = t.archive("lib5.a", &[&m5], "rcs");
     let lib7 = t.archive("lib7.a", &[&m7], "rcs");
     let y1 = t.object("y.s", ".globl y\n.set y, 1\n");
-    let ld_lld = t.path("ld.lld");
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &ld_lld).unwrap();
+    let ld_lld = stage_lld(&t);
     let p = |path: &PathBuf| path.to_str().unwrap().to_owned();
     // (inputs, GNU ld links, lld links, the value of x)
     let cases: [(Vec<String>, bool, bool, u64); 7] = [
@@ -2909,29 +2815,19 @@ fn script_assignments_of_thread_locals_and_commons_are_typed_as_them() {
     let script = t.write("assign.ld", "st = tv;\nsc = c;\n");
     // Each assigned symbol's value and type, in both tables.
     let symbols = |output: &Path| -> Vec<String> {
-        let mut symbols: Vec<String> = readelf_stdout(&["-sW", "--dyn-syms"], output)
-            .lines()
-            .filter_map(|line| {
-                let fields: Vec<&str> = line.split_whitespace().collect();
-                (fields.len() == 8 && ["st", "sc"].contains(&fields[7])).then(|| {
-                    let value = if fields[7] == "st" { fields[1] } else { "-" };
-                    format!("{} {value} {}", fields[7], fields[3])
-                })
+        sorted_symbols(output, |fields| {
+            ["st", "sc"].contains(&fields[7]).then(|| {
+                let value = if fields[7] == "st" { fields[1] } else { "-" };
+                format!("{} {value} {}", fields[7], fields[3])
             })
-            .collect();
-        symbols.sort();
-        symbols
+        })
     };
-    let lld = t.path("ld.lld");
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
-    let reference = bald_test_support_lld::reference_lld_path(bald_test_support_lld::Flavor::LdLld);
-    for (bald, other) in [(bald_bfd_executable(), PathBuf::from("ld.bfd")), (lld, reference)] {
-        let mut outputs = Vec::new();
-        for (name, linker) in [("bald", &bald), ("reference", &other)] {
+    for (bald, other) in reference_pairs(&t) {
+        let outputs = [("bald", &bald), ("reference", &other)].map(|(name, linker)| {
             let output = t.path(&format!("tls-{name}.so"));
             output_ok(Command::new(linker).arg("-shared").arg(&object).arg(&script).arg("-o").arg(&output), name);
-            outputs.push(symbols(&output));
-        }
+            symbols(&output)
+        });
         assert_eq!(outputs[0].len(), 4, "{:?}", outputs[0]);
         assert_eq!(outputs[0], outputs[1], "{other:?}");
     }
@@ -3075,8 +2971,7 @@ fn ld_lld_weak_archive_definitions_follow_reference_extraction() {
         ".data\n.weak x\nx: .long 3\n.text\n.globl reader\nreader: call helper\n mov x(%rip),%eax\n ret\n",
     );
     t.archive("weak.a", &[&helper, &reader], "rcs");
-    let bald_lld = t.path("ld.lld");
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &bald_lld).unwrap();
+    let bald_lld = stage_lld(&t);
     // Two members define a weak `x`. Which loads first decides the winner:
     // lld's depth-first extraction, or, in Bald's ld.lld driver, any
     // deterministic member load order (output-order-policy.md, requirement
@@ -3141,8 +3036,7 @@ fn ld_lld_ignores_undefined_symbols_named_only_by_r_none() {
     let start = ".globl _start\n_start: ret\n.globl nosuch\n.reloc ., R_X86_64_NONE, nosuch\n";
     let none = t.object("none.s", start);
     let abs = t.object("abs.s", &format!("{start}.reloc ., R_X86_64_64, nosuch\n"));
-    let bald_lld = t.path("ld.lld");
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &bald_lld).unwrap();
+    let bald_lld = stage_lld(&t);
     for (linker, object, ok) in
         [(&bald_lld, &none, true), (&bald_lld, &abs, false), (&bald_bfd_executable(), &none, false)]
     {
