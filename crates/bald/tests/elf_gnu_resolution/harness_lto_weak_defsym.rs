@@ -1,9 +1,15 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
+use crate::support::{COMMON_WITH_GET, GNU_LD, LtoCase, Style, assert_clean};
 use std::path::Path;
 
-use crate::support::{GNU_LD, LtoCase, Style, assert_clean};
 use bald_test_support_base::elf_tools::compiler_archiver;
+
+const MAIN_READS_S_GET_AND_GETWK: &str = "#include <stdio.h>\nextern long s[];\nlong get(void);\nlong getwk(void);\n\
+    int main(void) { printf(\"s=%ld get=%ld getwk=%ld\\n\", s[0], get(), getwk()); return 0; }\n";
+
+const MAIN_WITH_S_FALLBACK: &str = "#include <stdio.h>\nextern long s[];\nlong s_fb[1] = {7777};\n\
+    int main(void) { printf(\"s=%ld\\n\", s[0]); return 0; }\n";
 
 const DRIVER: &str = "#include <dlfcn.h>\n#include <stdio.h>\n\
     int main(int argc, char **argv) {\n\
@@ -58,29 +64,23 @@ fn library_source(tag: &str, definition: &str) -> String {
 #[test]
 fn gnu_lto_ir_common_before_an_ir_weak_definition_yields_to_an_earlier_weak_library_definition() {
     let Some(case) = LtoCase::new(STYLE) else { return };
-    case.write(
-        "m.c",
-        "#include <stdio.h>\nextern long s[];\nlong get(void);\nlong getwk(void);\n\
-         int main(void) { printf(\"s=%ld get=%ld getwk=%ld\\n\", s[0], get(), getwk()); return 0; }\n",
-    );
+    case.write("m.c", MAIN_READS_S_GET_AND_GETWK);
     case.write("w.c", &library_source("w", "__attribute__((weak)) long s[1] = {12};"));
-    case.write("c.c", "__attribute__((common)) long s[1];\nlong get(void) { return s[0]; }\n");
+    case.write("c.c", COMMON_WITH_GET);
     case.write("iw.c", "__attribute__((weak)) long s[1] = {32};\nlong getwk(void) { return s[0]; }\n");
     let libw = case.shared("w");
     let m = case.object("gcc", "m", false, "-fPIE");
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let c = case.object(driver, "c", true, "-fPIE");
         let iw = case.object(driver, "iw", true, "-fPIE");
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("weaklib_{driver}"),
             &["-flto", "-pie", &m, "-Wl,--as-needed", &libw, &c, &iw],
             "ctor w s=12\ns=12 get=12 getwk=12\nneeded: libw.so\n",
             "the reloaded weak library definition supplies s, not the IR weak definition",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }
 
 /// GNU ld 2.44: `gcc -flto -pie m_ir.o -Wl,--as-needed libw.so c_ir.o w.o`
@@ -91,29 +91,23 @@ fn gnu_lto_ir_common_before_an_ir_weak_definition_yields_to_an_earlier_weak_libr
 #[test]
 fn gnu_lto_ir_common_beats_a_later_native_weak_definition_beside_a_weak_library() {
     let Some(case) = LtoCase::new(STYLE) else { return };
-    case.write(
-        "m.c",
-        "#include <stdio.h>\nextern long s[];\nlong get(void);\nlong getwk(void);\n\
-         int main(void) { printf(\"s=%ld get=%ld getwk=%ld\\n\", s[0], get(), getwk()); return 0; }\n",
-    );
+    case.write("m.c", MAIN_READS_S_GET_AND_GETWK);
     case.write("w.c", &library_source("w", "__attribute__((weak)) long s[1] = {12};"));
-    case.write("c.c", "__attribute__((common)) long s[1];\nlong get(void) { return s[0]; }\n");
+    case.write("c.c", COMMON_WITH_GET);
     case.write("ow.c", "__attribute__((weak)) long s[1] = {32};\nlong getwk(void) { return s[0]; }\n");
     let libw = case.shared("w");
     let ow = case.object("gcc", "ow", false, "-fPIE");
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let m = case.object(driver, "m", true, "-fPIE");
         let c = case.object(driver, "c", true, "-fPIE");
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("commonweak_{driver}"),
             &["-flto", "-pie", &m, "-Wl,--as-needed", &libw, &c, &ow],
             "ctor w s=0\ns=0 get=0 getwk=0\nneeded: libw.so\n",
             "the IR COMMON, not the native weak definition, is the program's s",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }
 
 /// GNU ld 2.44: `gcc -flto -pie m.o c_ir.o libW.a -Wl,--as-needed libd.so
@@ -125,7 +119,7 @@ fn gnu_lto_ir_common_beats_a_later_native_weak_definition_beside_a_weak_library(
 fn gnu_lto_common_beside_an_ir_weak_member_displaced_by_a_library_extracts_no_later_definition() {
     let Some(case) = LtoCase::new(STYLE) else { return };
     case.write("d.c", &library_source("d", "long s[1] = {11};"));
-    case.write("c.c", "__attribute__((common)) long s[1];\nlong get(void) { return s[0]; }\n");
+    case.write("c.c", COMMON_WITH_GET);
     case.write("iw.c", "__attribute__((weak)) long s[1] = {32};\nlong getwk(void) { return s[0]; }\n");
     case.write(
         "id.c",
@@ -135,23 +129,21 @@ fn gnu_lto_common_beside_an_ir_weak_member_displaced_by_a_library_extracts_no_la
     case.write("m.c", MAIN_READS_S);
     let libd = case.shared("d");
     let m = case.object("gcc", "m", false, "-fPIE");
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let c = case.object(driver, "c", true, "-fPIE");
         let (libw, libdd) = (format!("libW_{driver}.a"), format!("libD_{driver}.a"));
         let iw = case.object(driver, "iw", true, "-fPIE");
         let id = case.object(driver, "id", true, "-fPIE");
         case.run(&compiler_archiver(driver), &["rcs", &libw, &iw]);
         case.run(&compiler_archiver(driver), &["rcs", &libdd, &id]);
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("later_{driver}"),
             &["-flto", "-pie", &m, &c, &libw, "-Wl,--as-needed", &libd, &libdd],
             "ctor d s=11\ns=11\nneeded: libd.so\n",
             "libD.a's member is not extracted: libd.so already defines s",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }
 
 /// GNU ld 2.44: `gcc -flto -pie m_ir.o -Wl,--as-needed libw.so libd.so
@@ -165,21 +157,19 @@ fn gnu_lto_reload_needs_a_strong_library_after_a_weak_one_for_a_later_ir_common(
     case.write("m.c", MAIN_READS_S);
     case.write("w.c", &library_source("w", "__attribute__((weak)) long s[1] = {12};"));
     case.write("d.c", &library_source("d", "long s[1] = {11};"));
-    case.write("c.c", "__attribute__((common)) long s[1];\nlong get(void) { return s[0]; }\n");
+    case.write("c.c", COMMON_WITH_GET);
     let (libw, libd) = (case.shared("w"), case.shared("d"));
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let m = case.object(driver, "m", true, "-fPIE");
         let c = case.object(driver, "c", true, "-fPIE");
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("twolibs_{driver}"),
             &["-flto", "-pie", &m, "-Wl,--as-needed", &libw, &libd, &c],
             "ctor d s=12\nctor w s=12\ns=12\nneeded: libw.so libd.so\n",
             "the reload needs the strong library after the weak one",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }
 
 /// GNU ld 2.44: `gcc -flto -shared e_ir.o -Wl,--as-needed libd.so c_ir.o
@@ -197,22 +187,20 @@ fn gnu_lto_reload_needs_an_as_needed_library_for_a_provided_name_an_ir_common_de
          void entry(void) { printf(\"s=%ld get=%ld\\n\", s ? s[0] : -1, get()); }\n",
     );
     case.write("d.c", &library_source("d", "long s[1] = {11};"));
-    case.write("c.c", "__attribute__((common)) long s[1];\nlong get(void) { return s[0]; }\n");
+    case.write("c.c", COMMON_WITH_GET);
     case.write("prov.ld", "PROVIDE(s = s_fb);\n");
     let libd = case.shared("d");
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let e = case.object(driver, "e", true, "-fPIC");
         let c = case.object(driver, "c", true, "-fPIC");
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("libprov_{driver}.so"),
             &["-flto", "-shared", &e, "-Wl,--as-needed", &libd, &c, "prov.ld"],
             "ctor d s=7777\ns=7777 get=7777\nneeded: libd.so\n",
             "the PROVIDE keeps s referenced at the reload, so libd.so is needed",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }
 
 /// GNU ld 2.44: `--defsym` is an assignment evaluated after the inputs are
@@ -225,12 +213,8 @@ fn gnu_lto_reload_needs_an_as_needed_library_for_a_provided_name_an_ir_common_de
 #[test]
 fn gnu_defsym_does_not_hide_a_common_from_archive_and_as_needed_library_loading() {
     let Some(case) = LtoCase::new(STYLE) else { return };
-    case.write(
-        "m.c",
-        "#include <stdio.h>\nextern long s[];\nlong s_fb[1] = {7777};\n\
-         int main(void) { printf(\"s=%ld\\n\", s[0]); return 0; }\n",
-    );
-    case.write("c.c", "__attribute__((common)) long s[1];\nlong get(void) { return s[0]; }\n");
+    case.write("m.c", MAIN_WITH_S_FALLBACK);
+    case.write("c.c", COMMON_WITH_GET);
     case.write(
         "a.c",
         "#include <stdio.h>\nlong s[1] = {41};\n\
@@ -268,25 +252,19 @@ fn gnu_defsym_does_not_hide_a_common_from_archive_and_as_needed_library_loading(
 #[test]
 fn gnu_lto_defsym_defined_ir_reference_does_not_need_an_as_needed_library() {
     let Some(case) = LtoCase::new(STYLE) else { return };
-    case.write(
-        "m.c",
-        "#include <stdio.h>\nextern long s[];\nlong s_fb[1] = {7777};\n\
-         int main(void) { printf(\"s=%ld\\n\", s[0]); return 0; }\n",
-    );
+    case.write("m.c", MAIN_WITH_S_FALLBACK);
     case.write("d.c", &library_source("d", "long s[1] = {11};"));
     let libd = case.shared("d");
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let m = case.object(driver, "m", true, "-fPIE");
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("defsym_{driver}"),
             &["-flto", "-pie", "-Wl,--defsym,s=s_fb", &m, "-Wl,--as-needed", &libd],
             "s=7777\nneeded: \n",
             "the --defsym defines s; libd.so is not needed",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }
 
 /// GNU ld 2.44: `gcc -flto -shared e.o libw.so c_ir.o q.ld`: `s` is
@@ -301,22 +279,20 @@ fn gnu_lto_script_conditional_reads_a_name_an_ir_common_defines() {
          void entry(void) { printf(\"s=%ld q=%ld\\n\", s[0], s_q[0]); }\n",
     );
     case.write("w.c", &library_source("w", "__attribute__((weak)) long s[1] = {12};"));
-    case.write("c.c", "__attribute__((common)) long s[1];\nlong get(void) { return s[0]; }\n");
+    case.write("c.c", COMMON_WITH_GET);
     case.write("q.ld", "s_q = DEFINED(s) ? s : s_fb;\n");
     let libw = case.shared("w");
     let e = case.object("gcc", "e", false, "-fPIC");
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let c = case.object(driver, "c", true, "-fPIC");
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("libq_{driver}.so"),
             &["-flto", "-shared", &e, &libw, &c, "q.ld"],
             "ctor w s=0\ns=0 q=0\nneeded: libw.so\n",
             "DEFINED(s) is true and s is the IR COMMON",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }
 
 /// GNU ld 2.44 links `clang -flto -pie -Wl,--wrap=t m_ir.o libw.a t_ir.o`

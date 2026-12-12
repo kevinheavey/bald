@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use crate::support::MAIN_CALLS_HOOK_ALIAS;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
@@ -111,12 +112,7 @@ fn post_plugin_rescan_ignores_preempted_ir_definition_overridden_later() {
 fn script_read_after_its_referrer_extracts_past_a_dropped_as_needed_library() {
     skip_unless!(have(&["gcc", "ar"]));
     let dir = scratch("script-after-referrer");
-    cc(
-        &dir,
-        "main",
-        &[],
-        "#include <stdio.h>\nextern const char *hook_alias(void);\nint main(void) { puts(hook_alias()); return 0; }\n",
-    );
+    cc(&dir, "main", &[], MAIN_CALLS_HOOK_ALIAS);
     cc(&dir, "shared", &["-fPIC"], "const char *hook(void) { return \"shared\"; }\n");
     cc(&dir, "member", &[], "const char *hook(void) { return \"archive\"; }\n");
     Command::new("gcc").args(["-shared", "shared.o", "-o", "libhook.so"]).current_dir(&dir).checked_output();

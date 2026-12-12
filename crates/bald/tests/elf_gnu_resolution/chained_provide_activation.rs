@@ -3,17 +3,9 @@
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_drivers::{command_in, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
-use std::path::PathBuf;
 use std::process::Command;
 
-use crate::support::{linker_dir, run_ok};
-use bald_test_support_base::bald_bfd_executable;
-
-fn reference_gnu_ld() -> Option<PathBuf> {
-    let path = std::env::var_os("BALD_REFERENCE_GNU_LD")
-        .map_or_else(|| PathBuf::from("/opt/bald-test/binutils-2.44/bin/ld"), PathBuf::from);
-    path.exists().then_some(path)
-}
+use crate::support::{Linkers, run_ok};
 
 /// Builds `main.o` (calls `handler`) and `libsupport.a` holding `generic.o`
 /// and `fallback.o`, each with a constructor that prints its member name,
@@ -23,10 +15,7 @@ fn chain_outputs(statements: &str) -> Option<Vec<(String, String, String)>> {
     if !tools_available(&["gcc", "ar"]) {
         return None;
     }
-    let Some(reference) = reference_gnu_ld() else {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return None;
-    };
+    let reference = crate::support::configured_reference()?;
     let dir = &scratch_dir();
     let files = [
         (
@@ -58,25 +47,12 @@ fn chain_outputs(statements: &str) -> Option<Vec<(String, String, String)>> {
     .expect("write script");
     run_ok(command_in("gcc", dir).args(["-O1", "-c", "main.c", "generic.c", "fallback.c"]), "gcc -c");
     run_ok(command_in("ar", dir).args(["rcs", "libsupport.a", "generic.o", "fallback.o"]), "ar");
-    let ref_dir = linker_dir(dir, "ref", &reference);
-    let bald_dir = linker_dir(dir, "bald", &bald_bfd_executable());
+    let linkers = Linkers::new(dir, &reference);
     let mut results = Vec::new();
     for script in ["defaults.ld", "-T,insert.ld"] {
-        let mut outputs = Vec::new();
-        for (side, ld_dir) in [("ref", &ref_dir), ("bald", &bald_dir)] {
-            let exe = dir.join(format!("{side}.out"));
-            run_ok(
-                command_in("gcc", dir)
-                    .arg(format!("-B{}", ld_dir.display()))
-                    .args(["main.o", &format!("-Wl,{script}"), "libsupport.a", "-o"])
-                    .arg(&exe),
-                &format!("{side} link with {script}"),
-            );
-            let run = run_ok(&mut Command::new(&exe), &format!("{side} run"));
-            outputs.push(String::from_utf8_lossy(&run.stdout).into_owned());
-        }
-        let bald = outputs.pop().unwrap();
-        results.push((script.to_owned(), outputs.pop().unwrap(), bald));
+        let [gnu, bald] =
+            linkers.stdout(&["main.o", &format!("-Wl,{script}"), "libsupport.a"], &format!("link with {script}"));
+        results.push((script.to_owned(), gnu, bald));
     }
     Some(results)
 }
@@ -135,10 +111,7 @@ fn gnu_provide_referenced_only_by_a_later_provide_stays_inactive_at_its_own_posi
 #[test]
 fn gnu_insert_fragment_provide_opened_before_the_full_script_keeps_its_value() {
     skip_unless!(tools_available(&["gcc", "readelf"]));
-    let Some(reference) = reference_gnu_ld() else {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    };
+    let Some(reference) = crate::support::configured_reference() else { return };
     let dir = &scratch_dir();
     let verbose = run_ok(Command::new(&reference).arg("--verbose"), "ld --verbose");
     let text = String::from_utf8_lossy(&verbose.stdout);
@@ -165,27 +138,16 @@ fn gnu_insert_fragment_provide_opened_before_the_full_script_keeps_its_value() {
     )
     .expect("write main.c");
     run_ok(command_in("gcc", dir).args(["-O1", "-c", "main.c"]), "gcc -c");
-    let ref_dir = linker_dir(dir, "ref", &reference);
-    let bald_dir = linker_dir(dir, "bald", &bald_bfd_executable());
-    let mut outputs = Vec::new();
-    for (side, ld_dir) in [("ref", &ref_dir), ("bald", &bald_dir)] {
-        let exe = dir.join(format!("{side}.out"));
-        run_ok(
-            command_in("gcc", dir)
-                .arg(format!("-B{}", ld_dir.display()))
-                .args(["-no-pie", "main.o", "-Wl,-T,stack.ld", "-Wl,-T,board.ld", "-o"])
-                .arg(&exe),
-            &format!("{side} link"),
-        );
-        let run = run_ok(&mut Command::new(&exe), &format!("{side} run"));
-        let sections = run_ok(Command::new("readelf").arg("-SW").arg(&exe), "readelf -S");
+    let linkers = Linkers::new(dir, &reference);
+    let outputs = linkers.run(&["-no-pie", "main.o", "-Wl,-T,stack.ld", "-Wl,-T,board.ld"], "link", |exe, run| {
+        let sections = run_ok(Command::new("readelf").arg("-SW").arg(exe), "readelf -S");
         let size = String::from_utf8_lossy(&sections.stdout)
             .lines()
             .find(|line| line.contains(" .stack "))
             .and_then(|line| line.split_whitespace().rev().nth(5).map(str::to_owned))
             .unwrap_or_default();
-        outputs.push(format!("{}.stack size {size}", String::from_utf8_lossy(&run.stdout)));
-    }
+        format!("{}.stack size {size}", String::from_utf8_lossy(&run.stdout))
+    });
     assert_eq!(outputs[0], "stack=0x800\n.stack size 000800", "GNU ld 2.44 keeps the fragment's opened PROVIDE");
     assert_eq!(outputs[1], outputs[0], "the INSERT fragment's PROVIDE was taken before board.ld assigned __stack_size");
 }
@@ -200,10 +162,7 @@ fn gnu_insert_fragment_provide_opened_before_the_full_script_keeps_its_value() {
 #[test]
 fn gnu_defined_of_another_name_assigned_by_an_earlier_insert_fragment_follows_layout_order() {
     skip_unless!(tools_available(&["gcc"]));
-    let Some(reference) = reference_gnu_ld() else {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    };
+    let Some(reference) = crate::support::configured_reference() else { return };
     let dir = &scratch_dir();
     for (name, text) in [
         (
@@ -221,22 +180,9 @@ fn gnu_defined_of_another_name_assigned_by_an_earlier_insert_fragment_follows_la
         std::fs::write(dir.join(name), text).expect("write input");
     }
     run_ok(command_in("gcc", dir).args(["-O1", "-c", "main.c"]), "gcc -c");
-    let ref_dir = linker_dir(dir, "ref", &reference);
-    let bald_dir = linker_dir(dir, "bald", &bald_bfd_executable());
+    let linkers = Linkers::new(dir, &reference);
     for script in ["defaults.ld", "-Wl,--defsym=__stack_reserve=DEFINED(__stack_size)?__stack_size:0x2000"] {
-        let mut outputs = Vec::new();
-        for (side, ld_dir) in [("ref", &ref_dir), ("bald", &bald_dir)] {
-            let exe = dir.join(format!("{side}.out"));
-            run_ok(
-                command_in("gcc", dir)
-                    .arg(format!("-B{}", ld_dir.display()))
-                    .args(["-no-pie", "main.o", "-Wl,-T,stack.ld", script, "-o"])
-                    .arg(&exe),
-                &format!("{side} link"),
-            );
-            let run = run_ok(&mut Command::new(&exe), &format!("{side} run"));
-            outputs.push(String::from_utf8_lossy(&run.stdout).into_owned());
-        }
+        let outputs = linkers.stdout(&["-no-pie", "main.o", "-Wl,-T,stack.ld", script], "link");
         assert_eq!(outputs[0], "reserve=0x2000\n", "GNU ld 2.44 with {script}");
         assert_eq!(outputs[1], outputs[0], "{script}: the fragment's assignment runs after the top-level DEFINED test");
     }

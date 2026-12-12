@@ -1,50 +1,14 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 
-use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_host_tools::{gnu_ld, have};
-
-/// A scratch directory with `bald/ld` and `ref/ld` (GNU ld 2.44) for `gcc -B`.
-struct Case {
-    dir: ScratchDir,
-}
+use crate::support::GnuCase as Case;
 
 impl Case {
-    fn new() -> Option<Self> {
-        if !have(&["gcc", "readelf"]) {
-            return None;
-        }
-        if !gnu_ld().is_file() {
-            eprintln!("skipping: GNU ld 2.44 missing");
-            return None;
-        }
-        let dir = scratch_dir();
-        for (sub, target) in [("bald", bald_bfd_executable()), ("ref", gnu_ld())] {
-            std::fs::create_dir_all(dir.join(sub)).unwrap();
-            bald_test_support_lld::stage_elf_linker(&target, dir.join(sub).join("ld")).unwrap();
-        }
-        Some(Self { dir })
-    }
-
-    fn gcc(&self, args: &[&str]) {
-        Command::new("gcc").args(args).current_dir(&self.dir).checked_output();
-    }
-
-    fn run(&self, linker: &str, args: &[&str]) -> Result<String, String> {
-        let exe = self.dir.join(format!("{linker}.out"));
-        let result = uncached_in("timeout", &self.dir)
-            .args(["15s", "gcc"])
-            .arg(format!("-B{}/", self.dir.join(linker).display()))
-            .args(args)
-            .output_file(&exe)
-            .output()
-            .unwrap();
-        if !result.status.success() {
-            return Err(String::from_utf8_lossy(&result.stderr).into_owned());
-        }
+    fn run_timed(&self, linker: &str, args: &[&str]) -> Result<String, String> {
+        let exe = self.link(uncached_in("timeout", &self.dir).args(["15s", "gcc"]), linker, args)?;
         let run = Command::new(&exe).current_dir(&self.dir).env("LD_LIBRARY_PATH", &self.dir).output().unwrap();
         if !run.status.success() {
             return Err(format!("{exe:?} exited {}: {}", run.status, String::from_utf8_lossy(&run.stderr)));
@@ -69,7 +33,7 @@ impl Case {
 /// `hook` and prints `mine` twice.
 #[test]
 fn gnu_script_definition_over_a_versioned_library_definition_is_exported() {
-    let Some(case) = Case::new() else {
+    let Some(case) = Case::with_tools(&["gcc", "readelf"]) else {
         return;
     };
     case.dir.write(
@@ -105,9 +69,9 @@ fn gnu_script_definition_over_a_versioned_library_definition_is_exported() {
         for assignment in ["PROVIDE(hook = my_hook);", "hook = my_hook;"] {
             case.dir.write("override.ld", assignment);
             let args = ["ref.o", "override.ld", "-L.", "-lhost", "-Wl,-rpath,$ORIGIN"];
-            assert_eq!(case.run("ref", &args).as_deref(), Ok("mine\nmine\n"), "GNU ld 2.44");
+            assert_eq!(case.run_timed("ref", &args).as_deref(), Ok("mine\nmine\n"), "GNU ld 2.44");
             assert!(case.exports("ref", "hook"), "GNU ld 2.44 exports hook");
-            assert_eq!(case.run("bald", &args).as_deref(), Ok("mine\nmine\n"), "{declaration} {assignment}");
+            assert_eq!(case.run_timed("bald", &args).as_deref(), Ok("mine\nmine\n"), "{declaration} {assignment}");
             assert!(case.exports("bald", "hook"), "a regular declaration requires the override export");
         }
     }
@@ -117,8 +81,8 @@ fn gnu_script_definition_over_a_versioned_library_definition_is_exported() {
     for assignment in ["PROVIDE(hook = my_hook);", "hook = my_hook;"] {
         case.dir.write("override.ld", assignment);
         let args = ["only.o", "override.ld", "-L.", "-lhost", "-Wl,-rpath,$ORIGIN"];
-        let reference = case.run("ref", &args);
-        assert_eq!(case.run("bald", &args), reference, "DSO only: {assignment}");
+        let reference = case.run_timed("ref", &args);
+        assert_eq!(case.run_timed("bald", &args), reference, "DSO only: {assignment}");
         assert_eq!(case.exports("bald", "hook"), case.exports("ref", "hook"));
     }
 }
@@ -128,7 +92,7 @@ fn gnu_script_definition_over_a_versioned_library_definition_is_exported() {
 /// ld 2.44 keeps `soc_init` and prints `soc` (`__heap_size` stays 0x2000).
 #[test]
 fn gnu_self_defined_assignment_sees_an_earlier_active_provide() {
-    let Some(case) = Case::new() else {
+    let Some(case) = Case::with_tools(&["gcc", "readelf"]) else {
         return;
     };
     case.dir.write(
@@ -152,13 +116,13 @@ fn gnu_self_defined_assignment_sees_an_earlier_active_provide() {
         for scripts in [vec!["board.ld", "app.ld"], vec!["combined.ld"], vec!["board.ld", "-Wl,-T,insert.ld"]] {
             let mut args = vec!["-flto", "main.o"];
             args.extend(scripts);
-            assert_eq!(case.run("ref", &args).as_deref(), Ok("soc\n"), "GNU ld 2.44: {args:?}");
-            assert_eq!(case.run("bald", &args).as_deref(), Ok("soc\n"), "{lto}: {args:?}");
+            assert_eq!(case.run_timed("ref", &args).as_deref(), Ok("soc\n"), "GNU ld 2.44: {args:?}");
+            assert_eq!(case.run_timed("bald", &args).as_deref(), Ok("soc\n"), "{lto}: {args:?}");
         }
         // The same self-assignment still takes its fallback without an earlier default.
         let args = ["-flto", "main.o", "app.ld"];
-        assert_eq!(case.run("ref", &args).as_deref(), Ok("generic\n"));
-        assert_eq!(case.run("bald", &args).as_deref(), Ok("generic\n"));
+        assert_eq!(case.run_timed("ref", &args).as_deref(), Ok("generic\n"));
+        assert_eq!(case.run_timed("bald", &args).as_deref(), Ok("generic\n"));
     }
 }
 
@@ -168,7 +132,7 @@ fn gnu_self_defined_assignment_sees_an_earlier_active_provide() {
 /// later strong reference does not do this.
 #[test]
 fn gnu_later_weak_reference_does_not_activate_a_provide_over_an_object_definition() {
-    let Some(case) = Case::new() else {
+    let Some(case) = Case::with_tools(&["gcc", "readelf"]) else {
         return;
     };
     case.dir.write(
@@ -193,9 +157,9 @@ fn gnu_later_weak_reference_does_not_activate_a_provide_over_an_object_definitio
         ] {
             let mut args = vec!["-flto"];
             args.extend(inputs);
-            let reference = case.run("ref", &args);
+            let reference = case.run_timed("ref", &args);
             assert!(reference.is_ok(), "{reference:?}");
-            assert_eq!(case.run("bald", &args), reference, "{lto}: {args:?}");
+            assert_eq!(case.run_timed("bald", &args), reference, "{lto}: {args:?}");
         }
     }
 }
@@ -205,7 +169,7 @@ fn gnu_later_weak_reference_does_not_activate_a_provide_over_an_object_definitio
 /// GNU ld 2.44 defines `log_sink` as `stderr_sink` and prints `stderr`.
 #[test]
 fn gnu_self_defined_provide_after_a_library_and_an_object_takes_its_default() {
-    let Some(case) = Case::new() else {
+    let Some(case) = Case::with_tools(&["gcc", "readelf"]) else {
         return;
     };
     case.dir.write(
@@ -229,15 +193,15 @@ fn gnu_self_defined_provide_after_a_library_and_an_object_takes_its_default() {
     ] {
         let mut args = inputs;
         args.push("-Wl,-rpath,$ORIGIN");
-        assert_eq!(case.run("ref", &args).as_deref(), Ok("main\nstderr\n"), "GNU ld 2.44: {args:?}");
-        assert_eq!(case.run("bald", &args).as_deref(), Ok("main\nstderr\n"), "{args:?}");
+        assert_eq!(case.run_timed("ref", &args).as_deref(), Ok("main\nstderr\n"), "GNU ld 2.44: {args:?}");
+        assert_eq!(case.run_timed("bald", &args).as_deref(), Ok("main\nstderr\n"), "{args:?}");
     }
     // A preceding regular definition is still visible and suppresses the default.
     case.dir.write("native.c", "#include <stdio.h>\nvoid log_sink(void) { puts(\"native\"); }\n");
     case.gcc(&["-O1", "-c", "native.c"]);
     let args = ["main.o", "libsink.so", "sinks.o", "native.o", "defaults.ld", "-Wl,-rpath,$ORIGIN"];
-    assert_eq!(case.run("ref", &args).as_deref(), Ok("main\nnative\n"));
-    assert_eq!(case.run("bald", &args).as_deref(), Ok("main\nnative\n"));
+    assert_eq!(case.run_timed("ref", &args).as_deref(), Ok("main\nnative\n"));
+    assert_eq!(case.run_timed("bald", &args).as_deref(), Ok("main\nnative\n"));
 }
 
 /// GNU ld executes command-line and script assignments in their order
@@ -245,7 +209,7 @@ fn gnu_self_defined_provide_after_a_library_and_an_object_takes_its_default() {
 /// links the program and defines `__stack_size` as 0x4000.
 #[test]
 fn gnu_assignment_between_two_insert_scripts_is_kept() {
-    let Some(case) = Case::new() else {
+    let Some(case) = Case::with_tools(&["gcc", "readelf"]) else {
         return;
     };
     case.dir.write(
@@ -272,8 +236,8 @@ fn gnu_assignment_between_two_insert_scripts_is_kept() {
                     args.push("-Wl,-T,extra.ld");
                 }
                 args.push("-Wl,-T,cfg.ld");
-                assert_eq!(case.run("ref", &args).as_deref(), Ok("0x4000\n"), "GNU ld 2.44: {args:?}");
-                assert_eq!(case.run("bald", &args).as_deref(), Ok("0x4000\n"), "{lto}: {args:?}");
+                assert_eq!(case.run_timed("ref", &args).as_deref(), Ok("0x4000\n"), "GNU ld 2.44: {args:?}");
+                assert_eq!(case.run_timed("bald", &args).as_deref(), Ok("0x4000\n"), "{lto}: {args:?}");
             }
         }
     }
@@ -282,7 +246,7 @@ fn gnu_assignment_between_two_insert_scripts_is_kept() {
 /// GNU ld 2.44 links at once and the program prints `fast`.
 #[test]
 fn gnu_provide_guarded_by_a_defined_assignment_links_without_hanging() {
-    let Some(case) = Case::new() else {
+    let Some(case) = Case::with_tools(&["gcc", "readelf"]) else {
         return;
     };
     case.dir.write(
@@ -293,7 +257,7 @@ fn gnu_provide_guarded_by_a_defined_assignment_links_without_hanging() {
     case.gcc(&["-O1", "-c", "main.c"]);
     case.dir.write("board.ld", "PROVIDE(board_init = DEFINED(fast_mode) ? fast_init : generic_init);\n");
     let args = ["main.o", "-Wl,--defsym=fast_mode=1", "board.ld"];
-    assert_eq!(case.run("ref", &args).as_deref(), Ok("fast\n"), "GNU ld 2.44");
+    assert_eq!(case.run_timed("ref", &args).as_deref(), Ok("fast\n"), "GNU ld 2.44");
     // Run bald in its own process group so a hung link can be killed whole.
     let mut child = Command::new("gcc")
         .arg(format!("-B{}/", case.dir.join("bald").display()))
@@ -325,7 +289,7 @@ fn gnu_provide_guarded_by_a_defined_assignment_links_without_hanging() {
 
 #[test]
 fn gnu_guarded_defaults_keep_command_order_and_only_selected_archive_branch() {
-    let Some(case) = Case::new() else { return };
+    let Some(case) = Case::with_tools(&["gcc", "readelf"]) else { return };
     case.dir.write("caller.c", "extern void board_init(void); int main(void) { board_init(); return 0; }\n");
     case.dir.write("fast.c", "#include <stdio.h>\n__attribute__((constructor)) static void init(void){puts(\"ctor fast\");} void fast_init(void){puts(\"fast\");}\n");
     case.dir.write("slow.c", "#include <stdio.h>\n__attribute__((constructor)) static void init(void){puts(\"ctor generic\");} void generic_init(void){puts(\"generic\");}\n");
@@ -347,8 +311,8 @@ fn gnu_guarded_defaults_keep_command_order_and_only_selected_archive_branch() {
             let mut args = vec!["-flto", "-Wl,--gc-sections", "caller.o"];
             args.extend(cli);
             args.extend(["choose.ld", "-Wl,--start-group", "fast.a", "slow.a", "-Wl,--end-group"]);
-            assert_eq!(case.run("ref", &args).as_deref(), Ok(expected), "GNU {lto}: {script}");
-            assert_eq!(case.run("bald", &args).as_deref(), Ok(expected), "{lto}: {script}");
+            assert_eq!(case.run_timed("ref", &args).as_deref(), Ok(expected), "GNU {lto}: {script}");
+            assert_eq!(case.run_timed("bald", &args).as_deref(), Ok(expected), "{lto}: {script}");
         }
     }
 }

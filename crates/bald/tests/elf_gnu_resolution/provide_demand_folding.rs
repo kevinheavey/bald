@@ -1,24 +1,9 @@
 #![cfg(target_os = "linux")]
 
-use crate::support::ProvideCase;
+use crate::support::{MAIN_CALLS_P2, MAIN_PRINTS_ONLY, ProvideCase};
 use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::{have, ok};
 use std::process::Command;
-
-/// A scratch directory with `bald/` (bald as `ld`, `ld.bfd` and `ld.lld`)
-/// and `ref/` (GNU ld 2.44 as `ld`/`ld.bfd` when installed, LLD 23 as
-/// `ld.lld`).
-fn have_gcc_lto(case: &ProvideCase) -> bool {
-    case.write("probe.c", "int probe(void) { return 0; }\n");
-    let ok = command_in("gcc", &case.dir)
-        .args(["-flto", "-c", "probe.c", "-o", "probe.o"])
-        .output()
-        .is_ok_and(|out| out.status.success());
-    if !ok {
-        eprintln!("skipping: gcc -flto unavailable");
-    }
-    ok
-}
 
 /// GNU ld treats the IR object's reference to `f0` like a native one: the
 /// PROVIDE is active at its script position, `libz.a(a00.o)` is still
@@ -28,7 +13,7 @@ fn have_gcc_lto(case: &ProvideCase) -> bool {
 #[test]
 fn gnu_lto_reference_before_a_provide_keeps_the_provide_value() {
     let Some(case) = have(&["gcc", "ar"]).then(ProvideCase::new) else { return };
-    bald_test_support_host_tools::skip_unless!(have_gcc_lto(&case));
+    bald_test_support_host_tools::skip_unless!(case.gcc_lto(&[]));
     case.provide_default(&["-flto"]);
     let args = ["-O1", "-flto", "main.o", "alias.ld", "m.o", "libz.a"];
     if case.reference_gnu() {
@@ -72,13 +57,7 @@ fn gnu_insert_script_provide_before_an_archive_definition_keeps_its_value() {
 #[test]
 fn lld_shared_library_weak_reference_activates_a_provide() {
     let Some(case) = have(&["clang", "ar"]).then(ProvideCase::new) else { return };
-    case.compile(
-        "clang",
-        &[],
-        "main.c",
-        "main.o",
-        "#include <stdio.h>\nint main(void) { puts(\"main\"); return 0; }\n",
-    );
+    case.compile("clang", &[], "main.c", "main.o", MAIN_PRINTS_ONLY);
     case.compile(
         "clang",
         &["-fPIC"],
@@ -120,13 +99,7 @@ fn lld_shared_library_weak_reference_activates_a_provide() {
 #[test]
 fn gnu_provide_defined_before_an_as_needed_library_leaves_it_unneeded() {
     let Some(case) = have(&["gcc", "readelf"]).then(ProvideCase::new) else { return };
-    case.compile(
-        "gcc",
-        &[],
-        "main.c",
-        "main.o",
-        "#include <stdio.h>\nextern void p2(void);\nint main(void) { puts(\"main\"); p2(); return 0; }\n",
-    );
+    case.compile("gcc", &[], "main.c", "main.o", MAIN_CALLS_P2);
     case.compile("gcc", &[], "a00.c", "a00.o", "#include <stdio.h>\nvoid t3(void) { puts(\"t3@a00\"); }\n");
     case.compile("gcc", &["-fPIC"], "s0.c", "s0.o", "#include <stdio.h>\nvoid p2(void) { puts(\"p2@s0\"); }\n");
     command_in("gcc", &case.dir).args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"]).checked_output();

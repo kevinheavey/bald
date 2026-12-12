@@ -7,16 +7,15 @@ use bald_test_support_host_tools::{gnu_ld, have};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const MAIN_WEAK_F: &str = "#include <stdio.h>\nextern int a(void);\nextern int f(void) __attribute__((weak));\n\
+    int main(void) { printf(\"%d %d\\n\", a(), f ? f() : -1); return 0; }\n";
+
 fn scratch(name: &str) -> PathBuf {
     crate::support::scratch(&format!("bald-audit19-caches-{name}"))
 }
 
 fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
-    std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    run_ok(
-        command_in("gcc", dir).arg("-O2").args(flags).args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")]),
-        "gcc -c",
-    );
+    crate::support::cc_with(dir, stem, &["-O2"], flags, source);
 }
 
 /// A COMMON symbol never makes an archive member that only holds another
@@ -121,13 +120,7 @@ fn group_rescan_does_not_keep_a_library_whose_symbol_an_earlier_pass_resolved() 
 fn group_rescan_extracts_members_an_as_needed_library_references() {
     skip_unless!(have(&["gcc", "ar", "readelf"]));
     let dir = scratch("group-asneeded-callback");
-    cc(
-        &dir,
-        "main",
-        &[],
-        "#include <stdio.h>\nextern int a(void);\nextern int f(void) __attribute__((weak));\n\
-         int main(void) { printf(\"%d %d\\n\", a(), f ? f() : -1); return 0; }\n",
-    );
+    cc(&dir, "main", &[], MAIN_WEAK_F);
     cc(&dir, "a", &["-fPIC"], "extern int f(void);\nint a(void) { return f(); }\n");
     cc(
         &dir,
@@ -206,13 +199,7 @@ fn post_plugin_rescan_keeps_an_as_needed_library_a_needed_library_references() {
 fn lto_reference_to_a_dropped_as_needed_library_is_still_undefined() {
     skip_unless!(have(&["gcc", "ar"]));
     let dir = scratch("lto-dropped-asneeded");
-    cc(
-        &dir,
-        "main",
-        &["-flto"],
-        "#include <stdio.h>\nextern int a(void);\nextern int f(void) __attribute__((weak));\n\
-         int main(void) { printf(\"%d %d\\n\", a(), f ? f() : -1); return 0; }\n",
-    );
+    cc(&dir, "main", &["-flto"], MAIN_WEAK_F);
     cc(&dir, "a", &["-flto", "-fPIC"], "extern int f(void);\nint a(void) { return f(); }\n");
     run_ok(Command::new("ar").args(["rcs", "libA.a", "a.o"]).current_dir(&dir), "ar");
     shared(&dir, "s", "int f(void) { return 100; }\n");
