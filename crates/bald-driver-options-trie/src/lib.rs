@@ -61,3 +61,6 @@ pub const fn table_max(nodes: &[Node]) -> usize {
     }
     max
 }
+
+#[cfg(kani)]
+mod proofs;
