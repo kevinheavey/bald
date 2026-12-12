@@ -16,7 +16,7 @@ picks its own displacement sizes.
 """
 
 import cellkit as K
-from cellkit import ABS_VALUE, NEAR_F, TLS, TLS_LOCAL, expr, is_dso, kind_of
+from cellkit import NEAR_F, TLS, TLS_LOCAL, expr, kind_of
 
 ARCH = "m68k"
 MASK = (1 << 32) - 1
@@ -73,6 +73,18 @@ field_site = K.field_sites(FIELD, DIRECTIVE, "R_68K_", 4, zero_pad=True)
 IE_TL_LOC = "    move.l (tl_loc@TLSIE,%a5), %d0\n" + TPADD + "    move.l %d0, %a3\n"
 
 
+finish_field = K.field_finisher(finisher, {
+    "pc": "    add.l %a2, %d0\n",
+    "plt": "    add.l %a2, %d0\n",
+    "gotslot": "    add.l %a2, %d0\n    move.l %d0, %a0\n    move.l (%a0), %d0\n",
+    "got": "    move.l (%a5,%d0.l), %d0\n",
+    "pltoff": "    add.l %a5, %d0\n",
+    "tp": TPADD,
+    "dtp": "    add.l %a3, %d0\n",
+    "gotie": "    move.l (%a5,%d0.l), %d0\n" + TPADD,
+})
+
+
 @K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
@@ -83,40 +95,9 @@ def field_cell(t, sym, a, place):
     body = ["    lea (site,%pc), %a2", LOAD[(width, signed)]]
     if rk != "none":
         body += [f"    sub.l #{a & MASK:#x}, %d0"]
-    expected, fin = None, ""
-    if rk == "abs":
-        fin, expected = finisher(sym)
-    elif rk == "narrow":
-        if sym in ("abs_sym", "wu"):
-            expected = (ABS_VALUE if sym == "abs_sym" else 0) & ((1 << (8 * width)) - 1)
+    if rk == "narrow":
         body.append(f"    and.l #{(1 << (8 * width)) - 1:#x}, %d0")
-    elif rk in ("pc", "plt"):
-        body.append("    add.l %a2, %d0")
-        fin, expected = finisher(sym)
-    elif rk == "gotslot":
-        body.append("    add.l %a2, %d0\n    move.l %d0, %a0\n    move.l (%a0), %d0")
-        fin, expected = finisher(sym)
-    elif rk == "got":
-        body.append("    move.l (%a5,%d0.l), %d0")
-        fin, expected = finisher(sym)
-    elif rk == "pltoff":
-        body.append("    add.l %a5, %d0")
-        fin, expected = finisher(sym)
-    elif rk == "tp":
-        body.append(TPADD.rstrip("\n"))
-        fin, expected = finisher(sym)
-    elif rk == "dtp":
-        body.append("    add.l %a3, %d0")
-        fin, expected = finisher(sym)
-        if is_dso(sym):
-            expected = None
-    elif rk == "gotie":
-        body.append("    move.l (%a5,%d0.l), %d0\n" + TPADD.rstrip("\n"))
-        fin, expected = finisher(sym)
-    elif rk == "none":
-        expected = 0x11223344
-    if rk in ("plt", "pltoff") and sym == "wu":
-        fin, expected = "", None
+    fin, expected = finish_field(rk, sym, width)
     return K.field_result(place, field_site(t, expr(sym, a)), pre, body, fin, expected)
 
 
@@ -222,12 +203,7 @@ def func_def(name, vis=None, glob=True):
             f"{name}:\n    move.l #{magic(name):#x}, %d0\n    rts\n    .size {name}, .-{name}\n")
 
 
-def _objects():
-    same, other, lib = K.objects(data_def, func_def, func_def, tls_def)
-    return same, other, lib
-
-
-SAME_OBJECT_DEFS, OTHER_OBJECT, LIBDEF = _objects()
+SAME_OBJECT_DEFS, OTHER_OBJECT, LIBDEF = K.objects(data_def, func_def, func_def, tls_def)
 
 DYN_TYPES = {0: "NONE", 19: "COPY", 20: "GLOB_DAT", 21: "JUMP_SLOT", 22: "RELATIVE",
              40: "DTPMOD", 41: "DTPOFF", 42: "TPOFF"}

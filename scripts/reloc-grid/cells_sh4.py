@@ -15,7 +15,7 @@ relaxes by pattern). No IFUNC: those targets are left out.
 """
 
 import cellkit as K
-from cellkit import TLS, TLS_LOCAL, is_dso, kind_of
+from cellkit import TLS, TLS_LOCAL, kind_of
 
 ARCH = "sh4"
 MASK = (1 << 32) - 1
@@ -86,6 +86,18 @@ def word(t, sym, a):
     return tmpl.replace("{E}", aexpr(sym, a)).replace("{S}", sym).replace("{A}", a_s)
 
 
+finish_field = K.field_finisher(finisher, {
+    "pc": "    add r8, r0\n",
+    "plt": "    add r8, r0\n",
+    "gotoff": "    add r12, r0\n",
+    "gotpc": "    add r8, r0\n    sub r12, r0\n",
+    "got": "    mov.l @(r0,r12), r0\n",
+    "tp": TPADD,
+    "gotie": "    mov.l @(r0,r12), r0\n" + TPADD,
+    "dtp": "    add r9, r0\n",
+})
+
+
 @K.cached_cell
 def field_cell(t, sym, a, place):
     rk = FIELD[t][1]
@@ -95,36 +107,7 @@ def field_cell(t, sym, a, place):
     body = [pcaddr("r8", "site").rstrip("\n"), "    mov.l @r8, r0"]
     if rk not in ("none",) and a:
         body += [literal("r2", f"{a & MASK:#x}").rstrip("\n"), "    sub r2, r0"]
-    expected, fin = None, ""
-    if rk == "abs":
-        fin, expected = finisher(sym)
-    elif rk in ("pc", "plt"):
-        body.append("    add r8, r0")
-        fin, expected = finisher(sym)
-    elif rk == "gotoff":
-        body.append("    add r12, r0")
-        fin, expected = finisher(sym)
-    elif rk == "gotpc":
-        body.append("    add r8, r0\n    sub r12, r0")
-        expected = 0
-    elif rk == "got":
-        body.append("    mov.l @(r0,r12), r0")
-        fin, expected = finisher(sym)
-    elif rk == "tp":
-        body.append(TPADD.rstrip("\n"))
-        fin, expected = finisher(sym)
-    elif rk == "gotie":
-        body.append("    mov.l @(r0,r12), r0\n" + TPADD.rstrip("\n"))
-        fin, expected = finisher(sym)
-    elif rk == "dtp":
-        body.append("    add r9, r0")
-        fin, expected = finisher(sym)
-        if is_dso(sym):
-            expected = None
-    elif rk == "none":
-        expected = 0x11223344
-    if rk == "plt" and sym == "wu":
-        fin, expected = "", None
+    fin, expected = finish_field(rk, sym, 4)
     if rk == "none":
         w = "    .reloc ., R_SH_NONE, gs_d\n    .long 0x11223344\n"
     else:

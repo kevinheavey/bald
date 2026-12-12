@@ -17,7 +17,7 @@ import struct
 import cellkit as K
 import elfshape
 import relfix
-from cellkit import ABS_VALUE, DATA, DATA_S, IFUNC, MISC, TLS, TLS_LOCAL, expr, is_dso
+from cellkit import ABS_VALUE, DATA, DATA_S, IFUNC, MISC, TLS, TLS_LOCAL, expr
 
 ARCH = "arm"
 MASK = (1 << 32) - 1
@@ -87,6 +87,18 @@ field_addends = K.addends_for(FIELD, 4, rel=True)
 field_site = K.field_sites(FIELD, DIRECTIVE, "R_ARM_", 4, names=GAS_NAME)
 
 
+finish_field = K.field_finisher(finisher, {
+    "pc": "    add r0, r0, r6\n",
+    "pc31": "    add r0, r0, r6\n",
+    "gotpcrel": "    add r0, r0, r6\n    ldr r0, [r0]\n",
+    "got": "    add r0, r0, r4\n    ldr r0, [r0]\n",
+    "gotoff": "    add r0, r0, r4\n",
+    "gotpc": "    add r0, r0, r6\n    sub r0, r0, r4\n",
+    "tp": TP + "    add r0, r0, r1\n",
+    "dtp": "    add r0, r0, r7\n",
+})
+
+
 @K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
@@ -99,42 +111,13 @@ def field_cell(t, sym, a, place):
     body = [pcaddr("r6", "site").rstrip("\n"), "    " + LOAD[width]]
     if rk == "pc31":
         body += ["    lsl r0, r0, #1", "    asr r0, r0, #1"]
-    body.append(const("r1", a).rstrip("\n"))
-    body.append("    sub r0, r0, r1")
-    expected, fin = None, ""
-    if rk == "abs":
-        fin, expected = finisher(sym)
-    elif rk == "narrow":
+    if rk != "none":
+        body.append(const("r1", a).rstrip("\n"))
+        body.append("    sub r0, r0, r1")
+    if rk == "narrow":
         body.append(const("r1", (1 << (width * 8)) - 1).rstrip("\n"))
         body.append("    and r0, r0, r1")
-        if sym in ("abs_sym", "wu"):
-            expected = (ABS_VALUE if sym == "abs_sym" else 0) & ((1 << (width * 8)) - 1)
-    elif rk in ("pc", "pc31"):
-        body.append("    add r0, r0, r6")
-        fin, expected = finisher(sym)
-    elif rk == "gotpcrel":
-        body += ["    add r0, r0, r6", "    ldr r0, [r0]"]
-        fin, expected = finisher(sym)
-    elif rk == "got":
-        body += ["    add r0, r0, r4", "    ldr r0, [r0]"]
-        fin, expected = finisher(sym)
-    elif rk == "gotoff":
-        body.append("    add r0, r0, r4")
-        fin, expected = finisher(sym)
-    elif rk == "gotpc":
-        body += ["    add r0, r0, r6", "    sub r0, r0, r4"]
-        expected = 0
-    elif rk == "tp":
-        body += [TP.rstrip("\n"), "    add r0, r0, r1"]
-        fin, expected = finisher(sym)
-    elif rk == "dtp":
-        body.append("    add r0, r0, r7")
-        fin, expected = finisher(sym)
-        if is_dso(sym):
-            expected = None
-    elif rk == "none":
-        body = [pcaddr("r6", "site").rstrip("\n"), "    ldr r0, [r6]"]
-        expected = 0x11223344
+    fin, expected = finish_field(rk, sym, width)
     return K.field_result(place, field_site(t, expr(sym, a)), pre, body, fin, expected)
 
 

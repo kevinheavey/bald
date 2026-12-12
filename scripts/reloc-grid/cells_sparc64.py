@@ -75,6 +75,14 @@ IE_TL_LOC = ("    sethi %tie_hi22(tl_loc), %l1\n    add %l1, %tie_lo10(tl_loc), 
              "    ldx [%l7 + %l1], %l1, %tie_ldx(tl_loc)\n    add %g7, %l1, %l1, %tie_add(tl_loc)\n")
 
 
+finish_field = K.field_finisher(finisher, {
+    "pc": "    add %o0, %l0, %o0\n",
+    "plt": "    add %o0, %l0, %o0\n",
+    "pltabs": "",
+    "dtp": "    add %o0, %l1, %o0\n",
+})
+
+
 @K.cached_cell
 def field_cell(t, sym, a, place, same_image_word=False):
     width, signed, rk = FIELD[t]
@@ -93,27 +101,12 @@ def field_cell(t, sym, a, place, same_image_word=False):
     elif t in ("32", "UA32") and sym == "wu":
         # Removing a negative addend from an unsigned word can carry into bit 32.
         body.append("    srl %o0, 0, %o0")
-    expected, fin = None, ""
-    if rk in ("abs", "pltabs"):
-        fin, expected = finisher(sym)
-    elif rk == "narrow":
-        if sym in ("abs_sym", "wu"):
-            expected = (ABS_VALUE if sym == "abs_sym" else 0) & ((1 << (8 * width)) - 1)
+    if rk == "narrow":
         body.append(f"    sllx %o0, {64 - 8 * width}, %o0\n    srlx %o0, {64 - 8 * width}, %o0")
-    elif rk in ("pc", "plt"):
-        body.append("    add %o0, %l0, %o0")
-        fin, expected = finisher(sym)
-    elif rk == "size":
-        expected = 0 if sym == "wu" else SIZES[kind_of(sym)]
-    elif rk == "dtp":
-        body.append("    add %o0, %l1, %o0")
-        fin, expected = finisher(sym)
-        if is_dso(sym):
-            expected = None
-    elif rk == "none":
-        expected = 0x1122334455667788
-    if rk in ("plt", "pltabs") and sym == "wu":
-        fin, expected = "", None
+    if rk == "size":
+        fin, expected = "", 0 if sym == "wu" else SIZES[kind_of(sym)]
+    else:
+        fin, expected = finish_field(rk, sym, width)
     if rk == "none":
         fill = ".xword 0x1122334455667788"
     else:

@@ -10,7 +10,7 @@ from the site for the site-relative target, or st_size for SIZE types.
 import struct
 
 import cellkit as K
-from cellkit import ABS_VALUE, DATA, DATA_S, FUNC, FUNC_S, MISC, TLS, expr, is_dso, kind_of
+from cellkit import DATA, DATA_S, FUNC, FUNC_S, MISC, TLS, expr, is_dso, kind_of
 
 ARCH = "x86_64"
 MASK64 = (1 << 64) - 1
@@ -80,6 +80,17 @@ field_addends = K.addends_for(FIELD, 8)
 field_site = K.field_sites(FIELD, DIRECTIVE, "R_X86_64_", 8)
 
 
+finish_field = K.field_finisher(finisher, {
+    "pc": "    add %rsi, %rax\n",
+    "gotpcrel": "    add %rsi, %rax\n    mov (%rax), %rax\n",
+    "got": "    lea _GLOBAL_OFFSET_TABLE_(%rip), %rcx\n    add %rcx, %rax\n    mov (%rax), %rax\n",
+    "gotoff": "    lea _GLOBAL_OFFSET_TABLE_(%rip), %rcx\n    add %rcx, %rax\n",
+    "gotpc": "    add %rsi, %rax\n    lea _GLOBAL_OFFSET_TABLE_(%rip), %rcx\n    sub %rcx, %rax\n",
+    "tp": "    add %fs:0, %rax\n",
+    "dtp": "    add %rbx, %rax\n",
+}, sizes=SIZES)
+
+
 @K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
@@ -101,56 +112,14 @@ def field_cell(t, sym, a, place):
         )
     body.append("    lea site(%rip), %rsi")
     body.append("    " + load)
-    body.append(f"    movabs ${a & MASK64:#x}, %rdx")
-    body.append("    sub %rdx, %rax")
-    expected = None
-    fin = ""
-    if rk == "abs":
-        fin, expected = finisher(sym)
-    elif rk == "narrow":
-        mask = (1 << (width * 8)) - 1
+    if rk != "none":
+        body.append(f"    movabs ${a & MASK64:#x}, %rdx")
+        body.append("    sub %rdx, %rax")
+    if rk == "narrow":
         body.append("    movzwl %ax, %eax" if width == 2 else "    movzbl %al, %eax")
-        if sym in ("abs_sym", "wu"):
-            expected = (ABS_VALUE if sym == "abs_sym" else 0) & mask
-        elif sym == "site":
-            expected = None
-    elif rk == "pc":
-        body.append("    add %rsi, %rax")
-        fin, expected = finisher(sym)
-    elif rk == "size":
-        k = kind_of(sym)
-        expected = SIZES.get(k, 0)
-        if width == 4:
-            body.append("    mov %eax, %eax")  # S + A - A modulo 2^32
-    elif rk == "gotpcrel":
-        body.append("    add %rsi, %rax")
-        body.append("    mov (%rax), %rax")
-        fin, expected = finisher(sym)
-    elif rk == "got":
-        body.append("    lea _GLOBAL_OFFSET_TABLE_(%rip), %rcx")
-        body.append("    add %rcx, %rax")
-        body.append("    mov (%rax), %rax")
-        fin, expected = finisher(sym)
-    elif rk == "gotoff":
-        body.append("    lea _GLOBAL_OFFSET_TABLE_(%rip), %rcx")
-        body.append("    add %rcx, %rax")
-        fin, expected = finisher(sym)
-    elif rk == "gotpc":
-        body.append("    add %rsi, %rax")
-        body.append("    lea _GLOBAL_OFFSET_TABLE_(%rip), %rcx")
-        body.append("    sub %rcx, %rax")
-        expected = 0
-    elif rk == "tp":
-        body.append("    add %fs:0, %rax")
-        fin, expected = finisher(sym)
-    elif rk == "dtp":
-        body.append("    add %rbx, %rax")
-        fin, expected = finisher(sym)
-        if is_dso(sym):
-            expected = None  # another module's offset: no meaningful address
-    elif rk == "none":
-        body = ["    lea site(%rip), %rsi", "    mov (%rsi), %rax"]
-        expected = 0x1122334455667788
+    elif rk == "size" and width == 4:
+        body.append("    mov %eax, %eax")  # S + A - A modulo 2^32
+    fin, expected = finish_field(rk, sym, width)
     return K.field_result(place, field_site(t, expr(sym, a)), pre, body, fin, expected)
 
 

@@ -13,7 +13,7 @@ the TLS marker), GD and LD (with and without the TLSGD/TLSLD markers).
 """
 
 import cellkit as K
-from cellkit import ABS_VALUE, DATA_S, FUNC_S, NEAR_F, TLS, TLS_LOCAL, expr, is_dso, kind_of
+from cellkit import ABS_VALUE, DATA_S, FUNC_S, NEAR_F, TLS, TLS_LOCAL, expr, kind_of
 
 ARCH = "ppc32"
 MASK = (1 << 32) - 1
@@ -68,6 +68,16 @@ field_site = K.field_sites(FIELD, DIRECTIVE, "R_PPC_", 4, zero_pad=True)
 IE_TL_LOC = "    lwz 29, tl_loc@got@tprel(30)\n    add 29, 29, tl_loc@tls\n"
 
 
+finish_field = K.field_finisher(finisher, {
+    # R_PPC_PLT32 names the PLT slot, which holds the function's address.
+    "pltslot": "    lwz 3, 0(3)\n",
+    "pc": "    add 3, 3, 31\n",
+    "plt": "    add 3, 3, 31\n",
+    "tp": "    add 3, 3, 2\n",
+    "dtp": "    add 3, 3, 29\n",
+})
+
+
 @K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
@@ -77,33 +87,9 @@ def field_cell(t, sym, a, place):
     body = [pcaddr("31", "site").rstrip("\n"), "    " + LOAD[width]]
     if rk != "none":
         body += [li32("4", a).rstrip("\n"), "    subf 3, 4, 3"]
-    expected, fin = None, ""
-    if rk == "abs":
-        fin, expected = finisher(sym)
-    elif rk == "pltslot":
-        # R_PPC_PLT32 is the address of the symbol's PLT slot (the word the
-        # loader binds), which holds the function's address.
-        body.append("    lwz 3, 0(3)")
-        fin, expected = finisher(sym)
-    elif rk == "narrow":
+    if rk == "narrow":
         body.append("    clrlwi 3, 3, 16")
-        if sym in ("abs_sym", "wu"):
-            expected = (ABS_VALUE if sym == "abs_sym" else 0) & 0xFFFF
-    elif rk in ("pc", "plt"):
-        body.append("    add 3, 3, 31")
-        fin, expected = finisher(sym)
-    elif rk == "tp":
-        body.append("    add 3, 3, 2")
-        fin, expected = finisher(sym)
-    elif rk == "dtp":
-        body.append("    add 3, 3, 29")
-        fin, expected = finisher(sym)
-        if is_dso(sym):
-            expected = None
-    elif rk == "none":
-        expected = 0x11223344
-    if rk in ("plt", "pltslot") and sym == "wu":
-        fin, expected = "", None
+    fin, expected = finish_field(rk, sym, width)
     return K.field_result(place, field_site(t, expr(sym, a)), pre, body, fin, expected)
 
 

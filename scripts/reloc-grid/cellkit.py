@@ -278,6 +278,39 @@ def field_sites(fields, directives, prefix, align, *, zero_pad=False, names=None
     return site
 
 
+def field_finisher(finisher, steps, *, sizes=None):
+    """Finish a loaded field after subtracting its addend.
+
+    Each target supplies the instructions that turn the remaining value into
+    an address (or a zero difference for GOTPC and TOC). Narrow fields have
+    already been masked by the target. The suffix depends on neither addend
+    nor placement, so reuse it across cells.
+    """
+    @lru_cache(maxsize=256)
+    def finish(rk, sym, width):
+        if rk == "none":
+            return "", 0x1122334455667788 if width == 8 else 0x11223344
+        if rk == "narrow":
+            if sym == "abs_sym":
+                return "", ABS_VALUE & ((1 << (8 * width)) - 1)
+            return "", 0 if sym == "wu" else None
+        if rk == "size":
+            return "", sizes.get(kind_of(sym), 0)
+        if rk == "abs":
+            return finisher(sym)
+        code = steps[rk]
+        if rk in ("gotpc", "toc"):
+            return code, 0
+        if sym == "wu" and rk in ("plt", "pltoff", "pltslot", "pltabs"):
+            return code, None
+        fin, expected = finisher(sym)
+        if rk == "dtp" and is_dso(sym):
+            expected = None  # Another module's offset gives no meaningful address.
+        return code + fin, expected
+
+    return finish
+
+
 def field_result(place, site, pre, body, fin, expected):
     code = pre + "\n".join(body) + "\n" + fin
     return code, site if place == "text" else None, site if place == "data" else None, expected

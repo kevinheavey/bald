@@ -15,8 +15,7 @@ PC-relative forms (with and without the marker relocations).
 """
 
 import cellkit as K
-from cellkit import (ABS_VALUE, DATA, DATA_S, FUNC, FUNC_S, MISC, TLS, TLS_LOCAL, expr,
-                     is_dso, kind_of)
+from cellkit import DATA, DATA_S, FUNC, FUNC_S, MISC, TLS, TLS_LOCAL, expr, kind_of
 
 ARCH = "ppc64le"
 MASK64 = (1 << 64) - 1
@@ -78,6 +77,14 @@ IE_TL_LOC = ("    addis 30, 2, tl_loc@got@tprel@ha\n    ld 30, tl_loc@got@tprel@
              "    add 30, 30, tl_loc@tls\n")
 
 
+finish_field = K.field_finisher(finisher, {
+    "pc": "    add 3, 3, 31\n",
+    "toc": "    sub 3, 3, 2\n",
+    "tp": "    add 3, 3, 13\n",
+    "dtp": "    add 3, 3, 30\n",
+})
+
+
 @K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
@@ -87,32 +94,12 @@ def field_cell(t, sym, a, place):
         # through initial-exec, which every output supports.
         pre = IE_TL_LOC + pcaddr("31", "dtp_ref") + "    ld 3, 0(31)\n    sub 30, 30, 3\n"
     body = [pcaddr("31", "site").rstrip("\n"), "    " + LOAD[(width, signed)]]
-    body.append(li64("4", a).rstrip("\n"))
-    body.append("    sub 3, 3, 4")
-    expected, fin = None, ""
-    if rk == "abs":
-        fin, expected = finisher(sym)
-    elif rk == "narrow":
+    if rk != "none":
+        body.append(li64("4", a).rstrip("\n"))
+        body.append("    sub 3, 3, 4")
+    if rk == "narrow":
         body.append("    clrldi 3, 3, 48")
-        if sym in ("abs_sym", "wu"):
-            expected = (ABS_VALUE if sym == "abs_sym" else 0) & 0xFFFF
-    elif rk == "pc":
-        body.append("    add 3, 3, 31")
-        fin, expected = finisher(sym)
-    elif rk == "toc":
-        body.append("    sub 3, 3, 2")
-        expected = 0
-    elif rk == "tp":
-        body.append("    add 3, 3, 13")
-        fin, expected = finisher(sym)
-    elif rk == "dtp":
-        body.append("    add 3, 3, 30")
-        fin, expected = finisher(sym)
-        if is_dso(sym):
-            expected = None
-    elif rk == "none":
-        body = [pcaddr("31", "site").rstrip("\n"), "    ld 3, 0(31)"]
-        expected = 0x1122334455667788
+    fin, expected = finish_field(rk, sym, width)
     site = field_site(t, "0" if rk == "toc" else expr(sym, a))
     return K.field_result(place, site, pre, body, fin, expected)
 
