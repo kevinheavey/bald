@@ -12,10 +12,12 @@ rust-version.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-name.workspace = true
-bald-output-stage.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bald-output-stage.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
