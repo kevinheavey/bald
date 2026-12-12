@@ -129,12 +129,36 @@ fn claim_end(base: u64, len: u64, preceding_end: impl FnOnce(u64) -> Option<u64>
     Some(end)
 }
 
+// Only the predecessor lookup and the final insertion depend on the
+// ordered index. Keep admission and publication in one operation.
+trait ClaimIndex {
+    fn preceding_end(&self, bound: u64) -> Option<u64>;
+    fn insert(&mut self, base: u64, end: u64);
+}
+
+impl ClaimIndex for Claimed {
+    #[inline(always)]
+    fn preceding_end(&self, bound: u64) -> Option<u64> {
+        self.0.range(..bound).next_back().map(|(_, &e)| e)
+    }
+
+    #[inline(always)]
+    fn insert(&mut self, base: u64, end: u64) {
+        self.0.insert(base, end);
+    }
+}
+
+#[inline(always)]
+fn reserve(index: &mut impl ClaimIndex, base: u64, len: u64) -> Option<ClaimedRange> {
+    let end = claim_end(base, len, |bound| index.preceding_end(bound))?;
+    index.insert(base, end);
+    Some(ClaimedRange(base))
+}
+
 impl Claimed {
     /// Claim `len` bytes at `base` unless another claim overlaps them.
     pub fn claim(&mut self, base: u64, len: u64) -> Option<ClaimedRange> {
-        let end = claim_end(base, len, |end| self.0.range(..end).next_back().map(|(_, &e)| e))?;
-        self.0.insert(base, end);
-        Some(ClaimedRange(base))
+        reserve(self, base, len)
     }
 }
 
@@ -205,4 +229,51 @@ fn predecessor_is_enough() {
     let collision = prev.is_some_and(overlaps) || other.is_some_and(overlaps);
     let expected = if collision { None } else { u64::try_from(exact).ok() };
     assert!(actual == expected);
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(4)]
+fn three_claims_preserve_the_exact_disjoint_set() {
+    let requests: [(u64, u64); 3] = kani::any();
+    struct Log {
+        entries: [(u64, u64); 3],
+        used: usize,
+    }
+    impl ClaimIndex for Log {
+        fn preceding_end(&self, bound: u64) -> Option<u64> {
+            self.entries[..self.used].iter().filter(|&&(a, _)| a < bound).max_by_key(|&&(a, _)| a).map(|&(_, b)| b)
+        }
+
+        fn insert(&mut self, base: u64, end: u64) {
+            self.entries[self.used] = (base, end);
+            self.used += 1;
+        }
+    }
+    let mut claims = Log { entries: [(0, 0); 3], used: 0 };
+    let mut prior = [None::<(u64, u64)>; 3];
+    let mut count = 0;
+    for (i, (start, len)) in requests.into_iter().enumerate() {
+        let end = u128::from(start) + if len == 0 { 1 } else { u128::from(len) };
+        let mut fits = end <= u128::from(u64::MAX);
+        let mut adjacent = false;
+        for &(a, b) in prior.iter().flatten() {
+            fits &= start >= b || end <= u128::from(a);
+            adjacent |= start == b || end == u128::from(a);
+        }
+        let result = reserve(&mut claims, start, len);
+        assert_eq!(result.map(|range| range.0), fits.then_some(start));
+        if fits {
+            prior[i] = Some((start, end as u64));
+            count += 1;
+        }
+        assert_eq!(claims.used, count);
+        for (n, &(a, b)) in prior.iter().flatten().enumerate() {
+            assert_eq!(claims.entries[n].0, a);
+            assert_eq!(claims.entries[n].1, b);
+        }
+        kani::cover!(i == 2 && count == 3 && adjacent && len == 0, "adjacent one-byte reservation");
+        kani::cover!(i == 2 && count == 2 && end > u128::from(u64::MAX), "overflow leaves both earlier claims");
+        kani::cover!(i == 2 && count == 2 && !fits && end <= u128::from(u64::MAX), "overlap refused");
+    }
 }

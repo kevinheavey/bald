@@ -251,6 +251,45 @@ impl LinkeditLayout {
     }
 }
 
+// Build a tentative plan before borrowing any image bytes. Only a complete
+// plan can be submitted to the workers.
+#[inline(always)]
+fn plan_append<'a>(
+    base: usize,
+    file_base: usize,
+    pieces: &[(usize, &'a [u8])],
+    file_end: usize,
+    mut record: impl FnMut(usize, Option<&'a [u8]>, usize),
+) -> bool {
+    const CHUNK: usize = 1 << 20;
+    let mut at = base;
+    for &(offset, bytes) in pieces {
+        if bytes.is_empty() {
+            continue;
+        }
+        let Some(start) = offset.checked_sub(file_base) else {
+            return false;
+        };
+        if start < at {
+            return false;
+        }
+        if start > at {
+            record(at - base, None, start - at);
+        }
+        for (index, chunk) in bytes.chunks(CHUNK).enumerate() {
+            record(start - base + index * CHUNK, Some(chunk), chunk.len());
+        }
+        at = start + bytes.len();
+    }
+    if at > file_end {
+        return false;
+    }
+    if file_end > at {
+        record(at - base, None, file_end - at);
+    }
+    true
+}
+
 /// `LinkeditLayout::append` on several threads, when the pieces follow the
 /// image and one another: the link-edit data is new memory, and first
 /// touching 120 MB of it from one thread took 8 ms of a debug link. Returns
@@ -264,34 +303,11 @@ fn append_parallel(
 ) -> Result<bool> {
     use rayon::prelude::*;
     use std::mem::MaybeUninit;
-    const CHUNK: usize = 1 << 20;
     let base = image.len();
-    // (destination offset from `base`, source bytes or zeros, length)
-    let mut jobs: Vec<(usize, Option<&[u8]>, usize)> = Vec::new();
-    let mut at = base;
-    for &(offset, bytes) in pieces {
-        if bytes.is_empty() {
-            continue;
-        }
-        let Some(start) = offset.checked_sub(file_base) else {
-            return Ok(false);
-        };
-        if start < at {
-            return Ok(false);
-        }
-        if start > at {
-            jobs.push((at - base, None, start - at));
-        }
-        for (index, chunk) in bytes.chunks(CHUNK).enumerate() {
-            jobs.push((start - base + index * CHUNK, Some(chunk), chunk.len()));
-        }
-        at = start + bytes.len();
-    }
-    if at > file_end {
+    // (destination offset from base, source bytes or zeros, length)
+    let mut jobs = Vec::new();
+    if !plan_append(base, file_base, pieces, file_end, |at, bytes, len| jobs.push((at, bytes, len))) {
         return Ok(false);
-    }
-    if file_end > at {
-        jobs.push((at - base, None, file_end - at));
     }
     let length = file_end - base;
     let spare = image.spare_capacity_mut().get_mut(..length).context("Mach-O image reservation is too small")?;
@@ -479,6 +495,24 @@ mod tests {
         assert!(padding_holes(vec![(0, 0x4000), (mib, 1)], 2 * mib).is_empty());
     }
 
+    #[test]
+    fn parallel_append_refuses_before_writing_and_tiles_the_spare_capacity() {
+        bald_test_support_par::par(|par| {
+            let mut image = Vec::with_capacity((1 << 20) + 16);
+            image.extend([9, 8]);
+            let large = vec![1; (1 << 20) + 1];
+            let end = large.len() + 10;
+            let mut pieces = [(104, &large[..]), (105, &[][..]), (106, &[3, 4][..])];
+            assert!(!append_parallel(par, &mut image, 100, &pieces, end).unwrap());
+            assert_eq!(image, [9, 8]);
+            pieces[2].0 += large.len();
+            assert!(append_parallel(par, &mut image, 100, &pieces, end).unwrap());
+            assert_eq!(&image[..4], &[9, 8, 0, 0]);
+            assert_eq!(&image[4..end - 6], large);
+            assert_eq!(&image[end - 6..], &[0, 0, 3, 4, 0, 0]);
+        });
+    }
+
     fn payload<'a>(bytes: &'a [u8]) -> LinkeditPayload<'a> {
         LinkeditPayload {
             rebase: bytes,
@@ -528,3 +562,6 @@ mod tests {
         assert!(error.to_string().contains("exceeds the image"), "{error}");
     }
 }
+
+#[cfg(kani)]
+mod proofs;

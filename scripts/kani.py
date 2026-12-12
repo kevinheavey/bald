@@ -64,6 +64,7 @@ LONG_CRATE_SECONDS = {
     "bald-input-selection": 116,
     "bald-args-pe-defaults": 110,
     "bald-elf-replace-spans": 110,
+    "bald-wasm-replace-check": 110,
     "bald-wasm-compress": 106,
     "bald-elf-incr-loader": 100,
     "bald-macho-incr-slots-state": 100,
@@ -151,7 +152,6 @@ SHARED_RUN = {
     "bald-macho-chain-encoding",
     "bald-pe-image-relocations",
     "bald-riscv-encoding",
-    "bald-wasm-replace-check",
 }
 
 
