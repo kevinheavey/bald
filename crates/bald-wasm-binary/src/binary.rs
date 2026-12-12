@@ -373,3 +373,8 @@ mod tests {
         assert!(Reader::new(&[0]).take(usize::MAX).is_err());
     }
 }
+
+#[cfg(kani)]
+mod i33 {
+    include!("../tests/kani/i33.rs");
+}
