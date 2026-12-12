@@ -1770,6 +1770,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-gc-edges"
+version = "4.0.0"
+dependencies = [
+ "bald-input-types",
+ "bytemuck",
+]
+
+[[package]]
 name = "bald-gcc-options"
 version = "1.0.0"
 
@@ -4047,6 +4055,7 @@ name = "bald-resolve-types"
 version = "6.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-gc-edges",
  "bald-global-name",
  "bald-input-name",
  "bald-input-types",

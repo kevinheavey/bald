@@ -945,15 +945,8 @@ pub fn debug_unwraps(
 pub struct GcParents {
     /// Each file's first section's index in `words`, and their count.
     pub base: Vec<u32>,
-    /// `UNKNOWN`, `ROOT`, `SECTION` plus a section's index in `words`, or
-    /// `FILE` with the index of a file that keeps the section by itself.
-    pub words: Vec<u32>,
-}
-impl GcParents {
-    pub const UNKNOWN: u32 = 0;
-    pub const ROOT: u32 = 1;
-    pub const SECTION: u32 = 2;
-    pub const FILE: u32 = 1 << 31;
+    /// The first marker of each flattened section, in cache order.
+    pub words: Vec<bald_gc_edges::parent::ParentWord>,
 }
 
 /// Canonical section identity shared by resolution and final bound metadata.

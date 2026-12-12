@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-gc-edges.workspace = true
 bald-elf-replace-kept.workspace = true
 bald-elf-replace-reach.workspace = true
 bald-elf-replace-room.workspace = true
