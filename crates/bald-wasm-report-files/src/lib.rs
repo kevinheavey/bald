@@ -23,6 +23,7 @@ pub fn has_files(opts: &Options) -> bool {
 pub fn explicit_cache(opts: &Options) -> Result<Option<CachePaths>> {
     let cache = CachePaths::explicit(&bald_env::cache(opts.cache.as_deref(), false));
     if let Some(paths) = &cache {
+        paths.check_base()?;
         let trace = opts.time_trace_file();
         for path in report_paths(opts, trace.as_deref())
             .into_iter()
