@@ -174,10 +174,18 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
         }
     }
     // A rebuilt Debug library holds hundreds of MiB of members to compare.
+    // Past the budget a full link is chosen whatever the rest hold: the
+    // comparison stops there (an empty reason) rather than hashing them all.
     use rayon::prelude::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let changed_bytes = AtomicU64::new(0);
+    let over = || budget.is_some_and(|budget| changed_bytes.load(Ordering::Relaxed) > budget);
     let found = par
         .into_iter(candidates)
         .filter_map(|(index, data)| {
+            if over() {
+                return Some(Err(String::new()));
+            }
             let object = &state.objects[index];
             if proved.contains(index, data) {
                 return None;
@@ -198,23 +206,29 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
             // Its digest, of these same bytes, differs: it changed. (Hashing
             // them again after parsing doubled this pass.)
             match bald_coff::CoffObject::parse(object.name.clone(), data) {
-                Ok(_) => Some(Ok((index, data))),
+                Ok(_) => {
+                    changed_bytes.fetch_add(data.len() as u64, Ordering::Relaxed);
+                    Some(Ok((index, data)))
+                }
                 Err(_) => Some(Err(format!("{} no longer parses as a COFF object", object.name))),
             }
         })
-        .collect::<Result<Vec<_>, String>>()?;
-    let bytes: u64 = found.iter().map(|(_, data)| data.len() as u64).sum();
-    if budget.is_some_and(|budget| bytes > budget) {
-        return Err(Refusal {
-            kind: bald_relink_reason::Kind::Performance,
-            cause: bald_relink_reason::Cause::Other,
-            reason: format!(
-                "a full link is predicted faster than a patch of {} changed objects ({} MiB)",
-                found.len(),
-                bytes >> 20
-            ),
-            cold: Vec::new(),
-        });
+        .collect::<Result<Vec<_>, String>>();
+    let over_budget = || Refusal {
+        kind: bald_relink_reason::Kind::Performance,
+        cause: bald_relink_reason::Cause::Other,
+        reason: format!(
+            "a full link is predicted faster than a patch of more than {} MiB of changed objects",
+            budget.unwrap_or(0) >> 20
+        ),
+        cold: Vec::new(),
+    };
+    let found = match found {
+        Err(reason) if reason.is_empty() => return Err(over_budget()),
+        found => found?,
+    };
+    if over() {
+        return Err(over_budget());
     }
     if selected.is_some_and(|proof| !proof.objects_match(state, &found)) {
         return Err("frontend selection bytes changed before patch preparation".to_owned().into());

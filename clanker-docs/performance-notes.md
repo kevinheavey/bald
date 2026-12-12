@@ -2063,3 +2063,36 @@ in one process. Process start to `main` is 4 ms whatever the link, and
 The in-process merge's output is not byte-identical to `mt.exe`'s (which
 adds a BOM, `ms_asmv1:` prefixes and reorders elements); a program linked
 with Ninja's manifest reports code page 65001 either way.
+
+## Two incremental fallbacks from the new replays (EPYC 9254, 2026-12-12)
+
+**The cost policy's full link costs more than a plain one.** On
+`cmake-debug-3.31`'s seventh commit (88 changed objects in four rebuilt
+libraries, 312 MiB) the policy chose a full link: 0.420 s against 0.297 s
+for `/INCREMENTAL:NO` with `BALD_CACHE=0` (median of 6, inputs swapped
+between the two commits; a reproduction that copies the output back
+instead declines with "PE side outputs changed"). The difference is the
+attempt: reading the changed libraries (`pe-relink-read`, 48 ms), comparing
+their members (about 35 ms, before the budget was looked at), probing and
+loading the state (about 14 ms). The comparison now stops once the changed
+bytes pass the budget: 0.413 s. Reading the changed inputs is the rest, and
+is what tells which members changed. (The 0.73 s first seen there was a
+328 ms large-page stall, not the policy.)
+
+**ruff's rlibs repartition their codegen units.** Of 12 edits to ruff's
+Cargo dev build, 7 patched. Three fell back with "<rlib> may now select
+different members": a body edit made rustc move code between the codegen
+units of a dependent crate's rlib (`libruff`, `libruff_linter`), so the
+rebuilt archive's index changed (its member order with it) and, on the
+retry with a fresh selection, 15 of its 257 units were new and 15 recorded
+ones gone. The per-invocation session token rustc puts in each unit's name
+is not the cause: `bald_input_name` drops it. A patch already adds loose
+new units and removes units that left their archive, but not new units
+inside one. Admitting them was tried and not kept: past the selection
+order's membership check (recorded owners exclude unrecorded objects; new
+owners must be unrecorded units, dropped ones must leave their archive),
+the next proof refused, "a new owner changes a private boundary's
+namespace". Supporting it means extending the private-boundary namespace
+and ordering proofs too. Two more ruff edits fell back with "private
+boundary ordering or alignment residues changed in .rdata"
+(`libruff_python_parser`).
