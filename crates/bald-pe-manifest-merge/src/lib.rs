@@ -151,7 +151,8 @@ mod tests {
     const TRUST: &str = "<trustInfo xmlns=\"urn:schemas-microsoft-com:asm.v3\"><security><requestedPrivileges><requestedExecutionLevel level=\"asInvoker\" uiAccess=\"false\"/></requestedPrivileges></security></trustInfo>";
 
     fn merged(inputs: &[&str]) -> Option<String> {
-        let documents: Vec<&[u8]> = std::iter::once(GENERATED).chain(inputs.iter().copied()).map(str::as_bytes).collect();
+        let documents: Vec<&[u8]> =
+            std::iter::once(GENERATED).chain(inputs.iter().copied()).map(str::as_bytes).collect();
         merge(&documents).map(|bytes| String::from_utf8(bytes).unwrap())
     }
 
@@ -224,7 +225,11 @@ mod tests {
     fn conflicts_and_unread_xml_are_left_to_the_sdk_tool() {
         let level = assembly("").replace(TRUST, &TRUST.replace("asInvoker", "requireAdministrator"));
         let ws = "<application xmlns=\"urn:schemas-microsoft-com:asm.v3\"><windowsSettings><dpiAware xmlns=\"http://schemas.microsoft.com/SMI/2005/WindowsSettings\">VALUE</dpiAware></windowsSettings></application>";
-        let dependency = |name: &str| format!("<dependency><dependentAssembly><assemblyIdentity type=\"win32\" name=\"{name}\"/></dependentAssembly></dependency>");
+        let dependency = |name: &str| {
+            format!(
+                "<dependency><dependentAssembly><assemblyIdentity type=\"win32\" name=\"{name}\"/></dependentAssembly></dependency>"
+            )
+        };
         for inputs in [
             vec![level],
             vec![assembly(&ws.replace("VALUE", "true")), assembly(&ws.replace("VALUE", "false"))],
@@ -234,7 +239,10 @@ mod tests {
             vec![assembly("<x:file name=\"a\"/>")],
             vec![assembly("<file name=\"a\" asmv2:size=\"1\" xmlns:asmv2=\"urn:schemas-microsoft-com:asm.v2\"/>")],
             vec![assembly("<file name=\"a\">")],
-            vec!["<?xml version=\"1.0\" encoding=\"UTF-16\"?><assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\"/>".to_owned()],
+            vec![
+                "<?xml version=\"1.0\" encoding=\"UTF-16\"?><assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\"/>"
+                    .to_owned(),
+            ],
         ] {
             let inputs: Vec<&str> = inputs.iter().map(String::as_str).collect();
             assert_eq!(merged(&inputs), None, "{inputs:?}");
