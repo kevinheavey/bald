@@ -2812,6 +2812,9 @@ dependencies = [
 [[package]]
 name = "bald-elf-loongarch"
 version = "2.0.0"
+dependencies = [
+ "bald-indexed-names",
+]
 
 [[package]]
 name = "bald-elf-lto-diagnostics"
