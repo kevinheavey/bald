@@ -18,6 +18,7 @@ bald-pe-comdat.workspace = true
 bald-pe-icf-types.workspace = true
 bald-pe-write-types.workspace = true
 rustc-hash.workspace = true
+bald-parallel-write.workspace = true
 
 [lints]
 workspace = true
