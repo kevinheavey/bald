@@ -31,8 +31,10 @@ fn main() {
     };
     let emit = |objects: &mut [CoffObject<'_>]| {
         let mut warnings = Vec::new();
-        let output =
-            build(&[], objects, &opts, 0x8664, (false, false), CacheRecorder::default(), &mut warnings).unwrap();
+        let output = bald_test_support_par::par(|par| {
+            build(par, &[], objects, &opts, 0x8664, (false, false), CacheRecorder::default(), &mut warnings)
+        })
+        .unwrap();
         (output, warnings)
     };
     let (output, warnings) = emit(&mut parse());

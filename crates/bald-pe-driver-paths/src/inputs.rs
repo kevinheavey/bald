@@ -16,12 +16,13 @@ pub struct InputMode {
 
 /// Deduplicate objects; an eager occurrence promotes an earlier lazy one.
 pub fn deduplicate_objects(
+    par: &bald_par::Par,
     paths: &mut Vec<PathBuf>,
     data: &mut Vec<&[u8]>,
     modes: &mut Vec<InputMode>,
     duplicates: &[(usize, usize)],
 ) -> rustc_hash::FxHashMap<usize, usize> {
-    let aliases = bald_par::temp_root(|par| bald_pe_input_policy::identity_aliases(par, paths, data));
+    let aliases = bald_pe_input_policy::identity_aliases(par, paths, data);
     let extra = aliases.duplicates;
     if duplicates.is_empty() && extra.is_empty() {
         return aliases.contents;
@@ -57,6 +58,7 @@ pub fn deduplicate_objects(
 
 /// Expand whole archives into eager inputs, imports and resources.
 pub fn expand_whole_archives<'a>(
+    par: &bald_par::Par,
     paths: &mut Vec<PathBuf>,
     datas: &mut Vec<&'a [u8]>,
     modes: Vec<InputMode>,
@@ -74,7 +76,7 @@ pub fn expand_whole_archives<'a>(
     let mut whole_imports = Vec::new();
     for ((path, data), mode) in paths.drain(..).zip(datas.drain(..)).zip(modes) {
         if mode.whole && coff_archive::is_archive(data) {
-            let archive = bald_par::temp_root(|par| coff_archive::Archive::parse(par, data))
+            let archive = coff_archive::Archive::parse(par, data)
                 .with_context(|| format!("cannot read archive {}", path.display()))?;
             let imports = archive.members.iter().any(|(_, member)| matches!(member, coff_archive::Member::Import(_)));
             for ((offset, member), name) in archive.members.iter().zip(&archive.names) {
@@ -188,7 +190,12 @@ fn import_helper(bytes: &[u8]) -> bool {
 }
 
 /// Names defined by a library or matched by `/INCLUDEGLOB`.
-pub fn optional_includes(optional: &[&[u8]], globs: &[String], datas: &[&[u8]]) -> Result<Vec<Vec<u8>>> {
+pub fn optional_includes(
+    par: &bald_par::Par,
+    optional: &[&[u8]],
+    globs: &[String],
+    datas: &[&[u8]],
+) -> Result<Vec<Vec<u8>>> {
     if optional.is_empty() && globs.is_empty() {
         return Ok(Vec::new());
     }
@@ -203,7 +210,7 @@ pub fn optional_includes(optional: &[&[u8]], globs: &[String], datas: &[&[u8]]) 
     };
     for data in datas {
         if coff_archive::is_archive(data) {
-            for (name, _) in bald_par::temp_root(|par| coff_archive::Archive::parse(par, data))?.index {
+            for (name, _) in coff_archive::Archive::parse(par, data)?.index {
                 library.insert(name.to_vec());
                 consider(name, &mut matched);
             }
@@ -287,24 +294,24 @@ pub fn retain_optional_definitions<'a, 'root>(
 
 /// Probe named inputs in parallel before searching library paths.
 pub fn file_probe<'i, 'arg, 'c>(
+    par: &bald_par::Par,
     inputs: &'i [bald_args_common::Input<'arg>],
     prefetch: bool,
     cache: bald_input_cache_state::CacheRecorder<'c>,
-) -> impl Fn(&std::path::Path) -> bool {
+) -> impl Fn(&std::path::Path) -> bool + use<'i, 'arg, 'c> {
     use bald_args_common::InputKind;
     use rayon::iter::ParallelIterator as _;
-    let present: rustc_hash::FxHashSet<&std::path::Path> = bald_par::temp_root(|par| {
-        par.iter(inputs)
-            .filter(|_| prefetch)
-            .filter_map(|input| match &input.kind {
-                InputKind::File(path) => Some(std::path::Path::new(path.as_ref())),
-                InputKind::ScriptFile(file) => Some(file.path.as_path()),
-                InputKind::NativeFile(path) => Some(path.as_path()),
-                InputKind::Lib(_) | InputKind::Framework(_) => None,
-            })
-            .filter(|path| bald_input_probe::plain_is_file(path))
-            .collect()
-    });
+    let present: rustc_hash::FxHashSet<&std::path::Path> = par
+        .iter(inputs)
+        .filter(|_| prefetch)
+        .filter_map(|input| match &input.kind {
+            InputKind::File(path) => Some(std::path::Path::new(path.as_ref())),
+            InputKind::ScriptFile(file) => Some(file.path.as_path()),
+            InputKind::NativeFile(path) => Some(path.as_path()),
+            InputKind::Lib(_) | InputKind::Framework(_) => None,
+        })
+        .filter(|path| bald_input_probe::plain_is_file(path))
+        .collect();
     move |path| present.contains(path) || bald_input_probe::is_file(cache, path)
 }
 

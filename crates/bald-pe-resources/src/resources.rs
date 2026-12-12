@@ -14,7 +14,9 @@ use std::{path::PathBuf, process::Command};
 /// The `.res` `files`, the embedded manifest and, when there is more than
 /// one resource input, the trees of resource objects (whose `.rsrc`
 /// sections it then discards) as one COFF object.
+#[expect(clippy::too_many_arguments, reason = "the link's parallelism and the resource inputs and options")]
 pub fn build(
+    par: &bald_par::Par,
     files: &[PathBuf],
     objects: &mut [CoffObject<'_>],
     opts: &PeArgs,
@@ -25,12 +27,14 @@ pub fn build(
 ) -> Result<Option<Vec<u8>>> {
     let datas = files.iter().map(std::fs::read).collect::<std::io::Result<Vec<_>>>()?;
     let files: Vec<_> = files.iter().cloned().zip(datas.iter().map(Vec::as_slice)).collect();
-    build_inputs(&files, objects, opts, machine, flags, cache, warnings)
+    build_inputs(par, &files, objects, opts, machine, flags, cache, warnings)
 }
 
 /// [`build`] of `.res` inputs already read, each a path and its bytes: an
 /// archive member's path names no file.
+#[expect(clippy::too_many_arguments, reason = "the link's parallelism and the resource inputs and options")]
 pub fn build_inputs(
+    par: &bald_par::Par,
     files: &[(PathBuf, &[u8])],
     objects: &mut [CoffObject<'_>],
     opts: &PeArgs,
@@ -40,7 +44,7 @@ pub fn build_inputs(
     warnings: &mut Vec<bald_pe_warning::Warning>,
 ) -> Result<Option<Vec<u8>>> {
     ensure!(opts.manifest_embed || opts.manifest_inputs.is_empty(), "/MANIFESTINPUT requires /MANIFEST:EMBED");
-    let resource_objects = bald_par::temp_root(|par| par.iter(&*objects).filter(|o| tree::has_resources(o)).count());
+    let resource_objects = par.iter(&*objects).filter(|o| tree::has_resources(o)).count();
     // A lone resource object links as it is; several, or one with `.res`
     // inputs or a manifest, merge into one tree as lld's MinGW mode does.
     let merge = resource_objects > 1 || (resource_objects == 1 && (!files.is_empty() || opts.manifest_embed));

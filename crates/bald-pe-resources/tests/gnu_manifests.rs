@@ -46,15 +46,18 @@ fn gnu_default_manifest_yields_to_localized() {
                     path
                 })
                 .collect();
-            let bytes = build(
-                &files,
-                &mut [],
-                &PeArgs::default(),
-                machine,
-                (false, false),
-                CacheRecorder::default(),
-                &mut duplicates,
-            )
+            let bytes = bald_test_support_par::par(|par| {
+                build(
+                    par,
+                    &files,
+                    &mut [],
+                    &PeArgs::default(),
+                    machine,
+                    (false, false),
+                    CacheRecorder::default(),
+                    &mut duplicates,
+                )
+            })
             .unwrap()
             .unwrap();
             assert!(duplicates.is_empty());

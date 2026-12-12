@@ -14851,6 +14851,7 @@ dependencies = [
  "bald-script-expr",
  "bald-symbol-pattern",
  "bald-test-support-codecs",
+ "bald-test-support-par",
  "bald-vfs-overlay",
  "bstr",
  "rustc-hash",
@@ -16897,6 +16898,7 @@ dependencies = [
  "bald-pe-resource-values",
  "bald-pe-warning",
  "bald-rayon",
+ "bald-test-support-par",
  "tempfile",
  "twox-hash",
 ]

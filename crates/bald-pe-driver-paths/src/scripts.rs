@@ -15,6 +15,7 @@ fn binary(data: &[u8]) -> bool {
 }
 
 pub fn expand<'a>(
+    par: &bald_par::Par,
     paths: &mut Vec<PathBuf>,
     datas: &mut Vec<&'a [u8]>,
     modes: &mut Vec<InputMode>,
@@ -35,7 +36,7 @@ pub fn expand<'a>(
         modes: Vec::new(),
     };
     for ((path, data), mode) in paths.drain(..).zip(datas.drain(..)).zip(modes.drain(..)) {
-        expansion.file(path, data, mode)?;
+        expansion.file(par, path, data, mode)?;
     }
     *paths = expansion.paths;
     *datas = expansion.datas;
@@ -87,7 +88,7 @@ impl<'a> Expansion<'_, 'a> {
         bail!("cannot find {} in linker script", name.display())
     }
 
-    fn file(&mut self, path: PathBuf, data: &'a [u8], mode: InputMode) -> Result<()> {
+    fn file(&mut self, par: &bald_par::Par, path: PathBuf, data: &'a [u8], mode: InputMode) -> Result<()> {
         if mode.binary || binary(data) {
             if !mode.binary && bald_coff::is_coff(data) {
                 let machine = bald_coff::CoffObject::parse("<script target>", data)?.header.machine;
@@ -110,9 +111,7 @@ impl<'a> Expansion<'_, 'a> {
         let parent = path.parent().unwrap_or(Path::new(""));
         let load = |name: &Path| -> bald_error_core::Result<Vec<u8>> {
             let found = self.find(name, parent).with_kind(ErrorKind::Environment)?;
-            bald_par::temp_root(|par| mmap_input(par, self.context, &found))
-                .map(|bytes| bytes.to_vec())
-                .with_kind(ErrorKind::Environment)
+            mmap_input(par, self.context, &found).map(|bytes| bytes.to_vec()).with_kind(ErrorKind::Environment)
         };
         let mut script = bald_input_script::parse(data, Some(&load))
             .with_context(|| format!("{}: invalid linker script", path.display()))?
@@ -137,8 +136,9 @@ impl<'a> Expansion<'_, 'a> {
         let base = bald_args_common::fresh_groups(script.inputs.iter().map(|i| i.group).max().unwrap_or(0));
         for input in script.inputs {
             let found = self.find(&input.path, parent)?;
-            let bytes = bald_par::temp_root(|par| mmap_input(par, self.context, &found))?;
+            let bytes = mmap_input(par, self.context, &found)?;
             self.file(
+                par,
                 found,
                 bytes,
                 InputMode {

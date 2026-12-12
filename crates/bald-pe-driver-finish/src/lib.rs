@@ -215,15 +215,18 @@ pub fn finish<'link>(
         let merged = pe_args.manifest_embed || objects.iter().any(resources::tree::has_resources);
         relink_files::note_resources(input_context.cache_read(), &resource_paths, merged, (machine, dll, ld_lld));
     }
-    let resource_data = resources::build_inputs(
-        &resource_paths,
-        &mut objects,
-        pe_args,
-        machine,
-        (dll, ld_lld),
-        input_context.cache_recorder(),
-        &mut warnings,
-    )?;
+    let resource_data = bald_par::temp_root(|par| {
+        resources::build_inputs(
+            par,
+            &resource_paths,
+            &mut objects,
+            pe_args,
+            machine,
+            (dll, ld_lld),
+            input_context.cache_recorder(),
+            &mut warnings,
+        )
+    })?;
     let function_pad_min = lld_options::function_padding(&mut objects, pe_args, machine)?;
     timer.phase("pe-resources");
     // The objects outlive this function (see `defer_incremental_record`), and so do their bytes.

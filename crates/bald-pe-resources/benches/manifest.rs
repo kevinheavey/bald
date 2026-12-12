@@ -51,15 +51,18 @@ fn main() {
     let mut run = || {
         if parts[4] == "embed" {
             let mut warnings = Vec::new();
-            let output = build(
-                &[],
-                black_box(&mut objects),
-                black_box(&opts),
-                0x8664,
-                (false, false),
-                CacheRecorder::default(),
-                &mut warnings,
-            )
+            let output = bald_test_support_par::par(|par| {
+                build(
+                    par,
+                    &[],
+                    black_box(&mut objects),
+                    black_box(&opts),
+                    0x8664,
+                    (false, false),
+                    CacheRecorder::default(),
+                    &mut warnings,
+                )
+            })
             .unwrap()
             .unwrap();
             assert!(warnings.is_empty());

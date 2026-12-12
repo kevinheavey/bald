@@ -76,8 +76,10 @@ fn lld_mingw() -> PeArgs {
 fn link(files: &[PathBuf], objects: &[(&str, &[u8])], opts: &PeArgs) -> anyhow::Result<(Vec<u8>, Vec<String>)> {
     let mut objects: Vec<_> = objects.iter().map(|(name, bytes)| CoffObject::parse(*name, bytes).unwrap()).collect();
     let mut warnings = Vec::new();
-    let object = build(files, &mut objects, opts, 0x8664, (false, false), CacheRecorder::default(), &mut warnings)?
-        .expect("a resource object");
+    let object = bald_test_support_par::par(|par| {
+        build(par, files, &mut objects, opts, 0x8664, (false, false), CacheRecorder::default(), &mut warnings)
+    })?
+    .expect("a resource object");
     Ok((object, warnings.iter().map(ToString::to_string).collect()))
 }
 

@@ -72,7 +72,9 @@ pub fn load<'link>(
     }
     let lib_dirs =
         bald_pe_driver_paths::backslash_dirs(&mut search_dirs, pe_args.lld_link, input_context.cache_recorder());
-    let overlay = bald_pe_driver_paths::overlay::read(input_context, pe_args.vfs_overlay.as_deref())?;
+    let overlay = bald_par::temp_root(|par| {
+        bald_pe_driver_paths::overlay::read(par, input_context, pe_args.vfs_overlay.as_deref())
+    })?;
     if pe_args.print_search_paths {
         let mut listing = String::from("Library search paths:\n  (cwd)\n");
         for dir in lib_dirs {
@@ -117,7 +119,8 @@ pub fn load<'link>(
     let mut definition_inputs: rustc_hash::FxHashSet<std::path::PathBuf> = Default::default();
     let mut definition_ranges = Vec::new();
     let mut import_definitions = Vec::new();
-    let is_file = inputs::file_probe(inputs, overlay.is_none(), input_context.cache_recorder());
+    let is_file =
+        bald_par::temp_root(|par| inputs::file_probe(par, inputs, overlay.is_none(), input_context.cache_recorder()));
     for input in inputs {
         match &input.kind {
             kind @ (InputKind::File(_) | InputKind::ScriptFile(_) | InputKind::NativeFile(_)) => {
@@ -264,7 +267,8 @@ pub fn load<'link>(
         }
     }
     input_context.note_dependency_inputs(paths.iter().map(|path| path.as_path()));
-    let staged = load_unique_inputs(&paths, |path| bald_par::temp_root(|par| mmap_input(par, input_context, path)))?;
+    let staged =
+        bald_par::temp_root(|par| load_unique_inputs(par, &paths, |par, path| mmap_input(par, input_context, path)))?;
     pe_args.entry.validate_name().map_err(anyhow::Error::msg)?;
     let mut datas = staged.data;
     if !definition_inputs.is_empty() {
@@ -276,12 +280,16 @@ pub fn load<'link>(
         }
     }
     let same_bytes = if pe_args.lld_link || request.ld_lld {
-        inputs::deduplicate_objects(&mut paths, &mut datas, &mut modes, &staged.duplicates)
+        bald_par::temp_root(|par| {
+            inputs::deduplicate_objects(par, &mut paths, &mut datas, &mut modes, &staged.duplicates)
+        })
     } else {
         Default::default()
     };
     let implicit_assignments = if gnu {
-        bald_pe_driver_paths::scripts::expand(&mut paths, &mut datas, &mut modes, lib_dirs, input_context)?
+        bald_par::temp_root(|par| {
+            bald_pe_driver_paths::scripts::expand(par, &mut paths, &mut datas, &mut modes, lib_dirs, input_context)
+        })?
     } else {
         Vec::new()
     };
@@ -388,17 +396,20 @@ pub fn load<'link>(
     }
     let mut scan_groups = Default::default();
     let mut archive_origins = Default::default();
-    let (mut lazy, mut whole_imports) = inputs::expand_whole_archives(
-        &mut paths,
-        &mut datas,
-        object_modes,
-        (&mut archive_origins, &mut scan_groups, &mut default_libraries.whole_bitcode),
-        &mut resource_paths,
-        |path| {
-            bald_par::temp_root(|par| mmap_input(par, input_context, path))
-                .map_err(|e| ctx(e, format!("cannot read thin archive member {}", path.display())))
-        },
-    )?;
+    let (mut lazy, mut whole_imports) = bald_par::temp_root(|par| {
+        inputs::expand_whole_archives(
+            par,
+            &mut paths,
+            &mut datas,
+            object_modes,
+            (&mut archive_origins, &mut scan_groups, &mut default_libraries.whole_bitcode),
+            &mut resource_paths,
+            |path| {
+                mmap_input(par, input_context, path)
+                    .map_err(|e| ctx(e, format!("cannot read thin archive member {}", path.display())))
+            },
+        )
+    })?;
     let eager_exports = bald_pe_auto_export::filter::eager_members(&paths, pe_args.lld_link || request.ld_lld);
     let lld = pe_args.lld_link || request.ld_lld;
     let wrapping: Option<&'link MemberRewrite<'link>> =
@@ -517,7 +528,7 @@ pub fn load<'link>(
         .chain(undefined.iter().map(|name| name.as_bytes()))
         .collect();
     let mut late_includes = Vec::new();
-    for name in inputs::optional_includes(&optional, &pe_args.include_glob, &datas)? {
+    for name in bald_par::temp_root(|par| inputs::optional_includes(par, &optional, &pe_args.include_glob, &datas))? {
         if pe_args.lld_link || request.ld_lld {
             late_includes.push(name);
         } else {

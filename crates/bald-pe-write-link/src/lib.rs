@@ -247,12 +247,15 @@ fn link_output<'a>(
     let prepared = bald_execution::threads::scope(|ahead| -> Result<_> {
         if let Some(ticket) = &identity {
             ahead.spawn(move || {
-                let work = || bald_pe_write_plan::codeview_identity(objects, imports);
+                let work = |par: &bald_par::Par| bald_pe_write_plan::codeview_identity(par, objects, imports);
                 #[expect(
                     clippy::disallowed_methods,
-                    reason = "a root: the GUID identity's own background pool, started from its own thread"
+                    reason = "a root: the GUID identity's own background pool, or its own thread without one"
                 )]
-                let pooled = || identity_pool().map_or_else(work, |pool| bald_par::Par::install(&pool, |_| work()));
+                let pooled = || {
+                    identity_pool()
+                        .map_or_else(|| bald_par::Par::enter(work), |pool| bald_par::Par::install(&pool, work))
+                };
                 ticket.fulfil(std::panic::catch_unwind(std::panic::AssertUnwindSafe(pooled)).ok());
             });
         }

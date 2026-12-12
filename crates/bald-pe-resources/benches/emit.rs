@@ -82,8 +82,10 @@ fn main() {
         PeArgs { manifest_embed: case == "manifest", force_multiple_res: true, timestamp: 77, ..Default::default() };
     let emit = || {
         let mut warnings = Vec::new();
-        let output =
-            build(&files, &mut [], &opts, 0x8664, (false, false), CacheRecorder::default(), &mut warnings).unwrap();
+        let output = bald_test_support_par::par(|par| {
+            build(par, &files, &mut [], &opts, 0x8664, (false, false), CacheRecorder::default(), &mut warnings)
+        })
+        .unwrap();
         (output, warnings)
     };
     let (output, warnings) = emit();

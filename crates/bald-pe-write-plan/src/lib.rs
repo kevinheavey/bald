@@ -523,8 +523,12 @@ impl Default for PeOptions {
 /// Deterministic identity shared by the PE CodeView record and PDB stream 1,
 /// and the per-object digests it mixes, which an incremental snapshot records
 /// too: as a link worked it out ahead (`bald_pe_guid::ahead`), if it did.
-pub fn codeview_guid_and_digests(objects: &[CoffObject], imports: &[ShortImport]) -> ([u8; 16], Vec<[u8; 16]>) {
-    bald_pe_guid::ahead::take(identity_key(objects)).unwrap_or_else(|| codeview_identity(objects, imports))
+pub fn codeview_guid_and_digests(
+    par: &bald_par::Par,
+    objects: &[CoffObject],
+    imports: &[ShortImport],
+) -> ([u8; 16], Vec<[u8; 16]>) {
+    bald_pe_guid::ahead::take(identity_key(objects)).unwrap_or_else(|| codeview_identity(par, objects, imports))
 }
 
 /// What a link registers its ahead-of-time identity under.
@@ -533,10 +537,14 @@ pub fn identity_key(objects: &[CoffObject]) -> (usize, usize) {
 }
 
 /// `codeview_guid_and_digests`, always worked out here.
-pub fn codeview_identity(objects: &[CoffObject], imports: &[ShortImport]) -> ([u8; 16], Vec<[u8; 16]>) {
+pub fn codeview_identity(
+    par: &bald_par::Par,
+    objects: &[CoffObject],
+    imports: &[ShortImport],
+) -> ([u8; 16], Vec<[u8; 16]>) {
     // `collect` keeps input order, so the identity does not depend on
     // scheduling. The COFF timestamp is excluded for reproducible builds.
-    let object_digests: Vec<[u8; 16]> = bald_par::temp_root(|par| par.iter(objects).map(coff_content_digest).collect());
+    let object_digests: Vec<[u8; 16]> = par.iter(objects).map(coff_content_digest).collect();
 
     let mut hash = GuidHash::new();
     for (object, digest) in objects.iter().zip(&object_digests) {

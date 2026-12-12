@@ -33,9 +33,11 @@ fn stream(entries: &[(&[u16], u16, &[u8])]) -> Vec<u8> {
 fn emit(files: &[PathBuf], machine: u16) -> (Vec<u8>, Vec<String>) {
     let opts = PeArgs { force_multiple_res: true, timestamp: 0x12345678, ..Default::default() };
     let mut warnings = Vec::new();
-    let object = build(files, &mut [], &opts, machine, (false, false), CacheRecorder::default(), &mut warnings)
-        .unwrap()
-        .unwrap();
+    let object = bald_test_support_par::par(|par| {
+        build(par, files, &mut [], &opts, machine, (false, false), CacheRecorder::default(), &mut warnings)
+    })
+    .unwrap()
+    .unwrap();
     (object, warnings.iter().map(ToString::to_string).collect())
 }
 fn leaves(bytes: &[u8]) -> Vec<(Vec<u16>, u16, Vec<u8>)> {
@@ -166,9 +168,11 @@ fn precompiled_resources_round_trip_and_leave_the_original_image() {
     assert!(warnings.is_empty());
     let mut objects = [CoffObject::parse("r.obj", &bytes).unwrap()];
     let opts = PeArgs { manifest_embed: true, ..Default::default() };
-    let merged = build(&[], &mut objects, &opts, 0x8664, (false, false), CacheRecorder::default(), &mut Vec::new())
-        .unwrap()
-        .unwrap();
+    let merged = bald_test_support_par::par(|par| {
+        build(par, &[], &mut objects, &opts, 0x8664, (false, false), CacheRecorder::default(), &mut Vec::new())
+    })
+    .unwrap()
+    .unwrap();
     assert!(objects[0].is_droppable_section(0));
     assert_eq!(leaves(&merged), vec![(name, 0x409, b"<xml/>".to_vec())]);
 }
@@ -189,15 +193,18 @@ fn res_version_and_characteristics_do_not_require_an_external_converter() {
     }
     std::fs::write(&file, metadata).unwrap();
     let mut objects = [CoffObject::parse("plain.obj", &expected).unwrap()];
-    let actual = build(
-        &[file],
-        &mut objects,
-        &PeArgs { force_multiple_res: true, timestamp: 0x12345678, ..Default::default() },
-        0x8664,
-        (true, false),
-        CacheRecorder::default(),
-        &mut Vec::new(),
-    )
+    let actual = bald_test_support_par::par(|par| {
+        build(
+            par,
+            &[file],
+            &mut objects,
+            &PeArgs { force_multiple_res: true, timestamp: 0x12345678, ..Default::default() },
+            0x8664,
+            (true, false),
+            CacheRecorder::default(),
+            &mut Vec::new(),
+        )
+    })
     .unwrap()
     .unwrap();
     assert_eq!(leaves(&actual), leaves(&expected));

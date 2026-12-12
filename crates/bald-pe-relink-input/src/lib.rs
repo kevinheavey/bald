@@ -99,15 +99,18 @@ pub fn rebuild_resources(
     let views: Vec<(std::path::PathBuf, &[u8])> =
         files.iter().map(|(path, bytes)| (path.clone(), &bytes[..])).collect();
     let mut warnings = Vec::new();
-    let object = bald_pe_resources::resources::build_inputs(
-        &views,
-        &mut [],
-        options,
-        recorded.machine,
-        (recorded.dll, recorded.lld_mingw),
-        recorder,
-        &mut warnings,
-    )
+    let object = bald_par::temp_root(|par| {
+        bald_pe_resources::resources::build_inputs(
+            par,
+            &views,
+            &mut [],
+            options,
+            recorded.machine,
+            (recorded.dll, recorded.lld_mingw),
+            recorder,
+            &mut warnings,
+        )
+    })
     .map_err(|error| format!("cannot build the resources again: {error}"))?
     .ok_or("the .res inputs no longer hold resources")?;
     if !warnings.is_empty() {

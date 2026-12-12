@@ -43,4 +43,5 @@ bald-input-cache-state.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-test-support-codecs = { path = "../bald-test-support-codecs" }

@@ -5,6 +5,7 @@ pub mod overlay;
 pub mod scripts;
 use anyhow::{Result, bail};
 use bald_input_storage::par_collect_ok;
+use bald_par::{Par, ParIteratorExt};
 use bald_pe_extract_types::ParsedCoff;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -112,8 +113,9 @@ pub struct StagedInputs<'a> {
 }
 
 pub fn load_unique_inputs<'a>(
+    par: &Par,
     paths: &[PathBuf],
-    load: impl Fn(&Path) -> Result<&'a [u8]> + Sync,
+    load: impl Fn(&Par, &Path) -> Result<&'a [u8]> + Sync,
 ) -> Result<StagedInputs<'a>> {
     let mut unique = Vec::new();
     let mut seen = FxHashMap::default();
@@ -127,7 +129,7 @@ pub fn load_unique_inputs<'a>(
             })
         })
         .collect();
-    let loaded = bald_par::temp_root(|par| par_collect_ok(par, par.iter(&unique).map(|path| load(path))))?;
+    let loaded = par_collect_ok(par, par.iter(&unique).map_par(|par, path| load(par, path)))?;
     // Reuse the existing path index rather than hash every input a second
     // time. Only repeated paths need duplicate tracking storage.
     let mut duplicates = Vec::new();
@@ -181,6 +183,7 @@ impl DefaultLibraryCache {
     /// each of its objects, including when an existing ASan thunk is made whole.
     pub fn add<'a>(
         &mut self,
+        par: &Par,
         (paths, datas): (&mut Vec<PathBuf>, &mut Vec<&'a [u8]>),
         (path, data, mode): (PathBuf, &'a [u8], LibraryMode),
         origins: &mut FxHashMap<PathBuf, u32>,
@@ -194,6 +197,7 @@ impl DefaultLibraryCache {
         let (mut new_paths, mut new_datas) = (vec![path], vec![data]);
         let mut resources = Vec::new();
         inputs::expand_whole_archives(
+            par,
             &mut new_paths,
             &mut new_datas,
             vec![inputs::InputMode { whole, ..Default::default() }],
@@ -241,6 +245,7 @@ impl DefaultLibraryCache {
 /// Select the next library in directive order. A suppression only applies
 /// to later requests for that library, including ASan inference.
 pub fn next_pe_default_library(
+    par: &Par,
     objects: &[ParsedCoff<'_>],
     cache: &mut DefaultLibraryCache,
     dirs: &[PathBuf],
@@ -267,9 +272,8 @@ pub fn next_pe_default_library(
     // to the objects that can request or suppress a library.
     let objects: Vec<_> = objects.iter().filter(|object| object.directives().len() != 0).collect();
     let relevant = |option: &[u8]| [DefaultLib, NoDefaultLib, DisallowLib, InferAsanLibs].iter().any(|k| k.is(option));
-    let directives: Vec<Vec<_>> = bald_par::temp_root(|par| {
-        par.iter(&objects).map(|object| object.directives().filter(|d| relevant(d.0)).collect()).collect()
-    });
+    let directives: Vec<Vec<_>> =
+        par.iter(&objects).map(|object| object.directives().filter(|d| relevant(d.0)).collect()).collect();
     let mut recent: [&[u8]; 4] = [&[]; 4]; // Names `select` already took or refused.
     'objects: for (object, object_directives) in objects.iter().zip(&directives) {
         let deferred = object.name == COMMAND_LINE;

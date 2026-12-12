@@ -21,17 +21,6 @@ pub fn ignores_significance(object: &CoffObject<'_>, si: usize, role: &Option<Co
 }
 
 pub fn build_reusing<'a>(
-    objects: &'a [CoffObject<'a>],
-    roles: &[Vec<Option<Comdat<'a>>>],
-    kept: &[Vec<bool>],
-    unique: Option<&[Vec<bool>]>,
-    phase: &mut dyn FnMut(&str),
-    reuse: Option<&bald_relink_reuse::Session>,
-) -> Option<Candidates<'a>> {
-    bald_par::temp_root(|par| build_reusing_in(par, objects, roles, kept, unique, phase, reuse))
-}
-
-fn build_reusing_in<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     roles: &[Vec<Option<Comdat<'a>>>],
@@ -109,9 +98,8 @@ fn build_reusing_in<'a>(
             })
         })
         .collect();
-    let (classes, class_count) = bald_par::temp_root(|par| {
-        partition(par, nodes.len(), |i| seeds[i], |a, b| base(a) == base(b) && relocs(a).eq(relocs(b)))
-    });
+    let (classes, class_count) =
+        partition(par, nodes.len(), |i| seeds[i], |a, b| base(a) == base(b) && relocs(a).eq(relocs(b)));
     phase("pe-icf-base");
     if class_count == nodes.len() {
         return None;

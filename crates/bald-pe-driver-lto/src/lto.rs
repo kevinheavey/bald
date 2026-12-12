@@ -326,8 +326,11 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                 self.find_library(producers)
                     .context("LLVM bitcode requires libLTO; pass --lto-library with the compiler's LTO library")?
             };
-            bald_pe_lto_support::profiles(self.context, &mut self.tuning)?;
-            bald_par::temp_root(|par| mmap_input(par, self.context, &library))?;
+            bald_par::temp_root(|par| -> Result<()> {
+                bald_pe_lto_support::profiles(par, self.context, &mut self.tuning)?;
+                mmap_input(par, self.context, &library)?;
+                Ok(())
+            })?;
             let session = Session::open_with_options(&library, &self.backend)?;
             bald_par::temp_root(|par| mmap_input(par, self.context, session.runtime().image()))?;
             self.session = Some(session);

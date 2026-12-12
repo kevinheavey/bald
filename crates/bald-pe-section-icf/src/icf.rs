@@ -13,31 +13,34 @@ pub fn fold_reusing<'a>(
     phase: &mut dyn FnMut(&str),
     options: IcfOptions<'_>,
 ) -> FxHashMap<InputSectionRef, InputSectionRef> {
-    let Some(mut candidates) =
-        bald_pe_icf_candidates::build_reusing(objects, roles, kept, unique, phase, options.reuse)
-    else {
-        return FxHashMap::default();
-    };
-    let targets = bald_pe_icf_targets::resolve(
-        objects,
-        roles,
-        kept,
-        shared_definitions,
-        &mut candidates,
-        phase,
-        options.command_absolute_values,
-    );
-    bald_pe_icf_refine::fold_reusing(
-        &candidates.nodes,
-        &targets,
-        candidates.classes,
-        candidates.uniform_alignment,
-        |input| {
-            bald_coff_types::align_of_characteristics(
-                objects[input.object().index()].sections[input.section().index()].characteristics,
-            )
-        },
-        phase,
-        options.reuse,
-    )
+    bald_par::temp_root(|par| {
+        let Some(mut candidates) =
+            bald_pe_icf_candidates::build_reusing(par, objects, roles, kept, unique, phase, options.reuse)
+        else {
+            return FxHashMap::default();
+        };
+        let targets = bald_pe_icf_targets::resolve(
+            objects,
+            roles,
+            kept,
+            shared_definitions,
+            &mut candidates,
+            phase,
+            options.command_absolute_values,
+        );
+        bald_pe_icf_refine::fold_reusing(
+            par,
+            &candidates.nodes,
+            &targets,
+            candidates.classes,
+            candidates.uniform_alignment,
+            |input| {
+                bald_coff_types::align_of_characteristics(
+                    objects[input.object().index()].sections[input.section().index()].characteristics,
+                )
+            },
+            phase,
+            options.reuse,
+        )
+    })
 }
