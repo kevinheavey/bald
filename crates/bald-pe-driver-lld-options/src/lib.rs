@@ -1,44 +1,22 @@
 //! What lld-link derives from a PE link's options: function padding, header
 //! characteristics and the PDB's linker environment block.
 use anyhow::{Result, bail};
-use bald_args_pe::PeArgs;
+use bald_args_pe::{FunctionPadding, PeArgs};
 use bald_coff::CoffObject;
-
-enum FunctionPadding {
-    Disabled,
-    MachineDefault,
-    Bytes(u32),
-}
-
-impl FunctionPadding {
-    fn from_args(args: &PeArgs) -> Self {
-        // PeArgs uses MAX for the bare switch, including an empty argument.
-        // Preserve that encoding here only. An explicit MAX still aliases it.
-        match args.function_pad_min {
-            None => Self::Disabled,
-            Some(u32::MAX) => Self::MachineDefault,
-            Some(bytes) => Self::Bytes(bytes),
-        }
-    }
-
-    fn bytes(self, machine: u16) -> Result<u32> {
-        match self {
-            Self::Disabled => Ok(0),
-            Self::MachineDefault => match machine {
-                bald_coff_types::IMAGE_FILE_MACHINE_ARM64 => {
-                    bail!("/functionpadmin: invalid argument for this machine")
-                }
-                bald_coff_types::IMAGE_FILE_MACHINE_I386 => Ok(5),
-                _ => Ok(6),
-            },
-            Self::Bytes(bytes) => Ok(bytes),
-        }
-    }
-}
 
 /// Apply the requested hot-patch padding to eligible input objects.
 pub fn function_padding(objects: &mut [CoffObject<'_>], pe_args: &PeArgs, machine: u16) -> Result<u32> {
-    let padding = FunctionPadding::from_args(pe_args).bytes(machine)?;
+    let padding = match pe_args.function_pad_min {
+        FunctionPadding::Disabled => 0,
+        FunctionPadding::MachineDefault => match machine {
+            bald_coff_types::IMAGE_FILE_MACHINE_ARM64 => {
+                bail!("/functionpadmin: invalid argument for this machine")
+            }
+            bald_coff_types::IMAGE_FILE_MACHINE_I386 => 5,
+            _ => 6,
+        },
+        FunctionPadding::Bytes(bytes) => bytes,
+    };
     if !pe_args.ex_dll_characteristics.accepts_function_padding(padding) {
         bail!("/hotpatchcompatible: requires at least 6 bytes of /functionpadmin");
     }
@@ -162,15 +140,14 @@ mod tests {
         for (machine, default) in
             [(IMAGE_FILE_MACHINE_I386, Some(5)), (IMAGE_FILE_MACHINE_AMD64, Some(6)), (IMAGE_FILE_MACHINE_ARM64, None)]
         {
-            // The policy has no reserved byte count, even though PeArgs does.
-            assert_eq!(FunctionPadding::Bytes(u32::MAX).bytes(machine).unwrap(), u32::MAX);
             for (function_pad_min, expected) in [
-                (None, Some(0)),
-                (Some(u32::MAX), default),
-                (Some(0), Some(0)),
-                (Some(5), Some(5)),
-                (Some(6), Some(6)),
-                (Some(u32::MAX - 1), Some(u32::MAX - 1)),
+                (FunctionPadding::Disabled, Some(0)),
+                (FunctionPadding::MachineDefault, default),
+                (FunctionPadding::Bytes(0), Some(0)),
+                (FunctionPadding::Bytes(5), Some(5)),
+                (FunctionPadding::Bytes(6), Some(6)),
+                (FunctionPadding::Bytes(u32::MAX - 1), Some(u32::MAX - 1)),
+                (FunctionPadding::Bytes(u32::MAX), Some(u32::MAX)),
             ] {
                 let args = PeArgs { function_pad_min, ..PeArgs::default() };
                 let result = function_padding(&mut [], &args, machine);
