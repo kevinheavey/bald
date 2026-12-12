@@ -3,6 +3,7 @@ DRV6	bumpalloc-classes	least_sufficient_bucket	(size + 15) >> 4	(size + 16) >> 4
 DRV7	call-graph-sort/cdsort.rs	total_score_order	Self(order, src, dst, edge)	Self(order, dst, src, edge)	first.cmp(&second) == (-a).total_cmp(&-b).then(x.cmp(&y))
 ELF1	elf-relr	elf32_loader_recovers_exactly_three_sites	let bits = WORD * 8 - 1;	let bits = WORD * 8;	site == expected[next]
 ELF10	arm-a8	thumb_branch_roundtrip	j1 << 13 | j2 << 11	j2 << 13 | j1 << 11	super::decode(word, at) == Some((kind, target))
+ELF3	riscv-encoding	branch_fields_and_reach_match_the_isa	(b11 << 7)	(b11 << 8)	decoded == value
 ELF8	aarch64-auth-relr	partition_and_reservation_converge_or_fall_back	packed < self.packed	packed <= self.packed	settled == initial == packed && available >= required
 ELF9	elf-loongarch	flags_require_consensus	objabi.max(f & EF_LOONGARCH_OBJABI_MASK)	objabi.min(f & EF_LOONGARCH_OBJABI_MASK)	merged == Ok(bits)
 INIT1	parallel-write	marked_ordinals_publish_in_serial_order	words[words.len() - 1] >> (total % 64)	words[0] >> (total % 64)	accepted == distinct && usize::from(a.max(b).max(c)) < total
@@ -36,6 +37,7 @@ PUB4	input-cache-index	both_chunks_initialize_even_skipped_and_invalid_rows	fail
 PUB4.duplicates	input-cache-index	colliding_paths_keep_the_last_serial_row	entries[earlier] = None;	entries[later] = entries[earlier].take();	entries[i].unwrap().1 == (i, u8::from(counts[k] > 1))
 RES1	resolve-shards	ordinary_shards_preserve_file_order_and_winner	($fg + i) as u32	(i + 1 + $fg) as u32	row.sym as usize == i + 1
 RES1.local	resolve-occ	ordinary_shards_preserve_file_order_and_winner	(self.identity_or_wrapped.load(Ordering::Relaxed) >> 32) as u32	self.identity_or_wrapped.load(Ordering::Relaxed) as u32	actual == first_strong.or(first_weak)
+RES3	gc-state/ring.rs	generated_ring_visits_just_the_roots_group	members[(index + 1) % members.len()].get()	members[index % members.len()].get()	seen == expected
 RES4	icf-refine	refinement_uses_semantic_identity	classes[left.index()] == classes[right.index()] && left_offset == right_offset	classes[left.index()] == classes[right.index()] || left_offset == right_offset	coarse == p == q
 RES4.inline	icf-types/target_record.rs	refinement_uses_semantic_identity	self.head == other.head && self.value == other.value	self.head == other.head	coarse == left == right
 RES4.pool	icf-types/target_record.rs	separate_wide_slots_compare_the_original_values	context.wide_identity(self.head >> 4)	context.wide_identity(self.head >> 5)	same == (left == right)
