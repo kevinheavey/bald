@@ -65,7 +65,7 @@ pub fn snapshot(sections: &mut Option<Sections>, state: &mut ElfDynamicState) {
     }
     if definitions || !order.memory.is_empty() || sections.as_ref().is_some_and(positional_provides) {
         order.original_sections.clone_from(sections);
-    } else if sections.is_none() {
+    } else if sections.is_none() && order.entry_position.is_none() {
         state.cli_script_order = None;
     }
 }
@@ -84,7 +84,7 @@ fn unchanged_numeric(
         || script.sections.is_some()
         || script.command_fragment.is_some()
         || script.applied_fragment
-        || *position <= script.position
+        || *position <= script.position.0
     {
         return false;
     }
@@ -279,22 +279,23 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
     let mut layout_base = original_len;
     for script in scripts {
         if let Some(layout) = &script.sections {
-            layout_bases.insert((script.path.as_str(), script.position), layout_base);
+            layout_bases.insert((script.path.as_str(), script.position.0), layout_base);
             layout_base += layout.commands().len();
         }
-        while events.peek().is_some_and(|(position, _)| *position <= script.position) {
+        while events.peek().is_some_and(|(position, _)| *position <= script.position.0) {
             let (position, event) = events.next().unwrap();
             ordered.event::<true>(event, original, &numbers, &mut start, position)?;
         }
         if let Some((start, commands)) = &script.command_fragment {
+            let start = start.0;
             if script.applied_fragment {
-                let range = &deferred[&script.position];
+                let range = &deferred[&script.position.0];
                 let start = range.start + start;
-                ordered.extend(&original[start..start + commands.len()], true, start, script.position);
+                ordered.extend(&original[start..start + commands.len()], true, start, script.position.0);
                 continue;
             }
-            let base = layout_bases.get(&(script.path.as_str(), script.position)).copied();
-            ordered.extend(commands, base.is_some(), base.unwrap_or(0) + start, script.position);
+            let base = layout_bases.get(&(script.path.as_str(), script.position.0)).copied();
+            ordered.extend(commands, base.is_some(), base.unwrap_or(0) + start, script.position.0);
         } else if let Some(layout) = &script.sections {
             // ASSERT makes a parsed script a command program, but does not
             // make its outer statements a layout appended after every -T.
@@ -307,15 +308,15 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
             ordered.extend(
                 layout.commands(),
                 true,
-                layout_bases[&(script.path.as_str(), script.position)],
-                script.position,
+                layout_bases[&(script.path.as_str(), script.position.0)],
+                script.position.0,
             );
         } else {
             if !ordered.lld {
                 ordered.cli_defined.commands(ordered.commands.len()..ordered.commands.len() + script.assignments.len());
             }
             if let Some(positions) = &mut ordered.positions {
-                positions.extend(std::iter::repeat_n(script.position, script.assignments.len()));
+                positions.extend(std::iter::repeat_n(script.position.0, script.assignments.len()));
             }
             ordered.commands.extend(script.assignments.iter().cloned().map(Command::Assign));
         }
@@ -332,8 +333,8 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
                 ordered.extend(
                     layout.commands(),
                     true,
-                    layout_bases[&(script.path.as_str(), script.position)],
-                    script.position,
+                    layout_bases[&(script.path.as_str(), script.position.0)],
+                    script.position.0,
                 );
             }
         }

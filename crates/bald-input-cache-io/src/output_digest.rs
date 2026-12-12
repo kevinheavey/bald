@@ -233,7 +233,7 @@ pub fn matches(recorded: CacheOutputIdentity, path: &Path, digests: Option<&Outp
 
 /// Whether the file at `path` is `size` bytes whose digest is `digest`;
 /// `keep` notes the chunks of a digest taken over the whole file.
-fn holds(path: &Path, size: u64, digest: OutputDigest, keep: Option<&OutputDigests>) -> bool {
+pub fn holds(path: &Path, size: u64, digest: OutputDigest, keep: Option<&OutputDigests>) -> bool {
     let zeroed = match digest.build_id_at().map(usize::try_from) {
         None => 0..0,
         Some(Ok(at)) => at..at.saturating_add(OUTPUT_DIGEST_LEN),

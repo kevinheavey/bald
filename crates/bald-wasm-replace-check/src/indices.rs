@@ -4,7 +4,7 @@
 pub struct BodyIndex(pub u32);
 
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct FunctionIndex(pub u32);
 
 #[repr(transparent)]
@@ -93,4 +93,116 @@ fn unplaced_chunks_keep_separate_code_and_data_namespaces() {
     assert!(!ChunkRef::Data(0, 1).unplaced(&record));
     assert!(ChunkRef::Data(0, 2).unplaced(&record));
     assert!(!ChunkRef::Code(0, 2).unplaced(&record));
+}
+
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClaimedRange(u64);
+
+#[derive(Clone, Copy)]
+pub enum SegmentPlacement {
+    Retained(ClaimedRange),
+    Constant(ClaimedRange),
+    Existing(u64),
+    New(u64),
+}
+const _: () = assert!(size_of::<Option<SegmentPlacement>>() == size_of::<Option<u64>>());
+
+impl SegmentPlacement {
+    pub fn base(self) -> u64 {
+        match self {
+            Self::Retained(r) | Self::Constant(r) => r.0,
+            Self::Existing(at) | Self::New(at) => at,
+        }
+    }
+}
+/// Data addresses claimed, as (start, end) by start.
+#[derive(Default)]
+pub struct Claimed(std::collections::BTreeMap<u64, u64>);
+
+#[inline(always)]
+fn claim_end(base: u64, len: u64, preceding_end: impl FnOnce(u64) -> Option<u64>) -> Option<u64> {
+    let end = base.checked_add(len.max(1))?;
+    if preceding_end(end).is_some_and(|prev| prev > base) {
+        return None;
+    }
+    Some(end)
+}
+
+impl Claimed {
+    /// Claim `len` bytes at `base` unless another claim overlaps them.
+    pub fn claim(&mut self, base: u64, len: u64) -> Option<ClaimedRange> {
+        let end = claim_end(base, len, |end| self.0.range(..end).next_back().map(|(_, &e)| e))?;
+        self.0.insert(base, end);
+        Some(ClaimedRange(base))
+    }
+}
+
+#[test]
+fn distinct_claims_must_not_overlap() {
+    let mut c = Claimed::default();
+    assert!(c.claim(64, 8).is_some());
+    assert!(c.claim(68, 4).is_none());
+    assert!(c.claim(60, 8).is_none());
+    assert!(c.claim(72, 4).is_some());
+}
+
+impl Claimed {
+    /// Aliases within one segment must agree on its original base.
+    pub fn retain(&mut self, slot: &mut Option<SegmentPlacement>, base: u64, len: u64) -> Result<(), &'static str> {
+        match *slot {
+            Some(SegmentPlacement::Retained(range)) if range.0 == base => Ok(()),
+            Some(_) => Err("aliases disagree on the retained segment address"),
+            None => {
+                let range = self.claim(base, len).ok_or("retained data segments overlap")?;
+                *slot = Some(SegmentPlacement::Retained(range));
+                Ok(())
+            }
+        }
+    }
+}
+#[test]
+fn only_aliases_of_the_same_segment_can_share_a_claim() {
+    let mut claims = Claimed::default();
+    let mut first = None;
+    let mut second = None;
+    claims.retain(&mut first, 64, 8).unwrap();
+    claims.retain(&mut first, 64, 8).unwrap();
+    assert!(claims.retain(&mut first, 80, 8).is_err());
+    assert!(claims.retain(&mut second, 68, 4).is_err());
+    assert!(second.is_none());
+}
+
+#[test]
+fn empty_claims_reserve_one_byte_and_overflow_leaves_no_claim() {
+    let mut c = Claimed::default();
+    assert!(c.claim(u64::MAX - 1, 2).is_none());
+    assert!(c.claim(u64::MAX, 0).is_none());
+    assert!(c.claim(u64::MAX - 1, 0).is_some());
+    assert!(c.claim(u64::MAX - 1, 1).is_none());
+    assert!(c.claim(u64::MAX - 2, 1).is_some());
+}
+
+// Model range(..end).next_back() by its ordering contract, independent
+// of tree size. Every other disjoint claim ends before the predecessor
+// starts, or starts at/after the exclusive query bound.
+#[cfg(kani)]
+#[kani::proof]
+fn predecessor_is_enough() {
+    let (start, len, prev, other): (u64, u64, Option<(u64, u64)>, Option<(u64, u64)>) = kani::any();
+    let exact = u128::from(start) + if len == 0 { 1 } else { u128::from(len) };
+    if let Some((a, b)) = prev {
+        kani::assume(a < b && u128::from(a) < exact);
+    }
+    if let Some((a, b)) = other {
+        kani::assume(a < b && (u128::from(a) >= exact || prev.is_some_and(|(p, _)| b <= p)));
+    }
+    let actual = claim_end(start, len, |end| {
+        assert!(u128::from(end) == exact);
+        prev.map(|(_, b)| b)
+    });
+    let overlaps = |(a, b)| start < b && u128::from(a) < exact;
+    let collision = prev.is_some_and(overlaps) || other.is_some_and(overlaps);
+    let expected = if collision { None } else { u64::try_from(exact).ok() };
+    assert!(actual == expected);
 }

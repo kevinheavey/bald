@@ -33,7 +33,7 @@ fn commons_are_attributed_to_their_object() {
         sectname: "__common".into(),
         flags: 1,
         align_pow2: 2,
-        size: 4,
+        extent: 4u64.into(),
         addr: 0x4000,
         offset: 0,
         zerofill: true,

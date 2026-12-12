@@ -513,7 +513,7 @@ pub fn prepare<'link>(
         bald_script_object_values::object_symbols(opts.script, resolution, files, &placements, &merge, &script_merge);
     for symbol in script_objsyms.values_mut() {
         if let bald_layout_script_state::ObjSym::Sec { input, val, off, .. } = symbol {
-            let relaxed = deletions.remap(*input, *val);
+            let relaxed = deletions.remap(*input, (*val).into()).get();
             *off = off.wrapping_sub(*val).wrapping_add(relaxed);
             *val = relaxed;
         }

@@ -36,7 +36,7 @@ fn versioned_link_aliases_use_coff_grammar_and_defaults() {
 fn versioned_darwin_and_gnu_ld_darwin_lines_select_macho() {
     for program in ["ld64.lld-23", "ld64-18", "ld", "x86_64-apple-darwin20.4-ld"] {
         let args = parse(program, &["-dynamic", "-arch", "x86_64", "-platform_version", "macos", "11", "12", "m.o"]);
-        assert!(args.macho.ld64_syntax && args.macho.explicit_platform_version, "{program}");
+        assert!(args.macho.ld64_syntax && args.macho.has_platform_version(), "{program}");
     }
     assert!(
         parse_with_diagnostics_and_program(
@@ -57,7 +57,7 @@ fn old_deployment_targets_are_explicit_and_keep_legacy_sdk_ordering() {
         vec!["-arch", "x86_64", "-sdk_version", "12", "-macosx_version_min", "11", "m.o"],
     ] {
         let args = parse("ld", &argv);
-        assert!(args.macho.explicit_platform_version);
+        assert!(args.macho.has_platform_version());
         assert_eq!(args.macho.platform_version, (1, 11 << 16, 12 << 16));
     }
     let args =

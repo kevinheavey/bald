@@ -582,7 +582,7 @@ pub fn validate_types(
                 let import = state.import_at(index);
                 if import.tlv.is_some() {
                     Some(true)
-                } else if import.got.is_some() || import.stub.is_some() || state.import_users(index) != 0 {
+                } else if import.got.is_some() || import.stub().is_some() || state.import_users(index) != 0 {
                     Some(false)
                 } else {
                     None

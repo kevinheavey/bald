@@ -17,7 +17,7 @@ fn quoted_delimiters_are_preserved_without_changing_ordinary_requests() {
                 (name.as_bytes(), target.as_bytes()),
                 "{entry} GNU={gnu}"
             );
-            assert_eq!(def.exports[0].ordinal, ordinal);
+            assert_eq!(def.exports[0].ordinal(), ordinal);
             assert_eq!(def.exports[0].data, data);
         }
         let ordinary = parse_module_definition("names.def", b"EXPORTS\nfoo=bar @7 DATA\n", gnu).unwrap();

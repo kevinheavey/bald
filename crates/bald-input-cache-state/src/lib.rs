@@ -29,7 +29,7 @@ impl<T> LockIgnoringPoison<T> for Mutex<T> {
 pub struct CacheRead<'link>(Option<&'link CacheSession<'link>>);
 /// Records a full link's next cache generation and probes existing tables.
 #[repr(transparent)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct CacheRecorder<'link>(Option<&'link CacheSession<'link>>);
 
 #[repr(transparent)]
@@ -76,6 +76,9 @@ impl<'link> CacheHandles<'link> {
 }
 
 impl<'link> CacheRead<'link> {
+    pub fn rollback(self) -> Option<&'link bald_output_renamed::Rollback> {
+        self.0?.rollback
+    }
     pub fn probe_digests(self) -> Option<&'link bald_input_probe_digests::Digests> {
         self.0.map(|s| &s.configuration.probe_digests)
     }
@@ -216,12 +219,6 @@ impl<'link> CacheRecorder<'link> {
     /// Input-only recording still needs opened-file identities and notes.
     pub fn captures_inputs(self) -> bool {
         self.0.is_some()
-    }
-}
-
-impl Default for CacheRecorder<'_> {
-    fn default() -> Self {
-        Self::disabled()
     }
 }
 
@@ -373,10 +370,9 @@ struct CacheStatus {
     digests: OutputDigests,
 }
 
-/// Link-owned cache context. Its configuration is immutable, parallel
-/// recording is drained once, and only the three cross-worker flags remain
-/// atomic.
+/// Link-owned cache context shared by workers.
 pub struct CacheSession<'link> {
+    rollback: Option<&'link bald_output_renamed::Rollback>,
     configuration: CacheConfiguration<'link>,
     recording: CacheRecording<'link>,
     status: CacheStatus,
@@ -401,6 +397,10 @@ impl<'link> CacheSession<'link> {
         self.configuration.set_recovery(recovery);
         self
     }
+    pub fn with_rollback(mut self, rollback: &'link bald_output_renamed::Rollback) -> Self {
+        self.rollback = Some(rollback);
+        self
+    }
     pub fn with_chroot(mut self, root: Option<&Path>) -> Self {
         self.configuration.chroot = root.map(Path::to_path_buf);
         self
@@ -413,7 +413,14 @@ impl<'link> CacheSession<'link> {
         arguments: ArgumentIdentity,
         incremental: bool,
     ) -> Self {
+        let digests = OutputDigests::default();
+        // A build renaming its .tmp output changes ctime, removing the
+        // usual proof against a rewrite with a restored modification time.
+        if cfg!(unix) && output_path.extension().is_some_and(|ext| ext == "tmp") {
+            digests.require();
+        }
         Self {
+            rollback: None,
             configuration: CacheConfiguration::new(
                 cache_path,
                 output_path,
@@ -446,7 +453,7 @@ impl<'link> CacheSession<'link> {
                 settled_output: std::sync::OnceLock::new(),
                 output_restored: AtomicBool::new(false),
                 published_seal: Mutex::new(None),
-                digests: OutputDigests::default(),
+                digests,
             },
         }
     }

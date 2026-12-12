@@ -36,7 +36,7 @@ import time
 from pathlib import Path
 
 from fuzz_support import write_text as write
-from fuzz_targets import TARGETS, Target, add_target_arguments, driver
+from fuzz_targets import TARGETS, Target, add_target_arguments, driver, target_schedule
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BALD = ROOT / "target" / "release" / "bald"
@@ -363,12 +363,12 @@ def generate_case(
     case_seed: int,
     bald: Path,
     have_clang: bool,
-    targets: list[Target],
-    modes: list[str],
+    target: Target,
+    mode: str,
 ) -> int:
     global TARGET  # one case at a time, all on one target
     rng = random.Random(case_seed)
-    TARGET, mode = rng.choice(targets), rng.choice(modes)
+    TARGET = target
     # The cross toolchains are GCC's; clang cases stay native.
     use_clang = have_clang and TARGET.name == "x86_64" and rng.random() < 0.5
     cc, cxx = ("clang", "clang++") if use_clang else (TARGET.cc, TARGET.cxx)
@@ -807,19 +807,21 @@ def main() -> int:
     started = time.monotonic()
     cases = 0
     finals = 0
+    schedule = target_schedule(args.seed, targets, modes)
     try:
         while cases == 0 or time.monotonic() - started < args.seconds:
+            target, mode = next(schedule)
             case_seed = args.seed + cases
             directory = root / f"case-{case_seed}"
             directory.mkdir()
             try:
                 finals += generate_case(directory, case_seed, args.bald.resolve(),
-                                        have_clang, targets, modes)
+                                        have_clang, target, mode)
             except HarnessFailure as error:
                 print(f"[{cases + 1}] HARNESS ERROR seed={case_seed}: {error}")
                 print(
                     f"reproduce: {Path(__file__).resolve()} 0 {case_seed} "
-                    f"--bald {args.bald.resolve()}"
+                    f"--bald {args.bald.resolve()} --arch {target.name} --mode {mode}"
                 )
                 print(f"inputs preserved in {directory}")
                 return 2
@@ -827,7 +829,7 @@ def main() -> int:
                 print(f"[{cases + 1}] FINDING seed={case_seed}: {error}")
                 print(
                     f"reproduce: {Path(__file__).resolve()} 0 {case_seed} "
-                    f"--bald {args.bald.resolve()}"
+                    f"--bald {args.bald.resolve()} --arch {target.name} --mode {mode}"
                 )
                 print(f"inputs preserved in {directory}")
                 return 1

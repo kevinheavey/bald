@@ -1,4 +1,5 @@
 use bald_macho_incr_slots_state::objc_slots::ObjcSlot;
+use bald_macho_incr_state::ImportKind;
 use bald_macho_incr_state::{GlobalState, ImportState, IncrState, ObjectState, StateView};
 
 fn object(name: &str, refs: &[&str], weak: &[&str]) -> ObjectState {
@@ -16,19 +17,21 @@ fn object(name: &str, refs: &[&str], weak: &[&str]) -> ObjectState {
 fn import(name: &str) -> ImportState {
     ImportState {
         name: name.into(),
-        ordinal: 1,
-        weak: true,
-        weak_definition: false,
-        stub: Some(16),
+        kind: ImportKind::Ordinary { ordinal: 1, weak: true, weak_definition: false, stub: Some(16) },
         got: Some(32),
         tlv: None,
-        objc: None,
     }
 }
 #[test]
 fn reference_runs_keep_legacy_bytes_order_duplicates_and_weak_flags() {
     let mut selector = import("_selector");
-    selector.objc = Some(ObjcSlot { stub: 16, selref: 32, string: 48, span: 16, users: 1 });
+    selector.kind = ImportKind::Selector(ObjcSlot {
+        stub: 16,
+        selref: 32,
+        string: 48,
+        span: 16,
+        users: bald_macho_incr_slots_state::objc_slots::Users::unpack(1),
+    });
     let state = IncrState {
         optional_dylibs: vec![1],
         uuid: [9; 16],

@@ -10,22 +10,28 @@ fn edited<'a, 'link>(changed: &'a [Changed<'link>]) -> impl Iterator<Item = &'a 
 pub(crate) fn check_arrays(image: &Image<'_>, changed: &[Changed<'_>]) -> Result<(), String> {
     edited(changed).try_for_each(|c| arrays(image, c))
 }
+pub struct TemplateChecked<'a>(pub(super) Vec<Changed<'a>>);
+impl<'a> TemplateChecked<'a> {
+    pub fn changes(&mut self) -> &mut Vec<Changed<'a>> {
+        &mut self.0
+    }
+}
 /// Check the previous link's template backoff once, before planning can
 /// record a new attempt and restart with the template's other users.
-pub fn template(changed: &[Changed<'_>], shelf: &Shelf<'_, '_, '_>) -> Result<(), String> {
+pub fn template<'a>(changed: Vec<Changed<'a>>, shelf: &Shelf<'_, '_, '_>) -> Result<TemplateChecked<'a>, String> {
     let new = |c: &Changed<'_>| c.old.tls_shape.is_none() && c.old.ranges.is_empty() && c.old.globals.is_empty();
     let reshaped = |c: &Changed<'_>| {
         let has = c.object.elf.sections.iter().any(|section| section.flags & SHF_TLS != 0);
         let shape = bald_elf_replace_tls::shape(&c.object);
         c.old.tls_shape.is_some_and(|had| had != shape) || new(c) && has
     };
-    if edited(changed).any(reshaped) {
+    if edited(&changed).any(reshaped) {
         if bald_elf_replace_spaced::Record::of(shelf.context.cache_read().cache_path()).template_waits() {
             return Err("thread-local data changes each thread's block, which was not laid out again last time".into());
         }
         crate::template::few(shelf.loaded, shelf.state)?;
     }
-    Ok(())
+    Ok(TemplateChecked(changed))
 }
 
 /// An array of initializers is in the link's order. A changed object's

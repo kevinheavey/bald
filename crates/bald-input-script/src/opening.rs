@@ -41,10 +41,13 @@ pub struct Position {
     pub group: bool,
     pub deferred: bool,
 }
+/// A frozen GNU archive root, independent of the final entry point.
+#[derive(Clone)]
+pub struct ExtractionRoot(pub Option<bald_script_name::Name>);
 /// GNU opening-time directives, allocated only for positional script effects.
 #[derive(Clone, Default)]
 pub struct Extraction {
-    pub entry: Option<Option<bald_script_name::Name>>,
+    pub entry: Option<ExtractionRoot>,
     pub definitions: Vec<(Vec<u8>, usize, bool)>,
     pub externs: Vec<(bald_script_name::Name, usize)>,
     pub positions: Vec<Position>,
@@ -64,11 +67,11 @@ pub fn record(slot: &mut Option<Box<crate::CliScriptOrder>>, script: &crate::Imp
             .provide_positions
             .binary_search_by_key(&assign.id, |(id, _)| *id)
             .map_or(0, |at| script.provide_positions[at].1);
-        let position = script.load_position + offset;
+        let position = script.load_position.0 + offset;
         records.positions.push(Position {
             index: records.definitions.len(),
             start: script.scan_group.as_ref().map_or(position, |g| g.start),
-            order: 2 * script.position as u64 + 1,
+            order: 2 * script.position.0 as u64 + 1,
             group: script.scan_group.is_some(),
             deferred: script.sections.is_some(),
         });
@@ -77,12 +80,12 @@ pub fn record(slot: &mut Option<Box<crate::CliScriptOrder>>, script: &crate::Imp
     for name in &script.externs {
         records.extern_positions.push(Position {
             index: records.externs.len(),
-            start: script.scan_group.as_ref().map_or(script.load_position, |g| g.start),
-            order: 2 * script.position as u64 + 1,
+            start: script.scan_group.as_ref().map_or(script.load_position.0, |g| g.start),
+            order: 2 * script.position.0 as u64 + 1,
             group: script.scan_group.is_some(),
             deferred: script.sections.is_some(),
         });
-        records.externs.push((name.clone(), script.load_position));
+        records.externs.push((name.clone(), script.load_position.0));
     }
 }
 

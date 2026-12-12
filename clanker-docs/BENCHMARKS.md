@@ -414,6 +414,25 @@ Windows stopped spinning unless other programs keep the machine busy
 | Blender 4.5.3 | 1.173 s | 2.22 [2.20, 2.25] | 2.05 [2.03, 2.07] |
 | O3DE | 1.716 s | 2.34 [2.33, 2.35] | 2.16 [2.14, 2.17] |
 
+A later snapshot of the default set, 2026-12-12, Bald 9afba41dda, same
+host (`scripts/bench-windows-apps.py --rounds 6`, paired median ratios;
+every output validated). The host's memory was mostly standby page cache
+(about 310 of 382 GB), where large-page acquisition can be slow; in these
+rounds it mostly was not. Against dab69bf46c's snapshot above, Blender's
+link fell 23%, O3DE's 3%, Godot's 5% and SQLite's 10%; Clang's, LLD's and
+ripgrep's are within 2% (see the 2026-12-12 sections of
+`performance-notes.md`):
+
+| Program | Bald | RAD/Bald | RAD large pages/Bald |
+|---|---:|---:|---:|
+| SQLite 3.50.4 | 27.7 ms | 2.80 | 3.03 |
+| ripgrep 15.1.0 | 92 ms | 1.81 | 1.76 |
+| Godot 4.4.1 | 0.625 s | 2.19 | 1.93 |
+| Clang 22.1.8 | 0.571 s | 2.58 | 2.34 |
+| LLD 22.1.8 | 0.360 s | 2.48 | 2.25 |
+| Blender 4.5.3 | 0.900 s | 2.89 | 2.68 |
+| O3DE | 1.662 s | 2.41 | 2.84 |
+
 Desktop settings, 2026-12-10, Bald 8927f9034b, same host
 (`scripts/bench-windows-apps.py --bald-no-large-pages`, 8 rounds, every
 output validated): desktop scheduler quanta (`Win32PrioritySeparation`

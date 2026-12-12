@@ -61,7 +61,7 @@ fn ordered_owner_blocks_survive_repeated_tls_and_callback_edits() {
             if let Some(seed) = &seed {
                 assert_eq!(groups.proof.bytes(), seed);
                 assert!(!groups.updates.is_empty(), "owner shape delta was persisted");
-                assert!(!groups.changed_rows.is_empty());
+                assert!(groups.updates.values().any(|update| update.rows.iter().any(|rows| !rows.is_empty())));
             } else {
                 seed = Some(groups.proof.bytes().to_vec());
             }
@@ -117,4 +117,128 @@ fn merged_registries_reflow_independently_across_repeated_edits() {
             "foreign data generation {generation}"
         );
     }
+}
+
+/// Links `objects` incrementally into `warm.exe` through `warm.cache`, or
+/// from scratch into `fresh.exe`, returning the `--stats` log.
+fn link_grouped(t: &P, objects: &[&std::path::Path], fresh: bool) -> String {
+    let prefix = if fresh { "fresh" } else { "warm" };
+    let output = Command::new(bald_executable())
+        .args(["--no-fork", "--threads=1", "--stats", "/incremental", "/opt:noref", "/nodefaultlib"])
+        .args(["/entry:entry", "/subsystem:console"])
+        .arg(format!("/out:{}", t.path(&format!("{prefix}.exe")).display()))
+        .args(objects)
+        .env("BALD_CACHE", if fresh { "0".into() } else { t.path("warm.cache").into_os_string() })
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(output.status.success(), "{log}");
+    log
+}
+
+/// The offsets of each 8-byte `marker` in `section` of `image`, in marker order.
+fn marker_offsets(image: &std::path::Path, section: &[u8], markers: &[u64]) -> Vec<usize> {
+    let bytes = pe_section_bytes(image, section);
+    markers
+        .iter()
+        .map(|marker| {
+            let needle = marker.to_le_bytes();
+            bytes.windows(8).position(|w| w == needle).unwrap_or_else(|| panic!("{marker:#x} missing"))
+        })
+        .collect()
+}
+
+/// Checks that the start marker precedes every entry and the end marker
+/// follows them, in both the incremental and the fresh image.
+fn assert_bracketed(t: &P, context: &str, section: &[u8], start: u64, entries: &[u64], end: u64) {
+    for image in ["fresh.exe", "warm.exe"] {
+        let offsets = marker_offsets(&t.path(image), section, &[[start].as_slice(), entries, &[end]].concat());
+        let (first, rest) = offsets.split_first().unwrap();
+        let (last, middle) = rest.split_last().unwrap();
+        assert!(middle.iter().all(|entry| first < entry && entry < last), "{context}: {image}: offsets {offsets:?}");
+    }
+}
+
+/// Sections whose names share a prefix before `$` are placed in the output
+/// section in the order of their suffixes. An edit that adds start and end
+/// markers around entries, which the previous link placed under one name or
+/// none, gets them placed in suffix order: a patch cannot keep that order
+/// for a namespace it does not reflow, so it declines and the link is full.
+#[test]
+fn markers_an_edit_adds_keep_their_suffix_order() {
+    if !tools() {
+        return;
+    }
+    const START: u64 = 0x5a5a_0000_0000_00a1;
+    const ENTRY_A: u64 = 0x5a5a_0000_0000_00b2;
+    const ENTRY_B: u64 = 0x5a5a_0000_0000_00b3;
+    const END: u64 = 0x5a5a_0000_0000_00c4;
+    let target = "x86_64-pc-windows-msvc";
+    // Whether the previous link already held the entries under `.data$rm`.
+    for entries_before in [false, true] {
+        let t = P::new();
+        let entry = |name: &str, value: u64, grouped: bool| {
+            let section = if grouped { ".section .data$rm,\"dw\"" } else { ".data" };
+            t.cc_target(target, name, &format!(".data\n.quad {}\n{section}\n.quad {value:#x}\n", value + 0x100))
+        };
+        let start = t.cc_target(target, "start.s", ".text\n.globl entry\nentry: ret\n");
+        let a = entry("a.s", ENTRY_A, entries_before);
+        let b = entry("b.s", ENTRY_B, entries_before);
+        let walker = t.cc_target(target, "w.s", ".data\n.quad 0x5a5a000000000077\n");
+        let objects = [start.as_path(), &a, &b, &walker];
+        link_grouped(&t, &objects, false);
+        entry("a.s", ENTRY_A, true);
+        entry("b.s", ENTRY_B, true);
+        t.cc_target(
+            target,
+            "w.s",
+            &format!(
+                ".data\n.quad 0x5a5a000000000077\n.section .data$ra,\"dw\"\n.quad {START:#x}\n\
+                 .section .data$rz,\"dw\"\n.quad {END:#x}\n"
+            ),
+        );
+        let log = link_grouped(&t, &objects, false);
+        assert!(log.contains("would break its suffix order"), "entries before: {entries_before}: {log}");
+        link_grouped(&t, &objects, true);
+        assert_bracketed(&t, &format!("entries before: {entries_before}"), b".data", START, &[ENTRY_A, ENTRY_B], END);
+    }
+}
+
+/// A code `$`-group keeps suffix order across patches: a function in
+/// `.text$rm` that outgrows its slot stays between the `.text$ra` and
+/// `.text$rz` contributions, as in a fresh link: a patch would move it past
+/// them, so it declines.
+#[test]
+fn a_growing_function_stays_inside_its_code_dollar_group() {
+    if !tools() {
+        return;
+    }
+    const START: u64 = 0x6b6b_0000_0000_00a1;
+    const ENTRY_A: u64 = 0x6b6b_0000_0000_00b2;
+    const ENTRY_B: u64 = 0x6b6b_0000_0000_00b3;
+    const END: u64 = 0x6b6b_0000_0000_00c4;
+    let target = "x86_64-pc-windows-msvc";
+    let t = P::new();
+    let grouped = |name: &str, suffix: &str, value: u64, pad: usize| {
+        t.cc_target(
+            target,
+            name,
+            &format!(".section .text${suffix},\"xr\"\n.p2align 4\n.quad {value:#x}\n.fill {pad},1,0x90\nret\n"),
+        )
+    };
+    let start = t.cc_target(target, "start.s", ".text\n.globl entry\nentry: ret\n");
+    let a = grouped("a.s", "rm", ENTRY_A, 0);
+    let b = grouped("b.s", "rm", ENTRY_B, 0);
+    let walker = t.cc_target(
+        target,
+        "w.s",
+        &format!(".section .text$ra,\"xr\"\n.quad {START:#x}\n.section .text$rz,\"xr\"\n.quad {END:#x}\n"),
+    );
+    let objects = [a.as_path(), &b, &start, &walker];
+    link_grouped(&t, &objects, false);
+    grouped("a.s", "rm", ENTRY_A, 400);
+    let log = link_grouped(&t, &objects, false);
+    assert!(log.contains("would break its suffix order"), "{log}");
+    link_grouped(&t, &objects, true);
+    assert_bracketed(&t, "grown", b".text", START, &[ENTRY_A, ENTRY_B], END);
 }

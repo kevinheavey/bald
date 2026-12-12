@@ -265,11 +265,11 @@ def main():
     parser.add_argument("--linker", type=Path, help="run the complete links only with this bald-elf")
     linker = parser.parse_args().linker
     if linker is None:
-        transitions = tuple(f"operands_{count}::cli_contract_{mode}_transition"
-                            for count in range(5) for mode in ("gnu", "lld"))
+        transitions = tuple(f"operands_{count}::cli_contract_transition" for count in range(5))
         verify_policy_harnesses(("cli_contract_defaults", *transitions, "cli_contract_outcome"),
                                 ("partial output changes the provider", "GNU preserves the DSO default after shared output",
-                                 "LLD fatal warning blocks forced archive output", "nested pop preserves four operands",
+                                 "LLD fatal warning blocks forced archive output",
+                                 "GNU nested pop preserves four operands", "LLD nested pop preserves four operands",
                                  "four operands with mixed providers and two warnings"), package="bald-args-parse-a")
         verify_policy_harnesses(("lld_search_path_operand_role",), (), package="bald-driver-options")
         linker = build_linker()

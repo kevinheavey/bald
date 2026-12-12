@@ -1,4 +1,5 @@
 //! Publish LLVMgold's assembly after its successful, process-ending callback.
+pub mod combined;
 pub mod saved;
 use anyhow::{Context, Result};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]

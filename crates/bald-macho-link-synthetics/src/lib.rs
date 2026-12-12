@@ -78,7 +78,7 @@ fn section(segname: &str, sectname: &str, flags: u32, align_pow2: u32, size: u64
         sectname: sectname.into(),
         flags,
         align_pow2,
-        size,
+        extent: size.into(),
         addr: 0,
         offset: 0,
         zerofill: false,
@@ -324,9 +324,13 @@ fn append_objc<const FLAGS: u32>(
     let flags = FLAGS;
     let (segment, sectname) = routing.synthetic(segment, sectname);
     if let Some(index) = out_secs.iter().position(|item| item.segname == segment && item.sectname == sectname) {
-        let base = out_secs[index].size;
-        out_secs[index].size =
-            out_secs[index].size.checked_add(size).context("Mach-O Objective-C synthetic section exceeds u64")?;
+        let base = out_secs[index].extent.allocated();
+        out_secs[index].extent = out_secs[index]
+            .extent
+            .allocated()
+            .checked_add(size)
+            .context("Mach-O Objective-C synthetic section exceeds u64")?
+            .into();
         out_secs[index].flags |= flags;
         out_secs[index].align_pow2 = out_secs[index].align_pow2.max(align_pow2);
         return Ok((Some(OutputSectionId::from_usize_unchecked(index)), base));
@@ -365,8 +369,8 @@ fn add_common(
     // by name sees them all.
     if let Some(index) = out_secs.iter().position(|out| out.segname == segment && out.sectname == name) {
         let existing = &mut out_secs[index];
-        let base = checked_align_up(existing.size, 1 << max_align, "common section size")?;
-        existing.size = base.checked_add(size).context("Mach-O common section exceeds u64")?;
+        let base = checked_align_up(existing.extent.allocated(), 1 << max_align, "common section size")?;
+        existing.extent = base.checked_add(size).context("Mach-O common section exceeds u64")?.into();
         existing.align_pow2 = existing.align_pow2.max(max_align);
         for (_, offset, _, _) in &mut layout {
             *offset += base;
@@ -388,7 +392,7 @@ pub fn grow_got(
 ) -> Result<()> {
     let size = table_size(count + slot_reserve(header.incremental, count), 8, "GOT section")?;
     if let Some(id) = *got {
-        out_secs[id.index()].size = size;
+        out_secs[id.index()].extent = size.into();
     } else {
         let routing = bald_macho_section_renames::Routing::new(header)?;
         let (segment, name) = routing.synthetic("__DATA", "__got");

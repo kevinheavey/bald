@@ -430,7 +430,7 @@ pub fn patch(
     let selector_delta = bald_macho_incr_next::selector_deltas(&mini, &state);
     if selector_delta.values().any(|&delta| delta < 0) {
         for selector in state.objc_slots() {
-            if selector_delta.get(&selector.stub).is_some_and(|&delta| i64::from(selector.users as u32) + delta <= 0) {
+            if selector_delta.get(&selector.stub).is_some_and(|&delta| i64::from(selector.users.live) + delta <= 0) {
                 return Err("a selector stub is no longer used".into());
             }
         }
@@ -615,7 +615,7 @@ pub fn patch(
         None => {
             if header_flags & 0x10000 != 0 || !weak_imports.is_empty() {
                 let retained_weak = state.imports().enumerate().any(|(index, import)| {
-                    (import.ordinal == -3 || (import.ordinal != 0 && import.weak_definition))
+                    (import.ordinal() == -3 || (import.ordinal() != 0 && import.weak_definition()))
                         && i64::from(state.import_users(index)) + uses.get(&index).map_or(0, |d| d.0) > 0
                 });
                 bald_macho_incr_tables::weak::mark_header(
@@ -782,14 +782,18 @@ pub fn patch(
                 );
                 if !strengths.is_empty() {
                     for import in &mut next.imports {
-                        if let Some(&weak) = strengths.get(&import.name) {
-                            import.weak = weak;
+                        if let bald_macho_incr_state::ImportKind::Ordinary { weak, .. } = &mut import.kind
+                            && let Some(&strength) = strengths.get(&import.name)
+                        {
+                            *weak = strength;
                         }
                     }
                 }
                 next.has_weak_exports = has_weak_exports;
                 for import in &mut next.imports {
-                    import.weak_definition |= weak_imports.contains(import.name.as_bytes());
+                    if let bald_macho_incr_state::ImportKind::Ordinary { weak_definition, .. } = &mut import.kind {
+                        *weak_definition |= weak_imports.contains(import.name.as_bytes());
+                    }
                 }
                 next.optional_dylibs.extend(added_optional);
                 next.optional_dylibs.sort_unstable();

@@ -12,7 +12,7 @@ pub fn repair(
     headers: &Headers,
     image: &mut Image<'_>,
 ) -> Result<bool, String> {
-    let Some(groups) = state.ordered.as_ref().filter(|g| g.active != 0) else {
+    let Some(groups) = state.ordered.as_ref().filter(|g| !g.active.is_empty()) else {
         return Ok(false);
     };
     let content = IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_CNT_UNINITIALIZED_DATA;
@@ -54,7 +54,7 @@ pub fn repair(
 
 /// Compute aggregate sizes from the current physical headers after reflow.
 pub fn aggregate(state: &State, headers: &Headers, image: &mut Image<'_>) -> Result<(), String> {
-    if state.ordered.as_ref().is_none_or(|g| g.active == 0) {
+    if state.ordered.as_ref().is_none_or(|g| g.active.is_empty()) {
         return Ok(());
     }
     let mut sizes = [0u32; 3];

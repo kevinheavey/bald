@@ -50,8 +50,7 @@ pub fn collect<'a>(input: &ExportInputs<'a, '_>) -> Exports<'a> {
             name: b"__mh_execute_header",
             addr: 0,
             weak: false,
-            thread_local: false,
-            absolute: false,
+            kind: bald_macho_dyld::ExportKind::Regular,
             reexport: None,
         });
     }
@@ -108,8 +107,7 @@ fn collect_exports<'a>(input: &ExportInputs<'a, '_>) -> Vec<Export<'a>> {
                         name: object.sym_name(symbol),
                         addr: symbol.n_value,
                         weak: false,
-                        thread_local: false,
-                        absolute: true,
+                        kind: bald_macho_dyld::ExportKind::Absolute,
                         reexport: None,
                     });
                 }
@@ -144,8 +142,11 @@ fn collect_exports<'a>(input: &ExportInputs<'a, '_>) -> Vec<Export<'a>> {
                     name: object.sym_name(symbol),
                     addr: address.checked_sub(base)?,
                     weak: symbol.is_weak_def(),
-                    thread_local: sections[placement.out_sec.index()].flags & SECTION_TYPE == S_THREAD_LOCAL_VARIABLES,
-                    absolute: false,
+                    kind: if sections[placement.out_sec.index()].flags & SECTION_TYPE == S_THREAD_LOCAL_VARIABLES {
+                        bald_macho_dyld::ExportKind::ThreadLocal
+                    } else {
+                        bald_macho_dyld::ExportKind::Regular
+                    },
                     reexport: None,
                 })
             })
@@ -156,8 +157,7 @@ fn collect_exports<'a>(input: &ExportInputs<'a, '_>) -> Vec<Export<'a>> {
             name: &names[*name],
             addr: address - base,
             weak: false,
-            thread_local: false,
-            absolute: false,
+            kind: bald_macho_dyld::ExportKind::Regular,
             reexport: None,
         },
     ));
@@ -196,8 +196,7 @@ fn collect_exports<'a>(input: &ExportInputs<'a, '_>) -> Vec<Export<'a>> {
                         name: alias.as_bytes(),
                         addr,
                         weak: false,
-                        thread_local: false,
-                        absolute: false,
+                        kind: bald_macho_dyld::ExportKind::Regular,
                         reexport: None,
                     }
                 } else {

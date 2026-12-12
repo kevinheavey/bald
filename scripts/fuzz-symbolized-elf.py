@@ -29,7 +29,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fuzz_probes import (  # noqa: E402
-    ELF_TARGETS, require_tools, resolve_seed, common_arguments, compare, default_bald, driver_dir, elf_objects, elf_probes, failure,
+    ELF_TARGETS, abnormal, build_archive, require_tools, resolve_seed, common_arguments, compare, default_bald, driver_dir, elf_objects, elf_probes, failure,
     new_case, reference_lld, seeds, shell,
 )
 
@@ -47,12 +47,7 @@ MODES = [
 
 def link(case, linker, extra, objects, who):
     if "ARCH" in extra:
-        first, rest = objects[0], objects[1:]
-        if rest:
-            shell(f"rm -f lib.{who}.a; ar rcs lib.{who}.a {' '.join(rest)}", case)
-            members = f"{first} lib.{who}.a"
-        else:
-            members = first
+        members = objects[0] + (" lib.a" if len(objects) > 1 else "")
         return shell(f"BALD_CACHE=0 {linker} -e 0 {extra.replace('ARCH', '')} {members} -o out.{who}", case)
     if "RTHEN" in extra:
         return shell(f"BALD_CACHE=0 {linker} -r {' '.join(objects)} -o r.{who}.o && "
@@ -72,6 +67,8 @@ def run_case(seed, args, target, bald, references):
         if result.returncode:
             raise SystemExit(f"llvm-mc failed on seed {seed}: {result.stderr[:300]}")
     objects = [f"{name}.o" for name in sources]
+    if len(objects) > 1:
+        build_archive(case, "ar", "lib.a", objects[1:])
     keep = " ".join(f"-u probe{o}" + (f" -u cprobe{o}" if target.code else "") for o in range(nobj))
     keys = list(range(nobj)) + [f"c{o}" for o in range(nobj)]
     found = []
@@ -87,7 +84,8 @@ def run_case(seed, args, target, bald, references):
         # GNU ld 2.42 refuses some PIE text words against protected symbols
         # defined in the output; GNU keeps an unresolved weak symbolic in a
         # PIE (0 in place) where bald resolves it at link time.
-        if isinstance(reference, str) and "non-copyable protected" in reference:
+        if (isinstance(reference, str) and "non-copyable protected" in reference
+                and not abnormal(reference) and not abnormal(outputs["bald"])):
             continue
         gnu_pie = personality == "gnu" and "-pie" in extra
         differences = compare(reference, outputs["bald"], keys, lambda _k, ref, _b: gnu_pie and ref == "0")

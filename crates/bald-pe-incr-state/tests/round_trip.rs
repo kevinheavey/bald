@@ -50,6 +50,7 @@ fn fixture() -> State<'static> {
         },
         objects: vec![
             ObjectState {
+                origin: bald_pe_incr_model::ObjectOrigin::ArchiveMember,
                 name: "a.lib(m.obj)".into(),
                 digest: [2; 16],
                 invariants: 0x1234,
@@ -74,6 +75,7 @@ fn fixture() -> State<'static> {
                 ranges: Vec::new(),
             },
             ObjectState {
+                origin: bald_pe_incr_model::ObjectOrigin::Loose,
                 name: "b.obj".into(),
                 digest: [3; 16],
                 invariants: 0,
@@ -95,6 +97,11 @@ fn fixture() -> State<'static> {
         pdata: Some((0, 24)),
         merges: vec![(b".CRT".to_vec(), 1)],
         groups: vec![b".rdata$reg".to_vec()],
+        suffix_runs: {
+            let mut recorder = bald_pe_incr_suffix_order::Recorder::default();
+            recorder.note(1, 1, b".data$rm", 0x4000_0040, 8, 16);
+            recorder.runs()
+        },
         modules: 2,
         spare_used: 8,
         moved: Default::default(),
@@ -160,9 +167,13 @@ fn optional_private_weak_presence_shares_the_existing_owner_flags() {
     state.objects[0].private_weak = true;
     let bytes = state.encode();
     let current = State::decode(&bytes).unwrap();
+    assert!(current.objects[0].is_member());
+    assert!(!current.objects[1].is_member());
     assert!(current.objects[0].private_weak);
     assert!(current.objects[0].has_directives);
     assert!(!current.objects[1].private_weak);
+    assert_eq!(current.groups, state.groups);
+    assert_eq!(current.suffix_runs, state.suffix_runs, "the suffix runs survive the encoding");
 }
 
 #[test]
@@ -488,4 +499,15 @@ fn fail_if_mismatch_agreement_is_fixed_and_optional_for_older_states() {
     // Unsorted pairs are malformed and admit none either.
     state.fail_if_mismatch = Some(pairs.into_iter().rev().collect());
     assert_eq!(State::decode(&state.encode()).unwrap().fail_if_mismatch, None);
+}
+
+#[test]
+fn an_ambiguous_legacy_origin_requires_a_fresh_record() {
+    use bald_pe_incr_model::ObjectOrigin;
+    let name = "a.lib(m.obj)";
+    assert_eq!(ObjectOrigin::decode(0, name), None);
+    assert_eq!(ObjectOrigin::decode(0, "plain.obj"), Some(ObjectOrigin::Loose));
+    assert_eq!(ObjectOrigin::decode(ObjectOrigin::Loose as usize, name), Some(ObjectOrigin::Loose));
+    assert_eq!(ObjectOrigin::decode(ObjectOrigin::ArchiveMember as usize, name), Some(ObjectOrigin::ArchiveMember));
+    assert_eq!(ObjectOrigin::decode(3, name), None);
 }

@@ -23,15 +23,16 @@ pub fn select<'a>(
     let all = selected.is_empty() || selected.contains(&"all");
     // Gold appends a task number *after* .o. LLD publishes these under its own
     // names before input integration, so these duplicate files are now unused.
-    let native_prefix = arguments.iter().rev().find_map(|arg| arg.strip_prefix("obj-path="));
-    let default_prefix = format!("{}.lto.o", output.display());
-    let native_prefix = native_prefix.unwrap_or(&default_prefix);
-    for object in objects {
-        if let Some(task) = object.to_str().and_then(|path| path.strip_prefix(native_prefix))
-            && !task.is_empty()
-            && task.bytes().all(|b| b.is_ascii_digit())
-        {
-            remove(object)?;
+    // Explicit --lto-obj-path outputs belong to the caller, including numbered tasks.
+    if !arguments.iter().any(|arg| arg.starts_with("obj-path=")) {
+        let prefix = format!("{}.lto.o", output.display());
+        for object in objects {
+            if let Some(task) = object.to_str().and_then(|path| path.strip_prefix(&prefix))
+                && !task.is_empty()
+                && task.bytes().all(|b| b.is_ascii_digit())
+            {
+                remove(object)?;
+            }
         }
     }
     if all {

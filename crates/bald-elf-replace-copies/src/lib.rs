@@ -180,3 +180,88 @@ pub fn record_groups<'a>(
         }
     }
 }
+
+#[derive(PartialEq, Eq)]
+pub enum Incumbent {
+    Absent,
+    WeakPin,
+    OtherOwner,
+}
+impl Incumbent {
+    pub fn of(pin: Option<&entry::Pinned>) -> Self {
+        if pin.is_some_and(|pin| pin.weak) { Self::WeakPin } else { Self::OtherOwner }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Candidate {
+    Weak(ObjectIndex),
+    Strong(ObjectIndex),
+}
+impl Candidate {
+    fn object(self) -> ObjectIndex {
+        match self {
+            Self::Weak(i) | Self::Strong(i) => i,
+        }
+    }
+}
+const _: () = assert!(size_of::<Candidate>() <= size_of::<(usize, bool)>());
+
+/// Elect a replacement only where the old owner is absent. A live
+/// incumbent still goes through the normal promotion and collision checks.
+pub fn elect<'a: 'o, 'o>(
+    objects: impl Iterator<Item = &'o Object<'a>>,
+    defines: &[FxHashSet<&'o [u8]>],
+    owner: &mut FxHashMap<&'o [u8], ObjectIndex>,
+    order: &dyn Fn(ObjectIndex) -> Option<LinkOrder>,
+) -> Result<(), String> {
+    let mut choices = FxHashMap::default();
+    for (k, object) in objects.enumerate() {
+        for (i, s) in object.symbols.iter().enumerate() {
+            if !s.in_section() || s.binding() == bald_elf_types::STB_LOCAL {
+                continue;
+            }
+            let name = object.symbol_name(i);
+            if !defines[k].contains(name) || owner.get(name).is_some_and(|&o| defines[o.0].contains(name)) {
+                continue;
+            }
+            let here = ObjectIndex(k);
+            let candidate =
+                if s.binding() == bald_elf_types::STB_WEAK { Candidate::Weak(here) } else { Candidate::Strong(here) };
+            let prior = choices.entry(name).or_insert(candidate);
+            if prior.object() == here {
+                continue;
+            }
+            match (candidate, *prior) {
+                (Candidate::Weak(a), Candidate::Weak(b)) => {
+                    let (a, b) = order(a).zip(order(b)).ok_or("unknown order of competing weak copies")?;
+                    if a < b {
+                        *prior = candidate;
+                    }
+                }
+                (Candidate::Strong(_), _) => *prior = candidate,
+                (Candidate::Weak(_), Candidate::Strong(_)) => {}
+            }
+        }
+    }
+    owner.extend(choices.into_iter().map(|(name, c)| (name, c.object())));
+    Ok(())
+}
+
+pub fn weak_candidates<'a: 'o, 'o>(
+    objects: impl Iterator<Item = (&'o Object<'a>, &'o FxHashMap<Vec<u8>, entry::Pinned>)>,
+) -> FxHashSet<Vec<u8>> {
+    let mut names = FxHashSet::default();
+    for (object, globals) in objects {
+        for (i, s) in object.symbols.iter().enumerate() {
+            if s.binding() == bald_elf_types::STB_WEAK
+                && s.in_section()
+                && object.group_of.get(s.shndx as usize) == Some(&None)
+                && !globals.contains_key(object.symbol_name(i))
+            {
+                names.insert(object.symbol_name(i).to_vec());
+            }
+        }
+    }
+    names
+}

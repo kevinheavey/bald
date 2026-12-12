@@ -81,17 +81,45 @@ impl GlobalState {
 
 /// A name bound to a dylib, with the image's slots for it. The state
 /// records a slot it does not have as 0.
-pub struct ImportState {
-    pub name: String,
-    pub ordinal: i64,
-    pub weak: bool,
-    /// The selected provider defines this name weakly, independently of reference strength.
-    pub weak_definition: bool,
-    pub stub: Option<u64>,
+pub struct ImportRecord<S> {
+    pub name: S,
+    pub kind: ImportKind,
     pub got: Option<u64>,
     pub tlv: Option<u64>,
-    /// A selector stub's slots, which make this a pseudo-import.
-    pub objc: Option<objc_slots::ObjcSlot>,
+}
+pub type ImportState = ImportRecord<String>;
+pub type Import<'a> = ImportRecord<&'a str>;
+
+#[derive(Clone, Copy)]
+pub enum ImportKind {
+    Ordinary { ordinal: i64, weak: bool, weak_definition: bool, stub: Option<u64> },
+    Selector(objc_slots::ObjcSlot),
+}
+impl<S> ImportRecord<S> {
+    pub fn ordinal(&self) -> i64 {
+        match self.kind {
+            ImportKind::Ordinary { ordinal, .. } => ordinal,
+            ImportKind::Selector(_) => 0,
+        }
+    }
+    pub fn weak(&self) -> bool {
+        matches!(self.kind, ImportKind::Ordinary { weak: true, .. })
+    }
+    pub fn weak_definition(&self) -> bool {
+        matches!(self.kind, ImportKind::Ordinary { weak_definition: true, .. })
+    }
+    pub fn stub(&self) -> Option<u64> {
+        match self.kind {
+            ImportKind::Ordinary { stub, .. } => stub,
+            ImportKind::Selector(_) => None,
+        }
+    }
+    pub fn objc(&self) -> Option<objc_slots::ObjcSlot> {
+        match self.kind {
+            ImportKind::Selector(slot) => Some(slot),
+            ImportKind::Ordinary { .. } => None,
+        }
+    }
 }
 
 /// An input object, by its name in the link (`path` or `archive(member)`).
@@ -245,33 +273,35 @@ impl IncrState {
         // Selector dependencies use numeric stub addresses, so their pseudo
         // names never enter an object's ordinary import-reference table.
         let mut import_of = rustc_hash::FxHashMap::with_capacity_and_hasher(imports_sorted.len(), Default::default());
-        for (index, import) in imports_sorted.iter().enumerate().filter(|(_, i)| i.objc.is_none()) {
+        for (index, import) in
+            imports_sorted.iter().enumerate().filter(|(_, i)| matches!(i.kind, ImportKind::Ordinary { .. }))
+        {
             import_of.insert(import.name.as_str(), index as u32);
         }
-        let mut import_users = vec![(0u32, 0u32); imports_sorted.len()];
+        let mut import_users = vec![objc_slots::Users::default(); imports_sorted.len()];
         for object in &self.objects {
             for name in &object.refs {
                 if let Some(&index) = import_of.get(name.as_str()) {
                     let counts = &mut import_users[index as usize];
-                    counts.0 += u32::from(object.dead_refs.binary_search(name).is_err());
-                    counts.1 += u32::from(object.weak_refs.binary_search(name).is_err());
+                    counts.live += u32::from(object.dead_refs.binary_search(name).is_err());
+                    counts.strong += u32::from(object.weak_refs.binary_search(name).is_err());
                 }
             }
         }
         let mut imports = Vec::with_capacity(self.imports.len() * IMPORT);
         for (import, users) in imports_sorted.into_iter().zip(import_users) {
             imports.extend_from_slice(&name(&import.name));
-            let meta = import.objc;
-            let packed_users = u64::from(users.0) | (u64::from(users.1) << 32);
-            for value in [
-                meta.map_or(import.ordinal as u64, |slot| slot.span),
-                meta.map_or(u64::from(import.weak) | (u64::from(import.weak_definition) << 1), |slot| slot.selref),
-                meta.map_or(import.stub.unwrap_or(0), |slot| slot.string),
-                import.got.unwrap_or(0),
-                import.tlv.unwrap_or(0),
-                meta.map_or(0, |slot| slot.stub),
-                meta.map_or(packed_users, |slot| slot.users),
-            ] {
+            let [first, second, third, selector, counts] = match import.kind {
+                ImportKind::Ordinary { ordinal, weak, weak_definition, stub } => [
+                    ordinal as u64,
+                    u64::from(weak) | (u64::from(weak_definition) << 1),
+                    stub.unwrap_or(0),
+                    0,
+                    users.packed(),
+                ],
+                ImportKind::Selector(slot) => [slot.span, slot.selref, slot.string, slot.stub, slot.users.packed()],
+            };
+            for value in [first, second, third, import.got.unwrap_or(0), import.tlv.unwrap_or(0), selector, counts] {
                 imports.extend_from_slice(&value.to_le_bytes());
             }
         }
@@ -467,19 +497,6 @@ pub struct Global<'a> {
     pub addr: u64,
     pub definer: Option<NonMaxU32>,
     pub flags: u8,
-}
-
-pub struct Import<'a> {
-    pub name: &'a str,
-    pub ordinal: i64,
-    pub weak: bool,
-    /// The selected provider defines this name weakly, independently of reference strength.
-    pub weak_definition: bool,
-    pub stub: Option<u64>,
-    pub got: Option<u64>,
-    pub tlv: Option<u64>,
-    /// A selector stub's slots, which make this a pseudo-import.
-    pub objc: Option<objc_slots::ObjcSlot>,
 }
 
 impl<'a> StateView<'a> {
@@ -742,22 +759,27 @@ impl<'a> StateView<'a> {
     pub fn import_at(&self, index: usize) -> Import<'a> {
         let record = self.record::<2>(index);
         let stub = u64_at(record, 48);
-        let objc = (stub != 0).then(|| objc_slots::ObjcSlot {
-            stub,
-            span: u64_at(record, 8),
-            selref: u64_at(record, 16),
-            string: u64_at(record, 24),
-            users: u64_at(record, 56),
-        });
+        let kind = if stub == 0 {
+            ImportKind::Ordinary {
+                ordinal: u64_at(record, 8) as i64,
+                weak: u64_at(record, 16) & 1 != 0,
+                weak_definition: u64_at(record, 16) & 2 != 0,
+                stub: Some(u64_at(record, 24)).filter(|&x| x != 0),
+            }
+        } else {
+            ImportKind::Selector(objc_slots::ObjcSlot {
+                stub,
+                span: u64_at(record, 8),
+                selref: u64_at(record, 16),
+                string: u64_at(record, 24),
+                users: objc_slots::Users::unpack(u64_at(record, 56)),
+            })
+        };
         Import {
             name: self.name(record),
-            ordinal: if stub == 0 { u64_at(record, 8) as i64 } else { 0 },
-            weak: stub == 0 && u64_at(record, 16) & 1 != 0,
-            weak_definition: stub == 0 && u64_at(record, 16) & 2 != 0,
-            stub: Some(u64_at(record, 24)).filter(|&slot| stub == 0 && slot != 0),
+            kind,
             got: Some(u64_at(record, 32)).filter(|&slot| slot != 0),
             tlv: Some(u64_at(record, 40)).filter(|&slot| slot != 0),
-            objc,
         }
     }
 
@@ -798,7 +820,7 @@ impl<'a> StateView<'a> {
     }
 
     pub fn objc_slots(&self) -> impl Iterator<Item = objc_slots::ObjcSlot> + '_ {
-        self.imports().filter_map(|import| import.objc)
+        self.imports().filter_map(|import| import.objc())
     }
     pub fn encoded_selector_refs(&self, object: usize) -> &'a [u8] {
         if object >= self.object_count() {

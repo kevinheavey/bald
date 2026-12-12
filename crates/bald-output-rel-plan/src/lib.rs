@@ -202,7 +202,7 @@ fn plan_for<'link, const LLD: bool>(
             if ty == STT_SECTION || sym.is_undef() {
                 continue; // section refs remap via section_sym at reloc rewrite
             }
-            if LLD && bald_output_rel_metadata::merge_temporary(obj, i) {
+            if LLD && !options.keep_merge_temps && bald_output_rel_metadata::merge_temporary(obj, i) {
                 if referenced.is_none() {
                     referenced = Some(bald_output_rel_metadata::referenced_locals(obj, placements[fi])?);
                 }
@@ -267,8 +267,8 @@ fn plan_for<'link, const LLD: bool>(
                         if p.out_sec == MERGE_SEC {
                             0
                         } else {
-                            deletions
-                                .remap(InputSectionId::from_usize_unchecked(fi, input_section.index()), sym.st_value)
+                            let id = InputSectionId::from_usize_unchecked(fi, input_section.index());
+                            deletions.remap(id, sym.st_value.into()).get()
                         },
                         "local symbol value",
                     )?,
@@ -482,14 +482,9 @@ fn plan_for<'link, const LLD: bool>(
                             let map = &bin.merge[p.merge_map().index()];
                             (map.outsec.index(), map.map_offset(sym.st_value)?)
                         } else {
-                            (
-                                p.out_sec.output_index(),
-                                add_u64(
-                                    p.offset,
-                                    deletions.remap(InputSectionId::new(r.file, input_section), sym.st_value),
-                                    "global symbol value",
-                                )?,
-                            )
+                            let id = InputSectionId::new(r.file, input_section);
+                            let value = deletions.remap(id, sym.st_value.into());
+                            (p.out_sec.output_index(), add_u64(p.offset, value.get(), "global symbol value")?)
                         };
                         (
                             g.defined_info(sym.st_info),
@@ -925,7 +920,8 @@ fn plan_for<'link, const LLD: bool>(
                         (mapped != 0).then_some((mapped, 0))
                     }
                 };
-                let r_offset = add_u64(p.offset, deletions.remap(input_id, rela.r_offset), "relocation output offset")?;
+                let relaxed = deletions.remap(input_id, rela.r_offset.into());
+                let r_offset = add_u64(p.offset, relaxed.get(), "relocation output offset")?;
                 let got2 = if rela.rtype() == R_PPC_PLTREL24 && rela.r_addend != 0 {
                     i64::try_from(got2).map_err(|e| integer(e, ".got2 offset exceeds i64"))?
                 } else {

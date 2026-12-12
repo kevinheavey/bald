@@ -18,7 +18,7 @@ pub fn replace_contributions(
     module_end: usize,
     contribution_end: usize,
     modules: &[(usize, &[Contribution])],
-    moved: Option<(u16, &[(u32, u32)])>,
+    moved: &[(u16, &[(u32, u32)])],
 ) -> Result<()> {
     let replaced: FxHashSet<usize> = modules.iter().map(|m| m.0).collect();
     let old = dbi.get(module_end + 4..contribution_end).context("truncated DBI contributions")?;
@@ -26,10 +26,8 @@ pub fn replace_contributions(
     let key = contribution_key;
     // A kept entry at its new offset, if it moved.
     let shifted = |e: &[u8; 28]| -> Option<[u8; 28]> {
-        let (section, list) = moved?;
-        if u16::from_le_bytes([e[0], e[1]]) != section {
-            return None;
-        }
+        let section = u16::from_le_bytes([e[0], e[1]]);
+        let (_, list) = moved.iter().find(|m| m.0 == section)?;
         let offset = u32::from_le_bytes([e[4], e[5], e[6], e[7]]);
         let at = list.binary_search_by_key(&offset, |m| m.0).ok()?;
         let mut e = *e;

@@ -55,10 +55,10 @@ fn check_round_trip(definition: &bald_pe_definition_types::ModuleDefinition) {
                 return;
             }
         }
-        if let Some(ordinal) = export.ordinal {
+        if let Some(ordinal) = export.ordinal() {
             write!(canonical, " @{ordinal}").unwrap();
         }
-        if export.noname {
+        if export.noname() {
             canonical.extend_from_slice(b" NONAME");
         }
         if export.data {

@@ -31,7 +31,7 @@ pub struct Image<'a> {
     /// The image's machine, if a patch supports it.
     pub machine: Option<Machine>,
     /// Indirect branches need landing pads: x86-64's IBT, AArch64's BTI.
-    pub ibt: bool,
+    pub pads: bald_elf_replace_arch::LandingPadPolicy,
     pub dynamic: Option<Dynamic>,
     pub tls: Option<Tls>,
     symbols: OnceLock<Option<Vec<Symbol>>>,
@@ -162,7 +162,7 @@ impl<'a> Image<'a> {
             elf,
             tls,
             machine,
-            ibt,
+            pads: bald_elf_replace_arch::LandingPadPolicy::from_note(ibt),
             symtab,
             dynsym,
             pie,
@@ -718,7 +718,7 @@ impl<'a> Image<'a> {
     }
 
     pub fn thunk_size(&self) -> u64 {
-        self.machine.map_or(u64::MAX, |machine| machine.thunk_size(self.ibt))
+        self.machine.map_or(u64::MAX, |machine| machine.thunk_size(self.pads.required()))
     }
 }
 

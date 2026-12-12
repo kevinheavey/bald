@@ -250,6 +250,11 @@ pub fn check_shlib_undefined_with_action<'link>(
                         open.push((key.into(), &dso.name));
                     }
                 }
+                None if lld
+                    && !wrap.is_empty()
+                    && name.strip_prefix(b"__real_").is_some_and(|real| {
+                        wrap.iter().any(|wrapped| wrapped.as_bytes() == real) && is_satisfied(real, loaded)
+                    }) => {}
                 None if !is_satisfied(name, loaded)
                     && !(wrap.iter().any(|wrapped| wrapped.as_bytes() == name)
                         && is_satisfied(&[b"__wrap_", name].concat(), loaded)) =>

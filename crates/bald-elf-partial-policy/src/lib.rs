@@ -77,6 +77,7 @@ pub fn symbols<'a>(
         unique_locals: args.elf.linking.z_flags.unique_locals,
         discard_locals: args.common.discard_locals
             || (args.common.strip_all && args.common.temporaries == bald_args_common::Temporaries::OutsideMerge),
+        keep_merge_temps: args.common.temporaries == bald_args_common::Temporaries::All,
         discard_temps: args.common.temporaries == bald_args_common::Temporaries::None,
         force_group_allocation: args.elf.script.force_group_allocation,
     }

@@ -7,6 +7,11 @@ fn task_order_is_independent_of_completion_order_and_buffers_are_copied() {
         unsafe { emit_object(output.context(), task, temporary.as_ptr().cast(), temporary.len()) };
         temporary.fill(0);
     }
+    use bald_llvm_lto_types::{ObjectOrdinal, TaskId};
+    assert_eq!(output.tasks.keys().copied().collect::<Vec<_>>(), [TaskId::REGULAR, TaskId(2), TaskId(9)]);
+    let path = std::path::Path::new("out");
+    assert_eq!(output.tasks.last_key_value().unwrap().0.wasm_path(path), std::path::Path::new("out9"));
+    assert_eq!(ObjectOrdinal(2).macho_path(path, true), path.join("2.o"));
     assert_eq!(
         output.tasks.into_values().collect::<Vec<_>>(),
         vec![b"first".to_vec(), b"generated".to_vec(), b"cached".to_vec()]

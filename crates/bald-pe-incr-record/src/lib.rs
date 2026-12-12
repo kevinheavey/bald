@@ -72,8 +72,9 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
             && def.source().is_none()
             && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
     };
-    let member =
-        |def: &Def| (def.source_object()).is_some_and(|o| inputs.objects.get(o).is_some_and(|o| o.name.ends_with(')')));
+    let member = |def: &Def| {
+        (def.source_object()).is_some_and(|o| inputs.objects.get(o).is_some_and(|o| o.origin.archive_name_len() != 0))
+    };
     // The last field's bits: 1 an ANY COMDAT leader, 2 inert.
     type Named = (u128, Resolved, Users, Option<u32>, u8);
     // Whether a definition is the kept leader of an ANY COMDAT (the first
@@ -261,6 +262,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         .map(|(oi, (object, ranges))| {
             let invariants = &invariants[oi];
             ObjectState {
+                origin: bald_pe_incr_model::ObjectOrigin::of(object),
                 name: object.name.clone(),
                 digest: inputs.digests[oi],
                 invariants: invariants.digest,
@@ -434,6 +436,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         objects,
         pdata,
         merges,
+        suffix_runs: suffix_runs(inputs, &registries),
         groups: registries,
         modules: inputs.objects.len(),
         spare_used: 0,
@@ -519,7 +522,7 @@ fn kept_aliases(inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)> {
                 object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
                 let name = object.symbol_name(&object.symbols[index]);
                 let definer = inputs.definitions.get(name)?.source_object()?;
-                (definer != oi && inputs.objects.get(definer)?.name.ends_with(')'))
+                (definer != oi && inputs.objects.get(definer)?.origin.archive_name_len() != 0)
                     .then(|| (oi as u32, bald_pe_incr_state::state::name_key(name)))
             })
         })
@@ -583,7 +586,7 @@ fn chain_names(inputs: &Inputs<'_, '_>) -> Vec<(u128, u32, u8)> {
     // that member defines.
     let targets: FxHashSet<&[u8]> = aliases.iter().map(|&(_, to)| to).collect();
     for object in inputs.objects {
-        if !(object.name.ends_with(')') && object.name.contains('(')) {
+        if object.origin.archive_name_len() == 0 {
             continue;
         }
         let defines = (object.symbols.iter())
@@ -618,7 +621,7 @@ fn chain_bits<'o>(object: &'o CoffObject<'_>, names: &FxHashSet<&[u8]>) -> impl 
 fn exporters(inputs: &Inputs<'_, '_>, refs: &[(u64, u32)]) -> Vec<bald_pe_incr_state::state::Exporter> {
     (inputs.objects.iter().enumerate())
         .filter(|(_, object)| {
-            object.name.ends_with(')')
+            object.origin.archive_name_len() != 0
                 && object.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_some()
         })
         .map(|(oi, object)| {
@@ -684,6 +687,30 @@ fn merges(inputs: &Inputs<'_, '_>) -> Vec<(Vec<u8>, u32)> {
     let mut merges: Vec<(Vec<u8>, u32)> = merges.into_iter().map(|(n, o)| (n.to_vec(), o)).collect();
     merges.sort_unstable();
     merges
+}
+
+/// Where each suffix of a `$` namespace lies (`State::suffix_runs`), but for
+/// the sections a reflow keeps in order.
+fn suffix_runs(inputs: &Inputs<'_, '_>, registries: &[Vec<u8>]) -> Vec<bald_pe_incr_suffix_order::Run> {
+    use bald_pe_incr_suffix_order::Recorder;
+    let p = inputs.prepared;
+    (inputs.objects.par_iter().zip(&p.placements).enumerate())
+        .fold(Recorder::default, |mut recorder, (oi, (object, placements))| {
+            for (si, placement) in placements.iter().enumerate() {
+                let name = object.section_name_at(si);
+                if placement.dropped || placement.folded || !name.contains(&b'$') {
+                    continue;
+                }
+                if bald_pe_incr_ordered_state::tracked_group(name, registries).is_none() {
+                    let header = &object.sections[si];
+                    let (out, len) = (placement.out.index() as u32, u64::from(header.size_of_raw_data));
+                    recorder.note(oi as u32, out, name, header.characteristics, placement.off, len);
+                }
+            }
+            recorder
+        })
+        .reduce(Recorder::default, Recorder::merge)
+        .runs()
 }
 
 /// Data groups placed under multiple names (`State::groups`).

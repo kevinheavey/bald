@@ -107,6 +107,8 @@ pub struct Options {
     pub index_only: bald_llvm_lto_types::index_only::IndexOnly,
     pub profiles: Option<Box<bald_llvm_lto_types::Profiles>>,
     pub native_object: Option<PathBuf>,
+    /// Preserve task zero for driver-managed object paths, even when indexing.
+    pub regular_object: bool,
     pub prefix_replace: Option<String>,
     pub suffix_replace: Option<String>,
     pub debug_pass_manager: bool,
@@ -309,6 +311,10 @@ pub struct Request<'a> {
 }
 
 pub fn compile(compiler: &Compiler, request: Request<'_>) -> Result<Vec<Vec<u8>>> {
+    Ok(compile_tasks(compiler, request)?.into_values().collect())
+}
+
+pub fn compile_tasks(compiler: &Compiler, request: Request<'_>) -> Result<bald_llvm_lto_bridge::Tasks> {
     compile_request(compiler, request, None, None)
 }
 
@@ -320,7 +326,7 @@ pub fn compile_native<'a>(
     native_symbols: NativeSymbols<'_>,
     select: Option<&'a mut Select<'a>>,
 ) -> Result<Vec<Vec<u8>>> {
-    compile_request(compiler, request, Some(native_symbols), select)
+    Ok(compile_request(compiler, request, Some(native_symbols), select)?.into_values().collect())
 }
 
 fn compile_request<'a>(
@@ -328,7 +334,7 @@ fn compile_request<'a>(
     request: Request<'_>,
     native: Option<NativeSymbols<'_>>,
     select: Option<&'a mut Select<'a>>,
-) -> Result<Vec<Vec<u8>>> {
+) -> Result<bald_llvm_lto_bridge::Tasks> {
     // The cache holds objects, which these modes do not produce.
     let emits = request.options.emit_llvm || request.options.emit_asm || request.options.index_only.enabled();
     if request.options.index_only.enabled()
@@ -366,6 +372,7 @@ fn compile_request<'a>(
         (request.cache.is_some() && opts.profiles.is_some(), request_data::CACHE_PROFILE_NAMESPACE),
         (opts.debug_pass_manager, request_data::DEBUG_PASS_MANAGER),
         (opts.index_only.enabled(), request_data::INDEX_ONLY),
+        (opts.regular_object, request_data::REGULAR_OBJECT),
         (opts.emit_indexes || opts.index_only.enabled(), request_data::EMIT_INDEXES),
         (opts.emit_imports, request_data::EMIT_IMPORTS),
         (opts.emit_llvm, request_data::EMIT_LLVM),
@@ -411,7 +418,7 @@ fn compile_request<'a>(
         interposable: native.map_or(&[], |s| s.interposable),
     };
     let payload = request_data::encode(&config, &modules)?;
-    let objects = compiler.run_selected(&payload, request.modules, select)?;
+    let objects = compiler.run_tasks(&payload, request.modules, select)?;
     ensure!(opts.index_only.enabled() || !objects.is_empty(), "LLVM helper produced no objects");
     Ok(objects)
 }

@@ -87,6 +87,29 @@ pub fn exe_identity() -> Option<[u64; 3]> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StrictHash(pub u64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RenameHash(pub u64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChurnHash(pub u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RelinkHashes {
+    pub strict: StrictHash,
+    pub rename: RenameHash,
+    pub churn: ChurnHash,
+}
+impl ArgumentHashes {
+    pub fn elf(self, names_matter: bool, incremental: bool) -> RelinkHashes {
+        RelinkHashes {
+            strict: StrictHash(self.strict),
+            rename: RenameHash(if names_matter { self.strict } else { self.rename }),
+            churn: ChurnHash(if incremental && !names_matter { self.churn } else { 0 }),
+        }
+    }
+}
+
 /// A PE (`coff`) or Mach-O link's `(strict, rename, churn)` identities:
 /// native worker discovery depends on the search environment even with an
 /// explicit libLTO (file probes cover installation and replacement), so it
@@ -96,8 +119,13 @@ pub fn exe_identity() -> Option<[u64; 3]> {
 /// from `SOURCE_DATE_EPOCH` or the clock, not the command line, and a relink
 /// keeps the old stamp, so a new one must miss (a clock stamp moves every
 /// second, so those links are in effect always full).
-pub fn native_relink_hashes(hashes: ArgumentHashes, coff: bool, lib_env: bool, timestamp: u32) -> [u64; 3] {
-    let mut keys = [hashes.strict, if coff { hashes.stable } else { hashes.rename }, hashes.churn];
+pub fn native_relink_hashes(hashes: ArgumentHashes, coff: bool, lib_env: bool, timestamp: u32) -> RelinkHashes {
+    let mut result = RelinkHashes {
+        strict: StrictHash(hashes.strict),
+        rename: RenameHash(if coff { hashes.stable } else { hashes.rename }),
+        churn: ChurnHash(hashes.churn),
+    };
+    let mut keys = [&mut result.strict.0, &mut result.rename.0, &mut result.churn.0];
     let format = if coff { "PE-relink" } else { "MachO-relink" };
     for value in [
         Some(std::ffi::OsString::from(format)),
@@ -115,7 +143,7 @@ pub fn native_relink_hashes(hashes: ArgumentHashes, coff: bool, lib_env: bool, t
     for b in timestamp.to_le_bytes() {
         keys.iter_mut().for_each(|key| hash_byte(key, b));
     }
-    keys
+    result
 }
 
 /// A search directory inside rustc's per-link temporary directory, named
@@ -129,6 +157,36 @@ fn empty_rustc_search_dir(path: &str) -> Option<String> {
         return None;
     }
     std::fs::read_dir(path).ok()?.next().is_none().then(|| stable.into_owned())
+}
+
+/// Only arguments actually hashed by content may omit the file note.
+pub fn noted<'a>(
+    natvis: &'a [std::path::PathBuf],
+    hashed: &'a [std::path::PathBuf],
+) -> impl Iterator<Item = &'a std::path::PathBuf> {
+    natvis.iter().filter(|path| !hashed.iter().any(|p| p.as_os_str() == path.as_os_str()))
+}
+
+enum Natvis<'a> {
+    Path,
+    Unreadable,
+    Content { path: &'a str, key: String },
+}
+
+fn rustc_natvis(arg: &str) -> Option<Natvis<'_>> {
+    let (prefix, path) = arg.split_at_checked(8).filter(|(prefix, _)| {
+        prefix.len() == 8 && matches!(prefix.as_bytes()[0], b'/' | b'-') && prefix[1..].eq_ignore_ascii_case("natvis:")
+    })?;
+    let stable = bald_input_name::stable_input_name(path);
+    if matches!(stable, std::borrow::Cow::Borrowed(_)) {
+        return Some(Natvis::Path);
+    }
+    let mut digest = 0xCBF2_9CE4_8422_2325u64;
+    let Ok(bytes) = std::fs::read(path) else {
+        return Some(Natvis::Unreadable);
+    };
+    hash_bytes(&mut digest, &bytes);
+    Some(Natvis::Content { path, key: format!("{prefix}{stable}#{digest:016x}") })
 }
 
 /// End a run of rlibs in the churn identity: their names' sum, as one item.
@@ -150,12 +208,25 @@ fn fold_rlibs(churn: &mut u64, rlibs: &mut Option<u64>) {
 /// only when `stable_names` is set.
 pub fn argument_hashes<'a>(
     argv: &[&'a str],
-    mut direct_inputs: impl Iterator<Item = &'a str>,
+    direct_inputs: impl Iterator<Item = &'a str>,
     ignored_args: impl Iterator<Item = &'a str>,
     exe_identity: Option<[u64; 3]>,
     aux_hash: u64,
     stable_names: bool,
 ) -> ArgumentHashes {
+    hash_with_natvis(argv, direct_inputs, ignored_args, exe_identity, aux_hash, stable_names, &mut Vec::new())
+}
+
+pub fn hash_with_natvis<'a>(
+    argv: &[&'a str],
+    mut direct_inputs: impl Iterator<Item = &'a str>,
+    ignored_args: impl Iterator<Item = &'a str>,
+    exe_identity: Option<[u64; 3]>,
+    aux_hash: u64,
+    stable_names: bool,
+    hashed: &mut Vec<std::path::PathBuf>,
+) -> ArgumentHashes {
+    hashed.clear();
     let mut strict = 0xCBF2_9CE4_8422_2325u64;
     let mut rename = strict;
     let mut stable = strict;
@@ -182,6 +253,18 @@ pub fn argument_hashes<'a>(
             .filter(|_| !is_direct)
             .and_then(empty_rustc_search_dir)
             .map(|dir| if a.starts_with("-L") { format!("-L{dir}") } else { dir });
+        let normalized = normalized.or_else(|| {
+            if is_direct {
+                return None;
+            }
+            match rustc_natvis(a)? {
+                Natvis::Content { path, key } => {
+                    hashed.push(path.into());
+                    Some(key)
+                }
+                Natvis::Path | Natvis::Unreadable => None,
+            }
+        });
         let a: &str = normalized.as_deref().unwrap_or(a);
         if is_direct {
             hash_bytes(&mut strict, a.as_bytes());
@@ -309,6 +392,39 @@ mod tests {
     }
 
     #[test]
+    fn rustc_natvis_files_keep_the_identity_by_contents() {
+        let root = std::env::temp_dir().join(format!("bald-relink-natvis-{}", std::process::id()));
+        let file = |dir: &str, text: &str| {
+            let path = root.join(dir).join("app-0.natvis");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            format!("/NATVIS:{}", path.display())
+        };
+        let hash = |argv: &[&str]| argument_hashes(argv, std::iter::empty(), std::iter::empty(), None, 0, false).strict;
+        let (one, two) = (file("rustcAbC123", "<a/>"), file("rustcXyZ789", "<a/>"));
+        assert_eq!(hash(&["/OUT:app.exe", &one]), hash(&["/OUT:app.exe", &two]));
+        let missing = root.join("rustcAbC123/missing.natvis");
+        let paths = [root.join("rustcAbC123/app-0.natvis"), missing.clone(), root.join("plain.natvis")];
+        let mut hashed = Vec::new();
+        hash_with_natvis(
+            &[&one, &format!("/NATVIS:{}", missing.display())],
+            std::iter::empty(),
+            std::iter::empty(),
+            None,
+            0,
+            true,
+            &mut hashed,
+        );
+        assert_eq!(noted(&paths, &hashed).collect::<Vec<_>>(), vec![&paths[1], &paths[2]]);
+        // Changed contents, or an ordinary directory, still differ.
+        let changed = file("rustcQrS456", "<b/>");
+        assert_ne!(hash(&["/OUT:app.exe", &one]), hash(&["/OUT:app.exe", &changed]));
+        let (plain, renamed) = (file("plain-one", "<a/>"), file("plain-two", "<a/>"));
+        assert_ne!(hash(&["/OUT:app.exe", &plain]), hash(&["/OUT:app.exe", &renamed]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn statistics_requests_leave_the_identity_alone() {
         let hash = |argv: &[&str]| argument_hashes(argv, std::iter::empty(), argv[2..].iter().copied(), None, 0, false);
         let plain = hash(&["-o", "out"]);
@@ -321,7 +437,9 @@ mod tests {
     fn native_identities_follow_the_written_timestamp() {
         let hashes = argument_hashes(&["-o", "out.exe"], std::iter::empty(), std::iter::empty(), None, 0, true);
         let [first, second] = [100, 300].map(|stamp| native_relink_hashes(hashes, true, false, stamp));
-        assert!((0..3).all(|key| first[key] != second[key]));
+        assert_ne!(first.strict, second.strict);
+        assert_ne!(first.rename, second.rename);
+        assert_ne!(first.churn, second.churn);
         assert_eq!(first, native_relink_hashes(hashes, true, false, 100));
     }
 }

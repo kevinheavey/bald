@@ -268,7 +268,7 @@ pub fn allocate(
 fn take(mini: &mut Mini, index: usize, width: u64) -> Result<u64, String> {
     let section = &mini.out_secs[index];
     let at = mini.cursors[index].next_multiple_of(width);
-    if at + width > section.size {
+    if at + width > section.extent.allocated() {
         return Err(format!("{} has no room left", section.sectname));
     }
     mini.cursors[index] = at + width;

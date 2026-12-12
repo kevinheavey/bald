@@ -63,11 +63,31 @@ RECIPES = {
                       'RUSTFLAGS': '-C link-arg=/DEBUG:FULL -C link-arg=/INCREMENTAL:NO -C link-arg=/OPT:REF,ICF'},
         'source_file': 'crates/uv/src/lib.rs',
     },
+    # A Rust developer's edit loop: Cargo's dev profile as is (incremental
+    # compilation's many codegen units, full debug information, and rustc's
+    # own /OPT:REF,NOICF), with the toolchain ruff pins.
+    'ruff': {
+        'url': 'https://github.com/astral-sh/ruff.git', 'tag': '0.14.9',
+        'revision': '3f63ea4b504d50eaf3c479de68e4017d2434a160',
+        'cargo': ['build', '--locked', '--bin', 'ruff'], 'output': 'ruff.exe', 'cargo_env': {},
+        'source_file': 'crates/ruff/src/lib.rs',
+    },
     # Mid-size C++ compiled by MSVC cl.exe (/Z7) rather than clang-cl.
     'cmake': {
         'url': 'https://github.com/Kitware/CMake.git', 'tag': 'v3.31.12',
         'revision': '6acf7153156bb45038be62e79a32ed5a6ea2d00e',
         'cmake_source': '.', 'target': 'cmake', 'output': 'cmake.exe', 'compiler': 'cl',
+        'cmake_args': ['-DBUILD_TESTING=OFF', '-DBUILD_CursesDialog=OFF', '-DBUILD_QtDialog=OFF'],
+        'source_file': 'Source/cmakemain.cxx',
+    },
+    # The same, as a Visual Studio developer's Debug build links it: CMake's
+    # Debug flags with edit-and-continue objects (/ZI) naming compiler PDBs,
+    # and /DEBUG /INCREMENTAL as CMake passes them.
+    'cmake-debug': {
+        'url': 'https://github.com/Kitware/CMake.git', 'tag': 'v3.31.12',
+        'revision': '6acf7153156bb45038be62e79a32ed5a6ea2d00e',
+        'cmake_source': '.', 'target': 'cmake', 'output': 'cmake.exe', 'compiler': 'cl',
+        'configuration': ['-DCMAKE_BUILD_TYPE=Debug', '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=EditAndContinue'],
         'cmake_args': ['-DBUILD_TESTING=OFF', '-DBUILD_CursesDialog=OFF', '-DBUILD_QtDialog=OFF'],
         'source_file': 'Source/cmakemain.cxx',
     },
@@ -220,7 +240,7 @@ def prepare_cmake(name: str, recipe: dict, root: Path, llvm: Path, jobs: int, pr
     # MSVC cl.exe from the loaded Visual Studio environment, or LLVM's clang-cl.
     compiler = 'cl.exe' if recipe.get('compiler') == 'cl' else str(llvm / 'bin/clang-cl.exe')
     configure = [str(cmake), '-G', 'Ninja', '-S', str(source / recipe['cmake_source']), '-B', str(build),
-                 *RELWITHDEBINFO, '-DCMAKE_C_COMPILER=' + compiler, '-DCMAKE_CXX_COMPILER=' + compiler,
+                 *recipe.get('configuration', RELWITHDEBINFO), '-DCMAKE_C_COMPILER=' + compiler, '-DCMAKE_CXX_COMPILER=' + compiler,
                  '-DCMAKE_LINKER=' + str(root / 'capture-bin/lld-link.exe'), *recipe['cmake_args']]
     env = prepare.capture_environment(root, name, llvm, python)
     env['PATH'] = str(python.parent) + os.pathsep + env['PATH']
@@ -290,7 +310,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(r'D:\bald-workloads'))
     parser.add_argument('--llvm', type=Path, default=Path(r'C:\bald-tools\llvm-22.1.8'))
-    parser.add_argument('--only', nargs='+', choices=list(RECIPES), default=list(RECIPES))
+    # The developer-build captures (Cargo dev, MSVC Debug) are for edit-loop
+    # studies, not the fresh-link comparison: only when asked for.
+    parser.add_argument('--only', nargs='+', choices=list(RECIPES),
+                        default=[name for name in RECIPES if name not in ('ruff', 'cmake-debug')])
     parser.add_argument('--jobs', type=int, default=24)
     parser.add_argument('--all-links', action='store_true',
                         help='Capture every link of a CPython or Cargo build as a link set')

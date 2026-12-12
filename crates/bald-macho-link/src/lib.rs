@@ -423,8 +423,8 @@ pub fn link<'link>(
     } else {
         bald_macho_thunks::BranchThunks::default()
     };
-    let mut original_sizes = (arch == bald_macho_core::Arch::X86_64 && opts.header.incremental)
-        .then(|| out_secs.iter().map(|s| s.size).collect::<Vec<_>>());
+    let mut original_extents = (arch == bald_macho_core::Arch::X86_64 && opts.header.incremental)
+        .then(|| out_secs.iter().map(|s| s.extent).collect::<Vec<_>>());
     let ImageLayout {
         text_out,
         data_out,
@@ -488,9 +488,9 @@ pub fn link<'link>(
         }
         // Replan until GOT growth creates no further out-of-range loads.
         // Restore input sizes so incremental reserves are applied just once.
-        if let Some(sizes) = &original_sizes {
+        if let Some(sizes) = &original_extents {
             for (section, size) in out_secs.iter_mut().zip(sizes) {
-                section.size = *size;
+                section.extent = *size;
             }
         }
         bald_macho_link_synthetics::grow_got(
@@ -499,8 +499,8 @@ pub fn link<'link>(
             got_names.len() + local_got_names.len(),
             &opts.header,
         )?;
-        if let Some(sizes) = &mut original_sizes {
-            *sizes = out_secs.iter().map(|s| s.size).collect();
+        if let Some(sizes) = &mut original_extents {
+            *sizes = out_secs.iter().map(|s| s.extent).collect();
         }
     };
     // __PAGEZERO and __TEXT, then the data segments, for segment$ bounds.

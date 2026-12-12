@@ -233,6 +233,12 @@ def main():
         report['commits'] = args.commits
 
     def rebuild() -> bool:
+        # A commit may change the build graph (O3DE's package libraries):
+        # regenerate it, then build what the link reads now.
+        if commits and not app.get('scons'):
+            if replay.log_run([ninja, '-C', build, 'build.ninja'], build, log, env, check=False) != 0:
+                return False
+            inputs[:] = replay.direct_inputs(build, ninja, app['target'])
         return replay.log_run([*command, *inputs], build, log, env, check=False) == 0
 
     def restore():

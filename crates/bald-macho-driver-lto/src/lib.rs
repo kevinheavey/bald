@@ -34,6 +34,7 @@ pub fn run_lto<'link>(
     Session::require_support()?;
     let mut settings = settings::settings(request.options)?;
     let index_only = settings.adapter.index_only.enabled();
+    settings.adapter.regular_object = index_only && request.options.object_path_lto.is_some();
     // An incremental link naming no ThinLTO cache keeps one beside its relink cache.
     let wants_cache = request.incremental && request.options.lto_cache.is_none() && !settings.adapter.emit_llvm;
     let chosen_cache = bald_lto_cache_dir::beside(wants_cache && !index_only, input_context.cache_read().cache_path());
@@ -242,8 +243,13 @@ pub fn run_lto<'link>(
                     .compile_liblto(&visible.iter().chain(&native).map(|name| name.as_bytes()).collect::<Vec<_>>())?,
             }
         };
-        // --thinlto-index-only writes the index files and links nothing.
+        // An index-only link may still emit a regular native object.
         if index_only {
+            if let Some(path) = &request.options.object_path_lto {
+                let bytes = objects.into_iter().next().context("missing regular LTO object")?;
+                let path = bald_llvm_lto_types::ObjectOrdinal(0).macho_path(path, false);
+                state.lto_objects.push((path, input_context.storage().retain(bytes).as_slice()));
+            }
             return Ok(());
         }
         // ld64.lld writes the final task's module for --lto-emit-llvm.
@@ -259,7 +265,7 @@ pub fn run_lto<'link>(
                 .options
                 .object_path_lto
                 .as_ref()
-                .map(|path| if multiple || path.is_dir() { path.join(format!("{i}.o")) } else { path.clone() });
+                .map(|path| bald_llvm_lto_types::ObjectOrdinal(i).macho_path(path, multiple));
             let name = path.as_ref().map_or_else(|| format!("<lto:{i}>"), |p| p.display().to_string());
             if let Some(path) = path {
                 state.lto_objects.push((path, generated));

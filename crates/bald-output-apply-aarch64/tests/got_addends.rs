@@ -85,3 +85,12 @@ fn executable_tls_got_addends_are_refused_before_any_instruction_is_written() {
         assert_eq!(bytes, before);
     }
 }
+
+#[test]
+fn missing_slot_does_not_authorize_a_rewrite() {
+    for ty in [R_AARCH64_ADR_GOT_PAGE, R_AARCH64_LD64_GOT_LO12_NC] {
+        let mut at = input(ty, 0);
+        at.got_slot = None;
+        assert!(run(at, 0xf940_0063).is_err());
+    }
+}

@@ -197,7 +197,10 @@ impl<'a> Relocations<'a> {
     }
 
     pub fn storage_bytes(self) -> usize {
-        self.len() * if self.is_compact() { 16 } else { 24 }
+        match self {
+            Self::Compact(rows) => size_of_val(rows),
+            Self::Full(rows) => size_of_val(rows),
+        }
     }
 }
 

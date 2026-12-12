@@ -67,7 +67,7 @@ fn argument(compatibility: bool, alias: bool) -> &'static str {
 fn dylib_version_aliases_replace_only_their_own_field_before_validation() {
     let mut macho = ManuallyDrop::new(MachoArgs::default());
     macho.ld64_syntax = true;
-    macho.explicit_platform_version = true;
+    macho.platform_source = bald_args_macho::PlatformSource::Explicit;
     let mut versions = DylibVersions::default();
     let first: bool = kani::any();
     let second: bool = kani::any();

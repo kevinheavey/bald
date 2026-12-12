@@ -70,8 +70,8 @@ fn plan(files: &[FileRef<'_>], layout: &Layout<'_>, fixed: &Deletions) -> Result
                     .checked_add(count)
                     .filter(|end| *end <= object.sections[section].sh_size)
                     .ok_or_else(|| anyhow::anyhow!("{}: ALIGN padding exceeds section", object.name))?;
-                let start_mapped = old.map_or(off, |d| d.remap_boundary(off));
-                let end_mapped = old.map_or(end, |d| d.remap_boundary(end));
+                let start_mapped = old.map_or(off, |d| d.remap_boundary(off.into()).get());
+                let end_mapped = old.map_or(end, |d| d.remap_boundary(end.into()).get());
                 let available = end_mapped - start_mapped;
                 let position = base + start_mapped - removed;
                 let mut keep = position.wrapping_neg() & (alignment - 1);

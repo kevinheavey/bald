@@ -67,7 +67,7 @@ pub fn geometry(mini: &Mini, image: &OutputImage) -> Result<Vec<(u64, Vec<u8>)>,
                 updated[..16].fill(0);
                 updated[..section.sectname.len()].copy_from_slice(section.sectname.as_bytes());
                 Le::put_at::<u64>(&mut updated, 32, section.addr);
-                Le::put_at::<u64>(&mut updated, 40, section.size);
+                Le::put_at::<u64>(&mut updated, 40, section.extent.allocated());
                 Le::put_at::<u32>(&mut updated, 48, section.offset);
                 if updated != bytes {
                     writes.push((field as u64, updated));

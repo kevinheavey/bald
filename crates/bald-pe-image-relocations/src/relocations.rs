@@ -892,3 +892,6 @@ impl Slots {
         self.generation
     }
 }
+
+#[cfg(kani)]
+mod proofs;

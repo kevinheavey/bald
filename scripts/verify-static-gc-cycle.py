@@ -526,7 +526,8 @@ def proofs():
          "reachable truncated relocation table"]),
         ("bald-elf-replace-moves", "--tests", ["archive_patch_matches_fresh_scans_after_two_edits",
          "weak_pointer_bytes_follow_archive_selection_across_edits", "selected_symbol_owners_survive_population_compaction",
-         "elf_archive_edit_preserves_live_weak_field_and_membership"], ["both members return after retirement",
+         "saved_selection_round_trips", "elf_archive_edit_selects_the_live_weak_provider",
+         "weak_provider_transition_matches_fresh_relocation"], ["both members return after retirement",
          "retired pointer is rewritten", "a surviving provider follows a discarded owner",
          "demand in dead code extracts the member and the weak observer keeps its definition live"]),
         ("bald-elf-replace-spans", "--tests", ["exclusive_entries_cannot_share_a_byte_with_another_owner"],
@@ -547,10 +548,11 @@ def proofs():
         ("bald-elf-replace-first", "--lib", ["reserved_table_bytes_have_an_exclusive_file_backed_placement"],
          ["touching allocated neighbor permits growth", "file-only alias occupies the growth tail",
           "same-start section extends into the reservation", "extended section count occupies no file bytes"]),
-        ("bald-elf-replace-eh", "--lib", ["moving_unwind_records_preserves_their_encoded_targets",
+        ("bald-elf-replace-eh", "--lib", ["moving_record_fixture_has_the_expected_layout",
+         "moving_unwind_records_preserves_their_encoded_targets",
          "compacted_cie_pointer_reaches_its_owner_or_declines", "narrow_record_keeps_its_pc_or_declines_movement",
          "header_displacements_reach_all_three_elf64_targets_or_decline"] +
-         ["rebuilt_header_keeps_" + case for case in ("neither", "first", "second", "both")] +
+         ["rebuilt_header_keeps_" + case for case in ("neither", "one", "both")] +
          ["collecting_unwind_records_keeps_" + case for case in ("neither", "first", "second", "both")],
          ["signed move preserves absent LSDA", "unsigned move retains three live pointers",
           "LSDA would become the null sentinel", "second live FDE moves into retired first record",
@@ -563,7 +565,7 @@ def proofs():
           "moved PC uses the minimum signed halfword", "unsigned halfword movement exceeds its field by one",
           "table encodes the minimum signed displacement", "frame pointer field crosses the ELF64 address limit"]),
         ("bald-elf-replace-unwind", "--lib", ["rewritten_unwind_table_matches_fresh_rows",
-         "first_indexed_fde_has_the_fixture_layout", "second_indexed_fde_has_the_fixture_layout",
+         "indexed_fdes_have_the_fixture_layout",
          "indexed_fde_retirement_matches_filtering_the_live_functions"], ["same function PC now finds its new FDE",
          "both FDEs for a common PC retire"]),
         ("bald-elf-replace-reloc", "--tests", ["raw_static_section_" + k for k in ("pc32", "plt32", "64")],

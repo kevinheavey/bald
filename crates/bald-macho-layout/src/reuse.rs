@@ -14,6 +14,8 @@ struct Section<S = String> {
     flags: u32,
     align: u32,
     size: u64,
+    /// The reserve past the end `section_64` reports (on the wire only).
+    private_tail: u64,
     addr: u64,
     offset: u32,
     zerofill: bool,
@@ -22,12 +24,14 @@ struct Section<S = String> {
 }
 impl<'a> Section<&'a str> {
     fn of(s: &'a OutSec) -> Self {
+        let (size, private_tail) = s.extent.parts();
         Self {
             segment: &s.segname,
             name: &s.sectname,
             flags: s.flags,
             align: s.align_pow2,
-            size: s.size,
+            size,
+            private_tail,
             addr: s.addr,
             offset: s.offset,
             zerofill: s.zerofill,
@@ -37,12 +41,15 @@ impl<'a> Section<&'a str> {
     }
 }
 impl Section {
+    fn extent(&self) -> Option<bald_macho_core::SectionExtent> {
+        bald_macho_core::SectionExtent::checked(self.size, self.private_tail)
+    }
     fn apply(self, s: &mut OutSec) {
+        s.extent = self.extent().expect("plan extents checked before applying");
         s.segname = self.segment;
         s.sectname = self.name;
         s.flags = self.flags;
         s.align_pow2 = self.align;
-        s.size = self.size;
         s.addr = self.addr;
         s.offset = self.offset;
         s.zerofill = self.zerofill;
@@ -154,6 +161,7 @@ impl Plan {
     fn apply(self, sections: &mut [OutSec]) -> Option<ImageLayout> {
         let count = sections.len();
         if self.sections.len() != count
+            || self.sections.iter().any(|s| s.extent().is_none())
             || self
                 .text
                 .iter()
@@ -204,3 +212,6 @@ pub fn layout(r: LayoutRequest<'_>, session: Option<&Session>) -> anyhow::Result
     }
     Ok(result)
 }
+
+#[cfg(kani)]
+mod proofs;

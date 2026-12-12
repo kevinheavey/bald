@@ -52,7 +52,7 @@ enum Bytes<'a> {
     Owned(Box<[u8]>),
     Borrowed(&'a [u8]),
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Roots<'a> {
     pub selection_order: Option<Box<order::Order>>,
     /// Transient authenticated numeric uses for managed weak bindings. Archive
@@ -76,21 +76,9 @@ impl Bytes<'_> {
         }
     }
 }
-impl Default for Roots<'_> {
+impl Default for Bytes<'_> {
     fn default() -> Self {
-        Self {
-            rows: Bytes::Borrowed(&[]),
-            aliases: Bytes::Borrowed(&[]),
-            private: Bytes::Borrowed(&[]),
-            sources: Bytes::Borrowed(&[]),
-            suppressed: BTreeSet::new(),
-            numeric_users: None,
-            selection_order: None,
-            boundaries: BTreeMap::new(),
-            private_sizes: BTreeMap::new(),
-            initial_boundaries: Bytes::Borrowed(&[]),
-            initial_sizes: Bytes::Borrowed(&[]),
-        }
+        Self::Borrowed(&[])
     }
 }
 fn key(row: &[u8]) -> u128 {

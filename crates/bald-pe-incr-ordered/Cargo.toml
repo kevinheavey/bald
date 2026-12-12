@@ -22,6 +22,9 @@ bald-pe-incr-select.workspace = true
 bald-pe-incr-image.workspace = true
 bald-pe-incr-tables.workspace = true
 bald-relink-reason.workspace = true
+bald-pe-incr-live-users.workspace = true
+bald-pe-incr-refs.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 twox-hash.workspace = true
 

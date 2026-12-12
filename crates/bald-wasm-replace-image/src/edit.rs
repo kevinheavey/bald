@@ -23,7 +23,7 @@ pub(crate) fn leb(out: &mut Vec<u8>, mut value: u64) {
 pub fn prefix(
     image: &Image<'_>,
     bytes: &[u8],
-    (types, functions, table): (&[Vec<u8>], &[u32], &[u32]),
+    (types, functions, table): (&[Vec<u8>], &[u32], &[bald_wasm_replace_check::indices::FunctionIndex]),
     writes: &mut Writes,
 ) -> Result<(), String> {
     if types.is_empty() && functions.is_empty() && table.is_empty() {
@@ -57,7 +57,7 @@ pub fn prefix(
     if fresh_elements {
         let mut elements = vec![1, 0, 0x41, 1, 0x0b];
         leb(&mut elements, table.len() as u64);
-        table.iter().for_each(|&f| leb(&mut elements, u64::from(f)));
+        table.iter().for_each(|&f| leb(&mut elements, u64::from(f.0)));
         made.push((9, elements));
     }
     for s in &image.sections[..code - 1] {
@@ -115,7 +115,7 @@ pub fn prefix(
                 uleb(bytes, &mut at).ok_or("elements are unreadable")?;
                 leb(&mut payload, u64::from(count) + table.len() as u64);
                 payload.extend_from_slice(&bytes[at..s.end]);
-                table.iter().for_each(|&f| leb(&mut payload, u64::from(f)));
+                table.iter().for_each(|&f| leb(&mut payload, u64::from(f.0)));
             }
             _ => {
                 out.extend_from_slice(&bytes[s.start..s.end]);

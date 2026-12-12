@@ -262,9 +262,9 @@ pub fn apply_section<'link>(
             let alignment =
                 if rela.sym() != 0 { 1u64 << (rela.r_addend & 63) } else { (rela.r_addend as u64).wrapping_add(4) };
             let padded = rela.r_offset + alignment.saturating_sub(4);
-            let end = dels.map_or(padded, |d| d.remap(padded));
+            let end = dels.map_or(padded, |d| d.remap(padded.into()).get());
             // Past a maximum skip (above the low byte) no padding is kept.
-            let start = dels.map_or(rela.r_offset, |d| d.remap(rela.r_offset));
+            let start = dels.map_or(rela.r_offset, |d| d.remap(rela.r_offset.into()).get());
             let skip = job.addr.wrapping_add(start).wrapping_neg() & (alignment.max(1) - 1);
             let max_skip = if rela.sym() != 0 { rela.r_addend as u64 >> 8 } else { 0 };
             if max_skip != 0 && skip > max_skip {
@@ -543,7 +543,7 @@ pub fn apply_section<'link>(
                     R_LARCH_TLS_GD_PCADD_HI20 => slot(sym, GotEntry::TlsIndex)?.wrapping_add_signed(a),
                     _ => sa,
                 };
-                let high_offset = dels.map_or(rela.r_offset, |d| d.remap(rela.r_offset));
+                let high_offset = dels.map_or(rela.r_offset, |d| d.remap(rela.r_offset.into()).get());
                 let delta = target.wrapping_sub(job.addr.wrapping_add(high_offset));
                 let delta = if obj.elf32 { delta as i32 as i64 } else { delta as i64 };
                 if !obj.elf32 && !fits::<32>(delta.wrapping_add(0x800)) {

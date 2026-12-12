@@ -1,6 +1,4 @@
-//! Recompute section reachability when the entire static link consists of
-//! ordinary named input sections. A previous address is evidence of where
-//! to patch a section, never evidence that the new program still needs it.
+//! Recompute static reachability. A previous address alone does not prove liveness.
 mod detached;
 pub mod selection;
 use bald_elf_replace::Changed;
@@ -19,18 +17,21 @@ struct Input<'a> {
     adopt: bool,
     fixed_winner: bool,
 }
-
 pub struct Population<'a> {
     inputs: Vec<Input<'a>>,
     dead: FxHashSet<Vec<u8>>,
 }
-
+#[derive(Clone, Copy)]
+pub struct DefaultHooks {
+    pub init: bool,
+    pub fini: bool,
+}
 pub fn read<'a>(
     image: &Image<'_>,
     shelf: &'a Shelf<'_, '_, '_>,
     changed: &[Changed<'a>],
     required: &FxHashSet<Vec<u8>>,
-    default_hooks: [bool; 2],
+    default_hooks: DefaultHooks,
 ) -> Result<Option<Population<'a>>, String> {
     if image.pie
         || image.dynamic.is_some()
@@ -83,7 +84,7 @@ fn analyze<'a>(
     files: Vec<(String, Object<'a>)>,
     mut archives: Vec<usize>,
     required: &FxHashSet<Vec<u8>>,
-    default_hooks: [bool; 2],
+    default_hooks: DefaultHooks,
     winners: Option<&FxHashMap<&[u8], bald_elf_replace_reach::archive::SelectedOwner>>,
 ) -> Result<Option<Population<'a>>, String> {
     let mut definitions = FxHashMap::default();
@@ -158,8 +159,9 @@ fn analyze<'a>(
         }
     }
     let mut masks: Vec<Vec<bool>> = files.iter().map(|(_, o)| vec![false; o.elf.sections.len()]).collect();
-    let hooks =
-        [b"_init".as_slice(), b"_fini"].into_iter().zip(default_hooks).filter_map(|(name, used)| used.then_some(name));
+    let hooks = [default_hooks.init.then_some(b"_init".as_slice()), default_hooks.fini.then_some(b"_fini")]
+        .into_iter()
+        .flatten();
     let retained = files.iter().enumerate().flat_map(|(file, (_, o))| {
         o.elf
             .sections

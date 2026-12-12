@@ -288,16 +288,12 @@ fn apply(s: &mut ParseState<'_>, diag: &Diagnostics, token: Token) -> bool {
 macro_rules! transitions {
     ($case:ident, $operands:expr) => {
         mod $case {
+            // The captured vector length is concrete. Both parsers use the
+            // same storage and transition checks, so vary the dialect in place.
             #[kani::proof]
             #[kani::unwind(32)]
-            fn cli_contract_gnu_transition() {
-                super::check_transition(false, $operands);
-            }
-
-            #[kani::proof]
-            #[kani::unwind(32)]
-            fn cli_contract_lld_transition() {
-                super::check_transition(true, $operands);
+            fn cli_contract_transition() {
+                super::check_transition(kani::any(), $operands);
             }
         }
     };
@@ -327,10 +323,9 @@ fn check_transition(lld: bool, operands: usize) {
         assert!(model.valid_modes(lld));
         assert!(represents(s, &diag, model));
         if operands == LIMIT {
-            kani::cover!(
-                token == Token::Pop && model.saved.len == 2 && model.operands.len == LIMIT,
-                "nested pop preserves four operands"
-            );
+            let nested = token == Token::Pop && model.saved.len == 2 && model.operands.len == LIMIT;
+            kani::cover!(!lld && nested, "GNU nested pop preserves four operands");
+            kani::cover!(lld && nested, "LLD nested pop preserves four operands");
         }
         for _ in 0..LIMIT {
             let Some(saved) = model.saved.pop() else { break };

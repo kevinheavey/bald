@@ -71,10 +71,10 @@ pub fn render_map(inputs: &MapInputs<'_>) -> String {
     let _ = writeln!(m, "# Address\tSize    \tSegment\tSection");
     for &si in sec_order {
         let s = &out_secs[si.index()];
-        if s.size == 0 {
+        if s.extent.allocated() == 0 {
             continue;
         }
-        let _ = writeln!(m, "{:#011x}\t{:#010x}\t{}\t{}", s.addr, s.size, s.segname, s.sectname);
+        let _ = writeln!(m, "{:#011x}\t{:#010x}\t{}\t{}", s.addr, s.extent.allocated(), s.segname, s.sectname);
     }
 
     // Map records carry explicit extents: a linker-created slot and a literal
@@ -165,7 +165,7 @@ pub fn render_map(inputs: &MapInputs<'_>) -> String {
             }
         }
     }
-    let common_end = out_secs.iter().find(|s| s.sectname == "__common").map_or(0, |s| s.addr + s.size);
+    let common_end = out_secs.iter().find(|s| s.sectname == "__common").map_or(0, |s| s.addr + s.extent.allocated());
     let mut common_order: Vec<_> = common_syms.iter().collect();
     common_order.sort_unstable_by_key(|symbol| symbol.address);
     for (index, symbol) in common_order.iter().enumerate() {
@@ -192,12 +192,12 @@ pub fn render_map(inputs: &MapInputs<'_>) -> String {
                     (got_names.iter().chain(local_got_names).copied().collect(), "non-lazy-pointer-to-local: ", 8)
                 }
                 bald_macho_types::SectionKind::ThreadPtrs => (tlvp_names.to_vec(), "thread-local-pointer: ", 8),
-                bald_macho_types::SectionKind::UnwindInfo if section.size != 0 => {
-                    syms.push((section.addr, section.size, 0, "compact unwind info".into()));
+                bald_macho_types::SectionKind::UnwindInfo if section.extent.allocated() != 0 => {
+                    syms.push((section.addr, section.extent.allocated(), 0, "compact unwind info".into()));
                     continue;
                 }
-                bald_macho_types::SectionKind::StubHelper if section.size != 0 => {
-                    syms.push((section.addr, section.size, 0, "stub helper".into()));
+                bald_macho_types::SectionKind::StubHelper if section.extent.allocated() != 0 => {
+                    syms.push((section.addr, section.extent.allocated(), 0, "stub helper".into()));
                     continue;
                 }
                 bald_macho_types::SectionKind::CompactUnwind

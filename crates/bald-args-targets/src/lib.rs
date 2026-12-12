@@ -85,6 +85,7 @@ target_options! {
     Zicfiss = "zicfiss" => Riscv,
     ZicfissReport = "zicfiss-report" => Riscv,
     ZicfilpUnlabeledReport = "zicfilp-unlabeled-report" => Riscv,
+    ZicfilpFuncSigReport = "zicfilp-func-sig-report" => Riscv,
     Ibt = "ibt" => X86,
     Ibtplt = "ibtplt" => X86,
     Shstk = "shstk" => X86,

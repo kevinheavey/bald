@@ -103,52 +103,52 @@ pub fn pdata_output(state: &State) -> Option<u32> {
     bald_pe_incr_model::output_named(&state.outputs, &state.merges, b".pdata")
 }
 
+enum AliasDisposition<'a> {
+    Kept,
+    SameTarget,
+    UnchangedReplay,
+    CompetingMember(&'a [u8]),
+}
+
 /// A weak alias of the object's for a name another object's archive member
 /// defines. A full link pulls no member for a name a loose object already
 /// aliases, so the alias may now win over the member the image holds. An
-/// alias the full link saw lose to the member stands.
+/// alias the full link saw lose to the member stands, as does one the name
+/// resolved through (MSVC's `??_E` aliasing a `??_G` whose COMDAT copy was
+/// another member's: taken for a member's definition, it refused every
+/// re-placing patch of CMake's MSVC Debug build), and every alias of an
+/// object unchanged since the full link (a recorded user a patch replays).
 fn alias_over_member<'o>(state: &State, oi: usize, object: &'o CoffObject<'_>) -> Option<&'o [u8]> {
     let key = bald_pe_incr_state::state::name_key;
-    (0..object.symbols.len()).find_map(|index| {
-        object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
+    let unchanged = std::cell::OnceCell::new();
+    let unchanged = || {
+        *unchanged.get_or_init(|| bald_pe_write_plan::coff_bytes_digest(object.data) == Some(state.objects[oi].digest))
+    };
+    let classify = |index| {
+        let target = object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
         let name = object.symbol_name(&object.symbols[index]);
         let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) = state.resolve(name) else {
             return None;
         };
         if (state.kept_aliases).binary_search(&(oi as u32, key(name))).is_ok() {
-            return None;
+            return Some(AliasDisposition::Kept);
+        }
+        let target = object.symbols.get(target.index()).map(|symbol| object.symbol_name(symbol));
+        if target.and_then(|target| state.resolve(target)).is_some_and(
+            |resolved| matches!(resolved, bald_pe_incr_model::Resolved::Defined { rva: at, .. } if at == rva),
+        ) {
+            return Some(AliasDisposition::SameTarget);
+        }
+        if unchanged() {
+            return Some(AliasDisposition::UnchangedReplay);
         }
         let definer = state.owner_of(rva)?;
-        (definer != oi && state.objects[definer].name.ends_with(')')).then_some(name)
-    })
-}
-
-/// A name of `State::chain_names` the object now refers to or defines other
-/// than as before: lld-link may now apply, or no longer apply, an alias to it.
-fn chain_change(state: &State, oi: usize, object: &CoffObject<'_>, keys: &[u128]) -> Option<String> {
-    if state.chain_names.is_empty() {
-        return None;
-    }
-    let old = |k: u128| {
-        (state.chain_names)
-            .binary_search_by(|&(n, o, _)| (n, o).cmp(&(k, oi as u32)))
-            .map_or(0, |i| state.chain_names[i].2)
+        (definer != oi && state.objects[definer].is_member()).then_some(AliasDisposition::CompetingMember(name))
     };
-    let mut now: FxHashMap<u128, (&[u8], u8)> = FxHashMap::default();
-    for (symbol, &k) in object.symbols.iter().zip(keys) {
-        if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-            && (state.chain_names).binary_search_by(|&(n, o, _)| (n, o).cmp(&(k, u32::MAX))).is_ok()
-        {
-            now.entry(k).or_insert((object.symbol_name(symbol), 0)).1 |= if symbol.section_number > 0 { 2 } else { 1 };
-        }
-    }
-    if let Some((_, &(name, _))) = now.iter().find(|&(&k, &(_, bits))| old(k) != bits) {
-        return Some(format!("`{}`", String::from_utf8_lossy(name)));
-    }
-    // A name the old object mentioned and the new one does not.
-    (state.chain_names.iter())
-        .find(|&&(k, o, _)| o == oi as u32 && !now.contains_key(&k))
-        .map(|_| "a name it no longer mentions".to_string())
+    (0..object.symbols.len()).find_map(|index| match classify(index)? {
+        AliasDisposition::CompetingMember(name) => Some(name),
+        AliasDisposition::Kept | AliasDisposition::SameTarget | AliasDisposition::UnchangedReplay => None,
+    })
 }
 
 fn aligned_offset(base: u64, offset: u64, align: u64) -> u64 {
@@ -301,7 +301,7 @@ pub fn place(
     let pinned: FxHashMap<u128, &Pinned> =
         detail.pinned.iter().filter(|p| !unused(p.key)).map(|p| (p.key, p)).collect();
     let own: rustc_hash::FxHashSet<u128> = detail.pinned.iter().map(|p| p.key).collect();
-    if let Some(name) = chain_change(state, oi, object, &symbol_keys) {
+    if let Some(name) = bald_pe_incr_chain_names::chain_change(state, oi, object, &symbol_keys) {
         return Err(format!(
             "{} changes whether {name}, which an /ALTERNATENAME names, is referenced or defined",
             object.name,
@@ -453,6 +453,14 @@ pub fn place(
     let mut sections = Vec::new();
     let mut cursors: Vec<u64> = state.outputs.iter().map(|o| o.cursor).collect();
     let mut gaps = bald_pe_incr_gaps::Gaps::new(&detail.sections, &detail.pinned, &state.outputs);
+    // This object's ordered-table rows by key, the first kept: scanning them
+    // all per section took 49 s of a patch replaying 844 MSVC Debug objects.
+    let mut projected_rows: FxHashMap<&[u8], &_> = FxHashMap::default();
+    for row in state.ordered.as_ref().into_iter().flat_map(|g| &g.projected) {
+        if row.owner as usize == oi {
+            projected_rows.entry(row.key.as_slice()).or_insert(row);
+        }
+    }
     for si in 0..object.sections.len() {
         if keep[si] != Some(true) {
             continue;
@@ -484,24 +492,27 @@ pub fn place(
             })?,
         };
         let size = if bss { u64::from(header.virtual_size).max(len) } else { len };
-        // Initialized contents must end within the file bytes: an old `.bss`
-        // slot or a freed gap past them does not hold them, the reserve does.
-        let in_file = |off: u64| bss || off.checked_add(size).is_some_and(|end| end <= state.outputs[out as usize].raw);
         // An output section no input filled in the full link is not in the
         // image: it has no address, so only empty sections may join it.
         if size != 0 && state.outputs[out as usize].rva == 0 {
             return Err(format!("{} has no output section for {}", object.name, String::from_utf8_lossy(name)).into());
         }
-        // A section stays put only if its pinned definitions do: a jump at an
-        // old address cannot share a slot with the code that replaced it.
-        // Pinned addresses outside the slot are jumps an earlier patch left,
-        // which follow the code wherever it goes.
-        let clear = |start: u64, capacity: u64| {
-            section_pins.get(&si).is_none_or(|pins| {
-                pins.iter().all(|&(value, rva)| rva == start + value || !(start..start + capacity).contains(&rva))
-            })
+        let output = &state.outputs[out as usize];
+        let request = bald_pe_incr_gaps::reuse::Request {
+            rva: output.rva,
+            raw: output.raw,
+            size,
+            align,
+            bss,
+            pins: section_pins.get(&si).map_or(&[], Vec::as_slice),
         };
-        let pins_hold = |p: &SectionState| clear(state.outputs[p.out as usize].rva + p.off, p.capacity.max(1));
+        // A slot must keep a `$` section between the lower and higher suffixes
+        // of its namespace, as a full link places it; else the reserve does.
+        let section = (name, header.characteristics);
+        let in_order = |start: u64| {
+            let off = start - state.outputs[out as usize].rva;
+            bald_pe_incr_suffix_order::fits(&state.suffix_runs, out, section, off, size)
+        };
         let code = header.characteristics & IMAGE_SCN_CNT_CODE != 0;
         // An entry of a table between markers keeps its place in the table.
         let fixed = bald_pe_incr_refs::policy::fixed_position(name)
@@ -510,7 +521,7 @@ pub fn place(
                     .is_some_and(|group| state.groups.binary_search_by(|g| g.as_slice().cmp(group)).is_ok()));
         // Data holding a name another object gave up keeps the name's
         // address in that object's old slot, if it fits there.
-        let adopted = section_pins.get(&si).into_iter().flatten().find_map(|&(value, rva)| {
+        let adopted = request.pins.iter().find_map(|&(value, rva)| {
             let &(_, _, slot_off, slot_capacity) = state.vacated.iter().find(|v| v.0 == rva && v.1 == out)?;
             let off = rva.checked_sub(state.outputs[out as usize].rva)?.checked_sub(value)?;
             let fits = off >= slot_off
@@ -518,12 +529,10 @@ pub fn place(
                 && (state.outputs[out as usize].rva + off).is_multiple_of(align);
             let capacity = slot_off + slot_capacity - off;
             let start = state.outputs[out as usize].rva + off;
-            (!code && !fixed && fits && clear(start, capacity) && in_file(off)).then_some((off, capacity))
+            (!code && !fixed && fits && request.clear(start, capacity) && request.in_file(off) && in_order(start))
+                .then_some((off, capacity))
         });
-        let projected = state
-            .ordered
-            .as_ref()
-            .and_then(|g| g.projected.iter().find(|r| r.owner as usize == oi && r.key == keys[si]));
+        let projected = projected_rows.get(keys[si].as_slice()).copied();
         let (off, capacity) = match previous {
             _ if projected.is_some() => {
                 let row = projected.unwrap();
@@ -537,13 +546,7 @@ pub fn place(
             }
             // An empty section needs only an address.
             _ if size == 0 => previous.map_or((0, 0), |p| (p.off, 0)),
-            Some(p)
-                if p.out == out
-                    && size <= p.capacity
-                    && (state.outputs[out as usize].rva + p.off).is_multiple_of(align)
-                    && pins_hold(p)
-                    && in_file(p.off) =>
-            {
+            Some(p) if p.out == out && request.can_reuse(p, in_order) => {
                 reused.insert(keys[si].clone());
                 (p.off, p.capacity)
             }
@@ -564,7 +567,9 @@ pub fn place(
                 && size != 0
                 && let Some((off, capacity, key)) =
                     gaps.take((out, state.outputs[out as usize].rva), align, size, |start, capacity| {
-                        in_file(start - state.outputs[out as usize].rva) && clear(start, capacity)
+                        request.in_file(start - state.outputs[out as usize].rva)
+                            && request.clear(start, capacity)
+                            && in_order(start)
                     }) =>
             {
                 reused.insert(key);
@@ -632,7 +637,7 @@ pub fn place(
         // initializer, would read as zero.
         let backing = if bss {
             Backing::ZeroFill { code }
-        } else if size == 0 || in_file(off) {
+        } else if size == 0 || request.in_file(off) {
             Backing::Initialized { code }
         } else {
             return Err(bald_relink_reason::Decline::new(
@@ -646,6 +651,9 @@ pub fn place(
             )
             .into());
         };
+        if bald_pe_incr_ordered_state::tracked_group(name, &state.groups).is_none() {
+            bald_pe_incr_suffix_order::place(&mut state.suffix_runs, oi as u32, out, section, off, off + size)?;
+        }
         sections.push(SectionState { key: keys[si].clone(), out, off, len, capacity });
         placed.push(Placed(Placement { section: si, out, off, capacity, backing }));
     }

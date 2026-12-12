@@ -8,13 +8,14 @@ pub(super) fn request(
     plan: &Plan<'_>,
     resolutions: &[(usize, Vec<c_int>)],
     output: &str,
+    options: &[String],
     file: &mut impl Write,
 ) -> Result<()> {
     file.write_all(MAGIC)?;
     blob(file, plan.plugin.as_bytes())?;
     blob(file, output.as_bytes())?;
     number(file, plan.kind as u64)?;
-    strings(file, &plan.options)?;
+    strings(file, options)?;
     strings(file, &plan.wrap)?;
     number(file, plan.inputs.len() as u64)?;
     for (handle, name, data) in &plan.inputs {
@@ -28,6 +29,22 @@ pub(super) fn request(
         }
     }
     Ok(())
+}
+
+/// LLVMgold treats saving stages and emitting assembly or bitcode as mutually
+/// exclusive. Run the saved-stage hooks in isolation with the same resolutions.
+/// Keep generated native objects private to the worker.
+pub(super) fn save_stages(plan: &Plan<'_>, resolutions: &[(usize, Vec<c_int>)]) -> Result<()> {
+    let dir = tempfile::Builder::new().prefix("bald-lto-stages-").tempdir()?;
+    let path = dir.path().join("request");
+    let mut options: Vec<_> = plan.options.iter().filter(|s| !super::raw_output(s)).cloned().collect();
+    options.push(format!("obj-path={}", dir.path().join("native").display()));
+    let mut file = std::io::BufWriter::new(std::fs::File::create(&path)?);
+    request(plan, resolutions, &plan.output, &options, &mut file)?;
+    blob(&mut file, b"")?;
+    file.flush()?;
+    drop(file);
+    super::run_worker(&path)
 }
 
 pub(super) fn publish(path: &Path, generated: GeneratedInputs) -> Result<()> {

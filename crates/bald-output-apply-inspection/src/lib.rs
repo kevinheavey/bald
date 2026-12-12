@@ -100,7 +100,7 @@ pub fn restore_fields(
             }
             _ => continue,
         };
-        let offset = usize::try_from(layout.deletions.remap(job.section, rela.r_offset))
+        let offset = usize::try_from(layout.deletions.remap(job.section, rela.r_offset.into()).get())
             .map_err(|e| int_context(e, "inspection relocation offset exceeds usize"))?;
         let original = src
             .get(rela.r_offset as usize..)

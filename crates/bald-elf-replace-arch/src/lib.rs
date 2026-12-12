@@ -455,3 +455,33 @@ mod tests {
         );
     }
 }
+
+/// A full link may rewrite individual pads even without a feature note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LandingPadPolicy {
+    None,
+    ImageWide,
+    Rewritten,
+}
+impl LandingPadPolicy {
+    pub fn from_note(guarded: bool) -> Self {
+        if guarded { Self::ImageWide } else { Self::None }
+    }
+    pub fn include_rewrites(&mut self, rewrites: bool) {
+        if rewrites && *self == Self::None {
+            *self = Self::Rewritten;
+        }
+    }
+    pub fn required(self) -> bool {
+        self != Self::None
+    }
+}
+#[test]
+fn local_rewrites_survive_a_missing_feature_bit() {
+    let mut pads = LandingPadPolicy::from_note(false);
+    pads.include_rewrites(true);
+    assert!(pads.required());
+    let mut full = LandingPadPolicy::from_note(true);
+    full.include_rewrites(false);
+    assert_eq!(full, LandingPadPolicy::ImageWide);
+}

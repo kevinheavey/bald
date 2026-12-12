@@ -6,54 +6,68 @@
 //! are later discarded unread.
 use anyhow::{Context, Result};
 use bald_elf_abi::Rela;
+use bald_elf_crel::{CompactDecode, CrelTable};
 use bald_input_storage::LinkStorage;
 use bald_reloc_records::{CompactRela, Relocations};
+use std::num::NonZeroU32;
 use std::sync::OnceLock;
+#[derive(Clone, Copy)]
+enum LazyEncoding<'a> {
+    Crel(CrelTable<'a>),
+    Profile(&'a [u8], NonZeroU32),
+    Wire { bytes: &'a [u8], count: usize, wire: bald_reloc_wire::Wire, machine: u16, target: &'a [u8] },
+}
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(size_of::<LazyRelocations>() <= 72);
 /// A non-allocated section's CREL or profile REL table, size-checked at parse.
 #[derive(Clone)]
 pub struct LazyRelocations<'link> {
     pub target: u32,
-    // Nonzero for a profile REL table; uses the existing target-word padding.
-    profile_symbols: u32,
-    bytes: &'link [u8],
-    /// A table a transcoded image keeps in its input's form, with the
-    /// image's machine and the bytes of the section it relocates.
-    wire: Option<(bald_reloc_wire::Wire, u16, &'link [u8])>,
-    count: usize,
+    encoding: LazyEncoding<'link>,
     // An arena-owned view's address, without a lifetime: ObjectFile remains
     // covariant in 'link.
     decoded: OnceLock<usize>,
 }
 impl<'link> LazyRelocations<'link> {
-    pub(crate) fn new(target: u32, bytes: &'link [u8], count: usize) -> Self {
-        Self { target, profile_symbols: 0, bytes, wire: None, count, decoded: OnceLock::new() }
+    pub(crate) fn new(target: u32, table: CrelTable<'link>) -> Self {
+        Self { target, encoding: LazyEncoding::Crel(table), decoded: OnceLock::new() }
     }
-    pub(crate) fn profile(target: u32, bytes: &'link [u8], symbols: u32) -> Self {
-        Self { target, profile_symbols: symbols, bytes, wire: None, count: bytes.len() / 16, decoded: OnceLock::new() }
+    pub(crate) fn profile(target: u32, bytes: &'link [u8], symbols: NonZeroU32) -> Self {
+        Self { target, encoding: LazyEncoding::Profile(bytes, symbols), decoded: OnceLock::new() }
     }
     pub(crate) fn wire(
-        target: u32,
+        id: u32,
         bytes: &'link [u8],
         count: usize,
-        wire: (bald_reloc_wire::Wire, u16, &'link [u8]),
+        (wire, machine, target): (bald_reloc_wire::Wire, u16, &'link [u8]),
     ) -> Self {
-        Self { target, profile_symbols: 0, bytes, wire: Some(wire), count, decoded: OnceLock::new() }
+        Self {
+            target: id,
+            encoding: LazyEncoding::Wire { bytes, count, wire, machine, target },
+            decoded: OnceLock::new(),
+        }
     }
     pub fn count(&self) -> usize {
-        self.count
+        match self.encoding {
+            LazyEncoding::Crel(t) => t.count(),
+            LazyEncoding::Profile(bytes, _) => bytes.len() / 16,
+            LazyEncoding::Wire { count, .. } => count,
+        }
     }
     pub fn decoded(&self, storage: &'link LinkStorage) -> Result<&'link Relocations<'link>> {
         if let Some(decoded) = self.kept() {
             return Ok(decoded);
         }
-        let rows = if let Some((wire, machine, target)) = self.wire {
-            let mut rows = Vec::new();
-            bald_reloc_wire::decode_into(wire, machine, self.bytes, target, &mut rows)?;
-            Relocations::Full(storage.retain(rows).as_slice())
-        } else if self.profile_symbols != 0 {
-            crate::decoded::profile(storage, self.bytes, self.profile_symbols)?
-        } else {
-            crate::decoded::retained(storage, self.bytes, self.count).context("invalid CREL relocation table")?.0
+        let rows = match self.encoding {
+            LazyEncoding::Wire { wire, machine, target, bytes, .. } => {
+                let mut rows = Vec::new();
+                bald_reloc_wire::decode_into(wire, machine, bytes, target, &mut rows)?;
+                Relocations::Full(storage.retain(rows).as_slice())
+            }
+            LazyEncoding::Profile(bytes, symbols) => crate::decoded::profile(storage, bytes, symbols.get())?,
+            LazyEncoding::Crel(table) => {
+                crate::decoded::retained(storage, table).context("invalid CREL relocation table")?.0
+            }
         };
         let decoded: &'link Relocations<'link> = storage.with_arena(|arena| &arena.copy_slice(&[rows])[0]);
         // Concurrent first users may produce equivalent copies.
@@ -69,43 +83,40 @@ impl<'link> LazyRelocations<'link> {
         if let Some(decoded) = self.kept() {
             return Ok(ScratchRelocations::Kept(decoded));
         }
-        if self.profile_symbols != 0 {
-            let mut buffer = SCRATCH.with(|scratch| std::mem::take(&mut scratch.borrow_mut().full));
-            buffer.clear();
-            for bytes in self.bytes.as_chunks::<16>().0 {
-                match crate::decoded::profile_row(bytes, self.profile_symbols) {
-                    Ok(row) => buffer.push(row),
-                    Err(error) => {
-                        give_full(buffer);
-                        return Err(error);
+        let table = match self.encoding {
+            LazyEncoding::Profile(bytes, symbols) => {
+                let mut buffer = SCRATCH.with(|scratch| std::mem::take(&mut scratch.borrow_mut().full));
+                buffer.clear();
+                for bytes in bytes.as_chunks::<16>().0 {
+                    match crate::decoded::profile_row(bytes, symbols.get()) {
+                        Ok(row) => buffer.push(row),
+                        Err(error) => {
+                            give_full(buffer);
+                            return Err(error);
+                        }
                     }
                 }
+                return Ok(ScratchRelocations::Scratch(buffer));
             }
-            return Ok(ScratchRelocations::Scratch(buffer));
-        }
-        if let Some((wire, machine, target)) = self.wire {
-            let mut buffer = SCRATCH.with(|scratch| std::mem::take(&mut scratch.borrow_mut().full));
-            buffer.clear();
-            return match bald_reloc_wire::decode_into(wire, machine, self.bytes, target, &mut buffer) {
-                Ok(()) => Ok(ScratchRelocations::Scratch(buffer)),
-                Err(error) => {
-                    give_full(buffer);
-                    Err(error)
-                }
-            };
-        }
+            LazyEncoding::Wire { wire, machine, target, bytes, .. } => {
+                let mut buffer = SCRATCH.with(|scratch| std::mem::take(&mut scratch.borrow_mut().full));
+                buffer.clear();
+                return match bald_reloc_wire::decode_into(wire, machine, bytes, target, &mut buffer) {
+                    Ok(()) => Ok(ScratchRelocations::Scratch(buffer)),
+                    Err(error) => {
+                        give_full(buffer);
+                        Err(error)
+                    }
+                };
+            }
+            LazyEncoding::Crel(table) => table,
+        };
         let mut buffer = SCRATCH.with(|scratch| std::mem::take(&mut scratch.borrow_mut().compact));
-        buffer.clear();
-        buffer.reserve(self.count);
-        match bald_elf_crel::try_decode_compact_into(self.bytes, &mut buffer.spare_capacity_mut()[..self.count]) {
-            Ok(Some(_)) => {
-                // SAFETY: complete successful decoding initialized every row.
-                unsafe { buffer.set_len(self.count) };
-                Ok(ScratchRelocations::Compact(buffer))
-            }
-            Ok(None) => {
+        match table.compact_vec(&mut buffer) {
+            Ok(CompactDecode::Complete(())) => Ok(ScratchRelocations::Compact(buffer)),
+            Ok(CompactDecode::NeedsFull) => {
                 give_compact(buffer);
-                self.full_scratch()
+                Self::full_scratch(table)
             }
             Err(error) => {
                 give_compact(buffer);
@@ -113,16 +124,10 @@ impl<'link> LazyRelocations<'link> {
             }
         }
     }
-    fn full_scratch(&self) -> Result<ScratchRelocations<'link>> {
+    fn full_scratch(table: CrelTable<'_>) -> Result<ScratchRelocations<'link>> {
         let mut buffer = SCRATCH.with(|scratch| std::mem::take(&mut scratch.borrow_mut().full));
-        buffer.clear();
-        buffer.reserve(self.count);
-        match bald_elf_crel::decode_into(self.bytes, &mut buffer.spare_capacity_mut()[..self.count]) {
-            Ok(_) => {
-                // SAFETY: complete successful original decoding initialized all rows.
-                unsafe { buffer.set_len(self.count) };
-                Ok(ScratchRelocations::Scratch(buffer))
-            }
+        match table.full_vec(&mut buffer) {
+            Ok(()) => Ok(ScratchRelocations::Scratch(buffer)),
             Err(error) => {
                 give_full(buffer);
                 Err(error).context("invalid CREL relocation table")
@@ -198,7 +203,7 @@ mod tests {
     fn profile_lazy_rows_decode_their_records() {
         let mut bytes = [0u8; 16];
         bytes[12] = 1;
-        let table = LazyRelocations::profile(3, &bytes, 2);
+        let table = LazyRelocations::profile(3, &bytes, std::num::NonZeroU32::new(2).unwrap());
         assert_eq!(table.count(), 1);
         assert_eq!(table.scratch().unwrap().iter().next().unwrap().sym(), 1);
         let storage = bald_input_storage::LinkStorage::new();
@@ -207,7 +212,7 @@ mod tests {
     #[test]
     fn scratch_and_retained_decodes_agree() {
         let storage = LinkStorage::new();
-        let lazy = LazyRelocations::new(3, TABLE, 3);
+        let lazy = LazyRelocations::new(3, super::CrelTable::parse(TABLE).unwrap());
         let expected = [(0, 2, 4, -4), (4, 1, 4, -4), (72, 1, 1, 4)];
         // Scratch decoding leaves nothing retained, and repeats identically.
         assert_eq!(fields(lazy.scratch().unwrap().view()), expected);
@@ -223,7 +228,7 @@ mod tests {
     #[test]
     fn malformed_tables_fail_on_use() {
         let storage = LinkStorage::new();
-        let lazy = LazyRelocations::new(3, &[12, 7, 0x80], 1);
+        let lazy = LazyRelocations::new(3, super::CrelTable::parse(&[12, 7, 0x80]).unwrap());
         assert!(lazy.scratch().is_err());
         assert!(lazy.decoded(&storage).is_err());
     }

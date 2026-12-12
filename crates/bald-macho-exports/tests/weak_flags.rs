@@ -64,7 +64,7 @@ fn exported_weak_definitions_and_strong_dylib_overrides_remain_distinct() {
                         sectname: section.sectname.to_string(),
                         flags: section.flags,
                         align_pow2: section.align_pow2,
-                        size: section.size,
+                        extent: section.size.into(),
                         addr: section.addr,
                         offset: 0,
                         zerofill: false,

@@ -166,7 +166,8 @@ fn symbols<'a>(
             let id = InputSectionId::new(FileId::from_usize_unchecked(file), section);
             let Some(&row) = row_of.get(&id) else { continue };
             let Some((output, offset, _)) = contribution(files, layout, id) else { continue };
-            let value = layout.deletions.map_or(symbol.st_value, |deletions| deletions.remap(id, symbol.st_value));
+            let value =
+                layout.deletions.map_or(symbol.st_value, |deletions| deletions.remap(id, symbol.st_value.into()).get());
             let mut value = if layout.placements[file][section.index()].out_sec == bald_layout_placement::MERGE_SEC {
                 let full = layout.full.expect("merged contribution");
                 let map = &full.sections.merge[layout.placements[file][section.index()].merge_map().index()];

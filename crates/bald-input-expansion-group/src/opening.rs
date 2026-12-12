@@ -23,7 +23,7 @@ impl GroupEnds {
                     {
                         continue;
                     }
-                    let id = inputs.get(script.position).map_or(0, |input| input.group);
+                    let id = inputs.get(script.position.0).map_or(0, |input| input.group);
                     if id != 0 {
                         result.ends.entry(id).or_insert(None);
                         if early {
@@ -59,7 +59,7 @@ impl GroupEnds {
             return;
         }
         for script in scripts {
-            let id = inputs.get(script.position).map_or(0, |input| input.group);
+            let id = inputs.get(script.position.0).map_or(0, |input| input.group);
             if let Some(Some((start, end))) = self.ends.get(&id) {
                 script.scan_group = Some(*start..*end);
                 if self.early_provides.contains(&id) {

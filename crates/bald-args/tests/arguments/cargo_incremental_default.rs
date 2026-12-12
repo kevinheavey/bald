@@ -1,13 +1,12 @@
-//! A Mach-O executable that Cargo links as a test, bench or build script
-//! keeps the relink cache but not the incremental layout by default.
+//! Cargo target classification controls the default incremental layout.
 
 use bald_args_diagnostics::Diagnostics;
-use bald_args_incremental::{Hints, cargo_test_or_script};
+use bald_args_incremental::{CargoTarget, Hints};
 use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
-fn incremental(program: &str, flags: &[&str], cargo_test_or_script: bool) -> bool {
-    let hints = Hints { cargo_test_or_script, ..Hints::default() };
+fn incremental(program: &str, flags: &[&str], cargo_target: CargoTarget) -> bool {
+    let hints = Hints { cargo_target, ..Hints::default() };
     let (ControlFlow::Continue(args), _) = bald_args::parse_link(
         &Diagnostics::default(),
         flags.iter().copied(),
@@ -27,24 +26,37 @@ const DYLIB: &[&str] = &["-dylib", "-arch", "arm64", "-platform_version", "macos
 
 #[test]
 fn cargo_tests_and_build_scripts_link_mach_o_executables_without_the_layout() {
-    assert!(incremental("ld64.lld", EXECUTABLE, false));
-    assert!(!incremental("ld64.lld", EXECUTABLE, true));
+    assert!(incremental("ld64.lld", EXECUTABLE, CargoTarget::Other));
+    assert!(!incremental("ld64.lld", EXECUTABLE, CargoTarget::TestOrScript));
     let explicit = [&["--incremental"], EXECUTABLE].concat();
-    assert!(incremental("ld64.lld", &explicit, true));
+    assert!(incremental("ld64.lld", &explicit, CargoTarget::TestOrScript));
 }
 
 #[test]
 fn the_cargo_default_leaves_libraries_and_other_formats_alone() {
-    assert!(incremental("ld64.lld", DYLIB, true));
-    assert!(incremental("ld.lld", &["main.o"], true));
+    assert!(incremental("ld64.lld", DYLIB, CargoTarget::TestOrScript));
+    assert!(incremental("ld.lld", &["main.o"], CargoTarget::TestOrScript));
 }
 
 #[test]
 fn cargo_sets_the_binary_name_only_for_binaries_and_examples() {
     let name = Some(OsStr::new("parse"));
-    assert!(cargo_test_or_script(name, false), "a test or bench");
-    assert!(!cargo_test_or_script(name, true), "a binary or example");
-    assert!(cargo_test_or_script(Some(OsStr::new("build_script_build")), false));
-    assert!(cargo_test_or_script(Some(OsStr::new("build_script_main")), true));
-    assert!(!cargo_test_or_script(None, false), "not a Cargo build");
+    assert_eq!(CargoTarget::classify(name, false), CargoTarget::TestOrScript);
+    assert_eq!(CargoTarget::classify(name, true), CargoTarget::Binary);
+    for bin in [false, true] {
+        assert_eq!(CargoTarget::classify(Some(OsStr::new("build_script_main")), bin), CargoTarget::TestOrScript);
+    }
+    assert_eq!(CargoTarget::classify(None, false), CargoTarget::Other);
+    assert_eq!(CargoTarget::classify(None, true), CargoTarget::Binary);
+}
+
+#[test]
+fn pe_layout_uses_the_cargo_target_passed_to_the_parser() {
+    let dev = &["/debug", "/opt:ref,noicf", "main.obj"];
+    assert!(incremental("lld-link", dev, CargoTarget::Binary));
+    assert!(!incremental("lld-link", dev, CargoTarget::TestOrScript));
+    assert!(!incremental("lld-link", dev, CargoTarget::Other));
+    let explicit = [dev.as_slice(), &["/incremental:no"]].concat();
+    assert!(!incremental("lld-link", &explicit, CargoTarget::Binary));
+    assert!(!incremental("lld-link", &["/debug", "/opt:ref,icf", "main.obj"], CargoTarget::Binary));
 }

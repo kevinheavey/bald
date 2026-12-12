@@ -178,7 +178,7 @@ impl View<'_, '_> {
         let mut kind = self.binding.classify(target);
         let placement = &self.placements[file.index()][section];
         let output = &self.outsecs[placement.out_sec.output_index()];
-        let offset = self.deletions.remap(InputSectionId::new(file, site.section()), rela.r_offset);
+        let offset = self.deletions.remap(InputSectionId::new(file, site.section()), rela.r_offset.into()).get();
         let offset = legacy::offset(obj, section, output, offset, self.lld)?;
         let input_offset = usize::try_from(rela.r_offset).map_err(|error| {
             bald_error::implementation::integer_context(error, "authenticated data offset exceeds host address space")
@@ -278,7 +278,7 @@ pub fn ifunc_resolver(
         let output = placement.out_sec.output_section().ok_or_else(|| {
             bald_error::implementation::missing("authenticated IFUNC resolver has no live output placement")
         })?;
-        let offset = deletions.remap(InputSectionId::new(origin.file, section), symbol.st_value);
+        let offset = deletions.remap(InputSectionId::new(origin.file, section), symbol.st_value.into()).get();
         Ok(outsecs[output].addr + placement.offset + offset)
     } else {
         Ok(symbol.st_value)
