@@ -5,6 +5,7 @@
 //! scripts and objects.
 #![cfg(target_os = "linux")]
 
+use crate::support::{hex, load_lines};
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
@@ -84,12 +85,9 @@ fn symbol_value(image: &Path, table: &str, symbol: &str) -> u64 {
 /// (vaddr, memsz) of each PT_LOAD and the sections each segment holds.
 fn loads(image: &Path) -> (Vec<(u64, u64)>, Vec<String>) {
     let listing = readelf_stdout(&["-lW"], image);
-    let loads = listing
-        .lines()
-        .filter(|line| line.trim_start().starts_with("LOAD"))
+    let loads = load_lines(&listing)
         .map(|line| {
             let fields: Vec<_> = line.split_whitespace().collect();
-            let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
             (hex(fields[2]), hex(fields[5]))
         })
         .collect();

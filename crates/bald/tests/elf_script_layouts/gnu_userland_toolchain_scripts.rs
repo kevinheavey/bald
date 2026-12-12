@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::support::{gcc_ok, hex, x86_64_tools};
+use crate::support::{gcc_ok, hex, section_extent, section_rows, x86_64_tools};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::{driver_dir, uncached, write_fixture};
 use std::path::Path;
@@ -12,18 +12,7 @@ fn readelf(args: &[&str], image: &Path) -> String {
 
 /// `(name, address, size)` of every section.
 fn sections(image: &Path) -> Vec<(String, u64, u64)> {
-    readelf(&["-SW"], image)
-        .lines()
-        .filter_map(|l| {
-            let rest = l.trim_start().strip_prefix('[')?;
-            let f: Vec<&str> = rest.split_once(']')?.1.split_whitespace().collect();
-            if f.len() < 6 {
-                return None;
-            }
-            let addr = u64::from_str_radix(f[2], 16).ok()?;
-            Some((f[0].to_string(), addr, u64::from_str_radix(f[4], 16).ok()?))
-        })
-        .collect()
+    section_rows(&readelf(&["-SW"], image)).filter(|f| f.len() >= 6).filter_map(section_extent).collect()
 }
 
 /// GNU ld 2.44's `ld --verbose -z nocombreloc` script for x86-64, reduced

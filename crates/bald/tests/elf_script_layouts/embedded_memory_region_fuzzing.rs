@@ -1,10 +1,10 @@
 #![cfg(target_os = "linux")]
+use crate::support::program_headers;
 use bald_test_support_base::bald_as;
 use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
-use crate::support::write;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
@@ -15,17 +15,8 @@ fn link(linker: &Path, args: &[&Path], what: &str) {
 /// `(p_vaddr, p_paddr)` of every PT_LOAD, as `readelf -lW` prints them.
 fn loads(elf: &Path) -> Vec<(u64, u64)> {
     let out = Command::new("readelf").arg("-lW").arg(elf).checked_output();
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            if fields.first() != Some(&"LOAD") {
-                return None;
-            }
-            let hex = |text: &str| u64::from_str_radix(text.trim_start_matches("0x"), 16).expect("hex field");
-            Some((hex(fields[2]), hex(fields[3])))
-        })
-        .collect()
+    let hex = |text: &str| u64::from_str_radix(text.trim_start_matches("0x"), 16).expect("hex field");
+    program_headers(&String::from_utf8_lossy(&out.stdout), "LOAD").map(|f| (hex(f[2]), hex(f[3]))).collect()
 }
 
 /// GNU ld writes an output section's fill only into the gaps between its input
@@ -39,8 +30,7 @@ fn gnu_section_fill_overwrites_veneers_after_empty_last_input() {
     ) else {
         return;
     };
-    let main = write(
-        &t,
+    let main = t.write(
         "main.c",
         "__attribute__((section(\".ramfunc\"), noinline)) int ram_add(int a, int b) { return a + b; }\n\
          static long sys(long n, long a) {\n\
@@ -49,7 +39,7 @@ fn gnu_section_fill_overwrites_veneers_after_empty_last_input() {
          }\n\
          void _start(void) { sys(93, ram_add(40, 2)); }\n",
     );
-    let data = write(&t, "data.c", "int config_word = 7;\n");
+    let data = t.write("data.c", "int config_word = 7;\n");
     let mut objects = Vec::new();
     for src in [&main, &data] {
         let obj = src.with_extension("o");
@@ -59,8 +49,7 @@ fn gnu_section_fill_overwrites_veneers_after_empty_last_input() {
             .checked_as("aarch64-linux-gnu-gcc -c");
         objects.push(obj);
     }
-    let script = write(
-        &t,
+    let script = t.write(
         "firmware.ld",
         "ENTRY(_start)\n\
          MEMORY { FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 1M\n\
@@ -92,8 +81,7 @@ fn lld_at_region_load_address_is_aligned_from_region_cursor() {
     let Some(t) = TestDir::requiring(&["aarch64-linux-gnu-as"], "needs aarch64-linux-gnu-as") else {
         return;
     };
-    let src = write(
-        &t,
+    let src = t.write(
         "fw.s",
         "\t.text\n\t.globl _start\n_start:\n\tret\n\
          \t.section .ramfunc,\"ax\"\n\t.p2align 2\n\t.word 1, 2\n\
@@ -101,8 +89,7 @@ fn lld_at_region_load_address_is_aligned_from_region_cursor() {
     );
     let obj = t.path("fw.o");
     Command::new("aarch64-linux-gnu-as").input_output(&src, &obj).checked_output();
-    let script = write(
-        &t,
+    let script = t.write(
         "fw.ld",
         "MEMORY { FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 1M\n\
                   RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 64K }\n\

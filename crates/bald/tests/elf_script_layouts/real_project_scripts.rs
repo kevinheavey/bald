@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use crate::support::load_lines;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
@@ -41,9 +42,7 @@ fn llvm_mc(t: &TestDir, triple: &str, name: &str, source: &str) -> PathBuf {
 /// `(flags, sections)` of every PT_LOAD, from `readelf -lW`.
 fn loads(image: &Path) -> Vec<(String, Vec<String>)> {
     let text = readelf_stdout(&["-lW"], image);
-    let flags: Vec<String> = text
-        .lines()
-        .filter(|line| line.trim_start().starts_with("LOAD"))
+    let flags: Vec<String> = load_lines(&text)
         .map(|line| {
             let fields: Vec<&str> = line.split_whitespace().collect();
             fields[6..fields.len() - 1].join(" ")

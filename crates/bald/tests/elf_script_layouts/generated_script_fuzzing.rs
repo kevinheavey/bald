@@ -6,7 +6,6 @@ use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::support::write;
 use bald_test_support_base::elf_core::TestDir;
 
 fn x86_64_tools() -> bool {
@@ -15,7 +14,7 @@ fn x86_64_tools() -> bool {
 
 /// Compile `source` with gcc into `<name>.o`.
 fn gcc_object(t: &TestDir, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let src = write(t, &format!("{name}.c"), source);
+    let src = t.write(&format!("{name}.c"), source);
     let obj = t.path(&format!("{name}.o"));
     Command::new("gcc").args(flags).arg("-c").arg(&src).arg("-o").arg(&obj).checked_output();
     obj
@@ -56,8 +55,7 @@ fn gnu_replacing_script_leaves_unassigned_init_array_bounds_undefined() {
          }\n",
         &["-O1", "-ffreestanding", "-fno-pic", "-fno-stack-protector"],
     );
-    let script = write(
-        &t,
+    let script = t.write(
         "s.ld",
         "ENTRY(_start)\n\
          SECTIONS\n\
@@ -115,8 +113,7 @@ fn gnu_note_wildcard_output_takes_first_input_type() {
          static const struct elf_note version_note = { 4, 4, 1, \"PRJ\", 42 };\n",
         &["-O1"],
     );
-    let script = write(
-        &t,
+    let script = t.write(
         "n.ld",
         "ENTRY(_start)\n\
          SECTIONS\n\

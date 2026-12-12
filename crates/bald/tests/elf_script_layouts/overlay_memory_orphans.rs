@@ -1,9 +1,9 @@
 #![cfg(target_os = "linux")]
+use crate::support::{hex, link, load_lines, nm_values};
 use bald_test_support_drivers::{CheckedCommand, bald_link};
 use std::path::Path;
 use std::process::Command;
 
-use crate::support::{link, nm_values, write};
 use bald_test_support_base::elf_core::TestDir;
 
 const OVERLAY_SCRIPT: &str = "MEMORY
@@ -35,8 +35,7 @@ fn orphan_between_overlay_members_does_not_corrupt_the_load_region() {
     let Some(t) = TestDir::requiring(&["gcc"], "gcc is missing") else {
         return;
     };
-    let src = write(
-        &t,
+    let src = t.write(
         "fw.c",
         "__attribute__((section(\".ovl_b.data\"))) int gain_b = 5;\n\
          __attribute__((section(\".ovl_a.text\"))) int filter_a(int x) { return x * 3; }\n\
@@ -46,7 +45,7 @@ fn orphan_between_overlay_members_does_not_corrupt_the_load_region() {
     Command::new("gcc").args(["-O1", "-c"]).input_output(&src, t.path("fw.o")).checked_output();
     let ld = bald_link(&t, "ld");
     for (name, tcm) in [("itcm.ld", "0x00000000"), ("dtcm.ld", "0x30000000")] {
-        write(&t, name, &OVERLAY_SCRIPT.replace("@TCM@", tcm));
+        t.write(name, OVERLAY_SCRIPT.replace("@TCM@", tcm));
         let out = link(&t, &ld, &["-T", name, "fw.o", "-o", "fw.elf"]);
         assert!(
             out.status.success(),
@@ -67,16 +66,13 @@ fn gnu_alias_in_an_empty_output_section_is_not_relocated_twice() {
     let Some(t) = TestDir::requiring(&["gcc", "nm"], "gcc or nm is missing") else {
         return;
     };
-    let src = write(
-        &t,
+    let src = t.write(
         "app.c",
         "int ticks = 1;\nconst int limits[2] = { 3, 4 };\n\
          void Reset_Handler(void) { while (ticks < limits[1]) ticks++; }\n",
     );
     Command::new("gcc").args(["-O1", "-c"]).input_output(&src, t.path("app.o")).checked_output();
-    write(
-        &t,
-        "flash.ld",
+    t.write("flash.ld",
         "MEMORY\n{\n  FLASH (rx)  : ORIGIN = 0x08000000, LENGTH = 256K\n  RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 64K\n}\n\
          ENTRY(Reset_Handler)\nSECTIONS\n{\n\
          \x20 .text : { KEEP(*(.isr_vector)) *(.text*) *(.rodata*) _etext = .; } > FLASH\n\
@@ -101,10 +97,7 @@ fn gnu_alias_in_an_empty_output_section_is_not_relocated_twice() {
 /// `(p_vaddr, p_paddr, p_filesz)` of each PT_LOAD.
 fn loads(image: &Path) -> Vec<(u64, u64, u64)> {
     let out = Command::new("readelf").args(["-lW"]).arg(image).output().expect("run readelf");
-    let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap();
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter(|line| line.trim_start().starts_with("LOAD"))
+    load_lines(&String::from_utf8_lossy(&out.stdout))
         .map(|line| {
             let f: Vec<&str> = line.split_whitespace().collect();
             (hex(f[2]), hex(f[3]), hex(f[4]))
@@ -124,8 +117,7 @@ fn lld_ram_section_after_an_overlay_loads_at_its_vma() {
     let Some(t) = TestDir::requiring(&["clang", "readelf"], "clang or readelf is missing") else {
         return;
     };
-    let src = write(
-        &t,
+    let src = t.write(
         "fw.c",
         "int counter = 1;\nint scratch[4];\n\
          __attribute__((section(\".ovl_a\"))) int filter_a(int x) { return x * 3; }\n\
@@ -136,9 +128,7 @@ fn lld_ram_section_after_an_overlay_loads_at_its_vma() {
         .args(["--target=thumbv7m-none-eabi", "-ffreestanding", "-O1", "-c"])
         .input_output(&src, t.path("fw.o"))
         .checked_output();
-    write(
-        &t,
-        "fw.ld",
+    t.write("fw.ld",
         "MEMORY\n{\n  FLASH (rx)  : ORIGIN = 0x08000000, LENGTH = 256K\n  RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 64K\n}\n\
          ENTRY(Reset_Handler)\nSECTIONS\n{\n\
          \x20 .text : { *(.text*) *(.rodata*) } > FLASH\n\

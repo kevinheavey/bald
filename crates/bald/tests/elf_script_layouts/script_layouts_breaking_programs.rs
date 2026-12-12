@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use crate::support::{load_lines, segment_flags};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
@@ -20,13 +21,10 @@ fn link(t: &TestDir, script: &str, object: &Path, args: &[&str]) -> std::path::P
 
 /// The flags column of every PT_LOAD in `image`.
 fn load_flags(image: &Path) -> Vec<String> {
-    readelf_stdout(&["-lW"], image)
-        .lines()
-        .filter(|line| line.trim_start().starts_with("LOAD"))
+    load_lines(&readelf_stdout(&["-lW"], image))
         .map(|line| {
             let fields: Vec<&str> = line.split_whitespace().collect();
-            // LOAD offset vaddr paddr filesz memsz flags... align
-            fields[6..fields.len() - 1].concat()
+            segment_flags(&fields)
         })
         .collect()
 }
@@ -117,7 +115,7 @@ fn segments_of(image: &Path, section: &str) -> Vec<String> {
         .filter(|line| !line.starts_with('['))
         .map(|line| {
             let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields[0] == "LOAD", fields[6..fields.len() - 1].concat())
+            (fields[0] == "LOAD", segment_flags(&fields))
         })
         .collect();
     let mapping = text.lines().skip_while(|line| !line.contains("Segment Sections")).skip(1);

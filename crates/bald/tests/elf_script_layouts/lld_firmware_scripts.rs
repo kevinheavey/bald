@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::support::bald_lld;
+use crate::support::{bald_lld, section_rows};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::{CheckedCommand, uncached_in, write_fixture};
@@ -32,13 +32,9 @@ fn link(dir: &Path, script: &str, obj: &Path, out: &str) -> PathBuf {
 /// `(address, flags)` of section `name` from `llvm-readelf -SW`.
 fn section(image: &Path, name: &str) -> Option<(u64, String)> {
     let out = Command::new("llvm-readelf").arg("-SW").arg(image).output().unwrap();
-    String::from_utf8_lossy(&out.stdout).lines().find_map(|line| {
-        let rest = line.trim_start().strip_prefix('[')?.split_once(']')?.1;
-        let fields: Vec<&str> = rest.split_whitespace().collect();
-        (fields.first() == Some(&name)).then(|| {
-            let flags = if fields.len() >= 10 { fields[6].to_owned() } else { String::new() };
-            (u64::from_str_radix(fields[2], 16).unwrap(), flags)
-        })
+    section_rows(&String::from_utf8_lossy(&out.stdout)).find(|f| f.first() == Some(&name)).map(|fields| {
+        let flags = if fields.len() >= 10 { fields[6].to_owned() } else { String::new() };
+        (u64::from_str_radix(fields[2], 16).unwrap(), flags)
     })
 }
 

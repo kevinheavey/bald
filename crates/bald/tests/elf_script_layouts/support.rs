@@ -104,10 +104,6 @@ pub(crate) fn nm_values(image: &Path) -> Vec<(String, u64)> {
         .collect()
 }
 
-pub(crate) fn write(t: &TestDir, name: &str, text: &str) -> PathBuf {
-    t.write(name, text)
-}
-
 pub(crate) fn x86_64_tools() -> bool {
     let ok = cfg!(target_arch = "x86_64") && ["gcc", "readelf"].iter().all(|t| available(t));
     if !ok {
@@ -149,6 +145,38 @@ impl AssemblyCase {
     }
 }
 
+/// Readelf -SW rows after the bracketed index, which may contain spaces.
+pub(crate) fn section_rows(text: &str) -> impl Iterator<Item = Vec<&str>> {
+    text.lines().filter_map(|line| {
+        let rest = line.trim_start().strip_prefix('[')?.split_once(']')?.1;
+        Some(rest.split_whitespace().collect())
+    })
+}
+
+/// Name, address and size of a section with numeric address and size fields.
+pub(crate) fn section_extent(fields: Vec<&str>) -> Option<(String, u64, u64)> {
+    let address = u64::from_str_radix(fields.get(2)?, 16).ok()?;
+    let size = u64::from_str_radix(fields.get(4)?, 16).ok()?;
+    Some((fields[0].to_owned(), address, size))
+}
+
+/// Readelf -lW rows whose first column matches the requested segment type.
+pub(crate) fn program_headers<'a>(text: &'a str, kind: &'a str) -> impl Iterator<Item = Vec<&'a str>> {
+    text.lines()
+        .map(str::split_whitespace)
+        .filter(move |fields| fields.clone().next() == Some(kind))
+        .map(Iterator::collect::<Vec<_>>)
+}
+
+pub(crate) fn load_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter(|line| line.trim_start().starts_with("LOAD"))
+}
+
+/// LOAD offset vaddr paddr filesz memsz flags... align
+pub(crate) fn segment_flags(fields: &[&str]) -> String {
+    fields[6..fields.len() - 1].concat()
+}
+
 /// The PT_LOAD offset, vaddr, paddr, filesz and memsz from readelf -lW.
 pub(crate) fn load_fields(line: &str) -> Vec<u64> {
     line.split_whitespace().skip(1).take(5).map(hex).collect()
@@ -160,6 +188,18 @@ pub(crate) struct BinCase {
 }
 
 impl BinCase {
+    /// (name, address, size) of every section header of `file`.
+    pub(crate) fn sections(&self, file: &str) -> Vec<(String, u64, u64)> {
+        section_rows(&self.tool("readelf", &["-SW", file]))
+            .filter(|f| f.len() >= 5 && f[0] != "Name" && f[0] != "NULL")
+            .filter_map(section_extent)
+            .collect()
+    }
+
+    pub(crate) fn section(&self, file: &str, name: &str) -> Option<(u64, u64)> {
+        self.sections(file).into_iter().find(|(n, ..)| n == name).map(|(_, addr, size)| (addr, size))
+    }
+
     pub(crate) fn new() -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
@@ -171,6 +211,12 @@ impl BinCase {
         let path = self.dir.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    pub(crate) fn assembled(object: &str, source: &str) -> Self {
+        let case = Self::new();
+        case.assemble(object, source);
+        case
     }
 
     /// Assemble `source` into `object`.

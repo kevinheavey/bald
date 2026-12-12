@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::support::{bald, clang};
+use crate::support::{bald, clang, hex, program_headers, segment_flags};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
@@ -99,15 +99,8 @@ fn arm_kernel_orphan_error_ignores_got_sections_ld_never_makes() {
 /// The program headers of `image`, as `(type, p_filesz, flags)`.
 fn load_segments(image: &Path) -> Vec<(String, u64, String)> {
     let output = Command::new("readelf").arg("-lW").arg(image).checked_output();
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields.first() == Some(&"LOAD")).then(|| {
-                let size = u64::from_str_radix(fields[4].trim_start_matches("0x"), 16).unwrap();
-                (fields[1].to_owned(), size, fields[6..fields.len() - 1].concat())
-            })
-        })
+    program_headers(&String::from_utf8_lossy(&output.stdout), "LOAD")
+        .map(|f| (f[1].to_owned(), hex(f[4]), segment_flags(&f)))
         .collect()
 }
 

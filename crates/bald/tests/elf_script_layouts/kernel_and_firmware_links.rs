@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::support::bald;
+use crate::support::{bald, program_headers, segment_flags};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::{CheckedCommand, command_in};
@@ -20,15 +20,9 @@ fn section_flags(image: &Path, name: &str) -> String {
 /// The flags of the PT_LOAD whose address range starts at `vaddr`.
 fn load_flags(image: &Path, vaddr: u64) -> String {
     let headers = readelf_stdout(&["-lW"], image);
-    headers
-        .lines()
-        .map(str::split_whitespace)
-        .map(Iterator::collect::<Vec<_>>)
-        .find(|fields| {
-            fields.first() == Some(&"LOAD")
-                && u64::from_str_radix(fields[2].trim_start_matches("0x"), 16).ok() == Some(vaddr)
-        })
-        .map(|fields| fields[6..fields.len() - 1].concat())
+    program_headers(&headers, "LOAD")
+        .find(|fields| u64::from_str_radix(fields[2].trim_start_matches("0x"), 16).ok() == Some(vaddr))
+        .map(|fields| segment_flags(&fields))
         .unwrap_or_else(|| panic!("no LOAD at {vaddr:#x} in\n{headers}"))
 }
 

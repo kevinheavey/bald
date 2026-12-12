@@ -1,30 +1,7 @@
 #![cfg(target_os = "linux")]
-use crate::support::BinCase;
+use crate::support::{BinCase, load_lines};
 use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
-
-impl BinCase {
-    /// (name, address, size) of every section header of `file`.
-    fn sections(&self, file: &str) -> Vec<(String, u64, u64)> {
-        let text = self.tool("readelf", &["-SW", file]);
-        text.lines()
-            .filter_map(|line| {
-                let rest = line.trim_start().strip_prefix('[')?;
-                let rest = rest.split_once(']')?.1;
-                let fields: Vec<&str> = rest.split_whitespace().collect();
-                if fields.len() < 5 || fields[0] == "Name" || fields[0] == "NULL" {
-                    return None;
-                }
-                let hex = |f: &str| u64::from_str_radix(f, 16).ok();
-                Some((fields[0].to_string(), hex(fields[2])?, hex(fields[4])?))
-            })
-            .collect()
-    }
-
-    fn section(&self, file: &str, name: &str) -> Option<(u64, u64)> {
-        self.sections(file).into_iter().find(|(n, ..)| n == name).map(|(_, addr, size)| (addr, size))
-    }
-}
 
 const TEXT_AND_DATA: &str = ".globl _start\n.text\n_start: ret\n.data\n.byte 1\n";
 const FULL: &str = "SECTIONS { .text 0x20000 : { *(.text) } .data : { *(.data) } }\n";
@@ -37,8 +14,7 @@ const FULL: &str = "SECTIONS { .text 0x20000 : { *(.text) } .data : { *(.data) }
 /// personalities ("Explicit and positional layouts compose in source order").
 #[test]
 fn gnu_positional_sections_follow_a_later_t_or_dt_script() {
-    let case = BinCase::new();
-    case.assemble("a.o", TEXT_AND_DATA);
+    let case = BinCase::assembled("a.o", TEXT_AND_DATA);
     case.write("full.ld", FULL);
     case.write("mine.ld", "SECTIONS { .mine : { BYTE(1) } }\n");
     for args in [["a.o", "mine.ld", "-T", "full.ld"], ["a.o", "-dT", "full.ld", "mine.ld"]] {
@@ -55,8 +31,7 @@ fn gnu_positional_sections_follow_a_later_t_or_dt_script() {
 /// with a `SECTIONS` command does not change that.
 #[test]
 fn gnu_positional_sections_keep_page_aligned_data_without_rodata() {
-    let case = BinCase::new();
-    case.assemble("a.o", TEXT_AND_DATA);
+    let case = BinCase::assembled("a.o", TEXT_AND_DATA);
     case.write("foo.ld", "SECTIONS { .foo : { *(.foo) } }\n");
     case.link("ld", &["a.o", "foo.ld", "-o", "out"]);
     assert_eq!(case.section("out", ".text"), Some((0x401000, 1)));
@@ -69,8 +44,10 @@ fn gnu_positional_sections_keep_page_aligned_data_without_rodata() {
 /// script and for the same `.bss` under `-T`.
 #[test]
 fn gnu_positional_text_redescription_keeps_no_empty_bss() {
-    let case = BinCase::new();
-    case.assemble("a.o", ".globl _start\n.text\n_start: ret\n.section .rodata,\"a\"\n.byte 1\n.data\n.byte 1\n");
+    let case = BinCase::assembled(
+        "a.o",
+        ".globl _start\n.text\n_start: ret\n.section .rodata,\"a\"\n.byte 1\n.data\n.byte 1\n",
+    );
     case.write("full.ld", FULL);
     case.link("ld", &["a.o", "full.ld", "-o", "out"]);
     assert_eq!(case.section("out", ".data"), Some((0x403001, 1)), "{:?}", case.sections("out"));
@@ -84,8 +61,7 @@ fn gnu_positional_text_redescription_keeps_no_empty_bss() {
 /// layout and links.
 #[test]
 fn gnu_positional_insert_finds_no_anchor() {
-    let case = BinCase::new();
-    case.assemble("a.o", ".globl _start\n.text\n_start: ret\n.section .foo,\"a\"\n.byte 1\n");
+    let case = BinCase::assembled("a.o", ".globl _start\n.text\n_start: ret\n.section .foo,\"a\"\n.byte 1\n");
     case.write("ins.ld", "SECTIONS { .foo : { *(.foo) } } INSERT AFTER .text;\n");
     let out = case.run("ld", &["a.o", "ins.ld", "-o", "out"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -100,8 +76,7 @@ fn gnu_positional_insert_finds_no_anchor() {
 /// table that is not there (no DT_SYMTAB).
 #[test]
 fn gnu_discarding_got_plt_or_dynsym_fails() {
-    let case = BinCase::new();
-    case.assemble("d.o", ".globl f\n.text\nf: call g@PLT\n ret\n.data\n.quad f\n");
+    let case = BinCase::assembled("d.o", ".globl f\n.text\nf: call g@PLT\n ret\n.data\n.quad f\n");
     for section in [".got.plt", ".dynsym"] {
         case.write("dg.ld", &format!("SECTIONS {{ /DISCARD/ : {{ *({section}) }} }}\n"));
         let out = case.run("ld", &["-shared", "d.o", "-T", "dg.ld", "-o", "out.so"]);
@@ -115,8 +90,7 @@ fn gnu_discarding_got_plt_or_dynsym_fails() {
 /// executable.
 #[test]
 fn gnu_unresolved_extern_stays_undefined_in_symtab() {
-    let case = BinCase::new();
-    case.assemble("a.o", ".globl _start\n.text\n_start: ret\n");
+    let case = BinCase::assembled("a.o", ".globl _start\n.text\n_start: ret\n");
     case.write("ex.ld", "EXTERN(missing)\n");
     for args in [&["a.o", "ex.ld"][..], &["a.o", "-u", "missing"]] {
         case.link("ld", &[args, &["-o", "out"]].concat());
@@ -131,8 +105,7 @@ fn gnu_unresolved_extern_stays_undefined_in_symtab() {
 /// does not help ("unable to find library -lf").
 #[test]
 fn lld_input_library_before_search_dir_is_not_found() {
-    let case = BinCase::new();
-    case.assemble("m.o", ".globl _start\n.text\n_start: call f\n");
+    let case = BinCase::assembled("m.o", ".globl _start\n.text\n_start: call f\n");
     case.assemble("B/f.o", ".globl f\n.text\nf: ret\n");
     Command::new("ar").args(["rcs", "B/libf.a", "B/f.o"]).current_dir(&case.dir).checked_output();
     for script in [&["s.ld"][..], &["-T", "s.ld"], &["-dT", "s.ld"]] {
@@ -189,8 +162,7 @@ fn lld_input_library_before_search_dir_is_not_found() {
 /// `<sysroot>//usr/lib/libsg.so` in DT_NEEDED.
 #[test]
 fn lld_sysroot_script_input_keeps_lld_separator() {
-    let case = BinCase::new();
-    case.assemble("m.o", ".globl _start\n.text\n_start: call g\n");
+    let case = BinCase::assembled("m.o", ".globl _start\n.text\n_start: call g\n");
     case.assemble("g.o", ".globl g\n.text\ng: ret\n");
     case.write("sr/usr/lib/.keep", "");
     case.link("ld", &["-shared", "g.o", "-o", "sr/usr/lib/libsg.so"]);
@@ -241,8 +213,7 @@ fn gnu_readonly_orphans_follow_ld_insertion_order() {
 /// `SEGMENT_START("data", 0x777)` stays 0x777.
 #[test]
 fn gnu_section_start_does_not_name_a_segment() {
-    let case = BinCase::new();
-    case.assemble("a.o", TEXT_AND_DATA);
+    let case = BinCase::assembled("a.o", TEXT_AND_DATA);
     case.write(
         "ss.ld",
         "SECTIONS { .text : { *(.text) } .data : { *(.data) } s1 = SEGMENT_START(\"data\", 0x777); }\n",
@@ -270,8 +241,7 @@ fn gnu_section_start_does_not_name_a_segment() {
 /// `.dynsym`.
 #[test]
 fn lld_discarded_definitions_are_not_exported() {
-    let case = BinCase::new();
-    case.assemble(
+    let case = BinCase::assembled(
         "y.o",
         ".section .text.foo,\"ax\"\n.globl foo\nfoo: ret\n.section .data.d,\"aw\"\n.globl dd\ndd: .quad 1\n\
          .section .data.w,\"aw\"\n.weak ww\nww: .quad 1\n",
@@ -294,8 +264,7 @@ fn lld_discarded_definitions_are_not_exported() {
 /// reference is reported).
 #[test]
 fn gnu_positional_nocrossrefs_skip_earlier_objects() {
-    let case = BinCase::new();
-    case.assemble(
+    let case = BinCase::assembled(
         "n.o",
         ".section .ta,\"ax\"\n.globl _start\n_start: call fb\n.section .tb,\"ax\"\n.globl fb\nfb: ret\n",
     );
@@ -337,8 +306,7 @@ fn gnu_positional_nocrossrefs_skip_earlier_objects() {
 /// archive members selected by a later group rescan.
 #[test]
 fn gnu_positional_nocrossrefs_use_archive_extraction_frontiers() {
-    let case = BinCase::new();
-    case.assemble("m.o", ".text\n.globl _start\n_start: call fa\n");
+    let case = BinCase::assembled("m.o", ".text\n.globl _start\n_start: call fa\n");
     case.assemble("a.o", ".section .ta,\"ax\"\n.globl fa\nfa: call fb\n.section .tb,\"ax\"\n.globl fb\nfb: ret\n");
     case.tool("ar", &["rcs", "liba.a", "a.o"]);
     case.write("nx.ld", "NOCROSSREFS(.ta .tb)\n");
@@ -363,8 +331,7 @@ fn gnu_positional_nocrossrefs_use_archive_extraction_frontiers() {
 /// (GNU mode already switches later inputs after a positional script.)
 #[test]
 fn lld_target_binary_applies_to_later_inputs() {
-    let case = BinCase::new();
-    case.assemble("m.o", ".globl _start\n.text\n_start: ret\n");
+    let case = BinCase::assembled("m.o", ".globl _start\n.text\n_start: ret\n");
     case.write("blob", "hello\n");
     case.write("t.ld", "TARGET(binary)\n");
     for args in [&["m.o", "t.ld", "blob"][..], &["m.o", "-T", "t.ld", "blob"]] {
@@ -381,8 +348,7 @@ fn lld_target_binary_applies_to_later_inputs() {
 /// assigned to phdrs").
 #[test]
 fn phdrs_and_sections_may_come_from_separate_scripts() {
-    let case = BinCase::new();
-    case.assemble("a.o", ".globl _start\n.text\n_start: ret\n");
+    let case = BinCase::assembled("a.o", ".globl _start\n.text\n_start: ret\n");
     case.write("s.ld", "SECTIONS { .text : { *(.text) } :text }\n");
     case.write("p.ld", "PHDRS { text PT_LOAD; }\n");
     for linker in ["ld", "ld.lld"] {
@@ -396,7 +362,7 @@ fn phdrs_and_sections_may_come_from_separate_scripts() {
         ] {
             case.link(linker, &[args, &["-o", "out"]].concat());
             let loads = case.tool("readelf", &["-lW", "out"]);
-            assert_eq!(loads.lines().filter(|line| line.trim_start().starts_with("LOAD")).count(), 1, "{loads}");
+            assert_eq!(load_lines(&loads).count(), 1, "{loads}");
         }
     }
     for args in [&["a.o", "p.ld"][..], &["a.o", "-T", "p.ld"], &["-r", "a.o", "-T", "p.ld"]] {
@@ -413,8 +379,7 @@ fn phdrs_and_sections_may_come_from_separate_scripts() {
 /// `.bss` and the `.lrodata`/`.ldata` page steps), with a PT_LOAD of its own.
 #[test]
 fn gnu_positional_redescribed_name_follows_the_default_script() {
-    let case = BinCase::new();
-    case.assemble(
+    let case = BinCase::assembled(
         "a.o",
         ".globl _start\n.text\n_start: ret\n.section .mytext,\"ax\"\n.globl my\nmy: nop\n\
          .section .myro,\"a\"\n.byte 1\n.data\n.byte 2\n",
@@ -434,8 +399,7 @@ fn gnu_positional_redescribed_name_follows_the_default_script() {
 /// or `INPUT`s is fine).
 #[test]
 fn gnu_nested_script_rejects_output_sections() {
-    let case = BinCase::new();
-    case.assemble("a.o", ".globl _start\n.text\n_start: ret\n.section .mytext,\"ax\"\nnop\n");
+    let case = BinCase::assembled("a.o", ".globl _start\n.text\n_start: ret\n.section .mytext,\"ax\"\nnop\n");
     case.write("sub.ld", "SECTIONS { .other : { *(.mytext) } }\n");
     case.write("main.ld", "INPUT(sub.ld)\n");
     case.write("main2.ld", "INPUT(sub.ld)\nSECTIONS { .text 0x10000 : { *(.text) } }\n");
@@ -455,8 +419,7 @@ fn gnu_nested_script_rejects_output_sections() {
 /// `-shared` alike).
 #[test]
 fn gnu_dynamic_orphans_follow_interp_description() {
-    let case = BinCase::new();
-    case.assemble("g.o", ".globl g\n.text\ng: ret\n");
+    let case = BinCase::assembled("g.o", ".globl g\n.text\ng: ret\n");
     case.link("ld", &["-shared", "g.o", "-o", "libg.so"]);
     case.assemble("a.o", ".globl f\n.text\nf: call g@PLT\n ret\n.data\n.quad f\n");
     case.write(
@@ -479,8 +442,7 @@ fn gnu_dynamic_orphans_follow_interp_description() {
 
 #[test]
 fn lld_input_replay_preserves_symbol_and_output_history() {
-    let case = BinCase::new();
-    case.assemble("a.o", ".globl _start\n.text\n_start: ret\n");
+    let case = BinCase::assembled("a.o", ".globl _start\n.text\n_start: ret\n");
     case.write("search.ld", "SEARCH_DIR(unused)\n");
     case.write("first.ld", "x = 0x1234;\n");
     case.write("second.ld", "x = 0x7777;\n");

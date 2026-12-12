@@ -1,9 +1,8 @@
 #![cfg(target_os = "linux")]
+use crate::support::{AssemblyCase as Case, load_fields, load_lines};
 use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::path::Path;
 use std::process::Command;
-
-use crate::support::{AssemblyCase as Case, load_fields};
 
 impl Case {
     fn new() -> Self {
@@ -24,7 +23,7 @@ impl Case {
     /// The first PT_LOAD's offset, vaddr, paddr, filesz and memsz.
     fn first_load(&self) -> (Vec<u64>, String) {
         let text = self.program_headers();
-        let load = text.lines().find(|line| line.trim_start().starts_with("LOAD")).unwrap_or_else(|| panic!("{text}"));
+        let load = load_lines(&text).next().unwrap_or_else(|| panic!("{text}"));
         (load_fields(load), text)
     }
 
@@ -144,7 +143,7 @@ fn lld_phdrs_flags_ignore_empty_sections() {
     );
     case.link_symbols("ld.lld", &["-T", "phdrs.ld"]);
     let text = case.program_headers();
-    let loads: Vec<&str> = text.lines().filter(|line| line.trim_start().starts_with("LOAD")).collect();
+    let loads: Vec<&str> = load_lines(&text).collect();
     assert_eq!(loads.len(), 2, "{text}");
     assert!(loads[1].contains(" R   "), "empty writable sections must not make the LOAD RW:\n{text}");
 }

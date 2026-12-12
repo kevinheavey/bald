@@ -2,6 +2,7 @@
 //! LLD maps the ELF and program headers in a read-only LOAD, and a first
 //! section whose permissions break from it (here writable `.data`) starts
 //! a LOAD of its own.
+use crate::support::load_lines;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
@@ -16,7 +17,7 @@ fn headers_stay_read_only_before_a_writable_first_section() {
         args.extend(extra);
         let exe = t.link_ok(&args);
         let headers = readelf_stdout(&["-lW"], &exe);
-        let first = headers.lines().find(|line| line.trim_start().starts_with("LOAD")).unwrap();
+        let first = load_lines(&headers).next().unwrap();
         assert!(first.contains("0x000000 ") && first.trim_end().ends_with("R   0x1000"), "{extra:?}:\n{headers}");
     }
 }
