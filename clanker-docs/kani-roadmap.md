@@ -163,6 +163,29 @@ archive. Each edit is still applied and verified separately.
 
 ## Verification runs
 
+- Based on `0506be879c`, Kani 0.68.0. INIT17 checks the caller
+  with two chunks of two records or a one-record tail, including the
+  sorted bypass. Every output is a permutation with increasing original
+  indices within each category. Checked writes enforce disjointness and
+  completeness before conversion. Flat byte buffers avoid a CBMC model
+  of nested array copies that preserved stale destination bytes. A native
+  cross-check passed all category sequences at both sizes.
+  Replacing increments with presence bits fails on four records. That
+  edit is equivalent for three records here. Only the first chunk can
+  repeat a category. The final record then sorts either after the pair
+  (the bypass) or before it (the pair's count does not affect any
+  occupied start). Ignoring a partial chunk's count fails on three.
+
+- Based on `0506be879c`, Kani 0.68.0. INIT14 checks both radix
+  representations separately. Four increasing fragment starts span
+  five two-byte buckets. Workers split them 4+1 or 2+2+1 and the last
+  block is partial. Checked storage enforces publication and unique
+  writes. A symbolic bucket is compared with a linear count. Rejecting
+  equality in the walk fails both checks. Scheduling is sequential.
+  WAS6 compares one allocation with a wide sum for arbitrary 64-bit size
+  and cursor and powers through 63. It distinguishes size, alignment and
+  addition overflow. Rejecting the largest valid size fails.
+
 - Based on `6d7772ccb7`, Kani 0.68.0. MEM5 checks a fixed
   4/8/4-byte record stream. With a valid origin, every second hint is
   checked with real framing and both worker orders. Extending the first
@@ -581,7 +604,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | WAS3 | S | Partial | [wasm-segments::containing_or_end](../crates/bald-wasm-segments/src/segments.rs#L213) | [overlap_and_binary_search_agree_on_priority](../crates/bald-wasm-segments/src/segments/proofs.rs#L3) | Replace the modeled end map with the actual constructor and query. For three ranges including a zero-length segment, check that earliest containment beats the last exact end, including shared boundaries. |
 | WAS4 | S | Sufficient | [wasm-replace-check::claim](../crates/bald-wasm-replace-check/src/indices.rs#L160) | [predecessor_is_enough](../crates/bald-wasm-replace-check/src/indices.rs#L215) · [three_claims_preserve_the_exact_disjoint_set](../crates/bald-wasm-replace-check/src/indices.rs#L237) | The predecessor lemma assumes disjointness. Establish and preserve that premise across three claims from an empty map. Use wide arithmetic for the one-byte minimum, adjacency and overflow. A declined claim must leave all earlier claims unchanged. |
 | WAS5 | A | Open | [wasm-binary::i33_multibyte](../crates/bald-wasm-binary/src/binary.rs#L99) | — | Independently sign-extend one to five payload groups. Accept only in-range i33 values and check consumption at the fifth byte, every truncated prefix and an overlong continuation. Include the signed minimum and the largest unsigned index. |
-| WAS6 | A | Partial | [wasm-memory-layout::place_allocations](../crates/bald-wasm-memory-layout/src/common.rs#L35) | [independent_maxima_and_aligned_ranges](../crates/bald-wasm-memory-layout/src/common/proofs.rs#L3) | The current size inputs are u32. Vary one u64 size at and above the u32 limit and one alignment exponent above 31 within the supported domain. Require rejection of overlarge sizes and compare valid placements to a wide sum. |
+| WAS6 | A | Sufficient | [wasm-memory-layout::place_allocations](../crates/bald-wasm-memory-layout/src/common.rs#L35) | [independent_maxima_and_aligned_ranges](../crates/bald-wasm-memory-layout/src/common/proofs.rs#L3) · [wide_common_sizes_and_alignment_obey_both_limits](../crates/bald-wasm-memory-layout/src/common/proofs.rs#L41) | The current size inputs are u32. Vary one u64 size at and above the u32 limit and one alignment exponent above 31 within the supported domain. Require rejection of overlarge sizes and compare valid placements to a wide sum. |
 | WAS7 | A | Sufficient | [wasm-partial-patch::decode](../crates/bald-wasm-partial-patch/src/reuse.rs#L135) | [patch_body_and_row](../crates/bald-wasm-partial-patch/src/reuse/proofs.rs#L4) · [incomplete_or_miscounted_rows](../crates/bald-wasm-partial-patch/src/reuse/proofs.rs#L31) | One ten-byte body and one symbolic relocation row. Check kind-dependent width, offsets, all truncation points and the count cases represented in the harness. |
 
 ## Driver, metadata and shared algorithms
@@ -635,10 +658,10 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | INIT11 | S | Open | [layout-bin-merge-dedup::dedup_frags](../crates/bald-layout-bin-merge-dedup/src/lib.rs#L602) | — | Use two representative scans, one alias and two shards. Track writes to representative results before expansion and compare the expanded offsets to serial deduplication. Include a collision with distinct strings. |
 | INIT12 | S | Open | [layout-bin-merge-grouped::scan](../crates/bald-layout-bin-merge-grouped/src/lib.rs#L64) | — | Check both scan and dedup for three groups and two shards. Each source fragment must have exactly one metadata row, then exactly one result from its assigned shard. Require a skipped or empty group to preserve the next group's base. |
 | INIT13 | S | Sufficient | [layout-dyn-info::build_large](../crates/bald-layout-dyn-info/src/dynsym.rs#L138) | [two_runs_publish_each_hash_and_byte_once](../crates/bald-layout-dyn-info/src/dynsym/proofs.rs#L54) · [raw_name_copy_preserves_neighbors](../crates/bald-layout-dyn-info/src/dynsym/proofs.rs#L98) | Four names including an empty and repeated string. Reduce the large-table threshold. Every hash row and appended string byte must have one writer. Compare offsets, terminators and hash identities to a serial builder. |
-| INIT14 | S | Open | [layout-merge-types::build_bucket](../crates/bald-layout-merge-types/src/lib.rs#L755) | — | Exercise both bucket representations with scaled strides. Compare every lookup bound with a sorted list of four fragments, including an empty bucket, a long gap and the final partial bucket. Track fine and coarse initialization separately. |
+| INIT14 | S | Sufficient | [layout-merge-types::build_bucket](../crates/bald-layout-merge-types/src/lib.rs#L755) | [compact_bounds_match_every_fragment_search](../crates/bald-layout-merge-types/tests/kani/bucket.rs#L121) · [wide_bounds_match_every_fragment_search](../crates/bald-layout-merge-types/tests/kani/bucket.rs#L127) | Exercise both bucket representations with scaled strides. Compare every lookup bound with a sorted list of four fragments, including an empty bucket, a long gap and the final partial bucket. Track fine and coarse initialization separately. |
 | INIT15 | S | Sufficient | [output-apply-merge::installed_mut](../crates/bald-output-apply-merge/src/cache.rs#L69) | [section_switch_replaces_the_prepared_cache](../crates/bald-output-apply-merge/src/proofs.rs#L121) | Drive the caller's prepared and ordinary specializations over two symbol queries, changing sections. A read of the prepared cache must follow installation for that section. Check cache hits and misses against direct resolution. |
 | INIT16 | S | Sufficient | [output-build::build_jobs_in](../crates/bald-output-build/src/lib.rs#L91) | [spans_order_nonempty_sections_by_file_offset](../crates/bald-output-build/src/proofs.rs#L29) · [dense_schedule_matches_serial_section_and_file_order](../crates/bald-output-build/src/proofs.rs#L58) | Two files and two output sections with one skipped job. Compare the prefix plan with emitted jobs. Every slot must be written once and file and section order must agree with a serial walk. Include a zero-job file. |
-| INIT17 | S | Partial | [output-reloc-order::partition](../crates/bald-output-reloc-order/src/lib.rs#L107) | [scatter_is_a_stable_bijection](../crates/bald-output-reloc-order/src/proofs.rs#L3) | Check the count-to-scatter handoff with two chunks and different categories, including an empty category. Require initialized output before conversion and stable input order within each category. Include a short last chunk and the already-sorted bypass. |
+| INIT17 | S | Sufficient | [output-reloc-order::partition](../crates/bald-output-reloc-order/src/partition.rs#L3) | [scatter_is_a_stable_bijection](../crates/bald-output-reloc-order/src/proofs.rs#L3) · [counts_drive_stable_publication](../crates/bald-output-reloc-order/src/proofs.rs#L167) · [short_tail_preserves_order_and_neighbor](../crates/bald-output-reloc-order/src/proofs.rs#L161) | Check the count-to-scatter handoff with two chunks and different categories, including an empty category. Require initialized output before conversion and stable input order within each category. Include a short last chunk and the already-sorted bypass. |
 | INIT18 | S | Open | [pdb-msf::stream_reserving](../crates/bald-pdb-msf/src/msf.rs#L526) | — | Two short page runs, a partial last page and nonzero reserve. Compare both copy paths against concatenation clipped to the declared size. Require complete writes to the exposed prefix and no reads of spare bytes. |
 | INIT19 | S | Sufficient | [pdb-type-giant::parse](../crates/bald-pdb-type-giant/src/parse.rs#L3) | [scaled_chunks_keep_records_and_rebase_references](../crates/bald-pdb-type-giant/src/proofs.rs#L77) | Use two scaled chunks containing three records of different lengths. Check count, split and fill against a serial walk. Include PCH diversion and malformed framing. Only complete chunks may become typed records. |
 | INIT20 | S | Sufficient | [pdb-type-parallel::parse](../crates/bald-pdb-type-parallel/src/outcomes.rs#L13) | [source_order_beats_worker_completion](../crates/bald-pdb-type-parallel/tests/kani/outcomes.rs#L99) | Two source buffers and a server reference. Force successful, fallback and failing parse outcomes under either completion order. All slots converted to initialized outcomes must be written before choosing the first error. |
