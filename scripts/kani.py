@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # cost from args-spelling to args-threads. The two serial suites lack
 # individual times. Reserve roughly half of each shard's unexplained
 # time for them, pending a new profile. PE gap, ordered state and Mach-O
-# slot estimates use local Kani 0.68.0 timings.
+# estimates use local Kani 0.68.0 timings.
 LONG_CRATE_SECONDS = {
     "bald-layout-dyn-strings": 1100,
     "bald-args-parse-a": 275,
@@ -48,6 +48,7 @@ LONG_CRATE_SECONDS = {
     "bald-args-pe-options": 127,
     "bald-pe-incr-gaps": 127,
     "bald-args-diagnostics": 126,
+    "bald-macho-incr-image": 121,
     "bald-args-values": 116,
     "bald-input-selection": 116,
     "bald-args-pe-defaults": 110,
@@ -60,10 +61,14 @@ LONG_CRATE_SECONDS = {
     "bald-pe-incr-ordered-state": 87,
     "bald-output-prepare": 85,
     "bald-args-script-command": 76,
+    "bald-macho-incr-exports": 76,
     "bald-args-spelling": 75,
     "bald-response-bytes": 74,
     "bald-macho-driver-ld64": 72,
     "bald-args-parser": 71,
+    "bald-macho-dyld": 67,
+    "bald-macho-incr-next": 50,
+    "bald-macho-incr-state": 48,
 }
 
 # Avoid assigning half a minute to each of the shortest suites.
@@ -86,7 +91,12 @@ SHORT_CRATES = {
     "bald-input-cache-format",
     "bald-input-facts",
     "bald-layout-bin-chunks",
+    "bald-macho-incr-imports",
+    "bald-macho-incr-live",
     "bald-macho-incr-slots",
+    "bald-macho-incr-tables",
+    "bald-macho-thunks",
+    "bald-macho-unwind-write",
     "bald-output-apply-util",
     "bald-pe-incr-place",
     "bald-pe-incr-weak-frontier",

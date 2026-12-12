@@ -9,15 +9,17 @@ impl Ranges {
     }
 
     #[inline(always)]
-    fn from_sorted(sorted: Vec<(u64, u64)>) -> Self {
-        let mut merged: Vec<(u64, u64)> = Vec::with_capacity(sorted.len());
-        for (from, to) in sorted {
-            match merged.last_mut() {
-                Some(last) if from <= last.1 => last.1 = last.1.max(to),
-                _ => merged.push((from, to)),
+    fn from_sorted(mut sorted: Vec<(u64, u64)>) -> Self {
+        // Compact the sorted input in place. dedup_by presents the
+        // candidate first and the last surviving interval second.
+        sorted.dedup_by(|&mut (from, to), last| {
+            if from > last.1 {
+                return false;
             }
-        }
-        Self(merged)
+            last.1 = last.1.max(to);
+            true
+        });
+        Self(sorted)
     }
 
     /// The portions of `[from, to)` not covered by these ranges.
