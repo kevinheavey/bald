@@ -1594,6 +1594,7 @@ What paid:
 | Archive speculation without per-level barriers (c68eeeb335) | Blender 0.977 |
 | Outputs written in 8 MiB pieces (595e6d0d07) | One 462 MB WriteFile took 314-682 ms, 1-16 MiB pieces 110-130; Clang 0.846, LLD 0.897 |
 | Images of any size written beside the PDB (211dd69221) | chrome.dll ends 5-45 ms after its PDB instead of 117-158 |
+| 16 bootstrap workers for links of over 128 inputs (debcc974e9) | uv 0.955 (its 545 inputs loaded 33 ms slower on 8), O3DE 0.981 |
 
 Measured and not kept:
 
@@ -1606,6 +1607,9 @@ Measured and not kept:
 | `BALD_THREADS=48` (all hardware threads) | Blender 982 ms against 925 at 24; small links 1.2-1.8x slower, losing their routes |
 | Parallel first-use dedupe of import names | `pe-import-plan` unchanged untraced (21 ms on O3DE) |
 | Parallel tail of `ArchiveNames::intern_all` and its batch | chrome.dll's interning 106 -> 97 ms of an 8 s link |
+| Public-symbol plan of the PDB index built in parallel | 2.5-5 ms serially on Clang, Godot and O3DE, 8-13 ms in parallel; chrome.dll's 85 ms is its buffers' allocation |
+| Background merge pool sized to the hardware threads the link's pool leaves idle | Clang's merge wait 34 -> 28 ms, links 0.99-1.01 |
+| A huge large-page buffer committed as placeholder pieces in parallel | VirtualAlloc2 refuses MEM_LARGE_PAGES with MEM_REPLACE_PLACEHOLDER (error 87) |
 
 O3DE's extraction (200 ms at about five CPUs) is one speculation round of
 1,647 members, depth 33: about 1 CPU-second of parsing, bounded by its
@@ -1654,3 +1658,12 @@ Still open:
 Measuring here: other sessions run builds and test suites on this host;
 link at `HIGH_PRIORITY_CLASS` with interleaved arms and paired ratios, and
 find a profiled process by its ID (`BaldStacks.ThreadTime`), not by name.
+
+Single huge large-page allocations: chrome.dll's PDB index stream and
+hash buffers (hundreds of MB, allocated on the main thread) stalled the
+link on one CPU for 100-400 ms while Windows gathered and zeroed large
+pages, and up to 3.5 s in a run whose acquisition had slowed without
+tripping. b2015566ed gives such buffers ordinary pages when the process's
+acquisition rate predicts a slow request. With large pages on, links
+also free most of their big large-page buffers and acquire fresh ones:
+O3DE freed 5.9 of 7.3 GB, Blender 1.7 of 2.5, Clang 0.6 of 1.1.
