@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-common"
-version = "2.1.0"
+version = "2.2.0"
 
 [[package]]
 name = "bald-args-defsym-lex"
@@ -23176,7 +23176,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-output-kind"
-version = "2.0.0"
+version = "2.1.0"
 
 [[package]]
 name = "bald-wasm-parse"
