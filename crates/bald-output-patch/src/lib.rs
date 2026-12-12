@@ -72,6 +72,48 @@ pub struct ElfHeaderLayout<'a> {
     pub s390_pgste: bool,
 }
 
+/// A LOAD with nothing in the file (NOBITS alone) still names a place in it.
+/// The loader maps the file page at that offset over the LOAD's first page,
+/// so where another LOAD's file bytes share that page it must be theirs:
+/// the same file page those bytes come from. Otherwise the lowest offset
+/// congruent to its address, as GNU ld gives: past the end, llvm-objcopy
+/// refuses the image.
+fn empty_load_offset(segments: &[Segment], seg: &Segment, p_align: u64) -> u64 {
+    let p_align = p_align.max(1);
+    let page = seg.vaddr & !(p_align - 1);
+    segments
+        .iter()
+        .filter(|other| other.filesz != 0 && other.vaddr < seg.vaddr && other.vaddr.saturating_add(other.filesz) > page)
+        .max_by_key(|other| other.vaddr)
+        .map_or(seg.vaddr % p_align, |shared| shared.offset + (seg.vaddr - shared.vaddr))
+}
+
+/// The loader protects PT_GNU_RELRO from its start rounded down to a page.
+/// When that page also holds writable or executable bytes below the region
+/// (a script put `.data` just before the RELRO sections), protecting it would
+/// fault their first write or fetch: start at the next page instead, which
+/// protects less but never what must stay writable.
+fn relro_off_shared_page(outsecs: &[OutputSection], relro: RelroSegment, page: u64) -> RelroSegment {
+    use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE};
+    let below = relro.addr & !(page.max(1) - 1);
+    let shared = page > 1
+        && below != relro.addr
+        && outsecs.iter().any(|o| {
+            o.flags & SHF_ALLOC != 0
+                && o.flags & (SHF_WRITE | SHF_EXECINSTR) != 0
+                && !(o.flags & SHF_TLS != 0 && o.is_nobits())
+                && o.size != 0
+                && o.addr < relro.addr
+                && o.addr.saturating_add(o.size) > below
+        });
+    if !shared {
+        return relro;
+    }
+    let end = relro.addr.saturating_add(relro.size);
+    let start = (below.saturating_add(page)).min(end);
+    RelroSegment { offset: relro.offset + (start - relro.addr), addr: start, size: end - start }
+}
+
 pub fn write_elf_headers(
     par: &bald_par::Par,
     out: &mut [u8],
@@ -173,10 +215,7 @@ pub fn write_elf_headers(
         Phdr {
             p_type: PT_LOAD,
             p_flags: seg.flags,
-            // A LOAD with nothing in the file (NOBITS alone) still names a
-            // place in it, the lowest congruent to its address, as GNU ld
-            // does: past the end, llvm-objcopy refuses the image.
-            p_offset: if seg.filesz == 0 { seg.vaddr % p_align.max(1) } else { seg.offset },
+            p_offset: if seg.filesz == 0 { empty_load_offset(layout.segments, seg, p_align) } else { seg.offset },
             p_vaddr: seg.vaddr,
             // Only a script's AT separates the two: firmware runs .data from
             // RAM and is flashed with it sitting in ROM.
@@ -187,6 +226,7 @@ pub fn write_elf_headers(
         }
     }));
     let relro = layout.relro.map(|relro| {
+        let relro = relro_off_shared_page(layout.outsecs, relro, layout.load_align);
         let mut phdr = readonly_phdr(PT_GNU_RELRO, relro.offset, relro.addr, relro.size, 1);
         // The region is rounded out to a page its LOAD may only reserve in
         // memory (nothing written follows `.got`): the file holds no more of

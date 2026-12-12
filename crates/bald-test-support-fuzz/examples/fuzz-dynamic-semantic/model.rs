@@ -138,7 +138,7 @@ impl List {
     }
 }
 
-#[derive(Default, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Default, Debug, Serialize, PartialEq, Eq)]
 pub struct Program {
     pub program_exports: Names,
     pub copy_relocations: Names,
@@ -158,6 +158,10 @@ pub struct Plan {
     pub pie: bool,
     pub export_dynamic: bool,
     pub library_exports: Names,
+    /// The canonical PLT entries pointer equality needs: the functions the
+    /// executable's code takes the address of, outside a PIE. Bald gives
+    /// exactly these on every target (see `program`'s RISC-V note).
+    pub pointer_equality_plts: Names,
     #[serde(flatten)]
     pub program: Program,
     coverage: Value,
@@ -183,6 +187,7 @@ impl Plan {
             pie,
             export_dynamic,
             library_exports: Names::new(),
+            pointer_equality_plts: Names::new(),
             program: Program::default(),
             coverage: Value::Null,
         };
@@ -235,8 +240,14 @@ impl Plan {
                 self.program.program_exports.insert(s.name.clone());
             }
 
-            // RISC-V publishes canonical stubs for all non-weak imported
-            // functions. Other calibrated targets need an absolute address.
+            if s.address_taken && !self.pie {
+                self.pointer_equality_plts.insert(s.name.clone());
+            }
+            // GNU ld's RISC-V backend publishes canonical stubs for all
+            // non-weak imported functions, even ones only called (Bald does
+            // not: it changes no program, but breaks pointer equality for a
+            // library's protected function). Other calibrated targets need
+            // an absolute address.
             if self.arch == "riscv64" {
                 self.program.canonical_plts.insert(s.probe());
                 if referenced && s.kind == "func" {
