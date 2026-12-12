@@ -10,6 +10,7 @@ use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
 use bald_wasm_parse::parse;
 use bald_wasm_reports::reports;
+use bald_wasm_resolution::link::same_function_type;
 use bald_wasm_select::select::{definitions, keep_first_definitions, record_definition, select_comdats};
 use bald_wasm_wrap::wrap;
 use hashbrown::{HashMap, HashSet};
@@ -414,6 +415,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     queue.push(&extraction, id);
                 }
             } else {
+                let variants = signature_variants(&objects, &symbol_ids, lto.input_count() > 0)?;
                 let sources = Sources {
                     opts,
                     names: &names,
@@ -429,6 +431,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     shared: (&shared_definitions, &library_positions),
                     runtime_roots: &runtime.selected_roots,
                     wrapped: wraps.names(),
+                    variants: &variants,
                 };
                 if lto.dirty() {
                     if bald_wasm_archive_lto::stubs::preserve_runtime(&lto, &mut stubs, &mut roots)? {
@@ -663,6 +666,65 @@ struct Sources<'x, 'a> {
     shared: Shared<'x>,
     runtime_roots: &'x [usize],
     wrapped: &'x [String],
+    variants: &'x [bald_wasm_signature_variants::Variant],
+}
+/// Function symbols of names that objects define with more than one
+/// signature, for the replay to follow wasm-ld's variants of them. None when
+/// bitcode takes part, since the replay does not know its signatures.
+fn signature_variants(
+    objects: &[Object<'_>],
+    symbols: &load_order::Symbols,
+    bitcode: bool,
+) -> Result<Vec<bald_wasm_signature_variants::Variant>> {
+    if bitcode {
+        return Ok(Vec::new());
+    }
+    let function = |file: usize, symbol: &load_order::Symbol| {
+        let object = &objects[file];
+        let s = &object.symbols[symbol.index as usize];
+        (s.kind == 0 && !object.discarded(s)).then_some((file, symbol.index as usize))
+    };
+    let mut first = HashMap::new();
+    let mut candidates = HashSet::new();
+    for file in 0..objects.len() {
+        for symbol in symbols.get(file).iter().filter(|symbol| symbol.definition) {
+            if let Some(r) = function(file, symbol) {
+                let first = *first.entry(symbol.id).or_insert(r);
+                if first != r && !candidates.contains(&symbol.id) && !same_function_type(objects, first, r)? {
+                    candidates.insert(symbol.id);
+                }
+            }
+        }
+    }
+    let mut variants = Vec::new();
+    if candidates.is_empty() {
+        return Ok(variants);
+    }
+    let mut classes: HashMap<u32, Vec<(usize, usize)>> = HashMap::new();
+    for file in 0..objects.len() {
+        for (position, symbol) in symbols.get(file).iter().enumerate() {
+            let Some(r) = function(file, symbol).filter(|_| candidates.contains(&symbol.id)) else { continue };
+            let classes = classes.entry(symbol.id).or_default();
+            let mut class = None;
+            for (index, &other) in classes.iter().enumerate() {
+                if same_function_type(objects, other, r)? {
+                    class = Some(index);
+                    break;
+                }
+            }
+            let class = class.unwrap_or_else(|| {
+                classes.push(r);
+                classes.len() - 1
+            });
+            variants.push(bald_wasm_signature_variants::Variant {
+                file: file as u32,
+                position: position as u32,
+                class: class as u32,
+                called: !symbol.definition && objects[file].is_called_directly(r.1),
+            });
+        }
+    }
+    Ok(variants)
 }
 /// Replay wasm-ld's load order, with `generated` LTO objects last.
 fn replay(
@@ -687,6 +749,7 @@ fn replay(
         shared,
         runtime_roots,
         wrapped,
+        variants,
     } = sources;
     // Replay post-input roots before wrapping, in wasm-ld order.
     let ctors = "__wasm_call_ctors";
@@ -763,6 +826,7 @@ fn replay(
             active,
             names: names.symbol_count() + spelled.map_or(0, |spelled| spelled.len()),
             libraries: &libraries,
+            variants,
         },
         opts.archive_order_reuse.as_deref(),
     )
