@@ -303,6 +303,7 @@ dependencies = [
  "bald-layout-control",
  "bald-llvm-glob",
  "bald-native-argv",
+ "bald-par",
  "bald-script",
  "bald-script-expr",
  "bald-script-inserts",

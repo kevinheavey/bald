@@ -165,6 +165,7 @@ pub fn render_archive_members<'a>(why: &[WhyExtract], name_of: &dyn Fn(input::Fi
 }
 
 pub fn write_extraction_reports<'a>(
+    par: &bald_par::Par,
     reports: ExtractionReports<'_>,
     output_transaction: &bald_output_io::OutputTransaction,
     live: &[bool],
@@ -198,7 +199,7 @@ pub fn write_extraction_reports<'a>(
     }
     if let Some(path) = reports.why_extract {
         let mut out = std::io::BufWriter::new(
-            bald_par::temp_root(|par| bald_output_io::create_failure_report(par, path, output_transaction))
+            bald_output_io::create_failure_report(par, path, output_transaction)
                 .with_context(|| format!("cannot write --why-extract {}", path.display()))?,
         );
         writeln!(out, "reference\textracted\tsymbol")?;
@@ -242,7 +243,7 @@ pub fn write_extraction_reports<'a>(
         };
         if let Some(path) = reports.archive_stats {
             let mut out = std::io::BufWriter::new(
-                bald_par::temp_root(|par| bald_output_io::create_artifact(par, path, output_transaction))
+                bald_output_io::create_artifact(par, path, output_transaction)
                     .with_context(|| format!("cannot write --print-archive-stats {}", path.display()))?,
             );
             writeln!(out, "members\textracted\tarchive")?;
@@ -345,6 +346,7 @@ fn archive_extraction_counts<'a>(
 /// For a shared object gold reports its whole dynamic symbol table twice;
 /// bald reports how many of its definitions this link actually bound.
 pub fn write_symbol_counts(
+    par: &bald_par::Par,
     path: &std::path::Path,
     output_transaction: &bald_output_io::OutputTransaction,
     files: &[input::FileRef],
@@ -376,7 +378,7 @@ pub fn write_symbol_counts(
         }
     }
     let mut out = std::io::BufWriter::new(
-        bald_par::temp_root(|par| bald_output_io::create_artifact(par, path, output_transaction))
+        bald_output_io::create_artifact(par, path, output_transaction)
             .with_context(|| format!("cannot write --print-symbol-counts {}", path.display()))?,
     );
     for (fi, obj) in files.iter().enumerate() {

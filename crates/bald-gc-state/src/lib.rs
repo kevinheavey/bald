@@ -146,31 +146,35 @@ impl Live {
 /// is only liveness probes and bit sets, with no section flags or names.
 /// Discard every collectable section the mark left dead. Returns how many
 /// collectable sections there were and how many it discarded.
-pub fn sweep_pre(pre: &GcPre, live: &Live, files: &[FileRef], discarded: &mut [Option<Vec<bool>>]) -> (usize, usize) {
-    bald_par::temp_root(|par| {
-        par.iter_mut(discarded)
-            .zip(par.iter(&pre.collectable))
-            .enumerate()
-            .map(|(fi, (disc, candidates))| {
-                let (mut collectable, mut swept) = (0, 0);
-                for (w, &word) in candidates.iter().enumerate() {
-                    let mut bits = word;
-                    collectable += word.count_ones() as usize;
-                    while bits != 0 {
-                        let section_id = SectionId::from_usize_unchecked(w * 64 + bits.trailing_zeros() as usize);
-                        bits &= bits - 1;
-                        let section = InputSectionId::new(FileId::from_usize_unchecked(fi), section_id);
-                        if live.get(section) {
-                            continue;
-                        }
-                        swept += 1;
-                        disc.get_or_insert_with(|| vec![false; files[fi].sections.len()])[section_id.index()] = true;
+pub fn sweep_pre(
+    par: &bald_par::Par,
+    pre: &GcPre,
+    live: &Live,
+    files: &[FileRef],
+    discarded: &mut [Option<Vec<bool>>],
+) -> (usize, usize) {
+    par.iter_mut(discarded)
+        .zip(par.iter(&pre.collectable))
+        .enumerate()
+        .map(|(fi, (disc, candidates))| {
+            let (mut collectable, mut swept) = (0, 0);
+            for (w, &word) in candidates.iter().enumerate() {
+                let mut bits = word;
+                collectable += word.count_ones() as usize;
+                while bits != 0 {
+                    let section_id = SectionId::from_usize_unchecked(w * 64 + bits.trailing_zeros() as usize);
+                    bits &= bits - 1;
+                    let section = InputSectionId::new(FileId::from_usize_unchecked(fi), section_id);
+                    if live.get(section) {
+                        continue;
                     }
+                    swept += 1;
+                    disc.get_or_insert_with(|| vec![false; files[fi].sections.len()])[section_id.index()] = true;
                 }
-                (collectable, swept)
-            })
-            .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
-    })
+            }
+            (collectable, swept)
+        })
+        .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
 }
 
 /// An explicit KEEP of ordinary metadata roots its allocated relocation targets.
@@ -205,6 +209,7 @@ pub fn kept_metadata_targets(
 /// GNU drops ordinary metadata that refers into collected code. A COMDAT
 /// loss predating GC still diagnoses, and debug/unwind holders keep tombstones.
 pub fn sweep_metadata(
+    par: &bald_par::Par,
     pre: &GcPre,
     live: &Live,
     files: &[FileRef<'_>],
@@ -263,7 +268,7 @@ pub fn sweep_metadata(
         discarded[file].get_or_insert_with(|| vec![false; files[file].sections.len()])[section] = true;
     }
     if !debug_candidates.is_empty() {
-        bald_par::temp_root(|par| debug::sweep(par, pre, live, files, resolution, discarded, debug_candidates));
+        debug::sweep(par, pre, live, files, resolution, discarded, debug_candidates);
     }
 }
 
@@ -311,52 +316,50 @@ fn relocation_target(
 
 /// Non-allocated link-order records inherit their owner's final discard state.
 /// Resolve chains iteratively: every section is visited at most once.
-pub fn sweep_link_order(files: &[FileRef<'_>], discarded: &mut [Option<Vec<bool>>]) {
+pub fn sweep_link_order(par: &bald_par::Par, files: &[FileRef<'_>], discarded: &mut [Option<Vec<bool>>]) {
     use bald_elf_types::SHF_LINK_ORDER;
     use rayon::prelude::*;
     // Each file's chains stay within that file, and touch only its own mask.
-    bald_par::temp_root(|par| {
-        par.iter(files).zip(par.iter_mut(discarded)).filter(|(obj, _)| obj.may_have_link_order).for_each(
-            |(obj, discarded)| {
-                let mut state = vec![LinkOrder::Unvisited; obj.sections.len()];
-                let mut path = Vec::new();
-                for start in 0..obj.sections.len() {
-                    if state[start] != LinkOrder::Unvisited || obj.sections[start].sh_flags & SHF_LINK_ORDER == 0 {
-                        continue;
+    par.iter(files).zip(par.iter_mut(discarded)).filter(|(obj, _)| obj.may_have_link_order).for_each(
+        |(obj, discarded)| {
+            let mut state = vec![LinkOrder::Unvisited; obj.sections.len()];
+            let mut path = Vec::new();
+            for start in 0..obj.sections.len() {
+                if state[start] != LinkOrder::Unvisited || obj.sections[start].sh_flags & SHF_LINK_ORDER == 0 {
+                    continue;
+                }
+                let mut at = start;
+                let dead = loop {
+                    if discarded.as_ref().is_some_and(|mask| mask[at]) {
+                        break true;
                     }
-                    let mut at = start;
-                    let dead = loop {
-                        if discarded.as_ref().is_some_and(|mask| mask[at]) {
-                            break true;
-                        }
-                        match state[at] {
-                            LinkOrder::Dead => break true,
-                            // A chain back onto its own path is a cycle that reached no
-                            // discarded owner, so it stays live.
-                            LinkOrder::Live | LinkOrder::OnPath => break false,
-                            LinkOrder::Unvisited => {}
-                        }
-                        if obj.sections[at].sh_flags & SHF_LINK_ORDER == 0 {
-                            break false;
-                        }
-                        state[at] = LinkOrder::OnPath;
-                        path.push(at);
-                        let next = obj.sections[at].sh_link as usize;
-                        if next == 0 || next >= obj.sections.len() {
-                            break false;
-                        }
-                        at = next;
-                    };
-                    for at in path.drain(..) {
-                        state[at] = if dead { LinkOrder::Dead } else { LinkOrder::Live };
-                        if dead {
-                            discarded.get_or_insert_with(|| vec![false; obj.sections.len()])[at] = true;
-                        }
+                    match state[at] {
+                        LinkOrder::Dead => break true,
+                        // A chain back onto its own path is a cycle that reached no
+                        // discarded owner, so it stays live.
+                        LinkOrder::Live | LinkOrder::OnPath => break false,
+                        LinkOrder::Unvisited => {}
+                    }
+                    if obj.sections[at].sh_flags & SHF_LINK_ORDER == 0 {
+                        break false;
+                    }
+                    state[at] = LinkOrder::OnPath;
+                    path.push(at);
+                    let next = obj.sections[at].sh_link as usize;
+                    if next == 0 || next >= obj.sections.len() {
+                        break false;
+                    }
+                    at = next;
+                };
+                for at in path.drain(..) {
+                    state[at] = if dead { LinkOrder::Dead } else { LinkOrder::Live };
+                    if dead {
+                        discarded.get_or_insert_with(|| vec![false; obj.sections.len()])[at] = true;
                     }
                 }
-            },
-        )
-    });
+            }
+        },
+    );
 }
 
 /// Where a section stands in `sweep_link_order`'s chain walk.

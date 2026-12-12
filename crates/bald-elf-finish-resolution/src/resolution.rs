@@ -431,12 +431,15 @@ pub fn run<'link>(
         timer.phase("resolve");
         exports =
             bald_elf_common_policy::gc_exports::roots(gc.dynamic_exports, files, dsos, &resolution, gc.keep_exported)?;
-        let dynamic_globals = bald_gc_start_stop::dynamic_globals(
-            &mut resolution,
-            dsos,
-            gc.needed,
-            (gc.lld, gc.enabled, gc.keep_exported),
-        );
+        let dynamic_globals = bald_par::temp_root(|par| {
+            bald_gc_start_stop::dynamic_globals(
+                par,
+                &mut resolution,
+                dsos,
+                gc.needed,
+                (gc.lld, gc.enabled, gc.keep_exported),
+            )
+        });
         let inputs = bald_elf_common_policy::gc_exports::mark_inputs(
             gc,
             files,
@@ -463,15 +466,18 @@ pub fn run<'link>(
         if !resolve.symbols.ld_lld && !resolve.relocatable {
             bald_resolve_dso_types::after_gc(&mut resolution, files, dsos, &discarded)?;
         }
-        bald_gc_start_stop::unbracket_collected(
-            files,
-            &discarded,
-            &mut resolution,
-            resolve.symbols.ld_lld && !resolve.relocatable,
-            resolve.no_undefined,
-            resolve.unresolved,
-            resolve.script,
-        );
+        bald_par::temp_root(|par| {
+            bald_gc_start_stop::unbracket_collected(
+                par,
+                files,
+                &discarded,
+                &mut resolution,
+                resolve.symbols.ld_lld && !resolve.relocatable,
+                resolve.no_undefined,
+                resolve.unresolved,
+                resolve.script,
+            )
+        });
     }
     let undefined = with_roots.as_deref().unwrap_or(undefined);
     bald_script_gc_roots::discarded_alias_values(&mut resolution, files, &discarded, resolve.symbols.ld_lld);

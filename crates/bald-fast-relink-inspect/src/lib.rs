@@ -367,9 +367,7 @@ fn inspect_serial<P: Send>(
             let observed = cfg!(target_os = "macos").then_some(candidate.observed).flatten();
             let inspected = match same {
                 Some(same) => same,
-                None => bald_par::temp_root(|par| {
-                    inspect_candidate(par, loaded, candidate, can_patch, candidates.len(), observed, limit, build)
-                })?,
+                None => inspect_candidate(par, loaded, candidate, can_patch, candidates.len(), observed, limit, build)?,
             };
             // Objects that keep their size when rebuilt are found changed one
             // by one: past what the backend places sooner than a full link,
@@ -396,6 +394,7 @@ fn inspect_batch<P: Send>(
 ) -> Result<Inspection<P>, FastRelinkMiss> {
     // Indexed collection preserves command-line order in the combined patch
     // plan. One failed read or build rejects the whole proof.
+    use bald_par::ParIteratorExt;
     use rayon::prelude::*;
     let stable_reads = FAST_RELINK_POLICY.stable_reads(candidates.len());
     let eligible = cfg!(target_os = "linux")
@@ -404,36 +403,34 @@ fn inspect_batch<P: Send>(
         && stable_reads
         && candidates.iter().any(|c| (64 << 10..=256 << 10).contains(&c.observed.map_or(c.check.size, |id| id.size)));
     let prefix = if eligible { candidates.len().min(8) } else { 0 };
-    let inspect = |candidate: &Candidate<'_, '_>, reads| {
+    let inspect = |par: &bald_par::Par, candidate: &Candidate<'_, '_>, reads| {
         if let Some(same) = repaired(loaded, candidate, stable_reads) {
             return Ok(same);
         }
-        bald_par::temp_root(|par| {
-            inspect_candidate(
-                par,
-                loaded,
-                candidate,
-                true,
-                candidates.len(),
-                stable_reads.then_some(candidate.observed).flatten(),
-                reads,
-                build,
-            )
-        })
+        inspect_candidate(
+            par,
+            loaded,
+            candidate,
+            true,
+            candidates.len(),
+            stable_reads.then_some(candidate.observed).flatten(),
+            reads,
+            build,
+        )
     };
     // Private prefix reads retain the cheap timestamp-only path. Sampling
     // changes only I/O; every candidate still needs the complete proof.
-    let sample = |c: &Candidate<'_, '_>| inspect(c, limit);
+    let sample = |par: &bald_par::Par, c: &Candidate<'_, '_>| inspect(par, c, limit);
     let first: Vec<_> = if parallel {
-        par.iter(&candidates[..prefix]).map(sample).collect::<Result<_, _>>()?
+        par.iter(&candidates[..prefix]).map_par(|par, c| sample(par, c)).collect::<Result<_, _>>()?
     } else {
-        candidates[..prefix].iter().map(sample).collect::<Result<_, _>>()?
+        candidates[..prefix].iter().map(|c| sample(par, c)).collect::<Result<_, _>>()?
     };
     let enable = prefix != 0 && first.iter().all(|item| matches!(item, Inspected::Patch(_)));
     let mapping = std::sync::atomic::AtomicBool::new(enable);
-    let collect = |c: &Candidate<'_, '_>| {
+    let collect = |par: &bald_par::Par, c: &Candidate<'_, '_>| {
         let reads = Reads { map_medium: enable && mapping.load(std::sync::atomic::Ordering::Relaxed), ..limit };
-        let item = inspect(c, reads)?;
+        let item = inspect(par, c, reads)?;
         if reads.map_medium && matches!(&item, Inspected::Repair(_)) {
             // A mixed batch stops mapping after the first timestamp
             // repair, apart from candidates already in flight.
@@ -442,9 +439,9 @@ fn inspect_batch<P: Send>(
         Ok(item)
     };
     let rest: Vec<_> = if parallel {
-        par.iter(&candidates[prefix..]).map(collect).collect::<Result<_, FastRelinkMiss>>()?
+        par.iter(&candidates[prefix..]).map_par(|par, c| collect(par, c)).collect::<Result<_, FastRelinkMiss>>()?
     } else {
-        candidates[prefix..].iter().map(collect).collect::<Result<_, FastRelinkMiss>>()?
+        candidates[prefix..].iter().map(|c| collect(par, c)).collect::<Result<_, FastRelinkMiss>>()?
     };
     let mut result = Inspection::empty();
     for item in first.into_iter().chain(rest) {

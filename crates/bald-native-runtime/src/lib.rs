@@ -95,7 +95,7 @@ fn run(
                 |banner| {
                     bald_driver_reports::print_version_banner(banner);
                     let error = match rejected {
-                        Some(inputs) if inputs.applies_to(target) => {
+                        Some(inputs) if bald_par::temp_root(|par| inputs.applies_to(par, target)) => {
                             backend.rejected_elf_inputs(inputs, &diagnostics, error)
                         }
                         _ => error,

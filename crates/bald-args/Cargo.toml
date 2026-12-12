@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-args-native.workspace = true
 bald-args-parse-macho.workspace = true
 bald-args-build-id.workspace = true

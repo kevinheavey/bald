@@ -5,22 +5,19 @@ use bald_elf_replace_image::Image;
 /// A patch reads changed objects with its own reader: what the full link's
 /// parser refuses, it does not lay out, but links in full to report.
 pub fn valid<'a>(
+    par: &bald_par::Par,
     image: &Image<'_>,
     changed: impl Iterator<Item = (&'a str, &'a [u8])>,
     lld: bool,
 ) -> Result<(), String> {
-    use rayon::prelude::*;
+    use bald_par::ParIteratorExt;
     let changed: Vec<_> = changed.filter(|(_, data)| !data.is_empty()).collect();
-    bald_par::temp_root(|par| {
-        par.iter(&changed).try_for_each(|&(key, data)| {
-            let storage = bald_input_storage::LinkStorage::new();
-            storage.validate_lld_inputs(lld);
-            let object = bald_par::temp_root(|par| bald_input_parse::parse_object(par, &storage, key, data))
-                .map_err(|error| format!("{key}: {error}"))?;
-            merged_references(object)
-                .and_then(|()| sections(image, object, lld))
-                .map_err(|error| format!("{key}: {error}"))
-        })
+    par.iter(&changed).try_for_each_par(|par, &(key, data)| {
+        let storage = bald_input_storage::LinkStorage::new();
+        storage.validate_lld_inputs(lld);
+        let object =
+            bald_input_parse::parse_object(par, &storage, key, data).map_err(|error| format!("{key}: {error}"))?;
+        merged_references(object).and_then(|()| sections(image, object, lld)).map_err(|error| format!("{key}: {error}"))
     })
 }
 

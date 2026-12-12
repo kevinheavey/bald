@@ -43,7 +43,7 @@ pub fn has_link_inputs(state: &ParseState<'_>) -> bool {
 
 // Resolve a native link after a target-dependent option error.
 #[cold]
-pub fn input_format(state: &ParseState<'_>) -> Option<InputFormat> {
+pub fn input_format(par: &bald_par::Par, state: &ParseState<'_>) -> Option<InputFormat> {
     if state.macho.uses_macho_options() {
         return Some(InputFormat::Macho);
     }
@@ -51,16 +51,14 @@ pub fn input_format(state: &ParseState<'_>) -> Option<InputFormat> {
         return Some(InputFormat::Coff);
     }
     let remap = OptimizationArgs::remap_rules(&state.optimization.remap_inputs);
-    let (detected, _, _) = bald_par::temp_root(|par| {
-        bald_input_format::detect_with_remap(
-            par,
-            state.common.chroot.as_deref(),
-            &state.input.inputs,
-            &state.pe.definitions,
-            remap.as_deref(),
-            DetectFlags { lld: state.common.mode.lld(), open_target: true },
-        )
-    });
+    let (detected, _, _) = bald_input_format::detect_with_remap(
+        par,
+        state.common.chroot.as_deref(),
+        &state.input.inputs,
+        &state.pe.definitions,
+        remap.as_deref(),
+        DetectFlags { lld: state.common.mode.lld(), open_target: true },
+    );
     match detected {
         Detection::Recognized(format) => Some(format),
         Detection::Unknown { .. } | Detection::Unreadable(_) | Detection::AmbiguousBitcode { .. } => None,

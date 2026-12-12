@@ -6,13 +6,14 @@
 //! every object out again for each such step took most of a patch's time:
 //! here only the objects asked for more are worked out again, together, and
 //! each section is read for what it asks once.
+use bald_par::ParIteratorExt;
 use rayon::iter::ParallelIterator;
 
 /// Asks object `.0` to keep its section `.1`.
 pub type Ask<'a> = &'a mut dyn FnMut(usize, usize);
 
-/// What object `.0` keeps from the roots `.1`.
-pub type Keep<'a, T> = dyn Fn(usize, &[usize]) -> Result<T, String> + Sync + 'a;
+/// What object `.0` keeps from the roots `.1`, on the `Par` it is given.
+pub type Keep<'a, T> = dyn Fn(&bald_par::Par, usize, &[usize]) -> Result<T, String> + Sync + 'a;
 
 pub struct Kept<'a, T> {
     pub keep: &'a Keep<'a, T>,
@@ -37,7 +38,8 @@ pub fn settle<T: Send>(par: &bald_par::Par, mut roots: Vec<Vec<usize>>, kept: &K
     let mut again: Vec<usize> = (0..count).collect();
     let mut queued = vec![false; count];
     while !again.is_empty() {
-        let found: Vec<Result<T, String>> = par.iter(&again).map(|&k| (kept.keep)(k, &roots[k])).collect();
+        let found: Vec<Result<T, String>> =
+            par.iter(&again).map_par(|par, &k| (kept.keep)(par, k, &roots[k])).collect();
         for (&k, found) in again.iter().zip(found) {
             states[k] = Some(found?);
         }
