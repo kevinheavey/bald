@@ -48,6 +48,7 @@ impl T {
             .or_else(|| bald_test_support_base::skip("no 32-bit toolchain or no ia32 emulation on this host"))
     }
 
+    #[cfg(unix)]
     fn with_glibc() -> Option<Self> {
         (tools() && glibc32().is_some())
             .then(Self::new)
