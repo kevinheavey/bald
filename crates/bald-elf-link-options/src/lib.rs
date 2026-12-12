@@ -27,6 +27,8 @@ pub struct LinkOptionsInputs<'a> {
     /// none of which adds or shortens a merge section: the first build
     /// validated these inputs' merge strings.
     pub merge_strings_checked: bool,
+    /// See `PreparedLink::lazy_target`.
+    pub lazy_target: Option<(u16, bool, bool)>,
 }
 #[inline]
 pub fn interpreter<'a>(args: &'a LinkArgs<'_, '_>, arch: Arch, e_flags: u32, initial: &'a str) -> &'a str {
@@ -75,6 +77,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         has_lto,
         rpath,
         merge_strings_checked,
+        lazy_target,
     } = inputs;
     bald_elf_error_policy::check_filtees(
         args.elf.output_kind.is_shared(),
@@ -100,6 +103,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         && args.elf.optimization.emulation.is_none()
         && files.iter().all(|f| f.e_machine == 0)
         && dsos.is_empty()
+        && lazy_target.is_none()
         && script_arch().is_none()
     {
         anyhow::bail!("target emulation unknown: -m or at least one .o file required");
@@ -109,6 +113,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         .iter()
         .find_map(|f| Arch::from_ident(f.e_machine, f.elf32, f.big_endian))
         .or_else(|| dsos.iter().find_map(|dso| Arch::from_ident(dso.e_machine, dso.elf32, dso.big_endian)))
+        .or_else(|| lazy_target.and_then(|(machine, elf32, big)| Arch::from_ident(machine, elf32, big)))
         .or(args.elf.optimization.emulation)
         .or_else(|| args.elf.linking.ld_lld.then(script_arch).flatten())
         .unwrap_or(Arch::X86_64);

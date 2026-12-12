@@ -29,6 +29,7 @@ fn target(lld: bool, formats: &[&str], emulation: Option<Arch>) -> anyhow::Resul
                 has_lto: false,
                 rpath: None,
                 merge_strings_checked: false,
+                lazy_target: None,
             },
         )
         .map(|options| options.target.arch)
