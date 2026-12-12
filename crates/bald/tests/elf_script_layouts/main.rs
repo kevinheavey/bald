@@ -29,6 +29,7 @@ mod gnu_script_tdata_without_tls_inputs;
 mod gnu_second_text_and_insert_end;
 mod gnu_testsuite_and_script_fuzzer_findings;
 mod gnu_userland_toolchain_scripts;
+mod implicit_script_order;
 mod include_fill_and_insert_references;
 mod kernel_and_firmware_links;
 mod kernel_style_links;

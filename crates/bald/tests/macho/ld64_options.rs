@@ -460,6 +460,31 @@ int main(void) { return middle(); }",
     assert!(lines[2].starts_with("    _main from "));
 }
 
+/// ld64.lld explains why a file-local (static) symbol is live, as it does
+/// for an external one (`_sfn from main.o`, then the chain up to `_main`).
+/// Bald matched only external symbols and printed nothing.
+#[test]
+fn why_live_reports_static_symbols() {
+    let Some(sdk) = tools_and_sdk() else {
+        return;
+    };
+    let t = Md::new();
+    let object = t.cc(
+        "main.c",
+        "int d1 = 1;
+static int sfn(void) { return d1; }
+int f1(void) { return sfn(); }
+int main(void) { return f1(); }",
+    );
+    let flags = [&base(&sdk)[..], &["-dead_strip", "-why_live", "_sfn"]].concat();
+    let (_, output) = t.link(&[&object], &flags);
+    assert!(output.status.success());
+    let report = String::from_utf8_lossy(&output.stderr);
+    let first = report.lines().next().unwrap_or_default();
+    assert!(first.starts_with("_sfn from ") && first.ends_with("main.o"), "{report}");
+    assert!(report.lines().any(|line| line.trim_start().starts_with("_main from ")), "{report}");
+}
+
 /// `-no_compact_unwind` leaves out __unwind_info.
 #[test]
 fn no_unwind_info() {
