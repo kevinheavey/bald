@@ -6,6 +6,11 @@ The unit of progress is one stated property. Keep this list fixed through the
 milestone. Give newly discovered properties a separate list unless they
 invalidate a claim here. A crate split or an extra harness changes no score.
 
+The original 105 core properties now comprise **104 active properties**
+(67 S and 37 A) and one retired A property. Commit `99d9fe471e` removed
+the PE graph cache after PUB7 passed in `761ae2b37c`. Its historical run
+is recorded below. The checker counts active rows only.
+
 ## What to do first
 
 1. **Patch admission.** PUB1, PUB2, PUB4. Check the bytes a repair may touch,
@@ -688,7 +693,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | MEM6 | S | Sufficient | [binary-read::read_uleb128](../crates/bald-binary-read/src/leb128.rs#L44) | [wide_digits_determine_value_error_and_consumption](../crates/bald-binary-read/src/leb128/proofs.rs#L34) · [short_reader_preserves_the_fallback_cursor](../crates/bald-binary-read/src/leb128/proofs.rs#L72) | For signed and unsigned 64-bit decoders split by terminator position through byte ten. Use an i128 or u128 oracle. Check value, error class and exact consumed prefix for padded, truncated and overflowing encodings, including the optimized short reader. |
 | MEM7 | A | Sufficient | [input-archive-index::bsd_endian](../crates/bald-input-archive-index/src/insertion/bsd.rs#L1) | [six_ranlib_rows_share_the_indexed_string_table](../crates/bald-input-archive-index/src/insertion/proofs.rs#L76) · [ranlib_nul_index_matches_each_terminator](../crates/bald-input-archive-index/src/insertion/proofs.rs#L57) | For six ranlib entries sharing a short string table compare emitted names in both byte orders with independent NUL scans. Exercise the switch to the NUL index. Include truncated count fields, out-of-range names and missing terminators. Respect the reader's actual fallback policy. |
 | MEM8 | A | Sufficient | [input-name::load_partial_word](../crates/bald-input-name/src/lib.rs#L182) | [partial_words_equal_the_zero_padded_suffix](../crates/bald-input-name/tests/kani/tails.rs#L5) | Check every valid short tail against a byte-at-a-time load with the same padding. Probe total buffer lengths on both sides of eight and positions at the slice end. Keep target-specific SIMD checks in native tests. |
-| MEM9 | A | Sufficient | [icf-partition::partition_serial](../crates/bald-icf-partition/src/lib.rs#L385) | [collisions_preserve_earliest_class](../crates/bald-icf-partition/src/proofs.rs#L3) | Four keys, forced hash collisions and the earliest equal class. This closes the bounded serial class assignment only. Candidate equality is a separate obligation. |
+| MEM9 | A | Sufficient | [icf-partition::partition_serial](../crates/bald-icf-partition/src/lib.rs#L392) | [collisions_preserve_earliest_class](../crates/bald-icf-partition/src/proofs.rs#L3) | Four keys, forced hash collisions and the earliest equal class. This closes the bounded serial class assignment only. Candidate equality is a separate obligation. |
 | MEM10 | A | Sufficient | [ragged-table::with_bounds](../crates/bald-ragged-table/src/dense.rs#L11) | [dense_key_isolation](../crates/bald-ragged-table/src/proofs.rs#L3) | For a three-slot budget, all u64 interval endpoints, one key and an arbitrary probe, check inclusive range acceptance, replacement and removal, including the top address. |
 
 ## Resolution and liveness
