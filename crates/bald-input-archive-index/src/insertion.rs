@@ -67,45 +67,17 @@ pub fn bsd(data: &[u8]) -> Option<Vec<&[u8]>> {
     }
     None
 }
-fn bsd_endian(data: &[u8], little: bool) -> Option<Vec<&[u8]>> {
-    let word = |at: usize| -> Option<usize> {
-        let bytes = data.get(at..at.checked_add(4)?)?.try_into().ok()?;
-        Some(if little { u32::from_le_bytes(bytes) } else { u32::from_be_bytes(bytes) } as usize)
-    };
-    let size = word(0)?;
-    if size % 8 != 0 {
-        return None;
+// The parser proof supplies bounded storage for the same row loop.
+include!("insertion/bsd.rs");
+#[inline(always)]
+fn index_nuls(strings: &[u8]) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(nul) = bald_byte_search::find(0, &strings[at..]) {
+        found.push(at + nul);
+        at += nul + 1;
     }
-    let end = 4usize.checked_add(size)?;
-    let strings = data.get(end.checked_add(4)?..end.checked_add(4)?.checked_add(word(end)?)?)?;
-    let mut names = Vec::with_capacity(size / 8);
-    // Rows may share or overlap strings, so scanning from each one can cost
-    // rows × string bytes. Past a few passes' worth of scanning, look each
-    // end up among the table's NULs instead.
-    let (mut scanned, mut nuls) = (0usize, None::<Vec<usize>>);
-    for row in (4..end).step_by(8) {
-        let start = word(row)?;
-        let bytes = strings.get(start..)?;
-        let len = match &nuls {
-            Some(nuls) => *nuls.get(nuls.partition_point(|&nul| nul < start))? - start,
-            None => {
-                let len = bald_byte_search::find(0, bytes)?;
-                scanned += len;
-                if scanned > 4 * strings.len() {
-                    let mut found = Vec::new();
-                    let mut at = 0;
-                    while let Some(nul) = bald_byte_search::find(0, &strings[at..]) {
-                        found.push(at + nul);
-                        at += nul + 1;
-                    }
-                    nuls = Some(found);
-                }
-                len
-            }
-        };
-        names.push(&bytes[..len]);
-    }
-    Some(names)
+    found
 }
 #[cfg(test)]
 mod tests {
@@ -194,3 +166,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;
