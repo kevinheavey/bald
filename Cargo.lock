@@ -23087,7 +23087,6 @@ dependencies = [
  "bald-wasm-names",
  "bald-wasm-options",
  "hashbrown 0.15.5",
- "serde",
 ]
 
 [[package]]

@@ -229,7 +229,6 @@ fn link_impl<'a>(
         shared_definitions,
         variants,
         wrapped,
-        lto_rounds: _,
         lto_toolchain,
     }) = bald_wasm_archive_resolve::archive_resolve::run(
         par,
