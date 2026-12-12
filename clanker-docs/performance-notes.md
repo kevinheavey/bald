@@ -2023,6 +2023,27 @@ records (16 s), archive extraction (13 s), module collection (10 s), module
 streams (8 s) and the archive index (7-8 s): global records are where a busy
 build would gain.
 
+**Global-record deduplication prefetches.** New phase marks split
+`pe-pdb-global-records`: `pe-pdb-global-dedup` (`first_occurrences`) is
+most of it, `ty_test` 97 ms alone and 2.1 s beside the copies. Each
+candidate read its entry, a hash-table slot and the bytes of the record
+there, at scattered addresses, one after another. Inline slots alone (hash,
+owner and bytes in the slot, table sized per shard so it never regrows) cut
+it only 0-15%. Prefetching in the shard walk did the rest: 16 candidates
+ahead the entry, 8 ahead its home slot and its bytes, 4 ahead the bytes of
+the record already in that slot. Medians of 7, one thread, against the
+same tree without the change:
+
+| Link, load | wall | `pe-pdb-global-dedup` |
+|---|---:|---:|
+| `ruff_python_semantic`, none / 256 MiB reads / copies | -1.1% / -4.6% / -2.8% | -22% / -43% / -32% |
+| `ty_test`, none / 256 MiB reads / copies | -0.6% / -2.6% / -5.2% | -37% / -34% / -31% |
+
+Unlike the type merge, the walk knows its next candidates, so the misses
+can overlap. The serial type merge cannot look ahead as simply: a record's
+hash depends on its remapped references, which can name the records just
+before it.
+
 **Correction: the edit loop is a tie, and shared cores are not the cause.**
 The comparison below (Bald 26.62 s against LLD's 25.45) came from one run in
 one block order. Two runs in opposite orders, 12 kept edits each, Bald

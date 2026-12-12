@@ -250,6 +250,10 @@ archive. Each edit is still applied and verified separately.
   backing array. This proof uses separate strings, supplied buckets and
   a linear collision table. Scheduling and bucket construction are
   excluded.
+  Since the walk prefetches (`bald-hash-slots`'s `bytes`), the harness models the
+  slot table, whose slots carry the owner's bytes, in place of hashbrown's,
+  and prefetching as a no-op; the mutation now targets `owned == bytes`.
+  Not yet rerun under Kani: the change was made on Windows.
 
 - Based on `c864f969c3`, Kani 0.68.0. INIT26 passed both 2/2 cover
   sets. After a one-name prefix, process two two-symbol sources together
@@ -758,7 +762,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | PDB1 | S | Sufficient | [pdb-msf-write::allocate_blocks](../crates/bald-pdb-msf-write/src/write.rs#L51) | [runs_agree_with_scalar_pages](../crates/bald-pdb-msf-write/src/write/proofs.rs#L3) · [sixteen_pages_follow_free_ordinals](../crates/bald-pdb-msf-write/src/write/proofs.rs#L138) · [seventeen_pages_follow_free_ordinals](../crates/bald-pdb-msf-write/src/write/proofs.rs#L145) | Compare the actual 16 and 17 page dispatch with a widened free-page oracle at every starting u32 cursor and each supported MSF block size. Check reserved slots, returned order, next cursor and overflow. Use a symbolic page probe instead of comparing vectors. |
 | PDB2 | S | Sufficient | [pdb-msf::unaliased](../crates/bald-pdb-msf/src/msf.rs#L474) | [ownership_is_union_of_metadata_and_streams](../crates/bald-pdb-msf/tests/kani/msf.rs#L3) · [page_claims_preserve_multiplicity](../crates/bald-pdb-msf/tests/kani/msf.rs#L61) | A page union loses multiplicity. With two streams and two directory pages require rejection of repeated ownership within or across streams and metadata. Check map slots and out-of-file references against an independent multiset. |
 | PDB3 | A | Partial | [pdb-dbi::build_file_info](../crates/bald-pdb-dbi/src/lib.rs#L265) | [shared_names_use_first_offset](../crates/bald-pdb-dbi/src/proofs.rs#L68) | The proof supplies a header and first-owner indices. Derive counts and offsets for three modules including an empty one and repeated names. Decode independently and check unique bytes, relative offsets and padding. Keep the real empty-module regression. |
-| PDB4 | A | Sufficient | [pdb-index::first_occurrences](../crates/bald-pdb-index/src/index.rs#L319) | [first_owner_across_two_chunks](../crates/bald-pdb-index/src/index/proofs.rs#L20) · [collision_owners_compare_complete_names](../crates/bald-pdb-index/src/index/proofs.rs#L104) | Bridge the shard visitor to the production equality decisions. Use colliding hashes with different full byte strings, one late duplicate and two chunks. Every row must name its first equal string independently of partition. |
+| PDB4 | A | Sufficient | [pdb-index::first_occurrences](../crates/bald-pdb-index/src/index.rs#L324) | [first_owner_across_two_chunks](../crates/bald-pdb-index/src/index/proofs.rs#L20) · [collision_owners_compare_complete_names](../crates/bald-pdb-index/src/index/proofs.rs#L99) | Bridge the shard visitor to the production equality decisions. Use colliding hashes with different full byte strings, one late duplicate and two chunks. Every row must name its first equal string independently of partition. |
 | PDB5 | A | Sufficient | [pdb-dbi::checksum_offsets](../crates/bald-pdb-dbi/src/lib.rs#L210) | [checksum_positions_follow_serialized_order](../crates/bald-pdb-dbi/src/proofs.rs#L3) | Two modules with independently padded names, three records and two orders. Both end-relative checksum pointers must land at the emitted fields. Only the first input for each module owns the extra pointer. |
 
 ## Mach-O and WebAssembly

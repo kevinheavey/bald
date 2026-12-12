@@ -3,13 +3,13 @@
 use crate::types::{cstring_end, numeric_end, record_iter, u16_at, u32_at};
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_hash_slots::bytes::{Slots, prefetch_ahead};
 use bald_par::ParIteratorExt;
 use bald_parallel_write::SharedMut;
 use bald_pdb_model::scope::{ScopeEdge, scope_edge};
 use bald_pdb_model::{Module, PublicSymbol, hash_string_v1, push32};
 #[cfg(test)]
 use bald_pdb_model::{begin_symbol_record, finish_symbol_record};
-use hashbrown::HashTable;
 use rayon::prelude::*;
 use rustc_hash::FxHasher;
 use std::cmp::Ordering;
@@ -312,10 +312,15 @@ pub fn scope_free_records(records: &[u8]) -> Result<Vec<GlobalRecord<'_>>> {
     Ok(selected)
 }
 
+/// A shard's candidates in input order.
+fn shard_order(buckets: &[Vec<Vec<u32>>], index: usize) -> Vec<u32> {
+    buckets.iter().flat_map(|part| part[index].iter().copied()).collect()
+}
+
 /// For each candidate, the index of the first candidate with equal bytes,
-/// exact even when hashes collide. Shards by hash bits the shards' own
-/// tables neither index by (low bits) nor tag slots with (top seven), and
-/// visits each shard's candidates in input order.
+/// exact even when hashes collide. Shards by hash bits 40-45 (the shards'
+/// tables index by a product of all 64), and visits each shard's candidates
+/// in input order.
 pub fn first_occurrences(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Vec<u32> {
     const SHARDS: usize = 64;
     let chunk = candidates.len().div_ceil(4 * rayon::current_num_threads()).max(1 << 14);
@@ -381,6 +386,7 @@ pub fn build(
         .collect();
     let first = first_occurrences(par, &candidates);
     drop(candidates);
+    phase("pe-pdb-global-dedup");
     // Lay the records out in module order: each module's candidates, bytes
     // and records are counted in parallel, prefix sums place the modules,
     // and each module then places its own records in parallel (serially,
@@ -489,6 +495,7 @@ pub fn build(
     let module_refs: Vec<Vec<u32>> = (par.iter(&candidate_bases).zip(&scope_free_counts))
         .map(|(&base, &count)| (base..base + count).map(|at| offsets[first[at] as usize]).collect())
         .collect();
+    phase("pe-pdb-global-layout");
     // Offsets are final, so populate one allocation in parallel rather than
     // growing (and faulting in) the large globals stream on one thread.
     let mut records = vec![0; total_size];
@@ -607,13 +614,6 @@ pub fn procedure_patches<'a>(old: &'a [u8], old_size: u32, new: &[u8], new_size:
     Ok(patches)
 }
 
-#[inline(always)]
-fn visit_shard(buckets: &[Vec<Vec<u32>>], index: usize, mut visit: impl FnMut(u32)) {
-    for &i in buckets.iter().flat_map(|part| &part[index]) {
-        visit(i);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -679,7 +679,7 @@ mod tests {
     }
 
     #[test]
-    fn global_record_hash_collisions_keep_distinct_records_through_growth() {
+    fn global_record_hash_collisions_keep_distinct_records() {
         // Some twenty records share each hash; only bytes tell them apart.
         // Enough to span several parallel chunks, each record repeated after
         // them all.

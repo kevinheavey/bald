@@ -26,13 +26,13 @@ fn first_owner_across_two_chunks() {
     let mut out = [None; 4];
     for shard in 0..2 {
         let mut seen = [None; 4];
-        super::visit_shard(&buckets, shard, |index| {
+        for index in super::shard_order(&buckets, shard) {
             let i = index as usize;
             assert_eq!(usize::from(names[i] & 1), shard);
             let key = usize::from(names[i] & 3);
             let owner = *seen[key].get_or_insert(i);
             assert!(out[i].replace(owner).is_none());
-        });
+        }
     }
     let i: usize = kani::any();
     kani::assume(i < 4);
@@ -43,38 +43,33 @@ fn first_owner_across_two_chunks() {
     );
 }
 
-// Model hashbrown's table operations, executing the real collision
-// predicate, owner decision, insertion hash, and sharded writes.
-struct HashTable<T> {
-    entries: [(u64, T); 4],
+// Model the slot table's operations (a probe finds every earlier entry
+// with the hash), executing the real collision predicate, owner decision
+// and sharded writes. Prefetching is only a hint.
+struct Slots<'a> {
+    entries: [(u64, u32, &'a [u8]); 4],
     n: usize,
 }
-struct Entry<'a>(&'a u32);
-impl Entry<'_> {
-    fn get(&self) -> &u32 {
-        self.0
+impl<'a> Slots<'a> {
+    fn with_capacity(len: usize) -> Self {
+        assert!(len <= 4);
+        Self { entries: [(0, 0, &[]); 4], n: 0 }
     }
-}
-impl HashTable<u32> {
-    fn new() -> Self {
-        Self { entries: [(0, 0); 4], n: 0 }
-    }
-    fn find(&self, hash: u64, eq: impl Fn(&u32) -> bool) -> Option<&u32> {
-        for (key, id) in &self.entries[..self.n] {
-            if *key == hash && eq(id) {
-                return Some(id);
+    fn find(&self, hash: u64, equal: impl Fn(&[u8]) -> bool) -> Option<u32> {
+        for &(key, owner, bytes) in &self.entries[..self.n] {
+            if key == hash && equal(bytes) {
+                return Some(owner);
             }
         }
         None
     }
-    fn insert_unique(&mut self, hash: u64, id: u32, key: impl Fn(&u32) -> u64) -> Entry<'_> {
-        assert!(key(&id) == hash);
-        let at = self.n;
-        self.entries[at] = (hash, id);
+    fn insert(&mut self, hash: u64, owner: u32, bytes: &'a [u8]) -> u32 {
+        self.entries[self.n] = (hash, owner, bytes);
         self.n += 1;
-        Entry(&self.entries[at].1)
+        owner
     }
 }
+fn prefetch_ahead(_: &Slots<'_>, _: &[(u64, &[u8])], _: &[u32], _: usize) {}
 struct Par(bool);
 impl Par {
     fn into_iter(&self, r: std::ops::Range<usize>) -> std::array::IntoIter<usize, 2> {
@@ -102,7 +97,7 @@ impl<'a> SharedMut<'a> {
 #[kani::proof]
 #[kani::unwind(4)]
 fn collision_owners_compare_complete_names() {
-    use super::visit_shard;
+    use super::shard_order;
     const SHARDS: usize = 2;
     let par = Par(kani::any());
     let chunk = 2 + usize::from(kani::any::<bool>());
