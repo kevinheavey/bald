@@ -15021,7 +15021,6 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-incr-model",
  "bald-pe-write-plan",
- "rustc-hash",
  "twox-hash",
 ]
 

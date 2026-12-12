@@ -250,31 +250,42 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
             key: bald_pe_incr_boundary_proof::output_key(output),
             action: Action::TopologyOutput { output, alignment },
         });
-        for (owner, object) in inputs.objects.iter().enumerate() {
-            let lookup = |name: &[u8]| {
-                let base = bald_pe_write_plan::canonical(name);
-                inputs
-                    .merges
-                    .binary_search_by(|(n, _)| n.as_slice().cmp(base))
-                    .ok()
-                    .map(|at| inputs.merges[at].1)
-                    .or_else(|| {
-                        inputs.prepared.out_index.get(base).map(|&out| inputs.prepared.canonical(out).index() as u32)
-                    })
-            };
-            let shape = bald_pe_incr_boundary_proof::shape_selected(
-                object,
-                &inputs.prepared.comdats[owner],
-                output,
-                alignment,
-                lookup,
-                |si| {
-                    let placement = inputs.prepared.placements[owner][si];
-                    placement.dropped
-                        || placement.folded
-                        || inputs.prepared.canonical(placement.out).index() as u32 == output
-                },
-            );
+        // Each object's shape in parallel: a Debug link has hundreds of
+        // objects of tens of thousands of sections each.
+        use rayon::prelude::*;
+        let shapes: Vec<u128> = (inputs.objects.par_iter().enumerate())
+            .map(|(owner, object)| {
+                let lookup = |name: &[u8]| {
+                    let base = bald_pe_write_plan::canonical(name);
+                    inputs
+                        .merges
+                        .binary_search_by(|(n, _)| n.as_slice().cmp(base))
+                        .ok()
+                        .map(|at| inputs.merges[at].1)
+                        .or_else(|| {
+                            inputs
+                                .prepared
+                                .out_index
+                                .get(base)
+                                .map(|&out| inputs.prepared.canonical(out).index() as u32)
+                        })
+                };
+                bald_pe_incr_boundary_proof::shape_selected(
+                    object,
+                    &inputs.prepared.comdats[owner],
+                    output,
+                    alignment,
+                    lookup,
+                    |si| {
+                        let placement = inputs.prepared.placements[owner][si];
+                        placement.dropped
+                            || placement.folded
+                            || inputs.prepared.canonical(placement.out).index() as u32 == output
+                    },
+                )
+            })
+            .collect();
+        for (owner, shape) in shapes.into_iter().enumerate() {
             roots.push(Root {
                 key: bald_pe_incr_boundary_proof::owner_key(owner as u32, output),
                 action: Action::Topology { owner: owner as u32, output: output.try_into().unwrap(), alignment, shape },

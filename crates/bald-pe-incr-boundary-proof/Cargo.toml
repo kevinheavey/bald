@@ -16,7 +16,6 @@ bald-pe-comdat.workspace = true
 bald-pe-incr-model.workspace = true
 bald-pe-write-plan.workspace = true
 twox-hash.workspace = true
-rustc-hash.workspace = true
 
 [lints]
 workspace = true
