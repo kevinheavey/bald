@@ -564,7 +564,7 @@ def proofs():
           "moved PC uses the minimum signed halfword", "unsigned halfword movement exceeds its field by one",
           "table encodes the minimum signed displacement", "frame pointer field crosses the ELF64 address limit"]),
         ("bald-elf-replace-unwind", "--lib", ["rewritten_unwind_table_matches_fresh_rows",
-         "first_indexed_fde_has_the_fixture_layout", "second_indexed_fde_has_the_fixture_layout",
+         "indexed_fdes_have_the_fixture_layout",
          "indexed_fde_retirement_matches_filtering_the_live_functions"], ["same function PC now finds its new FDE",
          "both FDEs for a common PC retire"]),
         ("bald-elf-replace-reloc", "--tests", ["raw_static_section_" + k for k in ("pc32", "plt32", "64")],
