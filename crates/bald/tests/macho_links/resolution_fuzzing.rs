@@ -1,7 +1,8 @@
 #![cfg(any(target_os = "linux", windows))]
+use crate::support::macos11_compiler;
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -25,8 +26,16 @@ fn sdk(t: &Md) -> PathBuf {
     root
 }
 
-fn run_linker(program: &Path, arch: &str, root: &Path, out: &Path, inputs: &[&Path]) -> Output {
-    crate::support::macos11_command(program, arch, root, out).args(inputs).arg("-lSystem").output().unwrap()
+fn link_archive(reference: bool, arch: &str, root: &Path, out: PathBuf, inputs: &[&Path]) -> PathBuf {
+    let (program, what) = if reference {
+        (reference_lld_path(Flavor::Ld64Lld), "reference ld64.lld")
+    } else {
+        (bald_executable(), "bald")
+    };
+    let output =
+        crate::support::macos11_command(program, arch, root, &out).args(inputs).arg("-lSystem").output().unwrap();
+    assert_success(&output, what);
+    out
 }
 
 /// `llvm-ar rcs` (GNU ar indexes only the bitcode members of a mixed archive).
@@ -62,28 +71,19 @@ fn bitcode_archive_member_is_not_loaded_for_a_name_a_reexported_dylib_provides()
     for arch in ["arm64", "x86_64"] {
         for lto in ["-flto=full", "-flto=thin"] {
             let tag = format!("{arch}_{}", &lto[6..]);
-            let target = format!("{arch}-apple-macos11");
-            let main = t.compile(
-                &["clang", "-target", &target],
-                &format!("main_{tag}.c"),
-                "int bar_hash(int);\nint main(void) { return bar_hash(7); }\n",
-                &["-O1"],
-            );
-            let hash = t.compile(
-                &["clang", "-target", &target],
+            let cc = macos11_compiler(&t, arch);
+            let main =
+                cc(&format!("main_{tag}.c"), "int bar_hash(int);\nint main(void) { return bar_hash(7); }\n", &["-O1"]);
+            let hash = cc(
                 &format!("hash_{tag}.c"),
                 "int vendor_marker = 1;\nint bar_hash(int x) { return x * 31 + vendor_marker; }\n",
                 &["-O1", lto],
             );
             let vendor = archive(&t, &format!("libvendor_{tag}.a"), &[&hash]);
             let inputs = [main.as_path(), foo.as_path(), vendor.as_path(), bar.as_path()];
-            let reference = t.path(&format!("ref_{tag}"));
-            let out = run_linker(&reference_lld_path(Flavor::Ld64Lld), arch, &root, &reference, &inputs);
-            assert_success(&out, "reference ld64.lld");
+            let reference = link_archive(true, arch, &root, t.path(&format!("ref_{tag}")), &inputs);
             assert!(!defines(&reference, "_bar_hash"), "{tag}: reference imports _bar_hash");
-            let ours = t.path(&format!("bald_{tag}"));
-            let out = run_linker(&bald_executable(), arch, &root, &ours, &inputs);
-            assert_success(&out, "bald");
+            let ours = link_archive(false, arch, &root, t.path(&format!("bald_{tag}")), &inputs);
             if defines(&ours, "_bar_hash") || defines(&ours, "_vendor_marker") {
                 failures.push(tag);
             }
@@ -113,15 +113,15 @@ fn native_archive_member_before_a_bitcode_weak_default_is_loaded() {
     for arch in ["arm64", "x86_64"] {
         for lto in ["-flto=full", "-flto=thin"] {
             let tag = format!("{arch}_{}", &lto[6..]);
-            let target = format!("{arch}-apple-macos11");
-            let cc = |name: &str, src: &str, flags: &[&str]| {
-                t.compile(&["clang", "-target", &target], &format!("{name}_{tag}.c"), src, flags)
-            };
-            let main =
-                cc("main", "int hook(void), other(void);\nint main(void) { return hook() + other(); }\n", &["-O1"]);
-            let fast = cc("fast", "int fast_marker = 1;\nint hook(void) { return 43; }\n", &["-O1"]);
+            let cc = macos11_compiler(&t, arch);
+            let main = cc(
+                &format!("main_{tag}.c"),
+                "int hook(void), other(void);\nint main(void) { return hook() + other(); }\n",
+                &["-O1"],
+            );
+            let fast = cc(&format!("fast_{tag}.c"), "int fast_marker = 1;\nint hook(void) { return 43; }\n", &["-O1"]);
             let default = cc(
-                "default",
+                &format!("default_{tag}.c"),
                 "__attribute__((weak)) int hook(void) { return 42; }\nint other(void) { return 0; }\n",
                 &["-O1", lto],
             );
@@ -132,13 +132,9 @@ fn native_archive_member_before_a_bitcode_weak_default_is_loaded() {
                 ("one", vec![main.as_path(), one.as_path()]),
                 ("two", vec![main.as_path(), libfast.as_path(), libdefault.as_path()]),
             ] {
-                let reference = t.path(&format!("ref_{kind}_{tag}"));
-                let out = run_linker(&reference_lld_path(Flavor::Ld64Lld), arch, &root, &reference, &inputs);
-                assert_success(&out, "reference ld64.lld");
+                let reference = link_archive(true, arch, &root, t.path(&format!("ref_{kind}_{tag}")), &inputs);
                 assert!(defines(&reference, "_fast_marker"), "{tag} {kind}: reference loads fast.o");
-                let ours = t.path(&format!("bald_{kind}_{tag}"));
-                let out = run_linker(&bald_executable(), arch, &root, &ours, &inputs);
-                assert_success(&out, "bald");
+                let ours = link_archive(false, arch, &root, t.path(&format!("bald_{kind}_{tag}")), &inputs);
                 if !defines(&ours, "_fast_marker") {
                     failures.push(format!("{tag} {kind}"));
                 }
@@ -170,23 +166,19 @@ fn objc_flag_loads_bitcode_category_members_before_lazy_members() {
     for arch in ["arm64", "x86_64"] {
         for lto in ["-flto=full", "-flto=thin"] {
             let tag = format!("{arch}_{}", &lto[6..]);
-            let target = format!("{arch}-apple-macos11");
-            let cc = |name: &str, src: &str, flags: &[&str]| {
-                t.compile(
-                    &["clang", "-target", &target],
-                    &format!("{name}_{tag}.{}", if name == "category" { "m" } else { "c" }),
-                    src,
-                    flags,
-                )
-            };
-            let main = cc("main", "int kit_version(void);\nint main(void) { return kit_version(); }\n", &["-O1"]);
+            let cc = macos11_compiler(&t, arch);
+            let main = cc(
+                &format!("main_{tag}.c"),
+                "int kit_version(void);\nint main(void) { return kit_version(); }\n",
+                &["-O1"],
+            );
             let fallback = cc(
-                "fallback",
+                &format!("fallback_{tag}.c"),
                 "__attribute__((used)) int fallback_marker = 1;\n__attribute__((weak)) int kit_version(void) { return fallback_marker; }\n",
                 &["-O1", lto],
             );
             let category = cc(
-                "category",
+                &format!("category_{tag}.m"),
                 "__attribute__((objc_root_class)) @interface NSObject @end\n\
                  @interface NSObject (Kit) - (int)kitVersion; @end\n\
                  int kit_version(void) { return 2; }\n\
@@ -195,13 +187,9 @@ fn objc_flag_loads_bitcode_category_members_before_lazy_members() {
             );
             let kit = archive(&t, &format!("libkit_{tag}.a"), &[&fallback, &category]);
             let inputs = [main.as_path(), kit.as_path(), objc.as_path(), Path::new("-ObjC")];
-            let reference = t.path(&format!("ref_{tag}"));
-            let out = run_linker(&reference_lld_path(Flavor::Ld64Lld), arch, &root, &reference, &inputs);
-            assert_success(&out, "reference ld64.lld");
+            let reference = link_archive(true, arch, &root, t.path(&format!("ref_{tag}")), &inputs);
             assert!(!defines(&reference, "_fallback_marker"), "{tag}: reference leaves fallback.o out");
-            let ours = t.path(&format!("bald_{tag}"));
-            let out = run_linker(&bald_executable(), arch, &root, &ours, &inputs);
-            assert_success(&out, "bald");
+            let ours = link_archive(false, arch, &root, t.path(&format!("bald_{tag}")), &inputs);
             if defines(&ours, "_fallback_marker") {
                 failures.push(tag);
             }
@@ -288,15 +276,9 @@ fn dead_strip_keeps_a_hidden_definition_that_replaced_a_common_symbol_in_a_dylib
     let root = sdk(&t);
     let mut failures = Vec::new();
     for arch in ["arm64", "x86_64"] {
-        let target = format!("{arch}-apple-macos11");
-        let ptr = t.compile(
-            &["clang", "-target", &target],
-            &format!("ptr_{arch}.c"),
-            "int counter;\nint *counter_ptr = &counter;\n",
-            &["-O1", "-fcommon"],
-        );
-        let value = t.compile(
-            &["clang", "-target", &target],
+        let cc = macos11_compiler(&t, arch);
+        let ptr = cc(&format!("ptr_{arch}.c"), "int counter;\nint *counter_ptr = &counter;\n", &["-O1", "-fcommon"]);
+        let value = cc(
             &format!("value_{arch}.c"),
             "__attribute__((visibility(\"hidden\"))) int counter = 5;\n",
             &["-O1", "-fcommon"],

@@ -2,10 +2,9 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
-use crate::support::target;
-use bald_test_support_base::bald_executable;
+use crate::support::{link_with_stub, target};
 use bald_test_support_macho::image::{LC_SEGMENT_64, LC_SYMTAB, c_str, load_commands};
 use bald_test_support_macho::macho::{Md, have_tools};
 use bald_test_support_macho::tbd::Tbd;
@@ -43,29 +42,11 @@ fn section_flags(d: &[u8], name: &str) -> Option<(u64, u32)> {
 }
 
 /// A libSystem stub exporting `_puts` plus a weak definition `_weak_in_lib`.
-fn write_system_stub(t: &Md) -> PathBuf {
-    Tbd::new("/usr/lib/libSystem.B.dylib", "_puts, _objc_msgSend, dyld_stub_binder")
-        .version("1319")
-        .weak("_weak_in_lib")
-        .write(t.path("sdk/libSystem.tbd"));
-    t.path("sdk")
-}
-
 fn link(t: &Md, out: &str, arch: &str, objs: &[&Path], extra: &[&str]) -> (PathBuf, Output) {
-    let sdk = write_system_stub(t);
-    let path = t.path(out);
-    let output = Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
-        .args(["-arch", arch, "-platform_version", "macos", "13", "13", "-o"])
-        .arg(&path)
-        .args(objs)
-        .args(extra)
-        .arg("-lSystem")
-        .arg("-L")
-        .arg(&sdk)
-        .output()
-        .unwrap();
-    (path, output)
+    let system = Tbd::new("/usr/lib/libSystem.B.dylib", "_puts, _objc_msgSend, dyld_stub_binder")
+        .version("1319")
+        .weak("_weak_in_lib");
+    link_with_stub(t, out, arch, objs, extra, "13", system)
 }
 
 fn link_ok(t: &Md, out: &str, arch: &str, objs: &[&Path], extra: &[&str]) -> Vec<u8> {

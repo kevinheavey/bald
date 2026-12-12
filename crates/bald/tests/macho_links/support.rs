@@ -60,11 +60,39 @@ pub(crate) fn binds_of(image: &Path, symbol: &str) -> Vec<String> {
     lines
 }
 
+/// A libSystem stub exporting the few C library names these tests import.
 pub(crate) fn link(t: &Md, out: &str, arch: &str, inputs: &[&Path], extra: &[&str]) -> (PathBuf, Output) {
-    let sdk = write_system_stub(t);
+    let system = Tbd::new("/usr/lib/libSystem.B.dylib", "_puts, ___cxa_atexit, dyld_stub_binder").version("1319");
+    link_with_stub(t, out, arch, inputs, extra, "13", system)
+}
+
+/// Link against a libSystem stub exporting puts and the stub binder.
+pub(crate) fn link_with_puts(
+    t: &Md,
+    out: &str,
+    arch: &str,
+    inputs: &[&Path],
+    extra: &[&str],
+    version: &str,
+) -> (PathBuf, Output) {
+    let system = Tbd::new("/usr/lib/libSystem.B.dylib", "_puts, dyld_stub_binder").version(version);
+    link_with_stub(t, out, arch, inputs, extra, "13.0", system)
+}
+
+pub(crate) fn link_with_stub(
+    t: &Md,
+    out: &str,
+    arch: &str,
+    inputs: &[&Path],
+    extra: &[&str],
+    platform: &str,
+    system: Tbd<'_>,
+) -> (PathBuf, Output) {
+    system.write(t.path("sdk/libSystem.tbd"));
+    let sdk = t.path("sdk");
     let path = t.path(out);
     let output = uncached(bald_executable())
-        .args(["-arch", arch, "-platform_version", "macos", "13", "13", "-o"])
+        .args(["-arch", arch, "-platform_version", "macos", platform, platform, "-o"])
         .arg(&path)
         .args(inputs)
         .args(extra)
@@ -76,16 +104,14 @@ pub(crate) fn link(t: &Md, out: &str, arch: &str, inputs: &[&Path], extra: &[&st
     (path, output)
 }
 
-pub(crate) fn target(arch: &str) -> String {
-    format!("{arch}-apple-macos13")
+/// A clang invocation for this architecture targeting macOS 11.
+pub(crate) fn macos11_compiler(t: &Md, arch: &str) -> impl Fn(&str, &str, &[&str]) -> PathBuf {
+    let triple = format!("{arch}-apple-macos11");
+    move |file, source, flags| t.compile(&["clang", "-target", &triple], file, source, flags)
 }
 
-/// A libSystem stub exporting the few C library names these tests import.
-pub(crate) fn write_system_stub(t: &Md) -> PathBuf {
-    Tbd::new("/usr/lib/libSystem.B.dylib", "_puts, ___cxa_atexit, dyld_stub_binder")
-        .version("1319")
-        .write(t.path("sdk/libSystem.tbd"));
-    t.path("sdk")
+pub(crate) fn target(arch: &str) -> String {
+    format!("{arch}-apple-macos13")
 }
 
 /// A libSystem stub with what the inputs here import.
