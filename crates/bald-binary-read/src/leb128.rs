@@ -146,3 +146,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;
