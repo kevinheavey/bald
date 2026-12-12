@@ -77,32 +77,55 @@ pub fn encode(raw: &[u8], wide: bool, rela: bool) -> Result<Vec<u8>> {
     let width = if wide { 8 } else { 4 };
     let stride = width * if rela { 3 } else { 2 };
     ensure!(raw.len().is_multiple_of(stride), "partial Android relocation");
-    let count = raw.len() / stride;
     let mut out = Vec::with_capacity(raw.len());
     out.extend_from_slice(b"APS2");
-    sleb(&mut out, count as i64);
-    sleb(&mut out, 0);
+    fields(raw, width, rela, stride, |x| sleb(&mut out, x));
+    Ok(out)
+}
+
+#[inline(always)]
+fn fields(raw: &[u8], width: usize, rela: bool, stride: usize, mut emit: impl FnMut(i64)) {
+    let count = raw.len() / stride;
+    emit(count as i64);
+    emit(0);
     // An ungrouped run supports arbitrary symbol/type and address order.
     // Addends are deltas, including transitions back to zero.
-    sleb(&mut out, count as i64);
-    sleb(&mut out, if rela { 8 } else { 0 });
+    emit(count as i64);
+    emit(if rela { 8 } else { 0 });
     let (mut offset, mut addend) = (0u64, 0i64);
     for record in raw.chunks_exact(stride) {
         let next = word(record, 0, width);
-        sleb(&mut out, next.wrapping_sub(offset) as i64);
+        emit(next.wrapping_sub(offset) as i64);
         offset = next;
-        sleb(&mut out, word(record, width, width) as i64);
+        emit(word(record, width, width) as i64);
         if rela {
-            let next = if wide {
+            let next = if width == 8 {
                 word(record, 2 * width, width) as i64
             } else {
                 word(record, 2 * width, width) as u32 as i32 as i64
             };
-            sleb(&mut out, next.wrapping_sub(addend));
+            emit(next.wrapping_sub(addend));
             addend = next;
         }
     }
-    Ok(out)
+}
+
+// (0, 8) at a field boundary delegates to the long scalar reader.
+#[inline(always)]
+fn scan_word(word: [u8; 8], pending: usize) -> Option<(usize, usize)> {
+    let ends = !u64::from_le_bytes(word) & 0x8080_8080_8080_8080;
+    if ends == 0 {
+        return (pending + 8 < 10).then_some((0, pending + 8));
+    }
+    if pending != 0 {
+        let length = pending + (ends.trailing_zeros() / 8 + 1) as usize;
+        if length > 10 || (length == 10 && !matches!(word[9 - pending], 0 | 0x7f)) {
+            return None;
+        }
+    }
+    // Every integer wholly inside this word fits in i64.
+    let count = ((ends >> 7).wrapping_mul(0x0101_0101_0101_0101) >> 56) as usize;
+    Some((count, (ends.leading_zeros() / 8) as usize))
 }
 
 /// Length of a table emitted above, excluding the layout reservation.
@@ -120,30 +143,16 @@ pub fn encoded_len(bytes: &[u8], rela: bool) -> Result<usize> {
         let Some(word) = bytes[cursor..].first_chunk::<8>() else {
             break;
         };
-        let ends = !u64::from_le_bytes(*word) & 0x8080_8080_8080_8080;
-        if ends != 0 {
-            if pending != 0 {
-                let length = pending + (ends.trailing_zeros() / 8 + 1) as usize;
-                ensure!(length <= 10, "overflowing APS2 integer");
-                if length == 10 {
-                    let terminal = word[9 - pending];
-                    ensure!(terminal == 0 || terminal == 0x7f, "overflowing APS2 integer");
-                }
-            }
-            // Every integer wholly inside this word fits in i64. Count
-            // byte lanes, and carry the unfinished suffix into the next word.
-            fields -= ((ends >> 7).wrapping_mul(0x0101_0101_0101_0101) >> 56) as usize;
-            pending = (ends.leading_zeros() / 8) as usize;
-        } else if pending == 0 {
+        let (complete, tail) = scan_word(*word, pending).context("overflowing APS2 integer")?;
+        if complete == 0 && pending == 0 {
             // At a boundary, consume a long integer directly instead of
             // carrying it through another word. This also checks its sign.
             skip_long_sleb(bytes, &mut cursor)?;
             fields -= 1;
             continue;
-        } else {
-            pending += 8;
-            ensure!(pending < 10, "overflowing APS2 integer");
         }
+        fields -= complete;
+        pending = tail;
         cursor += 8;
     }
     // Resume the bounded reader at the unfinished integer's start, including
@@ -248,3 +257,6 @@ mod tests {
         assert_eq!(encoded_len(&encoded, true).unwrap(), encoded.len());
     }
 }
+
+#[cfg(kani)]
+mod proofs;
