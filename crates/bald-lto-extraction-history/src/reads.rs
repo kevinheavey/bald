@@ -17,6 +17,18 @@ pub struct ReadOrder {
     archives: usize,
 }
 
+/// Consume the compacted inputs once, in their original order. Several
+/// unclaimed members may occupy the same gap, including the final one.
+struct Remaining(Range<usize>);
+impl Remaining {
+    fn before(&mut self, gap: usize) -> Option<Range<usize>> {
+        if gap < self.0.start || gap > self.0.end {
+            return None;
+        }
+        Some(std::mem::replace(&mut self.0.start, gap)..gap)
+    }
+}
+
 struct Capture<'a> {
     order: ReadOrder,
     previous_archive: Option<(&'a str, u32)>,
@@ -82,14 +94,13 @@ impl ReadOrder {
                 capture.record(home, load);
             }
         };
-        let mut start = 0;
+        let mut remaining = Remaining(0..inputs.len());
         for (gap, unit) in pending {
-            debug_assert!(start <= gap && gap <= inputs.len());
-            record(&mut capture, start..gap);
+            let prefix = remaining.before(gap).expect("pending input gaps must be ordered and in bounds");
+            record(&mut capture, prefix);
             capture.record(archive(unit.name, unit.archive_name_len, unit.rank), 0);
-            start = gap;
         }
-        record(&mut capture, start..inputs.len());
+        record(&mut capture, remaining.0);
         capture.order
     }
     fn placements(&self, mapping: Vec<Option<usize>>, extracted: impl Iterator<Item = u32>) -> Vec<usize> {
@@ -233,6 +244,18 @@ mod tests {
     use super::{Capture, OutputOrigins, ReadOrder};
     use bald_input_origin::{Origin, Source};
     use bald_input_types::{LtoUnit, RawInput};
+
+    #[test]
+    fn rejected_gaps_do_not_consume_or_repeat_inputs() {
+        let mut remaining = super::Remaining(0..3);
+        assert_eq!(remaining.before(0), Some(0..0));
+        assert_eq!(remaining.before(2), Some(0..2));
+        assert_eq!(remaining.before(1), None);
+        assert_eq!(remaining.before(4), None);
+        assert_eq!(remaining.before(3), Some(2..3));
+        assert_eq!(remaining.before(3), Some(3..3));
+        assert!(remaining.0.is_empty());
+    }
 
     fn source(name: &str, archive: u32, rank: u32) -> Source<'_> {
         Origin::default().with_archive_name_len(archive).with_rank(rank).source(name)

@@ -23,7 +23,7 @@ impl Claims<'_> {
     }
 }
 pub fn needed(raw: &[RawInput<'_>]) -> bool {
-    bald_lto_symbols::opaque_inputs(raw).0
+    bald_lto_symbols::classify(raw) == bald_lto_symbols::InputKind::Opaque
 }
 #[cold]
 #[inline(never)]

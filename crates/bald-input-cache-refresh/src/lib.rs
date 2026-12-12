@@ -258,7 +258,7 @@ mod tests {
 mod hashed_geometry_tests {
     use super::geometry;
     use bald_input_cache_fingerprint::decode_patch_blob;
-    use bald_input_cache_types::patch_header::{PATCH_BLOB_HEADER_LEN, PatchBlobHeader};
+    use bald_input_cache_types::patch_header::{PATCH_BLOB_HEADER_LEN, PatchArch, PatchBlobHeader, PatchSymtab};
     use bald_input_cache_types::{SectionCopyRecord, SymbolSlot};
     use bald_input_types::{SectionId, SymbolId, SymbolTableId};
     #[test]
@@ -272,8 +272,8 @@ mod hashed_geometry_tests {
             incremental: false,
             has_window_proofs: false,
             has_dynsym: false,
-            arch: bald_elf_types::Arch::X86_64,
-            symtab_idx: None,
+            arch: PatchArch::X86_64,
+            symtab_idx: PatchSymtab::ABSENT,
             symbol_size_count: 0,
             symtab_slot_count: 1,
             out_symtab_off: 100,

@@ -153,14 +153,15 @@ pub struct CachedParseTables<'link> {
     pub section_name_lengths: &'link [SectionNameLength],
 }
 
-pub fn lookup<'link>(
+/// Derive the symbol count and every global name offset from the same
+/// table. A truncated iterator must never skip validation of a cached row.
+pub fn lookup<'link, T>(
     cache: CacheRead<'link>,
     key: Key<'link>,
     size: u64,
-    nsyms: u32,
-    first_global: u32,
-    // The string table's length, and the global symbols' `st_name`s.
-    (strtab_len, st_names): (u64, impl Iterator<Item = u32>),
+    symbols: &[T],
+    first_global: usize,
+    (strtab_len, st_name): (u64, impl Fn(&T) -> u32),
     symtab_hash: u64,
 ) -> Option<CachedParseTables<'link>> {
     // Even another racy entry cannot prove the bytes this invocation read.
@@ -176,12 +177,11 @@ pub fn lookup<'link>(
         // derived from bytes the probe below does not cover (string table,
         // relocations, merge sections), so a moved stamp is a miss.
         && e.stamp == key.stamp
-        && e.nsyms == nsyms
-        && e.first_global == first_global
+        && e.nsyms as usize == symbols.len()
+        && e.first_global as usize == first_global
         && e.strtab_len == strtab_len
         && e.symtab_hash == symtab_hash
-        && e.meta.len() == (nsyms - first_global) as usize
-        && names_in_bounds(e.meta, st_names, strtab_len as usize)
+        && names_in_bounds(e.meta, symbols.get(first_global..)?, st_name, strtab_len as usize)
         // Last: hashing the tables is the one validator that costs.
         && e.tables_intact(loaded.key_check))
     .then(|| {
@@ -192,11 +192,11 @@ pub fn lookup<'link>(
 
 /// Whether every cached name length stays inside the string table, as the
 /// symbol-table walks that slice names by them without a check assume.
-fn names_in_bounds(globals: &[GsymMeta], st_names: impl Iterator<Item = u32>, strtab_len: usize) -> bool {
-    globals
-        .iter()
-        .zip(st_names)
-        .all(|(meta, st_name)| meta.len == 0 || (st_name as usize).saturating_add(meta.len as usize) < strtab_len)
+fn names_in_bounds<T>(globals: &[GsymMeta], symbols: &[T], name: impl Fn(&T) -> u32, strtab_len: usize) -> bool {
+    globals.len() == symbols.len()
+        && globals.iter().zip(symbols).all(|(meta, symbol)| {
+            meta.len == 0 || (name(symbol) as usize).saturating_add(meta.len as usize) < strtab_len
+        })
 }
 
 /// The gc-precompute blob for a file that passed every validator during
@@ -572,6 +572,9 @@ fn try_persist(
             })
         },
     );
+    // Two traversals of the same borrowed pairs. Cloning the iterator
+    // copies the cursors only, without duplicating notes or rehashing.
+    let hashed_notes = notes.iter().zip(note_hashes.iter().copied());
     if let Some(shared) = shared {
         shared.publish();
     }
@@ -652,7 +655,7 @@ fn try_persist(
         }
         .encode_into(name_hash_keys, &mut *buf);
         encode_cache_notes(
-            notes.iter().zip(&note_hashes).map(|(note, &content_hash)| CacheNoteRecord {
+            hashed_notes.clone().map(|(note, content_hash)| CacheNoteRecord {
                 path: note.path.as_str(),
                 size: note.size,
                 time: NoteTime { stamp: if note.racy { 0 } else { note.time.stamp }, ..note.time },
@@ -773,7 +776,7 @@ fn try_persist(
         bald_input_member_hashes::records::save(path, &generation, &notes, &checked);
     }
     if notes.len() >= 64 && read.input_snapshots_enabled() {
-        let _ = bald_input_snapshots::store::publish(path, read.input_snapshots(), &notes, &note_hashes);
+        let _ = bald_input_snapshots::store::publish(path, read.input_snapshots(), hashed_notes);
     }
     Ok(())
 }

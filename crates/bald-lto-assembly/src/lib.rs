@@ -30,11 +30,16 @@ pub struct Publication {
     pub sidecars: Option<(PathBuf, PathBuf)>,
 }
 
+enum Backup {
+    Missing,
+    Prepared(tempfile::TempPath),
+    Moved(tempfile::TempPath),
+}
+
 struct Replacement {
     target: PathBuf,
     prepared: tempfile::TempPath,
-    backup: Option<tempfile::TempPath>,
-    moved_old: bool,
+    backup: Backup,
     installed: bool,
 }
 
@@ -44,12 +49,20 @@ fn temporary(target: &Path) -> Result<tempfile::TempPath> {
 }
 
 impl Publication {
-    pub fn publish(&self) -> Result<()> {
+    /// Staging can rename sources even on failure. Build a fresh plan to retry.
+    ///
+    /// ```compile_fail,E0382
+    /// fn repeat(publication: bald_lto_assembly::Publication) {
+    ///     publication.publish().unwrap();
+    ///     publication.publish().unwrap();
+    /// }
+    /// ```
+    pub fn publish(self) -> Result<()> {
         self.publish_with(|source, target| std::fs::rename(source, target))
     }
 
-    fn publish_with(&self, mut install: impl FnMut(&Path, &Path) -> std::io::Result<()>) -> Result<()> {
-        let mut files = self.files.clone();
+    fn publish_with(self, mut install: impl FnMut(&Path, &Path) -> std::io::Result<()>) -> Result<()> {
+        let mut files = self.files;
         if let Some((source, target)) = &self.sidecars {
             let parent = source.parent().context("LTO stage prefix has no directory")?;
             let prefix = source.file_name().and_then(|name| name.to_str()).context("invalid LTO stage prefix")?;
@@ -69,44 +82,39 @@ impl Publication {
         let mut replacements = Vec::new();
         // Stage every replacement before touching any existing output. A bad
         // destination or missing directory cannot leave a partially published set.
-        for (source, target) in &files {
+        for (source, target) in files {
             if !source.is_file() {
                 continue;
             }
-            let prepared = temporary(target).with_context(|| format!("preparing LTO assembly {}", target.display()))?;
-            match std::fs::rename(source, &prepared) {
+            let prepared =
+                temporary(&target).with_context(|| format!("preparing LTO assembly {}", target.display()))?;
+            match std::fs::rename(&source, &prepared) {
                 Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
-                    std::fs::copy(source, &prepared)?;
+                    std::fs::copy(&source, &prepared)?;
                     std::fs::set_permissions(&prepared, source.metadata()?.permissions())?;
                 }
                 result => result?,
             }
-            let backup = match std::fs::symlink_metadata(target) {
+            let backup = match std::fs::symlink_metadata(&target) {
                 Ok(metadata) => {
                     if metadata.is_dir() {
                         return Err(message(format!("LTO assembly target {} is a directory", target.display())));
                     }
-                    Some(temporary(target)?)
+                    Backup::Prepared(temporary(&target)?)
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Backup::Missing,
                 Err(error) => return Err(error.into()),
             };
-            replacements.push(Replacement {
-                target: target.clone(),
-                prepared,
-                backup,
-                moved_old: false,
-                installed: false,
-            });
+            replacements.push(Replacement { target, prepared, backup, installed: false });
         }
         if replacements.is_empty() {
             return Err(literal("LLVMgold produced no assembly outputs"));
         }
         let result = (|| -> Result<()> {
             for replacement in &mut replacements {
-                if let Some(backup) = &replacement.backup {
-                    std::fs::rename(&replacement.target, backup)?;
-                    replacement.moved_old = true;
+                if let Backup::Prepared(backup) = std::mem::replace(&mut replacement.backup, Backup::Missing) {
+                    std::fs::rename(&replacement.target, &backup)?;
+                    replacement.backup = Backup::Moved(backup);
                 }
             }
             for replacement in &mut replacements {
@@ -119,17 +127,16 @@ impl Publication {
         })();
         if let Err(error) = result {
             let mut recovery = Vec::new();
-            for replacement in replacements.iter_mut().rev() {
+            for replacement in replacements.into_iter().rev() {
                 if replacement.installed {
                     let _ = std::fs::remove_file(&replacement.target);
                 }
-                if replacement.moved_old {
-                    let backup = replacement.backup.take().expect("moved output has backup");
-                    if std::fs::rename(&backup, &replacement.target).is_err() {
-                        recovery.push(backup.to_path_buf());
-                        // Preserve the recovery copy when rollback permissions fail.
-                        std::mem::forget(backup);
-                    }
+                if let Backup::Moved(backup) = replacement.backup
+                    && std::fs::rename(&backup, &replacement.target).is_err()
+                {
+                    recovery.push(backup.to_path_buf());
+                    // Preserve the recovery copy when rollback permissions fail.
+                    std::mem::forget(backup);
                 }
             }
             if !recovery.is_empty() {
@@ -166,9 +173,10 @@ fn register_exit(publication: Option<Publication>) -> Result<Option<Registration
             // SAFETY: registration transfers this sole owned Box to the hook.
             let completion = unsafe { Box::from_raw(argument.cast::<Completion>()) };
             let finished = status == 0 && completion.active.load(Ordering::Relaxed);
-            if let Some(publication) = &completion.publication {
+            if let Some(mut publication) = completion.publication {
+                let directory = std::mem::take(&mut publication.directory);
                 let result = if finished { publication.publish() } else { Ok(()) };
-                let _ = std::fs::remove_dir_all(&publication.directory);
+                let _ = std::fs::remove_dir_all(directory);
                 result?;
             }
             if finished {
@@ -243,47 +251,77 @@ mod tests {
     use super::Publication;
 
     #[test]
-    fn a_later_install_failure_restores_every_previous_output() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut files = Vec::new();
-        for index in 0..2 {
-            let source = directory.path().join(format!("new{index}"));
-            let target = directory.path().join(format!("old{index}"));
-            std::fs::write(&source, b"new").unwrap();
-            std::fs::write(&target, b"old").unwrap();
-            files.push((source, target));
-        }
-        let publication = Publication { directory: directory.path().to_owned(), files, sidecars: None };
-        let mut installs = 0;
-        let result = publication.publish_with(|source, target| {
-            installs += 1;
-            if installs == 2 {
-                return Err(std::io::ErrorKind::PermissionDenied.into());
+    fn install_failure_restores_every_previous_output() {
+        for failing in 1..=2 {
+            let directory = tempfile::tempdir().unwrap();
+            let mut files = Vec::new();
+            for index in 0..2 {
+                let source = directory.path().join(format!("new{index}"));
+                let target = directory.path().join(format!("old{index}"));
+                std::fs::write(&source, b"new").unwrap();
+                std::fs::write(&target, b"old").unwrap();
+                files.push((source, target));
             }
-            std::fs::rename(source, target)
-        });
-        let error = result.unwrap_err();
-        assert_eq!(error.chain().count(), 2);
-        assert_eq!(error.downcast_ref::<std::io::Error>().unwrap().kind(), std::io::ErrorKind::PermissionDenied);
-        assert_eq!(
-            error.downcast_ref::<String>().unwrap(),
-            &format!("publishing LTO assembly {}", publication.files[1].1.display())
-        );
-        for (_, target) in &publication.files {
-            assert_eq!(std::fs::read(target).unwrap(), b"old");
+            let publication = Publication { directory: directory.path().to_owned(), files, sidecars: None };
+            let mut installs = 0;
+            let result = publication.publish_with(|source, target| {
+                installs += 1;
+                if installs == failing {
+                    return Err(std::io::ErrorKind::PermissionDenied.into());
+                }
+                std::fs::rename(source, target)
+            });
+            let error = result.unwrap_err();
+            assert_eq!(error.chain().count(), 2);
+            assert_eq!(error.downcast_ref::<std::io::Error>().unwrap().kind(), std::io::ErrorKind::PermissionDenied);
+            assert_eq!(
+                error.downcast_ref::<String>().unwrap(),
+                &format!("publishing LTO assembly {}", directory.path().join(format!("old{}", failing - 1)).display())
+            );
+            for index in 0..2 {
+                let target = directory.path().join(format!("old{index}"));
+                assert_eq!(std::fs::read(target).unwrap(), b"old");
+            }
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn copy_across_devices_preserves_the_source() {
+        use std::os::unix::fs::MetadataExt;
+        let directory = tempfile::tempdir().unwrap();
+        let Ok(other) = tempfile::tempdir_in("/dev/shm") else { return };
+        if directory.path().metadata().unwrap().dev() == other.path().metadata().unwrap().dev() {
+            return;
+        }
+        let source = directory.path().join("source");
+        let target = other.path().join("target");
+        std::fs::write(&source, b"new").unwrap();
+        Publication {
+            directory: directory.path().to_owned(),
+            files: vec![(source.clone(), target.clone())],
+            sidecars: None,
+        }
+        .publish()
+        .unwrap();
+        assert_eq!(std::fs::read(source).unwrap(), b"new");
+        assert_eq!(std::fs::read(target).unwrap(), b"new");
     }
 
     #[test]
     fn rejected_publication_preserves_literal_and_owned_payloads() {
         let directory = tempfile::tempdir().unwrap();
-        let mut publication = Publication { directory: directory.path().to_owned(), files: Vec::new(), sidecars: None };
+        let publication = Publication { directory: directory.path().to_owned(), files: Vec::new(), sidecars: None };
         let error = publication.publish().unwrap_err();
         assert_eq!(error.chain().count(), 1);
         assert_eq!(error.downcast_ref::<&str>(), Some(&"LLVMgold produced no assembly outputs"));
         let source = directory.path().join("input.s");
         std::fs::write(&source, b"assembly").unwrap();
-        publication.files.push((source, directory.path().to_owned()));
+        let publication = Publication {
+            directory: directory.path().to_owned(),
+            files: vec![(source, directory.path().to_owned())],
+            sidecars: None,
+        };
         let error = publication.publish().unwrap_err();
         assert_eq!(error.chain().count(), 1);
         assert_eq!(

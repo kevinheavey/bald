@@ -429,14 +429,13 @@ fn lookup_cache<'link>(
         // Pin every symtab st_name and the section-name table, covering cached
         // name lengths by content rather than just mtime.
         probe = probe_hash(bytemuck::cast_slice(symbols.symbols)) ^ probe_hash(headers.shstrtab).rotate_left(1);
-        let names = symbols.symbols[symbols.first_global..].iter();
         tables = lookup(
             cache_session,
             key,
             headers.data.len() as u64,
-            symbols.symbols.len() as u32,
-            symbols.first_global as u32,
-            (symbols.strtab.len() as u64, names.map(|s| s.st_name)),
+            symbols.symbols,
+            symbols.first_global,
+            (symbols.strtab.len() as u64, |s| s.st_name),
             probe,
         );
     }

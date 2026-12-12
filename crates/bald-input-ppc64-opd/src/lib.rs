@@ -127,6 +127,13 @@ fn in_place<'a>(data: &'a [u8], header: &Shdr, name: &str) -> Result<&'a [Rela]>
     Ok(bytemuck::cast_slice(bytes))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TocRewrite {
+    Unchanged,
+    Reused,
+    Added,
+}
+
 struct Object {
     headers: Vec<Shdr>,
     added: Vec<Shdr>,
@@ -234,10 +241,8 @@ pub fn prepare_for(out: &mut [u8], mut len: usize, name: &str, code_aliases: boo
             split |= object.split(out, opd, name)?;
         }
     }
-    let (toc, added) = object.point_toc_at_symbol(out, symtab);
-    let toc_added = added;
-    let added = added || aliases;
-    if !split && !toc && !aliases {
+    let toc = object.point_toc_at_symbol(out, symtab);
+    if !split && toc == TocRewrite::Unchanged && !aliases {
         return Ok(len);
     }
     for (section, list) in &object.relas {
@@ -245,9 +250,9 @@ pub fn prepare_for(out: &mut [u8], mut len: usize, name: &str, code_aliases: boo
         // slice them.
         store(out, object.headers[*section].sh_offset as usize, list);
     }
-    if added {
+    if toc == TocRewrite::Added || aliases {
         let strtab = object.headers[symtab].sh_link as usize;
-        if toc_added {
+        if toc == TocRewrite::Added {
             extend_section(out, &mut len, &mut object.headers[strtab], b".TOC.\0")?;
         }
         let bytes: &[u8] = bytemuck::cast_slice(&object.syms);
@@ -501,11 +506,10 @@ impl Object {
 
     /// Point every symbol-less `R_PPC64_TOC` at `.TOC.`, adding an undefined
     /// global of that name (the symbol table's last) if the object has none.
-    /// Returns whether anything was rewritten, and whether a symbol was added.
-    fn point_toc_at_symbol(&mut self, data: &[u8], symtab: usize) -> (bool, bool) {
+    fn point_toc_at_symbol(&mut self, data: &[u8], symtab: usize) -> TocRewrite {
         let uses = |list: &Vec<Rela>| list.iter().any(|r| r.rtype() == R_PPC64_TOC);
         if !self.relas.iter().any(|(_, list)| uses(list)) {
-            return (false, false);
+            return TocRewrite::Unchanged;
         }
         let strtab = &self.headers[self.headers[symtab].sh_link as usize];
         let first_global = self.headers[symtab].sh_info as usize;
@@ -515,8 +519,8 @@ impl Object {
             .enumerate()
             .skip(first_global)
             .find(|(_, s)| c_str(data, (strtab.sh_offset as usize).saturating_add(s.st_name as usize)) == b".TOC.");
-        let (index, added) = match existing {
-            Some((index, _)) => (index, false),
+        let (index, rewrite) = match existing {
+            Some((index, _)) => (index, TocRewrite::Reused),
             None => {
                 self.syms.push(Sym {
                     st_name: strtab.sh_size as u32,
@@ -526,7 +530,7 @@ impl Object {
                     st_value: 0,
                     st_size: 0,
                 });
-                (self.syms.len() - 1, true)
+                (self.syms.len() - 1, TocRewrite::Added)
             }
         };
         for (_, list) in &mut self.relas {
@@ -536,7 +540,7 @@ impl Object {
                 }
             }
         }
-        (true, added)
+        rewrite
     }
 }
 
@@ -735,6 +739,27 @@ mod tests {
     fn headers(out: &[u8]) -> Vec<Shdr> {
         let ehdr: Ehdr = read(out, 0).unwrap();
         (0..ehdr.e_shnum as usize).map(|i| read(out, ehdr.e_shoff as usize + i * 64).unwrap()).collect()
+    }
+
+    #[test]
+    fn toc_rewrite_distinguishes_absent_added_and_reused() {
+        let data = b"\0.TOC.\0";
+        let mut obj = Object {
+            headers: vec![header(0, SHT_SYMTAB, 0, (0, 0), 1, 1), header(0, SHT_STRTAB, 0, (0, 1), 0, 0)],
+            syms: vec![sym(0, 0, 0, 0)],
+            added: vec![],
+            relas: vec![],
+            others: vec![],
+        };
+        assert_eq!(obj.point_toc_at_symbol(data, 0), TocRewrite::Unchanged);
+        obj.relas.push((0, vec![rela(0, 0, R_PPC64_TOC, 0)]));
+        assert_eq!(obj.point_toc_at_symbol(data, 0), TocRewrite::Added);
+        assert_eq!(obj.relas[0].1[0].sym(), 1);
+        obj.headers[1].sh_size = data.len() as u64;
+        obj.relas[0].1[0] = rela(0, 0, R_PPC64_TOC, 0);
+        assert_eq!(obj.point_toc_at_symbol(data, 0), TocRewrite::Reused);
+        assert_eq!(obj.relas[0].1[0].sym(), 1);
+        assert_eq!(obj.syms.len(), 2);
     }
 
     #[test]

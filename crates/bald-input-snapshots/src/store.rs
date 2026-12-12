@@ -5,25 +5,31 @@ use super::{MAGIC, MAX_BYTES, MAX_RECORDS, MIN_BYTES, MIN_FILES, native, path};
 use bald_input_note::Note;
 use std::path::Path;
 
-pub fn publish(cache: &Path, old: Option<&Snapshots<'_>>, notes: &[Note<'_>], hashes: &[u64]) -> std::io::Result<()> {
+pub fn publish<'n, 'a: 'n>(
+    cache: &Path,
+    old: Option<&Snapshots<'_>>,
+    notes: impl Iterator<Item = (&'n Note<'a>, u64)>,
+) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     {
-        linux(cache, old, notes, hashes)
+        linux(cache, old, notes)
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (cache, old, notes, hashes);
+        let _ = (cache, old, notes);
         Ok(())
     }
 }
 #[cfg(target_os = "linux")]
-fn linux(cache: &Path, old: Option<&Snapshots<'_>>, notes: &[Note<'_>], hashes: &[u64]) -> std::io::Result<()> {
+fn linux<'n, 'a: 'n>(
+    cache: &Path,
+    old: Option<&Snapshots<'_>>,
+    notes: impl Iterator<Item = (&'n Note<'a>, u64)>,
+) -> std::io::Result<()> {
     use std::io::{Read, Seek};
     use std::os::fd::AsRawFd;
     let eligible: Vec<_> = notes
-        .iter()
-        .zip(hashes)
-        .filter(|(n, hash)| **hash != 0 && (n.stable || !n.racy) && n.size == n.data.len() as u64 && native(n.data))
+        .filter(|(n, hash)| *hash != 0 && (n.stable || !n.racy) && n.size == n.data.len() as u64 && native(n.data))
         .take(MAX_RECORDS)
         .collect();
     if eligible.len() < MIN_FILES || eligible.iter().map(|(n, _)| n.data.len()).sum::<usize>() < MIN_BYTES {
@@ -35,7 +41,7 @@ fn linux(cache: &Path, old: Option<&Snapshots<'_>>, notes: &[Note<'_>], hashes: 
     let mut delta = Vec::new();
     let mut delta_len = 0usize;
     let mut seen = rustc_hash::FxHashSet::default();
-    for &(note, &hash) in &eligible {
+    for &(note, hash) in &eligible {
         if seen.insert(hash) && old.is_none_or(|s| s.bytes(note.size, hash).is_none()) {
             delta.push((note, hash));
             delta_len += record_len(note);
@@ -70,7 +76,7 @@ fn linux(cache: &Path, old: Option<&Snapshots<'_>>, notes: &[Note<'_>], hashes: 
     let mut image = Vec::new();
     let mut image_len = MAGIC.len();
     seen.clear();
-    for &(note, &hash) in &eligible {
+    for &(note, hash) in &eligible {
         if !seen.insert(hash) {
             continue;
         }

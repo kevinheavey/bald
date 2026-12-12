@@ -288,58 +288,52 @@ fn open_groups<'arg: 'link, 'link>(
         order.advance(&mut memory_cursor, inputs.len(), &mut memory).map_err(anyhow::Error::msg)?;
     }
     let mut literal_bindings = None;
-    if let Some(mut registry) = Registry::new(&mut groups, inputs) {
+    if let Some(registry) = Registry::new(&mut groups, inputs)? {
         let (positions, script_dirs): (Vec<_>, Vec<_>) = input_context.script_search_dirs().into_iter().unzip();
         let base_dirs = libraries.dirs().len();
         let all_dirs: Vec<_> = libraries.dirs().iter().cloned().chain(script_dirs).collect();
-        for (index, group) in groups.iter_mut().enumerate() {
-            let Ok(group) = group else {
-                continue;
+        literal_bindings = Some(registry.complete(|index, pending, rank, cursor| {
+            let limit = if pending.explicit {
+                positions.partition_point(|&position| position <= index)
+            } else {
+                positions.len()
             };
-            group.complete(&mut registry, &mut |pending, rank, cursor| {
-                let limit = if pending.explicit {
-                    positions.partition_point(|&position| position <= index)
-                } else {
-                    positions.len()
-                };
-                let dirs = &all_dirs[..base_dirs + limit];
-                let libraries = LibrarySearch::new(dirs).with_target(context.libraries.target());
-                let searched = ExpansionContext {
-                    libraries: &libraries,
-                    dependency_group: (context.dependency_group.0, index),
-                    remap_position: index,
-                    ..context
-                };
-                let resolved = std::iter::once(pending.path.clone())
-                    .chain(dirs.iter().map(|dir| dir.join(&pending.path)))
-                    .find_map(|candidate| probe(input_context, candidate).ok())
-                    .unwrap_or(pending.path);
-                let mode = pending.mode;
-                input_context.check_not_output(&pending.registration.to_string_lossy(), &resolved)?;
-                expand_path(
-                    par,
-                    ExpansionPath {
-                        path: retain_file_path(input_context.storage(), resolved),
-                        dso_name: None,
-                        as_needed: mode.as_needed,
-                        copy_needed: mode.copy_needed,
-                        whole_archive: mode.whole_archive,
-                        binary: mode.binary,
-                        lazy: mode.lazy,
-                        link_static: mode.link_static,
-                        rank,
-                        grouped: mode.grouped,
-                        checks_entries: false,
-                        script_applied: false,
-                        remapped: false,
-                    },
-                    &searched,
-                    mode.depth + 1,
-                    cursor,
-                )
-            })?;
-        }
-        literal_bindings = Some(registry.finish(&mut groups));
+            let dirs = &all_dirs[..base_dirs + limit];
+            let libraries = LibrarySearch::new(dirs).with_target(context.libraries.target());
+            let searched = ExpansionContext {
+                libraries: &libraries,
+                dependency_group: (context.dependency_group.0, index),
+                remap_position: index,
+                ..context
+            };
+            let resolved = std::iter::once(pending.path.clone())
+                .chain(dirs.iter().map(|dir| dir.join(&pending.path)))
+                .find_map(|candidate| probe(input_context, candidate).ok())
+                .unwrap_or(pending.path);
+            let mode = pending.mode;
+            input_context.check_not_output(&pending.registration.to_string_lossy(), &resolved)?;
+            expand_path(
+                par,
+                ExpansionPath {
+                    path: retain_file_path(input_context.storage(), resolved),
+                    dso_name: None,
+                    as_needed: mode.as_needed,
+                    copy_needed: mode.copy_needed,
+                    whole_archive: mode.whole_archive,
+                    binary: mode.binary,
+                    lazy: mode.lazy,
+                    link_static: mode.link_static,
+                    rank,
+                    grouped: mode.grouped,
+                    checks_entries: false,
+                    script_applied: false,
+                    remapped: false,
+                },
+                &searched,
+                mode.depth + 1,
+                cursor,
+            )
+        })?);
     }
     Ok(OpenedGroups { ranks, groups, literal_bindings })
 }
@@ -503,6 +497,21 @@ fn looks_like_object_name(path: &Path) -> bool {
         !stem.is_empty() && version.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
     })
 }
+/// Sysroot membership is lazy and specific to the spelling of one script.
+struct ScriptResolver<'a, 'link, P> {
+    input: &'a InputContext<'link>,
+    path: P,
+    inside: std::cell::OnceCell<bool>,
+}
+impl<'a, 'link, P: AsRef<Path>> ScriptResolver<'a, 'link, P> {
+    fn new(input: &'a InputContext<'link>, path: P) -> Self {
+        Self { input, path, inside: std::cell::OnceCell::new() }
+    }
+    fn resolve(&self, path: &Path) -> PathBuf {
+        self.input.script_input_path(self.path.as_ref(), path, &self.inside)
+    }
+}
+
 fn expand_input_script<'link>(
     par: &bald_par::Par,
     input: ExpansionPath<'link>,
@@ -533,7 +542,7 @@ fn expand_input_script<'link>(
             .map(|data| data.to_vec())
             .with_context(|| format!("cannot read INCLUDEd script {}", found.display()))
             .with_kind(ErrorKind::Environment)?;
-        included.borrow_mut().insert(name.as_os_str().to_owned(), (found, std::cell::OnceCell::new()));
+        included.borrow_mut().insert(name.as_os_str().to_owned(), ScriptResolver::new(context.input, found));
         Ok(text)
     };
     if data.is_empty() && !input.script_applied && looks_like_object_name(path.as_path()) {
@@ -677,7 +686,7 @@ fn expand_input_script<'link>(
         }
     };
     let included = included.into_inner();
-    let script_in_sysroot = std::cell::OnceCell::new();
+    let main_script = ScriptResolver::new(context.input, path.as_path());
     let mut last = 0;
     for (index, mut entry) in script.inputs.into_iter().enumerate() {
         if base_context.input.lld() {
@@ -743,17 +752,16 @@ fn expand_input_script<'link>(
         } else {
             let included =
                 entry.include.as_ref().filter(|_| context.input.lld()).and_then(|name| included.get(name.as_os_str()));
-            let direct = if let Some((included, inside)) = included {
-                context.input.script_input_path(included, &entry.path, inside)
-            } else {
-                context.input.script_input_path(path.as_path(), &entry.path, &script_in_sysroot)
+            let direct = match included {
+                Some(script) => script.resolve(&entry.path),
+                None => main_script.resolve(&entry.path),
             };
             let mut searched = false;
             let resolved = if direct.is_absolute() {
                 probe(context.input, direct).unwrap_or_else(|path| path)
             } else {
-                let parent = if let Some((included, _)) = included {
-                    bald_script_text::script_parent(included)
+                let parent = if let Some(script) = included {
+                    bald_script_text::script_parent(&script.path)
                 } else {
                     input_parent
                 };
@@ -938,5 +946,29 @@ fn expand_path<'link>(
             let context = ExpansionContext { active: Some(active), ..*context };
             expand_input_script(par, input, data, &context, depth, cursor)
         }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn script_memos_follow_their_own_path_and_linker_policy() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("root");
+    std::fs::create_dir(&root).unwrap();
+    let outside = temp.path().join("main.ld");
+    std::fs::write(&outside, "").unwrap();
+    let linked = root.join("include.ld");
+    std::os::unix::fs::symlink(&outside, &linked).unwrap();
+    let storage = bald_input_storage::LinkStorage::new();
+    for lld in [false, true] {
+        let context =
+            InputContext::new(&storage, Default::default(), false, false, None).with_sysroot(Some(&root)).with_lld(lld);
+        let main = ScriptResolver::new(&context, outside.as_path());
+        let include = ScriptResolver::new(&context, linked.clone());
+        let input = Path::new("/file.o");
+        assert_eq!(main.resolve(input), input);
+        assert_eq!(include.resolve(input), if lld { root.join("file.o") } else { input.to_owned() });
+        assert_eq!(main.resolve(input), input);
+        assert_eq!(main.resolve(Path::new("=/explicit.o")), root.join("explicit.o"));
     }
 }

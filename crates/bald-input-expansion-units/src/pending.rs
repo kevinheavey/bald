@@ -8,25 +8,58 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, LazySym};
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;
-pub(super) struct Pending<'a> {
-    pub member: Member<'a>,
-    pub offset: usize,
-    pub scan: Option<MemberScan<'a>>,
-    pub included: bool,
+pub(super) enum Disposition<'a> {
+    Excluded,
+    Unscanned,
+    Scanned(MemberScan<'a>),
 }
-pub(super) fn prepare<'a>(
+
+struct Pending<'a> {
+    member: Member<'a>,
+    offset: usize,
+    disposition: Disposition<'a>,
+}
+
+/// The only way to reach construction for indexed inputs is to certify
+/// every symbol against a retained native scan or validate the name table.
+pub(super) struct Ready<'i, 'a> {
+    pending: Vec<Pending<'a>>,
+    names: Option<&'i Index<'a>>,
+}
+
+impl<'a> Ready<'_, 'a> {
+    pub(super) fn expand<T: Send>(
+        self,
+        par: &bald_par::Par,
+        min_len: usize,
+        construct: impl Fn(&bald_par::Par, Member<'a>, usize, Disposition<'a>, Option<&Index<'a>>) -> Result<T>
+        + Sync
+        + Send,
+    ) -> Result<Vec<T>> {
+        let Self { pending, names } = self;
+        let one = |par: &bald_par::Par, p: Pending<'a>| construct(par, p.member, p.offset, p.disposition, names);
+        if rayon::current_num_threads() == 1 {
+            pending.into_iter().map(|p| one(par, p)).collect()
+        } else {
+            par.into_iter(pending).with_min_len(min_len).map_par(one).collect()
+        }
+    }
+}
+
+pub(super) fn prepare<'i, 'a>(
     par: &bald_par::Par,
     storage: &'a LinkStorage,
     members: Vec<Member<'a>>,
     spans: Vec<(usize, usize)>,
-    index: &Index<'a>,
+    (path, index): (&str, &'i Index<'a>),
     rlib: bool,
     min_len: usize,
-) -> Result<Vec<Pending<'a>>> {
+) -> Result<Ready<'i, 'a>> {
     if index.groups().is_none() {
         anyhow::ensure!(index.validate(par).is_some(), "malformed GNU archive index");
     }
-    par.into_iter(members)
+    let pending = par
+        .into_iter(members)
         .zip(par.into_iter(spans))
         .with_min_len(min_len)
         .map_par(|par, (member, (offset, _))| {
@@ -35,17 +68,25 @@ pub(super) fn prepare<'a>(
                 && member.data.get(16..18).is_some_and(|kind| {
                     if member.data[5] == bald_elf_types::ELFDATA2MSB { kind != [0, 1] } else { kind != [1, 0] }
                 });
-            let included = !index.is_empty(par, offset);
-            let native = included
-                && !nonrel
-                && (elf || is_bitcode(member.data))
-                && !(rlib && member.name.ends_with("(lib.rmeta)"));
-            let scan = if native { Some(scan_member_retained(par, storage, member.name, member.data)?) } else { None };
-            Ok(Pending { member, offset, scan, included })
+            let disposition = if index.is_empty(par, offset) {
+                Disposition::Excluded
+            } else if !nonrel && (elf || is_bitcode(member.data)) && !(rlib && member.name.ends_with("(lib.rmeta)")) {
+                Disposition::Scanned(scan_member_retained(par, storage, member.name, member.data)?)
+            } else {
+                Disposition::Unscanned
+            };
+            Ok(Pending { member, offset, disposition })
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    let names = if certify(index, &pending) {
+        None
+    } else {
+        anyhow::ensure!(index.validate(par).is_some(), "{path}: malformed GNU archive index");
+        Some(index)
+    };
+    Ok(Ready { pending, names })
 }
-pub(super) fn certify(index: &Index<'_>, pending: &[Pending<'_>]) -> bool {
+fn certify(index: &Index<'_>, pending: &[Pending<'_>]) -> bool {
     let Some(groups) = index.groups() else {
         return false;
     };
@@ -55,7 +96,7 @@ pub(super) fn certify(index: &Index<'_>, pending: &[Pending<'_>]) -> bool {
             return false;
         };
         let record = &pending[at];
-        let Some(scan) = &record.scan else {
+        let Disposition::Scanned(scan) = &record.disposition else {
             return false;
         };
         if scan.is_lto {
@@ -147,7 +188,7 @@ fn equal(left: &[u8], right: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Pending, certify, equal};
+    use super::{Disposition, Pending, certify, equal};
     use bald_input_archive::Member;
     use bald_input_archive_index::Index;
     use bald_input_scan::MemberScan;
@@ -180,9 +221,20 @@ mod tests {
             }
             bytes.extend(names);
             let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, false)).unwrap();
-            let records =
-                [Pending { member: Member { name: "a(member)", data }, offset: 64, scan: Some(scan), included: true }];
+            let records = [Pending {
+                member: Member { name: "a(member)", data },
+                offset: 64,
+                disposition: Disposition::Scanned(scan),
+            }];
             assert_eq!(certify(&index, &records), accepted, "{names:?}");
+            for disposition in [
+                Disposition::Excluded,
+                Disposition::Unscanned,
+                Disposition::Scanned(MemberScan { is_lto: true, ..scan }),
+            ] {
+                let pending = Pending { member: Member { name: "a(member)", data }, offset: 64, disposition };
+                assert!(!certify(&index, &[pending]));
+            }
         }
         let unproven = [GsymMeta { len: 0, flags: 0, h: 0, c: 0 }; 3];
         let scan = MemberScan { metadata: &unproven, ..scan };
@@ -190,7 +242,11 @@ mod tests {
         let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, false)).unwrap();
         assert!(!certify(
             &index,
-            &[Pending { member: Member { name: "a(member)", data }, offset: 64, scan: Some(scan), included: true }]
+            &[Pending {
+                member: Member { name: "a(member)", data },
+                offset: 64,
+                disposition: Disposition::Scanned(scan)
+            }]
         ));
     }
     #[test]
@@ -209,7 +265,7 @@ mod tests {
 
 #[cfg(test)]
 mod native_tests {
-    use super::{Pending, certify};
+    use super::{Disposition, Pending, certify};
     use bald_binary_read::endian::{ByteOrder, Le};
     use bald_input_archive::Member;
     use bald_input_archive_index::Index;
@@ -284,8 +340,7 @@ mod native_tests {
             let records = [Pending {
                 member: Member { name: "a(native.o)", data: &data },
                 offset: 64,
-                scan: Some(scan),
-                included: true,
+                disposition: Disposition::Scanned(scan),
             }];
             assert!(certify(&index, &records));
             let row = scan.metadata[0];
@@ -300,8 +355,7 @@ mod native_tests {
                 &[Pending {
                     member: Member { name: "a(native.o)", data: &data },
                     offset: 64,
-                    scan: Some(fake),
-                    included: true
+                    disposition: Disposition::Scanned(fake),
                 }]
             ));
         }

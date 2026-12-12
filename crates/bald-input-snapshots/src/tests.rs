@@ -60,7 +60,7 @@ fn owned_values_require_current_identity_and_digest_and_append_only_changes() {
         })
         .collect();
     let mut hashes = vec![probe_hash(&original); 64];
-    store::publish(&cache, None, &notes, &hashes).unwrap();
+    store::publish(&cache, None, notes.iter().zip(hashes.iter().copied())).unwrap();
     let before = std::fs::metadata(path(&cache)).unwrap().len();
     let manifest = encoded(&notes, &hashes);
     let pool = Snapshots::open(&cache, &manifest, 0).unwrap();
@@ -83,7 +83,7 @@ fn owned_values_require_current_identity_and_digest_and_append_only_changes() {
     notes[0].data = &changed;
     notes[0].time = path_note(&inputs[0], &std::fs::metadata(&inputs[0]).unwrap());
     hashes[0] = probe_hash(&changed);
-    store::publish(&cache, Some(&pool), &notes, &hashes).unwrap();
+    store::publish(&cache, Some(&pool), notes.iter().zip(hashes.iter().copied())).unwrap();
     assert!(std::fs::metadata(path(&cache)).unwrap().len() < before + 8192);
     let manifest = encoded(&notes, &hashes);
     let next = Snapshots::open(&cache, &manifest, 0).unwrap();
@@ -96,7 +96,7 @@ fn owned_values_require_current_identity_and_digest_and_append_only_changes() {
     std::fs::write(path(&cache), &bytes).unwrap();
     let broken = Snapshots::open(&cache, &manifest, 0).unwrap();
     assert!(broken.read(&notes[1].path, &inputs[1]).is_none());
-    store::publish(&cache, Some(&broken), &notes, &hashes).unwrap();
+    store::publish(&cache, Some(&broken), notes.iter().zip(hashes.iter().copied())).unwrap();
     let fixed = Snapshots::open(&cache, &manifest, 0).unwrap();
     assert!(fixed.read(&notes[1].path, &inputs[1]).is_some());
     // A torn trailer is never appended behind; publication compacts it away.
@@ -109,13 +109,13 @@ fn owned_values_require_current_identity_and_digest_and_append_only_changes() {
     notes[0].data = &third;
     hashes[0] = probe_hash(&third);
     notes[0].time = path_note(&inputs[0], &std::fs::metadata(&inputs[0]).unwrap());
-    store::publish(&cache, Some(&torn), &notes, &hashes).unwrap();
+    store::publish(&cache, Some(&torn), notes.iter().zip(hashes.iter().copied())).unwrap();
     let manifest = encoded(&notes, &hashes);
     assert!(std::fs::metadata(path(&cache)).unwrap().len() <= MAX_BYTES as u64);
     assert!(Snapshots::open(&cache, &manifest, 0).unwrap().complete);
     std::fs::File::options().write(true).open(path(&cache)).unwrap().set_len(MAX_BYTES as u64 + 8).unwrap();
     assert!(Snapshots::open(&cache, &manifest, 0).is_none());
-    store::publish(&cache, Some(&torn), &notes, &hashes).unwrap();
+    store::publish(&cache, Some(&torn), notes.iter().zip(hashes.iter().copied())).unwrap();
     assert!(std::fs::metadata(path(&cache)).unwrap().len() <= MAX_BYTES as u64);
     let mut racy = notes.clone();
     racy[1].time.stamp = 0;

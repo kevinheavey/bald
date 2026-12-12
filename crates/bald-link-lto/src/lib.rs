@@ -400,9 +400,9 @@ pub fn run<'link: 'options, 'options>(
         plugin_wrap.sort_unstable();
         plugin_wrap.dedup();
     }
-    let (opaque, mixed) = bald_lto_symbols::opaque_inputs(&raw);
-    if mixed
-        && !opaque
+    let kind = bald_lto_symbols::classify(&raw);
+    let opaque = kind == bald_lto_symbols::InputKind::Opaque;
+    if kind == bald_lto_symbols::InputKind::Mixed
         && !options.symbols.extraction.ld_lld
         && options.plugin.previous.is_empty()
         && !bald_link_lto_plugin::requested(par, input_context, &raw, options.plugin)
