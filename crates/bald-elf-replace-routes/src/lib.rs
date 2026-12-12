@@ -78,6 +78,14 @@ impl Routes {
         }
         Self::decode(&std::fs::read(path(cache)).ok()?, generation)
     }
+}
+
+/// Only generation-checked destinations, or an explicitly disabled forwarding pass.
+pub struct ValidatedBranchRoutes(Option<Routes>);
+impl ValidatedBranchRoutes {
+    pub fn destinations(&self) -> Option<&Routes> {
+        self.0.as_ref()
+    }
 
     /// What a patch of that link must respect: the destinations if it sent
     /// branches on (`coded`), a patch leaving their code or a jump to
@@ -87,12 +95,12 @@ impl Routes {
         generation: &[u8; 16],
         known_empty: bool,
         coded: bool,
-    ) -> Result<Option<Self>, &'static str> {
+    ) -> Result<Self, &'static str> {
         if !coded {
-            return Ok(None);
+            return Ok(Self(None));
         }
-        let routes = Self::read_with_empty(cache, generation, known_empty);
-        Ok(Some(routes.ok_or("the link sent branches on to destinations its record does not tell")?))
+        let routes = Routes::read_with_empty(cache, generation, known_empty);
+        Ok(Self(Some(routes.ok_or("the link sent branches on to destinations its record does not tell")?)))
     }
 }
 
@@ -112,7 +120,15 @@ mod tests {
         let cache = directory.path().join("out.bald-cache");
         assert_eq!(Routes::read_with_empty(&cache, &[1; 16], false), None);
         assert_eq!(Routes::read_with_empty(&cache, &[1; 16], true), Some(Routes::default()));
+        use super::ValidatedBranchRoutes;
+        assert!(ValidatedBranchRoutes::for_patch(&cache, &[1; 16], false, true).is_err());
+        assert!(ValidatedBranchRoutes::for_patch(&cache, &[1; 16], false, false).unwrap().destinations().is_none());
         routes.write(&cache, [1; 16]);
+        assert!(ValidatedBranchRoutes::for_patch(&cache, &[2; 16], false, true).is_err());
+        assert_eq!(
+            ValidatedBranchRoutes::for_patch(&cache, &[1; 16], false, true).unwrap().destinations(),
+            Some(&routes)
+        );
         assert_eq!(Routes::read_with_empty(&cache, &[1; 16], false), Some(routes));
         assert_eq!(Routes::read_with_empty(&cache, &[2; 16], false), None);
     }

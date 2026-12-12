@@ -115,3 +115,24 @@ impl Inspection {
         }
     }
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum GcMode {
+    Disabled,
+    Ordinary,
+    General,
+}
+impl GcMode {
+    pub fn of(args: &LinkArgs<'_, '_>) -> Self {
+        if !args.elf.layout.gc_sections {
+            Self::Disabled
+        } else if ordinary_gc(args) {
+            Self::Ordinary
+        } else {
+            Self::General
+        }
+    }
+    pub fn enabled(self) -> bool {
+        self != Self::Disabled
+    }
+}

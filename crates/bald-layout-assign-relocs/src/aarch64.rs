@@ -18,7 +18,7 @@ pub fn relaxed_type(
     place: i64,
 ) -> Option<u32> {
     let symbol = symbol?;
-    let (first, _) = bald_aarch64_got_relax::adr_pair::<false>(relas, index, section)?;
+    let (first, _) = bald_aarch64_got_relax::adr_pair::<false>(relas, index, section)?.parts();
     let adr_place = place.wrapping_add(if first { 4 } else { 0 });
     (-(1 << 20)..(1 << 20)).contains(&symbol.wrapping_sub(adr_place)).then_some(if first {
         R_AARCH64_NONE

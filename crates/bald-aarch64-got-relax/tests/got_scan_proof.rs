@@ -25,10 +25,14 @@ fn got_scan_agrees_with_both_halves() {
         && (ldr >> 5) & 31 == reg
         && ldr & 31 == reg;
     assert!(scan == valid);
-    assert!(adr_pair::<true>(&relas, 0, &code) == valid.then_some((true, reg)));
-    assert!(adr_pair::<true>(&relas, 1, &code) == valid.then_some((false, reg)));
+    assert!(
+        adr_pair::<true>(&relas, 0, &code).map(|p| (p.parts().0, p.parts().1.bits())) == valid.then_some((true, reg))
+    );
+    assert!(
+        adr_pair::<true>(&relas, 1, &code).map(|p| (p.parts().0, p.parts().1.bits())) == valid.then_some((false, reg))
+    );
     if scan {
-        let add = add_replacing(ldr, address);
+        let add = add_replacing(adr_pair::<true>(&relas, 1, &code).unwrap(), address);
         assert!(add >> 22 == 0x244 && (add >> 5) & 31 == reg && add & 31 == reg);
         let result = (address & !4095) + u64::from((add >> 10) & 4095);
         assert!(result == address);
@@ -53,8 +57,14 @@ fn pair_metadata_and_compact_view() {
         && b.r_addend == 0;
     let index = usize::from(kani::any::<bool>());
     let expected = valid.then_some((index == 0, 3));
-    assert!(adr_pair::<true>(&Relocations::Full(&rows), index, &code) == expected);
+    assert!(
+        adr_pair::<true>(&Relocations::Full(&rows), index, &code).map(|p| (p.parts().0, p.parts().1.bits()))
+            == expected
+    );
     if let (Some(x), Some(y)) = (CompactRela::encode(a), CompactRela::encode(b)) {
-        assert!(adr_pair::<true>(&Relocations::Compact(&[x, y]), index, &code) == expected);
+        assert!(
+            adr_pair::<true>(&Relocations::Compact(&[x, y]), index, &code).map(|p| (p.parts().0, p.parts().1.bits()))
+                == expected
+        );
     }
 }
