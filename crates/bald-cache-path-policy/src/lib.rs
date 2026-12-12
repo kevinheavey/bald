@@ -243,6 +243,7 @@ pub fn native(args: &bald_args_types::Args<'_>, mode: &CacheMode) -> Result<Opti
 }
 /// GNU ld removes stale ordinary output files after a failed link.
 pub struct FailedOutput {
+    rollback: bald_output_renamed::Rollback,
     output: Option<PathBuf>,
     /// Whether a failed link removes its output (GNU ld's way; LLD's leaves it).
     remove: bool,
@@ -251,6 +252,7 @@ pub struct FailedOutput {
 impl FailedOutput {
     pub fn new((output, remove): (&Path, bool), mode: &CacheMode) -> Self {
         Self {
+            rollback: Default::default(),
             output: Some(output.to_owned()),
             remove,
             cache: remove.then_some(output).and_then(|out| match mode {
@@ -263,6 +265,9 @@ impl FailedOutput {
     pub fn commit(&mut self) {
         self.output = None;
     }
+    pub fn rollback(&self) -> &bald_output_renamed::Rollback {
+        &self.rollback
+    }
     pub fn preserve_cache(&mut self) {
         self.cache = None;
     }
@@ -274,7 +279,7 @@ impl Drop for FailedOutput {
         };
         // A renamed last output moved back to be patched goes back to its
         // name if the patch never wrote it (`bald_output_renamed`).
-        if !bald_output_renamed::put_back(output)
+        if !std::mem::take(&mut self.rollback).put_back()
             && self.remove
             && std::fs::metadata(output).is_ok_and(|md| md.is_file())
         {

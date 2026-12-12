@@ -5234,6 +5234,7 @@ dependencies = [
  "bald-input-snapshots",
  "bald-input-storage",
  "bald-input-types",
+ "bald-output-renamed",
  "bald-relink-lazy-layout",
  "tempfile",
 ]
