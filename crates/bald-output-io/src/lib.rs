@@ -510,7 +510,7 @@ fn write_file_mode<const REUSE: bool>(
     }
     // Write, then cut any older tail: on ext4 (auto_da_alloc), a file
     // truncated to zero flushes on close, synchronously (60 ms for 38 MB).
-    file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())))?;
+    write_in_pieces(&mut file, bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())))?;
     file.set_len(bytes.len() as u64)
         .map_err(|error| io_msg(error, format!("cannot truncate output file {}", path.display())))?;
     #[cfg(unix)]
@@ -586,7 +586,7 @@ fn open_special_file(path: &Path) -> Result<std::fs::File> {
 /// until the whole link commits.
 pub fn write_artifact(path: &Path, bytes: &[u8], transaction: &OutputTransaction) -> Result<()> {
     let mut file = create_artifact(path, transaction)?;
-    file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write output artifact {}", path.display())))
+    write_in_pieces(&mut file, bytes).map_err(|e| io_msg(e, format!("cannot write output artifact {}", path.display())))
 }
 
 /// Adopt a private clone only after its caller has proven the patch or payload.
@@ -733,7 +733,12 @@ pub fn write_pdb_into(
     }
     let mut bytes = vec![0; size];
     populate(&mut bytes)?;
-    file.write_all(&bytes).map_err(|error| io_msg(error, format!("cannot write PDB {}", path.display())))
+    write_in_pieces(&mut file, &bytes).map_err(|error| io_msg(error, format!("cannot write PDB {}", path.display())))
+}
+
+/// `write_all` in 8 MiB pieces on Windows, where one large cached write is slower (462 MB: 0.3-0.7 s, not 0.12).
+fn write_in_pieces(file: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
+    bytes.chunks(if cfg!(windows) { 8 << 20 } else { usize::MAX }).try_for_each(|piece| file.write_all(piece))
 }
 
 /// Identify a destination by its parent directory and entry name, including
