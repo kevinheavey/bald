@@ -97,6 +97,14 @@ pub fn cie(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>> {
     let augmentation = &bytes[9..end];
     let augmented = augmentation.first() == Some(&b'z');
     let mut at = end + 1;
+    if version == 4 {
+        // The address and segment sizes precede both alignment factors. The
+        // relocation scanner can visit these bytes before CIE validation.
+        skip(bytes, &mut at, 2)?;
+        if usize::from(bytes[at - 2]) != word || bytes[at - 1] != 0 {
+            return Ok(None);
+        }
+    }
     leb(bytes, &mut at)?;
     leb(bytes, &mut at)?;
     if version == 1 {
