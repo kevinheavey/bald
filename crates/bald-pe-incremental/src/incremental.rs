@@ -15,14 +15,27 @@ use bald_pe_write_plan::coff_content_digest;
 use bald_pe_write_prepare::Prepared;
 use std::collections::BTreeMap;
 const MAGIC: &[u8; 8] = b"BPEPATCH";
-/// The committed PE update's identity; initially the full generation.
+/// Historical spelling. This is the committed patch revision, which
+/// equals the full generation only on the initial link.
 pub fn recorded_generation(bytes: &[u8]) -> Option<[u8; 16]> {
+    recorded_revision(bytes).map(|r| r.0)
+}
+
+/// Identity of one committed patch. A generation can span many revisions.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Revision([u8; 16]);
+impl Revision {
+    pub fn new(value: [u8; 16]) -> Self {
+        Self(value)
+    }
+}
+pub fn recorded_revision(bytes: &[u8]) -> Option<Revision> {
     (bytes.get(..8)? == MAGIC).then_some(())?;
-    bytes.get(64..80)?.try_into().ok()
+    bytes.get(64..80)?.try_into().ok().map(Revision)
 }
 /// Set an unsealed plan's revision before `finish_snapshot` seals its checksum.
 pub fn bind_revision(bytes: &mut [u8], revision: [u8; 16]) -> Option<()> {
-    recorded_generation(bytes)?;
+    recorded_revision(bytes)?;
     bytes.get_mut(64..80)?.copy_from_slice(&revision);
     Some(())
 }
@@ -332,6 +345,14 @@ pub struct Plan {
     state_ranges: Vec<(usize, usize, usize)>,
     old_guid: [u8; 16],
     pub guid: [u8; 16],
+    snapshot: Vec<u8>,
+}
+
+/// Prepared image, after consuming or skipping PDB work. No offset into
+/// the original variable-length records survives this transition.
+pub struct ImagePlan {
+    pub writes: Vec<(usize, Vec<u8>)>,
+    pub guid: [u8; 16],
     pub snapshot: Vec<u8>,
 }
 /// Why a patch cannot apply, and the objects it found changed: the full
@@ -365,12 +386,38 @@ impl From<&str> for Miss {
     }
 }
 
-/// Plan a patch of `image` for the `changed` inputs, or say why it must link in full.
+struct GuidSite(usize);
+impl GuidSite {
+    fn read(at: usize, expected: &[u8; 16], image: &[u8]) -> Result<Option<Self>, &'static str> {
+        if at == usize::MAX {
+            return Ok(None);
+        }
+        if at.checked_add(16).and_then(|end| image.get(at..end)) != Some(&expected[..]) {
+            return Err("the output's debug GUID differs from the snapshot");
+        }
+        Ok(Some(Self(at)))
+    }
+}
+
 impl Plan {
+    pub fn into_image(self) -> ImagePlan {
+        self.replacing(Vec::new())
+    }
+
+    fn replacing(self, mut replacements: Vec<(usize, usize, Vec<u8>)>) -> ImagePlan {
+        let Self { mut snapshot, writes, guid, .. } = self;
+        replacements.sort_unstable_by_key(|r| r.0);
+        for (at, len, bytes) in replacements.into_iter().rev() {
+            snapshot.splice(at..at + len, bytes);
+        }
+        ImagePlan { writes, guid, snapshot }
+    }
+
     pub fn is_shallow(&self) -> bool {
         self.advanced.is_empty()
     }
 }
+/// Plan a patch of `image` for the `changed` inputs, or say why it must link in full.
 pub fn prepare<D: AsRef<[u8]>>(
     par: &bald_par::Par,
     encoded: &[u8],
@@ -431,13 +478,9 @@ fn prepare_recorded<D: AsRef<[u8]>>(
         return Err(CORRUPT.into());
     }
     let mut cur = Cursor::new(&encoded[24..]);
-    let guid_offset = cur.num().ok_or(CORRUPT)?;
+    let offset = cur.num().ok_or(CORRUPT)?;
     let old_guid = cur.array::<16>().ok_or(CORRUPT)?;
-    if guid_offset != usize::MAX
-        && guid_offset.checked_add(16).and_then(|end| image.get(guid_offset..end)) != Some(&old_guid[..])
-    {
-        return Err("the output's debug GUID differs from the snapshot".into());
-    }
+    let guid_offset = GuidSite::read(offset, &old_guid, image)?;
     // Whether the output is the image the snapshot describes is checked
     // once its objects' proofs hold: a hash of the whole image costs more
     // than the proofs that decline most edits.
@@ -446,7 +489,7 @@ fn prepare_recorded<D: AsRef<[u8]>>(
     let fixed_guid = cur.flag().ok_or(CORRUPT)?;
     let mut snapshot = MAGIC.to_vec();
     snapshot.extend_from_slice(&[0; 16]);
-    put(&mut snapshot, guid_offset);
+    put(&mut snapshot, guid_offset.as_ref().map_or(usize::MAX, |site| site.0));
     snapshot.extend_from_slice(&old_guid);
     snapshot.extend_from_slice(&image_hash);
     snapshot.extend_from_slice(&generation);
@@ -580,7 +623,7 @@ fn prepare_recorded<D: AsRef<[u8]>>(
                 cold.get_or_insert(name);
             } else if fingerprint == [0; 16]
                 || shape(&object, &slots, &debug) != Some(fingerprint)
-                || (guid_offset != usize::MAX
+                || (guid_offset.is_some()
                     && slots
                         .iter()
                         .any(|s| object.sections.get(s.section).is_none_or(|h| h.size_of_raw_data as usize != s.len)))
@@ -625,7 +668,7 @@ fn prepare_recorded<D: AsRef<[u8]>>(
                         continue;
                     }
                     let mut bytes = data.to_vec();
-                    if guid_offset != usize::MAX && bytes.len() != slot.len {
+                    if guid_offset.is_some() && bytes.len() != slot.len {
                         return Err(format!("{name}: a section changed size").into());
                     }
                     if advanced::removes_entry(slot.output, slot.len, bytes.len(), &entry_at) {
@@ -710,8 +753,10 @@ fn prepare_recorded<D: AsRef<[u8]>>(
         return Err(CORRUPT.into());
     }
     let guid = if fixed_guid { old_guid } else { bald_pe_guid::codec::mix_policy(guid.finish(), policy) };
-    if guid_offset != usize::MAX && !fixed_guid {
-        writes.push((guid_offset, guid.to_vec()));
+    if let Some(GuidSite(at)) = guid_offset
+        && !fixed_guid
+    {
+        writes.push((at, guid.to_vec()));
         snapshot[32..48].copy_from_slice(&guid);
     }
     sort_disjoint(&mut writes).ok_or("two patched contributions overlap")?;
@@ -744,14 +789,22 @@ pub struct PdbPlan {
     pub writes: Vec<(usize, Vec<u8>)>,
     pub len: usize,
 }
-/// Plan the PDB's update, or say why it must be rebuilt.
+/// Consume the plan so a successful resize cannot reuse old offsets.
+/// On refusal both patch drivers discard the candidate without publishing it.
+///
+/// ```compile_fail,E0382
+/// fn twice(plan: bald_pe_incremental::incremental::Plan) {
+///     let _ = plan.into_image();
+///     let _ = plan.into_image();
+/// }
+/// ```
 pub fn prepare_pdb(
     par: &bald_par::Par,
-    plan: &mut Plan,
+    plan: Plan,
     bytes: &[u8],
     page_size: Option<u32>,
     phase: &mut dyn FnMut(&str),
-) -> Result<PdbPlan, String> {
+) -> Result<(ImagePlan, PdbPlan), String> {
     let mut why = None;
     prepare_pdb_recorded(par, plan, bytes, page_size, phase, &mut why).ok_or_else(|| {
         why.map_or_else(
@@ -763,12 +816,12 @@ pub fn prepare_pdb(
 
 fn prepare_pdb_recorded(
     par: &bald_par::Par,
-    plan: &mut Plan,
+    plan: Plan,
     bytes: &[u8],
     page_size: Option<u32>,
     phase: &mut dyn FnMut(&str),
     why: &mut Option<String>,
-) -> Option<PdbPlan> {
+) -> Option<(ImagePlan, PdbPlan)> {
     let reader = bald_pe_pdb::PatchReader::new(bytes)?;
     let guid = reader.guid_offset()?;
     if bytes.get(guid..guid.checked_add(16)?)? != plan.old_guid {
@@ -838,19 +891,15 @@ fn prepare_pdb_recorded(
         if !new_states.is_empty() {
             return None;
         }
-        replacements.sort_unstable_by_key(|r| r.0);
-        for (at, len, bytes) in replacements.into_iter().rev() {
-            plan.snapshot.splice(at..at + len, bytes);
-        }
         if !plan.pdb_patches.is_empty() && !update.repacked {
             // Page-local updates were computed against the module edits above;
             // those disjoint module edits must also reach the original PDB,
             // ahead of a header switch, which stays last.
             update.writes.splice(0..0, writes);
         }
-        return Some(PdbPlan { len: update.len, writes: update.writes });
+        return Some((plan.replacing(replacements), PdbPlan { len: update.len, writes: update.writes }));
     }
-    Some(PdbPlan { writes, len: bytes.len() })
+    Some((plan.into_image(), PdbPlan { writes, len: bytes.len() }))
 }
 
 impl From<bald_relink_reason::Decline> for Miss {
@@ -863,4 +912,43 @@ impl From<bald_relink_reason::Decline> for Miss {
             changed: Vec::new(),
         }
     }
+}
+
+#[test]
+fn resized_module_ranges_are_applied_from_the_end() {
+    let plan = || Plan {
+        snapshot: b"aBcdEFg".to_vec(),
+        writes: vec![],
+        guid: [0; 16],
+        old_guid: [0; 16],
+        state_ranges: vec![(0, 1, 1), (1, 4, 2)],
+        pdb_patches: vec![],
+        advanced: vec![],
+    };
+    assert_eq!(plan().into_image().snapshot, b"aBcdEFg");
+    let changed = plan().replacing(vec![(1, 1, b"BBB".to_vec()), (4, 2, b"EEEFF".to_vec())]);
+    assert_eq!(changed.snapshot, b"aBBBcdEEEFFg");
+}
+
+#[test]
+fn guid_site_validates_the_entire_extent_before_scheduling() {
+    let guid = [7; 16];
+    assert!(GuidSite::read(usize::MAX, &guid, &[]).unwrap().is_none());
+    assert!(GuidSite::read(usize::MAX - 1, &guid, &[]).is_err());
+    assert!(GuidSite::read(2, &guid, &[7; 17]).is_err());
+    assert!(GuidSite::read(1, &guid, &[6; 17]).is_err());
+    assert_eq!(GuidSite::read(1, &guid, &[7; 17]).unwrap().unwrap().0, 1);
+}
+
+#[test]
+fn latest_revision_replaces_the_original_generation() {
+    let mut image = [0; 80];
+    image[..8].copy_from_slice(MAGIC);
+    for revision in [[0; 16], [1; 16], [2; 16]] {
+        bind_revision(&mut image, revision).unwrap();
+        assert_eq!(recorded_revision(&image), Some(Revision::new(revision)));
+        assert_eq!(recorded_generation(&image), Some(revision));
+    }
+    assert_ne!(recorded_revision(&image), Some(Revision::new([1; 16])));
+    assert_eq!(recorded_revision(&image[..79]), None);
 }

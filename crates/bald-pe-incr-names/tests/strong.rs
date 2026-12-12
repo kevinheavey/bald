@@ -1,14 +1,14 @@
 use bald_cache_codec::Cursor;
 use bald_pe_incr_model::Resolved;
-use bald_pe_incr_names::{Entry, Names};
+use bald_pe_incr_names::{DefinitionOwner, Entry, Names};
 fn table() -> Names<'static> {
     Names::record(
         [
-            Entry { key: 1, resolved: Resolved::Defined { rva: 0, out: u32::MAX }, owner: Some(0xfffffe) },
-            Entry { key: 2, resolved: Resolved::Absolute(0), owner: None },
-            Entry { key: 3, resolved: Resolved::Address(17), owner: None },
-            Entry { key: 4, resolved: Resolved::Gone, owner: None },
-            Entry { key: 9, resolved: Resolved::Defined { rva: u64::MAX, out: 7 }, owner: None },
+            Entry::definition(1, 0, u32::MAX, DefinitionOwner::new(0xfffffe).unwrap()),
+            Entry::unowned(2, Resolved::Absolute(0)),
+            Entry::unowned(3, Resolved::Address(17)),
+            Entry::unowned(4, Resolved::Gone),
+            Entry::unowned(9, Resolved::Defined { rva: u64::MAX, out: 7 }),
         ]
         .into_iter(),
     )
@@ -75,11 +75,11 @@ fn reserved_low_flags_and_nondefinition_owner_bits_remain_invalid() {
 fn proved_owner_rows_are_identical_to_the_exact_sorted_key_subset() {
     let original = Names::record(
         [
-            Entry { key: 1, resolved: Resolved::Defined { rva: 11, out: u32::MAX }, owner: Some(0) },
-            Entry { key: 2, resolved: Resolved::Defined { rva: 22, out: 3 }, owner: Some(7) },
-            Entry { key: 3, resolved: Resolved::Defined { rva: 33, out: 4 }, owner: Some(0xfffffe) },
-            Entry { key: 4, resolved: Resolved::Absolute(44), owner: Some(0) },
-            Entry { key: 5, resolved: Resolved::Defined { rva: 55, out: 5 }, owner: None },
+            Entry::definition(1, 11, u32::MAX, DefinitionOwner::new(0).unwrap()),
+            Entry::definition(2, 22, 3, DefinitionOwner::new(7).unwrap()),
+            Entry::definition(3, 33, 4, DefinitionOwner::new(0xfffffe).unwrap()),
+            Entry::unowned(4, Resolved::Absolute(44)),
+            Entry::unowned(5, Resolved::Defined { rva: 55, out: 5 }),
         ]
         .into_iter(),
     );

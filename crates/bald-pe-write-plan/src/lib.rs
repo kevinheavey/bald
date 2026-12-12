@@ -87,6 +87,39 @@ pub struct Importable {
     pub names: Vec<(u128, u32)>,
 }
 
+/// A packed binding to one import specification. The thunk and cell
+/// share a specification, but only the latter owns a loader slot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(transparent)]
+pub struct ImportEntry(u32);
+
+impl ImportEntry {
+    #[inline]
+    pub fn spec(self) -> u32 {
+        self.0 >> 1
+    }
+    #[inline]
+    pub fn is_thunk(self) -> bool {
+        self.0 & 1 != 0
+    }
+    #[inline]
+    pub fn cell_spec(self) -> Option<u32> {
+        (!self.is_thunk()).then(|| self.spec())
+    }
+}
+
+impl Importable {
+    #[inline]
+    pub fn entry(&self, at: usize) -> ImportEntry {
+        ImportEntry(self.names[at].1)
+    }
+
+    #[inline]
+    pub fn entries(&self) -> impl Iterator<Item = (u128, ImportEntry)> + '_ {
+        self.names.iter().map(|&(key, word)| (key, ImportEntry(word)))
+    }
+}
+
 /// What incremental patches record of the input archives: each one's path
 /// and selection digest, so a patch can tell whether a rebuilt archive
 /// still selects the same members; their indexes by member; and the names
@@ -778,3 +811,17 @@ pub type ImageTarget<'a> = dyn Fn(&bald_par::Par, usize, usize) -> Option<bald_p
 
 #[cfg(kani)]
 mod proofs;
+
+#[test]
+fn import_roles_share_a_specification_but_not_a_loader_slot() {
+    assert_eq!(size_of::<ImportEntry>(), 4);
+    let imports = Importable { names: vec![(1, 0), (2, 1), (3, u32::MAX - 1), (4, u32::MAX)], ..Importable::default() };
+    for i in [0, 2] {
+        let slot = imports.entry(i);
+        let thunk = imports.entry(i + 1);
+        assert_eq!(slot.cell_spec(), Some(thunk.spec()));
+        assert!(thunk.is_thunk());
+        assert_eq!(thunk.cell_spec(), None);
+    }
+    assert_eq!(imports.entries().last().unwrap().1.spec(), u32::MAX >> 1);
+}

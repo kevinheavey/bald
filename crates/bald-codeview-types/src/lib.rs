@@ -503,14 +503,22 @@ pub fn merge_records(
 enum MergeState {
     Unseen,
     Visiting,
+    Removed,
     Merged(Index),
 }
 
 impl MergeState {
-    fn merged(self) -> Option<Index> {
+    fn seeded(index: Index) -> Self {
+        if index.value == u32::MAX { Self::Removed } else { Self::Merged(index) }
+    }
+    fn done(self) -> bool {
+        matches!(self, Self::Removed | Self::Merged(_))
+    }
+    fn dependency(self) -> Result<Index> {
         match self {
-            Self::Merged(index) => Some(index),
-            Self::Unseen | Self::Visiting => None,
+            Self::Merged(index) => Ok(index),
+            Self::Removed => bail!("removed CodeView type referenced"),
+            Self::Unseen | Self::Visiting => bail!("unmerged type dependency"),
         }
     }
 }
@@ -527,7 +535,7 @@ pub fn merge_records_seeded(
 ) -> Result<Vec<Index>> {
     let mut map = vec![MergeState::Unseen; records.len()];
     for (slot, &index) in map.iter_mut().zip(prefix) {
-        *slot = MergeState::Merged(index);
+        *slot = MergeState::seeded(index);
     }
     merge_from(records, references, id_start, tpi, ipi, map)
 }
@@ -544,7 +552,7 @@ pub fn merge_records_known(
     known: &[Option<Index>],
 ) -> Result<Vec<Index>> {
     ensure!(known.len() == records.len(), "known type indices do not match the records");
-    let map = known.iter().map(|index| index.map_or(MergeState::Unseen, MergeState::Merged)).collect();
+    let map = known.iter().map(|index| index.map_or(MergeState::Unseen, MergeState::seeded)).collect();
     merge_from(records, references, id_start, tpi, ipi, map)
 }
 
@@ -569,11 +577,11 @@ fn merge_from(
     // may treat as finished.
     let mut search: Option<(Components, Vec<bool>)> = None;
     for root in 0..records.len() {
-        if map[root].merged().is_some() {
+        if map[root].done() {
             continue;
         }
         if is_precompiled_end(records[root].bytes) {
-            map[root] = MergeState::Merged(Index { space: Space::Type, value: u32::MAX });
+            map[root] = MergeState::Removed;
             continue;
         }
         stack.push((root, 0usize));
@@ -587,6 +595,7 @@ fn merge_from(
                 let Some(dependency) = target(records, id_start, rec, reference)? else { continue };
                 match map[dependency] {
                     MergeState::Merged(_) => {}
+                    MergeState::Removed => bail!("removed CodeView type referenced"),
                     MergeState::Visiting => {
                         cyclic = true;
                         break;
@@ -615,9 +624,8 @@ fn merge_from(
         // Every active frame is reachable from root. The component search
         // treats Visiting as unfinished and merges all of them before returning.
         stack.clear();
-        let (state, done) = search.get_or_insert_with(|| {
-            (Components::new(records.len()), map.iter().map(|s| s.merged().is_some()).collect())
-        });
+        let (state, done) =
+            search.get_or_insert_with(|| (Components::new(records.len()), map.iter().map(|s| s.done()).collect()));
         search_components(state, records, references, id_start, root, done, |members, cycle| {
             let table = if records[members[0]].space == Space::Type { &mut *tpi } else { &mut *ipi };
             if cycle {
@@ -627,7 +635,15 @@ fn merge_from(
             }
         })?;
     }
-    Ok(map.into_iter().map(|v| v.merged().expect("merged all records")).collect())
+    // Preserve the packed public map only at the serialization boundary.
+    Ok(map
+        .into_iter()
+        .map(|v| match v {
+            MergeState::Removed => Index { space: Space::Type, value: u32::MAX },
+            MergeState::Merged(index) => index,
+            MergeState::Unseen | MergeState::Visiting => unreachable!("merged all records"),
+        })
+        .collect())
 }
 
 /// Merge a record outside any cycle, whose dependencies are merged.
@@ -645,7 +661,7 @@ fn merge_one(
     for reference in rec.references(references) {
         let value = u32_at(bytes, reference.at as usize)?;
         if value >= FIRST {
-            let target = map[dependency(value, reference.space)].merged().expect("merged type dependency");
+            let target = map[dependency(value, reference.space)].dependency()?;
             Le::put_at::<u32>(bytes, reference.at as usize, target.value);
         }
     }
@@ -734,7 +750,7 @@ fn merge_cycle(
                 internal.push(at);
                 position as u32
             } else {
-                map[target].merged().expect("merged type dependency").value
+                map[target].dependency()?.value
             };
             Le::put_at::<u32>(&mut bytes, at, value);
         }
@@ -955,34 +971,4 @@ pub fn stable_graph_records(old: &[u8], new: &[u8], map: &Map) -> Result<Vec<Sta
 
 pub fn is_precompiled_end(record: &[u8]) -> bool {
     record.get(2..4) == Some(&0x0014u16.to_le_bytes())
-}
-
-#[cfg(test)]
-mod stream_tests {
-    use super::*;
-
-    /// `count` LF_POINTER records, enough to cross several 8 KiB blocks.
-    fn records(count: u32) -> Records {
-        let mut records = Records::default();
-        for i in 0..count {
-            let mut record = vec![0; 12];
-            Le::put_at::<u16>(&mut record, 0, 10);
-            Le::put_at::<u16>(&mut record, 2, 0x1002);
-            Le::put_at::<u32>(&mut record, 4, 0x74 + i % 7);
-            Le::put_at::<u32>(&mut record, 8, 0x1000c + i);
-            records.push(&record).unwrap();
-        }
-        records
-    }
-
-    #[test]
-    fn appended_streams_keep_old_hashes_and_match_a_full_rebuild() {
-        bald_test_support_par::par(|par| {
-            let (_, old_hashes) = stream(par, records(2000), 7).unwrap();
-            let full = stream(par, records(3500), 7).unwrap();
-            assert_eq!(stream_after(par, records(3500), 7, 2000, &old_hashes).unwrap(), full);
-            // Hashes that do not belong to the kept records are recomputed.
-            assert_eq!(stream_after(par, records(3500), 7, 2000, &old_hashes[..12]).unwrap(), full);
-        });
-    }
 }

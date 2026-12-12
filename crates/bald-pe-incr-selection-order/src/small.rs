@@ -161,7 +161,7 @@ pub(super) fn prepare(
         small.promote(state, cache, pending)?;
         return Ok(false);
     }
-    let (retired, independent) = dirty_owners(state, objects, needs_guid_order)?;
+    let super::DirtyOwners { retired, independent } = dirty_owners(state, objects, needs_guid_order)?;
     let native_selection = !needs_guid_order && independent && small.flags & NATIVE != 0;
     let mut valid = small.flags & COMMUTATIVE != 0 && !retired;
     let mut born = false;

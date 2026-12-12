@@ -186,7 +186,7 @@ pub fn record(
         for (rank, path) in paths.iter().enumerate() {
             if let (Some(path), Ok(rank)) = (path.to_str(), u32::try_from(rank)) {
                 // Repeated archive occurrences need their individual scan events.
-                ranks.entry(path).and_modify(|old| *old = u32::MAX).or_insert(rank);
+                ranks.entry(path).and_modify(|old| *old = None).or_insert(Some(rank));
             }
         }
         ranks
@@ -197,8 +197,8 @@ pub fn record(
             let rank = (|| {
                 let ranks = ranks.as_ref()?;
                 let at = importable.names.binary_search_by_key(&key, |entry| entry.0).ok()?;
-                let spec = importable.specs.get((importable.names[at].1 >> 1) as usize)?;
-                ranks.get(spec.library.as_str()).copied()
+                let spec = importable.specs.get(importable.entry(at).spec() as usize)?;
+                ranks.get(spec.library.as_str()).copied().flatten()
             })()
             .unwrap_or(u32::MAX);
             (base, key, name, rank)

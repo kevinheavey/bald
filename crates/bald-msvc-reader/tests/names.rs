@@ -25,3 +25,16 @@ fn constructors_and_destructors_require_a_class_scope() {
         assert_eq!(state.parse(b"?value@@3HA"), Some("int value"));
     }
 }
+
+#[test]
+fn pointer_extensions_keep_their_distinct_meanings() {
+    let mut state = State::default();
+    for (suffix, restrict, unaligned) in
+        [("E", false, false), ("EI", true, false), ("EF", false, true), ("EIF", true, true)]
+    {
+        let input = format!("?f@@YAXP{suffix}AH@Z");
+        let output = state.parse(input.as_bytes()).unwrap();
+        assert_eq!(output.contains("__restrict"), restrict);
+        assert_eq!(output.contains("__unaligned"), unaligned);
+    }
+}

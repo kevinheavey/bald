@@ -249,19 +249,20 @@ fn packed_dependencies_distinguish_definition_kinds_and_every_type_bit() {
 
 #[test]
 fn shared_names_exhaust_raw_definitions_before_borrowing_their_owner_witness() {
-    use bald_pe_incr_model::Resolved;
-    use bald_pe_incr_names::{Entry, Names};
+    use bald_pe_incr_names::{DefinitionOwner, Entry, Names};
     let Some(bytes) = object(&format!("{BASE}.globl second\nsecond:.long 2\n")) else {
         return;
     };
     let objects = [CoffObject::parse("one", &bytes).unwrap()];
     let expected = parse(&objects[0]).unwrap();
     let make = |skip, owner| {
-        Names::record(expected.strong.iter().skip(skip).map(|key| Entry {
-            key: *key,
-            resolved: Resolved::Defined { rva: 1, out: 0 },
-            owner: Some(owner),
-        }))
+        Names::record(
+            expected
+                .strong
+                .iter()
+                .skip(skip)
+                .map(|key| Entry::definition(*key, 1, 0, DefinitionOwner::new(owner).unwrap())),
+        )
     };
     let actual = super::shared::scopes(&objects, &make(0, 0)).unwrap();
     let actual = actual[0].as_ref().unwrap();
@@ -295,8 +296,7 @@ fn shared_names_exhaust_raw_definitions_before_borrowing_their_owner_witness() {
 
 #[test]
 fn shared_command_line_witness_keeps_complete_policy_and_body_bytes() {
-    use bald_pe_incr_model::Resolved;
-    use bald_pe_incr_names::{Entry, Names};
+    use bald_pe_incr_names::{DefinitionOwner, Entry, Names};
     let mut guards = Vec::new();
     for source in [
         format!("{BASE}.section .drectve,\"yn\"\n.ascii \" /ALIGNCOMM:x,2\"\n"),
@@ -308,11 +308,9 @@ fn shared_command_line_witness_keeps_complete_policy_and_body_bytes() {
         };
         let objects = [CoffObject::parse(bald_coff_types::SyntheticObject::CommandLine.name(), &bytes).unwrap()];
         let scope = parse(&objects[0]).unwrap();
-        let mut names = Names::record(scope.strong.iter().map(|key| Entry {
-            key: *key,
-            resolved: Resolved::Defined { rva: 1, out: 0 },
-            owner: Some(0),
-        }));
+        let mut names = Names::record(
+            scope.strong.iter().map(|key| Entry::definition(*key, 1, 0, DefinitionOwner::new(0).unwrap())),
+        );
         let shared = super::shared::scopes(&objects, &names).unwrap();
         assert!(names.mark_owners_strong(|_| true));
         let guard = shared[0].as_ref().unwrap().guard;

@@ -1,5 +1,4 @@
-use bald_pe_incr_model::Resolved;
-use bald_pe_incr_names::{Entry, Names};
+use bald_pe_incr_names::{DefinitionOwner, Entry, Names};
 
 #[derive(Clone)]
 struct UnknownSize<I>(I);
@@ -11,10 +10,8 @@ impl<I: Iterator> Iterator for UnknownSize<I> {
 }
 
 fn check(count: usize, keys: &[u128]) {
-    let mut names = Names::record((0..count).map(|i| Entry {
-        key: i as u128 * 3 + 2,
-        resolved: Resolved::Defined { rva: i as u64 * 16, out: 7 },
-        owner: Some((i % 17) as u32),
+    let mut names = Names::record((0..count).map(|i| {
+        Entry::definition(i as u128 * 3 + 2, i as u64 * 16, 7, DefinitionOwner::new((i % 17) as u32).unwrap())
     }));
     assert!(names.mark_owners_strong(|owner| owner % 2 == 0));
     let mut expected = Vec::new();

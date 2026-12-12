@@ -192,8 +192,8 @@ pub fn machine_conflicts(
     (paths.iter().zip(datas))
         .filter(|(_, data)| data.starts_with(b"!<arch>\n"))
         .filter_map(|(path, data)| {
-            let found = bald_pe_library_machine::library_data_machine(data)?;
-            (found != target && found != u16::MAX && !(hybrid(found) && hybrid(target))).then(|| {
+            let found = bald_pe_library_machine::coff_data_machine(data)?;
+            (found != target && !(hybrid(found) && hybrid(target))).then(|| {
                 let (found, target) = (name(found), name(target));
                 format!("{}: library machine type {found} conflicts with target machine type {target}", path.display())
                     .into()
@@ -201,20 +201,46 @@ pub fn machine_conflicts(
         })
         .collect()
 }
-/// The entry of a 32-bit x86 link, which decorates C names with `_`. A
-/// default entry (`defaulted`) is the CRT's: GNU ld's `_` plus its name, with
-/// `@12` for a DLL's stdcall entry; lld-link's MSVC CRT names its DLL entry
-/// `__DllMainCRTStartup@12` (MinGW's under -lldmingw). A named entry is
-/// GNU ld's verbatim and lld-link's decorated.
-pub fn i386_entry(entry: &str, defaulted: bool, dll: bool, msvc: bool, lld_link: bool, ld_lld: bool) -> String {
-    let entry = if ld_lld && !defaulted { entry.strip_prefix('_').unwrap_or(entry) } else { entry };
-    match (defaulted, dll, lld_link || ld_lld) {
-        (true, true, _) if msvc => "__DllMainCRTStartup@12".to_owned(),
-        (true, true, _) => "_DllMainCRTStartup@12".to_owned(),
-        (false, _, false) => entry.to_owned(),
-        _ if entry.starts_with('?') || entry == "__ImageBase" => entry.to_owned(),
-        _ => format!("_{entry}"),
+/// The origin of a 32-bit x86 entry determines how it is decorated.
+pub enum I386Entry<'a> {
+    Explicit(&'a str),
+    Startup(&'a str),
+    DllStartup { msvc: bool },
+}
+
+#[derive(Clone, Copy)]
+pub enum EntryDriver {
+    Gnu,
+    LldLink,
+    LdLld,
+}
+
+impl I386Entry<'_> {
+    pub fn decorate(self, driver: EntryDriver) -> String {
+        let name = match (self, driver) {
+            (Self::DllStartup { msvc: true }, _) => return "__DllMainCRTStartup@12".to_owned(),
+            (Self::DllStartup { msvc: false }, _) => return "_DllMainCRTStartup@12".to_owned(),
+            (Self::Explicit(name), EntryDriver::Gnu) => return name.to_owned(),
+            (Self::Explicit(name), EntryDriver::LdLld) => name.strip_prefix('_').unwrap_or(name),
+            (Self::Explicit(name), EntryDriver::LldLink) | (Self::Startup(name), _) => name,
+        };
+        if name.starts_with('?') || name == "__ImageBase" { name.to_owned() } else { format!("_{name}") }
     }
+}
+
+#[test]
+fn entry_spelling_depends_on_origin_and_driver() {
+    use EntryDriver::{Gnu, LdLld, LldLink};
+    use I386Entry::{DllStartup, Explicit, Startup};
+    assert_eq!(Explicit("_custom").decorate(LdLld), "_custom");
+    assert_eq!(Explicit("_custom").decorate(LldLink), "__custom");
+    assert_eq!(Explicit("custom").decorate(Gnu), "custom");
+    assert_eq!(Startup("mainCRTStartup").decorate(Gnu), "_mainCRTStartup");
+    assert_eq!(Startup("_NtProcessStartup").decorate(LdLld), "__NtProcessStartup");
+    assert_eq!(Explicit("?main").decorate(LldLink), "?main");
+    assert_eq!(Explicit("__ImageBase").decorate(LldLink), "__ImageBase");
+    assert_eq!(DllStartup { msvc: true }.decorate(LldLink), "__DllMainCRTStartup@12");
+    assert_eq!(DllStartup { msvc: false }.decorate(Gnu), "_DllMainCRTStartup@12");
 }
 
 /// Which of `main`, `wmain`, `WinMain` and `wWinMain` the command line's

@@ -161,7 +161,18 @@ fn index_file_name(ids: &mut FileNames, name: &[u8], offset: u32) {
 /// none).
 pub fn add_file_info(dbi: &mut Vec<u8>, sources: &[&[String]], before_last: bool) -> Result<()> {
     let mut info = FileInfo::read(dbi)?;
-    let last = before_last.then(|| info.counts.pop()).flatten();
+    // Offsets can be appended in place only if the linker owns no files.
+    // Verify this before moving its row, including on malformed DBI input.
+    enum Append {
+        End,
+        BeforeEmptyLinker,
+    }
+    let location = if before_last {
+        ensure!(info.counts.pop() == Some(0), "missing or nonempty linker module in DBI file info");
+        Append::BeforeEmptyLinker
+    } else {
+        Append::End
+    };
     for module in sources {
         info.counts.push(u16::try_from(module.len()).map_err(|e| int_context(e, "too many source files"))?);
         for source in module.iter() {
@@ -169,7 +180,9 @@ pub fn add_file_info(dbi: &mut Vec<u8>, sources: &[&[String]], before_last: bool
             info.offsets.push(offset);
         }
     }
-    info.counts.extend(last);
+    if let Append::BeforeEmptyLinker = location {
+        info.counts.push(0);
+    }
     info.write(dbi)
 }
 

@@ -572,7 +572,8 @@ fn patch(
     if loaded.code_root == [0; 16]
         || !(recorded.as_deref().and_then(bald_pe_incr_state::state::State::recorded_revision)
             == Some(loaded.code_root)
-            || encoded.as_deref().and_then(incremental::recorded_generation) == Some(loaded.code_root))
+            || encoded.as_deref().and_then(incremental::recorded_revision)
+                == Some(incremental::Revision::new(loaded.code_root)))
     {
         return Err(bald_relink_reason::Decline::new(
             bald_relink_reason::Kind::State,
@@ -671,7 +672,9 @@ fn patch(
     let Some(encoded) = &encoded else {
         return Err(both("the patch snapshot is missing or larger than 128 MiB".into()));
     };
-    if loaded.generation == [0; 16] || incremental::recorded_generation(encoded) != Some(loaded.code_root) {
+    if loaded.generation == [0; 16]
+        || incremental::recorded_revision(encoded) != Some(incremental::Revision::new(loaded.code_root))
+    {
         return Err(both(
             bald_relink_reason::Decline::new(
                 bald_relink_reason::Kind::State,
@@ -698,22 +701,21 @@ fn patch(
         .and_then(|path| read_stable_patch_candidate(path, identity, 4u64 << 30))
         .ok_or_else(|| both(unreadable.into()))?;
     timer.phase("pe-patch-load");
-    let mut plan = prepare_in_place(par, &permit, encoded, &changed, &image, preserve_geometry).map_err(both)?;
+    let plan = prepare_in_place(par, &permit, encoded, &changed, &image, preserve_geometry).map_err(both)?;
     timer.phase("pe-patch-image");
-    let pdb = if let Some(path) = &request.options.pdb {
+    let (mut plan, pdb) = if let Some(path) = &request.options.pdb {
         let unreadable = "the PDB is missing, larger than 4 GiB or changing";
         let (_, id) = stat_path(path).ok_or(unreadable)?;
         let (bytes, _) =
             path.to_str().and_then(|path| read_stable_patch_candidate(path, id, 4u64 << 30)).ok_or(unreadable)?;
         timer.phase("pe-patch-pdb-load");
-        let writes = incremental::prepare_pdb(par, &mut plan, &bytes, request.options.pdb_page_size, &mut |name| {
-            timer.phase(name)
-        })
-        .map_err(|why| both(why.into()))?;
+        let (plan, writes) =
+            incremental::prepare_pdb(par, plan, &bytes, request.options.pdb_page_size, &mut |name| timer.phase(name))
+                .map_err(|why| both(why.into()))?;
         timer.phase("pe-patch-pdb-prepare");
-        Some((path, id, writes))
+        (plan, Some((path, id, writes)))
     } else {
-        None
+        (plan.into_image(), None)
     };
     let mut overlay = bald_pe_incr_image::image::Image::new(&image);
     for (at, bytes) in &plan.writes {

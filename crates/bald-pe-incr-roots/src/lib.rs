@@ -87,30 +87,91 @@ fn key(row: &[u8]) -> u128 {
 fn index(row: &[u8]) -> u32 {
     Le::get_at::<u32>(row, 16)
 }
+/// Wire tags shared by the borrowed decoder and the directory counts.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq)]
+enum Tag {
+    Unknown = 0,
+    Selection = 1,
+    Entry = 2,
+    Export = 3,
+    Pointer = 4,
+    Alias = 5,
+    Required = 6,
+    PrivateSection = 7,
+    BoundarySource = 8,
+    SectionBoundary = 9,
+    Topology = 10,
+    TopologyOutput = 11,
+    Conditional = 12,
+}
+
+impl Tag {
+    #[inline]
+    fn read(byte: u8) -> Option<Self> {
+        Some(match byte {
+            0 => Self::Unknown,
+            1 => Self::Selection,
+            2 => Self::Entry,
+            3 => Self::Export,
+            4 => Self::Pointer,
+            5 => Self::Alias,
+            6 => Self::Required,
+            7 => Self::PrivateSection,
+            8 => Self::BoundarySource,
+            9 => Self::SectionBoundary,
+            10 => Self::Topology,
+            11 => Self::TopologyOutput,
+            12 => Self::Conditional,
+            _ => return None,
+        })
+    }
+    #[inline]
+    fn checked(row: &[u8; 40]) -> Option<Self> {
+        let tag = Self::read(row[16])?;
+        let value = u128::from_le_bytes(row[24..40].try_into().unwrap());
+        let reserved = || row[17..24] == [0; 7];
+        let valid = match tag {
+            Self::Unknown | Self::Selection | Self::Entry | Self::Required | Self::Conditional => {
+                reserved() && value == 0
+            }
+            Self::Export | Self::Pointer => reserved() && value <= u128::from(u32::MAX),
+            Self::Alias => reserved(),
+            Self::PrivateSection => row[21..24] == [0; 3],
+            Self::Topology => row[23] < 32,
+            Self::TopologyOutput => reserved() && value >> 64 == 0 && ((value >> 32) as u32).is_power_of_two(),
+            Self::SectionBoundary | Self::BoundarySource => true,
+        };
+        valid.then_some(tag)
+    }
+}
 fn root(row: &[u8]) -> Root {
     let value = u128::from_le_bytes(row[24..40].try_into().unwrap());
     Root {
         key: key(row),
-        action: match row[16] {
-            0 => Action::Unknown,
-            1 => Action::Selection,
-            12 => Action::Conditional,
-            2 => Action::Entry,
-            3 => Action::Export(value as u32),
-            4 => Action::Pointer(value as u32),
-            5 => Action::Alias(value),
-            6 => Action::Required,
-            7 => Action::PrivateSection { owner: owners::owner(row), section: value },
-            10 => Action::Topology {
+        action: match Tag::read(row[16]).expect("validated PE root action") {
+            Tag::Unknown => Action::Unknown,
+            Tag::Selection => Action::Selection,
+            Tag::Conditional => Action::Conditional,
+            Tag::Entry => Action::Entry,
+            Tag::Export => Action::Export(value as u32),
+            Tag::Pointer => Action::Pointer(value as u32),
+            Tag::Alias => Action::Alias(value),
+            Tag::Required => Action::Required,
+            Tag::PrivateSection => Action::PrivateSection { owner: owners::owner(row), section: value },
+            Tag::Topology => Action::Topology {
                 owner: owners::owner(row),
                 output: Le::get_at::<u16>(row, 21),
                 alignment: 1u32 << row[23],
                 shape: value,
             },
-            11 => Action::TopologyOutput { output: value as u32, alignment: (value >> 32) as u32 },
-            9 => Action::SectionBoundary { owner: owners::owner(row), section: value, symbol: owners::symbol(row) },
-            8 => Action::BoundarySource { owner: owners::owner(row), section: value, symbol: owners::symbol(row) },
-            _ => unreachable!("validated PE root action"),
+            Tag::TopologyOutput => Action::TopologyOutput { output: value as u32, alignment: (value >> 32) as u32 },
+            Tag::SectionBoundary => {
+                Action::SectionBoundary { owner: owners::owner(row), section: value, symbol: owners::symbol(row) }
+            }
+            Tag::BoundarySource => {
+                Action::BoundarySource { owner: owners::owner(row), section: value, symbol: owners::symbol(row) }
+            }
         },
     }
 }
@@ -120,25 +181,25 @@ impl Roots<'static> {
         let mut rows: Vec<[u8; 40]> = roots
             .map(|r| {
                 let (tag, value) = match r.action {
-                    Action::Unknown => (0, 0),
-                    Action::Selection => (1, 0),
-                    Action::Conditional => (12, 0),
-                    Action::Required => (6, 0),
-                    Action::Entry => (2, 0),
-                    Action::Export(rva) => (3, u128::from(rva)),
-                    Action::Pointer(rva) => (4, u128::from(rva)),
-                    Action::Alias(target) => (5, target),
-                    Action::PrivateSection { section, .. } => (7, section),
-                    Action::Topology { shape, .. } => (10, shape),
+                    Action::Unknown => (Tag::Unknown, 0),
+                    Action::Selection => (Tag::Selection, 0),
+                    Action::Conditional => (Tag::Conditional, 0),
+                    Action::Required => (Tag::Required, 0),
+                    Action::Entry => (Tag::Entry, 0),
+                    Action::Export(rva) => (Tag::Export, u128::from(rva)),
+                    Action::Pointer(rva) => (Tag::Pointer, u128::from(rva)),
+                    Action::Alias(target) => (Tag::Alias, target),
+                    Action::PrivateSection { section, .. } => (Tag::PrivateSection, section),
+                    Action::Topology { shape, .. } => (Tag::Topology, shape),
                     Action::TopologyOutput { output, alignment } => {
-                        (11, u128::from(output) | (u128::from(alignment) << 32))
+                        (Tag::TopologyOutput, u128::from(output) | (u128::from(alignment) << 32))
                     }
-                    Action::BoundarySource { section, .. } => (8, section),
-                    Action::SectionBoundary { section, .. } => (9, section),
+                    Action::BoundarySource { section, .. } => (Tag::BoundarySource, section),
+                    Action::SectionBoundary { section, .. } => (Tag::SectionBoundary, section),
                 };
                 let mut row = [0; 40];
                 row[..16].copy_from_slice(&r.key.to_le_bytes());
-                row[16] = tag;
+                row[16] = tag as u8;
                 row[24..].copy_from_slice(&value.to_le_bytes());
                 match r.action {
                     Action::PrivateSection { owner, .. }
@@ -166,7 +227,7 @@ impl Roots<'static> {
             .iter()
             .enumerate()
             .filter_map(|(i, row)| {
-                if row[16] != 5 {
+                if row[16] != Tag::Alias as u8 {
                     return None;
                 }
                 let mut entry = [0; 20];
@@ -213,24 +274,11 @@ impl<'a> Roots<'a> {
         let bytes = c.take(count.checked_mul(40)?)?;
         let mut previous = None;
         let mut counts = [0usize; 13];
-        let mut alias_count = 0;
         let mut alias_source = None;
         for row in bytes.as_chunks::<40>().0 {
-            let value = u128::from_le_bytes(row[24..40].try_into().unwrap());
-            if ((row[16] < 7 || row[16] == 12) && row[17..24] != [0; 7])
-                || (row[16] == 7 && row[21..24] != [0; 3])
-                || row[16] > 12
-                || row[16] == 10 && row[23] >= 32
-                || row[16] == 11
-                    && (row[17..24] != [0; 7] || value >> 64 != 0 || !((value >> 32) as u32).is_power_of_two())
-                || (row[16] < 3 || row[16] == 6 || row[16] == 12) && value != 0
-                || matches!(row[16], 3 | 4) && value > u128::from(u32::MAX)
-            {
-                return None;
-            }
-            counts[row[16] as usize] += 1;
-            if row[16] == 5 {
-                alias_count += 1;
+            let tag = Tag::checked(row)?;
+            counts[tag as usize] += 1;
+            if tag == Tag::Alias {
                 if alias_source == Some(key(row)) {
                     return None;
                 }
@@ -242,6 +290,7 @@ impl<'a> Roots<'a> {
             }
             previous = Some(current);
         }
+        let alias_count = counts[Tag::Alias as usize];
         let count = if alias_count == 0 { 0 } else { c.count(20)? };
         if count != alias_count {
             return None;
@@ -252,16 +301,21 @@ impl<'a> Roots<'a> {
             let i = index(row) as usize;
             let source = bytes.as_chunks::<40>().0.get(i)?;
             let current = (key(row), i);
-            if source[16] != 5 || source[24..40] != row[..16] || previous.is_some_and(|old| old >= current) {
+            if source[16] != Tag::Alias as u8
+                || source[24..40] != row[..16]
+                || previous.is_some_and(|old| old >= current)
+            {
                 return None;
             }
             previous = Some(current);
         }
-        let private = owners::parse::<7>(c, bytes, counts[7])?;
-        let sources = owners::parse::<8>(c, bytes, counts[8] + counts[9] + counts[10])?;
+        let boundaries = counts[Tag::BoundarySource as usize] + counts[Tag::SectionBoundary as usize];
+        let private = owners::parse::<7>(c, bytes, counts[Tag::PrivateSection as usize])?;
+        let sources = owners::parse::<8>(c, bytes, boundaries + counts[Tag::Topology as usize])?;
         let initial_boundaries =
-            seeds::parse::<{ seeds::BOUNDARY_WIDTH }>(c, bytes, counts[8] + counts[9], |tag| matches!(tag, 8 | 9))?;
-        let initial_sizes = seeds::parse::<{ seeds::SIZE_WIDTH }>(c, bytes, counts[7], |tag| tag == 7)?;
+            seeds::parse::<{ seeds::BOUNDARY_WIDTH }>(c, bytes, boundaries, |tag| matches!(tag, 8 | 9))?;
+        let initial_sizes =
+            seeds::parse::<{ seeds::SIZE_WIDTH }>(c, bytes, counts[Tag::PrivateSection as usize], |tag| tag == 7)?;
         Some(Self {
             initial_boundaries: Bytes::Borrowed(initial_boundaries),
             initial_sizes: Bytes::Borrowed(initial_sizes),

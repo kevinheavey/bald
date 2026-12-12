@@ -69,8 +69,10 @@ pub fn replace(
         )
         .into());
     }
-    let snapshot =
-        snapshot.filter(|bytes| bald_pe_incremental::incremental::recorded_generation(bytes) == Some(revision));
+    let snapshot = snapshot.filter(|bytes| {
+        use bald_pe_incremental::incremental::{Revision, recorded_revision};
+        recorded_revision(bytes) == Some(Revision::new(revision))
+    });
     // Map the output and PDB: a patch reads only what it changes. The maps
     // close before the commit, which may resize the files.
     let map = |path: &Path, id: bald_input_name::MetadataIdentity| -> Option<(std::fs::File, memmap2::Mmap)> {

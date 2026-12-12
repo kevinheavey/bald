@@ -142,9 +142,38 @@ pub struct Span {
     pub size: u64,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Change {
-    pub before: Option<Span>,
-    pub after: Option<Span>,
+pub enum Change {
+    Added(Span),
+    Removed(Span),
+    Replaced { before: Span, after: Span },
+}
+
+impl Change {
+    pub fn before(self) -> Option<Span> {
+        match self {
+            Self::Added(_) => None,
+            Self::Removed(span) | Self::Replaced { before: span, .. } => Some(span),
+        }
+    }
+    pub fn after(self) -> Option<Span> {
+        match self {
+            Self::Removed(_) => None,
+            Self::Added(span) | Self::Replaced { after: span, .. } => Some(span),
+        }
+    }
+}
+#[test]
+fn common_edits_always_have_at_least_one_span() {
+    let old = Span { rva: 0x1000, output: 2, size: 4 };
+    let new = Span { size: 8, ..old };
+    for (change, before, after) in [
+        (Change::Added(new), None, Some(new)),
+        (Change::Removed(old), Some(old), None),
+        (Change::Replaced { before: old, after: new }, Some(old), Some(new)),
+        (Change::Replaced { before: old, after: old }, Some(old), Some(old)),
+    ] {
+        assert_eq!((change.before(), change.after()), (before, after));
+    }
 }
 
 #[cfg(kani)]

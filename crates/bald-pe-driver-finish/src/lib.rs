@@ -16,6 +16,31 @@ use bald_pe_write_plan::{PeOptions, SUBSYSTEM_CONSOLE};
 use bstr::BString;
 use rayon::iter::ParallelIterator as _;
 const MAX_DETAILED_LOOSE_OBJECTS: usize = 4096;
+// None disables the record. Both LLD frontends generate their own GUID.
+fn build_id(requested: bool, gnu: Option<GnuBuildId>, lld_link: bool, ld_lld: bool) -> Option<GnuBuildId> {
+    if lld_link {
+        requested.then_some(GnuBuildId::Hashed)
+    } else if ld_lld {
+        (requested || gnu.is_some()).then_some(GnuBuildId::Hashed)
+    } else {
+        gnu.or(requested.then_some(GnuBuildId::Hashed))
+    }
+}
+
+#[test]
+fn explicit_build_ids_only_fix_gnu_guids() {
+    use GnuBuildId::{Fixed, Hashed};
+    let guid = Some(Fixed([0xa5; 16]));
+    assert_eq!(build_id(false, guid, false, false), guid);
+    assert_eq!(build_id(false, guid, false, true), Some(Hashed));
+    assert_eq!(build_id(false, guid, true, false), None);
+    assert_eq!(build_id(true, guid, true, false), Some(Hashed));
+    for lld in [false, true] {
+        assert_eq!(build_id(false, None, lld, false), None);
+        assert_eq!(build_id(true, None, lld, false), Some(Hashed));
+    }
+}
+
 pub fn finish<'link>(
     par: &bald_par::Par,
     input_context: &InputContext<'link>,
@@ -300,6 +325,7 @@ pub fn finish<'link>(
         && function_pad_min == 0;
     // A MinGW link auto-imports where a reference needed it.
     let auto_import = pe_args.eager_auto_import() || !auto_import_names.is_empty();
+    let build_id = build_id(pe_args.build_id, gnu_build_id, pe_args.lld_link, ld_lld);
     let mut opts = PeOptions {
         image: bald_pe_write_plan::ImageOptions {
             base: bald_pe_write_plan::DEFAULT_EXE_BASE,
@@ -415,8 +441,8 @@ pub fn finish<'link>(
             .then_some(pe_args.force_multiple),
         order: pe_args.order.clone(),
         separate_debug_directory: pe_args.no_dbg_dir_merge,
-        build_id: pe_args.build_id || (!pe_args.lld_link && gnu_build_id.is_some()),
-        build_id_guid: gnu_build_id.and_then(GnuBuildId::guid).filter(|_| !pe_args.lld_link && !ld_lld),
+        build_id: build_id.is_some(),
+        build_id_guid: build_id.and_then(GnuBuildId::guid),
         gnu_debug_directory: !pe_args.lld_link || pe_args.lld_mingw,
         debug_record: (ld_lld && (!strip_all && !strip_debug || pe_args.pdb.is_some() || gnu_build_id.is_some()))
             || (pe_args.lld_link && pe_args.debug_directory),
@@ -640,16 +666,16 @@ pub fn finish<'link>(
             let mut write_pdb =
                 |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| pdb.write(par, size, populate);
             let hint = |par: &bald_par::Par, lower| pdb.hint(par, lower);
-            let mut write_stripped = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
-                let path = pe_args.pdb_stripped.as_ref().expect("stripped PDB output was requested");
-                bald_output_io::write_pdb_artifact(par, path, size, output_transaction, populate)
-                    .with_context(|| format!("cannot create stripped PDB file {}", path.display()))
-            };
-            let stripped: &mut bald_pdb_model::OutputWriter<'_> = &mut write_stripped;
+            let mut write_stripped = pe_args.pdb_stripped.as_ref().map(|path| {
+                move |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
+                    bald_output_io::write_pdb_artifact(par, path, size, output_transaction, populate)
+                        .with_context(|| format!("cannot create stripped PDB file {}", path.display()))
+                }
+            });
             let writers = bald_pdb_model::OutputWriters {
                 size_hint: &hint,
                 full: &mut write_pdb,
-                stripped: pe_args.pdb_stripped.is_some().then_some(stripped),
+                stripped: write_stripped.as_mut().map(|writer| writer as &mut bald_pdb_model::OutputWriter<'_>),
             };
             let linked = if overlap_image {
                 link_with_outputs_timed::<MAX_PARALLEL_IMAGE_BYTES>(

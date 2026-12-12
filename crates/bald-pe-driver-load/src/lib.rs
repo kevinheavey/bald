@@ -12,7 +12,7 @@ use bald_pe_auto_import_aliases as auto_import;
 use bald_pe_definition::parse_module_definition;
 use bald_pe_definition_types::ModuleDefinition;
 use bald_pe_driver_directives as directives;
-use bald_pe_driver_entry::{crt_startup, i386_entry, infer_subsystem, main_definitions, mangled_entry};
+use bald_pe_driver_entry::{EntryDriver, I386Entry, crt_startup, infer_subsystem, main_definitions, mangled_entry};
 use bald_pe_driver_extract::{add_next_pe_default_libraries, extract_coff_inputs, stdcall};
 use bald_pe_driver_inputs::{self as inputs, InputMode};
 use bald_pe_driver_lto::lto;
@@ -22,7 +22,7 @@ use bald_pe_extract_types::{
     COMPACT_INPUT_ARENA_BLOCK, COMPACT_INPUT_ARENA_MIN_FILES, CompletedExtraction, ExportRoots, ExtractionCache,
     MemberRewrite,
 };
-use bald_pe_library_machine::library_data_machine;
+use bald_pe_library_machine::coff_data_machine;
 use bald_pe_write_plan::{SUBSYSTEM_CONSOLE, SUBSYSTEM_GUI};
 use std::sync::Arc;
 pub fn load<'link>(
@@ -71,6 +71,21 @@ pub fn load<'link>(
     }
     let wdm = pe_args.driver_wdm && pe_args.lld_link;
     let msvc_entries = pe_args.lld_link && !pe_args.lld_mingw;
+    let driver = if request.ld_lld {
+        EntryDriver::LdLld
+    } else if pe_args.lld_link {
+        EntryDriver::LldLink
+    } else {
+        EntryDriver::Gnu
+    };
+    let decorate = |name: &str, defaulted: bool| {
+        let choice = match (defaulted, dll) {
+            (false, _) => I386Entry::Explicit(name),
+            (true, false) => I386Entry::Startup(name),
+            (true, true) => I386Entry::DllStartup { msvc: msvc_entries },
+        };
+        choice.decorate(driver)
+    };
     let default_entry = match (dll, msvc_entries, wdm) {
         (true, false, _) => "DllMainCRTStartup",
         (true, true, _) => "_DllMainCRTStartup",
@@ -271,7 +286,7 @@ pub fn load<'link>(
     }
     if let Some(order) = import_order {
         let machine = (pe_args.machine)
-            .or_else(|| object_datas.iter().find_map(|data| library_data_machine(data)))
+            .or_else(|| object_datas.iter().find_map(|data| coff_data_machine(data)))
             .unwrap_or(bald_coff_types::IMAGE_FILE_MACHINE_AMD64);
         bald_pe_dll_import::deferred::definitions(par, &mut dlls, &import_definitions, &order, machine, |bytes| {
             input_context.storage().retain(bytes).as_slice()
@@ -291,7 +306,7 @@ pub fn load<'link>(
     let mut i386 = pe_args.machine == Some(bald_coff_types::IMAGE_FILE_MACHINE_I386)
         || datas.iter().any(|data| {
             (bald_coff::is_coff(data) || coff_archive::is_archive(data))
-                && library_data_machine(data) == Some(bald_coff_types::IMAGE_FILE_MACHINE_I386)
+                && coff_data_machine(data) == Some(bald_coff_types::IMAGE_FILE_MACHINE_I386)
         });
     let gnu_underscore = gnu && pe_args.leading_underscore == Some(true);
     let mut prefix = i386 || gnu_underscore;
@@ -299,7 +314,7 @@ pub fn load<'link>(
         entry.insert(0, '_');
     }
     if i386 && !pe_args.entry.omitted() {
-        entry = i386_entry(&entry, defaulted_entry, dll, msvc_entries, pe_args.lld_link, request.ld_lld);
+        entry = decorate(&entry, defaulted_entry);
     }
     let mut default_libraries = DefaultLibraryCache::with_overlay(overlay);
     default_libraries.mingw = !pe_args.lld_link || pe_args.lld_mingw;
@@ -406,7 +421,7 @@ pub fn load<'link>(
     let mut command_directives = pe_args.directives.clone();
     if pe_args.lld_link && pe_args.entry.omitted() && request.entry_explicit {
         let root = if i386 {
-            i386_entry(request.entry, false, dll, msvc_entries, true, false)
+            I386Entry::Explicit(request.entry).decorate(EntryDriver::LldLink)
         } else {
             request.entry.to_owned()
         };
@@ -602,11 +617,7 @@ pub fn load<'link>(
             && let Some(name) = settings.entry.clone()
             && directive_entries.insert(name.clone())
         {
-            entry = if i386 {
-                i386_entry(&name, false, dll, msvc_entries, pe_args.lld_link, request.ld_lld)
-            } else {
-                name.clone()
-            };
+            entry = if i386 { I386Entry::Explicit(&name).decorate(driver) } else { name.clone() };
             requested_entry = name;
             defaulted_entry = false;
             continue;
@@ -617,7 +628,7 @@ pub fn load<'link>(
             i386 = true;
             prefix = true;
             if !pe_args.entry.omitted() {
-                entry = i386_entry(&entry, defaulted_entry, dll, msvc_entries, pe_args.lld_link, request.ld_lld);
+                entry = decorate(&entry, defaulted_entry);
                 continue;
             }
         }

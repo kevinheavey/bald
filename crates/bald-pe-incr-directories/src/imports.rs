@@ -56,8 +56,11 @@ pub fn bind(
     auto_requests: &mut Vec<u128>,
     append_dlls: bool,
 ) -> Result<Bound, Decline> {
+    if objects.len() != layouts.len() {
+        return Err("import bindings lack corresponding object layouts".into());
+    }
     // (name, importable entry) for each name nothing resolves yet.
-    let mut wanted: Vec<(Vec<u8>, u32)> = Vec::new();
+    let mut wanted = Vec::new();
     let pseudo = std::cell::OnceCell::new();
     for &key in auto_requests.iter() {
         let view = pseudo
@@ -71,11 +74,11 @@ pub fn bind(
             let at = names
                 .binary_search_by_key(&alias.import, |entry| entry.0)
                 .map_err(|_| "an auto-import request has no first-provider archive proof")?;
-            if names[at].1 & 1 != 0 {
+            if state.importable.entry(at).is_thunk() {
                 return Err("an auto-import provider is not an IAT cell".into());
             }
             if !wanted.iter().any(|(n, _)| n == name) {
-                wanted.push((name.to_vec(), names[at].1));
+                wanted.push((name.to_vec(), state.importable.entry(at)));
             }
         }
     }
@@ -95,7 +98,7 @@ pub fn bind(
                 }
                 let names = &state.importable.names;
                 if let Ok(at) = names.binary_search_by_key(&name_key(name), |entry| entry.0) {
-                    wanted.push((name.to_vec(), names[at].1));
+                    wanted.push((name.to_vec(), state.importable.entry(at)));
                 } else if let Some(view) =
                     pseudo.get_or_init(|| state.pseudo.as_deref().and_then(bald_pe_incr_pseudo_state::View::parse))
                     && view.aliases().get(name_key(name)).is_some_and(|alias| {
@@ -115,10 +118,10 @@ pub fn bind(
                         continue;
                     }
                     if let Ok(at) = names.binary_search_by_key(&name_key(&slot), |entry| entry.0) {
-                        if names[at].1 & 1 != 0 {
+                        if state.importable.entry(at).is_thunk() {
                             return Err("an auto-import provider is not an IAT slot".into());
                         }
-                        wanted.push((slot, names[at].1));
+                        wanted.push((slot, state.importable.entry(at)));
                     }
                 }
             }
@@ -130,14 +133,14 @@ pub fn bind(
         return Ok(Bound { imports: bound, headers: updated });
     }
     // Address slots: the image's own where it has one, else new ones.
-    let slot_name = |name: &[u8], entry: u32| {
-        if entry & 1 == 0 { name.to_vec() } else { [b"__imp_".as_slice(), name].concat() }
+    let slot_name = |name: &[u8], thunk: bool| {
+        if !thunk { name.to_vec() } else { [b"__imp_".as_slice(), name].concat() }
     };
     let mut added: Vec<(u32, Vec<u8>)> = Vec::new();
     for (name, entry) in &wanted {
-        let slot = slot_name(name, *entry);
-        if state.resolve(&slot).is_none() && !added.iter().any(|(spec, _)| *spec == entry >> 1) {
-            added.push((entry >> 1, slot));
+        let slot = slot_name(name, entry.is_thunk());
+        if state.resolve(&slot).is_none() && !added.iter().any(|(spec, _)| *spec == entry.spec()) {
+            added.push((entry.spec(), slot));
         }
     }
     if !added.is_empty() {
@@ -213,8 +216,8 @@ pub fn bind(
         }
     }
     // A jump through the slot for each code reference.
-    for (name, entry) in wanted.iter().filter(|(_, entry)| entry & 1 == 1) {
-        let Some(Resolved::Address(slot)) = state.resolve(&slot_name(name, *entry)) else {
+    for (name, entry) in wanted.iter().filter(|(_, entry)| entry.is_thunk()) {
+        let Some(Resolved::Address(slot)) = state.resolve(&slot_name(name, entry.is_thunk())) else {
             return Err("an import has no address slot".into());
         };
         let len = if state.arm64() { 12 } else { 8 };

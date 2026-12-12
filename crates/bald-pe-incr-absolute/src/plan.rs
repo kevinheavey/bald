@@ -16,6 +16,22 @@ pub(crate) struct Request {
     pub alignment: u64,
     pub before: Option<Span>,
 }
+/// The digest column is computed once in object order and stays paired
+/// with that exact slice until the binding changes have been prepared.
+pub(super) struct CheckedObjects<'a, 'd> {
+    objects: &'a [(usize, CoffObject<'d>)],
+    digests: Vec<u64>,
+}
+impl<'a, 'd> CheckedObjects<'a, 'd> {
+    fn compute(objects: &'a [(usize, CoffObject<'d>)]) -> Self {
+        let digests = objects.iter().map(|(_, object)| bald_pe_incr_refs::policy::invariants_digest(object)).collect();
+        Self { objects, digests }
+    }
+    pub(super) fn iter(&self) -> impl Iterator<Item = (&'a (usize, CoffObject<'d>), &u64)> {
+        self.objects.iter().zip(&self.digests)
+    }
+}
+
 pub struct Plan {
     pub headers: Option<Headers>,
     pub invariants: Vec<u64>,
@@ -44,9 +60,9 @@ fn build_present(
     image: &mut Image<'_>,
     headers: &Headers,
 ) -> Result<Plan, Decline> {
-    let invariants =
-        objects.iter().map(|(_, object)| bald_pe_incr_refs::policy::invariants_digest(object)).collect::<Vec<_>>();
-    let mut bindings = prepare(state, objects, &invariants, cache)?;
+    let checked = CheckedObjects::compute(objects);
+    let mut bindings = prepare(state, &checked, cache)?;
+    let invariants = checked.digests;
     let headers = bindings.materialize(state, image, headers)?;
     bindings.values.sort_unstable_by_key(|row| row.0);
     bindings.replay = bindings
@@ -122,7 +138,10 @@ impl Prepared {
             ));
             self.values.push((request.key, Resolved::Defined { rva: allocation.rva, out }));
             self.publics.push((request.name, allocation.rva, out));
-            self.common_changes.push(Change { before: request.before, after: Some(after) });
+            self.common_changes.push(match request.before {
+                Some(before) => Change::Replaced { before, after },
+                None => Change::Added(after),
+            });
         }
         Ok(changed)
     }

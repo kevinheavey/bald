@@ -731,6 +731,12 @@ fn grouped<const FORCE_COLLISION: bool>(
     Ok(Some(Merged { maps, types, ids, unusable: Vec::new(), servers: Vec::new() }))
 }
 
+enum ModulePlan<'a> {
+    Empty,
+    Embedded,
+    Server { dependency: Dependency<'a>, path: Result<PathBuf> },
+}
+
 pub fn merge_with_servers(
     par: &Par,
     modules: &[crate::TypeSource<'_>],
@@ -746,15 +752,19 @@ pub fn merge_with_servers(
     let mut paths = Vec::new();
     let mut seen = rustc_hash::FxHashSet::default();
     for module in modules {
-        let dependency = if module.types.is_empty() { None } else { Dependency::parse(module.types)? };
-        let path =
-            dependency.as_ref().map(|dependency| resolutions.resolve(dependency, module.name, output_dir, inputs));
-        if let Some(Ok(path)) = &path
-            && seen.insert(path.clone())
-        {
-            paths.push(path.clone());
-        }
-        plans.push((dependency, path));
+        plans.push(if module.types.is_empty() {
+            ModulePlan::Empty
+        } else if let Some(dependency) = Dependency::parse(module.types)? {
+            let path = resolutions.resolve(&dependency, module.name, output_dir, inputs);
+            if let Ok(path) = &path
+                && seen.insert(path.clone())
+            {
+                paths.push(path.clone());
+            }
+            ModulePlan::Server { dependency, path }
+        } else {
+            ModulePlan::Embedded
+        });
     }
     // Errors are kept as messages: each module naming an unreadable server
     // reports it, as when each read it again.
@@ -771,52 +781,55 @@ pub fn merge_with_servers(
     // Each source's compiler PDB, as patches recognize it again.
     let mut facts: FxHashMap<usize, Arc<ServerFacts>> = FxHashMap::default();
     let mut unusable = Vec::new();
-    for (module_index, (module, (dependency, path))) in modules.iter().zip(plans).enumerate() {
-        if module.types.is_empty() {
-            module_sources.push(None);
-            continue;
-        }
-        let source = if let Some(dependency) = dependency {
-            let source = (|| -> Result<usize> {
-                let path = path.expect("a type-server dependency has a resolution")?;
-                if let Some(&index) = servers.get(&path) {
-                    let Source { input: Input::Server(server), .. } = &sources[index] else { unreachable!() };
+    for (module_index, (module, plan)) in modules.iter().zip(plans).enumerate() {
+        let source = match plan {
+            ModulePlan::Empty => {
+                module_sources.push(None);
+                continue;
+            }
+            ModulePlan::Server { dependency, path } => {
+                let source = (|| -> Result<usize> {
+                    let path = path?;
+                    if let Some(&index) = servers.get(&path) {
+                        let Source { input: Input::Server(server), .. } = &sources[index] else { unreachable!() };
+                        dependency.validate(server.guid, server.age)?;
+                        return Ok(index);
+                    }
+                    let server = match loaded.get(&path).expect("every resolved server was read") {
+                        Ok(server) => server,
+                        Err(error) => anyhow::bail!("{error}"),
+                    };
+                    // A server a module rejects stays available to later modules.
                     dependency.validate(server.guid, server.age)?;
-                    return Ok(index);
-                }
-                let server = match loaded.get(&path).expect("every resolved server was read") {
-                    Ok(server) => server,
-                    Err(error) => anyhow::bail!("{error}"),
-                };
-                // A server a module rejects stays available to later modules.
-                dependency.validate(server.guid, server.age)?;
-                let Some(Ok(server)) = loaded.remove(&path) else { unreachable!() };
-                facts.insert(
-                    sources.len(),
-                    Arc::new(ServerFacts {
-                        path: path.to_string_lossy().into_owned(),
-                        guid: server.guid,
-                        counts: server.facts.counts,
-                        digest: server.facts.digest,
-                    }),
-                );
-                sources.push(Source { name: module.name, input: Input::Server(server) });
-                servers.insert(path, sources.len() - 1);
-                Ok(sources.len() - 1)
-            })();
-            // As lld-link and link.exe (LNK4099), link it without.
-            match source {
-                Ok(index) => index,
-                Err(error) => {
-                    unusable.push((module_index, format!("{}: {error:#}", dependency.name)));
-                    module_sources.push(None);
-                    continue;
+                    let Some(Ok(server)) = loaded.remove(&path) else { unreachable!() };
+                    facts.insert(
+                        sources.len(),
+                        Arc::new(ServerFacts {
+                            path: path.to_string_lossy().into_owned(),
+                            guid: server.guid,
+                            counts: server.facts.counts,
+                            digest: server.facts.digest,
+                        }),
+                    );
+                    sources.push(Source { name: module.name, input: Input::Server(server) });
+                    servers.insert(path, sources.len() - 1);
+                    Ok(sources.len() - 1)
+                })();
+                // As lld-link and link.exe (LNK4099), link it without.
+                match source {
+                    Ok(index) => index,
+                    Err(error) => {
+                        unusable.push((module_index, format!("{}: {error:#}", dependency.name)));
+                        module_sources.push(None);
+                        continue;
+                    }
                 }
             }
-        } else {
-            let index = sources.len();
-            sources.push(Source { name: module.name, input: Input::Embedded(module.types) });
-            index
+            ModulePlan::Embedded => {
+                let index = sources.len();
+                sources.push(Source { name: module.name, input: Input::Embedded(module.types) });
+                index
+            }
         };
         module_sources.push(Some(source));
     }
@@ -850,6 +863,27 @@ pub fn merge_with_servers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_server_keeps_each_request_in_module_order() {
+        let name = b"missing-pilot-type-server.pdb\0";
+        let mut server = 4u32.to_le_bytes().to_vec();
+        server.extend_from_slice(&((22 + name.len()) as u16).to_le_bytes());
+        server.extend_from_slice(&0x1515u16.to_le_bytes());
+        server.extend_from_slice(&[0; 20]);
+        server.extend_from_slice(name);
+        let modules = [
+            TypeSource { name: "empty", types: &[] },
+            TypeSource { name: "first", types: &server },
+            TypeSource { name: "embedded", types: &[4, 0, 0, 0, 8, 0, 1, 16, 0x74, 0, 0, 0, 1, 0] },
+            TypeSource { name: "second", types: &server },
+        ];
+        let merged = bald_test_support_par::par(|par| merge_with_servers(par, &modules, None, &[], &mut |_| {}))
+            .unwrap()
+            .unwrap();
+        assert_eq!(merged.unusable.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(merged.maps.iter().map(|m| m.records.len()).collect::<Vec<_>>(), [0, 0, 1, 0]);
+    }
 
     #[test]
     fn direct_comparison_checks_references_payload_lengths_and_padding() {

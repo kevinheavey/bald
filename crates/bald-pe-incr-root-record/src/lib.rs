@@ -149,14 +149,5 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
             }
         }
     }
-    let seeds = private::record(par, inputs, candidates, &mut roots);
-    let mut roots = Roots::record(roots.into_iter());
-    for (key, size) in seeds.sizes {
-        roots.set_private_size(key, size);
-    }
-    for (key, symbol, offset) in seeds.boundaries {
-        roots.set_boundary(key, symbol, offset);
-    }
-    roots.seal();
-    Recorded { roots: (!roots.is_empty()).then(|| Box::new(roots)), added: seeds.added }
+    private::finish(par, inputs, candidates, roots)
 }

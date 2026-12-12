@@ -30,7 +30,32 @@ pub fn define_all(state: &mut State, values: Vec<(u128, Resolved)>, changed: &mu
     }
 }
 
-#[expect(clippy::wildcard_enum_match_arm)]
+#[derive(Debug, PartialEq)]
+enum RootUse {
+    Required,
+    Entry,
+    Export(u32),
+    Pointer(u32),
+}
+
+fn root_use(action: Action) -> Option<RootUse> {
+    match action {
+        Action::Selection
+        | Action::Conditional
+        | Action::Unknown
+        | Action::Alias(_)
+        | Action::PrivateSection { .. }
+        | Action::BoundarySource { .. }
+        | Action::SectionBoundary { .. }
+        | Action::Topology { .. }
+        | Action::TopologyOutput { .. } => None,
+        Action::Required => Some(RootUse::Required),
+        Action::Entry => Some(RootUse::Entry),
+        Action::Export(slot) => Some(RootUse::Export(slot)),
+        Action::Pointer(slot) => Some(RootUse::Pointer(slot)),
+    }
+}
+
 pub fn apply(
     state: &State,
     headers: &Headers,
@@ -43,29 +68,12 @@ pub fn apply(
     let changed: BTreeSet<_> = changed.collect();
     for key in changed {
         for root in roots.for_key(key) {
-            let action = root.action;
-            if matches!(
-                action,
-                Action::Selection
-                    | Action::Conditional
-                    | Action::Unknown
-                    | Action::Alias(_)
-                    | Action::PrivateSection { .. }
-                    | Action::BoundarySource { .. }
-                    | Action::SectionBoundary { .. }
-                    | Action::Topology { .. }
-                    | Action::TopologyOutput { .. }
-            ) {
-                continue;
-            }
+            let Some(action) = root_use(root.action) else { continue };
             let resolved = state.resolve_key(key).ok_or("a required external root lost its provider")?;
-            if action == Action::Required {
-                continue;
-            }
-            let (absolute, value) = match resolved {
-                Resolved::Defined { rva, .. } | Resolved::Address(rva) => (false, rva),
-                Resolved::Absolute(value) => (true, value),
-                Resolved::Gone => return Err("an external root has no value".into()),
+            let relative = |image_base: u64| match resolved {
+                Resolved::Defined { rva, .. } | Resolved::Address(rva) => Ok(rva),
+                Resolved::Absolute(value) => Ok(value.wrapping_sub(image_base) & u64::from(u32::MAX)),
+                Resolved::Gone => Err("an external root has no value"),
             };
             let field = |rva, size| -> Result<usize, String> {
                 let start = headers.file_offset(rva).ok_or("root field is unmapped")?;
@@ -77,31 +85,32 @@ pub fn apply(
                 }
                 usize::try_from(start).map_err(|_| "root file offset exceeds usize".into())
             };
-            match action {
-                Action::Entry | Action::Export(_) => {
-                    let at = match action {
-                        Action::Entry => headers.optional + 16,
-                        Action::Export(slot) => field(u64::from(slot), 4)?,
-                        _ => unreachable!(),
-                    };
-                    let value = if absolute {
-                        if action == Action::Entry {
-                            return Err("entry point became absolute".into());
-                        }
-                        value.wrapping_sub(state.image_base) & u64::from(u32::MAX)
-                    } else {
-                        value
-                    };
-                    let value = u32::try_from(value).map_err(|_| "root RVA exceeds PE limits")?;
-                    if image.read(at, 4).as_deref() != Some(value.to_le_bytes().as_slice()) {
-                        image.write(at, &value.to_le_bytes())?;
-                    }
+            let write_rva = |image: &mut Image<'_>, at, value| -> Result<(), String> {
+                let value = u32::try_from(value).map_err(|_| "root RVA exceeds PE limits")?;
+                if image.read(at, 4).as_deref() != Some(value.to_le_bytes().as_slice()) {
+                    image.write(at, &value.to_le_bytes())?;
                 }
-                Action::Pointer(slot) => {
-                    let value = if absolute {
-                        value
-                    } else {
-                        state.image_base.checked_add(value).ok_or("local import pointer overflows")?
+                Ok(())
+            };
+            match action {
+                RootUse::Required => continue,
+                RootUse::Entry => {
+                    if matches!(resolved, Resolved::Absolute(_)) {
+                        return Err("entry point became absolute".into());
+                    }
+                    write_rva(image, headers.optional + 16, relative(state.image_base)?)?;
+                }
+                RootUse::Export(slot) => {
+                    let value = relative(state.image_base)?;
+                    write_rva(image, field(u64::from(slot), 4)?, value)?;
+                }
+                RootUse::Pointer(slot) => {
+                    let value = match resolved {
+                        Resolved::Defined { rva, .. } | Resolved::Address(rva) => {
+                            state.image_base.checked_add(rva).ok_or("local import pointer overflows")?
+                        }
+                        Resolved::Absolute(value) => value,
+                        Resolved::Gone => return Err("an external root has no value".into()),
                     };
                     if headers.pe32 {
                         let value = u32::try_from(value).map_err(|_| "local import pointer exceeds PE32 limits")?;
@@ -110,9 +119,18 @@ pub fn apply(
                         image.write(field(u64::from(slot), 8)?, &value.to_le_bytes())?;
                     }
                 }
-                _ => unreachable!(),
             }
         }
     }
     Ok(())
+}
+
+#[test]
+fn policy_roots_skip_lookup_and_required_preserves_provider_checks() {
+    assert_eq!(root_use(Action::Conditional), None);
+    assert_eq!(root_use(Action::Alias(12)), None);
+    assert_eq!(root_use(Action::Required), Some(RootUse::Required));
+    assert_eq!(root_use(Action::Entry), Some(RootUse::Entry));
+    assert_eq!(root_use(Action::Export(5)), Some(RootUse::Export(5)));
+    assert_eq!(root_use(Action::Pointer(5)), Some(RootUse::Pointer(5)));
 }

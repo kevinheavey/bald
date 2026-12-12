@@ -5,6 +5,16 @@ use bald_pe_incr_image::image::Image;
 use bald_pe_incr_state::state::State;
 use bald_pe_incr_tables::headers::Headers;
 
+/// The PE32 SafeSEH table always contains plain RVAs. Guard tables
+/// instead carry the extra row bytes encoded in the high nibble.
+fn row_stride(kind: usize, pe32: bool, flags: u32) -> Option<usize> {
+    match kind {
+        0..=3 => Some(4 + (flags >> 28) as usize),
+        4 if pe32 => Some(4),
+        _ => None,
+    }
+}
+
 /// Canonical tables are already ordered by their contributor update. Custom
 /// load-config pointers instead name ordinary relocated input contributions.
 pub fn rewrite(state: &State, headers: &Headers, image: &mut Image<'_>) -> Result<(), String> {
@@ -29,10 +39,11 @@ pub fn rewrite(state: &State, headers: &Headers, image: &mut Image<'_>) -> Resul
             u64::from_le_bytes(bytes.try_into().ok()?)
         })
     };
-    let extra = config.get(flags_at..flags_at + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()) >> 28);
+    let flags = config.get(flags_at..flags_at + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
     let mut tables = Vec::new();
     for (kind, field) in fields.into_iter().enumerate() {
-        if !guard.active.table(kind) || kind == 4 && !headers.pe32 {
+        let Some(stride) = row_stride(kind, headers.pe32, flags) else { continue };
+        if !guard.active.table(kind) {
             continue;
         }
         let (Some(pointer), Some(count)) = (word(field), word(field + width)) else {
@@ -46,7 +57,6 @@ pub fn rewrite(state: &State, headers: &Headers, image: &mut Image<'_>) -> Resul
         if rva == u64::from(guard.tables[kind].rva) {
             continue;
         }
-        let stride = if kind == 4 { 4 } else { 4 + extra as usize };
         let len = count.checked_mul(stride as u64).ok_or("a custom guard table size overflows")?;
         let at = state.file_offset(rva, len).ok_or("a custom guard table is outside its output")?;
         tables.push((at, usize::try_from(len).map_err(|_| "guard size exceeds usize")?, stride));
@@ -67,4 +77,12 @@ pub fn rewrite(state: &State, headers: &Headers, image: &mut Image<'_>) -> Resul
         image.write(at, &sorted)?;
     }
     Ok(())
+}
+
+#[test]
+fn row_format_follows_pe_mode_and_table_kind() {
+    assert_eq!(row_stride(4, false, 0), None);
+    assert_eq!(row_stride(4, true, u32::MAX), Some(4));
+    assert_eq!(row_stride(0, false, u32::MAX), Some(19));
+    assert_eq!(row_stride(3, true, 0x3000_0470), Some(7));
 }

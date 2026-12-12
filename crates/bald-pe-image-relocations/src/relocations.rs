@@ -10,14 +10,14 @@ use bald_pe_resolve_target::{DiscardedLocal, RelocTargetContext, resolve_target}
 use bald_pe_write_plan::Placement;
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_reloc::RelocInput;
-use bald_pe_write_types::RelocationSite;
+use bald_pe_write_types::{InputSectionRef, RelocationSite};
 use rayon::prelude::*;
 #[derive(Default)]
 pub struct Applied {
     pub base_relocations: Vec<(u64, u16)>,
     /// SECTION fields using the provisional absolute-symbol sentinel.
     pub absolute_sections: Vec<usize>,
-    deferred: Vec<(usize, usize)>,
+    deferred: Vec<InputSectionRef>,
 }
 /// What a relocation's symbol and type decide, whatever its site.
 #[derive(Clone, Copy)]
@@ -69,10 +69,8 @@ enum Fast {
     Rva32(u64),
 }
 struct SectionJob {
-    object: usize,
-    section: usize,
-    file_start: usize,
-    file_end: usize,
+    input: InputSectionRef,
+    file: std::ops::Range<usize>,
     rva: u64,
 }
 #[expect(clippy::too_many_arguments, reason = "runtime-owned fields retain their reserved pseudo-relocation proof")]
@@ -164,30 +162,32 @@ fn apply_section(
     applied: &mut Applied,
     stage_debug: bool,
 ) -> Result<()> {
-    let object = &objects[job.object];
-    if stage_debug && object.is_kept_dwarf(job.section) {
-        applied.deferred.push((job.object, job.section));
+    let oi = job.input.object().index();
+    let si = job.input.section().index();
+    let object = &objects[oi];
+    if stage_debug && object.is_kept_dwarf(si) {
+        applied.deferred.push(job.input);
         return Ok(());
     }
     let mut deferred = false;
-    let source = object.section_data(&object.sections[job.section]);
+    let source = object.section_data(&object.sections[si]);
     // SAFETY: section_job derives the destination length from this immutable
     // source and checks image bounds. Both dispatch paths assign each retained
     // section to one worker; finalized placements and thunk slots are disjoint.
-    let file = unsafe { output.range(job.file_start..job.file_end) };
+    let file = unsafe { output.range(job.file.clone()) };
     // SAFETY: section_job used the same object's section_data length.
     unsafe { bald_output_bytes::copy_bytes_unchecked(file, source) };
     if let Some(crcs) = opts.data_crcs {
-        crcs.record(objects, job.object, job.section);
+        crcs.record(objects, oi, si);
     }
-    let relocs = object.relocs(job.section);
+    let relocs = object.relocs(si);
     if relocs.len() == 0 {
         return Ok(());
     }
     if !stage_debug
         && opts.interiors.is_none()
-        && symbols.local_rvas.get(job.object).is_some_and(|local| {
-            bald_pe_resolve_target::import_rva::local(object, job.section, opts.machine, local)
+        && symbols.local_rvas.get(oi).is_some_and(|local| {
+            bald_pe_resolve_target::import_rva::local(object, si, opts.machine, local)
                 .is_some_and(|(field, target)| bald_pe_write_reloc::imports::write_local_rva(file, field, target))
         })
     {
@@ -195,17 +195,17 @@ fn apply_section(
     }
     // Debug information is not loaded: its addresses need no base relocation.
     let mut unloaded = Vec::new();
-    let dwarf = object.is_kept_dwarf(job.section);
+    let dwarf = object.is_kept_dwarf(si);
     let discarded_local = if opts.mingw || dwarf { DiscardedLocal::Ignore } else { DiscardedLocal::Forbid };
     let base_relocations = if dwarf { &mut unloaded } else { &mut applied.base_relocations };
-    let placements = &prepared.placements[job.object];
+    let placements = &prepared.placements[oi];
     let local_rvas = symbols
         .local_rvas
-        .get(job.object)
-        .with_context(|| format!("{}: PE symbol state is missing object {}", object.name, job.object))?;
+        .get(oi)
+        .with_context(|| format!("{}: PE symbol state is missing object {}", object.name, oi))?;
     let context = RelocTargetContext { objects, local_rvas, placements, ..symbols.name_context(prepared, imports) };
-    let roles = &prepared.comdats[job.object];
-    let mut proof = opts.proof(object, job.object, job.section, roles);
+    let roles = &prepared.comdats[oi];
+    let mut proof = opts.proof(object, oi, si, roles);
     // Everything up to the field write depends only on the relocation's
     // symbol and type, not its site, so each section decides each pair once.
     // DWARF names a few section symbols tens of thousands of times, and code
@@ -256,7 +256,7 @@ fn apply_section(
             Err(_)
                 if !opts.mingw
                     && bald_pe_resolve_target::ignored_local(symbol, placements)
-                    && object.section_name_at(job.section) == b".eh_frame" =>
+                    && object.section_name_at(si) == b".eh_frame" =>
             {
                 return Ok(Step::Discarded { unloaded: true });
             }
@@ -275,13 +275,13 @@ fn apply_section(
             && target.rva == 0
             && bald_pe_resolve_target::ignored_local(symbol, placements)
         {
-            return Ok(Step::Discarded { unloaded: dwarf || object.section_name_at(job.section) == b".eh_frame" });
+            return Ok(Step::Discarded { unloaded: dwarf || object.section_name_at(si) == b".eh_frame" });
         }
         if opts.gnu && opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64 {
             target = bald_pe_gnu_reach::section_target(target, reloc.rtype, opts.image_base);
         }
         let gnu_unresolved = opts.gnu && target.absolute() && {
-            let out = placements[job.section].out;
+            let out = placements[si].out;
             bald_pe_gnu_reach::bind_unresolved(&mut target, (prepared.outsecs[out.index()].rva, out))
         };
         let defers = stage_debug
@@ -456,7 +456,7 @@ fn apply_section(
             base_relocations.push((site_rva, kind));
         }
         if absolute_section {
-            applied.absolute_sections.push(job.file_start + reloc.virtual_address as usize);
+            applied.absolute_sections.push(job.file.start + reloc.virtual_address as usize);
         }
         if apply_fast(fast, file, field_at, reloc, site_rva, base_relocations) {
             continue;
@@ -465,7 +465,7 @@ fn apply_section(
         let (target_rva, target_absolute) = maybe_write_range_thunk(
             output,
             prepared,
-            RelocationSite::from_indices_unchecked(job.object, job.section, reloc_index),
+            RelocationSite::from_indices_unchecked(oi, si, reloc_index),
             reloc.rtype,
             site_rva,
             target,
@@ -491,7 +491,7 @@ fn apply_section(
             bald_pe_gnu_reach::check(
                 file,
                 object,
-                job.section,
+                si,
                 reloc,
                 symbol,
                 (opts.machine, opts.image_base),
@@ -520,7 +520,7 @@ fn apply_section(
             continue;
         }
         if let Err(error) = bald_pe_write_reloc::apply_reloc_with_weak(file, input, base_relocations, || {
-            object.sections[job.section].characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0
+            object.sections[si].characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0
                 && object
                     .weak_fallback_index(reloc.symbol)
                     .and_then(|index| object.symbols.get(index.index()))
@@ -528,23 +528,13 @@ fn apply_section(
                         fallback.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE && fallback.value == 0
                     })
         }) {
-            if target.unresolved()
-                && (bald_pe_write_reloc::apply_unresolved_rva(file, input)?
-                    || bald_pe_write_reloc::apply_unresolved_relative(file, input)?)
-            {
+            if bald_pe_write_reloc::apply_unresolved(file, input, target)? {
                 continue;
             }
             // MinGW's runtime owns these exact fields and adjusts their low
             // word after loading. Keep this exception off the successful path
             // and preserve GNU ld's checked-overflow policy.
-            if !opts.gnu
-                && pseudo_relocs.apply_narrow_address(
-                    file,
-                    input,
-                    (job.object, job.section, reloc_index),
-                    base_relocations,
-                )?
-            {
+            if !opts.gnu && pseudo_relocs.apply_narrow_address(file, input, (oi, si, reloc_index), base_relocations)? {
                 continue;
             }
             // The shared writer checks addresses and RVAs. Preserve GNU's detailed
@@ -558,7 +548,7 @@ fn apply_section(
                 bald_pe_gnu_reach::check(
                     file,
                     object,
-                    job.section,
+                    si,
                     reloc,
                     symbol,
                     (opts.machine, opts.image_base),
@@ -571,7 +561,7 @@ fn apply_section(
         }
     }
     if deferred {
-        applied.deferred.push((job.object, job.section));
+        applied.deferred.push(job.input);
     }
     Ok(())
 }
@@ -709,7 +699,13 @@ fn section_job(
         );
     }
     let rva = output_section.rva.checked_add(placement.off).context("PE input-section RVA overflows u64")?;
-    Ok(Some(SectionJob { object: object_index, section: section_index, file_start, file_end, rva }))
+    // The output range and original section must describe the same bytes.
+    // Reject narrowing even for a caller bypassing validate_options.
+    if (object_index | section_index) > u32::MAX as usize {
+        bail!("PE relocation job input index exceeds u32");
+    }
+    let input = InputSectionRef::from_indices_unchecked(object_index, section_index);
+    Ok(Some(SectionJob { input, file: file_start..file_end, rva }))
 }
 /// Write deferred DWARF once, and refresh the rare loaded section referencing it.
 #[expect(clippy::too_many_arguments, reason = "same explicit contexts as the first pass")]
@@ -730,9 +726,10 @@ pub fn finish_deferred(
         return Ok(());
     }
     let output = SharedMut::new(file);
-    let results: Vec<Result<Option<(usize, usize)>>> = par
+    let results: Vec<Result<Option<std::ops::Range<usize>>>> = par
         .iter(&deferred)
-        .map(|&(oi, si)| {
+        .map(|&input| {
+            let (oi, si) = (input.object().index(), input.section().index());
             let mut result = Applied::default();
             let job = section_job(oi, si, &objects[oi], prepared.placements[oi][si], prepared, output.len())?;
             if let Some(job) = &job {
@@ -750,7 +747,7 @@ pub fn finish_deferred(
                     false,
                 )?;
             }
-            Ok(job.map(|job| (job.file_start, job.file_end)))
+            Ok(job.map(|job| job.file))
         })
         .collect();
     // `section_numbers` now counts the base-relocation section, so this
@@ -764,10 +761,10 @@ pub fn finish_deferred(
     if !applied.absolute_sections.is_empty() {
         // Disjoint file ranges: a sorted search keeps a DWARF link with many
         // deferred sections linear in its sites.
-        rewritten.sort_unstable();
+        rewritten.sort_unstable_by_key(|range| (range.start, range.end));
         applied.absolute_sections.retain(|&at| {
-            let next = rewritten.partition_point(|&(start, _)| start <= at);
-            next == 0 || rewritten[next - 1].1 <= at
+            let next = rewritten.partition_point(|range| range.start <= at);
+            next == 0 || rewritten[next - 1].end <= at
         });
     }
     Ok(())
@@ -891,3 +888,12 @@ impl Slots {
 
 #[cfg(kani)]
 mod proofs;
+
+#[test]
+fn deferred_jobs_keep_object_identity_and_the_file_range() {
+    let jobs =
+        [1, 2].map(|oi| SectionJob { input: InputSectionRef::from_indices_unchecked(oi, 0), file: 17..33, rva: 4096 });
+    assert_ne!(jobs[0].input, jobs[1].input);
+    assert_eq!(jobs[0].file.len(), 16);
+    assert_eq!(jobs[0].rva, 4096);
+}

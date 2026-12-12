@@ -47,7 +47,22 @@ fn plain_name(name: &[u8]) -> std::borrow::Cow<'_, [u8]> {
     assert!(name.len() <= 2 && name.iter().all(|&b| b != 0));
     std::borrow::Cow::Borrowed(name)
 }
+// The harness runs outside a worker pool. Model first occurrences for
+// these three rows without starting parallel work in the verifier.
+#[allow(dead_code, reason = "called through kani::stub")]
+fn outside_blocking_section() -> bool {
+    false
+}
+#[allow(dead_code, reason = "called through kani::stub")]
+fn owners(_: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Vec<u32> {
+    assert!(candidates.len() == 3);
+    assert!(candidates[0] != candidates[1]);
+    assert!(candidates[2] == candidates[0] || candidates[2] == candidates[1]);
+    vec![0, 1, u32::from(candidates[2] == candidates[1])]
+}
 #[kani::proof]
+#[kani::stub(rayon::in_blocking_section, outside_blocking_section)]
+#[kani::stub(bald_pdb_index::index::first_occurrences, owners)]
 #[kani::stub(bald_input_file_name::restore, plain_name)]
 #[kani::unwind(4)]
 fn shared_names_use_first_offset() {
@@ -57,7 +72,7 @@ fn shared_names_use_first_offset() {
     out.extend_from_slice(&[0; 12]);
     let duplicate: bool = kani::any();
     let names = [(1, &b"a"[..]), (2, &b"bc"[..]), if duplicate { (1, &b"a"[..]) } else { (2, &b"bc"[..]) }];
-    assert!(super::append_names(&mut out, 12, &names, &[0, 1, if duplicate { 0 } else { 1 }]).is_ok());
+    assert!(bald_par::Par::enter(|par| super::append_names(par, &mut out, 12, &names)).is_ok());
     assert_eq!(out.len(), 32);
     assert_eq!(out[2], 2);
     let at = |i: usize| u32::from_le_bytes(out[i..i + 4].try_into().unwrap());

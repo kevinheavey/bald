@@ -18,8 +18,10 @@ use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::FxHashSet;
 
 /// The pointers reserved: each `__imp_X` with its offset in `out`.
-pub struct LocalImports<'a> {
-    out: Option<OutputSectionId>,
+pub struct LocalImports<'a>(Option<Reservation<'a>>);
+
+struct Reservation<'a> {
+    out: OutputSectionId,
     slots: Vec<(&'a [u8], u64)>,
 }
 
@@ -166,7 +168,7 @@ pub fn reserve<'a>(
 ) -> Result<LocalImports<'a>> {
     let names = if lld_link { local_imports(par, objects, prepared, imports) } else { Vec::new() };
     if names.is_empty() {
-        return Ok(LocalImports { out: None, slots: Vec::new() });
+        return Ok(LocalImports(None));
     }
     // An `/INCLUDE` of one is satisfied, as one of an import is.
     for &name in &names {
@@ -179,7 +181,7 @@ pub fn reserve<'a>(
     let (out, offset) = reserve_rdata(prepared, width * names.len() as u64 + width - 4)?;
     let first = offset.next_multiple_of(width);
     let slots = (names.into_iter().enumerate()).map(|(index, name)| (name, first + index as u64 * width)).collect();
-    Ok(LocalImports { out: Some(out), slots })
+    Ok(LocalImports(Some(Reservation { out, slots })))
 }
 
 impl<'a> LocalImports<'a> {
@@ -192,11 +194,11 @@ impl<'a> LocalImports<'a> {
         symbols: &mut Symbols<'a>,
         warnings: &mut Vec<bald_pe_warning::Warning>,
     ) {
-        let Some(out) = self.out else {
+        let Some(Reservation { out, slots }) = &self.0 else {
             return;
         };
         let rva = prepared.outsecs[out.index()].rva;
-        let names: FxHashSet<&[u8]> = self.slots.iter().map(|&(name, _)| name).collect();
+        let names: FxHashSet<&[u8]> = slots.iter().map(|&(name, _)| name).collect();
         let warn = |warnings: &mut Vec<bald_pe_warning::Warning>, file: &str, name: &[u8]| {
             let target = &name[b"__imp_".len()..];
             // lld-link names an alias's target, and a common's object.
@@ -235,10 +237,10 @@ impl<'a> LocalImports<'a> {
             }
         }
         if prepared.debug_plan.as_ref().is_some_and(|debug| debug.has_pdb()) {
-            symbols.local_import_publics.extend(self.slots.iter().map(|&(name, _)| name));
+            symbols.local_import_publics.extend(slots.iter().map(|&(name, _)| name));
         }
-        for &(name, offset) in &self.slots {
-            symbols.replace_definition(name, Def::synthetic(rva + offset, out));
+        for &(name, offset) in slots {
+            symbols.replace_definition(name, Def::synthetic(rva + offset, *out));
         }
     }
 
@@ -251,7 +253,7 @@ impl<'a> LocalImports<'a> {
         imports: &ImportAddresses,
         image_base: u64,
     ) -> Result<Vec<(u64, u16)>> {
-        let Some(out) = self.out else {
+        let Some(Reservation { out, slots }) = &self.0 else {
             return Ok(Vec::new());
         };
         let context = RelocTargetContext {
@@ -267,8 +269,8 @@ impl<'a> LocalImports<'a> {
             thunk_rvas: &imports.thunks,
         };
         let section = &prepared.outsecs[out.index()];
-        let mut base_relocations = Vec::with_capacity(self.slots.len());
-        for &(name, offset) in &self.slots {
+        let mut base_relocations = Vec::with_capacity(slots.len());
+        for &(name, offset) in slots {
             let target = &name[b"__imp_".len()..];
             let Ok(target) = resolve_name(target, &context, || None) else {
                 return Err(bald_error::resolution(format!("undefined symbol `{}`", String::from_utf8_lossy(name))));

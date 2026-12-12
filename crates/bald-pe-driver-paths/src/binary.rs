@@ -17,7 +17,7 @@ pub fn prepare<'a>(
     let machine = machine
         .or_else(|| {
             datas.iter().zip(modes).find_map(|(data, mode)| {
-                (!mode.binary).then(|| bald_pe_library_machine::library_data_machine(data)).flatten()
+                (!mode.binary).then(|| bald_pe_library_machine::coff_data_machine(data)).flatten()
             })
         })
         .unwrap_or(bald_coff_types::IMAGE_FILE_MACHINE_AMD64);

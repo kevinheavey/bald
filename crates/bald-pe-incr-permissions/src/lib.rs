@@ -7,6 +7,14 @@ use bald_pe_incr_refs::policy::{combined_flags, flags_preserved, section_flags};
 use bald_pe_incr_state::state::State;
 use std::collections::BTreeMap;
 
+#[inline]
+fn paired<'a, O, L>(objects: &'a [O], layouts: &'a [L]) -> Result<impl Iterator<Item = (&'a O, &'a L)>, String> {
+    if objects.len() != layouts.len() {
+        return Err("permission checks lack corresponding object layouts".into());
+    }
+    Ok(objects.iter().zip(layouts))
+}
+
 #[inline(always)]
 pub fn check(
     state: &mut State,
@@ -16,7 +24,7 @@ pub fn check(
     image: &mut bald_pe_incr_image::image::Image<'_>,
 ) -> Result<(), String> {
     let mut changed = BTreeMap::new();
-    for ((index, object), layout) in objects.iter().zip(layouts) {
+    for ((index, object), layout) in paired(objects, layouts)? {
         let sections = layout.placed.iter().map(|p| (p.out, object.sections[p.section].characteristics));
         let pdata = layout.pdata.iter().filter_map(|&si| {
             let out = pdata_output(state)?;
@@ -50,4 +58,12 @@ pub fn check(
         state.objects[index].section_flags = now;
     }
     Ok(())
+}
+
+#[test]
+fn permission_checks_cannot_skip_a_final_object() {
+    let objects = [1, 2];
+    assert!(paired(&objects, &[false]).is_err());
+    assert!(paired(&objects[..1], &[false, true]).is_err());
+    assert_eq!(paired(&objects, &[false, true]).unwrap().last(), Some((&2, &true)));
 }

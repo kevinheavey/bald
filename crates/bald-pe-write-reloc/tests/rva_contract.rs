@@ -2,7 +2,8 @@ use bald_coff_types::{
     IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386, IMAGE_REL_AMD64_ADDR32NB,
     IMAGE_REL_ARM64_ADDR32NB, IMAGE_REL_I386_DIR32NB,
 };
-use bald_pe_write_reloc::{RelocInput, apply_reloc, apply_unresolved_rva};
+use bald_pe_write_plan::RelocTarget;
+use bald_pe_write_reloc::{RelocInput, apply_reloc, apply_unresolved};
 
 fn input(machine: u16, rtype: u16, base: u64, target: u64) -> RelocInput {
     RelocInput {
@@ -60,10 +61,13 @@ fn explicit_unresolved_recovery_is_separate_from_strict_relocation() {
     let input = input(IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_ADDR32NB, 0x140000000, 0);
     let mut bytes = [0; 4];
     assert!(apply_reloc(&mut bytes, input, &mut Vec::new()).is_err());
-    assert!(apply_unresolved_rva(&mut bytes, input).unwrap());
+    assert!(!apply_unresolved(&mut bytes, input, RelocTarget::absolute_value(0)).unwrap());
+    assert!(!apply_unresolved(&mut bytes, input, RelocTarget::placeholder(7)).unwrap());
+    assert_eq!(bytes, [0; 4]);
+    assert!(apply_unresolved(&mut bytes, input, RelocTarget::placeholder(0)).unwrap());
     assert_eq!(u32::from_le_bytes(bytes), 0xc0000000);
     let mut bytes = [0xa5; 4];
-    assert!(!apply_unresolved_rva(&mut bytes, RelocInput { target_rva: 1, ..input }).unwrap());
+    assert!(!apply_unresolved(&mut bytes, RelocInput { target_rva: 1, ..input }, RelocTarget::placeholder(0)).unwrap());
     assert_eq!(bytes, [0xa5; 4]);
 }
 

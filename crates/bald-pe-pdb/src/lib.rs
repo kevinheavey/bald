@@ -22,6 +22,91 @@ const BLOCK: usize = 4096;
 /// helpers on the new range.
 const HINT_STEP: usize = 128 << 20;
 
+/// The DBI orders both input and linker contributions, but the recorder
+/// only patches input rows. Keep the permutation with its input prefix.
+struct ContributionRows<'a> {
+    bytes: Vec<u8>,
+    order: Vec<u32>,
+    inputs: &'a [Contribution],
+}
+impl<'a> ContributionRows<'a> {
+    fn build(
+        par: &bald_par::Par,
+        inputs: &'a [Contribution],
+        linker: &[Contribution],
+        headers: &[u8],
+        modules: usize,
+    ) -> Result<Self> {
+        let module = u16::try_from(modules.saturating_sub(1))?;
+        let all: Vec<_> = inputs.iter().copied().chain(linker.iter().map(|c| Contribution { module, ..*c })).collect();
+        let (bytes, order) = sections::contributions(par, &all, headers, modules)?;
+        Ok(Self { bytes, order, inputs })
+    }
+
+    fn crc_positions(self, dbi: &[u8], recording: bool) -> Result<Vec<[usize; 2]>> {
+        drop(self.bytes);
+        if recording { bald_pdb_dbi::crc_positions(dbi, &self.order, self.inputs) } else { Ok(Vec::new()) }
+    }
+}
+
+#[test]
+fn linker_rows_do_not_steal_input_checksum_locations() {
+    bald_test_support_par::par(|par| {
+        let row =
+            |offset| Contribution { module: 0, section: 1, offset, size: 1, characteristics: 0, data_crc: offset };
+        let inputs = [row(8), row(1)];
+        let mut headers = [0; 40];
+        headers[8] = 16;
+        let rows = ContributionRows::build(par, &inputs, &[row(4)], &headers, 2).unwrap();
+        assert_eq!(rows.order, [1, 2, 0]);
+        // Two empty module names occupy 68 bytes per DBI module record.
+        let mut dbi = vec![0; 64 + 136];
+        dbi[24] = 136;
+        dbi.extend_from_slice(&rows.bytes);
+        let length = dbi.len();
+        let offsets = rows.crc_positions(&dbi, true).unwrap();
+        assert_eq!(offsets, [[8, length - 88], [64, 0]]);
+    });
+}
+
+/// Keep synthetic and ordinary module streams in the same output order.
+/// The original object list can be shorter than every column here.
+struct ModuleRows {
+    streams: Vec<Vec<u8>>,
+    symbols: Vec<u32>,
+    c13: Vec<u32>,
+    globals: Vec<Vec<u8>>,
+}
+
+impl ModuleRows {
+    fn collect(capacity: usize, rows: impl Iterator<Item = Result<ModuleStream>>) -> Result<Self> {
+        let mut result = Self {
+            streams: Vec::with_capacity(capacity),
+            symbols: Vec::with_capacity(capacity),
+            c13: Vec::with_capacity(capacity),
+            globals: Vec::with_capacity(capacity),
+        };
+        for row in rows {
+            let row = row?;
+            result.streams.push(row.bytes);
+            result.symbols.push(row.symbols_size);
+            result.c13.push(row.c13_size);
+            result.globals.push(row.globals);
+        }
+        Ok(result)
+    }
+
+    fn build_index(
+        &self,
+        par: &bald_par::Par,
+        modules: &[Module<'_>],
+        publics: &[bald_pdb_model::PublicSymbol<'_>],
+        phase: &mut dyn FnMut(&str),
+    ) -> Result<index::Streams> {
+        index::build(par, modules, publics, &self.streams, &self.symbols, &self.globals, phase)
+    }
+}
+
 /// Type merging depends on input types and names, not output section addresses.
 /// Retain the borrowed inputs so a later writer cannot accidentally apply these
 /// maps to different modules or different CodeView storage.
@@ -304,20 +389,10 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
                 None => placeholder(),
             }
         });
-    let mut module_streams = Vec::with_capacity(built.len() + 1);
-    let mut sym_sizes = Vec::with_capacity(built.len() + 1);
-    let mut c13_sizes = Vec::with_capacity(built.len() + 1);
-    let mut module_globals = Vec::with_capacity(built.len() + 1);
-    for stream in built.into_iter().chain(synthetic_streams) {
-        let stream = stream?;
-        module_streams.push(stream.bytes);
-        sym_sizes.push(stream.symbols_size);
-        c13_sizes.push(stream.c13_size);
-        module_globals.push(stream.globals);
-    }
+    let rows = ModuleRows::collect(built.len() + 1, built.into_iter().chain(synthetic_streams))?;
     phase("pe-pdb-modules");
     if let Some(hint) = options.size_hint {
-        hint(par, types_size + module_streams.iter().map(Vec::len).sum::<usize>());
+        hint(par, types_size + rows.streams.iter().map(Vec::len).sum::<usize>());
     }
 
     // Fixed streams retain the conventional indices. Module streams begin at
@@ -325,10 +400,11 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     let streamless = |i: usize| {
         i >= modules.len() && i < modules.len() + 2 * import_modules.len() && (i - modules.len()).is_multiple_of(2)
     };
-    let stream_count = module_streams.len() - import_modules.len();
+    let stream_count = rows.streams.len() - import_modules.len();
     let hash_index = u16::try_from(7 + stream_count).map_err(|e| int_context(e, "too many PDB module streams"))?;
     let id_hash_index = hash_index.checked_add(1).context("too many PDB module streams")?;
-    let indexes = index::build(par, modules, options.publics, &module_streams, &sym_sizes, &module_globals, phase)?;
+    let indexes = rows.build_index(par, modules, options.publics, phase)?;
+    let ModuleRows { streams: mut module_streams, symbols: sym_sizes, c13: c13_sizes, globals: module_globals } = rows;
     drop(module_globals);
     if let Some(hint) = options.size_hint {
         let index_bytes = indexes.globals.len() + indexes.publics.len() + indexes.records.bytes().len();
@@ -356,21 +432,13 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     phase("pe-pdb-indexes");
     let section_headers = sections::headers(image)?;
     let module_count = module_streams.len();
-    let linker_index = u16::try_from(module_count.saturating_sub(1))?;
-    let all_contributions: Vec<Contribution> = contributions
-        .iter()
-        .copied()
-        .chain(
-            options
-                .linker_contributions
-                .iter()
-                .filter(|_| linker.is_some())
-                .map(|c| Contribution { module: linker_index, ..*c }),
-        )
-        .collect();
-    let (section_contributions, order) =
-        sections::contributions(par, &all_contributions, &section_headers, module_count)?;
-    drop(all_contributions);
+    let rows = ContributionRows::build(
+        par,
+        contributions,
+        if linker.is_some() { options.linker_contributions } else { &[] },
+        &section_headers,
+        module_count,
+    )?;
     let section_map = sections::map(&section_headers)?;
     let (type_stream, type_hashes) = bald_codeview_types::stream(par, merged.types, hash_index)?;
     let (id_stream, id_hashes) = bald_codeview_types::stream(par, merged.ids, id_hash_index)?;
@@ -476,7 +544,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
         .collect();
     let dbi_extra = bald_pdb_dbi::DbiExtra {
         indexes: group,
-        section_contributions: &section_contributions,
+        section_contributions: &rows.bytes,
         section_map: &section_map,
         linker_pdb: options.linker.map(|environment| environment.pdb),
         new_fpo,
@@ -486,14 +554,8 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     let stripped_dbi =
         stripped_writer.is_some().then(|| stripped::dbi(machine, &dbi_modules, dbi_extra)).transpose()?;
     drop(dbi_modules);
-    drop(section_contributions);
     drop(section_map);
-    let crc_positions = if options.incremental_inputs.is_some() {
-        bald_pdb_dbi::crc_positions(&streams[3], &order, contributions)?
-    } else {
-        Vec::new()
-    };
-    drop(order);
+    let crc_positions = rows.crc_positions(&streams[3], options.incremental_inputs.is_some())?;
     let mut named = injected::add_keyed(options.injected_sources, &name_ids, &mut streams)?;
     for (name, content) in options.named_streams {
         anyhow::ensure!(named.iter().all(|(existing, _)| existing != name), "Stream already exists: {name}");

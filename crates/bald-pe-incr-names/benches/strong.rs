@@ -1,5 +1,4 @@
-use bald_pe_incr_model::Resolved;
-use bald_pe_incr_names::{Entry, Names};
+use bald_pe_incr_names::{DefinitionOwner, Entry, Names};
 use std::{hint::black_box, time::Instant};
 
 fn main() {
@@ -8,11 +7,10 @@ fn main() {
     let (shape, count) = case.split_once('-').unwrap();
     let count: usize = count.parse().unwrap();
     let iterations: usize = args[2].parse().unwrap();
-    let mut names = Names::record((0..count).map(|i| Entry {
-        key: i as u128 * 2 + 2,
-        resolved: Resolved::Defined { rva: i as u64, out: 7 },
-        owner: Some((i % 17) as u32),
-    }));
+    let mut names =
+        Names::record((0..count).map(|i| {
+            Entry::definition(i as u128 * 2 + 2, i as u64, 7, DefinitionOwner::new((i % 17) as u32).unwrap())
+        }));
     let positions: Vec<usize> = match shape {
         "empty" => vec![],
         "first" => vec![0],

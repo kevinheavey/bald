@@ -93,35 +93,44 @@ pub fn prepare<const IMPORTS_CHANGED: bool>(
     Ok(Update::Replace(Plan { previous: view.table, table, ledger, bytes, clear, owned: view.owned }))
 }
 
-impl Plan {
-    /// Actual symbol bindings, retaining section/absolute class. Callers prove
-    /// the old bindings and replay their exact consumers before publication.
-    pub fn bindings<const PREVIOUS: bool>(&self) -> Vec<(u128, Resolved)> {
-        let previous = PREVIOUS;
-        let table = if previous { self.previous } else { self.table };
+enum Bound {
+    Start,
+    End,
+    Size,
+}
+
+impl Bound {
+    fn value(&self, table: Table) -> Resolved {
         let start = u64::from(table.rva);
-        let end = start + 12 + u64::from(table.used) * 12;
-        let mut values = Vec::new();
-        for (bit, name, value) in [
-            (0, b"__RUNTIME_PSEUDO_RELOC_LIST__".as_slice(), start),
-            (1, b"___RUNTIME_PSEUDO_RELOC_LIST__", start),
-            (2, b"__RUNTIME_PSEUDO_RELOC_LIST_END__", end),
-            (3, b"___RUNTIME_PSEUDO_RELOC_LIST_END__", end),
-            (4, b"__rt_psrelocs_start", start),
-            (5, b"__rt_psrelocs_end", end),
-            (6, b"__rt_psrelocs_size", end - start),
-        ] {
-            if self.owned & (1 << bit) != 0 {
-                values.push((
-                    symbol_key(name),
-                    if bit == 6 {
-                        Resolved::Absolute(value)
-                    } else {
-                        Resolved::Defined { rva: value, out: table.output }
-                    },
-                ));
-            }
+        let size = 12 + u64::from(table.used) * 12;
+        match self {
+            Self::Start => Resolved::Defined { rva: start, out: table.output },
+            Self::End => Resolved::Defined { rva: start + size, out: table.output },
+            Self::Size => Resolved::Absolute(size),
         }
-        values
+    }
+}
+
+impl Plan {
+    /// Pair each owned binding with its replacement under the same name.
+    pub fn binding_changes(&self) -> impl Iterator<Item = (u128, Resolved, Resolved)> + '_ {
+        [
+            (b"__RUNTIME_PSEUDO_RELOC_LIST__".as_slice(), Bound::Start),
+            (b"___RUNTIME_PSEUDO_RELOC_LIST__", Bound::Start),
+            (b"__RUNTIME_PSEUDO_RELOC_LIST_END__", Bound::End),
+            (b"___RUNTIME_PSEUDO_RELOC_LIST_END__", Bound::End),
+            (b"__rt_psrelocs_start", Bound::Start),
+            (b"__rt_psrelocs_end", Bound::End),
+            (b"__rt_psrelocs_size", Bound::Size),
+        ]
+        .into_iter()
+        .enumerate()
+        .filter(move |(bit, _)| self.owned & (1 << bit) != 0)
+        .map(move |(_, (name, bound))| (symbol_key(name), bound.value(self.previous), bound.value(self.table)))
+    }
+
+    /// Actual symbol bindings, retaining section/absolute class.
+    pub fn bindings<const PREVIOUS: bool>(&self) -> Vec<(u128, Resolved)> {
+        self.binding_changes().map(|(key, old, new)| (key, if PREVIOUS { old } else { new })).collect()
     }
 }

@@ -40,9 +40,8 @@ pub fn stand_ins<'a>(
     let owns = |index: usize, key: u128| {
         state.objects[index].detail.as_ref().is_some_and(|detail| detail.pinned.iter().any(|pin| pin.key == key))
     };
-    let new_copy = |key: u128, owner: bool| {
-        defined.iter().any(|(index, keys)| keys.contains(&key) && (owner || !owns(*index, key)))
-    };
+    let new_copy = |key: u128| defined.iter().any(|(_, keys)| keys.contains(&key));
+    let other_copy = |key: u128| defined.iter().any(|(index, keys)| keys.contains(&key) && !owns(*index, key));
     let changed_copy = "a changed object provides a COMDAT whose copy in the image stands for another object's";
     // A literal's name spells its contents: a changed object's copy is the image's.
     let definers = |key| objects.iter().filter(|(_, o)| literal(o, key)).map(|(at, _)| *at).collect::<Vec<_>>();
@@ -53,7 +52,7 @@ pub fn stand_ins<'a>(
             continue;
         }
         let again = definers(key);
-        if new_copy(key, false) && again.is_empty() {
+        if other_copy(key) && again.is_empty() {
             return Err(changed_copy.into());
         }
         let provider = if state.in_patch.contains(&(provider as usize)) && !again.contains(&(provider as usize)) {
@@ -65,7 +64,7 @@ pub fn stand_ins<'a>(
         kept.push((key, provider as u32));
     }
     for pin in given_up {
-        if new_copy(pin.key, true) {
+        if new_copy(pin.key) {
             return Err(changed_copy.into());
         }
         let provider = provider_of(par, state, pin.key).ok_or_else(|| {
@@ -102,24 +101,34 @@ pub fn stand_ins<'a>(
                 if !keys.contains(&pin.key)
                     && state.slot_of(detail, pin.rva).is_some_and(|s| bald_pe_incr_model::keys::shared(&s.key))
                     && state.movable(pin.key)
-                    && new_copy(pin.key, false)
+                    && other_copy(pin.key)
                 {
                     release.insert(pin.key);
                 }
             }
         }
-        if !release.is_empty() {
-            for (index, _) in &defined {
-                if let Some(detail) = &mut state.objects[*index].detail {
-                    detail.pinned.retain(|pin| !release.contains(&pin.key));
-                }
-            }
-            for key in release {
-                state.add(key, bald_pe_incr_model::Resolved::Gone);
-            }
-        }
+        Release(release).apply(state, &defined);
     }
     Ok(VerifiedStandIns { target: &mut state.stand_ins, kept })
+}
+
+/// A retired COMDAT must lose its pins and its binding together.
+struct Release(FxHashSet<u128>);
+
+impl Release {
+    fn apply(self, state: &mut State<'_>, defined: &[(usize, FxHashSet<u128>)]) {
+        if self.0.is_empty() {
+            return;
+        }
+        for (index, _) in defined {
+            if let Some(detail) = &mut state.objects[*index].detail {
+                detail.pinned.retain(|pin| !self.0.contains(&pin.key));
+            }
+        }
+        for key in self.0 {
+            state.add(key, bald_pe_incr_model::Resolved::Gone);
+        }
+    }
 }
 
 /// An object the patch leaves alone that defines `key`, read from its

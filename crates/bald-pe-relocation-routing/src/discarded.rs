@@ -5,6 +5,21 @@ use bald_coff_types::{
     IMAGE_REL_I386_SECTION, Reloc,
 };
 
+enum I386Field {
+    Section,
+    Address,
+    Relative,
+}
+impl I386Field {
+    fn width_and_fixup(self) -> (usize, Option<u16>) {
+        match self {
+            Self::Section => (2, Some(2)),
+            Self::Address => (4, Some(3)),
+            Self::Relative => (4, None),
+        }
+    }
+}
+
 #[cold]
 pub fn field(
     bytes: &mut [u8],
@@ -18,14 +33,16 @@ pub fn field(
     if machine != bald_coff_types::IMAGE_FILE_MACHINE_I386 {
         return address_field(bytes, relocation, machine, gnu);
     }
-    let width = match relocation.rtype {
+    let action = match relocation.rtype {
         IMAGE_REL_I386_ABSOLUTE => return Ok(()),
-        IMAGE_REL_I386_SECTION => 2,
-        IMAGE_REL_I386_DIR32 | IMAGE_REL_I386_DIR32NB | IMAGE_REL_I386_REL32 | IMAGE_REL_I386_SECREL => 4,
+        IMAGE_REL_I386_SECTION => I386Field::Section,
+        IMAGE_REL_I386_DIR32 | IMAGE_REL_I386_SECREL => I386Field::Address,
+        IMAGE_REL_I386_DIR32NB | IMAGE_REL_I386_REL32 => I386Field::Relative,
         other => {
             return Err(bald_error::unsupported(format!("unsupported i386 relocation type {other:#x}")));
         }
     };
+    let (width, fixup) = action.width_and_fixup();
     let at = relocation.virtual_address as usize;
     let len = bytes.len();
     let field = bytes.get_mut(at..at.saturating_add(width)).ok_or_else(|| {
@@ -39,13 +56,8 @@ pub fn field(
     field.fill(0);
     // BFD retains these ordinary loader fixups, including SECTION's HIGH16
     // and SECREL's HIGHLOW. EH/debug tombstones must remain null under ASLR.
-    if !unloaded {
-        match relocation.rtype {
-            IMAGE_REL_I386_DIR32 | IMAGE_REL_I386_SECREL => base.push((site, 3)),
-            IMAGE_REL_I386_SECTION => base.push((site, 2)),
-            IMAGE_REL_I386_ABSOLUTE | IMAGE_REL_I386_DIR32NB | IMAGE_REL_I386_REL32 => {}
-            _ => unreachable!("validated above"),
-        }
+    if !unloaded && let Some(kind) = fixup {
+        base.push((site, kind));
     }
     Ok(())
 }

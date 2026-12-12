@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 use bald_args_common::{Input, InputKind};
 use bald_args_pe::PeArgs;
 use bald_input_load::InputContext;
-use bald_pe_library_machine::{library_file_machine, library_file_mismatch};
+use bald_pe_library_machine::{coff_file_machine, library_file_mismatch};
 use bald_vfs_overlay::Overlay;
 use std::path::PathBuf;
 
@@ -26,7 +26,7 @@ pub fn search_dirs(
                 InputKind::ScriptFile(file) => file.path.as_path(),
                 InputKind::Lib(_) | InputKind::Framework(_) => return None,
             };
-            library_file_machine(&input_context.resolve(path))
+            coff_file_machine(&input_context.resolve(path))
         });
         if let Some(machine) = machine {
             bald_pe_library_machine::retarget_sysroot(&mut search_dirs, &pe_args.provisional_sysroot_dirs, machine);

@@ -146,3 +146,14 @@ fn malformed_file_names_fail_before_mutating_the_dbi() {
         assert_eq!(dbi, expected);
     }
 }
+
+#[test]
+fn before_linker_requires_a_trailing_empty_module() {
+    for counts in [&[][..], &[1][..]] {
+        let (mut dbi, ..) = fixture(false, false, false);
+        replace_table(&mut dbi, table(counts, if counts.is_empty() { &[] } else { &[0] }, b"old.h\0", 1));
+        let original = dbi.clone();
+        assert!(add_file_info(&mut dbi, &[&["new.h".into()]], true).is_err());
+        assert_eq!(dbi, original);
+    }
+}

@@ -106,3 +106,19 @@ fn policies_keep_the_stored_bit_layout() {
     assert_eq!(Policies::from_bits(63).map(Policies::bits), Some(63));
     assert_eq!(Policies::from_bits(64), None);
 }
+
+#[test]
+fn only_coalesced_slot_ranges_survive_cache_restore() {
+    let mut guard = fixture();
+    guard.slots = vec![(0x2010, 0x2020), (0x2008, 0x2018), (0x2000, 0x2008)];
+    let mut bytes = Vec::new();
+    Guard::encode_option(Some(&guard), &mut bytes);
+    assert!(Guard::decode_option(&mut Cursor::new(&bytes), guard.proof.bytes()).is_none());
+    guard.merge_slots();
+    assert_eq!(guard.slots, [(0x2000, 0x2020)]);
+    guard.retire_slot(0x2008, 8).unwrap();
+    bytes.clear();
+    Guard::encode_option(Some(&guard), &mut bytes);
+    let restored = Guard::decode_option(&mut Cursor::new(&bytes), guard.proof.bytes()).unwrap().unwrap();
+    assert_eq!(restored.slots, [(0x2000, 0x2008), (0x2010, 0x2020)]);
+}
