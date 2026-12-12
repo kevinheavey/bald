@@ -24,7 +24,7 @@ Command-length induction is about the grouping rule. Translating every possible 
 python3 scripts/kani.py bald-driver-options
 cargo test -p bald-driver-options -p bald-args-parser -p bald-args-pe-gnu -p bald-args-spelling -p bald-response -p bald-wasm-args
 cargo build -p bald -p bald-elf -p bald-pe -p bald-macho -p bald-wasm
-python3 scripts/difftest-cli.py target/debug --ownership-only --work /tmp/bald-ownership-links
+cargo run --release -p bald-test-support-cli-audit -- target/debug --ownership-only --work /tmp/bald-ownership-links
 ```
 
 The survey accepts `--gnu-ld` and `--mingw-ld` for alternate binutils paths. The latter must default to x86-64 PE. A multi-emulation GNU ld can be invoked through a wrapper that supplies `-m i386pep`. The workspace suite runs the inventory and differential tests. The scheduled Kani workflow discovers the harnesses automatically.

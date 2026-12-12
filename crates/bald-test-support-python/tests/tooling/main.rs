@@ -15,8 +15,6 @@ mod benchmark;
 mod binary_verifiers;
 mod chromium_comparison;
 #[cfg(unix)]
-mod cli_audit;
-#[cfg(unix)]
 mod elf_exports;
 #[cfg(unix)]
 mod gold;

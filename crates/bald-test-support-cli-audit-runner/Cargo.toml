@@ -1,0 +1,18 @@
+[package]
+name = "bald-test-support-cli-audit-runner"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+bald-sha256.workspace = true
+bald-test-support-cli-audit-oracle.workspace = true
+serde_json = "1"
+
+[lints]
+workspace = true
