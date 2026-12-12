@@ -361,9 +361,16 @@ parallel work, or calls one that does, takes `par: &Par`.
 - The workspace suite fails only the four tests that fail on main.
 - Large links are unchanged (clang, chrome, libmergedlo and godot README
   links; w6 and zed-debug in the scorecard harness).
-- The tiny-link cost mostly went with `temp_root`. In the scorecard harness
-  (30 rounds) archive-01 and shared-dso match or beat main. musl is about 2%
-  slower: 894 page faults against 861.
+- The tiny-link cost was code layout, not the migration's code: the
+  migration renamed hot functions (new crates, new generic
+  instantiations), so the committed hot-function order
+  (`crates/bald/symbol-order/`) matched fewer of them and a musl link
+  faulted 907 times against main's 863. Appending the newly sampled
+  functions (b833a67a42) brought it to 791. Against main with its list
+  refreshed the same way (796 faults), musl and archive-01 are at parity
+  (1.002x, 1.004x); against main as committed, tiny links are 2-6%
+  faster. After a large rename or crate split, re-sample the order
+  (`scripts/symbol-order.py`) and append what it no longer covers.
 
 ## Real roots after Phase B (2026-12-12)
 
