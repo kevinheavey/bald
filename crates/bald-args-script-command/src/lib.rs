@@ -163,7 +163,7 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
                 Vec::new(),
             )
         });
-        sections.inserts.retain(|insert| !insert.section.is_empty());
+        sections.inserts.retain(|insert| insert.anchor().is_some());
         // A directive-only replacement also removes the built-in insertion anchors.
         sections.pending_inserts |= !sections.inserts.is_empty();
     }

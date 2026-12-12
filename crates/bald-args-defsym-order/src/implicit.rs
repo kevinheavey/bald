@@ -101,6 +101,24 @@ fn unchanged_numeric(
         && script.assignments[1..].iter().all(|assign| assign.name.as_bytes() != name.as_bytes())
 }
 
+#[derive(Clone, Copy, Default)]
+struct Emitted(usize);
+struct Source(usize);
+#[derive(Clone, Copy, Default)]
+struct Boundary {
+    next_start: Emitted,
+    previous_end: Emitted,
+}
+struct Boundaries(Vec<Boundary>);
+impl Boundaries {
+    fn at(&self, index: Source) -> Option<Boundary> {
+        self.0.get(index.0).copied()
+    }
+    fn record(&mut self, index: Source, start: Emitted) {
+        self.0[index.0].next_start = start;
+        self.0[index.0 + 1].previous_end = Emitted(start.0 + 1);
+    }
+}
 pub struct OrderedCommands {
     // Newly synthesized assignments-only INSERTs have no source coordinates.
     source_layout: bool,
@@ -108,7 +126,7 @@ pub struct OrderedCommands {
     positions: Option<Vec<usize>>,
     cli_defined: bald_script_assignments::cli::Definitions,
     /// Starts and ends differ when CLI definitions separate source slices.
-    boundaries: Vec<(usize, usize)>,
+    boundaries: Boundaries,
     lld: bool,
     gnu_bounds: Vec<(String, u64)>,
 }
@@ -227,7 +245,7 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
                 .cloned()
                 .collect()
         },
-        boundaries: vec![(0, 0); source_len + 1],
+        boundaries: Boundaries(vec![Boundary::default(); source_len + 1]),
     };
     // GNU moves preceding definitions with INSERT groups. Later CLI
     // definitions retain their order against the script's trailing commands.
@@ -236,7 +254,7 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
         && order
             .original_sections
             .as_ref()
-            .is_some_and(|sections| sections.inserts.iter().any(|insert| !insert.section.is_empty()))
+            .is_some_and(|sections| sections.inserts.iter().any(|insert| insert.anchor().is_some()))
     {
         let mut seen_script = false;
         order.events.retain(|(_, event)| match event {
@@ -349,12 +367,9 @@ impl OrderedCommands {
         }
         for (index, command) in commands.iter().enumerate() {
             if source {
-                self.boundaries[start + index].0 = self.commands.len();
+                self.boundaries.record(Source(start + index), Emitted(self.commands.len()));
             }
             self.commands.push(command.clone());
-            if source {
-                self.boundaries[start + index + 1].1 = self.commands.len();
-            }
         }
     }
 
@@ -440,29 +455,29 @@ pub fn finish(
     dynamic.defsyms.clear();
     dynamic.defsym_aliases.clear();
     for insert in &mut sections.inserts {
-        let empty = insert.start == insert.end;
+        let empty = insert.commands.start == insert.commands.end;
         if !synthetic
             && ordered.source_layout
-            && let Some(&(start, previous_end)) = ordered.boundaries.get(insert.start)
+            && let Some(boundary) = ordered.boundaries.at(Source(insert.commands.start))
         {
             // GNU carries intervening CLI/implicit assignments with the next
             // INSERT slice; its source command starts after those new events.
-            insert.start = if ordered.lld { start } else { previous_end };
+            insert.commands.start = if ordered.lld { boundary.next_start.0 } else { boundary.previous_end.0 };
         }
-        if insert.section.is_empty() {
-            insert.end = ordered.commands.len();
+        if insert.anchor().is_none() {
+            insert.commands.end = ordered.commands.len();
         } else if empty {
-            insert.end = insert.start;
-        } else if let Some(&(_, end)) = ordered.boundaries.get(insert.end) {
-            insert.end = end;
+            insert.commands.end = insert.commands.start;
+        } else if let Some(boundary) = ordered.boundaries.at(Source(insert.commands.end)) {
+            insert.commands.end = boundary.previous_end.0;
         }
     }
     if !sections.lld
         && let Some(insert) = sections.inserts.first_mut()
     {
-        insert.start = 0;
+        insert.commands.start = 0;
     }
-    if !sections.lld && sections.default_precedes && sections.inserts.iter().all(|i| i.section.is_empty()) {
+    if !sections.lld && sections.default_precedes && sections.inserts.iter().all(|i| i.anchor().is_none()) {
         ordered.cli_defined.move_commands_first(&mut ordered.commands);
     }
     let mut next = 0;
@@ -523,7 +538,7 @@ fn literal(assign: &Assign) -> bool {
 fn outer_statements(sections: &Sections) -> bool {
     sections.regions().is_empty()
         && sections.phdrs().is_empty()
-        && sections.inserts.iter().all(|insert| insert.section.is_empty())
+        && sections.inserts.iter().all(|insert| insert.anchor().is_none())
         && sections.commands().iter().all(|command| matches!(command, Command::Assign(_) | Command::Assert(..)))
 }
 fn positional_provides(sections: &Sections) -> bool {

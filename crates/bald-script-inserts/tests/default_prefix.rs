@@ -20,8 +20,8 @@ fn default_prefix_follows_group_ownership_rather_than_script_count() {
         let actual: Vec<_> =
             sections.commands().iter().filter_map(Command::output).map(|o| o.name.as_bytes()).collect();
         assert_eq!(actual, names.iter().map(|name| name.as_bytes()).collect::<Vec<_>>());
-        assert_eq!(sections.inserts[0].section.as_bytes(), b".text");
-        assert!(sections.inserts.last().unwrap().section.is_empty());
+        assert_eq!(sections.inserts[0].anchor_bytes(), b".text");
+        assert!(sections.inserts.last().unwrap().anchor().is_none());
     }
     for source in [
         "SECTIONS { .foo : { *(.foo) } } INSERT AFTER .text;",

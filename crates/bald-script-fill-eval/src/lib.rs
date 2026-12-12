@@ -9,9 +9,37 @@ use std::cell::RefCell;
 // independent nesting bound small enough for the default Rust test stack.
 const REGION_QUERY_LIMIT: usize = 32;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pages<T> {
+    pub max: T,
+    pub common: T,
+}
+impl From<(Option<u64>, Option<u64>)> for Pages<Option<u64>> {
+    fn from((max, common): (Option<u64>, Option<u64>)) -> Self {
+        Self { max, common }
+    }
+}
+impl Pages<Option<u64>> {
+    /// Parsing previews deferred expressions even with conflicting CLI limits.
+    pub fn preview(self, default_max: u64) -> Pages<u64> {
+        Pages {
+            max: self.max.unwrap_or(default_max.max(4096)).max(self.common.unwrap_or(4096)),
+            common: self.common.unwrap_or(4096).min(self.max.unwrap_or(u64::MAX)),
+        }
+    }
+    pub fn resolve(self, default_max: u64) -> Result<Pages<u64>, String> {
+        if let (Some(maximum), Some(common)) = (self.max, self.common)
+            && common > maximum
+        {
+            return Err(format!("common page size ({common:#x}) > maximum page size ({maximum:#x})"));
+        }
+        let max = self.max.unwrap_or_else(|| default_max.max(self.common.unwrap_or(0)));
+        Ok(Pages { max, common: self.common.unwrap_or(4096.min(max)) })
+    }
+}
 pub struct FillEnv<'a> {
     pub lld: bool,
-    pub pages: (Option<u64>, Option<u64>),
+    pub pages: Pages<Option<u64>>,
     pub regions: &'a [MemoryRegion],
     pub aliases: &'a [(bald_script_name::Name, bald_script_name::Name)],
     pub active: RefCell<Vec<(usize, bool)>>,
@@ -80,10 +108,10 @@ impl BaseEnv for FillEnv<'_> {
         self.region::<false>(name)
     }
     fn max_page_size(&self) -> u64 {
-        if self.lld { 0 } else { self.pages.0.unwrap_or(0) }
+        if self.lld { 0 } else { self.pages.max.unwrap_or(0) }
     }
     fn common_page_size(&self) -> u64 {
-        self.pages.1.unwrap_or(0)
+        self.pages.common.unwrap_or(0)
     }
 }
 
@@ -226,18 +254,12 @@ pub fn lexical(
 /// retain the values seen at their earlier parser phase.
 pub fn resolve_types(
     sections: &mut bald_script_sections::Sections,
-    max_page_size: u64,
-    common_page_size: u64,
+    pages: Pages<u64>,
 ) -> bald_script_parse_state::Result<()> {
     let regions = sections.regions().to_vec();
     let aliases = sections.aliases().to_vec();
-    let env = TypeEnv {
-        active: RefCell::new(Vec::new()),
-        lld: sections.lld,
-        pages: (max_page_size, common_page_size),
-        regions: &regions,
-        aliases: &aliases,
-    };
+    let env =
+        TypeEnv { active: RefCell::new(Vec::new()), lld: sections.lld, pages, regions: &regions, aliases: &aliases };
     sections.resolve_types(|expression| -> bald_script_parse_state::Result<u32> {
         let value = bald_script_expr::eval(expression, &env).map_err(|error| error.to_string())?;
         Ok(value as u32)
@@ -249,7 +271,7 @@ pub fn resolve_types(
 pub fn type_preview(
     expression: &Expr,
     lld: bool,
-    pages: (Option<u64>, Option<u64>),
+    pages: Pages<Option<u64>>,
     default_max: u64,
     regions: &[MemoryRegion],
     aliases: &[(bald_script_name::Name, bald_script_name::Name)],
@@ -260,16 +282,7 @@ pub fn type_preview(
         return Ok((value as u32, false));
     }
     let deferred = contains_late_values(expression);
-    let env = TypeEnv {
-        active: RefCell::new(Vec::new()),
-        lld,
-        regions,
-        aliases,
-        pages: (
-            pages.0.unwrap_or(default_max.max(4096)).max(pages.1.unwrap_or(4096)),
-            pages.1.unwrap_or(4096).min(pages.0.unwrap_or(u64::MAX)),
-        ),
-    };
+    let env = TypeEnv { active: RefCell::new(Vec::new()), lld, regions, aliases, pages: pages.preview(default_max) };
     let value = bald_script_expr::eval(expression, &env)
         .map(|value| value as u32)
         .map_err(|error| bald_error::Diagnostic::from(error.to_string()));
@@ -295,7 +308,7 @@ fn contains_late_values(e: &Expr) -> bool {
 struct TypeEnv<'a> {
     active: RefCell<Vec<(usize, bool)>>,
     lld: bool,
-    pages: (u64, u64),
+    pages: Pages<u64>,
     regions: &'a [MemoryRegion],
     aliases: &'a [(bald_script_name::Name, bald_script_name::Name)],
 }
@@ -316,10 +329,10 @@ impl BaseEnv for TypeEnv<'_> {
         0
     }
     fn max_page_size(&self) -> u64 {
-        self.pages.0
+        self.pages.max
     }
     fn common_page_size(&self) -> u64 {
-        self.pages.1
+        self.pages.common
     }
     fn region_origin(&self, name: &[u8]) -> Option<u64> {
         self.region::<true>(name)
@@ -332,4 +345,13 @@ impl TypeEnv<'_> {
     fn region<const ORIGIN: bool>(&self, name: &[u8]) -> Option<u64> {
         region_value(self.regions, self.aliases, &self.active, self, name, ORIGIN)
     }
+}
+
+#[test]
+fn page_defaults_and_limits() {
+    let requested = Pages { max: Some(2048), common: None };
+    assert_eq!(requested.resolve(65536).unwrap(), Pages { max: 2048, common: 2048 });
+    let conflicting = Pages { max: Some(4096), common: Some(8192) };
+    assert!(conflicting.resolve(4096).is_err());
+    assert_eq!(conflicting.preview(4096), Pages { max: 8192, common: 4096 });
 }

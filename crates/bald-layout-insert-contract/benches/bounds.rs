@@ -24,7 +24,7 @@ fn main() {
     let script = Sections::from_parsed(
         vec![Command::Discard(vec![].into())],
         vec![],
-        vec![Insert { start: 0, end: 1, after: true, section: ".data".into() }],
+        vec![Insert::relative(0..1, true, ".data".into()).unwrap()],
         vec![],
         vec![],
         vec![],

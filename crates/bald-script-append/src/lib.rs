@@ -82,28 +82,23 @@ pub fn append(mut before: Sections, mut after: Sections) -> Sections {
         }
     }
     let mut inserts = std::mem::take(&mut before.inserts);
-    let previous_end = inserts.last().map_or(offset, |insert| insert.end);
+    let previous_end = inserts.last().map_or(offset, |insert| insert.commands.end);
     for (index, mut insert) in std::mem::take(&mut after.inserts).into_iter().enumerate() {
-        if insert.section.is_empty() {
+        if insert.anchor().is_none() {
             continue;
         }
-        insert.start = if !before.lld && index == 0 { previous_end } else { insert.start + offset };
-        insert.end += offset;
+        insert.commands.start = if !before.lld && index == 0 { previous_end } else { insert.commands.start + offset };
+        insert.commands.end += offset;
         inserts.push(insert);
     }
     if before.default_precedes {
-        if inserts.iter().any(|insert| !insert.section.is_empty()) {
+        if inserts.iter().any(|insert| insert.anchor().is_some()) {
             // An implicit append marker is not a source INSERT. The first
             // real INSERT owns that preceding program and the virtual default.
-            inserts.retain(|insert| !insert.section.is_empty());
-            inserts[0].start = 0;
+            inserts.retain(|insert| insert.anchor().is_some());
+            inserts[0].commands.start = 0;
         } else {
-            inserts = vec![bald_script_decls::Insert {
-                start: 0,
-                after: true,
-                section: Default::default(),
-                end: commands.len(),
-            }];
+            inserts = vec![bald_script_decls::Insert::after_last(0..commands.len())];
         }
     }
     let mut combined = Sections::from_parsed(commands, flags, inserts, regions, aliases, phdrs);

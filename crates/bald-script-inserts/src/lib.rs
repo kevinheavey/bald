@@ -17,7 +17,7 @@ pub fn apply(sections: &mut Sections) -> Result<()> {
     let mut commands: Vec<_> = sections.edit_commands(std::mem::take).into_iter().map(Some).collect();
     let mut order: Vec<_> = (0..commands.len()).collect();
     for insert in &inserts {
-        let range = insert.start..insert.end;
+        let range = insert.commands.start..insert.commands.end;
         let group: Vec<_> = order.iter().copied().filter(|index| range.contains(index)).collect();
         order.retain(|index| !range.contains(index));
         let base: Vec<_> = order.iter().map(|&index| commands[index].as_ref().unwrap()).collect();
@@ -48,17 +48,15 @@ pub fn apply(sections: &mut Sections) -> Result<()> {
 /// but ahead of a `.` assignment, which positions what follows it.
 fn insert_position(commands: &[&Command], insert: &bald_script_decls::Insert, lld: bool) -> Result<usize> {
     let output = |command: &&Command| matches!(command, Command::Output(_) | Command::Discard(_));
-    let named = |command: &&Command| matches!(command, Command::Output(os) if os.name == insert.section);
-    if insert.section.is_empty() {
-        return Ok(commands.len());
-    }
+    let Some(anchor) = insert.anchor() else { return Ok(commands.len()) };
+    let named = |command: &&Command| matches!(command,Command::Output(os) if &os.name==anchor);
     let Some(found) = commands.iter().position(named) else {
-        return Err(format!("{} not found for insert", insert.section).into());
+        return Err(format!("{} not found for insert", anchor).into());
     };
     if lld {
-        return Ok(found + usize::from(insert.after));
+        return Ok(found + usize::from(insert.after()));
     }
-    let (from, mut ignore_dot) = match insert.after {
+    let (from, mut ignore_dot) = match insert.after() {
         true => (found + 1, false),
         false => match commands[..found].iter().rposition(output) {
             Some(before) => (before + 1, false),
@@ -112,7 +110,7 @@ pub fn has_body_alignment(sections: &Sections) -> bool {
 }
 
 pub fn needs_address_reflow(sections: &Sections) -> bool {
-    !sections.lld && sections.insert_groups().any(|(i, _)| !i.after && i.section.as_bytes() == b".text")
+    !sections.lld && sections.insert_groups().any(|(i, _)| !i.after() && i.anchor_bytes() == b".text")
         || sections.has_output_addresses()
         || !sections.regions().is_empty()
         || !sections.lld
@@ -138,12 +136,7 @@ pub fn overwrite_reflow(sections: &Sections, needs_reflow: impl FnOnce() -> bool
     }
     let mut replay = sections.clone();
     replay.default_precedes = false;
-    replay.inserts.push(bald_script_decls::Insert {
-        start: 0,
-        end: replay.commands().len(),
-        after: true,
-        section: Default::default(),
-    });
+    replay.inserts.push(bald_script_decls::Insert::after_last(0..replay.commands().len()));
     Some(replay)
 }
 

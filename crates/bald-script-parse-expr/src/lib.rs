@@ -623,7 +623,7 @@ impl<'a> ExprParser for Parser<'a> {
             e,
             &bald_script_fill_eval::FillEnv {
                 lld: self.st.lld,
-                pages: self.st.pages,
+                pages: self.st.pages.into(),
                 regions: &self.st.fill_regions,
                 aliases: &self.st.fill_aliases,
                 active: std::cell::RefCell::new(Vec::new()),

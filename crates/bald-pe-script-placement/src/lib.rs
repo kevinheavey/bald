@@ -47,16 +47,16 @@ pub fn place(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeO
             for id in &group {
                 membership[id.index()] = 2;
             }
-            let anchor = prepared.out_index.get(insert.section.as_bytes()).copied();
+            let anchor = prepared.out_index.get(insert.anchor_bytes()).copied();
             ensure!(
                 anchor.is_none_or(|anchor| membership[anchor.index()] != 2),
                 "PE INSERT cannot anchor a section to itself"
             );
             prepared.order.retain(|id| membership[id.index()] != 2);
             let at = if let Some(at) = prepared.order.iter().position(|id| Some(*id) == anchor) {
-                at + usize::from(insert.after)
+                at + usize::from(insert.after())
             } else {
-                let rank = bald_pe_section_plan::rank(insert.section.as_bytes(), opts.machine)
+                let rank = bald_pe_section_plan::rank(insert.anchor_bytes(), opts.machine)
                     .context("PE INSERT anchor section does not exist")?;
                 prepared
                     .order

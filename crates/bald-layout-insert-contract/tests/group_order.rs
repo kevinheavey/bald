@@ -11,8 +11,8 @@ fn pair(second_anchor: &str) -> Sections {
             .collect(),
         vec![],
         vec![
-            Insert { start: 0, end: 1, after: true, section: ".b".into() },
-            Insert { start: 1, end: 2, after: true, section: second_anchor.into() },
+            Insert::relative(0..1, true, ".b".into()).unwrap(),
+            Insert::relative(1..2, true, second_anchor.into()).unwrap(),
         ],
         vec![],
         vec![],

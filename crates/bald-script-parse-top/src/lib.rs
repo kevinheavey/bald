@@ -509,7 +509,7 @@ impl<'a> TopParser for Parser<'a> {
                         let (value, deferred) = bald_script_fill_eval::type_preview(
                             &expression,
                             self.st.lld,
-                            self.st.pages,
+                            self.st.pages.into(),
                             self.st.default_max_page_size,
                             &self.st.fill_regions,
                             &self.st.fill_aliases,
@@ -756,16 +756,14 @@ fn parse_insert(parser: &mut Parser<'_>, acc: &mut Acc, start: usize) -> Result<
         other => return Err(format!("INSERT expects AFTER or BEFORE, got `{other}`").into()),
     };
     // Each INSERT moves the commands since the previous one.
-    acc.inserts.push(Insert {
-        start: if parser.st.lld && acc.sections.replacing() {
-            start
-        } else {
-            acc.inserts.last().map_or(0, |insert| insert.end)
-        },
-        after,
-        section: parser.word_bytes()?,
-        end: acc.commands.len(),
-    });
+    let begin = if parser.st.lld && acc.sections.replacing() {
+        start
+    } else {
+        acc.inserts.last().map_or(0, |insert| insert.commands.end)
+    };
+    let insert = Insert::relative(begin..acc.commands.len(), after, parser.word_bytes()?)
+        .ok_or("INSERT expects a nonempty section name")?;
+    acc.inserts.push(insert);
     parser.eat(";");
     Ok(())
 }

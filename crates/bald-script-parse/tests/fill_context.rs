@@ -93,9 +93,11 @@ fn section_type_can_be_resolved_after_target_and_options() {
     )
     .unwrap();
     let mut sections = script.sections.unwrap();
-    bald_script_fill_eval::resolve_types(&mut sections, 65536, 8192).unwrap();
+    bald_script_fill_eval::resolve_types(&mut sections, bald_script_fill_eval::Pages { max: 65536, common: 8192 })
+        .unwrap();
     assert_eq!(sections.output(b".custom").unwrap().sh_type, Some(0x70012000));
-    bald_script_fill_eval::resolve_types(&mut sections, 4096, 4096).unwrap();
+    bald_script_fill_eval::resolve_types(&mut sections, bald_script_fill_eval::Pages { max: 4096, common: 4096 })
+        .unwrap();
     assert_eq!(sections.output(b".custom").unwrap().sh_type, Some(0x70002000));
 }
 
@@ -138,9 +140,10 @@ fn type_preview_does_not_reject_valid_final_page_options() {
     .unwrap();
     let mut sections = script.sections.unwrap();
     assert!(sections.has_deferred_types());
-    bald_script_fill_eval::resolve_types(&mut sections, 1, 1).unwrap();
+    bald_script_fill_eval::resolve_types(&mut sections, bald_script_fill_eval::Pages { max: 1, common: 1 }).unwrap();
     assert_eq!(sections.output(b".custom").unwrap().sh_type, Some(u32::MAX));
-    bald_script_fill_eval::resolve_types(&mut sections, 4096, 4096).unwrap();
+    bald_script_fill_eval::resolve_types(&mut sections, bald_script_fill_eval::Pages { max: 4096, common: 4096 })
+        .unwrap();
     assert_eq!(sections.output(b".custom").unwrap().sh_type, Some(4094));
     let script = parse_linking_bytes_with_pages(
         b"SECTIONS { .custom (TYPE = 1 / (CONSTANT(MAXPAGESIZE) - 4096)) : { BYTE(1) } }",
@@ -151,7 +154,8 @@ fn type_preview_does_not_reject_valid_final_page_options() {
     )
     .unwrap();
     let mut sections = script.sections.unwrap();
-    bald_script_fill_eval::resolve_types(&mut sections, 8192, 4096).unwrap();
+    bald_script_fill_eval::resolve_types(&mut sections, bald_script_fill_eval::Pages { max: 8192, common: 4096 })
+        .unwrap();
     assert_eq!(sections.output(b".custom").unwrap().sh_type, Some(0));
 }
 
@@ -216,7 +220,8 @@ fn section_type_reads_regions_and_canonical_aliases() {
     }
     let script = parse_linking_bytes_with_pages(b"MEMORY { R : ORIGIN = 7, LENGTH = 19 } REGION_ALIAS(\"alias\", R) SECTIONS { .probe (TYPE = ORIGIN(alias) + CONSTANT(MAXPAGESIZE)) : { BYTE(1) } }", None, false, false, (None, None)).unwrap();
     let mut sections = script.sections.unwrap();
-    bald_script_fill_eval::resolve_types(&mut sections, 8192, 4096).unwrap();
+    bald_script_fill_eval::resolve_types(&mut sections, bald_script_fill_eval::Pages { max: 8192, common: 4096 })
+        .unwrap();
     assert_eq!(sections.output(b".probe").unwrap().sh_type, Some(8199));
 }
 
@@ -229,7 +234,8 @@ fn gnu_type_region_dependencies_follow_final_page_options() {
         let script = parse_linking_bytes_with_pages(text.as_bytes(), None, false, false, (None, None)).unwrap();
         let mut sections = script.sections.unwrap();
         assert!(sections.has_deferred_types());
-        bald_script_fill_eval::resolve_types(&mut sections, 8192, 4096).unwrap();
+        bald_script_fill_eval::resolve_types(&mut sections, bald_script_fill_eval::Pages { max: 8192, common: 4096 })
+            .unwrap();
         let want = if query.starts_with("LENGTH") { 0x70001000 } else { 0x70002000 };
         assert_eq!(sections.output(b".probe").unwrap().sh_type, Some(want));
     }
@@ -243,7 +249,8 @@ fn gnu_type_regions_see_later_redeclarations_and_forward_definitions() {
         );
         let script = parse_linking_bytes_with_pages(text.as_bytes(), None, false, false, (None, None)).unwrap();
         let mut sections = script.sections.unwrap();
-        bald_script_fill_eval::resolve_types(&mut sections, 4096, 4096).unwrap();
+        bald_script_fill_eval::resolve_types(&mut sections, bald_script_fill_eval::Pages { max: 4096, common: 4096 })
+            .unwrap();
         assert_eq!(sections.output(b".before").unwrap().sh_type, Some(7));
         assert_eq!(sections.output(b".after").unwrap().sh_type, Some(7));
     }
@@ -254,7 +261,13 @@ fn gnu_type_region_failures_are_checked_after_the_final_namespace_is_known() {
     for memory in ["", "MEMORY { R : ORIGIN = ORIGIN(R), LENGTH = 16 }"] {
         let text = format!("{memory} SECTIONS {{ .probe (TYPE = ORIGIN(R)) : {{ BYTE(1) }} }}");
         let script = parse_linking_bytes_with_pages(text.as_bytes(), None, false, false, (None, None)).unwrap();
-        assert!(bald_script_fill_eval::resolve_types(&mut script.sections.unwrap(), 4096, 4096).is_err());
+        assert!(
+            bald_script_fill_eval::resolve_types(
+                &mut script.sections.unwrap(),
+                bald_script_fill_eval::Pages { max: 4096, common: 4096 }
+            )
+            .is_err()
+        );
     }
 }
 
@@ -280,7 +293,13 @@ fn thousand_distinct_region_queries_fail_cleanly_on_the_default_test_stack() {
             assert!(result.is_err());
         } else {
             let mut sections = result.unwrap().sections.unwrap();
-            assert!(bald_script_fill_eval::resolve_types(&mut sections, 4096, 4096).is_err());
+            assert!(
+                bald_script_fill_eval::resolve_types(
+                    &mut sections,
+                    bald_script_fill_eval::Pages { max: 4096, common: 4096 }
+                )
+                .is_err()
+            );
         }
     }
     let fill = format!("{memory} SECTIONS {{ .probe : {{ BYTE(1) FILL(ORIGIN(R999)) }} }}");

@@ -17,7 +17,7 @@ fn a34_relroall_01_gnu_norelro_now_noseparate_code_keeps_got_plt_anchor() {
             let mut script = Sections::from_parsed(
                 vec![Command::Output(Box::new(OutputSection { name: ".w".into(), ..Default::default() }))],
                 vec![],
-                vec![Insert { start: 0, end: 1, after: true, section: ".got.plt".into() }],
+                vec![Insert::relative(0..1, true, ".got.plt".into()).unwrap()],
                 vec![],
                 vec![],
                 vec![],

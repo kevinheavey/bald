@@ -41,7 +41,7 @@ pub fn evaluate(
     (base, alignment, skew, bss_alignment): (u64, u64, bool, u64),
 ) -> Option<Box<Bounds>> {
     let script = script.filter(|script| {
-        !script.lld && !script.owns_addresses() && script.inserts.iter().any(|insert| !insert.section.is_empty())
+        !script.lld && !script.owns_addresses() && script.inserts.iter().any(|insert| insert.anchor().is_some())
     })?;
     let rank = |name: &[u8]| u32::from(default_order(name, 0, 0));
     // x86 assigns _edata after .data1, before its trailing INSERTs.

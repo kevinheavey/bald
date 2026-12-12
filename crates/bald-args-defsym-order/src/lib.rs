@@ -84,7 +84,7 @@ pub(crate) fn order_against_script(
             provide: false,
             hidden: false,
         };
-        if index < before[slot] || (!lld && script.inserts.iter().any(|insert| !insert.section.is_empty())) {
+        if index < before[slot] || (!lld && script.inserts.iter().any(|insert| insert.anchor().is_some())) {
             preceding.push(assign);
         } else {
             assigns.push(assign);
@@ -114,8 +114,8 @@ pub(crate) fn order_against_script(
 fn prepend_assignments(sections: &mut Sections, preceding: Vec<Assign>) {
     let count = preceding.len();
     for insert in &mut sections.inserts {
-        insert.start += count;
-        insert.end += count;
+        insert.commands.start += count;
+        insert.commands.end += count;
     }
     sections.edit_commands(|commands| {
         commands.splice(0..0, preceding.into_iter().map(Command::Assign));
@@ -177,7 +177,7 @@ pub fn append_assignments(sections: &mut Option<Sections>, assigns: Vec<Assign>)
 
 /// An INSERT anchored to no section leaves the built-in layout untouched.
 pub fn assignment_layout() -> Sections {
-    let insert = bald_script_decls::Insert { start: 0, after: true, section: Default::default(), end: 0 };
+    let insert = bald_script_decls::Insert::after_last(0..0);
     Sections::from_parsed(Vec::new(), Vec::new(), vec![insert], vec![], vec![], vec![])
 }
 
@@ -204,11 +204,11 @@ pub fn append_to(sections: &mut Sections, assigns: Vec<Assign>) {
     });
     let new_len = sections.commands().len();
     if let [insert] = sections.inserts.as_mut_slice()
-        && insert.section.is_empty()
-        && insert.end == len
+        && insert.anchor().is_none()
+        && insert.commands.end == len
         && len > 0
     {
-        insert.end = new_len;
+        insert.commands.end = new_len;
     }
 }
 
@@ -276,7 +276,7 @@ mod tests {
             ]
         );
         // The appended assignment joins the script's anchorless INSERT.
-        assert_eq!(sections.inserts[0].end, sections.commands().len());
+        assert_eq!(sections.inserts[0].commands.end, sections.commands().len());
     }
 
     #[test]
@@ -316,6 +316,6 @@ mod tests {
             hidden: false,
         };
         assert!(append_assignments(&mut sections, vec![assign]));
-        assert_eq!(sections.unwrap().inserts[0].end, 0);
+        assert_eq!(sections.unwrap().inserts[0].commands.end, 0);
     }
 }

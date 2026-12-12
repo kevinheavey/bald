@@ -140,7 +140,7 @@ pub fn plan(args: &LinkArgs<'_, '_>, positions: &[u32], end: usize) -> Plan {
             // GNU opens only named assignments while reading the script.
             // Section addresses, emitted data and `.` changes are evaluated
             // later and must not extract an archive member ahead of an object.
-            if script.match_source_order || script.inserts.iter().any(|insert| !insert.section.is_empty()) {
+            if script.match_source_order || script.inserts.iter().any(|insert| insert.anchor().is_some()) {
                 // INSERT permutes layout commands, not their opening order.
                 // Pair each RHS with extraction_definitions in source order,
                 // including a PROVIDE before a later full-script assignment.

@@ -105,12 +105,11 @@ pub fn insert_or_replace(
 ) -> anyhow::Result<()> {
     assert!(!state.lld);
     match path {
-        "i" => state.sections.get_or_insert_with(Default::default).inserts.push(bald_script_decls::Insert {
-            after: true,
-            section: ".text".into(),
-            start: 0,
-            end: 0,
-        }),
+        "i" => state
+            .sections
+            .get_or_insert_with(Default::default)
+            .inserts
+            .push(bald_script_decls::Insert::relative(0..0, true, ".text".into()).unwrap()),
         "r" => state.search_dirs.1 = true,
         _ => panic!("unexpected fixture"),
     }
@@ -133,12 +132,7 @@ fn anchor_step(prior_insert: bool, prior_replace: bool, inserting: bool) -> bool
     if prior_insert || prior_replace {
         let sections = state.script.script_sections.get_or_insert_with(Default::default);
         if prior_insert {
-            sections.inserts.push(bald_script_decls::Insert {
-                after: prior_after,
-                section: ".old".into(),
-                start: 0,
-                end: 0,
-            });
+            sections.inserts.push(bald_script_decls::Insert::relative(0..0, prior_after, ".old".into()).unwrap());
         }
         sections.pending_inserts = prior_insert && prior_replace;
     }

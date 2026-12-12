@@ -10,12 +10,7 @@ fn script(text: &str) -> Sections {
 fn assignments_without_following_output_preserve_builtin_geometry() {
     let mut implicit = script("SECTIONS { PROVIDE(pv = pt); }");
     implicit.default_precedes = true;
-    implicit.inserts.push(bald_script_decls::Insert {
-        start: 0,
-        after: true,
-        section: Default::default(),
-        end: implicit.commands().len(),
-    });
+    implicit.inserts.push(bald_script_decls::Insert::after_last(0..implicit.commands().len()));
     assert!(!needs_reflow(&implicit));
     assert!(!needs_reflow(&script("SECTIONS { marker = 5; } INSERT AFTER .text;")));
     let trailing = script(
@@ -44,8 +39,8 @@ fn prepended_cli_assignment_does_not_position_insert_output() {
     let mut sections = script("SECTIONS { .inserted : { *(.payload) } } INSERT AFTER .text;");
     let assignment = script("SECTIONS { marker = 5; }").commands()[0].clone();
     sections.edit_commands(|commands| commands.insert(0, assignment));
-    sections.inserts[0].start += 1;
-    sections.inserts[0].end += 1;
+    sections.inserts[0].commands.start += 1;
+    sections.inserts[0].commands.end += 1;
     assert!(!dot_owns_address(&sections, 1));
     assert!(!needs_reflow(&sections));
 }
