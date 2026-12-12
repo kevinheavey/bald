@@ -116,6 +116,10 @@ fn forward_debug_map<'data>(
                 )?
                 else {
                     events.push(Event::Intern(interned));
+                    // A dead-stripped function has no address. Its size
+                    // entry, the empty-named N_FUN after it, goes with it:
+                    // alone it pairs with nothing.
+                    omitted_function |= symbol.n_type == N_FUN;
                     continue;
                 };
                 output.n_sect = section;
