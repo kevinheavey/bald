@@ -1011,10 +1011,29 @@ Using bald in Chromium's build found:
   a full one (6.5 s). An image of the recorded file and size whose times
   moved is now `OutputTimesChanged` too, its bytes proven by the re-placing
   patch's digest, and a side output whose modification time moved to the
-  image's current one passes as drift (the PDB if its info stream's GUID and age are the image's CodeView record's, a kept
+  image's current one passes as drift (the PDB on its metadata, a kept
   artifact on its bytes). The generators now take 0.17 s, then 0.65 s at
   every later edit (the digest of their 300 MiB images); rebuilds 42-43 s,
-  weighted link 8.9 s.
+  weighted link 8.9 s. A PDB whose times moved must also name the image
+  (its info stream's GUID and age are the image's CodeView record's): a
+  link that leaves debug info alone never reads it otherwise.
+
+The historical report this followed (llvm/llvm-project#35265: a debug
+component build, 121.1 s rebuild, 98.3 weighted seconds of links) no longer
+reproduces. In a debug component build (`is_debug`, `is_component_build`,
+`symbol_level = 2`; chrome.dll 405 MiB) at the same Chromium revision, the
+edit compiles one object and relinks `base.dll` alone: its import library
+comes out unchanged and the `solink` rule's restat stops there.
+
+| linker | rebuild | `base.dll` link |
+| --- | --- | --- |
+| LLD | 6.1-6.2 s | 0.62-0.64 s |
+| bald `/INCREMENTAL`, first (full) | 6.0 s | 0.32 s |
+| bald `/INCREMENTAL`, patch | 5.7-5.8 s | 0.13-0.14 s |
+
+Siso's own work is most of the 6 s; bald saves about 0.5 s of link per
+edit. Bald's first link left the import library as LLD's had too: nothing
+downstream relinked.
 
 ## Godot 4.1 header edit under MSVC (godotengine/godot#77968, 2026-12-11)
 
