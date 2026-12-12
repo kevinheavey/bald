@@ -74,9 +74,10 @@ fn merge_into(into: &mut Element, from: Element) -> Option<()> {
         if into.children.iter().any(|existing| same(existing, &child)) {
             continue;
         }
-        let namesake = into.children.iter_mut().find(|existing| {
-            (existing.namespace.as_str(), existing.name.as_str()) == (child.namespace.as_str(), child.name.as_str())
-        });
+        let namesake = into
+            .children
+            .iter_mut()
+            .find(|existing| same_namespace(&existing.namespace, &child.namespace) && existing.name == child.name);
         match namesake {
             Some(existing) if SINGLE.contains(&child.name.as_str()) => merge_into(existing, child)?,
             Some(_) if !REPEATED.contains(&child.name.as_str()) => return None,
@@ -86,9 +87,19 @@ fn merge_into(into: &mut Element, from: Element) -> Option<()> {
     Some(())
 }
 
+/// `mt.exe` and LLVM's merger read the assembly schema's versions as one
+/// namespace: a `trustInfo` in asm.v2 (Visual Studio's `app.manifest`) or
+/// inheriting asm.v1 is the generated asm.v3 one's namesake. Kept apart,
+/// the image would hold two `trustInfo`s, which Windows refuses.
+fn same_namespace(a: &str, b: &str) -> bool {
+    const ASSEMBLY_VERSIONS: &[&str] =
+        &[ASSEMBLY, "urn:schemas-microsoft-com:asm.v2", "urn:schemas-microsoft-com:asm.v3"];
+    a == b || (ASSEMBLY_VERSIONS.contains(&a) && ASSEMBLY_VERSIONS.contains(&b))
+}
+
 /// Equal as XML: attribute order does not count.
 fn same(a: &Element, b: &Element) -> bool {
-    a.namespace == b.namespace
+    same_namespace(&a.namespace, &b.namespace)
         && a.name == b.name
         && a.text == b.text
         && a.attributes.len() == b.attributes.len()
@@ -250,6 +261,23 @@ mod tests {
         // The same dependency twice is one dependency.
         let one = assembly(&dependency("A"));
         assert_eq!(merged(&[&one, &one]).unwrap(), one);
+    }
+
+    /// Visual Studio's `app.manifest` puts `trustInfo` in asm.v2; one that
+    /// inherits asm.v1 is the same element too. Each merges with the
+    /// generated asm.v3 `trustInfo` rather than adding a second one, and a
+    /// differing level is a conflict for the SDK tool to report.
+    #[test]
+    fn trust_info_in_other_assembly_schema_versions_merges_with_the_generated_one() {
+        let trust = |namespace: &str, level: &str| {
+            format!(
+                "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\"><trustInfo{namespace}><security><requestedPrivileges><requestedExecutionLevel level=\"{level}\" uiAccess=\"false\"/></requestedPrivileges></security></trustInfo></assembly>"
+            )
+        };
+        for namespace in ["", " xmlns=\"urn:schemas-microsoft-com:asm.v2\""] {
+            assert_eq!(merged(&[&trust(namespace, "asInvoker")]).unwrap(), assembly(""), "{namespace}");
+            assert_eq!(merged(&[&trust(namespace, "requireAdministrator")]), None, "{namespace}");
+        }
     }
 
     #[test]
