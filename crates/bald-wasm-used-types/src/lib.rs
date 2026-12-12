@@ -8,9 +8,9 @@ use bald_wasm_object::object::{Import, Object, Stub};
 pub struct Uses<'r, 'a> {
     pub opts: &'r bald_wasm_options::Options,
     pub objects: &'r [Object<'a>],
+    pub function_layout: &'r bald_wasm_memory_types::FinalFunctions,
     pub active: &'r [bool],
     pub functions: &'r [(usize, usize)],
-    pub signature_prefix: usize,
     pub live_tags: &'r std::collections::BTreeSet<(usize, usize)>,
     pub live_globals: &'r [(usize, usize)],
     pub global_imports: &'r mut [Import<'a>],
@@ -24,12 +24,6 @@ pub struct Uses<'r, 'a> {
     pub wrappers: &'r mut [(u32, Vec<u8>)],
     pub tls_type: &'r mut u32,
     pub void_type: &'r mut u32,
-    /// Which of the linker's own functions the output has: the constructor
-    /// dispatcher, __wasm_init_tls (`tls_type`), and the later ones of
-    /// `void_type` (memory initialization and relocation functions).
-    pub ctors: bool,
-    pub tls: bool,
-    pub void_later: bool,
 }
 
 /// Keep only the types the output uses, renumbered in the order wasm-ld
@@ -42,9 +36,9 @@ pub fn retain(uses: Uses<'_, '_>) -> anyhow::Result<()> {
     let Uses {
         opts,
         objects,
+        function_layout,
         active,
         functions,
-        signature_prefix,
         live_tags,
         live_globals,
         global_imports,
@@ -58,9 +52,6 @@ pub fn retain(uses: Uses<'_, '_>) -> anyhow::Result<()> {
         wrappers,
         tls_type,
         void_type,
-        ctors,
-        tls,
-        void_later,
     } = uses;
     let inputs = || (objects.iter().zip(active)).filter(|(_, active)| **active);
     if inputs().any(|(object, _)| object.modern_types()) {
@@ -78,7 +69,7 @@ pub fn retain(uses: Uses<'_, '_>) -> anyhow::Result<()> {
     // Each input's live functions, found by bisection: `functions` is
     // sorted, and a walk would cost more than the rest of this pass.
     let mut groups = Vec::new();
-    let mut start = signature_prefix;
+    let mut start = function_layout.signature_prefix;
     while let Some(&(oi, _)) = functions.get(start) {
         let end = start + functions[start..].partition_point(|f| f.0 == oi);
         groups.push((oi, &functions[start..end]));
@@ -135,19 +126,19 @@ pub fn retain(uses: Uses<'_, '_>) -> anyhow::Result<()> {
             add(&mut new, &mut order, type_maps[oi][reference.index as usize]);
         }
     }
-    if ctors {
+    if function_layout.ctors_id.is_some() {
         add(&mut new, &mut order, *void_type);
     }
-    if tls {
+    if function_layout.tls_id.is_some() {
         add(&mut new, &mut order, *tls_type);
     }
-    for &(oi, ci) in &functions[..signature_prefix] {
+    for &(oi, ci) in &functions[..function_layout.signature_prefix] {
         add(&mut new, &mut order, type_maps[oi][objects[oi].functions[ci] as usize]);
     }
     for stub in stubs.iter() {
         add(&mut new, &mut order, stub.ty);
     }
-    if void_later {
+    if function_layout.runtime_void_count() != 0 {
         add(&mut new, &mut order, *void_type);
     }
     for &(oi, group) in &groups {

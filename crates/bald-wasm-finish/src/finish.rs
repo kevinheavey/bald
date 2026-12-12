@@ -7,21 +7,16 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Finish<'ctx, 'a> {
+    pub function_layout: &'ctx bald_wasm_memory_types::FinalFunctions,
     pub active: Vec<bool>,
     pub archive_pool: Option<bald_wasm_inputs::inputs::ArchivePool>,
-    /// Each synthetic function's index, present only when it is emitted.
-    pub ctors_id: Option<u32>,
     pub data_end: u64,
-    pub data_relocs_id: Option<u32>,
     pub features: BTreeSet<String>,
-    pub function_count: u32,
     pub function_ids: RaggedTable<Option<u32>>,
     pub functions: Vec<(usize, usize)>,
     pub global_imports: Vec<bald_wasm_object::object::Import<'a>>,
-    pub global_relocs_id: Option<u32>,
     pub got: BTreeMap<(usize, usize), u32>,
     pub imports: Vec<(bald_wasm_object::object::Import<'a>, u32)>,
-    pub init_memory_id: Option<u32>,
     pub objects: &'ctx Vec<bald_wasm_object::object::Object<'a>>,
     pub opts: &'ctx Options,
     pub output: Vec<u8>,
@@ -33,32 +28,25 @@ pub struct Finish<'ctx, 'a> {
     pub symbols: Vec<(usize, usize)>,
     pub synthetic_global_ids: hashbrown::HashMap<bald_wasm_options::SyntheticGlobal, u32>,
     pub timer: &'ctx mut bald_timing::Timer,
-    pub start_id: Option<u32>,
-    pub tls_id: Option<u32>,
     pub tls_base: u64,
     pub values: bald_wasm_values::values::SymbolValues,
     pub weak_functions: Vec<bald_wasm_object::object::Stub>,
-    pub weak_start: u32,
     pub synthetic_wrapper_ids: hashbrown::HashMap<bald_wasm_options::SyntheticFunction, u32>,
     pub wrapper_ids: hashbrown::HashMap<(usize, usize), u32>,
 }
 
 pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
     let Finish {
+        function_layout,
         active,
         archive_pool,
-        ctors_id,
         data_end,
-        data_relocs_id,
         features,
-        function_count,
         function_ids,
         functions,
         global_imports,
-        global_relocs_id,
         got,
         imports,
-        init_memory_id,
         objects,
         opts,
         mut output,
@@ -68,23 +56,21 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
         passive_data,
         staged,
         symbols,
-        start_id,
         synthetic_global_ids,
         timer,
-        tls_id,
         tls_base,
         values,
         weak_functions,
-        weak_start,
         wrapper_ids,
         synthetic_wrapper_ids,
     } = input;
     let synthetic = [
-        ("__wasm_call_ctors", ctors_id),
-        ("__wasm_init_memory", init_memory_id),
-        ("__wasm_apply_data_relocs", data_relocs_id),
-        ("__wasm_apply_global_relocs", global_relocs_id),
-        ("__wasm_start", start_id),
+        ("__wasm_call_ctors", function_layout.ctors_id),
+        ("__wasm_init_memory", function_layout.init_memory_id()),
+        ("__wasm_apply_data_relocs", function_layout.data_relocs_id),
+        ("__wasm_apply_global_relocs", function_layout.global_relocs_id),
+        ("__wasm_start", function_layout.start_id),
+        ("__wasm_init_tls", function_layout.tls_id),
     ];
     if !opts.relocatable() && !opts.trace_symbols.is_empty() {
         for name in [Some("__wasm_call_ctors"), (!opts.pic()).then(|| opts.stack_pointer_name())].into_iter().flatten()
@@ -97,7 +83,7 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
     if opts.keep_metadata("name") {
         let (maps, literal) = {
             let mut literal = HashSet::new();
-            let mut names = vec![None; imports.len() + function_count as usize];
+            let mut names = vec![None; imports.len() + function_layout.function_count as usize];
             // Like wasm-ld, an imported function is named after its symbol,
             // not after an explicit import name; the first symbol names an
             // import that several share.
@@ -175,14 +161,11 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
             // signature).
             for (index, stub) in weak_functions.iter().enumerate() {
                 let symbol = &objects[stub.symbol.0].symbols[stub.symbol.1];
-                names[weak_start as usize + index] = Some(if stub.weak {
+                names[function_layout.weak_start as usize + index] = Some(if stub.weak {
                     format!("undefined_weak:{}", symbol.name).into()
                 } else {
                     Cow::Borrowed("undefined_stub")
                 });
-            }
-            if let Some(tls_id) = tls_id {
-                names[tls_id as usize] = Some("__wasm_init_tls".into());
             }
             for (name, index) in synthetic {
                 if let Some(index) = index {
@@ -224,7 +207,7 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                         && sym.weak()
                         && values
                             .get(&r)
-                            .and_then(|value| value.checked_sub(u64::from(weak_start)))
+                            .and_then(|value| value.checked_sub(u64::from(function_layout.weak_start)))
                             .and_then(|index| usize::try_from(index).ok())
                             .and_then(|index| weak_functions.get(index))
                             .is_some_and(|stub| stub.weak);
@@ -303,8 +286,8 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                 })?;
                 if s.kind == 0
                     && s.undefined()
-                    && value >= u64::from(weak_start)
-                    && value < u64::from(weak_start) + weak_functions.len() as u64
+                    && value >= u64::from(function_layout.weak_start)
+                    && value < u64::from(function_layout.weak_start) + weak_functions.len() as u64
                 {
                     return None;
                 }
@@ -344,16 +327,13 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                 internal(name.into(), index);
             }
         }
-        if let Some(index) = tls_id {
-            internal("__wasm_init_tls".into(), index);
-        }
         for (i, stub) in weak_functions.iter().enumerate() {
             let name = if stub.weak {
                 objects[stub.symbol.0].symbols[stub.symbol.1].name.to_owned()
             } else {
                 "undefined_stub".into()
             };
-            internal(name, weak_start + i as u32);
+            internal(name, function_layout.weak_start + i as u32);
         }
         for (&r, &index) in &wrapper_ids {
             internal(format!("{}.command_export", objects[r.0].symbols[r.1].name), index);

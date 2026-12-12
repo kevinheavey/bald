@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod export_order;
 
 pub struct Input<'ctx, 'a> {
+    pub function_layout: &'ctx bald_wasm_memory_types::FinalFunctions,
     pub active: &'ctx Vec<bool>,
     pub features: &'ctx BTreeSet<String>,
     pub synthetic_globals: Vec<(SyntheticGlobal, bool)>,
@@ -27,27 +28,20 @@ pub struct Input<'ctx, 'a> {
     pub wrapper_ids: &'ctx hashbrown::HashMap<Ref, u32>,
     pub global_imports: &'ctx Vec<bald_wasm_object::object::Import<'a>>,
     pub want_ctors: bool,
-    /// Each synthetic function's index, present only when it is emitted.
-    pub ctors_id: Option<u32>,
     pub runtime_exports: BTreeSet<String>,
-    pub tls_id: Option<u32>,
     pub synthetic_global_ids: &'ctx hashbrown::HashMap<SyntheticGlobal, u32>,
-    pub initializer: Option<bald_wasm_memory_types::Initializer>,
-    pub global_relocs_id: Option<u32>,
-    pub data_relocs_id: Option<u32>,
-    pub start_id: Option<u32>,
     pub tables: &'ctx bald_wasm_tables::tables::Tables<'a>,
     pub table_functions: Vec<u64>,
     pub passive_elements: &'ctx Vec<(usize, usize, &'ctx bald_wasm_const_expr::Element)>,
     pub table64: bool,
     pub imports: &'ctx Vec<(bald_wasm_object::object::Import<'a>, u32)>,
-    pub function_count: u32,
     pub patcher: &'ctx bald_wasm_patch::Patcher<'ctx, 'a>,
     pub output: &'ctx mut Vec<u8>,
     pub p: &'ctx mut Vec<u8>,
 }
 pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     let Input {
+        function_layout,
         active,
         features,
         synthetic_globals,
@@ -65,25 +59,18 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         synthetic_wrapper_ids,
         global_imports,
         want_ctors,
-        ctors_id,
         runtime_exports,
-        tls_id,
         synthetic_global_ids,
-        initializer,
-        global_relocs_id,
-        data_relocs_id,
-        start_id,
         tables,
         table_functions,
         passive_elements,
         table64,
         imports,
-        function_count,
         patcher,
         output,
         p,
     } = input;
-    let init_memory_id = initializer.map(|init| init.id);
+    let init_memory_id = function_layout.init_memory_id();
     let opts = patcher.opts;
     let objects = patcher.objects;
     let type_maps = patcher.type_maps;
@@ -197,8 +184,8 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         + export_rows.iter().filter(|(_, kind, _)| *kind != 2).count()
         + runtime_exports.len()
         + usize::from(want_ctors && asked)
-        + usize::from(data_relocs_id.is_some())
-        + usize::from(opts.export_all && (global_relocs_id.is_some() || init_memory_id.is_some()));
+        + usize::from(function_layout.data_relocs_id.is_some())
+        + usize::from(opts.export_all && (function_layout.global_relocs_id.is_some() || init_memory_id.is_some()));
     let mut order = export_order::ExportOrder::new(opts, objects, active, ordered_exports > 1);
     if exports.iter().any(|(name, &(oi, _))| {
         objects[oi].name == "<linker-defined symbols>" && (name.starts_with("__start_") || name.starts_with("__stop_"))
@@ -238,7 +225,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     };
     if opts.export_all
         && let Some(bald_wasm_memory_types::Initialization::Shared { flag: init_flag }) =
-            initializer.map(|init| init.action)
+            function_layout.initializer.map(|init| init.action)
     {
         let flag = "__wasm_init_memory_flag";
         ensure!(
@@ -282,14 +269,14 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         rows.push((name.into(), kind, index));
         Ok(())
     };
-    if let Some(id) = data_relocs_id {
+    if let Some(id) = function_layout.data_relocs_id {
         synthetic_export(&mut export_rows, "__wasm_apply_data_relocs", 0, id)?;
     }
     // wasm-ld's synthetic functions are exported by --export-all.
-    if let Some(id) = global_relocs_id.filter(|_| opts.export_all) {
+    if let Some(id) = function_layout.global_relocs_id.filter(|_| opts.export_all) {
         synthetic_export(&mut export_rows, "__wasm_apply_global_relocs", 0, id)?;
     }
-    if let Some(id) = start_id.filter(|_| opts.export_all) {
+    if let Some(id) = function_layout.start_id.filter(|_| opts.export_all) {
         synthetic_export(&mut export_rows, "__wasm_start", 0, id)?;
     }
     if let Some(id) = init_memory_id.filter(|_| opts.export_all) {
@@ -298,7 +285,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     // As in wasm-ld, output exports its constructors only when asked: as
     // the entry (a shared library's default), or by name. Code calling
     // __wasm_call_ctors (a reactor's _initialize) does not export it.
-    if let Some(ctors_id) = ctors_id.filter(|_| want_ctors && asked) {
+    if let Some(ctors_id) = function_layout.ctors_id.filter(|_| want_ctors && asked) {
         ensure!(opts.memory_interface.export() != Some(ctors), "conflicting export name: {ctors}");
         if !export_rows.iter().any(|(n, _, _)| n == ctors) {
             export_rows.push(("__wasm_call_ctors".into(), 0, ctors_id));
@@ -306,7 +293,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     }
     for name in runtime_exports {
         let (kind, index) = if name == "__wasm_init_tls" {
-            (0, tls_id.context("__wasm_init_tls is exported but not defined")?)
+            (0, function_layout.tls_id.context("__wasm_init_tls is exported but not defined")?)
         } else if name == "__indirect_function_table" {
             // As in wasm-ld, only a module with a table can export it.
             let Some(table) = tables.indirect else {
@@ -415,7 +402,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         section(output, 7, p);
     }
     // The start function runs whichever of them exist.
-    let start = start_id.or(init_memory_id).or(global_relocs_id);
+    let start = function_layout.start_id.or(init_memory_id).or(function_layout.global_relocs_id);
     if let Some(start) = start {
         p.clear();
         uint(p, start);
@@ -469,8 +456,8 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         if declare_functions {
             uint(p, 3); // declarative function segment, no runtime table
             p.push(0);
-            uint(p, imports.len() as u32 + function_count);
-            for i in 0..imports.len() as u32 + function_count {
+            uint(p, imports.len() as u32 + function_layout.function_count);
+            for i in 0..imports.len() as u32 + function_layout.function_count {
                 uint(p, i);
             }
         }

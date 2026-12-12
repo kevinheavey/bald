@@ -73,6 +73,36 @@ pub struct ProvisionalFunctions {
     pub weak_start: u32,
 }
 
+/// The finalized function index space shared by the type, code and output sections.
+/// Synthetic function indices are present only for functions actually emitted.
+pub struct FinalFunctions {
+    pub ctors_id: Option<u32>,
+    pub tls_id: Option<u32>,
+    /// Leading entries in the input function list placed before the weak stubs.
+    pub signature_prefix: usize,
+    pub weak_start: u32,
+    pub data_relocs_id: Option<u32>,
+    pub initializer: Option<Initializer>,
+    pub global_relocs_id: Option<u32>,
+    pub start_id: Option<u32>,
+    /// Defined functions, including linker-generated bodies but excluding imports.
+    pub function_count: u32,
+}
+
+impl FinalFunctions {
+    pub fn init_memory_id(&self) -> Option<u32> {
+        self.initializer.map(|init| init.id)
+    }
+
+    /// The void functions after the stubs, including the combined start function.
+    pub fn runtime_void_count(&self) -> u32 {
+        u32::from(self.data_relocs_id.is_some())
+            + u32::from(self.initializer.is_some())
+            + u32::from(self.global_relocs_id.is_some())
+            + u32::from(self.start_id.is_some())
+    }
+}
+
 /// Placed memory and the inputs needed to assign its symbol values.
 pub struct LaidOut<'ctx, 'a> {
     pub memory: MemoryState<'ctx, 'a>,
