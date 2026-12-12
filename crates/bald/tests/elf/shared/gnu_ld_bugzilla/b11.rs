@@ -86,10 +86,9 @@ fn b11_have_m32(t: &TestDir) -> bool {
 #[test]
 fn pr_12001_defsym_definition_stops_archive_extraction() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    let f = cc(&t, "gcc", &[], "f.c", "int f_marker = 1;\nvoid f (void) {}\n");
+    let f = gcc(&t, "f.c", "int f_marker = 1;\nvoid f (void) {}\n");
     let lib = b11_archive(&t, "libf.a", &[&f]);
-    let main =
-        cc(&t, "gcc", &[], "main.c", "extern void f (void);\nvoid (*p) (void) = f;\nint main (void) { return 0; }\n");
+    let main = gcc(&t, "main.c", "extern void f (void);\nvoid (*p) (void) = f;\nint main (void) { return 0; }\n");
     let exe = t.path("a.out");
     assert_success(&b11_gcc(&t, &["-Wl,--defsym=f=4"], &[&main, &lib], &exe));
     let symbols = nm(&[], &exe);
@@ -97,7 +96,7 @@ fn pr_12001_defsym_definition_stops_archive_extraction() {
     assert_eq!(b11_sym(&exe, "f"), 4);
     assert!(!symbols.contains("f_marker"), "archive member was extracted:\n{symbols}");
 
-    let text = gas(&t, "as", &[], "text.s", "\t.text\n\t.global text\ntext:\n\t.long 0\n");
+    let text = native_asm(&t, "text.s", "\t.text\n\t.global text\ntext:\n\t.long 0\n");
     write(
         &t,
         "default.t",
@@ -117,10 +116,8 @@ fn pr_12001_defsym_definition_stops_archive_extraction() {
 #[test]
 fn pr_12066_absolute_dot_assignments_inside_output_section_are_relative() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "code16.s",
         "\t.section .text.a,\"ax\",@progbits\n\t.globl entry_a\nentry_a: .byte 0x90\n\
          \t.section .text.b,\"ax\",@progbits\n\t.globl entry_b\nentry_b: .byte 0x90\n\
@@ -151,10 +148,8 @@ fn pr_12066_absolute_dot_assignments_inside_output_section_are_relative() {
 #[test]
 fn pr_12131_arm_got_relative_word_and_movw_movt_agree() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "gottest.s",
         "\t.text\n\t.global _start\n_start:\n\
          \tmovw r0, :lower16:_GLOBAL_OFFSET_TABLE_-(here+8)\n\
@@ -192,9 +187,9 @@ fn pr_12246_lto_common_symbols_give_no_alignment_warning() {
     let a_source = "int dconst0[6];\nint dconst1[6];\n";
     let b_source = "extern int dconst0[6];\nint dconst1[6];\n\
                     int main (void) { dconst0[1] = 3; dconst1[2] = 4; return dconst0[1] + dconst1[2] - 7; }\n";
-    let a_ir = cc(&t, "gcc", &["-m32", "-O2", "-fcommon", "-flto"], "a_ir.c", a_source);
-    let a_regular = cc(&t, "gcc", &["-m32", "-O2", "-fcommon"], "a_regular.c", a_source);
-    let b_ir = cc(&t, "gcc", &["-m32", "-O2", "-fcommon", "-flto"], "b_ir.c", b_source);
+    let a_ir = gcc_with(&t, &["-m32", "-O2", "-fcommon", "-flto"], "a_ir.c", a_source);
+    let a_regular = gcc_with(&t, &["-m32", "-O2", "-fcommon"], "a_regular.c", a_source);
+    let b_ir = gcc_with(&t, &["-m32", "-O2", "-fcommon", "-flto"], "b_ir.c", b_source);
     for (name, inputs) in [("all_ir", [&a_ir, &b_ir]), ("mixed", [&a_regular, &b_ir]), ("mixed2", [&b_ir, &a_regular])]
     {
         let exe = t.path(name);
@@ -213,7 +208,7 @@ fn pr_12246_lto_common_symbols_give_no_alignment_warning() {
 #[test]
 fn pr_12247_unloadable_plugin_is_named_in_the_diagnostic() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(&t, "gcc", &["-flto"], "m.c", "int main (void) { return 0; }\n");
+    let object = gcc_with(&t, &["-flto"], "m.c", "int main (void) { return 0; }\n");
     write(&t, "textplug.so", "not a shared library\n");
     let mut plugins = vec![t.path("textplug.so")];
     let lib32 = t.path("plug32.so");
@@ -241,10 +236,8 @@ fn pr_12247_unloadable_plugin_is_named_in_the_diagnostic() {
 #[test]
 fn pr_12253_eh_frame_hdr_sorted_with_mixed_fde_encodings() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let absptr = gas(
+    let absptr = native_asm(
         &t,
-        "as",
-        &[],
         "absptr.s",
         "\t.section .text.a,\"ax\",@progbits\n\t.globl fa\nfa:\tret\n\
          \t.section .eh_frame,\"a\",@progbits\n.Lcie:\n\t.long .Lcie_end-.Lcie_start\n.Lcie_start:\n\
@@ -253,10 +246,8 @@ fn pr_12253_eh_frame_hdr_sorted_with_mixed_fde_encodings() {
          \t.long .Lfde_end-.Lfde_start\n.Lfde_start:\n\t.long .Lfde_start-.Lcie\n\t.quad fa\n\t.quad 1\n\
          \t.uleb128 0\n\t.balign 8\n.Lfde_end:\n",
     );
-    let pcrel = gas(
+    let pcrel = native_asm(
         &t,
-        "as",
-        &[],
         "pcrel.s",
         "\t.section .text.unlikely,\"ax\",@progbits\n\t.globl fb\nfb:\t.cfi_startproc\n\tret\n\t.cfi_endproc\n\
          \t.text\n\t.globl _start\n_start:\t.cfi_startproc\n\tcall fb\n\tcall fa\n\tmov $60,%eax\n\
@@ -282,20 +273,14 @@ fn pr_12253_eh_frame_hdr_sorted_with_mixed_fde_encodings() {
 #[test]
 fn pr_12277_lto_removed_reference_to_hidden_undefined_symbol() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let main = cc(
-        &t,
-        "gcc",
-        &[],
-        "main.c",
-        "void foo (char);\nvoid baz (int i) { }\nint main (void) { foo (42); return 0; }\n",
-    );
+    let main = gcc(&t, "main.c", "void foo (char);\nvoid baz (int i) { }\nint main (void) { foo (42); return 0; }\n");
     for visibility in ["hidden", "protected", "internal"] {
         let source = format!(
             "extern int bar (void) __attribute__ ((__visibility__ (\"{visibility}\"), __const__));\n\
              extern void baz (int);\n\
              void foo (char c) {{ int i; if (bar ()) i = c; else i = c; baz (i); }}\n"
         );
-        let foo = cc(&t, "gcc", &["-O1", "-flto"], &format!("foo_{visibility}.c"), &source);
+        let foo = gcc_with(&t, &["-O1", "-flto"], &format!("foo_{visibility}.c"), &source);
         let exe = t.path(&format!("prog_{visibility}"));
         assert_success(&b11_gcc(&t, &["-O1", "-flto"], &[&foo, &main], &exe));
         assert_eq!(run(&exe).status.code(), Some(0), "{visibility}");
@@ -309,9 +294,9 @@ fn pr_12277_lto_removed_reference_to_hidden_undefined_symbol() {
 #[test]
 fn pr_12289_failed_lto_link_leaves_no_temporary_files() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let one = cc(&t, "gcc", &["-flto"], "1.c", "int main (void) { return 0; }\n");
-    let two = cc(&t, "gcc", &["-flto"], "2.c", "int main;\n");
-    let three = cc(&t, "gcc", &["-flto"], "3.c", "extern int nosuch (void);\nint main (void) { return nosuch (); }\n");
+    let one = gcc_with(&t, &["-flto"], "1.c", "int main (void) { return 0; }\n");
+    let two = gcc_with(&t, &["-flto"], "2.c", "int main;\n");
+    let three = gcc_with(&t, &["-flto"], "3.c", "extern int nosuch (void);\nint main (void) { return nosuch (); }\n");
     for (name, inputs) in [("dup", vec![one.as_path(), two.as_path()]), ("undef", vec![three.as_path()])] {
         let tmp = t.path(&format!("tmp_{name}"));
         std::fs::create_dir(&tmp).unwrap();
@@ -330,9 +315,8 @@ fn pr_12289_failed_lto_link_leaves_no_temporary_files() {
 #[test]
 fn pr_12291_relocatable_link_of_ir_main_and_regular_foo() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let main =
-        cc(&t, "gcc", &["-O", "-flto"], "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
-    let foo = cc(&t, "gcc", &["-O"], "foo.c", "int foo (void) { return 9; }\n");
+    let main = gcc_with(&t, &["-O", "-flto"], "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
+    let foo = gcc_with(&t, &["-O"], "foo.c", "int foo (void) { return 9; }\n");
     let partial = t.path("prog.o");
     assert_success(&ld(&["-r"], &[&main, &foo], &partial));
     let exe = t.path("prog");
@@ -353,15 +337,14 @@ fn pr_12293_lto_with_all_ir_objects_in_an_archive() {
              void {name} (void) {{ printf (\"Hello from %s!\\n\", __FUNCTION__); }}\n"
         )
     };
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &["-O", "-flto"],
         "main.c",
         "extern void foo (void);\nextern void bar (void);\nint main (void) { foo (); bar (); return 0; }\n",
     );
-    let foo = cc(&t, "gcc", &["-O", "-flto"], "foo.c", &print("foo"));
-    let bar = cc(&t, "gcc", &["-O"], "bar.c", &print("bar"));
+    let foo = gcc_with(&t, &["-O", "-flto"], "foo.c", &print("foo"));
+    let bar = gcc_with(&t, &["-O"], "bar.c", &print("bar"));
     let archive = b11_archive(&t, "prog.a", &[&main, &foo, &bar]);
     let exe = t.path("prog");
     assert_success(&b11_gcc(&t, &["-O", "-flto", "-fuse-linker-plugin"], &[&archive], &exe));
@@ -375,9 +358,8 @@ fn pr_12293_lto_with_all_ir_objects_in_an_archive() {
 #[test]
 fn pr_12295_lto_whole_archive_member_with_main() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    let foo = cc(&t, "gcc", &["-O", "-flto"], "foo.c", "int foo (void) { return 7; }\n");
-    let main =
-        cc(&t, "gcc", &["-O", "-flto"], "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
+    let foo = gcc_with(&t, &["-O", "-flto"], "foo.c", "int foo (void) { return 7; }\n");
+    let main = gcc_with(&t, &["-O", "-flto"], "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
     let archive = b11_archive(&t, "main.a", &[&main]);
     let exe = t.path("prog");
     let archive = archive.to_str().unwrap();
@@ -395,9 +377,9 @@ fn pr_12295_lto_whole_archive_member_with_main() {
 fn pr_12314_ir_archive_before_its_only_reference_stays_unused() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let flags = ["-O", "-flto", "-fno-fat-lto-objects"];
-    let main = cc(&t, "gcc", &flags, "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
-    let foo = cc(&t, "gcc", &flags, "foo.c", "extern int bar (void);\nint foo (void) { return bar (); }\n");
-    let bar = cc(&t, "gcc", &flags, "bar.c", "int bar (void) { return 0; }\n");
+    let main = gcc_with(&t, &flags, "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
+    let foo = gcc_with(&t, &flags, "foo.c", "extern int bar (void);\nint foo (void) { return bar (); }\n");
+    let bar = gcc_with(&t, &flags, "bar.c", "int bar (void) { return 0; }\n");
     b11_archive(&t, "libbar.a", &[&bar]);
     let mut command = driver(&t, "gcc");
     command.args(["-O", "-flto", "-L."]).arg(&main).arg("-lbar").arg(&foo);
@@ -411,17 +393,16 @@ fn pr_12314_ir_archive_before_its_only_reference_stays_unused() {
 #[test]
 fn pr_12319_lto_whole_archive_with_common_variable() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    let bar = cc(&t, "gcc", &["-flto", "-fcommon"], "bar.c", "int i;\nint bar (void) { return 5; }\n");
+    let bar = gcc_with(&t, &["-flto", "-fcommon"], "bar.c", "int i;\nint bar (void) { return 5; }\n");
     let archive = b11_archive(&t, "libbar.a", &[&bar]);
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &["-flto"],
         "main.c",
         "extern void foo (void);\nextern int i;\nint main (void) { foo (); return i; }\n",
     );
     let foo =
-        cc(&t, "gcc", &["-flto"], "foo.c", "extern int bar (void);\nextern int i;\nvoid foo (void) { i = bar (); }\n");
+        gcc_with(&t, &["-flto"], "foo.c", "extern int bar (void);\nextern int i;\nvoid foo (void) { i = bar (); }\n");
     let exe = t.path("prog");
     let archive = archive.to_str().unwrap();
     let main = main.to_str().unwrap();
@@ -438,12 +419,10 @@ fn pr_12319_lto_whole_archive_with_common_variable() {
 #[test]
 fn pr_12323_lto_tls_definition_used_by_regular_object() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let foo = cc(&t, "gcc", &["-O2", "-flto"], "foo.c", "__thread int foo = 7;\n");
-    let bar = cc(&t, "gcc", &["-O2"], "bar.c", "extern __thread int foo;\nint bar (void) { return foo; }\n");
-    let main = cc(
+    let foo = gcc_lto(&t, "foo.c", "__thread int foo = 7;\n");
+    let bar = gcc_o2(&t, "bar.c", "extern __thread int foo;\nint bar (void) { return foo; }\n");
+    let main = gcc_lto(
         &t,
-        "gcc",
-        &["-O2", "-flto"],
         "main.c",
         "extern int bar (void);\nextern __thread int foo;\nint main (void) { return bar () + foo; }\n",
     );
@@ -514,8 +493,7 @@ fn pr_12339_arm_plt_call_to_warning_symbol_runs() {
 #[test]
 fn pr_12356_script_assignment_overrides_object_definition() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object =
-        gas(&t, "as", &[], "defined5.s", "\t.globl\tdefined\n\t.data\n\t.byte 0\n\t.text\n\t.byte 0\ndefined:\n");
+    let object = native_asm(&t, "defined5.s", "\t.globl\tdefined\n\t.data\n\t.byte 0\n\t.text\n\t.byte 0\ndefined:\n");
     write(
         &t,
         "defined5.t",
@@ -537,7 +515,7 @@ fn pr_12356_script_assignment_overrides_object_definition() {
 #[test]
 fn pr_12364_lto_reference_to_linker_defined_etext() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(&t, "gcc", &["-flto"], "1.c", "extern char _etext[];\nint main (void) { return _etext[0]; }\n");
+    let object = gcc_with(&t, &["-flto"], "1.c", "extern char _etext[];\nint main (void) { return _etext[0]; }\n");
     let exe = t.path("prog");
     assert_success(&b11_gcc(&t, &["-flto", "-fuse-linker-plugin"], &[&object], &exe));
     b11_sym(&exe, "_etext");
@@ -551,13 +529,7 @@ fn pr_12364_lto_reference_to_linker_defined_etext() {
 #[test]
 fn pr_12365_undefined_reference_from_lto_output_is_reported() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(
-        &t,
-        "gcc",
-        &["-O2", "-flto"],
-        "m.c",
-        "int main (void) { __asm__ volatile (\"call nosuch_fn\"); return 0; }\n",
-    );
+    let object = gcc_lto(&t, "m.c", "int main (void) { __asm__ volatile (\"call nosuch_fn\"); return 0; }\n");
     let stderr = rejected(&b11_gcc(&t, &["-O2", "-flto"], &[&object], &t.path("m")));
     assert!(stderr.contains("nosuch_fn"), "{stderr}");
 }
@@ -570,17 +542,10 @@ fn pr_12365_undefined_reference_from_lto_output_is_reported() {
 #[test]
 fn pr_12366_shared_pointer_to_hidden_ifunc_in_later_object() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let foo = cc(
+    let foo =
+        gcc_pic(&t, "foo.c", "extern void foo (void);\nvoid (*f) (void) = &foo;\nint run (void) { f (); return 0; }\n");
+    let bar = gcc_pic(
         &t,
-        "gcc",
-        &["-fPIC"],
-        "foo.c",
-        "extern void foo (void);\nvoid (*f) (void) = &foo;\nint run (void) { f (); return 0; }\n",
-    );
-    let bar = cc(
-        &t,
-        "gcc",
-        &["-fPIC"],
         "bar.c",
         "#include <stdio.h>\nvoid doit (void) { printf (\"Hello, world!\\n\"); }\n\
          void (*get_foo (void)) (void) { return &doit; }\n\
@@ -590,7 +555,7 @@ fn pr_12366_shared_pointer_to_hidden_ifunc_in_later_object() {
     assert_success(&ld(&["-shared"], &[&foo, &bar], &lib));
     let relocs = readelf_ok(&["-rW"], &lib);
     assert!(relocs.contains("R_X86_64_IRELATIVE"), "{relocs}");
-    let main = cc(&t, "gcc", &[], "m.c", "int run (void);\nint main (void) { return run (); }\n");
+    let main = gcc(&t, "m.c", "int run (void);\nint main (void) { return run (); }\n");
     let exe = t.path("m");
     assert_success(&b11_gcc(&t, &[], &[&main, &lib], &exe));
     let result = run_with_library_path(&exe, t.dir.path());
@@ -624,7 +589,7 @@ fn pr_12369_lto_optimized_out_ir_symbols_are_not_in_symtab() {
 #[test]
 fn pr_12380_failed_script_assert_is_reported_once() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "x.s", "\t.text\n\tnop\n");
+    let object = native_asm(&t, "x.s", "\t.text\n\tnop\n");
     write(&t, "top.lds", "ASSERT(2 * 2 == 5, \"violation of the fundamental laws\");\n");
     write(&t, "inner.lds", "SECTIONS { .text : { *(.text) ASSERT(. == 99, \"dot is not 99\"); } }\n");
     for (script, message) in [("top.lds", "violation of the fundamental laws"), ("inner.lds", "dot is not 99")] {
@@ -640,8 +605,8 @@ fn pr_12380_failed_script_assert_is_reported_once() {
 #[test]
 fn pr_12430_relocatable_link_of_regular_main_and_ir_foo() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let main = cc(&t, "gcc", &[], "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
-    let foo = cc(&t, "gcc", &["-flto"], "foo.c", "int foo (void) { return 9; }\n");
+    let main = gcc(&t, "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
+    let foo = gcc_with(&t, &["-flto"], "foo.c", "int foo (void) { return 9; }\n");
     let partial = t.path("prog.o");
     assert_success(&ld(&["-r"], &[&main, &foo], &partial));
     let exe = t.path("prog");
@@ -656,15 +621,14 @@ fn pr_12430_relocatable_link_of_regular_main_and_ir_foo() {
 #[test]
 fn pr_12439_regular_archive_between_ir_objects() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &["-flto"],
         "main.c",
         "extern int foo (void);\nextern int bar (void);\nint main (void) { return foo () + bar (); }\n",
     );
-    let foo = cc(&t, "gcc", &[], "foo.c", "int foo (void) { return 2; }\n");
-    let bar = cc(&t, "gcc", &["-flto"], "bar.c", "int bar (void) { return 3; }\n");
+    let foo = gcc(&t, "foo.c", "int foo (void) { return 2; }\n");
+    let bar = gcc_with(&t, &["-flto"], "bar.c", "int bar (void) { return 3; }\n");
     let archive = b11_archive(&t, "libfoo.a", &[&foo]);
     let exe = t.path("prog");
     let out = b11_gcc(&t, &["-flto", "-Wl,--cref"], &[&main, &archive, &bar], &exe);
@@ -691,10 +655,8 @@ fn pr_12451_build_id_covers_section_contents() {
         line.split_whitespace().last().unwrap().to_owned()
     };
     let program = |name: &str, data: u32| {
-        gas(
+        native_asm(
             &t,
-            "as",
-            &[],
             &format!("{name}_{data}.s"),
             &format!(
                 "\t.globl _start\n_start:\n\tcall {name}\n\tret\n\

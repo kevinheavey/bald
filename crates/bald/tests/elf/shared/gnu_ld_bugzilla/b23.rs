@@ -148,7 +148,7 @@ fn pr_20797_m68k_executable_no_none_relocs() {
 fn pr_20800_large_model_pltoff64_in_group() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = "#include <stdio.h>\nint main(void) { printf(\"Hello World\\n\"); return 0; }\n";
-    let object = cc(&t, "gcc", &["-mcmodel=large", "-fno-builtin", "-fPIC"], "test.c", source);
+    let object = gcc_with(&t, &["-mcmodel=large", "-fno-builtin", "-fPIC"], "test.c", source);
     assert!(objdump(&["-dr"], &object).contains("R_X86_64_PLTOFF64"));
     let object = object.to_str().unwrap();
     for (mode, name) in [("-pie", "pie"), ("-no-pie", "nopie")] {
@@ -197,18 +197,14 @@ fn pr_20815_low_script_section_keeps_program_headers_loaded() {
 #[test]
 fn pr_20830_plt_sections_have_unwind_info() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let x86_64 = gas(
+    let x86_64 = asm64(
         &t,
-        "as",
-        &["--64"],
         "x86_64.s",
         "\t.text\n\t.globl foo\n\t.type foo, @function\nfoo:\n\t.cfi_startproc\n\tcall\tfunc@plt\n\
          \tmovq\tfunc@GOTPCREL(%rip), %rax\n\t.cfi_endproc\n",
     );
-    let i386 = gas(
+    let i386 = asm32(
         &t,
-        "as",
-        &["--32"],
         "i386.s",
         "\t.text\n\t.globl foo\n\t.type foo, @function\nfoo:\n\t.cfi_startproc\n\tcall\tfunc@plt\n\
          \tmovl\tfunc@GOT(%ebx), %eax\n\t.cfi_endproc\n",
@@ -241,18 +237,14 @@ fn pr_20830_plt_sections_have_unwind_info() {
 #[test]
 fn pr_20882_gc_sections_debug_info_relocations() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let t1 = gas(
+    let t1 = native_asm(
         &t,
-        "as",
-        &[],
         "t1.s",
         "\t.text\n\t.globl main\n\t.type main, @function\nmain:\n\tret\n\
          \t.section .debug_info,\"\",@progbits\n\t.long t.c.4903c230+2\n",
     );
-    let t2 = gas(
+    let t2 = native_asm(
         &t,
-        "as",
-        &[],
         "t2.s",
         "\t.section .debug_info,\"\",@progbits\n\t.hidden t.c.4903c230\n\t.globl t.c.4903c230\n\
          t.c.4903c230:\n\t.long 0x28\n",
@@ -262,27 +254,21 @@ fn pr_20882_gc_sections_debug_info_relocations() {
     let dump = readelf_ok(&["-x", ".debug_info"], &out);
     assert!(dump.contains("06000000 28000000"), "{dump}");
 
-    let a = gas(
+    let a = native_asm(
         &t,
-        "as",
-        &[],
         "a.s",
         "\t.text\n\t.globl main\n\t.type main, %function\nmain:\n\t.byte 0\n\
          \t.section .debug_info,\"\",%progbits\n\t.dc.a t.c.4903c230+2\n",
     );
-    let b = gas(
+    let b = native_asm(
         &t,
-        "as",
-        &[],
         "b.s",
         "\t.section .debug_info,\"\",%progbits\n\t.hidden t.c.4903c230\n\t.globl t.c.4903c230\n\
          t.c.4903c230:\n\t.dc.a .Ldebug_abbrev0\n\t.section .debug_abbrev,\"\",%progbits\n\
          .Ldebug_abbrev0:\n\t.byte 0x61\n\t.byte 0x62\n\t.byte 0x63\n\t.byte 0x64\n",
     );
-    let c = gas(
+    let c = native_asm(
         &t,
-        "as",
-        &[],
         "c.s",
         "\t.section .debug_info,\"\",%progbits\n\t.hidden t.c.4903c231\n\t.globl t.c.4903c231\n\
          t.c.4903c231:\n\t.byte 0x29\n",
@@ -344,7 +330,7 @@ fn pr_21086_static_with_dynamic_list_stays_static() {
 fn pr_21250_sysroot_does_not_search_host_directories() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::create_dir(t.path("empty")).unwrap();
-    let object = gas(&t, "as", &[], "m.s", ".globl _start\n.text\n_start: ret\n");
+    let object = native_asm(&t, "m.s", ".globl _start\n.text\n_start: ret\n");
     let sysroot = format!("--sysroot={}", t.path("empty").display());
     let stderr = rejected(&ld(&[&sysroot, "-lc"], &[&object], &t.path("x")));
     assert!(stderr.contains("-lc"), "{stderr}");
@@ -356,10 +342,10 @@ fn pr_21250_sysroot_does_not_search_host_directories() {
 fn pr_21251_sysroot_token_in_library_path_and_input() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::create_dir_all(t.path("sr/lib")).unwrap();
-    let value = gas(&t, "as", &[], "v.s", ".globl val\n.data\nval: .long 42\n");
+    let value = native_asm(&t, "v.s", ".globl val\n.data\nval: .long 42\n");
     std::fs::copy(&value, t.path("sr/lib/vobj.o")).unwrap();
     checked(Command::new("ar").arg("rc").arg(t.path("sr/lib/libv.a")).arg(&value));
-    let main = gas(&t, "as", &[], "m.s", ".globl _start\n.text\n_start: mov val(%rip), %edi\nmov $60, %eax\nsyscall\n");
+    let main = native_asm(&t, "m.s", ".globl _start\n.text\n_start: mov val(%rip), %edi\nmov $60, %eax\nsyscall\n");
     let sysroot = format!("--sysroot={}", t.path("sr").display());
     let exe = t.path("a1");
     assert_success(&ld(&[&sysroot, "-L$SYSROOT/lib", main.to_str().unwrap(), "-lv"], &[], &exe));
@@ -400,10 +386,8 @@ fn pr_21274_pe_auto_import_long_symbol_name() {
 #[test]
 fn pr_21168_i386_lea_got_without_base_register_in_shared_object() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "b.S",
         "\t.text\n\t.globl\tbar\n\t.type\tbar, @function\nbar:\n\tcall\t__x86.get_pc_thunk.ax\n\
          \taddl\t$_GLOBAL_OFFSET_TABLE_, %eax\n\tlea\tfoo@GOT, %ecx\n\tmov\t(%eax,%ecx,1), %eax\n\tret\n\

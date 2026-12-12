@@ -97,10 +97,8 @@ fn pr_16017_thumb_only_shared_library_gets_thumb_plt() {
 #[test]
 fn pr_16127_noload_output_section_contents_not_written() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "a.s",
         ".text\n.globl _start\n_start: ret\n.section .ub,\"aw\",@nobits\n.space 0x100\n\
          .section .idata0,\"aw\",@progbits\n.fill 0x720,1,0x5a\n\
@@ -165,10 +163,8 @@ fn pr_16340_aarch64_initial_exec_tls_with_got_inside_output_section() {
 #[test]
 fn pr_16345_eh_frame_with_unsorted_relocations() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "h.s",
         "\t.text\n\t.globl _start\n_start:\tcall bar\n\tret\nbar:\tret\n\
          \t.section .init,\"ax\",@progbits\n\t.globl baz\nbaz:\tret\n\
@@ -206,13 +202,13 @@ fn pr_16345_eh_frame_with_unsorted_relocations() {
 #[test]
 fn pr_16403_as_needed_group_library_needed_by_archive_member() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let real = cc(&t, "gcc", &["-fPIC"], "real.c", "void need_me(void) {}\n");
+    let real = gcc_pic(&t, "real.c", "void need_me(void) {}\n");
     let lib = t.path("libreal.so");
     assert_success(&ld(&["-shared", "-soname", "libreal.so"], &[&real], &lib));
-    let member = cc(&t, "gcc", &["-fPIC"], "n.c", "void need_me(void);\nvoid helper(void) { need_me(); }\n");
+    let member = gcc_pic(&t, "n.c", "void need_me(void);\nvoid helper(void) { need_me(); }\n");
     checked(Command::new("ar").arg("rcs").arg(t.path("libnon.a")).arg(&member));
     write(&t, "libmy.so", "GROUP ( libreal.so libnon.a )\n");
-    let object = cc(&t, "gcc", &["-fPIC"], "f.c", "void helper(void);\nvoid fun(void) { helper(); }\n");
+    let object = gcc_pic(&t, "f.c", "void helper(void);\nvoid fun(void) { helper(); }\n");
     let dir = format!("-L{}", t.dir.path().display());
     let out = t.path("f.so");
     let args = ["-shared", "--as-needed", "--no-undefined", dir.as_str(), "-lmy"];
@@ -344,10 +340,8 @@ fn pr_16569_cref_respects_no_demangle() {
 #[test]
 fn pr_16572_arm_executable_has_no_hasentry_flag() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "a.s",
         ".text\n.globl _start\n_start: mov r7, #1\n svc #0\n.section .note.GNU-stack,\"\",%progbits\n",
     );
@@ -368,17 +362,10 @@ fn pr_16572_arm_executable_has_no_hasentry_flag() {
 #[test]
 fn pr_16643_arm_gc_hidden_symbol_referenced_only_from_stripped_section() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let main = gas(
+    let main =
+        arm_asm(&t, "main.s", "\t.text\n\t.globl foo\n\t.type foo, %function\nfoo:\n\tbx lr\n\t.size foo, . - foo\n");
+    let unused = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
-        "main.s",
-        "\t.text\n\t.globl foo\n\t.type foo, %function\nfoo:\n\tbx lr\n\t.size foo, . - foo\n",
-    );
-    let unused = gas(
-        &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "unused.s",
         "\t.section .data.unused_item,\"aw\",%progbits\n\t.p2align 2\n\t.global unused_item\n\
          \t.hidden unused_item\n\t.type unused_item, %object\n\t.size unused_item, 4\nunused_item:\n\
@@ -400,8 +387,8 @@ fn pr_16643_arm_gc_hidden_symbol_referenced_only_from_stripped_section() {
 #[test]
 fn pr_16671_arm_object_in_aarch64_link_is_rejected() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as", "aarch64-linux-gnu-as"]) else { return };
-    let arm = gas(&t, "arm-linux-gnueabihf-as", &[], "hw.s", ".text\n.globl _start\n_start: bx lr\n");
-    let a64 = gas(&t, "aarch64-linux-gnu-as", &[], "f.s", ".text\n.globl f\nf: ret\n");
+    let arm = arm_asm(&t, "hw.s", ".text\n.globl _start\n_start: bx lr\n");
+    let a64 = aarch64_asm(&t, "f.s", ".text\n.globl f\nf: ret\n");
     let exe = t.path("x");
     rejected(&ld(&["-m", "aarch64linux"], &[&arm], &exe));
     rejected(&ld(&["-m", "aarch64linux"], &[&a64, &arm], &exe));
@@ -472,16 +459,16 @@ fn pr_16746_link_warning_only_for_references_surviving_lto() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let warning = "static const char __evoke_link_warning_foobar[]\n\
                    __attribute__ ((used, section (\".gnu.warning.foobar\\n\\t#\"))) = \"foobar\";\n";
-    let warn_only = cc(&t, "gcc", &["-O2"], "a.c", warning);
-    let warn_def = cc(&t, "gcc", &["-O2"], "b.c", &format!("{warning}void foobar (void) {{}}\n"));
+    let warn_only = gcc_o2(&t, "a.c", warning);
+    let warn_def = gcc_o2(&t, "b.c", &format!("{warning}void foobar (void) {{}}\n"));
     let main = |cond: &str| {
         format!(
             "extern void foobar (void);\nint\nmain (int argc, char **argv)\n{{\n\
              if ({cond}__builtin_constant_p (argc))\n    foobar ();\n  return 0;\n}}\n"
         )
     };
-    let dropped = cc(&t, "gcc", &["-O2", "-flto"], "c.c", &main(""));
-    let kept = cc(&t, "gcc", &["-O2", "-flto"], "d.c", &main("!"));
+    let dropped = gcc_lto(&t, "c.c", &main(""));
+    let kept = gcc_lto(&t, "d.c", &main("!"));
     let flags = ["-O2", "-flto", "-fuse-linker-plugin"];
     for (inputs, warns) in [
         ([warn_only.as_path(), dropped.as_path()], false),
@@ -504,11 +491,10 @@ fn pr_16746_link_warning_only_for_references_surviving_lto() {
 fn pr_16756_link_warning_not_blamed_on_definition() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = "extern void foo (void);\nint main (void) { foo (); return 0; }\n";
-    let main = cc(&t, "gcc", &["-O2", "-g"], "main.c", source);
-    let foo = cc(&t, "gcc", &["-O2", "-g"], "foo.c", "void foo (void) { }\n");
-    let bar = cc(
+    let main = gcc_with(&t, &["-O2", "-g"], "main.c", source);
+    let foo = gcc_with(&t, &["-O2", "-g"], "foo.c", "void foo (void) { }\n");
+    let bar = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-g"],
         "bar.c",
         "static const char _evoke_link_warning_foo[]\n  __attribute__ ((used, section (\".gnu.warning.foo\")))\n\
@@ -530,12 +516,11 @@ fn pr_16756_link_warning_not_blamed_on_definition() {
 #[test]
 fn pr_16787_undefined_reference_after_ld_r_names_right_source() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let t1 = cc(&t, "gcc", &["-g"], "t1.c", "int foobar (void);\nvoid t1 (void) { foobar (); }\n");
-    let t3 = cc(&t, "gcc", &["-g"], "t3.c", "void udf (void);\nvoid t3 (void) {\nudf (); }\n");
-    let tt = cc(&t, "gcc", &["-g"], "tt.c", "void t1 (void);\nint main (void) { t1 (); return 0; }\n");
-    let t2 = cc(
+    let t1 = gcc_with(&t, &["-g"], "t1.c", "int foobar (void);\nvoid t1 (void) { foobar (); }\n");
+    let t3 = gcc_with(&t, &["-g"], "t3.c", "void udf (void);\nvoid t3 (void) {\nudf (); }\n");
+    let tt = gcc_with(&t, &["-g"], "tt.c", "void t1 (void);\nint main (void) { t1 (); return 0; }\n");
+    let t2 = gcc_with(
         &t,
-        "gcc",
         &["-g"],
         "t2.c",
         "static const char __evoke_link_warning_foobar[]\n\

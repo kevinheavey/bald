@@ -68,7 +68,7 @@ fn b29_function_lines<'a>(disassembly: &'a str, function: &str) -> Vec<&'a str> 
 #[test]
 fn pr_24730_region_alias_without_space_in_included_script() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", ".globl _start\n.text\n_start: ret\n.data\n.long 1\n");
+    let object = native_asm(&t, "a.s", ".globl _start\n.text\n_start: ret\n.data\n.long 1\n");
     write(&t, "inc.ld", "REGION_ALIAS(\"text_r\" ,rom);\nREGION_ALIAS(\"data_r\",ram);\n");
     write(
         &t,
@@ -95,9 +95,8 @@ fn pr_24730_region_alias_without_space_in_included_script() {
 #[test]
 fn pr_24784_tls_gd_with_gotpcrel_indirect_call() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-O0", "-fno-plt", "-fpic", "-Wa,-mrelax-relocations=no"],
         "tls.c",
         "#include <stdio.h>\n__thread int a = 42;\nstatic __thread int b = 7;\n\
@@ -120,10 +119,8 @@ fn pr_24784_tls_gd_with_gotpcrel_indirect_call() {
 #[test]
 fn pr_24786_overlay_leading_empty_section_lma() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "start.s",
         "\t.text\n\t.global _start\n_start:\n\t.long __load_start_over_content\n\t.long __load_start_over_tail\n\
          .section .content, \"ax\"\n\t.space 0x4\n.section .tail, \"ax\"\n\t.space 0x8\n",
@@ -159,9 +156,8 @@ fn pr_24786_overlay_leading_empty_section_lma() {
 #[test]
 fn pr_24806_insert_script_inside_unclosed_group() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-O1"],
         "tools.c",
         "#include <stdio.h>\nstruct tool { const char *name; int id; };\nextern struct tool tool_entries[];\n\
@@ -232,8 +228,7 @@ fn b29_make_dynsym_local(file: &Path, symbol: &str) {
 #[test]
 fn pr_24857_dynsym_local_past_sh_info_in_shared_library() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object =
-        cc(&t, "gcc", &["-fPIC"], "l.c", "int used_fn(void) { return 7; }\nint unused_fn(void) { return 8; }\n");
+    let object = gcc_pic(&t, "l.c", "int used_fn(void) { return 7; }\nint unused_fn(void) { return 8; }\n");
     let lib = t.path("libl.so");
     driver(&t, "gcc").arg("-shared").arg(&object).arg("-o").arg(&lib).checked_output();
     b29_make_dynsym_local(&lib, "unused_fn");
@@ -252,10 +247,8 @@ fn pr_24857_dynsym_local_past_sh_info_in_shared_library() {
 #[test]
 fn pr_24881_gotpcrelx_in_binary_output() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "m.s",
         "\t.globl main\n\t.type main, @function\nmain:\n\tmovq f@GOTPCREL(%rip), %rax\n\
          \tcallq *f@GOTPCREL(%rip)\n\txorl %edi, %edi\n\tmovl $60, %eax\n\tsyscall\n\t.size main, . - main\nf:\tret\n",
@@ -298,10 +291,9 @@ fn pr_24881_gotpcrelx_in_binary_output() {
 fn pr_24912_lto_relocatable_link_then_final_link() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     for opt in ["-O0", "-O2"] {
-        let helper = cc(&t, "gcc", &[opt, "-flto"], "h.c", "int helper(int x) { return x * 6; }\n");
-        let main = cc(
+        let helper = gcc_with(&t, &[opt, "-flto"], "h.c", "int helper(int x) { return x * 6; }\n");
+        let main = gcc_with(
             &t,
-            "gcc",
             &[opt, "-flto"],
             "hm.c",
             "#include <stdio.h>\nint helper(int);\nint main(void) { printf(\"%d\\n\", helper(7)); return 0; }\n",
@@ -329,12 +321,11 @@ fn pr_24912_lto_relocatable_link_then_final_link() {
 #[test]
 fn pr_24951_thin_archive_with_compressed_debug_sections() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let member = cc(&t, "gcc", &["-g", "-gz=zlib"], "thinmember.c", "int lib_value(void) { return 42; }\n");
+    let member = gcc_with(&t, &["-g", "-gz=zlib"], "thinmember.c", "int lib_value(void) { return 42; }\n");
     let sections = readelf_stdout(&["-SW"], &member);
     assert!(sections.lines().any(|l| l.contains(".debug_info") && l.contains(" C ")), "{sections}");
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &["-g", "-gz=zlib"],
         "main.c",
         "#include <stdio.h>\nint lib_value(void);\nint main(void) { printf(\"%d\\n\", lib_value()); return 0; }\n",
@@ -355,10 +346,8 @@ fn pr_24951_thin_archive_with_compressed_debug_sections() {
 #[test]
 fn pr_25021_gc_drops_non_alloc_link_order_of_dead_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "pr25021.s",
         "\t.section .text.live,\"ax\",%progbits\n\t.globl live\nlive:\n\t.byte 0\n\
          \t.section .stack_sizes,\"o\",%progbits,.text.live,unique,0\n\t.byte 1\n\
@@ -381,10 +370,8 @@ fn pr_25021_gc_drops_non_alloc_link_order_of_dead_section() {
 #[test]
 fn pr_25022_discard_drops_dependent_link_order_sections() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "pr25022.s",
         "\t.section .foo,\"a\"\n\t.dc.a 0\n\t.section .moo,\"ao\",%progbits,.zed\n\t.dc.a 0\n\
          \t.section .bar,\"ao\",%progbits,.foo\n\t.dc.a 0\n\t.section .zed,\"ao\",%progbits,.foo\n\t.dc.a 0\n",
@@ -405,10 +392,8 @@ fn pr_25022_discard_drops_dependent_link_order_sections() {
 #[test]
 fn pr_25029_pe_header_sizes_without_rdata_input() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "t.s",
         "\t.data\ncaption: .asciz \"64-bit hello!\"\nmessage: .asciz \"Hello World!\"\n\
          \t.text\n\t.globl _main\n_main:\n\tlea message(%rip), %rdx\n\tlea caption(%rip), %r8\n\tret\n",
@@ -477,10 +462,8 @@ fn pr_25056_arm_pie_local_tls_needs_no_dynamic_relocs() {
 #[test]
 fn pr_25062_arm_tls_gotdesc_negative_addend() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "gdesc.s",
         "\t.text\n\t.arm\n\t.globl foo\n\t.type foo, %function\nfoo:\n\tldr\tr0, 1f\n\tb\t2f\n\
          1:\n\t.word\ttlsdata(tlsdesc) + (. - 2f + 0)\n2:\n\tblx\ttlsdata(tlscall)\n\
@@ -515,10 +498,8 @@ fn pr_25062_arm_tls_gotdesc_negative_addend() {
 #[test]
 fn pr_25081_empty_aligned_section_keeps_lma_with_vma() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "a.s",
         "\t.text\n\t.globl main\nmain:\n\tmovl g(%rip), %eax\n\tret\n\t.data\n\t.globl g\ng:\t.long 4\n",
     );
@@ -592,10 +573,8 @@ fn pr_25205_riscv_weak_undefined_call_export_dynamic() {
 #[test]
 fn pr_25210_aarch64_both_cortex_a53_fixes() {
     let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
-    let erratum = gas(
+    let erratum = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "e.s",
         "\t.text\n\t.align 2\n\t.global a1ldr\n\t.type a1ldr, %function\na1ldr:\n\
          \tldr w7, [x4,8]!\n\tmul w6, w0, w1\n\tldr x4, [x4]\n\tmadd x5, x2, x3, x6\n\tmov x0, x5\n\tret\n\
@@ -627,10 +606,8 @@ fn pr_25210_aarch64_both_cortex_a53_fixes() {
 #[test]
 fn pr_24753_arm_shared_library_with_interworking_stub() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "lib.s",
         "\t.syntax unified\n\t.arm\n\t.text\n\t.globl entry\n\t.type entry, %function\nentry:\n\tb thumb_impl\n\
          \t.size entry, .-entry\n\t.thumb\n\t.thumb_func\n\t.type thumb_impl, %function\nthumb_impl:\n\
@@ -753,10 +730,8 @@ fn pr_25243_arm_exidx_start_after_unaligned_extab() {
            try { throw int(42); } catch (int v) { std::cout << \"caught \" << v << std::endl; return 0; }\n\
            return 1;\n}\n",
     );
-    let odd = gas(
+    let odd = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "odd.s",
         "\t.section .ARM.extab,\"a\",%progbits\n\t.p2align 0\n\t.byte 1, 2, 3\n\
          \t.section .note.GNU-stack,\"\",%progbits\n",
@@ -777,7 +752,7 @@ fn pr_25243_arm_exidx_start_after_unaligned_extab() {
 #[test]
 fn pr_25244_print_memory_usage_zero_length_region() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", ".globl _start\n.text\n_start: ret\n");
+    let object = native_asm(&t, "a.s", ".globl _start\n.text\n_start: ret\n");
     write(
         &t,
         "pm.ld",
@@ -804,9 +779,8 @@ fn pr_25244_print_memory_usage_zero_length_region() {
 #[test]
 fn pr_25294_lto_shared_library_keeps_symver_definitions() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-flto", "-fPIC"],
         "v.c",
         "__attribute__((symver(\"foo@VERS_1\"))) int foo_v1(void) { return 1; }\n\
@@ -844,10 +818,8 @@ fn pr_25294_lto_shared_library_keeps_symver_definitions() {
 #[test]
 fn pr_25151_far_raw_image_names_the_spanning_sections() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "far.s",
         ".text\n.globl _start\n_start: ret\n.section .note.gnu.property,\"a\",@note\n.p2align 3\n\
          .long 4, 16, 5\n.string \"GNU\"\n.long 0xc0000002, 4, 3\n.p2align 3\n",

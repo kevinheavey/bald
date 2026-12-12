@@ -113,14 +113,9 @@ fn pr_17553_sh4_eh_frame_hdr_with_comdat_fdes() {
 #[test]
 fn pr_17666_relocatable_link_sorts_relocations() {
     let Some(t) = x86_64_fixture(&["as", "objcopy"]) else { return };
-    let text1 = gas(
-        &t,
-        "as",
-        &["--64"],
-        "text1.s",
-        " .section \".text1\",\"ax\",%progbits\n.L1:\n .dc.a .L2\n\n .data\n.L2:\n .dc.a .L1\n",
-    );
-    let text = gas(&t, "as", &["--64"], "text.s", " .text\n.L1:\n .dc.a .L2\n\n .data\n.L2:\n .dc.a .L1\n");
+    let text1 =
+        asm64(&t, "text1.s", " .section \".text1\",\"ax\",%progbits\n.L1:\n .dc.a .L2\n\n .data\n.L2:\n .dc.a .L1\n");
+    let text = asm64(&t, "text.s", " .text\n.L1:\n .dc.a .L2\n\n .data\n.L2:\n .dc.a .L1\n");
     // Remove the empty sections, as the PR does.
     checked(Command::new("objcopy").args(["-R", ".text", "-R", ".bss"]).arg(&text1));
     checked(Command::new("objcopy").args(["-R", ".bss"]).arg(&text));
@@ -201,7 +196,7 @@ fn pr_17742_ppc64_abiv1_library_with_unmarked_object() {
 #[test]
 fn pr_17900_included_memory_attributes_with_exclamation_mark() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(&t, "as", &["--64"], "m.s", ".text\n.globl _start\n_start: ret\n.data\n.long 1\n");
+    let object = asm64(&t, "m.s", ".text\n.globl _start\n_start: ret\n.data\n.long 1\n");
     let cases = [("(!rx)", "> rom", "> ram"), ("(w!x)", "", "")];
     for (attributes, text_region, data_region) in cases {
         write(
@@ -237,16 +232,10 @@ fn pr_17900_included_memory_attributes_with_exclamation_mark() {
 #[test]
 fn pr_17952_archive_member_named_for_symbol_of_indirect_library() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    let r = cc(&t, "gcc", &["-fPIC"], "r.c", "int rfunc(void) { return 1; }\n");
-    let c = cc(&t, "gcc", &["-fPIC"], "c.c", "int rfunc(void);\nint cfunc(void) { return rfunc(); }\n");
-    let ft = cc(&t, "gcc", &["-fPIC"], "ft.c", "int rfunc(void);\nint ftfunc(void) { return rfunc(); }\n");
-    let main = cc(
-        &t,
-        "gcc",
-        &[],
-        "m.c",
-        "int cfunc(void);\nint ftfunc(void);\nint main(void) { return cfunc() + ftfunc(); }\n",
-    );
+    let r = gcc_pic(&t, "r.c", "int rfunc(void) { return 1; }\n");
+    let c = gcc_pic(&t, "c.c", "int rfunc(void);\nint cfunc(void) { return rfunc(); }\n");
+    let ft = gcc_pic(&t, "ft.c", "int rfunc(void);\nint ftfunc(void) { return rfunc(); }\n");
+    let main = gcc(&t, "m.c", "int cfunc(void);\nint ftfunc(void);\nint main(void) { return cfunc() + ftfunc(); }\n");
     assert_success(&link_with(driver(&t, "gcc"), &["-shared"], &[&r], &t.path("libr.so")));
     assert_success(&link_with(driver(&t, "gcc"), &["-shared", "-L.", "-lr"], &[&c], &t.path("libc2.so")));
     checked(Command::new("ar").arg("rcs").arg(t.path("libft.a")).arg(&ft));
@@ -265,15 +254,13 @@ fn pr_17952_archive_member_named_for_symbol_of_indirect_library() {
 #[test]
 fn pr_17973_lto_output_has_no_temporary_file_symbols() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let l1 = cc(
+    let l1 = gcc_lto(
         &t,
-        "gcc",
-        &["-O2", "-flto"],
         "l1.c",
         "static int __attribute__((noinline)) s(int x) { return x + 1; }\n\
          static int cnt;\nint f(int x) { cnt++; return s(x) + cnt - 1; }\n",
     );
-    let l2 = cc(&t, "gcc", &["-O2", "-flto"], "l2.c", "int f(int);\nint main(void) { return f(41) - 42; }\n");
+    let l2 = gcc_lto(&t, "l2.c", "int f(int);\nint main(void) { return f(41) - 42; }\n");
     let mut tables = Vec::new();
     for name in ["lto1", "lto2"] {
         let exe = t.path(name);
@@ -295,9 +282,9 @@ fn pr_17973_lto_output_has_no_temporary_file_symbols() {
 #[test]
 fn pr_17975_forced_local_symbols_follow_null_file_symbol() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let foo = gas(&t, "as", &["--64"], "foo.s", "\t.data\nfoo:\n\t.dc.a bar\n");
-    let bar = gas(&t, "as", &["--64"], "bar.s", "\t.data\nfoo:\n\t.dc.a bar\n");
-    let global = gas(&t, "as", &["--64"], "global.s", "\t.data\n\t.hidden foo\n\t.global foo\nfoo:\n\t.dc.a bar\n");
+    let foo = asm64(&t, "foo.s", "\t.data\nfoo:\n\t.dc.a bar\n");
+    let bar = asm64(&t, "bar.s", "\t.data\nfoo:\n\t.dc.a bar\n");
+    let global = asm64(&t, "global.s", "\t.data\n\t.hidden foo\n\t.global foo\nfoo:\n\t.dc.a bar\n");
     let lib = t.path("hidden.so");
     assert_success(&ld(&["-shared"], &[&foo, &bar, &global], &lib));
     let symbols = readelf_stdout(&["-sW"], &lib);
@@ -349,7 +336,7 @@ fn pr_18176_relro_alignment_does_not_pad_a_max_page() {
             format!("\t.section {name},{flags}\n\t.p2align {align}\n\t.space {size:#x}\n")
         })
         .collect();
-    let object = gas(&t, "as", &["--64"], "pr18176.s", &source);
+    let object = asm64(&t, "pr18176.s", &source);
     write(
         &t,
         "pr18176.t",
@@ -440,10 +427,8 @@ fn pr_18270_aarch64_got_reference_to_local_symbol() {
     else {
         return;
     };
-    let get = gas(
+    let get = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "get.s",
         "\t.text\n\t.globl get\n\t.type get, %function\nget:\n\tadrp x0, :got:lvar\n\
          \tldr x0, [x0, #:got_lo12:lvar]\n\tret\n\t.size get, .-get\n\
@@ -478,17 +463,15 @@ fn pr_18270_aarch64_got_reference_to_local_symbol() {
 #[test]
 fn pr_18277_compression_never_grows_debug_sections() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let small = gas(
+    let small = asm64(
         &t,
-        "as",
-        &["--64"],
         "small.s",
         "\t.text\nfunc:\n\tret\n\t.section .debug_aranges,\"\",@progbits\n\t.long 0x1c\n\t.value 2\n\t.long 0\n\
          \t.byte 8, 0\n\t.value 0, 0\n\t.quad func\n\t.quad 1\n\t.quad 0, 0\n\
          \t.section .debug_abbrev,\"\",@progbits\n\t.byte 1, 0x11, 0, 0, 0\n",
     );
     let strings: String = (0..200).map(|i| format!("\t.asciz \"{}{i}\"\n", "a".repeat(48))).collect();
-    let big = gas(&t, "as", &["--64"], "big.s", &format!("\t.section .debug_str,\"MS\",@progbits,1\n{strings}"));
+    let big = asm64(&t, "big.s", &format!("\t.section .debug_str,\"MS\",@progbits,1\n{strings}"));
     for style in ["zlib", "zlib-gabi"] {
         let out = t.path(&format!("{style}.o"));
         let option = format!("--compress-debug-sections={style}");
@@ -514,10 +497,8 @@ fn pr_18277_compression_never_grows_debug_sections() {
 fn pr_18289_i386_pie_gotoff_to_library_variable() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     skip_unless!(b19_have_m32(&t));
-    let get = gas(
+    let get = asm32(
         &t,
-        "as",
-        &["--32"],
         "get.s",
         "\t.text\n\t.globl get\n\t.type get, @function\nget:\n\tcall __x86.get_pc_thunk.ax\n\
          \taddl $_GLOBAL_OFFSET_TABLE_, %eax\n\tmovl optopt@GOTOFF(%eax), %eax\n\tret\n\
@@ -544,8 +525,8 @@ fn pr_18289_i386_pie_gotoff_to_library_variable() {
 #[test]
 fn pr_18344_newlines_in_input_lists_are_not_echoed() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    gas(&t, "as", &["--64"], "start.s", "\t.text\n\t.globl _start\n_start:\n\tret\n");
-    gas(&t, "as", &["--64"], "v.s", "\t.data\n\t.globl v\nv:\n\t.long 1\n");
+    asm64(&t, "start.s", "\t.text\n\t.globl _start\n_start:\n\tret\n");
+    asm64(&t, "v.s", "\t.data\n\t.globl v\nv:\n\t.long 1\n");
     write(&t, "good.t", "INPUT(\nstart.o\n)\nGROUP(\nv.o\n)\n");
     let out = gnu().current_dir(t.dir.path()).args(["-T", "good.t", "-o", "good"]).output().unwrap();
     let stderr = assert_success(&out);
@@ -565,7 +546,7 @@ fn pr_18344_newlines_in_input_lists_are_not_echoed() {
 #[test]
 fn pr_17773_i386_strip_all_leaves_no_gap_before_section_headers() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(&t, "as", &["--32"], "gap.s", ".global _start\n_start: hlt\n");
+    let object = asm32(&t, "gap.s", ".global _start\n_start: hlt\n");
     let exe = t.path("gap");
     assert_success(&ld(&["-m", "elf_i386", "-s"], &[&object], &exe));
     b19_assert_no_gap_before_section_headers(&exe);
@@ -580,10 +561,8 @@ fn pr_17773_i386_strip_all_leaves_no_gap_before_section_headers() {
 #[test]
 fn pr_17618_plt_displacement_overflow_is_not_silent() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "pr17618.s",
         "\t.text\n\t.globl foo\n\t.type foo, @function\nfoo:\n\tcall bar@PLT\n\tret\n\
          \t.section .note.GNU-stack,\"\",@progbits\n",
@@ -629,7 +608,7 @@ fn pr_17618_plt_displacement_overflow_is_not_silent() {
 #[test]
 fn pr_17842_arm_strip_all_leaves_no_gap_before_section_headers() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let object = gas(&t, "arm-linux-gnueabihf-as", &[], "gap.s", " .text\n .global _start\n_start:\n .long 0\n");
+    let object = arm_asm(&t, "gap.s", " .text\n .global _start\n_start:\n .long 0\n");
     let exe = t.path("gap");
     assert_success(&ld(&["-s"], &[&object], &exe));
     b19_assert_no_gap_before_section_headers(&exe);
@@ -643,7 +622,7 @@ fn pr_17842_arm_strip_all_leaves_no_gap_before_section_headers() {
 #[test]
 fn pr_17847_pie_undefined_symbol_has_no_fpic_advice() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(&t, "as", &["--64"], "pie1.s", "\t.text\n\t.global _start\n_start:\n\tmovl\tfoo(%rip), %eax\n");
+    let object = asm64(&t, "pie1.s", "\t.text\n\t.global _start\n_start:\n\tmovl\tfoo(%rip), %eax\n");
     for flags in [&["-pie"][..], &["-pie", "--noinhibit-exec", "-z", "notext"]] {
         let stderr = no_crash(&ld(flags, &[&object], &t.path("pie1")));
         assert!(stderr.contains("undefined reference to `foo'"), "{flags:?}: {stderr}");
@@ -659,10 +638,8 @@ fn pr_17847_pie_undefined_symbol_has_no_fpic_advice() {
 #[test]
 fn pr_17955_pe_x86_64_cross_section_quad_difference() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-objdump"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "pr17955.s",
         ".text\nc: .quad a - mainCRTStartup\nd: .long a - mainCRTStartup\n.long 0\n\
          e: .quad a\nf: .quad mainCRTStartup\n\

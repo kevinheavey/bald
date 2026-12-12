@@ -85,10 +85,8 @@ fn pr_24156_omagic_program_headers_are_loaded_or_refused() {
 #[test]
 fn pr_24302_aarch64_bind_now_omits_lazy_tlsdesc_tags() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
-    let object = gas(
+    let object = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "t.s",
         "\t.section .tdata\nvar:\n\t.word 2\n\t.text\n\
          \tadrp x0, :tlsdesc:var\n\tldr x1, [x0, #:tlsdesc_lo12:var]\n\
@@ -135,7 +133,7 @@ fn pr_24389_riscv_binary_blob_links_into_double_float_program() {
 #[test]
 fn pr_24406_lto_wrap_redirects_call_to_regular_definition() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let real = cc(&t, "gcc", &["-O2", "-fno-lto"], "b.c", "int cook(void) { return -1; }\n");
+    let real = gcc_with(&t, &["-O2", "-fno-lto"], "b.c", "int cook(void) { return -1; }\n");
     let main = b28_file(
         &t,
         "a.c",
@@ -156,7 +154,7 @@ fn pr_24406_lto_wrap_redirects_call_to_regular_definition() {
 #[test]
 fn pr_24411_memory_length_accepts_division() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(&t, "as", &[], "t.s", "\t.text\n\t.globl entry\nentry:\n\tret\n");
+    let object = native_asm(&t, "t.s", "\t.text\n\t.globl entry\nentry:\n\tret\n");
     let script = b28_file(
         &t,
         "t.ld",
@@ -217,10 +215,8 @@ fn pr_24486_lto_does_not_report_library_weak_undefined() {
     let libb = t.path("libb.so");
     let args = ["-shared", "-fpic", "-O2", flags.to_str().unwrap(), "-Wl,--no-as-needed", libb.to_str().unwrap()];
     let libc_ = b28_driver_link(&t, "gcc", &args, "libc_.so");
-    let main = cc(
+    let main = gcc_lto(
         &t,
-        "gcc",
-        &["-O2", "-flto"],
         "a.c",
         "extern int FLAGS_verbose;\nextern void bar(void);\nint a(void) { return FLAGS_verbose; }\n\
          void unused(void) { bar(); }\nint main(void) { return a(); }\n",
@@ -239,12 +235,10 @@ fn pr_24486_lto_does_not_report_library_weak_undefined() {
 #[test]
 fn pr_24567_lto_definition_is_not_overridden_by_common() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    let cap = cc(&t, "gcc", &["-O2", "-flto"], "cap.c", "int cap_var = 7;\nint get_cap(void) { return cap_var; }\n");
-    let sha = cc(&t, "gcc", &["-O2", "-fcommon"], "sha.c", "int cap_var;\nint sha(void) { return cap_var + 1; }\n");
-    let main = cc(
+    let cap = gcc_lto(&t, "cap.c", "int cap_var = 7;\nint get_cap(void) { return cap_var; }\n");
+    let sha = gcc_with(&t, &["-O2", "-fcommon"], "sha.c", "int cap_var;\nint sha(void) { return cap_var + 1; }\n");
+    let main = gcc_lto(
         &t,
-        "gcc",
-        &["-O2", "-flto"],
         "main.c",
         "#include <stdio.h>\nint get_cap(void);\nint sha(void);\n\
          int main(void) { printf(\"%d\\n\", get_cap() + sha()); return 0; }\n",
@@ -302,7 +296,7 @@ fn pr_24601_aarch64_local_exec_against_undefined_thread_local() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump"]) else { return };
     let body = "\t.text\n\t.globl _start\n_start:\n\tmrs x0, tpidr_el0\n\
                 \tadd x0, x0, #:tprel_hi12:tls, lsl #12\n\tadd x0, x0, #:tprel_lo12_nc:tls\n\tret\n";
-    let weak = gas(&t, "aarch64-linux-gnu-as", &[], "weak.s", &format!("{body}\t.weak tls\n"));
+    let weak = aarch64_asm(&t, "weak.s", &format!("{body}\t.weak tls\n"));
     let exe = t.path("weak");
     assert_success(&ld(&["-m", "aarch64linux"], &[&weak], &exe));
     let out = Command::new("aarch64-linux-gnu-objdump").arg("-d").arg(&exe).output().unwrap();
@@ -312,7 +306,7 @@ fn pr_24601_aarch64_local_exec_against_undefined_thread_local() {
     // `add x0, x0, #0x0` (with or without `lsl #12`) encodes as 0x91000000
     // or 0x91400000.
     assert!(adds.iter().all(|line| line.contains("91000000") || line.contains("91400000")), "{code}");
-    let strong = gas(&t, "aarch64-linux-gnu-as", &[], "strong.s", body);
+    let strong = aarch64_asm(&t, "strong.s", body);
     let stderr = rejected(&ld(&["-m", "aarch64linux"], &[&strong], &t.path("strong")));
     assert!(stderr.contains("undefined reference to `tls'"), "{stderr}");
 }
@@ -415,17 +409,15 @@ fn pr_24676_riscv_gd_to_executable_thread_local_needs_no_dynamic_reloc() {
 #[test]
 fn pr_24683_riscv_call_reloc_goes_through_plt_in_shared_library() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) else { return };
-    let caller = gas(
+    let caller = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "c.s",
         "\t.globl test, foo, bar\n\t.text\ntest:\n\
          \t.reloc ., R_RISCV_CALL, foo\n\tauipc ra, 0\n\tjalr ra, 0(ra)\n\
          \t.reloc ., R_RISCV_CALL, bar\n\tauipc ra, 0\n\tjalr ra, 0(ra)\n\
          \tcall bar@plt\n\tret\n",
     );
-    let callee = gas(&t, "riscv64-linux-gnu-as", &[], "b.s", "\t.globl bar\n\t.text\nbar:\n\tret\n");
+    let callee = riscv64_asm(&t, "b.s", "\t.globl bar\n\t.text\nbar:\n\tret\n");
     let library = t.path("c.so");
     assert_success(&ld(&["-m", "elf64lriscv", "-shared"], &[&caller, &callee], &library));
     let out = Command::new("riscv64-linux-gnu-objdump").arg("-d").arg(&library).output().unwrap();

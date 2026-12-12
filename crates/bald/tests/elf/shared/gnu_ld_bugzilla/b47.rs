@@ -171,7 +171,7 @@ fn b47_symbol(image: &Path, symbol: &str) -> Option<u64> {
 #[test]
 fn pr_34797_empty_unlinked_rela_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "in.s", ".text\n.globl f\nf: call g\nret\n.data\n.quad f\n");
+    let object = native_asm(&t, "in.s", ".text\n.globl f\nf: call g\nret\n.data\n.quad f\n");
     let mut elf = B47Elf::open(&object);
     elf.set_sh(".rela.text", "size", 0);
     elf.set_sh(".rela.text", "link", 0);
@@ -187,7 +187,7 @@ fn pr_34797_empty_unlinked_rela_section() {
 #[test]
 fn pr_34801_huge_code_alignment_gap() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "in.s", ".text\nret\n.section .text.b,\"ax\",@progbits\n.p2align 4\nret\n");
+    let object = native_asm(&t, "in.s", ".text\nret\n.section .text.b,\"ax\",@progbits\n.p2align 4\nret\n");
     let mut elf = B47Elf::open(&object);
     elf.set_sh(".text.b", "addralign", 1 << 32);
     elf.save();
@@ -199,7 +199,7 @@ fn pr_34801_huge_code_alignment_gap() {
 #[test]
 fn pr_34802_common_symbol_4gib_alignment() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "in.s", ".comm b,8,1\n.comm a,8,4294967296\n");
+    let object = native_asm(&t, "in.s", ".comm b,8,1\n.comm a,8,4294967296\n");
     let out = t.path("out");
     assert_success(&ld(&["-e", "0"], &[&object], &out));
     let a = b47_symbol(&out, "a").unwrap();
@@ -237,7 +237,7 @@ fn pr_34805_ifunc_with_reserved_section_index() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".text\n.globl f\n.hidden f\n.type f,@gnu_indirect_function\nf: ret\n\
                   .globl g\ng: call f@PLT\nret\n";
-    let object = gas(&t, "as", &[], "in.s", source);
+    let object = native_asm(&t, "in.s", source);
     let mut elf = B47Elf::open(&object);
     let f = elf.symbol_named("f");
     let info = elf.data[elf.symbol(f) + 4];
@@ -291,7 +291,7 @@ fn pr_34809_loongarch_lone_tls_relocations() {
 #[test]
 fn pr_34829_negative_subalign() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "in.s", ".text\nnop\n");
+    let object = native_asm(&t, "in.s", ".text\nnop\n");
     write(&t, "s.ld", "SECTIONS\n{\n  .t : SUBALIGN(-1) { *(.text) }\n}\n");
     no_crash(&ld(&["-r", "-T", t.path("s.ld").to_str().unwrap()], &[&object], &t.path("out.o")));
 }
@@ -304,7 +304,7 @@ fn pr_34831_none_relocations_in_empty_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".text\n.globl _start\n_start: ret\n.section .preinit_array,\"aw\",@preinit_array\n.quad 0\n\
                   .reloc 0, R_X86_64_NONE, 0\n.reloc 0, R_X86_64_NONE, 0x0706050403020100\n";
-    let object = gas(&t, "as", &[], "in.s", source);
+    let object = native_asm(&t, "in.s", source);
     let mut elf = B47Elf::open(&object);
     elf.set_sh(".preinit_array", "size", 0);
     elf.save();
@@ -386,7 +386,7 @@ fn pr_34838_ppc64_tlsld_in_nonalloc_section() {
 #[test]
 fn pr_34839_foreign_object_in_ppc64_link() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "in.s", ".text\n.globl _start\n_start: call _start\n");
+    let object = native_asm(&t, "in.s", ".text\n.globl _start\n_start: call _start\n");
     for mode in ["-static", "--no-relax", "-r"] {
         rejected(&ld(&["-m", "elf64lppc", mode, "-e", "0"], &[&object], &t.path("out")));
     }
@@ -445,7 +445,7 @@ fn pr_34842_sh_relax_negative_align() {
 #[test]
 fn pr_34843_relocatable_reserved_name_keeps_type() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "in.s", ".section .rela.data,\"aw\",@progbits\n.quad x\n.data\n.quad x\nx:\n");
+    let object = native_asm(&t, "in.s", ".section .rela.data,\"aw\",@progbits\n.quad x\n.data\n.quad x\nx:\n");
     let out = t.path("out.o");
     assert_success(&ld(&["-r"], &[&object], &out));
     let readelf = Command::new("readelf").args(["-SrW"]).arg(&out).output().unwrap();
@@ -462,7 +462,7 @@ fn pr_34844_riscv_align_high_bit_addend_terminates() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let source =
         ".option norelax\n.text\n.globl _start\n_start:\naddi a0, a1, 1\n.reloc ., R_RISCV_ALIGN, -1\nnop\nret\n";
-    let object = gas(&t, "riscv64-linux-gnu-as", &[], "in.s", source);
+    let object = riscv64_asm(&t, "in.s", source);
     for mode in ["-static", "--no-relax", "-shared"] {
         let out = b47_ld_within(60, &["-m", "elf64lriscv", mode, "-e", "_start"], &[&object], &t.path("out"));
         no_crash(&out);
@@ -474,7 +474,7 @@ fn pr_34844_riscv_align_high_bit_addend_terminates() {
 #[test]
 fn pr_34845_riscv_object_in_loongarch_link() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
-    let object = gas(&t, "riscv64-linux-gnu-as", &[], "in.s", ".text\n.globl _start\n_start: ret\n");
+    let object = riscv64_asm(&t, "in.s", ".text\n.globl _start\n_start: ret\n");
     for mode in ["-static", "--no-relax"] {
         rejected(&ld(&["-m", "elf64loongarch", mode, "-e", "_start"], &[&object], &t.path("out")));
     }
@@ -489,7 +489,7 @@ fn pr_34846_riscv_lone_tprel_lo12_in_shared_object() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let source = ".section .tbss,\"awT\",@nobits\n.globl tvar\n.type tvar,@tls_object\ntvar: .zero 4\n\
                   .text\n.globl _start\n_start:\naddi a0, tp, %tprel_lo(tvar)\nret\n";
-    let object = gas(&t, "riscv64-linux-gnu-as", &[], "in.s", source);
+    let object = riscv64_asm(&t, "in.s", source);
     rejected(&ld(&["-m", "elf64lriscv", "-shared"], &[&object], &t.path("out.so")));
     assert_success(&ld(&["-m", "elf64lriscv", "-static", "-e", "_start"], &[&object], &t.path("out")));
 }
@@ -544,7 +544,7 @@ fn pr_34855_s390x_unknown_relocation_types() {
 #[test]
 fn pr_34856_section_alignment_2_pow_62() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "in.s", ".text\nret\n.section .data.big,\"aw\",@progbits\n.quad 1\n");
+    let object = native_asm(&t, "in.s", ".text\nret\n.section .data.big,\"aw\",@progbits\n.quad 1\n");
     let mut elf = B47Elf::open(&object);
     elf.set_sh(".data.big", "addralign", 1 << 62);
     elf.save();
@@ -557,7 +557,7 @@ fn pr_34856_section_alignment_2_pow_62() {
 #[test]
 fn pr_34857_segment_start_as_fill() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "in.s", ".text\n.byte 1\n.section .text.b,\"ax\",@progbits\n.p2align 3\n.byte 2\n");
+    let object = native_asm(&t, "in.s", ".text\n.byte 1\n.section .text.b,\"ax\",@progbits\n.p2align 3\n.byte 2\n");
     write(&t, "s.ld", "SECTIONS { .t : { *(.text) *(.text.b) } = SEGMENT_START(\"text-segment\", 0x11223344) }\n");
     let script = t.path("s.ld");
     for mode in ["-r", "--no-relax"] {
@@ -589,7 +589,7 @@ fn pr_34860_gotpcrel_to_excluded_definition() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".section .data.test,\"awe\",@progbits\n.globl foo\n.type foo,@object\nfoo: .long 2\n.size foo, 4\n\
                   .text\n.globl _start\n_start: mov foo@GOTPCREL(%rip), %eax\nret\n";
-    let object = gas(&t, "as", &[], "in.s", source);
+    let object = native_asm(&t, "in.s", source);
     for extra in [&[][..], &["-z", "nocombreloc"][..]] {
         let out = t.path("out.so");
         let mut args = vec!["-shared", "--emit-relocs"];
@@ -612,7 +612,7 @@ fn pr_34860_gotpcrel_to_excluded_definition() {
 fn pr_34803_mbind_start_symbol() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".text\nmovl __start_data@GOTPCREL(%rip), %eax\n.section data,\"awd\",@progbits\n.byte 0\n";
-    let object = gas(&t, "as", &[], "in.s", source);
+    let object = native_asm(&t, "in.s", source);
     let out = t.path("out.so");
     let result = ld(&["-shared"], &[&object], &out);
     no_crash(&result);

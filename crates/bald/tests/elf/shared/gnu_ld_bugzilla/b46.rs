@@ -36,10 +36,8 @@ fn b46_symbol_value(symbols: &str, name: &str) -> Option<u64> {
 #[test]
 fn pr_34444_got_relocation_in_non_alloc_section_is_rejected() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "n.s",
         ".text\n.globl _start\n_start: ret\n.section .note.x,\"\",@progbits\n.quad x@GOTPCREL\n.data\nx: .long 1\n",
     );
@@ -54,10 +52,8 @@ fn pr_34444_got_relocation_in_non_alloc_section_is_rejected() {
 #[test]
 fn pr_34448_start_stop_of_excluded_section_in_shared_library() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "a.s",
         ".text\n.globl f\nf: movq __start_foo@GOTPCREL(%rip), %rax\nmovq __stop_foo@GOTPCREL(%rip), %rax\nret\n\
          .section foo,\"ae\",@progbits\n.quad 1\n",
@@ -80,7 +76,7 @@ fn pr_34448_start_stop_of_excluded_section_in_shared_library() {
 #[test]
 fn pr_34449_coff_common_symbol_in_elf_relocatable_link() {
     let Some(t) = x86_64_fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(&t, "x86_64-w64-mingw32-as", &[], "c.s", "\t.comm c,8,3\n\t.text\n\t.globl f\nf: ret\n");
+    let object = mingw64_asm(&t, "c.s", "\t.comm c,8,3\n\t.text\n\t.globl f\nf: ret\n");
     no_crash(&ld(&["-r"], &[&object], &t.path("r.o")));
     no_crash(&ld(&["-m", "elf_x86_64", "-r"], &[&object], &t.path("r2.o")));
 }
@@ -91,14 +87,9 @@ fn pr_34449_coff_common_symbol_in_elf_relocatable_link() {
 #[test]
 fn pr_34450_link_order_section_without_link_in_relocatable_link() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let a = gas(
-        &t,
-        "as",
-        &[],
-        "a.s",
-        ".text\n.globl _start\n_start: ret\n.section .foo,\"ao\",@progbits,.text\n.byte 1,2,3\n",
-    );
-    let b = gas(&t, "as", &[], "b.s", ".text\n.globl g\ng: ret\n.section .foo,\"ao\",@progbits,.text\n.byte 5\n");
+    let a =
+        native_asm(&t, "a.s", ".text\n.globl _start\n_start: ret\n.section .foo,\"ao\",@progbits,.text\n.byte 1,2,3\n");
+    let b = native_asm(&t, "b.s", ".text\n.globl g\ng: ret\n.section .foo,\"ao\",@progbits,.text\n.byte 5\n");
     let mut bytes = std::fs::read(&a).unwrap();
     for (header, name, _) in b46_sections(&bytes) {
         if name == ".foo" {
@@ -159,12 +150,12 @@ fn pr_34525_aarch64_bti_veneer_to_script_defined_target() {
     );
     let script = t.path("r.lds");
     let script = script.to_str().unwrap();
-    let alias = gas(&t, "aarch64-linux-gnu-as", &[], "alias.s", &caller("alias_target", "ax"));
+    let alias = aarch64_asm(&t, "alias.s", &caller("alias_target", "ax"));
     let exe = t.path("alias");
     assert_success(&ld(&["-z", "force-bti", "-T", script], &[&alias], &exe));
     let run = Command::new("qemu-aarch64-static").args(["-cpu", "max"]).arg(&exe).output().unwrap();
     assert_eq!(run.status.code(), Some(42), "{run:?}");
-    let data = gas(&t, "aarch64-linux-gnu-as", &[], "data.s", &caller("far_target", "a"));
+    let data = aarch64_asm(&t, "data.s", &caller("far_target", "a"));
     no_crash(&ld(&["-z", "force-bti", "-T", script], &[&data], &t.path("data")));
 }
 
@@ -175,12 +166,10 @@ fn pr_34525_aarch64_bti_veneer_to_script_defined_target() {
 #[test]
 fn pr_34585_overriding_definition_keeps_its_own_type_and_size() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let crti = gas(&t, "as", &[], "crti.s", "\t.section .fini,\"ax\",@progbits\n\t.globl _fini\n_fini:\n\tpush %rax\n");
-    let crtn = gas(&t, "as", &[], "crtn.s", "\t.section .fini,\"ax\",@progbits\n\tpop %rax\n\tret\n");
-    let weak = gas(
+    let crti = native_asm(&t, "crti.s", "\t.section .fini,\"ax\",@progbits\n\t.globl _fini\n_fini:\n\tpush %rax\n");
+    let crtn = native_asm(&t, "crtn.s", "\t.section .fini,\"ax\",@progbits\n\tpop %rax\n\tret\n");
+    let weak = native_asm(
         &t,
-        "as",
-        &[],
         "w.s",
         "\t.text\n\t.weak _fini\n\t.type _fini,@function\n_fini:\n\tnop;nop;nop;nop;ret\n\t.size _fini,5\n",
     );
@@ -194,8 +183,8 @@ fn pr_34585_overriding_definition_keeps_its_own_type_and_size() {
         assert_eq!((fields[2], fields[3]), ("0", "NOTYPE"), "{symbols}");
     }
 
-    let weak_data = gas(&t, "as", &[], "wv.s", "\t.data\n\t.weak v\n\t.type v,@object\nv: .quad 0\n\t.size v,8\n");
-    let strong = gas(&t, "as", &[], "sv.s", "\t.data\n\t.globl v\nv: .long 1\n");
+    let weak_data = native_asm(&t, "wv.s", "\t.data\n\t.weak v\n\t.type v,@object\nv: .quad 0\n\t.size v,8\n");
+    let strong = native_asm(&t, "sv.s", "\t.data\n\t.globl v\nv: .long 1\n");
     let lib = t.path("v.so");
     assert_success(&ld(&["-shared"], &[&weak_data, &strong], &lib));
     let symbols = readelf_stdout(&["-sW", "--dyn-syms"], &lib);
@@ -262,7 +251,7 @@ fn pr_34681_aarch64_eh_frame_mapping_symbols_stay_in_section() {
 #[test]
 fn pr_34711_executable_as_relocatable_input_is_rejected() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "t.s", ".globl _start\n_start: mov $60, %eax\nxor %edi, %edi\nsyscall\n");
+    let object = native_asm(&t, "t.s", ".globl _start\n_start: mov $60, %eax\nxor %edi, %edi\nsyscall\n");
     let exe = t.path("test");
     assert_success(&ld(&[], &[&object], &exe));
     for flag in ["-r", "-i"] {
@@ -276,10 +265,8 @@ fn pr_34711_executable_as_relocatable_input_is_rejected() {
 #[test]
 fn pr_34787_arm_abs32_against_null_symbol_in_pie() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "a.s",
         "\t.text\n\t.globl _start\n_start:\n\t.word 0\n\t.data\n\t.reloc ., R_ARM_ABS32, 0\n\t.word 0\n\t.word 0\n",
     );
@@ -296,7 +283,7 @@ fn pr_34787_arm_abs32_against_null_symbol_in_pie() {
 #[test]
 fn pr_34791_large_common_alignment_survives_relocatable_link() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "c.s", "\t.comm big,4,1099511627776\n\t.comm huge,4,9223372036854775808\n");
+    let object = native_asm(&t, "c.s", "\t.comm big,4,1099511627776\n\t.comm huge,4,9223372036854775808\n");
     let out = t.path("r.o");
     assert_success(&ld(&["-r"], &[&object], &out));
     let symbols = readelf_stdout(&["-sW"], &out);
@@ -310,10 +297,8 @@ fn pr_34791_large_common_alignment_survives_relocatable_link() {
 #[test]
 fn pr_34794_cie_version_4_is_not_corrupted() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "v4.s",
         "\t.section .text.eh0,\"ax\",@progbits\n\t.globl _start\n_start: ret\n\
          \t.section .eh_frame,\"a\",@progbits\ncie: .long cie_end - cie_id\ncie_id: .long 0\n\t.byte 4\n\
@@ -345,10 +330,8 @@ fn pr_34794_cie_version_4_is_not_corrupted() {
 #[test]
 fn pr_34796_empty_comdat_group_in_relocatable_link() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "g.s",
         ".globl _start\n_start: ret\n.section .text.f,\"axG\",@progbits,f,comdat\n.globl f\nf: ret\n",
     );
@@ -374,10 +357,8 @@ fn pr_34796_empty_comdat_group_in_relocatable_link() {
 #[test]
 fn pr_34444_tls_relocation_against_non_tls_symbol_is_rejected() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "t.s",
         ".text\n.globl _start\n_start: movq 0(%rip), %rax\n.reloc .-4, R_X86_64_GOTTPOFF, x-4\n\
          movl %fs:(%rax), %eax\nret\n.data\n.globl x\nx: .long 1\n",
@@ -391,10 +372,8 @@ fn pr_34444_tls_relocation_against_non_tls_symbol_is_rejected() {
 #[test]
 fn pr_34550_one_default_version_per_symbol() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "fmod.s",
         "\t.text\n\t.type fmod,%function\n\t.globl fmod\nfmod:\n\t.dc.a 0\n\t.type fmod_new,%function\n\
          \t.globl fmod_new\nfmod_new:\n\t.dc.a 0\n\t.symver fmod_new, fmod@@GLIBC_2.43\n",

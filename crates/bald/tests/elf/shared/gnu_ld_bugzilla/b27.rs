@@ -36,10 +36,8 @@ fn b27_symtab_lines(symtab: &str, name: &str) -> Vec<String> {
 #[test]
 fn pr_23499_script_assigned_symbol_drops_the_shared_definitions_version() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let v = gas(
+    let v = native_asm(
         &t,
-        "as",
-        &[],
         "v.s",
         "\t.data\n\t.globl _edata\n\t.type _edata, @object\n\t.size _edata, 4\n_edata:\t.long 7\n\
          \t.globl v_data\n\t.type v_data, @object\n\t.size v_data, 4\nv_data:\t.long 1\n",
@@ -48,10 +46,8 @@ fn pr_23499_script_assigned_symbol_drops_the_shared_definitions_version() {
     let libv = t.path("libv.so");
     assert_success(&ld(&["-shared", "--version-script", t.path("v.map").to_str().unwrap()], &[&v], &libv));
     assert!(readelf_ok(&["--dyn-syms", "-W"], &libv).contains("_edata@@V1"));
-    let u = cc(
+    let u = gcc_pic(
         &t,
-        "gcc",
-        &["-fPIC"],
         "u.c",
         "extern char _edata[];\nextern int v_data;\nchar *u_edata(void) { return _edata + v_data; }\n",
     );
@@ -76,10 +72,8 @@ fn pr_23499_script_assigned_symbol_drops_the_shared_definitions_version() {
 #[test]
 fn pr_23560_aarch64_veneer_follows_target_moved_by_stub_layout() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
-    let object = gas(
+    let object = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "a.s",
         "\t.text\n\t.globl _start\n_start:\n\tbl far1\n\tmov x19, x0\n\tbl far2\n\tadd x0, x0, x19\n\
          \tmov x8, #93\n\tsvc #0\n\
@@ -106,26 +100,20 @@ fn pr_23560_aarch64_veneer_follows_target_moved_by_stub_layout() {
 #[test]
 fn pr_23591_start_symbol_survives_discarded_comdat_input() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let a = gas(
+    let a = native_asm(
         &t,
-        "as",
-        &[],
         "a.s",
         "\t.hidden __start___sancov_cntrs\n\t.text\n\t.globl _start\n\t.type _start, %function\n\
          _start:\n\t.dc.a __start___sancov_cntrs\n",
     );
-    let b = gas(
+    let b = native_asm(
         &t,
-        "as",
-        &[],
         "b.s",
         "\t.section .text,\"axG\",%progbits,foo1,comdat\n\t.globl foo1\n\t.type foo1, %function\n\
          foo1:\n\t.byte 0\n",
     );
-    let c = gas(
+    let c = native_asm(
         &t,
-        "as",
-        &[],
         "c.s",
         "\t.section __sancov_cntrs,\"aG\",%progbits,foo1,comdat\n\t.long 0\n\
          \t.section .text,\"axG\",%progbits,foo1,comdat\n\t.globl foo1\n\t.type foo1, %function\n\
@@ -159,9 +147,8 @@ fn pr_23591_start_symbol_survives_discarded_comdat_input() {
 #[test]
 fn pr_23600_lto_object_named_by_script_input() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    cc(
+    gcc_with(
         &t,
-        "gcc",
         &["-flto", "-O2"],
         "main.c",
         "#include <stdio.h>\nint main(void) { puts(\"lto-input ok\"); return 0; }\n",
@@ -181,7 +168,7 @@ fn pr_23653_sparc_object_in_x86_64_shared_link_is_rejected() {
     let Some(t) = x86_64_fixture(&["sparc64-linux-gnu-gcc"]) else { return };
     let sparc =
         cc(&t, "sparc64-linux-gnu-gcc", &["-fPIC"], "bug.c", "extern int b(void);\nint a(void) { return b(); }\n");
-    let x86 = cc(&t, "gcc", &["-fPIC"], "b.c", "int b(void) { return 1; }\n");
+    let x86 = gcc_pic(&t, "b.c", "int b(void) { return 1; }\n");
     let lib = t.path("libb.so");
     assert_success(&ld(&["-shared"], &[&x86], &lib));
     let out = t.path("bug.so");
@@ -197,8 +184,8 @@ fn pr_23653_sparc_object_in_x86_64_shared_link_is_rejected() {
 fn pr_23818_lto_discarded_ir_symbol_does_not_leak() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let flags = ["-flto", "-ffat-lto-objects", "-fPIC", "-O2", "-g"];
-    cc(&t, "gcc", &flags, "a.c", "void\nfoo ()\n{\n}\n");
-    cc(&t, "gcc", &flags, "b.c", "void foo (void);\n\nvoid\nbar (void)\n{\n  foo ();\n}\n");
+    gcc_with(&t, &flags, "a.c", "void\nfoo ()\n{\n}\n");
+    gcc_with(&t, &flags, "b.c", "void foo (void);\n\nvoid\nbar (void)\n{\n  foo ();\n}\n");
     write(&t, "v.t", "{\n  global: bar;\n  local: *;\n};\n");
     let lib = b27_driver_link(
         &t,
@@ -246,10 +233,8 @@ fn pr_23825_riscv_executable_reads_shared_library_tls() {
 #[test]
 fn pr_23839_arm_exidx_relocs_stay_inside_the_section_in_ld_r() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "u.s",
         "\t.syntax unified\n\t.text\n\t.global _start\n\t.type _start, %function\n_start:\n\
          \t.fnstart\n\t.save {r4, lr}\n\t.vsave {d0}\n\t.vsave {d4}\n\tbl _before\n\t.fnend\n\
@@ -363,9 +348,8 @@ fn pr_23904_aarch64_erratum_843419_with_tls_adrp_in_pie() {
 fn pr_23929_lto_output_keeps_gnu_property_note() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let flags = ["-O2", "-flto", "-fcf-protection=full"];
-    cc(
+    gcc_with(
         &t,
-        "gcc",
         &flags,
         "s.c",
         "void _start(void) { __asm__ volatile(\"mov $60, %%eax; xor %%edi, %%edi; syscall\" ::: \"memory\"); }\n",
@@ -384,15 +368,14 @@ fn pr_23929_lto_output_keeps_gnu_property_note() {
 #[test]
 fn pr_23935_fat_lto_archive_resolves_reference_added_by_lto() {
     let Some(t) = x86_64_fixture(&["gcc", "gcc-ar"]) else { return };
-    cc(
+    gcc_with(
         &t,
-        "gcc",
         &["-flto", "-fno-builtin", "-ffat-lto-objects"],
         "libfoo.c",
         "#include <stdio.h>\nint puts(const char *s) { return 0; }\n",
     );
     checked(Command::new("gcc-ar").current_dir(t.dir.path()).args(["rcs", "libfoo.a", "libfoo.o"]));
-    cc(&t, "gcc", &["-flto"], "prog.c", "#include <stdio.h>\nint main() { printf(\"hi\\n\"); return 0; }\n");
+    gcc_with(&t, &["-flto"], "prog.c", "#include <stdio.h>\nint main() { printf(\"hi\\n\"); return 0; }\n");
     let args = ["-flto", "-Wl,-emain", "-L.", "-static", "-nostdlib", "prog.o", "-lfoo"];
     let exe = b27_driver_link(&t, "gcc", &args, "p");
     let symbols = nm(&[], &exe);
@@ -444,9 +427,8 @@ fn pr_23937_ppc64le_local_ifunc_irelative_uses_global_entry() {
 #[test]
 fn pr_23958_lto_whole_archive_symver_default_version() {
     let Some(t) = x86_64_fixture(&["gcc", "gcc-ar"]) else { return };
-    cc(
+    gcc_with(
         &t,
-        "gcc",
         &["-flto", "-fPIC"],
         "d.c",
         "void\ndwarf_bytesize (void)\n{\n}\n\n\
@@ -506,10 +488,8 @@ fn pr_23980_ppc64_objects_with_version_script_under_foreign_emulation() {
 #[test]
 fn pr_24146_aarch64_abs64_to_tls_symbol_in_debug_info() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
-    let object = gas(
+    let object = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "d.s",
         "\t.text\n\t.globl _start\n_start:\n\tmov x0, #0\n\tmov x8, #93\n\tsvc #0\n\
          \t.section .tbss,\"awT\",%nobits\n\t.p2align 2\n\t.globl a_thread_local\n\
@@ -530,10 +510,8 @@ fn pr_24146_aarch64_abs64_to_tls_symbol_in_debug_info() {
 #[test]
 fn pr_23648_gc_sections_evaluates_memory_region_lengths() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "t.s",
         " .text\n .global entry\nentry:\n .dc.a foo\n\
          \x20.section .text.test0,\"ax\",%progbits\n .global test0\ntest0:\n .dc.a 0\n\

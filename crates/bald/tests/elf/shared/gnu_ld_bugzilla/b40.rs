@@ -107,7 +107,7 @@ fn pr_32387_ppc64_tls_get_addr_through_inline_plt_call() {
 #[test]
 fn pr_32433_eh_frame_terminator_without_crtend() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(&t, "gcc", &["-fPIC", "-O0"], "x.c", "void foo(void) {}\n");
+    let object = gcc_with(&t, &["-fPIC", "-O0"], "x.c", "void foo(void) {}\n");
     let lib = t.path("libfoo.so");
     assert_success(&ld(&["-shared"], &[&object], &lib));
     let frames = readelf_stdout(&["--debug-dump=frames"], &lib);
@@ -121,10 +121,8 @@ fn pr_32433_eh_frame_terminator_without_crtend() {
 #[test]
 fn pr_32491_compress_debug_sections_with_empty_debug_str() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "a.s",
         ".text\n.globl _start\n_start: ret\n.section .debug_str,\"MS\",%progbits,1\n\
          .section .debug_info,\"\",%progbits\n.long 0\n.section .note.GNU-stack,\"\",%progbits\n",
@@ -193,18 +191,14 @@ fn pr_32499_riscv_ifunc_relocation_after_resolver_dependencies() {
 #[test]
 fn pr_32572_aarch64_force_bti_with_text_segment_plt() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
-    let main = gas(
+    let main = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "x.s",
         "\t.text\n\t.global _start\n\t.type _start, %function\n_start:\n\thint 34\n\tbl foo\n\
          \tmov x8, #93\n\tsvc #0\n\t.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let foo = gas(
+    let foo = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "foo.s",
         "\t.text\n\t.global foo\n\t.type foo, %function\nfoo:\n\tmov w0, #42\n\tret\n\
          \t.section .note.GNU-stack,\"\",@progbits\n",
@@ -311,7 +305,7 @@ fn pr_32591_gotpcrel_relaxation_out_of_range_keeps_working() {
 #[test]
 fn pr_32603_uncreatable_output_with_w_is_a_clean_error() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &["--64"], "a.s", ".globl _start\n_start: ret\n");
+    let object = asm64(&t, "a.s", ".globl _start\n_start: ret\n");
     write(&t, "afile", "");
     let output = t.path("afile").join("out");
     let stderr = rejected(&ld(&["-w"], &[&object], &output));
@@ -382,18 +376,14 @@ fn pr_32659_arm_thumb_only_plt_under_lto() {
 #[test]
 fn pr_32664_allocated_debug_info_with_compress_debug_sections() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let alloc = gas(
+    let alloc = asm64(
         &t,
-        "as",
-        &["--64"],
         "a.s",
         ".text\n.globl _start\n_start: ret\n.section .debug_info,\"a\",@progbits\n.fill 200, 1, 0x41\n\
          .section .note.GNU-stack,\"\",@progbits\n",
     );
-    let debug = gas(
+    let debug = asm64(
         &t,
-        "as",
-        &["--64"],
         "b.s",
         ".section .debug_info,\"\",@progbits\n.fill 300, 1, 0x42\n.section .note.GNU-stack,\"\",@progbits\n",
     );
@@ -508,10 +498,8 @@ fn pr_32718_riscv_pie_relaxation_keeps_pc_relative_addressing() {
 #[test]
 fn pr_32772_riscv_calls_to_local_and_undefined_weak_functions() {
     let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
-    let calls = gas(
+    let calls = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "w.s",
         "\t.text\n\t.weak missing\n\t.type helper, @function\nhelper:\n\taddi a0, a0, 1\n\tret\n\
          \t.globl call_if\n\t.type call_if, @function\ncall_if:\n\taddi sp, sp, -16\n\tsd ra, 8(sp)\n\
@@ -546,13 +534,7 @@ fn pr_32772_riscv_calls_to_local_and_undefined_weak_functions() {
 #[test]
 fn pr_32443_hidden_absolute_symbol_through_got_in_shared_library() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
-        &t,
-        "gcc",
-        &["-O2", "-fPIC"],
-        "lib.c",
-        "extern char value[];\nlong lib_func(void) { return (long)value; }\n",
-    );
+    let object = gcc_o2_pic(&t, "lib.c", "extern char value[];\nlong lib_func(void) { return (long)value; }\n");
     write(&t, "lib.lds", "PROVIDE_HIDDEN (value = 42);\n");
     write(&t, "m.c", "long lib_func(void);\nint main(void) { return lib_func() == 42 ? 0 : 1; }\n");
     let variants: [(&str, &[&str]); 2] = [("relax", &[]), ("norelax", &["-Wl,--no-relax"])];

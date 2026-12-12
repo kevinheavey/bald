@@ -121,7 +121,7 @@ fn b48_nm_address(file: &Path, symbol: &str) -> u64 {
 #[test]
 fn pr_34865_reserved_symbol_binding_and_type() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(&t, "as", &[], "u.s", ".globl _start\n_start: call ext\n");
+    let obj = native_asm(&t, "u.s", ".globl _start\n_start: call ext\n");
     // Binding 5 (reserved) and type 7 (reserved) on the undefined `ext`.
     for (name, binding) in [("bind5.o", true), ("type7.o", false)] {
         let patched = b48_patched(&t, &obj, name, |data| {
@@ -140,7 +140,7 @@ fn pr_34865_reserved_symbol_binding_and_type() {
 #[test]
 fn pr_34869_mutated_elf_ident_in_pie_link() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(&t, "as", &[], "foo.s", ".globl _start\n_start:\n\tnop\n");
+    let obj = native_asm(&t, "foo.s", ".globl _start\n_start:\n\tnop\n");
     let control = ld(&["-pie", "--no-dynamic-linker"], &[&obj], &t.path("control"));
     assert_success(&control);
     let bad = b48_patched(&t, &obj, "bad.o", |data| {
@@ -169,7 +169,7 @@ fn pr_34869_mutated_elf_ident_in_pie_link() {
 #[test]
 fn pr_34870_et_dyn_input_without_program_headers() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(&t, "as", &[], "u.s", ".globl _start\n_start: ret\n");
+    let obj = native_asm(&t, "u.s", ".globl _start\n_start: ret\n");
     let dyn_input = b48_patched(&t, &obj, "dyn.o", |data| b48_wr(data, 16, 2, true, 3));
     no_crash(&ld(&[], &[&dyn_input], &t.path("out")));
 }
@@ -180,7 +180,7 @@ fn pr_34870_et_dyn_input_without_program_headers() {
 #[test]
 fn pr_34871_relocation_section_shorter_than_one_entry() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(&t, "as", &[], "u.s", ".globl _start\n_start: call ext\n");
+    let obj = native_asm(&t, "u.s", ".globl _start\n_start: call ext\n");
     let bad = b48_patched(&t, &obj, "bad.o", |data| {
         let rela = b48_section(data, ".rela.text");
         b48_wr(data, rela.header + 32, 8, true, 8);
@@ -194,7 +194,7 @@ fn pr_34871_relocation_section_shorter_than_one_entry() {
 #[test]
 fn pr_34874_output_format_foreign_elf_target() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(&t, "as", &["--64"], "foo.s", ".globl _start\n_start:\n\tnop\n");
+    let obj = asm64(&t, "foo.s", ".globl _start\n_start:\n\tnop\n");
     for (i, head) in [
         "OUTPUT_FORMAT(\"elf64-bpfle\")\nOUTPUT_ARCH(bpf)",
         "OUTPUT_FORMAT(\"elf64-nfp\")\nOUTPUT_ARCH(nfp)",
@@ -217,10 +217,8 @@ fn pr_34874_output_format_foreign_elf_target() {
 #[test]
 fn pr_34893_relc_symbol_with_bad_length() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(
+    let obj = native_asm(
         &t,
-        "as",
-        &[],
         "r.s",
         ".globl _start\n_start: ret\n.data\n\"s-1:x\": .quad \"s-1:x\"\n\"s4000:x\": .quad \"s4000:x\"\n",
     );
@@ -248,8 +246,8 @@ fn pr_34893_relc_symbol_with_bad_length() {
 #[test]
 fn pr_34894_i386_relocatable_reloc_offset_outside_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let prefix = gas(&t, "as", &["--32"], "prefix.s", ".data\n.long 1,2,3,4\n");
-    let base = gas(&t, "as", &["--32"], "base.s", ".data\nd: .byte 0\n.long d\n.long 0\n");
+    let prefix = asm32(&t, "prefix.s", ".data\n.long 1,2,3,4\n");
+    let base = asm32(&t, "base.s", ".data\nd: .byte 0\n.long d\n.long 0\n");
     assert_success(&ld(&["-m", "elf_i386", "-r"], &[&prefix, &base], &t.path("ok.o")));
     for offset in [0x4000u64, 0x100000] {
         let bad = b48_patched(&t, &base, &format!("bad{offset:x}.o"), |data| {
@@ -266,7 +264,7 @@ fn pr_34894_i386_relocatable_reloc_offset_outside_section() {
 #[test]
 fn pr_34895_relr_relocation_against_null_symbol() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(&t, "as", &[], "z.s", ".data\n.p2align 3\nd: .quad 0\n.quad d\n");
+    let obj = native_asm(&t, "z.s", ".data\n.p2align 3\nd: .quad 0\n.quad d\n");
     let bad = b48_patched(&t, &obj, "bad.o", |data| {
         let symtab = b48_section(data, ".symtab");
         b48_wr(data, symtab.header + 32, 8, true, 24);
@@ -287,7 +285,7 @@ fn pr_34896_pe_drectve_without_terminator() {
     for (i, (directive, len)) in [("-attr", 5u64), ("-export:start", 13)].into_iter().enumerate() {
         let src =
             format!(".text\n.globl start\nstart: ret\n.section .drectve,\"yn\"\n.p2align 0\n.ascii \"{directive}\"\n");
-        let obj = gas(&t, "x86_64-w64-mingw32-as", &[], &format!("d{i}.s"), &src);
+        let obj = mingw64_asm(&t, &format!("d{i}.s"), &src);
         let bad = b48_patched(&t, &obj, &format!("bad{i}.o"), |data| {
             // Trim the section to the directive's bytes (no padding NUL).
             let sections = b48_rd(data, 2, 2, true) as usize;
@@ -342,7 +340,7 @@ fn pr_34942_gc_sections_fde_pc_begin_with_eh_frame_below_text() {
          __attribute__((noinline)) void used2(int x) { sink = x * 5; }\n\
          int main(void) { used1(1); used2(2); return 0; }\n",
     );
-    let obj = cc(&t, "gcc", &["-O2", "-ffunction-sections", "-fasynchronous-unwind-tables", "-fPIE"], "f.c", &src);
+    let obj = gcc_with(&t, &["-O2", "-ffunction-sections", "-fasynchronous-unwind-tables", "-fPIE"], "f.c", &src);
     // Offset of used1's pc_begin field in the input .eh_frame (before GC).
     let relocs = readelf_stdout(&["-rW"], &obj);
     let eh = relocs.split("'.rela.eh_frame'").nth(1).expect("no .rela.eh_frame");
@@ -501,18 +499,14 @@ fn pr_34979_riscv_call_relaxation_after_headers_grow() {
 #[test]
 fn pr_34987_riscv_relocation_field_outside_section() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
-    let set32 = gas(
+    let set32 = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "set32.s",
         ".globl _start\n.text\n_start: ret\n.data\n.globl x\nx: .zero 15\n.reloc 15, R_RISCV_SET32, x\n.byte 0\n",
     );
     rejected(&ld(&[], &[&set32], &t.path("out1")));
-    let uleb = gas(
+    let uleb = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "uleb.s",
         ".globl _start\n.text\n_start: ret\n.data\na: .byte 0\nb: .byte 0\n.reloc 2, R_RISCV_SET_ULEB128, b\n\
          .reloc 2, R_RISCV_SUB_ULEB128, a\n.byte 0x80\n",
@@ -529,7 +523,7 @@ fn pr_34988_local_ifunc_referenced_only_from_debug_info() {
     let src = "static int impl(void){return 1;}\nstatic int (*resolve(void))(void){return impl;}\n\
                static int f(void) __attribute__((ifunc(\"resolve\")));\n__attribute__((noinline))\n\
                static int call(int (*p)(void), int x){ return x; }\nint g(int x){ return call(f, x); }\n";
-    let pic = cc(&t, "gcc", &["-g", "-O2", "-fPIC"], "pic.c", src);
+    let pic = gcc_with(&t, &["-g", "-O2", "-fPIC"], "pic.c", src);
     let relocs = readelf_stdout(&["-rW"], &pic);
     let debug = relocs.split("'.rela.debug_info'").nth(1).unwrap_or("");
     let text = relocs.split("'.rela.text'").nth(1).map(|s| s.split("Relocation section").next().unwrap());
@@ -538,7 +532,7 @@ fn pr_34988_local_ifunc_referenced_only_from_debug_info() {
         return;
     }
     assert_success(&ld(&["-shared"], &[&pic], &t.path("libt.so")));
-    let nonpic = cc(&t, "gcc", &["-g", "-O2"], "nonpic.c", src);
+    let nonpic = gcc_with(&t, &["-g", "-O2"], "nonpic.c", src);
     assert_success(&ld(&["-e", "g"], &[&nonpic], &t.path("t")));
 }
 
@@ -548,7 +542,7 @@ fn pr_34988_local_ifunc_referenced_only_from_debug_info() {
 #[test]
 fn pr_34997_linker_script_shift_count_too_large() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(&t, "as", &[], "foo.s", ".globl _start\n_start: nop\n");
+    let obj = native_asm(&t, "foo.s", ".globl _start\n_start: nop\n");
     write(&t, "s.ld", "SECTIONS { . = 0 >> 100000000000000; x = 1 << 73; .text : { *(.text) } }\n");
     let script = t.path("s.ld");
     no_crash(&ld(&["-T", script.to_str().unwrap()], &[&obj], &t.path("out")));
@@ -561,10 +555,8 @@ fn pr_34997_linker_script_shift_count_too_large() {
 #[test]
 fn pr_34998_ifunc_reference_from_custom_nonalloc_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(
+    let obj = native_asm(
         &t,
-        "as",
-        &[],
         "i.s",
         ".text\n.type f, @gnu_indirect_function\n.globl f\nf: ret\n.type lf, @gnu_indirect_function\nlf: ret\n\
          .globl _start\n_start: ret\n.section .foo,\"\",@progbits\n.quad f\n.quad lf\n",
@@ -583,7 +575,7 @@ fn pr_34998_ifunc_reference_from_custom_nonalloc_section() {
 #[test]
 fn pr_34999_weak_common_symbol() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(&t, "as", &[], "c.s", ".globl _start\n_start: ret\n.comm cm,4,8\n");
+    let obj = native_asm(&t, "c.s", ".globl _start\n_start: ret\n.comm cm,4,8\n");
     let bad = b48_patched(&t, &obj, "bad.o", |data| {
         let sym = b48_symbol64(data, "cm");
         data[sym + 4] = (2 << 4) | (data[sym + 4] & 0x0f);
@@ -704,7 +696,7 @@ fn pr_35058_pdb_codeview_record_length_wrap() {
             ".text\n.globl start\nstart: ret\n.section .debug$S,\"dr\"\n.long 4\n.long 0xf1\n.long 4\n\
              .short 0xfffe\n.short {record_type}\n"
         );
-        let obj = gas(&t, "x86_64-w64-mingw32-as", &[], &format!("p{i}.s"), &src);
+        let obj = mingw64_asm(&t, &format!("p{i}.s"), &src);
         let pdb = format!("--pdb={}", t.path(&format!("p{i}.pdb")).display());
         let mut command = gnu();
         command.args(["-m", "i386pep", pdb.as_str(), "-e", "start"]).arg(&obj);
@@ -720,10 +712,8 @@ fn pr_35058_pdb_codeview_record_length_wrap() {
 #[test]
 fn pr_35079_tlsdesc_call_with_wrapping_offset() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(
+    let obj = native_asm(
         &t,
-        "as",
-        &[],
         "td.s",
         ".globl _start\n_start: ret\n.section .tbss,\"awT\",@nobits\n.globl g\ng: .zero 8\n\
          .section .debug_info,\"\",@progbits\n.byte 0\n.reloc 0, R_X86_64_TLSDESC_CALL, g+4\n",
@@ -743,17 +733,15 @@ fn pr_35079_tlsdesc_call_with_wrapping_offset() {
 #[test]
 fn pr_35080_entry_is_absolute_symbol_from_shared_object() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let lib_obj = gas(
+    let lib_obj = native_asm(
         &t,
-        "as",
-        &[],
         "lib.s",
         ".globl _start\n.protected _start\n.type _start,@function\n.set _start, 0\n\
          .weak f\n.type f,@function\n.set f, 0\n",
     );
     let lib = t.path("libab.so");
     assert_success(&ld(&["-shared"], &[&lib_obj], &lib));
-    let main_obj = gas(&t, "as", &[], "main.s", &format!(".text\nm:\n{}.quad f\n", ".word f - .\n".repeat(32)));
+    let main_obj = native_asm(&t, "main.s", &format!(".text\nm:\n{}.quad f\n", ".word f - .\n".repeat(32)));
     no_crash(&ld(&["-pie"], &[&main_obj, &lib], &t.path("out")));
 }
 
@@ -786,7 +774,7 @@ fn b48_aarch64_rejected_then_local_tls(t: &TestDir, name: &str, tls: &str) -> Pa
     let src = format!(
         ".section .tbss,\"awT\",@nobits\n.p2align 3\nx: .zero 8\n.text\n.globl fn\nfn:\n  .word fn\n{tls}  ret\n"
     );
-    gas(t, "aarch64-linux-gnu-as", &[], name, &src)
+    aarch64_asm(t, name, &src)
 }
 
 /// PR ld/35086: after rejecting an R_AARCH64_ABS32 in a shared link, ld went
@@ -830,10 +818,8 @@ fn pr_35087_aarch64_rejected_reloc_then_local_tlsdesc() {
 #[test]
 fn pr_35096_arm_tls_relocations_in_nonalloc_section() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let obj = gas(
+    let obj = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "arm.s",
         ".syntax unified\n.section .tbss,\"awT\",%nobits\n.p2align 2\n.globl x\nx: .zero 4\n.text\n.globl _start\n\
          _start: bx lr\n.section .foo,\"\",%progbits\n.word x(gottpoff)\n.word x(tlsgd)\n.word x(tpoff)\n",
@@ -848,13 +834,7 @@ fn pr_35096_arm_tls_relocations_in_nonalloc_section() {
 #[test]
 fn pr_35097_coff_object_with_zero_symbol_count() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let obj = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "c.s",
-        ".text\n.globl start\nstart: lea data(%rip), %rax\nret\n.data\ndata: .quad 1\n",
-    );
+    let obj = mingw64_asm(&t, "c.s", ".text\n.globl start\nstart: lea data(%rip), %rax\nret\n.data\ndata: .quad 1\n");
     assert_success(&ld(&["-m", "i386pep", "-e", "start"], &[&obj], &t.path("ok.exe")));
     let bad = b48_patched(&t, &obj, "bad.o", |data| b48_wr(data, 12, 4, true, 0));
     no_crash(&ld(&["-m", "i386pep", "-e", "start"], &[&bad], &t.path("out.exe")));
@@ -940,9 +920,8 @@ fn pr_35104_ppc32_protected_data_addressed_from_nonexec_code() {
 #[test]
 fn pr_34958_dynamic_list_exact_entry_matches_symver_default() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = cc(
+    let obj = gcc_with(
         &t,
-        "gcc",
         &["-O1", "-fPIC"],
         "sv.c",
         "int prov_impl(void) { return 1; }\n__asm__(\".symver prov_impl, prov@@V1\");\nint prov(void);\n\
@@ -966,7 +945,7 @@ fn pr_34958_dynamic_list_exact_entry_matches_symver_default() {
 #[test]
 fn pr_34996_common_symbol_alignment_with_high_bits() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(&t, "as", &[], "c.s", ".globl _start\n_start: ret\n.comm cm,4,8\n");
+    let obj = native_asm(&t, "c.s", ".globl _start\n_start: ret\n.comm cm,4,8\n");
     let bad = b48_patched(&t, &obj, "bad.o", |data| {
         let sym = b48_symbol64(data, "cm");
         b48_wr(data, sym + 8, 8, true, 0xffff_ff00_0000_ffff);

@@ -4,7 +4,7 @@ use super::*;
 
 /// Assemble RISC-V (RV64) `source` with GNU as.
 fn b45_rv(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    gas(t, "riscv64-linux-gnu-as", &[], name, source)
+    riscv64_asm(t, name, source)
 }
 
 /// Assemble RISC-V (RV64) `source` with clang's integrated assembler (for
@@ -391,13 +391,7 @@ fn pr_34362_mingw_default_manifest_yields_to_the_programs() {
     };
     let default = manifest("default", "0, 0", "default-manifest");
     let user = manifest("user", "9, 1", "program-manifest");
-    let start = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "s.s",
-        ".text\n.globl mainCRTStartup\nmainCRTStartup: xor %eax, %eax\nret\n",
-    );
+    let start = mingw64_asm(&t, "s.s", ".text\n.globl mainCRTStartup\nmainCRTStartup: xor %eax, %eax\nret\n");
     for order in [[&user, &default], [&default, &user]] {
         let image = t.path("m.exe");
         assert_success(&ld(&["-m", "i386pep"], &[&start, order[0], order[1]], &image));
@@ -414,7 +408,7 @@ fn pr_34362_mingw_default_manifest_yields_to_the_programs() {
 fn pr_34364_dependency_file_escapes_spaces() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::create_dir(t.path("foo bar")).unwrap();
-    let object = gas(&t, "as", &[], "foo bar/e.s", ".text\n.globl _start\n_start: ret\n");
+    let object = native_asm(&t, "foo bar/e.s", ".text\n.globl _start\n_start: ret\n");
     let deps = t.path("foo bar/foo.d");
     let dependency = format!("--dependency-file={}", deps.display());
     assert_success(&ld(&[&dependency], &[&object], &t.path("foo bar/foo")));

@@ -53,7 +53,7 @@ fn b18_i386_ok(t: &TestDir) -> bool {
 #[test]
 fn pr_16807_pe_merged_resources_are_aligned_and_intact() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-windres"]) else { return };
-    let main = gas(&t, "x86_64-w64-mingw32-as", &[], "m.s", "\t.text\n\t.globl start\nstart:\n\tret\n");
+    let main = mingw64_asm(&t, "m.s", "\t.text\n\t.globl start\nstart:\n\tret\n");
     let mut resources = Vec::new();
     for (name, rc) in [
         ("a", "1 RCDATA { \"abc\" }\n2 RCDATA { \"hello\" }\n"),
@@ -99,10 +99,8 @@ fn pr_16807_pe_merged_resources_are_aligned_and_intact() {
 #[test]
 fn pr_16821_pe_script_symbols_above_4gib_keep_high_bits() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "a.s",
         "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\
          \t.quad __image_base__\n\t.quad __ImageBase\n\t.quad abs_end\n\t.quad list\n",
@@ -133,17 +131,15 @@ fn pr_16821_pe_script_symbols_above_4gib_keep_high_bits() {
 #[test]
 fn pr_16833_link_order_and_plain_inputs_mix() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let ordered = gas(
+    let ordered = native_asm(
         &t,
-        "as",
-        &[],
         "a.s",
         "\t.section .text.b,\"ax\",@progbits\n\t.globl _start\n_start:\n\tret\n\
          \t.section .text.a,\"ax\",@progbits\n\tnop\n\tret\n\
          \t.section .meta,\"ao\",@progbits,.text.a\n\t.byte 0xaa\n\
          \t.section .meta,\"ao\",@progbits,.text.b\n\t.byte 0xbb\n",
     );
-    let plain = gas(&t, "as", &[], "b.s", "\t.section .meta,\"a\",@progbits\n\t.byte 0xcc\n");
+    let plain = native_asm(&t, "b.s", "\t.section .meta,\"a\",@progbits\n\t.byte 0xcc\n");
     for (name, inputs) in [("x", [&ordered, &plain]), ("y", [&plain, &ordered])] {
         let exe = t.path(name);
         assert_success(&ld(&[], &[inputs[0], inputs[1]], &exe));
@@ -160,10 +156,8 @@ fn pr_16833_link_order_and_plain_inputs_mix() {
 #[test]
 fn pr_16835_def_file_base_sets_image_base_symbols() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "a.s",
         "\t.text\n\t.globl foo\nfoo:\n\tret\n\t.data\n\t.quad __image_base__\n\t.quad __ImageBase\n",
     );
@@ -185,9 +179,9 @@ fn pr_16835_def_file_base_sets_image_base_symbols() {
 #[test]
 fn pr_16846_lto_reference_to_regular_tls_definition() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let foo = cc(&t, "gcc", &[], "foo.c", "__thread int foo = 7;\n");
-    let bar = cc(&t, "gcc", &["-flto"], "bar.c", "extern __thread int foo;\nint bar(void) { return foo; }\n");
-    let main = cc(&t, "gcc", &["-flto"], "main.c", "extern int bar(void);\nint main(void) { return bar(); }\n");
+    let foo = gcc(&t, "foo.c", "__thread int foo = 7;\n");
+    let bar = gcc_with(&t, &["-flto"], "bar.c", "extern __thread int foo;\nint bar(void) { return foo; }\n");
+    let main = gcc_with(&t, &["-flto"], "main.c", "extern int bar(void);\nint main(void) { return bar(); }\n");
     for (name, inputs) in [("m1", [&main, &bar, &foo]), ("m2", [&main, &foo, &bar])] {
         let exe = t.path(name);
         assert_success(&link_with(driver(&t, "gcc"), &["-flto"], &[inputs[0], inputs[1], inputs[2]], &exe));
@@ -273,11 +267,10 @@ fn pr_17057_i386_tlsdesc_shared_libraries_work() {
         return;
     }
     let flags = ["-m32", "-fPIC", "-O2", "-mtls-dialect=gnu2"];
-    let tls = cc(&t, "gcc", &flags, "x.c", "__thread int my_tls = 1;\nint *my_tls_addr(void) { return &my_tls; }\n");
-    let call = cc(&t, "gcc", &flags, "y.c", "extern void foo (void);\nvoid bar (void) { foo (); }\n");
-    let main = cc(
+    let tls = gcc_with(&t, &flags, "x.c", "__thread int my_tls = 1;\nint *my_tls_addr(void) { return &my_tls; }\n");
+    let call = gcc_with(&t, &flags, "y.c", "extern void foo (void);\nvoid bar (void) { foo (); }\n");
+    let main = gcc_with(
         &t,
-        "gcc",
         &["-m32"],
         "m.c",
         "#include <stdio.h>\nint *my_tls_addr(void);\nvoid foo(void) {}\n\
@@ -377,10 +370,8 @@ fn pr_17226_sparc_gc_sections_with_got_references() {
 #[test]
 fn pr_17277_arm_movw_movt_pcrel_shared_has_no_textrel() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump"]) else { return };
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "p.s",
         "\t.syntax unified\n\t.arm\n\t.arch armv7-a\n\t.text\n\t.globl foo\n\t.type foo,%function\n\
          foo:\tmovw r0, #:lower16:symbol - 1f - 8\n\tmovt r0, #:upper16:symbol - 1f - 8\n1:\tadd r0, pc\n\tbx lr\n\
@@ -409,10 +400,10 @@ fn pr_17277_arm_movw_movt_pcrel_shared_has_no_textrel() {
 #[test]
 fn pr_17287_as_needed_ignores_needed_entries_of_unneeded_libraries() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let foo = cc(&t, "gcc", &["-fPIC"], "foo.c", "void foo() {}\n");
-    let bar = cc(&t, "gcc", &["-fPIC"], "bar.c", "extern void foo();\nvoid bar() { foo (); }\n");
-    let dummy = cc(&t, "gcc", &["-fPIC"], "dummy.c", "");
-    let app = cc(&t, "gcc", &[], "app.c", "extern void bar();\nint main() { bar(); return 0; }\n");
+    let foo = gcc_pic(&t, "foo.c", "void foo() {}\n");
+    let bar = gcc_pic(&t, "bar.c", "extern void foo();\nvoid bar() { foo (); }\n");
+    let dummy = gcc_pic(&t, "dummy.c", "");
+    let app = gcc(&t, "app.c", "extern void bar();\nint main() { bar(); return 0; }\n");
     assert_success(&link_with(driver(&t, "gcc"), &["-shared"], &[&foo], &t.path("libfoo.so")));
     assert_success(&link_with(driver(&t, "gcc"), &["-shared"], &[&bar], &t.path("libbar.so")));
     let args = ["-shared", "-Wl,--no-as-needed", "-L.", "-lfoo"];
@@ -436,13 +427,7 @@ fn pr_17287_as_needed_ignores_needed_entries_of_unneeded_libraries() {
 #[test]
 fn pr_17321_pe_enable_reloc_section_for_executables() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "a.s",
-        "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\nptr:\t.quad start\n",
-    );
+    let object = mingw64_asm(&t, "a.s", "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\nptr:\t.quad start\n");
     let exe = t.path("a.exe");
     assert_success(&ld(&["-m", "i386pep", "-e", "start", "--enable-reloc-section"], &[&object], &exe));
     let headers = objdump(&["-h"], &exe);
@@ -479,10 +464,8 @@ fn pr_17369_phdr_segment_is_not_executable() {
 #[test]
 fn pr_17447_zero_address_range_fdes_are_dropped() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "z.s",
         "\t.text\n\t.globl _start\n_start:\n\t.cfi_startproc\n\tcall f\n\thlt\n\t.cfi_endproc\n\
          \t.globl f0\nf0:\n\t.cfi_startproc\n\t.cfi_endproc\n\t.globl f1\nf1:\n\t.cfi_startproc\n\t.cfi_endproc\n\
@@ -518,10 +501,8 @@ fn pr_17467_relocatable_link_drops_fdes_of_discarded_comdat_copies() {
     let mut objects = Vec::new();
     for n in [1, 2] {
         let offset = 8 * n + 8;
-        objects.push(gas(
+        objects.push(native_asm(
             &t,
-            "as",
-            &[],
             &format!("c{n}.s"),
             &format!(
                 "\t.section .text.f,\"axG\",@progbits,f,comdat\n\t.weak f\n\t.type f,@function\nf:\n\
@@ -536,7 +517,7 @@ fn pr_17467_relocatable_link_drops_fdes_of_discarded_comdat_copies() {
     assert_eq!(frames.lines().filter(|line| line.contains(" FDE ")).count(), 3, "{frames}");
     assert!(frames.contains("DW_CFA_def_cfa_offset: 16"), "{frames}");
     assert!(!frames.contains("DW_CFA_def_cfa_offset: 24"), "{frames}");
-    let start = gas(&t, "as", &[], "m.s", "\t.globl _start\n_start:\n\tcall g1\n\tcall g2\n\thlt\n");
+    let start = native_asm(&t, "m.s", "\t.globl _start\n_start:\n\tcall g1\n\tcall g2\n\thlt\n");
     let exe = t.path("x");
     assert_success(&ld(&["--eh-frame-hdr"], &[&start, &merged], &exe));
 }
@@ -552,7 +533,7 @@ fn pr_17480_pe_dll_exports_weak_data() {
     let dll = t.path("t.dll");
     assert_success(&ld(&["-m", "i386pep", "--shared"], &[&object], &dll));
     let private = objdump(&["-p"], &dll);
-    assert!(private.lines().any(|line| line.trim_end().ends_with("] p")), "{private}");
+    assert!(pe_exports(&private).any(|(_, name)| name == "p"), "{private}");
 }
 
 /// PR ld/17488: powerpc64 `--oformat binary` segfaulted (the emulation read
@@ -592,10 +573,8 @@ fn pr_17488_ppc64_oformat_binary() {
 #[test]
 fn pr_17492_oformat_binary_with_gnu_symbol_types() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "i.s",
         "\t.text\n\t.globl _start\n_start:\n\tret\n\t.type impl,@function\nimpl:\n\tret\n\
          \t.globl sel\n\t.type sel,@gnu_indirect_function\nsel:\n\tlea impl(%rip),%rax\n\tret\n\
@@ -620,19 +599,15 @@ fn pr_17492_oformat_binary_with_gnu_symbol_types() {
 fn pr_16910_wrap_leaves_debug_info_references_unwrapped() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let real_main = "\t.text\n\t.globl main\n\t.type main,@function\nmain:\n\txorl %eax,%eax\n\tret\n";
-    let real = gas(&t, "as", &[], "1.s", real_main);
-    let dwz = gas(
+    let real = native_asm(&t, "1.s", real_main);
+    let dwz = native_asm(
         &t,
-        "as",
-        &[],
         "dwz.s",
         "\t.section .debug_info,\"\",@progbits\n\t.quad main\n\t.quad main+2\n\t.quad __real_main\n\
          \t.quad __wrap_main\n\t.section .rodata,\"a\",@progbits\n\t.quad main\n",
     );
-    let wrapper = gas(
+    let wrapper = native_asm(
         &t,
-        "as",
-        &[],
         "2.s",
         "\t.text\n\t.globl __wrap_main\n\t.type __wrap_main,@function\n__wrap_main:\n\tcall __real_main\n\tret\n\
          \t.globl _start\n_start:\n\tcall main\n\thlt\n",
@@ -690,18 +665,14 @@ fn pr_17166_aarch64_got_entry_for_local_symbol_keeps_addend() {
 #[test]
 fn pr_17323_arm_relocatable_link_adds_cantunwind_entries() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let unwound = gas(
+    let unwound = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "a.s",
         "\t.syntax unified\n\t.arm\n\t.text\n\t.globl f1\n\t.type f1,%function\nf1:\n\t.fnstart\n\
          \tpush {r4, lr}\n\t.save {r4, lr}\n\tpop {r4, pc}\n\t.fnend\n",
     );
-    let bare = gas(
+    let bare = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "b.s",
         "\t.syntax unified\n\t.arm\n\t.text\n\t.globl f2\n\t.type f2,%function\nf2:\n\tbx lr\n\tnop\n",
     );

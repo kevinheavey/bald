@@ -61,7 +61,7 @@ fn pr_5692_empty_binary_input_with_warn_unresolved() {
 #[test]
 fn pr_5785_at_region_same_as_vma_region_is_honoured() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &["--64"], "empty.s", "");
+    let object = asm64(&t, "empty.s", "");
     write(
         &t,
         "test.lnk",
@@ -158,10 +158,8 @@ fn pr_6443_pie_with_all_tls_models_on_powerpc() {
 #[test]
 fn pr_6502_pe_image_base_above_4gib() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "base.s",
         ".text\n.globl mainCRTStartup\nmainCRTStartup:\n ret\n.data\nptr:\n .quad mainCRTStartup\n",
     );
@@ -215,13 +213,7 @@ fn pr_6590_ppc64_emit_relocs_toc16_offsets_name_the_field() {
 #[test]
 fn pr_6643_def_imports_keep_non_dll_extension() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "main.s",
-        ".text\n.globl mainCRTStartup\nmainCRTStartup:\n call ClosePrinter\n ret\n",
-    );
+    let object = mingw64_asm(&t, "main.s", ".text\n.globl mainCRTStartup\nmainCRTStartup:\n call ClosePrinter\n ret\n");
     write(&t, "winspool.def", "IMPORTS\n\tClosePrinter = WINSPOOL.DRV.ClosePrinter\n");
     let exe = t.path("main.exe");
     assert_success(&ld(&["-m", "i386pep"], &[&object, &t.path("winspool.def")], &exe));
@@ -341,9 +333,8 @@ fn pr_6888_ppc_eabi_sdata_undefined_reference_is_diagnosed() {
 #[test]
 fn pr_6924_undefined_reference_line_from_dwarf3() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-gdwarf-3"],
         "undef.c",
         "extern int undefined_thing (void);\n\nint\nmain (void)\n{\n  return undefined_thing ();\n}\n",
@@ -365,10 +356,8 @@ fn pr_6924_undefined_reference_line_from_dwarf3() {
 #[test]
 fn pr_6744_pe_export_dynamic_is_not_silently_ignored() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "ed.s",
         ".text\n.globl mainCRTStartup\nmainCRTStartup:\n ret\n.globl exported_fn\nexported_fn:\n ret\n",
     );

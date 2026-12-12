@@ -38,10 +38,8 @@ fn b41_hex(field: &str) -> u64 {
 #[test]
 fn pr_32787_noload_build_id_note_keeps_symtab_intact() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "start.s",
         "\t.text\n\t.global start\nstart:\n\t.global _start\n_start:\n\t.global main\nmain:\n\t.dc.a 0\n",
     );
@@ -96,18 +94,17 @@ fn pr_32818_aarch64_memory_seal_keeps_bti_plt() {
 fn pr_32846_lto_archive_members_resolve_in_shared_link() {
     let Some(t) = x86_64_fixture(&["gcc-ar"]) else { return };
     let flags = ["-fPIC", "-O2", "-flto", "-fno-fat-lto-objects"];
-    let a = cc(&t, "gcc", &flags, "a.c", "extern void mkdir_p(void);\nvoid mkdir_parents(void) { mkdir_p(); }\n");
-    let b = cc(&t, "gcc", &flags, "b.c", "void hash_new(void) {}\n");
-    let c = cc(&t, "gcc", &flags, "c.c", "extern void hash_new(void);\nvoid kmod_new(void) { hash_new(); }\n");
-    cc(
+    let a = gcc_with(&t, &flags, "a.c", "extern void mkdir_p(void);\nvoid mkdir_parents(void) { mkdir_p(); }\n");
+    let b = gcc_with(&t, &flags, "b.c", "void hash_new(void) {}\n");
+    let c = gcc_with(&t, &flags, "c.c", "extern void hash_new(void);\nvoid kmod_new(void) { hash_new(); }\n");
+    gcc_with(
         &t,
-        "gcc",
         &flags,
         "d.c",
         "extern void kmod_new(void);\nextern void mkdir_parents(void);\n\
          void do_lsmod(void) { kmod_new(); }\nvoid do_static_nodes(void) { mkdir_parents(); }\n",
     );
-    cc(&t, "gcc", &flags, "e.c", "void mkdir_p(void) {}\n");
+    gcc_with(&t, &flags, "e.c", "void mkdir_p(void) {}\n");
     checked(Command::new("gcc-ar").arg("rc").arg(t.path("liba.a")).args([&a, &b]));
     checked(Command::new("gcc-ar").arg("rc").arg(t.path("libb.a")).args([&a, &b, &c]));
     driver(&t, "gcc")
@@ -146,10 +143,8 @@ fn pr_32870_arm_thin_lto_with_save_temps() {
 #[test]
 fn pr_32896_tls_segment_offset_congruent_with_vaddr() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "t.s",
         "\t.section .gcc_except_table,\"aw\",@progbits\n\t.align 4\n\t.ascii \"Odd number of chars\"\n\
          \t.section .tbss,\"awT\",@nobits\n\t.align 4\n\t.type xyz, @object\n\t.size xyz, 4\nxyz:\n\t.zero 4\n\
@@ -239,10 +234,8 @@ fn pr_32969_s390x_no_larl_to_misaligned_comdat_symbol() {
 #[test]
 fn pr_32991_i386_push_got32x_not_turned_into_jmp() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "c.s",
         ".text\n.globl _start\n_start:\n call 1f\n1: popl %ebx\n addl $_GLOBAL_OFFSET_TABLE_+[.-1b], %ebx\n\
          .byte 0xff, 0xb3\n .reloc ., R_386_GOT32X, main\n .long 0\n popl %ecx\n\
@@ -251,7 +244,7 @@ fn pr_32991_i386_push_got32x_not_turned_into_jmp() {
     );
     let exe = t.path("c");
     assert_success(&ld(&["-m", "elf_i386"], &[&object], &exe));
-    let ran = run(&exe);
+    let ran = run_i386(&exe);
     assert_eq!(ran.status.code(), Some(0), "{ran:?}");
     let pie = t.path("c-pie");
     assert_success(&ld(&["-m", "elf_i386", "-pie"], &[&object], &pie));
@@ -330,16 +323,15 @@ fn pr_33146_lto_relocatable_object_only_sframe() {
         return;
     }
     let main = "extern void foo(void);\nint main(void) { foo(); return 0; }\n";
-    let a = cc(&t, "gcc", &["-flto", "-ffat-lto-objects"], "a.c", main);
-    let b = cc(
+    let a = gcc_with(&t, &["-flto", "-ffat-lto-objects"], "a.c", main);
+    let b = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-Wa,--gsframe"],
         "b.c",
         "#include <stdio.h>\nextern void bar(void);\nvoid foo(void) { bar(); printf(\"hello foo\\n\"); }\n",
     );
     let bar = "#include <stdio.h>\nvoid bar(void) { printf(\"hello bar\\n\"); }\n";
-    let c = cc(&t, "gcc", &["-O2", "-Wa,--gsframe"], "c.c", bar);
+    let c = gcc_with(&t, &["-O2", "-Wa,--gsframe"], "c.c", bar);
     let partial = t.path("r.o");
     assert_success(&ld(&["-r"], &[&a, &b, &c], &partial));
     if readelf_stdout(&["-SW"], &partial).contains(".gnu_object_only") {
@@ -401,9 +393,8 @@ fn pr_32789_relocatable_sframe_not_marked_sorted() {
     if !b41_as_has_sframe(&t) {
         return;
     }
-    let a = cc(
+    let a = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-Wa,--gsframe"],
         "pr32789a.c",
         "static int a = 0;\nextern int bar(void);\n\
@@ -411,9 +402,8 @@ fn pr_32789_relocatable_sframe_not_marked_sorted() {
          void foo(void) { foo_init(); a++; bar(); }\n\
          __attribute__((section(\".text.exit\"))) void foo_exit(void) { foo(); }\n",
     );
-    let b = cc(
+    let b = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-Wa,--gsframe"],
         "pr32789b.c",
         "static int bar_var = 2;\nint bar(void) { return 20; }\nvoid bar2(void) { bar_var++; bar(); }\n",
@@ -468,7 +458,7 @@ fn pr_32816_undefined_option_marks_as_needed_library_needed() {
 fn pr_32867_max_with_symbol_assigned_outside_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = " .section .text.foo,\"ax\",@progbits\n .global start\nstart:\n .dc.l 2025,411\n";
-    let object = gas(&t, "as", &[], "twodcl.s", source);
+    let object = native_asm(&t, "twodcl.s", source);
     for end in ["END_INSIDE", "END_OUTSIDE"] {
         let script = write_fixture(
             t.path(&format!("{end}.t")),
@@ -497,7 +487,7 @@ fn pr_32867_max_with_symbol_assigned_outside_section() {
 fn pr_32867_location_symbol_is_an_address_in_a_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = " .section .text.foo,\"ax\",@progbits\n .global start\nstart:\n .dc.l 2025,411\n";
-    let object = gas(&t, "as", &[], "twodcl.s", source);
+    let object = native_asm(&t, "twodcl.s", source);
     let script = write_fixture(
         t.path("locations.t"),
         "SIZE_A = 0x10;\nSIZE_B = 0x20;\nSECTIONS\n{\n  .text 0x1000 : { *(.text.*) }\n  LOC = .;\n  \
@@ -529,11 +519,11 @@ fn pr_32867_location_symbol_is_an_address_in_a_section() {
 #[test]
 fn pr_32854_lto_prefers_default_versioned_shared_definition() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    cc(&t, "gcc", &["-O2", "-flto"], "a.c", "extern int foo();\nint main() { return foo(); }\n");
+    gcc_lto(&t, "a.c", "extern int foo();\nint main() { return foo(); }\n");
     let body = "extern int printf(const char *, ...);\nint foo() {\n#ifdef SHARED\n  printf(\"PASS\\n\");\n  \
                 return 0;\n#else\n  printf(\"FAIL\\n\");\n  return 1;\n#endif\n}\n";
-    let shared = cc(&t, "gcc", &["-DSHARED", "-fPIC", "-O2"], "bs.c", body);
-    let fixed = cc(&t, "gcc", &["-fPIC", "-O2"], "bst.c", body);
+    let shared = gcc_with(&t, &["-DSHARED", "-fPIC", "-O2"], "bs.c", body);
+    let fixed = gcc_with(&t, &["-fPIC", "-O2"], "bst.c", body);
     write(&t, "lto-20.ver", "FOO { global: foo; };\n");
     let ver = format!("--version-script={}", t.path("lto-20.ver").display());
     assert_success(&ld(&["-shared", &ver], &[&shared], &t.path("liblto-20.so")));
@@ -644,7 +634,10 @@ fn pr_33187_pe_gc_sections_keeps_export_table() {
     let inputs = [&start, &func1, &func2, &lib, &exp].map(|p| p.as_path());
     assert_success(&ld(&["-m", "i386pep", "--gc-sections", "-e", "mainCRTStartup"], &inputs, &exe));
     let headers = tool_stdout("x86_64-w64-mingw32-objdump", &["-p"], &exe);
-    assert!(headers.contains("] func1") && headers.contains("] func2"), "{headers}");
+    assert!(
+        ["func1", "func2"].iter().all(|expected| pe_exports(&headers).any(|(_, name)| name == *expected)),
+        "{headers}"
+    );
 }
 
 /// PR ld/33236: in a two-stage RISC-V link, an aligned section assembled
@@ -655,17 +648,13 @@ fn pr_33187_pe_gc_sections_keeps_export_table() {
 #[test]
 fn pr_33236_riscv_two_stage_link_keeps_norelax_alignment() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
-    let a = gas(
+    let a = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "a.s",
         ".globl _start\n_start:\n  call foo\n\n.section .text1,\"ax\"\n.globl foo\nfoo:\n ret\n",
     );
-    let b = gas(
+    let b = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "b.s",
         ".option push\n.option norelax\n.balign 8\n.globl b0\nb0:\n  .word 0x3a393837\n.option pop\n",
     );

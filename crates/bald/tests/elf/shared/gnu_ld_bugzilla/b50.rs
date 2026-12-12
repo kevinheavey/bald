@@ -12,18 +12,16 @@ use super::*;
 fn pr_757_common_overriding_dso_definition_keeps_its_alignment() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     // GCC folds the library's alignment test to 1: it trusts aligned(64).
-    let foo = cc(
+    let foo = gcc_with(
         &t,
-        "gcc",
         &["-fcommon", "-fPIC"],
         "foo.c",
         "int foo __attribute__((aligned(64)));\nint *foo_address (void) { return &foo; }\n",
     );
     let lib = t.path("libfoo.so");
     assert_success(&ld(&["-shared"], &[&foo], &lib));
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &["-fcommon", "-O"],
         "main.c",
         "int foo;\nint *foo_address (void);\n\
@@ -50,10 +48,8 @@ fn pr_757_common_overriding_dso_definition_keeps_its_alignment() {
 #[test]
 fn pr_5789_pc_relative_reference_to_hidden_undefined_weak_is_refused() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "weak.s",
         ".weak foo\n.hidden foo\n.text\n.globl get\n.type get,@function\nget: lea foo(%rip), %rax\nret\n",
     );
@@ -76,7 +72,7 @@ fn pr_5789_pc_relative_reference_to_hidden_undefined_weak_is_refused() {
 #[test]
 fn pr_16710_shared_library_honours_dynamic_linker() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "lib.s", ".text\n.globl f\nf: ret\n");
+    let object = native_asm(&t, "lib.s", ".text\n.globl f\nf: ret\n");
     for lld in [false, true] {
         let linker = if lld { Command::new(personality_linker(&t, true)) } else { gnu() };
         let lib = t.path(&format!("lib-{lld}.so"));
@@ -94,9 +90,8 @@ fn pr_16710_shared_library_honours_dynamic_linker() {
 #[test]
 fn pr_22126_ignored_undefined_symbol_stays_a_dynamic_import() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &["-fno-pie"],
         "main.c",
         "extern void this_symbol_might_be_undefined (void);\n\
@@ -118,18 +113,14 @@ fn pr_22126_ignored_undefined_symbol_stays_a_dynamic_import() {
 #[test]
 fn pr_31067_gnu_warning_ignores_references_removed_by_gc() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let write = gas(
+    let write = native_asm(
         &t,
-        "as",
-        &[],
         "write.s",
         ".section .text._write,\"ax\",@progbits\n.globl _write\n_write: ret\n\
          .section .gnu.warning._write\n.ascii \"_write is not implemented\"\n",
     );
-    let main = gas(
+    let main = native_asm(
         &t,
-        "as",
-        &[],
         "main.s",
         ".section .text._start,\"ax\",@progbits\n.globl _start\n_start: ret\n\
          .section .text.unused,\"ax\",@progbits\n.globl unused\nunused: call _write\nret\n",
@@ -147,10 +138,8 @@ fn pr_31067_gnu_warning_ignores_references_removed_by_gc() {
 #[test]
 fn pr_33665_symver_aliases_of_one_definition_are_not_duplicates() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "foo.s",
         ".text\n.globl foo\n.type foo,@function\nfoo: ret\n.size foo, 1\n\
          .symver foo, foo@@FOO_3.1.0\n.symver foo, foo@FOO_3.2.0\n",

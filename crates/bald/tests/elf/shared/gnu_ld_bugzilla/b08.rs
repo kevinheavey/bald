@@ -82,10 +82,8 @@ fn pr_7041_ppc64_pie_reports_undefined_symbols() {
 #[test]
 fn pr_7047_version_script_names_beat_earlier_wildcards() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
+    let object = gcc(
         &t,
-        "gcc",
-        &[],
         "v.s",
         "\t.text\n\t.globl alsa_lisp, snd_a, snd_b\n\t.type alsa_lisp,@function\nalsa_lisp: ret\n\
          \t.type snd_a,@function\nsnd_a: ret\n\t.type snd_b,@function\nsnd_b: ret\n",
@@ -154,12 +152,9 @@ fn pr_7093_arm_relocatable_from_binary_input() {
 #[test]
 fn pr_9679_weak_hidden_definition_hides_the_overriding_one() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let strong =
-        cc(&t, "gcc", &[], "strong.s", "\t.text\n\t.globl foo\n\t.type foo,@function\nfoo:\n\tmovl $1, %eax\n\tret\n");
-    let weak = cc(
+    let strong = gcc(&t, "strong.s", "\t.text\n\t.globl foo\n\t.type foo,@function\nfoo:\n\tmovl $1, %eax\n\tret\n");
+    let weak = gcc(
         &t,
-        "gcc",
-        &[],
         "weak.s",
         "\t.text\n\t.weak foo\n\t.hidden foo\n\t.type foo,@function\nfoo:\n\tmovl $2, %eax\n\tret\n\
          \t.globl bar\n\t.type bar,@function\nbar:\n\tleaq foo(%rip), %rax\n\tret\n",
@@ -199,19 +194,15 @@ fn pr_9827_emit_relocs_in_dynamic_executable() {
 #[test]
 fn pr_9862_arm_eabi_attribute_merging() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let v4t = gas(
+    let v4t = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "attr4a.s",
         "\t.cpu arm7tdmi\n\t.eabi_attribute Tag_CPU_arch, 2\n\
          \t.eabi_attribute Tag_also_compatible_with, \"\\006\\013\"\n\
          \t.eabi_attribute Tag_ABI_FP_number_model, 3\n\t.eabi_attribute Tag_ABI_VFP_args, 3\n",
     );
-    let v6m = gas(
+    let v6m = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "attr4b.s",
         "\t.cpu cortex-m1\n\t.eabi_attribute Tag_CPU_arch, 11\n\
          \t.eabi_attribute Tag_also_compatible_with, \"\\006\\002\"\n\
@@ -231,8 +222,8 @@ fn pr_9862_arm_eabi_attribute_merging() {
         assert!(attributes.lines().any(|row| row.trim() == line), "{line}:\n{attributes}");
     }
     let v6t2_source = "\t.cpu arm1156t2f-s\n\t.eabi_attribute 4, \"arch_v6t2\"\n";
-    let v6t2 = gas(&t, "arm-linux-gnueabihf-as", &[], "v6t2.s", v6t2_source);
-    let v6k = gas(&t, "arm-linux-gnueabihf-as", &[], "v6k.s", "\t.cpu mpcore\n\t.eabi_attribute 4, \"arch_v6k\"\n");
+    let v6t2 = arm_asm(&t, "v6t2.s", v6t2_source);
+    let v6k = arm_asm(&t, "v6k.s", "\t.cpu mpcore\n\t.eabi_attribute 4, \"arch_v6k\"\n");
     for (name, inputs) in [("fwd", [&v6t2, &v6k]), ("rev", [&v6k, &v6t2])] {
         let merged = t.path(&format!("arch-{name}.o"));
         let out = ld(&["-m", "armelf_linux_eabi", "-r"], &[inputs[0].as_path(), inputs[1].as_path()], &merged);
@@ -253,15 +244,13 @@ fn pr_9862_arm_eabi_attribute_merging() {
 #[test]
 fn pr_9863_arm_weak_dynamic_symbols_without_data_start_warning() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let support = gas(
+    let support = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "weak-dyn-1a.s",
         "\t.globl foo\n\t.weak foo\n\t.type foo,%object\n\t.size foo,1\n\t.globl bar\n\t.type bar,%object\n\
          \t.size bar,1\n\t.data\nfoo:\nbar:\n\t.byte 1\n",
     );
-    let main = gas(&t, "arm-linux-gnueabihf-as", &[], "weak-dyn-1b.s", "\t.data\n\t.dc.a foo\n");
+    let main = arm_asm(&t, "weak-dyn-1b.s", "\t.data\n\t.dc.a foo\n");
     write(
         &t,
         "weak-dyn-1.ld",
@@ -295,13 +284,8 @@ fn pr_9923_pe_undefined_tls_used_does_not_crash() {
         let headers = objdump(&["-p"], image);
         headers.lines().find(|line| line.starts_with("Entry 9 ")).unwrap_or_else(|| panic!("{headers}")).to_owned()
     };
-    let declared = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "declared.s",
-        "\t.globl _tls_used\n\t.text\n\t.globl mainCRTStartup\nmainCRTStartup:\n\tret\n",
-    );
+    let declared =
+        mingw64_asm(&t, "declared.s", "\t.globl _tls_used\n\t.text\n\t.globl mainCRTStartup\nmainCRTStartup:\n\tret\n");
     let exe = t.path("declared.exe");
     let out = ld(&["-m", "i386pep"], &[&declared], &exe);
     no_crash(&out);
@@ -309,19 +293,15 @@ fn pr_9923_pe_undefined_tls_used_does_not_crash() {
         let entry = tls_directory(&exe);
         assert!(entry.starts_with("Entry 9 0000000000000000 00000000"), "{entry}");
     }
-    let referenced = gas(
+    let referenced = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "referenced.s",
         "\t.text\n\t.globl mainCRTStartup\nmainCRTStartup:\n\tleaq _tls_used(%rip), %rax\n\tret\n",
     );
     let stderr = rejected(&ld(&["-m", "i386pep"], &[&referenced], &t.path("referenced.exe")));
     assert!(stderr.contains("_tls_used"), "{stderr}");
-    let defined = gas(
+    let defined = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "defined.s",
         "\t.section .rdata$T,\"dr\"\n\t.globl _tls_used\n\t.p2align 3\n_tls_used:\n\t.zero 40\n\t.text\n\
          \t.globl mainCRTStartup\nmainCRTStartup:\n\tret\n",
@@ -347,8 +327,7 @@ fn pr_9934_arm_stripped_object_with_symbolless_relocations() {
     let stripped = t.path("crtn-stripped.o");
     checked(Command::new("arm-linux-gnueabihf-strip").arg("--strip-unneeded").arg(&crtn).arg("-o").arg(&stripped));
     assert!(readelf_stdout(&["-rW"], &stripped).contains("R_ARM_V4BX"));
-    let function =
-        gas(&t, "arm-linux-gnueabihf-as", &[], "f.s", "\t.text\n\t.globl f\n\t.type f,%function\nf:\n\tbx lr\n");
+    let function = arm_asm(&t, "f.s", "\t.text\n\t.globl f\n\t.type f,%function\nf:\n\tbx lr\n");
     let plain = t.path("plain.so");
     let out = ld(&["-m", "armelf_linux_eabi", "-shared"], &[&function, &stripped], &plain);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -471,10 +450,8 @@ fn pr_10270_executable_ifunc_address_matches_shared_library() {
 #[test]
 fn pr_10317_section_address_from_its_own_size() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
+    let object = gcc(
         &t,
-        "gcc",
-        &[],
         "foo.s",
         "\t.text\n\t.globl _start\n_start:\n\tret\n\t.quad _foo_begin, _foo_end\n\
          \t.section .foo,\"aw\",@progbits\n\t.fill 0x123,1,1\n",
@@ -504,19 +481,15 @@ fn pr_10317_section_address_from_its_own_size() {
 #[test]
 fn pr_6996_linkonce_r_is_discarded_with_its_linkonce_t() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let first = cc(
+    let first = gcc(
         &t,
-        "gcc",
-        &[],
         "first.s",
         "\t.section .gnu.linkonce.t.foo,\"ax\",@progbits\n\t.globl foo\n\t.type foo,@function\nfoo:\n\
          \tmovl $7, %eax\n\tret\n\t.text\n\t.globl _start\n_start:\n\tcall foo\n\tmovl %eax, %edi\n\
          \tmovl $60, %eax\n\tsyscall\n",
     );
-    let second = cc(
+    let second = gcc(
         &t,
-        "gcc",
-        &[],
         "second.s",
         "\t.section .gnu.linkonce.t.foo,\"ax\",@progbits\n\t.globl foo\n\t.type foo,@function\nfoo:\n\
          \tmovl $8, %eax\n.L1:\n\tret\n\t.section .gnu.linkonce.r.foo,\"a\",@progbits\n\t.long .L1\n",

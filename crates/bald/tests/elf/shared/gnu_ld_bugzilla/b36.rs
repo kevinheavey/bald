@@ -45,9 +45,8 @@ fn b36_pe_field(headers: &str, field: &str) -> u64 {
 #[test]
 fn pr_29851_ibt_plt_has_no_bnd_prefix() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-fPIC", "-O2"],
         "a.c",
         "#include <string.h>\nint f(char **argv) { return strcmp(argv[0], \"pes\") == 0; }\n",
@@ -101,10 +100,8 @@ fn pr_29852_arm_just_symbols_of_executable_with_tls() {
 #[test]
 fn pr_29861_output_section_type_with_leading_data_overrides_nobits() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "fb.s",
         ".text\n.globl _start\n_start: ret\n.section .foobar, \"aw\", @nobits\nzb: .fill 1024, 1, 0\n",
     );
@@ -137,7 +134,7 @@ fn pr_30079_sort_by_file_name_with_several_sections_per_file() {
             ".section .text.b,\"ax\"\nb{n}: .long {n}\n.section .text.a,\"ax\"\na{n}: .long {n}\n\
              .data\ndata{n}: .long 0\n"
         );
-        objects.push(gas(&t, "as", &[], &format!("sf{n}.s"), &source));
+        objects.push(native_asm(&t, &format!("sf{n}.s"), &source));
     }
     write(
         &t,
@@ -158,7 +155,7 @@ fn pr_30079_sort_by_file_name_with_several_sections_per_file() {
 #[test]
 fn pr_30155_insert_before_first_section_of_later_script() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "t.s", ".text\nnop\n.data\n.long 0x12345678\n");
+    let object = native_asm(&t, "t.s", ".text\nnop\n.data\n.long 0x12345678\n");
     write(&t, "t1.ld", "SECTIONS {\n a : {\n b = .;\n *(.data)\n }\n}\nINSERT BEFORE .text.start\n");
     write(&t, "t2.ld", "SECTIONS {\n a = .;\n .text.start 0 : { c = .; }\n}\n");
     let out = t.path("t.out");
@@ -179,14 +176,8 @@ fn pr_30155_insert_before_first_section_of_later_script() {
 #[test]
 fn pr_30198_coff_object_in_elf_link_is_rejected() {
     let Some(t) = x86_64_fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let coff = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "co.s",
-        ".text\n.globl a\na: ret\n.section .pdata,\"dr\"\n.rva a\n.rva a\n.long 0\n",
-    );
-    let elf = gas(&t, "as", &[], "el.s", ".globl _start\n_start: call a\nret\n");
+    let coff = mingw64_asm(&t, "co.s", ".text\n.globl a\na: ret\n.section .pdata,\"dr\"\n.rva a\n.rva a\n.long 0\n");
+    let elf = native_asm(&t, "el.s", ".globl _start\n_start: call a\nret\n");
     let stderr = rejected(&ld(&["-m", "elf_x86_64"], &[&elf, &coff], &t.path("out")));
     assert!(stderr.contains("co.o"), "{stderr}");
 }

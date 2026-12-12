@@ -41,7 +41,7 @@ fn b44_riscv_disassembly(image: &Path) -> String {
 fn pr_34088_lto_rescan_member_from_script_group_keeps_input_order() {
     skip_unless!(elf_x86_64_host() && glibc_static_available() && have(&["gcc", "ar"]));
     let t = TestDir::new();
-    let member = cc(&t, "gcc", &["-O1"], "fe.c", "int feclearexcept(int e) { return e & 0; }\n");
+    let member = gcc_with(&t, &["-O1"], "fe.c", "int feclearexcept(int e) { return e & 0; }\n");
     let real = t.path("libfereal.a");
     checked(Command::new("ar").arg("rcs").arg(&real).arg(&member));
     std::fs::write(t.path("libfe.a"), format!("GROUP ( {} )\n", real.display())).unwrap();
@@ -66,10 +66,8 @@ fn pr_34088_lto_rescan_member_from_script_group_keeps_input_order() {
 #[test]
 fn pr_34102_exidx_start_is_the_exidx_section_after_odd_extab() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "a.s",
         "\t.syntax unified\n\t.text\n\t.globl _start\n\t.type _start,%function\n_start:\n\t.fnstart\n\
          \tldr r0, =__exidx_start\n\tldr r1, =__exidx_end\n\tbx lr\n\t.fnend\n\
@@ -124,10 +122,8 @@ fn pr_34135_gp_relaxation_keeps_the_hi20_anchor_of_unrelaxed_siblings() {
 #[test]
 fn pr_34150_print_gc_sections_is_not_a_fatal_warning() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "a.s",
         ".section .text._start,\"ax\"\n.globl _start\n_start: ret\n.section .text.unused,\"ax\"\nunused: ret\n",
     );
@@ -256,10 +252,8 @@ fn pr_34181_call_at_positive_jal_limit_after_relaxation() {
 #[test]
 fn pr_34225_pie_got_slot_of_absolute_symbol_is_not_relative() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
-    let object = gas(
+    let object = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "a.s",
         ".text\n.global _start\n_start:\nlga x1, symbol_abs\n.global symbol_abs\n.set symbol_abs, 42\n",
     );
@@ -324,10 +318,8 @@ fn pr_34226_discarded_got_and_data_references_link() {
 #[test]
 fn pr_34003_rosegment_keeps_headers_out_of_the_code_segment() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "a.s",
         ".section .rodata,\"a\",%progbits\n.globl fx1\n.type fx1,%object\nfx1: .zero 20\n\
          .section .data.rel.ro,\"aw\",%progbits\n.globl px1\npx1: .dc.a fx1\n\
@@ -349,7 +341,7 @@ fn pr_34003_rosegment_keeps_headers_out_of_the_code_segment() {
 #[test]
 fn pr_34024_script_filled_rodata_is_not_writable() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(&t, "gcc", &[], "hello.c", "int mymod_init(void) { return 0; }\n");
+    let object = gcc(&t, "hello.c", "int mymod_init(void) { return 0; }\n");
     let partial =
         write_fixture(t.path("partial.ld"), "SECTIONS { .rodata : ALIGN(4) { __crc_hello = .; LONG(0x05d25769); } }\n");
     let relocatable = t.path("r.o");

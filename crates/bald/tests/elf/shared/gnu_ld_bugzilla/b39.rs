@@ -112,7 +112,7 @@ fn pr_31848_aarch64_got_entries_of_absolute_symbols_are_not_relocated() {
          .global sym_hidden_abs\n.hidden sym_hidden_abs\n.set sym_hidden_abs, 42\n\
          .global sym_forced_local_abs\n.set sym_forced_local_abs, 42\n.set sym_local_abs, 42\n",
     );
-    let obj = gas(&t, "aarch64-linux-gnu-as", &[], "abs-got.s", &src);
+    let obj = aarch64_asm(&t, "abs-got.s", &src);
     write(&t, "abs-got.lds", "{ local: sym_forced_local_abs; };\n");
     let script = format!("--version-script={}", t.path("abs-got.lds").display());
     for extra in [&[][..], &["-z", "pack-relative-relocs"]] {
@@ -137,10 +137,8 @@ fn pr_31848_aarch64_got_entries_of_absolute_symbols_are_not_relocated() {
 #[test]
 fn pr_31850_aarch64_discarded_references_need_no_got_entries() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
-    let obj = gas(
+    let obj = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "bug3.s",
         ".text\nsym_local:\n nop\n.global sym_global\nsym_global:\n nop\n\
          .global sym_hidden\n.hidden sym_hidden\nsym_hidden:\n nop\n\
@@ -230,18 +228,16 @@ const B39_PR31956B: &str = "struct CMUnitTest { void *test_func; };\nextern void
 #[test]
 fn pr_31956_lto_wrapper_definitions_are_kept() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let a = cc(&t, "gcc", &["-O2", "-flto"], "pr31956a.c", B39_PR31956A);
-    let b = cc(&t, "gcc", &["-O2", "-flto"], "pr31956b.c", B39_PR31956B);
+    let a = gcc_lto(&t, "pr31956a.c", B39_PR31956A);
+    let b = gcc_lto(&t, "pr31956b.c", B39_PR31956B);
     for (name, inputs) in [("ab", [&a, &b]), ("ba", [&b, &a])] {
         let exe = t.path(name);
         let flags = ["-O2", "-flto", "-Wl,--wrap=parse_line"];
         assert_success(&link_with(driver(&t, "gcc"), &flags, &[inputs[0].as_path(), inputs[1].as_path()], &exe));
         assert_eq!(run(&exe).status.code(), Some(0), "{name}");
     }
-    let c = cc(
+    let c = gcc_lto(
         &t,
-        "gcc",
-        &["-O2", "-flto"],
         "pr31956c.c",
         "#include <stdlib.h>\nextern void *__real_malloc (size_t);\n\
          void *__wrap_malloc (size_t n) { if (n == 0) return NULL; else return __real_malloc (n); }\n\
@@ -262,11 +258,17 @@ fn pr_32017_invalid_tls_transition_sequences_are_rejected() {
     let tdata64 = ".globl foo\n.section .tdata,\"awT\",@progbits\n.align 8\n\
                    .type foo, @object\n.size foo, 8\nfoo: .quad 100\n";
     let tdata32 = ".section .tdata,\"awT\",@progbits\n.align 4\n.type foo, @object\n.size foo, 4\nfoo: .long 100\n";
+    // Newer assemblers reject these operands. Attach the relocations
+    // explicitly so the linker still sees the invalid mov and call pairs.
+    let mov64 = "movq 0(%rip), %rax\n.reloc .-4, R_X86_64_GOTPC32_TLSDESC, foo-4\n call *foo@tlscall(%rax)\n";
+    let mov32 = ".byte 0x8b,0x83\n.reloc ., R_386_TLS_GOTDESC, foo\n.long 0\n call *foo@tlscall(%eax)\n";
+    let call64 = "leaq foo@tlsdesc(%rip), %rcx\n.reloc ., R_X86_64_TLSDESC_CALL, foo\n call *(%rcx)\n";
+    let call32 = "leal foo@tlsdesc(%ebx), %ecx\n.reloc ., R_386_TLS_DESC_CALL, foo\n call *(%ecx)\n";
     let cases = [
-        ("tlsdesc3.s", "--64", "-melf_x86_64", "movq foo@tlsdesc(%rip), %rax\n call *foo@tlscall(%rax)\n", tdata64),
-        ("tlsdesc4.s", "--64", "-melf_x86_64", "leaq foo@tlsdesc(%rip), %rcx\n call *foo@tlscall(%rcx)\n", tdata64),
-        ("tlsgdesc1.s", "--32", "-melf_i386", "movl foo@tlsdesc(%ebx), %eax\n call *foo@tlscall(%eax)\n", tdata32),
-        ("tlsgdesc2.s", "--32", "-melf_i386", "leal foo@tlsdesc(%ebx), %ecx\n call *foo@tlscall(%ecx)\n", tdata32),
+        ("tlsdesc3.s", "--64", "-melf_x86_64", mov64, tdata64),
+        ("tlsdesc4.s", "--64", "-melf_x86_64", call64, tdata64),
+        ("tlsgdesc1.s", "--32", "-melf_i386", mov32, tdata32),
+        ("tlsgdesc2.s", "--32", "-melf_i386", call32, tdata32),
     ];
     for (name, mode, emulation, code, tdata) in cases {
         let obj = gas(&t, "as", &[mode], name, &format!(".text\n.globl _start\n_start:\n {code}{tdata}"));
@@ -314,14 +316,13 @@ fn pr_32067_oformat_binary_through_the_driver() {
 }
 
 fn b39_pr32083_inputs(t: &TestDir) -> (PathBuf, PathBuf) {
-    let exec = cc(
+    let exec = gcc_with(
         t,
-        "gcc",
         &["-fcommon", "-flto"],
         "exec.c",
         "#include <stdio.h>\nint foo;\nint main()\n{\n  if (foo == 1)\n    printf (\"PASS\\n\");\n  return 0;\n}\n",
     );
-    let y = cc(t, "gcc", &["-fcommon", "-flto"], "y.c", "int foo;\nvoid func (void) {}\n");
+    let y = gcc_with(t, &["-fcommon", "-flto"], "y.c", "int foo;\nvoid func (void) {}\n");
     let lib = t.path("liby.a");
     checked(Command::new("ar").arg("rc").arg(&lib).arg(&y));
     (exec, lib)
@@ -365,10 +366,8 @@ fn pr_32153_thinlto_object_with_llvmgold_beside_gcc_plugin() {
 #[test]
 fn pr_32183_riscv_pcrel_to_a_preemptible_symbol_in_a_shared_library() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
-    let obj = gas(
+    let obj = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "b.s",
         " .text\n .globl f\nf:\n1: auipc a0, %pcrel_hi(undef)\n addi a0, a0, %pcrel_lo(1b)\n ret\n",
     );
@@ -403,9 +402,8 @@ fn pr_32191_rosegment_keeps_the_property_note_out_of_the_code_segment() {
 fn b39_plt_objects(t: &TestDir) -> (PathBuf, PathBuf) {
     let foo_object =
         gas(t, "as", &["--gsframe"], "foo.s", ".globl foo\nfoo:\n.section .note.GNU-stack,\"\",@progbits\n");
-    let bar = cc(
+    let bar = gcc_with(
         t,
-        "gcc",
         &["-O2", "-Wa,--gsframe", "-fPIC"],
         "bar.c",
         "void foo();\nunsigned long var;\nvoid test () {\n  var = (unsigned long)foo;\n  foo ();\n}\n",
@@ -484,9 +482,9 @@ fn pr_32298_sframe_covers_every_plt_section() {
 #[test]
 fn pr_32300_dependency_file_lists_objects_and_libraries() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let foo_object = cc(&t, "gcc", &["-fPIC"], "foo.c", "int foo(void){return 1;}\n");
+    let foo_object = gcc_pic(&t, "foo.c", "int foo(void){return 1;}\n");
     assert_success(&ld(&["-shared"], &[&foo_object], &t.path("libfoo.so")));
-    let main = cc(&t, "gcc", &["-fPIC"], "main.c", "int foo(void); int bar(void){return foo()-1;}\n");
+    let main = gcc_pic(&t, "main.c", "int foo(void); int bar(void){return foo()-1;}\n");
     let deps = t.path("link.d");
     let dir = t.dir.path().to_str().unwrap().to_owned();
     let dependency = format!("--dependency-file={}", deps.display());
@@ -503,10 +501,8 @@ fn pr_32300_dependency_file_lists_objects_and_libraries() {
 #[test]
 fn pr_32341_alloc_section_indices_stay_contiguous() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(
+    let obj = native_asm(
         &t,
-        "as",
-        &[],
         "pr32341.s",
         "\t.text\n\t.type _start,\"function\"\n\t.global _start\n_start:\n\t.dc.a 0\n\
          \t.section .rodata,\"a\",%progbits\n\t.zero 8\n\t.section .bss,\"aw\",%nobits\n\t.zero 8\n\
@@ -536,7 +532,7 @@ fn pr_32341_alloc_section_indices_stay_contiguous() {
 fn pr_31956_unused_lto_wrapper_is_dropped() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = "void __wrap_parse_line(void) {}\nint main (void) { return 0; }\n";
-    let d = cc(&t, "gcc", &["-O2", "-flto"], "pr31956d.c", source);
+    let d = gcc_lto(&t, "pr31956d.c", source);
     let exe = t.path("d");
     assert_success(&link_with(driver(&t, "gcc"), &["-O2", "-flto", "-Wl,--wrap=parse_line"], &[&d], &exe));
     let symbols = nm(&[], &exe);
@@ -549,7 +545,7 @@ fn pr_31956_unused_lto_wrapper_is_dropped() {
 #[test]
 fn pr_32100_rosegment_keeps_the_build_id_in_the_first_page() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(&t, "as", &[], "s.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
+    let obj = native_asm(&t, "s.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     for (name, flags) in [
         ("exe", &["--rosegment", "-z", "separate-code"][..]),
         ("pie", &["--rosegment", "-pie"]),
@@ -579,14 +575,14 @@ fn pr_32123_tlsdesc_call_through_the_wrong_register_is_rejected_without_relaxati
             "--64",
             "-melf_x86_64",
             ".text\n.globl get_ld\n.type get_ld, @function\nget_ld:\n subq $8, %rsp\n\
-             leaq ld@TLSDESC(%rip), %rcx\n call *ld@TLSCALL(%rcx)\n addq %fs:0, %rax\n addq $8, %rsp\n ret\n\
+             leaq ld@TLSDESC(%rip), %rcx\n .reloc ., R_X86_64_TLSDESC_CALL, ld\n call *(%rcx)\n addq %fs:0, %rax\n addq $8, %rsp\n ret\n\
              .section .tbss,\"awT\",@nobits\n.globl ld\nld: .zero 8\n",
         ),
         (
             "x86.s",
             "--32",
             "-melf_i386",
-            ".text\n.globl get_ld\nget_ld:\n leal ld@tlsdesc(%ebx), %ecx\n call *ld@tlscall(%ecx)\n ret\n\
+            ".text\n.globl get_ld\nget_ld:\n leal ld@tlsdesc(%ebx), %ecx\n .reloc ., R_386_TLS_DESC_CALL, ld\n call *(%ecx)\n ret\n\
              .section .tbss,\"awT\",@nobits\n.globl ld\nld: .zero 4\n",
         ),
     ];
@@ -628,10 +624,8 @@ fn pr_32131_i386_gd_sequence_with_mov_is_not_silently_broken() {
         link_with(driver(&t, "gcc"), &["-m32"], &[&probe], &t.path("probe")).status.success(),
         "skipping: no i386 C library"
     );
-    let gd = gas(
+    let gd = asm32(
         &t,
-        "as",
-        &["--32"],
         "tls-gd1.s",
         ".text\n.globl get_gd\n.type get_gd, @function\nget_gd:\n pushl %ebx\n call __x86.get_pc_thunk.bx\n\
          addl $_GLOBAL_OFFSET_TABLE_, %ebx\n subl $8, %esp\n movl gd@tlsgd(,%ebx,1), %eax\n\

@@ -48,15 +48,13 @@ fn b24_fde_ranges(image: &Path) -> Vec<(u64, u64)> {
 #[test]
 fn pr_21382_as_needed_lto_keeps_symbol_a_shared_library_uses() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let a = cc(
+    let a = gcc_lto(
         &t,
-        "gcc",
-        &["-O2", "-flto"],
         "a.c",
         "#include <stdio.h>\nextern void y (void);\nvoid x (void) { printf (\"PASS\\n\"); }\n\
          int main (void) { y (); return 0; }\n",
     );
-    let b = cc(&t, "gcc", &["-O2", "-fpic"], "b.c", "extern void x (void);\nvoid y (void) { x (); }\n");
+    let b = gcc_with(&t, &["-O2", "-fpic"], "b.c", "extern void x (void);\nvoid y (void) { x (); }\n");
     b24_driver_link(&t, "gcc", &["-shared", b.to_str().unwrap()], "libb.so");
     let dir = t.dir.path().to_str().unwrap();
     let exe = b24_driver_link(
@@ -76,7 +74,7 @@ fn pr_21382_as_needed_lto_keeps_symbol_a_shared_library_uses() {
 #[test]
 fn pr_21384_dynamic_list_exports_script_assigned_symbols() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", "\t.data\n\t.byte 0\n");
+    let object = native_asm(&t, "a.s", "\t.data\n\t.byte 0\n");
     write(
         &t,
         "t.ld",
@@ -106,16 +104,16 @@ fn pr_21401_z_now_shared_library_with_undefined_ifunc() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = "extern int library_func2 (void);\nint foo (void) { library_func2 (); return 0; }\n\
                   __asm__(\".type library_func2, %gnu_indirect_function\");\n";
-    let foo = cc(&t, "gcc", &["-O2", "-fPIC"], "foo.c", source);
+    let foo = gcc_o2_pic(&t, "foo.c", source);
     let lib = t.path("libfoo.so");
     assert_success(&ld(&["-shared", "-z", "now"], &[&foo], &lib));
     assert!(readelf_ok(&["-rW"], &lib).contains("R_X86_64_JUMP_SLOT"));
-    let foo32 = cc(&t, "gcc", &["-m32", "-O2", "-fPIC"], "foo32.c", source);
+    let foo32 = gcc_with(&t, &["-m32", "-O2", "-fPIC"], "foo32.c", source);
     let lib32 = t.path("libfoo32.so");
     assert_success(&ld(&["-m", "elf_i386", "-shared", "-z", "now"], &[&foo32], &lib32));
     assert!(readelf_ok(&["-rW"], &lib32).contains("R_386_JUMP_SLOT"));
 
-    let l = cc(&t, "gcc", &["-fPIC"], "l.c", "int library_func2 (void) { return 42; }\n");
+    let l = gcc_pic(&t, "l.c", "int library_func2 (void) { return 42; }\n");
     assert_success(&ld(&["-shared"], &[&l], &t.path("libl.so")));
     let dir = t.dir.path().to_str().unwrap();
     write(
@@ -176,18 +174,14 @@ fn pr_21402_data_symbol_does_not_preempt_versioned_library_function() {
 #[test]
 fn pr_21441_eh_frame_size_does_not_depend_on_input_order() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let foo = gas(
+    let foo = native_asm(
         &t,
-        "as",
-        &[],
         "foo.s",
         "\t.text\n\t.globl foo\n\t.type foo, %function\nfoo:\n\t.cfi_startproc\n\t.cfi_endproc\n\
          \t.size foo, .-foo\n",
     );
-    let bar = gas(
+    let bar = native_asm(
         &t,
-        "as",
-        &[],
         "bar.s",
         "\t.text\n\t.globl bar\n\t.type bar, %function\nbar:\n\t.cfi_startproc\n\t.byte 0x90\n\
          \t.cfi_endproc\n\t.size bar, .-bar\n",
@@ -224,7 +218,7 @@ fn b24_thumb_alu_prel(t: &TestDir) -> String {
     asm.push_str("\t.globl fwd_t\n\t.type fwd_t, %function\n\t.thumb_func\nfwd_t:\n\tbx lr\n");
     asm.push_str("\t.arm\n\t.p2align 2\n\t.globl afunc\n\t.type afunc, %function\nafunc:\n\tbx lr\n");
     asm.push_str("\t.section .note.GNU-stack,\"\",%progbits\n");
-    let object = gas(t, "arm-linux-gnueabihf-as", &[], "t.s", &asm);
+    let object = arm_asm(t, "t.s", &asm);
     assert!(readelf_ok(&["-rW"], &object).contains("R_ARM_THM_ALU_PREL_11_0"));
     write(
         t,
@@ -352,10 +346,8 @@ fn pr_21532_aarch64_data_address_agrees_between_executable_and_library() {
 #[test]
 fn pr_21557_start_symbol_defined_for_script_named_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "test.s",
         "\t.section scnfoo,\"aw\",@progbits\n\t.type foo, @object\n\t.size foo, 1\nfoo:\n\t.zero 1\n\
          \t.globl bar\n\t.data\n\t.align 8\n\t.type bar, @object\n\t.size bar, 8\nbar:\n\t.quad __start_scnfoo\n",
@@ -387,10 +379,8 @@ fn pr_21557_start_symbol_defined_for_script_named_section() {
 #[test]
 fn pr_21571_gc_keeps_section_bracketed_by_provided_start_stop() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "x.s",
         "\t.section scnfoo,\"aw\",@progbits\n\t.zero 0x10\n\t.globl bar\n\t.data\n\t.align 8\n\
          \t.type bar, @object\n\t.size bar, 8\nbar:\n\t.dc.a __start_scnfoo\n\t.dc.a __stop_scnfoo\n",
@@ -427,10 +417,8 @@ fn pr_21571_gc_keeps_section_bracketed_by_provided_start_stop() {
 #[test]
 fn pr_21803_unknown_relocation_type_is_a_clean_diagnostic() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "x.s",
         "\t.text\n\t.globl _start\n_start:\n\t.reloc ., R_X86_64_32, _start+0x1234567\n\t.long 0\n",
     );
@@ -487,18 +475,14 @@ fn pr_21847_ppc64le_localentry0_call_survives_library_update() {
 #[test]
 fn pr_21910_discarded_gnu_hash_is_a_clean_error() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let lib_object = gas(
+    let lib_object = native_asm(
         &t,
-        "as",
-        &[],
         "c1.s",
         "\t.section .rodata,\"a\",%progbits\n\t.balign 8\n\t.globl foo\n\t.type foo,%object\nfoo:\n\t.skip 4, 0\n",
     );
     assert_success(&ld(&["-shared"], &[&lib_object], &t.path("libcomm-data.so")));
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "c2.s",
         "\t.text\n\t.globl _start\n\t.globl __start\n_start:\n__start:\n\t.comm foo, 4, 4\n\
          \t.section .debug_foo,\"\",%progbits\n\t.balign 16\n\t.8byte foo\n\t.balign 16\n",
@@ -539,10 +523,8 @@ fn pr_21910_discarded_gnu_hash_is_a_clean_error() {
 #[test]
 fn pr_21914_i386_binary_output_with_section_start_orphan() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "p.s",
         "\t.text\n\t.data\n\t.section .provided,\"a\",@nobits\n\t.section .prefix,\"awx\",@progbits\n\
          \t.code16\n\t.globl _prefix\n_prefix:\n\tjmp 1f\n\t.word _prefix_end - _prefix\n1:\tret\n_prefix_end:\n",
@@ -563,10 +545,8 @@ fn pr_21914_i386_binary_output_with_section_start_orphan() {
 #[test]
 fn pr_21961_orphan_handling_error_ignores_group_sections() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "g.s",
         "\t.section .text.foo3,\"axG\",%progbits,foo3,comdat\n\t.global foo3\nfoo3:\n\t.word 0\n\
          \t.section .data.bar3,\"awG\",%progbits,foo3,comdat\n\t.global bar3\nbar3:\n\t.word 0\n\
@@ -590,7 +570,7 @@ fn pr_21961_orphan_handling_error_ignores_group_sections() {
 #[test]
 fn pr_21970_subalign_belongs_to_its_own_overlay() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", "\t.text\n\t.globl _start\n_start:\n\t.byte 1\n\t.data\n\t.byte 2, 3\n");
+    let object = native_asm(&t, "a.s", "\t.text\n\t.globl _start\n_start:\n\t.byte 1\n\t.data\n\t.byte 2, 3\n");
     for (name, second, data_align) in [("two.ld", "SUBALIGN(32)", 32), ("one.ld", "", 1)] {
         write(
             &t,
@@ -655,11 +635,9 @@ fn pr_21988_ppc64le_undefined_function_in_pie_is_clean_error() {
 #[test]
 fn pr_22048_eh_frame_with_terminator_only_input_stays_valid() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let a = gas(&t, "as", &["--64"], "a.s", "\t.section .eh_frame,\"a\",@progbits\n\t.align 4\n\t.zero 4\n");
-    let b = gas(
+    let a = asm64(&t, "a.s", "\t.section .eh_frame,\"a\",@progbits\n\t.align 4\n\t.zero 4\n");
+    let b = asm64(
         &t,
-        "as",
-        &["--64"],
         "b.s",
         "\t.text\n\t.globl _start\n\t.type _start, @function\n_start:\n\t.cfi_startproc\n\trep ret\n\
          \t.cfi_endproc\n\t.size _start, .-_start\n",
@@ -678,10 +656,8 @@ fn pr_22048_eh_frame_with_terminator_only_input_stays_valid() {
 #[test]
 fn pr_22061_i386_ibt_plt_has_unwind_info_for_both_plts() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "ibt-plt-1.s",
         "\t.text\n\t.p2align 4,,15\n\t.globl foo\n\t.type foo, @function\nfoo:\n\t.cfi_startproc\n\tpushl %ebx\n\
          \t.cfi_def_cfa_offset 8\n\t.cfi_offset 3, -8\n\tcall __x86.get_pc_thunk.bx\n\
@@ -715,10 +691,8 @@ fn pr_22061_i386_ibt_plt_has_unwind_info_for_both_plts() {
 #[test]
 fn pr_22067_binary_output_script_with_binary_input() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "boot.s",
         "\t.section .bootsect,\"ax\",@progbits\n\t.code16\n\t.globl _main\n_main:\n\tmovw $_syssize, %ax\n\
          \tjmp setup_start\n\t.section .setup,\"ax\",@progbits\n\t.globl setup_start\nsetup_start:\n\t.byte 0xf4\n",
@@ -751,10 +725,8 @@ fn pr_22067_binary_output_script_with_binary_input() {
 #[test]
 fn pr_22068_arm_glue_address_words_get_emitted_relocations() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump"]) else { return };
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "a.s",
         "\t.syntax unified\n\t.arch armv4t\n\t.text\n\t.arm\n\t.globl _start\n\t.type _start, %function\n\
          _start:\n\tbl tfunc\n\tbl tfunc2\n1:\tb 1b\n\t.thumb\n\t.globl tfunc\n\t.type tfunc, %function\n\
@@ -798,10 +770,8 @@ fn pr_22068_arm_glue_address_words_get_emitted_relocations() {
 #[test]
 fn pr_21593_startof_and_sizeof_symbols_are_defined_and_local() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "x.s",
         "\t.section scnfoo,\"aw\",%progbits\n\t.zero 0x10\n\t.globl bar\n\t.data\n\t.align 8\n\
          \t.type bar, %object\n\t.size bar, 8\nbar:\n\t.dc.a __stop_scnfoo\n\t.dc.a .sizeof. (scnfoo)\n\

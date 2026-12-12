@@ -93,7 +93,7 @@ fn pr_3249_relocatable_link_keeps_linkonce_wi_sections() {
              \t.section .gnu.linkonce.wi.z.h.aabf8719,\"\",@progbits\n\t.globl DW.z.h.aabf8719.0\n\
              DW.z.h.aabf8719.0:\n\t.long 0x11\n\t.section .debug_info,\"\",@progbits\n\t.long DW.z.h.aabf8719.0\n"
         );
-        gas(&t, "as", &[], name, &source)
+        native_asm(&t, name, &source)
     };
     let a = unit("a.s", "main");
     let c = unit("c.s", "doprintf");
@@ -111,8 +111,7 @@ fn pr_3249_relocatable_link_keeps_linkonce_wi_sections() {
 #[test]
 fn pr_3267_symbols_in_empty_output_section_stay_section_relative() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object =
-        gas(&t, "as", &[], "smp.s", "\t.text\n\t.globl _start\n_start:\tret\n\t.data\n\t.quad __smp_alt_begin\n");
+    let object = native_asm(&t, "smp.s", "\t.text\n\t.globl _start\n_start:\tret\n\t.data\n\t.quad __smp_alt_begin\n");
     let script = write_fixture(
         t.path("smp.ld"),
         "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text) }\n\
@@ -138,10 +137,8 @@ fn pr_3267_symbols_in_empty_output_section_stay_section_relative() {
 #[test]
 fn pr_3283_pc32_to_weak_hidden_undefined_overflow_is_reported() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "foo.s",
         "\t.weak x\n\t.hidden x\n\t.text\n\t.globl _start\n_start:\tlea x(%rip), %rax\n\tret\n",
     );
@@ -157,17 +154,15 @@ fn pr_3283_pc32_to_weak_hidden_undefined_overflow_is_reported() {
 #[test]
 fn pr_3666_linkonce_symbol_visibility_is_merged() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let foo = cc(
+    let foo = gcc_with(
         &t,
-        "gcc",
         &["-fPIC", "-O"],
         "foo.c",
         "int foo __attribute__ ((section (\".gnu.linkonce.d.1\"))) = 1;\n\
          int __attribute__ ((section (\".gnu.linkonce.t.1\"))) bar () { return 1; }\n",
     );
-    let bar = cc(
+    let bar = gcc_with(
         &t,
-        "gcc",
         &["-fPIC", "-O"],
         "bar.c",
         "int foo __attribute__ ((section (\".gnu.linkonce.d.1\"), visibility (\"hidden\"))) = 1;\n\
@@ -190,9 +185,8 @@ fn pr_3666_linkonce_symbol_visibility_is_merged() {
 #[test]
 fn pr_3953_gnu_warning_section_against_libc() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-O0", "-fno-builtin"],
         "w.c",
         "#include <stdio.h>\n#include <string.h>\n\
@@ -212,10 +206,8 @@ fn pr_3953_gnu_warning_section_against_libc() {
 /// The i386 reset-vector object from PR ld/3958 and PR ld/3966, linked at
 /// `-Ttext 0xfffffff0`.
 fn b05_reset_vector(t: &TestDir) -> (Output, PathBuf) {
-    let object = gas(
+    let object = asm32(
         t,
-        "as",
-        &["--32"],
         "reset.s",
         "SEGMENT_SIZE = 0x10000\nRVECTOR = 0x00010\n .code16\n .globl _start\n_start:\n\
          \tjmp SEGMENT_SIZE-(0x1f00 +0xf0 +RVECTOR)\n.byte 0\n.ascii \"2007/02/01\"\n.word 0\n",
@@ -286,10 +278,8 @@ fn pr_4068_very_long_template_symbol() {
 #[test]
 fn pr_4090_at_using_addr_of_later_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "foo.s",
         "\t.section .bar,\"ax\",\"progbits\"\n\t.byte 0\n\t.section .foo,\"aw\",\"progbits\"\n\t.byte 0\n",
     );
@@ -320,10 +310,8 @@ fn pr_4090_at_using_addr_of_later_section() {
 #[test]
 fn pr_4210_pe_size_of_image_covers_section_gaps() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "image_size.s",
         "\t.text\n\t.global _start\n_start:\n\t.byte 1\n\t.global data\n\t.data\ndata:\n\t.byte 2\n",
     );
@@ -358,10 +346,8 @@ fn pr_4210_pe_size_of_image_covers_section_gaps() {
 #[test]
 fn pr_4304_fatal_warnings_applies_to_textrel_warning() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "warn1.s",
         "\t.text\n\t.globl _start\n\t.type _start, @function\n_start:\n\tmovl bar, %eax\n\tret\n\
          \t.data\n\t.globl bar\nbar:\t.long 1\n",
@@ -387,14 +373,13 @@ fn pr_4304_fatal_warnings_applies_to_textrel_warning() {
 #[test]
 fn pr_4424_weak_reference_to_library_function_stays_weak() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let foo = cc(
+    let foo = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-fno-asynchronous-unwind-tables"],
         "foo.c",
         "extern void xxxx () __attribute__((weak));\nvoid _start (void) { if (&xxxx != 0) xxxx (); }\n",
     );
-    let bar = cc(&t, "gcc", &["-O2", "-fPIC"], "bar.c", "int __attribute__((weak)) xxxx (void) { return 7; }\n");
+    let bar = gcc_o2_pic(&t, "bar.c", "int __attribute__((weak)) xxxx (void) { return 7; }\n");
     let lib = t.path("libbar.so");
     assert_success(&ld(&["-shared", "-soname", "libbar.so"], &[&bar], &lib));
     for emulation in ["elf_x86_64", "elf_x86_64_fbsd"] {
@@ -406,10 +391,8 @@ fn pr_4424_weak_reference_to_library_function_stays_weak() {
         let relocs = readelf_stdout(&["-rW"], &exe);
         assert!(relocs.lines().any(|l| l.contains("R_X86_64_JUMP_SLOT") && l.contains("xxxx")), "{relocs}");
     }
-    let main = cc(
+    let main = gcc_o2(
         &t,
-        "gcc",
-        &["-O2"],
         "main.c",
         "#include <stdio.h>\nextern int xxxx (void) __attribute__((weak));\n\
          int main (void) { printf (\"%d\\n\", &xxxx ? xxxx () : -1); return 0; }\n",
@@ -430,10 +413,8 @@ fn pr_4424_weak_reference_to_library_function_stays_weak() {
 #[test]
 fn pr_3223_tdata_on_empty_data_moves_edata() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "start.s",
         "\t.data\n\t.text\n\t.arm\n\t.global _start\n_start:\n\tldr r1, =_etext\n\tldr r2, =__data_start\n\
          \tldr r3, =_edata\nmain:\tb main\n",
@@ -453,10 +434,8 @@ fn pr_3223_tdata_on_empty_data_moves_edata() {
 #[test]
 fn pr_3314_empty_init_array_is_not_page_aligned() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "foo.s",
         "\t.text\n\t.globl _start\n_start:\tmovq __init_array_start(%rip), %rax\n\tret\n\
          \t.data\n\t.globl xxx\nxxx:\t.long 10\n",
@@ -485,9 +464,8 @@ fn pr_3314_empty_init_array_is_not_page_aligned() {
 #[test]
 fn pr_4317_relaxed_tls_get_addr_is_not_left_undefined() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-fPIC", "-O2", "-ftls-model=local-dynamic"],
         "t.c",
         "__thread int x;\nint _start (void) { return x; }\n",

@@ -77,10 +77,8 @@ fn b33_llvmgold() -> Option<String> {
 #[test]
 fn pr_27259_self_linked_link_order_section_under_gc() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "stack.s",
         ".section .stack_sizes,\"o\",%progbits,live,unique,0\nlive:\n.byte 1\n\
          .section .stack_sizes,\"o\",%progbits,dead,unique,1\ndead:\n.byte 2\n\
@@ -94,10 +92,8 @@ fn pr_27259_self_linked_link_order_section_under_gc() {
     let dump = readelf_stdout(&["-x", ".stack_sizes"], &out);
     assert!(dump.contains("0x00000000 01"), "the live entry is lost:\n{dump}");
 
-    let profile = gas(
+    let profile = native_asm(
         &t,
-        "as",
-        &[],
         "prof.s",
         ".hidden __start___llvm_prf_cnts\n.hidden __stop___llvm_prf_cnts\n.globl _start\n_start:\n\
          leaq __start___llvm_prf_cnts(%rip), %rdi\nleaq __stop___llvm_prf_cnts(%rip), %rsi\n\
@@ -140,7 +136,7 @@ fn pr_27311_lto_definition_with_versioned_indirect_library_symbol() {
         ("c.c", "void inlib1(void) {}\nint main()\n{\n  return 0;\n}\n"),
         ("d.c", "__attribute__((visibility(\"hidden\"))) void inlib1(void) {}\nint main()\n{\n  return 0;\n}\n"),
     ] {
-        let object = cc(&t, "gcc", &["-flto"], name, source);
+        let object = gcc_with(&t, &["-flto"], name, source);
         let exe = t.path(&format!("{name}.out"));
         let mut link = driver(&t, "gcc");
         link.arg(&object).arg("-Wl,--no-as-needed,--rpath-link=.").arg(&libb).arg("-o").arg(&exe);
@@ -167,9 +163,8 @@ fn pr_27441_lto_as_needed_keeps_both_providers() {
         let out = driver(&t, "gcc").args(["-shared", "-fPIC", source, "-o"]).arg(lib).output();
         assert_success(&out.unwrap());
     }
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-fPIC", "-flto"],
         "c.c",
         "extern int func1 (void);\nextern int func2 (void);\n\
@@ -198,10 +193,8 @@ fn pr_27441_lto_as_needed_keeps_both_providers() {
 #[test]
 fn pr_27566_riscv_gp_relaxation_across_data_segment_padding() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) else { return };
-    let first = gas(
+    let first = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "a.s",
         ".option nopic\n.section .rodata\n.align 10\n.Lpadding0:\n.zero 0x10\n\
          .section .rodata\n.align 3\n.globl hello_rodata\n.set hello_rodata, . + 0x1800\n.Lpadding:\n.zero 128\n\
@@ -215,10 +208,8 @@ fn pr_27566_riscv_gp_relaxation_across_data_segment_padding() {
     assert!(!targets.is_empty(), "{disassembly}");
     assert!(targets.iter().all(|&a| a == b33_nm_value(&out, "hello_rodata")), "{disassembly}");
 
-    let second = gas(
+    let second = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "b.s",
         ".text\n.globl hello\nhello:\n.rept 6000\nlla a0, ARCHOR0\n.endr\n\
          .section .rodata\n.set ARCHOR0, . + 4598\n.fill 100, 4, 0x12345678\n\
@@ -268,9 +259,8 @@ fn pr_27567_pe_image_sections_have_no_alignment_characteristics() {
 #[test]
 fn pr_27587_dwarf5_cross_object_abstract_origin_in_undefined_diagnostic() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    cc(
+    gcc_with(
         &t,
-        "gcc",
         &["-O2", "-gdwarf-5", "-flto", "-w"],
         "t.c",
         "char main_prompt[1];\nint sprintf(char *, char *, ...);\nvoid stack_size();\n\
@@ -340,10 +330,8 @@ fn pr_27755_ppc32_longcall_inline_plt_links_and_runs() {
 #[test]
 fn pr_27905_code16_pc16_jump_wraps_within_segment() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "rom.s",
         "\t.code16gcc\n\t.text\n\t.section .text.default_process_op.isra.0,\"ax\",@progbits\n\
          \t.type default_process_op.isra.0, @function\ndefault_process_op.isra.0:\n\tret\n\
@@ -375,7 +363,7 @@ fn pr_27952_pie_is_refused_as_link_input() {
     driver(&t, "gcc").args(["-fpie", "-pie", "p.c", "-o"]).arg(&pie).checked_output();
     let flags = readelf_stdout(&["-d"], &pie);
     assert!(flags.contains("FLAGS_1") && flags.contains("PIE"), "{flags}");
-    let object = cc(&t, "gcc", &["-fPIC"], "u.c", "extern int f(void);\nint g(void) { return f(); }\n");
+    let object = gcc_pic(&t, "u.c", "extern int f(void);\nint g(void) { return f(); }\n");
     let stderr = rejected(&ld(&["-shared"], &[&object, &pie], &t.path("u.so")));
     assert!(stderr.contains("executable"), "{stderr}");
 }
@@ -392,7 +380,7 @@ fn pr_27998_i386_gotoff_against_local_ifunc() {
                 .size resolve_foo, .-resolve_foo\n";
     let tail = ".type foo, @gnu_indirect_function\n.set foo,resolve_foo\n.p2align 4\n.globl bar\n\
                 .type bar, @function\nbar:\nleal foo@GOTOFF(%eax), %eax\nret\n";
-    let exe_object = gas(&t, "as", &["--32"], "a.s", &format!("{body}.globl foo\n.hidden foo\n{tail}"));
+    let exe_object = asm32(&t, "a.s", &format!("{body}.globl foo\n.hidden foo\n{tail}"));
     let exe = t.path("a.out");
     assert_success(&ld(&["-e", "bar", "-melf_i386"], &[&exe_object], &exe));
     let relocs = readelf_stdout(&["-rW"], &exe);
@@ -415,7 +403,7 @@ fn pr_27998_i386_gotoff_against_local_ifunc() {
     let entry = disassembly.lines().find(|line| line.trim_start().starts_with(&at));
     assert!(entry.is_some_and(|line| line.contains("jmp")), "{target:#x} is not a PLT entry:\n{disassembly}");
 
-    let lib_object = gas(&t, "as", &["--32"], "b.s", &format!("{body}{tail}"));
+    let lib_object = asm32(&t, "b.s", &format!("{body}{tail}"));
     let stderr = rejected(&ld(&["-shared", "-melf_i386"], &[&lib_object], &t.path("b.so")));
     assert!(stderr.contains("R_386_GOTOFF") && stderr.contains("STT_GNU_IFUNC"), "{stderr}");
 }

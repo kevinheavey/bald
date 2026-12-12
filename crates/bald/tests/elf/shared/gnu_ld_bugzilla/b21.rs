@@ -52,9 +52,8 @@ fn pr_19263_s390x_gotoff64_resolves_to_got_relative_offset() {
 #[test]
 fn pr_19317_relocatable_link_of_slim_lto_object() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-flto", "-fno-fat-lto-objects"],
         "pr19317.c",
         "#include <stdio.h>\n\nint\nmain ()\n{\n  printf (\"OK\\n\");\n  return 0;\n}\n",
@@ -212,7 +211,7 @@ fn pr_19531_pe_gc_sections_keeps_runtime_pseudo_relocs() {
 #[test]
 fn pr_19572_i386_text_segment_beyond_32_bits_rejected() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &["--32"], "x.s", ".globl _start\n_start:\n mov $_start,%eax\n mov _start,%eax\n");
+    let object = asm32(&t, "x.s", ".globl _start\n_start:\n mov $_start,%eax\n mov _start,%eax\n");
     let out = ld(&["-Ttext-segment", "0xffffffff80000000", "-m", "elf_i386"], &[&object], &t.path("x"));
     rejected(&out);
     assert!(!t.path("x").exists(), "no output may be left behind");
@@ -231,7 +230,7 @@ fn pr_19601_i386_got32x_after_got32_same_got_entry() {
         link_with(driver(&t, "gcc"), &["-m32"], &[&probe], &t.path("probe")).status.success(),
         "skipping: no i386 C library"
     );
-    let lib_object = cc(&t, "gcc", &["-m32", "-O2", "-fPIC"], "lib.c", "int bar = 42;\n");
+    let lib_object = gcc_with(&t, &["-m32", "-O2", "-fPIC"], "lib.c", "int bar = 42;\n");
     let lib = t.path("libbar.so");
     assert_success(&link_with(driver(&t, "gcc"), &["-m32", "-shared"], &[&lib_object], &lib));
     let mut objects = vec![cc(
@@ -246,7 +245,7 @@ fn pr_19601_i386_got32x_after_got32_same_got_entry() {
         let relax = format!("-Wa,-mrelax-relocations={relax}");
         let flags = ["-m32", "-O2", "-fPIC", relax.as_str()];
         let source = format!("extern int bar;\nint get{i}(void) {{ return bar; }}\n");
-        objects.push(cc(&t, "gcc", &flags, &format!("g{i}.c"), &source));
+        objects.push(gcc_with(&t, &flags, &format!("g{i}.c"), &source));
     }
     let relocs = objdump(&["-r"], &objects[2]);
     assert!(relocs.contains("R_386_GOT32 "), "{relocs}");
@@ -267,7 +266,7 @@ fn pr_19601_i386_got32x_after_got32_same_got_entry() {
 #[test]
 fn pr_19698_script_defined_old_symbol_version_kept() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "pr19698.s", "\t.text\n\t.globl\tfoo\n\t.type\tfoo, %function\nfoo:\n\t.byte 0\n");
+    let object = native_asm(&t, "pr19698.s", "\t.text\n\t.globl\tfoo\n\t.type\tfoo, %function\nfoo:\n\t.byte 0\n");
     let script = "\"foo@VERS.1\" = foo;\n\nVERSION {\nVERS.2 {\n  global:\n    foo;\n};\n\nVERS.1 {\n};\n}\n";
     write(&t, "pr19698.t", script);
     let lib = t.path("pr19698.so");
@@ -292,8 +291,7 @@ fn pr_19803_pe_dll_gc_sections_keeps_exported_data() {
     let args = ["-shared", "d1.o", "-Wl,--out-implib,d1a.dll.a", "-Wl,--gc-sections"];
     assert_success(&mingw_link(&t, "x86_64-w64-mingw32-gcc", &args, &dll));
     let private = objdump(&["-p"], &dll);
-    let names = &private[private.find("[Ordinal/Name Pointer] Table").expect(&private)..];
-    assert!(names.lines().any(|l| l.trim().ends_with("] testval")), "{names}");
+    assert!(pe_exports(&private).any(|(_, name)| name == "testval"), "{private}");
     let exports = &private[private.find("Export Address Table -- Ordinal Base").unwrap()..];
     let entry = exports.lines().find(|l| l.contains("Export RVA")).expect(exports);
     let rva = u64::from_str_radix(entry.split_whitespace().rev().nth(2).unwrap(), 16).unwrap();
@@ -309,13 +307,8 @@ fn pr_19803_pe_dll_gc_sections_keeps_exported_data() {
 #[test]
 fn pr_19878_pe_base_of_code_with_uncommon_section_names() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "u.s",
-        ".section .mycode,\"xr\"\n.globl start\nstart: ret\n.section .mydata,\"dw\"\n.long 1\n",
-    );
+    let object =
+        mingw64_asm(&t, "u.s", ".section .mycode,\"xr\"\n.globl start\nstart: ret\n.section .mydata,\"dw\"\n.long 1\n");
     let exe = t.path("u.exe");
     assert_success(&ld(&["-m", "i386pep", "-e", "start"], &[&object], &exe));
     let private = objdump(&["-p"], &exe);
@@ -334,10 +327,10 @@ fn pr_19878_pe_base_of_code_with_uncommon_section_names() {
 fn pr_19886_as_needed_dependency_of_unneeded_library_dropped() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let fpic = ["-fPIC"];
-    let r = cc(&t, "gcc", &fpic, "r.c", "int rtld_sym(void) { return 1; }\n");
-    let c = cc(&t, "gcc", &fpic, "c.c", "int rtld_sym(void);\nint cfree_(void) { return rtld_sym(); }\n");
-    let f = cc(&t, "gcc", &fpic, "f.c", "int cfree_(void);\nint f(void) { return cfree_(); }\n");
-    let b = cc(&t, "gcc", &fpic, "b.c", "int b(void) { return 0; }\n");
+    let r = gcc_with(&t, &fpic, "r.c", "int rtld_sym(void) { return 1; }\n");
+    let c = gcc_with(&t, &fpic, "c.c", "int rtld_sym(void);\nint cfree_(void) { return rtld_sym(); }\n");
+    let f = gcc_with(&t, &fpic, "f.c", "int cfree_(void);\nint f(void) { return cfree_(); }\n");
+    let b = gcc_with(&t, &fpic, "b.c", "int b(void) { return 0; }\n");
     let (rtld, libc, libf) = (t.path("librtld.so"), t.path("libcc.so"), t.path("libf.so"));
     assert_success(&ld(&["-shared", "-soname", "librtld.so"], &[&r], &rtld));
     assert_success(&ld(&["-shared", "-soname", "libcc.so"], &[&c, &rtld], &libc));
@@ -362,7 +355,7 @@ fn pr_19886_as_needed_dependency_of_unneeded_library_dropped() {
         Path::new(system_libc).exists() && Path::new(system_ldso).exists(),
         "skipping the libc.so.6 variant: no {system_libc} or {system_ldso}"
     );
-    let g = cc(&t, "gcc", &fpic, "g.c", "#include <stdlib.h>\nvoid g(void *p) { free(p); }\n");
+    let g = gcc_with(&t, &fpic, "g.c", "#include <stdlib.h>\nvoid g(void *p) { free(p); }\n");
     let libg = t.path("libg.so");
     assert_success(&ld(&["-shared", "-soname", "libg.so"], &[&g, Path::new(system_libc)], &libg));
     let out = t.path("libb2.so");
@@ -442,7 +435,7 @@ fn pr_19962_arm_aarch64_nocopyreloc_makes_no_copy_reloc() {
 #[test]
 fn pr_20026_included_script_parsed_like_direct_script() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "x.s", "");
+    let object = native_asm(&t, "x.s", "");
     write(&t, "s.ld", "SECTIONS {\n    a*b = 0;\n    =1  = 0;\n}\n");
     write(&t, "t.ld", "INCLUDE \"s.ld\"\n");
     write(&t, "ok.ld", "SECTIONS {\n    ab = 0x1234;\n}\n");
@@ -466,10 +459,8 @@ fn pr_20030_stm32l4xx_double_precision_vldm_veneers() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump", "qemu-arm-static"]) else {
         return;
     };
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "dp.s",
         "\t.syntax unified\n\t.arch armv7-a\n\t.fpu vfpv3-d16\n\t.thumb\n\t.text\n\t.globl _start\n\
          \t.type _start, %function\n\t.thumb_func\n_start:\n\tldr r3, =words\n\tmov r0, r3\n\

@@ -72,10 +72,8 @@ fn pr_35109_riscv_z_extension_with_digit_merges_without_crashing() {
 #[test]
 fn pr_35107_riscv_shared_hi20_with_local_got_reference_is_rejected_cleanly() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
-    let object = gas(
+    let object = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "g.s",
         ".text\n.globl f\nf:\n lui a0, %hi(gvar)\n addi a0, a0, %lo(gvar)\n\
          1: auipc a1, %got_pcrel_hi(lvar)\n ld a1, %pcrel_lo(1b)(a1)\n ret\n\
@@ -92,7 +90,7 @@ fn pr_35107_riscv_shared_hi20_with_local_got_reference_is_rejected_cleanly() {
 #[test]
 fn pr_35125_riscv_pie_z_undefs_accepts_call_plt_to_undefined() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
-    let object = gas(&t, "riscv64-linux-gnu-as", &[], "start.s", ".text\n.globl _start\n_start:\n call foo\n ret\n");
+    let object = riscv64_asm(&t, "start.s", ".text\n.globl _start\n_start:\n call foo\n ret\n");
     let out = ld(&["-m", "elf64lriscv", "-pie", "-z", "undefs"], &[&object], &t.path("start"));
     assert_success(&out);
     let stderr = String::from_utf8_lossy(&out.stderr);

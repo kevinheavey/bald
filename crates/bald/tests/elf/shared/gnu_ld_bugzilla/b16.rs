@@ -17,15 +17,10 @@ fn b16_drive(t: &TestDir, compiler: &str, args: &[&str], out: &Path) -> Output {
 #[test]
 fn pr_14915_copy_dt_needed_entries_applies_to_shared_links() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let bar = cc(&t, "gcc", &["-fPIC"], "bar.c", "void bar (void) {}\n");
-    let bla = cc(&t, "gcc", &["-fPIC"], "bla.c", "extern void bar (void);\nvoid f (void) { bar (); }\n");
-    let bla2 = cc(
-        &t,
-        "gcc",
-        &["-fPIC"],
-        "bla2.c",
-        "extern void f (void);\nextern void bar (void);\nvoid g (void) { f (); bar (); }\n",
-    );
+    let bar = gcc_pic(&t, "bar.c", "void bar (void) {}\n");
+    let bla = gcc_pic(&t, "bla.c", "extern void bar (void);\nvoid f (void) { bar (); }\n");
+    let bla2 =
+        gcc_pic(&t, "bla2.c", "extern void f (void);\nextern void bar (void);\nvoid g (void) { f (); bar (); }\n");
     let bar = bar.to_str().unwrap();
     let bla = bla.to_str().unwrap();
     let bla2 = bla2.to_str().unwrap();
@@ -79,10 +74,8 @@ fn pr_14940_s390x_pie_resolves_every_tls_model_at_link_time() {
 #[test]
 fn pr_14968_pointer_to_hidden_ifunc_alias_in_dso_is_relocated() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let foo = cc(
+    let foo = gcc_pic(
         &t,
-        "gcc",
-        &["-fPIC"],
         "foo.c",
         "static int two (void) { return 2; }\n\
          void * foo_ifunc (void) __asm__ (\"foo1\") __attribute__ ((visibility (\"hidden\")));\n\
@@ -94,15 +87,13 @@ fn pr_14968_pointer_to_hidden_ifunc_alias_in_dso_is_relocated() {
          extern int foo (void);\n\
          int bar (void) { return foo (); }\n",
     );
-    let bar = cc(&t, "gcc", &["-fPIC"], "bar.c", "extern int foo (void);\nint (*foo1_ptr) (void) = foo;\n");
+    let bar = gcc_pic(&t, "bar.c", "extern int foo (void);\nint (*foo1_ptr) (void) = foo;\n");
     let lib = t.path("libfoo.so");
     assert_success(&ld(&["-shared", "-z", "nocombreloc"], &[&bar, &foo], &lib));
     let relocs = readelf_ok(&["-rW"], &lib);
     assert!(relocs.contains("R_X86_64_IRELATIVE"), "{relocs}");
-    let main = cc(
+    let main = gcc(
         &t,
-        "gcc",
-        &[],
         "main.c",
         "#include <stdio.h>\nextern int (*foo1_ptr) (void);\nextern int bar (void);\n\
          int main (void) { printf (\"%d %d\\n\", foo1_ptr (), bar ()); return 0; }\n",
@@ -127,13 +118,8 @@ fn pr_15013_pe_two_import_libraries_for_one_dll() {
         checked(Command::new("x86_64-w64-mingw32-dlltool").arg("-d").arg(&def).arg("-l").arg(&lib));
         libs.push(lib);
     }
-    let main = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "m.s",
-        ".text\n.globl mainCRTStartup\nmainCRTStartup:\n call f1\n call f2\n call f3\n ret\n",
-    );
+    let main =
+        mingw64_asm(&t, "m.s", ".text\n.globl mainCRTStartup\nmainCRTStartup:\n call f1\n call f2\n call f3\n ret\n");
     let exe = t.path("m.exe");
     assert_success(&ld(&["-m", "i386pep"], &[&main, &libs[0], &libs[1]], &exe));
     let private = objdump(&["-p"], &exe);
@@ -190,8 +176,8 @@ fn pr_15056_sparc64_gc_sections_keeps_implicit_tls_get_addr() {
 #[test]
 fn pr_15141_trace_symbol_reports_lto_ir_symbols() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let foo = cc(&t, "gcc", &["-O2", "-flto"], "foo.c", "int foo (void) { return 3; }\n");
-    let main = cc(&t, "gcc", &["-O2", "-flto"], "main.c", "int foo (void);\nint main (void) { return foo (); }\n");
+    let foo = gcc_lto(&t, "foo.c", "int foo (void) { return 3; }\n");
+    let main = gcc_lto(&t, "main.c", "int foo (void);\nint main (void) { return foo (); }\n");
     let exe = t.path("m");
     let out = link_with(driver(&t, "gcc"), &["-O2", "-flto", "-Wl,--trace-symbol=foo"], &[&main, &foo], &exe);
     let stderr = assert_success(&out);
@@ -208,16 +194,15 @@ fn pr_15141_trace_symbol_reports_lto_ir_symbols() {
 #[test]
 fn pr_15146_dead_ir_reference_adds_no_indirect_dt_needed() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let a = cc(
+    let a = gcc_with(
         &t,
-        "gcc",
         &["-flto", "-O2"],
         "pr15146a.c",
         "extern int xxx;\n\nint\nbar (void)\n{\n  return xxx;\n}\n\nint\nmain ()\n{\n  return 0;\n}\n",
     );
-    let b = cc(&t, "gcc", &["-O2", "-fpic"], "pr15146b.c", "int xxx = 3;\n");
-    let c = cc(&t, "gcc", &["-O2", "-fpic"], "pr15146c.c", "extern int xxx;\n\nint\nmain ()\n{\n  return xxx;\n}\n");
-    let d = cc(&t, "gcc", &["-flto", "-O2"], "pr15146d.c", "extern int xxx;\n\nint\nmain ()\n{\n  return xxx;\n}\n");
+    let b = gcc_with(&t, &["-O2", "-fpic"], "pr15146b.c", "int xxx = 3;\n");
+    let c = gcc_with(&t, &["-O2", "-fpic"], "pr15146c.c", "extern int xxx;\n\nint\nmain ()\n{\n  return xxx;\n}\n");
+    let d = gcc_with(&t, &["-flto", "-O2"], "pr15146d.c", "extern int xxx;\n\nint\nmain ()\n{\n  return xxx;\n}\n");
     let libb = t.path("pr15146b.so");
     assert_success(&link_with(driver(&t, "gcc"), &["-shared"], &[&b], &libb));
     let libc = t.path("pr15146c.so");
@@ -241,18 +226,14 @@ fn pr_15146_dead_ir_reference_adds_no_indirect_dt_needed() {
 #[test]
 fn pr_15217_thumb_call_to_untyped_arm_label_interworks() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
-    let caller = gas(
+    let caller = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "caller.s",
         ".syntax unified\n.arch armv7-a\n.thumb\n.text\n.globl _start\n.type _start, %function\n\
          .thumb_func\n_start:\n\tbl armfunc\n\tmovs r7, #1\n\tsvc #0\n",
     );
-    let callee = gas(
+    let callee = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "callee.s",
         ".syntax unified\n.arch armv7-a\n.arm\n.text\n.globl armfunc\narmfunc:\n\tmov r0, #42\n\tbx lr\n",
     );
@@ -277,7 +258,7 @@ fn pr_15217_thumb_call_to_untyped_arm_label_interworks() {
 #[test]
 fn pr_15222_lma_in_other_region_is_not_aligned_like_vma() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(&t, "as", &[], "rgn-at6.s", " .text\n .long 0\n\n .data\n .p2align 8\n .long 0\n");
+    let object = native_asm(&t, "rgn-at6.s", " .text\n .long 0\n\n .data\n .p2align 8\n .long 0\n");
     let script = |name: &str, lma: &str, memory: &str| {
         write(
             &t,
@@ -318,14 +299,11 @@ fn pr_15222_lma_in_other_region_is_not_aligned_like_vma() {
 #[test]
 fn pr_15270_lto_dead_references_leave_no_dynamic_symbols() {
     let Some(t) = x86_64_fixture(&["gcc", "g++"]) else { return };
-    let lib_object =
-        cc(&t, "gcc", &["-fPIC"], "lib.c", "int used_fn (void) { return 1; }\nint unused_fn (void) { return 2; }\n");
+    let lib_object = gcc_pic(&t, "lib.c", "int used_fn (void) { return 1; }\nint unused_fn (void) { return 2; }\n");
     let lib = t.path("libl.so");
     assert_success(&link_with(driver(&t, "gcc"), &["-shared"], &[&lib_object], &lib));
-    let main = cc(
+    let main = gcc_lto(
         &t,
-        "gcc",
-        &["-O2", "-flto"],
         "m.c",
         "int used_fn (void);\nint unused_fn (void);\nint helper (void) { return unused_fn (); }\n\
          int main (void) { return used_fn () - 1; }\n",
@@ -358,7 +336,7 @@ fn pr_15302_thumb_only_branch_to_script_symbol_stays_thumb() {
         ("bl", "\tpush {r7, lr}\n\tadd r7, sp, #0\n\tbl extFunc\n\tpop {r7, pc}\n", "bl\t1000"),
         ("b", "\tb extFunc\n", "b.w\t1000"),
     ] {
-        let object = gas(&t, "arm-linux-gnueabihf-as", &[], &format!("{name}.s"), &format!("{head}{body}"));
+        let object = arm_asm(&t, &format!("{name}.s"), &format!("{head}{body}"));
         let out = t.path(&format!("{name}.out"));
         let args = ["-m", "armelf_linux_eabi", "-T", script.to_str().unwrap()];
         assert_success(&ld(&args, &[&object], &out));
@@ -380,9 +358,9 @@ fn pr_15323_lto_strong_definition_overrides_weak_one() {
     let source = "#include <stdio.h>\n\nint x;\nint y;\n\n__attribute__((weak))\nvoid foobar (void) { y++; x++; }\n\n\
                   int main (void)\n{\n  foobar ();\n  if (y == 0)\n    {\n      if (x == -1)\n\tprintf (\"OK\\n\");\n\
                   \x20   }\n  else\n    {\n      if (x == 1)\n\tprintf (\"OK\\n\");\n    }\n  return 0;\n}\n";
-    let plain = cc(&t, "gcc", &["-O2"], "pr15323a.c", source);
-    let ir = cc(&t, "gcc", &["-O2", "-flto"], "pr15323a-ir.c", source);
-    let b = cc(&t, "gcc", &["-O2", "-flto"], "pr15323b.c", "extern int x;\n\nvoid foobar (void) { x--; }\n");
+    let plain = gcc_o2(&t, "pr15323a.c", source);
+    let ir = gcc_lto(&t, "pr15323a-ir.c", source);
+    let b = gcc_lto(&t, "pr15323b.c", "extern int x;\n\nvoid foobar (void) { x--; }\n");
     let partial = t.path("pr15323a-r.o");
     assert_success(&link_with(driver(&t, "gcc"), &["-O2", "-flto", "-r", "-nostdlib"], &[&ir], &partial));
     for (name, first) in [("plain", &plain), ("partial", &partial)] {
@@ -399,10 +377,8 @@ fn pr_15323_lto_strong_definition_overrides_weak_one() {
 #[test]
 fn pr_15371_dso_data_pointer_to_called_ifunc_is_relocated() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(
+    let object = gcc_o2_pic(
         &t,
-        "gcc",
-        &["-O2", "-fPIC"],
         "lib.c",
         "static int impl (void) { return 42; }\nstatic void *resolve (void) { return impl; }\n\
          int ifunc (void) __attribute__ ((ifunc (\"resolve\")));\n\
@@ -412,10 +388,8 @@ fn pr_15371_dso_data_pointer_to_called_ifunc_is_relocated() {
     assert_success(&ld(&["-shared", "-z", "nocombreloc"], &[&object], &lib));
     let relocs = readelf_ok(&["-rW"], &lib);
     assert!(relocs.lines().any(|l| l.contains("R_X86_64_64") && l.contains("ifunc")), "{relocs}");
-    let main = cc(
+    let main = gcc(
         &t,
-        "gcc",
-        &[],
         "m.c",
         "#include <stdio.h>\nextern int (*ifunc_ptr) (void);\nint bar (void);\n\
          int main (void) { printf (\"%d %d\\n\", ifunc_ptr ? ifunc_ptr () : -1, bar ()); return 0; }\n",
@@ -435,9 +409,8 @@ fn pr_15371_dso_data_pointer_to_called_ifunc_is_relocated() {
 #[test]
 fn pr_15762_shared_library_keeps_gnu_warning_section() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let begin = cc(
+    let begin = gcc_with(
         &t,
-        "gcc",
         &["-fPIC", "-g"],
         "beginwarn.c",
         "static const char _evoke_link_warning_foo []\n\
@@ -449,13 +422,13 @@ fn pr_15762_shared_library_keeps_gnu_warning_section() {
          \x20 = { foo };\n",
     );
     let end_source = "#include <stdio.h>\n\nvoid\nfoo ()\n{\n  printf (\"TEST1\\n\");\n}\n";
-    let end = cc(&t, "gcc", &["-fPIC", "-g"], "end.c", end_source);
+    let end = gcc_with(&t, &["-fPIC", "-g"], "end.c", end_source);
     let lib = t.path("libbarw.so");
     let stderr = assert_success(&link_with(driver(&t, "gcc"), &["-shared"], &[&begin, &end], &lib));
     assert!(stderr.contains("function foo is deprecated"), "{stderr}");
     let sections = readelf_ok(&["-SW"], &lib);
     assert!(sections.contains(".gnu.warning.foo"), "{sections}");
-    let main = cc(&t, "gcc", &[], "m.c", "void foo (void);\nint main (void) { foo (); return 0; }\n");
+    let main = gcc(&t, "m.c", "void foo (void);\nint main (void) { foo (); return 0; }\n");
     let exe = t.path("m");
     let stderr = assert_success(&link_with(driver(&t, "gcc"), &[], &[&main, &lib], &exe));
     assert!(stderr.contains("function foo is deprecated"), "{stderr}");

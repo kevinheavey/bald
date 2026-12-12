@@ -30,10 +30,8 @@ fn b01_section(sections: &str, name: &str) -> (u64, usize) {
 #[test]
 fn pr_44_nocrossrefs_violation_with_stabs_is_a_clean_error() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "cross3.s",
         "\t.stabs \"cross3.c\",100,0,0,.Ltext0\n\t.text\n.Ltext0:\n\
          \t.stabs \"foo:F(0,1)\",36,0,0,foo\n\t.globl foo\nfoo:\n\t.stabn 68,0,7,.LM1-foo\n.LM1:\n\
@@ -136,10 +134,8 @@ fn pr_51_ppc64_elfv1_wrap_malloc_calls_wrapper_and_real() {
 #[test]
 fn pr_91_existing_n_excl_stab_survives_relinking() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "excl.s",
         "\t.stabs \"a.c\",100,0,0,.Ltext0\n\t.text\n.Ltext0:\n\t.stabs \"inc.h\",0x82,0,0,0\n\
          \t.stabs \"int:t(1,1)=r(1,1);0;-1;\",128,0,0,0\n\t.stabs \"\",0xa2,0,0,0\n\
@@ -197,10 +193,8 @@ fn pr_113_weak_undefined_resolved_by_differently_sized_definition() {
 #[test]
 fn pr_159_i386_shared_relro_tls_has_room_for_program_headers() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "relro.s",
         "\t.text\n\t.globl get\n\t.type get,@function\nget:\tcall __i686.get_pc_thunk.bx\n\
          \taddl $_GLOBAL_OFFSET_TABLE_, %ebx\n\tmovl %gs:0, %eax\n\taddl tv@gotntpoff(%ebx), %eax\n\
@@ -232,20 +226,8 @@ fn pr_161_linkonce_and_comdat_group_of_same_name_combine_in_ld_r() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let body = ".globl __i686.get_pc_thunk.bx\n\t.hidden __i686.get_pc_thunk.bx\n\
                 \t.type __i686.get_pc_thunk.bx,@function\n__i686.get_pc_thunk.bx:\n\tmovl (%esp), %ebx\n\tret\n";
-    let x = gas(
-        &t,
-        "as",
-        &["--32"],
-        "x.s",
-        &format!("\t.section .gnu.linkonce.t.__i686.get_pc_thunk.bx,\"ax\",@progbits\n{body}"),
-    );
-    let y = gas(
-        &t,
-        "as",
-        &["--32"],
-        "y.s",
-        &format!("\t.section .text,\"axG\",@progbits,__i686.get_pc_thunk.bx,comdat\n{body}"),
-    );
+    let x = asm32(&t, "x.s", &format!("\t.section .gnu.linkonce.t.__i686.get_pc_thunk.bx,\"ax\",@progbits\n{body}"));
+    let y = asm32(&t, "y.s", &format!("\t.section .text,\"axG\",@progbits,__i686.get_pc_thunk.bx,comdat\n{body}"));
     for (name, inputs) in [("xy.o", [&x, &y]), ("yx.o", [&y, &x])] {
         let out = t.path(name);
         assert_success(&ld(&["-m", "elf_i386", "-r"], &[inputs[0], inputs[1]], &out));
@@ -266,12 +248,10 @@ fn pr_247_gcc_except_table_reference_to_discarded_linkonce_is_accepted() {
     let linkonce = "\t.section .gnu.linkonce.t.f,\"ax\",@progbits\n\t.globl f\n\t.type f,@function\n\
                     f:\tmovl $7, %eax\n.L1:\tret\n.L2:\n\
                     \t.section .gcc_except_table,\"a\",@progbits\n\t.long .L1-f\n\t.quad .L1\n\t.quad .L2\n";
-    let a = gas(&t, "as", &[], "a.s", linkonce);
-    let b = gas(&t, "as", &[], "b.s", linkonce);
-    let m = gas(
+    let a = native_asm(&t, "a.s", linkonce);
+    let b = native_asm(&t, "b.s", linkonce);
+    let m = native_asm(
         &t,
-        "as",
-        &[],
         "m.s",
         "\t.text\n\t.globl _start\n_start:\tcall f\n\tmov %eax, %edi\n\tmov $60, %eax\n\tsyscall\n",
     );
@@ -301,9 +281,9 @@ fn pr_247_lld_mode_links_dead_except_table_records() {
     let comdat = "\t.section .text.f,\"axG\",@progbits,f,comdat\n\t.weak f\n\t.type f,@function\n\
                   f:\tmovl $7, %eax\n.L1:\tret\n.L2:\n\
                   \t.section .gcc_except_table,\"a\",@progbits\n\t.quad .L1\n\t.quad .L2\n";
-    let a = gas(&t, "as", &[], "a.s", comdat);
-    let b = gas(&t, "as", &[], "b.s", comdat);
-    let m = gas(&t, "as", &[], "m.s", "\t.text\n\t.globl _start\n_start:\tcall f\n\tret\n");
+    let a = native_asm(&t, "a.s", comdat);
+    let b = native_asm(&t, "b.s", comdat);
+    let m = native_asm(&t, "m.s", "\t.text\n\t.globl _start\n_start:\tcall f\n\tret\n");
     let lld = bald_as(t.dir.path(), "ld.lld");
     let exe = t.path("except");
     let out = link_with(Command::new(&lld), &[], &[&a, &b, &m], &exe);
@@ -324,10 +304,8 @@ fn pr_247_lld_mode_links_dead_except_table_records() {
 #[test]
 fn pr_251_ld_r_keeps_reloc_sections_in_section_group() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "group.s",
         "\t.section .text.foo,\"axG\",@progbits,foo,comdat\n\t.globl foo\nfoo:\tcall bar\n\tret\n\
          \t.section .data.foo,\"awG\",@progbits,foo,comdat\n\t.quad foo\n\
@@ -358,16 +336,15 @@ fn pr_251_ld_r_keeps_reloc_sections_in_section_group() {
 #[test]
 fn pr_338_script_assignment_of_previously_undefined_symbol() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let foo = cc(
+    let foo = gcc_with(
         &t,
-        "gcc",
         &["-O0", "-fno-pie"],
         "foo.c",
         "long jiffies_64 = 1;\nextern long jiffies;\nextern int bar (void);\n\
          int _start (void) { return jiffies != 0; }\nint __start (void) { bar (); return _start (); }\n",
     );
     let bar_c = "extern long jiffies;\nint bar (void) { return jiffies != 0; }\n";
-    let bar = cc(&t, "gcc", &["-O0", "-fno-pie"], "bar.c", bar_c);
+    let bar = gcc_with(&t, &["-O0", "-fno-pie"], "bar.c", bar_c);
     let script = write_fixture(
         t.path("undefined.ld"),
         "jiffies_64 = jiffies;\nSECTIONS {\n .text : { *(.text*); }\n .data : { *(.data*); }\n\
@@ -387,8 +364,8 @@ fn pr_338_script_assignment_of_previously_undefined_symbol() {
 #[test]
 fn pr_349_ld_r_keeps_same_named_sections_with_different_flags() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let one = gas(&t, "as", &[], "pr349-1.s", " .section \".abcxyz\",\"ax\",%progbits\n .long 1\n");
-    let two = gas(&t, "as", &[], "pr349-2.s", " .section \".abcxyz\",\"\",%progbits\n .long 2\n");
+    let one = native_asm(&t, "pr349-1.s", " .section \".abcxyz\",\"ax\",%progbits\n .long 1\n");
+    let two = native_asm(&t, "pr349-2.s", " .section \".abcxyz\",\"\",%progbits\n .long 2\n");
     let out = t.path("pr349.o");
     assert_success(&ld(&["-r"], &[&one, &two], &out));
     let sections = readelf_stdout(&["-SW"], &out);

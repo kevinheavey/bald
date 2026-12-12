@@ -8,10 +8,8 @@ use super::*;
 #[test]
 fn pr_31092_pe_secrel32_into_tls_subsection() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "t.s",
         ".text\n.globl _start\n_start:\nmovl _tls_index(%rip), %eax\nmovq %gs:88, %rcx\n\
          movq (%rcx,%rax,8), %rax\nmovl my_value@SECREL32(%rax), %edx\nmovl other@SECREL32(%rax), %ecx\nret\n\
@@ -82,7 +80,7 @@ fn pr_31100_riscv_ifunc_resolver_calls_executable_function() {
 #[test]
 fn pr_31120_wide_fill_values() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &["--64"], "f.s", ".text\n.byte 1,1,1,1\n");
+    let object = asm64(&t, "f.s", ".text\n.byte 1,1,1,1\n");
     write(
         &t,
         "f.t",
@@ -103,7 +101,7 @@ fn pr_31120_wide_fill_values() {
 #[test]
 fn pr_31289_fatal_warnings_covers_earlier_options() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &["--64"], "s.s", ".globl _start\n_start: ret\n");
+    let object = asm64(&t, "s.s", ".globl _start\n_start: ret\n");
     let exe = t.path("a");
     let out = ld(&["-z", "bad-option1", "--fatal-warnings"], &[&object], &exe);
     let stderr = rejected(&out);
@@ -124,7 +122,7 @@ fn pr_31289_fatal_warnings_covers_earlier_options() {
 #[test]
 fn pr_31299_fatal_execstack_warning_has_no_deprecation_note() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &["--64"], "x.s", ".globl f\nf: ret\n");
+    let object = asm64(&t, "x.s", ".globl f\nf: ret\n");
     let lib = t.path("x.so");
     let out = ld(&["-shared", "-z", "stack-size=0x123400", "--warn-execstack", "--fatal-warnings"], &[&object], &lib);
     let stderr = rejected(&out);
@@ -180,10 +178,10 @@ fn pr_31615_lto_as_needed_versioned_override_links() {
 #[test]
 fn pr_31644_lto_does_not_extract_unreferenced_archive_member() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    let member = cc(&t, "gcc", &[], "b.c", "extern void bar (void);\nvoid foo (void) { bar (); }\n");
+    let member = gcc(&t, "b.c", "extern void bar (void);\nvoid foo (void) { bar (); }\n");
     let archive = t.path("libmember.a");
     checked(Command::new("ar").arg("rc").arg(&archive).arg(&member));
-    let lib_object = cc(&t, "gcc", &["-fPIC"], "c.c", "__attribute__ ((weak)) void foo (void) { }\n");
+    let lib_object = gcc_pic(&t, "c.c", "__attribute__ ((weak)) void foo (void) { }\n");
     let lib = t.path("libweak.so");
     let out = driver(&t, "gcc").arg("-shared").arg(&lib_object).arg("-o").arg(&lib).output();
     assert_success(&out.unwrap());
@@ -222,8 +220,8 @@ fn pr_31847_aarch64_discarded_got_reference() {
     let script = t.path("bug.ld");
     let got = ".section .discard,\"ax\"\nadrp x0, :got:foo\nldr x0, [x0, :got_lo12:foo]\n";
     let hidden_source = format!(".text\n.global foo\n.hidden foo\nfoo: nop\n{got}");
-    let hidden = gas(&t, "aarch64-linux-gnu-as", &[], "hidden.s", &hidden_source);
-    let local = gas(&t, "aarch64-linux-gnu-as", &[], "local.s", &format!(".text\nfoo: nop\n{got}"));
+    let hidden = aarch64_asm(&t, "hidden.s", &hidden_source);
+    let local = aarch64_asm(&t, "local.s", &format!(".text\nfoo: nop\n{got}"));
     for object in [hidden, local] {
         let lib = object.with_extension("so");
         let out = ld(&["-shared", "-T", script.to_str().unwrap()], &[&object], &lib);

@@ -41,11 +41,9 @@ fn b13_pe_section_names(image: &Path) -> Vec<Vec<u8>> {
 #[test]
 fn pr_12761_gnu_warning_section_reported_for_shared_library() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let foo = cc(&t, "gcc", &["-O2", "-fPIC"], "foo.c", "extern void bar (void);\nvoid foo (void) { bar (); }\n");
-    let bar = cc(
+    let foo = gcc_o2_pic(&t, "foo.c", "extern void bar (void);\nvoid foo (void) { bar (); }\n");
+    let bar = gcc_o2_pic(
         &t,
-        "gcc",
-        &["-O2", "-fPIC"],
         "bar.c",
         "void bar (void) {}\nstatic const char __warn_bar[]\n\
          __attribute__((used, section(\".gnu.warning.bar\"))) = \"Bad bar\";\n",
@@ -65,9 +63,8 @@ fn pr_12761_gnu_warning_section_reported_for_shared_library() {
 #[test]
 fn pr_12772_gc_sections_drops_dynamic_reloc_of_discarded_code() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-fpic", "-fvisibility=hidden", "-fdata-sections", "-ffunction-sections"],
         "test.c",
         "#include <string.h>\n#include <unistd.h>\n\
@@ -113,10 +110,8 @@ fn pr_12778_arm_gc_sections_pie_relro() {
 #[test]
 fn pr_12809_tpoff64_in_executable() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(
+    let object = gcc(
         &t,
-        "gcc",
-        &[],
         "tp.s",
         "\t.text\n\t.globl main\n\t.type main,@function\nmain:\n\
          \tmovabsq $v2@tpoff, %rax\n\tmovl %fs:(%rax), %eax\n\
@@ -141,8 +136,8 @@ fn pr_12809_tpoff64_in_executable() {
 #[test]
 fn pr_12842_mixed_i386_and_x86_64_inputs_rejected() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let o64 = gas(&t, "as", &["--64"], "s64.s", ".globl _start\n_start: ret\n");
-    let o32 = gas(&t, "as", &["--32"], "s32.s", ".globl foo\nfoo: ret\n");
+    let o64 = asm64(&t, "s64.s", ".globl _start\n_start: ret\n");
+    let o32 = asm32(&t, "s32.s", ".globl foo\nfoo: ret\n");
     for (emulation, first, second) in [("elf_x86_64", &o64, &o32), ("elf_i386", &o32, &o64)] {
         let out = ld(&["-m", emulation], &[first.as_path(), second.as_path()], &t.path("mixed"));
         rejected(&out);
@@ -158,9 +153,8 @@ fn pr_12882_i386_local_dynamic_tls_in_pie() {
     if !b13_i386_ok(&t) {
         return;
     }
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-m32", "-O2", "-fpic"],
         "ld.c",
         "extern void abort (void);\n\
@@ -182,13 +176,8 @@ fn pr_12882_i386_local_dynamic_tls_in_pie() {
 #[test]
 fn pr_12887_eh_frame_with_merge_flags() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(
-        &t,
-        "as",
-        &[],
-        "eh.s",
-        ".text\n.globl _start\n_start: ret\n.section .eh_frame,\"aMS\",@progbits,4\n.long 0\n",
-    );
+    let object =
+        native_asm(&t, "eh.s", ".text\n.globl _start\n_start: ret\n.section .eh_frame,\"aMS\",@progbits,4\n.long 0\n");
     assert!(readelf_stdout(&["-SW"], &object).contains("AMS"));
     assert_success(&ld(&[], &[&object], &t.path("eh")));
     assert_success(&ld(&["-shared", "--eh-frame-hdr"], &[&object], &t.path("eh.so")));
@@ -201,18 +190,14 @@ fn pr_12887_eh_frame_with_merge_flags() {
 #[test]
 fn pr_12920_lto_tls_definition_matches_ir_symbol() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let def = cc(
+    let def = gcc_lto(
         &t,
-        "gcc",
-        &["-O2", "-flto"],
         "def.c",
         "__thread int tls_ie __attribute__((tls_model(\"initial-exec\"))) = 4;\n\
          int get_ie (void) { return tls_ie; }\nint *get_iep (void) { return &tls_ie; }\n",
     );
-    let main = cc(
+    let main = gcc_lto(
         &t,
-        "gcc",
-        &["-O2", "-flto"],
         "main.c",
         "extern __thread int tls_ie __attribute__((tls_model(\"initial-exec\")));\n\
          int get_ie (void);\nint *get_iep (void);\n\
@@ -263,13 +248,7 @@ fn pr_12942_lto_comdat_resolution() {
 #[test]
 fn pr_12965_arm_thumb_jump24_to_far_plt() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
-    let pad = gas(
-        &t,
-        "arm-linux-gnueabihf-as",
-        &[],
-        "pad.s",
-        ".text\n.space 0x1100000\n.section .note.GNU-stack,\"\",%progbits\n",
-    );
+    let pad = arm_asm(&t, "pad.s", ".text\n.space 0x1100000\n.section .note.GNU-stack,\"\",%progbits\n");
     let object = cc(
         &t,
         "arm-linux-gnueabihf-gcc",
@@ -304,9 +283,9 @@ fn b13_many_functions(count: usize) -> String {
 fn pr_12969_pe_dll_more_than_65535_exports_rejected() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let args = ["-m", "i386pep", "--shared", "--export-all-symbols"];
-    let too_many = gas(&t, "x86_64-w64-mingw32-as", &[], "many.s", &b13_many_functions(65536));
+    let too_many = mingw64_asm(&t, "many.s", &b13_many_functions(65536));
     rejected(&ld(&args, &[&too_many], &t.path("many.dll")));
-    let most = gas(&t, "x86_64-w64-mingw32-as", &[], "most.s", &b13_many_functions(65535));
+    let most = mingw64_asm(&t, "most.s", &b13_many_functions(65535));
     assert_success(&ld(&args, &[&most], &t.path("most.dll")));
 }
 
@@ -316,7 +295,7 @@ fn pr_12969_pe_dll_more_than_65535_exports_rejected() {
 #[test]
 fn pr_12982_lto_stack_not_executable() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(&t, "gcc", &["-O2", "-flto"], "pr12982.c", "int\nmain (void)\n{\n  return 0;\n}\n");
+    let object = gcc_lto(&t, "pr12982.c", "int\nmain (void)\n{\n  return 0;\n}\n");
     let exe = b13_driver_link(&t, "gcc", &["-O2", "-flto"], &[&object], "pr12982");
     let headers = readelf_stdout(&["-lW"], &exe);
     let stack = headers.lines().find(|l| l.contains("GNU_STACK")).unwrap_or_else(|| panic!("{headers}"));
@@ -394,10 +373,8 @@ fn pr_13066_lto_cxx_program_runs() {
 #[test]
 fn pr_13130_pe_image_section_names_truncated() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "pel.s",
         ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n.globl DllMainCRTStartup\nDllMainCRTStartup: ret\n\
          .section .longname_data,\"dw\"\n.long 1\n",
@@ -419,11 +396,10 @@ fn pr_13130_pe_image_section_names_truncated() {
 #[test]
 fn pr_13141_symbol_only_in_indirect_library_clear_error() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let b = cc(&t, "gcc", &["-fPIC"], "b.c", "int bfun (void) { return 1; }\n");
+    let b = gcc_pic(&t, "b.c", "int bfun (void) { return 1; }\n");
     b13_driver_link(&t, "gcc", &["-shared", "-Wl,--no-as-needed", "-lm"], &[&b], "libb.so");
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &["-O0", "-fno-builtin"],
         "mm.c",
         "double sin (double);\ndouble x = 1;\nint bfun (void);\n\
@@ -445,9 +421,8 @@ fn pr_13141_symbol_only_in_indirect_library_clear_error() {
 #[test]
 fn pr_13178_ifunc_called_only_via_plt_has_no_got_reloc() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-O0", "-fpic"],
         "u.c",
         "extern int f (int);\nstatic int r (int a) { return a; }\n\
@@ -461,7 +436,7 @@ fn pr_13178_ifunc_called_only_via_plt_has_no_got_reloc() {
     let against_f: Vec<&str> = relocs.lines().filter(|l| l.trim_end().ends_with(" f + 0")).collect();
     assert_eq!(against_f.len(), 1, "{relocs}");
     assert!(against_f[0].contains("R_X86_64_JUMP_SLOT"), "{relocs}");
-    let main = cc(&t, "gcc", &[], "m.c", "int h (int);\nint main (void) { return h (1) == 44 ? 0 : 1; }\n");
+    let main = gcc(&t, "m.c", "int h (int);\nint main (void) { return h (1) == 44 ? 0 : 1; }\n");
     let exe = b13_driver_link(&t, "gcc", &[], &[&main, &lib], "m");
     assert_eq!(run_with_library_path(&exe, t.dir.path()).status.code(), Some(0));
 }
@@ -474,10 +449,9 @@ fn pr_13178_ifunc_called_only_via_plt_has_no_got_reloc() {
 #[test]
 fn pr_13183_lto_member_of_thin_archive() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    let a = cc(&t, "gcc", &["-flto", "-O2", "-ffat-lto-objects"], "pr13183a.c", "int foo(void)\n{\n  return 0;\n}\n");
-    let b = cc(
+    let a = gcc_with(&t, &["-flto", "-O2", "-ffat-lto-objects"], "pr13183a.c", "int foo(void)\n{\n  return 0;\n}\n");
+    let b = gcc_with(
         &t,
-        "gcc",
         &["-flto", "-O2", "-finline"],
         "pr13183b.c",
         "extern int foo(void);\nint main(void)\n{\n  return foo();\n}\n",
@@ -498,9 +472,8 @@ fn pr_13183_lto_member_of_thin_archive() {
 #[test]
 fn pr_13201_lto_as_needed_keeps_libm() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-flto", "-O2"],
         "pr13201.c",
         "#include <math.h>\n#include <stdio.h>\n#include <stdlib.h>\n\
@@ -528,10 +501,8 @@ fn pr_13201_lto_as_needed_keeps_libm() {
 #[test]
 fn pr_13059_pe_output_to_dev_null() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "pe.s",
         ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n.globl DllMainCRTStartup\nDllMainCRTStartup: ret\n",
     );
@@ -555,13 +526,11 @@ fn pr_13059_pe_output_to_dev_null() {
 #[test]
 fn pr_13030_invalid_mangled_name_does_not_crash() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let caller = gas(&t, "as", &[], "caller.s", &format!(".text\n.globl _start\n_start: call {B13_BAD_MANGLED}\n"));
+    let caller = native_asm(&t, "caller.s", &format!(".text\n.globl _start\n_start: call {B13_BAD_MANGLED}\n"));
     let stderr = rejected(&ld(&["--demangle"], &[&caller], &t.path("caller")));
     assert!(stderr.contains("undefined reference") && stderr.contains("CellBorder"), "{stderr}");
-    let defs = gas(
+    let defs = native_asm(
         &t,
-        "as",
-        &[],
         "defs.s",
         &format!(
             ".text\n.globl {B13_BAD_MANGLED}\n{B13_BAD_MANGLED}: ret\n\

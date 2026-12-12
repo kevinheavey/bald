@@ -37,10 +37,8 @@ fn pr_10365_arm_pc24_call_from_shared_library_reaches_import() {
     let g = cc(&t, "arm-linux-gnueabihf-gcc", &["-fPIC"], "g.c", "int g(void) { return 41; }\n");
     let libg = t.path("libg.so");
     assert_success(&ld(&["-shared"], &[&g], &libg));
-    let f = gas(
+    let f = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "f.s",
         "\t.eabi_attribute 28, 1\n\t.syntax unified\n\t.arm\n\t.text\n\t.globl f\n\t.type f, %function\n\
          f:\n\tpush {r4, lr}\n\t.reloc ., R_ARM_PC24, g\n\t.word 0xebfffffe\n\
@@ -132,10 +130,8 @@ fn pr_10378_sh_relax_switch8_entries_match_label_distances() {
 #[test]
 fn pr_10429_assignment_before_empty_output_section_stays_with_it() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "k.s",
         ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n\
          .section .data.orphan,\"aw\"\n.globl orphan_sym\norphan_sym: .quad 2\n\
@@ -168,10 +164,8 @@ fn pr_10429_assignment_before_empty_output_section_stays_with_it() {
 fn pr_10433_static_unused_ifuncs_do_not_shift_used_ones() {
     bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && have(&["gcc"]) && glibc_static_available());
     let t = TestDir::new();
-    let object = cc(
+    let object = gcc_o2(
         &t,
-        "gcc",
-        &["-O2"],
         "if.c",
         "#define IF(n, v) static int n##_impl(void) { return v; } \\\n\
            static void *n##_resolve(void) { return (void *) n##_impl; } \\\n\
@@ -193,8 +187,7 @@ fn pr_10433_static_unused_ifuncs_do_not_shift_used_ones() {
 #[test]
 fn pr_10518_version_script_global_star_is_the_fallback() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object =
-        cc(&t, "gcc", &["-fPIC"], "test.c", "int test(void) { return 1; }\nint test_new(void) { return 2; }\n");
+    let object = gcc_pic(&t, "test.c", "int test(void) { return 1; }\nint test_new(void) { return 2; }\n");
     write(&t, "test.version", "TEST_1.0.1 {\n  *new*;\n};\n\nTEST_1.0 {\n  global: *;\n};\n");
     let lib = t.path("test.so");
     assert_success(&ld(&["-shared", "-version-script", t.path("test.version").to_str().unwrap()], &[&object], &lib));
@@ -379,10 +372,8 @@ fn pr_11088_ppc64_gc_sections_collects_call_to_hidden_function() {
 #[test]
 fn pr_10957_relocation_errors_report_section_and_offset() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "tr.s",
         "\t.text\n\t.globl _start\n_start:\n\tnop\n\tmovl $big, %eax\n\tcall undefined_fn\n\tret\n",
     );
@@ -403,10 +394,8 @@ fn pr_10957_relocation_errors_report_section_and_offset() {
 #[test]
 fn pr_10426_undefined_symbols_are_never_ifunc() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let lib = cc(
+    let lib = gcc_o2_pic(
         &t,
-        "gcc",
-        &["-O2", "-fPIC"],
         "lib.c",
         "static int one(void) { return 1; }\nstatic void *resolve(void) { return (void *) one; }\n\
          int library_func2(void) __attribute__((ifunc(\"resolve\")));\n",
@@ -417,17 +406,13 @@ fn pr_10426_undefined_symbols_are_never_ifunc() {
         let syms = readelf_stdout(&["-Ws"], image);
         syms.lines().filter(|l| l.contains("IFUNC") && l.contains(" UND ")).map(str::to_string).collect::<Vec<_>>()
     };
-    let call = cc(
+    let call = gcc_o2(
         &t,
-        "gcc",
-        &["-O2"],
         "test1.c",
         "extern int library_func2 (void);\nint main (void) { return library_func2 () == 1 ? 0 : 1; }\n",
     );
-    let pointer = cc(
+    let pointer = gcc_o2(
         &t,
-        "gcc",
-        &["-O2"],
         "test2.c",
         "extern int library_func2 (void);\nint (*fn) (void) = library_func2;\n\
          int main (void) { return fn () == 1 ? 0 : 1; }\n",
@@ -439,10 +424,8 @@ fn pr_10426_undefined_symbols_are_never_ifunc() {
         assert_eq!(undefined_ifunc(&exe), Vec::<String>::new(), "{name}");
     }
     // ld-ifunc/test-2.c: the object itself types the undefined symbol IFUNC.
-    let typed = cc(
+    let typed = gcc_pic(
         &t,
-        "gcc",
-        &["-fPIC"],
         "test-2.c",
         "extern int library_func2 (void);\nint foo (void) { library_func2 (); return 0; }\n\
          __asm__(\".type library_func2, %gnu_indirect_function\");\n",

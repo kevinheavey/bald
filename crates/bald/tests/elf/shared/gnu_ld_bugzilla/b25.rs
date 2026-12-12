@@ -59,9 +59,8 @@ fn b25_bytes_at(image: &Path, at: u64, len: u64) -> Vec<u8> {
 #[test]
 fn pr_22071_local_dynamic_tlsdesc_library_has_lazy_tlsdesc_entries() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let lib_obj = cc(
+    let lib_obj = gcc_with(
         &t,
-        "gcc",
         &["-fPIC", "-O2", "-mtls-dialect=gnu2"],
         "x.c",
         "static __thread int ld;\nint *get_ld(void) { return &ld; }\nvoid set_ld(int i) { ld = i; }\n\
@@ -71,10 +70,8 @@ fn pr_22071_local_dynamic_tlsdesc_library_has_lazy_tlsdesc_entries() {
     let lib = b25_driver_link(&t, "gcc", &["-shared", "-Wl,-z,lazy", lib_obj], "libx.so");
     let dynamic = readelf_stdout(&["-dW"], &lib);
     assert!(dynamic.contains("(TLSDESC_PLT)") && dynamic.contains("(TLSDESC_GOT)"), "{dynamic}");
-    let main = cc(
+    let main = gcc_o2(
         &t,
-        "gcc",
-        &["-O2"],
         "m.c",
         "#include <stdio.h>\nint *get_ld(void); void set_ld(int); int test_ld(int);\n\
          int main(void) { set_ld(42); if (!test_ld(42) || *get_ld() != 42) return 1; puts(\"ok\"); return 0; }\n",
@@ -93,7 +90,7 @@ fn pr_22135_got_load_conversion_with_no_keep_memory() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
     let body = ".text\n.globl foo\n.type foo, @function\nfoo: ret\n.size foo, .-foo\n\
                 .globl _start\n.type _start, @function\n_start:\n";
-    let obj = gas(&t, "as", &["--64"], "x64.s", &format!("{body}movl foo@GOTPCREL(%rip), %eax\n"));
+    let obj = asm64(&t, "x64.s", &format!("{body}movl foo@GOTPCREL(%rip), %eax\n"));
     let exe = t.path("x64");
     assert_success(&ld(&["-pie", "-m", "elf_x86_64", "--no-keep-memory"], &[&obj], &exe));
     let dump = objdump(&["-dw"], &exe);
@@ -130,7 +127,7 @@ fn pr_22274_riscv_relaxation_with_many_sections_is_not_quadratic() {
             (i + 1) % COUNT
         ));
     }
-    let obj = gas(&t, "riscv64-linux-gnu-as", &[], "many.s", &source);
+    let obj = riscv64_asm(&t, "many.s", &source);
     let exe = t.path("many");
     let started = std::time::Instant::now();
     let out = ld(&["-m", "elf64lriscv"], &[&obj], &exe);
@@ -149,7 +146,7 @@ fn pr_22274_riscv_relaxation_with_many_sections_is_not_quadratic() {
 #[test]
 fn pr_22319_command_line_undefined_symbol_stays_in_output() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let obj = gas(&t, "as", &[], "a.s", ".data\n.dc.b 0\n");
+    let obj = native_asm(&t, "a.s", ".data\n.dc.b 0\n");
     let exe = t.path("a");
     assert_success(&ld(&["-u", "undefined_symbol", "-e", "0"], &[&obj], &exe));
     let undefined = nm(&["-u"], &exe);
@@ -163,10 +160,10 @@ fn pr_22319_command_line_undefined_symbol_stays_in_output() {
 #[test]
 fn pr_22369_pe_link_with_elf_archive_members_does_not_crash() {
     let Some(t) = x86_64_fixture(&["x86_64-w64-mingw32-as", "as", "ar"]) else { return };
-    let main = gas(&t, "x86_64-w64-mingw32-as", &[], "t.s", ".globl mainCRTStartup\nmainCRTStartup: call cosf\n ret\n");
-    let elf_cosf = gas(&t, "as", &[], "e.s", ".globl cosf\ncosf: ret\n");
-    let elf_other = gas(&t, "as", &[], "o.s", ".globl other\nother: ret\n");
-    let coff_cosf = gas(&t, "x86_64-w64-mingw32-as", &[], "c.s", ".globl cosf\ncosf: ret\n");
+    let main = mingw64_asm(&t, "t.s", ".globl mainCRTStartup\nmainCRTStartup: call cosf\n ret\n");
+    let elf_cosf = native_asm(&t, "e.s", ".globl cosf\ncosf: ret\n");
+    let elf_other = native_asm(&t, "o.s", ".globl other\nother: ret\n");
+    let coff_cosf = mingw64_asm(&t, "c.s", ".globl cosf\ncosf: ret\n");
     let elf_lib = t.path("libm.a");
     checked(Command::new("ar").arg("rcs").arg(&elf_lib).arg(&elf_cosf));
     let out = ld(&["-m", "i386pep", "--no-keep-memory"], &[&main, &elf_lib], &t.path("t.exe"));
@@ -255,10 +252,8 @@ fn b25_ungroup_relocations(object: &Path) {
 #[test]
 fn pr_22460_relocatable_link_of_group_without_relocation_member() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let old = gas(
+    let old = native_asm(
         &t,
-        "as",
-        &[],
         "g.s",
         ".section .text.foo,\"axG\",@progbits,foo,comdat\n.globl foo\n.type foo,@function\n\
          foo: leaq bar(%rip), %rax\n ret\n.data\n.globl bar\nbar: .long 42\n",
@@ -270,8 +265,7 @@ fn pr_22460_relocatable_link_of_group_without_relocation_member() {
     assert_success(&ld(&["-r"], &[&old], &partial));
     let relocs = readelf_stdout(&["-rW"], &partial);
     assert!(relocs.contains("R_X86_64_PC32") && relocs.contains("bar"), "{relocs}");
-    let start =
-        gas(&t, "as", &[], "s.s", ".globl _start\n_start: call foo\n mov (%rax), %edi\n mov $60, %eax\n syscall\n");
+    let start = native_asm(&t, "s.s", ".globl _start\n_start: call foo\n mov (%rax), %edi\n mov $60, %eax\n syscall\n");
     let exe = t.path("e");
     assert_success(&ld(&[], &[&partial, &start], &exe));
     assert_eq!(run(&exe).status.code(), Some(42));
@@ -284,18 +278,15 @@ fn pr_22460_relocatable_link_of_group_without_relocation_member() {
 #[test]
 fn pr_22502_lto_strong_definition_overrides_regular_weak() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let a = cc(
+    let a = gcc_o2(
         &t,
-        "gcc",
-        &["-O2"],
         "a.c",
         "#include <stdio.h>\nvolatile int x;\nextern void abort(void);\n\
          __attribute__((weak)) void foobar(void) { x++; }\n\
          int main(void) { foobar(); if (x != -1) abort(); printf(\"PASS\\n\"); return 0; }\n",
     );
-    let b = cc(
+    let b = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-flto", "-fno-fat-lto-objects"],
         "b.c",
         "extern volatile int x;\nvoid foobar(void) { x--; }\n",
@@ -315,10 +306,8 @@ fn pr_22502_lto_strong_definition_overrides_regular_weak() {
 #[test]
 fn pr_22504_dll_function_export_out_of_name_order_is_code() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let dll_obj = gas(
+    let dll_obj = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "d.s",
         ".text\n.globl zfunc\nzfunc: movl $7, %eax\n ret\n.data\n.globl adata\nadata: .long 5\n",
     );
@@ -326,19 +315,8 @@ fn pr_22504_dll_function_export_out_of_name_order_is_code() {
     let dll = t.path("x.dll");
     assert_success(&ld(&["-m", "i386pep", "--shared", "-e", "0"], &[&dll_obj, &def], &dll));
     let exports = objdump(&["-p"], &dll);
-    let names: Vec<&str> =
-        exports.lines().skip_while(|line| !line.contains("[Ordinal/Name Pointer] Table")).skip(1).take(2).collect();
-    assert!(
-        names.len() == 2 && names[0].ends_with("] adata") && names[1].contains("[   0] zfunc"),
-        "names must be out of ordinal order:\n{exports}"
-    );
-    let user = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "u.s",
-        ".text\n.globl mainCRTStartup\nmainCRTStartup: call zfunc\n ret\n",
-    );
+    assert_eq!(pe_exports(&exports).collect::<Vec<_>>(), [(1, "adata"), (0, "zfunc")], "{exports}");
+    let user = mingw64_asm(&t, "u.s", ".text\n.globl mainCRTStartup\nmainCRTStartup: call zfunc\n ret\n");
     for flag in ["--disable-auto-import", "--enable-auto-import"] {
         let exe = t.path("u.exe");
         assert_success(&ld(&["-m", "i386pep", flag], &[&user, &dll], &exe));
@@ -359,7 +337,7 @@ fn pr_22504_dll_function_export_out_of_name_order_is_code() {
 #[test]
 fn pr_22696_shared_library_honours_rodata_segment() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let obj = gas(&t, "as", &[], "a.s", ".text\n.globl f\nf: ret\n.section .rodata\n.globl r\nr: .long 1\n");
+    let obj = native_asm(&t, "a.s", ".text\n.globl f\nf: ret\n.section .rodata\n.globl r\nr: .long 1\n");
     let lib = t.path("a.so");
     assert_success(&ld(&["-shared", "-z", "separate-code", "-Trodata-segment=0x200000"], &[&obj], &lib));
     let sections = readelf_stdout(&["-SW"], &lib);
@@ -409,9 +387,8 @@ fn pr_22721_lto_tls_with_tls_get_addr_from_shared_library() {
         &["-shared", "-nostdlib", "-nostartfiles", "-Wl,-version-script,a.t", "a.s"],
         "a.so",
     );
-    let obj = cc(
+    let obj = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-fPIC", "-flto", "-fno-fat-lto-objects"],
         "b.c",
         "__thread int foo_var = 1;\nint _start(void) { return foo_var; }\n",
@@ -475,9 +452,8 @@ fn pr_22727_sparc64_tls_in_pie_and_shared_library() {
 #[test]
 fn pr_22751_lto_libgcc_libcall_from_whole_archive() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    let obj = cc(
+    let obj = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-flto", "-fno-fat-lto-objects"],
         "t.c",
         "#include <stdio.h>\nvolatile __int128 a = 42;\nvolatile __int128 b = 1;\n\
@@ -501,10 +477,8 @@ fn pr_22756_riscv_relaxation_adjusts_aliased_symbols_once() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump", "qemu-riscv64-static"]) else {
         return;
     };
-    let obj = gas(
+    let obj = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "a.s",
         "\t.text\n\t.globl _start\n\t.type _start,@function\n_start:\n\tcall helper\n\tcall exit\n\
          \t.size _start, .-_start\n\t.globl sub1\n\t.type sub1,@function\nsub1:\n\t.size sub1, .-sub1\n\
@@ -522,10 +496,8 @@ fn pr_22756_riscv_relaxation_adjusts_aliased_symbols_once() {
     };
     assert_eq!((size("sub1"), size("helper"), size("__wrap_exit")), (0, 8, 16), "{symbols}");
 
-    let obj = gas(
+    let obj = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "v.s",
         "\t.text\n\t.globl first\n\t.type first,@function\nfirst:\n\tcall local_helper\n\tret\n\t.size first, .-first\n\
          \t.type local_helper,@function\nlocal_helper:\n\tret\n\t.size local_helper, .-local_helper\n\
@@ -639,7 +611,7 @@ fn pr_22762_mingw_ctor_list_overrides_archive_definition() {
     for (name, source) in
         [("bss", ".bss\n.globl __CTOR_LIST__\n__CTOR_LIST__:\n.space 16\n"), ("comm", ".comm __CTOR_LIST__, 16, 4\n")]
     {
-        let member = gas(&t, "x86_64-w64-mingw32-as", &[], &format!("{name}.s"), source);
+        let member = mingw64_asm(&t, &format!("{name}.s"), source);
         let archive = t.path(&format!("lib{name}.a"));
         checked(Command::new("x86_64-w64-mingw32-ar").arg("rcs").arg(&archive).arg(&member));
         let exe = t.path(&format!("{name}.exe"));
@@ -657,13 +629,7 @@ fn pr_22762_mingw_ctor_list_overrides_archive_definition() {
 #[test]
 fn pr_22764_aarch64_narrow_absolute_relocs_against_absolute_symbols() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
-    let obj = gas(
-        &t,
-        "aarch64-linux-gnu-as",
-        &[],
-        "a.s",
-        ".text\nnop\n.xword sym_abs1\n.word sym_abs2\n.short sym_abs3\nnop\n",
-    );
+    let obj = aarch64_asm(&t, "a.s", ".text\nnop\n.xword sym_abs1\n.word sym_abs2\n.short sym_abs3\nnop\n");
     let defs = ["-defsym", "sym_abs1=0x1", "-defsym", "sym_abs2=0x2", "-defsym", "sym_abs3=0x3"];
     for mode in ["-pie", "-shared"] {
         let out = t.path(&format!("a{mode}"));
