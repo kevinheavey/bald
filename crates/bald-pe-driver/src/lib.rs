@@ -102,7 +102,7 @@ fn link_inner<'link>(
     if let Some(workers) = post_workers.filter(|&workers| workers != rayon::current_num_threads()) {
         let pool = bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(workers))
             .map_err(|error| bald_error::categorize(ErrorKind::Environment, error))?;
-        bald_pool::install_one_shot(pool, input_context.storage().is_one_shot(), finish)
+        bald_pool::install_one_shot(pool, input_context.storage().is_one_shot(), |_| finish())
     } else {
         finish()
     }

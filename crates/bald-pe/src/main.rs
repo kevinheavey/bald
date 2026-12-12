@@ -1,6 +1,9 @@
 #[global_allocator]
 static GLOBAL: bald_bumpalloc::Bump = bald_bumpalloc::Bump;
 
+#[expect(clippy::disallowed_methods, reason = "a root: the bald-pe process starts its link here")]
 fn main() {
-    bald_native_process::main_with_version::<true>(env!("CARGO_PKG_VERSION"), bald_pe_frontend::link, None);
+    bald_par::Par::enter(|par| {
+        bald_native_process::main_with_version::<true>(par, env!("CARGO_PKG_VERSION"), bald_pe_frontend::link, None);
+    });
 }

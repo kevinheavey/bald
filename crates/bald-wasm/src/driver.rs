@@ -36,7 +36,9 @@ pub fn run<const REPLAY: bool>() {
         #[cfg(not(target_os = "linux"))]
         let _ = replay;
         let argv: Vec<_> = args.iter().collect();
-        bald_wasm_frontend::run_one_shot(&argv).inspect_err(|_| {
+        #[expect(clippy::disallowed_methods, reason = "a root: a bald-wasm command-line link starts here")]
+        let linked = bald_par::Par::enter(|par| bald_wasm_frontend::run_one_shot(par, &argv));
+        linked.inspect_err(|_| {
             color = bald_args_diagnostics::color_mode_with_operands(&argv, bald_args_spelling::wasm::separate_value);
         })?;
         Ok(bald_env::isolated::complete()?)

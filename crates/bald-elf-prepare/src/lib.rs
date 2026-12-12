@@ -16,7 +16,9 @@ use bald_output_io::OutputTransaction;
 use bald_output_prepopulate::LayoutPrepopulate;
 use bald_timing::Timer;
 
+#[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
 pub fn prepare_link_expanded<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     output_transaction: &OutputTransaction,
@@ -33,9 +35,8 @@ pub fn prepare_link_expanded<'link>(
         bail!("no sections assigned to phdrs");
     }
     let cross_ref_original = positions::capture(&raw, args.elf.linking.no_cross_refs_from.is_some());
-    let (raw, shifted_positions) = bald_par::temp_root(|par| {
-        bald_elf_driver_inputs::donors::insert(par, input_context, args, raw, input_positions)
-    })?;
+    let (raw, shifted_positions) =
+        bald_elf_driver_inputs::donors::insert(par, input_context, args, raw, input_positions)?;
     let input_positions = shifted_positions.as_ref();
     // No archive member upgrades a common: lld's default, or asked for.
     let linking = &args.elf.linking;
@@ -80,7 +81,7 @@ pub fn prepare_link_expanded<'link>(
     // types. Capture their views now, materializing names only if used
     // (clanker-docs/output-order-policy.md); other links retain input order.
     let mut lld_symbol_names = if linking.ld_lld && ranks_observable {
-        bald_par::temp_root(|par| bald_symbol_insertion_names::deferred::capture(par, input_context.storage(), &raw))
+        bald_symbol_insertion_names::deferred::capture(par, input_context.storage(), &raw)
     } else {
         Default::default()
     };
@@ -100,8 +101,8 @@ pub fn prepare_link_expanded<'link>(
         skip_backward_from_dsos,
         lto: Default::default(),
     };
-    bald_par::temp_root(|par| dependent_libraries.append(par, input_context, args, roots, &mut raw, None))?;
-    let mut raw = copy_needed(input_context, args, raw, &expression_plan)?;
+    dependent_libraries.append(par, input_context, args, roots, &mut raw, None)?;
+    let mut raw = copy_needed(par, input_context, args, raw, &expression_plan)?;
     // Load DT_NEEDED before codegen: its references keep IR definitions exported.
     let (mut line, mut has_original_ir) = (Vec::new(), false);
     for unit in &raw {
@@ -111,7 +112,7 @@ pub fn prepare_link_expanded<'link>(
             input_types::RawInput::Object(_) | input_types::RawInput::Member(_) => {}
         }
     }
-    let mut needed = bald_par::temp_root(|par| bald_elf_needed::load(par, input_context, args, &line))?;
+    let mut needed = bald_elf_needed::load(par, input_context, args, &line)?;
     drop(line);
     if !needed.line.is_empty() {
         bald_elf_extraction_dependencies::annotate(&mut raw, &needed);
@@ -125,7 +126,7 @@ pub fn prepare_link_expanded<'link>(
                 .chain(linking.plugins.iter().map(|(path, _)| path))
                 .any(|path| bald_link_lto_plugin::fat::llvm_plugin(path))
     {
-        bald_par::temp_root(|par| bald_link_lto_plugin::fat::extract(par, input_context.storage(), &mut raw))?;
+        bald_link_lto_plugin::fat::extract(par, input_context.storage(), &mut raw)?;
         has_original_ir = raw.iter().any(|unit| matches!(unit, input_types::RawInput::Lto(_)));
     }
     // Without IR no plugin is loaded. Compiler drivers pass their own on
@@ -193,15 +194,13 @@ pub fn prepare_link_expanded<'link>(
         }
         let mut raw = raw;
         loop {
-            let mut lto_roots = bald_par::temp_root(|par| {
-                bald_elf_driver_inputs::expand_undefined_globs(
-                    par,
-                    args.elf.linking.ld_lld,
-                    &args.elf.dynamic.undefined,
-                    if args.elf.linking.ld_lld { &[] } else { &args.elf.dynamic.undefined_glob },
-                    &raw,
-                )
-            });
+            let mut lto_roots = bald_elf_driver_inputs::expand_undefined_globs(
+                par,
+                args.elf.linking.ld_lld,
+                &args.elf.dynamic.undefined,
+                if args.elf.linking.ld_lld { &[] } else { &args.elf.dynamic.undefined_glob },
+                &raw,
+            );
             lto_roots.extend(extract_only.iter().cloned());
             let has_dsos = raw.iter().any(|unit| matches!(unit, input_types::RawInput::Dso(_)));
             let replay = (args.elf.linking.dependent_libraries
@@ -209,6 +208,7 @@ pub fn prepare_link_expanded<'link>(
                 && lto::summaries::needed(&raw))
             .then(|| raw.clone());
             let mut result = lto::run(
+                par,
                 input_context,
                 raw,
                 lto::RunOptions {
@@ -269,16 +269,21 @@ pub fn prepare_link_expanded<'link>(
             if let Some(mut original) = replay {
                 // LLVM codegen can discover inputs absent from summaries.
                 // Re-run original IR so they affect final LTO resolution.
-                let added = bald_par::temp_root(|par| {
-                    dependent_libraries.append(par, input_context, args, roots, &mut original, Some(&result.raw_inputs))
-                })?;
+                let added = dependent_libraries.append(
+                    par,
+                    input_context,
+                    args,
+                    roots,
+                    &mut original,
+                    Some(&result.raw_inputs),
+                )?;
                 if added != 0 {
                     if input_context.verbose() {
                         eprintln!("bald: replaying LTO after reconstructed dependency metadata added {added} inputs");
                     }
                     result.trace.discard();
                     drop(result);
-                    raw = copy_needed(input_context, args, original, &expression_plan)?;
+                    raw = copy_needed(par, input_context, args, original, &expression_plan)?;
                     let line: Vec<_> = raw
                         .iter()
                         .filter_map(|unit| match unit {
@@ -288,7 +293,7 @@ pub fn prepare_link_expanded<'link>(
                             | input_types::RawInput::Member(_) => None,
                         })
                         .collect();
-                    needed = bald_par::temp_root(|par| bald_elf_needed::load(par, input_context, args, &line))?;
+                    needed = bald_elf_needed::load(par, input_context, args, &line)?;
                     drop(line);
                     if !needed.line.is_empty() {
                         bald_elf_extraction_dependencies::annotate(&mut raw, &needed);
@@ -364,9 +369,7 @@ pub fn prepare_link_expanded<'link>(
     }
     if let Some(plugins) = &lto {
         // Plugin output is reused only when nothing it depends on changed.
-        bald_par::temp_root(|par| {
-            bald_elf_lto_relink::record(par, input_context, args, plugins.0.iter().map(|host| host.path()))
-        });
+        bald_elf_lto_relink::record(par, input_context, args, plugins.0.iter().map(|host| host.path()));
     }
     timer.phase("lto");
     let trace_inputs = input_context.trace_inputs();
@@ -438,11 +441,8 @@ pub fn prepare_link_expanded<'link>(
         // Every member's lazy definitions, in input order, gathered and joined
         // in parallel.
         let unit = |unit| lazy_unit_symbols(unit).into_iter().flatten().filter_map(lazy_definition).filter(wanted);
-        bald_par::temp_root(|par| {
-            let runs: Vec<Vec<&[u8]>> =
-                par.chunks(&raw, 256).map(|units| units.iter().flat_map(unit).collect()).collect();
-            bald_parallel_write::append_runs(par, None, &mut lazy_definitions, runs.iter().map(Vec::as_slice));
-        });
+        let runs: Vec<Vec<&[u8]>> = par.chunks(&raw, 256).map(|units| units.iter().flat_map(unit).collect()).collect();
+        bald_parallel_write::append_runs(par, None, &mut lazy_definitions, runs.iter().map(Vec::as_slice));
     }
     let members_end = lazy_definitions.len();
     lazy_definitions.extend(lazy_ir_definitions);
@@ -466,14 +466,14 @@ pub fn prepare_link_expanded<'link>(
             }
             input_types::RawInput::Object(_) | input_types::RawInput::Dso(_) | input_types::RawInput::Lto(_) => true,
         };
-        let mut names: Vec<&[u8]> = bald_par::temp_root(|par| {
+        let mut names: Vec<&[u8]> = {
             let member_names =
                 par.iter(&raw).filter(|_| args.elf.linking.ld_lld).filter(names_hold_at).filter_map(lazy_unit_symbols);
             member_names
                 .flat_map_iter(|syms| (syms.iter()).filter_map(lazy_definition))
                 .filter(|name| wanted(name) && spells_default(name))
                 .collect()
-        });
+        };
         names.extend(lazy_definitions[members_end..].iter().copied().filter(|name| spells_default(name)));
         names
     };
@@ -489,6 +489,7 @@ pub fn prepare_link_expanded<'link>(
     let mut prepared = if bald_performance_policy::extraction::PRODUCTION.direct_raw_members(raw_members, has_lto) {
         timer.phase("parse");
         bald_elf_archive_prepare::prepare_raw(
+            par,
             input_context.storage(),
             input_context.cache_recorder(),
             output_transaction,
@@ -499,17 +500,16 @@ pub fn prepare_link_expanded<'link>(
             layout_prepopulate,
         )?
     } else {
-        let (loaded, unclaimed_ir) = bald_par::temp_root(|par| {
-            input_materialize::materialize_partial(
-                par,
-                input_context.storage(),
-                raw,
-                args.elf.linking.ld_lld,
-                args.elf.output_kind.is_relocatable() && !args.elf.linking.ld_lld,
-            )
-        })?;
+        let (loaded, unclaimed_ir) = input_materialize::materialize_partial(
+            par,
+            input_context.storage(),
+            raw,
+            args.elf.linking.ld_lld,
+            args.elf.output_kind.is_relocatable() && !args.elf.linking.ld_lld,
+        )?;
         timer.phase("parse");
         let mut prepared = bald_elf_archive_prepare::prepare_loaded(
+            par,
             input_context.storage(),
             input_context.cache_recorder(),
             output_transaction,
@@ -545,6 +545,7 @@ pub fn prepare_link_expanded<'link>(
         &ir_references,
     );
     secure_gateway_veneers(
+        par,
         input_context,
         args,
         PreparedLink { needed, lto_definitions, lazy_definitions, lazy_default_versions, lld_symbol_names, ..prepared },
@@ -592,20 +593,21 @@ fn resume_output_preparation<'link>(
 
 /// Add the CMSE veneer object once archive members are selected, so the entry functions extracted members define get veneers too. It sorts after every input.
 fn secure_gateway_veneers<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     args: &LinkArgs<'_, '_>,
     mut prepared: PreparedLink<'link>,
 ) -> Result<PreparedLink<'link>> {
     if args.elf.output_kind.is_relocatable()
         || args.elf.linking.ld_lld && !args.elf.linking.cmse_implib
-        || !bald_par::temp_root(|par| {
+        || !{
             bald_arm_cmse::append(
                 par,
                 input_context.storage(),
                 args.elf.linking.in_implib.as_deref(),
                 &mut prepared.files,
             )
-        })?
+        }?
     {
         return Ok(prepared);
     }
@@ -690,6 +692,7 @@ fn extraction_roots(args: &LinkArgs<'_, '_>) -> (Vec<bald_script_name::Name>, bo
 
 /// `--copy-dt-needed-entries`: the libraries the shared libraries read under it need join the link after its inputs, as GNU ld adds them.
 fn copy_needed<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     args: &LinkArgs<'_, '_>,
     mut raw: Vec<input_types::RawInput<'link>>,
@@ -713,32 +716,28 @@ fn copy_needed<'link>(
     if !libraries.is_empty() {
         let mut roots = args.elf.dynamic.undefined.clone();
         roots.extend(extraction_roots(args).0);
-        let live = bald_par::temp_root(|par| {
-            bald_resolve_extract::select_live_raw(
-                par,
-                input_context.storage(),
-                &raw,
-                bald_resolve_extract_types::Roots {
-                    excluded_libraries: &args.elf.dynamic.exclude_libs,
-                    expressions: Some(expression_plan),
-                    undefined: &roots,
-                    forced: &args.elf.dynamic.undefined,
-                    wrap: &args.elf.dynamic.wrap,
-                    ..Default::default()
-                },
-            )
-        })?
+        let live = bald_resolve_extract::select_live_raw(
+            par,
+            input_context.storage(),
+            &raw,
+            bald_resolve_extract_types::Roots {
+                excluded_libraries: &args.elf.dynamic.exclude_libs,
+                expressions: Some(expression_plan),
+                undefined: &roots,
+                forced: &args.elf.dynamic.undefined,
+                wrap: &args.elf.dynamic.wrap,
+                ..Default::default()
+            },
+        )?
         .unwrap_or_else(|| vec![true; raw.len()]);
-        let demanded = bald_par::temp_root(|par| {
-            bald_resolve_extract_demand::as_needed_libraries_demanded(
-                par,
-                input_context.storage().name_hash().keys(),
-                &raw,
-                &libraries,
-                &live,
-                &mut None,
-            )
-        });
+        let demanded = bald_resolve_extract_demand::as_needed_libraries_demanded(
+            par,
+            input_context.storage().name_hash().keys(),
+            &raw,
+            &libraries,
+            &live,
+            &mut None,
+        );
         let mut dso_index = 0;
         for (input, unit) in raw.iter().enumerate() {
             if matches!(unit, input_types::RawInput::Dso(_)) {
@@ -749,7 +748,7 @@ fn copy_needed<'link>(
             }
         }
     }
-    let copied = bald_par::temp_root(|par| bald_elf_needed::copied(par, input_context, args, &line, &kept))?;
+    let copied = bald_elf_needed::copied(par, input_context, args, &line, &kept)?;
     drop(line);
     raw.extend((copied.into_iter()).map(|library| input_types::RawInput::Dso(Box::new(library))));
     Ok(raw)

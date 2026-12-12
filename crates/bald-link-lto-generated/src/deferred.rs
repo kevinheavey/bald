@@ -5,6 +5,7 @@ use bald_lto_resolution::{ClaimedFile, NativeSymbols};
 use rustc_hash::{FxHashMap, FxHashSet};
 type Order<'a, 'link> = (&'a [usize], Option<&'a [usize]>, &'a [ClaimedFile<'link>]);
 pub fn references<'link: 'names, 'names>(
+    par: &bald_par::Par,
     inputs: &[RawInput<'link>],
     (positions, ranks, claimed): Order<'_, '_>,
     undefined: &[&[u8]],
@@ -55,7 +56,7 @@ pub fn references<'link: 'names, 'names>(
         let demanded = if reads.len() <= dso.defs.len() {
             reads.iter().any(|(&name, &read)| read < at && undefined.contains(name) && dso.definition(name).is_some())
         } else {
-            bald_par::temp_root(|par| dso.defs.iter(par)).any(|(&name, symbol)| {
+            dso.defs.iter(par).any(|(&name, symbol)| {
                 reads.get(name).is_some_and(|&read| read < at && undefined.contains(name))
                     || symbol
                         .version

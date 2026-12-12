@@ -200,10 +200,15 @@ pub struct LinkRequest<'arg, 'link, 'call> {
 
 /// A callable format frontend; the invocation runtime owns shared setup.
 pub trait NativeBackend: Sync {
-    fn link<'arg: 'link, 'link>(&self, request: LinkRequest<'arg, 'link, '_>) -> bald_error_core::Result<()>;
+    fn link<'arg: 'link, 'link>(
+        &self,
+        par: &bald_par::Par,
+        request: LinkRequest<'arg, 'link, '_>,
+    ) -> bald_error_core::Result<()>;
 
     fn rejected_elf_inputs(
         &self,
+        _par: &bald_par::Par,
         _inputs: bald_args_native::rejected::RejectedElfInputs<'_>,
         _diagnostics: &bald_args_diagnostics::Diagnostics,
         error: bald_error_core::Error,
@@ -211,7 +216,13 @@ pub trait NativeBackend: Sync {
         error
     }
 
-    fn wasm(&self, _argv: &[&str], _invocation: Invocation, _probe: bool) -> Option<Result<Completion, CliFailure>> {
+    fn wasm(
+        &self,
+        _par: &bald_par::Par,
+        _argv: &[&str],
+        _invocation: Invocation,
+        _probe: bool,
+    ) -> Option<Result<Completion, CliFailure>> {
         None
     }
 

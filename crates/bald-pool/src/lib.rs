@@ -551,15 +551,12 @@ pub fn build(
 /// link (`one_shot` false) tears the pool down here.
 pub fn install_one_shot<OP, R>(pool: rayon::ThreadPool, one_shot: bool, operation: OP) -> R
 where
-    OP: FnOnce() -> R + Send,
+    OP: FnOnce(&bald_par::Par) -> R + Send,
     R: Send,
 {
     let pool = LinkLifetime::new(pool, one_shot);
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a root: a link stage starts on the link's own pool (Phase B passes it a `Par`)"
-    )]
-    bald_par::Par::install(pool.value(), |_| operation())
+    #[expect(clippy::disallowed_methods, reason = "a root: a link stage starts on the link's own pool")]
+    bald_par::Par::install(pool.value(), operation)
 }
 
 /// One-shot pools recruit the caller for one lane, up to eight lanes through

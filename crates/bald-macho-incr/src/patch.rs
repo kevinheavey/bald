@@ -37,6 +37,7 @@ pub struct PatchRequest<'a, 'link, 'cache> {
 
 /// `phase` names each finished stage, for `--stats`.
 pub fn patch(
+    par: &bald_par::Par,
     request: &PatchRequest<'_, '_, '_>,
     changes: &ForeignChanges,
     phase: &mut dyn FnMut(&str),
@@ -53,18 +54,16 @@ pub fn patch(
             #[cfg(not(unix))]
             return Err("no incremental state".into());
             #[cfg(unix)]
-            return bald_par::temp_root(|par| {
-                bald_macho_patch::patch::patch(
-                    par,
-                    &bald_macho_patch::patch::PatchRequest {
-                        context: request.context,
-                        cache: request.cache,
-                        output: request.output,
-                        transaction: request.transaction,
-                    },
-                    changes,
-                )
-            })
+            return bald_macho_patch::patch::patch(
+                par,
+                &bald_macho_patch::patch::PatchRequest {
+                    context: request.context,
+                    cache: request.cache,
+                    output: request.output,
+                    transaction: request.transaction,
+                },
+                changes,
+            )
             .map_err(bald_relink_reason::Decline::proof);
         }
         Err(_) => return Err("no incremental state".into()),
@@ -107,26 +106,23 @@ pub fn patch(
     let mut declined: Option<Box<Snapshot>> = None;
     #[cfg(unix)]
     if changes.churn.is_none()
-        && let Some(result) = bald_par::temp_root(|par| {
-            bald_macho_patch::incremental::patch(
-                par,
-                &bald_macho_patch::patch::PatchRequest {
-                    context: request.context,
-                    cache: request.cache,
-                    output: request.output,
-                    transaction: request.transaction,
-                },
-                changes,
-                &state,
-                &mut declined,
-            )
-        })
+        && let Some(result) = bald_macho_patch::incremental::patch(
+            par,
+            &bald_macho_patch::patch::PatchRequest {
+                context: request.context,
+                cache: request.cache,
+                output: request.output,
+                transaction: request.transaction,
+            },
+            changes,
+            &state,
+            &mut declined,
+        )
     {
         phase("patch-plain");
         return result.map_err(Into::into);
     }
-    let state =
-        bald_par::temp_root(|par| StateView::parse(par, &state_map)).ok_or("the incremental state is unreadable")?;
+    let state = StateView::parse(par, &state_map).ok_or("the incremental state is unreadable")?;
     let mut snapshot = match declined {
         Some(snapshot) => *snapshot,
         None => bald_input_cache_io::read_regular(&snapshot_path)
@@ -159,7 +155,7 @@ pub fn patch(
     let init_target = request.init.map(|name| roots.target(name));
     phase("patch-load");
     let Changes { objects: mut changed, removed, mut archives, renamed, unlinked_defines, mut candidates } =
-        bald_par::temp_root(|par| changed_objects(par, request.context, &state, &snapshot, changes))?;
+        changed_objects(par, request.context, &state, &snapshot, changes)?;
     // An edit large enough that patching would not beat a full link links in full, which also restores the reserves.
     let changed_bytes: u64 = changed.iter().map(|object| object.data.len() as u64).sum();
     // Object bytes are mostly debug information in a build with it, which a
@@ -203,10 +199,8 @@ pub fn patch(
     let prepared = if maybe_dense {
         None
     } else {
-        bald_par::temp_root(|par| {
-            bald_output_io::prepare_signed_patch(par, request.output, Some(&file), request.transaction)
-        })
-        .map_err(|error| format!("the output clone cannot be prepared: {error}"))?
+        bald_output_io::prepare_signed_patch(par, request.output, Some(&file), request.transaction)
+            .map_err(|error| format!("the output clone cannot be prepared: {error}"))?
     };
     let mut costed_objects = changed.len();
     // The changed objects' old atoms and the symbol table are read later: have the system fetch them meanwhile.
@@ -239,34 +233,21 @@ pub fn patch(
         ..request.split
     };
     let parse = |changed: &[Changed]| {
-        bald_par::temp_root(|par| {
-            bald_macho_incr_changed::parse(
-                par,
-                changed,
-                request.hidden_archives,
-                request.no_inits,
-                request.dylibs.platform,
-            )
-        })
+        bald_macho_incr_changed::parse(par, changed, request.hidden_archives, request.no_inits, request.dylibs.platform)
     };
     let mut parsed = parse(&changed)?;
-    bald_par::temp_root(|par| {
-        bald_macho_incr_changed::selection::check(
-            par,
-            &state,
-            &changed,
-            &parsed,
-            &removed,
-            (request.context, &snapshot, changes, &renamed),
-            &roots.required().chain(entry_target).chain(init_target).collect::<Vec<_>>(),
-        )
-    })?;
-    let pulled =
-        bald_par::temp_root(|par| bald_macho_incr_pull::dropped_definers(par, &changed, &parsed, &state, &removed));
+    bald_macho_incr_changed::selection::check(
+        par,
+        &state,
+        &changed,
+        &parsed,
+        &removed,
+        (request.context, &snapshot, changes, &renamed),
+        &roots.required().chain(entry_target).chain(init_target).collect::<Vec<_>>(),
+    )?;
+    let pulled = bald_macho_incr_pull::dropped_definers(par, &changed, &parsed, &state, &removed);
     if !pulled.is_empty() {
-        let loaded = bald_par::temp_root(|par| {
-            bald_macho_incr_pull::load_objects(par, request.context, &state, &pulled, &renamed)
-        })?;
+        let loaded = bald_macho_incr_pull::load_objects(par, request.context, &state, &pulled, &renamed)?;
         parsed.extend(parse(&loaded)?);
         changed.extend(loaded);
     }
@@ -293,22 +274,20 @@ pub fn patch(
             Some(objects) => objects,
             None => parse(&changed)?,
         };
-        match bald_par::temp_root(|par| {
-            bald_macho_incr_place::place::prepare(
-                par,
-                image.arch,
-                &changed,
-                objects,
-                &state,
-                split,
-                &old_bytes,
-                &new_imports,
-                &removed,
-                &|name| entry_target == Some(name) || init_target == Some(name),
-                &|name| roots.requires(name),
-                (request.symbols.exported, request.symbols.unexported),
-            )
-        }) {
+        match bald_macho_incr_place::place::prepare(
+            par,
+            image.arch,
+            &changed,
+            objects,
+            &state,
+            split,
+            &old_bytes,
+            &new_imports,
+            &removed,
+            &|name| entry_target == Some(name) || init_target == Some(name),
+            &|name| roots.requires(name),
+            (request.symbols.exported, request.symbols.unexported),
+        ) {
             Ok(mini) => break mini,
             Err(bald_macho_incr_place::place::Refusal::Fail(reason)) => return Err(reason),
             Err(bald_macho_incr_place::place::Refusal::More { pull, mut imports }) => {
@@ -319,9 +298,7 @@ pub fn patch(
                     }
                     selected_first(&snapshot, &archives, &candidate.defines, &imports)?;
                     let dylibs = (request.context, &image, &request.dylibs);
-                    bald_par::temp_root(|par| {
-                        bald_macho_incr_imports::unexported(par, dylibs, &candidate.defines, &imports)
-                    })?;
+                    bald_macho_incr_imports::unexported(par, dylibs, &candidate.defines, &imports)?;
                     imports.retain(|name| !candidate.defines.contains(name));
                     let index = state.object_count()
                         + (changed.iter()).filter(|object| object.index >= state.object_count()).count();
@@ -333,17 +310,15 @@ pub fn patch(
                     return Err(format!("{name} is newly needed, and a member the link left out defines it").into());
                 }
                 if !imports.is_empty() {
-                    bald_par::temp_root(|par| {
-                        bald_macho_incr_changed::check_archive_imports(
-                            par,
-                            request.context,
-                            &snapshot,
-                            changes,
-                            &archives,
-                            &renamed,
-                            &imports,
-                        )
-                    })?;
+                    bald_macho_incr_changed::check_archive_imports(
+                        par,
+                        request.context,
+                        &snapshot,
+                        changes,
+                        &archives,
+                        &renamed,
+                        &imports,
+                    )?;
                     let optional = if header_flags & 0x80 == 0 {
                         state
                             .imports()
@@ -354,16 +329,14 @@ pub fn patch(
                     } else {
                         Vec::new()
                     };
-                    let resolved = bald_par::temp_root(|par| {
-                        bald_macho_incr_imports::resolve(
-                            par,
-                            request.context,
-                            &image,
-                            &request.dylibs,
-                            &imports,
-                            &optional,
-                        )
-                    })?;
+                    let resolved = bald_macho_incr_imports::resolve(
+                        par,
+                        request.context,
+                        &image,
+                        &request.dylibs,
+                        &imports,
+                        &optional,
+                    )?;
                     new_imports.extend(resolved.imports);
                     flat_providers.extend(resolved.providers);
                 }
@@ -371,9 +344,7 @@ pub fn patch(
                 let mut present: rustc_hash::FxHashSet<usize> =
                     (changed.iter()).map(|object| object.index).chain(removed.iter().copied()).collect();
                 let pull = bald_macho_incr_pull::dependency_closure(&state, pull, &mut present);
-                changed.extend(bald_par::temp_root(|par| {
-                    bald_macho_incr_pull::load_objects(par, request.context, &state, &pull, &renamed)
-                })?);
+                changed.extend(bald_macho_incr_pull::load_objects(par, request.context, &state, &pull, &renamed)?);
                 if (changed.len(), new_imports.len()) == before {
                     return Err("the dependency closure made no progress".into());
                 }
@@ -433,45 +404,39 @@ pub fn patch(
         .map(|(&index, _)| state.import_at(index).name.to_owned())
         .collect();
     if !newly_used.is_empty() {
-        bald_par::temp_root(|par| {
-            bald_macho_incr_changed::check_archive_imports(
-                par,
-                request.context,
-                &snapshot,
-                changes,
-                &archives,
-                &renamed,
-                &newly_used,
-            )
-        })?;
-    }
-    let strengths = bald_par::temp_root(|par| {
-        bald_macho_incr_imports::strength::update(
+        bald_macho_incr_changed::check_archive_imports(
             par,
-            (request.context, &request.dylibs, &flat_providers),
-            request.no_weak_imports,
-            &image,
-            &state,
-            &mut mini,
-            &uses,
-            &mut added_optional,
-        )
-    })?;
+            request.context,
+            &snapshot,
+            changes,
+            &archives,
+            &renamed,
+            &newly_used,
+        )?;
+    }
+    let strengths = bald_macho_incr_imports::strength::update(
+        par,
+        (request.context, &request.dylibs, &flat_providers),
+        request.no_weak_imports,
+        &image,
+        &state,
+        &mut mini,
+        &uses,
+        &mut added_optional,
+    )?;
     let mut slots = bald_macho_incr_slots::allocate(&mut mini, &state, &|name| {
         std::str::from_utf8(name).is_ok_and(|name| state.import(name).is_some())
     })?;
-    bald_par::temp_root(|par| {
-        bald_macho_incr_imports::validate_types(
-            par,
-            request.context,
-            &image,
-            &request.dylibs,
-            &slots,
-            &state,
-            &new_imports,
-            &flat_providers,
-        )
-    })?;
+    bald_macho_incr_imports::validate_types(
+        par,
+        request.context,
+        &image,
+        &request.dylibs,
+        &slots,
+        &state,
+        &new_imports,
+        &flat_providers,
+    )?;
     let selector_delta = bald_macho_incr_next::selector_deltas(&mini, &state);
     if selector_delta.values().any(|&delta| delta < 0) {
         for selector in state.objc_slots() {
@@ -501,9 +466,8 @@ pub fn patch(
     } else {
         Vec::new()
     };
-    let mut relocated = bald_par::temp_root(|par| {
-        bald_macho_incr_tables::relocate::relocate(par, &mini, &image, request.optimize_hints, &borrowed_inputs)
-    })?;
+    let mut relocated =
+        bald_macho_incr_tables::relocate::relocate(par, &mini, &image, request.optimize_hints, &borrowed_inputs)?;
     let (writes, fixups) = bald_macho_incr_imports::contents(&slots, &image)?;
     let mut replaced_fixups =
         bald_macho_incr_body::repair(&mini, &state, &image, &mut relocated, entry_target, init_target)?;
@@ -554,7 +518,7 @@ pub fn patch(
     writes.sort_by_key(|(at, _)| *at);
     let spans: Vec<(u64, u64)> = (writes.iter()).map(|(at, bytes)| (*at, bytes.len() as u64)).collect();
     bald_macho_incr_clear::fill(&image, &mut overlay, &state, &mini, &spans)?;
-    bald_par::temp_root(|par| overlay.preload(par, &spans)).ok_or("the output cannot be read")?;
+    overlay.preload(par, &spans).ok_or("the output cannot be read")?;
     let mut run: Vec<u8> = Vec::new();
     let mut run_at = 0;
     let mut borrowed_end = None;
@@ -596,16 +560,14 @@ pub fn patch(
         overlay.write(run_at, &run).ok_or("a new atom lies outside the file")?;
     }
     let weak_imports = if state.has_weak_dylib_exports {
-        bald_par::temp_root(|par| {
-            bald_macho_incr_imports::imported_weak(
-                par,
-                request.context,
-                &image,
-                &request.dylibs,
-                &relocated.fixups,
-                &flat_providers,
-            )
-        })?
+        bald_macho_incr_imports::imported_weak(
+            par,
+            request.context,
+            &image,
+            &request.dylibs,
+            &relocated.fixups,
+            &flat_providers,
+        )?
     } else {
         rustc_hash::FxHashSet::default()
     };
@@ -686,9 +648,7 @@ pub fn patch(
             bald_macho_incr_linkedit::linkedit::Dyld::Chained(chained)
         }
     };
-    bald_par::temp_root(|par| {
-        bald_macho_incr_tables::unwind::rewrite(par, &mini, &image, &mut overlay, &relocated.frames)
-    })?;
+    bald_macho_incr_tables::unwind::rewrite(par, &mini, &image, &mut overlay, &relocated.frames)?;
     let (trie_at, trie_len) = bald_macho_incr_linkedit::linkedit::export_trie(&image);
     // Borrowed from the image's map: an unchanged trie is only looked up.
     let (map, read);
@@ -702,28 +662,24 @@ pub fn patch(
             &read
         }
     };
-    let exports = bald_par::temp_root(|par| {
-        bald_macho_incr_exports::rewrite(
-            par,
-            &bald_macho_incr_exports::Request {
-                trie,
-                mini: &mini,
-                state: &state,
-                exported: request.symbols.exported,
-                unexported: request.symbols.unexported,
-                aliases: request.symbols.aliases,
-                base: image.base(),
-                weak_defines: header_flags & 0x8000 != 0,
-            },
-        )
-    })?;
+    let exports = bald_macho_incr_exports::rewrite(
+        par,
+        &bald_macho_incr_exports::Request {
+            trie,
+            mini: &mini,
+            state: &state,
+            exported: request.symbols.exported,
+            unexported: request.symbols.unexported,
+            aliases: request.symbols.aliases,
+            base: image.base(),
+            weak_defines: header_flags & 0x8000 != 0,
+        },
+    )?;
     crate::coalescing::check(request, &image, &state, &mini, exports.as_deref().unwrap_or(trie), trie)?;
     let has_weak_exports = if let Some(exports) = &exports {
         let weak = bald_macho_incr_exports::has_weak(exports)?;
         let overrides = if state.has_weak_dylib_exports {
-            let names = bald_par::temp_root(|par| {
-                bald_macho_incr_imports::weak_exports(par, request.context, &image, &request.dylibs)
-            })?;
+            let names = bald_macho_incr_imports::weak_exports(par, request.context, &image, &request.dylibs)?;
             let strong = bald_macho_incr_exports::strong_overrides(exports, &names)?;
             // Classic images name their strong overrides in the weak-bind
             // stream, as a full link does from its exports.
@@ -749,42 +705,36 @@ pub fn patch(
     if has_weak_exports {
         overlay.write(24, &(flags | 0x1_0000).to_le_bytes()).ok_or("weak export header flags cannot be updated")?;
     }
-    let added_optional = bald_par::temp_root(|par| {
-        bald_macho_incr_imports::policy::rewrite(
-            par,
-            (request.context, &request.dylibs, &flat_providers),
-            &image,
-            &state,
-            &mini,
-            &uses,
-            &mut overlay,
-            &added_optional,
-        )
-    })?;
+    let added_optional = bald_macho_incr_imports::policy::rewrite(
+        par,
+        (request.context, &request.dylibs, &flat_providers),
+        &image,
+        &state,
+        &mini,
+        &uses,
+        &mut overlay,
+        &added_optional,
+    )?;
     phase("patch-tables");
-    let tail = bald_par::temp_root(|par| {
-        bald_macho_incr_linkedit::linkedit::rebuild(
-            par,
-            &file,
-            &image,
-            &mut overlay,
-            &mini,
-            &state,
-            &renamed,
-            &dyld,
-            request.symbols,
-            &slots,
-            exports.as_deref(),
-            &strengths,
-            &weak_imports,
-            &flat_providers,
-            &uses,
-        )
-    })?;
+    let tail = bald_macho_incr_linkedit::linkedit::rebuild(
+        par,
+        &file,
+        &image,
+        &mut overlay,
+        &mini,
+        &state,
+        &renamed,
+        &dyld,
+        request.symbols,
+        &slots,
+        exports.as_deref(),
+        &strengths,
+        &weak_imports,
+        &flat_providers,
+        &uses,
+    )?;
     phase("patch-linkedit");
-    let signature = bald_par::temp_root(|par| {
-        bald_macho_incr_sign::sign(par, &file, &image, &mut overlay, &tail, &mut snapshot.unsigned_hashes)
-    })?;
+    let signature = bald_macho_incr_sign::sign(par, &file, &image, &mut overlay, &tail, &mut snapshot.unsigned_hashes)?;
     phase("patch-sign");
 
     // Every change is proven: write it.
@@ -818,12 +768,9 @@ pub fn patch(
     if !relocated.borrowed.is_empty() && !bald_macho_patch::patch::borrowed_inputs_unchanged(request.context, changes) {
         return Err("a borrowed patch input changed before publication".into());
     }
-    bald_par::temp_root(|par| request.transaction.publish(par))
-        .map_err(|error| format!("the output cannot be published: {error}"))?;
+    request.transaction.publish(par).map_err(|error| format!("the output cannot be published: {error}"))?;
     bald_input_cache_io::touch_modified(request.output).map_err(|_| "the output cannot be touched")?;
-    bald_par::temp_root(|par| {
-        bald_elf_replace_churn::commit_changes_with_state(par, request.cache, changes, &dirty, None)
-    });
+    bald_elf_replace_churn::commit_changes_with_state(par, request.cache, changes, &dirty, None);
 
     // The state and snapshot the next patch reads, written after the link.
     let new_uuid: [u8; 16] = OutputImage::read_at(file, image.uuid_field as u64, 16)
@@ -844,8 +791,8 @@ pub fn patch(
         // APFS pushes a written file's dirty pages as it closes (8 ms for
         // rust-analyzer's): close the published file after the link.
         drop(replacement);
-        let record = move || {
-            let next = bald_par::temp_root(|par| StateView::parse(par, &state_map)).map(|state| {
+        let record = move |par: &bald_par::Par| {
+            let next = StateView::parse(par, &state_map).map(|state| {
                 let mut next = bald_macho_incr_next::next_state(
                     &state,
                     &mini,
@@ -872,14 +819,8 @@ pub fn patch(
                 next
             });
             // Most of the state is as it was: write only what changed.
-            let saved = next.and_then(|next| {
-                bald_output_clone::replace_changed(
-                    &state_path,
-                    &state_map,
-                    &bald_par::temp_root(|par| next.encode(par)),
-                )
-                .ok()
-            });
+            let saved = next
+                .and_then(|next| bald_output_clone::replace_changed(&state_path, &state_map, &next.encode(par)).ok());
             if saved.is_none() {
                 let _ = std::fs::remove_file(&state_path);
             }
@@ -892,7 +833,7 @@ pub fn patch(
             par,
             context.mac_cleanup_executor(),
             |par| bald_output_retain::retain(par, &retained_output, &retained_cache),
-            |_| record(),
+            record,
         );
     });
     Ok(())

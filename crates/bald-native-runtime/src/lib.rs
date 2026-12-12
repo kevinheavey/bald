@@ -79,7 +79,7 @@ fn run(
             if probe_wasm
                 && frontend.is_none()
                 && argv.len() > 1
-                && let Some(result) = backend.wasm(argv, invocation, true)
+                && let Some(result) = backend.wasm(par, argv, invocation, true)
             {
                 return result;
             }
@@ -93,12 +93,12 @@ fn run(
             let rejected = handoff.rejected_inputs.take();
             let target = handoff.frontend.or(named_gnu_driver.then_some(InputFormat::Elf));
             return handoff.reject(
-                |probe| backend.wasm(argv, invocation, probe),
+                |probe| backend.wasm(par, argv, invocation, probe),
                 |banner| {
                     bald_driver_reports::print_version_banner(banner);
                     let error = match rejected {
                         Some(inputs) if inputs.applies_to(par, target) => {
-                            backend.rejected_elf_inputs(inputs, &diagnostics, error)
+                            backend.rejected_elf_inputs(par, inputs, &diagnostics, error)
                         }
                         _ => error,
                     };
@@ -123,7 +123,7 @@ fn run(
         parsed.elf.linking.ld_lld = false;
     }
     if target.is_none() && matches!(detected.0, Detection::Recognized(InputFormat::Wasm)) {
-        return backend.wasm(argv, invocation, false).unwrap_or_else(|| {
+        return backend.wasm(par, argv, invocation, false).unwrap_or_else(|| {
             Err(CliFailure::categorized(
                 ErrorKind::InvalidInvocation,
                 anyhow::anyhow!("use bald-wasm to link WebAssembly inputs"),
@@ -692,23 +692,26 @@ fn run(
             input_estimate,
             automatic_route,
         };
-        let mut link = || {
-            backend.link(LinkRequest {
-                input_context: &input_context,
-                diagnostics: &diagnostics,
-                output_transaction: &output_transaction,
-                args: &mut parsed,
-                timer: &mut timer,
-                input_format,
-                pe_route,
-                execution,
-                cache_commit: cache_handles.commit(),
-            })
+        let mut link = |par: &bald_par::Par| {
+            backend.link(
+                par,
+                LinkRequest {
+                    input_context: &input_context,
+                    diagnostics: &diagnostics,
+                    output_transaction: &output_transaction,
+                    args: &mut parsed,
+                    timer: &mut timer,
+                    input_format,
+                    pe_route,
+                    execution,
+                    cache_commit: cache_handles.commit(),
+                },
+            )
         };
         let link_result = match initial_pool {
             #[expect(clippy::disallowed_methods, reason = "a root: the link runs on the pool built for it")]
-            Some(pool) => bald_par::Par::install(input_context.retain_executor(pool), |_| link()),
-            None => link(),
+            Some(pool) => bald_par::Par::install(input_context.retain_executor(pool), |par| link(par)),
+            None => link(par),
         };
         bald_jobserver::JobSlots::release(job_slots, parsed.common.stats);
         #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]

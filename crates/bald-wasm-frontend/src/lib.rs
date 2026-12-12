@@ -24,11 +24,12 @@ pub fn fuzz_input(bytes: &[u8]) {
 }
 
 /// Link once, leaving LLVM graphs and worker pools to process exit.
-pub fn run_one_shot(args: &[&str]) -> Result<()> {
-    run_impl(args, true, None)
+pub fn run_one_shot(par: &bald_par::Par, args: &[&str]) -> Result<()> {
+    run_impl(par, args, true, None)
 }
 
 pub fn run_impl(
+    par: &bald_par::Par,
     args: &[&str],
     process: bool,
     parsed: Option<(bald_wasm_options::Options, bald_args_diagnostics::Diagnostics)>,
@@ -58,7 +59,7 @@ pub fn run_impl(
     let automatic = process && opts.threads.is_none() && !workers.configured();
     let sizes = (None, None, opts.inputs.len());
     let slots = automatic.then(|| bald_jobserver::JobSlots::join_build(sizes)).flatten();
-    let result = link::link(&opts, &diagnostics, args, workers, done);
+    let result = link::link(par, &opts, &diagnostics, args, workers, done);
     bald_jobserver::JobSlots::release(slots, false);
     if let Some(trace) = &opts.input_trace {
         trace.flush();

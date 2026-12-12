@@ -57,6 +57,7 @@ pub struct AssignInputs<'a, 'link> {
     pub incremental_recording: bool,
 }
 pub fn assign_addresses<'link>(
+    par: &bald_par::Par,
     inputs: AssignInputs<'_, 'link>,
     resolution: &mut Resolution<'link>,
     bin: Bin<'link>,
@@ -68,6 +69,7 @@ pub fn assign_addresses<'link>(
     let icf_folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
     let reuse = bald_relink_reuse::Session::open_derived(cache, bald_relink_reuse::ReuseStore::ElfLayout);
     let Prepared { mut layout, mut symbols, emit_reloc_secs } = prepare(
+        par,
         (reuse.as_deref(), diagnostics),
         storage,
         files,
@@ -127,33 +129,31 @@ pub fn assign_addresses<'link>(
         }
     }
     if options.no_cross_refs {
-        bald_par::temp_root(|par| {
-            bald_elf_cross_refs::record(
-                par,
-                resolution,
-                bald_elf_cross_refs::OwnerInputs {
-                    files,
-                    placements: &layout.sections.placements,
-                    script: options.sections.script,
-                    page: options.sections.page_size,
-                    header_size: if options.sections.headerless {
-                        0
-                    } else {
-                        bald_layout_placement::ehdr_size(options.sections.arch)
-                    },
-                    symbols: Some(bald_layout_script_state::ScriptSymbols {
-                        values: &symbols.script_syms,
-                        sections: &symbols.script_sym_sections,
-                    }),
-                    sections: &layout.sections.outsecs,
-                    commons: &symbols.common_offsets,
-                    common: symbols.common_sec,
-                    tls_common: symbols.tls_common_sec,
-                    lld: options.sections.lld,
-                    dynamic: layout.synthetic.dyn_info.as_ref(),
+        bald_elf_cross_refs::record(
+            par,
+            resolution,
+            bald_elf_cross_refs::OwnerInputs {
+                files,
+                placements: &layout.sections.placements,
+                script: options.sections.script,
+                page: options.sections.page_size,
+                header_size: if options.sections.headerless {
+                    0
+                } else {
+                    bald_layout_placement::ehdr_size(options.sections.arch)
                 },
-            )
-        })?;
+                symbols: Some(bald_layout_script_state::ScriptSymbols {
+                    values: &symbols.script_syms,
+                    sections: &symbols.script_sym_sections,
+                }),
+                sections: &layout.sections.outsecs,
+                commons: &symbols.common_offsets,
+                common: symbols.common_sec,
+                tls_common: symbols.tls_common_sec,
+                lld: options.sections.lld,
+                dynamic: layout.synthetic.dyn_info.as_ref(),
+            },
+        )?;
     }
     if let Some(session) = reuse {
         session.save();
@@ -347,17 +347,13 @@ pub fn assign_addresses<'link>(
             .any(|id| resolution.globals[id.index()].lost_copy != bald_resolve_types::LostCopy::None);
     let relocation_needed = if gc_undefined || all_relocation_needed {
         let candidates = (!all_relocation_needed && resolution.undefined_assigned.is_empty()).then(|| {
-            bald_par::temp_root(|par| {
-                gc_relocation_candidates(
-                    par,
-                    resolution,
-                    layout.synthetic.dyn_info.as_ref().map(|info| &info.metadata.dynsym_map),
-                )
-            })
+            gc_relocation_candidates(
+                par,
+                resolution,
+                layout.synthetic.dyn_info.as_ref().map(|info| &info.metadata.dynsym_map),
+            )
         });
-        bald_par::temp_root(|par| {
-            relocation_globals(par, files, &layout.sections.placements, resolution, &layout.synthetic.eh, candidates)
-        })?
+        relocation_globals(par, files, &layout.sections.placements, resolution, &layout.synthetic.eh, candidates)?
     } else {
         Vec::new()
     };
@@ -435,7 +431,7 @@ pub fn assign_addresses<'link>(
     let globals = resolution.globals.len();
     let mut global_records = if prep.emit_symtab {
         if fast_regular_globals {
-            GlobalRecords::Fast(bald_par::temp_root(|par| {
+            GlobalRecords::Fast({
                 collect_global_records(
                     par,
                     (&mut resolution.globals, resolution.values.all_mut(globals)),
@@ -453,9 +449,9 @@ pub fn assign_addresses<'link>(
                     },
                     |global, stage| resolve_context.prefetch(global, stage),
                 )
-            })?)
+            }?)
         } else {
-            GlobalRecords::General(bald_par::temp_root(|par| {
+            GlobalRecords::General({
                 collect_global_records(
                     par,
                     (&mut resolution.globals, resolution.values.all_mut(globals)),
@@ -467,21 +463,19 @@ pub fn assign_addresses<'link>(
                     },
                     |global, stage| resolve_context.prefetch(global, stage),
                 )
-            })?)
+            }?)
         }
     } else {
         // No records, but the same staged prefetches: each global's defining
         // symbol and its placement are scattered, cold reads.
-        bald_par::temp_root(|par| {
-            collect_global_records(
-                par,
-                (&mut resolution.globals, resolution.values.all_mut(globals)),
-                &resolution.gc_dead_globals,
-                symbols_per_task,
-                |index, global| resolve_context.resolve_general(index, global).map(|_| None::<()>),
-                |global, stage| resolve_context.prefetch(global, stage),
-            )
-        })?;
+        collect_global_records(
+            par,
+            (&mut resolution.globals, resolution.values.all_mut(globals)),
+            &resolution.gc_dead_globals,
+            symbols_per_task,
+            |index, global| resolve_context.resolve_general(index, global).map(|_| None::<()>),
+            |global, stage| resolve_context.prefetch(global, stage),
+        )?;
         GlobalRecords::General(Vec::new())
     };
     bald_layout_assign_records::finish_records(&mut global_records, resolution, &resolve_context);
@@ -642,21 +636,19 @@ pub fn assign_addresses<'link>(
         filter_global_records(&mut global_records, retain, &relocation_needed);
     }
     if prep.emit_symtab {
-        bald_par::temp_root(|par| {
-            localize_export_records(
-                par,
-                &mut global_records,
-                files,
-                resolution,
-                (options.version_script, options.dynamic_list),
-                (
-                    options.sections.lld,
-                    layout.synthetic.dyn_info.is_some(),
-                    layout.synthetic.dyn_info.as_ref().is_some_and(|info| info.metadata.gnu_hidden_calls.is_some()),
-                ),
-                storage.name_classes_current(),
-            )
-        });
+        localize_export_records(
+            par,
+            &mut global_records,
+            files,
+            resolution,
+            (options.version_script, options.dynamic_list),
+            (
+                options.sections.lld,
+                layout.synthetic.dyn_info.is_some(),
+                layout.synthetic.dyn_info.as_ref().is_some_and(|info| info.metadata.gnu_hidden_calls.is_some()),
+            ),
+            storage.name_classes_current(),
+        );
         bald_layout_assign_records::localize_call_records(
             &mut global_records,
             layout.synthetic.dyn_info.as_mut().and_then(|info| info.metadata.gnu_hidden_calls.as_deref_mut()),
@@ -694,18 +686,15 @@ pub fn assign_addresses<'link>(
         .collect();
     let preserve_bound =
         |symbol: &Sym, name: &[u8]| symbol.binding() != bald_elf_types::STB_LOCAL && gnu_bounds.contains(name);
-    let global_order = if options.sections.lld && prep.emit_symtab {
-        bald_par::temp_root(|par| order::indices(par, resolution))
-    } else {
-        Vec::new()
-    };
+    let global_order =
+        if options.sections.lld && prep.emit_symtab { order::indices(par, resolution) } else { Vec::new() };
     let local_record = |symbol: &Sym, name: &[u8]| {
         symtab_local(symbol, name, options.sections.lld, localize_hidden)
             && (options.sections.lld || !preserve_bound(symbol, name))
     };
-    let ((global_syms, mut global_origins, local_globals), per_file) = bald_par::temp_root(|par| {
+    let ((global_syms, mut global_origins, local_globals), per_file) = {
         par.join(
-            |_| {
+            |par| {
                 if !prep.emit_symtab {
                     return (Vec::new(), Vec::new(), 0);
                 }
@@ -717,42 +706,38 @@ pub fn assign_addresses<'link>(
                         };
                         let visibility = |symbol, local| symtab_visibility::<$lld>(symbol, local);
                         match &global_records {
-                            GlobalRecords::General(records) => bald_par::temp_root(|par| {
-                                compact_global_records(
-                                    par,
-                                    records,
-                                    &global_order,
-                                    prep.record_origins,
-                                    |record| local_record(&record.symbol, record.name),
-                                    |record, is_local| {
-                                        let symbol = symtab_record_unless(
-                                            visibility(record.symbol, is_local),
-                                            record.name,
-                                            is_local,
-                                            versions,
-                                            || {
-                                                resolution.lookup_idx(record.name).is_some_and(|id| {
-                                                    matches!(
-                                                        resolution.globals[id.index()].def,
-                                                        Definition::Absolute { .. } | Definition::LinkerDefined
-                                                    ) || resolution.is_defsym_alias(id)
-                                                })
-                                            },
-                                        );
-                                        (symbol, record.origin)
-                                    },
-                                )
-                            }),
-                            GlobalRecords::Fast(records) => bald_par::temp_root(|par| {
-                                compact_global_records(
-                                    par,
-                                    records,
-                                    &global_order,
-                                    false,
-                                    |record| local_record(&record.symbol, record.name),
-                                    |r, local| (gnu_symtab_record(visibility(r.symbol, local), r.name, local), None),
-                                )
-                            }),
+                            GlobalRecords::General(records) => compact_global_records(
+                                par,
+                                records,
+                                &global_order,
+                                prep.record_origins,
+                                |record| local_record(&record.symbol, record.name),
+                                |record, is_local| {
+                                    let symbol = symtab_record_unless(
+                                        visibility(record.symbol, is_local),
+                                        record.name,
+                                        is_local,
+                                        versions,
+                                        || {
+                                            resolution.lookup_idx(record.name).is_some_and(|id| {
+                                                matches!(
+                                                    resolution.globals[id.index()].def,
+                                                    Definition::Absolute { .. } | Definition::LinkerDefined
+                                                ) || resolution.is_defsym_alias(id)
+                                            })
+                                        },
+                                    );
+                                    (symbol, record.origin)
+                                },
+                            ),
+                            GlobalRecords::Fast(records) => compact_global_records(
+                                par,
+                                records,
+                                &global_order,
+                                false,
+                                |record| local_record(&record.symbol, record.name),
+                                |r, local| (gnu_symtab_record(visibility(r.symbol, local), r.name, local), None),
+                            ),
                         }
                     }};
                 }
@@ -766,9 +751,9 @@ pub fn assign_addresses<'link>(
                     compact_records!(false, true)
                 }
             },
-            |_| bald_par::temp_root(|par| build_file_symbols(par, &file_symbol_context)),
+            |par| build_file_symbols(par, &file_symbol_context),
         )
-    });
+    };
     prep.check_local_tls(|file| files[file].name)?;
     let mut values = Vec::with_capacity(per_file.len());
     let mut symbol_flags = Vec::with_capacity(per_file.len());
@@ -845,40 +830,38 @@ pub fn assign_addresses<'link>(
             (records.iter()).map(|r| r.as_ref().map_or(0, |r| present(&r.symbol, r.name))).collect()
         }
     };
-    let EmitRelocOutput { emit_relocs, section_syms } = bald_par::temp_root(|par| {
-        build_emit_relocs(
-            par,
-            EmitRelocInputs {
-                storage,
-                files,
-                resolution,
-                deletions: &deletions,
-                emit_reloc_secs: &emit_reloc_secs,
-                eh: (layout.synthetic.eh_sec, &layout.synthetic.eh),
-                emit_symtab: prep.emit_symtab,
-                outsecs: &layout.sections.outsecs,
-                order: &layout.sections.order,
-                sec_shndx: &prep.sec_shndx,
-                local_chunks: &local_chunks,
-                local_idxs: &local_idxs,
-                global_present: &global_present,
-                global_order: &global_order,
-                placements: &layout.sections.placements,
-                icf_folded: &icf_folded,
-                merge: &layout.sections.merge,
-                values: &values,
-                symbol_flags: &symbol_flags,
-                global_flags: &layout.synthetic.global_flags,
-                iplt: (&layout.synthetic.iplt, layout.synthetic.ifunc_sections.map(|sections| sections.iplt)),
-                x86_relax: options.finish.x86_relax,
-                lld: options.sections.lld,
-                pic: options.finish.pie || options.finish.shared,
-                shared: options.finish.shared,
-                tp_addr: layout.synthetic.tp_addr,
-                call_nop_suffix: options.finish.x86_call_nop.suffix,
-            },
-        )
-    })?;
+    let EmitRelocOutput { emit_relocs, section_syms } = build_emit_relocs(
+        par,
+        EmitRelocInputs {
+            storage,
+            files,
+            resolution,
+            deletions: &deletions,
+            emit_reloc_secs: &emit_reloc_secs,
+            eh: (layout.synthetic.eh_sec, &layout.synthetic.eh),
+            emit_symtab: prep.emit_symtab,
+            outsecs: &layout.sections.outsecs,
+            order: &layout.sections.order,
+            sec_shndx: &prep.sec_shndx,
+            local_chunks: &local_chunks,
+            local_idxs: &local_idxs,
+            global_present: &global_present,
+            global_order: &global_order,
+            placements: &layout.sections.placements,
+            icf_folded: &icf_folded,
+            merge: &layout.sections.merge,
+            values: &values,
+            symbol_flags: &symbol_flags,
+            global_flags: &layout.synthetic.global_flags,
+            iplt: (&layout.synthetic.iplt, layout.synthetic.ifunc_sections.map(|sections| sections.iplt)),
+            x86_relax: options.finish.x86_relax,
+            lld: options.sections.lld,
+            pic: options.finish.pie || options.finish.shared,
+            shared: options.finish.shared,
+            tp_addr: layout.synthetic.tp_addr,
+            call_nop_suffix: options.finish.x86_call_nop.suffix,
+        },
+    )?;
     if let Some(section_syms) = section_syms {
         // SAFETY: metadata teardown drops owned containers without reading borrowed input.
         local_chunks.push(unsafe { storage.retain_borrowed(section_syms) }.as_slice());

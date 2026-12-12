@@ -4,6 +4,10 @@ use bald_input_materialize::PreParsed;
 use bald_input_types::{ObjectFile, RawInput};
 use bald_resolve_extract_demand::DemandCatalog;
 use bald_resolve_extract_types::{LtoObjects, Roots, Selection, WhyExtract};
+
+/// Called with each archive member parsed ahead of its selection, on the
+/// worker that parsed it.
+pub type OnParsed<'a, 'link> = dyn Fn(&bald_par::Par, usize, &'link ObjectFile<'link>) + Sync + 'a;
 pub fn select_live_raw<'link>(
     par: &bald_par::Par,
     storage: &'link bald_input_storage::LinkStorage,
@@ -47,7 +51,7 @@ pub fn select_live_raw_pipelined<'link>(
     files: &[RawInput<'link>],
     roots: Roots<'_>,
     pre: Option<&PreParsed<'link>>,
-    on_parsed: Option<&(dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>,
+    on_parsed: Option<&OnParsed<'_, 'link>>,
     why: Option<&mut Vec<WhyExtract<'link>>>,
     globs: Option<(&[String], usize)>,
 ) -> Result<Selection> {
@@ -61,7 +65,7 @@ pub fn select_live_pipelined<'link, T: bald_resolve_extract_types::ExtractionInp
     files: &[T],
     roots: Roots<'_>,
     pre: Option<&PreParsed<'link>>,
-    on_parsed: Option<&(dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>,
+    on_parsed: Option<&OnParsed<'_, 'link>>,
     why: Option<&mut Vec<WhyExtract<'link>>>,
 ) -> Result<Selection> {
     engine::select_live_inputs(par, storage, files, roots, pre, on_parsed, why, None, None, None)
@@ -73,7 +77,7 @@ pub fn select_live_pipelined_globs<'link, T: bald_resolve_extract_types::Extract
     files: &[T],
     roots: Roots<'_>,
     pre: Option<&PreParsed<'link>>,
-    on_parsed: Option<&(dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>,
+    on_parsed: Option<&OnParsed<'_, 'link>>,
     why: Option<&mut Vec<WhyExtract<'link>>>,
     globs: Option<(&[String], usize)>,
 ) -> Result<Selection> {

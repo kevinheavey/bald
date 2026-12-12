@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-lto-control.workspace = true
 bald-input-selection.workspace = true
 bald-wasm-unresolved.workspace = true
@@ -25,6 +26,9 @@ bald-wasm-options.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true
 bald-lld-lto-options.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

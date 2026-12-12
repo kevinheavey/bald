@@ -10,6 +10,7 @@ use bald_lto_symbols::references::script_positions;
 use rustc_hash::FxHashMap;
 #[expect(clippy::too_many_arguments)]
 pub fn select_archive_ir<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     raw: Vec<RawInput<'link>>,
     roots: bald_resolve_extract_types::Roots<'_>,
@@ -29,17 +30,15 @@ pub fn select_archive_ir<'link>(
     {
         if !trace.is_empty() {
             let ir: Vec<_> = raw.iter().map(|u| matches!(u, RawInput::Lto(_))).collect();
-            bald_par::temp_root(|par| {
-                bald_elf_reports::symbol_trace::observe(
-                    par,
-                    &raw,
-                    &vec![true; raw.len()],
-                    trace,
-                    &roots,
-                    Some(&ir),
-                    trace_output,
-                )
-            });
+            bald_elf_reports::symbol_trace::observe(
+                par,
+                &raw,
+                &vec![true; raw.len()],
+                trace,
+                &roots,
+                Some(&ir),
+                trace_output,
+            );
         }
         if report.0 {
             *report.2 = Some(Box::new(bald_lto_extraction_history::History::capture(
@@ -51,17 +50,15 @@ pub fn select_archive_ir<'link>(
         }
         return Ok((raw, None, Vec::new()));
     }
-    let Some(selected) = bald_par::temp_root(|par| {
-        bald_link_lto_plugin::runtime::select(
-            par,
-            input_context,
-            &raw,
-            roots,
-            plugin_path,
-            report.0 || roots.ld_lld && bald_lto_index::skipped::enabled(index_options),
-            globs,
-        )
-    })?
+    let Some(selected) = bald_link_lto_plugin::runtime::select(
+        par,
+        input_context,
+        &raw,
+        roots,
+        plugin_path,
+        report.0 || roots.ld_lld && bald_lto_index::skipped::enabled(index_options),
+        globs,
+    )?
     else {
         return Ok((raw, None, Vec::new()));
     };
@@ -81,9 +78,7 @@ pub fn select_archive_ir<'link>(
     }
     if !trace.is_empty() {
         let ir: Vec<_> = raw.iter().map(|u| matches!(u, RawInput::Lto(_))).collect();
-        bald_par::temp_root(|par| {
-            bald_elf_reports::symbol_trace::observe(par, &raw, &selection.live, trace, &roots, Some(&ir), trace_output)
-        });
+        bald_elf_reports::symbol_trace::observe(par, &raw, &selection.live, trace, &roots, Some(&ir), trace_output);
     }
     let mut extracted = vec![0; raw.len()];
     for (order, &member) in selection.order.iter().enumerate() {
