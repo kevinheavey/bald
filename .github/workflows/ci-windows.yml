@@ -93,32 +93,30 @@ jobs:
       - name: Clippy
         if: matrix.job == 'windows-clippy'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Production release build
-        if: matrix.job == 'windows-release'
-        run: cargo build --release --locked -p bald
-      # Keep large linked test builds in artifacts. Only the run ID goes
+      # Keep large Cargo builds in artifacts. Only the run ID goes
       # into the branch-scoped cache, alongside the existing compiler cache.
-      - name: Identify compatible Windows test builds
-        if: matrix.shard || matrix.job == 'windows-workspace'
-        id: test-build
+      - name: Identify compatible Windows Cargo builds
+        if: matrix.shard || matrix.job == 'windows-workspace' || matrix.job == 'windows-release'
+        id: snapshot
         shell: bash
         env:
-          SUITE: ${{ matrix.shard && 'linker' || 'workspace' }}
+          SUITE: ${{ matrix.shard && 'linker' || matrix.job == 'windows-release' && 'release' || 'workspace' }}
           CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/windows-native-tests.toml', '.github/actions/pinned-windows/**', '.github/actions/windows-pe-lto/**', 'scripts/ci-install-windows-llvm.ps1', 'scripts/build-pe-llvm-sdk.py', 'scripts/windows-env.ps1', 'scripts/ci/windows-test-inputs.py') }}
         run: |
           [[ -n "${ImageVersion:-}" ]] || exit 0
           stamp=$(printf '%s\0' "$ImageVersion" "$RUNNER_ARCH" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$USERPROFILE" \
             "$VCToolsVersion" "$WindowsSDKVersion" "$LLVM_CONFIG" "$CONFIG" | sha256sum | cut -d' ' -f1)
           echo "name=windows-$SUITE-build-$stamp" >> "$GITHUB_OUTPUT"
-      - name: Find a previous Windows test build
+          echo "profile=${{ matrix.job == 'windows-release' && 'release' || 'ci-test' }}" >> "$GITHUB_OUTPUT"
+      - name: Find a previous Windows Cargo build
         id: reference
-        if: steps.test-build.outputs.name
+        if: steps.snapshot.outputs.name
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/windows-build-run
-          key: ${{ steps.test-build.outputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ${{ steps.test-build.outputs.name }}-
-      - name: Read test build reference
+          key: ${{ steps.snapshot.outputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.snapshot.outputs.name }}-
+      - name: Read Cargo build reference
         if: steps.reference.outputs.cache-matched-key
         id: previous
         shell: bash
@@ -126,7 +124,7 @@ jobs:
           if read -r run < "$(cygpath -u "$RUNNER_TEMP")/windows-build-run" && [[ "$run" =~ ^[0-9]+$ ]]; then
             echo "run=$run" >> "$GITHUB_OUTPUT"
           fi
-      - name: Download Windows test build
+      - name: Download Windows Cargo build
         if: steps.previous.outputs.run
         id: download
         uses: actions/download-artifact@v8
@@ -135,14 +133,15 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.previous.outputs.run }}
-          name: ${{ steps.test-build.outputs.name }}
+          name: ${{ steps.snapshot.outputs.name }}
           path: ${{ runner.temp }}
-      - name: Prepare Windows test build
+      - name: Prepare Windows Cargo build
         id: prepare
-        if: steps.test-build.outputs.name
+        if: steps.snapshot.outputs.name
         shell: bash
         env:
           DOWNLOADED: ${{ steps.download.outcome }}
+          PROFILE: ${{ steps.snapshot.outputs.profile }}
         run: |
           # Cargo's build-dir is D:/b, including the test harnesses. Cargo
           # checks dependencies again and recreates target/ from these outputs.
@@ -152,8 +151,8 @@ jobs:
             if zstd -dc --long=27 "$archive" | tar -xf - -C /d/b; then
               echo "restored=true" >> "$GITHUB_OUTPUT"
             else
-              echo "::warning::Incomplete test build, compiling from scratch"
-              rm -rf /d/b/ci-test /d/b/inputs.json
+              echo "::warning::Incomplete Cargo build, compiling from scratch"
+              rm -rf "/d/b/${PROFILE:?}" /d/b/inputs.json
             fi
           fi
           python scripts/ci/windows-test-inputs.py D:/b/inputs.json
@@ -162,6 +161,13 @@ jobs:
         with:
           key-prefix: ${{ matrix.shard && 'bald-native-tests-sccache-v1' || 'bald-workspace-tests-sccache-v1' }}
           transfer: ${{ steps.prepare.outputs.restored != 'true' }}
+      - name: Production release build
+        if: matrix.job == 'windows-release'
+        env:
+          # As in windows-native-tests.toml, keep intermediates under D:/b.
+          # Cargo still checks all inputs and stages bald.exe in target/release.
+          CARGO_BUILD_BUILD_DIR: D:/b
+        run: cargo build --release --locked -p bald
       - name: PDB debugger validation
         # Links Clang and MSVC objects with the release build and checks the
         # PDB with llvm-pdbutil and CDB: plain, ICF, GC with ICF, and MSVC
@@ -239,32 +245,43 @@ jobs:
 
       # Both linker shards use the same dependencies. Publish just one copy
       # and let Cargo build the other shard's leaf harnesses on its runner.
-      - name: Pack Windows test build
+      - name: Pack Windows Cargo build
         if: >-
-          steps.test-build.outputs.name && matrix.shard != '1' &&
-          (steps.prepare.outputs.restored != 'true' || steps.stats.outputs.refresh == 'true')
+          steps.snapshot.outputs.name && matrix.shard != '1' &&
+          (steps.prepare.outputs.restored != 'true' || steps.stats.outputs.refresh == 'true' ||
+           matrix.job == 'windows-release')
         id: pack
         shell: bash
+        env:
+          PROFILE: ${{ steps.snapshot.outputs.profile }}
+          RESTORED: ${{ steps.prepare.outputs.restored }}
         run: |
+          # Release builds use rustc directly. Count new libraries since the
+          # input manifest was written, ignoring the usual LLVM SDK rebuild.
+          if [[ "$PROFILE" == release && "$RESTORED" == true ]]; then
+            rebuilt=$(find /d/b/release -name '*.rlib' -newer /d/b/inputs.json | wc -l)
+            echo "Rebuilt $rebuilt release libraries"
+            if (( rebuilt < 300 )); then exit 0; fi
+          fi
           temp=$(cygpath -u "$RUNNER_TEMP")
-          if tar -C /d/b --format=pax -cf - inputs.json ci-test | zstd -T0 -1 --long=27 -f -o "$temp/windows-build.tar.zst"; then
+          if tar -C /d/b --format=pax -cf - inputs.json "$PROFILE" | zstd -T0 -1 --long=27 -f -o "$temp/windows-build.tar.zst"; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
             echo "$GITHUB_RUN_ID" > "$temp/windows-build-run"
           else
-            echo "::warning::Could not pack Windows test build"
+            echo "::warning::Could not pack Windows Cargo build"
           fi
-      - name: Publish Windows test build
+      - name: Publish Windows Cargo build
         if: steps.pack.outputs.ready
         id: publish
         uses: actions/upload-artifact@v7
         continue-on-error: true
         with:
-          name: ${{ steps.test-build.outputs.name }}
+          name: ${{ steps.snapshot.outputs.name }}
           path: ${{ runner.temp }}/windows-build.tar.zst
           compression-level: 0
           overwrite: true
           retention-days: 7
-      - name: Remember Windows test build
+      - name: Remember Windows Cargo build
         if: steps.publish.outcome == 'success'
         uses: actions/cache/save@v5
         with:
