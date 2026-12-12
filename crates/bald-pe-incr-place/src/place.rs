@@ -254,7 +254,7 @@ pub fn place(
     let pinned: FxHashMap<u128, &Pinned> =
         detail.pinned.iter().filter(|p| !unused(p.key)).map(|p| (p.key, p)).collect();
     let own: rustc_hash::FxHashSet<u128> = detail.pinned.iter().map(|p| p.key).collect();
-    if let Some(name) = bald_pe_incr_place_aliases::chain_change(state, oi, object, &symbol_keys) {
+    if let Some(name) = bald_pe_incr_chain_names::chain_change(state, oi, object, &symbol_keys) {
         return Err(format!(
             "{} changes whether {name}, which an /ALTERNATENAME names, is referenced or defined",
             object.name,
@@ -453,24 +453,27 @@ pub fn place(
             })?,
         };
         let size = if bss { u64::from(header.virtual_size).max(len) } else { len };
-        // Initialized contents must end within the file bytes: an old `.bss`
-        // slot or a freed gap past them does not hold them, the reserve does.
-        let in_file = |off: u64| bss || off.checked_add(size).is_some_and(|end| end <= state.outputs[out as usize].raw);
         // An output section no input filled in the full link is not in the
         // image: it has no address, so only empty sections may join it.
         if size != 0 && state.outputs[out as usize].rva == 0 {
             return Err(format!("{} has no output section for {}", object.name, String::from_utf8_lossy(name)).into());
         }
-        // A section stays put only if its pinned definitions do: a jump at an
-        // old address cannot share a slot with the code that replaced it.
-        // Pinned addresses outside the slot are jumps an earlier patch left,
-        // which follow the code wherever it goes.
-        let clear = |start: u64, capacity: u64| {
-            section_pins.get(&si).is_none_or(|pins| {
-                pins.iter().all(|&(value, rva)| rva == start + value || !(start..start + capacity).contains(&rva))
-            })
+        let output = &state.outputs[out as usize];
+        let request = bald_pe_incr_gaps::reuse::Request {
+            rva: output.rva,
+            raw: output.raw,
+            size,
+            align,
+            bss,
+            pins: section_pins.get(&si).map_or(&[], Vec::as_slice),
         };
-        let pins_hold = |p: &SectionState| clear(state.outputs[p.out as usize].rva + p.off, p.capacity.max(1));
+        // A slot must keep a `$` section between the lower and higher suffixes
+        // of its namespace, as a full link places it; else the reserve does.
+        let section = (name, header.characteristics);
+        let in_order = |start: u64| {
+            let off = start - state.outputs[out as usize].rva;
+            bald_pe_incr_suffix_order::fits(&state.suffix_runs, out, section, off, size)
+        };
         let code = header.characteristics & IMAGE_SCN_CNT_CODE != 0;
         // An entry of a table between markers keeps its place in the table.
         let fixed = bald_pe_incr_refs::policy::fixed_position(name)
@@ -479,7 +482,7 @@ pub fn place(
                     .is_some_and(|group| state.groups.binary_search_by(|g| g.as_slice().cmp(group)).is_ok()));
         // Data holding a name another object gave up keeps the name's
         // address in that object's old slot, if it fits there.
-        let adopted = section_pins.get(&si).into_iter().flatten().find_map(|&(value, rva)| {
+        let adopted = request.pins.iter().find_map(|&(value, rva)| {
             let &(_, _, slot_off, slot_capacity) = state.vacated.iter().find(|v| v.0 == rva && v.1 == out)?;
             let off = rva.checked_sub(state.outputs[out as usize].rva)?.checked_sub(value)?;
             let fits = off >= slot_off
@@ -487,7 +490,8 @@ pub fn place(
                 && (state.outputs[out as usize].rva + off).is_multiple_of(align);
             let capacity = slot_off + slot_capacity - off;
             let start = state.outputs[out as usize].rva + off;
-            (!code && !fixed && fits && clear(start, capacity) && in_file(off)).then_some((off, capacity))
+            (!code && !fixed && fits && request.clear(start, capacity) && request.in_file(off) && in_order(start))
+                .then_some((off, capacity))
         });
         let projected = projected_rows.get(keys[si].as_slice()).copied();
         let (off, capacity) = match previous {
@@ -503,13 +507,7 @@ pub fn place(
             }
             // An empty section needs only an address.
             _ if size == 0 => previous.map_or((0, 0), |p| (p.off, 0)),
-            Some(p)
-                if p.out == out
-                    && size <= p.capacity
-                    && (state.outputs[out as usize].rva + p.off).is_multiple_of(align)
-                    && pins_hold(p)
-                    && in_file(p.off) =>
-            {
+            Some(p) if p.out == out && request.can_reuse(p, in_order) => {
                 reused.insert(keys[si].clone());
                 (p.off, p.capacity)
             }
@@ -530,7 +528,9 @@ pub fn place(
                 && size != 0
                 && let Some((off, capacity, key)) =
                     gaps.take((out, state.outputs[out as usize].rva), align, size, |start, capacity| {
-                        in_file(start - state.outputs[out as usize].rva) && clear(start, capacity)
+                        request.in_file(start - state.outputs[out as usize].rva)
+                            && request.clear(start, capacity)
+                            && in_order(start)
                     }) =>
             {
                 reused.insert(key);
@@ -598,7 +598,7 @@ pub fn place(
         // initializer, would read as zero.
         let backing = if bss {
             Backing::ZeroFill { code }
-        } else if size == 0 || in_file(off) {
+        } else if size == 0 || request.in_file(off) {
             Backing::Initialized { code }
         } else {
             return Err(bald_relink_reason::Decline::new(
@@ -612,6 +612,9 @@ pub fn place(
             )
             .into());
         };
+        if bald_pe_incr_ordered_state::tracked_group(name, &state.groups).is_none() {
+            bald_pe_incr_suffix_order::place(&mut state.suffix_runs, oi as u32, out, section, off, off + size)?;
+        }
         sections.push(SectionState { key: keys[si].clone(), out, off, len, capacity });
         placed.push(Placed(Placement { section: si, out, off, capacity, backing }));
     }

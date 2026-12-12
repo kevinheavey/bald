@@ -106,8 +106,8 @@ pub fn write_unwind_info(par: &bald_par::Par, out: &mut [u8], inputs: &UnwindInf
     let section = out_secs.get(unwind_sec.index()).context("Mach-O unwind output-section index is out of range")?;
     let off =
         usize::try_from(section.offset).map_err(|e| int_context(e, "Mach-O unwind output offset exceeds usize"))?;
-    let reserved =
-        usize::try_from(section.size).map_err(|e| int_context(e, "Mach-O unwind output size exceeds usize"))?;
+    let reserved = usize::try_from(section.extent.allocated())
+        .map_err(|e| int_context(e, "Mach-O unwind output size exceeds usize"))?;
     if blob.len() > reserved {
         bail!("Mach-O unwind section reserved {reserved} bytes, but encoding produced {}", blob.len());
     }
@@ -235,7 +235,7 @@ fn add_dwarf_entries(
     let code = |address: u64| {
         out_secs.iter().any(|section| {
             section.flags & (S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS) != 0
-                && (section.addr..section.addr + section.size).contains(&address)
+                && (section.addr..section.addr + section.extent.allocated()).contains(&address)
         })
     };
     for fde in fde_offsets {

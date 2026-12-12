@@ -74,7 +74,33 @@ pub struct Pinned {
     pub thunk_room: u64,
 }
 
+/// Persist provenance alongside the existing object flags. A loose
+/// object's native path may itself look like an archive display name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ObjectOrigin {
+    Loose = 1,
+    ArchiveMember = 2,
+}
+
+impl ObjectOrigin {
+    pub fn of(object: &bald_coff::CoffObject<'_>) -> Self {
+        if object.origin.archive_name_len() == 0 { Self::Loose } else { Self::ArchiveMember }
+    }
+
+    pub fn decode(bits: usize, name: &str) -> Option<Self> {
+        match bits {
+            // Legacy records omitted provenance. Ambiguous names need a full link.
+            0 if !name.ends_with(')') => Some(Self::Loose),
+            1 => Some(Self::Loose),
+            2 => Some(Self::ArchiveMember),
+            _ => None,
+        }
+    }
+}
+
 pub struct ObjectState {
+    pub origin: ObjectOrigin,
     pub name: String,
     pub digest: [u8; 16],
     /// Fixed bindings and directives that placement cannot update.
@@ -104,12 +130,17 @@ impl ObjectState {
     /// The digest of a codegen unit a patch adds, until it is recorded.
     pub const UNRECORDED: [u8; 16] = [0; 16];
 
+    pub fn is_member(&self) -> bool {
+        self.origin == ObjectOrigin::ArchiveMember
+    }
+
     pub fn is_removed(&self) -> bool {
         self.name == Self::REMOVED
     }
 
     pub fn remove(&mut self) {
         self.name = Self::REMOVED.into();
+        self.origin = ObjectOrigin::Loose;
     }
 
     pub fn is_unrecorded(&self) -> bool {

@@ -18,7 +18,7 @@ pub fn update(
     let mut changes = Vec::new();
     for (&index, &(delta, strong_delta)) in deltas {
         let import = state.import_at(index);
-        if import.ordinal == 0 {
+        if import.ordinal() == 0 {
             continue;
         }
         let users = i64::from(state.import_users(index)) + delta;
@@ -27,8 +27,8 @@ pub fn update(
         }
         let before = i64::from(state.strong_import_users(index));
         let after = before + strong_delta;
-        if state.import_users(index) == 0 && users == 0 && import.ordinal > 0 && (before == 0 || after == 0) {
-            let (was_declared, declared) = super::declarations::library(state, mini, import.ordinal);
+        if state.import_users(index) == 0 && users == 0 && import.ordinal() > 0 && (before == 0 || after == 0) {
+            let (was_declared, declared) = super::declarations::library(state, mini, import.ordinal());
             if was_declared && !declared {
                 // Implicit re-export loads can appear/disappear here. Changing
                 // their ordinal namespace needs the full load-command planner.
@@ -48,13 +48,13 @@ pub fn update(
     }
     let flat: Vec<String> = changes
         .iter()
-        .filter(|(import, _)| matches!(import.ordinal, -2 | -3))
+        .filter(|(import, _)| matches!(import.ordinal(), -2 | -3))
         .map(|(import, _)| import.name.to_owned())
         .collect();
     let providers =
         if flat.is_empty() { FxHashMap::default() } else { super::providers(par, source.0, image, source.1, &flat)? };
     for (import, declared_weak) in changes {
-        let ordinal = providers.get(import.name).copied().unwrap_or(import.ordinal);
+        let ordinal = providers.get(import.name).copied().unwrap_or(import.ordinal());
         let command = image.dylib_commands().find(|(index, _, _)| *index == ordinal).map(|(_, _, command)| command);
         let forced = command == Some(0x8000_0018) && !state.optional_dylibs().any(|index| i64::from(index) == ordinal);
         let weak = declared_weak || forced;
@@ -64,7 +64,7 @@ pub fn update(
         if weak && command == Some(0xc) {
             added_optional.push(ordinal as u32);
         }
-        if weak == import.weak {
+        if weak == import.weak() {
             continue;
         }
         if let Some(name) = mini.names.find(import.name.as_bytes()) {

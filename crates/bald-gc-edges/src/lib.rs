@@ -1,3 +1,4 @@
+pub mod parent;
 pub mod walk;
 
 use bald_input_types::{SectionId, SymbolId};

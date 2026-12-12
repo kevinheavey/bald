@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-pe-driver-lto-roots.workspace = true
 bald-pe-driver-search.workspace = true
 bald-par.workspace = true
+bald-relink-args.workspace = true
 bald-pe-selection-facts.workspace = true
 bald-pe-library-machine.workspace = true
 bald-coff-directive-option.workspace = true

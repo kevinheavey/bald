@@ -1669,8 +1669,11 @@ CMake 3.31's MSVC Debug build (`/ZI` objects in static libraries, CMake's
 Still open:
 
 - Cargo dev builds pass `/OPT:REF,NOICF`, which turns `/INCREMENTAL` off as
-  in `link.exe`: without `-C link-arg=/INCREMENTAL -C link-arg=/OPT:NOREF`
-  every ruff edit links in full.
+  in `link.exe`, so every ruff edit linked in full (2.49 s an edit). A
+  Cargo binary's dev link now keeps the incremental layout, as rustc's
+  links do on ELF (`bald_args_incremental::finish`): 1.29 s an edit with
+  rustc's own flags, back to back, the patched binary running. Tests,
+  benches, build scripts and release builds (`/OPT:REF,ICF`) are as before.
 - After a fresh `/INCREMENTAL` ruff link (1.0 s) the worker records the
   next patch's state for another 1.9 s (3.3-3.5 s before 5d796f62f0, whose
   boundary shapes keyed one section at a time); a link started meanwhile,
@@ -1695,6 +1698,17 @@ uff-patch-check.ps1` on
 - Fast loops: since 5d796f62f0 the record after a ruff link ends within
   rustc's next compile, so back-to-back edits patch too (1.27-1.30 s an
   edit with no pause between them).
+
+- rust-analyzer (271bcc0, rustc 1.100, cargo's newer build directory)
+  patched no edit until d82f8f9b38: rustc writes crates' Natvis files to
+  a new temporary directory each link (the arguments and the noted inputs
+  changed every time), petgraph's zero-sized `DUMMY` static was taken for
+  a private boundary of unknown placement in `.rdata`, and cargo 1.100
+  uplifts from `build/<package>/<hash>/out` under the binary's hyphenated
+  name. Since, edits patch from the second on: 2.4 s an edit against
+  3.2 s, the patch 94 ms, every patched binary parsing correctly. The
+  first edit after a fresh link still links in full: the edited crate's
+  rlib changed members, and its selection retry declines.
 
 Measuring here: other sessions run builds and test suites on this host;
 link at `HIGH_PRIORITY_CLASS` with interleaved arms and paired ratios, and
@@ -1722,3 +1736,71 @@ CPU for uv. uv's link now waits 35 ms longer for its type merge and
 loads 23 ms longer than on the 32-worker ELF-sized pool it had before
 the PE route; a merge pool on the idle hardware threads did not shorten
 the wait.
+
+`cargo test` binaries keep rustc's full links (the dev-link exception needs
+`CARGO_BIN_NAME` and excludes tests and build scripts). With incremental
+forced on, ruff_linter's test binary patched in 0.137 s against 0.41-0.45 s
+full, but each edit took 5.8 against 6.2 s because compiling dominates, and a
+change that rebuilds many test binaries would pay for each one's patch
+layout and relink cache. Cross-linker edit-loop numbers are in
+[BENCHMARKS](BENCHMARKS.md#pecoff-windows).
+
+## Large pages acquired ahead on helper threads: not kept (EPYC, 2026-12-12)
+
+What large pages are worth, in a fresh state (8 rounds against Bald with
+them): no large pages at all, O3DE 1.28, Blender 1.36, Clang 1.32; big
+buffers (>= 2 MiB) on ordinary pages, 1.18, 1.19, 1.11; magazines on
+ordinary pages, 1.06, 1.18, 1.22. Both halves matter.
+
+One thread gathering large pages from memory whose free pages are
+scattered took 0.1-0.8 GB/s (2-40 ms per 2 MiB); eight threads 2.5 GB/s.
+What a process gathers and releases stays quick to acquire again until the
+page cache takes the memory back. Free memory alone does not make the slow
+state (22-33 GB free: 14 GB in 0.1 s): scattered free pages do. To
+reproduce it, a holder process commits 60 GB in 64 KiB pieces, frees every
+other piece and keeps the rest (30 GB free, scattered), before every
+sample.
+
+A reservoir of large-page magazines filled ahead by four below-normal
+helper threads in the window's upper half, with workers taking a ready one
+or carving ordinary pages from a prefaulted run in the lower half, never
+waiting: neutral with plenty of free memory (O3DE 1611 against 1616 ms),
+and in the scattered state O3DE took 3.45 s against 2.19 (medians of 4).
+The helpers spent 6-13 s of thread time gathering 0.3-3.3 GB, and that
+gathering slowed the rest of the link far more than the large pages
+gained. With free memory exhausted outright (standby cache filled to the
+last page), 4.3 against 3.9 s. One request at a time, given up early as
+too slow (50e858bd07), stays the better policy: on such a host the gap to
+large pages is not recoverable from inside the link.
+
+## PE archive extraction on Windows is bound by page faults (EPYC, 2026-12-12)
+
+O3DE's first `pe-archive-extract` (186-189 ms, 12% of its link) parses
+the 1,647 members selection reaches, at 8.6 busy CPUs, 64% of it in the
+kernel: 268,000 soft faults on the mapped archives, 31% of the samples in
+`MiAddWorkingSetEntries` alone. They come from reading the members'
+metadata: `memchr` over string tables for symbol names (55% of the kernel
+time), the symbol tables, and section headers. Selected members are most
+of each archive (O3DE 2.0 of 3.1 GB, Blender 3.3 of 3.6, Clang 2.0 of
+2.5), and O3DE's unity-built objects carry about 1 GB of that metadata.
+
+Faulting in a cached 504 MB archive mapping (microbenchmark) takes about
+1 us a page from one thread and scales poorly: 4 threads 0.43 us a page,
+8 threads 0.57, 48 threads 0.38. `PrefetchVirtualMemory` on the view
+first made it slower (it maps nothing), `VirtualLock` far slower
+(245 ms), and a hard or soft working-set minimum changed nothing.
+Reading the same file with `ReadFile` into a large-page buffer took
+41 ms from 8 threads (13 GB/s) against 74 ms faulting the mapping in.
+
+Reading selected members (or only their symbol and string tables) instead
+of mapping them was not attempted:
+- Symbols and names are read through the member's mapped bytes
+  (`CoffObject::data`) throughout the PE linker.
+- Whole members are 65-92% of the archives, which reading in whole made
+  links 12-16% slower.
+- After large pages trip, a copy's destination pages fault on first write
+  at the same cost.
+
+Besides extraction, loading's serial stretches are short: the largest
+archive index's tail (about 10 ms on O3DE) and about 20 ms of
+single-thread interning and default-library lookup before extraction.

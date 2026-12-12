@@ -1,0 +1,32 @@
+[package]
+name = "bald-pe-write-record"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-coff.workspace = true
+bald-coff-archive.workspace = true
+bald-coff-types.workspace = true
+bald-par.workspace = true
+bald-pdb-model.workspace = true
+bald-pe-image-layout.workspace = true
+bald-pe-incr-pseudo-record.workspace = true
+bald-pe-incr-record.workspace = true
+bald-pe-incr-record-types.workspace = true
+bald-pe-incr-refs.workspace = true
+bald-pe-incr-state.workspace = true
+bald-pe-incr-symbol-policy.workspace = true
+bald-pe-incremental.workspace = true
+bald-pe-security.workspace = true
+bald-pe-write-plan.workspace = true
+bald-pe-write-prepare.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

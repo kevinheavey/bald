@@ -118,8 +118,8 @@ pub(crate) fn commit(par: &bald_par::Par, state: &mut State) -> Result<(), Decli
         extents.extend(tables.into_iter().map(|((output, _), (start, end))| (output, start, end)));
     }
     let proof_rows = |owner: u32| -> Result<Vec<Row>, Decline> {
-        match groups.changed_rows.get(&owner) {
-            Some(rows) => Ok(rows[TLS.index()].clone()),
+        match groups.updates.get(&owner) {
+            Some(update) => Ok(update.rows[TLS.index()].clone()),
             None => groups.proof.owner_rows(owner, TLS).ok_or_else(|| "ordered owner proof is unreadable".into()),
         }
     };
@@ -170,8 +170,7 @@ pub(crate) fn commit(par: &bald_par::Par, state: &mut State) -> Result<(), Decli
     let groups = state.ordered.as_mut().unwrap();
     for (owner, shape, owner_rows) in updates {
         if let Some(shape) = shape {
-            groups.updates.entry(owner).or_insert(shape);
-            groups.changed_rows.insert(owner, owner_rows);
+            groups.updates.insert(owner, bald_pe_incr_ordered_state::OwnerUpdate { owner: shape, rows: owner_rows });
         }
     }
     groups.moves = moves;
@@ -242,7 +241,7 @@ impl Moved {
 
     /// Write each row at its new place, after the patch's objects: their
     /// base relocations go to `bases`.
-    pub fn write(&self, state: &State, image: &mut Image<'_>, bases: &mut Vec<(u64, u16)>) -> Result<(), String> {
+    pub fn write(self, state: &State, image: &mut Image<'_>, bases: &mut Vec<(u64, u16)>) -> Result<(), String> {
         for Entry { new_rva: new, bytes, sites, .. } in &self.0 {
             let at = state.file_offset(*new, bytes.len() as u64).ok_or("a moved table entry has no file bytes")?;
             image.write(at, bytes)?;

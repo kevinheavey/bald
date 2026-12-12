@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
+bald-gc-edges.workspace = true
 anyhow.workspace = true
 bald-resolve-types.workspace = true
 bald-elf-types.workspace = true

@@ -70,7 +70,7 @@ fn first_patch_relocates_both_unwind_tables_if_either_reservation_is_occupied() 
     for (neighbor, reuse) in neighbors {
         let bytes = image_with_neighbor(neighbor);
         let image = Image::parse(&bytes).unwrap();
-        let room = Room { unwind: Some((32, 32)), ..Room::default() };
+        let room = Room { unwind: Some(bald_elf_replace_room::Unwind { frame: 32, header: 32 }), ..Room::default() };
         let state = first(&image, [0; 16], bytes.len() as u64, room);
         for (area, offset) in [(state.eh_frame, FRAME), (state.eh_frame_hdr, TABLE)] {
             if reuse {

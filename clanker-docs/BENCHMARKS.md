@@ -556,6 +556,29 @@ Bald's set times fell 5-7% from the same morning's run (78e711e8e: uv
 3.600, 1.394 and 1.226 s; CPython 1.103, 0.167 and 0.110 s); LLD's and
 MSVC's were unchanged within 3%.
 
+Developer edit loops, 2026-12-12, CHERRY-WIN (Ryzen 7 7700X), Bald
+1a7850875a: each edit appends a function to one source file, runs the build
+tool, then runs the built program and checks its output (every program at
+every edit passed). Linkers alternate in blocks with the first edit of each
+block discarded; medians of 5-10 warm edits per linker. Rust uses Cargo's dev
+profile with rustc's default flags (Bald patches Cargo binaries despite
+rustc's `/OPT:REF`; the others relink in full); the C++ builds pass
+`/INCREMENTAL`, which `link.exe` honours and LLD and RAD ignore. Whole-edit
+time, then the link step alone in brackets:
+
+| Program | Bald | MSVC `link.exe` 14.52 | LLD 22.1.8 | RAD 0.9.28-alpha |
+|---|---:|---:|---:|---:|
+| ruff 0.14.9, `cargo build` | 1.30 s (0.113) | 4.45 s (3.23) | 3.84 s (2.55) | 2.50 s (1.19) |
+| rust-analyzer 271bcc0, `cargo build` | 2.35 s (0.108) | 4.92 s (2.66) | 4.03 s (1.70) | 3.12 s (0.79) |
+| CMake 3.31.12 Debug `/ZI`, Ninja | 1.56 s (0.094) | 1.88 s (0.422) | 2.77 s (1.306) | 2.13 s (0.627) |
+| Godot 4.4.1 editor `dev_build`, SCons (two links) | 10.9 s (0.589) | 11.3 s (1.722) | 16.5 s (6.871) | 12.2 s (2.576) |
+
+Godot's edit time is mostly SCons and the compiler. `cargo test` binaries
+stay on full links: patching cut ruff_linter's test link from 0.41-0.45 s to
+0.137 s, only 5.8 against 6.2 s per edit, while bulk test rebuilds would pay
+for the patch layout and relink caches. Scripts and findings are in
+[performance notes](performance-notes.md#windows-developer-edit-loops-ryzen-7700x-2026-12-12).
+
 The previous snapshot (2026-11-24 to 26, Ryzen 9 9950X, 16 cores) measured
 Bald 1.15-1.66 times faster than the fastest RAD and 1.65-2.13 times faster
 than LLD on the applications above, and 12.44 s for `chrome.dll`. The hosts

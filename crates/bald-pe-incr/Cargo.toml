@@ -26,6 +26,7 @@ bald-pe-incr-roots.workspace = true
 bald-pe-incr-root-patch.workspace = true
 bald-pe-incr-cold.workspace = true
 bald-pe-incr-ordered.workspace = true
+bald-pe-incr-suffix-order.workspace = true
 bald-cache-generation.workspace = true
 bald-pe-incr-guard.workspace = true
 bald-pe-incr-emit.workspace = true

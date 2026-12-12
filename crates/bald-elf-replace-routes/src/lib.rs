@@ -72,8 +72,12 @@ impl Routes {
     /// The destinations of the full link whose cache has `generation`:
     /// none when the room record knows there were none, `None` when
     /// they are unknown.
-    pub fn read_with_empty(cache: &Path, generation: &[u8; 16], known_empty: bool) -> Option<Self> {
-        if known_empty {
+    pub fn read_with_empty(
+        cache: &Path,
+        generation: &[u8; 16],
+        known_empty: Option<bald_elf_replace_room::NoRoutes>,
+    ) -> Option<Self> {
+        if known_empty.is_some() {
             return Some(Self::default());
         }
         Self::decode(&std::fs::read(path(cache)).ok()?, generation)
@@ -93,7 +97,7 @@ impl ValidatedBranchRoutes {
     pub fn for_patch(
         cache: &Path,
         generation: &[u8; 16],
-        known_empty: bool,
+        known_empty: Option<bald_elf_replace_room::NoRoutes>,
         coded: bool,
     ) -> Result<Self, &'static str> {
         if !coded {
@@ -118,18 +122,21 @@ mod tests {
         assert!(routes.within(0x1000, 0).is_empty() && routes.within(0x3011, 100).is_empty());
         let directory = tempfile::tempdir().unwrap();
         let cache = directory.path().join("out.bald-cache");
-        assert_eq!(Routes::read_with_empty(&cache, &[1; 16], false), None);
-        assert_eq!(Routes::read_with_empty(&cache, &[1; 16], true), Some(Routes::default()));
-        use super::ValidatedBranchRoutes;
-        assert!(ValidatedBranchRoutes::for_patch(&cache, &[1; 16], false, true).is_err());
-        assert!(ValidatedBranchRoutes::for_patch(&cache, &[1; 16], false, false).unwrap().destinations().is_none());
-        routes.write(&cache, [1; 16]);
-        assert!(ValidatedBranchRoutes::for_patch(&cache, &[2; 16], false, true).is_err());
+        assert_eq!(Routes::read_with_empty(&cache, &[1; 16], None), None);
         assert_eq!(
-            ValidatedBranchRoutes::for_patch(&cache, &[1; 16], false, true).unwrap().destinations(),
+            Routes::read_with_empty(&cache, &[1; 16], Some(bald_elf_replace_room::NoRoutes)),
+            Some(Routes::default())
+        );
+        use super::ValidatedBranchRoutes;
+        assert!(ValidatedBranchRoutes::for_patch(&cache, &[1; 16], None, true).is_err());
+        assert!(ValidatedBranchRoutes::for_patch(&cache, &[1; 16], None, false).unwrap().destinations().is_none());
+        routes.write(&cache, [1; 16]);
+        assert!(ValidatedBranchRoutes::for_patch(&cache, &[2; 16], None, true).is_err());
+        assert_eq!(
+            ValidatedBranchRoutes::for_patch(&cache, &[1; 16], None, true).unwrap().destinations(),
             Some(&routes)
         );
-        assert_eq!(Routes::read_with_empty(&cache, &[1; 16], false), Some(routes));
-        assert_eq!(Routes::read_with_empty(&cache, &[2; 16], false), None);
+        assert_eq!(Routes::read_with_empty(&cache, &[1; 16], None), Some(routes));
+        assert_eq!(Routes::read_with_empty(&cache, &[2; 16], None), None);
     }
 }

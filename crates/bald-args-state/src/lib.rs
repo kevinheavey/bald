@@ -475,6 +475,7 @@ impl ElfDynamicState {
     }
 }
 
+#[derive(Default)]
 pub struct ElfDynamicState {
     pub rpath_link: Vec<String>,
     pub legacy_rpath: bool,
@@ -814,41 +815,6 @@ impl Default for ElfLinkState {
         }
     }
 }
-impl Default for ElfDynamicState {
-    fn default() -> Self {
-        Self {
-            rpath_link: Vec::new(),
-            legacy_rpath: false,
-            audit: Vec::new(),
-            depaudit: Vec::new(),
-            filter: Vec::new(),
-            auxiliary: Vec::new(),
-            version_script: None,
-            version_exports_section: None,
-            version_text: Vec::new(),
-            dynamic_list: None,
-            dynamic_list_symbolic: false,
-            dynamic_data: false,
-            dynamic_list_explicit: false,
-            no_undefined_version: false,
-            wrap: Vec::new(),
-            defsyms: Vec::new(),
-            defsym_aliases: Vec::new(),
-            extraction_definitions: Vec::new(),
-            defsym_exprs: Vec::new(),
-            defsym_order: Vec::new(),
-            cli_script_order: None,
-            defsyms_before_script: None,
-            bsymbolic: Bsymbolic::Off,
-            undefined: Vec::new(),
-            wrap_script_reads: Vec::new(),
-            require_defined: Vec::new(),
-            exclude_libs: Vec::new(),
-            undefined_glob: Vec::new(),
-        }
-    }
-}
-
 impl Default for DiagnosticsState {
     fn default() -> Self {
         Self {

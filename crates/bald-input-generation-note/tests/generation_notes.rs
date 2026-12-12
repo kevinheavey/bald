@@ -1,8 +1,9 @@
 //! A relink cache's note of a file survives a new name, where the filesystem
-//! keeps a write generation (APFS), and no write leaves it as it was.
+//! keeps a write generation (APFS), and no write leaves it as it was. Windows
+//! notes a file by its last-write and creation times alone, which a new name
+//! keeps and a write that puts the last-write time back does not move.
 
-use bald_input_generation_note::{file_note, path_note, path_note_racy};
-use std::io::{Seek as _, Write as _};
+use bald_input_generation_note::{path_note, path_note_racy};
 
 fn scratch(name: &str) -> std::path::PathBuf {
     let directory = std::env::temp_dir().join(format!("bald-generation-notes-{}-{name}", std::process::id()));
@@ -15,8 +16,11 @@ fn note(path: &std::path::Path) -> bald_input_name::NoteTime {
     path_note(path, &std::fs::metadata(path).unwrap())
 }
 
+#[cfg(unix)]
 #[test]
 fn writes_always_change_the_note() {
+    use bald_input_generation_note::file_note;
+    use std::io::{Seek as _, Write as _};
     let directory = scratch("writes");
     let path = directory.join("input.o");
     std::fs::write(&path, b"0123456789abcdef").unwrap();
@@ -44,7 +48,7 @@ fn writes_always_change_the_note() {
 }
 
 /// On APFS a hard link or a rename keeps the note, and a fresh note is never
-/// racy; elsewhere the ctime they move changes it.
+/// racy; on Windows they keep it too; elsewhere the ctime they move changes it.
 #[test]
 fn a_new_name_keeps_the_note_where_there_is_a_write_generation() {
     let directory = scratch("names");
@@ -56,8 +60,9 @@ fn a_new_name_keeps_the_note_where_there_is_a_write_generation() {
     let renamed = directory.join("renamed.o");
     std::fs::rename(&path, &renamed).unwrap();
     let generation = cfg!(target_os = "macos") && apfs(&directory);
-    assert_eq!(note(&linked) == before, generation);
-    assert_eq!(note(&renamed) == before, generation);
+    let kept = generation || cfg!(windows);
+    assert_eq!(note(&linked) == before, kept);
+    assert_eq!(note(&renamed) == before, kept);
     let (_, racy) = path_note_racy(&linked, &std::fs::metadata(&linked).unwrap());
     assert!(!generation || !racy, "a generation note is never racy");
     let _ = std::fs::remove_dir_all(&directory);

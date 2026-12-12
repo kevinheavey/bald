@@ -89,6 +89,9 @@ pub fn dropped(
         return None;
     }
     let member = |index: usize| {
+        if !state.objects[index].is_member() {
+            return false;
+        }
         let name = &state.objects[index].name;
         state.archives.iter().any(|(path, _)| {
             name.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with('(') && rest.ends_with(')'))

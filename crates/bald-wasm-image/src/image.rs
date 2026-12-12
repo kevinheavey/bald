@@ -22,11 +22,15 @@ fn body_ordinals(
         .collect()
 }
 
-pub fn image(par: &bald_par::Par, input: Image<'_, '_>) -> Result<Linked> {
+pub fn image(
+    par: &bald_par::Par,
+    input: Image<'_, '_>,
+    provisional: bald_wasm_memory_types::ProvisionalFunctions,
+) -> Result<Linked> {
     let (
         input,
         bald_wasm_image_layout::layout::Layout {
-            initialize_imported_bss,
+            initializer,
             signature_stub_ids,
             mut table_functions,
             got,
@@ -35,11 +39,10 @@ pub fn image(par: &bald_par::Par, input: Image<'_, '_>) -> Result<Linked> {
             import_table: _,
             mut tables,
             table_ids,
-            ctors_id,
+            functions: bald_wasm_image_layout::layout::FinalFunctions { ctors_id, tls_id, weak_start },
             mut wrappers,
             wrapper_ids,
             synthetic_wrapper_ids,
-            init_memory_id,
             data_relocs_id,
             global_relocs_id,
             start_id,
@@ -50,14 +53,14 @@ pub fn image(par: &bald_par::Par, input: Image<'_, '_>) -> Result<Linked> {
             custom_offsets,
             custom_sizes: _,
         },
-    ) = bald_wasm_image_layout::layout::prepare(input)?;
+    ) = bald_wasm_image_layout::layout::prepare(input, provisional)?;
+    let init_memory_id = initializer.map(|init| init.id);
     let Image {
         active,
         address_limit,
         archive_pool,
         commons,
         mut constructors,
-        ctors_id: _,
         data,
         data_addrs,
         data_end,
@@ -71,7 +74,7 @@ pub fn image(par: &bald_par::Par, input: Image<'_, '_>) -> Result<Linked> {
         functions,
         mut global_imports,
         mut imports,
-        init_flag,
+        init_flag: _,
         memory_type,
         libraries,
         live_globals,
@@ -95,10 +98,7 @@ pub fn image(par: &bald_par::Par, input: Image<'_, '_>) -> Result<Linked> {
         table64,
         mut tag_imports,
         timer,
-        tls_alignment,
-        tls_base,
-        tls_id,
-        tls_size,
+        tls: tls_layout,
         mut tls_type,
         mut type_maps,
         mut types,
@@ -106,12 +106,12 @@ pub fn image(par: &bald_par::Par, input: Image<'_, '_>) -> Result<Linked> {
         mut void_type,
         want_ctors,
         mut weak_functions,
-        weak_start,
     } = input;
+    let (tls_base, tls_size) = tls_layout.bounds();
     let memory64 = memory_type.memory64();
     // As in wasm-ld, live TLS needs atomics and bulk-memory, with or
     // without shared memory; cooperative threading needs no atomics.
-    if opts.check_features && data.iter().any(|&(oi, di)| objects[oi].data[di].tls) {
+    if opts.check_features && tls_layout.present() {
         let missing: Vec<_> = ["bulk-memory", "atomics"]
             .into_iter()
             .filter(|&feature| !(opts.cooperative_threading() && feature == "atomics"))
@@ -293,7 +293,7 @@ pub fn image(par: &bald_par::Par, input: Image<'_, '_>) -> Result<Linked> {
         pointer_type,
         tls_base,
         tls_size,
-        tls_alignment: (data.iter().any(|&(oi, di)| objects[oi].data[di].tls)).then_some(tls_alignment),
+        tls_alignment: tls_layout.alignment(),
         live_globals: &live_globals,
         code_offsets: &code_offsets,
         data: &data,
@@ -306,8 +306,7 @@ pub fn image(par: &bald_par::Par, input: Image<'_, '_>) -> Result<Linked> {
         runtime_exports,
         tls_id,
         synthetic_global_ids: &synthetic_global_ids,
-        init_memory_id,
-        init_flag,
+        initializer,
         global_relocs_id,
         data_relocs_id,
         start_id,
@@ -513,35 +512,19 @@ pub fn image(par: &bald_par::Par, input: Image<'_, '_>) -> Result<Linked> {
             blob(&mut tail, TRAP_BODY);
         }
         let append_memory_init = |tail: &mut Vec<u8>| {
-            if opts.shared_memory() && init_memory_id.is_some() {
-                blob(
-                    tail,
-                    &bald_wasm_runtime::runtime::init_memory(
-                        &segments,
-                        init_flag,
-                        &tls,
-                        memory64,
-                        opts.pic().then_some(memory_base),
-                    ),
-                );
-            }
-            if opts.cooperative_threading() && init_memory_id.is_some() {
-                blob(
-                    tail,
-                    &bald_wasm_runtime::runtime::init_memory_cooperative(
-                        &segments,
-                        &tls,
-                        initialize_imported_bss,
-                        memory64,
-                        opts.pic().then_some(memory_base),
-                    ),
-                );
-            } else if initialize_imported_bss && !opts.shared_memory() {
-                blob(
-                    tail,
-                    &bald_wasm_runtime::runtime::init_bss(&segments, memory64, opts.pic().then_some(memory_base)),
-                );
-            }
+            use bald_wasm_memory_types::Initialization;
+            let base = opts.pic().then_some(memory_base);
+            let Some(init) = initializer else { return };
+            let body = match init.action {
+                Initialization::Shared { flag } => {
+                    bald_wasm_runtime::runtime::init_memory(&segments, flag, &tls, memory64, base)
+                }
+                Initialization::Cooperative { clear_bss } => {
+                    bald_wasm_runtime::runtime::init_memory_cooperative(&segments, &tls, clear_bss, memory64, base)
+                }
+                Initialization::ImportedBss => bald_wasm_runtime::runtime::init_bss(&segments, memory64, base),
+            };
+            blob(tail, &body);
         };
         if opts.pic() {
             // Without shared memory the TLS block is ordinary module data:

@@ -14,7 +14,6 @@ bald-coff-types.workspace = true
 bald-pe-incr-model.workspace = true
 bald-pe-incr-state.workspace = true
 bald-pe-write-plan.workspace = true
-rustc-hash.workspace = true
 
 [lints]
 workspace = true

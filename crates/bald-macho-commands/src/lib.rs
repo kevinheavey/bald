@@ -699,7 +699,7 @@ fn write_segment_with_sects(
             sectname: to_name16(&os.sectname),
             segname: to_name16(&os.segname),
             addr: os.addr,
-            size: os.size - os.private_tail,
+            size: os.extent.visible(),
             offset: if os.zerofill { 0 } else { os.offset },
             align: os.align_pow2,
             reloff: 0,

@@ -17,15 +17,7 @@ use std::path::{Path, PathBuf};
 const MAGIC: &[u8; 8] = b"BALDRECH";
 /// A chain noted as held; one more, as not.
 const HELD: u8 = 1;
-/// A section the collection did not keep, or kept for a reason it did not
-/// note.
-pub const UNKNOWN: u32 = 0;
-/// A section the link keeps whatever refers to it.
-pub const ROOT: u32 = 1;
-/// Added to the index of the section that first marked one.
-pub const SECTION: u32 = 2;
-/// Set with the index of a file that keeps a section by itself.
-pub const FILE: u32 = 1 << 31;
+use bald_gc_edges::parent::{Parent, ParentWord};
 
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
 struct CacheOwner(u32);
@@ -34,25 +26,6 @@ struct FileSlot(usize);
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct FlatSection(u32);
 struct SectionInFile(usize);
-
-#[repr(transparent)]
-struct ParentWord(u32);
-enum Parent {
-    Unknown,
-    Root,
-    Section(FlatSection),
-    File(FileSlot),
-}
-impl ParentWord {
-    fn decode(self) -> Parent {
-        match self.0 {
-            UNKNOWN => Parent::Unknown,
-            ROOT => Parent::Root,
-            word if word & FILE != 0 => Parent::File(FileSlot((word & !FILE) as usize)),
-            word => Parent::Section(FlatSection(word - SECTION)),
-        }
-    }
-}
 
 /// Whether the object of an owner changes.
 type Changed<'a> = &'a dyn Fn(u32) -> bool;
@@ -68,7 +41,7 @@ fn path(cache: &Path) -> PathBuf {
 /// a file that has none), which tells it to a patch, the index of each
 /// file's first section among `parents` (and their count), and what first
 /// marked each section.
-pub fn write(cache: &Path, generation: [u8; 16], owners: &[u32], base: &[u32], parents: &[u32]) {
+pub fn write(cache: &Path, generation: [u8; 16], owners: &[u32], base: &[u32], parents: &[ParentWord]) {
     use std::io::Write as _;
     let path = path(cache);
     let mut head = Vec::with_capacity(32 + (owners.len() + base.len()) * 4);
@@ -136,7 +109,7 @@ impl Reach {
         self.word(self.files + file.0).filter(|_| file.0 <= self.files).map(FlatSection)
     }
     fn parent(&self, section: FlatSection) -> Option<Parent> {
-        Some(ParentWord(self.word((self.files * 2 + 1).checked_add(section.0 as usize)?)?).decode())
+        Some(ParentWord::from_raw(self.word((self.files * 2 + 1).checked_add(section.0 as usize)?)?).decode())
     }
     /// The file whose sections start at or before `section`, the last of
     /// those.
@@ -220,9 +193,9 @@ impl Reach {
             chain.push(at);
             match self.parent(at) {
                 Some(Parent::Root) => held = true,
-                Some(Parent::File(file)) => held = unchanged(file),
-                Some(Parent::Section(parent)) if self.file_of(parent).is_some_and(unchanged) => {
-                    at = parent;
+                Some(Parent::File(file)) => held = unchanged(FileSlot(file)),
+                Some(Parent::Section(parent)) if self.file_of(FlatSection(parent)).is_some_and(unchanged) => {
+                    at = FlatSection(parent);
                     continue;
                 }
                 // Kept for a reason not on record, or through an object that
@@ -250,7 +223,7 @@ impl Reach {
 
 #[cfg(test)]
 mod tests {
-    use super::{FILE, ROOT, Reach, SECTION, UNKNOWN, write};
+    use super::{ParentWord, Reach, write};
 
     #[test]
     fn chains_hold_while_no_object_on_them_changes() {
@@ -259,7 +232,7 @@ mod tests {
         assert!(Reach::read(&cache, &[1; 16]).is_none());
         // Three files of two sections each: the first's are roots, the
         // second's hang off them, and the third's two keep each other.
-        let parents = [ROOT, UNKNOWN, SECTION, SECTION + 2, SECTION + 5, SECTION + 4, FILE | 1];
+        let parents = [1, 0, 2, 4, 7, 6, 0x8000_0001].map(ParentWord::from_raw);
         write(&cache, [1; 16], &[1, 9, 20, u32::MAX], &[0, 2, 4, 6, 7], &parents);
         let reach = Reach::read(&cache, &[1; 16]).unwrap();
         assert!(Reach::read(&cache, &[2; 16]).is_none());

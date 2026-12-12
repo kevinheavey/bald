@@ -97,7 +97,7 @@ def entry_source(group_count):
 
 def assemble(case, target, stem, source):
     write(case / f"{stem}.s", source + '.section .note.GNU-stack,"",@progbits\n')
-    result = run([target.cc, "-c", "-o", f"{stem}.o", f"{stem}.s"], cwd=case)
+    result = run([*target.assembler, "-o", f"{stem}.o", f"{stem}.s"], cwd=case)
     require_success(result, f"assembling {stem}")
 
 
@@ -248,6 +248,11 @@ def generate(case, rng, target, mode):
         "arch": target.name,
         "mode": mode,
         "group_count": group_count,
+        "coverage": {
+            "weak_winner": any(copy["binding"] == "weak" for copy in winners.values()),
+            "partial_missing_group": len(prefix_groups) < group_count,
+            "multiple_archive_members": len(archive_members) > 1,
+        },
         "bundles": bundles,
         "objects": objects,
         "split": split,

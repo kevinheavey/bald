@@ -231,7 +231,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
             align_pow2: section.align_pow2,
             addr: section.addr,
             offset: u64::from(section.offset),
-            size: section.size,
+            size: section.extent.allocated(),
             cursor,
         })
         .collect();

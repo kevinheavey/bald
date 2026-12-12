@@ -57,7 +57,7 @@ require_success = make_success_checker(Finding, HarnessError)
 
 def assemble(case, target, stem, source):
     write(case / f"{stem}.s", source + '.section .note.GNU-stack,"",@progbits\n')
-    result = run([target.cc, "-c", "-o", f"{stem}.o", f"{stem}.s"], cwd=case)
+    result = run([*target.assembler, "-o", f"{stem}.o", f"{stem}.s"], cwd=case)
     require_success(result, f"assembling {stem}")
 
 
@@ -257,6 +257,12 @@ def generate(case, rng, arch, mode):
         "arch": arch.name,
         "mode": mode,
         "count": count,
+        "coverage": {
+            "archive": bool(archived), "unloaded": len(loaded) < count,
+            "collected": expected != loaded, "bridge": bool(expected_bridges),
+            "forced": bool(forced), "retained": bool(retained),
+            "init": bool(init_roots), "registry": bool(registry_roots),
+        },
         "edges": edges,
         "archived": sorted(archived),
         "direct": sorted(direct),
@@ -295,7 +301,7 @@ def fuzz_case(case, bald, rng, target, mode):
         if actual.returncode == 0 or not any(
                 marker in actual.stderr for marker in (b"__start_", b"__stop_")):
             raise Finding("LLD rejects collected start/stop markers but Bald does not")
-        return
+        return "matched rejection"
     require_success(result, "reference link")
     ref_nodes, ref_bridges, ref_sum = observe(target, "ref-program", case)
     if mode == "gnu":

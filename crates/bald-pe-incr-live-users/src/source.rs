@@ -16,7 +16,11 @@ impl Input {
             .archives
             .iter()
             .filter(|(path, _)| {
-                object.name.strip_prefix(path.as_str()).is_some_and(|tail| tail.starts_with('(') && tail.ends_with(')'))
+                object.is_member()
+                    && object
+                        .name
+                        .strip_prefix(path.as_str())
+                        .is_some_and(|tail| tail.starts_with('(') && tail.ends_with(')'))
             })
             .max_by_key(|(path, _)| path.len())
             .map(|(path, _)| path.clone());

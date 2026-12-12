@@ -333,16 +333,39 @@ fn ordinal_rank(words: &[u64], starts: &[usize], ordinal: usize) -> usize {
 }
 
 #[cfg(kani)]
+fn bitmap(ids: [u8; 3]) -> [u64; 2] {
+    let mut words = [0u64; 2];
+    for i in ids {
+        words[i as usize / 64] |= 1u64 << (i % 64);
+    }
+    words
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(4)]
+fn bitmap_is_order_independent() {
+    let [a, b, c]: [u8; 3] = kani::any();
+    kani::assume(a < 128 && b < 128 && c < 128);
+    // Adjacent swaps generate every permutation.
+    let words = bitmap([a, b, c]);
+    let first = bitmap([b, a, c]);
+    let last = bitmap([a, c, b]);
+    assert!(words[0] == first[0] && words[1] == first[1]);
+    assert!(words[0] == last[0] && words[1] == last[1]);
+}
+
+#[cfg(kani)]
 #[kani::proof]
 #[kani::unwind(4)]
 fn three_ranks() {
     let ids: [u8; 3] = kani::any();
     let [a, b, c] = ids;
-    kani::assume(a < 128 && b < 128 && c < 128 && a != b && b != c && a != c);
-    let mut words = [0u64; 2];
-    for i in ids {
-        words[i as usize / 64] |= 1u64 << (i % 64);
-    }
+    // Every set of three distinct ordinals has a unique sorted order.
+    // The bitmap is built by OR and the rank lookup is independent of
+    // insertion order, so each such set only needs to be checked once.
+    kani::assume(a < b && b < c && c < 128);
+    let words = bitmap(ids);
     // Exercise both a word boundary within a block and a block boundary.
     let (starts, count) = if kani::any() {
         ordinal_starts::<1>(&words, &words.map(|w| w.count_ones() as usize))
@@ -350,38 +373,25 @@ fn three_ranks() {
         ordinal_starts::<2>(&words, &[words[0].count_ones() as usize + words[1].count_ones() as usize])
     };
     assert!(count == ids.len());
-    let mut written = [false; 3];
-    for i in ids {
-        let expected = usize::from(a < i) + usize::from(b < i) + usize::from(c < i);
-        let rank = ordinal_rank(&words, &starts, i as usize);
-        assert!(rank == expected && rank < count && !written[rank]);
-        written[rank] = true;
-    }
-    assert!(written == [true; 3]);
+    assert!(ordinal_rank(&words, &starts, a as usize) == 0);
+    assert!(ordinal_rank(&words, &starts, b as usize) == 1);
+    assert!(ordinal_rank(&words, &starts, c as usize) == 2);
 }
 
 /// Merge per-shard items into ordinal order without sorting: a bit per
 /// possible ordinal (below `total`) marks each item's, and word popcount
 /// prefixes give every item its rank.
 ///
-/// # Safety
+/// # Panics
 ///
-/// Each item's ordinal must be stable across the marking and writing passes,
-/// below `total`, and unique across `parts`:
-/// two items with one ordinal would write the same output slot concurrently.
-pub unsafe fn in_ordinal_order<T: Send + Sync, U: Send>(
-    par: &bald_par::Par,
-    parts: Vec<Vec<T>>,
-    total: usize,
-    ordinal: impl Fn(&T) -> usize + Sync,
-    convert: impl Fn(T) -> U + Sync,
-) -> Vec<U> {
+/// Ordinals must be unique and below `total`. They are stored with the
+/// values so the marking and writing passes cannot disagree.
+pub fn in_ordinal_order<T: Send + Sync>(par: &bald_par::Par, parts: Vec<Vec<(usize, T)>>, total: usize) -> Vec<T> {
     use rayon::prelude::*;
     use std::sync::atomic::{AtomicU64, Ordering};
     let words: Vec<AtomicU64> = par.into_iter(0..total.div_ceil(64)).map(|_| AtomicU64::new(0)).collect();
     par.iter(&parts).for_each(|part| {
-        for item in part {
-            let ordinal = ordinal(item);
+        for &(ordinal, _) in part {
             words[ordinal / 64].fetch_or(1 << (ordinal % 64), Ordering::Relaxed);
         }
     });
@@ -390,15 +400,21 @@ pub unsafe fn in_ordinal_order<T: Send + Sync, U: Send>(
     let block_counts: Vec<usize> =
         par.chunks(&words, BLOCK).map(|block| block.iter().map(|word| word.count_ones() as usize).sum()).collect();
     let (starts, count) = ordinal_starts::<BLOCK>(&words, &block_counts);
-    let mut out: Vec<U> = Vec::with_capacity(count);
+    // Every ordinal marks one bit, so the only way the population can
+    // be smaller than the number of items is a duplicate. Check before
+    // any parallel writes. Only the last word can hold padding bits.
+    assert_eq!(count, parts.iter().map(Vec::len).sum::<usize>(), "duplicate ordinal");
+    if !total.is_multiple_of(64) {
+        assert_eq!(words[words.len() - 1] >> (total % 64), 0, "ordinal outside range");
+    }
+    let mut out: Vec<T> = Vec::with_capacity(count);
     let slots = SharedInit::new(&mut out.spare_capacity_mut()[..count]);
     par.into_iter(parts).for_each(|part| {
-        for item in part {
-            let ordinal = ordinal(&item);
+        for (ordinal, item) in part {
             let rank = ordinal_rank(&words, &starts, ordinal);
-            // SAFETY: the caller guarantees unique ordinals, so every rank
-            // is a distinct slot below `count`, written exactly once.
-            unsafe { slots.write(rank, convert(item)) };
+            // SAFETY: the population check proves distinct ranks and
+            // each stored ordinal is the same one we marked above.
+            unsafe { slots.write(rank, item) };
         }
     });
     // SAFETY: every one of the `count` marked ordinals wrote its slot.
@@ -501,10 +517,21 @@ mod tests {
     fn ordinal_order_crosses_word_and_block_boundaries() {
         let boundary = 4096 * 64;
         let parts = vec![vec![boundary, 63], vec![], vec![boundary - 1, 64, 0], vec![boundary + 7]];
-        // SAFETY: the items themselves are distinct ordinals below boundary + 8.
-        let out =
-            bald_test_support_par::par(|par| unsafe { in_ordinal_order(par, parts, boundary + 8, |&i| i, |i| i) });
+        let parts = parts.into_iter().map(|part| part.into_iter().map(|i| (i, i)).collect()).collect();
+        let out = bald_test_support_par::par(|par| in_ordinal_order(par, parts, boundary + 8));
         assert_eq!(out, [0, 63, 64, boundary - 1, boundary, boundary + 7]);
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate ordinal")]
+    fn duplicate_in_a_different_shard() {
+        bald_test_support_par::par(|par| in_ordinal_order(par, vec![vec![(5, "one")], vec![(5, "two")]], 100));
+    }
+
+    #[test]
+    #[should_panic(expected = "ordinal outside range")]
+    fn ordinal_in_padding() {
+        bald_test_support_par::par(|par| in_ordinal_order(par, vec![vec![(65, ())]], 65));
     }
 
     #[test]

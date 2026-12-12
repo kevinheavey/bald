@@ -11,14 +11,13 @@ Builds its own corpus with the system compiler on first run.
 """
 
 
-from fuzz_support import mutate_bytes, run_crash_command, run_mutations
 import os, sys, random, struct, subprocess, tempfile, shutil
+
+from fuzz_support import run_mutations, mutation_settings, mutate_bytes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
 WORK = tempfile.mkdtemp(prefix="bald-fuzz-")
-CRASH_DIR = os.path.join(WORK, "crashes")
-os.makedirs(CRASH_DIR, exist_ok=True)
 
 
 def build_corpus():
@@ -91,19 +90,8 @@ def mutate_structured(b):
         b[random.randrange(len(b))] = random.randrange(256)
 
 
-def classify(args, data):
-    with tempfile.NamedTemporaryFile(suffix=".o", delete=False, dir=WORK) as f:
-        f.write(data); path = f.name
-    outp = os.path.join(WORK, "out.bin")
-    cmd = [BALD, "--no-fork", "-o", outp] + [a if a != "@IN@" else path for a in args]
-    return run_crash_command(cmd, cleanup=(path, outp))
-
-
 def main():
-    budget = float(sys.argv[1]) if len(sys.argv) > 1 else 60.0
-    random.seed(int(sys.argv[2]) if len(sys.argv) > 2 else 0)
-    if not os.path.exists(BALD):
-        sys.exit(f"build the release binary first: cargo build --release ({BALD} missing)")
+    budget = mutation_settings(BALD, sys.argv)
     seeds, good = build_corpus()
     # --icf=all/safe route mutants through the ICF parsers (fde_index,
     # merge_fragment, addrsig ULEB decoder — hand-rolled walkers over
@@ -111,7 +99,7 @@ def main():
     modes = [["@IN@"], ["@IN@", good], ["-shared", "@IN@"],
              ["--icf=all", "@IN@", good], ["--icf=safe", "@IN@", good],
              ["--icf=all", "-shared", "@IN@"]]
-    sys.exit(run_mutations(seeds, mutate, classify, modes, CRASH_DIR, WORK, budget))
+    sys.exit(run_mutations(seeds, mutate, BALD, modes, WORK, budget, good=good))
 
 
 if __name__ == "__main__":

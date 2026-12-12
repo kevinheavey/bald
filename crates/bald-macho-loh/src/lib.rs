@@ -132,7 +132,10 @@ fn got_location(out_len: usize, out_secs: &[OutSec], address: u64) -> Option<(us
     let section = out_secs.iter().find(|section| {
         !section.zerofill
             && address >= section.addr
-            && section.addr.checked_add(section.size).is_some_and(|section_end| address_end <= section_end)
+            && section
+                .addr
+                .checked_add(section.extent.allocated())
+                .is_some_and(|section_end| address_end <= section_end)
     })?;
     let field = u64::from(section.offset).checked_add(address - section.addr)?;
     let field = usize::try_from(field).ok()?;

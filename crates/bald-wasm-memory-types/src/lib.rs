@@ -48,7 +48,7 @@ pub struct MemoryState<'ctx, 'a> {
     pub functions: Vec<(usize, usize)>,
     pub global_imports: Vec<Import<'a>>,
     pub imports: Vec<(Import<'a>, u32)>,
-    pub init_flag: u64,
+    pub init_flag: Option<u64>,
     pub memory_type: bald_wasm_memory_policy::MemoryType,
     pub live_globals: Vec<(usize, usize)>,
     pub live_tags: BTreeSet<(usize, usize)>,
@@ -63,9 +63,7 @@ pub struct MemoryState<'ctx, 'a> {
     pub synthetic_globals: Vec<(bald_wasm_options::SyntheticGlobal, bool)>,
     pub synthetic_object: usize,
     pub tag_imports: Vec<(Import<'a>, u32)>,
-    pub tls_alignment: u32,
-    pub tls_base: u64,
-    pub tls_size: u64,
+    pub tls: TlsLayout,
     pub values: bald_wasm_values::values::SymbolValues,
     pub weak_functions: Vec<bald_wasm_object::object::Stub>,
 }
@@ -73,6 +71,11 @@ pub struct MemoryState<'ctx, 'a> {
 /// Memory state after assigning synthetic function and symbol values.
 pub struct Memory<'ctx, 'a> {
     pub memory: MemoryState<'ctx, 'a>,
+    pub provisional: ProvisionalFunctions,
+}
+
+/// These indices are valid only before synthetic functions move to the prefix.
+pub struct ProvisionalFunctions {
     pub ctors_id: u32,
     pub tls_id: Option<u32>,
     pub weak_start: u32,
@@ -88,4 +91,46 @@ pub struct LaidOut<'ctx, 'a> {
     pub data_start: u64,
     pub stack_bottom: u64,
     pub heap_base: u64,
+}
+
+/// The fallback base still defines __tls_base when there is no TLS.
+#[derive(Clone, Copy)]
+pub enum TlsLayout {
+    Absent { data_start: u64 },
+    Block { base: u64, size: u64, alignment_power: u32 },
+}
+impl TlsLayout {
+    pub fn present(self) -> bool {
+        matches!(self, Self::Block { .. })
+    }
+    pub fn bounds(self) -> (u64, u64) {
+        match self {
+            Self::Absent { data_start } => (data_start, 0),
+            Self::Block { base, size, .. } => (base, size),
+        }
+    }
+    pub fn alignment(self) -> Option<u32> {
+        match self {
+            Self::Absent { .. } => None,
+            Self::Block { alignment_power, .. } => Some(alignment_power),
+        }
+    }
+}
+
+/// A shared initializer owns its flag address, including address zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Initialization {
+    Shared { flag: u64 },
+    Cooperative { clear_bss: bool },
+    ImportedBss,
+}
+
+#[derive(Clone, Copy)]
+pub struct Initializer {
+    pub id: u32,
+    pub action: Initialization,
+}
+
+pub fn reserve_ctors(opts: &Options) -> bool {
+    !opts.gc.enabled() && !opts.relocatable()
 }

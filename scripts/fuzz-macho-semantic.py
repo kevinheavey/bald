@@ -7,13 +7,13 @@ with clang's Apple cross target; skips cleanly if unavailable.
 Usage:  uv run --script scripts/fuzz-macho-semantic.py [seconds] [random-seed]
 """
 
-from fuzz_support import run_crash_command
-import os, sys, random, struct, subprocess, tempfile, time, hashlib, shutil
+import os, sys, random, struct, subprocess, tempfile, shutil
+
+from fuzz_support import run_mutations, mutation_settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
 WORK = tempfile.mkdtemp(prefix="bald-msemfuzz-")
-CR = os.path.join(WORK, "crashes"); os.makedirs(CR, exist_ok=True)
 
 SRC = ("extern int ext_fn(int);\nextern int ext_data;\n__thread int tv = 1;\n"
        "static int loc(int x){ return x*3; }\n"
@@ -101,35 +101,14 @@ def mutate(data):
 MODES = [["-arch","arm64","-dylib","@IN@"], ["-arch","arm64","@IN@","@GOOD@"],
          ["-arch","x86_64","-dylib","@IN@"], ["-arch","arm64","@IN@"]]
 
-def classify(args, data):
-    with tempfile.NamedTemporaryFile(suffix=".o", delete=False, dir=WORK) as f:
-        f.write(data); path = f.name
-    outp = os.path.join(WORK, "out.bin")
-    cmd = [BALD,"--no-fork","-o",outp] + [{"@IN@":path,"@GOOD@":GOOD}.get(a,a) for a in args]
-    return run_crash_command(cmd, cleanup=(path, outp))
-
 def main():
-    budget = float(sys.argv[1]) if len(sys.argv) > 1 else 60.0
-    random.seed(int(sys.argv[2]) if len(sys.argv) > 2 else 0)
-    if not os.path.exists(BALD):
-        sys.exit(f"build the release binary first ({BALD} missing)")
-    global SEEDS, GOOD
-    SEEDS, GOOD = build_corpus()
-    if not SEEDS:
+    budget = mutation_settings(BALD, sys.argv)
+    seeds, good = build_corpus()
+    if not seeds:
         print("skipping: clang Apple cross target not available")
         shutil.rmtree(WORK, ignore_errors=True); return
-    names = list(SEEDS); t0 = time.time(); n = 0; seen = {}
-    while time.time() - t0 < budget:
-        m = mutate(SEEDS[random.choice(names)]); v, err = classify(random.choice(MODES), m); n += 1
-        if v:
-            key = (v, err[:90])
-            if key not in seen:
-                sig = hashlib.sha1(m).hexdigest()[:12]; seen[key] = sig
-                open(os.path.join(CR, f"{v}_{sig}.bin"), "wb").write(m)
-                print(f"[{n}] {v}: {err[:110]!r}")
-    print(f"\n{n} runs, {len(seen)} findings" + (" — clean" if not seen else ""))
-    shutil.rmtree(WORK, ignore_errors=True)
-    sys.exit(1 if seen else 0)
+    sys.exit(run_mutations(seeds, mutate, BALD, MODES, WORK, budget, good=good, key_bytes=90))
+
 
 if __name__ == "__main__":
     main()

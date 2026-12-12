@@ -5,14 +5,13 @@ GROUP/INPUT linker-script subset (input.rs). Flags panic/signal/hang.
 Usage:  uv run --script scripts/fuzz-text.py [seconds] [random-seed]
 """
 
-from fuzz_support import finish_mutations, mutation_settings, record_crash
-from fuzz_support import run_crash_command
 import os, sys, random, subprocess, tempfile, time
+
+from fuzz_support import finish_mutations, mutation_settings, run_mutation
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
 WORK = tempfile.mkdtemp(prefix="bald-textfuzz-")
-CR = os.path.join(WORK, "crashes"); os.makedirs(CR, exist_ok=True)
 
 VS_SEEDS = [
     b"LIBV_1.0 {\n global: a; b_*; c[0-9]*;\n local: *;\n};\n",
@@ -63,17 +62,6 @@ def mutate(data):
     return bytes(b)
 
 
-def run(kind, data, lib):
-    with tempfile.NamedTemporaryFile(suffix=".txt", delete=False, dir=WORK) as f:
-        f.write(data); path = f.name
-    outp = os.path.join(WORK, "out.bin")
-    if kind == "vs":
-        cmd = [BALD, "--no-fork", "-shared", "-o", outp, lib, f"--version-script={path}"]
-    else:
-        cmd = [BALD, "--no-fork", "-o", outp, path, lib]
-    return run_crash_command(cmd, cleanup=(path, outp), cwd=WORK, encoded_signals=False)
-
-
 def main():
     budget = mutation_settings(BALD, sys.argv)
     lib = build_corpus()
@@ -83,10 +71,11 @@ def main():
             kind, data = "vs", random.choice(VS_SEEDS)
         else:
             kind, data = "ls", random.choice(LS_SEEDS)
-        v, err = run(kind, mutate(data), lib)
+        args = ["-shared", "-o", "@OUT@", lib, "--version-script=@IN@"] if kind == "vs" else [
+            "-o", "@OUT@", "@IN@", lib]
+        run_mutation(WORK, seen, [BALD, "--no-fork", *args], mutate(data),
+                     suffix=".txt", cwd=WORK, encoded_signals=False)
         n += 1
-        if record_crash(seen, v, err) is not None:
-            print(f"[{n}] {kind} {v}: {err[:110]!r}")
     sys.exit(finish_mutations(n, seen, WORK))
 
 

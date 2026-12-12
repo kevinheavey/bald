@@ -116,7 +116,7 @@ fn record_present(
                     || recorded.search(name_key(name)).is_ok_and(|at| recorded.owner(at) == Some(oi as u32))
                         && only_user(name, oi as u32))
         };
-        let member = |o: usize| inputs.objects.get(o).is_some_and(|o| o.name.ends_with(')'));
+        let member = |o: usize| inputs.objects.get(o).is_some_and(|o| o.origin.archive_name_len() != 0);
         let settled = |key: u128| {
             imported(key)
                 || member(oi)

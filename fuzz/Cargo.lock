@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-coff-error-limit"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -321,7 +321,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-incremental"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-state",
@@ -580,7 +580,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-defaults"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -620,7 +620,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-mingw"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-args-state",
@@ -986,6 +986,7 @@ dependencies = [
  "bald-input-snapshots",
  "bald-input-storage",
  "bald-output-renamed",
+ "bald-par",
  "bald-special-output",
  "libc",
  "memchr",
@@ -1818,6 +1819,7 @@ dependencies = [
  "bald-macho-fat",
  "bald-macho-input",
  "bald-macho-types",
+ "bald-par",
  "bald-pe-definition",
  "bald-pe-definition-types",
  "bald-pe-export-request",
@@ -1836,10 +1838,19 @@ dependencies = [
  "bald-vfs-overlay",
  "bald-wasm-binary",
  "bald-wasm-frontend",
+ "bald-wasm-parse",
  "bald-wasm-sections",
  "bald-wasm-value-types",
  "libfuzzer-sys",
  "wasmparser",
+]
+
+[[package]]
+name = "bald-gc-edges"
+version = "4.0.0"
+dependencies = [
+ "bald-input-types",
+ "bytemuck",
 ]
 
 [[package]]
@@ -2155,6 +2166,7 @@ dependencies = [
  "bald-input-snapshots",
  "bald-input-storage",
  "bald-input-types",
+ "bald-output-renamed",
  "bald-par",
  "bald-relink-lazy-layout",
 ]
@@ -4289,6 +4301,7 @@ name = "bald-resolve-types"
 version = "7.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-gc-edges",
  "bald-global-name",
  "bald-input-name",
  "bald-input-types",
@@ -5582,6 +5595,7 @@ dependencies = [
  "bald-wasm-import-names",
  "bald-wasm-incr-snapshot",
  "bald-wasm-incr-state",
+ "bald-wasm-memory-types",
  "bald-wasm-object",
  "bald-wasm-output",
  "bald-wasm-patch",
@@ -5626,6 +5640,7 @@ dependencies = [
  "bald-wasm-incr-fingerprint",
  "bald-wasm-inputs",
  "bald-wasm-memory-policy",
+ "bald-wasm-memory-types",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-output-kind",
@@ -5662,6 +5677,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-const-expr",
+ "bald-wasm-memory-types",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-patch",

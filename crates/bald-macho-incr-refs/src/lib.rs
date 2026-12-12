@@ -18,8 +18,7 @@ use bald_macho_types::pairs::{Pairing, paired_relocations};
 use bald_macho_types::{
     ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_BRANCH26, ARM64_RELOC_PAGE21, ARM64_RELOC_PAGEOFF12,
     ARM64_RELOC_UNSIGNED, CPU_TYPE_ARM64, RelocationInfo, X86_64_RELOC_BRANCH, X86_64_RELOC_GOT, X86_64_RELOC_GOT_LOAD,
-    X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4, X86_64_RELOC_TLV,
-    X86_64_RELOC_UNSIGNED,
+    X86_64_RELOC_TLV, X86_64_RELOC_UNSIGNED,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -59,19 +58,7 @@ pub fn displaced(
                 if symbol.is_defined_sect() && (metadata || (paired || difference) && !symbol.is_weak_def()) {
                     continue;
                 }
-                // A difference's field mixes both operands and an addend;
-                // conservatively keep either public operand at its body.
-                // A direct load or address computation can read bytes
-                // even in __text. An entry jump only serves a call.
-                let direct = if arm {
-                    matches!(r.r_type(), ARM64_RELOC_PAGE21 | ARM64_RELOC_PAGEOFF12)
-                } else {
-                    matches!(
-                        r.r_type(),
-                        X86_64_RELOC_SIGNED | X86_64_RELOC_SIGNED_1 | X86_64_RELOC_SIGNED_2 | X86_64_RELOC_SIGNED_4
-                    )
-                };
-                if paired || difference || direct || has_addend(arm, r, addend, bytes) {
+                if requirement(arm, r, addend, bytes, paired || difference) == AddressRequirement::Body {
                     result.insert(names.get(InputSymbolId::from_indices_unchecked(oi, r.symbolnum() as usize)));
                 }
             }
@@ -80,64 +67,37 @@ pub fn displaced(
     result
 }
 
-fn has_addend(arm: bool, r: RelocationInfo, explicit: i64, bytes: &[u8]) -> bool {
-    if arm {
-        return match r.r_type() {
-            ARM64_RELOC_UNSIGNED => explicit != 0 || field(r, bytes).is_none_or(|v| v != 0),
-            ARM64_RELOC_AUTHENTICATED_POINTER => explicit != 0 || field(r, bytes).is_none_or(|v| v as u32 != 0),
-            ARM64_RELOC_PAGE21 | ARM64_RELOC_PAGEOFF12 | ARM64_RELOC_BRANCH26 => explicit != 0,
-            // Other references address a GOT or TLV slot, not its contents.
-            _ => false,
-        };
-    }
-    match r.r_type() {
-        X86_64_RELOC_UNSIGNED | X86_64_RELOC_BRANCH => field(r, bytes).is_none_or(|v| v != 0),
-        // The assembler picks among these by the field's value, not by the
-        // bytes the instruction has after it: `movl $7, f+3(%rip)` is
-        // SIGNED_1 with -1. The displacement from the symbol is the field
-        // plus those bytes, which only the instruction tells.
-        X86_64_RELOC_SIGNED | X86_64_RELOC_SIGNED_1 | X86_64_RELOC_SIGNED_2 | X86_64_RELOC_SIGNED_4 => {
-            let at = usize::try_from(r.r_address).ok();
-            let trailing = at.and_then(|at| rip_immediate(bytes, at));
-            trailing.zip(field(r, bytes)).is_none_or(|(trailing, v)| v.wrapping_add(trailing) != 0)
-        }
-        X86_64_RELOC_GOT | X86_64_RELOC_GOT_LOAD | X86_64_RELOC_TLV => false,
-        _ => true,
-    }
+#[derive(Debug, PartialEq, Eq)]
+enum AddressRequirement {
+    Entry,
+    Body,
+    IndirectSlot,
 }
 
-/// The bytes of immediate after the RIP-relative displacement at `at`, by
-/// the one-byte opcode before its ModRM byte; `None` for any instruction
-/// whose opcode the bytes before it leave in doubt (an escape, a VEX, EVEX
-/// or XOP prefix, an operand-size prefix before an immediate that it sizes).
-fn rip_immediate(bytes: &[u8], at: usize) -> Option<i64> {
-    let before = |back: usize| at.checked_sub(back).and_then(|i| bytes.get(i).copied());
-    let (modrm, opcode) = (before(1)?, before(2)?);
-    if modrm & 0xc7 != 0x05 {
-        return None;
+/// A thunk preserves an entry address. A direct load can read bytes even
+/// in __text, and a difference mixes both operands with its addend.
+#[inline]
+fn requirement(arm: bool, r: RelocationInfo, explicit: i64, bytes: &[u8], difference: bool) -> AddressRequirement {
+    use AddressRequirement::{Body, Entry, IndirectSlot};
+    if difference {
+        return Body;
     }
-    // A longer opcode, or a byte of one, whichever the earlier bytes are.
-    if matches!(before(3), Some(0x0f | 0x38 | 0x3a))
-        || before(4) == Some(0xc5)
-        || matches!(before(5), Some(0xc4 | 0x8f))
-        || before(6) == Some(0x62)
-    {
-        return None;
-    }
-    let reg = (modrm >> 3) & 7;
-    let word = || if matches!(before(3), Some(0x66)) || matches!(before(4), Some(0x66)) { None } else { Some(4) };
-    match opcode {
-        0x80 | 0x83 | 0xc0 | 0xc1 | 0x6b => Some(1),
-        0xc6 if reg == 0 => Some(1),
-        0xf6 if reg < 2 => Some(1),
-        0x81 | 0x69 => word(),
-        0xc7 if reg == 0 => word(),
-        0xf7 if reg < 2 => word(),
-        0x00..=0x03 | 0x08..=0x0b | 0x10..=0x13 | 0x18..=0x1b | 0x20..=0x23 | 0x28..=0x2b | 0x30..=0x33 => Some(0),
-        0x38..=0x3b | 0x63 | 0x84..=0x8b | 0x8d | 0xd0..=0xd3 | 0xd8..=0xdf | 0xf6 | 0xf7 | 0xfe | 0xff => Some(0),
-        0x8f if reg == 0 => Some(0),
-        _ => None,
-    }
+    let displaced = if arm {
+        match r.r_type() {
+            ARM64_RELOC_UNSIGNED => explicit != 0 || field(r, bytes).is_none_or(|v| v != 0),
+            ARM64_RELOC_AUTHENTICATED_POINTER => explicit != 0 || field(r, bytes).is_none_or(|v| v as u32 != 0),
+            ARM64_RELOC_PAGE21 | ARM64_RELOC_PAGEOFF12 => return Body,
+            ARM64_RELOC_BRANCH26 => explicit != 0,
+            _ => return IndirectSlot,
+        }
+    } else {
+        match r.r_type() {
+            X86_64_RELOC_UNSIGNED | X86_64_RELOC_BRANCH => field(r, bytes).is_none_or(|v| v != 0),
+            X86_64_RELOC_GOT | X86_64_RELOC_GOT_LOAD | X86_64_RELOC_TLV => return IndirectSlot,
+            _ => return Body,
+        }
+    };
+    if displaced { Body } else { Entry }
 }
 
 fn field(r: RelocationInfo, bytes: &[u8]) -> Option<i64> {
@@ -317,48 +277,38 @@ pub fn public_entries<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::has_addend;
-    use bald_macho_types::{
-        ARM64_RELOC_PAGE21, RelocationInfo, X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2,
-        X86_64_RELOC_SIGNED_4,
+    use super::{
+        AddressRequirement::{Body, Entry, IndirectSlot},
+        requirement,
     };
-
+    use bald_macho_types::{
+        ARM64_RELOC_BRANCH26, ARM64_RELOC_PAGE21, ARM64_RELOC_PAGEOFF12, RelocationInfo, X86_64_RELOC_BRANCH,
+        X86_64_RELOC_GOT, X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4,
+    };
+    fn reloc(kind: u8) -> RelocationInfo {
+        RelocationInfo { r_address: 0, r_info: (u32::from(kind) << 28) | (2 << 25) | (1 << 27) }
+    }
     #[test]
-    fn trailing_x86_immediates_are_not_symbol_displacements() {
-        // (instruction up to its displacement, immediate, relocation type,
-        // the field's value, whether the symbol is displaced)
-        type Case = (&'static [u8], &'static [u8], u8, i32, bool);
-        let cases: [Case; 9] = [
-            (&[0x48, 0x8d, 0x05], &[], X86_64_RELOC_SIGNED, 0, false),
-            (&[0x80, 0x3d], &[0], X86_64_RELOC_SIGNED_1, -1, false),
-            (&[0xc7, 0x05], &[7, 0, 0, 0], X86_64_RELOC_SIGNED_4, -4, false),
-            // `movl $7, f+3(%rip)` and `movl $7, f+4(%rip)`.
-            (&[0xc7, 0x05], &[7, 0, 0, 0], X86_64_RELOC_SIGNED_1, -1, true),
-            (&[0xc7, 0x05], &[7, 0, 0, 0], X86_64_RELOC_SIGNED, 0, true),
-            // `movb $1, f+1(%rip)`.
-            (&[0xc6, 0x05], &[1], X86_64_RELOC_SIGNED, 0, true),
-            (&[0x48, 0x8b, 0x05], &[], X86_64_RELOC_SIGNED, 8, true),
-            // An operand-size prefix makes the immediate two bytes.
-            (&[0x66, 0xc7, 0x05], &[7, 0], X86_64_RELOC_SIGNED_2, -2, true),
-            // `roundsd $1, f(%rip), %xmm0`: an escape the opcode table leaves.
-            (&[0x66, 0x0f, 0x3a, 0x0b, 0x05], &[1], X86_64_RELOC_SIGNED_1, -1, true),
-        ];
-        for (code, immediate, kind, value, displaced) in cases {
-            let bytes = [code, &value.to_le_bytes(), immediate].concat();
-            let r = RelocationInfo {
-                r_address: code.len() as i32,
-                r_info: (u32::from(kind) << 28) | (2 << 25) | (1 << 24),
-            };
-            assert_eq!(has_addend(false, r, 0, &bytes), displaced, "{code:x?} {value}");
+    fn direct_reads_need_the_physical_body_even_at_offset_zero() {
+        for kind in [X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4] {
+            for offset in [0i32, -1, -2, -4, 8] {
+                assert_eq!(requirement(false, reloc(kind), 0, &offset.to_le_bytes(), false), Body);
+            }
+        }
+        for kind in [ARM64_RELOC_PAGE21, ARM64_RELOC_PAGEOFF12] {
+            assert_eq!(requirement(true, reloc(kind), 0, &0x9000_0008u32.to_le_bytes(), false), Body);
         }
     }
-
     #[test]
-    fn arm_opcode_bits_do_not_mask_an_explicit_offset() {
-        let r = RelocationInfo { r_address: 0, r_info: (u32::from(ARM64_RELOC_PAGE21) << 28) | (2 << 25) | (1 << 27) };
-        let adrp = 0x9000_0008u32.to_le_bytes();
-        assert!(!has_addend(true, r, 0, &adrp));
-        assert!(has_addend(true, r, 8, &adrp));
-        assert!(has_addend(true, r, -8, &adrp));
+    fn calls_differences_and_slot_references() {
+        let branch = reloc(X86_64_RELOC_BRANCH);
+        assert_eq!(requirement(false, branch, 0, &[0; 4], false), Entry);
+        assert_eq!(requirement(false, branch, 0, &[0; 4], true), Body);
+        assert_eq!(requirement(false, branch, 0, &[1; 4], false), Body);
+        assert_eq!(requirement(false, branch, 0, &[], false), Body);
+        assert_eq!(requirement(false, reloc(X86_64_RELOC_GOT), 0, &[], false), IndirectSlot);
+        let branch = reloc(ARM64_RELOC_BRANCH26);
+        assert_eq!(requirement(true, branch, 0, &[1; 4], false), Entry);
+        assert_eq!(requirement(true, branch, -8, &[1; 4], false), Body);
     }
 }

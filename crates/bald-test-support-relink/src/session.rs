@@ -13,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bald_test_support_base::fs::make_file_link;
 
-use bald_test_support_relink_program::edits::{Edit, apply};
+use bald_test_support_relink_program::edits::{Edit, LinkEdits, apply};
 use bald_test_support_relink_program::program::{Dialect, Program, Unit};
 use bald_test_support_relink_program::rng::Rng;
 
@@ -586,8 +586,12 @@ impl<'f> Session<'f> {
     }
 
     fn fuzz(&mut self, steps: usize) -> Result<(), String> {
-        let link_edits =
-            !self.format.link_flags().is_empty() || self.format.has_order() || self.format.script_variants() > 0;
+        let link_edits = LinkEdits {
+            flags: self.format.link_flags().len(),
+            order: self.format.has_order(),
+            scripts: self.format.script_variants(),
+            versions: self.format.version_variants(),
+        };
         let mut rng = Rng::new(self.seed.wrapping_mul(31).wrapping_add(7));
         let skip = skipped();
         let edits: Vec<Edit> = (0..steps)

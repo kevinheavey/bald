@@ -23,6 +23,7 @@ bald-test-support-wasm-types = { path = "../crates/bald-test-support-wasm-types"
 bald-test-support-wasm-instructions = { path = "../crates/bald-test-support-wasm-instructions" }
 bald-test-support-wasm-value-types = { path = "../crates/bald-test-support-wasm-value-types" }
 bald-test-support-codecs = { path = "../crates/bald-test-support-codecs" }
+bald-par = { path = "../crates/bald-par" }
 bald-test-support-par = { path = "../crates/bald-test-support-par" }
 bald-macho-dylib = { path = "../crates/bald-macho-dylib" }
 bald-llvm-yaml = { path = "../crates/bald-llvm-yaml" }
@@ -54,6 +55,7 @@ bald-script-parse = { path = "../crates/bald-script-parse" }
 bald-version-script = { path = "../crates/bald-version-script" }
 bald-symbol-pattern = { path = "../crates/bald-symbol-pattern" }
 bald-itanium-demangle = { path = "../crates/bald-itanium-demangle" }
+bald-wasm-parse = { path = "../crates/bald-wasm-parse" }
 bald-wasm-frontend = { path = "../crates/bald-wasm-frontend", features = ["fuzzing"] }
 
 # Not inherited from the root workspace.

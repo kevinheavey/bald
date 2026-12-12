@@ -33,23 +33,23 @@ pub fn extend_tails(
     cursors: &mut [u64],
 ) {
     for (oi, object) in objects.iter().enumerate() {
-        // Each old atom's index by key, `usize::MAX` where keys repeat: the
+        // Each old atom's index by key, `None` where keys repeat: the
         // scan per new atom was quadratic in a codegen unit's functions.
-        let mut by_key: rustc_hash::FxHashMap<u64, usize> = rustc_hash::FxHashMap::default();
+        let mut by_key: rustc_hash::FxHashMap<u64, Option<std::num::NonZeroUsize>> = rustc_hash::FxHashMap::default();
         for (index, before) in old[oi].iter().enumerate() {
-            by_key.entry(before.key).and_modify(|seen| *seen = usize::MAX).or_insert(index);
+            by_key.entry(before.key).and_modify(|seen| *seen = None).or_insert(std::num::NonZeroUsize::new(index + 1));
         }
         for (ai, atom) in object.sections.iter().enumerate() {
             if !live[oi][ai]
                 || atom.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS == 0
-                    && !bald_macho_core::exact_data(&atom.segname, &atom.sectname, atom.flags)
+                    && !bald_macho_core::section_policy(&atom.segname, &atom.sectname, atom.flags).exact()
             {
                 continue;
             }
-            let Some(&index) = by_key.get(&keys[oi][ai]).filter(|&&index| index != usize::MAX) else {
+            let Some(&Some(index)) = by_key.get(&keys[oi][ai]) else {
                 continue;
             };
-            let before = &mut old[oi][index];
+            let before = &mut old[oi][index.get() - 1];
             let out = before.out_sec as usize;
             let Some(section) = sections.get(out) else {
                 continue;
@@ -63,12 +63,12 @@ pub fn extend_tails(
             {
                 continue;
             }
-            let need = slot(atom, patch_slack(section.size));
+            let need = slot(atom, patch_slack(section.extent.allocated()));
             let Some(end) = before
                 .addr
                 .checked_add(need)
                 .and_then(|v| v.checked_sub(section.addr))
-                .filter(|&end| end <= section.size)
+                .filter(|&end| end <= section.extent.allocated())
             else {
                 continue;
             };
@@ -192,8 +192,8 @@ pub fn frees_fixed_entry(old: &[Vec<AtomState>], taken: &[Vec<bool>], sections: 
         atoms.iter().zip(taken).any(|(atom, &taken)| {
             let out = &sections[atom.out_sec as usize];
             !taken
-                && (!bald_macho_core::incremental_section(&out.segname, &out.sectname, out.flags)
-                    || bald_macho_core::exact_data(&out.segname, &out.sectname, out.flags))
+                && bald_macho_core::section_policy(&out.segname, &out.sectname, out.flags)
+                    != bald_macho_types::SectionPolicy::Expandable
         })
     })
 }
