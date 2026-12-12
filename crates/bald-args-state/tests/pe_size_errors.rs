@@ -36,7 +36,11 @@ fn only_the_winning_stack_and_heap_errors_reach_llvm_diagnostics() {
         assert_eq!(error.downcast_ref::<u8>().copied(), expected);
     }
     if !bad {
-        let pair = if stack { (pe.stack_reserve, pe.stack_commit) } else { (pe.heap_reserve, pe.heap_commit) };
+        let pair = if stack {
+            (pe.header.stack_reserve, pe.header.stack_commit)
+        } else {
+            (pe.header.heap_reserve, pe.header.heap_commit)
+        };
         assert_eq!(pair, (value.0, value.1.unwrap_or(4096)));
     }
     kani::cover!(bad_stack && bad_heap && stack && !bad && expected == Some(2));

@@ -17,8 +17,8 @@ pub struct SizeErrors {
 impl SizeErrors {
     pub fn set_llvm(&mut self, pe: &mut PeArgs, field: SizeField, parsed: Result<(u64, Option<u64>)>) {
         let (reserve, commit, error) = match field {
-            SizeField::Stack => (&mut pe.stack_reserve, &mut pe.stack_commit, &mut self.stack),
-            SizeField::Heap => (&mut pe.heap_reserve, &mut pe.heap_commit, &mut self.heap),
+            SizeField::Stack => (&mut pe.header.stack_reserve, &mut pe.header.stack_commit, &mut self.stack),
+            SizeField::Heap => (&mut pe.header.heap_reserve, &mut pe.header.heap_commit, &mut self.heap),
         };
         *error = match parsed {
             Ok((size, requested_commit)) => {

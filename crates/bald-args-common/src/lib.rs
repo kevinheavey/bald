@@ -228,7 +228,7 @@ impl EntryPoint {
 
 /// Arguments shared by multiple output formats or consumed by the top-level
 /// link coordinator.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct CommonArgs<'arg> {
     pub inputs: Vec<Input<'arg>>,
     pub lib_dirs: Vec<PathBuf>,

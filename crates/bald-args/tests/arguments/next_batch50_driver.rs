@@ -18,7 +18,7 @@ fn versioned_link_aliases_use_coff_grammar_and_defaults() {
     for program in ["lld-link-23", "lld-link-18.exe", "LiNk.EXE", "prefix-link-23"] {
         let args = parse(program, &["-out:x.exe", "-entry:main", "-subsystem:console", "-force:unresolved", "m.obj"]);
         assert!(args.pe.lld_link && args.pe.force_unresolved, "{program}");
-        assert_eq!(args.pe.stack_reserve, 0x100000);
+        assert_eq!(args.pe.header.stack_reserve, 0x100000);
         assert!(
             parse_with_diagnostics_and_program(
                 &Diagnostics::default(),
@@ -58,11 +58,11 @@ fn old_deployment_targets_are_explicit_and_keep_legacy_sdk_ordering() {
     ] {
         let args = parse("ld", &argv);
         assert!(args.macho.has_platform_version());
-        assert_eq!(args.macho.platform_version, (1, 11 << 16, 12 << 16));
+        assert_eq!(args.macho.platform.version, (1, 11 << 16, 12 << 16));
     }
     let args =
         parse("ld64.lld", &["-arch", "x86_64", "-platform_version", "macos", "11", "12", "-sdk_version", "13", "m.o"]);
-    assert_eq!(args.macho.platform_version, (1, 11 << 16, 12 << 16));
+    assert_eq!(args.macho.platform.version, (1, 11 << 16, 12 << 16));
 }
 
 #[test]

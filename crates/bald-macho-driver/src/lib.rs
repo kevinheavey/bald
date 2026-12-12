@@ -369,9 +369,9 @@ fn link_inner(
                                         &macho_args.syslibroot,
                                         &macho_args.dylib_files,
                                         !macho_args.no_implicit_dylibs && !macho_args.flat_namespace,
-                                        macho_args.platform_version.0,
+                                        macho_args.platform.version.0,
                                     )
-                                    .with_min_os(macho_args.platform_version.1)
+                                    .with_min_os(macho_args.platform.version.1)
                                     .with_loader(macho_args.bundle_loader.as_deref()),
                                     static_executable,
                                     required: &required,
@@ -387,7 +387,7 @@ fn link_inner(
                                                     && !macho_args.bundle
                                                     && arch != Arch::Arm64;
                                                 bald_macho_driver_ld64::data_const_by_default(
-                                                    macho_args.platform_version,
+                                                    macho_args.platform.version,
                                                     no_pie,
                                                 )
                                             })
@@ -543,7 +543,7 @@ fn link_inner(
     let image_info_segment = (!relocatable).then(|| {
         if macho_args
             .data_const
-            .unwrap_or_else(|| bald_macho_driver_ld64::data_const_by_default(macho_args.platform_version, ld64.no_pie))
+            .unwrap_or_else(|| bald_macho_driver_ld64::data_const_by_default(macho_args.platform.version, ld64.no_pie))
         {
             "__DATA_CONST"
         } else {
@@ -574,11 +574,11 @@ fn link_inner(
             bald_relink_reuse::ReuseStore::MachoPartial,
         );
         let platform_version = match macho_args.has_platform_version() {
-            true => macho_args.platform_version,
+            true => macho_args.platform.version,
             false => objects
                 .iter()
                 .find_map(bald_macho_input::MachoObject::build_version)
-                .unwrap_or(macho_args.platform_version),
+                .unwrap_or(macho_args.platform.version),
         };
         let image = bald_macho_rel::build_reusing(
             &mut objects,
@@ -620,8 +620,8 @@ fn link_inner(
         objects: &objects,
         target_cputype,
         target_subtype,
-        platform: macho_args.platform_version.0,
-        min_os: macho_args.platform_version.1,
+        platform: macho_args.platform.version.0,
+        min_os: macho_args.platform.version.1,
         export_patterns: &macho_args
             .export_patterns()
             .filter(|name| name.bytes().any(|byte| b"*?[".contains(&byte)))
@@ -743,14 +743,14 @@ fn link_inner(
         kind: OutputKind::from_flags(shared, macho_args.bundle),
         entry,
         demangle: macho_args.demangle,
-        platform_version: macho_args.platform_version,
+        platform_version: macho_args.platform.version,
         install_name: soname.or(macho_args.final_output.as_deref()).or_else(|| output_name.to_str()),
         // A non-PIE image is not slid, and so has no chained rebases.
         chained_fixups: !ld64.no_pie
             && !macho_args.preload
             && macho_args.fixup_chains.unwrap_or_else(|| {
                 Arch::from_cputype(target_cputype)
-                    .is_none_or(|arch| bald_macho_core::chained_fixups_by_default(arch, macho_args.platform_version))
+                    .is_none_or(|arch| bald_macho_core::chained_fixups_by_default(arch, macho_args.platform.version))
             }),
         optimize_hints: !macho_args.ignore_optimization_hints,
         exported_symbols: macho_args.exported_symbols.as_deref(),
@@ -774,10 +774,10 @@ fn link_inner(
         init,
         emit_map: map_file.is_some(),
         header: HeaderOptions {
-            call_graph_profile_sort: macho_args.call_graph_profile_sort,
+            call_graph_profile_sort: !macho_args.no_call_graph_profile_sort,
             objc_stubs_small: macho_args.objc_stubs_small,
-            encryptable: macho_args.encryptable.unwrap_or(matches!(macho_args.platform_version.0, 2 | 3 | 4 | 11)),
-            platform_variant: macho_args.platform_variant,
+            encryptable: macho_args.encryptable.unwrap_or(matches!(macho_args.platform.version.0, 2 | 3 | 4 | 11)),
+            platform_variant: macho_args.platform.variant,
             keep_icf_stabs: macho_args.keep_icf_stabs,
             cpu_subtype: macho_args.arch.map(|arch| match arch {
                 TargetArch::Arm64e => bald_macho_types::CPU_SUBTYPE_ARM64E_ABI_V1,
@@ -795,14 +795,14 @@ fn link_inner(
             no_code_signature: macho_args.no_adhoc_codesign.unwrap_or(
                 static_output
                     || target_cputype != bald_macho_types::CPU_TYPE_ARM64
-                    || !matches!(macho_args.platform_version.0, 1 | 7 | 8 | 9 | 12),
+                    || !matches!(macho_args.platform.version.0, 1 | 7 | 8 | 9 | 12),
             ),
             pagezero_size,
             image_base: ld64.image_base,
             source_version: macho_args.source_version,
             no_source_version: !macho_args
                 .source_version_command
-                .unwrap_or_else(|| bald_macho_core::source_version_by_default(macho_args.platform_version)),
+                .unwrap_or_else(|| bald_macho_core::source_version_by_default(macho_args.platform.version)),
             no_version_command: static_output && !macho_args.version_load_command,
             no_dysymtab: static_output,
             incremental,
@@ -812,7 +812,7 @@ fn link_inner(
             string_commands: ld64.string_commands,
             segment_protections: macho_args.segprot.clone(),
             data_const: macho_args.data_const,
-            data_const_default: bald_macho_driver_ld64::data_const_by_default(macho_args.platform_version, ld64.no_pie),
+            data_const_default: bald_macho_driver_ld64::data_const_by_default(macho_args.platform.version, ld64.no_pie),
             section_renames: macho_args.section_renames.clone(),
             segment_renames: macho_args.segment_renames.clone(),
             export_dynamic: macho_args.export_dynamic,

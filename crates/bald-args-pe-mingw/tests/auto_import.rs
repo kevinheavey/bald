@@ -22,7 +22,7 @@ fn coff_auto_import_keeps_the_last_explicit_request_in_either_mingw_order() {
     let prior: Option<bool> = kani::any();
     let runtime_relocations: bool = kani::any();
     state.pe.auto_import = prior;
-    state.pe.runtime_pseudo_reloc = runtime_relocations;
+    state.pe.disable_runtime_pseudo_reloc = !runtime_relocations;
     let select_mode: bool = kani::any();
     let mode_first: bool = kani::any();
     let explicit: Option<bool> = kani::any();
@@ -41,7 +41,7 @@ fn coff_auto_import_keeps_the_last_explicit_request_in_either_mingw_order() {
     assert_eq!(state.pe.auto_import, expected);
     assert_eq!(state.pe.eager_auto_import(), expected == Some(true));
     assert_eq!(state.pe.lld_mingw, select_mode);
-    assert_eq!(state.pe.runtime_pseudo_reloc, runtime_relocations);
+    assert_eq!(!state.pe.disable_runtime_pseudo_reloc, runtime_relocations);
     kani::cover!(explicit == Some(false) && select_mode && !mode_first);
     kani::cover!(explicit.is_none() && prior.is_none() && select_mode);
 }

@@ -7,7 +7,7 @@ use bald_args_elf::ElfOnlyOption;
 
 pub(super) struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
-    pub common: &'state mut CommonState,
+    pub common: &'state mut CommonState<'arg>,
     pub diagnostics: &'state mut DiagnosticsState,
     pub elf_layout: &'state mut ElfLayoutState,
 }
@@ -63,8 +63,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--symbol-ordering-file" => {
             layout.symbol_order_file = true;
             layout.symbol_order = read_symbol_list(
-                &mut state.common.aux_files,
-                state.common.chroot.as_deref(),
+                &mut state.common.args.aux_files,
+                state.common.args.chroot.as_deref(),
                 next(arg)?,
                 &mut state.common.aux_hash,
                 false,
@@ -73,8 +73,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("--symbol-ordering-file=") => {
             layout.symbol_order_file = true;
             layout.symbol_order = read_symbol_list(
-                &mut state.common.aux_files,
-                state.common.chroot.as_deref(),
+                &mut state.common.args.aux_files,
+                state.common.args.chroot.as_deref(),
                 &s["--symbol-ordering-file=".len()..],
                 &mut state.common.aux_hash,
                 false,
@@ -110,11 +110,11 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.common.time_trace.set_name(&s["--time-trace-file=".len()..]);
         }
         "--time-trace-granularity" => {
-            state.common.time_trace_granularity =
+            state.common.args.time_trace_granularity =
                 trace_granularity(next(arg)?, state.common.llvm_grammar || state.common.mode.lld())?;
         }
         s if s.starts_with("--time-trace-granularity=") => {
-            state.common.time_trace_granularity = trace_granularity(
+            state.common.args.time_trace_granularity = trace_granularity(
                 &s["--time-trace-granularity=".len()..],
                 state.common.llvm_grammar || state.common.mode.lld(),
             )?;
@@ -152,8 +152,10 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // all a detach could move is its write, whose failure could then no
         // longer be reported. Both spellings describe the same output.
         "--detach" | "-detach" | "--no-detach" | "-no-detach" => {}
-        "--reproduce" => state.common.reproduce = Some(PathBuf::from(next(arg)?)),
-        s if s.starts_with("--reproduce=") => state.common.reproduce = Some(PathBuf::from(&s["--reproduce=".len()..])),
+        "--reproduce" => state.common.args.reproduce = Some(PathBuf::from(next(arg)?)),
+        s if s.starts_with("--reproduce=") => {
+            state.common.args.reproduce = Some(PathBuf::from(&s["--reproduce=".len()..]))
+        }
         "--gdb-index" => reports.gdb_index = true,
         "--no-gdb-index" => reports.gdb_index = false,
         "--debug-names" => reports.debug_names = true,
@@ -228,10 +230,10 @@ fn trace_granularity(value: &str, llvm: bool) -> Result<u64> {
     }
 }
 
-fn section_ordering(common: &mut CommonState, layout: &mut ElfLayoutState, path: &str) -> Result<()> {
+fn section_ordering(common: &mut CommonState<'_>, layout: &mut ElfLayoutState, path: &str) -> Result<()> {
     let order = bald_args_script::read_section_ordering(
-        &mut common.aux_files,
-        common.chroot.as_deref(),
+        &mut common.args.aux_files,
+        common.args.chroot.as_deref(),
         path,
         &mut common.aux_hash,
         common.mode.lld(),

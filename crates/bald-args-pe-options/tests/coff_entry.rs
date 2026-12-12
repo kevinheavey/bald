@@ -30,8 +30,8 @@ fn lld_link_accepts_an_empty_entry_before_a_final_named_entry() {
     assert!(matches!(*prior, Ok(true)), "a superseded entry operand is accepted");
     let last = ManuallyDrop::new(pe::handle("/entry:y", &mut state, &diagnostics, pe::Syntax::LldLink));
     assert!(matches!(*last, Ok(true)));
-    assert!(state.common.entry.explicit());
-    assert_eq!(state.common.entry.as_bytes(), b"y");
+    assert!(state.common.args.entry.explicit());
+    assert_eq!(state.common.args.entry.as_bytes(), b"y");
     assert!(state.pe_entry.resolve(false).validate_name().is_ok());
     kani::cover!(empty, "a named entry replaces an empty one");
 }

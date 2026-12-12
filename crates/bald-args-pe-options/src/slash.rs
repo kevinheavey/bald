@@ -191,7 +191,7 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     if (flags.native_subsystem || (state.common.mode.lld() && state.pe.subsystem.is_some()))
         && !flags.explicit_os_version
     {
-        state.pe.os_version = state.pe.subsystem_version;
+        state.pe.header.os_version = state.pe.header.subsystem_version;
     }
     if state.pe.fixed && state.pe.dynamic_base == Some(true) {
         return Err(bald_args_pe_conflicts::Conflict::Relocation.error(state));
@@ -227,9 +227,9 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     // ignores /PDB otherwise; an empty /PDB: is the default name.
     let side_output = |extension: &str| {
         if state.pe.lld_link {
-            bald_args_pe::coff_output_with_extension(&state.common.output, extension)
+            bald_args_pe::coff_output_with_extension(&state.common.args.output, extension)
         } else {
-            state.common.output.with_extension(extension)
+            state.common.args.output.with_extension(extension)
         }
     };
     let unnamed = (state.pe.pdb.as_ref()).is_some_and(|pdb| pdb.as_os_str().is_empty());
@@ -238,7 +238,7 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     } else if unnamed && !state.pe.lld_link && !state.common.mode.lld() {
         // GNU ld's `--pdb=`: the output's base name, in the working
         // directory.
-        let mut name = state.common.output.file_stem().unwrap_or_default().to_owned();
+        let mut name = state.common.args.output.file_stem().unwrap_or_default().to_owned();
         name.push(".pdb");
         state.pe.pdb = Some(name.into());
     } else if state.pe.debug && state.pe.pdb.is_none() || unnamed {
@@ -267,7 +267,7 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
         if !dir.as_os_str().is_empty() && !dir.is_dir() {
             return Err(msg(format!("/linkrepro: {} is not a directory", dir.display())));
         }
-        state.common.reproduce = Some(dir.join("repro.tar"));
+        state.common.args.reproduce = Some(dir.join("repro.tar"));
     }
     crate::sysroot::add_search_paths(&pending, state);
     Ok(())

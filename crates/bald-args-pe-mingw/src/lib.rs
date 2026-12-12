@@ -33,7 +33,7 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, program_is_lld_link: bool) 
     let pe = &mut state.pe;
     match key.to_ascii_lowercase().as_str() {
         "auto-import" => pe.auto_import = Some(flag()?),
-        "runtime-pseudo-reloc" => pe.runtime_pseudo_reloc = flag()?,
+        "runtime-pseudo-reloc" => pe.disable_runtime_pseudo_reloc = !flag()?,
         // As GNU ld's --enable-stdcall-fixup, an explicit one is silent.
         "stdcall-fixup" => {
             pe.stdcall.fixup = flag()?;

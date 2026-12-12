@@ -30,17 +30,17 @@ pub fn header(
     ld_lld: bool,
 ) -> Header {
     let mut header = Header {
-        os_version: pe_args.os_version,
-        image_version: pe_args.image_version,
-        subsystem_version: pe_args.subsystem_version,
-        stack_reserve: pe_args.stack_reserve,
+        os_version: pe_args.header.os_version,
+        image_version: pe_args.header.image_version,
+        subsystem_version: pe_args.header.subsystem_version,
+        stack_reserve: pe_args.header.stack_reserve,
         characteristics: 0,
     };
     let i386 = machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     if pe_args.lld_link || ld_lld || !(i386 || machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64) {
         return header;
     }
-    let unset = |bit: u8| pe_args.gnu_explicit & bit == 0;
+    let unset = |bit: u8| pe_args.header.gnu_explicit & bit == 0;
     let set = |field: &mut u16, bit: u8, value: u16| {
         if unset(bit) {
             *field = value;

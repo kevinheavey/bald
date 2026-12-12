@@ -105,7 +105,7 @@ fn mingw_options_take_empty_values() {
         assert!(parsed("ld.lld", &argv).is_ok(), "{arg}");
     }
     let argv = ["-m", "i386pep", "a.obj", "--major-subsystem-version=7", "--minor-subsystem-version="];
-    assert_eq!(parsed("ld.lld", &argv).unwrap().pe.subsystem_version, (7, 0));
+    assert_eq!(parsed("ld.lld", &argv).unwrap().pe.header.subsystem_version, (7, 0));
     assert!(parsed("ld.lld", &["-m", "i386pep", "a.obj", "--major-subsystem-version="]).is_err());
     assert!(parsed("x86_64-w64-mingw32-ld", &["a.obj", "--exclude-symbols="]).is_ok());
 }

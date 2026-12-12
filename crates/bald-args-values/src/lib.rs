@@ -947,15 +947,15 @@ pub fn check_save_temps_stage(stage: &str) -> Result<()> {
 
 /// Apply GNU's positional strip mode without changing LLD's retain filter.
 pub fn retain_mode<const RETAINING: bool>(
-    common: &mut bald_args_state::CommonState,
+    common: &mut bald_args_state::CommonState<'_>,
     link: &mut bald_args_state::ElfLinkState,
 ) {
     if common.mode.lld() {
         return;
     }
     if RETAINING {
-        common.strip_all = false;
-        common.strip_debug = false;
+        common.args.strip_all = false;
+        common.args.strip_debug = false;
     } else {
         link.args.retain_symbols = None;
     }

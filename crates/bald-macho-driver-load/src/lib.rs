@@ -213,17 +213,18 @@ pub fn load<'link>(
     };
     let personality_failure = (state.objects.par_iter()).position_first(|object| frame_check(object).is_err());
     let platform_version = match request.options.has_platform_version() {
-        true => request.options.platform_version,
+        true => request.options.platform.version,
         false => (state.objects.iter().find_map(macho_input::MachoObject::build_version))
-            .unwrap_or(request.options.platform_version),
+            .unwrap_or(request.options.platform.version),
     };
     for (index, object) in state.objects.iter().enumerate() {
-        if request.options.platform_variant.is_none_or(|variant| u32::from(object.platform) != variant.0) {
+        if request.options.platform.variant.is_none_or(|variant| u32::from(object.platform) != variant.0) {
             object.validate_platform(platform_version.0)?;
         }
         let target = request
             .options
-            .platform_variant
+            .platform
+            .variant
             .filter(|variant| u32::from(object.platform) == variant.0)
             .unwrap_or(platform_version);
         let minimum = object.minimum_os(target.0)?;
@@ -336,8 +337,8 @@ fn parse_preceding_dylibs<'link>(
             objects: &[],
             target_cputype,
             target_subtype: macho_target_cputype(options.arch, &[]).1.or(first_subtype),
-            platform: options.platform_version.0,
-            min_os: options.platform_version.1,
+            platform: options.platform.version.0,
+            min_os: options.platform.version.1,
             export_patterns: &[],
             library_paths: request.lib_dirs,
             framework_paths: &options.framework_dirs,

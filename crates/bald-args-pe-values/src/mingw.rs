@@ -113,18 +113,18 @@ pub fn set_subsystem(
         diagnostics.warn(format_args!("bad version number in -subsystem option"));
     }
     pe.subsystem = name;
-    if lld && !pe.mingw_version_components {
-        pe.subsystem_version = (6, 0);
+    if lld && !pe.header.mingw_version_components {
+        pe.header.subsystem_version = (6, 0);
     }
     if let Some(major) = major {
-        pe.subsystem_version.0 = major;
-        pe.mingw_subsystem_version.0 = major;
-        pe.gnu_explicit |= bald_args_pe::explicit::SUBSYSTEM_MAJOR;
+        pe.header.subsystem_version.0 = major;
+        pe.header.mingw_subsystem_version.0 = major;
+        pe.header.gnu_explicit |= bald_args_pe::explicit::SUBSYSTEM_MAJOR;
     }
     if let Some(minor) = minor {
-        pe.subsystem_version.1 = minor;
-        pe.mingw_subsystem_version.1 = minor;
-        pe.gnu_explicit |= bald_args_pe::explicit::SUBSYSTEM_MINOR;
+        pe.header.subsystem_version.1 = minor;
+        pe.header.mingw_subsystem_version.1 = minor;
+        pe.header.gnu_explicit |= bald_args_pe::explicit::SUBSYSTEM_MINOR;
     }
     Ok(())
 }
@@ -140,24 +140,24 @@ pub fn set_version(pe: &mut bald_args_pe::PeArgs, option: &str, value: &str, lld
     } else {
         version_component(value, option, lld)?
     };
-    if lld && !pe.mingw_version_components {
+    if lld && !pe.header.mingw_version_components {
         // The first numeric switch activates the component history, even if
         // it sets an OS field. Later forwarded COFF options can replace it.
-        pe.subsystem_version = pe.mingw_subsystem_version;
-        pe.mingw_version_components = true;
+        pe.header.subsystem_version = pe.header.mingw_subsystem_version;
+        pe.header.mingw_version_components = true;
     }
     match option {
-        "--major-os-version" => pe.os_version.0 = value,
-        "--minor-os-version" => pe.os_version.1 = value,
-        "--major-image-version" => pe.image_version.0 = value,
-        "--minor-image-version" => pe.image_version.1 = value,
+        "--major-os-version" => pe.header.os_version.0 = value,
+        "--minor-os-version" => pe.header.os_version.1 = value,
+        "--major-image-version" => pe.header.image_version.0 = value,
+        "--minor-image-version" => pe.header.image_version.1 = value,
         "--major-subsystem-version" => {
-            pe.subsystem_version.0 = value;
-            pe.mingw_subsystem_version.0 = value;
+            pe.header.subsystem_version.0 = value;
+            pe.header.mingw_subsystem_version.0 = value;
         }
         "--minor-subsystem-version" => {
-            pe.subsystem_version.1 = value;
-            pe.mingw_subsystem_version.1 = value;
+            pe.header.subsystem_version.1 = value;
+            pe.header.mingw_subsystem_version.1 = value;
         }
         _ => unreachable!("version option checked by parser"),
     }

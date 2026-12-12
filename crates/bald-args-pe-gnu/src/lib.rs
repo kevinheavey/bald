@@ -235,7 +235,7 @@ pub fn header_switch(arg: &str, pe: &mut PeArgs) -> bool {
     let relocations = |pe: &mut PeArgs| pe.fixed = false;
     match arg {
         "--high-entropy-va" => {
-            pe.high_entropy_va = true;
+            pe.header.high_entropy_va = true;
             pe.dynamic_base = Some(true);
             relocations(pe);
         }
@@ -247,24 +247,24 @@ pub fn header_switch(arg: &str, pe: &mut PeArgs) -> bool {
         "--disable-reloc-section" => {
             pe.fixed = true;
             pe.dynamic_base = Some(false);
-            pe.high_entropy_va = false;
+            pe.header.high_entropy_va = false;
         }
         "--disable-dynamicbase" | "--no-dynamicbase" => {
             pe.dynamic_base = Some(false);
-            pe.high_entropy_va = false;
+            pe.header.high_entropy_va = false;
         }
-        "--disable-high-entropy-va" | "--no-high-entropy-va" => pe.high_entropy_va = false,
-        "--nxcompat" | "--disable-nxcompat" | "--no-nxcompat" => pe.nx_compat = arg == "--nxcompat",
+        "--disable-high-entropy-va" | "--no-high-entropy-va" => pe.header.high_entropy_va = false,
+        "--nxcompat" | "--disable-nxcompat" | "--no-nxcompat" => pe.header.nx_compat = arg == "--nxcompat",
         "--tsaware" | "--disable-tsaware" => {
             pe.terminal_server_aware = Some(arg == "--tsaware");
         }
         "--no-seh" | "--disable-no-seh" => pe.no_seh = arg == "--no-seh",
         "--no-isolation" | "--disable-no-isolation" => {
-            pe.allow_isolation = arg != "--no-isolation";
+            pe.header.allow_isolation = arg != "--no-isolation";
         }
-        "--no-bind" | "--disable-no-bind" => pe.allow_bind = arg != "--no-bind",
+        "--no-bind" | "--disable-no-bind" => pe.header.allow_bind = arg != "--no-bind",
         "--wdmdriver" | "--disable-wdmdriver" => pe.driver_wdm = arg == "--wdmdriver",
-        "--forceinteg" | "--disable-forceinteg" => pe.integrity_check = arg == "--forceinteg",
+        "--forceinteg" | "--disable-forceinteg" => pe.header.integrity_check = arg == "--forceinteg",
         "--no-insert-timestamp" => {
             pe.timestamp = 0;
             pe.timestamp_explicit = true;
@@ -383,8 +383,8 @@ mod tests {
             assert!(header_switch(&format!("--no-{name}"), &mut alias));
             assert!(header_switch(&format!("--disable-{name}"), &mut disable));
             assert_eq!(
-                (alias.dynamic_base, alias.high_entropy_va, alias.nx_compat, alias.fixed),
-                (disable.dynamic_base, disable.high_entropy_va, disable.nx_compat, disable.fixed)
+                (alias.dynamic_base, alias.header.high_entropy_va, alias.header.nx_compat, alias.fixed),
+                (disable.dynamic_base, disable.header.high_entropy_va, disable.header.nx_compat, disable.fixed)
             );
         }
     }
@@ -425,14 +425,14 @@ mod tests {
     fn header_switches_fall_through_as_gnu_ld_does() {
         let mut pe = PeArgs::default();
         assert!(header_switch("--disable-dynamicbase", &mut pe));
-        assert_eq!((pe.dynamic_base, pe.high_entropy_va), (Some(false), false));
+        assert_eq!((pe.dynamic_base, pe.header.high_entropy_va), (Some(false), false));
         assert!(!pe.fixed);
         header_switch("--high-entropy-va", &mut pe);
-        assert_eq!((pe.dynamic_base, pe.high_entropy_va), (Some(true), true));
+        assert_eq!((pe.dynamic_base, pe.header.high_entropy_va), (Some(true), true));
         header_switch("--disable-reloc-section", &mut pe);
-        assert!(pe.fixed && pe.dynamic_base == Some(false) && !pe.high_entropy_va);
+        assert!(pe.fixed && pe.dynamic_base == Some(false) && !pe.header.high_entropy_va);
         header_switch("--dynamicbase", &mut pe);
-        assert!(!pe.fixed && pe.dynamic_base == Some(true) && !pe.high_entropy_va);
+        assert!(!pe.fixed && pe.dynamic_base == Some(true) && !pe.header.high_entropy_va);
         assert!(!header_switch("--heap", &mut pe));
     }
 
