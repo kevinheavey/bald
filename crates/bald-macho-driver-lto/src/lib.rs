@@ -386,12 +386,12 @@ fn select_bitcode_archive_members<'link>(
             defined: native
                 .defined
                 .iter()
-                .map(|name| intern_lto_name(&mut names, name.bytes))
+                .map(|name| intern_lto_name(&mut names, name.bytes()))
                 .collect::<Result<_>>()?,
             undefined: native
                 .undefined
                 .iter()
-                .map(|name| intern_lto_name(&mut names, name.bytes))
+                .map(|name| intern_lto_name(&mut names, name.bytes()))
                 .collect::<Result<_>>()?,
         });
     }

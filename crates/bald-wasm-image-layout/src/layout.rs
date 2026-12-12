@@ -27,7 +27,7 @@ pub struct Image<'ctx, 'a> {
     pub timer: &'ctx mut bald_timing::Timer,
     pub tls_type: u32,
     pub type_maps: Vec<Vec<u32>>,
-    pub types: bald_wasm_types::types::Types,
+    pub types: bald_wasm_types::types::TypeGroups,
     pub void_type: u32,
     pub want_ctors: bool,
 }

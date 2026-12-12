@@ -52,7 +52,11 @@ fn snapshots_hash_derived_and_folded_bytes_and_retain_incremental_member_digests
                         has_weak_exports: false,
                         has_weak_dylib_exports: false,
                         names: Default::default(),
-                        object_names: Default::default(),
+                        object_names: {
+                            let mut names = bald_macho_names::ObjectNamesBuilder::with_capacity(1, 0);
+                            names.start_object();
+                            names.finish()
+                        },
                         globals: Default::default(),
                         sections: Vec::new(),
                         imports: Default::default(),

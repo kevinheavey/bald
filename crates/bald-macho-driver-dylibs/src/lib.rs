@@ -190,8 +190,8 @@ fn parse_inner<const EARLY: bool>(
         find_outside_stub(name, (library_paths, framework_paths), &search, syslibroot, exists)
     };
     let external_search = |name: &str| {
-        let ((found, searched), misses) = bald_macho_reexport_memo::noting(|exists| outside(name, exists));
-        bald_macho_reexport_memo::External { misses, found, searched }
+        let (result, misses) = bald_macho_reexport_memo::noting(|exists| outside(name, exists));
+        bald_macho_reexport_memo::External { misses, result }
     };
     // A stub parses alike as an input and as a re-export, whose parse only
     // matches more targets for Mac Catalyst: elsewhere one parse serves both.
@@ -268,8 +268,8 @@ fn parse_inner<const EARLY: bool>(
                 // `locate` starts with the external search, whose answer
                 // and misses are shared with the inline check.
                 let external = reexports.external(&memo_context, name, || external_search(name));
-                let (stub, misses) = match &external.found {
-                    Some(stub) => (Some(stub.clone()), external.misses.clone()),
+                let (stub, misses) = match external.result.path() {
+                    Some(stub) => (Some(stub.to_path_buf()), external.misses.clone()),
                     None => {
                         let from = (path.as_path(), *data, target_cputype, target_subtype);
                         let (stub, more) = bald_macho_reexport_memo::noting(|exists| {
@@ -303,7 +303,7 @@ fn parse_inner<const EARLY: bool>(
             (par.iter(&names))
                 .filter(|name| !name.starts_with('@') && !overrides.iter().any(|(install, _)| install == *name))
                 .for_each(|name| {
-                    if reexports.external(&memo_context, name, || external_search(name)).searched {
+                    if reexports.external(&memo_context, name, || external_search(name)).result.overrides_inline() {
                         located(name);
                     }
                 });
@@ -323,11 +323,11 @@ fn parse_inner<const EARLY: bool>(
             if name.starts_with('@') {
                 let external = external_search(name);
                 replay(&external.misses);
-                return external.searched;
+                return external.result.overrides_inline();
             }
             let external = reexports.external(&memo_context, name, || external_search(name));
             replay(&external.misses);
-            external.searched
+            external.result.overrides_inline()
         };
         // Search for every library the stub inlines at once; the walk
         // through them below replays each answer in order.

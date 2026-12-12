@@ -261,7 +261,7 @@ pub fn order_independent_with(object: &CoffObject<'_>, archives: &[(String, [u8;
     }
     object.sections.iter().enumerate().all(|(index, _)| {
         let name = object.section_name_at(index);
-        let base = name.split(|&byte| byte == b'$').next().unwrap_or(name);
+        let base = bald_coff_types::subsection::Namespace::of(name).bytes();
         ![b".CRT".as_slice(), b".tls", b".ctors", b".dtors", b".eh_frame", b".llvm.call-graph-profile"]
             .iter()
             .any(|section| base.eq_ignore_ascii_case(section))

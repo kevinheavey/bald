@@ -130,36 +130,68 @@ impl<'n> bald_name_table::NameEntry<NameStorage<'n>> for NameId {
 ///
 /// `starts` has one entry per object plus a final end offset; all symbol IDs are
 /// contiguous.
-#[derive(Default)]
 pub struct ObjectNames {
     starts: Vec<usize>,
     names: Vec<NameId>,
 }
 
-impl ObjectNames {
+/// Accumulate names in input order. Only the finished matrix supports lookup.
+///
+/// ```compile_fail,E0599
+/// use bald_macho_names::ObjectNamesBuilder;
+/// let builder = ObjectNamesBuilder::default();
+/// builder.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(0, 0));
+/// ```
+///
+/// ```compile_fail,E0382
+/// use bald_macho_names::ObjectNamesBuilder;
+/// let mut builder = ObjectNamesBuilder::default();
+/// let matrix = builder.finish();
+/// builder.start_object();
+/// ```
+#[derive(Default)]
+pub struct ObjectNamesBuilder {
+    starts: Vec<usize>,
+    names: Vec<NameId>,
+}
+
+/// Names can only be appended to the current object.
+pub struct ObjectNameRow<'a>(&'a mut Vec<NameId>);
+
+impl ObjectNamesBuilder {
+    #[inline]
     pub fn with_capacity(objects: usize, symbols: usize) -> Self {
         Self { starts: Vec::with_capacity(objects + 1), names: Vec::with_capacity(symbols) }
     }
 
     #[inline]
-    pub fn start_object(&mut self) {
+    pub fn start_object(&mut self) -> ObjectNameRow<'_> {
         self.starts.push(self.names.len());
+        ObjectNameRow(&mut self.names)
     }
 
+    /// Seal the final row, including when the last object has no symbols.
+    #[inline]
+    pub fn finish(mut self) -> ObjectNames {
+        self.starts.push(self.names.len());
+        ObjectNames { starts: self.starts, names: self.names }
+    }
+}
+
+impl ObjectNameRow<'_> {
     #[inline]
     pub fn push(&mut self, name: NameId) {
-        self.names.push(name);
+        self.0.push(name);
     }
+}
 
-    #[inline]
+impl ObjectNames {
     /// Canonicalize references after resolving aliases of imports.
+    #[inline]
     pub fn remap(&mut self, map: impl Fn(NameId) -> NameId) {
         for name in &mut self.names {
             *name = map(*name);
         }
-    }
-    pub fn finish(&mut self) {
-        self.starts.push(self.names.len());
     }
 
     #[inline]
@@ -328,14 +360,37 @@ mod tests {
     }
 
     #[test]
+    fn finishing_without_objects_only_writes_the_end_offset() {
+        let matrix = ObjectNamesBuilder::with_capacity(0, 0).finish();
+        assert_eq!(matrix.starts, [0]);
+        assert!(matrix.names.is_empty());
+    }
+
+    #[test]
+    fn alias_remapping_preserves_empty_rows_and_reuses_storage() {
+        let mut builder = ObjectNamesBuilder::with_capacity(3, 1);
+        let starts = builder.starts.as_ptr();
+        let names = builder.names.as_ptr();
+        builder.start_object();
+        builder.start_object().push(NameId(4));
+        builder.start_object();
+        let mut matrix = builder.finish();
+        matrix.remap(|id| if id == NameId(4) { NameId(7) } else { id });
+        assert_eq!(matrix.starts.as_ptr(), starts);
+        assert_eq!(matrix.names.as_ptr(), names);
+        assert_eq!(matrix.starts, [0, 0, 1, 1]);
+        assert_eq!(matrix.get(InputSymbolId::from_indices_unchecked(1, 0)), NameId(7));
+        assert!(matrix.object(ObjectId::from_usize_unchecked(2)).is_empty());
+    }
+
+    #[test]
     fn object_names_are_flat_and_directly_indexable() {
-        let mut object_names = ObjectNames::with_capacity(2, 3);
-        object_names.start_object();
-        object_names.push(NameId::from_usize_unchecked(4));
-        object_names.push(NameId::from_usize_unchecked(7));
-        object_names.start_object();
-        object_names.push(NameId::from_usize_unchecked(9));
-        object_names.finish();
+        let mut object_names = ObjectNamesBuilder::with_capacity(2, 3);
+        let mut row = object_names.start_object();
+        row.push(NameId::from_usize_unchecked(4));
+        row.push(NameId::from_usize_unchecked(7));
+        object_names.start_object().push(NameId::from_usize_unchecked(9));
+        let object_names = object_names.finish();
         assert_eq!(
             object_names.object(ObjectId::from_usize_unchecked(0)),
             &[NameId::from_usize_unchecked(4), NameId::from_usize_unchecked(7)]

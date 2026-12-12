@@ -346,9 +346,8 @@ pub fn resolve_finish<'link>(
     } = *options;
     // With no replacing SECTIONS script, define the standard image bounds.
     let standard_symbols = script_layout.is_none_or(|script| script.insert().is_some());
-    let version_nodes = version_script
-        .filter(|_| dynamic && !relocatable && !symbols.ld_lld)
-        .map_or(&[][..], |script| script.nodes.as_slice());
+    let version_nodes =
+        version_script.filter(|_| dynamic && !relocatable && !symbols.ld_lld).map_or(&[][..], |script| script.nodes());
     let gnu_bounds = !relocatable
         && !shared
         && !symbols.ld_lld

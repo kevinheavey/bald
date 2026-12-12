@@ -16,7 +16,7 @@ pub struct Uses<'r, 'a> {
     pub global_imports: &'r mut [Import<'a>],
     pub tables: &'r mut bald_wasm_tables::tables::Tables<'a>,
     pub type_maps: &'r mut [Vec<u32>],
-    pub types: &'r mut bald_wasm_types::types::Types,
+    pub types: &'r mut bald_wasm_types::types::TypeGroups,
     pub imports: &'r mut [(Import<'a>, u32)],
     pub tag_imports: &'r mut [(Import<'a>, u32)],
     pub import_order: Option<&'r [(u8, u32)]>,
@@ -66,8 +66,8 @@ pub fn retain(uses: Uses<'_, '_>) -> anyhow::Result<()> {
     if inputs().any(|(object, _)| object.modern_types()) {
         return Ok(());
     }
-    let mut order = Vec::with_capacity(types.values.len());
-    let mut new = vec![u32::MAX; types.values.len()];
+    let mut order = Vec::with_capacity(types.groups().len());
+    let mut new = vec![u32::MAX; types.groups().len()];
     fn add(new: &mut [u32], order: &mut Vec<u32>, ty: u32) {
         let slot = &mut new[ty as usize];
         if *slot == u32::MAX {
@@ -166,11 +166,10 @@ pub fn retain(uses: Uses<'_, '_>) -> anyhow::Result<()> {
     for &(oi, ti) in live_tags {
         add(&mut new, &mut order, type_maps[oi][objects[oi].tags[ti] as usize]);
     }
-    if order.len() == types.values.len() && order.iter().enumerate().all(|(i, &ty)| ty == i as u32) {
+    if order.len() == types.groups().len() && order.iter().enumerate().all(|(i, &ty)| ty == i as u32) {
         return Ok(());
     }
-    let mut values = std::mem::take(&mut types.values);
-    types.values = order.iter().map(|&ty| std::mem::take(&mut values[ty as usize])).collect();
+    types.retain_in_order(&order);
     let map = |ty: &mut u32| *ty = new[*ty as usize];
     for map_row in type_maps.iter_mut() {
         map_row.iter_mut().for_each(map);

@@ -9,7 +9,7 @@ use bald_macho_core::{Arch, Def, MachoOpts, OutSec, OutputMode, validate_archite
 use bald_macho_dylib::MachoDylib;
 use bald_macho_ids::DylibOrdinal;
 use bald_macho_input::MachoObject;
-use bald_macho_names::{NameId, NameTable, ObjectNames};
+use bald_macho_names::{NameId, NameTable, ObjectNames, ObjectNamesBuilder};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub struct Prepared<'link> {
@@ -124,21 +124,20 @@ pub fn prepare<'link>(
     };
     let ((mut object_names, mut boundary_names), split) = par.join(
         |_| {
-            let mut object_names = ObjectNames::with_capacity(symbol_names.len(), total_symbols);
+            let mut object_names = ObjectNamesBuilder::with_capacity(symbol_names.len(), total_symbols);
             // Names that may be section$ or segment$ bound references.
             let mut boundary_names = Vec::new();
             for object in &symbol_names {
-                object_names.start_object();
+                let mut row = object_names.start_object();
                 for &(name, hash) in object {
                     let id = names.intern_hashed_unchecked(name, hash);
-                    object_names.push(id);
+                    row.push(id);
                     if name.starts_with(b"section$") || name.starts_with(b"segment$") {
                         boundary_names.push((id, name));
                     }
                 }
             }
-            object_names.finish();
-            (object_names, boundary_names)
+            (object_names.finish(), boundary_names)
         },
         |par| atoms::split(par, atom_options, &mut objects),
     );

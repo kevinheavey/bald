@@ -1,3 +1,4 @@
+use bald_macho_dylib::ExternalStub;
 use std::path::{Path, PathBuf};
 
 /// Where ld64 keeps public libraries, which a client links directly when a
@@ -100,14 +101,14 @@ pub fn find_outside_stub(
     search: &bald_macho_driver_paths::Search<'_>,
     syslibroot: &[PathBuf],
     mut exists: impl FnMut(&Path) -> bool,
-) -> (Option<PathBuf>, bool) {
+) -> ExternalStub {
     let user = bald_macho_driver_paths::Search { no_defaults: true, ..*search };
     if let Some(found) = find_reexport_search(install, libraries, frameworks, &user, &mut exists) {
-        return (Some(found), true);
+        return ExternalStub::UserDirectory(found);
     }
     let found = find_reexport_search(install, &[], &[], search, &mut exists)
         .or_else(|| tbd_for_install_name(syslibroot, install, &mut exists));
-    (found, false)
+    found.map_or(ExternalStub::Missing, ExternalStub::Fallback)
 }
 
 /// Where ld64 looks for a re-exported library that is not under the SDK:

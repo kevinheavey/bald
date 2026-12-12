@@ -181,6 +181,7 @@ dependencies = [
  "bald-script-sections",
  "bald-script-sort-section",
  "bald-script-wrap",
+ "bald-version-script",
 ]
 
 [[package]]

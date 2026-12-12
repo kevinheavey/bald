@@ -313,9 +313,6 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 args.elf.layout.control.ld_lld = true;
                 args.elf.linking.z_flags.symbols.ld_lld = true;
             }
-            if let Some(script) = &mut args.elf.dynamic.version_script {
-                script.lld = lld;
-            }
             return Ok(ControlFlow::Continue(args));
         }
         Ok(ControlFlow::Break(request)) => request,
@@ -569,7 +566,12 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
             let base = output.file_name().unwrap_or(output.as_os_str());
             base.to_string_lossy().into_owned()
         });
-        let script = state.elf_dynamic.args.version_script.take().unwrap_or_default();
+        let script = state
+            .elf_dynamic
+            .args
+            .version_script
+            .take()
+            .unwrap_or_else(|| bald_version_script::VersionScript::empty(state.common.mode.lld()));
         state.elf_dynamic.args.version_script = Some(script.with_default_version(&name));
     }
     if !bald_args_native::has_link_inputs(state) {

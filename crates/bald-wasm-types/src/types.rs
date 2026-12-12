@@ -175,10 +175,48 @@ impl InputTypes {
 #[derive(Default)]
 pub struct Types {
     table: hashbrown::HashMap<Vec<u8>, u32>,
-    pub values: Vec<Vec<u8>>,
+    values: Vec<Vec<u8>>,
     count: u32,
 }
+/// Encoded output groups after interning. A recursive group can represent
+/// multiple type indices, so its position need not be a member index.
+pub struct TypeGroups(Vec<Vec<u8>>);
+
+impl TypeGroups {
+    #[inline]
+    pub fn groups(&self) -> &[Vec<u8>] {
+        &self.0
+    }
+
+    #[inline]
+    pub fn into_groups(self) -> Vec<Vec<u8>> {
+        self.0
+    }
+
+    /// Both writers bypass this permutation for modern, recursive inputs.
+    /// Each retained flat signature appears once in registration order.
+    #[inline]
+    pub fn retain_in_order(&mut self, order: &[u32]) {
+        let mut groups = std::mem::take(&mut self.0);
+        self.0 = order.iter().map(|&i| std::mem::take(&mut groups[i as usize])).collect();
+    }
+}
+
 impl Types {
+    pub fn groups(&self) -> &[Vec<u8>] {
+        &self.values
+    }
+
+    /// Discard the signature index before the first output permutation.
+    ///
+    /// ```compile_fail,E0599
+    /// let mut output = bald_wasm_types::types::Types::default().finish();
+    /// output.intern(&[0x60, 0, 0]).unwrap();
+    /// ```
+    pub fn finish(self) -> TypeGroups {
+        TypeGroups(self.values)
+    }
+
     pub fn intern(&mut self, signature: &[u8]) -> Result<u32> {
         // Linker-generated types are flat signatures. Use exactly the same
         // key as a dependency-free input group without parsing a tiny module.
@@ -243,6 +281,21 @@ mod tests {
     }
 
     #[test]
+    fn finished_groups_move_once_and_can_drop_unused_signatures() {
+        let mut types = Types::default();
+        for signature in [&[0x60, 0, 0][..], &[0x60, 1, 0x7f, 0], &[0x60, 0, 1, 0x7e]] {
+            types.intern(signature).unwrap();
+        }
+        let storage = types.groups().as_ptr();
+        let last = types.groups()[2].as_ptr();
+        let mut output = types.finish();
+        assert_eq!(output.groups().as_ptr(), storage);
+        output.retain_in_order(&[2, 0]);
+        assert_eq!(output.groups()[0].as_ptr(), last);
+        assert_eq!(output.into_groups(), [vec![0x60, 0, 1, 0x7e], vec![0x60, 0, 0]]);
+    }
+
+    #[test]
     fn singleton_rec_group_and_implicit_type_are_identical() {
         let a = input(&[1, 0x60, 0, 0]);
         let b = input(&[1, 0x4e, 1, 0x60, 0, 0]);
@@ -250,7 +303,7 @@ mod tests {
         let mut types = Types::default();
         assert_eq!(types.intern_input(&a).unwrap(), types.intern_input(&b).unwrap());
         assert_eq!(types.intern(&[0x60, 0, 0]).unwrap(), 0);
-        assert_eq!(types.values.len(), 1);
+        assert_eq!(types.finish().groups().len(), 1);
     }
 
     #[test]
@@ -263,7 +316,7 @@ mod tests {
         let mut types = Types::default();
         assert_eq!(types.intern_input(&a).unwrap(), [0, 1]);
         assert_eq!(types.intern_input(&b).unwrap(), [2, 0, 1]);
-        assert_eq!(types.values.len(), 2); // groups, not member count
+        assert_eq!(types.finish().groups().len(), 2); // groups, not member count
     }
 
     #[test]

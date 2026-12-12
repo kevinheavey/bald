@@ -541,7 +541,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
         tls_type,
         get_tls_base_type,
         type_maps,
-        types,
+        types: types.finish(),
         void_type,
     })
 }

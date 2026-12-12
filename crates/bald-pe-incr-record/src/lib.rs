@@ -666,7 +666,7 @@ fn merges(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(Vec<u8>, u32)> {
                     continue;
                 }
                 let name = object.section_name_at(si);
-                let base = name.split(|&b| b == b'$').next().unwrap_or(name);
+                let base = bald_coff_types::subsection::Namespace::of(name).bytes();
                 if p.outsecs[placement.out.index()].name != base {
                     merges.entry(base).or_insert(placement.out.index() as u32);
                 }

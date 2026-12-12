@@ -39,7 +39,7 @@ pub fn lookup_export(
         let (version, false) = version? else { return None };
         // The cheap tests first: most library keys name a version the script
         // does not declare, or a base nothing defines.
-        if !script.nodes.iter().any(|node| node.name().is_some_and(|bound| bound == version)) {
+        if !script.nodes().iter().any(|node| node.name().is_some_and(|bound| bound == version)) {
             return None;
         }
         let id = resolution.lookup_idx(base)?;
@@ -50,7 +50,7 @@ pub fn lookup_export(
         let matches = match super::split_symver(global.name()).1 {
             Some((bound, true)) => bound == version,
             None => matches!(script.classify(base), Some(bald_version_script::ExportVersion::Node(node))
-                if script.nodes[node].name().is_some_and(|bound| bound == version)),
+                if script.nodes()[node].name().is_some_and(|bound| bound == version)),
             Some((_, false)) => false,
         };
         matches.then_some(id)

@@ -36,7 +36,7 @@ pub fn prepare(
                 continue;
             }
             let name = object.section_name_at(si);
-            let name = name.split(|&b| b == b'$').next().unwrap_or(name);
+            let name = bald_coff_types::subsection::Namespace::of(name).bytes();
             if ![b".data".as_slice(), b".rdata", b".xdata", b".pdata", b".bss", b".tls", b".CRT"].contains(&name) {
                 continue;
             }
@@ -68,7 +68,9 @@ pub fn prepare(
                     o.sections
                         .iter()
                         .enumerate()
-                        .filter(move |(si, _)| o.section_name_at(*si).split(|&b| b == b'$').next() == Some(name))
+                        .filter(move |(si, _)| {
+                            bald_coff_types::subsection::Namespace::of(o.section_name_at(*si)).bytes() == name
+                        })
                         .map(|(_, s)| bald_coff_types::align_of_characteristics(s.characteristics))
                 })
                 .max()

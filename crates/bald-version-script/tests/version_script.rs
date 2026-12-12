@@ -27,7 +27,7 @@ fn unterminated_comments_are_errors_even_after_a_complete_node() {
 #[test]
 fn comments_separate_tokens_without_needing_whitespace() {
     let script = VersionScript::parse("V/*name*/{ global: foo/*symbol*/; local: *; };").unwrap();
-    assert_eq!(script.nodes[0].name.as_ref().unwrap().as_slice(), b"V");
+    assert_eq!(script.nodes()[0].name.as_ref().unwrap().as_slice(), b"V");
     assert_eq!(script.classify(b"foo"), node(0));
     assert_eq!(script.classify(b"other"), None);
 }
@@ -134,10 +134,10 @@ fn quoted_patterns_are_literal() {
 #[test]
 fn two_nodes_with_parent() {
     let vs = VersionScript::parse("V1 { global: a; local: *; }; V2 { global: b; } V1;").unwrap();
-    assert_eq!(vs.nodes.len(), 2);
+    assert_eq!(vs.nodes().len(), 2);
     assert_eq!(vs.classify(b"a"), node(0));
     assert_eq!(vs.classify(b"b"), node(1));
-    assert_eq!(vs.nodes[1].parents, ["V1"]);
+    assert_eq!(vs.nodes()[1].parents, ["V1"]);
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn escaped_names_without_wildcards_are_exact() {
 #[test]
 fn several_dependencies_are_kept_and_each_must_precede_the_child() {
     let script = VersionScript::parse("V1 {}; V2 {}; V3 { foo; } V2 V1;").unwrap();
-    assert_eq!(script.nodes[2].parents, ["V2", "V1"]);
+    assert_eq!(script.nodes()[2].parents, ["V2", "V1"]);
     for text in ["V1 {}; V2 {} V1 missing;", "V1 {} V2; V2 {};"] {
         assert!(VersionScript::parse(text).is_err(), "{text}");
     }

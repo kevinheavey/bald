@@ -9,8 +9,8 @@ fn raw_names_and_version_dependencies_preserve_exact_identity() {
             let bytes =
                 [source_version, b" { global: \"", name, b"\"; local: *; }; CHILD {} ", source_version, b";"].concat();
             let script = VersionScript::parse_bytes_with(&bytes, lld).unwrap();
-            assert_eq!(script.nodes[0].name.as_ref().unwrap().as_slice(), version);
-            assert_eq!(script.nodes[1].parents[0].as_slice(), version);
+            assert_eq!(script.nodes()[0].name.as_ref().unwrap().as_slice(), version);
+            assert_eq!(script.nodes()[1].parents[0].as_slice(), version);
             assert_eq!(script.classify(name), Some(ExportVersion::Node(0)));
             assert_eq!(script.classify(b"chosen"), None);
             let qualified = [name, b"@@", version].concat();

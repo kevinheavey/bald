@@ -88,8 +88,8 @@ pub fn indices<'a, 'link>(
             position: position(object.data),
             eager: eager.contains(&(object.data.as_ptr() as usize)) || position(object.data).0 == usize::MAX,
             forced: false,
-            definitions: symbols.defined.into_iter().map(|name| name.bytes).collect(),
-            references: symbols.undefined.into_iter().map(|name| name.bytes).collect(),
+            definitions: symbols.defined.into_iter().map(|name| name.bytes()).collect(),
+            references: symbols.undefined.into_iter().map(|name| name.bytes()).collect(),
         });
     }
     // Physical archive order is retained within each original input argument.

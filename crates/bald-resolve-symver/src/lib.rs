@@ -256,7 +256,7 @@ pub fn fold_versions<'link>(
                     && version_script.is_some_and(|script| match script.classify(&name[..at]) {
                         None => true,
                         Some(bald_version_script::ExportVersion::Node(node)) => {
-                            own_node = script.nodes[node].name() == Some((&name[at + 2..]).into());
+                            own_node = script.nodes()[node].name() == Some((&name[at + 2..]).into());
                             !own_node || weak_later
                         }
                         Some(bald_version_script::ExportVersion::Base) => false,
@@ -436,7 +436,7 @@ pub fn fold_versions<'link>(
                             // without that check.
                             allow_multiple_definitions || plain.same_file(versioned) || !version_script.is_some_and(|script| {
                                 matches!(script.classify(alias), Some(bald_version_script::ExportVersion::Node(node))
-                                        if script.nodes[node].name().is_some_and(|bound| bound == &name[at + 2..]))
+                                        if script.nodes()[node].name().is_some_and(|bound| bound == &name[at + 2..]))
                             }),
                             (lld_duplicates, duplicate_warnings),
                             errors,
@@ -557,7 +557,7 @@ pub fn fold_versions<'link>(
                 };
             defined
                 && match version_script.filter(|_| !excluded).and_then(|script| match script.classify(base) {
-                    Some(bald_version_script::ExportVersion::Node(node)) => script.nodes[node].name(),
+                    Some(bald_version_script::ExportVersion::Node(node)) => script.nodes()[node].name(),
                     _ => None,
                 }) {
                     Some(bound) => bound == version,
@@ -577,7 +577,7 @@ pub fn fold_versions<'link>(
             && version_script.is_some_and(|script| {
                 script
                     .exact_global_node(base)
-                    .is_some_and(|node| script.nodes[node].name().map(|name| name.as_ref()) == Some(version))
+                    .is_some_and(|node| script.nodes()[node].name().map(|name| name.as_ref()) == Some(version))
             })
         {
             global.visibility = STV_HIDDEN;

@@ -47,13 +47,13 @@ pub fn build_definitions(
     define_undeclared: bool,
 ) -> Result<Definitions> {
     let named_definition_count =
-        script.into_iter().flat_map(|script| script.nodes.iter()).filter(|node| node.name.is_some()).count();
+        script.into_iter().flat_map(|script| script.nodes().iter()).filter(|node| node.name.is_some()).count();
     validate_version_count(
         named_definition_count.checked_add(2).context("ELF version-definition count overflows usize")?,
     )?;
     let definition_names = script.filter(|script| script.has_named_version()).into_iter().flat_map(|script| {
         std::iter::once(base_name.len())
-            .chain(script.nodes.iter().filter_map(|node| node.name.as_ref().map(|name| name.len())))
+            .chain(script.nodes().iter().filter_map(|node| node.name.as_ref().map(|name| name.len())))
     });
     crate::base::validate_dynstr_growth(dynstr.len(), definition_names, "version definition")?;
     let mut explicit = FxHashMap::default();
@@ -72,7 +72,7 @@ pub fn build_definitions(
             });
             let mut next = 2u16;
             let mut name_offsets = FxHashMap::default();
-            for node in script.nodes.iter() {
+            for node in script.nodes().iter() {
                 match &node.name {
                     Some(name) => {
                         let offset = append_string(dynstr, name.as_slice());
@@ -92,11 +92,11 @@ pub fn build_definitions(
                 }
             }
             let used_versions = std::cell::OnceCell::<FxHashSet<&[u8]>>::new();
-            for (index, node) in script.nodes.iter().enumerate() {
+            for (index, node) in script.nodes().iter().enumerate() {
                 let Some(name) = node.name() else {
                     continue;
                 };
-                let unused_empty = !script.lld
+                let unused_empty = !script.lld()
                     && script.default_node() != Some(index)
                     && node.patterns(false, false).is_empty()
                     && node.patterns(false, true).is_empty()
@@ -115,14 +115,14 @@ pub fn build_definitions(
                         .iter()
                         // LLD accepts dependencies for script validation but
                         // does not serialize them into version definitions.
-                        .filter(|_| !script.lld)
+                        .filter(|_| !script.lld())
                         .rev()
                         .filter_map(|parent| name_offsets.get(parent.as_slice()).copied())
                         .collect(),
                 });
             }
         } else {
-            node_indices = vec![VER_NDX_GLOBAL; script.nodes.len()];
+            node_indices = vec![VER_NDX_GLOBAL; script.nodes().len()];
         }
     }
     if define_undeclared && !explicit_versions.is_empty() {
@@ -153,12 +153,12 @@ pub fn mark_empty_definitions<'a>(
     script: &VersionScript,
     names: impl IntoIterator<Item = &'a [u8]>,
 ) {
-    if script.lld {
+    if script.lld() {
         return;
     }
     let mut unused: FxHashMap<&[u8], usize> = FxHashMap::default();
     let mut record = 1;
-    for (index, node) in script.nodes.iter().enumerate() {
+    for (index, node) in script.nodes().iter().enumerate() {
         let Some(name) = node.name() else { continue };
         if script.default_node() != Some(index)
             && [

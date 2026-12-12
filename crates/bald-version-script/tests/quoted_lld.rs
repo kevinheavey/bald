@@ -47,8 +47,8 @@ fn lld_node_and_dependency_quotes_are_identity_bytes() {
         let text = format!("\"{name}\" {{ global: foo; }}; V2 {{ global: bar; }} \"{name}\";");
         assert!(VersionScript::check_syntax(&text).is_ok());
         let script = VersionScript::parse_with(&text, true).unwrap();
-        assert_eq!(script.nodes[0].name.as_ref().unwrap().as_slice(), format!("\"{name}\"").as_bytes());
-        assert_eq!(script.nodes[1].parents, [format!("\"{name}\"")]);
+        assert_eq!(script.nodes()[0].name.as_ref().unwrap().as_slice(), format!("\"{name}\"").as_bytes());
+        assert_eq!(script.nodes()[1].parents, [format!("\"{name}\"")]);
         assert_eq!(script.classify(b"foo"), Some(ExportVersion::Node(0)));
         assert_eq!(script.classify(b"bar"), Some(ExportVersion::Node(1)));
         assert_eq!(VersionScript::parse_with(&text, false).is_ok(), name == "V1");

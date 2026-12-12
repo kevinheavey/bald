@@ -34,9 +34,8 @@ impl DynamicList {
         Self::parse_file_for::<false>(text)
     }
     pub fn parse_file_for<const LLD: bool>(text: &str) -> bald_error_core::Result<Vec<Pattern>> {
-        let script = VersionScript::parse_inner::<true>(text.as_bytes(), LLD)
-            .map_err(|error| message(error.kind(), error.message()))?;
-        Ok(std::sync::Arc::unwrap_or_clone(script.nodes).into_iter().flat_map(|node| node.globals).collect())
+        let script = VersionScript::parse_inner::<true>(text.as_bytes(), LLD).map_err(ParseError::into_error)?;
+        Ok(Arc::unwrap_or_clone(script.nodes).into_iter().flat_map(|node| node.globals).collect())
     }
     pub fn add_file(&mut self, text: &str) -> bald_error_core::Result<()> {
         self.add_file_for::<false>(text)
@@ -45,10 +44,9 @@ impl DynamicList {
         self.add_bytes_for(text.as_bytes(), LLD)
     }
     pub fn add_bytes_for(&mut self, text: &[u8], lld: bool) -> bald_error_core::Result<()> {
-        let script =
-            VersionScript::parse_inner::<true>(text, lld).map_err(|error| message(error.kind(), error.message()))?;
+        let script = VersionScript::parse_inner::<true>(text, lld).map_err(ParseError::into_error)?;
         self.lld = lld;
-        for node in std::sync::Arc::unwrap_or_clone(script.nodes) {
+        for node in Arc::unwrap_or_clone(script.nodes) {
             node.globals.into_iter().for_each(|pattern| self.add(pattern));
             self.cpp.extend(node.cpp_globals);
         }
@@ -129,31 +127,35 @@ impl VersionNode {
 /// that used the link's grammar.
 #[derive(Debug, Clone)]
 pub struct CheckedText {
-    pub bytes: bald_script_bytes::ScriptText,
-    /// The parse and the grammar (LLD when true) that made it.
-    parsed: Option<(VersionScript, bool)>,
+    bytes: bald_script_bytes::ScriptText,
+    parsed: Option<VersionScript>,
 }
 impl CheckedText {
+    /// Borrow the exact input whose parse was checked.
+    #[inline]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
     /// Parse as a whole script in the `lld` grammar.
     pub fn into_script(self, lld: bool) -> bald_error_core::Result<VersionScript> {
-        match self.parsed.filter(|&(_, grammar)| grammar == lld) {
-            Some((script, _)) => VersionScript::finish_parse(Ok(script), lld),
+        match self.parsed.filter(|parsed| parsed.lld == lld) {
+            Some(script) => script.finish_parse(),
             None => VersionScript::parse_bytes_with(&self.bytes, lld),
         }
     }
     /// Append as a further `lld`-grammar file of `script`.
     pub fn append_to(self, script: &mut VersionScript) -> bald_error_core::Result<()> {
-        match self.parsed.filter(|&(_, grammar)| grammar == script.lld) {
-            Some((parsed, _)) => script.append_parsed(parsed),
+        match self.parsed.filter(|parsed| parsed.lld == script.lld) {
+            Some(parsed) => script.append_parsed(parsed),
             None => script.append_bytes(&self.bytes),
         }
     }
 }
 #[derive(Debug, Clone, Default)]
 pub struct VersionScript {
-    pub lld: bool,
+    lld: bool,
     /// Shared by clones: a link copies its arguments, script included.
-    pub nodes: std::sync::Arc<Vec<VersionNode>>,
+    nodes: Arc<Vec<VersionNode>>,
     exact_global: ExactIndex,
     /// Exact local name to its first version node.
     exact_local: ExactIndex,
@@ -215,6 +217,17 @@ enum MatchPolicy {
 }
 
 impl VersionScript {
+    pub fn empty(lld: bool) -> Self {
+        Self { lld, ..Self::default() }
+    }
+    #[inline]
+    pub fn nodes(&self) -> &[VersionNode] {
+        &self.nodes
+    }
+    #[inline]
+    pub fn lld(&self) -> bool {
+        self.lld
+    }
     pub fn parse(text: &str) -> bald_error_core::Result<VersionScript> {
         Self::parse_bytes_with(text.as_bytes(), false)
     }
@@ -231,16 +244,11 @@ impl VersionScript {
     }
     /// Reuse tokens checked before an implicit script expands its INPUTs.
     pub fn parse_tokenized(text: &[u8], tokens: Vec<Tok>, lld: bool) -> bald_error_core::Result<VersionScript> {
-        Self::finish_parse(Self::parse_tokens(text, tokens, false, lld), lld)
+        Self::parse_tokens(text, tokens, false, lld).map_err(ParseError::into_error)?.finish_parse()
     }
-    fn finish_parse(parsed: Result<VersionScript, ParseError>, lld: bool) -> bald_error_core::Result<VersionScript> {
-        parsed
-            .map(|script| VersionScript { lld, ..script })
-            .and_then(|script| {
-                script.validate_anonymous()?;
-                script.validate().map(|()| script)
-            })
-            .map_err(|error| message(error.kind(), error.message()))
+    fn finish_parse(self) -> bald_error_core::Result<Self> {
+        self.validate_anonymous().and_then(|()| self.validate()).map_err(ParseError::into_error)?;
+        Ok(self)
     }
     /// Check grammar before merging; validate node policy after combining.
     pub fn check_syntax(text: &str) -> bald_error_core::Result<()> {
@@ -250,7 +258,7 @@ impl VersionScript {
         Self::parse_inner::<false>(text, false)
             .or_else(|_| Self::parse_inner::<false>(text, true))
             .map(drop)
-            .map_err(|error| message(error.kind(), error.message()))
+            .map_err(ParseError::into_error)
     }
     /// [`Self::check_syntax_bytes`], keeping the parse when the link's own
     /// grammar accepts the file so that the merge need not parse it again.
@@ -261,13 +269,13 @@ impl VersionScript {
         let bytes = bytes.into();
         // A mapped script outlives its patterns' names, which can stay in it.
         let parsed = match Self::parse_kept(&bytes, bytes.keep().as_ref(), lld) {
-            Ok(script) => Some((script, lld)),
+            Ok(script) => Some(script),
             Err(own) => match Self::parse_inner::<false>(&bytes, !lld) {
                 Ok(_) => None,
                 // Both grammars reject it: report LLD's error, as the check does.
                 Err(other) => {
                     let error = if lld { own } else { other };
-                    return Err(message(error.kind(), error.message()));
+                    return Err(error.into_error());
                 }
             },
         };
@@ -329,7 +337,7 @@ impl VersionScript {
         // SAFETY (both): `keep` is the mapping `text` borrows from.
         if let Some((globals, locals)) = unsafe { bald_version_script_lex::export_list::parse(text, keep, lld) } {
             let filters = [&[][..], &locals, &[], &[]].map(Wildcards::new); // Exact globals need no filter.
-            return Ok(Self::indexed(vec![VersionNode { globals, locals, filters, ..Default::default() }]));
+            return Ok(Self::indexed(vec![VersionNode { globals, locals, filters, ..Default::default() }], lld));
         }
         let tokens = unsafe { bald_version_script_lex::tokenize_shared(text, lld, keep) }?;
         Self::parse_tokens(text, tokens, false, lld)
@@ -365,9 +373,9 @@ impl VersionScript {
         if nodes.is_empty() {
             return Err("empty version script".into());
         }
-        Ok(Self::indexed(nodes))
+        Ok(Self::indexed(nodes, lld))
     }
-    fn indexed(nodes: Vec<VersionNode>) -> Self {
+    fn indexed(nodes: Vec<VersionNode>, lld: bool) -> Self {
         // Index exact patterns, with the first node winning; anonymous nodes
         // come first.
         let order: Vec<usize> = (0..nodes.len())
@@ -379,12 +387,12 @@ impl VersionScript {
         let (exact_cpp_global, exact_cpp_local) = (index(true, false), index(true, true));
         let has_cpp = nodes.iter().any(|n| !n.cpp_globals.is_empty() || !n.cpp_locals.is_empty());
         VersionScript {
-            lld: false,
+            lld,
             has_exact: !(exact_global.is_empty()
                 && exact_local.is_empty()
                 && exact_cpp_global.is_empty()
                 && exact_cpp_local.is_empty()),
-            nodes: std::sync::Arc::new(nodes),
+            nodes: Arc::new(nodes),
             exact_global,
             exact_local,
             exact_cpp_global,
@@ -404,20 +412,16 @@ impl VersionScript {
     }
     /// Append already checked implicit VERSION tokens, preserving merge order.
     pub fn append_tokenized(&mut self, text: &[u8], tokens: Vec<Tok>) -> bald_error_core::Result<()> {
-        let extra = Self::parse_tokens(text, tokens, false, self.lld)
-            .map_err(|error| message(error.kind(), error.message()))?;
+        let extra = Self::parse_tokens(text, tokens, false, self.lld).map_err(ParseError::into_error)?;
         self.append_parsed(extra)
     }
     fn append_parsed(&mut self, extra: VersionScript) -> bald_error_core::Result<()> {
-        extra.validate_anonymous().map_err(|error| message(error.kind(), error.message()))?;
+        extra.validate_anonymous().map_err(ParseError::into_error)?;
         let default_node = self.default_node;
-        let lld = self.lld;
-        let mut nodes = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.nodes));
-        nodes.extend(std::sync::Arc::unwrap_or_clone(extra.nodes));
-        *self = Self::indexed(nodes);
-        self.default_node = default_node;
-        self.lld = lld;
-        self.validate().map_err(|error| message(error.kind(), error.message()))
+        let mut nodes = Arc::unwrap_or_clone(std::mem::take(&mut self.nodes));
+        nodes.extend(Arc::unwrap_or_clone(extra.nodes));
+        *self = Self { default_node, ..Self::indexed(nodes, self.lld) };
+        self.validate().map_err(ParseError::into_error)
     }
     /// Section export entries are patterns, independent of script lexer syntax.
     pub fn append_export_patterns(&mut self, version: &[u8], names: Vec<Vec<u8>>) -> bald_error_core::Result<()> {
@@ -461,18 +465,12 @@ impl VersionScript {
         let Some(slot) = memo.and_then(|m| m.1.slots().get(index)) else {
             return classify();
         };
-        let version = match slot.load(std::sync::atomic::Ordering::Relaxed) {
-            0 => classify(),
-            1 => return None,
-            2 => return Some(ExportVersion::Base),
-            node => return Some(ExportVersion::Node(node as usize - 3)),
-        };
+        if let Some(version) = Self::decode_class(slot.load(std::sync::atomic::Ordering::Relaxed)) {
+            return version;
+        }
+        let version = classify();
         if REMEMBER {
-            let code = version.map_or(1, |v| match v {
-                ExportVersion::Base => 2,
-                ExportVersion::Node(node) => u32::try_from(node + 3).unwrap_or(0),
-            });
-            slot.store(code, std::sync::atomic::Ordering::Relaxed);
+            slot.store(Self::encode_class(version), std::sync::atomic::Ordering::Relaxed);
         }
         version
     }
@@ -503,7 +501,10 @@ impl VersionScript {
     }
     /// `classify` as a nonzero code: 1 hidden, 2 base, 3 + node.
     pub fn class_code(&self, name: &[u8]) -> u32 {
-        match self.classify(name) {
+        Self::encode_class(self.classify(name))
+    }
+    fn encode_class(version: Option<ExportVersion>) -> u32 {
+        match version {
             None => 1,
             Some(ExportVersion::Base) => 2,
             Some(ExportVersion::Node(node)) => u32::try_from(node + 3).unwrap_or(0),
@@ -631,13 +632,13 @@ impl VersionScript {
     /// Insert the soname's default version before script nodes, as GNU ld numbers it.
     /// It has no patterns; unmatched globals use it instead of the base version.
     pub fn with_default_version(mut self, name: &str) -> VersionScript {
-        std::sync::Arc::make_mut(&mut self.nodes)
-            .insert(0, VersionNode { name: Some(name.into()), ..VersionNode::default() });
+        Arc::make_mut(&mut self.nodes).insert(0, VersionNode { name: Some(name.into()), ..VersionNode::default() });
         self.exact_global.shift_nodes();
         self.exact_cpp_global.shift_nodes();
         self.exact_local.shift_nodes();
         self.exact_cpp_local.shift_nodes();
         self.default_node = Some(0);
+        self.memo = GlobalMemo::default();
         self
     }
 }
@@ -731,15 +732,10 @@ enum ParseError {
     Unsupported(String),
 }
 impl ParseError {
-    fn kind(&self) -> ErrorKind {
+    fn into_error(self) -> bald_error_core::Error {
         match self {
-            Self::Malformed(_) => ErrorKind::InvalidInput,
-            Self::Unsupported(_) => ErrorKind::UnsupportedFeature,
-        }
-    }
-    fn message(self) -> String {
-        match self {
-            Self::Malformed(message) | Self::Unsupported(message) => message,
+            Self::Malformed(detail) => message(ErrorKind::InvalidInput, detail),
+            Self::Unsupported(detail) => message(ErrorKind::UnsupportedFeature, detail),
         }
     }
 }

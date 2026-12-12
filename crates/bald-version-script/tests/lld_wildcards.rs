@@ -10,20 +10,19 @@ fn lld_specific_wildcards_follow_node_order_and_exact_matches_win() {
         ("V1 { global: foo; }; V2 { local: f*; };", Some(0), Some(0)),
         ("V1 { global: foo*; }; V2 { local: foo; };", None, None),
     ] {
-        let mut script = VersionScript::parse(text).unwrap();
+        let script = VersionScript::parse(text).unwrap();
         assert_eq!(script.classify(b"foo"), gnu.map(ExportVersion::Node), "{text}");
-        script.lld = true;
+        let script = VersionScript::parse_with(text, true).unwrap();
         assert_eq!(script.classify(b"foo"), lld.map(ExportVersion::Node), "{text}");
     }
 }
 
 #[test]
 fn lld_cpp_wildcards_use_the_same_precedence() {
-    let mut script =
-        VersionScript::parse("V1 { global: extern \"C++\" { f*; }; }; V2 { local: extern \"C++\" { foo*; }; };")
-            .unwrap();
+    let text = r#"V1 { global: extern "C++" { f*; }; }; V2 { local: extern "C++" { foo*; }; };"#;
+    let script = VersionScript::parse(text).unwrap();
     assert_eq!(script.classify(b"_Z3foov"), Some(ExportVersion::Node(0)));
-    script.lld = true;
+    let script = VersionScript::parse_with(text, true).unwrap();
     assert_eq!(script.classify(b"_Z3foov"), None);
 }
 

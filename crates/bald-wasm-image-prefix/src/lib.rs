@@ -14,7 +14,7 @@ pub struct Prefix<'ctx, 'a> {
     pub exports: &'ctx std::collections::BTreeMap<String, (usize, usize)>,
     pub symbols: &'ctx [(usize, usize)],
     pub dynamic_got: &'ctx std::collections::BTreeMap<(usize, usize), u32>,
-    pub types: bald_wasm_types::types::Types,
+    pub types: bald_wasm_types::types::TypeGroups,
     pub imports: &'ctx [(bald_wasm_object::object::Import<'a>, u32)],
     pub global_imports: &'ctx [bald_wasm_object::object::Import<'a>],
     pub tag_imports: &'ctx [(bald_wasm_object::object::Import<'a>, u32)],
@@ -182,9 +182,9 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
         p.clear();
     }
     // As in wasm-ld, a module without types or functions has neither section.
-    if !types.values.is_empty() {
-        uint(&mut p, types.values.len() as u32);
-        for ty in types.values {
+    if !types.groups().is_empty() {
+        uint(&mut p, types.groups().len() as u32);
+        for ty in types.into_groups() {
             p.extend(ty);
         }
         section(&mut output, 1, &p);

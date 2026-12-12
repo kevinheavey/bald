@@ -167,8 +167,8 @@ pub fn emit(
     let memory_import = opts.memory_interface.import();
     let mut memory = Vec::new();
     memory_type(&mut memory, limits);
-    uint(&mut p, types.values.len() as u32);
-    for ty in &types.values {
+    uint(&mut p, types.groups().len() as u32);
+    for ty in types.groups() {
         p.extend(ty);
     }
     out.section(1, &p);

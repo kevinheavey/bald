@@ -7,15 +7,25 @@ use std::path::PathBuf;
 
 /// Reuse a name's hash across the extraction table, sets and worklist while
 /// retaining byte equality, including on hash collisions.
+///
+/// ```compile_fail,E0616
+/// let mut name = bald_macho_load_types::ArchiveName::new(b"_first");
+/// name.bytes = b"_second";
+/// ```
 #[derive(Clone, Copy, Eq)]
 pub struct ArchiveName<'a> {
-    pub bytes: &'a [u8],
+    bytes: &'a [u8],
     hash: u64,
 }
 
 impl<'a> ArchiveName<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, hash: bald_name_table::hash_bytes(bytes) }
+    }
+
+    #[inline]
+    pub fn bytes(&self) -> &'a [u8] {
+        self.bytes
     }
 }
 
@@ -274,6 +284,18 @@ mod archive_hash_tests {
     use bald_archive_extract as archive_extract;
 
     #[test]
+    fn equal_names_borrow_distinct_buffers_and_share_a_key() {
+        let first = b"_name".to_vec();
+        let second = first.clone();
+        let key = ArchiveName::new(&first);
+        assert_eq!(key.bytes().as_ptr(), first.as_ptr());
+        let mut table = rustc_hash::FxHashMap::default();
+        table.insert(key, 1);
+        assert_eq!(table.get(&ArchiveName::new(&second)), Some(&1));
+        assert_eq!(size_of::<ArchiveName<'_>>(), size_of::<(&[u8], u64)>());
+    }
+
+    #[test]
     fn colliding_names_keep_distinct_members_and_extraction_order() {
         let names = [b"first".as_slice(), b"second", b"unused"];
         // Deliberately force collisions; equality must still compare bytes.
@@ -286,7 +308,7 @@ mod archive_hash_tests {
             defines.entry(keys[0]).or_insert(2);
             let mut order = Vec::new();
             let pulled = archive_extract::extract(Default::default(), [keys[0]], &defines, |i, reason| {
-                order.push((i, reason.bytes.to_vec()));
+                order.push((i, reason.bytes().to_vec()));
                 Ok(bald_archive_providers::Symbols { defined: vec![keys[i]], undefined: vec![keys[1 - i]] })
             })
             .unwrap();

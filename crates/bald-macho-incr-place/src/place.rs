@@ -10,7 +10,7 @@ use bald_macho_incr_refs::implicit_addresses;
 use bald_macho_incr_state::gone::Gone;
 use bald_macho_incr_state::{AtomState, GlobalState, StateView};
 use bald_macho_input::MachoObject;
-use bald_macho_names::{NameId, NameTable, ObjectNames};
+use bald_macho_names::{NameId, NameTable, ObjectNames, ObjectNamesBuilder};
 use bald_symbol_pattern::bytes::BytePattern;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -164,14 +164,14 @@ pub fn prepare(
     };
     let symbol_count = objects.iter().map(|object| object.symbols.len()).sum();
     let mut names = NameTable::with_capacity(symbol_count);
-    let mut object_names = ObjectNames::with_capacity(objects.len(), symbol_count);
+    let mut object_names = ObjectNamesBuilder::with_capacity(objects.len(), symbol_count);
     for object in &objects {
-        object_names.start_object();
+        let mut row = object_names.start_object();
         for (name, hash) in object.symbol_names() {
-            object_names.push(names.intern_hashed_unchecked(name, hash));
+            row.push(names.intern_hashed_unchecked(name, hash));
         }
     }
-    object_names.finish();
+    let object_names = object_names.finish();
     let name_of = |object: usize, symbol: usize| {
         object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(object, symbol))
     };

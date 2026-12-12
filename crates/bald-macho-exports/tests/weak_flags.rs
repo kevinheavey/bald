@@ -1,7 +1,7 @@
 use bald_macho_core::{Def, MachoPlacements, OutSec, OutputMode, Placement};
 use bald_macho_exports::{ExportInputs, collect};
 use bald_macho_ids::{AtomId, ObjectId, OutputSectionId};
-use bald_macho_names::{NameTable, ObjectNames};
+use bald_macho_names::{NameTable, ObjectNamesBuilder};
 use bald_symbol_pattern::bytes::BytePattern;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::process::Command;
@@ -31,12 +31,12 @@ fn exported_weak_definitions_and_strong_dylib_overrides_remain_distinct() {
             let objects = [bald_macho_input::parse_bytes("input.o".into(), &bytes).unwrap()];
             let object = &objects[0];
             let mut names = NameTable::default();
-            let mut object_names = ObjectNames::default();
+            let mut object_names = ObjectNamesBuilder::default();
             let mut globals = FxHashMap::default();
-            object_names.start_object();
+            let mut row = object_names.start_object();
             for (index, symbol) in object.symbols.iter().enumerate() {
                 let name = names.intern_unchecked(object.sym_name(symbol));
-                object_names.push(name);
+                row.push(name);
                 if symbol.is_ext() && symbol.is_defined_sect() {
                     globals.insert(
                         name,
@@ -48,7 +48,7 @@ fn exported_weak_definitions_and_strong_dylib_overrides_remain_distinct() {
                     );
                 }
             }
-            object_names.finish();
+            let object_names = object_names.finish();
             let mut placements = MachoPlacements::new([object.sections.len()]);
             let sections: Vec<_> = object
                 .sections
