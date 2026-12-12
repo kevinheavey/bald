@@ -20,6 +20,7 @@ mod common_symbol_policies;
 mod created_and_renamed_sections;
 mod cstring_literal_identity;
 mod cxx_weak_and_objc_flags;
+mod dead_compact_unwind_records;
 mod dead_strip_liveness;
 mod dependency_info_output_name;
 mod differential_harness;
