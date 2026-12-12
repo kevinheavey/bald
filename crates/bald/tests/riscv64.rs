@@ -457,6 +457,26 @@ fn shortened_align_padding_is_whole_nops() {
     );
 }
 
+/// With all three calls shortened, padding starts at offset 18 and would
+/// need six bytes. Only four are marked. Keeping the last call intact moves
+/// the padding to offset 22 and leaves the earlier two calls relaxed.
+#[test]
+fn alignment_padding_can_undo_one_call_relaxation() {
+    let Some(t) = R::with_tools() else { return };
+    let object = t.clang(
+        "calls.s",
+        ".option norelax\n.balign 8\n.option relax\n.option norvc\n.globl _start\n\
+         _start:\n call foo\n call foo\nlast:\n call foo\nafter:\n .space 6\n\
+         .reloc ., R_RISCV_ALIGN, 4\n nop\nfoo:\n ret\n",
+        &["-march=rv64gc"],
+    );
+    let exe = t.link_ok("calls", "_start", &[&object], &["--relax"]);
+    let start = sym_addr(&exe, "_start");
+    assert_eq!(sym_addr(&exe, "last"), start + 8);
+    assert_eq!(sym_addr(&exe, "after"), start + 16);
+    assert_eq!(sym_addr(&exe, "foo"), start + 24);
+}
+
 /// A function's `st_size` shrinks with the calls relaxed inside it, as GNU
 /// ld's does: global, hidden (made local) and local definitions alike, and
 /// whether or not the link records a relink cache.
