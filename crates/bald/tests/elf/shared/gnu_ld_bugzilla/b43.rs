@@ -24,15 +24,13 @@ fn b43_hex(text: &str) -> u64 {
 #[test]
 fn pr_33524_aarch64_oformat_binary() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
-    let start = gas(
+    let start = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "start.s",
         ".section .text.start,\"ax\",@progbits\n.global _start\n_start:\n mov x29, xzr\n mov x0, sp\n bl main\n \
          mov x8, 93\n svc #0\n",
     );
-    let main = gas(&t, "aarch64-linux-gnu-as", &[], "main.s", ".text\n.globl main\nmain:\n mov w0, #42\n ret\n");
+    let main = aarch64_asm(&t, "main.s", ".text\n.globl main\nmain:\n mov w0, #42\n ret\n");
     let script = write_fixture(
         t.path("link.ld"),
         "SECTIONS\n{\n . = 0x0;\n .text : { *(.text.start) *(.text) }\n .data : { *(.data) }\n .bss : { *(.bss) }\n}\n",
@@ -62,7 +60,7 @@ fn pr_33530_gc_sections_long_section_chain() {
     }
     source.push_str(".section .text.dead,\"ax\",@progbits\n.globl dead\ndead: call f_19999\nret\n");
     source.push_str(".text\n.globl _start\n_start: call f_19999\nmov $60, %eax\nxor %edi, %edi\nsyscall\n");
-    let obj = gas(&t, "as", &[], "chain.s", &source);
+    let obj = native_asm(&t, "chain.s", &source);
     let exe = t.path("chain");
     let start = std::time::Instant::now();
     assert_success(&ld(&["--gc-sections"], &[&obj], &exe));
@@ -79,10 +77,8 @@ fn pr_33530_gc_sections_long_section_chain() {
 #[test]
 fn pr_33565_riscv_relax_error_names_original_location() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
-    let obj = gas(
+    let obj = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "err.s",
         ".text\n.global _start\n.type _start, @function\n_start:\n.option norelax\nla gp, __global_pointer$\n\
          .option relax\ncall _label2\n_label1:\nnop\n_label2:\njal 0x40000000\n",
@@ -98,8 +94,8 @@ fn pr_33565_riscv_relax_error_names_original_location() {
 #[test]
 fn pr_33633_build_id_covers_symbol_names() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let a = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n.globl foo\n_start:\nfoo:\n ret\n");
-    let b = gas(&t, "as", &[], "b.s", ".text\n.globl _start\n.globl bar\n_start:\nbar:\n ret\n");
+    let a = native_asm(&t, "a.s", ".text\n.globl _start\n.globl foo\n_start:\nfoo:\n ret\n");
+    let b = native_asm(&t, "b.s", ".text\n.globl _start\n.globl bar\n_start:\nbar:\n ret\n");
     for style in ["--build-id", "--build-id=md5"] {
         let ids: Vec<String> = [(&a, "a.out"), (&b, "b.out")]
             .iter()
@@ -120,7 +116,7 @@ fn pr_33633_build_id_covers_symbol_names() {
 #[test]
 fn pr_33676_binary_input_in_noload_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let main = gas(&t, "as", &[], "main.s", ".text\n.globl main\nmain: xor %eax, %eax\n ret\n");
+    let main = native_asm(&t, "main.s", ".text\n.globl main\nmain: xor %eax, %eax\n ret\n");
     write_fixture(t.path("test.bin"), "DUMMY_BINARY_DATA\n");
     write_fixture(
         t.path("linker.ld"),
@@ -149,10 +145,8 @@ fn pr_33722_aarch64_no_section_symbols_in_dynsym() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     // A reduced crti.o: `.init` calls into `.text` through a section-relative
     // R_AARCH64_CALL26 and `.text` takes the GOT address of a weak symbol.
-    let obj = gas(
+    let obj = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "crti.s",
         ".text\ncall_weak_fn:\n adrp x0, :got:__gmon_start__\n ldr x0, [x0, :got_lo12:__gmon_start__]\n \
          cbz x0, 1f\n b __gmon_start__\n1: ret\n.weak __gmon_start__\n\
@@ -173,10 +167,8 @@ fn pr_33722_aarch64_no_section_symbols_in_dynsym() {
 #[test]
 fn pr_33726_symbols_of_removed_empty_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(
+    let obj = native_asm(
         &t,
-        "as",
-        &[],
         "bug.s",
         ".text\n.global _start\n.type _start, @function\n_start:\n ret\n.size _start, . - _start\n",
     );
@@ -222,10 +214,9 @@ fn pr_33765_pack_relative_relocs_many_sections() {
         source.push_str(&format!(".quad p{i}\n"));
     }
     source.push_str(".section .note.GNU-stack,\"\",@progbits\n");
-    let table = gas(&t, "as", &[], "table.s", &source);
-    let main = cc(
+    let table = native_asm(&t, "table.s", &source);
+    let main = gcc_with(
         &t,
-        "gcc",
         &["-fPIE", "-O2"],
         "main.c",
         &format!(
@@ -294,7 +285,7 @@ fn pr_33773_riscv_relax_code_in_flagless_sections() {
 fn pr_33830_no_linker_created_sframe_without_inputs() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let obj =
-        gas(&t, "as", &[], "a.s", ".text\n.globl f\nf: call ext@PLT\n ret\n.section .note.GNU-stack,\"\",@progbits\n");
+        native_asm(&t, "a.s", ".text\n.globl f\nf: call ext@PLT\n ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let script = write_fixture(
         t.path("s.ld"),
         "SECTIONS {\n .hash : { *(.hash) } .gnu.hash : { *(.gnu.hash) } .dynsym : { *(.dynsym) } \
@@ -319,15 +310,13 @@ fn pr_33830_no_linker_created_sframe_without_inputs() {
 #[test]
 fn pr_33851_mixed_note_gnu_stack_types() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let a = gas(
+    let a = native_asm(
         &t,
-        "as",
-        &[],
         "a.s",
         ".text\n.globl _start\n_start: call f\n mov $60, %eax\n xor %edi, %edi\n syscall\n\
          .section .note.GNU-stack,\"\",@note\n",
     );
-    let b = gas(&t, "as", &[], "b.s", ".text\n.globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n");
+    let b = native_asm(&t, "b.s", ".text\n.globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let partial = t.path("r.o");
     assert_success(&ld(&["-r"], &[&a, &b], &partial));
     let sections = readelf_stdout(&["-SW"], &partial);
@@ -355,8 +344,8 @@ fn pr_33863_x86_64_baseline_with_isa_needed_inputs() {
              .long 0xc0008002, 4, {bits}\n.p2align 3\n"
         )
     };
-    let a = gas(&t, "as", &[], "n1.s", &format!("{}.text\n.globl _start\n_start: ret\n", note(1)));
-    let b = gas(&t, "as", &[], "n2.s", &format!("{}.text\n.globl s2\ns2: ret\n", note(2)));
+    let a = native_asm(&t, "n1.s", &format!("{}.text\n.globl _start\n_start: ret\n", note(1)));
+    let b = native_asm(&t, "n2.s", &format!("{}.text\n.globl s2\ns2: ret\n", note(2)));
     let exe = t.path("out");
     assert_success(&ld(&["-z", "x86-64-baseline"], &[&a, &b], &exe));
     let notes = readelf_stdout(&["-n"], &exe);
@@ -373,9 +362,8 @@ fn pr_33863_x86_64_baseline_with_isa_needed_inputs() {
 #[test]
 fn pr_33577_undefined_symbol_not_bound_to_base_version() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = cc(
+    let obj = gcc_with(
         &t,
-        "gcc",
         &["-fPIC", "-O2"],
         "vers33.c",
         "extern void show_undef_weak (void) __attribute__((weak));\n\
@@ -401,10 +389,8 @@ fn pr_33577_undefined_symbol_not_bound_to_base_version() {
 #[test]
 fn pr_33720_orphan_note_does_not_overlap_load_segments() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let obj = gas(
+    let obj = native_asm(
         &t,
-        "as",
-        &[],
         "m.s",
         ".text\n.globl _start\n_start:\n movq r_debug_slot(%rip), %rax\n leaq msg(%rip), %rdi\n mov $60, %eax\n \
          xor %edi, %edi\n syscall\n.section .rodata\nmsg: .string \"hello\"\n\
@@ -496,10 +482,10 @@ int onload(struct tv *tv) {
     write_fixture(t.path("inserted.ld"), "ENTRY(alt)\n");
     // GNU ld needs two shared libraries in the link to loop.
     for name in ["h", "z"] {
-        let obj = gas(&t, "as", &[], &format!("{name}.s"), &format!(".text\n.globl {name}\n{name}: ret\n"));
+        let obj = native_asm(&t, &format!("{name}.s"), &format!(".text\n.globl {name}\n{name}: ret\n"));
         assert_success(&ld(&["-shared"], &[&obj], &t.path(&format!("lib{name}.so"))));
     }
-    let main = gas(&t, "as", &[], "m.s", ".text\n.globl main\nmain: call h@PLT\n ret\n.globl alt\nalt: ret\n");
+    let main = native_asm(&t, "m.s", ".text\n.globl main\nmain: call h@PLT\n ret\n.globl alt\nalt: ret\n");
     let exe = t.path("main");
     let unloaded = format!("plugin {} is not loaded and its hooks do not run", plugin.display());
     let gnu_personality = gnu();
@@ -521,7 +507,7 @@ int onload(struct tv *tv) {
     }
     // With IR the plugin is loaded and its hooks run, but a linker script
     // from add_input_file is refused rather than dropped.
-    cc(&t, "gcc", &["-flto"], "ir.c", "int ir(void) { return 0; }\n");
+    gcc_with(&t, &["-flto"], "ir.c", "int ir(void) { return 0; }\n");
     let mut command = gnu();
     command
         .current_dir(t.dir.path())
@@ -610,19 +596,15 @@ fn pr_33673_base_symbol_resolves_unversioned_references() {
 fn pr_33849_sframe_version_mismatch_names_input() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     // Hand-encoded tables, so the test needs no SFrame-capable assembler.
-    let v2 = gas(
+    let v2 = native_asm(
         &t,
-        "as",
-        &[],
         "sframe_v2.s",
         ".text\n.globl _start\n_start:\ncall second\nret\n.section .sframe,\"a\",@progbits\n.balign 8\n\
          .short 0xdee2\n.byte 2,0,3,0,-8,0\n.long 1,1,3,0,20\n.long _start - .\n.long 6,0,1\n.byte 0,0\n.short 0\n\
          .byte 0,3,8\n",
     );
-    let v3 = gas(
+    let v3 = native_asm(
         &t,
-        "as",
-        &[],
         "sframe_v3.s",
         ".text\n.globl second\nsecond: ret\n.section .sframe,\"a\",@0x6ffffff4\n.balign 8\n.short 0xdee2\n\
          .byte 3,4,3,0,-8,0\n.long 1,1,8,0,16\n.quad second - .\n.long 1,0\n.short 1\n.byte 0,0,0, 0,3,8\n",

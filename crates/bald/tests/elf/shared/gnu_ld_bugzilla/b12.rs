@@ -52,16 +52,14 @@ fn b12_symbol(image: &Path, name: &str) -> Option<u64> {
 fn pr_12496_lto_libcall_with_lto_archive_in_group() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     skip_unless!(b12_have_m32(&t));
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &["-m32", "-flto"],
         "main.c",
         "int main (int argc, char **argv)\n{\n  return (int) ((unsigned long long) argc / argv[0][0]);\n}\n",
     );
-    let div = cc(
+    let div = gcc_with(
         &t,
-        "gcc",
         &["-m32", "-flto"],
         "div.c",
         "unsigned long long\n__udivdi3 (unsigned long long n, unsigned long long d)\n{\n  return n + d;\n}\n",
@@ -84,8 +82,8 @@ fn pr_12496_lto_libcall_with_lto_archive_in_group() {
 #[test]
 fn pr_12507_lto_keeps_entry_symbol_with_nostdlib() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let prog = cc(&t, "gcc", &["-O2", "-flto"], "prog.c", "void _start (void) { for (;;); }\n");
-    let entry = cc(&t, "gcc", &["-O2", "-flto"], "entry.c", "void my_entry (void) { for (;;); }\n");
+    let prog = gcc_lto(&t, "prog.c", "void _start (void) { for (;;); }\n");
+    let entry = gcc_lto(&t, "entry.c", "void my_entry (void) { for (;;); }\n");
     for (object, symbol, extra) in [(&prog, "_start", None), (&entry, "my_entry", Some("-Wl,--entry=my_entry"))] {
         let exe = t.path(symbol);
         let mut args = vec!["-O2", "-flto", "-nostdlib", "-static", object.to_str().unwrap()];
@@ -105,10 +103,8 @@ fn pr_12507_lto_keeps_entry_symbol_with_nostdlib() {
 #[test]
 fn pr_12524_binary_output_common_symbol() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "test.s",
         ".text\n.globl main\nmain:\n movl $1, global(%rip)\n movl $2, global(%rip)\n ret\n.comm global,4,4\n",
     );
@@ -143,11 +139,11 @@ fn pr_12524_binary_output_common_symbol() {
 #[test]
 fn pr_12557_lto_as_needed_keeps_library_needed_by_shared_library() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let x = cc(&t, "gcc", &["-fPIC"], "x.c", "int x = 20;\n");
+    let x = gcc_pic(&t, "x.c", "int x = 20;\n");
     let foo_source = "#include <stdio.h>\nextern int x;\nvoid foo (void) { printf (\"%d\\n\", x); }\n";
-    let foo = cc(&t, "gcc", &["-fPIC"], "foo.c", foo_source);
+    let foo = gcc_pic(&t, "foo.c", foo_source);
     let main_source = "extern void foo (void);\nint main (void) { foo (); return 0; }\n";
-    let main = cc(&t, "gcc", &["-O2", "-flto"], "main.c", main_source);
+    let main = gcc_lto(&t, "main.c", main_source);
     assert_success(&ld(&["-shared"], &[&x], &t.path("libx.so")));
     assert_success(&ld(&["-shared"], &[&foo], &t.path("libfoo.so")));
     let main = main.to_str().unwrap();
@@ -170,7 +166,7 @@ fn pr_12557_lto_as_needed_keeps_library_needed_by_shared_library() {
 #[test]
 fn pr_12562_lto_archive_member_extracted_by_entry_in_group() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    let member = cc(&t, "gcc", &["-flto"], "toupper.c", "int toupper (int c)\n{\n  return c;\n}\n");
+    let member = gcc_with(&t, &["-flto"], "toupper.c", "int toupper (int c)\n{\n  return c;\n}\n");
     let lib = b12_archive(&t, "libxxx.a", &[&member]);
     let exe = t.path("prog");
     let group = "-Wl,--entry=toupper,--start-group";
@@ -190,16 +186,14 @@ fn pr_12562_lto_archive_member_extracted_by_entry_in_group() {
 fn pr_12564_lto_commons_give_no_ironly_alignment_warning() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let flags = ["-O2", "-flto", "-fcommon"];
-    let data = cc(
+    let data = gcc_with(
         &t,
-        "gcc",
         &flags,
         "a.c",
         "char buf1[20];\nchar buf5[20] __attribute__ ((aligned (8)));\nchar buf7[3];\nshort s[3];\n",
     );
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &flags,
         "m.c",
         "#include <string.h>\nextern char buf1[20], buf5[20], buf7[3];\nextern short s[3];\n\
@@ -252,7 +246,7 @@ fn pr_12595_s390x_ifunc_in_non_pic_executable() {
 #[test]
 fn pr_12613_script_high_bytes_reported_without_overflow() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(&t, "as", &[], "a.s", ".globl _start\n_start: ret\n");
+    let object = native_asm(&t, "a.s", ".globl _start\n_start: ret\n");
     let script = t.path("bad.ld");
     let mut bytes = b"SECTIONS { . = 0x1000 ".to_vec();
     bytes.extend([0x80, 0xff, 0x7f, 0x01]);
@@ -309,9 +303,8 @@ fn pr_12614_mingw_import_stub_for_reference_inside_group() {
 fn pr_12654_i386_local_dynamic_tls_in_pie() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     skip_unless!(b12_have_m32(&t));
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-m32", "-O0", "-fPIC", "-ftls-model=local-dynamic"],
         "t.c",
         "#include <stdio.h>\nstatic __thread int a;\nstatic int *c;\n\
@@ -334,22 +327,19 @@ fn pr_12672_lto_late_libcall_resolved_from_static_archive() {
     let flags = ["-O3", "-ffast-math", "-mveclibabi=svml"];
     let loop_source = "#include <math.h>\ndouble in[256], out[256];\n\
                        void f (void) { for (int i = 0; i < 256; i++) out[i] = sin (in[i]); }\n";
-    let native = cc(&t, "gcc", &flags, "probe.c", loop_source);
+    let native = gcc_with(&t, &flags, "probe.c", loop_source);
     skip_unless!(nm(&[], &native).contains("vmldSin2"), "skipping: gcc does not vectorize sin with -mveclibabi=svml");
     let lto_flags = ["-O3", "-ffast-math", "-mveclibabi=svml", "-flto"];
-    let a = cc(&t, "gcc", &lto_flags, "a.c", loop_source);
-    let main = cc(
+    let a = gcc_with(&t, &lto_flags, "a.c", loop_source);
+    let main = gcc_with(
         &t,
-        "gcc",
         &lto_flags,
         "m.c",
         "extern void f (void);\nextern double in[256], out[256];\n\
          int main (void) { in[3] = 1.0; f (); return out[3] == 2.0 ? 0 : 1; }\n",
     );
-    let vector = cc(
+    let vector = gcc_o2(
         &t,
-        "gcc",
-        &["-O2"],
         "v.c",
         "typedef double v2df __attribute__ ((vector_size (16)));\nv2df vmldSin2 (v2df x) { return x + x; }\n",
     );
@@ -404,7 +394,7 @@ fn pr_12726_section_relative_dot_assignments_between_aligned_inputs() {
             name.repeat(14)
         ));
     }
-    let object = gas(&t, "as", &["--32"], "code32seg.s", &source);
+    let object = asm32(&t, "code32seg.s", &source);
     write(
         &t,
         "layout.lds",
@@ -427,10 +417,9 @@ fn pr_12726_section_relative_dot_assignments_between_aligned_inputs() {
 #[test]
 fn pr_12758_lto_archive_in_group_referenced_by_regular_object() {
     let Some(t) = x86_64_fixture(&["gcc", "as", "ar"]) else { return };
-    let regular = gas(&t, "as", &[], "pr12758a.s", "\t.text\n\t.globl foo\nfoo:\n\t.dc.a memcmp\n");
-    let member = cc(
+    let regular = native_asm(&t, "pr12758a.s", "\t.text\n\t.globl foo\nfoo:\n\t.dc.a memcmp\n");
+    let member = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-flto", "-ffat-lto-objects"],
         "pr12758b.c",
         "#include <string.h>\n\nint memcmp (const void *cs, const void *ct, size_t count)\n{\n\
@@ -464,10 +453,9 @@ fn pr_12758_lto_archive_in_group_referenced_by_regular_object() {
 #[test]
 fn pr_12760_lto_archive_with_gnu_warning_section() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    let caller = cc(&t, "gcc", &["-g", "-O0"], "pr12760a.c", "extern void bar ();\n\nvoid\nfoo ()\n{\n  bar ();\n}\n");
-    let member = cc(
+    let caller = gcc_with(&t, &["-g", "-O0"], "pr12760a.c", "extern void bar ();\n\nvoid\nfoo ()\n{\n  bar ();\n}\n");
+    let member = gcc_with(
         &t,
-        "gcc",
         &["-flto", "-O2"],
         "pr12760b.c",
         "void bar (void) {}\nstatic const char __warn_bar[]\n\

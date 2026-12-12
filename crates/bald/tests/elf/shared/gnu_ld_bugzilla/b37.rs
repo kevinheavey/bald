@@ -54,9 +54,9 @@ fn b37_aarch64_veneers(disassembly: &str) -> Vec<(String, u64, u64)> {
 fn pr_30590_bare_archive_name_file_pattern_selects_its_members() {
     let Some(t) = x86_64_fixture(&["ar"]) else { return };
     let flags = ["-O1", "-fno-asynchronous-unwind-tables"];
-    let one = cc(&t, "gcc", &flags, "t1.c", "int func3(void);\nint func1(void) { return func3(); }\n");
-    let two = cc(&t, "gcc", &flags, "t2.c", "int func1(void);\nint func2(void) { return func1(); }\n");
-    let three = cc(&t, "gcc", &flags, "t3.c", "int func3(void) { return 0; }\n");
+    let one = gcc_with(&t, &flags, "t1.c", "int func3(void);\nint func1(void) { return func3(); }\n");
+    let two = gcc_with(&t, &flags, "t2.c", "int func1(void);\nint func2(void) { return func1(); }\n");
+    let three = gcc_with(&t, &flags, "t3.c", "int func3(void) { return 0; }\n");
     checked(Command::new("ar").arg("cr").arg(t.path("lib1.a")).args([&one, &two]));
     checked(Command::new("ar").arg("cr").arg(t.path("lib2.a")).arg(&three));
     write(
@@ -171,7 +171,7 @@ fn pr_30824_ppc64_relr_with_words_on_four_byte_boundaries() {
 #[test]
 fn pr_30865_fill_hex_literal_and_numeric_forms() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "fill.s", " .text\n .byte 1,1,1,1\n");
+    let object = native_asm(&t, "fill.s", " .text\n .byte 1,1,1,1\n");
     write(
         &t,
         "fill.t",
@@ -252,17 +252,9 @@ fn pr_30877_riscv_relro_covers_the_got() {
 #[test]
 fn pr_30930_aarch64_bti_veneer_does_not_branch_to_itself() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump"]) else { return };
-    let a = gas(
+    let a = aarch64_asm(&t, "a.s", ".global _start\n.type _start, %function\n_start:\n b foo\n.zero 0x07000000\n");
+    let b = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
-        "a.s",
-        ".global _start\n.type _start, %function\n_start:\n b foo\n.zero 0x07000000\n",
-    );
-    let b = gas(
-        &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "b.s",
         ".zero 0x01000000\n.global foo\n.type foo, %function\nfoo:\n mov x0, #42\n mov x8, #93\n svc #0\n",
     );
@@ -318,20 +310,16 @@ fn pr_30957_aarch64_no_bti_veneer_for_bti_target() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump"]) else { return };
     let note = ".section .note.gnu.property,\"a\"\n.align 3\n.word 4\n.word 16\n.word 5\n.string \"GNU\"\n\
                 .word 3221225472\n.word 4\n.word 1\n.align 3\n";
-    let a = gas(
+    let a = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "a.s",
         &format!(
             ".section .a.text,\"ax\",@progbits\n.align 2\n.global a_func\n.type a_func, %function\n\
              a_func:\n hint 34\n b b_func\n{note}"
         ),
     );
-    let b = gas(
+    let b = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "b.s",
         &format!(
             ".section .b.text,\"ax\",@progbits\n.align 2\n.global b_func\n.type b_func, %function\n nop\n\
@@ -359,10 +347,8 @@ fn pr_30957_aarch64_no_bti_veneer_for_bti_target() {
 #[test]
 fn pr_30984_section_named_abs_is_an_ordinary_orphan() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "t.s",
         ".intel_syntax noprefix\n.section .text\n.code32\n.global main\nmain:\n  mov eax, 0xDEADBEEF\n\
          push eax\n  push message\n  add esp, 8\n  ret\n.section *ABS*\nmessage: .asciz \"Register = %08X\"\n",
@@ -385,7 +371,7 @@ fn pr_30984_section_named_abs_is_an_ordinary_orphan() {
 #[test]
 fn pr_30875_readonly_type_applies_to_section_kept_by_dot_assignment() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n_start: ret\n");
+    let object = native_asm(&t, "a.s", ".text\n.globl _start\n_start: ret\n");
     write(&t, "s.t", "SECTIONS {\n  .text : { *(.text) }\n  foo (READONLY) :\n  {\n    *(bar)\n    . = . ;\n  }\n}\n");
     let exe = t.path("out");
     assert_success(&ld(&["-T", t.path("s.t").to_str().unwrap()], &[&object], &exe));

@@ -84,10 +84,8 @@ fn pr_26656_ppc64_power10_tls_get_addr_notoc_stub() {
 #[test]
 fn pr_26659_pe_x86_64_weak_undefined_call() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "w.s",
         "\t.text\n\t.globl foo\n\t.def foo; .scl 2; .type 32; .endef\nfoo:\n\
          \tpushq %rbp\n\tmovq %rsp, %rbp\n\tsubq $32, %rsp\n\tmovl %ecx, 16(%rbp)\n\
@@ -126,10 +124,8 @@ fn pr_26659_pe_x86_64_weak_undefined_call() {
 #[test]
 fn pr_26681_link_order_note_collected_with_its_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "n.s",
         "\t.text\n\t.globl _start\n_start:\n\t.nop\n\t.section .unused1, \"ax\", %progbits\n\t.nop\n\
          \t.section .gnu.note1, \"o\", %note, .unused1\n\t.word 2\n",
@@ -170,9 +166,8 @@ fn pr_26806_lto_drops_symbol_optimized_away() {
 #[test]
 fn pr_26815_protected_function_address_in_shared_library() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-fPIC", "-fvisibility=protected"],
         "pf.c",
         "int f(void) { return 42; }\nvoid *g(void) { return (void *)&f; }\n",
@@ -196,7 +191,7 @@ fn pr_26815_protected_function_address_in_shared_library() {
 #[test]
 fn pr_26822_synthesized_file_symbol_has_no_directory() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "nf.s", "\t.text\n\t.globl _start\n_start:\n\tcall loc\n\tret\nloc:\n\tret\n");
+    let object = native_asm(&t, "nf.s", "\t.text\n\t.globl _start\n_start:\n\tcall loc\n\tret\nloc:\n\tret\n");
     let symbols = readelf_stdout(&["-sW"], &object);
     assert!(!symbols.contains(" FILE "), "{symbols}");
     let absolute = std::fs::canonicalize(&object).unwrap();
@@ -216,7 +211,7 @@ fn pr_26822_synthesized_file_symbol_has_no_directory() {
 #[test]
 fn pr_26869_i386_got_ehdr_start_relative() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &["--32"], "e.s", "\t.text\nfoo:\n\tpushl __ehdr_start@GOT(%ebx)\n");
+    let object = asm32(&t, "e.s", "\t.text\nfoo:\n\tpushl __ehdr_start@GOT(%ebx)\n");
     let lib = t.path("e.so");
     assert_success(&ld(&["-shared", "-melf_i386"], &[&object], &lib));
     let relocs = readelf_stdout(&["-rW"], &lib);
@@ -303,10 +298,10 @@ fn pr_26936_discarded_get_pc_thunk_line_info() {
 fn pr_26978_default_and_hidden_version_weak_mix() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let def = |name: &str, bind: &str| {
-        gas(&t, "as", &[], name, &format!("\t{bind} foo\n\t.symver foo, foo@@@v1\nfoo:\n\t.octa 0\n"))
+        native_asm(&t, name, &format!("\t{bind} foo\n\t.symver foo, foo@@@v1\nfoo:\n\t.octa 0\n"))
     };
     let hid = |name: &str, bind: &str| {
-        gas(&t, "as", &[], name, &format!("\t{bind} foo_v1\n\t.symver foo_v1, foo@v1\nfoo_v1:\n\t.octa 0\n"))
+        native_asm(&t, name, &format!("\t{bind} foo_v1\n\t.symver foo_v1, foo@v1\nfoo_v1:\n\t.octa 0\n"))
     };
     let (def_weak, def_global) = (def("dw.s", ".weak"), def("dg.s", ".globl"));
     let (hid_weak, hid_global) = (hid("hw.s", ".weak"), hid("hg.s", ".globl"));
@@ -344,7 +339,7 @@ fn pr_27016_gotpcrel_absolute_symbol_rex_register() {
     let source = "\t.text\n\t.globl _start\n_start:\n\tmovq thesym@GOTPCREL(%rip), %r11\n\tmovl (%r11), %edi\n\
                   \taddl $1, %edi\n\tmovq thesym@GOTPCREL(%rip), %r11\n\tmovl %edi, (%r11)\n\tmovl (%r11), %edi\n\
                   \tmovl $60, %eax\n\tsyscall\n\t.section .mydata,\"aw\",@progbits\n\t.long 41\n";
-    let abs = gas(&t, "as", &[], "abs.s", "\t.globl thesym\nthesym = 0x500000\n");
+    let abs = native_asm(&t, "abs.s", "\t.globl thesym\nthesym = 0x500000\n");
     for relax in ["no", "yes"] {
         let flag = format!("-mrelax-relocations={relax}");
         let object = gas(&t, "as", &[flag.as_str()], &format!("m{relax}.s"), source);
@@ -361,7 +356,7 @@ fn pr_27016_gotpcrel_absolute_symbol_rex_register() {
 #[test]
 fn pr_27050_single_dash_no_pie() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "s.s", "\t.text\n\t.globl _start\n_start:\n\tret\n");
+    let object = native_asm(&t, "s.s", "\t.text\n\t.globl _start\n_start:\n\tret\n");
     let exe = t.path("s");
     assert_success(&ld(&["-pie", "-no-pie"], &[&object], &exe));
     let header = readelf_stdout(&["-h"], &exe);
@@ -374,10 +369,8 @@ fn pr_27050_single_dash_no_pie() {
 #[test]
 fn pr_27091_retain_section_no_gnu_osabi_in_final_link() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "r.s",
         "\t.type _start,\"function\"\n\t.section .text,\"axR\",%progbits\n\t.global _start\n_start:\n\t.nop\n",
     );
@@ -397,8 +390,8 @@ fn pr_27091_retain_section_no_gnu_osabi_in_final_link() {
 #[test]
 fn pr_27122_relocatable_mixed_lto_and_plain_objects() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let a = cc(&t, "gcc", &["-O2"], "a.c", "#include <stdio.h>\nvoid a(void) { puts(\"a\"); }\n");
-    let b = cc(&t, "gcc", &["-O2", "-flto"], "b.c", "void a(void);\nint main(void) { a(); return 0; }\n");
+    let a = gcc_o2(&t, "a.c", "#include <stdio.h>\nvoid a(void) { puts(\"a\"); }\n");
+    let b = gcc_lto(&t, "b.c", "void a(void);\nint main(void) { a(); return 0; }\n");
     let merged = t.path("o.o");
     assert_success(&ld(&["-r"], &[&a, &b], &merged));
     let exe = t.path("o2");

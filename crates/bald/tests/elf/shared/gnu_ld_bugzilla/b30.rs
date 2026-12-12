@@ -32,7 +32,7 @@ fn b30_symbol(file: &Path, name: &str) -> Option<u64> {
 #[test]
 fn pr_25354_riscv_page_of_program_headers_keeps_first_load_address() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
-    let object = gas(&t, "riscv64-linux-gnu-as", &[], "r.s", ".text\n.globl _start\n_start: nop\n");
+    let object = riscv64_asm(&t, "r.s", ".text\n.globl _start\n_start: nop\n");
     for count in 66..=76 {
         let mut script = String::from(
             "MEMORY { virt : ORIGIN = 0x100000, LENGTH = 0x200000\n\
@@ -170,7 +170,7 @@ fn pr_25527_riscv_static_pie_keeps_relative_relocations() {
 #[test]
 fn pr_25540_map_file_same_as_output() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &["--64"], "m.s", ".globl _start\n_start: ret\n");
+    let object = asm64(&t, "m.s", ".globl _start\n_start: ret\n");
     let exe = t.path("same.out");
     let map = format!("-Map={}", exe.display());
     let out = ld(&[map.as_str()], &[&object], &exe);
@@ -196,7 +196,7 @@ fn pr_25593_lto_as_needed_keeps_needed_order() {
         .args(["-o", "libt.so", "-shared", "libt.c", "-Wl,-soname,libt.so", "-fPIC", "-flto"])
         .output();
     assert_success(&out.unwrap());
-    let object = cc(&t, "gcc", &["-flto"], "t.c", "void foo(); int main() { foo(); return 0; }\n");
+    let object = gcc_with(&t, &["-flto"], "t.c", "void foo(); int main() { foo(); return 0; }\n");
     let exe = t.path("a.out");
     let out = driver(&t, "gcc").arg("-Wl,--as-needed").arg(&object).args(["libt.so", "-o", "a.out"]).output();
     assert_success(&out.unwrap());
@@ -296,10 +296,10 @@ fn pr_25694_riscv_tprel_in_pie_needs_no_text_relocations() {
 fn pr_25806_script_input_found_next_to_the_script() {
     let Some(t) = x86_64_fixture(&["ar"]) else { return };
     std::fs::create_dir(t.path("p")).unwrap();
-    let member = gas(&t, "as", &["--64"], "p/l.s", ".globl fn\nfn: ret\n");
+    let member = asm64(&t, "p/l.s", ".globl fn\nfn: ret\n");
     checked(Command::new("ar").arg("rcs").arg(t.path("p/libm.a.1")).arg(&member));
     write_fixture(t.path("p/libm.a"), "INPUT(libm.a.1)\n");
-    let object = gas(&t, "as", &["--64"], "c.s", ".globl _start\n_start: call fn\n");
+    let object = asm64(&t, "c.s", ".globl _start\n_start: call fn\n");
     let exe = t.path("c");
     assert_success(&ld(&[], &[&object, &t.path("p/libm.a")], &exe));
     assert!(b30_symbol(&exe, "fn").is_some_and(|value| value != 0), "{}", nm(&[], &exe));
@@ -312,13 +312,11 @@ fn pr_25806_script_input_found_next_to_the_script() {
 #[test]
 fn pr_25849_relaxed_away_dynamic_sections_are_not_left_empty() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let helper = gas(&t, "as", &["--64"], "tg.s", ".globl __tls_get_addr\n__tls_get_addr: ret\n");
+    let helper = asm64(&t, "tg.s", ".globl __tls_get_addr\n__tls_get_addr: ret\n");
     let lib = t.path("libtg.so");
     assert_success(&ld(&["-shared"], &[&helper], &lib));
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "zz.s",
         "\t.text\n\t.globl _start\n_start:\n\tcall foo@PLT\n\tmovq foo@GOTPCREL(%rip), %rax\n\
          \tdata16 leaq tv@tlsgd(%rip), %rdi\n\t.value 0x6666\n\trex64 call __tls_get_addr@PLT\n\
@@ -352,11 +350,11 @@ fn pr_25849_relaxed_away_dynamic_sections_are_not_left_empty() {
 fn pr_26002_unversioned_undefined_symbol_is_global_version() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "a.ver", "v1 { f; };\n");
-    let def = gas(&t, "as", &["--64"], "a.s", ".globl f_v1\n.symver f_v1,f@v1\nf_v1:\ng:\n");
+    let def = asm64(&t, "a.s", ".globl f_v1\n.symver f_v1,f@v1\nf_v1:\ng:\n");
     let lib = t.path("a.so");
     let script = t.path("a.ver");
     assert_success(&ld(&["-shared", "--version-script", script.to_str().unwrap()], &[&def], &lib));
-    let user = gas(&t, "as", &["--64"], "a1.s", ".symver f,f@v1\ncall f\ncall g\n");
+    let user = asm64(&t, "a1.s", ".symver f,f@v1\ncall f\ncall g\n");
     let out = t.path("a1.so");
     assert_success(&ld(&["-shared"], &[&user, &lib], &out));
     let dynsyms = objdump(&["-T"], &out);
@@ -397,11 +395,11 @@ fn pr_26020_arm_pie_initial_exec_tls_has_no_none_relocation() {
 #[test]
 fn pr_26047_executable_input_refused_except_for_just_symbols() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let first = gas(&t, "as", &["--64"], "ex.s", ".globl _start, sym\n_start: ret\nsym: ret\n");
+    let first = asm64(&t, "ex.s", ".globl _start, sym\n_start: ret\nsym: ret\n");
     let exe = t.path("exa");
     assert_success(&ld(&[], &[&first], &exe));
     rejected(&ld(&[], &[&exe], &t.path("eb")));
-    let user = gas(&t, "as", &["--64"], "ey.s", ".globl _start\n_start: call sym\n");
+    let user = asm64(&t, "ey.s", ".globl _start\n_start: call sym\n");
     let just = format!("--just-symbols={}", exe.display());
     let second = t.path("ey");
     assert_success(&ld(&["-Ttext=0x500000", just.as_str()], &[&user], &second));
@@ -417,10 +415,8 @@ fn pr_26047_executable_input_refused_except_for_just_symbols() {
 #[test]
 fn pr_25490_unlinked_patchable_function_entries_not_silently_dropped() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "pfe.s",
         "\t.text\n\t.globl _start\n\t.type _start, %function\n_start:\n\
          \t.section __patchable_function_entries,\"aw\",%progbits\n\t.dc.a .LPFE1\n\
@@ -458,7 +454,7 @@ fn pr_25882_ppc32_float_abi_of_shared_library_is_checked() {
 #[test]
 fn pr_25784_i386_address_beyond_32_bits_is_rejected() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &["--32"], "high.s", ".text\n.globl _start\n_start: ret\n");
+    let object = asm32(&t, "high.s", ".text\n.globl _start\n_start: ret\n");
     let script = write_fixture(t.path("high.t"), "SECTIONS {\n  . = 0x0fffffff80000000;\n  .text : { *(.text) }\n}\n");
     let out = ld(&["-m", "elf_i386", "-T", script.to_str().unwrap()], &[&object], &t.path("high"));
     let stderr = rejected(&out);

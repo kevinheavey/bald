@@ -65,7 +65,7 @@ fn pr_33263_aarch64_bsymbolic_ifunc_through_got() {
 #[test]
 fn pr_33265_recursively_included_linker_script_is_rejected() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let start = gas(&t, "as", &[], "start.s", ".globl _start\n_start: ret\n");
+    let start = native_asm(&t, "start.s", ".globl _start\n_start: ret\n");
     write(&t, "libpr33265-1.a", "GROUP ( libpr33265-1.a )\n");
     write(&t, "libpr33265-2.a", "GROUP ( ./././././/libpr33265-2.a )\n");
     write(&t, "libpr33265-3a.a", "GROUP ( ./././././/libpr33265-3b.a )\n");
@@ -86,18 +86,14 @@ fn pr_33265_recursively_included_linker_script_is_rejected() {
 #[test]
 fn pr_33291_mixed_merge_sections_get_no_entity_size() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let a = gas(
+    let a = native_asm(
         &t,
-        "as",
-        &[],
         "a.s",
         ".globl foo\n.section .rodata.cst8,\"aM\",@progbits,8\n.p2align 3\n.type foo,@object\n.size foo,8\n\
          foo: .quad 131073\n.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let b = gas(
+    let b = native_asm(
         &t,
-        "as",
-        &[],
         "b.s",
         ".globl bar\n.section .rodata.cst1,\"aM\",@progbits,1\n.type bar,@object\n.size bar,1\nbar: .byte 1\n\
          .section .note.GNU-stack,\"\",@progbits\n",
@@ -173,7 +169,7 @@ fn pr_33314_arm_tls_descriptors_keep_distinct_offsets() {
 #[test]
 fn pr_33369_i386_plt_entry_size_is_sixteen() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &["--32"], "p.s", ".text\n.globl f\nf: call foo@PLT\n ret\n");
+    let object = asm32(&t, "p.s", ".text\n.globl f\nf: call foo@PLT\n ret\n");
     let lld = bald_as(t.dir.path(), "ld.lld");
     for name in ["gnu", "lld"] {
         for ibt in [false, true] {
@@ -294,15 +290,14 @@ fn pr_33401_sframe_with_none_relocations_relinks() {
 #[test]
 fn pr_33409_weak_alias_copy_with_indirect_extern_access() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let a = cc(
+    let a = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-mdirect-extern-access"],
         "a.c",
         "#include <stdio.h>\nextern char *array[];\nchar **foo(void) { return array; }\nextern void bar(void);\n\
          int main(void) { char **p = foo(); bar(); printf(\"%s\\n\", p[0]); return 0; }\n",
     );
-    let c = cc(&t, "gcc", &["-O2", "-mno-direct-extern-access"], "c.c", "void bar(void) {}\n");
+    let c = gcc_with(&t, &["-O2", "-mno-direct-extern-access"], "c.c", "void bar(void) {}\n");
     write(
         &t,
         "b.c",
@@ -362,19 +357,15 @@ fn pr_33427_loongarch_local_exec_tls_in_static_pie() {
 #[test]
 fn pr_33489_arm_exidx_cantunwind_after_relocatable_link() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "w.s",
         ".text\n.global _start\n.fnstart\n_start:\nb foo\n.fnend\n\
          .section .text.foo,\"ax\",%progbits\n.fnstart\nfoo:\nbx lr\n.fnend\n\
          .section .text.bar,\"ax\",%progbits\n.global bar\n.type bar, %function\nbar:\nbx lr\n",
     );
-    let personality = gas(
+    let personality = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "p.s",
         ".text\n.globl __aeabi_unwind_cpp_pr0\n__aeabi_unwind_cpp_pr0: bx lr\n\
          .section .text.zzz,\"ax\",%progbits\n.globl after\n.fnstart\nafter: bx lr\n.fnend\n",
@@ -446,10 +437,8 @@ fn pr_33260_protected_definition_gets_relative_relocation() {
 #[test]
 fn pr_33408_local_exec_in_shared_object_names_the_explicit_model() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "a.s",
         ".text\n.globl func\n.type func,@function\nfunc:\nmovq %fs:0, %rax\naddq $foo@tpoff, %rax\nret\n\
          .section .tbss,\"awT\",@nobits\n.align 4\n.globl foo\n.type foo,@object\n.size foo,4\nfoo: .zero 4\n\

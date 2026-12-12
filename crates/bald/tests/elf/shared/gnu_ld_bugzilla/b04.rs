@@ -94,8 +94,8 @@ fn pr_2290_needed_library_found_via_ld_so_conf_before_default_dirs() {
     for dir in defaults.iter().chain(&["etc", "opt/conf"]) {
         std::fs::create_dir_all(t.path(&format!("sys/{dir}"))).unwrap();
     }
-    let new = cc(&t, "gcc", &["-fPIC"], "new.c", "int dep_new(void) { return 2; }\n");
-    let old = cc(&t, "gcc", &["-fPIC"], "old.c", "int dep_old(void) { return 1; }\n");
+    let new = gcc_pic(&t, "new.c", "int dep_new(void) { return 2; }\n");
+    let old = gcc_pic(&t, "old.c", "int dep_old(void) { return 1; }\n");
     let shared = |obj: &Path, out: &Path| {
         assert_success(&ld(&["-m", "elf_x86_64", "-shared", "-soname", "libdep.so"], &[obj], out));
     };
@@ -104,10 +104,10 @@ fn pr_2290_needed_library_found_via_ld_so_conf_before_default_dirs() {
     for dir in defaults {
         shared(&old, &t.path(&format!("sys/{dir}/libdep.so")));
     }
-    let user = cc(&t, "gcc", &["-fPIC"], "use.c", "extern int dep_new(void);\nint use(void) { return dep_new(); }\n");
+    let user = gcc_pic(&t, "use.c", "extern int dep_new(void);\nint use(void) { return dep_new(); }\n");
     let libuse = t.path("libuse.so");
     assert_success(&ld(&["-m", "elf_x86_64", "-shared"], &[&user, &conf_lib], &libuse));
-    let start = gas(&t, "as", &["--64"], "start.s", ".globl _start\n_start:\n\tcall use\n");
+    let start = asm64(&t, "start.s", ".globl _start\n_start:\n\tcall use\n");
     let sysroot = format!("--sysroot={}", t.path("sys").display());
     let link = || {
         let mut command = gnu();
@@ -191,7 +191,7 @@ gfoo_\n:
  gsec 2
  gsec 3
 "#;
-    let object = gas(&t, "as", &["--64"], "sec64k.s", source);
+    let object = asm64(&t, "sec64k.s", source);
     let stderr = rejected(&ld(&["-m", "elf_x86_64", "-shared"], &[&object], &t.path("libsec64k.so")));
     assert!(stderr.contains("section"), "{stderr}");
 }
@@ -265,7 +265,7 @@ fn pr_2443_dwarf_call_file_zero_in_undefined_reference_diagnostic() {
         }
     }
     assert!(zeroed >= 2, "no DW_AT_call_file in\n{asm}");
-    let object = gas(&t, "as", &["--64"], "d0.s", &patched);
+    let object = asm64(&t, "d0.s", &patched);
     let stderr = rejected(&link_with(driver(&t, "gcc"), &[], &[&object], &t.path("d0")));
     assert!(stderr.contains("undefined reference to `missing_fn'"), "{stderr}");
     assert!(!stderr.to_lowercase().contains("dwarf"), "{stderr}");
@@ -284,18 +284,16 @@ fn pr_2513_i386_gd_and_ie_access_to_one_tls_variable() {
     if !b04_i386_ok(&t) {
         return;
     }
-    let tls = cc(&t, "gcc", &["-m32", "-fPIC"], "tls.c", "__thread int var = 42;\n__thread int var2 = 7;\n");
+    let tls = gcc_with(&t, &["-m32", "-fPIC"], "tls.c", "__thread int var = 42;\n__thread int var2 = 7;\n");
     let libtls = b04_driver_link(&t, "gcc", &["-m32", "-shared"], &[&tls], "libtls.so");
-    let gd = cc(
+    let gd = gcc_with(
         &t,
-        "gcc",
         &["-m32", "-fPIC"],
         "gd.c",
         "extern __thread int var, var2;\nint get_gd(void) { return var + var2; }\n",
     );
-    let exe_main = cc(
+    let exe_main = gcc_with(
         &t,
-        "gcc",
         &["-m32", "-fno-pic"],
         "exe.c",
         "#include <stdio.h>\nextern __thread int var, var2;\nextern int get_gd(void);\n\
@@ -310,8 +308,8 @@ fn pr_2513_i386_gd_and_ie_access_to_one_tls_variable() {
     assert_eq!(String::from_utf8_lossy(&out.stdout), "142 42\n");
 
     let ie_source = "extern __thread int var;\nint get_ie(void) { return var; }\n";
-    let ie_abs = cc(&t, "gcc", &["-m32", "-fno-pic", "-ftls-model=initial-exec"], "ie_abs.c", ie_source);
-    let ie_got = cc(&t, "gcc", &["-m32", "-fPIC", "-ftls-model=initial-exec"], "ie_got.c", ie_source);
+    let ie_abs = gcc_with(&t, &["-m32", "-fno-pic", "-ftls-model=initial-exec"], "ie_abs.c", ie_source);
+    let ie_got = gcc_with(&t, &["-m32", "-fPIC", "-ftls-model=initial-exec"], "ie_got.c", ie_source);
     let main = t.path("m.c");
     std::fs::write(
         &main,
@@ -360,9 +358,9 @@ fn pr_2655_eh_frame_padding_with_mixed_input_alignment() {
         ("eh3", "\t.align 16\n", "\t.align 8\n\t.zero 8\n"),
     ];
     for (name, align, tail) in cases {
-        let main = gas(&t, "as", &["--64"], &format!("{name}.s"), &b04_eh_source(align));
+        let main = asm64(&t, &format!("{name}.s"), &b04_eh_source(align));
         let tail = format!("\t.section .eh_frame,\"a\",%progbits\n{tail}");
-        let end = gas(&t, "as", &["--64"], &format!("{name}a.s"), &tail);
+        let end = asm64(&t, &format!("{name}a.s"), &tail);
         let exe = t.path(name);
         assert_success(&ld(&["-m", "elf_x86_64", "-Ttext", "0x400078"], &[&main, &end], &exe));
         let out = Command::new("readelf").arg("-wf").arg(&exe).output().unwrap();
@@ -389,10 +387,8 @@ fn pr_2655_eh_frame_padding_with_mixed_input_alignment() {
 #[test]
 fn pr_2657_unaligned_cie_and_fde_still_unwind() {
     let Some(t) = x86_64_fixture(&["g++"]) else { return };
-    let trampoline = gas(
+    let trampoline = asm64(
         &t,
-        "as",
-        &["--64"],
         "tramp.s",
         "\t.text\n\t.globl trampoline\n\t.type trampoline, @function\ntrampoline:\n\tsubq $8, %rsp\n\
          \tcall *%rdi\n\taddq $8, %rsp\n\tret\n\t.size trampoline, .-trampoline\n\
@@ -472,9 +468,9 @@ fn pr_2721_as_needed_library_satisfies_another_librarys_dt_needed() {
         all.extend_from_slice(args);
         assert_success(&ld(&all, objects, out));
     };
-    let old = cc(&t, "gcc", &["-fPIC"], "f1.c", "int foo1;\n");
-    let new = cc(&t, "gcc", &["-fPIC"], "f2.c", "int foo1;\nint foo2 = 5;\n");
-    let bar = cc(&t, "gcc", &["-fPIC"], "bar.c", "int foo(void) { extern int foo2; return foo2; }\n");
+    let old = gcc_pic(&t, "f1.c", "int foo1;\n");
+    let new = gcc_pic(&t, "f2.c", "int foo1;\nint foo2 = 5;\n");
+    let bar = gcc_pic(&t, "bar.c", "int foo(void) { extern int foo2; return foo2; }\n");
     shared(&["-soname", "libfoo.so"], &[&old], &t.path("old/libfoo.so"));
     let libfoo = t.path("libfoo.so");
     shared(&["-soname", "libfoo.so"], &[&new], &libfoo);
@@ -523,10 +519,8 @@ fn pr_2754_warn_unresolved_with_dev_null_binary_input() {
 #[test]
 fn pr_2864_script_data_in_nobits_section_makes_it_progbits() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "nb.s",
         "\t.text\n\t.globl _start\n_start:\n\tret\n\t.section .mybss,\"aw\",@nobits\n\t.p2align 3\n\
          \t.globl buf\nbuf:\n\t.zero 16\n\t.bss\n\t.globl other\nother:\n\t.zero 8\n",
@@ -564,9 +558,9 @@ fn pr_2864_script_data_in_nobits_section_makes_it_progbits() {
 #[test]
 fn pr_2939_cref_with_as_needed_library() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let x = cc(&t, "gcc", &["-fPIC"], "x.c", "int *xp(void) { return 0; }\n");
-    let y = cc(&t, "gcc", &["-fPIC"], "y.c", "int bar = 1;\n");
-    let z = cc(&t, "gcc", &["-fPIC"], "z.c", "extern int bar;\nint getbar(void) { return bar; }\n");
+    let x = gcc_pic(&t, "x.c", "int *xp(void) { return 0; }\n");
+    let y = gcc_pic(&t, "y.c", "int bar = 1;\n");
+    let z = gcc_pic(&t, "z.c", "extern int bar;\nint getbar(void) { return bar; }\n");
     assert_success(&ld(&["-m", "elf_x86_64", "-shared"], &[&y], &t.path("liby.so")));
     let dir = t.dir.path().to_str().unwrap();
     let cases = [("libx1.so", vec![x.as_path()], false), ("libz.so", vec![z.as_path(), x.as_path()], true)];
@@ -635,13 +629,13 @@ fn pr_3006_sort_section_name_with_discard_wildcard() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     write_fixture(t.path("sort.t"), B04_SORT_SCRIPT);
     let script = t.path("sort.t");
-    let foo = cc(&t, "gcc", &[], "x.c", "void foo (void) { }\n");
+    let foo = gcc(&t, "x.c", "void foo (void) { }\n");
     let out = t.path("x");
     let args = ["-m", "elf_x86_64", "--sort-section", "name", "-T", script.to_str().unwrap()];
     assert_success(&ld(&args, &[&foo], &out));
     assert!(readelf_stdout(&["-SW"], &out).contains(" .text "));
     b04_sym(&out, "foo");
-    let object = gas(&t, "as", &["--64"], "sort.s", B04_SORT_SOURCE);
+    let object = asm64(&t, "sort.s", B04_SORT_SOURCE);
     let sorted = t.path("sorted");
     assert_success(&ld(&args, &[&object], &sorted));
     let order: Vec<u64> = ["text", "text1", "text2", "text3"].iter().map(|name| b04_sym(&sorted, name)).collect();
@@ -657,7 +651,7 @@ fn pr_3009_sort_section_alignment_with_wildcard_list() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     write_fixture(t.path("sort.t"), B04_SORT_SCRIPT);
     let script = t.path("sort.t");
-    let object = gas(&t, "as", &["--64"], "sort.s", B04_SORT_SOURCE);
+    let object = asm64(&t, "sort.s", B04_SORT_SOURCE);
     let out = t.path("sorted");
     assert_success(&ld(
         &["-m", "elf_x86_64", "--sort-section", "alignment", "-T", script.to_str().unwrap()],
@@ -676,10 +670,8 @@ fn pr_3009_sort_section_alignment_with_wildcard_list() {
 #[test]
 fn pr_3103_overlay_load_symbols_are_absolute() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "ov.s",
         "\t.section .text1,\"ax\",%progbits\n\t.space 0x10\n\t.section .text2,\"ax\",%progbits\n\t.space 0x20\n\
          \t.text\n\t.space 0x30\n",

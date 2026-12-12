@@ -127,9 +127,8 @@ fn pr_13235_ppc64_toc_low_part_in_another_section() {
 #[test]
 fn pr_13244_lto_shared_unused_hidden_undefined() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-fno-early-inlining", "-flto", "-fPIC"],
         "pr13244.c",
         "extern __attribute__ ((visibility(\"hidden\"))) int fooblah;\n\nstatic void\ndo_nothing (int param)\n{\n\
@@ -150,9 +149,8 @@ fn pr_13244_lto_shared_unused_hidden_undefined() {
 #[test]
 fn pr_13273_arm_identical_pcs_config_does_not_warn() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let first =
-        gas(&t, "arm-linux-gnueabihf-as", &[], "p1.s", ".eabi_attribute 13, 1\n.text\n.globl _start\n_start: bx lr\n");
-    let second = gas(&t, "arm-linux-gnueabihf-as", &[], "p2.s", ".eabi_attribute 13, 1\n.text\n.globl f\nf: bx lr\n");
+    let first = arm_asm(&t, "p1.s", ".eabi_attribute 13, 1\n.text\n.globl _start\n_start: bx lr\n");
+    let second = arm_asm(&t, "p2.s", ".eabi_attribute 13, 1\n.text\n.globl f\nf: bx lr\n");
     let exe = t.path("p");
     let stderr = assert_success(&ld(&["-m", "armelf_linux_eabi"], &[&first, &second], &exe));
     assert!(!stderr.to_lowercase().contains("conflicting platform"), "{stderr}");
@@ -226,7 +224,7 @@ fn pr_13301_sparc_tls_call_relaxation_keeps_delay_slot() {
 #[test]
 fn pr_13343_backwards_location_counter_error_names_its_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(&t, "gcc", &[], "a.s", ".text\n.globl _start\n_start: ret\n ret\n");
+    let object = gcc(&t, "a.s", ".text\n.globl _start\n_start: ret\n ret\n");
     write(&t, "script.ld", "SECTIONS {\n    text_test_section : {\n        *(.text)\n\n        . += -1;\n    }\n}\n");
     write(&t, "empty.ld", "\n");
     let script = t.path("script.ld");
@@ -243,7 +241,7 @@ fn pr_13343_backwards_location_counter_error_names_its_section() {
 #[test]
 fn pr_13400_script_padding_above_four_gib() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(&t, "gcc", &[], "toobig.s", "\t.text\n\t.globl _start\n_start:\thlt\n");
+    let object = gcc(&t, "toobig.s", "\t.text\n\t.globl _start\n_start:\thlt\n");
     write(
         &t,
         "toobig.x",
@@ -268,8 +266,8 @@ fn pr_13400_script_padding_above_four_gib() {
 fn pr_13468_z_text_without_shared() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".text\n.globl foo\nfoo: ret\n.globl _start\n_start: call foo\n hlt\n";
-    let i386 = gas(&t, "as", &["--32"], "a32.s", source);
-    let x86_64 = gas(&t, "as", &[], "a64.s", source);
+    let i386 = asm32(&t, "a32.s", source);
+    let x86_64 = native_asm(&t, "a64.s", source);
     let exe = t.path("a32");
     assert_success(&ld(&["-z", "text", "-m", "elf_i386"], &[&i386], &exe));
     let header = readelf_ok(&["-h"], &exe);
@@ -312,17 +310,10 @@ fn pr_13470_ppc32_weak_alias_copy_relocation_without_textrel() {
 #[test]
 fn pr_13491_pe_secrel32_against_external_symbol() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let def = gas(
+    let def =
+        mingw64_asm(&t, "sa.s", ".data\n.long 0x11111111, 0x22222222, 0x33333333\n.globl var\nvar: .long 0x44444444\n");
+    let user = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "sa.s",
-        ".data\n.long 0x11111111, 0x22222222, 0x33333333\n.globl var\nvar: .long 0x44444444\n",
-    );
-    let user = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "sb.s",
         ".text\n.globl main\nmain: ret\n.section .rdata,\"dr\"\nref: .secrel32 var\n.secrel32 loc\n\
          .data\nloc: .long 5\n",
@@ -348,10 +339,8 @@ fn pr_13491_pe_secrel32_against_external_symbol() {
 #[test]
 fn pr_13600_protected_function_pc32_in_shared_library() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
+    let object = gcc(
         &t,
-        "gcc",
-        &[],
         "t1.s",
         "\t.text\n\t.globl foo\n\t.protected foo\n\t.type foo, @function\nfoo:\n\tleaq foo(%rip), %rax\n\
          \tret\n\t.size foo, .-foo\n\t.section .note.GNU-stack,\"\",@progbits\n",
@@ -371,7 +360,7 @@ fn pr_13600_protected_function_pc32_in_shared_library() {
 #[test]
 fn pr_13616_x86_64_code_padding_is_nops() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "foo.s", ".section code1,\"ax\",@progbits\n.align 32\n\tret\n");
+    let object = native_asm(&t, "foo.s", ".section code1,\"ax\",@progbits\n.align 32\n\tret\n");
     let exe = t.path("foo");
     assert_success(&ld(&["-e", "0"], &[&object, &object], &exe));
     let bytes = b14_section_bytes(&exe, "code1");
@@ -390,19 +379,14 @@ fn pr_13616_x86_64_code_padding_is_nops() {
 #[test]
 fn pr_13710_def_file_library_after_exports() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "a.s",
-        ".text\n.globl my_func\nmy_func: ret\n.globl DllMain\nDllMain: mov $1, %eax\n ret\n",
-    );
+    let object =
+        mingw64_asm(&t, "a.s", ".text\n.globl my_func\nmy_func: ret\n.globl DllMain\nDllMain: mov $1, %eax\n ret\n");
     write(&t, "a.def", "EXPORTS\nmy_func\nLIBRARY mylib.dll\n");
     let def = t.path("a.def");
     let dll = t.path("out.dll");
     assert_success(&ld(&["-m", "i386pep", "--shared", "-e", "DllMain"], &[&object, &def], &dll));
     let private = objdump(&["-p"], &dll);
-    assert!(private.lines().any(|l| l.trim_end().ends_with("] my_func")), "{private}");
+    assert!(pe_exports(&private).any(|(_, name)| name == "my_func"), "{private}");
     assert!(private.lines().any(|l| l.starts_with("Name ") && l.trim_end().ends_with(" mylib.dll")), "{private}");
 }
 
@@ -412,7 +396,7 @@ fn pr_13710_def_file_library_after_exports() {
 #[test]
 fn pr_13779_lto_object_through_script_input() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    cc(&t, "gcc", &["-flto"], "a.c", "int main (){return 7;}\n");
+    gcc_with(&t, &["-flto"], "a.c", "int main (){return 7;}\n");
     write(&t, "a.ld", "INPUT(a.o)\n");
     let script = t.path("a.ld");
     let exe = t.path("a");
@@ -426,7 +410,7 @@ fn pr_13779_lto_object_through_script_input() {
 #[test]
 fn pr_13788_no_eh_frame_hdr_revokes_driver_option() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let main = cc(&t, "gcc", &[], "m.c", "int main(void){return 0;}\n");
+    let main = gcc(&t, "m.c", "int main(void){return 0;}\n");
     let exe = t.path("m");
     assert_success(&link_with(driver(&t, "gcc"), &["-Wl,--no-eh-frame-hdr"], &[&main], &exe));
     let layout = readelf_ok(&["-lSW"], &exe);
@@ -442,18 +426,14 @@ fn pr_13788_no_eh_frame_hdr_revokes_driver_option() {
 #[test]
 fn pr_13802_arm_common_overridden_by_shared_definition_stays_undefined() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let lib_object = gas(
+    let lib_object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "comm-data1.s",
         "\t.section .rodata,\"a\",%progbits\n\t.balign\t8\n\t.globl\tfoo\n\t.type\tfoo,%object\nfoo:\n\
          \t.skip\t4, 0\n",
     );
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "comm-data2.s",
         "\t.text\n\t.globl\t_start\n_start:\n\t.comm\tfoo, 4, 4\n\t.section .debug_foo,\"\",%progbits\n\
          \t.balign\t16\n\t.4byte\tfoo\n\t.balign\t16\n",
@@ -481,16 +461,14 @@ fn pr_13802_arm_common_overridden_by_shared_definition_stays_undefined() {
 fn pr_13811_gc_sections_exclude_libs_drops_collected_references() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let flags = ["-fpic", "-ffunction-sections", "-fdata-sections"];
-    let shared = cc(
+    let shared = gcc_with(
         &t,
-        "gcc",
         &flags,
         "libshared.c",
         "void libstatic_funcA(void);\nvoid libshared_funcA(void){ libstatic_funcA(); }\n",
     );
-    let archived = cc(
+    let archived = gcc_with(
         &t,
-        "gcc",
         &flags,
         "libstatic.c",
         "void libhidden_funcA(void);\nvoid libstatic_funcA(void){}\n\
@@ -516,9 +494,8 @@ fn pr_13817_i386_pointer_to_local_ifunc_in_shared_library() {
     if !b14_i386_ok(&t) {
         return;
     }
-    let lib_object = cc(
+    let lib_object = gcc_with(
         &t,
-        "gcc",
         &["-m32", "-O2", "-fpic"],
         "lib.c",
         "static int impl(void) { return 11; }\nstatic int (*resolve(void))(void) { return impl; }\n\
@@ -527,9 +504,8 @@ fn pr_13817_i386_pointer_to_local_ifunc_in_shared_library() {
     );
     let lib = t.path("libil.so");
     assert_success(&link_with(driver(&t, "gcc"), &["-m32", "-shared"], &[&lib_object], &lib));
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &["-m32", "-O2"],
         "m.c",
         "#include <stdio.h>\nextern int (*lib1p1)(void);\nint libtest(void);\n\
@@ -548,7 +524,7 @@ fn pr_13817_i386_pointer_to_local_ifunc_in_shared_library() {
 #[test]
 fn pr_13675_i386_code_padding_avoids_long_nops() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &["--32"], "foo.s", ".section code1,\"ax\",@progbits\n.align 32\n\tret\n");
+    let object = asm32(&t, "foo.s", ".section code1,\"ax\",@progbits\n.align 32\n\tret\n");
     let exe = t.path("foo");
     assert_success(&ld(&["-m", "elf_i386", "-e", "0"], &[&object, &object], &exe));
     let bytes = b14_section_bytes(&exe, "code1");

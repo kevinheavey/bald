@@ -99,10 +99,8 @@ fn pr_414_non_tls_reference_to_shared_tls_definition_is_diagnosed() {
 #[test]
 fn pr_418_udata4_lsda_in_shared_library_decodes_to_the_lsda() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "t.s",
         "\t.text\n\t.globl f\n\t.type f,@function\nf:\n\t.cfi_startproc\n\t.cfi_lsda 0x3, lsda\n\tnop\n\tret\n\
          \t.cfi_endproc\n\t.size f, .-f\n\t.section .gcc_except_table,\"a\",@progbits\nlsda:\t.long 0x12345678\n",
@@ -152,7 +150,7 @@ fn pr_437_executable_as_link_input_is_refused() {
     let hello = "#include <stdio.h>\nint main(void) { printf(\"hello world\\n\"); return 0; }\n";
     write(&t, "hello.c", hello);
     let hello_c = t.path("hello.c");
-    let object = cc(&t, "gcc", &[], "hello2.c", hello);
+    let object = gcc(&t, "hello2.c", hello);
     for (name, flags) in [("run_pie", &["-pie"][..]), ("run_nopie", &["-no-pie"][..])] {
         let run = t.path(name);
         assert_success(&link_with(driver(&t, "gcc"), flags, &[&hello_c], &run));
@@ -168,15 +166,13 @@ fn pr_437_executable_as_link_input_is_refused() {
 #[test]
 fn pr_459_script_named_shared_library_before_trailing_bstatic() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let foo = gas(&t, "as", &[], "foo.s", "\t.globl foo\n\t.type foo,@function\nfoo:\tmovl $3, %eax\n\tret\n");
+    let foo = native_asm(&t, "foo.s", "\t.globl foo\n\t.type foo,@function\nfoo:\tmovl $3, %eax\n\tret\n");
     let libfoo = t.path("libfoo.so");
     assert_success(&ld(&["-shared", "-soname", "libfoo.so"], &[&foo], &libfoo));
-    gas(&t, "as", &[], "bar.s", "\t.globl bar\nbar:\tcall foo@PLT\n\taddl $4, %eax\n\tret\n");
+    native_asm(&t, "bar.s", "\t.globl bar\nbar:\tcall foo@PLT\n\taddl $4, %eax\n\tret\n");
     write(&t, "libbar.so", "GROUP (libfoo.so bar.o)\n");
-    let start = gas(
+    let start = native_asm(
         &t,
-        "as",
-        &[],
         "x.s",
         "\t.globl _start\n_start:\tcall bar\n\tmovl %eax, %edi\n\tmovl $60, %eax\n\tsyscall\n\
          \t.section .note.GNU-stack,\"\",@progbits\n",
@@ -198,9 +194,8 @@ fn pr_459_script_named_shared_library_before_trailing_bstatic() {
 #[test]
 fn pr_477_i386_object_in_x86_64_link_is_refused() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let start = gas(&t, "as", &[], "s.s", "\t.globl _start\n_start:\tcall f\n\t.globl g\ng:\tret\n");
-    let i386 =
-        gas(&t, "as", &["--32"], "a32.s", "\t.data\n\t.globl v\nv:\t.long v\n\t.text\n\t.globl f\nf:\tcall g\n\tret\n");
+    let start = native_asm(&t, "s.s", "\t.globl _start\n_start:\tcall f\n\t.globl g\ng:\tret\n");
+    let i386 = asm32(&t, "a32.s", "\t.data\n\t.globl v\nv:\t.long v\n\t.text\n\t.globl f\nf:\tcall g\n\tret\n");
     let stderr = rejected(&ld(&[], &[&start, &i386], &t.path("out")));
     assert!(stderr.contains("a32.o"), "{stderr}");
 }
@@ -261,10 +256,8 @@ fn pr_583_sparc64_versioned_pic_shared_libraries() {
 #[test]
 fn pr_584_pc32_call_to_protected_function_in_shared_library() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "protected.s",
         "\t.text\n\t.globl foo\n\t.protected foo\n\t.type foo,@function\nfoo:\tmovl $42, %eax\n\tret\n\
          \t.globl bar\n\t.type bar,@function\nbar:\t.byte 0xe8\n\t.reloc ., R_X86_64_PC32, foo-4\n\t.long 0\n\tret\n\
@@ -294,10 +287,8 @@ fn pr_584_pc32_call_to_protected_function_in_shared_library() {
 #[test]
 fn pr_594_non_alloc_section_in_pt_note_segment() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "notedata.s",
         "\t.section notedata\n\t.byte 0\n\t.byte 1\n\t.byte 42\n\t.text\n\t.globl _start\n_start:\tret\n",
     );
@@ -331,18 +322,11 @@ fn pr_594_non_alloc_section_in_pt_note_segment() {
 #[test]
 fn pr_609_fatal_warnings_ignores_informational_output() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let main = gas(
+    let main =
+        native_asm(&t, "m.s", "\t.globl _start\n_start:\tcall foo\n\tret\n\t.section .note.GNU-stack,\"\",@progbits\n");
+    let plain = native_asm(&t, "f.s", "\t.globl foo\nfoo:\tret\n\t.section .note.GNU-stack,\"\",@progbits\n");
+    let warned = native_asm(
         &t,
-        "as",
-        &[],
-        "m.s",
-        "\t.globl _start\n_start:\tcall foo\n\tret\n\t.section .note.GNU-stack,\"\",@progbits\n",
-    );
-    let plain = gas(&t, "as", &[], "f.s", "\t.globl foo\nfoo:\tret\n\t.section .note.GNU-stack,\"\",@progbits\n");
-    let warned = gas(
-        &t,
-        "as",
-        &[],
         "w.s",
         "\t.globl foo\nfoo:\tret\n\t.section .gnu.warning.foo\n\t.string \"foo is deprecated\"\n\
          \t.section .note.GNU-stack,\"\",@progbits\n",
@@ -368,10 +352,8 @@ fn pr_609_fatal_warnings_ignores_informational_output() {
 #[test]
 fn pr_679_pc32_access_to_protected_data_in_shared_library() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "x.s",
         "\t.text\n\t.globl get\n\t.type get,@function\nget:\tmovl var(%rip), %eax\n\tret\n\
          \t.globl set\n\t.type set,@function\nset:\tmovl %edi, var(%rip)\n\tret\n\
@@ -400,7 +382,7 @@ fn b02_pe_object(t: &TestDir) -> Option<PathBuf> {
     if !have(&["x86_64-w64-mingw32-as"]) {
         return None;
     }
-    Some(gas(t, "x86_64-w64-mingw32-as", &[], "d.s", "\t.text\n\t.globl g\ng:\tmovl $2, %eax\n\tret\n"))
+    Some(mingw64_asm(t, "d.s", "\t.text\n\t.globl g\ng:\tmovl $2, %eax\n\tret\n"))
 }
 
 /// PR ld/753: a malformed `BASE` directive in a `.def` file (`BASE
@@ -496,10 +478,8 @@ fn pr_815_as_needed_library_satisfies_shared_library_references() {
 #[test]
 fn pr_579_map_file_with_etherboot_style_script() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "prefix.s",
         "\t.section .text16.nocompress,\"ax\",@progbits\n\t.globl _in_call\n_in_call:\tret\n\
          \t.section .prefix,\"ax\",@progbits\n\t.byte 0xeb\n\t.text\n\t.globl main_loop\n\

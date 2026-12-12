@@ -51,7 +51,7 @@ int main(void) {
   return 0;
 }
 "#;
-    let object = cc(&t, "gcc", &["-fpie", "-O1"], "m.c", source);
+    let object = gcc_with(&t, &["-fpie", "-O1"], "m.c", source);
     let exe = b03_driver_link(&t, "gcc", &["-pie", object.to_str().unwrap()], "m");
     let out = run(&exe);
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -77,8 +77,8 @@ fn pr_882_version_script_hides_executable_symbols() {
     let main_src = "#include <stdio.h>\nint bar_d = 0;\nextern void foo(void);\n\
                     void bar(void) { printf(\"main: bar_d: %d\\n\", bar_d); }\n\
                     int main(void) { bar(); foo(); bar(); return 0; }\n";
-    let lib_obj = cc(&t, "gcc", &["-fPIC"], "foo.c", lib_src);
-    let main_obj = cc(&t, "gcc", &[], "main.c", main_src);
+    let lib_obj = gcc_pic(&t, "foo.c", lib_src);
+    let main_obj = gcc(&t, "main.c", main_src);
     write(&t, "main.v", "{\n  local: bar*;\n};\n");
     b03_driver_link(&t, "gcc", &["-shared", lib_obj.to_str().unwrap()], "libfoo.so");
     let args = [main_obj.to_str().unwrap(), "libfoo.so", "-Wl,--version-script,main.v"];
@@ -99,7 +99,7 @@ fn pr_882_version_script_hides_executable_symbols() {
 fn pr_948_at_lma_kept_for_section_without_input() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".text\n.globl _start\n_start: ret\n.data\n.long 1234\n.bss\n.long 0\n";
-    let object = gas(&t, "as", &["--64"], "a.s", source);
+    let object = asm64(&t, "a.s", source);
     write(
         &t,
         "script.ld",
@@ -129,7 +129,7 @@ fn pr_975_pie_nocombreloc_has_no_textrel() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = "#include <stdio.h>\nconst int bar = 20;\nvoid foo(void) { printf(\"hello: %d\\n\", bar); }\n\
                   int main(void) { foo(); return 0; }\n";
-    let object = cc(&t, "gcc", &["-fPIC"], "y.c", source);
+    let object = gcc_pic(&t, "y.c", source);
     let exe = b03_driver_link(&t, "gcc", &["-pie", object.to_str().unwrap(), "-Wl,-z,nocombreloc"], "y");
     let out = run(&exe);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -147,8 +147,8 @@ fn pr_975_pie_nocombreloc_has_no_textrel() {
 #[test]
 fn pr_996_many_objects_link_under_low_fd_limit() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let start = gas(&t, "as", &["--64"], "start.s", ".globl _start\n_start: ret\n");
-    let data = gas(&t, "as", &["--64"], "d.s", ".data\n.long 1\n");
+    let start = asm64(&t, "start.s", ".globl _start\n_start: ret\n");
+    let data = asm64(&t, "d.s", ".data\n.long 1\n");
     let mut inputs = vec![start.to_str().unwrap().to_owned()];
     for i in 0..200 {
         let copy = t.path(&format!("d{i}.o"));
@@ -220,7 +220,7 @@ fn pr_1066_export_dynamic_without_shared_inputs() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".globl _start\n.type _start,@function\n_start: ret\n\
                   .globl exported\n.type exported,@function\nexported: ret\n.data\n.globl var\nvar: .long 1\n";
-    let object = gas(&t, "as", &["--64"], "a.s", source);
+    let object = asm64(&t, "a.s", source);
     for (name, extra) in [("plain", &[][..]), ("static", &["-static"][..])] {
         let out = t.path(name);
         let mut args = extra.to_vec();
@@ -257,7 +257,7 @@ fn pr_1147_arm_objcopy_binary_blob_links() {
     let program = "\t.syntax unified\n\t.arm\n\t.text\n\t.globl _start\n_start:\n\tmov r0, #1\n\
                    \tldr r1, =_binary_data_start\n\tldr r2, =_binary_data_size\n\tmov r7, #4\n\tsvc #0\n\
                    \tmov r0, #0\n\tmov r7, #1\n\tsvc #0\n";
-    let object = gas(&t, "arm-linux-gnueabihf-as", &[], "p.s", program);
+    let object = arm_asm(&t, "p.s", program);
     let exe = t.path("prog");
     assert_success(&ld(&["-m", "armelf_linux_eabi"], &[&object, &t.path("data.o")], &exe));
     let out = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
@@ -273,8 +273,8 @@ fn pr_1147_arm_objcopy_binary_blob_links() {
 #[test]
 fn pr_1157_shared_with_bstatic_uses_archive() {
     let Some(t) = x86_64_fixture(&["ar"]) else { return };
-    let logger = cc(&t, "gcc", &["-fPIC"], "l.c", "int logger(void) { return 42; }\n");
-    let mylib = cc(&t, "gcc", &["-fPIC"], "m.c", "extern int logger(void);\nint mylib(void) { return logger(); }\n");
+    let logger = gcc_pic(&t, "l.c", "int logger(void) { return 42; }\n");
+    let mylib = gcc_pic(&t, "m.c", "extern int logger(void);\nint mylib(void) { return logger(); }\n");
     std::fs::create_dir(t.path("lib")).unwrap();
     checked(Command::new("ar").arg("rc").arg(t.path("lib/libLogger.a")).arg(&logger));
     assert_success(&ld(&["-shared"], &[&logger], &t.path("lib/libLogger.so")));
@@ -325,7 +325,7 @@ fn pr_1208_hidden_undefined_defined_only_in_dso_is_refused() {
 #[test]
 fn pr_1301_undefined_option_naming_tls_symbol() {
     let Some(t) = x86_64_fixture(&["ar"]) else { return };
-    let object = cc(&t, "gcc", &["-fPIC"], "x.c", "__thread int foo;\n");
+    let object = gcc_pic(&t, "x.c", "__thread int foo;\n");
     let archive = t.path("libx.a");
     checked(Command::new("ar").arg("rc").arg(&archive).arg(&object));
     for (name, input) in [("obj", &object), ("ar", &archive)] {
@@ -352,11 +352,10 @@ fn pr_1301_undefined_option_naming_tls_symbol() {
 fn pr_1396_nocrossrefs_ignores_local_symbol_after_relocatable_link() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let flags = ["-O0", "-fno-pie", "-fplt"];
-    let cross1 = cc(&t, "gcc", &flags, "cross1.c", "extern int foo();\nint func() { return foo(); }\n");
-    let cross2 = cc(&t, "gcc", &flags, "cross2.c", "int foo() { return 1; }\n");
-    let cross4 = cc(
+    let cross1 = gcc_with(&t, &flags, "cross1.c", "extern int foo();\nint func() { return foo(); }\n");
+    let cross2 = gcc_with(&t, &flags, "cross2.c", "int foo() { return 1; }\n");
+    let cross4 = gcc_with(
         &t,
-        "gcc",
         &flags,
         "cross4.c",
         "__attribute__ ((section (\".nocrossrefs\"))) static void foo() {}\nvoid (*dummy) () = foo;\n",
@@ -426,7 +425,7 @@ fn pr_1540_versioned_reference_and_plain_reference_to_dso_symbol() {
 #[test]
 fn pr_2112_addr_of_memory_region_is_a_clean_error() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &["--64"], "a.s", ".text\n.globl _start\n_start: ret\n.data\n.quad SYM\n");
+    let object = asm64(&t, "a.s", ".text\n.globl _start\n_start: ret\n.data\n.quad SYM\n");
     write(
         &t,
         "t.ld",

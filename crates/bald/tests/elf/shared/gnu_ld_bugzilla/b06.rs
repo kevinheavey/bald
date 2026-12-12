@@ -89,7 +89,7 @@ fn b06_str(path: &Path) -> &str {
 #[test]
 fn pr_4643_memory_regions_from_script_symbols() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n_start: nop\n.data\n.long 1\n");
+    let object = native_asm(&t, "a.s", ".text\n.globl _start\n_start: nop\n.data\n.long 1\n");
     write(
         &t,
         "m.t",
@@ -124,15 +124,14 @@ fn pr_4701_bss_only_segment_is_loadable() {
            . = ALIGN (0x10000);\n  .bss : { *(.dynbss) *(.bss .bss.*) *(COMMON) }\n\
            /DISCARD/ : { *(.*) }\n}\n",
     );
-    let bss = cc(&t, "gcc", &["-fPIC"], "bss.c", "int foo;\n");
+    let bss = gcc_pic(&t, "bss.c", "int foo;\n");
     let lib = t.path("libbss.so");
     assert_success(&ld(&["-shared", "-T", b06_str(&t.path("bss.t"))], &[&bss], &lib));
     for (offset, vaddr, _, _, _, align) in b06_segments(&lib, "LOAD") {
         assert_eq!(offset % align, vaddr % align, "LOAD at {vaddr:#x} has offset {offset:#x}");
     }
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &["-fPIE"],
         "x.c",
         "#include <stdio.h>\nextern int foo;\n\
@@ -150,7 +149,7 @@ fn pr_4701_bss_only_segment_is_loadable() {
 #[test]
 fn pr_4782_sizeof_own_section_as_address() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "sz.s", ".text\n.globl _start\n_start: .fill 0x20,1,0x90\n");
+    let object = native_asm(&t, "sz.s", ".text\n.globl _start\n_start: .fill 0x20,1,0x90\n");
     write(&t, "sz.t", "SECTIONS\n{\n    .text SIZEOF (.text) :\n    {\n        *(.text)\n    }\n}\n");
     let out = t.path("out");
     no_crash(&ld(&["-T", b06_str(&t.path("sz.t"))], &[&object], &out));
@@ -218,10 +217,8 @@ fn pr_4844_auto_import_from_read_only_data() {
 #[test]
 fn pr_4918_tls_gd_call_without_plt_relocation() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let gd = gas(
+    let gd = native_asm(
         &t,
-        "as",
-        &[],
         "gd.s",
         "\t.text\n\t.globl get_foo\n\t.type get_foo,@function\nget_foo:\n\tpushq %rbx\n\t.byte 0x66\n\
          \tleaq foo@tlsgd(%rip), %rdi\n\t.byte 0x66, 0x66, 0x48, 0xe8\n\
@@ -230,18 +227,14 @@ fn pr_4918_tls_gd_call_without_plt_relocation() {
     );
     let relocs = readelf_stdout(&["-rW"], &gd);
     assert!(relocs.contains("R_X86_64_PC32") && relocs.contains("__tls_get_addr"), "{relocs}");
-    let foo = gas(
+    let foo = native_asm(
         &t,
-        "as",
-        &[],
         "foo.s",
         "\t.section .tdata,\"awT\",@progbits\n\t.globl foo\n\t.align 4\n\t.type foo,@object\n\t.size foo,4\n\
          foo:\t.long 100\n\t.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let main = cc(
+    let main = gcc(
         &t,
-        "gcc",
-        &[],
         "gm.c",
         "#include <stdio.h>\nint get_foo(void);\n\
          int main(void) { printf(\"foo: %d\\n\", get_foo()); return 0; }\n",
@@ -264,13 +257,7 @@ fn pr_4918_tls_gd_call_without_plt_relocation() {
 #[test]
 fn pr_4923_build_id_with_binary_output() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
-        &t,
-        "as",
-        &["--32"],
-        "b.s",
-        ".text\n.globl _start\n_start: movl $0x11223344, %eax\n.data\n.long 0xaabbccdd\n",
-    );
+    let object = asm32(&t, "b.s", ".text\n.globl _start\n_start: movl $0x11223344, %eax\n.data\n.long 0xaabbccdd\n");
     write(
         &t,
         "bootstrap.lds",
@@ -304,10 +291,8 @@ fn pr_4923_build_id_with_binary_output() {
 #[test]
 fn pr_4986_undefined_reference_uses_last_row_at_address() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "u.s",
         "\t.file \"undefined.c\"\n\t.text\n\t.globl function\n\t.type function, @function\nfunction:\n\
          \t.file 1 \"undefined.c\"\n\t.loc 1 8 0\n\t.loc 1 9 0\n\txorl %eax, %eax\n\
@@ -328,8 +313,8 @@ fn pr_4992_verbose_and_print_gc_sections_lines_stay_whole() {
     let sections = ".section .text.dead1,\"ax\"\nret\n.section .text.dead2,\"ax\"\nret\n\
                     .section .note.GNU-stack,\"\",@progbits\n";
     let first_source = format!(".section .text.used,\"ax\"\n.globl _start\n_start: ret\n{sections}");
-    let first = gas(&t, "as", &[], "g1.s", &first_source);
-    let second = gas(&t, "as", &[], "g2.s", &format!(".section .text.other,\"ax\"\nret\n{sections}"));
+    let first = native_asm(&t, "g1.s", &first_source);
+    let second = native_asm(&t, "g2.s", &format!(".section .text.other,\"ax\"\nret\n{sections}"));
     let log = t.path("log");
     let file = std::fs::File::create(&log).unwrap();
     let status = gnu()
@@ -365,10 +350,8 @@ fn pr_4992_verbose_and_print_gc_sections_lines_stay_whole() {
 #[test]
 fn pr_5006_progbits_input_in_bss_keeps_neighbours() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "k.s",
         "\t.text\n\t.globl _start\n_start:\tnop\n\t.data\n\t.globl dval\ndval:\t.quad 0x1122334455667788\n\
          \t.bss\n\t.globl b1\nb1:\t.zero 3\n\t.section .bss_page_aligned,\"aw\",@progbits\n\t.balign 4096\n\
@@ -398,7 +381,7 @@ fn pr_5006_progbits_input_in_bss_keeps_neighbours() {
 #[test]
 fn pr_5025_build_id_note_discarded_by_script() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n_start: nop\n.data\n.long 1\n");
+    let object = native_asm(&t, "a.s", ".text\n.globl _start\n_start: nop\n.data\n.long 1\n");
     write(
         &t,
         "d.t",
@@ -505,10 +488,8 @@ fn pr_5398_arm_link_with_only_a_shared_library() {
 #[test]
 fn pr_5522_noload_progbits_does_not_overwrite_file() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "n.s",
         "\t.text\n\t.globl _start\n_start:\tret\n\t.section .bs.required,\"\",@progbits\n\t.long 0x01020304\n\
          \t.section .bs.server.name,\"aw\",@progbits\n\t.asciz \"AttentionSign\"\n\
@@ -590,7 +571,7 @@ fn pr_5646_ppc64_tls_relocations_without_tls_get_addr() {
 #[test]
 fn pr_4437_reports_every_missing_input() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n_start: nop\n");
+    let object = native_asm(&t, "a.s", ".text\n.globl _start\n_start: nop\n");
     let missing = t.path("missing.o");
     let out = ld(&[b06_str(&object), "-lb06_missing_a", b06_str(&missing), "-lb06_missing_b"], &[], &t.path("out"));
     let stderr = rejected(&out);
@@ -605,7 +586,7 @@ fn pr_4437_reports_every_missing_input() {
 #[test]
 fn pr_5533_shared_warns_about_missing_command_line_entry() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(&t, "gcc", &["-fPIC"], "sq.c", "int sq(int x) { return x * x; }\n");
+    let object = gcc_pic(&t, "sq.c", "int sq(int x) { return x * x; }\n");
     let stderr = assert_success(&ld(&["-shared", "-e", "b06_no_such_entry"], &[&object], &t.path("libsq.so")));
     assert!(stderr.contains("b06_no_such_entry"), "no warning about the missing entry symbol:\n{stderr}");
 }

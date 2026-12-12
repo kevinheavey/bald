@@ -45,12 +45,10 @@ fn pr_28138_lto_members_of_a_thin_archive() {
     let mut members = Vec::new();
     for i in 1..=7 {
         let source = format!("extern int a{}(void);\nint a{i}(void) {{ return 1 + a{}(); }}\n", i - 1, i - 1);
-        members.push(cc(&t, "gcc", &["-O2", "-flto"], &format!("a{i}.c"), &source));
+        members.push(gcc_lto(&t, &format!("a{i}.c"), &source));
     }
-    let main = cc(
+    let main = gcc_lto(
         &t,
-        "gcc",
-        &["-O2", "-flto"],
         "main.c",
         "#include <stdio.h>\nextern int a7(void);\nint a0(void) { return 0; }\n\
          int main(void) { if (a7() == 7) { puts(\"PASS\"); return 0; } return 1; }\n",
@@ -80,7 +78,7 @@ fn pr_28138_lto_members_of_a_thin_archive() {
 #[test]
 fn pr_28198_hash_comments_in_linker_scripts() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", ".globl _start, foo\n_start: ret\nfoo: ret\n");
+    let object = native_asm(&t, "a.s", ".globl _start, foo\n_start: ret\nfoo: ret\n");
     write(
         &t,
         "a.lds",
@@ -102,9 +100,8 @@ fn pr_28198_hash_comments_in_linker_scripts() {
 #[test]
 fn pr_28264_lto_symver_attributes_with_version_script() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-flto", "-fno-fat-lto-objects", "-fPIC"],
         "pr28264.c",
         "void __attribute__ ((symver (\"foo@VERSION.1\"))) foo (void) {}\n\
@@ -174,7 +171,7 @@ fn pr_28370_aarch64_adrp_address_of_hidden_ifunc_in_shared_object() {
 #[test]
 fn pr_28393_aarch64_tlsdesc_against_weak_undefined() {
     let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
-    let object = gas(&t, "aarch64-linux-gnu-as", &[], "t.s", ".global _start\n.weak x\n_start:\nadrp x0, :tlsdesc:x\n");
+    let object = aarch64_asm(&t, "t.s", ".global _start\n.weak x\n_start:\nadrp x0, :tlsdesc:x\n");
     assert_success(&ld(&["-m", "aarch64linux"], &[&object], &t.path("t")));
     let c = cc(
         &t,
@@ -202,10 +199,8 @@ fn pr_28393_aarch64_tlsdesc_against_weak_undefined() {
 #[test]
 fn pr_28410_riscv_region_check_after_align_relaxation() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
-    let object = gas(
+    let object = riscv64_asm(
         &t,
-        "riscv64-linux-gnu-as",
-        &[],
         "align.s",
         " .section .entry, \"xa\"\n .align 5\n .globl _start\n .type _start, @function\n_start:\n tail _start\n \
          .size _start, . - _start\n",
@@ -234,7 +229,7 @@ fn pr_28410_riscv_region_check_after_align_relaxation() {
 #[test]
 fn pr_28452_phdrs_accepts_pt_gnu_relro_by_name() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 2\n");
+    let object = native_asm(&t, "a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 2\n");
     for relro in ["PT_GNU_RELRO", "1685382482"] {
         let script = write_fixture(
             t.path("a.lds"),
@@ -262,8 +257,7 @@ fn pr_28452_phdrs_accepts_pt_gnu_relro_by_name() {
 #[test]
 fn pr_28501_arm_gotoff32_against_preemptible_symbol_in_shared_object() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let object =
-        gas(&t, "arm-linux-gnueabihf-as", &[], "a.s", ".globl _dl_argv\n_dl_argv:\n  nop\n\n.word _dl_argv(GOTOFF)\n");
+    let object = arm_asm(&t, "a.s", ".globl _dl_argv\n_dl_argv:\n  nop\n\n.word _dl_argv(GOTOFF)\n");
     let stderr = rejected(&ld(&["-m", "armelf_linux_eabi", "-shared"], &[&object], &t.path("a.so")));
     assert!(stderr.contains("R_ARM_GOTOFF32"), "{stderr}");
     assert_success(&ld(&["-m", "armelf_linux_eabi", "-shared", "-Bsymbolic"], &[&object], &t.path("b.so")));
@@ -276,17 +270,12 @@ fn pr_28501_arm_gotoff32_against_preemptible_symbol_in_shared_object() {
 fn pr_28509_riscv_jal_against_preemptible_symbol_is_rejected() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let source = "j __sigsetjmp\n\n.globl __sigsetjmp\n__sigsetjmp:\n  ret\n";
-    let object = gas(&t, "riscv64-linux-gnu-as", &[], "a.s", source);
+    let object = riscv64_asm(&t, "a.s", source);
     let stderr = rejected(&ld(&["-m", "elf64lriscv", "-shared"], &[&object], &t.path("a.so")));
     assert!(stderr.contains("R_RISCV_JAL"), "{stderr}");
     assert_success(&ld(&["-m", "elf64lriscv", "-shared", "-Bsymbolic"], &[&object], &t.path("b.so")));
-    let hidden = gas(
-        &t,
-        "riscv64-linux-gnu-as",
-        &[],
-        "h.s",
-        "j __sigsetjmp\n\n.globl __sigsetjmp\n.hidden __sigsetjmp\n__sigsetjmp:\n  ret\n",
-    );
+    let hidden =
+        riscv64_asm(&t, "h.s", "j __sigsetjmp\n\n.globl __sigsetjmp\n.hidden __sigsetjmp\n__sigsetjmp:\n  ret\n");
     assert_success(&ld(&["-m", "elf64lriscv", "-shared"], &[&hidden], &t.path("h.so")));
 }
 
@@ -297,7 +286,7 @@ fn pr_28509_riscv_jal_against_preemptible_symbol_is_rejected() {
 #[test]
 fn pr_28597_discarded_plt_is_a_diagnostic() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "pr28597.s", "\t.text\n\t.globl\tfoo\nfoo:\n\tjmp\tbar@PLT\n");
+    let object = native_asm(&t, "pr28597.s", "\t.text\n\t.globl\tfoo\nfoo:\n\tjmp\tbar@PLT\n");
     write(
         &t,
         "pr28597.t",
@@ -317,7 +306,7 @@ fn pr_28597_discarded_plt_is_a_diagnostic() {
 #[test]
 fn pr_28619_output_name_starting_with_dash_m() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", ".globl _start\n_start: ret\n");
+    let object = native_asm(&t, "a.s", ".globl _start\n_start: ret\n");
     for name in ["-main", "-mi386"] {
         gnu().current_dir(t.dir.path()).arg(&object).args(["-o", name]).checked_output();
         assert!(t.path(name).exists(), "{name} not written");
@@ -330,8 +319,8 @@ fn pr_28619_output_name_starting_with_dash_m() {
 #[test]
 fn pr_28673_output_named_like_a_dash_l_library() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", ".globl _start\n_start: ret\n");
-    let member = gas(&t, "as", &[], "g.s", ".globl g\ng: ret\n");
+    let object = native_asm(&t, "a.s", ".globl _start\n_start: ret\n");
+    let member = native_asm(&t, "g.s", ".globl g\ng: ret\n");
     checked(Command::new("ar").current_dir(t.dir.path()).arg("rcs").arg("libgcov.a").arg(&member));
     gnu().current_dir(t.dir.path()).args(["-o", "gcov"]).arg(&object).args(["-L.", "-lgcov"]).checked_output();
     assert!(t.path("gcov").exists());
@@ -372,8 +361,8 @@ fn pr_28695_load_alignment_covers_large_section_alignment() {
 #[test]
 fn pr_28722_missing_thin_archive_member_is_named() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let x = gas(&t, "as", &[], "x.s", "\t.text\n\t.global foo\nfoo:\n\t.byte 0\n\t.data\n\t.dc.a bar\n");
-    gas(&t, "as", &[], "bar.s", "\t.data\n\t.global bar\nbar:\n\t.byte 0\n");
+    let x = native_asm(&t, "x.s", "\t.text\n\t.global foo\nfoo:\n\t.byte 0\n\t.data\n\t.dc.a bar\n");
+    native_asm(&t, "bar.s", "\t.data\n\t.global bar\nbar:\n\t.byte 0\n");
     checked(Command::new("ar").current_dir(t.dir.path()).args(["rcsT", "libbar.a", "bar.o"]));
     std::fs::rename(t.path("bar.o"), t.path("xxx")).unwrap();
     let stderr = rejected(&ld(&["-shared"], &[&x, &t.path("libbar.a")], &t.path("x.so")));
@@ -388,10 +377,8 @@ fn pr_28722_missing_thin_archive_member_is_named() {
 fn pr_28743_no_page_hole_before_relro() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     for size in [100, 3000, 4090, 4100, 8190] {
-        let object = gas(
+        let object = native_asm(
             &t,
-            "as",
-            &[],
             &format!("r{size}.s"),
             &format!(
                 ".globl _start\n.text\n_start: ret\n.section .rodata\n.space {size}\n\
@@ -577,7 +564,7 @@ fn pr_28827_ppc64_many_plt_call_stubs_after_eh_frame_editing() {
 #[test]
 fn pr_28841_output_section_type_keyword() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n_start: ret\n");
+    let object = native_asm(&t, "a.s", ".text\n.globl _start\n_start: ret\n");
     write(
         &t,
         "types.t",

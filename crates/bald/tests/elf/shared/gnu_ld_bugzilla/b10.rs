@@ -44,18 +44,15 @@ fn b10_symbol(image: &Path, symbol: &str) -> u64 {
 #[test]
 fn pr_11218_gc_sections_still_reports_undefined_symbol() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let so_obj = cc(
+    let so_obj = gcc_pic(
         &t,
-        "gcc",
-        &["-fPIC"],
         "so.c",
         "extern void unresolved_at_link_time(void);\nvoid foo_in_so(void) { unresolved_at_link_time(); }\n",
     );
     let so = t.path("so.so");
     assert_success(&ld(&["-shared"], &[&so_obj], &so));
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &["-ffunction-sections"],
         "main.c",
         "extern void foo_in_so(void);\nextern void unresolved_at_link_time(void);\n\
@@ -76,10 +73,10 @@ fn pr_11367_cref_with_unneeded_as_needed_libraries() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     for i in 1..=3 {
         let source = format!("int l{i}f(void) {{ return {i}; }}\nint shared_sym(void) {{ return 0; }}\n");
-        let object = cc(&t, "gcc", &["-fPIC"], &format!("l{i}.c"), &source);
+        let object = gcc_pic(&t, &format!("l{i}.c"), &source);
         assert_success(&ld(&["-shared"], &[&object], &t.path(&format!("libl{i}.so"))));
     }
-    let main = cc(&t, "gcc", &[], "cm.c", "int l1f(void);\nint main(void) { return l1f() - 1; }\n");
+    let main = gcc(&t, "cm.c", "int l1f(void);\nint main(void) { return l1f() - 1; }\n");
     let dir = format!("-L{}", t.dir.path().display());
     let exe = t.path("cm");
     let main = main.to_str().unwrap();
@@ -100,9 +97,8 @@ fn pr_11367_cref_with_unneeded_as_needed_libraries() {
 #[test]
 fn pr_11413_pie_no_export_dynamic_hides_versioned_definition() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-fPIE"],
         "vers4.c",
         "#include <stdio.h>\nextern int foo ();\nint bar() { return 3; }\n\
@@ -126,10 +122,8 @@ fn pr_11413_pie_no_export_dynamic_hides_versioned_definition() {
 #[test]
 fn pr_11434_unique_symbol_not_bound_locally_by_bsymbolic() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "unique1.s",
         "\t.text\nfoo:\n\tmovq\tbar@GOTPCREL(%rip), %rbp\n\t.weak\tbar\n\t.data\n\
          \t.type\tbar, @gnu_unique_object\n\t.size\tbar, 8\nbar:\n\t.quad 8\n",
@@ -148,11 +142,10 @@ fn pr_11434_unique_symbol_not_bound_locally_by_bsymbolic() {
 #[test]
 fn pr_11583_script_alias_of_shared_library_symbol_is_clean_error() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let lib_obj = cc(&t, "gcc", &["-fPIC"], "lp.c", "int puts(const char *s) { return 0; }\n");
+    let lib_obj = gcc_pic(&t, "lp.c", "int puts(const char *s) { return 0; }\n");
     assert_success(&ld(&["-shared"], &[&lib_obj], &t.path("libp.so")));
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-fno-pic"],
         "fm.c",
         "extern int _xlfputs(const char *);\nint _llf_func_main_1(void) { return _xlfputs(\"x\"); }\n\
@@ -179,21 +172,15 @@ fn pr_11583_script_alias_of_shared_library_symbol_is_clean_error() {
 #[test]
 fn pr_11603_pe_export_of_dotted_symbol_is_not_forwarder() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "dot.s",
-        "\t.text\n\t.globl foo.bar\nfoo.bar:\n\tret\n\t.globl plain\nplain:\n\tret\n",
-    );
+    let object =
+        mingw64_asm(&t, "dot.s", "\t.text\n\t.globl foo.bar\nfoo.bar:\n\tret\n\t.globl plain\nplain:\n\tret\n");
     let def = write_fixture(t.path("dot.def"), "EXPORTS\n  foo.bar\n  plain\n");
-    let directive =
-        gas(&t, "x86_64-w64-mingw32-as", &[], "dd.s", "\t.section .drectve\n\t.ascii \" -export:foo.bar\"\n");
+    let directive = mingw64_asm(&t, "dd.s", "\t.section .drectve\n\t.ascii \" -export:foo.bar\"\n");
     for (name, extra) in [("dot.dll", &def), ("dot2.dll", &directive)] {
         let dll = t.path(name);
         assert_success(&ld(&["-m", "i386pep", "--dll"], &[&object, extra], &dll));
         let exports = objdump(&["-p"], &dll);
-        assert!(exports.contains("] foo.bar"), "{name}: {exports}");
+        assert!(pe_exports(&exports).any(|(_, name)| name == "foo.bar"), "{name}: {exports}");
         assert!(exports.contains("Export RVA") && !exports.contains("Forwarder RVA"), "{name}: {exports}");
     }
 }
@@ -206,10 +193,8 @@ fn pr_11603_pe_export_of_dotted_symbol_is_not_forwarder() {
 #[test]
 fn pr_11612_pe_aligncomm_accepts_keyword_and_dotted_names() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "ac.s",
         r#".comm a1, 1
 .comm data, 8
@@ -235,7 +220,7 @@ fn pr_11612_pe_aligncomm_accepts_keyword_and_dotted_names() {
 #[test]
 fn pr_11628_text_segment_sets_first_load_vaddr() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(&t, "as", &["--64"], "start.s", "_start: .globl _start\n\thlt\n\t.data\n\t.long 0\n");
+    let object = asm64(&t, "start.s", "_start: .globl _start\n\thlt\n\t.data\n\t.long 0\n");
     let exe = t.path("start64");
     assert_success(&ld(
         &["-m", "elf_x86_64", "-Ttext-segment=0x567000", "-z", "max-page-size=0x1000"],
@@ -277,9 +262,8 @@ fn pr_11675_m68k_oformat_binary_and_srec() {
 #[test]
 fn pr_11817_undefined_reference_line_from_compressed_debug_info() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(
+    let object = gcc_with(
         &t,
-        "gcc",
         &["-g", "-Wa,--compress-debug-sections=zlib"],
         "cu.c",
         "int bar(void);\nint\nfoo (void)\n{\n  return bar ();\n}\n",
@@ -298,7 +282,7 @@ fn pr_11817_undefined_reference_line_from_compressed_debug_info() {
 #[test]
 fn pr_11887_unknown_version_dependency_is_clean_error() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(&t, "as", &[], "x.s", "\t.text\n");
+    let object = native_asm(&t, "x.s", "\t.text\n");
     let script = write_fixture(t.path("test.ld"), "VERSION {\n    T1 {};\n    T2 {} T_1;\n}\n");
     let stderr = rejected(&ld(&["-shared"], &[&object, &script], &t.path("t1.so")));
     assert!(stderr.contains("T_1"), "{stderr}");
@@ -348,13 +332,7 @@ fn pr_11897_arm_object_without_attributes_links_with_attributed_one() {
 #[test]
 fn pr_11931_assignment_in_dropped_only_if_rw_section() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let object = gas(
-        &t,
-        "arm-linux-gnueabihf-as",
-        &[],
-        "hello.s",
-        "\t.text\n\t.global _start\n_start:\n\tbx lr\n\t.data\n\t.word 1\n",
-    );
+    let object = arm_asm(&t, "hello.s", "\t.text\n\t.global _start\n_start:\n\tbx lr\n\t.data\n\t.word 1\n");
     let script = write_fixture(
         t.path("script.x"),
         "ENTRY(_start)\nSECTIONS\n{\n  . = 0x8000 + SIZEOF_HEADERS;\n  .text : { *(.text .text.*) }\n\
@@ -376,18 +354,14 @@ fn pr_11931_assignment_in_dropped_only_if_rw_section() {
 #[test]
 fn pr_11933_i386_object_in_x86_64_link_is_clean_error() {
     let Some(t) = x86_64_fixture(&["as", "ar"]) else { return };
-    let a64 = gas(
+    let a64 = asm64(
         &t,
-        "as",
-        &["--64"],
         "mixed1a.s",
         "\t.text\n.globl _start\n\t.type\t_start, @function\n_start:\n\tcmpq\t$0, foo(%rip)\n\
          \t.size\t_start, .-_start\n",
     );
-    let b32 = gas(
+    let b32 = asm32(
         &t,
-        "as",
-        &["--32"],
         "mixed1b.s",
         ".globl foo\n\t.section\t.rodata.str1.1,\"aMS\",@progbits,1\n.LC0:\n\t.string\t\"Hello\"\n\t.data\n\
          \t.align 4\n\t.type\tfoo, @object\n\t.size\tfoo, 4\nfoo:\n\t.long\t.LC0\n",
@@ -407,7 +381,7 @@ fn pr_11933_i386_object_in_x86_64_link_is_clean_error() {
 #[test]
 fn pr_11937_build_id_with_non_elf_first_input() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(&t, "gcc", &[], "y.c", "int y(void) { return 1; }\n");
+    let object = gcc(&t, "y.c", "int y(void) { return 1; }\n");
     write_fixture(t.path("blob.bin"), "hello");
     let exe = t.path("foo");
     let args = [
@@ -428,7 +402,7 @@ fn pr_11937_build_id_with_non_elf_first_input() {
     assert!(readelf_stdout(&["-lW"], &exe).contains("GNU_EH_FRAME"));
     assert!(nm(&[], &exe).contains(" _binary_blob_bin_start"));
     if have(&["x86_64-w64-mingw32-as"]) {
-        let pe = gas(&t, "x86_64-w64-mingw32-as", &[], "pe.s", "\t.data\n\t.globl pe_data\npe_data:\n\t.long 1\n");
+        let pe = mingw64_asm(&t, "pe.s", "\t.data\n\t.globl pe_data\npe_data:\n\t.long 1\n");
         no_crash(&ld(&["-m", "elf_x86_64", "--build-id", "-e", "y"], &[&pe, &object], &t.path("foo2")));
     }
 }
@@ -473,7 +447,7 @@ fn pr_11939_ppc32_binary_input_with_script() {
 #[test]
 fn pr_11946_binary_input_named_binary() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(&t, "as", &[], "x.s", "");
+    let object = native_asm(&t, "x.s", "");
     write_fixture(t.path("binary"), "abc");
     let exe = t.path("a.out");
     let args = [object.to_str().unwrap(), "-b", "binary", "binary"];
@@ -491,18 +465,14 @@ fn pr_11946_binary_input_named_binary() {
 #[test]
 fn pr_11542_relocatable_link_drops_relocs_against_discarded_section() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let d1 = gas(
+    let d1 = asm64(
         &t,
-        "as",
-        &["--64"],
         "discard1.s",
         "\t.globl bar\n\t.data\nbar:\n\t.long\t1\n\t.section\t.discard,\"aw\",%progbits\n\t.align 4\n\
          there:\n\t.long\t2\n\t.section\t.debug_info,\"\",%progbits\n\t.long\tbar\n\t.long\tthere\n",
     );
-    let d2 = gas(
+    let d2 = asm64(
         &t,
-        "as",
-        &["--64"],
         "discard2.s",
         "\t.globl here\n\t.data\nhere:\n\t.long\t1\n\t.globl there\n\t.section\t.discard,\"aw\",%progbits\n\
          \t.align 4\nthere:\n\t.long\t2\n\t.section\t.debug_info,\"\",%progbits\n\t.long\there\n\t.long\tthere\n",
@@ -526,8 +496,7 @@ fn pr_11542_relocatable_link_drops_relocs_against_discarded_section() {
 #[test]
 fn pr_11628_unaligned_text_segment_warns() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object =
-        gas(&t, "as", &["--64"], "maxpage1.s", "\t.globl _start\n\t.text\n_start:\n\t.long 0\n\t.data\n\t.long 0\n");
+    let object = asm64(&t, "maxpage1.s", "\t.globl _start\n\t.text\n_start:\n\t.long 0\n\t.data\n\t.long 0\n");
     for (name, shared) in [("textaddr3", false), ("textaddr5.so", true)] {
         let mut args = vec!["-Ttext-segment", "0x10100", "-z", "max-page-size=0x10000"];
         if shared {
@@ -546,10 +515,8 @@ fn pr_11628_unaligned_text_segment_warns() {
 #[test]
 fn pr_11913_discarded_got_is_not_silently_misresolved() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "discarded1.s",
         "\t.text\n.globl _start\n\t.type\t_start, @function\n_start:\n\tdivq\tx@GOTPCREL(%rip), %rax\n\
          \t.size\t_start, .-_start\n.globl x\n\t.data\n\t.align 4\n\t.type\tx, @object\n\

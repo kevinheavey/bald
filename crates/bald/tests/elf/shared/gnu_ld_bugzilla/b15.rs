@@ -64,10 +64,8 @@ fn b15_dynamic_tag(listing: &str, tag: &str) -> u64 {
 #[test]
 fn pr_13909_eh_frame_hdr_table_counts_plt_fde() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "bar.s",
         ".text\n.globl bar\n.type bar,@function\nbar:\n.cfi_startproc\n call foo@PLT\n ret\n.cfi_endproc\n",
     );
@@ -262,10 +260,8 @@ fn pr_14189_arm_gc_sections_exclude_libs_local_plt_calls() {
 #[test]
 fn pr_14207_relro_now_keeps_gnu_relro_header() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "pr14207.s",
         "\t.section .ctors, \"aw\"\n\t.space 0x10, 1\n\t.section .dtors, \"aw\"\n\t.space 0x10, 2\n\
          \t.section .jcr, \"aw\"\n\t.space 0x8, 3\n\t.section .data.rel.ro\n\t.p2align 4\n\t.space 0x20, 3\n\
@@ -317,10 +313,8 @@ fn pr_14339_pe_delay_import_slot_points_at_stub() {
     write(&t, "foo.def", "LIBRARY foo.dll\nEXPORTS\nfoo\n");
     let delay = t.path("libfoo_delay.a");
     checked(Command::new("x86_64-w64-mingw32-dlltool").arg("-d").arg(t.path("foo.def")).arg("-y").arg(&delay));
-    let start = gas(
+    let start = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "start.s",
         ".text\n.globl start\nstart:\n call *__imp_foo(%rip)\n ret\n\
          .globl __delayLoadHelper2\n__delayLoadHelper2:\n ret\n",
@@ -357,13 +351,7 @@ fn pr_14339_pe_delay_import_slot_points_at_stub() {
 #[test]
 fn pr_14357_out_implib_is_quiet_without_verbose() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-nm"]) else { return };
-    let object = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "pe.s",
-        ".text\n.globl foo\nfoo:\n ret\n.section .drectve\n.ascii \" -export:foo\"\n",
-    );
+    let object = mingw64_asm(&t, "pe.s", ".text\n.globl foo\nfoo:\n ret\n.section .drectve\n.ascii \" -export:foo\"\n");
     let implib = t.path("libpe.dll.a");
     let dll = t.path("pe.dll");
     let mut command = gnu();
@@ -550,7 +538,7 @@ fn pr_14851_pe_weak_alias_calls() {
          int g(void) __attribute__((__weak__, __alias__(\"weak_g\")));\n\
          int run(void) { return f() * 100 + g(); }\n",
     );
-    let start = gas(&t, "x86_64-w64-mingw32-as", &[], "st.s", ".text\n.globl start\nstart:\n call run\n ret\n");
+    let start = mingw64_asm(&t, "st.s", ".text\n.globl start\nstart:\n call run\n ret\n");
     let cases: [(&str, &[&Path], [&str; 2]); 3] = [
         ("weak", &[&start, &g2], [".weak.f.run", ".weak.g.run"]),
         ("strong-first", &[&start, &g1, &g2], ["f", "g"]),
@@ -583,7 +571,7 @@ fn pr_14851_pe_weak_alias_calls() {
 #[test]
 fn pr_14904_plugin_load_errors_say_why() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(&t, "gcc", &["-flto"], "main.c", "int main(void) { return 0; }\n");
+    let object = gcc_with(&t, &["-flto"], "main.c", "int main(void) { return 0; }\n");
     let plugins = [
         ("undefined.c", "extern int plugin_missing_symbol(void);\nint bar(void) { return plugin_missing_symbol(); }\n"),
         ("noonload.c", "int unrelated(void) { return 0; }\n"),

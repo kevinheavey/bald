@@ -14,6 +14,7 @@
 
 use super::*;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_dynamic::driver::compile_with as cc;
 
 /// Bald under its GNU ld personality, `--no-fork`.
 fn gnu() -> Command {
@@ -41,10 +42,8 @@ fn x86_64_fixture(tools: &[&str]) -> Option<TestDir> {
     (elf_x86_64_host() && have(tools)).then(TestDir::new)
 }
 
-/// Write `source` to `name` and assemble or compile it with `tool <flags> -c`
-/// (`gcc`, `cc`, `clang`, `aarch64-linux-gnu-gcc`, ...).
-fn cc(t: &TestDir, tool: &str, flags: &[&str], name: &str, source: &str) -> PathBuf {
-    compile_with(t, tool, flags, name, source)
+fn gcc_with(t: &TestDir, flags: &[&str], name: &str, source: &str) -> PathBuf {
+    cc(t, "gcc", flags, name, source)
 }
 
 /// Write `source` to `name` and assemble it with a GNU `as` (`as`,
@@ -54,6 +53,54 @@ fn gas(t: &TestDir, tool: &str, flags: &[&str], name: &str, source: &str) -> Pat
     let object = src.with_extension("o");
     checked(Command::new(tool).args(flags).arg(&src).arg("-o").arg(&object));
     object
+}
+
+fn native_asm(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    gas(t, "as", &[], name, source)
+}
+
+fn asm64(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    gas(t, "as", &["--64"], name, source)
+}
+
+fn asm32(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    gas(t, "as", &["--32"], name, source)
+}
+
+fn arm_asm(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    gas(t, "arm-linux-gnueabihf-as", &[], name, source)
+}
+
+fn aarch64_asm(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    gas(t, "aarch64-linux-gnu-as", &[], name, source)
+}
+
+fn mingw64_asm(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    gas(t, "x86_64-w64-mingw32-as", &[], name, source)
+}
+
+fn riscv64_asm(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    gas(t, "riscv64-linux-gnu-as", &[], name, source)
+}
+
+fn gcc(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    gcc_with(t, &[], name, source)
+}
+
+fn gcc_o2(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    gcc_with(t, &["-O2"], name, source)
+}
+
+fn gcc_o2_pic(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    gcc_with(t, &["-O2", "-fPIC"], name, source)
+}
+
+fn gcc_lto(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    gcc_with(t, &["-O2", "-flto"], name, source)
+}
+
+fn gcc_pic(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    gcc_with(t, &["-fPIC"], name, source)
 }
 
 /// Run `command <args> <inputs> -o <out>`; the caller checks the result.
@@ -120,6 +167,24 @@ fn tool_stdout(tool: &str, args: &[&str], file: &Path) -> String {
     let out = Command::new(tool).args(args).arg(file).output().unwrap();
     assert!(out.status.success(), "{tool} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// The first bracket is the EAT index. Recent objdump also prints the
+/// biased ordinal and hint before the name.
+fn pe_exports(headers: &str) -> impl Iterator<Item = (u32, &str)> {
+    let table = headers.split_once("[Ordinal/Name Pointer] Table").expect("PE export table").1;
+    table.lines().skip(1).take_while(|line| !line.trim().is_empty()).filter_map(|line| {
+        let (index, rest) = line.trim_start().strip_prefix('[')?.split_once(']')?;
+        Some((index.trim().parse().ok()?, rest.split_whitespace().next_back()?))
+    })
+}
+
+fn run_i386(exe: &Path) -> Output {
+    match Command::new(exe).output() {
+        Err(error) if error.raw_os_error() == Some(8) => Command::new("qemu-i386").arg(exe).output(),
+        result => result,
+    }
+    .expect("run i386 executable natively or under qemu-i386")
 }
 
 /// `objdump <args> <file>` (host objdump reads every ELF target).

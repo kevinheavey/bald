@@ -49,10 +49,8 @@ fn b31_symbol(image: &Path, symbol: &str) -> u64 {
 #[test]
 fn pr_26048_pe_split_dwarf_sections_stay_inside_the_image() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "s.s",
         "\t.text\n\t.globl start\nstart:\n\txorl %eax, %eax\n\tret\n\
          \t.section .debug_info.dwo,\"e\"\n\t.long 1,2,3,4\n\
@@ -81,25 +79,22 @@ fn pr_26048_pe_split_dwarf_sections_stay_inside_the_image() {
 fn pr_26150_lto_archive_index_naming_asm_symbol_fails_cleanly() {
     let Some(t) = x86_64_fixture(&["gcc", "llvm-ar"]) else { return };
     let fat = ["-O2", "-flto", "-ffat-lto-objects"];
-    let o0 = cc(&t, "gcc", &fat, "o0.c", "int archive0__object0(void) { return 42; }\n");
-    let o1 = cc(
+    let o0 = gcc_with(&t, &fat, "o0.c", "int archive0__object0(void) { return 42; }\n");
+    let o1 = gcc_with(
         &t,
-        "gcc",
         &fat,
         "o1.c",
         "__asm__(\".text\\n.globl archive0__object1\\n.type archive0__object1,@function\\n\
          archive0__object1:\\n jmp archive0__object0\\n\");\n",
     );
-    let o2 = cc(
+    let o2 = gcc_with(
         &t,
-        "gcc",
         &fat,
         "o2.c",
         "int archive0__object0(void);\nint archive0__object2(void) { return archive0__object0(); }\n",
     );
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &fat,
         "main.c",
         "int archive0__object1(void);\nint archive0__object2(void);\n\
@@ -131,17 +126,14 @@ fn pr_26150_lto_archive_index_naming_asm_symbol_fails_cleanly() {
 #[test]
 fn pr_26163_lto_defsym_alias_of_ir_definition() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let a = cc(
+    let a = gcc_with(
         &t,
-        "gcc",
         &["-O2", "-fno-lto"],
         "a.c",
         "extern int counter;\nextern void g(void);\nvoid f(void)\n{\n  g();\n  counter++;\n}\n",
     );
-    let b = cc(
+    let b = gcc_lto(
         &t,
-        "gcc",
-        &["-O2", "-flto"],
         "b.c",
         "#include <stdio.h>\nint counter;\nextern void f(void);\nvoid real_g(void) { counter++; }\n\
          int main()\n{\n  real_g();\n  f();\n  if (counter == 3)\n    printf(\"PASS\\n\");\n  return 0;\n}\n",
@@ -164,16 +156,14 @@ const B31_PR26262A: &str = "#include <stdio.h>\nint counter;\nextern void foo(vo
 #[test]
 fn pr_26262_weak_definition_does_not_replace_ir_definition() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let a = cc(&t, "gcc", &["-O2", "-flto"], "a.c", B31_PR26262A);
-    let b = cc(
+    let a = gcc_lto(&t, "a.c", B31_PR26262A);
+    let b = gcc_o2(
         &t,
-        "gcc",
-        &["-O2"],
         "b.c",
         "#include <stdlib.h>\nextern int counter;\nvoid foo(void) { counter++; }\n\
          __attribute__((weak)) void bar(void) { abort(); }\n",
     );
-    let c = cc(&t, "gcc", &["-O2"], "c.c", "extern void bar(void);\nvoid xxx(void) { bar(); }\n");
+    let c = gcc_o2(&t, "c.c", "extern void bar(void);\nvoid xxx(void) { bar(); }\n");
     for (name, inputs) in [("a", [&a, &b, &c]), ("b", [&b, &c, &a])] {
         let exe = b31_gcc_link(&t, &["-O2", "-flto"], &inputs, name);
         let result = run(&exe);
@@ -188,10 +178,8 @@ fn pr_26262_weak_definition_does_not_replace_ir_definition() {
 #[test]
 fn pr_26265_relocatable_gc_sections_rooted_by_init_or_fini() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "a.s",
         ".section .text.myinit,\"ax\",@progbits\n.globl myinit\nmyinit: ret\n\
          .section .text.myfini,\"ax\",@progbits\n.globl myfini\nmyfini: ret\n\
@@ -214,15 +202,13 @@ fn pr_26265_relocatable_gc_sections_rooted_by_init_or_fini() {
 #[test]
 fn pr_26267_lto_multiple_definition_is_reported() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let a = cc(&t, "gcc", &["-O2", "-flto", "-fno-fat-lto-objects"], "a.c", B31_PR26262A);
-    let b = cc(
+    let a = gcc_with(&t, &["-O2", "-flto", "-fno-fat-lto-objects"], "a.c", B31_PR26262A);
+    let b = gcc_o2(
         &t,
-        "gcc",
-        &["-O2"],
         "b.c",
         "#include <stdlib.h>\nextern int counter;\nvoid foo(void) { counter++; }\nvoid bar(void) { abort(); }\n",
     );
-    let c = cc(&t, "gcc", &["-O2"], "c.c", "extern void bar(void);\nvoid xxx(void) { bar(); }\n");
+    let c = gcc_o2(&t, "c.c", "extern void bar(void);\nvoid xxx(void) { bar(); }\n");
     for (name, inputs) in [("a", [&a, &b, &c]), ("b", [&b, &c, &a])] {
         let out = driver(&t, "gcc").arg("-flto").args(inputs).arg("-o").arg(t.path(name)).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -241,10 +227,8 @@ fn pr_26267_lto_multiple_definition_is_reported() {
 #[test]
 fn pr_26312_aarch64_bti_plt_entsize_matches_size() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
-    let main = gas(
+    let main = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "x.s",
         "\t.text\n\t.global _start\n\t.type _start, %function\n_start:\n\thint 34\n\tbl f1\n\tmov x19, x0\n\
          \tbl f2\n\tadd x19, x19, x0\n\tbl f3\n\tadd x0, x19, x0\n\tmov x8, #93\n\tsvc #0\n\
@@ -258,7 +242,7 @@ fn pr_26312_aarch64_bti_plt_entsize_matches_size() {
         ));
     }
     library.push_str("\t.section .note.GNU-stack,\"\",@progbits\n");
-    let lib_object = gas(&t, "aarch64-linux-gnu-as", &[], "l.s", &library);
+    let lib_object = aarch64_asm(&t, "l.s", &library);
     let lib = t.path("libl.so");
     assert_success(&ld(&["-m", "aarch64linux", "-shared"], &[&lib_object], &lib));
     let rpath = t.dir.path().to_str().unwrap();
@@ -295,28 +279,23 @@ fn pr_26312_aarch64_bti_plt_entsize_matches_size() {
 #[test]
 fn pr_26314_lto_as_needed_library_shares_its_variable() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    let lib_object = cc(
+    let lib_object = gcc_o2_pic(
         &t,
-        "gcc",
-        &["-O2", "-fPIC"],
         "lib.c",
         "int cleanup_count;\nvoid lib_cleanup(void) { cleanup_count = 7; }\n\
          int read_count(void) { return cleanup_count; }\n",
     );
     let lib = b31_gcc_link(&t, &["-shared"], &[&lib_object], "liblib.so");
-    let main = cc(
+    let main = gcc_lto(
         &t,
-        "gcc",
-        &["-O2", "-flto"],
         "main.c",
         "#include <stdio.h>\nvoid lib_cleanup(void);\nint read_count(void);\n\
          int main(void) { lib_cleanup(); printf(\"%d\\n\", read_count()); return 0; }\n",
     );
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
     for (name, flags) in [("plain", &["-O2"][..]), ("lto", &["-O2", "-flto"][..])] {
-        let member = cc(
+        let member = gcc_with(
             &t,
-            "gcc",
             flags,
             &format!("arc-{name}.c"),
             "int cleanup_count;\nint read_count(void) { return cleanup_count + 100; }\n",
@@ -339,7 +318,7 @@ fn pr_26314_lto_as_needed_library_shares_its_variable() {
 fn pr_26378_script_data_sections_are_not_writable() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".section .text.foo,\"ax\",@progbits\n.global foo\n.type foo,%function\nfoo:\n ret\n";
-    let object = gas(&t, "as", &[], "a.s", source);
+    let object = native_asm(&t, "a.s", source);
     write(&t, "a.ld", "SECTIONS {\n .plt (NOLOAD) : { BYTE(0) }\n .text.foo (NOLOAD) : { BYTE(0) }\n}\n");
     write(&t, "b.ld", "SECTIONS {\n .text : { *(.text*) }\n .rodata : { BYTE(1) }\n ROM : { LONG(5) }\n}\n");
     let noload = t.path("a.out");
@@ -381,12 +360,10 @@ fn pr_26378_script_data_sections_are_not_writable() {
 #[test]
 fn pr_26530_lto_as_needed_library_before_archive_wins() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    let lib_object = cc(&t, "gcc", &["-O2", "-fPIC"], "a.c", "int lib_value(void) { return 1; }\n");
+    let lib_object = gcc_o2_pic(&t, "a.c", "int lib_value(void) { return 1; }\n");
     let lib = b31_gcc_link(&t, &["-shared"], &[&lib_object], "libpr.so");
-    let main = cc(
+    let main = gcc_lto(
         &t,
-        "gcc",
-        &["-O2", "-flto"],
         "c.c",
         "#include <stdio.h>\nint lib_value(void);\n\
          int main(void) { if (lib_value() == 1) printf(\"PASS\\n\"); return 0; }\n",
@@ -394,7 +371,7 @@ fn pr_26530_lto_as_needed_library_before_archive_wins() {
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
     for (name, flags) in [("plain", &["-O2"][..]), ("lto", &["-O2", "-flto"][..])] {
         let source = "#include <stdlib.h>\nint lib_value(void) { abort(); }\n";
-        let member = cc(&t, "gcc", flags, &format!("b-{name}.c"), source);
+        let member = gcc_with(&t, flags, &format!("b-{name}.c"), source);
         let archive = t.path(&format!("libpr-{name}.a"));
         checked(Command::new("ar").arg("rc").arg(&archive).arg(&member));
         let exe = b31_gcc_link(&t, &["-O2", "-flto", "-Wl,--as-needed", &rpath], &[&main, &lib, &archive], name);
@@ -452,10 +429,8 @@ fn pr_26569_riscv_rvc_jump_at_end_of_section() {
 #[test]
 fn pr_26583_pe_rel32_to_common_symbol() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "x.s",
         "\t.text\n\t.align 16\n\t.globl getaddr1\n\t.def getaddr1; .scl 2; .type 32; .endef\ngetaddr1:\n\
          \tleaq var(%rip), %rax\n\tret\n\t.globl getaddr2\ngetaddr2:\n\tleaq var2(%rip), %rax\n\tret\n\

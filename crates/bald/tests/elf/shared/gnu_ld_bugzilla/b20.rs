@@ -20,13 +20,8 @@ fn b20_symbol_names(symbols: &str) -> Vec<&str> {
 #[test]
 fn pr_18452_bss_overlapping_text_is_rejected() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
-        &t,
-        "gcc",
-        &[],
-        "t.s",
-        "\t.text\n\t.globl main\nmain:\n\t.fill 16,1,0x90\n\t.bss\n\t.globl var2\nvar2:\n\t.space 32\n",
-    );
+    let object =
+        gcc(&t, "t.s", "\t.text\n\t.globl main\nmain:\n\t.fill 16,1,0x90\n\t.bss\n\t.globl var2\nvar2:\n\t.space 32\n");
     write(&t, "t.ld", "SECTIONS {\n  .text 0x8000 : { *(.text) }\n  .bss 0x8008 : { *(.bss) }\n}\n");
     let out = ld(&["-m", "elf_x86_64", "-T", t.path("t.ld").to_str().unwrap()], &[&object], &t.path("t.out"));
     let stderr = rejected(&out);
@@ -46,10 +41,8 @@ fn pr_18466_def_file_export_with_very_long_name() {
     let out = ld(&["-m", "i386pep"], &[&def], &t.path("x.exe"));
     no_crash(&out);
     assert!(!out.status.success(), "a .def export without a definition linked");
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "a.s",
         &format!(".text\n.globl {name}\n{name}:\n ret\n.globl DllMainCRTStartup\nDllMainCRTStartup:\n ret\n"),
     );
@@ -57,7 +50,7 @@ fn pr_18466_def_file_export_with_very_long_name() {
     let args = ["-m", "i386pep", "--shared", "-e", "DllMainCRTStartup"];
     assert_success(&ld(&args, &[&object, &def], &dll));
     let private = objdump(&["-p"], &dll);
-    assert!(private.lines().any(|l| l.trim_end().ends_with(&format!("] {name}"))), "export missing");
+    assert!(pe_exports(&private).any(|(_, export)| export == name), "export missing");
 }
 
 /// PR ld/18646: on ARM, a function pointer stored in a shared library built
@@ -143,10 +136,8 @@ fn pr_18668_aarch64_call_to_far_function_gets_veneer() {
 #[test]
 fn pr_18735_relocatable_link_keeps_versioned_symbols() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(
+    let object = gcc(
         &t,
-        "gcc",
-        &[],
         "pr18735.s",
         "\t.data\n\t.symver foo, foo@FOO\n\t.symver bar, bar@@FOO\n\t.globl foo\n\t.type foo, %object\n\
          foo:\n\t.byte 0\n\t.size foo, .-foo\n\t.globl bar\n\t.type bar, %object\nbar:\n\t.byte 0\n\
@@ -221,7 +212,7 @@ fn pr_18878_ppc64le_far_call_to_savegpr_keeps_r12() {
 #[test]
 fn pr_18963_script_symbol_arithmetic_is_commutative() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = cc(&t, "gcc", &[], "data.s", "\n");
+    let object = gcc(&t, "data.s", "\n");
     write(
         &t,
         "pr18963.t",
@@ -253,9 +244,9 @@ fn pr_18992_relative_runpath_is_not_prefixed_with_sysroot() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::create_dir(t.path("dir")).unwrap();
     std::fs::create_dir(t.path("sys")).unwrap();
-    let a = cc(&t, "gcc", &["-fPIC"], "a.c", "void a(void) {}\n");
-    let b = cc(&t, "gcc", &["-fPIC"], "b.c", "void a(void);\nvoid b(void) { a(); }\n");
-    let main = cc(&t, "gcc", &["-fPIC"], "m.c", "void b(void);\nint main(void) { b(); return 0; }\n");
+    let a = gcc_pic(&t, "a.c", "void a(void) {}\n");
+    let b = gcc_pic(&t, "b.c", "void a(void);\nvoid b(void) { a(); }\n");
+    let main = gcc_pic(&t, "m.c", "void b(void);\nint main(void) { b(); return 0; }\n");
     let in_dir = |args: &[&str], inputs: &[&Path], out: &Path| {
         let mut command = gnu();
         command.current_dir(t.dir.path());
@@ -282,10 +273,8 @@ fn pr_18992_relative_runpath_is_not_prefixed_with_sysroot() {
 #[test]
 fn pr_19011_mingw_executables_default_to_aslr_and_nx() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
-    let object = gas(
+    let object = mingw64_asm(
         &t,
-        "x86_64-w64-mingw32-as",
-        &[],
         "s.s",
         ".text\n.globl mainCRTStartup\nmainCRTStartup:\n lea foo(%rip),%rax\n movabs $foo,%rax\n ret\n\
          .data\nfoo: .quad 0\n",
@@ -351,8 +340,7 @@ fn pr_19146_plugin_without_argument_is_a_missing_argument() {
 #[test]
 fn pr_19152_gc_sections_keeps_linker_symbols_global() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object =
-        cc(&t, "gcc", &[], "test.s", ".extern _start_ramcode\n.text\n.global init\ninit:\n call _start_ramcode\n");
+    let object = gcc(&t, "test.s", ".extern _start_ramcode\n.text\n.global init\ninit:\n call _start_ramcode\n");
     let exe = t.path("test");
     let args = ["-m", "elf_x86_64", "--defsym", "_start_ramcode=etext", "-e", "init", "--gc-sections"];
     assert_success(&ld(&args, &[&object], &exe));
@@ -385,7 +373,7 @@ fn pr_19171_weak_hidden_start_symbol_in_shared_library() {
     for (bits, emulation) in [("-m32", "elf_i386"), ("-m64", "elf_x86_64")] {
         let t = TestDir::new();
         let objects: Vec<PathBuf> =
-            sources.iter().map(|(name, source)| cc(&t, "gcc", &[bits, "-fPIC", "-O2"], name, source)).collect();
+            sources.iter().map(|(name, source)| gcc_with(&t, &[bits, "-fPIC", "-O2"], name, source)).collect();
         let inputs: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
         let lib = t.path("libdump.so");
         let stderr = assert_success(&ld(&["-m", emulation, "-shared"], &inputs, &lib));
@@ -422,7 +410,7 @@ fn pr_19175_got_load_of_script_symbol_relaxes_under_bsymbolic() {
     write(&t, "pr19175.t", script);
     let script = t.path("pr19175.t");
     let head = "\t.globl\t_start\n\t.type\t_start, @function\n_start:\n";
-    let x86_64 = gas(&t, "as", &["--64"], "x.s", &format!("{head}\tmovq\t_text@GOTPCREL(%rip), %rax\n"));
+    let x86_64 = asm64(&t, "x.s", &format!("{head}\tmovq\t_text@GOTPCREL(%rip), %rax\n"));
     let i386_flags = ["--32", "-mrelax-relocations=yes"];
     let i386 = gas(&t, "as", &i386_flags, "i.s", &format!("{head}\tmovl\t_text@GOT(%ecx), %eax\n"));
     for (emulation, object, expected) in [("elf_x86_64", &x86_64, "48 8d 05"), ("elf_i386", &i386, "8d 81")] {
@@ -481,9 +469,9 @@ fn pr_19188_aarch64_tls_relaxation_without_tls_segment() {
 #[test]
 fn pr_19249_as_needed_library_satisfies_shlib_undefined_check() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let y = cc(&t, "gcc", &["-fPIC"], "y.c", "int foo(void) { return 1; }\n");
-    let x = cc(&t, "gcc", &["-fPIC"], "x.c", "int foo(void);\nint bar(void) { return foo(); }\n");
-    let m = cc(&t, "gcc", &["-fPIC"], "m.c", "int bar(void);\nint baz(void) { return bar(); }\n");
+    let y = gcc_pic(&t, "y.c", "int foo(void) { return 1; }\n");
+    let x = gcc_pic(&t, "x.c", "int foo(void);\nint bar(void) { return foo(); }\n");
+    let m = gcc_pic(&t, "m.c", "int bar(void);\nint baz(void) { return bar(); }\n");
     let liby = t.path("liby.so");
     let libx = t.path("libx.so");
     assert_success(&ld(&["-m", "elf_x86_64", "-shared", "-soname", "liby.so.1"], &[&y], &liby));
@@ -512,7 +500,7 @@ fn pr_19254_pe_link_with_more_input_sections_than_coff_limit() {
         if unit == "a" {
             source.push_str(".section .text.main,\"x\"\n.globl mainCRTStartup\nmainCRTStartup:\n call b16999\n ret\n");
         }
-        objects.push(gas(&t, "x86_64-w64-mingw32-as", &[], &format!("{unit}.s"), &source));
+        objects.push(mingw64_asm(&t, &format!("{unit}.s"), &source));
     }
     let exe = t.path("x.exe");
     let stderr = assert_success(&ld(&["-m", "i386pep"], &[&objects[0], &objects[1]], &exe));
@@ -542,7 +530,7 @@ fn pr_19106_arm_region_check_uses_merged_exidx_size() {
              .fnstart\n bx lr\n.cantunwind\n.fnend\n"
         ));
     }
-    let object = gas(&t, "arm-linux-gnueabihf-as", &[], "a.s", &source);
+    let object = arm_asm(&t, "a.s", &source);
     // 0x18 bytes of code and one merged 8-byte EXIDX entry.
     write(
         &t,

@@ -54,7 +54,7 @@ fn mold_509_relocatable_gcc_lto_link_runs_whole_program_pass() {
         "g++",
         &flags,
         "partial.cc",
-        "class Container { public: virtual ~Container(); };\nclass List : public Container {};\nstatic List cache[256];\nint main(void) { return 0; }\n",
+        "class Container { public: virtual ~Container(); };\nclass List : public Container {};\nstatic List cache[256];\nvoid destroy(List *p) { delete p; }\nint main(void) { return 0; }\n",
     );
     let partial = t.path("partial-rel.o");
     let out = with_bald("g++", &t)

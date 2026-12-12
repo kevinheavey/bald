@@ -8,17 +8,13 @@ use super::*;
 #[test]
 fn pr_28848_arm_deprecated_hardfp_use_attribute_merges() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
-    let crti = gas(
+    let crti = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "crti.s",
         ".syntax unified\n.eabi_attribute 27, 3\n.eabi_attribute 28, 1\n.text\n.globl _start\n_start: bx lr\n",
     );
-    let crtbegin = gas(
+    let crtbegin = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "crtbegin.s",
         ".syntax unified\n.fpu vfpv3-d16\n.eabi_attribute 28, 1\n.text\n.globl f\nf: bx lr\n",
     );
@@ -86,15 +82,14 @@ fn pr_28849_lto_copy_dt_needed_reference_stays_dynamic() {
 fn pr_28858_pack_relative_relocs_with_large_model_got() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let flags = ["-mcmodel=large", "-fPIE", "-O2"];
-    let main = cc(
+    let main = gcc_with(
         &t,
-        "gcc",
         &flags,
         "r1.c",
         "#include <stdio.h>\nextern int a, b, c;\nextern int *pa;\n\
          int main(void) { printf(\"%d %d %d %d\\n\", a, b, c, *pa); return 0; }\n",
     );
-    let data = cc(&t, "gcc", &flags, "r2.c", "int a = 1, b = 2, c = 3;\nint *pa = &b;\n");
+    let data = gcc_with(&t, &flags, "r2.c", "int a = 1, b = 2, c = 3;\nint *pa = &b;\n");
     let relocs = objdump(&["-r"], &main);
     assert!(relocs.contains("R_X86_64_GOT64"), "{relocs}");
     let exe = t.path("rr");
@@ -134,7 +129,7 @@ fn pr_28875_protected_symbols_reject_copy_reloc_and_canonical_plt() {
         ("func.c", "extern long internal_f(void);\nint main(void) { return (long)&internal_f == 0; }\n", "internal_f"),
     ];
     for (name, source, symbol) in cases {
-        let object = cc(&t, "gcc", &["-fno-pic", "-O0"], name, source);
+        let object = gcc_with(&t, &["-fno-pic", "-O0"], name, source);
         let exe = t.path("m");
         let out = driver(&t, "gcc").arg("-no-pie").arg(&object).arg(&lib).arg("-o").arg(&exe).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -231,7 +226,7 @@ fn pr_28910_arm_output_arch_and_architecture_option() {
 fn pr_28915_split_dwarf_skeleton_unit_in_diagnostics() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object =
-        cc(&t, "gcc", &["-gdwarf-5", "-gsplit-dwarf"], "sd.c", "int foo (void);\nint main () { return foo (); }\n");
+        gcc_with(&t, &["-gdwarf-5", "-gsplit-dwarf"], "sd.c", "int foo (void);\nint main () { return foo (); }\n");
     let info = readelf_stdout(&["--debug-dump=info"], &object);
     assert!(info.contains("DW_UT_skeleton"), "{info}");
     let out = driver(&t, "gcc").arg(&object).arg("-o").arg(t.path("sd")).output().unwrap();
@@ -256,10 +251,8 @@ fn b35_rejected_by_driver(out: &Output) -> String {
 #[test]
 fn pr_28924_thumb_call_to_arm_just_out_of_blx_range() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
-    let object = gas(
+    let object = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "t.s",
         ".syntax unified\n.arch armv7-a\n.text\n.arm\n.globl _start\n_start:\n  blx g\n  mov r7, #1\n  svc #0\n\
          .thumb\n.type g,%function\n.thumb_func\ng:\n  push {lr}\n  bl f\n  pop {pc}\n\
@@ -343,7 +336,7 @@ fn pr_29087_protected_virtual_function_indirect_extern_access() {
 #[test]
 fn pr_29355_relocatable_and_emit_relocs_with_rel_named_sections() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let object = cc(&t, "gcc", &[], "bug.c", "void *ptr = &ptr;\n");
+    let object = gcc(&t, "bug.c", "void *ptr = &ptr;\n");
     for name in [".rel", ".rela", ".relocate"] {
         write(&t, "bug.ld", &format!("SECTIONS\n{{\n\t{name} : {{ *(.data*) }}\n}}\n"));
         for mode in ["-q", "-r"] {
@@ -437,7 +430,7 @@ fn pr_29540_ppc64_discarded_opd_leaves_no_none_dynrelocs() {
 #[test]
 fn pr_29649_aarch64_non_elf_oformat_rejected_cleanly() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
-    let object = gas(&t, "aarch64-linux-gnu-as", &[], "t.s", ".global _start\n_start:\nnop\n");
+    let object = aarch64_asm(&t, "t.s", ".global _start\n_start:\nnop\n");
     for format in ["pei-aarch64-little", "mach-o-arm64"] {
         let stderr = rejected(&ld(&["--oformat", format], &[&object], &t.path("t.out")));
         assert!(stderr.contains(format), "{stderr}");
@@ -450,10 +443,8 @@ fn pr_29649_aarch64_non_elf_oformat_rejected_cleanly() {
 #[test]
 fn pr_29761_relocatable_keeps_local_symbol_in_empty_eh_frame() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "crt0.s",
         ".section .eh_frame,\"\"\n_CRT0_EH_FRAME_BEGIN_:\n.text\n.globl start\nstart:\n\
          movl $_CRT0_EH_FRAME_BEGIN_, %eax\n ret\n",
@@ -504,9 +495,9 @@ fn pr_29803_riscv32_relaxation_across_memory_regions() {
 #[test]
 fn pr_29823_riscv_unknown_attribute_merge() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
-    let a = gas(&t, "riscv64-linux-gnu-as", &[], "a.s", ".attribute 9, \"0\"\n.globl _start\n_start: ret\n");
-    let b = gas(&t, "riscv64-linux-gnu-as", &[], "b.s", ".attribute 9, \"0\"\n");
-    let c = gas(&t, "riscv64-linux-gnu-as", &[], "c.s", ".attribute 9, \"1\"\n");
+    let a = riscv64_asm(&t, "a.s", ".attribute 9, \"0\"\n.globl _start\n_start: ret\n");
+    let b = riscv64_asm(&t, "b.s", ".attribute 9, \"0\"\n");
+    let c = riscv64_asm(&t, "c.s", ".attribute 9, \"1\"\n");
     for other in [&b, &c] {
         let exe = t.path("a.out");
         assert_success(&ld(&[], &[&a, other], &exe));
@@ -521,10 +512,8 @@ fn pr_29823_riscv_unknown_attribute_merge() {
 #[test]
 fn pr_29259_relocatable_relocs_sorted_after_script_reorder() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "pr29259.s",
         " .data\n.L1:\n .section \".data.1\", \"aw\", %progbits\n .p2align 5\n .dc.a .L1\n\
          .section \".data.2\", \"aw\", %progbits\n .p2align 5\n .dc.a .L1\n\

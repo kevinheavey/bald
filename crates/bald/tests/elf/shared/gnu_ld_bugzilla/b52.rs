@@ -12,10 +12,8 @@ use super::*;
 #[test]
 fn pr_22589_aarch64_pc_relative_undefined_weak_is_null_in_a_fixed_executable() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
-    let object = gas(
+    let object = aarch64_asm(
         &t,
-        "aarch64-linux-gnu-as",
-        &[],
         "weak.s",
         ".weak w\n.text\n.globl _start\n_start:\n\
          \tadrp x0, w\n\tadd x0, x0, :lo12:w\n\
@@ -43,7 +41,7 @@ fn pr_22589_aarch64_pc_relative_undefined_weak_is_null_in_a_fixed_executable() {
 #[test]
 fn pr_29284_empty_object_named_input_draws_a_warning() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "start.s", ".text\n.globl _start\n_start: ret\n");
+    let object = native_asm(&t, "start.s", ".text\n.globl _start\n_start: ret\n");
     for name in ["empty.o", "empty.obj", "libempty.a", "libempty.so", "libempty.so.1.2", "empty.ld", "empty"] {
         std::fs::write(t.path(name), b"").unwrap();
         let warns = !name.ends_with(".ld") && name != "empty";

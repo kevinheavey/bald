@@ -98,10 +98,8 @@ fn pr_22845_i386_static_separate_code_maps_program_headers() {
 fn pr_22903_aarch64_long_branch_veneer_literal_is_aligned() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump"]) else { return };
     for pad in 0..3 {
-        let object = gas(
+        let object = aarch64_asm(
             &t,
-            "aarch64-linux-gnu-as",
-            &[],
             &format!("far{pad}.s"),
             &format!(
                 "\t.global _start\n\t.global bar\n\t.global bar2\n\t.text\n_start:\n\t.rept {pad}\n\tnop\n\t.endr\n\
@@ -155,8 +153,8 @@ fn pr_22903_aarch64_long_branch_veneer_literal_is_aligned() {
 fn pr_22909_warn_textrel_covers_pie() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let source = "int value = 7; int *get(void) { return &value; }\n";
-    let get = cc(&t, "gcc", &["-fno-pic", "-mcmodel=large"], "get.c", source);
-    let main = cc(&t, "gcc", &["-fPIE"], "main.c", "int *get(void); int main(void) { return *get(); }\n");
+    let get = gcc_with(&t, &["-fno-pic", "-mcmodel=large"], "get.c", source);
+    let main = gcc_with(&t, &["-fPIE"], "main.c", "int *get(void); int main(void) { return *get(); }\n");
     for (flag, warns) in [("-Wl,--warn-textrel", true), ("-Wl,--no-warn-textrel", false)] {
         let exe = t.path("main");
         let out = driver(&t, "gcc").arg("-pie").arg(&main).arg(&get).arg(flag).arg("-o").arg(&exe).output().unwrap();
@@ -174,7 +172,7 @@ fn pr_22909_warn_textrel_covers_pie() {
 #[test]
 fn pr_22920_riscv_binary_output_with_relaxation() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
-    let object = gas(&t, "riscv64-linux-gnu-as", &[], "main.s", "la t0, addr\n");
+    let object = riscv64_asm(&t, "main.s", "la t0, addr\n");
     write(&t, "link.ld", "OUTPUT_FORMAT(binary);\nSECTIONS {\n main 0x1000 : { *(.text) }\n addr = ABSOLUTE(42);\n}\n");
     let script = t.path("link.ld");
     for relax in ["--relax", "--no-relax"] {
@@ -240,7 +238,7 @@ fn pr_22949_riscv_relocatable_link_with_no_relax() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     write(&t, "blob", "hello");
     let blob = t.path("blob");
-    let object = gas(&t, "riscv64-linux-gnu-as", &[], "a.s", ".globl f\nf:\ncall g\nret\n");
+    let object = riscv64_asm(&t, "a.s", ".globl f\nf:\ncall g\nret\n");
     for extra in [&["--no-relax"][..], &[]] {
         let mut args = vec!["-m", "elf64lriscv"];
         args.extend_from_slice(extra);
@@ -339,10 +337,8 @@ fn pr_22983_lto_dynamic_list_exports_listed_symbols() {
 #[test]
 fn pr_23000_tlsdesc_plt_entry_starts_with_endbr64() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "td.s",
         "\t.text\n\t.globl get\n\t.type get,@function\nget:\n\tleaq gd@TLSDESC(%rip), %rax\n\
          \tcall *gd@TLSCALL(%rax)\n\tmovl %fs:(%rax), %eax\n\tret\n\t.section .note.GNU-stack,\"\",@progbits\n",
@@ -463,7 +459,7 @@ fn pr_23194_relaxed_got_reference_to_versioned_local_symbol() {
 fn pr_23201_hidden_script_symbols_need_no_dynamic_relocs() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let source = "extern int __hidden_sym;\nint *foo(void) { return &__hidden_sym; }\n";
-    let object = cc(&t, "gcc", &["-O2", "-fpic"], "x.c", source);
+    let object = gcc_with(&t, &["-O2", "-fpic"], "x.c", source);
     for keyword in ["HIDDEN", "PROVIDE_HIDDEN"] {
         let script = write_fixture(
             t.path(&format!("{keyword}.t")),
@@ -486,10 +482,8 @@ fn pr_23201_hidden_script_symbols_need_no_dynamic_relocs() {
 #[test]
 fn pr_23238_ifunc_output_is_marked_elfosabi_gnu() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "x.s",
         "\t.text\n\t.type do_it_ifunc, @function\ndo_it_ifunc:\n\tret\n\t.size do_it_ifunc, .-do_it_ifunc\n\
          \t.type resolve_do_it, @function\nresolve_do_it:\n\tleaq do_it_ifunc(%rip), %rax\n\tret\n\
@@ -533,10 +527,8 @@ fn pr_23309_lto_undefined_option_keeps_hidden_symbol() {
 #[test]
 fn pr_23425_undefined_reference_with_cross_object_abstract_origin() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
-    let code = gas(
+    let code = asm64(
         &t,
-        "as",
-        &["--64"],
         "a.s",
         "\t.text\n.Ltext0:\n\t.file 1 \"a.c\"\n\t.globl main\n\t.type main, @function\nmain:\n.LFB0:\n\t.loc 1 4 0\n\
          \tcall missing\n\t.loc 1 5 0\n\tret\n.LFE0:\n\t.size main, .-main\n.Letext0:\n\
@@ -551,10 +543,8 @@ fn pr_23425_undefined_reference_with_cross_object_abstract_origin() {
          \t.quad .LFE0 - .LFB0\n\t.byte 0\n.Linfo_end:\n\t.section .debug_line,\"\",@progbits\n.Ldebug_line0:\n\
          \t.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let early = gas(
+    let early = asm64(
         &t,
-        "as",
-        &["--64"],
         "b.s",
         "\t.section .debug_abbrev,\"\",@progbits\n.Ldebug_abbrev0:\n\
          \t.uleb128 1\n\t.uleb128 0x11\n\t.byte 1\n\t.uleb128 0x3\n\t.uleb128 0x8\n\t.byte 0, 0\n\

@@ -82,10 +82,8 @@ fn b22_instructions(disassembly: &str, function: &str) -> Vec<(u64, Vec<u8>)> {
 #[test]
 fn pr_20093_gotpcrel_load_of_large_common() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm64(
         &t,
-        "as",
-        &["--64"],
         "lea.s",
         "\t.largecomm foo1,1073741824,32\n\t.largecomm foo2,1073741824,32\n\t.largecomm foo3,1073741824,32\n\
          \t.text\n\t.globl _start\n\t.type _start, @function\n_start:\n\
@@ -120,10 +118,8 @@ fn pr_20093_gotpcrel_load_of_large_common() {
 #[test]
 fn pr_20117_i386_mov_imm_got32_is_not_converted() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "got.s",
         "\t.comm DEBUGLEVEL,4,4\n\t.text\n\t.globl _start\n\t.type _start, @function\n_start:\n\
          \t.byte 0xeb, 0x8b\n\tmovl $DEBUGLEVEL@GOT, %ebp\n",
@@ -148,10 +144,8 @@ fn pr_20117_i386_mov_imm_got32_is_not_converted() {
 #[test]
 fn pr_20244_i386_op_imm_on_got_operand() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "got.s",
         "\t.data\n\t.type bar, @object\nbar:\n\t.byte 1\n\t.globl foo\n\t.type foo, @object\nfoo:\n\t.byte 1\n\
          \t.text\n\t.globl _start\n\t.type _start, @function\n_start:\n\
@@ -160,7 +154,7 @@ fn pr_20244_i386_op_imm_on_got_operand() {
     );
     let exe = t.path("got");
     assert_success(&ld(&["-m", "elf_i386"], &[&object], &exe));
-    let ran = run(&exe);
+    let ran = run_i386(&exe);
     assert_eq!(ran.status.code(), Some(0), "{ran:?}");
 }
 
@@ -171,10 +165,8 @@ fn pr_20244_i386_op_imm_on_got_operand() {
 #[test]
 fn pr_20515_i386_pc32_call_to_ifunc_in_shared_library_is_rejected() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = asm32(
         &t,
-        "as",
-        &["--32"],
         "ifunc.s",
         "\t.text\n\t.globl bar\n\t.type bar, @function\nbar:\n\tjmp foo\n\t.size bar, .-bar\n\
          \t.hidden foo\n\t.type foo, %gnu_indirect_function\n\t.globl foo\nfoo:\n\tret\n\t.size foo, .-foo\n",
@@ -191,7 +183,7 @@ fn pr_20515_i386_pc32_call_to_ifunc_in_shared_library_is_rejected() {
 #[test]
 fn pr_20402_pie_absolute_symbol_gets_no_relative_reloc() {
     let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
-    let object = gas(&t, "aarch64-linux-gnu-as", &[], "abs.s", "\t.text\n\t.quad foo, bar\n");
+    let object = aarch64_asm(&t, "abs.s", "\t.text\n\t.quad foo, bar\n");
     write(&t, "abs.lds", "HIDDEN(foo = ABSOLUTE(0xff00ff11ff22ff33));\nbar = ABSOLUTE(0xff44ff55ff66ff77);\n");
     let script = t.path("abs.lds");
     let exe = t.path("abs");
@@ -204,24 +196,12 @@ fn pr_20402_pie_absolute_symbol_gets_no_relative_reloc() {
     let defsym = ["-pie", "--defsym", "foo=0x1", "--defsym", "bar=0x2", "-z", "notext"];
     let mut inputs = vec![(
         "aarch64linux",
-        gas(
-            &t,
-            "aarch64-linux-gnu-as",
-            &[],
-            "a64.s",
-            "\t.text\n\t.global _start\n\t.hidden foo\n_start:\n\t.xword foo\n\t.xword bar\n",
-        ),
+        aarch64_asm(&t, "a64.s", "\t.text\n\t.global _start\n\t.hidden foo\n_start:\n\t.xword foo\n\t.xword bar\n"),
     )];
     if elf_x86_64_host() {
         inputs.push((
             "elf_x86_64",
-            gas(
-                &t,
-                "as",
-                &["--64"],
-                "x64.s",
-                "\t.text\n\t.globl _start\n\t.hidden foo\n_start:\n\t.quad foo\n\t.quad bar\n",
-            ),
+            asm64(&t, "x64.s", "\t.text\n\t.globl _start\n\t.hidden foo\n_start:\n\t.quad foo\n\t.quad bar\n"),
         ));
     }
     for (emulation, object) in inputs {
@@ -273,18 +253,15 @@ fn pr_20513_symbols_in_excluded_sections_do_not_clash() {
                  \t.type _start,\"function\"\n\t.global _start\n_start:\n\
                  \t.type __start,\"function\"\n\t.global __start\n__start:\n\
                  \t.type main,\"function\"\n\t.global main\nmain:\n";
-    let kept = gas(
+    let kept = native_asm(
         &t,
-        "as",
-        &[],
         "a.s",
         &format!(
             "\t.section .text.startup,\"ax\",\"progbits\"\n{names}\
              \t.type _main,\"function\"\n\t.global _main\n_main:\n\t.long 0\n"
         ),
     );
-    let excluded =
-        gas(&t, "as", &[], "b.s", &format!("\t.section .text.exclude,\"axe\",\"progbits\"\n{names}\t.long 0\n"));
+    let excluded = native_asm(&t, "b.s", &format!("\t.section .text.exclude,\"axe\",\"progbits\"\n{names}\t.long 0\n"));
     for (order, inputs) in [("ab", [&kept, &excluded]), ("ba", [&excluded, &kept])] {
         for (kind, args) in [("exe", &[][..]), ("so", &["-shared"])] {
             let out = t.path(&format!("{order}.{kind}"));
@@ -305,17 +282,13 @@ fn pr_20513_symbols_in_excluded_sections_do_not_clash() {
 #[test]
 fn pr_20528_relocatable_keeps_excluded_section_separate() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let plain = gas(
+    let plain = native_asm(
         &t,
-        "as",
-        &[],
         "x.s",
         "\t.section .text.startup,\"ax\",%progbits\n\t.globl main\n\t.type main, %function\nmain:\n\t.byte 0\n",
     );
-    let excluded = gas(
+    let excluded = native_asm(
         &t,
-        "as",
-        &[],
         "y.s",
         "\t.section .text.startup,\"axe\",%progbits\n\t.globl main1\n\t.type main1, %function\nmain1:\n\t.byte 0\n",
     );
@@ -509,7 +482,7 @@ fn pr_20608_arm_thumb_jump24_to_plt_at_range_limit() {
             "\t.eabi_attribute 28, 1\n\t.syntax unified\n\t.thumb\n\t.text\n\t.global func2\n\t.type func2,%function\n\
              \t.thumb_func\nfunc2:\n\tb.w after\n\t.space {pad}\nafter:\n\tb.w func\n"
         );
-        let object = gas(&t, "arm-linux-gnueabihf-as", &[], "space.s", &source);
+        let object = arm_asm(&t, "space.s", &source);
         let out = driver(&t, compiler)
             .args(["-shared", "-nostdlib", "-o", "libt.so"])
             .arg(&object)
@@ -551,10 +524,8 @@ fn pr_20636_arm_relocatable_link_exidx_relocations() {
         return;
     };
     let header = "\t.eabi_attribute 28, 1\n\t.syntax unified\n\t.arm\n";
-    let unwound = gas(
+    let unwound = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "r1.s",
         &format!(
             "{header}\t.section .text.unlikely,\"ax\",%progbits\n\t.align 2\n\t.global cold\n\t.type cold,%function\n\
@@ -563,19 +534,15 @@ fn pr_20636_arm_relocatable_link_exidx_relocations() {
              \t.save {{r4, lr}}\n\tbl cold\n\tpop {{r4, pc}}\n\t.fnend\n"
         ),
     );
-    let plain = gas(
+    let plain = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "r2.s",
         &format!(
             "{header}\t.text\n\t.align 2\n\t.global plain\n\t.type plain,%function\nplain:\n\tadd r0, r0, #3\n\tbx lr\n"
         ),
     );
-    let personality = gas(
+    let personality = arm_asm(
         &t,
-        "arm-linux-gnueabihf-as",
-        &[],
         "r3.s",
         &format!(
             "{header}\t.text\n\t.align 2\n\t.global __aeabi_unwind_cpp_pr0\n\t.hidden __aeabi_unwind_cpp_pr0\n\
@@ -635,7 +602,7 @@ fn pr_20103_lto_archive_rescan_after_all_symbols_read() {
     ];
     for (kind, fat) in [("thin", "-fno-fat-lto-objects"), ("fat", "-ffat-lto-objects")] {
         for (name, source) in sources {
-            let object = cc(&t, "gcc", &["-O2", "-flto", fat], &format!("{kind}{name}.c"), source);
+            let object = gcc_with(&t, &["-O2", "-flto", fat], &format!("{kind}{name}.c"), source);
             checked(Command::new("gcc-ar").arg("rcs").arg(t.path(&format!("{kind}{name}.a"))).arg(&object));
         }
         let archives = [format!("{kind}a.a"), format!("{kind}b.a"), format!("{kind}c.a")];
@@ -736,7 +703,7 @@ fn pr_20070_llvm_lto_grouped_archives_ir_only_symbols() {
 #[test]
 fn pr_20241_lto_object_in_thin_archive() {
     let Some(t) = x86_64_fixture(&["gcc", "gcc-ar"]) else { return };
-    let object = cc(&t, "gcc", &["-flto"], "prog.c", "int main(int argc, const char **argv) { return 3; }\n");
+    let object = gcc_with(&t, &["-flto"], "prog.c", "int main(int argc, const char **argv) { return 3; }\n");
     checked(Command::new("gcc-ar").current_dir(t.dir.path()).arg("crsT").arg("prog.a").arg(&object));
     let out = driver(&t, "gcc").args(["-flto", "prog.a", "-Wl,--verbose", "-o", "prog"]).output().unwrap();
     let stderr = assert_success(&out);
@@ -753,16 +720,15 @@ fn pr_20241_lto_object_in_thin_archive() {
 #[test]
 fn pr_20273_lto_common_pulls_ir_archive_definition() {
     let Some(t) = x86_64_fixture(&["gcc", "gcc-ar", "ar"]) else { return };
-    cc(
+    gcc_with(
         &t,
-        "gcc",
         &["-O2", "-flto", "-fcommon"],
         "main.c",
         "#include <stdio.h>\nint global_var;\nextern void abort ();\n\
          int main(void) {\n  if (global_var != 20)\n    abort ();\n  printf (\"PASS\\n\");\n  return 0;\n}\n",
     );
-    let slim = cc(&t, "gcc", &["-O2", "-flto"], "foo.c", "int global_var = 20;\n");
-    let fat = cc(&t, "gcc", &["-O2", "-flto", "-ffat-lto-objects"], "foofat.c", "int global_var = 20;\n");
+    let slim = gcc_lto(&t, "foo.c", "int global_var = 20;\n");
+    let fat = gcc_with(&t, &["-O2", "-flto", "-ffat-lto-objects"], "foofat.c", "int global_var = 20;\n");
     checked(Command::new("gcc-ar").current_dir(t.dir.path()).arg("scr").arg("libfoo.a").arg(&slim));
     checked(Command::new("gcc-ar").current_dir(t.dir.path()).arg("scr").arg("libfat.a").arg(&fat));
     checked(Command::new("ar").current_dir(t.dir.path()).arg("scr").arg("libplain.a").arg(&slim));
@@ -782,15 +748,14 @@ fn pr_20273_lto_common_pulls_ir_archive_definition() {
 #[test]
 fn pr_20276_non_lto_common_with_lto_definition() {
     let Some(t) = x86_64_fixture(&["gcc", "gcc-ar"]) else { return };
-    cc(
+    gcc_with(
         &t,
-        "gcc",
         &["-O2", "-fno-lto", "-fcommon"],
         "main.c",
         "#include <stdio.h>\nint global_var;\nextern void abort ();\n\
          int main(void) {\n  if (global_var != 20)\n    abort ();\n  printf (\"PASS\\n\");\n  return 0;\n}\n",
     );
-    let foo = cc(&t, "gcc", &["-O2", "-flto", "-fcommon"], "foo.c", "int global_var = 20;\n");
+    let foo = gcc_with(&t, &["-O2", "-flto", "-fcommon"], "foo.c", "int global_var = 20;\n");
     checked(Command::new("gcc-ar").current_dir(t.dir.path()).arg("cr").arg("libfoo.a").arg(&foo));
     for (name, input) in [("x", "libfoo.a"), ("y", "foo.o")] {
         let out = driver(&t, "gcc").args(["-O2", "-flto", "main.o", input, "-o", name]).output();

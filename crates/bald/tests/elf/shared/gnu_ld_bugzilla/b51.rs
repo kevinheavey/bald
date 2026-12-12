@@ -34,7 +34,7 @@ fn b51_section(out: &Path, name: &str) -> (String, u64) {
 #[test]
 fn phdrs_load_without_flags_takes_its_sections_permissions() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n_start: ret\n.section .rodata\n.long 1\n");
+    let object = native_asm(&t, "a.s", ".text\n.globl _start\n_start: ret\n.section .rodata\n.long 1\n");
     write(&t, "s.ld", "PHDRS { text PT_LOAD; note PT_NOTE; }\nSECTIONS { . = 0x400000; .text : { *(.text) } :text }\n");
     let script = t.path("s.ld");
     for (name, linker) in b51_linkers(&t) {
@@ -54,10 +54,8 @@ fn phdrs_load_without_flags_takes_its_sections_permissions() {
 #[test]
 fn pr_12565_nonalloc_noload_section_keeps_its_contents() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(
+    let object = native_asm(
         &t,
-        "as",
-        &[],
         "a.s",
         ".text\n.globl _start\n_start: ret\n.section .debug_info,\"\",@progbits\n.ascii \"DWARF\"\n.quad _start\n",
     );
@@ -86,7 +84,7 @@ fn pr_12565_nonalloc_noload_section_keeps_its_contents() {
 #[test]
 fn pr_11219_section_that_cannot_fit_its_segment_is_diagnosed() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = gas(&t, "as", &[], "a.s", ".section secA,\"aw\"\n.byte 1\n.section secB,\"aw\"\n.byte 2\n");
+    let object = native_asm(&t, "a.s", ".section secA,\"aw\"\n.byte 1\n.section secB,\"aw\"\n.byte 2\n");
     write(
         &t,
         "s.ld",
