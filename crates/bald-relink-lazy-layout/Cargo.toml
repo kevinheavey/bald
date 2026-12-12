@@ -14,6 +14,7 @@ bald-input-cache-io.workspace = true
 bald-input-note.workspace = true
 bald-binary-read.workspace = true
 bald-elf64-view.workspace = true
+bald-elf-crel.workspace = true
 bald-elf-types.workspace = true
 bald-input-cache-types.workspace = true
 bald-input-fingerprint.workspace = true
