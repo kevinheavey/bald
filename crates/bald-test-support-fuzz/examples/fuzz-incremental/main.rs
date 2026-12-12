@@ -1,7 +1,7 @@
 //! Compare cached incremental links to scratch links after each edit.
 mod model;
 use anyhow::{Context, Result, ensure};
-use bald_test_support_fuzz::{Case, Rng, checked, ensure_candidate, finding, root, run, semantic_native};
+use bald_test_support_fuzz::{Case, Rng, checked, ensure_candidate, finding, interrupt, root, run, semantic_native};
 use bald_test_support_host_tools::elf_image::{Image, SHT_NOBITS};
 use bald_test_support_host_tools::elf_symbols::Symbol;
 use bald_test_support_incremental::loader_view::loads_like;
@@ -9,6 +9,7 @@ use model::{Unit, apply_edit, entry_source, generate};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::fs;
+use std::time::{Duration, Instant};
 
 type Tally = BTreeMap<&'static str, usize>;
 
@@ -31,20 +32,23 @@ fn retains_layout(route: &str, previous: bool) -> bool {
     route == "replace" || (previous && route != "full")
 }
 
-fn link(c: &Case, options: &[&str], units: &[Unit], cached: bool) -> Result<&'static str> {
+fn link_command(c: &Case, options: &[&str], units: &[Unit]) -> std::process::Command {
     let mut cmd = c.cmd(&c.bald);
-    cmd.args(["--no-fork", "--incremental", "-e", "_start"]);
-    let output = if cached {
-        cmd.arg("--stats");
-        "out"
-    } else {
-        cmd.env("BALD_CACHE", "0");
-        "scratch.bin"
-    };
-    cmd.args(options).args(["-o", output]).args((0..units.len()).map(|i| format!("u{i}.o"))).arg("entry.o");
-    // checked(candidate=true) turns the cache off, so classify cached failures here.
-    let result = checked(&mut cmd, 60, false).map_err(|e| if cached { finding(format!("{e:#}")) } else { e })?;
-    Ok(verdict(&result.stderr))
+    cmd.args(["--no-fork", "--incremental", "-e", "_start", "--stats"]).args(options).args(["-o", "out"]);
+    cmd.args((0..units.len()).map(|i| format!("u{i}.o"))).arg("entry.o");
+    cmd
+}
+
+fn link(c: &Case, options: &[&str], units: &[Unit], cached: bool) -> Result<&'static str> {
+    if cached {
+        let mut cmd = link_command(c, options, units);
+        let result = checked(&mut cmd, 60, false).map_err(|e| finding(format!("{e:#}")))?;
+        return Ok(verdict(&result.stderr));
+    }
+    let mut cmd = c.cmd(&c.bald);
+    cmd.args(["--no-fork", "--incremental", "-e", "_start"]).env("BALD_CACHE", "0");
+    cmd.args(options).args(["-o", "scratch.bin"]).args((0..units.len()).map(|i| format!("u{i}.o"))).arg("entry.o");
+    Ok(verdict(&checked(&mut cmd, 60, false)?.stderr))
 }
 
 fn bytes(image: &Image, symbol: &Symbol) -> Result<Vec<u8>> {
@@ -145,6 +149,8 @@ fn case(c: &Case, rng: &mut Rng, cycles: &mut Tally, performed: &mut Tally) -> R
 
     let mut replaced = false;
     let mut edits = Vec::new();
+    // How long the last cached link took: an interruption lands within it.
+    let mut last = Duration::from_millis(20);
     for _ in 0..rng.int(4, 10) {
         let mut batch = vec![apply_edit(&mut units, rng)];
         if rng.chance(0.34) {
@@ -160,10 +166,22 @@ fn case(c: &Case, rng: &mut Rng, cycles: &mut Tally, performed: &mut Tally) -> R
                 compile(c, &format!("u{i}"), unit.source())?;
             }
         }
-        let previous = fs::read(&output)?;
+        // A build interrupted mid-link leaves the output and cache for the
+        // next link, which must still agree with scratch. An attempt that got
+        // as far as rewriting the output may have re-placed it.
+        if rng.chance(0.25) {
+            let before = fs::read(&output)?;
+            let killed = interrupt(&mut link_command(c, &options, &units), last.mul_f64(rng.random()))?;
+            *tally.entry(if killed { "interrupted" } else { "uninterrupted" }).or_default() += 1;
+            replaced |= fs::read(&output).ok().as_ref() != Some(&before);
+        }
+        // An interrupted link may have left no output at all.
+        let previous = fs::read(&output).unwrap_or_default();
+        let started = Instant::now();
         let route = link(c, &options, &units, true).with_context(|| format!("relink after {batch:?}"))?;
+        last = started.elapsed();
         *tally.entry(route).or_default() += 1;
-        if route == "null" {
+        if route == "null" && !previous.is_empty() {
             ensure_candidate(previous == fs::read(&output)?, "null link changed bytes")?;
         }
         // In-place and null routes inherit a preceding re-place's layout.
@@ -187,7 +205,8 @@ fn main() {
     semantic_native("incremental", &["cc", "readelf", "python3"], |c, rng| case(c, rng, &mut cycles, &mut performed));
     if !cycles.is_empty() {
         performed.remove("skip");
-        println!("{} relinks {cycles:?}, edits {performed:?}", cycles.values().sum::<usize>());
+        let relinks: usize = ["null", "patch", "replace", "full"].iter().filter_map(|r| cycles.get(r)).sum();
+        println!("{relinks} relinks {cycles:?}, edits {performed:?}");
     }
 }
 
