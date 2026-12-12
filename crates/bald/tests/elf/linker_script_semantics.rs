@@ -16,6 +16,12 @@ use std::process::{Command, Output};
 const OBJECT: &str = ".text\n.globl _start\n_start: ret\n\
     .section .rodata,\"a\"\n.quad 1\n.data\n.quad 2\n.bss\n.zero 8\n";
 
+fn object_fixture() -> Option<TestDir> {
+    let mut t = TestDir::x86_64()?;
+    t.add_source("a.s", OBJECT);
+    Some(t)
+}
+
 fn link(t: &TestDir, name: &str, script: &str, args: &[&str]) -> (PathBuf, Output) {
     let script = t.write(&format!("{name}.ld"), script);
     let mut all = vec!["-T", script.to_str().unwrap()];
@@ -59,8 +65,7 @@ fn contents(exe: &Path, section: &str) -> Vec<u8> {
 /// error to read, not a zero.
 #[test]
 fn provides_read_by_the_script_are_defined() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     let exe = link_ok(
         &t,
         "provide",
@@ -97,8 +102,7 @@ fn provides_read_by_the_script_are_defined() {
 /// sh_addralign. The values are GNU ld's.
 #[test]
 fn alignments_round_as_ld_rounds_them() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     let exe = link_ok(
         &t,
         "align",
@@ -128,8 +132,7 @@ fn alignments_round_as_ld_rounds_them() {
 /// the region. One that really is too small still is.
 #[test]
 fn memory_regions_may_reach_the_top_of_the_address_space() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     for (i, (origin, length)) in
         [(0xffff_ffff_8000_0000u64, 0x8000_0000u64), (0x1000, u64::MAX)].into_iter().enumerate()
     {
@@ -171,8 +174,7 @@ fn layout(exe: &Path) -> Vec<(String, u64)> {
 /// or become orphans. The layouts are GNU ld's.
 #[test]
 fn only_if_constraints_decide_the_whole_description() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     let cases: [(&str, &[(&str, u64)]); 5] = [
         (".ro : ONLY_IF_RO { *(.rodata) *(.data) }", &[(".text", 0), (".rodata", 1), (".data", 9), (".bss", 0x11)]),
         (
@@ -268,8 +270,7 @@ fn program_headers_are_loaded_below_a_script_that_leaves_no_room() {
 /// FILEHDR), and a PT_PHDR is readable by default — GNU ld's values.
 #[test]
 fn header_only_phdrs_segments_describe_the_loaded_headers() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     for (i, (filehdr, offset, size)) in [("", 0x40, 3 * 56), ("FILEHDR", 0, 0x40 + 3 * 56)].into_iter().enumerate() {
         let exe = link_ok(
             &t,
@@ -298,8 +299,7 @@ fn header_only_phdrs_segments_describe_the_loaded_headers() {
 /// and the section it tags joins none of the declared segments.
 #[test]
 fn none_phdr_puts_a_section_in_no_segment() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     let exe = link_ok(
         &t,
         "none",
@@ -431,8 +431,7 @@ fn phdrs_at_moves_the_other_segments_over_its_sections() {
 /// a page past `.bss` with `_end` after it.
 #[test]
 fn conditional_dot_alignment_keeps_no_empty_section() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     for body in ["*(.ldata) . = ALIGN(. != 0 ? 64 / 8 : 1);", "*(.ldata) . = 0;"] {
         let exe = link_ok(
             &t,
@@ -457,8 +456,7 @@ fn conditional_dot_alignment_keeps_no_empty_section() {
 /// drops both sections and keeps the assignment.
 #[test]
 fn empty_sections_keep_declared_segments_intact() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     let exe = link_ok(
         &t,
         "empty",
@@ -496,8 +494,7 @@ fn empty_sections_keep_declared_segments_intact() {
 /// read, as in GNU ld.
 #[test]
 fn segment_options_reach_a_scripts_segment_start() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     let script = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) }\n\
          x_seg = SEGMENT_START(\"rodata-segment\", 0x111000);\n\
          y_seg = SEGMENT_START(\"ldata-segment\", 0x222000); .data : { *(.data) } }\n";
@@ -517,8 +514,7 @@ fn segment_options_reach_a_scripts_segment_start() {
 /// reads, and a PIE without a script starts there too.
 #[test]
 fn command_line_addresses_reach_a_script_layout() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     let script = "SECTIONS { . = SEGMENT_START(\"text-segment\", 0x400000);\n\
          .text : { *(.text) } .rodata : { *(.rodata) } .data : { *(.data) }\n\
          .bss : { *(.bss) } }\n";
@@ -615,8 +611,7 @@ fn empty_sections_have_an_address_and_alignment_but_take_no_room() {
 
 #[test]
 fn undefined_sections_and_wrapping_dots_are_errors() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     for (name, script, want) in [
         ("sizeof", "SECTIONS { .text : { *(.text) } x = SIZEOF(.nonexistent); }\n", "undefined section `.nonexistent'"),
         (
@@ -928,8 +923,7 @@ fn expressions_read_linker_made_symbols() {
 /// A MEMORY region may start where an earlier one ends, as in ld and lld.
 #[test]
 fn memory_regions_read_earlier_regions() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     let exe = link_ok(
         &t,
         "regions",
@@ -949,8 +943,7 @@ fn memory_regions_read_earlier_regions() {
 /// ORIGIN and LENGTH are the ones it uses (lld refuses the script).
 #[test]
 fn memory_region_redeclaration_warns_and_takes_the_last() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     let (exe, out) = link(
         &t,
         "dupm",
@@ -970,8 +963,7 @@ fn memory_region_redeclaration_warns_and_takes_the_last() {
 /// it aliases: GNU ld warns, naming the alias, and moves the region.
 #[test]
 fn memory_region_redeclared_through_an_alias_moves_the_region() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     let (exe, out) = link(
         &t,
         "aliasm",
@@ -1194,12 +1186,11 @@ fn common_blocks_follow_script_command_order() {
             ),
         );
         let [expected, observed] = linker_snapshots(ld, |linker| {
-            let output = t.path("common-order.out");
             let mut command = Command::new(linker);
             if mode == "partial" {
                 command.args(["-r", "-d"]);
             }
-            run_script(&mut command, &script, &[&object], &output);
+            let output = script_output(&mut command, &script, &[&object]);
             let begin = sym(&output, "begin");
             assert_eq!(sym(&output, "datum"), begin, "{mode}");
             assert_eq!(sym(&output, "end") - begin, 8, "{mode}");
@@ -1242,8 +1233,7 @@ fn common_placement_skips_dropped_script_descriptions() {
          .storage : { *(.data) . = ALIGN(8); begin = .; *(COMMON) end = .; } }",
     );
     for linker in [PathBuf::from(ld), bald_bfd_executable()] {
-        let output = t.path("common-constraint.out");
-        run_script(&mut Command::new(linker), &script, &[&object], &output);
+        let output = script_output(&mut Command::new(linker), &script, &[&object]);
         assert_eq!(sym(&output, "datum"), sym(&output, "begin"));
         assert_eq!(sym(&output, "end") - sym(&output, "begin"), 8);
         assert!(!section_table(&output).iter().any(|s| s.0 == ".bad"));
@@ -1260,11 +1250,7 @@ fn partial_script_data_commands_read_script_and_object_symbols() {
          begin = .; *(.data) end = .; LONG(end - begin); LONG(item - begin);\n\
          QUAD(ABSOLUTE(item)); LONG(absolute); LONG(. - begin); } }",
     );
-    let [expected, observed] = linker_snapshots(ld, |linker| {
-        let output = t.path("partial-data.out");
-        run_script(Command::new(linker).arg("-r"), &script, &[&object], &output);
-        contents(&output, ".storage")
-    });
+    let [expected, observed] = script_snapshots(ld, &script, &object, &["-r"], |output| contents(&output, ".storage"));
     assert_eq!(observed, expected);
 }
 
@@ -1377,8 +1363,7 @@ fn input_section_flags_prefix_filters_ordinary_sections() {
             ),
         );
         for linker in [PathBuf::from(ld), bald_bfd_executable()] {
-            let output = t.path("filtered.out");
-            run_script(&mut Command::new(linker), &script, &[&object], &output);
+            let output = script_output(&mut Command::new(linker), &script, &[&object]);
             assert_eq!(contents(&output, ".picked"), 34u64.to_le_bytes(), "{spec}");
             assert_eq!(contents(&output, ".rest"), 17u64.to_le_bytes(), "{spec}");
         }
@@ -1486,8 +1471,7 @@ fn discarded_common_values_are_zero_in_script_expressions() {
     let script = t.write("zero-common.ld", "SECTIONS { . = 0x400000; .text : { *(.text) } /DISCARD/ : { *(COMMON) } alias = datum; .values : { QUAD(datum) } ASSERT(alias == 0, \"discarded value\") }");
     for args in [&[][..], &["-r", "-d"][..], &["-shared"][..]] {
         for linker in [PathBuf::from(ld), bald_bfd_executable()] {
-            let output = t.path("zero-common.out");
-            run_script(Command::new(linker).args(args), &script, &[&object], &output);
+            let output = script_output(Command::new(linker).args(args), &script, &[&object]);
             assert_eq!(sym(&output, "alias"), 0);
             assert_eq!(contents(&output, ".values"), [0; 8]);
         }
@@ -1503,9 +1487,7 @@ fn discarded_common_does_not_satisfy_later_script_constraints() {
             let script = t.write("constraint-discard.ld", format!(
                     "SECTIONS {{ . = 0x400000; .text : {{ *(.text) }} {prefix} /DISCARD/ : {{ *(COMMON) }} .after : {constraint} {{ begin = .; *(COMMON) end = .; }} }}"
                 ));
-            let [expected, observed] = linker_snapshots(ld, |linker| {
-                let output = t.path("constraint-discard.out");
-                run_script(&mut Command::new(linker), &script, &[&object], &output);
+            let [expected, observed] = script_snapshots(ld, &script, &object, &[], |output| {
                 ["begin", "end"].map(|name| symbol_value(&output, name))
             });
             assert_eq!(observed, expected, "{prefix} {constraint}");
@@ -1555,8 +1537,7 @@ fn partial_common_discards_write_debug_range_tombstones() {
     );
     let script = t.write("ranges-common.ld", "SECTIONS { .text : { *(.text) } /DISCARD/ : { *(COMMON) } .debug_ranges : { BYTE(0x7f); *(.debug_ranges) BYTE(0x6e); } }");
     for linker in [PathBuf::from(ld), bald_bfd_executable()] {
-        let output = t.path("ranges-common.out");
-        run_script(Command::new(linker).args(["-r", "-d"]), &script, &[&object], &output);
+        let output = script_output(Command::new(linker).args(["-r", "-d"]), &script, &[&object]);
         let bytes = readelf_ok(&["-x", ".debug_ranges"], &output);
         let hex: String = bytes
             .lines()
@@ -1600,9 +1581,7 @@ fn common_placement_honors_input_section_flags() {
                      .fallback : {{ BYTE(2); *(COMMON) }} }}"
                 ),
             );
-            let [expected, observed] = linker_snapshots(ld, |linker| {
-                let output = t.path("filtered-common.out");
-                run_script(Command::new(linker).args(args), &script, &[&object], &output);
+            let [expected, observed] = script_snapshots(ld, &script, &object, args, |output| {
                 let observed: Vec<_> =
                     section_table(&output).into_iter().filter(|s| s.0 == ".filtered" || s.0 == ".fallback").collect();
                 observed
@@ -1626,9 +1605,7 @@ fn common_blocks_follow_script_subalign() {
              *(COMMON) end = .; BYTE(2); }} }}"
             ),
         );
-        let [expected, observed] = linker_snapshots(ld, |linker| {
-            let output = t.path("subalign-common.out");
-            run_script(Command::new(linker).arg("--sort-common=descending"), &script, &[&object], &output);
+        let [expected, observed] = script_snapshots(ld, &script, &object, &["--sort-common=descending"], |output| {
             let values = ["begin", "datum", "other", "end"].map(|name| sym(&output, name));
             (values, contents(&output, ".storage"))
         });
@@ -1646,9 +1623,7 @@ fn script_data_survives_discarding_every_input_section() {
          .storage 0x400000 : { begin = .; BYTE(0x11); . += 3; LONG(0x12345678); end = .; } }",
     );
     for args in [&[][..], &["-r"][..]] {
-        let [expected, observed] = linker_snapshots(ld, |linker| {
-            let output = t.path("discard-input.out");
-            run_script(Command::new(linker).args(args), &script, &[&object], &output);
+        let [expected, observed] = script_snapshots(ld, &script, &object, args, |output| {
             assert_eq!(sym(&output, "end") - sym(&output, "begin"), 8);
             let observed = contents(&output, ".storage");
             assert_eq!(observed, [0x11, 0, 0, 0, 0x78, 0x56, 0x34, 0x12]);
@@ -1692,9 +1667,7 @@ fn partial_scripts_replay_nonallocated_symbols_and_alignment_in_order() {
                  after = ABSOLUTE(.); .next : {{ next = ABSOLUTE(.); BYTE(3) }} }}"
             ),
         );
-        let [expected, observed] = linker_snapshots(ld, |linker| {
-            let output = t.path("debug-order.out");
-            run_script(Command::new(linker).arg("-r"), &script, &[&object], &output);
+        let [expected, observed] = script_snapshots(ld, &script, &object, &["-r"], |output| {
             let values = ["begin", "end", "start", "finish", "after", "next"].map(|name| sym(&output, name));
             let dump = readelf_ok(&["-x", ".debug_info"], &output);
             let bytes: Vec<_> = dump
@@ -1767,8 +1740,7 @@ fn output_section_types_and_script_data_match_gnu() {
                     // Bald keeps a non-allocated NOLOAD section's bytes; GNU ld zeroes them.
                     let kept = kind == "(NOLOAD)" && input == ".debug_info" && !writes_bytes;
                     let snapshots = linker_cases(ld, [false, true]).map(|(bald, linker)| {
-                        let output = t.path("section-types.out");
-                        run_script(&mut script_command(linker, false, partial), &script, &[&object], &output);
+                        let output = script_output(&mut script_command(linker, false, partial), &script, &[&object]);
                         let values = ["begin", "end", "start", "finish", "after"].map(|name| sym(&output, name));
                         let mut observed = (script_section_snapshot(&output, ".storage"), values);
                         if kept {
@@ -1806,12 +1778,11 @@ fn unused_section_provides_do_not_evaluate_their_expressions() {
                 ),
             );
             for linker in [PathBuf::from(ld), bald_bfd_executable()] {
-                let output = t.path("unused-provide.out");
                 let mut command = Command::new(linker);
                 if mode == "partial" {
                     command.arg("-r");
                 }
-                run_script(&mut command, &script, &[&object], &output);
+                let output = script_output(&mut command, &script, &[&object]);
                 assert_eq!(sym(&output, "overridden"), 7);
                 assert_eq!(sym(&output, "value"), 9);
                 assert!(symbol_value(&output, "unused").is_none());
@@ -1883,9 +1854,7 @@ fn final_nonallocated_sections_replay_data_symbols_and_dynamic_padding() {
                  after = ABSOLUTE(.); .tail : {{ tail = ABSOLUTE(.); BYTE(204); }} }}"
                 ),
             );
-            let [expected, observed] = linker_snapshots(ld, |linker| {
-                let output = t.path("nonalloc-final.out");
-                run_script(&mut script_command(linker, false, partial), &script, &[&object], &output);
+            let [expected, observed] = x86_snapshots(ld, &script, &object, false, partial, |output| {
                 let values = ["begin", "aligned", "end", "after", "tail"].map(|name| sym(&output, name));
                 (script_section_snapshot(&output, ".metadata"), values)
             });
@@ -1922,9 +1891,7 @@ fn nonallocated_section_types_keep_memory_region_selection() {
                              /DISCARD/ : {{ *(.payload .ro_payload .debug_info .data .bss) }} }}"
                             ),
                         );
-                        let [expected, observed] = linker_snapshots(ld, |linker| {
-                            let output = t.path("info-memory.out");
-                            run_script(&mut script_command(linker, false, partial), &script, &[&object], &output);
+                        let [expected, observed] = x86_snapshots(ld, &script, &object, false, partial, |output| {
                             let values = ["metadata_start", "metadata_load", "tail_start", "tail_load"]
                                 .map(|name| sym(&output, name));
                             (script_section_snapshot(&output, ".metadata"), values)
@@ -2082,12 +2049,11 @@ fn discarded_local_references_in_noload_and_discarded_inputs_are_ignored() {
                     "discard-local.ld",
                     format!("SECTIONS {{ .text 0x400000 : {{ *(.text) }} {body} {discard} }}"),
                 );
-                let output = t.path("discard-local.out");
                 let mut command = Command::new(linker);
                 if bald {
                     command.arg("--discard-section=.drop");
                 }
-                command.args(args).arg("-T").arg(&script).arg(&object).arg("-o").arg(&output).checked_output();
+                let output = script_output(command.args(args), &script, &[&object]);
                 assert!(!readelf_ok(&["-SW"], &output).contains(".drop"));
                 if noload {
                     let observed = script_section_snapshot(&output, ".payload");
@@ -2177,20 +2143,14 @@ fn insert_nonallocated_bodies_replay_at_their_actual_addresses() {
                     LONG(end - begin); LONG(marker - begin); end = .; }} \
                     after = ABSOLUTE(.); .tail (INFO) : {{ BYTE(0xcc) }} }} INSERT {direction} .text;"
                     ));
-                let [expected, observed] = linker_snapshots(ld, |linker| {
-                    let output = t.path("insert-metadata.out");
-                    run_script(
-                        Command::new(&linker).arg("--section-start=.text=0x401001"),
-                        &script,
-                        &[&object],
-                        &output,
-                    );
-                    (
-                        script_section_snapshot(&output, ".metadata"),
-                        script_section_snapshot(&output, ".tail"),
-                        ["begin", "aligned", "end", "marker", "after"].map(|name| sym(&output, name)),
-                    )
-                });
+                let [expected, observed] =
+                    script_snapshots(ld, &script, &object, &["--section-start=.text=0x401001"], |output| {
+                        (
+                            script_section_snapshot(&output, ".metadata"),
+                            script_section_snapshot(&output, ".tail"),
+                            ["begin", "aligned", "end", "marker", "after"].map(|name| sym(&output, name)),
+                        )
+                    });
                 assert_eq!(
                     observed,
                     expected,
@@ -2213,8 +2173,7 @@ fn insert_trailing_commands_run_before_the_following_allocated_sections() {
                 extra = usize::from(!body.is_empty()),
             ));
         for linker in [PathBuf::from(ld), bald_bfd_executable()] {
-            let output = t.path("insert-command-order.out");
-            run_script(Command::new(linker).arg("--section-start=.text=0x401001"), &script, &[&object], &output);
+            script_output(Command::new(linker).arg("--section-start=.text=0x401001"), &script, &[&object]);
         }
     }
 }
@@ -2262,12 +2221,11 @@ fn common_allocation_keeps_nonallocated_types_and_replays_insert_offsets() {
                         .tail (INFO) : {{ LONG(datum - begin); }} /DISCARD/ : {{ *(.data .bss) }} }} {insert}"
                         ));
                     let [expected, observed] = linker_snapshots(ld, |linker| {
-                        let output = t.path("common-info.out");
                         let mut command = Command::new(&linker);
                         if mode == "partial" {
                             command.args(["-r", "-d"]);
                         }
-                        run_script(&mut command, &script, &[&object], &output);
+                        let output = script_output(&mut command, &script, &[&object]);
                         (
                             script_section_snapshot(&output, ".metadata"),
                             script_section_snapshot(&output, ".tail"),
@@ -2300,9 +2258,7 @@ fn insert_nonallocated_fixed_offsets_keep_data_and_fill_sites() {
         .metadata (INFO) : { begin = .; BYTE(0xaa); *(.debug_info) FILL(0x65); . += 3; \
         LONG(end - begin); LONG(marker - begin); end = .; } after = ABSOLUTE(.); } INSERT AFTER .text;",
     );
-    let [expected, observed] = linker_snapshots(ld, |linker| {
-        let output = t.path("insert-static-metadata.out");
-        run_script(Command::new(linker).arg("--section-start=.text=0x401001"), &script, &[&object], &output);
+    let [expected, observed] = script_snapshots(ld, &script, &object, &["--section-start=.text=0x401001"], |output| {
         (
             script_section_snapshot(&output, ".metadata"),
             ["begin", "end", "marker", "after"].map(|name| sym(&output, name)),
@@ -2436,9 +2392,7 @@ fn repeated_live_output_descriptions_preserve_boundaries_and_symbol_sections() {
             let [expected, observed] = linker_snapshots(ld, |linker| {
                 let output = t.path("repeated.out");
                 let mut command = Command::new(&linker);
-                if partial {
-                    command.arg("-r");
-                }
+                command.args(partial.then_some("-r"));
                 command.arg("-T").arg(&script).arg(&object);
                 if common1 == "*(COMMON)" || common2 == "*(COMMON)" {
                     command.arg(&common_object);
@@ -2463,15 +2417,12 @@ fn repeated_descriptions_keep_relocation_targets_and_noload_routes_distinct() {
     for (partial, override_address) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut expected = None;
         for linker in [PathBuf::from(ld), bald_bfd_executable()] {
-            let output = t.path("repeated-relocs.out");
             let mut command = Command::new(&linker);
             if override_address {
                 command.arg("--section-start=.storage=0x9001");
             }
-            if partial {
-                command.arg("-r");
-            }
-            run_script(&mut command, &script, &[&object], &output);
+            command.args(partial.then_some("-r"));
+            let output = script_output(&mut command, &script, &[&object]);
             let observed = (
                 repeated_section_snapshots(&output, ".storage"),
                 ["marker1", "marker2", "alias2", "named", "named_size", "named_load"]
@@ -2522,9 +2473,7 @@ fn repeated_descriptions_preserve_load_addresses_and_declared_segments() {
         ".text\n.global _start\n_start: ret\n.section .two,\"aw\"\n.byte 4,5\n.section .one,\"aw\"\n.byte 1,2,3\n",
     );
     let script = t.write("repeated-regions.ld", "MEMORY { rom (rx) : ORIGIN = 0x8000, LENGTH = 0x1000 ram1 (rw) : ORIGIN = 0x9000, LENGTH = 0x1000 ram2 (rw) : ORIGIN = 0xa000, LENGTH = 0x1000 } PHDRS { code PT_LOAD FLAGS(5); first PT_LOAD FLAGS(4); second PT_LOAD FLAGS(6); } SECTIONS { .text : { *(.text) } >rom :code .storage : { begin1 = .; *(.one) end1 = .; } >ram1 AT>rom :first middle = ABSOLUTE(.); .storage : { begin2 = .; *(.two) end2 = .; } >ram2 AT>rom :second finish = ABSOLUTE(.); load1 = LOADADDR(.storage); }");
-    let [expected, observed] = linker_snapshots(ld, |linker| {
-        let output = t.path("repeated-regions.out");
-        run_script(&mut Command::new(linker), &script, &[&object], &output);
+    let [expected, observed] = script_snapshots(ld, &script, &object, &[], |output| {
         let headers = readelf_ok(&["-lW"], &output);
         let segments: Vec<Vec<String>> = headers
             .lines()
@@ -2557,9 +2506,7 @@ fn parallel_binning_preserves_repeated_output_description_identity() {
                 if insert { "" } else { ".text 0x8000 : { *(.text) }" },
                 if insert { "INSERT AFTER .text;" } else { "" }
             ));
-        let [expected, observed] = linker_snapshots(ld, |linker| {
-            let output = t.path("parallel-repeated.out");
-            run_script(Command::new(linker).args(["-z", "noseparate-code"]), &script, &[&object], &output);
+        let [expected, observed] = script_snapshots(ld, &script, &object, &["-z", "noseparate-code"], |output| {
             (
                 repeated_section_snapshots(&output, ".storage")
                     .into_iter()
@@ -2591,11 +2538,8 @@ fn repeated_array_descriptions_keep_their_runtime_section_type() {
                 "repeated-array.ld",
                 format!("SECTIONS {{ .text 0x8000 : {{ *(.text) }} {name} : {{ *(.one) }} {name} : {{ *(.two) }} }}"),
             );
-            let [expected, observed] = linker_snapshots(ld, |linker| {
-                let output = t.path("repeated-array.out");
-                run_script(&mut script_command(linker, false, partial), &script, &[&object], &output);
-                repeated_section_snapshots(&output, name)
-            });
+            let [expected, observed] =
+                x86_snapshots(ld, &script, &object, false, partial, |output| repeated_section_snapshots(&output, name));
             assert_eq!(observed, expected);
         }
     }
@@ -2625,12 +2569,9 @@ fn adjacent_nonallocated_sections_resume_the_counter_unless_a_command_commits_it
                             if insert { "INSERT AFTER .text;" } else { "" }
                         ));
                     let snapshots = linker_snapshots(ld, |linker| {
-                        let output = t.path("nonallocated-cursors.out");
                         let mut command = script_command(linker, false, partial);
-                        if insert {
-                            command.arg("--section-start=.text=0x401001");
-                        }
-                        run_script(&mut command, &script, &[&object], &output);
+                        command.args(insert.then_some("--section-start=.text=0x401001"));
+                        let output = script_output(&mut command, &script, &[&object]);
                         (
                             ["begin", "end", "tail_start", "finish"].map(|name| sym(&output, name)),
                             script_section_snapshot(&output, ".metadata"),
@@ -2658,9 +2599,7 @@ fn empty_descriptions_evaluate_symbols_at_their_declared_address() {
                     let script = t.write("empty-cursors.ld", format!(
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .empty {address} : {alignment} {{ {inputs} a = ABSOLUTE(.); b = ABSOLUTE(ADDR(.empty)); }} after = ABSOLUTE(.); .tail : {{ tail_start = ABSOLUTE(.); BYTE(0xcc); }} /DISCARD/ : {{ *(.data .bss .zero) }} }}"
                         ));
-                    let [expected, observed] = linker_snapshots(ld, |linker| {
-                        let output = t.path("empty-cursors.out");
-                        run_script(&mut script_command(linker, false, partial), &script, &[&object], &output);
+                    let [expected, observed] = x86_snapshots(ld, &script, &object, false, partial, |output| {
                         ["a", "b", "after", "tail_start"].map(|name| sym(&output, name))
                     });
                     assert_eq!(observed, expected, "{partial} {address} {alignment} {inputs}");
@@ -2678,9 +2617,7 @@ fn partial_empty_descriptions_retain_relative_symbol_sections() {
         let script = t.write("empty-partial.ld", format!(
                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .empty 0x9001 : ALIGN(8) {{ {body} }} after = ABSOLUTE(.); /DISCARD/ : {{ *(.data .bss) }} }}"
             ));
-        let [expected, observed] = linker_snapshots(ld, |linker| {
-            let output = t.path("empty-partial.out");
-            run_script(Command::new(linker).arg("-r"), &script, &[&object], &output);
+        let [expected, observed] = script_snapshots(ld, &script, &object, &["-r"], |output| {
             (
                 script_section_snapshot(&output, ".empty"),
                 ["a", "b", "after"].map(|name| script_symbol_snapshot(&output, name)),
@@ -2753,9 +2690,7 @@ fn insert_addresses_are_validated_after_input_allocation_is_known() {
         let script = t.write("insert-natural-metadata.ld", format!(
                 "SECTIONS {{ .metadata {address} : {{ begin = .; *(.debug_info) end = .; }} after = ABSOLUTE(.); }} INSERT AFTER .text;"
             ));
-        let [expected, observed] = linker_snapshots(ld, |linker| {
-            let output = t.path("insert-natural-metadata.out");
-            run_script(&mut Command::new(linker), &script, &[&object], &output);
+        let [expected, observed] = script_snapshots(ld, &script, &object, &[], |output| {
             (script_section_snapshot(&output, ".metadata"), ["begin", "end", "after"].map(|name| sym(&output, name)))
         });
         assert_eq!(observed, expected);
@@ -2803,15 +2738,7 @@ fn file_selected_common_preserves_ownership_and_each_script_position() {
                     format!("SECTIONS {{ /DISCARD/ : {{ *(.data .bss) }} .text 0x8000 : {{ *(.text) }} {body} }}"),
                 );
                 let [expected, observed] = linker_snapshots(ld, |linker| {
-                    let output = t.path("selected-common.out");
-                    Command::new(linker)
-                        .args(args)
-                        .arg("-T")
-                        .arg(&script)
-                        .args(inputs)
-                        .arg("-o")
-                        .arg(&output)
-                        .checked_output();
+                    let output = script_output(Command::new(linker).args(args), &script, &inputs);
                     let mut sections: Vec<_> = section_table(&output)
                         .into_iter()
                         .filter(|s| [".a", ".b", ".bss", ".fallback"].contains(&s.0.as_str()))
@@ -2847,8 +2774,7 @@ fn equal_size_common_owners_keep_the_first_input_declaration() {
                     format!("SECTIONS {{ /DISCARD/ : {{ *(.data .bss) }} .text 0x8000 : {{ *(.text) }} {body} }}"),
                 );
                 let [expected, observed] = linker_snapshots(ld, |linker| {
-                    let output = t.path("tie-common.out");
-                    Command::new(linker).arg("-T").arg(&script).args(inputs).arg("-o").arg(&output).checked_output();
+                    let output = script_output(&mut Command::new(linker), &script, &inputs);
                     let mut sections: Vec<_> =
                         section_table(&output).into_iter().filter(|s| [".a", ".b"].contains(&s.0.as_str())).collect();
                     sections.sort();
@@ -2869,8 +2795,7 @@ fn file_selected_common_survives_gc_and_relocation_rewriting() {
     for args in [&[][..], &["--gc-sections"][..], &["-r", "-d"][..]] {
         let mut expected = None;
         for linker in [PathBuf::from(ld), bald_bfd_executable()] {
-            let output = t.path("live-common.out");
-            run_script(Command::new(linker).args(["-e", "_start"]).args(args), &script, &[&a, &b], &output);
+            let output = script_output(Command::new(linker).args(["-e", "_start"]).args(args), &script, &[&a, &b]);
             let observed = ["aa", "bb", "merged"].map(|name| sym(&output, name));
             if let Some(previous) = expected {
                 assert_eq!(observed, previous, "{args:?}");
@@ -2904,8 +2829,7 @@ fn outer_exclude_file_prefix_applies_to_the_following_input_spec() {
                     "SECTIONS {{ /DISCARD/ : {{ *(.data .bss) }} .text 0x8000 : {{ *(.text) }} .a : {{ {input} }} .b : {{ *(.payload) }} }}"
                 ));
             let [expected, observed] = linker_snapshots(ld, |linker| {
-                let output = t.path("excluded.out");
-                run_script(Command::new(linker).args(args), &script, &[&a, &b], &output);
+                let output = script_output(Command::new(linker).args(args), &script, &[&a, &b]);
                 (
                     contents(&output, ".a"),
                     contents(&output, ".b"),
@@ -2931,9 +2855,7 @@ fn partial_subalign_retains_natural_section_header_alignment() {
                 let script = t.write("subalign-kind.ld", format!(
                         "SECTIONS {{ /DISCARD/ : {{ *(.data .bss) }} .text 0x8000 : {{ *(.text) }} .a : SUBALIGN({alignment}) {{ BYTE(1); *(.payload COMMON) BYTE(2); }} }}"
                     ));
-                let [expected, observed] = linker_snapshots(ld, |linker| {
-                    let output = t.path("subalign-kind.out");
-                    run_script(Command::new(linker).args(args), &script, &[&object], &output);
+                let [expected, observed] = script_snapshots(ld, &script, &object, args, |output| {
                     let headers = readelf_ok(&["-SW"], &output);
                     let header: Vec<_> = headers
                         .lines()
@@ -2973,8 +2895,7 @@ fn parallel_binning_keeps_file_selected_common_and_fallback_groups_distinct() {
                     "SECTIONS {{ /DISCARD/ : {{ *(.data .bss) }} .text 0x8000 : {{ *(.text) }} {body} .padding : {{ *(.padding*) }} }}"
                 ));
             let [expected, observed] = linker_snapshots(ld, |linker| {
-                let output = t.path("parallel-common.out");
-                run_script(Command::new(linker).args(args), &script, &[&a, &b], &output);
+                let output = script_output(Command::new(linker).args(args), &script, &[&a, &b]);
                 let mut sections: Vec<_> =
                     section_table(&output).into_iter().filter(|s| [".a", ".padding"].contains(&s.0.as_str())).collect();
                 sections.sort();
@@ -3006,13 +2927,9 @@ fn common_file_selectors_match_archive_member_owners() {
                 let output = t.path("archive-common.out");
                 let mut command = Command::new(linker);
                 command.arg("-T").arg(&script).arg(&start);
-                if whole {
-                    command.arg("--whole-archive");
-                }
+                command.args(whole.then_some("--whole-archive"));
                 command.arg(&archive);
-                if whole {
-                    command.arg("--no-whole-archive");
-                }
+                command.args(whole.then_some("--no-whole-archive"));
                 command.arg("-o").arg(&output).checked_output();
                 (
                     section_table(&output)
@@ -3044,16 +2961,8 @@ fn bare_file_specs_route_their_common_symbols() {
                         "SECTIONS {{ /DISCARD/ : {{ *bare-common-a.o(.text .data .bss) *bare-common-b.o(.text .data .bss) }} .text 0x8000 : {{ *(.text) }} {body} }}"
                     ));
                 let [expected, observed] = linker_snapshots(ld, |linker| {
-                    let output = t.path("bare-common.out");
-                    Command::new(linker)
-                        .args(args)
-                        .arg("-T")
-                        .arg(&script)
-                        .arg(&start)
-                        .args(owners)
-                        .arg("-o")
-                        .arg(&output)
-                        .checked_output();
+                    let output =
+                        script_output(Command::new(linker).args(args), &script, &[&start, owners[0], owners[1]]);
                     let mut sections: Vec<_> =
                         section_table(&output).into_iter().filter(|s| [".a", ".b"].contains(&s.0.as_str())).collect();
                     sections.sort();
@@ -3101,8 +3010,7 @@ fn rejected_constraints_evaluate_body_assignments_and_temporary_counters() {
                     ));
                 let mut previous = None;
                 for linker in [PathBuf::from(ld), bald_bfd_executable()] {
-                    let out = t.path("rejected-symbols.out");
-                    run_script(Command::new(linker).args(args), &script, &[&object], &out);
+                    let out = script_output(Command::new(linker).args(args), &script, &[&object]);
                     let symbols = ["a", "b", "c", "h", "unused", "supplied", "weak_symbol", "existing", "after"]
                         .map(|n| rejected_symbol_view(&out, n, false));
                     assert!(!section_table(&out).iter().any(|s| s.0 == ".rejected"));
@@ -3167,9 +3075,7 @@ fn rejected_constraints_keep_existing_dynamic_exports_and_bindings() {
             let script = t.write("rejected-dynamic.ld", format!(
                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .rejected : ONLY_IF_RO {{ *(.data) {body} }} .data : {{ *(.data) }} }}"
                 ));
-            let [expected, observed] = linker_snapshots(ld, |linker| {
-                let out = t.path("rejected-dynamic.out");
-                run_script(Command::new(linker).args(opts), &script, &[&object], &out);
+            let [expected, observed] = script_snapshots(ld, &script, &object, opts, |out| {
                 let observed = ["a", "supplied", "weak_symbol", "existing"]
                     .map(|n| (rejected_symbol_view(&out, n, true), rejected_symbol_view(&out, n, false)));
                 let mut relocations: Vec<_> = readelf_ok(&["-rW"], &out)
@@ -3203,9 +3109,7 @@ fn rejected_temporary_counters_resume_before_outputs_and_outer_dot_assignments()
                 let script = t.write("rejected-counters.ld", format!(
                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .rejected 0x9000 : ONLY_IF_RO {{ *(.data) {data} a = .; }} {between} .data : {{ start = ABSOLUTE(.); *(.data) }} .rodata : {{ *(.rodata) }} }}"
                     ));
-                let [expected, observed] = linker_snapshots(ld, |linker| {
-                    let out = t.path("rejected-counters.out");
-                    run_script(Command::new(linker).args(opts), &script, &[&object], &out);
+                let [expected, observed] = script_snapshots(ld, &script, &object, opts, |out| {
                     ["a", "after", "start"].map(|n| rejected_symbol_view(&out, n, false))
                 });
                 assert_eq!(observed, expected, "{data} {between} {opts:?}");
@@ -3225,8 +3129,7 @@ fn rejected_self_aliases_converge_when_gc_collects_the_original_definition() {
                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .rejected : ONLY_IF_RO {{ *(.data) existing = {expression}; a = existing; }} .data : {{ *(.data) }} }}"
                 ));
             let [expected, observed] = linker_snapshots(ld, |linker| {
-                let out = t.path("rejected-self.out");
-                run_script(Command::new(linker).args(opts).args(["-e", "_start"]), &script, &[&object], &out);
+                let out = script_output(Command::new(linker).args(opts).args(["-e", "_start"]), &script, &[&object]);
                 ["a", "existing"].map(|n| rejected_symbol_view(&out, n, false))
             });
             assert_eq!(observed, expected, "{expression} {opts:?}");
@@ -3275,14 +3178,11 @@ fn file_selected_linker_storage_belongs_to_the_first_regular_input() {
                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {{ begin = .; {selector} end = .; LONG(0x12345678) tail = .; }} .data : {{ *(.data) }} }}"
                     ));
                 let snapshots = linker_snapshots(ld, |linker| {
-                    let output = t.path("synthetic-owner.out");
                     let mut command = Command::new(linker);
                     command.arg("-shared");
-                    if symbolic {
-                        command.arg("-Bsymbolic");
-                    }
+                    command.args(symbolic.then_some("-Bsymbolic"));
                     let inputs = if reversed { [&b, &a] } else { [&a, &b] };
-                    run_script(&mut command, &script, &inputs, &output);
+                    let output = script_output(&mut command, &script, &inputs);
                     let observed = (
                         sym(&output, "end") - sym(&output, "begin"),
                         sym(&output, "tail") - sym(&output, "end"),
@@ -3323,7 +3223,6 @@ fn synthetic_inputs_participate_in_output_constraints() {
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {constraint} {{ *synthetic-constraints.o({name}) LONG(0x12345678) }} }}"
                         ));
                     let [expected, observed] = linker_snapshots(ld, |linker| {
-                        let output = t.path("synthetic-constraints.out");
                         let mut command = Command::new(linker);
                         // Compare constraints with the same synthetic tables,
                         // independent of the system linker's hash default.
@@ -3337,7 +3236,7 @@ fn synthetic_inputs_participate_in_output_constraints() {
                         if name == ".note.gnu.build-id" {
                             command.arg("--build-id=sha1");
                         }
-                        run_script(&mut command, &script, &[&object], &output);
+                        let output = script_output(&mut command, &script, &[&object]);
                         let present = section_table(&output).iter().any(|(n, _, _)| n == ".host");
                         present.then(|| synthetic_header(&output, ".host"))
                     });
@@ -3360,12 +3259,9 @@ fn empty_backend_inputs_keep_permissions_alignment_and_do_not_pad_data() {
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {{ {prefix} begin = .; *empty-backend.o({name}) end = .; LONG(0x12345678) }} }}"
                         ));
                     let snapshots = linker_snapshots(ld, |linker| {
-                        let output = t.path("empty-backend.out");
                         let mut command = script_command(linker, elf32, false);
-                        if shared {
-                            command.arg("-shared");
-                        }
-                        run_script(&mut command, &script, &[&object], &output);
+                        command.args(shared.then_some("-shared"));
+                        let output = script_output(&mut command, &script, &[&object]);
                         (
                             synthetic_header(&output, ".host"),
                             sym(&output, "end") - sym(&output, "begin"),
@@ -3394,17 +3290,9 @@ fn build_id_notes_take_the_type_of_the_first_input_or_data_command() {
                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {{ {prefix} *synthetic-note.o(.note.gnu.build-id) {suffix} }} }}"
                     ));
                 let [expected, observed] = linker_snapshots(ld, |linker| {
-                    let output = t.path("synthetic-note.out");
                     let mut command = Command::new(linker);
-                    if shared {
-                        command.arg("-shared");
-                    }
-                    command
-                        .arg("--build-id=sha1")
-                        .arg("-T")
-                        .arg(&script)
-                        .input_output(&object, &output)
-                        .checked_output();
+                    command.args(shared.then_some("-shared"));
+                    let output = script_output(command.arg("--build-id=sha1"), &script, &[&object]);
                     synthetic_header(&output, ".host")
                 });
                 assert_eq!(observed, expected, "{shared} {prefix} {suffix}");
@@ -3413,20 +3301,25 @@ fn build_id_notes_take_the_type_of_the_first_input_or_data_command() {
     }
 }
 
+fn got_inputs(t: &mut TestDir, name: &str, elf32: bool) -> (PathBuf, PathBuf) {
+    let a = t.obj(
+        &format!("{name}-a.s"),
+        if elf32 {
+            ".text\n.global _start\n_start: mov foo@GOT(%ebx), %eax\nret\n"
+        } else {
+            ".text\n.global _start\n_start: mov foo@GOTPCREL(%rip), %rax\nret\n"
+        },
+        if elf32 { &["-m32", "-Wa,-mrelax-relocations=no"] } else { &["-Wa,-mrelax-relocations=no"] },
+    );
+    let b = t.obj(&format!("{name}-b.s"), ".data\n.global foo\nfoo: .quad 42\n", x86_flags(elf32));
+    (a, b)
+}
+
 #[test]
 fn script_selected_got_plt_keeps_reserved_loader_words_without_call_entries() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
-        let a = t.obj(
-            "reserved-got-a.s",
-            if elf32 {
-                ".text\n.global _start\n_start: mov foo@GOT(%ebx), %eax\nret\n"
-            } else {
-                ".text\n.global _start\n_start: mov foo@GOTPCREL(%rip), %rax\nret\n"
-            },
-            if elf32 { &["-m32", "-Wa,-mrelax-relocations=no"] } else { &["-Wa,-mrelax-relocations=no"] },
-        );
-        let b = t.obj("reserved-got-b.s", ".data\n.global foo\nfoo: .quad 42\n", x86_flags(elf32));
+        let (a, b) = got_inputs(&mut t, "reserved-got", elf32);
         for reversed in [false, true] {
             for selector in ["*(.got.plt)", "*reserved-got-a.o(.got.plt)", "*reserved-got-b.o(.got.plt)"] {
                 for prefix in ["", "BYTE(0x11)"] {
@@ -3434,10 +3327,9 @@ fn script_selected_got_plt_keeps_reserved_loader_words_without_call_entries() {
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {{ {prefix} begin = .; {selector} end = .; LONG(0x12345678) }} .data : {{ *(.data) }} table = _GLOBAL_OFFSET_TABLE_; }}"
                         ));
                     let snapshots = linker_snapshots(ld, |linker| {
-                        let output = t.path("reserved-got.out");
                         let mut command = script_command(linker, elf32, false);
                         let inputs = if reversed { [&b, &a] } else { [&a, &b] };
-                        run_script(command.arg("-shared"), &script, &inputs, &output);
+                        let output = script_output(command.arg("-shared"), &script, &inputs);
                         let span = sym(&output, "end") - sym(&output, "begin");
                         let observed = (span, synthetic_header(&output, ".host"));
                         let bytes = contents(&output, ".host");
@@ -3475,16 +3367,7 @@ fn script_selected_got_plt_keeps_reserved_loader_words_without_call_entries() {
 fn scripts_read_got_and_dynamic_symbols_as_their_storage_moves() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
-        let a = t.obj(
-            "backend-values-a.s",
-            if elf32 {
-                ".text\n.global _start\n_start: mov foo@GOT(%ebx), %eax\nret\n"
-            } else {
-                ".text\n.global _start\n_start: mov foo@GOTPCREL(%rip), %rax\nret\n"
-            },
-            if elf32 { &["-m32", "-Wa,-mrelax-relocations=no"] } else { &["-Wa,-mrelax-relocations=no"] },
-        );
-        let b = t.obj("backend-values-b.s", ".data\n.global foo\nfoo: .quad 42\n", x86_flags(elf32));
+        let (a, b) = got_inputs(&mut t, "backend-values", elf32);
         for reversed in [false, true] {
             for inside_section in [false, true] {
                 for selector in ["*(.got.plt)", "*backend-values-a.o(.got.plt)"] {
@@ -3496,10 +3379,9 @@ fn scripts_read_got_and_dynamic_symbols_as_their_storage_moves() {
                         ));
                     let mut expected_span = None;
                     for linker in [PathBuf::from(ld), bald_bfd_executable()] {
-                        let output = t.path("backend-values.out");
                         let mut command = script_command(linker, elf32, false);
                         let inputs = if reversed { [&b, &a] } else { [&a, &b] };
-                        run_script(command.arg("-shared"), &script, &inputs, &output);
+                        let output = script_output(command.arg("-shared"), &script, &inputs);
                         assert_eq!(sym(&output, "got_alias"), sym(&output, "_GLOBAL_OFFSET_TABLE_"));
                         let dynamic =
                             section_table(&output).into_iter().find(|(name, _, _)| name == ".dynamic").unwrap().1;
@@ -3540,12 +3422,8 @@ fn shared_script_aliases_keep_their_declared_section_outside_its_address_range()
                         let output = t.path("relative-alias.so");
                         let mut command = Command::new(linker);
                         command.arg("-shared").args(x86_emulation(elf32));
-                        if symbolic {
-                            command.arg("-Bsymbolic");
-                        }
-                        if stripped {
-                            command.arg("-s");
-                        }
+                        command.args(symbolic.then_some("-Bsymbolic"));
+                        command.args(stripped.then_some("-s"));
                         run_script(&mut command, &script, &[&object], &output);
                         let mut observed = script_symbol_snapshot(&output, "alias");
                         let host = section_table(&output).into_iter().find(|(name, _, _)| name == ".host").unwrap().1;
@@ -3598,12 +3476,8 @@ int main(int argc, char **argv) {
                 let library = t.path("loader-alias.so");
                 let mut command = Command::new(linker);
                 command.arg("-shared");
-                if symbolic {
-                    command.arg("-Bsymbolic");
-                }
-                if stripped {
-                    command.arg("-s");
-                }
+                command.args(symbolic.then_some("-Bsymbolic"));
+                command.args(stripped.then_some("-s"));
                 run_script(&mut command, &script, &[&object], &library);
                 Command::new(&executable).arg(&library).arg(format!("{:x}", sym(&library, "alias"))).checked_output();
             }
@@ -3628,13 +3502,12 @@ fn empty_backend_headers_cursors_and_boundary_owners_match_gnu() {
                                 if assignments { "end = .;" } else { "" }
                             ));
                         let [expected, observed] = linker_snapshots(ld, |linker| {
-                            let output = t.path("backend-empty.out");
                             let mut command = Command::new(linker);
                             // Hash defaults differ: GNU on this host emits only GNU hash,
                             // while Bald emits both. Match dynamic-table sizes before
                             // comparing padding to the empty backend's aligned address.
                             command.args(args).arg("--hash-style=both").args(x86_emulation(elf32));
-                            run_script(&mut command, &script, &[&object], &output);
+                            let output = script_output(&mut command, &script, &[&object]);
                             let headers = readelf_ok(&["-SW"], &output);
                             let host =
                                 headers.lines().any(|line| line.split_whitespace().any(|field| field == ".host"));
@@ -3687,9 +3560,7 @@ fn empty_counter_commands_keep_only_explicit_dot_identity_headers() {
             let script = t.write("empty-counter.ld", format!(
                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} . = {start}; .host : {{ {body} }} .after : {{ LONG(123) }} }}"
                 ));
-            let [expected, observed] = linker_snapshots(ld, |linker| {
-                let output = t.path("empty-counter.out");
-                run_script(&mut Command::new(linker), &script, &[&object], &output);
+            let [expected, observed] = script_snapshots(ld, &script, &object, &[], |output| {
                 let header = readelf_ok(&["-SW"], &output);
                 header
                     .lines()
@@ -3729,10 +3600,11 @@ fn empty_regular_and_common_inputs_require_a_matching_keep_to_retain_headers() {
                                 if assignments { "end = .;" } else { "" }
                             ));
                         let [expected, observed] = linker_snapshots(ld, |linker| {
-                            let output = t.path("regular-empty.out");
-                            let mut command = Command::new(linker);
-                            command.args(args).args(x86_emulation(elf32));
-                            run_script(&mut command, &script, &[&object], &output);
+                            let output = script_output(
+                                Command::new(linker).args(args).args(x86_emulation(elf32)),
+                                &script,
+                                &[&object],
+                            );
                             let headers = readelf_ok(&["-SW"], &output);
                             let header =
                                 headers.lines().any(|line| line.split_whitespace().any(|field| field == ".host"));
@@ -3771,11 +3643,8 @@ fn repeated_empty_descriptions_use_their_own_header_retention_rules() {
         let script = t.write("empty-repeated.ld", format!(
                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {{ {first} }} .host : {{ {second} }} .after : {{ LONG(123) }} }}"
             ));
-        let [expected, observed] = linker_snapshots(ld, |linker| {
-            let output = t.path("empty-repeated.out");
-            run_script(&mut Command::new(linker), &script, &[&object], &output);
-            repeated_section_snapshots(&output, ".host")
-        });
+        let [expected, observed] =
+            script_snapshots(ld, &script, &object, &[], |output| repeated_section_snapshots(&output, ".host"));
         assert_eq!(observed, expected, "{first} / {second}");
     }
 }
@@ -3798,13 +3667,10 @@ fn subalign_does_not_raise_empty_backend_input_alignment() {
                                     if bytes { "LONG(0x12345678);" } else { "" }
                                 ));
                             let [expected, observed] = linker_snapshots(ld, |linker| {
-                                let output = t.path("backend-subalign.out");
                                 let mut command = Command::new(linker);
-                                if shared {
-                                    command.arg("-shared");
-                                }
+                                command.args(shared.then_some("-shared"));
                                 command.args(x86_emulation(elf32));
-                                run_script(&mut command, &script, &[&object], &output);
+                                let output = script_output(&mut command, &script, &[&object]);
                                 let address = sym(&output, "address");
                                 let headers = readelf_ok(&["-SW"], &output);
                                 let header =
@@ -3847,9 +3713,7 @@ fn discarded_empty_inputs_leave_memory_and_load_region_cursors_unchanged() {
                                 if load_region { "AT>LOAD" } else { "" },
                                 if load_region { "AT>LOAD" } else { "" }
                             ));
-                        let [expected, observed] = linker_snapshots(ld, |linker| {
-                            let output = t.path("empty-region.out");
-                            run_script(&mut script_command(linker, elf32, false), &script, &[&object], &output);
+                        let [expected, observed] = x86_snapshots(ld, &script, &object, elf32, false, |output| {
                             ["address", "load", "tail", "tail_load"].map(|name| sym(&output, name))
                         });
                         assert_eq!(observed, expected, "{elf32} {name} {keep} {assignments} {load_region}");
@@ -3877,10 +3741,11 @@ fn kept_empty_inputs_own_pending_outer_dot_symbols() {
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .dynamic : {{ *(.dynamic) }} . = ALIGN(32); before = .; .host : {{ {input} }} address = ADDR(.host); .after : {{ LONG(123) }} /DISCARD/ : {{ *(.raw) }} }}"
                         ));
                     let [expected, observed] = linker_snapshots(ld, |linker| {
-                        let output = t.path("kept-empty-dot.out");
-                        let mut command = Command::new(linker);
-                        command.args(args).args(x86_emulation(elf32));
-                        run_script(&mut command, &script, &[&object], &output);
+                        let output = script_output(
+                            Command::new(linker).args(args).args(x86_emulation(elf32)),
+                            &script,
+                            &[&object],
+                        );
                         let mut observed = script_symbol_snapshot(&output, "before");
                         observed.0 = observed.0.wrapping_sub(sym(&output, "address"));
                         observed
@@ -3912,10 +3777,8 @@ fn partial_links_create_unavailable_backend_headers_only_when_addresses_are_read
                     ),
                 );
                 let [expected, observed] = linker_snapshots(ld, |linker| {
-                    let output = t.path("partial-backend.out");
-                    let mut command = Command::new(linker);
-                    command.arg("-r").args(x86_emulation(elf32));
-                    run_script(&mut command, &script, &[&object], &output);
+                    let output =
+                        script_output(Command::new(linker).arg("-r").args(x86_emulation(elf32)), &script, &[&object]);
                     let headers = readelf_ok(&["-SW"], &output);
                     let header = headers.lines().any(|line| line.split_whitespace().any(|field| field == ".host"));
                     header.then(|| synthetic_header(&output, ".host"))
@@ -3930,7 +3793,7 @@ fn partial_links_create_unavailable_backend_headers_only_when_addresses_are_read
 fn partial_link_note_headers_require_actual_requested_notes() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
-        let object = t.obj("partial-notes.s", ".text\n.globl _start\n_start: ret\n", x86_flags(elf32));
+        let object = t.obj("partial-notes.s", START, x86_flags(elf32));
         for input in [
             "*(.note.gnu.build-id)",
             "*(.note.package)",
@@ -3954,10 +3817,11 @@ fn partial_link_note_headers_require_actual_requested_notes() {
                         ),
                     );
                     let [expected, observed] = linker_snapshots(ld, |linker| {
-                        let output = t.path("partial-notes.out");
-                        let mut command = Command::new(linker);
-                        command.arg("-r").args(args).args(x86_emulation(elf32));
-                        run_script(&mut command, &script, &[&object], &output);
+                        let output = script_output(
+                            Command::new(linker).arg("-r").args(args).args(x86_emulation(elf32)),
+                            &script,
+                            &[&object],
+                        );
                         [".host", ".note.gnu.build-id", ".note.package", ".note.gnu.property", ".note.android.memtag"]
                             .map(|name| repeated_section_snapshots(&output, name))
                     });
@@ -3972,7 +3836,7 @@ fn partial_link_note_headers_require_actual_requested_notes() {
 fn requested_build_id_and_package_notes_obey_script_discard_order() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
-        let object = t.obj("discard-notes.s", ".text\n.globl _start\n_start: ret\n", x86_flags(elf32));
+        let object = t.obj("discard-notes.s", START, x86_flags(elf32));
         for args in [&[][..], &["-r"][..], &["-shared"][..]] {
             for name in [".note.gnu.build-id", ".note.package"] {
                 for selector in
@@ -3986,11 +3850,10 @@ fn requested_build_id_and_package_notes_obey_script_discard_order() {
                                 if discard_first { "" } else { &discard }
                             ));
                         let [expected, observed] = linker_snapshots(ld, |linker| {
-                            let output = t.path("discard-notes.out");
                             let mut command = Command::new(linker);
                             command.args(args).args(["--build-id=0x11223344", "--package-metadata={}"]);
                             command.args(x86_emulation(elf32));
-                            run_script(&mut command, &script, &[&object], &output);
+                            let output = script_output(&mut command, &script, &[&object]);
                             [".host", name].map(|name| {
                                 repeated_section_snapshots(&output, name)
                                     .into_iter()
@@ -4010,7 +3873,7 @@ fn requested_build_id_and_package_notes_obey_script_discard_order() {
 fn partial_note_payloads_follow_body_commands_and_noload() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
-        let object = t.obj("note-bodies.s", ".text\n.globl _start\n_start: ret\n", x86_flags(elf32));
+        let object = t.obj("note-bodies.s", START, x86_flags(elf32));
         for (name, args) in [
             (".note.gnu.build-id", &["--build-id=0x11"][..]),
             (".note.package", &["--package-metadata={}"][..]),
@@ -4031,11 +3894,10 @@ fn partial_note_payloads_follow_body_commands_and_noload() {
                                 if noload { "(NOLOAD)" } else { "" }
                             ));
                         let [expected, observed] = linker_snapshots(ld, |linker| {
-                            let output = t.path("note-bodies.out");
                             let linker_is_bald = linker == bald_bfd_executable();
                             let mut command = Command::new(linker);
                             command.arg("-r").args(args).args(x86_emulation(elf32));
-                            run_script(&mut command, &script, &[&object], &output);
+                            let output = script_output(&mut command, &script, &[&object]);
                             let header = repeated_section_snapshots(&output, output_name);
                             let tail = repeated_section_snapshots(&output, ".tail");
                             let dots = ["begin", "end"].map(|name| script_symbol_snapshot(&output, name));
@@ -4064,7 +3926,7 @@ fn partial_note_payloads_follow_body_commands_and_noload() {
 fn partial_build_id_hashes_are_written_after_complete_output() {
     let Some(mut t) = TestDir::x86_64() else { return };
     for elf32 in [false, true] {
-        let object = t.obj("hash-notes.s", ".text\n.globl _start\n_start: ret\n", x86_flags(elf32));
+        let object = t.obj("hash-notes.s", START, x86_flags(elf32));
         for (style, length) in [("sha1", 40), ("md5", 32)] {
             for name in [".note.gnu.build-id", ".host"] {
                 let mut ids = Vec::new();
@@ -4072,11 +3934,10 @@ fn partial_build_id_hashes_are_written_after_complete_output() {
                     let script = t.write("hash-notes.ld", format!(
                             "SECTIONS {{ .text : {{ *(.text) }} {name} : {{ *(.note.gnu.build-id) }} .changed : {{ BYTE({byte}) }} }}"
                         ));
-                    let output = t.path("hash-notes.out");
                     let mut command = bald_ld();
                     command.arg("-r").arg(format!("--build-id={style}"));
                     command.args(x86_emulation(elf32));
-                    run_script(&mut command, &script, &[&object], &output);
+                    let output = script_output(&mut command, &script, &[&object]);
                     let notes = readelf_ok(&["-n"], &output);
                     let id = notes
                         .lines()
@@ -4111,10 +3972,11 @@ fn partial_section_headers_describe_the_actual_address_alignment() {
                             "SECTIONS {{ .text 0x7000 : {{ *(.text) }} .host {address} : {{ {body} }} measured = ALIGNOF(.host); }}"
                         ));
                     let [expected, observed] = linker_snapshots(ld, |linker| {
-                        let output = t.path("header-alignment.out");
-                        let mut command = Command::new(linker);
-                        command.args(args).args(x86_emulation(elf32));
-                        run_script(&mut command, &script, &[&object], &output);
+                        let output = script_output(
+                            Command::new(linker).args(args).args(x86_emulation(elf32)),
+                            &script,
+                            &[&object],
+                        );
                         (repeated_section_snapshots(&output, ".host"), script_symbol_snapshot(&output, "measured"))
                     });
                     assert_eq!(observed, expected, "{elf32} {args:?} {address} {body}");
@@ -4138,15 +4000,14 @@ fn requested_android_notes_obey_discard_and_have_valid_partial_payloads() {
                         if discard { "/DISCARD/ : { *(.note.android.memtag) }" } else { "" }
                     ),
                 );
-                let output = t.path("android-notes.out");
-                bald_ld()
-                    .args(args)
-                    .args(["--android-memtag-heap", "--android-memtag-stack"])
-                    .arg(format!("--android-memtag-mode={mode}"))
-                    .arg("-T")
-                    .arg(&script)
-                    .input_output(&object, &output)
-                    .checked_output();
+                let output = script_output(
+                    bald_ld()
+                        .args(args)
+                        .args(["--android-memtag-heap", "--android-memtag-stack"])
+                        .arg(format!("--android-memtag-mode={mode}")),
+                    &script,
+                    &[&object],
+                );
                 let headers = readelf_ok(&["-SW"], &output);
                 assert!(
                     !headers.contains(".note.android.memtag"),
@@ -4171,7 +4032,7 @@ fn requested_android_notes_obey_discard_and_have_valid_partial_payloads() {
 fn literal_build_id_payload_sizes_match_gnu_without_padding() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
-        let object = t.obj("literal-note.s", ".text\n.globl _start\n_start: ret\n", x86_flags(elf32));
+        let object = t.obj("literal-note.s", START, x86_flags(elf32));
         for args in [&[][..], &["-r"][..], &["-shared"][..]] {
             for id in ["11", "112233", "1122334455", "11223344556677"] {
                 for renamed in [false, true] {
@@ -4185,11 +4046,10 @@ fn literal_build_id_payload_sizes_match_gnu_without_padding() {
                     );
                     let name = if renamed { ".host" } else { ".note.gnu.build-id" };
                     let [expected, observed] = linker_snapshots(ld, |linker| {
-                        let output = t.path("literal-note.out");
                         let mut command = Command::new(linker);
                         command.args(args).arg(format!("--build-id=0x{id}"));
                         command.args(x86_emulation(elf32));
-                        run_script(&mut command, &script, &[&object], &output);
+                        let output = script_output(&mut command, &script, &[&object]);
                         let observed: Vec<_> = repeated_section_snapshots(&output, name)
                             .into_iter()
                             .map(|(kind, _, size, flags, align, bytes)| (kind, size, flags, align, bytes))
@@ -4207,7 +4067,7 @@ fn literal_build_id_payload_sizes_match_gnu_without_padding() {
 fn final_note_payloads_follow_their_own_patterns_and_keep_types() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
-        let object = t.obj("final-note-body.s", ".text\n.globl _start\n_start: ret\n", x86_flags(elf32));
+        let object = t.obj("final-note-body.s", START, x86_flags(elf32));
         for mode in [&[][..], &["-shared"][..]] {
             for (name, args) in [
                 (".note.gnu.build-id", &["--build-id=0x112233"][..]),
@@ -4228,10 +4088,11 @@ fn final_note_payloads_follow_their_own_patterns_and_keep_types() {
                                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 : {{ begin = .; {before} *({name}) {after} end = .; }} }}"
                             ));
                         let [expected, observed] = linker_snapshots(ld, |linker| {
-                            let output = t.path("final-note-body.out");
-                            let mut command = Command::new(linker);
-                            command.args(mode).args(args).args(x86_emulation(elf32));
-                            run_script(&mut command, &script, &[&object], &output);
+                            let output = script_output(
+                                Command::new(linker).args(mode).args(args).args(x86_emulation(elf32)),
+                                &script,
+                                &[&object],
+                            );
                             let headers = readelf_ok(&["-lW"], &output);
                             let mut notes: Vec<_> = headers
                                 .lines()
@@ -4276,10 +4137,11 @@ fn rebuilt_property_notes_preserve_the_input_section_type() {
                                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9000 : {{ {before} *(.note.gnu.property) }} }}"
                             ));
                         let [expected, observed] = linker_snapshots(ld, |linker| {
-                            let output = t.path("typed-property.out");
-                            let mut command = Command::new(linker);
-                            command.args(mode).args(x86_emulation(elf32));
-                            run_script(&mut command, &script, &[&object], &output);
+                            let output = script_output(
+                                Command::new(linker).args(mode).args(x86_emulation(elf32)),
+                                &script,
+                                &[&object],
+                            );
                             repeated_section_snapshots(&output, host)
                         });
                         assert_eq!(observed, expected, "{elf32} {input_type} {mode:?} {own} {before}");
@@ -4294,7 +4156,7 @@ fn rebuilt_property_notes_preserve_the_input_section_type() {
 fn final_noload_notes_do_not_write_past_the_file_contents() {
     let Some(mut t) = TestDir::x86_64() else { return };
     for elf32 in [false, true] {
-        let object = t.obj("noload-note.s", ".text\n.globl _start\n_start: ret\n", x86_flags(elf32));
+        let object = t.obj("noload-note.s", START, x86_flags(elf32));
         for mode in [&[][..], &["-shared"][..]] {
             for (name, args) in [
                 (".note.gnu.build-id", &["--build-id=0x112233"][..]),
@@ -4332,7 +4194,7 @@ fn final_noload_notes_do_not_write_past_the_file_contents() {
 fn final_build_id_hashes_preserve_script_prefixes() {
     let Some(mut t) = TestDir::x86_64() else { return };
     for elf32 in [false, true] {
-        let object = t.obj("prefixed-hash.s", ".text\n.globl _start\n_start: ret\n", x86_flags(elf32));
+        let object = t.obj("prefixed-hash.s", START, x86_flags(elf32));
         for own in [false, true] {
             let host = if own { ".note.gnu.build-id" } else { ".host" };
             let mut previous = None;
@@ -4380,10 +4242,11 @@ fn cancelled_property_notes_drop_partial_headers_unless_addresses_are_read() {
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9000 : {{ {selector} }} .tail : {{ BYTE(0xee); }} here = ADDR(.tail); {read} }}"
                         ));
                     let [expected, observed] = linker_snapshots(ld, |linker| {
-                        let output = t.path("cancelled-property.out");
-                        let mut command = Command::new(linker);
-                        command.arg("-r").args(x86_emulation(elf32));
-                        command.arg("-T").arg(&script).arg(&property).input_output(&plain, &output).checked_output();
+                        let output = script_output(
+                            Command::new(linker).arg("-r").args(x86_emulation(elf32)),
+                            &script,
+                            &[&property, &plain],
+                        );
                         (
                             repeated_section_snapshots(&output, host),
                             repeated_section_snapshots(&output, ".tail"),
@@ -4409,11 +4272,8 @@ fn empty_partial_note_descriptions_have_name_derived_types() {
                     "empty-note-type.ld",
                     format!("SECTIONS {{ {name} : {{ {body} }} probe = {query}({name}); }}"),
                 );
-                let [expected, observed] = linker_snapshots(ld, |linker| {
-                    let output = t.path("empty-note-type.out");
-                    run_script(Command::new(linker).arg("-r"), &script, &[&object], &output);
-                    repeated_section_snapshots(&output, name)
-                });
+                let [expected, observed] =
+                    script_snapshots(ld, &script, &object, &["-r"], |output| repeated_section_snapshots(&output, name));
                 assert_eq!(observed, expected, "{name} {query} {body}");
             }
         }
@@ -4448,13 +4308,12 @@ fn absent_property_padding_preserves_following_section_addresses() {
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 : {{ *(.note.gnu.property) {padding} }} .tail : {{ BYTE(0x5a); }} here = ADDR(.tail); probe = ALIGNOF({host}); late = 7; }}"
                         ));
                     let snapshots = linker_cases(ld, [false, true]).map(|(bald, linker)| {
-                        let output = t.path("absent-padding.out");
                         let mut command = Command::new(linker);
                         if !mode.is_empty() {
                             command.arg(mode);
                         }
                         command.args(x86_emulation(elf32));
-                        command.arg("-T").arg(&script).arg(&property).input_output(&plain, &output).checked_output();
+                        let output = script_output(&mut command, &script, &[&property, &plain]);
                         let mut host_snapshot = repeated_section_snapshots(&output, host);
                         if own && mode == "-r" && padding.starts_with("FILL") {
                             if bald {
@@ -4483,12 +4342,7 @@ fn rebuilt_riscv_attributes_follow_script_patterns() {
     skip_unless!(x86_64_host());
     let Some(t) = attributes_fixture() else { return };
     for elf32 in [false, true] {
-        let object = assemble_attributes(
-            &t,
-            "placed-attributes",
-            ".attribute stack_align, 16\n.text\n.globl _start\n_start: ret\n",
-            elf32,
-        );
+        let object = assemble_attributes(&t, "placed-attributes", RISCV_START_SPACED, elf32);
         for partial in [false, true] {
             let (payload, length) = reference_attributes(&t, "attributes-reference.out", &object, partial);
             for own in [false, true] {
@@ -4503,12 +4357,9 @@ fn rebuilt_riscv_attributes_follow_script_patterns() {
                     let script = t.write("placed-attributes.ld", format!(
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9000 : {{ {before} begin = .; *(.riscv.attributes) end = .; {after} }} .tail : {{ BYTE(0x5a); }} }}"
                         ));
-                    let output = t.path("placed-attributes.out");
                     let mut command = bald_ld();
-                    if partial {
-                        command.arg("-r");
-                    }
-                    run_script(&mut command, &script, &[&object], &output);
+                    command.args(partial.then_some("-r"));
+                    let output = script_output(&mut command, &script, &[&object]);
                     let snapshots = repeated_section_snapshots(&output, host);
                     assert_eq!(snapshots.len(), 1, "{elf32} {partial} {own} {before} {after}");
                     let prefix = match before {
@@ -4535,9 +4386,7 @@ fn rebuilt_riscv_attributes_follow_script_patterns() {
                         if elf32 {
                             command.args(["-m", "elf32lriscv"]);
                         }
-                        if partial {
-                            command.arg("-r");
-                        }
+                        command.args(partial.then_some("-r"));
                         command.arg("-T").arg(&script).arg(&object).arg("-o").arg(&oracle).checked_output();
                         assert_eq!(
                             snapshots,
@@ -4577,8 +4426,7 @@ fn counter_operands_wait_for_section_and_symbol_values() {
                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .pad 0x9001 : {{ before = .; . += {operand}; after = .; }} .tail 0x20000 : {{ BYTE(0x5a); }} }}"
                     ));
                 for linker in [PathBuf::from(ld), bald_bfd_executable()] {
-                    let output = t.path("counter-operands.out");
-                    run_script(&mut script_command(linker, elf32, partial), &script, &[&object], &output);
+                    let output = script_output(&mut script_command(linker, elf32, partial), &script, &[&object]);
                     let size = match operand {
                         "SIZEOF(.text)" | "(1 ? SIZEOF(.text) : 0)" => 2,
                         "ALIGNOF(.text)" => 8,
@@ -4608,7 +4456,7 @@ fn counter_operands_wait_for_section_and_symbol_values() {
 fn script_only_note_storage_uses_name_derived_types() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
-        let object = t.obj("script-only-note.s", ".text\n.globl _start\n_start: ret\n", x86_flags(elf32));
+        let object = t.obj("script-only-note.s", START, x86_flags(elf32));
         for partial in [false, true] {
             for name in [".note", ".notefoo", ".note.foo", ".note.gnu.build-id", ".note.package", "note.foo"] {
                 for (kind, body) in [
@@ -4639,7 +4487,7 @@ fn script_only_note_storage_uses_name_derived_types() {
 fn nonallocated_notes_preserve_script_data_and_metadata() {
     let Some(mut t) = TestDir::x86_64() else { return };
     for elf32 in [false, true] {
-        let object = t.obj("nonallocated-note.s", ".text\n.globl _start\n_start: ret\n", x86_flags(elf32));
+        let object = t.obj("nonallocated-note.s", START, x86_flags(elf32));
         for partial in [false, true] {
             for (name, args, align) in [
                 (".note.gnu.build-id", &["--build-id=0x112233"][..], 4u64),
@@ -4649,9 +4497,7 @@ fn nonallocated_notes_preserve_script_data_and_metadata() {
             ] {
                 let reference = t.path("nonallocated-note-reference.out");
                 let mut command = bald_ld();
-                if partial {
-                    command.arg("-r");
-                }
+                command.args(partial.then_some("-r"));
                 command.args(x86_emulation(elf32));
                 command.args(args).arg(&object).arg("-o").arg(&reference).checked_output();
                 let reference = repeated_section_snapshots(&reference, name);
@@ -4665,13 +4511,10 @@ fn nonallocated_notes_preserve_script_data_and_metadata() {
                             let script = t.write("nonallocated-note.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 ({kind}) : {{ {before} begin = .; *({name}) end = .; LONG(0x87654321); }} .tail 0xa000 : {{ BYTE(0x5a); }} }}"
                                 ));
-                            let output = t.path("nonallocated-note.out");
                             let mut command = bald_ld();
-                            if partial {
-                                command.arg("-r");
-                            }
+                            command.args(partial.then_some("-r"));
                             command.args(x86_emulation(elf32));
-                            command.args(args).arg("-T").arg(&script).input_output(&object, &output).checked_output();
+                            let output = script_output(command.args(args), &script, &[&object]);
                             let observed = repeated_section_snapshots(&output, host);
                             let prefix_size = if prefix { 4 } else { 0 };
                             let start = ((0x9001 + prefix_size + align - 1) & !(align - 1)) - 0x9001;
@@ -4723,17 +4566,16 @@ fn nonallocated_allocated_inputs_advance_following_sections() {
                                     if commit { "observed = ABSOLUTE(.);" } else { "" }
                                 ));
                             let [expected, observed] = linker_snapshots(ld, |linker| {
-                                let output = t.path("typed-counter.out");
                                 let mut command = script_command(linker, false, partial);
                                 if partial && input == "COMMON" {
                                     command.arg("-d");
                                 }
                                 command.args(x86_emulation(elf32));
-                                run_script(&mut command, &script, &[&object], &output);
-                                (
+                                let output = script_output(&mut command, &script, &[&object]);
+                                with_tail(
+                                    &output,
                                     repeated_section_snapshots(&output, ".host"),
-                                    repeated_section_snapshots(&output, ".tail"),
-                                    ["begin", "end", "tail"].map(|name| sym(&output, name)),
+                                    ["begin", "end", "tail"],
                                 )
                             });
                             assert_eq!(
@@ -4761,9 +4603,7 @@ fn ordinary_typed_inputs_obey_script_section_kinds() {
                             let script = t.write("data-types.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9000 {kind} : {{ {before} begin = .; *({input}) end = .; {after} }} /DISCARD/ : {{ *(.note.sample .init_array .fini_array .preinit_array) }} }}"
                                 ));
-                            let [expected, observed] = linker_snapshots(ld, |linker| {
-                                let output = t.path("data-types.out");
-                                run_script(&mut script_command(linker, elf32, partial), &script, &[&object], &output);
+                            let [expected, observed] = x86_snapshots(ld, &script, &object, elf32, partial, |output| {
                                 repeated_section_snapshots(&output, host)
                             });
                             assert_eq!(observed, expected, "{elf32} {partial} {input} {host} {kind} {before} {after}");
@@ -4780,12 +4620,7 @@ fn attribute_section_kinds_preserve_types_and_following_addresses() {
     skip_unless!(x86_64_host());
     let Some(t) = attributes_fixture() else { return };
     for elf32 in [false, true] {
-        let object = assemble_attributes(
-            &t,
-            "attribute-kinds",
-            ".attribute stack_align, 16\n.text\n.globl _start\n_start: ret\n",
-            elf32,
-        );
+        let object = assemble_attributes(&t, "attribute-kinds", RISCV_START_SPACED, elf32);
         for partial in [false, true] {
             let (payload, length) = reference_attributes(&t, "attribute-kinds-reference.out", &object, partial);
             for own in [false, true] {
@@ -4801,21 +4636,17 @@ fn attribute_section_kinds_preserve_types_and_following_addresses() {
                         let script = t.write("attribute-kinds.ld", format!(
                                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : {{ {before} begin = .; *(.riscv.attributes) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); }}"
                             ));
-                        let [expected, observed] =
-                            linker_cases("riscv64-linux-gnu-ld", [false, true]).map(|(candidate, linker)| {
-                                let output = t.path("attribute-kinds.out");
-                                let mut command = attribute_command(linker, elf32 && !candidate, partial);
-                                run_script(&mut command, &script, &[&object], &output);
-                                let mut section = repeated_section_snapshots(&output, host);
+                        let [expected, observed] = attribute_snapshots(
+                            &script,
+                            &object,
+                            elf32,
+                            partial,
+                            host,
+                            ["begin", "end", "tail"],
+                            |candidate, section| {
                                 if candidate {
                                     assert_eq!(section[0].2, length + prefix);
-                                    let contents = if section[0].0 == "NOBITS" {
-                                        String::new()
-                                    } else if kind == "(NOLOAD)" {
-                                        "00".repeat((length + prefix) as usize)
-                                    } else {
-                                        format!("{bytes}{payload}")
-                                    };
+                                    let contents = expected_payload(&section[0], kind, || format!("{bytes}{payload}"));
                                     assert_eq!(
                                         section[0].5.concat(),
                                         contents,
@@ -4827,12 +4658,8 @@ fn attribute_section_kinds_preserve_types_and_following_addresses() {
                                     section[0].2 = 0;
                                     section[0].5.clear();
                                 }
-                                (
-                                    section,
-                                    repeated_section_snapshots(&output, ".tail"),
-                                    ["begin", "end", "tail"].map(|name| sym(&output, name)),
-                                )
-                            });
+                            },
+                        );
                         assert_eq!(observed, expected, "{elf32} {partial} {own} {kind} {before}");
                     }
                 }
@@ -4857,14 +4684,8 @@ fn readonly_noload_blocks_do_not_capture_writable_orphans() {
                             let script = t.write("readonly-noload.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 (NOLOAD) : {{ {prefix} begin = .; *({input}) end = .; }} .tail : {{ {marker} BYTE(0x5a); }} /DISCARD/ : {{ *(.payload .instructions .writable .note.sample .tailw) }} }}"
                                 ));
-                            let [expected, observed] = linker_snapshots(ld, |linker| {
-                                let output = t.path("readonly-noload.out");
-                                run_script(&mut script_command(linker, elf32, partial), &script, &[&object], &output);
-                                (
-                                    repeated_section_snapshots(&output, host),
-                                    repeated_section_snapshots(&output, ".tail"),
-                                    ["begin", "end"].map(|name| sym(&output, name)),
-                                )
+                            let [expected, observed] = x86_snapshots(ld, &script, &object, elf32, partial, |output| {
+                                with_tail(&output, repeated_section_snapshots(&output, host), ["begin", "end"])
                             });
                             assert_eq!(observed, expected, "{elf32} {partial} {input} {own} {prefix} {writable_tail}");
                         }
@@ -4901,23 +4722,19 @@ fn attribute_hosts_preserve_ordinary_input_permissions() {
                             let script = t.write("mixed-attributes.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : {{ begin = .; {body} end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.ro_payload .rw_payload .debug_payload) }} }}"
                                 ));
-                            let [expected, observed] =
-                                linker_cases("riscv64-linux-gnu-ld", [false, true]).map(|(candidate, linker)| {
-                                    let output = t.path("mixed-attributes.out");
-                                    let mut command = attribute_command(linker, elf32 && !candidate, partial);
-                                    run_script(&mut command, &script, &[&object], &output);
-                                    let mut sections = repeated_section_snapshots(&output, host);
+                            let [expected, observed] = attribute_snapshots(
+                                &script,
+                                &object,
+                                elf32,
+                                partial,
+                                host,
+                                ["begin", "middle", "end", "tail"],
+                                |candidate, sections| {
                                     if candidate {
                                         assert_eq!(sections[0].2, length + 3);
-                                        let bytes = if sections[0].0 == "NOBITS" {
-                                            String::new()
-                                        } else if kind == "(NOLOAD)" {
-                                            "00".repeat((length + 3) as usize)
-                                        } else if first {
-                                            format!("010203{payload}")
-                                        } else {
-                                            format!("{payload}010203")
-                                        };
+                                        let bytes = expected_payload(&sections[0], kind, || {
+                                            if first { format!("010203{payload}") } else { format!("{payload}010203") }
+                                        });
                                         assert_eq!(
                                             sections[0].5.concat(),
                                             bytes,
@@ -4929,12 +4746,8 @@ fn attribute_hosts_preserve_ordinary_input_permissions() {
                                         sections[0].2 = 0;
                                         sections[0].5.clear();
                                     }
-                                    (
-                                        sections,
-                                        repeated_section_snapshots(&output, ".tail"),
-                                        ["begin", "middle", "end", "tail"].map(|name| sym(&output, name)),
-                                    )
-                                });
+                                },
+                            );
                             assert_eq!(observed, expected, "{elf32} {partial} {own} {input} {kind} {first}");
                         }
                     }
@@ -4950,16 +4763,7 @@ fn rebuilt_notes_honor_subalignment() {
     for elf32 in [false, true] {
         for property in [false, true] {
             let name = if property { ".note.gnu.property" } else { ".note.gnu.build-id" };
-            let source = if property {
-                format!(
-                    ".text\n.globl _start\n_start: ret\n.section .note.gnu.property,\"a\",@note\n.balign {}\n.long 4,{},5\n.asciz \"GNU\"\n.long 0xc0000002,4,3\n{}",
-                    if elf32 { 4 } else { 8 },
-                    if elf32 { 12 } else { 16 },
-                    if elf32 { "" } else { ".long 0\n" }
-                )
-            } else {
-                ".text\n.globl _start\n_start: ret\n".into()
-            };
+            let source = format!("{START}{}", property_note(elf32, property));
             let object = t.obj("subalign-notes.s", &source, x86_flags(elf32));
             let args: &[&str] = if property { &[] } else { &["--build-id=0x01020304"] };
             let reference = t.path("subalign-notes-reference.out");
@@ -4982,14 +4786,11 @@ fn rebuilt_notes_honor_subalignment() {
                                     ));
                                 let [expected, observed] =
                                     linker_cases(ld, [false, true]).map(|(candidate, linker)| {
-                                        let output = t.path("subalign-notes.out");
-                                        let mut command = script_command(linker, elf32, partial);
-                                        command
-                                            .args(args)
-                                            .arg("-T")
-                                            .arg(&script)
-                                            .input_output(&object, &output)
-                                            .checked_output();
+                                        let output = script_output(
+                                            script_command(linker, elf32, partial).args(args),
+                                            &script,
+                                            &[&object],
+                                        );
                                         let sections = repeated_section_snapshots(&output, host);
                                         if candidate {
                                             let start = (0x9001u64 + prefix_size).next_multiple_of(subalign) - 0x9001;
@@ -4998,16 +4799,12 @@ fn rebuilt_notes_honor_subalignment() {
                                                 start + length,
                                                 "{elf32} {property} {partial} {own} {subalign} {kind} {prefix}"
                                             );
-                                            let expected_bytes = if sections[0].0 == "NOBITS" {
-                                                String::new()
-                                            } else if kind == "(NOLOAD)" {
-                                                "00".repeat((start + length) as usize)
-                                            } else {
+                                            let expected_bytes = expected_payload(&sections[0], kind, || {
                                                 format!(
                                                     "{bytes}{}{payload}",
                                                     "00".repeat((start - prefix_size) as usize)
                                                 )
-                                            };
+                                            });
                                             assert_eq!(sections[0].5.concat(), expected_bytes);
                                         }
                                         let mut tail = repeated_section_snapshots(&output, ".tail");
@@ -5037,12 +4834,7 @@ fn rebuilt_notes_honor_subalignment() {
 fn rebuilt_attributes_distinguish_subalignment_from_script_storage() {
     let Some(t) = attributes_fixture() else { return };
     for elf32 in [false, true] {
-        let object = assemble_attributes(
-            &t,
-            "subalign-attributes",
-            ".attribute stack_align,16\n.text\n.globl _start\n_start: ret\n",
-            elf32,
-        );
+        let object = assemble_attributes(&t, "subalign-attributes", RISCV_START, elf32);
         for partial in [false, true] {
             let (payload, length) = reference_attributes(&t, "subalign-attributes-reference.out", &object, partial);
             for own in [false, true] {
@@ -5058,12 +4850,14 @@ fn rebuilt_attributes_distinguish_subalignment_from_script_storage() {
                             let script = t.write("subalign-attributes.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : SUBALIGN({subalign}) {{ {prefix} begin = .; *(.riscv.attributes) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); }}"
                                 ));
-                            let [expected, observed] =
-                                linker_cases("riscv64-linux-gnu-ld", [false, true]).map(|(candidate, linker)| {
-                                    let output = t.path("subalign-attributes.out");
-                                    let mut command = attribute_command(linker, elf32 && !candidate, partial);
-                                    run_script(&mut command, &script, &[&object], &output);
-                                    let mut sections = repeated_section_snapshots(&output, host);
+                            let [expected, observed] = attribute_snapshots(
+                                &script,
+                                &object,
+                                elf32,
+                                partial,
+                                host,
+                                ["begin", "end", "tail"],
+                                |candidate, sections| {
                                     let start = (0x9001u64 + prefix_size).next_multiple_of(subalign) - 0x9001;
                                     if candidate {
                                         assert_eq!(
@@ -5071,13 +4865,9 @@ fn rebuilt_attributes_distinguish_subalignment_from_script_storage() {
                                             start + length,
                                             "{elf32} {partial} {own} {subalign} {kind} {prefix}"
                                         );
-                                        let bytes = if sections[0].0 == "NOBITS" {
-                                            String::new()
-                                        } else if kind == "(NOLOAD)" {
-                                            "00".repeat((start + length) as usize)
-                                        } else {
+                                        let bytes = expected_payload(&sections[0], kind, || {
                                             format!("{bytes}{}{payload}", "00".repeat((start - prefix_size) as usize))
-                                        };
+                                        });
                                         assert_eq!(
                                             sections[0].5.concat(),
                                             bytes,
@@ -5089,12 +4879,8 @@ fn rebuilt_attributes_distinguish_subalignment_from_script_storage() {
                                         sections[0].2 = 0;
                                         sections[0].5.clear();
                                     }
-                                    (
-                                        sections,
-                                        repeated_section_snapshots(&output, ".tail"),
-                                        ["begin", "end", "tail"].map(|name| sym(&output, name)),
-                                    )
-                                });
+                                },
+                            );
                             assert_eq!(observed, expected, "{elf32} {partial} {own} {subalign} {kind} {prefix}");
                         }
                     }
@@ -5110,15 +4896,7 @@ fn generated_note_hosts_anchor_note_orphans_before_header_typing() {
     for elf32 in [false, true] {
         for property in [false, true] {
             let metadata = if property { ".note.gnu.property" } else { ".note.gnu.build-id" };
-            let mut source = ".text\n.globl _start\n_start: ret\n".to_string();
-            if property {
-                source += &format!(
-                    ".section .note.gnu.property,\"a\",@note\n.balign {}\n.long 4,{},5\n.asciz \"GNU\"\n.long 0xc0000002,4,3\n{}",
-                    if elf32 { 4 } else { 8 },
-                    if elf32 { 12 } else { 16 },
-                    if elf32 { "" } else { ".long 0\n" }
-                );
-            }
+            let mut source = format!("{START}{}", property_note(elf32, property));
             source += ".section .note.sample,\"a\",@note\n.balign 4\n.long 4,4,7\n.asciz \"GNU\"\n.long 0x1234\n";
             let object = t.obj("metadata-orphan.s", &source, x86_flags(elf32));
             let args: &[&str] = if property { &[] } else { &["--build-id=0x01020304"] };
@@ -5131,14 +4909,11 @@ fn generated_note_hosts_anchor_note_orphans_before_header_typing() {
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : {{ {before} begin = .; *({metadata}) end = .; {after} }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); }}"
                                 ));
                             let [expected, observed] = linker_cases(ld, [false, true]).map(|(candidate, linker)| {
-                                let output = t.path("metadata-orphan.out");
-                                let mut command = script_command(linker, elf32, partial);
-                                command
-                                    .args(args)
-                                    .arg("-T")
-                                    .arg(&script)
-                                    .input_output(&object, &output)
-                                    .checked_output();
+                                let output = script_output(
+                                    script_command(linker, elf32, partial).args(args),
+                                    &script,
+                                    &[&object],
+                                );
                                 let mut orphan = repeated_section_snapshots(&output, ".note.sample");
                                 let mut tail = repeated_section_snapshots(&output, ".tail");
                                 if candidate {
@@ -5173,12 +4948,7 @@ fn generated_note_hosts_anchor_note_orphans_before_header_typing() {
 fn attribute_alignment_at_symbolic_addresses_preserves_section_order() {
     let Some(t) = attributes_fixture() else { return };
     for elf32 in [false, true] {
-        let object = assemble_attributes(
-            &t,
-            "symbolic-attributes",
-            ".attribute stack_align,16\n.text\n.globl _start\n_start: ret\n",
-            elf32,
-        );
+        let object = assemble_attributes(&t, "symbolic-attributes", RISCV_START, elf32);
         let (payload, length) = reference_attributes(&t, "symbolic-attributes-reference.out", &object, false);
         for partial in [false, true] {
             for own in [false, true] {
@@ -5190,22 +4960,20 @@ fn attribute_alignment_at_symbolic_addresses_preserves_section_order() {
                                 let script = t.write("symbolic-attributes.ld", format!(
                                         "SECTIONS {{ attraddr = {address}; .text 0x8000 : {{ *(.text) }} {host} {declared} {kind} : SUBALIGN({subalign}) {{ begin = .; . = ALIGN(16); aligned = .; *(.riscv.attributes) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.data .bss) }} }}"
                                     ));
-                                let [expected, observed] =
-                                    linker_cases("riscv64-linux-gnu-ld", [false, true]).map(|(candidate, linker)| {
-                                        let output = t.path("symbolic-attributes.out");
-                                        let mut command = attribute_command(linker, elf32 && !candidate, partial);
-                                        run_script(&mut command, &script, &[&object], &output);
-                                        let mut sections = repeated_section_snapshots(&output, host);
+                                let [expected, observed] = attribute_snapshots(
+                                    &script,
+                                    &object,
+                                    elf32,
+                                    partial,
+                                    host,
+                                    ["attraddr", "begin", "aligned", "end", "tail"],
+                                    |candidate, sections| {
                                         let prefix = address.next_multiple_of(16) - address;
                                         if candidate {
                                             assert_eq!(sections[0].2, prefix + length);
-                                            let bytes = if sections[0].0 == "NOBITS" {
-                                                String::new()
-                                            } else if kind == "(NOLOAD)" {
-                                                "00".repeat((prefix + length) as usize)
-                                            } else {
+                                            let bytes = expected_payload(&sections[0], kind, || {
                                                 format!("{}{payload}", "00".repeat(prefix as usize))
-                                            };
+                                            });
                                             assert_eq!(sections[0].5.concat(), bytes);
                                         }
                                         // GNU truncates own-name attributes when alignment adds storage.
@@ -5213,13 +4981,8 @@ fn attribute_alignment_at_symbolic_addresses_preserves_section_order() {
                                             sections[0].2 = 0;
                                             sections[0].5.clear();
                                         }
-                                        (
-                                            sections,
-                                            repeated_section_snapshots(&output, ".tail"),
-                                            ["attraddr", "begin", "aligned", "end", "tail"]
-                                                .map(|name| sym(&output, name)),
-                                        )
-                                    });
+                                    },
+                                );
                                 assert_eq!(
                                     observed, expected,
                                     "{elf32} {partial} {own} {kind} {address:#x} {subalign}"
@@ -5246,13 +5009,11 @@ fn explicit_script_addresses_keep_compatible_header_alignment() {
                             let script = t.write("address-alignment.ld", format!(
                                     "SECTIONS {{ base = 0x9000; .text 0x8000 : {{ *(.text) }} .host {address} {kind} : SUBALIGN({subalign}) {{ begin = .; *(.payload) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.data .bss) }} }}"
                                 ));
-                            let [expected, observed] = linker_snapshots(ld, |linker| {
-                                let output = t.path("address-alignment.out");
-                                run_script(&mut script_command(linker, elf32, partial), &script, &[&object], &output);
-                                (
+                            let [expected, observed] = x86_snapshots(ld, &script, &object, elf32, partial, |output| {
+                                with_tail(
+                                    &output,
                                     repeated_section_snapshots(&output, ".host"),
-                                    repeated_section_snapshots(&output, ".tail"),
-                                    ["begin", "end", "tail"].map(|name| sym(&output, name)),
+                                    ["begin", "end", "tail"],
                                 )
                             });
                             assert_eq!(observed, expected, "{elf32} {natural} {partial} {subalign} {address} {kind}");
@@ -5277,16 +5038,7 @@ fn rebuilt_notes_obey_wildcard_sort_modes() {
     ];
     for elf32 in [false, true] {
         for property in [false, true] {
-            let metadata = if property {
-                format!(
-                    ".section .note.gnu.property,\"a\",@note\n.balign {}\n.long 4,{},5\n.asciz \"GNU\"\n.long 0xc0000002,4,3\n{}",
-                    if elf32 { 4 } else { 8 },
-                    if elf32 { 12 } else { 16 },
-                    if elf32 { "" } else { ".long 0\n" }
-                )
-            } else {
-                String::new()
-            };
+            let metadata = property_note(elf32, property);
             let generated = if property { ".note.gnu.property" } else { ".note.gnu.build-id" };
             for (aa, za, an, zn) in [
                 (1, 6, ".note.a", ".note.z"),
@@ -5321,9 +5073,7 @@ fn rebuilt_notes_obey_wildcard_sort_modes() {
                                                 |(name, linker)| {
                                                     let output = t.path(name);
                                                     let mut command = script_command(linker, elf32, partial);
-                                                    if !property {
-                                                        command.arg("--build-id=0x01020304");
-                                                    }
+                                                    command.args((!property).then_some("--build-id=0x01020304"));
                                                     run_script(&mut command, &script, &[&object], &output);
                                                     sorted_note_snapshot(
                                                         &output,
@@ -5371,10 +5121,10 @@ fn metadata_hosts_retain_natural_alignment_and_body_boundaries() {
                                             &[&object],
                                             &output,
                                         );
-                                        (
+                                        with_tail(
+                                            &output,
                                             repeated_section_snapshots(&output, host),
-                                            repeated_section_snapshots(&output, ".tail"),
-                                            ["begin", "end", "after", "anote", "tail"].map(|name| sym(&output, name)),
+                                            ["begin", "end", "after", "anote", "tail"],
                                         )
                                     });
                                 assert_eq!(
@@ -5437,9 +5187,7 @@ fn loaded_note_orphans_form_alignment_groups() {
                                     .map(|(name, linker)| {
                                         let output = t.path(name);
                                         let mut command = script_command(linker, elf32, partial);
-                                        if generated {
-                                            command.arg("--build-id=0x01020304");
-                                        }
+                                        command.args(generated.then_some("--build-id=0x01020304"));
                                         run_script(&mut command, &script, &[&object], &output);
                                         let sections = [
                                             ".keepa",
@@ -5578,10 +5326,10 @@ fn rebuilt_input_sorts_preserve_merged_blocks_and_scope_boundaries() {
                             .map(|(name, linker)| {
                                 let output = t.path(name);
                                 run_script(&mut note_command(linker, elf32, partial), &script, &[&object], &output);
-                                (
+                                with_tail(
+                                    &output,
                                     repeated_section_snapshots(&output, host),
-                                    repeated_section_snapshots(&output, ".tail"),
-                                    ["begin", "end", "after", "tail"].map(|name| sym(&output, name)),
+                                    ["begin", "end", "after", "tail"],
                                 )
                             });
                             assert_eq!(observed, expected, "{elf32} {reverse} {partial} {own} {sort} {subalign}");
@@ -5680,12 +5428,8 @@ fn file_sort_uses_archive_provenance_instead_of_parentheses(elf32: bool, case: u
                                 let output = t.path(if gnu { "file-origin-gnu" } else { "file-origin-bald" });
                                 let mut command = if gnu { Command::new(ld) } else { bald_ld() };
                                 command.args(x86_emulation(elf32));
-                                if partial {
-                                    command.arg("-r");
-                                }
-                                if generated {
-                                    command.arg("--build-id=0x01020304");
-                                }
+                                command.args(partial.then_some("-r"));
+                                command.args(generated.then_some("--build-id=0x01020304"));
                                 command.args(["--undefined=left_note", "--undefined=right_note"]);
                                 if mode.ends_with("whole") {
                                     command.arg("--whole-archive");
@@ -5771,6 +5515,36 @@ fn run_script<P: AsRef<std::ffi::OsStr>>(command: &mut Command, script: &Path, i
     command.arg("-T").arg(script).args(inputs).arg("-o").arg(output).checked_output();
 }
 
+/// Most comparisons intentionally reuse `name.out` for both links of `name.ld`.
+fn script_output<P: AsRef<std::ffi::OsStr>>(command: &mut Command, script: &Path, inputs: &[P]) -> PathBuf {
+    let output = script.with_extension("out");
+    run_script(command, script, inputs, &output);
+    output
+}
+
+fn script_snapshots<T>(
+    ld: &str,
+    script: &Path,
+    object: &Path,
+    args: &[&str],
+    mut snapshot: impl FnMut(PathBuf) -> T,
+) -> [T; 2] {
+    linker_snapshots(ld, |linker| snapshot(script_output(Command::new(linker).args(args), script, &[object])))
+}
+
+fn x86_snapshots<T>(
+    ld: &str,
+    script: &Path,
+    object: &Path,
+    elf32: bool,
+    partial: bool,
+    mut snapshot: impl FnMut(PathBuf) -> T,
+) -> [T; 2] {
+    linker_snapshots(ld, |linker| {
+        snapshot(script_output(&mut script_command(linker, elf32, partial), script, &[object]))
+    })
+}
+
 fn attributes_fixture() -> Option<TestDir> {
     Command::new("riscv64-linux-gnu-as").arg("--version").output().ok()?;
     Some(TestDir::new())
@@ -5779,12 +5553,25 @@ fn attributes_fixture() -> Option<TestDir> {
 fn reference_attributes(t: &TestDir, name: &str, object: &Path, partial: bool) -> (String, u64) {
     let output = t.path(name);
     let mut command = bald_ld();
-    if partial {
-        command.arg("-r");
-    }
+    command.args(partial.then_some("-r"));
     command.input_output(object, &output).checked_output();
     let reference = repeated_section_snapshots(&output, ".riscv.attributes");
     (reference[0].5.concat(), reference[0].2)
+}
+
+const START: &str = ".text\n.globl _start\n_start: ret\n";
+
+fn property_note(elf32: bool, property: bool) -> String {
+    if property {
+        format!(
+            ".section .note.gnu.property,\"a\",@note\n.balign {}\n.long 4,{},5\n.asciz \"GNU\"\n.long 0xc0000002,4,3\n{}",
+            if elf32 { 4 } else { 8 },
+            if elf32 { 12 } else { 16 },
+            if elf32 { "" } else { ".long 0\n" }
+        )
+    } else {
+        String::new()
+    }
 }
 
 fn note_command(linker: PathBuf, elf32: bool, partial: bool) -> Command {
@@ -5804,23 +5591,53 @@ fn x86_emulation(elf32: bool) -> &'static [&'static str] {
 fn script_command(linker: PathBuf, elf32: bool, partial: bool) -> Command {
     let mut command = Command::new(linker);
     command.args(x86_emulation(elf32));
-    if partial {
-        command.arg("-r");
-    }
+    command.args(partial.then_some("-r"));
     command
 }
 
-/// The reference linker needs explicit emulation for 32-bit RISC-V.
-fn attribute_command(linker: PathBuf, rv32: bool, partial: bool) -> Command {
-    let mut command = Command::new(linker);
-    if rv32 {
-        command.args(["-m", "elf32lriscv"]);
+/// After checking the section length, distinguish absent file bytes from zero-filled storage.
+fn expected_payload(section: &SectionSnapshot, kind: &str, bytes: impl FnOnce() -> String) -> String {
+    if section.0 == "NOBITS" {
+        String::new()
+    } else if kind == "(NOLOAD)" {
+        "00".repeat(section.2 as usize)
+    } else {
+        bytes()
     }
-    if partial {
-        command.arg("-r");
-    }
-    command
 }
+
+type TailSnapshot<const N: usize> = (Vec<SectionSnapshot>, Vec<SectionSnapshot>, [u64; N]);
+
+fn with_tail<const N: usize>(path: &Path, sections: Vec<SectionSnapshot>, names: [&str; N]) -> TailSnapshot<N> {
+    (sections, repeated_section_snapshots(path, ".tail"), names.map(|name| sym(path, name)))
+}
+
+fn attribute_snapshots<const N: usize>(
+    script: &Path,
+    object: &Path,
+    elf32: bool,
+    partial: bool,
+    host: &str,
+    names: [&str; N],
+    mut inspect: impl FnMut(bool, &mut [SectionSnapshot]),
+) -> [TailSnapshot<N>; 2] {
+    linker_cases("riscv64-linux-gnu-ld", [false, true]).map(|(candidate, linker)| {
+        let mut command = Command::new(linker);
+        // Only the reference linker needs explicit emulation for 32-bit RISC-V.
+        if elf32 && !candidate {
+            command.args(["-m", "elf32lriscv"]);
+        }
+        command.args(partial.then_some("-r"));
+        let output = script_output(&mut command, script, &[object]);
+        let mut sections = repeated_section_snapshots(&output, host);
+        inspect(candidate, &mut sections);
+        with_tail(&output, sections, names)
+    })
+}
+
+const RISCV_START_SPACED: &str = ".attribute stack_align, 16\n.text\n.globl _start\n_start: ret\n";
+
+const RISCV_START: &str = ".attribute stack_align,16\n.text\n.globl _start\n_start: ret\n";
 
 fn assemble_attributes(t: &TestDir, name: &str, source: &str, elf32: bool) -> PathBuf {
     let source = t.write(&format!("{name}.s"), source);
@@ -6067,9 +5884,7 @@ fn insert_groups_can_own_their_anchor() {
         let script = t.write("own-anchor.ld", format!(
                 "SECTIONS {{ .first : {{ *(.first) }} .text : {{ *(.text) }} .last : {{ *(.last) }} }} INSERT {direction} .text;"
             ));
-        let [expected, observed] = linker_snapshots(ld, |linker| {
-            let output = t.path("own-anchor.out");
-            run_script(&mut Command::new(linker), &script, &[&object], &output);
+        let [expected, observed] = script_snapshots(ld, &script, &object, &[], |output| {
             let names: Vec<_> = section_table(&output)
                 .into_iter()
                 .filter(|section| [".first", ".text", ".last", ".data"].contains(&section.0.as_str()))
@@ -6086,8 +5901,7 @@ fn insert_groups_can_own_their_anchor() {
 /// and LLD 23 links, matching no file and leaving the symbol undefined.
 #[test]
 fn unspaced_output_section_assignment_is_a_filename() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", OBJECT);
+    let Some(t) = object_fixture() else { return };
     let script = "SECTIONS { .text : { empty_start=.; *(.text) } }";
     let err = link_err(&t, "unspaced", script, &[]);
     assert!(err.contains("empty_start=."), "{err}");
@@ -6207,9 +6021,7 @@ fn arm_xosegment_preserves_purecode_layout() {
         for xo in [false, true] {
             let exe = t.path("pure");
             let mut command = Command::new(&lld);
-            if partial {
-                command.arg("-r");
-            }
+            command.args(partial.then_some("-r"));
             if xo {
                 command.arg("--xosegment");
             }

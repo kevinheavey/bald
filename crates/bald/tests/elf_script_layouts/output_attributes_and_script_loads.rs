@@ -80,8 +80,7 @@ fn long_hex_fill_patterns_repeat_without_machine_word_truncation() {
             } else {
                 "SECTIONS { .text 0x400000 : { *(.text) } .pad : { BYTE(0xee); . += 23; } =0x0102030405060708090a }"
             };
-            let result = link(&t, &object, script, if partial { &["-r"] } else { &[] });
-            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            link_ok(&t, &object, script, if partial { &["-r"] } else { &[] });
             let bytes = section_bytes(&t.path("image"), ".pad");
             let mut expected = vec![0xee];
             expected.extend((0..23).map(|index| (index % 10 + 1) as u8));
@@ -144,8 +143,7 @@ fn script_loads_honor_alignment_larger_than_the_page() {
         } else {
             "SECTIONS { .text 0x410000 : { *(.text) } }"
         };
-        let result = link(&t, &object, script, &[]);
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        link_ok(&t, &object, script, &[]);
         for (offset, vaddr, _, _, _, align, executable) in loads(&t.path("image")) {
             assert_eq!(offset % align, vaddr % align);
             if executable {
@@ -160,8 +158,7 @@ fn declared_load_reserves_file_space_for_nobits_before_data() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.object("data.s", ".bss\n.zero 16\n.data\n.long 0x12345678\n");
     let script = "MEMORY { rom : ORIGIN = 0x10000, LENGTH = 0x10000 ram : ORIGIN = 0x20000, LENGTH = 0x10000 } PHDRS { data PT_LOAD FLAGS(6); } SECTIONS { .bss (NOLOAD) : { *(.bss) } >ram AT>rom :data .data : { *(.data) } >ram AT>rom :data load_data = LOADADDR(.data); }";
-    let result = link(&t, &object, script, &[]);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    link_ok(&t, &object, script, &[]);
     let image = t.path("image");
     let (offset, _, paddr, filesz, memsz, _, _) = loads(&image)[0];
     assert!(filesz >= 20 && memsz >= 20, "filesz={filesz} memsz={memsz}");
@@ -198,8 +195,7 @@ fn ignored_empty_sections_keep_symbol_dot_separate_from_later_section_placement(
         } else {
             "SECTIONS { .text 0x400000 : { *(.text) } .empty 0x500000 : { *(.missing) } after = .; .data : { BYTE(7); } }"
         };
-        let result = link(&t, &object, script, &[]);
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        link_ok(&t, &object, script, &[]);
         assert_eq!(
             bald_test_support_base::elf_tools::sym_addr(&t.path("image"), "after"),
             if aligned { 0x400008 } else { 0x400001 }
@@ -211,13 +207,12 @@ fn ignored_empty_sections_keep_symbol_dot_separate_from_later_section_placement(
 fn alignof_next_section_uses_the_next_live_output_section() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.object("next.s", ".data\n.byte 1\n.section .bss,\"aw\",@nobits\n.p2align 5\n.zero 64\n");
-    let result = link(
+    link_ok(
         &t,
         &object,
         "SECTIONS { .data 0x400000 : { *(.data) } .empty : { *(.missing) } . = ALIGN(ALIGNOF(NEXT_SECTION)); __bss_start = .; .bss : { *(.bss) } }",
         &[],
     );
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     assert_eq!(bald_test_support_base::elf_tools::sym_addr(&t.path("image"), "__bss_start"), 0x400020);
 }
 
@@ -225,9 +220,7 @@ fn alignof_next_section_uses_the_next_live_output_section() {
 fn commands_after_the_last_insert_run_before_the_default_layout() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.object("insert.s", ".text\n.globl _start\n_start: ret\n");
-    let result =
-        link(&t, &object, "SECTIONS { .extra : { BYTE(0x42); } inside = .; } INSERT AFTER .text; trailing = .;", &[]);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    link_ok(&t, &object, "SECTIONS { .extra : { BYTE(0x42); } inside = .; } INSERT AFTER .text; trailing = .;", &[]);
     let image = t.path("image");
     assert_eq!(bald_test_support_base::elf_tools::sym_addr(&image, "trailing"), 0);
     assert!(bald_test_support_base::elf_tools::sym_addr(&image, "inside") > 0x400000);
@@ -246,8 +239,7 @@ fn declared_gnu_relro_uses_data_segment_bounds_instead_of_assigned_data() {
         } else {
             "PHDRS { all PT_LOAD; lock PT_GNU_RELRO; } SECTIONS { .text 0x400000 : { *(.text) } :all .data : { *(.data .data.rel.ro) } :all :lock }"
         };
-        let result = link(&t, &object, script, &[]);
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        link_ok(&t, &object, script, &[]);
         let expected = t.path("gnu-relro");
         Command::new("ld").arg("-T").arg(t.path("script.ld")).input_output(&object, &expected).checked_output();
         let header = |path: &Path| {
@@ -267,8 +259,7 @@ fn declared_gnu_relro_uses_data_segment_bounds_instead_of_assigned_data() {
 fn partial_discard_omits_dead_globals_and_group_signatures() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.object("discard.s", ".text\n.globl _start\n_start: ret\n.section .data.dead,\"aw\"\n.globl dead_data\ndead_data: .quad 0\n.section .text.dead,\"axG\",@progbits,signature,comdat\n.globl dead_function\ndead_function: ret\n");
-    let result = link(&t, &object, "SECTIONS { /DISCARD/ : { *(.data.dead .text.dead) } }", &["-r"]);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    link_ok(&t, &object, "SECTIONS { /DISCARD/ : { *(.data.dead .text.dead) } }", &["-r"]);
     let symbols = readelf_stdout(&["-sW"], &t.path("image"));
     for name in ["dead_data", "dead_function", "signature"] {
         assert!(!symbols.lines().any(|line| line.split_whitespace().last() == Some(name)), "{symbols}");
@@ -294,8 +285,7 @@ fn sorting_is_scoped_to_each_pattern_and_mixed_patterns_use_gnu_tree_order() {
         if sort {
             flags.push("--sort-section=name");
         }
-        let result = link(&t, &first, &script, &flags);
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        link_ok(&t, &first, &script, &flags);
         let expected = t.path("gnu-patterns");
         Command::new("ld")
             .arg("-T")
@@ -426,6 +416,10 @@ fn lld_ignores_empty_output_addresses_for_both_symbols_and_sections() {
     assert!(row.contains("0000000000400001"), "{row}");
 }
 
+fn link_ok(t: &TestDir, object: &Path, script: &str, flags: &[&str]) {
+    assert_linked(&link(t, object, script, flags));
+}
+
 fn assert_linked(result: &Output) {
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
 }
@@ -451,7 +445,7 @@ fn overlay_subalign_applies_to_every_member() {
     let script = "MEMORY { RAM : ORIGIN = 0x1000, LENGTH = 0x10000 }
         SECTIONS { .text : { *(.text) } > RAM
         OVERLAY : AT (0x1100) SUBALIGN(32) { .a { *(.a) } .b { *(.b) } } > RAM }";
-    assert_linked(&link(&t, &object, script, &[]));
+    link_ok(&t, &object, script, &[]);
     for name in [".a", ".b"] {
         let row = section_row(&t.path("image"), name);
         assert_eq!(row[2], "0000000000001020", "{row:?}");
@@ -473,12 +467,12 @@ fn raw_output_leaves_noload_unallocated_and_explicit_oformat_wins() {
     for (script, flags) in
         [(sections.to_string(), &["--oformat", "binary"][..]), (format!("OUTPUT_FORMAT(binary) {sections}"), &[][..])]
     {
-        assert_linked(&link(&t, &object, &script, flags));
+        link_ok(&t, &object, &script, flags);
         assert_eq!(std::fs::read(t.path("image")).unwrap(), expected);
     }
     let cursor_script =
         "SECTIONS { .text 0x100 : { *(.text) } .nl (NOLOAD) : { . += 0x40; } end = .; .data : { LONG(end) } }";
-    assert_linked(&link(&t, &object, cursor_script, &["--oformat", "binary"]));
+    link_ok(&t, &object, cursor_script, &["--oformat", "binary"]);
     let bytes = std::fs::read(t.path("image")).unwrap();
     assert_eq!(bytes.len(), 0x47);
     assert_eq!(bytes[0], 0xc3);
@@ -486,13 +480,13 @@ fn raw_output_leaves_noload_unallocated_and_explicit_oformat_wins() {
     assert_eq!(&bytes[0x41..0x45], &[0x41, 1, 0, 0]);
     assert_eq!(&bytes[0x45..], b"hi");
     let explicit = "SECTIONS { .text 0x100 : { *(.text) } .nl (NOLOAD) : { . += 0x40; } .data ALIGN(16) : { BYTE(7) } /DISCARD/ : { *(.data) } }";
-    assert_linked(&link(&t, &object, explicit, &["--oformat", "binary"]));
+    link_ok(&t, &object, explicit, &["--oformat", "binary"]);
     let bytes = std::fs::read(t.path("image")).unwrap();
     assert_eq!(bytes.len(), 0x51);
     assert_eq!(bytes[0x50], 7);
     // `--oformat` names the output format even against the script's.
     let script = format!("OUTPUT_FORMAT(binary) {sections}");
-    assert_linked(&link(&t, &object, &script, &["--oformat", "elf64-x86-64"]));
+    link_ok(&t, &object, &script, &["--oformat", "elf64-x86-64"]);
     assert!(std::fs::read(t.path("image")).unwrap().starts_with(b"\x7fELF"));
     assert_eq!(section_row(&t.path("image"), ".data")[2], "0000000000000141");
 }
@@ -506,7 +500,7 @@ fn code_fill_restarts_after_script_data_in_code() {
         [0xc3, 0x01, 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00, 0x02, 0x0f, 0x1f, 0x80, 0x00, 0x00, 0x00, 0x00, 0xcc];
     // The second link rewrites the first's output in place.
     for _ in 0..2 {
-        assert_linked(&link(&t, &object, script, &[]));
+        link_ok(&t, &object, script, &[]);
         assert_eq!(section_bytes(&t.path("image"), ".text"), expected);
     }
 }
@@ -562,8 +556,7 @@ fn keep_after_an_earlier_matching_pattern_still_roots_the_section() {
         (".text : { *(.text .text.*) KEEP(*(.text.kg)) }", &["kgfn", "kgdata"]),
         (".text : { *(.text .text.*) } .kept : { KEEP(*(.text.unref)) }", &["unref"]),
     ] {
-        let result = link(&t, &object, &format!("{head} {body} {tail}"), &["--gc-sections"]);
-        assert_linked(&result);
+        link_ok(&t, &object, &format!("{head} {body} {tail}"), &["--gc-sections"]);
         let symbols = readelf_stdout(&["-sW"], &t.path("image"));
         for name in kept {
             assert!(
@@ -573,8 +566,7 @@ fn keep_after_an_earlier_matching_pattern_still_roots_the_section() {
         }
     }
     // Without a KEEP the sections are still collected.
-    let result = link(&t, &object, &format!("{head} .text : {{ *(.text .text.*) }} {tail}"), &["--gc-sections"]);
-    assert_linked(&result);
+    link_ok(&t, &object, &format!("{head} .text : {{ *(.text .text.*) }} {tail}"), &["--gc-sections"]);
     let symbols = readelf_stdout(&["-sW"], &t.path("image"));
     assert!(!symbols.contains(" unref"), "{symbols}");
 }

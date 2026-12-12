@@ -1,19 +1,13 @@
 // These fixtures use the Linux x86-64 loader and TLS ABI.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
+use crate::support::linkers;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-fn linkers(t: &TestDir) -> [PathBuf; 2] {
-    let lld = t.path("ld.lld");
-    make_file_link(bald_bfd_executable(), &lld).unwrap();
-    [bald_bfd_executable(), lld]
-}
 
 fn link(t: &TestDir, linker: &Path, options: &[&str]) -> PathBuf {
     let library = t.path("library.so");

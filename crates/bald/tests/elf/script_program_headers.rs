@@ -6,7 +6,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
 /// Exits with the 32-bit value at `x` (7), read PC-relatively, so it runs
 /// as a PIE with no dynamic relocations.
@@ -69,16 +69,23 @@ enum Linker {
     Lld,
 }
 
-fn link(t: &TestDir, linker: Linker, args: &[&str], inputs: &[&Path], name: &str) -> Output {
+fn linkers(have_gnu: bool) -> impl Iterator<Item = Linker> {
+    [Linker::Bald, Linker::BaldLld, Linker::GnuLd, Linker::Lld]
+        .into_iter()
+        .filter(move |linker| have_gnu || !matches!(linker, Linker::GnuLd))
+}
+
+fn link(t: &TestDir, linker: Linker, args: &[&str], object: &Path, name: &str) -> PathBuf {
     let program: PathBuf = match linker {
         Linker::Bald => bald_test_support_base::bald_bfd_executable(),
         Linker::BaldLld => bald_as(t.dir.path(), "ld.lld"),
         Linker::GnuLd => system_ld().expect("GNU ld").into(),
         Linker::Lld => reference_lld_path(Flavor::LdLld),
     };
-    let out = Command::new(program).args(args).args(inputs).arg("-o").arg(t.path(name)).output().unwrap();
+    let path = t.path(name);
+    let out = Command::new(program).args(args).arg(object).arg("-o").arg(&path).output().unwrap();
     assert!(out.status.success(), "{linker:?} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    out
+    path
 }
 
 /// A dynamic image whose script leaves no room for the headers below its
@@ -101,12 +108,8 @@ fn script_without_room_for_headers_writes_no_null_program_header() {
     let have_gnu = system_ld().is_some();
     for (args, runs) in [(&["-pie", "--no-dynamic-linker"][..], true), (&["-shared"][..], false)] {
         let args: Vec<&str> = args.iter().copied().chain(["-T", script]).collect();
-        for linker in [Linker::Bald, Linker::BaldLld, Linker::GnuLd, Linker::Lld] {
-            if matches!(linker, Linker::GnuLd) && !have_gnu {
-                continue;
-            }
-            link(&t, linker, &args, &[&obj], "out");
-            let image = t.path("out");
+        for linker in linkers(have_gnu) {
+            let image = link(&t, linker, &args, &obj, "out");
             let kinds = kinds(&image);
             assert!(!kinds.iter().any(|k| k == "NULL" || k == "PHDR"), "{linker:?} {args:?}: {kinds:?}");
             if runs && matches!(linker, Linker::Bald | Linker::BaldLld) {
@@ -115,22 +118,18 @@ fn script_without_room_for_headers_writes_no_null_program_header() {
         }
         // Run as ld, the table is GNU ld's (whose LOADs it shares here).
         if have_gnu {
-            link(&t, Linker::Bald, &args, &[&obj], "ours");
-            link(&t, Linker::GnuLd, &args, &[&obj], "theirs");
+            let ours = link(&t, Linker::Bald, &args, &obj, "ours");
+            let theirs = link(&t, Linker::GnuLd, &args, &obj, "theirs");
             let keep = |k: &String| k != "GNU_STACK";
-            let ours: Vec<String> = kinds(&t.path("ours")).into_iter().filter(keep).collect();
-            let theirs: Vec<String> = kinds(&t.path("theirs")).into_iter().filter(keep).collect();
+            let ours: Vec<String> = kinds(&ours).into_iter().filter(keep).collect();
+            let theirs: Vec<String> = kinds(&theirs).into_iter().filter(keep).collect();
             assert_eq!(ours, theirs, "{args:?}");
         }
     }
     let loader = "/lib64/ld-linux-x86-64.so.2";
     let args = ["-pie", "--dynamic-linker", loader, "-T", script];
-    for linker in [Linker::Bald, Linker::BaldLld, Linker::GnuLd, Linker::Lld] {
-        if matches!(linker, Linker::GnuLd) && !have_gnu {
-            continue;
-        }
-        link(&t, linker, &args, &[&obj], "interp");
-        let image = t.path("interp");
+    for linker in linkers(have_gnu) {
+        let image = link(&t, linker, &args, &obj, "interp");
         let headers = phdrs(&image);
         if matches!(linker, Linker::BaldLld | Linker::Lld) {
             assert_eq!(headers[0].kind, "INTERP", "{linker:?}: {headers:?}");
@@ -153,8 +152,8 @@ fn script_without_room_for_headers_writes_no_null_program_header() {
             assert_eq!(run(&image).status.code(), Some(7), "{linker:?}");
         }
     }
-    link(&t, Linker::Lld, &args, &[&obj], "lld-interp");
-    let lld = kinds(&t.path("lld-interp"));
+    let image = link(&t, Linker::Lld, &args, &obj, "lld-interp");
+    let lld = kinds(&image);
     assert!(lld.contains(&"INTERP".to_owned()) && !lld.contains(&"PHDR".to_owned()), "{lld:?}");
 }
 
@@ -201,8 +200,7 @@ fn script_layouts_follow_omagic_and_nmagic_segments() {
     for (script, flag, gnu, lld) in cases {
         let args = [flag, "-T", script.to_str().unwrap()];
         for (linker, expected, reference) in [(Linker::Bald, gnu, Linker::GnuLd), (Linker::BaldLld, lld, Linker::Lld)] {
-            link(&t, linker, &args, &[&obj], "ours");
-            let ours = t.path("ours");
+            let ours = link(&t, linker, &args, &obj, "ours");
             assert_eq!(loads(&ours), owned(expected), "{linker:?} {args:?}");
             for p in phdrs(&ours).iter().filter(|p| p.kind == "LOAD") {
                 assert_eq!(p.offset % p.align.max(1), p.vaddr % p.align.max(1), "{linker:?} {args:?}");
@@ -216,8 +214,8 @@ fn script_layouts_follow_omagic_and_nmagic_segments() {
             if matches!(reference, Linker::GnuLd) && !have_gnu {
                 continue;
             }
-            link(&t, reference, &args, &[&obj], "theirs");
-            assert_eq!(loads(&t.path("theirs")), owned(expected), "{reference:?} {args:?}");
+            let theirs = link(&t, reference, &args, &obj, "theirs");
+            assert_eq!(loads(&theirs), owned(expected), "{reference:?} {args:?}");
         }
     }
     // Under -N one LOAD spans the script's virtual gaps. Matching the first
@@ -228,12 +226,8 @@ fn script_layouts_follow_omagic_and_nmagic_segments() {
         "SECTIONS { .text (0x400000 + SIZEOF_HEADERS) : { *(.text) }\n\
          .rodata 0x401000 : { *(.rodata) } .data 0x402000 : { *(.data) } }\n",
     );
-    for linker in [Linker::Bald, Linker::BaldLld, Linker::GnuLd, Linker::Lld] {
-        if matches!(linker, Linker::GnuLd) && !have_gnu {
-            continue;
-        }
-        link(&t, linker, &["-N", "-T", runnable.to_str().unwrap()], &[&obj], "runnable");
-        let image = t.path("runnable");
+    for linker in linkers(have_gnu) {
+        let image = link(&t, linker, &["-N", "-T", runnable.to_str().unwrap()], &obj, "runnable");
         assert_eq!(loads(&image), owned(&[("RWE", 4)]), "{linker:?}");
         for p in phdrs(&image).iter().filter(|p| p.kind == "LOAD") {
             assert_eq!(p.offset % 0x1000, p.vaddr % 0x1000, "{linker:?}");
@@ -273,12 +267,12 @@ fn declared_header_segments_take_the_headers_alignment() {
     }
     for (ours, reference, filehdr) in cases {
         let expected = vec![("PHDR".to_owned(), 8), ("NOTE".to_owned(), filehdr)];
-        link(&t, reference, &args, &[&obj], "theirs");
-        assert_eq!(aligns(&t.path("theirs")), expected, "{reference:?}");
-        link(&t, ours, &args, &[&obj], "ours");
-        assert_eq!(aligns(&t.path("ours")), expected, "{ours:?}");
+        let theirs = link(&t, reference, &args, &obj, "theirs");
+        assert_eq!(aligns(&theirs), expected, "{reference:?}");
+        let image = link(&t, ours, &args, &obj, "ours");
+        assert_eq!(aligns(&image), expected, "{ours:?}");
         if Path::new(loader).exists() {
-            assert_eq!(run(&t.path("ours")).status.code(), Some(7), "{ours:?}");
+            assert_eq!(run(&image).status.code(), Some(7), "{ours:?}");
         }
     }
 }

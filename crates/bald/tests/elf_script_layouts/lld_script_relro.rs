@@ -55,9 +55,7 @@ fn relro(image: &Path) -> Option<(u64, u64)> {
 /// scripts often add custom "read-only after relocation" data sections there.
 #[test]
 fn lld_sections_between_data_segment_align_and_relro_end_are_relro() {
-    let Some(t) = TestDir::requiring(&["clang"], "clang is missing") else {
-        return;
-    };
+    let Some(t) = crate::support::clang_dir() else { return };
     let object = clang_object(
         &t.path("r.s"),
         ".globl _start\n.text\n_start: ret\n.section .data.read_mostly,\"aw\"\n.globl mostly\nmostly: .quad 1\n\
@@ -91,9 +89,7 @@ fn lld_sections_between_data_segment_align_and_relro_end_are_relro() {
 /// SRAM2 DMA buffer) gets it ahead of link.x's `*(.uninit .uninit.*)`.
 #[test]
 fn lld_insert_sections_match_inputs_in_script_order() {
-    let Some(t) = TestDir::requiring(&["clang"], "clang is missing") else {
-        return;
-    };
+    let Some(t) = crate::support::clang_dir() else { return };
     let object = clang_object(
         &t.path("m.c"),
         "__attribute__((section(\".uninit.sram2.DMA_BUF\"))) char dma_buf[256];\n\
@@ -131,9 +127,7 @@ fn lld_insert_sections_match_inputs_in_script_order() {
 /// nothing else.
 #[test]
 fn lld_script_got_entry_alone_makes_no_got_plt() {
-    let Some(t) = TestDir::requiring(&["clang"], "clang is missing") else {
-        return;
-    };
+    let Some(t) = crate::support::clang_dir() else { return };
     let object = clang_object(
         &t.path("w.c"),
         "extern void optional_hook(void) __attribute__((weak));\n\
@@ -168,9 +162,7 @@ fn section(image: &Path, name: &str) -> Option<(u64, u64)> {
 /// after `.fini`.
 #[test]
 fn lld_script_places_ibt_plt_sec_where_the_script_names_it() {
-    let Some(t) = TestDir::requiring(&["clang"], "clang is missing") else {
-        return;
-    };
+    let Some(t) = crate::support::clang_dir() else { return };
     let object = clang_object(
         &t.path("ibt.c"),
         "extern int ext_fn(int); extern int ext2(int);\nint f(int x) { return ext_fn(x) + ext2(x); }\n",

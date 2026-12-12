@@ -170,9 +170,7 @@ fn lld_section_after_an_empty_bss_loads_at_its_vma_not_the_data_lma() {
 /// `AT`. GNU mode links.
 #[test]
 fn lld_overlay_after_text_at_sizeof_headers_links() {
-    let Some(t) = TestDir::requiring(&["clang"], "clang is missing") else {
-        return;
-    };
+    let Some(t) = crate::support::clang_dir() else { return };
     let object = clang(
         &t,
         "x86_64-unknown-linux-gnu",

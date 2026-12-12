@@ -39,9 +39,7 @@ const PLT_SEC_SCRIPT: &str = "SECTIONS {\n  . = SIZEOF_HEADERS;\n  .rela.plt : {
 /// `-fuse-ld=lld`.
 #[test]
 fn lld_script_empty_plt_sec_description_does_not_split_the_code_segment() {
-    let Some(t) = TestDir::requiring(&["clang"], "clang is missing") else {
-        return;
-    };
+    let Some(t) = crate::support::clang_dir() else { return };
     let object = clang_object(
         &t.path("call.c"),
         "extern int ext_fn(int);\nint f(int x) { return ext_fn(x) + 1; }\n",

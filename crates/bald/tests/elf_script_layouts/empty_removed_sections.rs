@@ -1,90 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{scratch_dir, uncached_in};
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
-struct Target {
-    cc: &'static str,
-    gnu_ld: &'static str,
-    runner: &'static [&'static str],
-}
-
-const TARGETS: [Target; 3] = [
-    Target { cc: "gcc", gnu_ld: "/opt/bald-test/binutils-2.44/bin/ld", runner: &[] },
-    Target {
-        cc: "aarch64-linux-gnu-gcc",
-        gnu_ld: "/opt/bald-test/binutils-2.44-aarch64-linux-gnu/bin/aarch64-linux-gnu-ld",
-        runner: &["qemu-aarch64-static", "-L", "/usr/aarch64-linux-gnu"],
-    },
-    Target {
-        cc: "riscv64-linux-gnu-gcc",
-        gnu_ld: "/opt/bald-test/binutils-2.44-riscv64-linux-gnu/bin/riscv64-linux-gnu-ld",
-        runner: &["qemu-riscv64-static", "-L", "/usr/riscv64-linux-gnu"],
-    },
-];
-
-/// A directory holding an `ld` symlink, for `gcc -B<dir>/`.
-fn linker_dir(root: &Path, name: &str, program: &Path) -> PathBuf {
-    let dir = root.join(name);
-    std::fs::create_dir_all(&dir).unwrap();
-    bald_test_support_lld::stage_elf_linker(program, dir.join("ld")).unwrap();
-    dir
-}
-
-/// Links with `cc -B<ld_dir>/` and runs the program: `Err` holds the link error.
-fn link_and_run(dir: &Path, target: &Target, ld_dir: &Path, args: &[&str], image: &str) -> Result<String, String> {
-    let output = uncached_in(target.cc, dir)
-        .arg(format!("-B{}/", ld_dir.display()))
-        .args(args)
-        .args(["-o", image])
-        .output()
-        .expect("spawn compiler driver");
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
-    }
-    let mut command = match target.runner.split_first() {
-        Some((program, rest)) => {
-            let mut command = Command::new(program);
-            command.args(rest);
-            command
-        }
-        None => Command::new(dir.join(image)),
-    };
-    if !target.runner.is_empty() {
-        command.arg(dir.join(image));
-    }
-    let run = command.current_dir(dir).output().expect("run program");
-    Ok(format!("rc={:?} {}", run.status.code(), String::from_utf8_lossy(&run.stdout)))
-}
-
-fn each_target(
-    files: &[(&str, &str)],
-    args: &[&str],
-    mut check: impl FnMut(&str, Option<Result<String, String>>, Result<String, String>),
-) {
-    let mut ran = false;
-    for target in &TARGETS {
-        if !available(target.cc) || target.runner.first().is_some_and(|runner| !available(runner)) {
-            eprintln!("skipping {}: toolchain or qemu missing", target.cc);
-            continue;
-        }
-        ran = true;
-        let dir = &scratch_dir();
-        for (name, text) in files {
-            std::fs::write(dir.join(name), text).unwrap();
-        }
-        let bald = linker_dir(dir, "bald", &bald_bfd_executable());
-        let reference = Path::new(target.gnu_ld)
-            .exists()
-            .then(|| link_and_run(dir, target, &linker_dir(dir, "gnu", Path::new(target.gnu_ld)), args, "gnu.out"));
-        check(target.cc, reference, link_and_run(dir, target, &bald, args, "bald.out"));
-    }
-    if !ran {
-        eprintln!("skipping: no toolchain");
-    }
-}
+use crate::target_harness::check_gnu_output;
 
 /// GNU ld 2.44 links `SECTIONS { .hooks : { . = ALIGN(64); __hooks_start = .;
 /// KEEP(*(.hooks)) __hooks_end = .; } } INSERT AFTER .init_array;` into a PIE
@@ -99,16 +14,12 @@ fn gnu_empty_relro_insert_section_with_a_leading_align_links() {
         \x20 printf(\"hooks=%d\\n\", n);\n  return 0;\n}\n";
     let script = "SECTIONS { .hooks : { . = ALIGN(64); __hooks_start = .; KEEP(*(.hooks)) __hooks_end = .; } } \
         INSERT AFTER .init_array;\n";
-    let mut failures = Vec::new();
-    each_target(&[("e.c", main), ("hooks.ld", script)], &["-pie", "e.c", "-Wl,-T,hooks.ld"], |cc, reference, bald| {
-        if let Some(reference) = reference {
-            assert_eq!(reference.as_deref(), Ok("rc=Some(0) hooks=0\n"), "{cc}: GNU ld 2.44");
-        }
-        if bald.as_deref() != Ok("rc=Some(0) hooks=0\n") {
-            failures.push(format!("{cc}: GNU ld 2.44 links and prints hooks=0; bald: {bald:?}"));
-        }
-    });
-    assert!(failures.is_empty(), "{failures:#?}");
+    check_gnu_output(
+        &[("e.c", main), ("hooks.ld", script)],
+        &["-pie", "e.c", "-Wl,-T,hooks.ld"],
+        "rc=Some(0) hooks=0\n",
+        "links and prints hooks=0",
+    );
 }
 
 /// GNU ld 2.44 places an orphan input section into the script's output section
@@ -131,17 +42,12 @@ fn gnu_orphan_joins_the_insert_section_of_its_own_name() {
         extern hook __start_hooks[], __stop_hooks[];\n\
         int main(void) { for (hook *p = __start_hooks; p < __stop_hooks; p++) (*p)(); return 0; }\n";
     let script = "SECTIONS { hooks : { KEEP(*(SORT(hooks.*))) } } INSERT AFTER .data;\n";
-    let mut failures = Vec::new();
-    each_target(&[("p.c", source), ("p.ld", script)], &["-pie", "p.c", "-Wl,-T,p.ld"], |cc, reference, bald| {
-        let expected = "rc=Some(0) h1\nh2\nh0\n";
-        if let Some(reference) = reference {
-            assert_eq!(reference.as_deref(), Ok(expected), "{cc}: GNU ld 2.44");
-        }
-        if bald.as_deref() != Ok(expected) {
-            failures.push(format!("{cc}: GNU ld 2.44 runs h1 h2 h0; bald: {bald:?}"));
-        }
-    });
-    assert!(failures.is_empty(), "{failures:#?}");
+    check_gnu_output(
+        &[("p.c", source), ("p.ld", script)],
+        &["-pie", "p.c", "-Wl,-T,p.ld"],
+        "rc=Some(0) h1\nh2\nh0\n",
+        "runs h1 h2 h0",
+    );
 }
 
 /// GNU ld 2.44 removes an output section that ends up empty (no bytes, no
@@ -158,15 +64,10 @@ fn gnu_empty_tls_script_section_is_removed_before_the_tls_adjacency_check() {
         __thread int tv = 3;\nint counter = 1;\n\
         int main(void) { printf(\"%d %d\\n\", tv, counter); return 0; }\n";
     let script = "SECTIONS { .tls_hooks : { *(.tls_hooks) } } INSERT AFTER .data;\n";
-    let mut failures = Vec::new();
-    each_target(&[("t.c", source), ("t.ld", script)], &["-pie", "t.c", "-Wl,-T,t.ld"], |cc, reference, bald| {
-        let expected = "rc=Some(0) 3 1\n";
-        if let Some(reference) = reference {
-            assert_eq!(reference.as_deref(), Ok(expected), "{cc}: GNU ld 2.44");
-        }
-        if bald.as_deref() != Ok(expected) {
-            failures.push(format!("{cc}: GNU ld 2.44 links and prints `3 1`; bald: {bald:?}"));
-        }
-    });
-    assert!(failures.is_empty(), "{failures:#?}");
+    check_gnu_output(
+        &[("t.c", source), ("t.ld", script)],
+        &["-pie", "t.c", "-Wl,-T,t.ld"],
+        "rc=Some(0) 3 1\n",
+        "links and prints `3 1`",
+    );
 }

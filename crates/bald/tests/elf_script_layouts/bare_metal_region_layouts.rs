@@ -18,8 +18,10 @@ const OBJECT: &str = ".section .text,\"ax\"\n.globl _start\n_start: .long 0\n\
 .section .myw,\"aw\"\n.long 0x33\n.section .myb,\"aw\",@nobits\n.zero 16\n\
 .section .data,\"aw\"\n.long 0x44\n.section .note.GNU-stack,\"\",@progbits\n";
 
-fn object(t: &mut TestDir) -> PathBuf {
-    t.object("o.s", OBJECT)
+fn fixture() -> Option<(TestDir, PathBuf)> {
+    let mut t = TestDir::x86_64_quiet()?;
+    let object = t.object("o.s", OBJECT);
+    Some((t, object))
 }
 
 /// Link with `script`, as `ld.lld` when `lld`; the image's path.
@@ -102,8 +104,7 @@ fn loads(image: &Path) -> (Vec<(u64, u64)>, Vec<String>) {
 
 #[test]
 fn symbols_of_removed_sections_move_to_a_neighbour_as_gnu_ld_moves_them() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = object(&mut t);
+    let Some((t, object)) = fixture() else { return };
     // `.empty2` and `.empty4` hold only assignments and are removed; ld's
     // `_bfd_nearby_section` gives `e2s` the writable `.data` after it
     // rather than the read-only section before, and `e4` the loaded
@@ -136,8 +137,7 @@ fn symbols_of_removed_sections_move_to_a_neighbour_as_gnu_ld_moves_them() {
 
 #[test]
 fn lld_inputless_sections_inherit_the_previous_sections_flags() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = object(&mut t);
+    let Some((t, object)) = fixture() else { return };
     // ld.lld copies allocation and writability from the last section with
     // inputs: `.data2` after `.bss` is writable, `.ro2` after `.myr` not.
     let script = "SECTIONS { . = 0x10000; .text : { *(.text) } .myr : { *(.myr) } \
@@ -153,8 +153,7 @@ fn lld_inputless_sections_inherit_the_previous_sections_flags() {
 
 #[test]
 fn a_change_of_memory_region_starts_a_new_load_segment() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = object(&mut t);
+    let Some((t, object)) = fixture() else { return };
     // On one 64 KiB page, `.bss` in RAM would join the ROM sections' LOAD,
     // which then covered `.data`'s RAM LOAD too: a loader zero-filling it
     // would wipe `.data`. ld gives each region its own segments.
@@ -170,8 +169,7 @@ fn a_change_of_memory_region_starts_a_new_load_segment() {
 
 #[test]
 fn region_counter_follows_the_last_section_placed_in_the_region() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = object(&mut t);
+    let Some((t, object)) = fixture() else { return };
     // `.vec` at the region's origin, below `.data`, leaves RAM's counter
     // at its end: the orphan `.text` and `.vec2` follow it, as in ld.
     let script = "MEMORY { RAM (rwx) : ORIGIN = 0x8000, LENGTH = 0x1000 } SECTIONS { \
@@ -190,8 +188,7 @@ fn region_counter_follows_the_last_section_placed_in_the_region() {
 
 #[test]
 fn hand_written_overlays_at_one_address_link() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = object(&mut t);
+    let Some((t, object)) = fixture() else { return };
     // The manual's overlay without `OVERLAY`: sections sharing an address
     // switch off ld's address-overlap check.
     let script = "SECTIONS { . = 0x1000; .text : { *(.text) } \
@@ -205,8 +202,7 @@ fn hand_written_overlays_at_one_address_link() {
 
 #[test]
 fn orphans_do_not_follow_sections_that_only_reserve_space() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = object(&mut t);
+    let Some((t, object)) = fixture() else { return };
     // `.zz` only moves `.`: when ld places orphans it has no flags, so the
     // orphan `.myb` goes after `.data`, the last allocated section.
     let script = "SECTIONS { . = 0x1000; .text : { *(.text) *(.myx) *(.myr) } \

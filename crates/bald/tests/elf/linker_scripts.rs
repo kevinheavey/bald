@@ -12,7 +12,10 @@ use bald_test_support_elf::elf_script::{
     system_ld, verify_emitted_relocs,
 };
 use bald_test_support_lld::{Flavor, reference_lld};
-use std::{path::Path, process::Command};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 fn gnu_script_fixture() -> Option<(TestDir, &'static str)> {
     if !x86_64_host() {
@@ -38,6 +41,24 @@ fn find<'a>(secs: &'a [Section], name: &str) -> &'a Section {
 /// `ld <args> -o <out> -T <script> <input>`, which must succeed.
 fn gnu_ld(ld: &str, args: &[&str], out: &Path, script: &Path, input: &Path) {
     output_ok(Command::new(ld).args(args).arg("-o").arg(out).arg("-T").arg(script).arg(input), "GNU ld");
+}
+
+fn link_both(t: &TestDir, ld: &str, script: &Path, obj: &Path) -> (PathBuf, PathBuf) {
+    let ours = t.link_ok(&["-T", script.to_str().unwrap()]);
+    let theirs = t.path("gnu.out");
+    gnu_ld(ld, &[], &theirs, script, obj);
+    (ours, theirs)
+}
+
+fn link_numbered(t: &TestDir, ld: &str, script: &Path, obj: &Path, i: usize, args: &[&str]) -> (PathBuf, PathBuf) {
+    let mut flags = args.to_vec();
+    flags.extend(["-T", script.to_str().unwrap()]);
+    let ours = t.link_ok(&flags);
+    let copy = t.path(&format!("ours{i}"));
+    std::fs::rename(&ours, &copy).unwrap();
+    let theirs = t.path(&format!("gnu{i}"));
+    gnu_ld(ld, args, &theirs, script, obj);
+    (copy, theirs)
 }
 
 /// Link `t`'s objects with bald run as `ld.lld`, which must succeed.
@@ -94,9 +115,7 @@ fn linker_script_layout_matches_gnu_ld() {
     // Absolute addresses, so the comparison does not turn on SIZEOF_HEADERS
     // (the two linkers emit a different number of program headers).
     let script = t.write("image.ld", SCRIPT_TEXT.replace("0x200000 + SIZEOF_HEADERS", "0x200200"));
-    let ours = t.link_ok(&["-T", script.to_str().unwrap()]);
-    let theirs = t.path("gnu.out");
-    gnu_ld(ld, &[], &theirs, &script, &obj);
+    let (ours, theirs) = link_both(&t, ld, &script, &obj);
     let want: Vec<_> = section_table(&theirs)
         .into_iter()
         .filter(|s| [".text", ".rodata", ".data", ".bss"].contains(&s.0.as_str()))
@@ -342,14 +361,9 @@ fn linker_script_data_commands_and_fill_write_bytes() {
 
 #[test]
 fn linker_script_phdrs_declares_the_program_headers() {
-    bald_test_support_host_tools::skip_unless!(x86_64_host());
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     // With a PHDRS command the program header table is the script's, down to
     // the order and the flags.
-    let mut t = TestDir::new();
     let obj = t.add_source(
         "p.s",
         ".text\n.globl _start\n_start:\n mov $9, %edi\n mov $60, %eax\n syscall\n\
@@ -807,15 +821,10 @@ fn memory_attributes_place_unassigned_output_sections() {
 
 #[test]
 fn linker_script_include_and_sorting() {
-    bald_test_support_host_tools::skip_unless!(x86_64_host());
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     // INCLUDE splices another file in where it stands, and the SORT families
     // order what a spec matched: by constructor priority (a NUMBER, so
     // `.init_array.5` precedes `.init_array.10`) and by alignment.
-    let mut t = TestDir::new();
     let obj = t.add_source(
         "s.s",
         ".section .init_array.5,\"aw\",@init_array\n.quad 5\n\
@@ -853,14 +862,9 @@ fn linker_script_include_and_sorting() {
 
 #[test]
 fn linker_script_overlays_share_an_address() {
-    bald_test_support_host_tools::skip_unless!(x86_64_host());
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     // An OVERLAY runs two sections at one address and stores them at two,
     // with `__load_start_*`/`__load_stop_*` for the code that swaps them in.
-    let mut t = TestDir::new();
     let obj = t.add_source(
         "o.s",
         ".section .ov0,\"ax\"\n.globl f0\nf0: .quad 0x1111\n.quad 0x2222\n\
@@ -877,9 +881,7 @@ fn linker_script_overlays_share_an_address() {
          OVERLAY 0x20001000 : AT ( 0x08010000 )\n  {\n    .over0 { *(.ov0) }\n\
          .over1 { *(.ov1) }\n  }\n  _after = .;\n}\n",
     );
-    let ours = t.link_ok(&["-T", script.to_str().unwrap()]);
-    let theirs = t.path("gnu.out");
-    gnu_ld(ld, &[], &theirs, &script, &obj);
+    let (ours, theirs) = link_both(&t, ld, &script, &obj);
 
     let secs = section_table(&ours);
     assert_eq!(find(&secs, ".over0").1, 0x20001000);
@@ -912,9 +914,7 @@ fn an_overlays_trailing_phdrs_apply_to_its_members() {
          SECTIONS { .text 0x10000 : { *(.text) } :text\n\
          OVERLAY 0x20000 : { .foo { *(.foo) } .bar { *(.bar) } :bar } :foo =0x90,\n}\n",
     );
-    let ours = t.link_ok(&["-T", script.to_str().unwrap()]);
-    let theirs = t.path("gnu.out");
-    gnu_ld(ld, &[], &theirs, &script, &obj);
+    let (ours, theirs) = link_both(&t, ld, &script, &obj);
     let headers = |exe: &Path| -> String {
         let text = readelf_stdout(&["-lW"], exe);
         text[text.find("Program Headers").unwrap_or(0)..].to_string()
@@ -943,9 +943,7 @@ fn an_overlay_in_a_region_advances_it_past_its_largest_member() {
          OVERLAY : { .ov1 { *(.ov1) } .ov2 { *(.ov2) } .ov3 { *(.ov3) } } >RAM AT>ROM\n\
          .after : { *(.after) } >RAM }\n",
     );
-    let ours = t.link_ok(&["-T", script.to_str().unwrap()]);
-    let theirs = t.path("gnu.out");
-    gnu_ld(ld, &[], &theirs, &script, &obj);
+    let (ours, theirs) = link_both(&t, ld, &script, &obj);
     assert_eq!(find(&allocated(&ours), ".after").1, 0x200003);
     assert_eq!(allocated(&ours), allocated(&theirs));
     assert_eq!(load_segments(&ours), load_segments(&theirs));
@@ -966,9 +964,7 @@ fn an_empty_section_defining_symbols_is_placed_in_its_region() {
          .heap (NOLOAD) : { heap_start = .; heap_plus = 5; } >RAM\n\
          after = .;\n.data : { *(.data) } >RAM }\n",
     );
-    let ours = t.link_ok(&["-T", script.to_str().unwrap()]);
-    let theirs = t.path("gnu.out");
-    gnu_ld(ld, &[], &theirs, &script, &obj);
+    let (ours, theirs) = link_both(&t, ld, &script, &obj);
     assert_eq!(symbol_value(&ours, "heap_start"), Some(0x200000));
     for sym in ["heap_start", "heap_plus", "after"] {
         assert_eq!(symbol_value(&ours, sym), symbol_value(&theirs, sym), "{sym}");
@@ -993,9 +989,7 @@ fn overlay_members_share_an_unaligned_address() {
          OVERLAY 0x200004 : AT(0x300000) { .ov1 { *(.ov1) } .ov2 { *(.ov2) } }\n\
          .after : { *(.after) } }\n",
     );
-    let ours = t.link_ok(&["-T", script.to_str().unwrap()]);
-    let theirs = t.path("gnu.out");
-    gnu_ld(ld, &[], &theirs, &script, &obj);
+    let (ours, theirs) = link_both(&t, ld, &script, &obj);
     let secs = allocated(&ours);
     assert_eq!(find(&secs, ".ov2").1, 0x200004, "{secs:?}");
     assert_eq!(secs, allocated(&theirs));
@@ -1098,9 +1092,7 @@ fn a_phdrs_load_lays_its_sections_out_by_load_address() {
     };
     for (i, body) in layouts.iter().enumerate() {
         let script = t.write(&format!("l{i}.ld"), format!("{head}{body}\n"));
-        let ours = t.link_ok(&["-T", script.to_str().unwrap()]);
-        let theirs = t.path("gnu.out");
-        gnu_ld(ld, &[], &theirs, &script, &obj);
+        let (ours, theirs) = link_both(&t, ld, &script, &obj);
         assert_eq!(layout(&ours), layout(&theirs), "{body}");
     }
 }
@@ -1185,9 +1177,7 @@ fn phdrs_loads_go_in_the_file_by_load_address() {
     };
     for (i, text) in scripts.iter().enumerate() {
         let script = t.write(&format!("s{i}.ld"), text);
-        let ours = t.link_ok(&["-T", script.to_str().unwrap()]);
-        let theirs = t.path("gnu.out");
-        gnu_ld(ld, &[], &theirs, &script, &obj);
+        let (ours, theirs) = link_both(&t, ld, &script, &obj);
         assert_eq!(layout(&ours), layout(&theirs), "{text}");
     }
 }
@@ -1339,14 +1329,9 @@ fn linker_script_automatic_binning_paths_agree() {
 
 #[test]
 fn oformat_binary_writes_the_image_itself() {
-    bald_test_support_host_tools::skip_unless!(x86_64_host());
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     // `--oformat binary` is what a flash programmer takes: the loadable
     // sections at their LOAD addresses and nothing else.
-    let mut t = TestDir::new();
     let obj = t.add_source("fw.s", FIRMWARE_FIXTURE);
     let script = t.write("fw.ld", FIRMWARE_SCRIPT);
     let ours = t.link_ok(&["--oformat", "binary", "-T", script.to_str().unwrap()]);
@@ -1560,14 +1545,9 @@ fn linker_script_region_overflow_is_an_error() {
 /// which bald follows. A second SECTIONS script is still an error.
 #[test]
 fn a_positional_script_with_sections_augments_the_default_layout_like_gnu_ld() {
-    bald_test_support_host_tools::skip_unless!(x86_64_host());
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     // GNU ld warns and appends a positional script with output sections to
     // its default script, so the link differs from `-T`.
-    let mut t = TestDir::new();
     let obj = t.add_source("pos.s", ".globl _start\n_start: ret\n.section .foo,\"a\"\n.quad 7\n.data\n.quad 1\n");
     let layout = "SECTIONS { . = 0x500000; .text : { *(.text) } .myfoo : { *(.foo) } \
                   .data : { *(.data) } }\n";
@@ -1813,11 +1793,7 @@ fn program_headers_cover_every_allocated_note() {
 
 #[test]
 fn linker_script_reverse_nested_sorts_and_asciz_match_gnu_ld() {
-    bald_test_support_host_tools::skip_unless!(x86_64_host());
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     // Two files whose names sort the other way from the command line, so a
     // file sort shows, and sections whose names, alignments and constructor
     // priorities each disagree with input order.
@@ -1851,7 +1827,6 @@ fn linker_script_reverse_nested_sorts_and_asciz_match_gnu_ld() {
     for (name, byte) in [(".t.a", 0xaa), (".u.x", 0xa2), (".v.a", 0xa3)] {
         aa.push_str(&section(name, 1, byte));
     }
-    let mut t = TestDir::new();
     let zz = t.add_source("zz.s", &zz);
     let aa = t.add_source("aa.s", &aa);
     let script = t.write(
@@ -1880,17 +1855,12 @@ fn linker_script_reverse_nested_sorts_and_asciz_match_gnu_ld() {
 
 #[test]
 fn load_addresses_follow_gnu_lds_rules() {
-    bald_test_support_host_tools::skip_unless!(x86_64_host());
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     // Sections whose alignments disagree with where the cursor sits, so each
     // rule for a load address shows: AT>, AT> into the run region,
     // ALIGN_WITH_INPUT, an explicit ALIGN, the previous section's load
     // region passed on, and the address-to-load-address difference of the
     // last section in a region, rounded to the section's alignment.
-    let mut t = TestDir::new();
     let obj = t.add_source(
         "lma.s",
         ".globl _start\n.text\n_start: .byte 1,2,3\n\
@@ -1949,11 +1919,7 @@ fn load_addresses_follow_gnu_lds_rules() {
     };
     for (i, text) in scripts.enumerate() {
         let script = t.write(&format!("lma{i}.ld"), &text);
-        let ours = t.link_ok(&["-T", script.to_str().unwrap()]);
-        let ours_copy = t.path(&format!("ours{i}"));
-        std::fs::rename(&ours, &ours_copy).unwrap();
-        let theirs = t.path(&format!("gnu{i}"));
-        gnu_ld(ld, &[], &theirs, &script, &obj);
+        let (ours_copy, theirs) = link_numbered(&t, ld, &script, &obj, i, &[]);
         assert_eq!(addresses(&ours_copy), addresses(&theirs), "{text}");
         assert_eq!(image(&ours_copy), image(&theirs), "flashed image differs: {text}");
     }
@@ -1997,16 +1963,11 @@ fn overwrite_sections_redefines_a_description() {
 
 #[test]
 fn expression_values_and_sections_match_gnu_ld() {
-    bald_test_support_host_tools::skip_unless!(x86_64_host());
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     // GNU ld's values are numbers, absolute addresses or offsets into a
     // section, and inside an output section a number is an offset into it:
     // `size = . - start;` is `.data` + 3, not 3. Every symbol here, value
     // and section, must come out as ld has it, with and without SANE_EXPR.
-    let mut t = TestDir::new();
     let obj = t.add_source(
         "e.s",
         ".globl main\n.text\nmain: .byte 0xc3,0x90,0x90\n\
@@ -2038,11 +1999,7 @@ fn expression_values_and_sections_match_gnu_ld() {
     };
     for (i, prefix) in ["", "LD_FEATURE(\"SANE_EXPR\")\n"].iter().enumerate() {
         let script = t.write(&format!("e{i}.ld"), format!("{prefix}{body}"));
-        let ours = t.link_ok(&["-e", "main", "-T", script.to_str().unwrap()]);
-        let ours_copy = t.path(&format!("ours{i}"));
-        std::fs::rename(&ours, &ours_copy).unwrap();
-        let theirs = t.path(&format!("gnu{i}"));
-        gnu_ld(ld, &["-e", "main"], &theirs, &script, &obj);
+        let (ours_copy, theirs) = link_numbered(&t, ld, &script, &obj, i, &["-e", "main"]);
         assert_eq!(symbols(&ours_copy), symbols(&theirs), "{prefix}");
     }
 }
@@ -2060,16 +2017,11 @@ const ORPHAN_KINDS: &str = ".globl main\n.text\nmain: .byte 0xc3\n\
 
 #[test]
 fn orphans_and_segments_match_gnu_ld() {
-    bald_test_support_host_tools::skip_unless!(x86_64_host());
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     // Orphans keep their own names and go where ld's place_orphan puts them
     // (after the section of their class, else the last one their flags and
     // type match, before an assignment to `.`), in the memory region of the
     // section they follow; and the LOAD segments break where ld's do.
-    let mut t = TestDir::new();
     let obj = t.add_source("o.s", ORPHAN_KINDS);
     let memory = "MEMORY { rom (rx) : ORIGIN = 0x1000, LENGTH = 64K \
                   ram (rw!x) : ORIGIN = 0x80000, LENGTH = 64K }";
@@ -2119,11 +2071,7 @@ fn orphans_and_segments_match_gnu_ld() {
     };
     for (i, text) in scripts.iter().enumerate() {
         let script = t.write(&format!("o{i}.ld"), text);
-        let ours = t.link_ok(&["-e", "main", "-T", script.to_str().unwrap()]);
-        let ours_copy = t.path(&format!("ours{i}"));
-        std::fs::rename(&ours, &ours_copy).unwrap();
-        let theirs = t.path(&format!("gnu{i}"));
-        gnu_ld(ld, &["-e", "main"], &theirs, &script, &obj);
+        let (ours_copy, theirs) = link_numbered(&t, ld, &script, &obj, i, &["-e", "main"]);
         assert_eq!(lines(&ours_copy, &["-SW"]), lines(&theirs, &["-SW"]), "sections: {text}");
         assert_eq!(lines(&ours_copy, &["-lW"]), lines(&theirs, &["-lW"]), "segments: {text}");
     }
@@ -2146,15 +2094,10 @@ fn orphans_and_segments_match_gnu_ld() {
 
 #[test]
 fn relocatable_links_walk_the_script() {
-    bald_test_support_host_tools::skip_unless!(x86_64_host());
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     // Under -r the script still addresses its sections (an orphan at 0, the
     // walk resuming from its end), measures a body's ALIGN against that
     // address, and defines its symbols — which bald once left undefined.
-    let mut t = TestDir::new();
     let obj = t.add_source("o.s", ORPHAN_KINDS);
     let script = t.write(
         "r.ld",
@@ -2198,16 +2141,11 @@ fn relocatable_links_walk_the_script() {
 
 #[test]
 fn section_addresses_from_expressions_stay_put() {
-    bald_test_support_host_tools::skip_unless!(x86_64_host());
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     // A section whose address an expression gives starts there even when
     // its contents want more alignment: ld pads inside it, aligning the
     // contents against the address, and its sh_addralign says what the
     // address allows.
-    let mut t = TestDir::new();
     let obj = t.add_source(
         "a.s",
         ".globl main\n.text\nmain: ret\n.section .rodata,\"a\"\n.p2align 3\n.byte 1,2,3\n\
@@ -2221,11 +2159,7 @@ fn section_addresses_from_expressions_stay_put() {
     .enumerate()
     {
         let script = t.write(&format!("a{i}.ld"), text);
-        let ours = t.link_ok(&["-e", "main", "-T", script.to_str().unwrap()]);
-        let ours_copy = t.path(&format!("ours{i}"));
-        std::fs::rename(&ours, &ours_copy).unwrap();
-        let theirs = t.path(&format!("gnu{i}"));
-        gnu_ld(ld, &["-e", "main"], &theirs, &script, &obj);
+        let (ours_copy, theirs) = link_numbered(&t, ld, &script, &obj, i, &["-e", "main"]);
         let headers = |exe: &Path| -> Vec<String> {
             let o = Command::new("readelf").arg("-SW").arg(exe).output().expect("readelf");
             String::from_utf8_lossy(&o.stdout)

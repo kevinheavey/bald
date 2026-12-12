@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::{CheckedCommand, ScratchDir, llvm_mc_relative, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
@@ -13,9 +12,7 @@ struct Case {
 impl Case {
     fn new() -> Self {
         let dir = scratch_dir();
-        for name in ["ld", "ld.lld"] {
-            bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join(name)).unwrap();
-        }
+        crate::support::stage_linkers(&dir);
         Self { dir }
     }
 

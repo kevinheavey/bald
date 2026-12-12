@@ -8,6 +8,7 @@
 //! cover a page that holds data written at run time.
 #![cfg(target_os = "linux")]
 
+use crate::target_harness::Personality;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
@@ -151,6 +152,44 @@ fn dynamic_sections(base: &str) -> String {
     )
 }
 
+fn marked(base: &str) -> String {
+    format!(
+        "SECTIONS {{ {} . = DATA_SEGMENT_ALIGN(CONSTANT(MAXPAGESIZE), CONSTANT(COMMONPAGESIZE)); \
+             .init_array : {{ *(.init_array) }} .data.rel.ro : {{ *(.data.rel.ro) }} \
+             .dynamic : {{ *(.dynamic) }} .got : {{ *(.got) }} \
+             . = DATA_SEGMENT_RELRO_END(0, .); .got.plt : {{ *(.got.plt) }} \
+             .data : {{ *(.data) }} . = DATA_SEGMENT_END(.); }}",
+        dynamic_sections(base)
+    )
+}
+
+fn static_scripts(t: &TestDir) -> (String, String) {
+    let head = ". = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) . = ALIGN(0x1000); }";
+    let named = script(
+        t,
+        "named.ld",
+        &format!("SECTIONS {{ {head} .data.rel.ro : {{ *(.data.rel.ro) }} .data : {{ *(.data) }} }}"),
+    );
+    let orphan = script(t, "orphan.ld", &format!("SECTIONS {{ {head} .data : {{ *(.data) }} }}"));
+    (named, orphan)
+}
+
+fn dynamic_args<'a>(script: &'a str, dynamic: &'a str, search: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
+    [&["-T", script, dynamic, search, "-lseven", "-dynamic-linker", INTERP][..], extra].concat()
+}
+
+fn compare(t: &TestDir, personality: Personality, library_dir: &Path, args: &[&str]) {
+    let (bald, reference, name) = match personality {
+        Personality::Lld => (Linker::BaldLld, Linker::Lld, "lld"),
+        Personality::Gnu => (Linker::BaldGnu, Linker::Gnu, "GNU ld"),
+    };
+    let ours = link(t, bald, args, "ours");
+    let theirs = link(t, reference, args, "theirs");
+    assert_eq!(shape(&ours), shape(&theirs), "{args:?}");
+    assert_eq!(run(&ours, library_dir), Some(7), "{args:?}");
+    assert_eq!(run(&theirs, library_dir), Some(7), "{name} {args:?}");
+}
+
 fn allocated(image: &Path) -> Vec<String> {
     let mut rows: Vec<(u64, String)> = readelf_stdout(&["-SW"], image)
         .lines()
@@ -189,12 +228,11 @@ fn lld_orphans_rank_as_relro_by_z_flags() {
         "dynamic-orphans.ld",
         &format!("SECTIONS {{ {} .data : {{ *(.data) }} }}", dynamic_sections("0x400000")),
     );
-    let lib = ["-lseven", "-dynamic-linker", INTERP];
-    let cases: [Vec<&str>; 4] = [
-        vec!["-T", &orphan, fixed, "-z", "norelro"],
-        [&["-T", &orphans, dynamic, &search][..], &lib, &["-z", "norelro"]].concat(),
-        [&["-T", &orphans, dynamic, &search][..], &lib, &["-z", "now"]].concat(),
-        [&["-T", &orphans, dynamic, &search][..], &lib].concat(),
+    let cases = [
+        vec!["-T", orphan.as_str(), fixed, "-z", "norelro"],
+        dynamic_args(&orphans, dynamic, &search, &["-z", "norelro"]),
+        dynamic_args(&orphans, dynamic, &search, &["-z", "now"]),
+        dynamic_args(&orphans, dynamic, &search, &[]),
     ];
     for args in &cases {
         let ours = link(&t, Linker::BaldLld, args, "ours");
@@ -218,13 +256,7 @@ fn lld_script_relro_sections_end_a_load_and_make_a_gnu_relro() {
     link(&t, Linker::Lld, &["-shared", "-soname", "libseven.so", library], "libseven.so");
     let library_dir = t.path("");
     let search = format!("-L{}", library_dir.display());
-    let head = ". = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) . = ALIGN(0x1000); }";
-    let named = script(
-        &t,
-        "named.ld",
-        &format!("SECTIONS {{ {head} .data.rel.ro : {{ *(.data.rel.ro) }} .data : {{ *(.data) }} }}"),
-    );
-    let orphan = script(&t, "orphan.ld", &format!("SECTIONS {{ {head} .data : {{ *(.data) }} }}"));
+    let (named, orphan) = static_scripts(&t);
     let all_named = |base: &str| {
         format!(
             "SECTIONS {{ {} .init_array : {{ *(.init_array) }} \
@@ -242,36 +274,21 @@ fn lld_script_relro_sections_end_a_load_and_make_a_gnu_relro() {
     );
     let pie_orphans =
         script(&t, "pie-orphans.ld", &format!("SECTIONS {{ {} .data : {{ *(.data) }} }}", dynamic_sections("0")));
-    let with_lib = |s: &str, extra: &[&str]| -> Vec<String> {
-        let mut args: Vec<String> =
-            ["-T", s, dynamic, &search, "-lseven", "-dynamic-linker", INTERP].map(str::to_owned).to_vec();
-        args.extend(extra.iter().map(|a| (*a).to_owned()));
-        args
-    };
-    let mut cases: Vec<Vec<String>> = Vec::new();
     for s in [&named, &orphan] {
         for extra in [&[][..], &["-z", "norelro"]] {
-            let mut args: Vec<String> = ["-T", s, fixed].map(str::to_owned).to_vec();
-            args.extend(extra.iter().map(|a| (*a).to_owned()));
-            cases.push(args);
+            let args = [&["-T", s.as_str(), fixed][..], extra].concat();
+            compare(&t, Personality::Lld, &library_dir, &args);
         }
     }
     for s in [&dynamic_named, &dynamic_orphans] {
-        cases.push(with_lib(s, &[]));
-        cases.push(with_lib(s, &["-z", "now"]));
-        cases.push(with_lib(s, &["-z", "norelro"]));
+        for extra in [&[][..], &["-z", "now"], &["-z", "norelro"]] {
+            compare(&t, Personality::Lld, &library_dir, &dynamic_args(s, dynamic, &search, extra));
+        }
     }
     for s in [&pie_named, &pie_orphans] {
-        cases.push(with_lib(s, &["-pie"]));
-        cases.push(with_lib(s, &["-pie", "-z", "now"]));
-    }
-    for args in &cases {
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let ours = link(&t, Linker::BaldLld, &args, "ours");
-        let theirs = link(&t, Linker::Lld, &args, "theirs");
-        assert_eq!(shape(&ours), shape(&theirs), "{args:?}");
-        assert_eq!(run(&ours, &library_dir), Some(7), "{args:?}");
-        assert_eq!(run(&theirs, &library_dir), Some(7), "lld {args:?}");
+        for extra in [&["-pie"][..], &["-pie", "-z", "now"]] {
+            compare(&t, Personality::Lld, &library_dir, &dynamic_args(s, dynamic, &search, extra));
+        }
     }
     // RELRO sections past other data: lld 23 gives each run a PT_GNU_RELRO
     // (the loader honours one) and ends a LOAD after the first run alone;
@@ -285,8 +302,7 @@ fn lld_script_relro_sections_end_a_load_and_make_a_gnu_relro() {
             dynamic_sections("0x400000")
         ),
     );
-    let args = with_lib(&split, &[]);
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let args = dynamic_args(&split, dynamic, &search, &[]);
     let ours = link(&t, Linker::BaldLld, &args, "ours");
     let theirs = link(&t, Linker::Lld, &args, "theirs");
     let mut first_relro = shape(&theirs);
@@ -329,32 +345,13 @@ fn lld_data_segment_scripts_pad_relro_to_the_page() {
     link(&t, Linker::Lld, &["-shared", "-soname", "libseven.so", library.to_str().unwrap()], "libseven.so");
     let library_dir = t.path("");
     let search = format!("-L{}", library_dir.display());
-    let marked = |base: &str| {
-        format!(
-            "SECTIONS {{ {} . = DATA_SEGMENT_ALIGN(CONSTANT(MAXPAGESIZE), CONSTANT(COMMONPAGESIZE)); \
-             .init_array : {{ *(.init_array) }} .data.rel.ro : {{ *(.data.rel.ro) }} \
-             .dynamic : {{ *(.dynamic) }} .got : {{ *(.got) }} \
-             . = DATA_SEGMENT_RELRO_END(0, .); .got.plt : {{ *(.got.plt) }} \
-             .data : {{ *(.data) }} . = DATA_SEGMENT_END(.); }}",
-            dynamic_sections(base)
-        )
-    };
     let fixed = script(&t, "marked.ld", &marked("0x400000"));
     let pie = script(&t, "marked-pie.ld", &marked("0"));
-    let lib = ["-lseven", "-dynamic-linker", INTERP];
-    for (s, extra) in [
-        (&fixed, &[][..]),
-        (&fixed, &["-z", "now"]),
-        (&fixed, &["-z", "norelro"]),
-        (&pie, &["-pie"]),
-        (&pie, &["-pie", "-z", "now"]),
-    ] {
-        let args = [&["-T", s.as_str(), dynamic, &search][..], &lib, extra].concat();
-        let ours = link(&t, Linker::BaldLld, &args, "ours");
-        let theirs = link(&t, Linker::Lld, &args, "theirs");
-        assert_eq!(shape(&ours), shape(&theirs), "{args:?}");
-        assert_eq!(run(&ours, &library_dir), Some(7), "{args:?}");
-        assert_eq!(run(&theirs, &library_dir), Some(7), "lld {args:?}");
+    for extra in [&[][..], &["-z", "now"], &["-z", "norelro"]] {
+        compare(&t, Personality::Lld, &library_dir, &dynamic_args(&fixed, dynamic, &search, extra));
+    }
+    for extra in [&["-pie"][..], &["-pie", "-z", "now"]] {
+        compare(&t, Personality::Lld, &library_dir, &dynamic_args(&pie, dynamic, &search, extra));
     }
 }
 
@@ -374,38 +371,13 @@ fn gnu_script_relro_needs_data_segment_relro_end() {
     link(&t, Linker::Gnu, &["-shared", "-soname", "libseven.so", library.to_str().unwrap()], "libseven.so");
     let library_dir = t.path("");
     let search = format!("-L{}", library_dir.display());
-    let head = ". = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) . = ALIGN(0x1000); }";
-    let named = script(
-        &t,
-        "named.ld",
-        &format!("SECTIONS {{ {head} .data.rel.ro : {{ *(.data.rel.ro) }} .data : {{ *(.data) }} }}"),
-    );
-    let orphan = script(&t, "orphan.ld", &format!("SECTIONS {{ {head} .data : {{ *(.data) }} }}"));
-    let marked = script(
-        &t,
-        "marked.ld",
-        &format!(
-            "SECTIONS {{ {} . = DATA_SEGMENT_ALIGN(CONSTANT(MAXPAGESIZE), CONSTANT(COMMONPAGESIZE)); \
-             .init_array : {{ *(.init_array) }} .data.rel.ro : {{ *(.data.rel.ro) }} \
-             .dynamic : {{ *(.dynamic) }} .got : {{ *(.got) }} \
-             . = DATA_SEGMENT_RELRO_END(0, .); .got.plt : {{ *(.got.plt) }} \
-             .data : {{ *(.data) }} . = DATA_SEGMENT_END(.); }}",
-            dynamic_sections("0x400000")
-        ),
-    );
-    let cases: [Vec<&str>; 5] = [
-        vec!["-T", &named, fixed],
-        vec!["-T", &orphan, fixed],
-        vec!["-T", &marked, dynamic, &search, "-lseven", "-dynamic-linker", INTERP],
-        vec!["-T", &marked, dynamic, &search, "-lseven", "-dynamic-linker", INTERP, "-z", "now"],
-        vec!["-T", &marked, dynamic, &search, "-lseven", "-dynamic-linker", INTERP, "-z", "norelro"],
-    ];
-    for args in &cases {
-        let ours = link(&t, Linker::BaldGnu, args, "ours");
-        let theirs = link(&t, Linker::Gnu, args, "theirs");
-        assert_eq!(shape(&ours), shape(&theirs), "{args:?}");
-        assert_eq!(run(&ours, &library_dir), Some(7), "{args:?}");
-        assert_eq!(run(&theirs, &library_dir), Some(7), "GNU ld {args:?}");
+    let (named, orphan) = static_scripts(&t);
+    let marked = script(&t, "marked.ld", &marked("0x400000"));
+    for s in [&named, &orphan] {
+        compare(&t, Personality::Gnu, &library_dir, &["-T", s, fixed]);
+    }
+    for extra in [&[][..], &["-z", "now"], &["-z", "norelro"]] {
+        compare(&t, Personality::Gnu, &library_dir, &dynamic_args(&marked, dynamic, &search, extra));
     }
 }
 
@@ -421,20 +393,19 @@ fn synthetic_only_relro_hosts_anchor_array_orphans() {
             "tables.ld",
             "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } . = 0x420000; .dynamic : { *(.dynamic) } .got : { *(.got) } .data : { *(.data) } }",
         );
+        let library = t.path("libseven.so");
         let args = [
             "-T",
             &script,
             object.to_str().unwrap(),
-            t.path("libseven.so").to_str().unwrap(),
+            library.to_str().unwrap(),
             "-dynamic-linker",
             INTERP,
             "-z",
             if now { "now" } else { "lazy" },
-        ]
-        .map(str::to_owned);
-        let refs: Vec<_> = args.iter().map(String::as_str).collect();
-        let ours = link(&t, Linker::BaldLld, &refs, "ours");
-        let theirs = link(&t, Linker::Lld, &refs, "theirs");
+        ];
+        let ours = link(&t, Linker::BaldLld, &args, "ours");
+        let theirs = link(&t, Linker::Lld, &args, "theirs");
         assert_eq!(allocated(&ours), allocated(&theirs));
         assert_eq!(run(&ours, &t.path("")), Some(7));
     }

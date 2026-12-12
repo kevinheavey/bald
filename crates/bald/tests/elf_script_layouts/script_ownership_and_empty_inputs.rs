@@ -1,4 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use crate::gnu_userland_toolchain_scripts::NOCOMBRELOC_SCRIPT;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in, write_fixture};
 use std::path::Path;
@@ -59,65 +60,6 @@ fn contiguous_relocations(image: &Path, plt_alignment: u64) {
         "DT_JMPREL records must not overlap the general relocation run: {sections}"
     );
 }
-const SCRIPT: &str = r#"SECTIONS
-{
-  PROVIDE (__executable_start = SEGMENT_START("text-segment", 0x400000));
-  . = SEGMENT_START("text-segment", 0x400000) + SIZEOF_HEADERS;
-  .interp         : { *(.interp) }
-  .hash           : { *(.hash) }
-  .gnu.hash       : { *(.gnu.hash) }
-  .dynsym         : { *(.dynsym) }
-  .dynstr         : { *(.dynstr) }
-  .gnu.version    : { *(.gnu.version) }
-  .gnu.version_r  : { *(.gnu.version_r) }
-  .rela.init      : { *(.rela.init) }
-  .rela.text      : { *(.rela.text .rela.text.* .rela.gnu.linkonce.t.*) }
-  .rela.fini      : { *(.rela.fini) }
-  .rela.rodata    : { *(.rela.rodata .rela.rodata.* .rela.gnu.linkonce.r.*) }
-  .rela.data.rel.ro   : { *(.rela.data.rel.ro .rela.data.rel.ro.* .rela.gnu.linkonce.d.rel.ro.*) }
-  .rela.data      : { *(.rela.data .rela.data.* .rela.gnu.linkonce.d.*) }
-  .rela.tdata	  : { *(.rela.tdata .rela.tdata.* .rela.gnu.linkonce.td.*) }
-  .rela.tbss	  : { *(.rela.tbss .rela.tbss.* .rela.gnu.linkonce.tb.*) }
-  .rela.ctors     : { *(.rela.ctors) }
-  .rela.dtors     : { *(.rela.dtors) }
-  .rela.got       : { *(.rela.got) }
-  .rela.bss       : { *(.rela.bss .rela.bss.* .rela.gnu.linkonce.b.*) }
-  .rela.ifunc     : { *(.rela.ifunc) }
-  .rela.plt       :
-    {
-      *(.rela.plt)
-      PROVIDE_HIDDEN (__rela_iplt_start = .);
-      *(.rela.iplt)
-      PROVIDE_HIDDEN (__rela_iplt_end = .);
-    }
-  . = ALIGN(CONSTANT (MAXPAGESIZE));
-  .init           : { KEEP (*(SORT_NONE(.init))) }
-  .plt            : { *(.plt) *(.iplt) }
-  .plt.got        : { *(.plt.got) }
-  .plt.sec        : { *(.plt.sec) }
-  .text           : { *(.text .stub .text.* .gnu.linkonce.t.*) }
-  .fini           : { KEEP (*(SORT_NONE(.fini))) }
-  . = ALIGN(CONSTANT (MAXPAGESIZE));
-  .rodata         : { *(.rodata .rodata.* .gnu.linkonce.r.*) }
-  .eh_frame_hdr   : { *(.eh_frame_hdr) }
-  .eh_frame       : ONLY_IF_RO { KEEP (*(.eh_frame)) }
-  . = DATA_SEGMENT_ALIGN (CONSTANT (MAXPAGESIZE), CONSTANT (COMMONPAGESIZE));
-  .init_array     : { KEEP (*(SORT_BY_INIT_PRIORITY(.init_array.*))) KEEP (*(.init_array)) }
-  .fini_array     : { KEEP (*(SORT_BY_INIT_PRIORITY(.fini_array.*))) KEEP (*(.fini_array)) }
-  .data.rel.ro    : { *(.data.rel.ro.local*) *(.data.rel.ro .data.rel.ro.*) }
-  .dynamic        : { *(.dynamic) }
-  .got            : { *(.got) *(.igot) }
-  . = DATA_SEGMENT_RELRO_END (SIZEOF (.got.plt) >= 24 ? 24 : 0, .);
-  .got.plt        : { *(.got.plt) *(.igot.plt) }
-  .data           : { *(.data .data.* .gnu.linkonce.d.*) }
-  _edata = .; PROVIDE (edata = .);
-  __bss_start = .;
-  .bss            : { *(.dynbss) *(.bss .bss.* .gnu.linkonce.b.*) *(COMMON) }
-  _end = .; PROVIDE (end = .);
-  . = DATA_SEGMENT_END (.);
-  /DISCARD/ : { *(.note.GNU-stack) *(.gnu_debuglink) *(.gnu.lto_*) }
-}
-"#;
 #[test]
 fn nocombreloc_scripts_keep_pic_pie_and_copy_records_contiguous() {
     for (name, compile, mode) in [
@@ -129,9 +71,9 @@ fn nocombreloc_scripts_keep_pic_pie_and_copy_records_contiguous() {
         let dir = TestDir::new();
         let linker = ld(&dir);
         let script = if name == "pie_aligned" {
-            SCRIPT.replace("  .rela.plt       :", "  . = ALIGN(0x100);\n  .rela.plt       :")
+            NOCOMBRELOC_SCRIPT.replace("  .rela.plt       :", "  . = ALIGN(0x100);\n  .rela.plt       :")
         } else {
-            SCRIPT.to_owned()
+            NOCOMBRELOC_SCRIPT.to_owned()
         };
         std::fs::write(dir.path("script.ld"), script).unwrap();
         write_fixture(
