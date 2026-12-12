@@ -119,7 +119,11 @@ fn once<'d, D: AsRef<[u8]>>(
             && !state.objects.iter().any(|o| &o.name == name)
             && !state.archives.iter().any(|(path, _)| path == name)
         {
-            state.objects.push(pull::fresh_owner(name.clone(), ObjectState::UNRECORDED));
+            state.objects.push(pull::fresh_owner(
+                name.clone(),
+                ObjectState::UNRECORDED,
+                bald_pe_incr_model::ObjectOrigin::Loose,
+            ));
         }
     }
     let needs_guid_order = pdb.is_none() && state.guid_imports.is_some();
@@ -163,7 +167,12 @@ fn once<'d, D: AsRef<[u8]>>(
         .filter(|(path, data)| expand::compiler_pdb(&state, path, data.as_ref()))
         .map(|(path, data)| (path.as_str(), data.as_ref()))
         .collect();
-    if !servers.is_empty() && found.is_empty() {
+    // With nothing of this link's changed (below), a grown compiler PDB is
+    // another link's: the image's PDB holds copies of the types its objects
+    // name, not references. Godot's MSVC build shares one `vc140.pdb`
+    // among all its objects, and its console wrapper, which selects none of
+    // an edited library's changed members, linked in full after every edit.
+    if !servers.is_empty() && found.is_empty() && !(removed.is_empty() && gone.is_empty()) {
         return Err(format!("{} changed, but none of its objects", servers[0].0).into());
     }
     let pdb = pdb.map(|pdb| bald_pe_incr_pdb::PdbInput { servers: &servers, ..pdb });
@@ -358,9 +367,14 @@ fn once<'d, D: AsRef<[u8]>>(
     let headers = binding_plan.headers.as_ref().unwrap_or(&headers);
     let new_headers = bald_pe_incr_sections::prepare(&mut state, &objects, &mut image, headers)?;
     let headers = new_headers.as_ref().unwrap_or(headers);
-    let ordered_headers = bald_pe_incr_ordered::project(&mut state, &objects, headers, &mut image)?;
+    let ordered_headers =
+        bald_pe_incr_ordered::project(&mut state, &objects, headers, &mut image).map_err(|reason| {
+            let mut miss = Miss::from(reason);
+            miss.replay = bald_pe_incr_ordered::moved::fallback(&state);
+            miss
+        })?;
     let headers = ordered_headers.as_ref().unwrap_or(headers);
-    let tls_headers = if state.ordered.as_ref().is_some_and(|g| g.active & 1 != 0) {
+    let tls_headers = if state.ordered.as_ref().is_some_and(|g| g.active.tls()) {
         None
     } else {
         bald_pe_incr_metadata::template::prepare(&mut state, headers, &objects, &mut image)?
@@ -441,6 +455,11 @@ fn finish(
     let mut layouts = Vec::with_capacity(objects.len());
     let mut root_values = tables.absolute.replay.clone();
     tables.retired.extend(tables.absolute.values.iter().map(|&(key, _)| key));
+    // Placement keeps each `$` section a reflow does not in its suffix order
+    // (`bald_pe_incr_suffix_order`), among the sections of the objects it
+    // does not lay out again.
+    let in_patch = &state.in_patch;
+    bald_pe_incr_suffix_order::begin(&mut state.suffix_runs, |owner| in_patch.contains(&(owner as usize)));
     let records = unwinds::Records::new(&state, &image);
     let (unwinds, image_bytes) = (|start, end| records.within(start, end), |at, len| image.read(at, len));
     for (position, (index, object)) in objects.iter().enumerate() {
@@ -497,6 +516,7 @@ fn finish(
     bald_pe_incr_root_patch::private::sync(&mut state, &objects, &mut layouts)?;
     phase("pe-replace-bindings");
     policy::check(&mut state, &objects, &layouts, tables.headers, &mut image)?;
+    let moved = bald_pe_incr_ordered::moved::Moved::read(&state, tables.headers, &image)?;
     bald_pe_incr_ordered::content::aggregate(&state, tables.headers, &mut image)?;
     bald_pe_incr_ordered::clear(&state, tables.headers, &mut image)?;
     let synthetic_outputs = bald_pe_incr_pseudo_live::definitions::live_outputs(&state);
@@ -510,6 +530,7 @@ fn finish(
                     (start, start + p.capacity)
                 }))
             })
+            .chain(moved.ranges())
             .collect(),
     );
     phase("pe-replace-checks");
@@ -651,6 +672,11 @@ fn finish(
     }
     for layout in &layouts {
         emit::jumps(&state, layout, &mut image)?;
+    }
+    let any_moved = moved.any();
+    moved.write(&state, &mut image, &mut bases)?;
+    if any_moved {
+        phase("pe-replace-moved");
     }
     if let Some(plan) = pseudo {
         bald_pe_incr_pseudo_live::write(&mut state, plan, &mut image)?;

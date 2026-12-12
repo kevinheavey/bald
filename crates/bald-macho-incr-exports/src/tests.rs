@@ -5,7 +5,7 @@ use bald_macho_dyld::Export;
 use std::collections::BTreeMap;
 
 fn export(name: &[u8], addr: u64, weak: bool) -> Export<'_> {
-    Export { name, addr, weak, thread_local: false, absolute: false, reexport: None }
+    Export { name, addr, weak, kind: bald_macho_dyld::ExportKind::Regular, reexport: None }
 }
 
 #[test]
@@ -57,8 +57,11 @@ fn streaming_edges_preserve_valid_lookup_and_decode_order() {
                         name,
                         addr: u64::MAX - i as u64,
                         weak: i % 3 == 0,
-                        thread_local: i % 5 == 0,
-                        absolute: false,
+                        kind: if i % 5 == 0 {
+                            bald_macho_dyld::ExportKind::ThreadLocal
+                        } else {
+                            bald_macho_dyld::ExportKind::Regular
+                        },
                         reexport: None,
                     })
                     .collect(),

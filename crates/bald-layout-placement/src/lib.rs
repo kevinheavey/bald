@@ -141,9 +141,21 @@ pub enum RebaseKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InputOffset(pub u64);
 
+impl From<u64> for InputOffset {
+    fn from(raw: u64) -> Self {
+        Self(raw)
+    }
+}
+
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RelaxedOffset(pub u64);
+
+impl RelaxedOffset {
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
 
 /// One rewrite per original instruction. Merge duplicates during the
 /// planners' existing deduplication pass, rejecting conflicting rewrites.
@@ -267,25 +279,34 @@ impl SectionDels {
 
     /// A padding boundary inside removed code collapses to the deletion's
     /// start, so both ends of an overlapping ALIGN range remain monotonic.
-    pub fn remap_boundary(&self, off: u64) -> u64 {
+    pub fn remap_boundary(&self, InputOffset(off): InputOffset) -> RelaxedOffset {
         let k = self.dels.partition_point(|&(start, _)| u64::from(start) <= off);
         if k > 0 {
             let (start, count) = self.dels[k - 1];
             if off < u64::from(start) + u64::from(count) {
-                return u64::from(start) - u64::from(self.cum[k - 1]);
+                return RelaxedOffset(u64::from(start) - u64::from(self.cum[k - 1]));
             }
         }
-        off - u64::from(self.cum[k])
+        RelaxedOffset(off - u64::from(self.cum[k]))
     }
 
-    /// Output offset of the input byte at `off` within this section. Binary
+    /// Output offset of the input byte at `off` within this section.
+    /// A remapped site cannot be passed through the same deletion table twice.
+    ///
+    /// ```compile_fail
+    /// use bald_layout_placement::{InputOffset, SectionDels};
+    /// let edits = SectionDels::new(vec![(4, 4)]);
+    /// let mapped = edits.remap(InputOffset(12));
+    /// edits.remap(mapped);
+    /// ```
+    ///
     /// Use this in a per-relocation loop after resolving the section once, to
     /// avoid repeating the `(file, shndx)` map lookup that `Deletions::remap`
     /// does on every call.
     #[inline]
-    pub fn remap(&self, off: u64) -> u64 {
+    pub fn remap(&self, InputOffset(off): InputOffset) -> RelaxedOffset {
         let k = self.dels.partition_point(|&(o, c)| o as u64 + c as u64 <= off);
-        off - self.cum[k] as u64
+        RelaxedOffset(off - self.cum[k] as u64)
     }
 }
 
@@ -306,9 +327,9 @@ impl SectionRemapper<'_> {
     #[inline]
     pub fn remap_deleted(&mut self, off: InputOffset) -> (RelaxedOffset, bool) {
         let mapped = self.remap(off);
-        let Ok(off) = u32::try_from(off.0) else { return (mapped, false) };
-        let deleted = self.section.dels.get(self.next).is_some_and(|&(start, _)| start == off)
-            || self.next.checked_sub(1).and_then(|i| self.section.dels.get(i)).is_some_and(|&(start, _)| start == off);
+        let starts_here = |&(start, _): &(u32, u32)| u64::from(start) == off.0;
+        let deleted = self.section.dels.get(self.next).is_some_and(starts_here)
+            || self.section.dels.get(self.next.wrapping_sub(1)).is_some_and(starts_here);
         (mapped, deleted)
     }
 
@@ -317,13 +338,13 @@ impl SectionRemapper<'_> {
     #[inline]
     pub fn relocation(&mut self, off: InputOffset) -> (RelaxedOffset, bool, Option<RebaseKind>) {
         let (mapped, deleted) = self.remap_deleted(off);
-        let Ok(off) = u32::try_from(off.0) else { return (mapped, false, None) };
-        while self.section.rebase.0.get(self.rebase_next).is_some_and(|&(start, _)| start < off) {
+        while let Some(&(start, base)) = self.section.rebase.0.get(self.rebase_next) {
+            if u64::from(start) >= off.0 {
+                return (mapped, deleted, (u64::from(start) == off.0).then_some(base));
+            }
             self.rebase_next += 1;
         }
-        let base =
-            self.section.rebase.0.get(self.rebase_next).filter(|&&(start, _)| start == off).map(|&(_, base)| base);
-        (mapped, deleted, base)
+        (mapped, deleted, None)
     }
 
     #[inline]
@@ -394,19 +415,19 @@ mod section_remapper_tests {
         // Two ascending runs, as a file lists `.L` labels then `L0^A` ones.
         let offsets = (0..3200).step_by(7).chain((0..3200).step_by(13)).chain([3199, 0, 3199, 17]);
         for off in offsets {
-            assert_eq!(cursor.remap(InputOffset(off)).0, dels.remap(off), "offset {off}");
+            assert_eq!(cursor.remap(InputOffset(off)).0, dels.remap(InputOffset(off)).get(), "offset {off}");
         }
     }
 
     #[test]
     fn padding_boundaries_collapse_deleted_interiors_monotonically() {
         let section = SectionDels::new(vec![(0, 4), (20, 4), (28, 6)]);
-        assert_eq!(section.remap_boundary(22), 16);
-        assert_eq!(section.remap_boundary(24), 16);
-        assert_eq!(section.remap_boundary(30), 20);
-        let offsets: Vec<_> = (0..40).map(|at| section.remap_boundary(at)).collect();
+        assert_eq!(section.remap_boundary(InputOffset(22)).get(), 16);
+        assert_eq!(section.remap_boundary(InputOffset(24)).get(), 16);
+        assert_eq!(section.remap_boundary(InputOffset(30)).get(), 20);
+        let offsets: Vec<_> = (0..40).map(|at| section.remap_boundary(InputOffset(at)).get()).collect();
         assert!(offsets.windows(2).all(|pair| pair[0] <= pair[1]));
-        assert_eq!(section.remap_boundary(40), 26);
+        assert_eq!(section.remap_boundary(InputOffset(40)).get(), 26);
     }
 
     #[test]
@@ -415,7 +436,7 @@ mod section_remapper_tests {
             assert!(SectionDels::try_with_rebase(ranges, vec![]).is_none());
         }
         let section = SectionDels::try_with_rebase(vec![(4, 4), (8, 2)], vec![]).unwrap();
-        assert_eq!(section.remap(12), 6);
+        assert_eq!(section.remap(InputOffset(12)).get(), 6);
     }
 
     #[test]
@@ -440,20 +461,20 @@ mod section_remapper_tests {
                 for off in offsets {
                     // Remap-only consumers may interleave with relocation queries.
                     if interleave == 1 {
-                        assert_eq!(cursor.remap(InputOffset(off / 2)).0, section.remap(off / 2));
+                        assert_eq!(cursor.remap(InputOffset(off / 2)).0, section.remap(InputOffset(off / 2)).get());
                     } else if interleave == 2 {
                         assert_eq!(
                             cursor.remap_deleted(InputOffset(off / 2)),
-                            (RelaxedOffset(section.remap(off / 2)), section.deleted_at(off / 2))
+                            (section.remap(InputOffset(off / 2)), section.deleted_at(off / 2))
                         );
                     }
                     assert_eq!(
                         cursor.remap_deleted(InputOffset(off)),
-                        (RelaxedOffset(section.remap(off)), section.deleted_at(off))
+                        (section.remap(InputOffset(off)), section.deleted_at(off))
                     );
                     assert_eq!(
                         cursor.relocation(InputOffset(off)),
-                        (RelaxedOffset(section.remap(off)), section.deleted_at(off), section.rebased(off)),
+                        (section.remap(InputOffset(off)), section.deleted_at(off), section.rebased(off)),
                         "offset {off}"
                     );
                 }
@@ -484,7 +505,7 @@ impl Deletions {
         let Some(end) = start.checked_add(size) else {
             return size;
         };
-        self.remap(section, end).saturating_sub(self.remap(section, start))
+        self.remap(section, InputOffset(end)).get().saturating_sub(self.remap(section, InputOffset(start)).get())
     }
 
     /// Remap a section-symbol reference, keeping the relocation's PC bias.
@@ -496,7 +517,10 @@ impl Deletions {
         let Some(offset) = addend.checked_add(bias).and_then(|a| base.checked_add_signed(a)) else {
             return addend;
         };
-        self.remap(section, offset).wrapping_sub(self.remap(section, base)).wrapping_sub(bias as u64) as i64
+        self.remap(section, InputOffset(offset))
+            .get()
+            .wrapping_sub(self.remap(section, InputOffset(base)).get())
+            .wrapping_sub(bias as u64) as i64
     }
 
     pub fn insert(&mut self, section: InputSectionId, deletions: SectionDels) {
@@ -531,8 +555,8 @@ impl Deletions {
     /// A symbol's offset `off` in `section`, as [`Self::remap`] maps it,
     /// without a lookup when no deletion moves a symbol.
     #[inline]
-    pub fn remap_symbol(&self, section: InputSectionId, off: u64) -> u64 {
-        if self.moves_symbols() { self.remap(section, off) } else { off }
+    pub fn remap_symbol(&self, section: InputSectionId, off: InputOffset) -> RelaxedOffset {
+        if self.moves_symbols() { self.remap(section, off) } else { RelaxedOffset(off.0) }
     }
 
     /// Add another plan's sections, which this one does not delete from.
@@ -564,23 +588,23 @@ impl Deletions {
     /// ends at or before it. Bytes inside a deleted range never survive to be
     /// referenced (deletions cover only removed instruction tails).
     #[inline(always)]
-    pub fn remap(&self, section: InputSectionId, off: u64) -> u64 {
+    pub fn remap(&self, section: InputSectionId, off: InputOffset) -> RelaxedOffset {
         if self.map.is_empty() {
-            return off;
+            return RelaxedOffset(off.0);
         }
         // Section symbols and function-per-section definitions usually name
         // offset zero. Deletions cannot move that boundary, so even a relaxed
         // link can answer without looking up the section's deletion table.
-        if off == 0 {
-            return 0;
+        if off.0 == 0 {
+            return RelaxedOffset(0);
         }
         self.remap_populated(section, off)
     }
     #[inline(never)]
-    fn remap_populated(&self, section: InputSectionId, off: u64) -> u64 {
+    fn remap_populated(&self, section: InputSectionId, off: InputOffset) -> RelaxedOffset {
         match self.map.get(&section) {
             Some(sd) => sd.remap(off),
-            None => off,
+            None => RelaxedOffset(off.0),
         }
     }
     /// This section's deletions, or `None` when it has none (including every
@@ -841,3 +865,6 @@ fn wide_offsets_do_not_alias_edits() {
         assert_eq!(d.remapper().relocation(InputOffset(off)), (RelaxedOffset(off - 4), false, None));
     }
 }
+
+#[cfg(kani)]
+mod proofs;

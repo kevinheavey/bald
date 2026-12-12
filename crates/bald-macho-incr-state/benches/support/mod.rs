@@ -1,5 +1,6 @@
 //! Whole-state encoding; fixtures and decoded reference checks are untimed.
 use bald_macho_incr_slots_state::objc_slots::ObjcSlot;
+use bald_macho_incr_state::ImportKind;
 use bald_macho_incr_state::{AtomState, GlobalState, ImportState, IncrState, ObjectState, SectionState, StateView};
 use std::{hint::black_box, time::Instant};
 fn fixture(count: usize, width: usize, mode: &str) -> IncrState {
@@ -33,19 +34,24 @@ fn fixture(count: usize, width: usize, mode: &str) -> IncrState {
             let stub = 0x8000 + i as u64 * 16;
             ImportState {
                 name: format!("_import_{i:06}"),
-                ordinal: 1 + (i % 3) as i64,
-                weak: i % 2 == 0,
-                weak_definition: false,
-                stub: Some(stub),
+                kind: if selector {
+                    ImportKind::Selector(ObjcSlot {
+                        stub,
+                        selref: stub + 0x8000,
+                        string: stub + 0x18000,
+                        span: 16,
+                        users: bald_macho_incr_slots_state::objc_slots::Users::unpack(1),
+                    })
+                } else {
+                    ImportKind::Ordinary {
+                        ordinal: 1 + (i % 3) as i64,
+                        weak: i % 2 == 0,
+                        weak_definition: false,
+                        stub: Some(stub),
+                    }
+                },
                 got: Some(stub + 8),
                 tlv: None,
-                objc: selector.then_some(ObjcSlot {
-                    stub,
-                    selref: stub + 0x8000,
-                    string: stub + 0x18000,
-                    span: 16,
-                    users: 1,
-                }),
             }
         })
         .collect();
@@ -165,7 +171,7 @@ pub fn run() {
             .iter()
             .filter_map(|name| {
                 let index = view.import_index(name)?;
-                view.import_at(index).objc.is_none().then(|| (index, object.weak_refs.binary_search(name).is_ok()))
+                view.import_at(index).objc().is_none().then(|| (index, object.weak_refs.binary_search(name).is_ok()))
             })
             .collect();
         assert_eq!(view.refs(i).collect::<Vec<_>>(), globals);

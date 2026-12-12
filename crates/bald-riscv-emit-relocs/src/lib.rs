@@ -69,7 +69,7 @@ pub fn record(
         let value = |si: usize| values.get(si).and_then(|value| value.get(flags[si]));
         let place = |offset| {
             let deleted = deletions.is_some_and(|sd| sd.deleted_at(offset));
-            (!deleted).then(|| base + deletions.map_or(offset, |sd| sd.remap(offset)))
+            (!deleted).then(|| base + deletions.map_or(offset, |sd| sd.remap(offset.into()).get()))
         };
         lui_pairs(relas.iter(), value, place)
     });

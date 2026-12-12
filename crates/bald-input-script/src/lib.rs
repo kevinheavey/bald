@@ -14,21 +14,33 @@ pub mod cli;
 pub mod opening;
 pub mod provide;
 pub mod registration;
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct InputBoundary(pub usize);
+impl From<usize> for InputBoundary {
+    fn from(n: usize) -> Self {
+        Self(n)
+    }
+}
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct UnitBoundary(pub usize);
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct CommandOffset(pub usize);
+
 /// What an implicit script asks of the link besides its files.
 #[derive(Default)]
 pub struct ImplicitScript {
     /// Original top-level input index, shared by scripts nested through INPUT.
-    pub position: usize,
+    pub position: InputBoundary,
     pub replay_search_dirs: Option<Vec<std::path::PathBuf>>,
     /// Expanded raw-unit boundary at script opening, relative until flattened.
-    pub load_position: usize,
+    pub load_position: UnitBoundary,
     pub opening_phase: ProvidePhase,
     pub group_end: Option<usize>,
     pub scan_group: Option<std::ops::Range<usize>>,
     pub provide_positions: Vec<(bald_script_expr::AssignId, usize)>,
     pub input_command_ends: Vec<usize>,
     /// A lexical command slice around recursively opened INPUT entries.
-    pub command_fragment: Option<(usize, Vec<Command>)>,
+    pub command_fragment: Option<(CommandOffset, Vec<Command>)>,
     pub applied_fragment: bool,
     pub registration: Option<Box<registration::Plan>>,
     pub bindings: Option<registration::Bindings>,
@@ -164,8 +176,8 @@ pub fn directives(path: &str, script: &mut Script) -> Result<ImplicitScript> {
     };
     Ok(ImplicitScript {
         replay_search_dirs: None,
-        position: 0,
-        load_position: 0,
+        position: InputBoundary(0),
+        load_position: UnitBoundary(0),
         opening_phase: ProvidePhase::BeforeDefault,
         group_end: None,
         scan_group: None,
@@ -196,6 +208,8 @@ pub fn directives(path: &str, script: &mut Script) -> Result<ImplicitScript> {
 
 #[derive(Clone, Default)]
 pub struct CliScriptOrder {
+    /// Input boundary of LLD's first command-script ENTRY. -dT runs last.
+    pub entry_position: Option<InputBoundary>,
     pub opening: Option<Box<opening::Extraction>>,
     pub events: Vec<(usize, CliScriptEvent)>,
     pub memory: Vec<(usize, bald_script_types::memory::Memory)>,
@@ -221,7 +235,7 @@ pub struct CommandOrder {
     commands: Vec<Command>,
     ends: Vec<usize>,
     path: String,
-    position: usize,
+    position: InputBoundary,
     applied: bool,
     fragments: bool,
 }
@@ -253,23 +267,28 @@ impl CommandOrder {
             fragments,
         };
         if fragments {
-            first.command_fragment = Some((0, order.commands[..order.ends[0]].to_vec()));
+            first.command_fragment = Some((CommandOffset(0), order.commands[..order.ends[0]].to_vec()));
         }
         Some(order)
     }
 
+    fn offsets(&self, input: usize) -> (CommandOffset, CommandOffset) {
+        (
+            CommandOffset(self.ends[input]),
+            CommandOffset(self.ends.get(input + 1).copied().unwrap_or(self.commands.len())),
+        )
+    }
     pub fn push_after(order: &Option<Self>, input: usize, scripts: &mut Vec<ImplicitScript>) {
         let Some(order) = order.as_ref().filter(|order| order.fragments) else {
             return;
         };
-        let start = order.ends[input];
-        let end = order.ends.get(input + 1).copied().unwrap_or(order.commands.len());
+        let (CommandOffset(start), CommandOffset(end)) = order.offsets(input);
         if start < end {
             scripts.push(ImplicitScript {
                 path: order.path.clone(),
                 position: order.position,
                 applied_fragment: order.applied,
-                command_fragment: Some((start, order.commands[start..end].to_vec())),
+                command_fragment: Some((CommandOffset(start), order.commands[start..end].to_vec())),
                 ..Default::default()
             });
         }
@@ -278,8 +297,7 @@ impl CommandOrder {
         let Some(order) = order.as_ref().filter(|order| !order.fragments) else {
             return;
         };
-        let start = order.ends[input];
-        let end = order.ends.get(input + 1).copied().unwrap_or(order.commands.len());
+        let (CommandOffset(start), CommandOffset(end)) = order.offsets(input);
         for command in &order.commands[start..end] {
             if let Command::Assign(assign) = command
                 && assign.provide
@@ -348,10 +366,10 @@ pub fn applied_order(path: &str, script: &Script, position: usize) -> Vec<Implic
         return Vec::new();
     }
     vec![ImplicitScript {
-        position,
+        position: InputBoundary(position),
         path: path.to_string(),
         input_command_ends: script.input_command_ends.clone(),
-        command_fragment: Some((0, sections.commands().to_vec())),
+        command_fragment: Some((CommandOffset(0), sections.commands().to_vec())),
         applied_fragment: true,
         ..Default::default()
     }]
@@ -371,7 +389,7 @@ pub fn ordered_directives(
         vec![directives(path, script)?]
     };
     for script in &mut scripts {
-        script.position = position;
+        script.position = InputBoundary(position);
     }
     let order = CommandOrder::for_mode(&mut scripts, lld);
     Ok((scripts, order))

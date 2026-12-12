@@ -2,11 +2,56 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::{Cursor, write_blob, write_usize};
 use std::sync::Arc;
 
-pub const TLS: usize = 0;
-pub const CALLBACKS: usize = 1;
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderedGroup {
+    Tls = 0,
+    Callbacks = 1,
+}
+pub const TLS: OrderedGroup = OrderedGroup::Tls;
+pub const CALLBACKS: OrderedGroup = OrderedGroup::Callbacks;
+impl OrderedGroup {
+    pub const ALL: [Self; 2] = [TLS, CALLBACKS];
+    pub fn index(self) -> usize {
+        self as usize
+    }
+    pub fn bit(self) -> u8 {
+        1 << self.index()
+    }
+}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ActiveGroups(u8);
+impl ActiveGroups {
+    pub fn from_mask(mask: u8) -> Option<Self> {
+        (mask <= 3).then_some(Self(mask))
+    }
+    fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+    pub fn insert(&mut self, group: OrderedGroup) {
+        self.0 |= group.bit();
+    }
+    pub fn contains(self, group: OrderedGroup) -> bool {
+        self.0 & group.bit() != 0
+    }
+    pub fn tls(self) -> bool {
+        self.contains(TLS)
+    }
+    pub fn callbacks_only(self) -> bool {
+        self.0 == CALLBACKS.bit()
+    }
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+    pub fn mask(self) -> u8 {
+        self.0
+    }
+}
+
 const MAGIC: &[u8; 8] = b"BPEORDRD";
 
-pub fn group(name: &[u8]) -> Option<usize> {
+pub fn group(name: &[u8]) -> Option<OrderedGroup> {
     if bald_coff_types::section_family::is_tls(name) {
         Some(TLS)
     } else if bald_coff_types::section_family::is_crt_table(name) {
@@ -23,7 +68,7 @@ pub fn group(name: &[u8]) -> Option<usize> {
 pub fn namespace(name: &[u8]) -> &[u8] {
     name.iter().rposition(|&b| b == b'$').map_or(name, |at| &name[..at])
 }
-pub fn tracked_group(name: &[u8], registries: &[Vec<u8>]) -> Option<usize> {
+pub fn tracked_group(name: &[u8], registries: &[Vec<u8>]) -> Option<OrderedGroup> {
     let id = group(name)?;
     (id == TLS
         || bald_coff_types::section_family::is_crt_table(name)
@@ -32,7 +77,7 @@ pub fn tracked_group(name: &[u8], registries: &[Vec<u8>]) -> Option<usize> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Row {
+pub struct Row<D = OrderedDefinitions> {
     pub owner: u32,
     pub ordinal: u32,
     pub output: u32,
@@ -41,22 +86,79 @@ pub struct Row {
     pub len: u64,
     pub key: Vec<u8>,
     pub name: Vec<u8>,
-    pub definitions: Vec<(u128, u32)>,
+    pub definitions: D,
+}
+
+/// Construction collects definitions in symbol order. Only finished rows
+/// enter the proof or the placement overlay.
+pub type PendingRow = Row<Vec<(u128, u32)>>;
+impl PendingRow {
+    pub fn finish(self) -> Row {
+        let Self { owner, ordinal, output, alignment, offset, len, key, name, definitions } = self;
+        Row { owner, ordinal, output, alignment, offset, len, key, name, definitions: definitions.into() }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OrderedDefinitions(Vec<(u128, u32)>);
+impl OrderedDefinitions {
+    fn checked(definitions: Vec<(u128, u32)>) -> Option<Self> {
+        definitions.windows(2).all(|w| w[0].0 < w[1].0).then_some(Self(definitions))
+    }
+}
+impl From<Vec<(u128, u32)>> for OrderedDefinitions {
+    fn from(mut definitions: Vec<(u128, u32)>) -> Self {
+        definitions.sort_unstable_by_key(|d| d.0);
+        definitions.dedup_by_key(|d| d.0);
+        Self(definitions)
+    }
+}
+impl FromIterator<(u128, u32)> for OrderedDefinitions {
+    fn from_iter<I: IntoIterator<Item = (u128, u32)>>(items: I) -> Self {
+        Vec::from_iter(items).into()
+    }
+}
+impl std::ops::Deref for OrderedDefinitions {
+    type Target = [(u128, u32)];
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Owner {
+pub struct NonEmptyGroups(ActiveGroups);
+impl NonEmptyGroups {
+    pub fn new(groups: ActiveGroups) -> Option<Self> {
+        (!groups.is_empty()).then_some(Self(groups))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Owner<G = ActiveGroups> {
     pub id: u32,
-    pub groups: u8,
+    pub groups: G,
     pub shapes: [[u8; 16]; 2],
 }
 
-fn directory_owner(row: &[u8; 72]) -> Option<Owner> {
+impl Owner {
+    pub fn base(self) -> Option<Owner<NonEmptyGroups>> {
+        Some(Owner { id: self.id, groups: NonEmptyGroups::new(self.groups)?, shapes: self.shapes })
+    }
+}
+
+fn directory_header(row: &[u8; 72]) -> Option<(u32, NonEmptyGroups)> {
     let id = u32::from_le_bytes(row[..4].try_into().ok()?);
-    if id == u32::MAX || row[4] == 0 || row[4] > 3 || row[5..8] != [0; 3] {
+    // Read the mask and all three reserved zero bytes together.
+    let mask = Le::get_at::<u32>(row, 4);
+    if id == u32::MAX || !(1..=3).contains(&mask) {
         return None;
     }
-    Some(Owner { id, groups: row[4], shapes: [row[8..24].try_into().ok()?, row[24..40].try_into().ok()?] })
+    let groups = NonEmptyGroups(ActiveGroups(mask as u8));
+    Some((id, groups))
+}
+fn directory_owner(row: &[u8; 72]) -> Option<Owner> {
+    let (id, groups) = directory_header(row)?;
+    Some(Owner { id, groups: groups.0, shapes: [row[8..24].try_into().ok()?, row[24..40].try_into().ok()?] })
 }
 
 #[derive(Clone, Debug)]
@@ -75,33 +177,33 @@ fn hash(bytes: &[u8]) -> [u8; 16] {
     twox_hash::XxHash3_128::oneshot(bytes).to_le_bytes()
 }
 impl Proof<'static> {
-    pub fn record(groups: [&[Row]; 2], owners: &[Owner]) -> Self {
+    pub fn record(groups: [&[Row]; 2], owners: &[Owner<NonEmptyGroups>]) -> Self {
         if groups.iter().all(|rows| rows.is_empty()) && owners.is_empty() {
             return Self::default();
         }
         assert!(owners.windows(2).all(|w| w[0].id < w[1].id));
         let mut encoded: [Vec<u8>; 2] = std::array::from_fn(|_| Vec::new());
         let mut offsets: [std::collections::BTreeMap<u32, (u64, u64)>; 2] = std::array::from_fn(|_| Default::default());
-        for id in 0..2 {
+        for id in OrderedGroup::ALL {
             let mut by_owner = std::collections::BTreeMap::<u32, Vec<&Row>>::new();
-            for row in groups[id] {
+            for row in groups[id.index()] {
                 assert_eq!(group(&row.name), Some(id));
                 by_owner.entry(row.owner).or_default().push(row);
             }
             for (owner, rows) in by_owner {
-                let start = encoded[id].len() as u64;
-                encoded[id].extend_from_slice(&[0; 16]);
-                let data = encode_rows(rows.iter().copied(), &mut encoded[id]);
-                let digest = hash(&encoded[id][data..]);
-                encoded[id][start as usize..start as usize + 16].copy_from_slice(&digest);
-                offsets[id].insert(owner, (start, encoded[id].len() as u64 - start));
+                let start = encoded[id.index()].len() as u64;
+                encoded[id.index()].extend_from_slice(&[0; 16]);
+                let data = encode_rows(rows.iter().copied(), &mut encoded[id.index()]);
+                let digest = hash(&encoded[id.index()][data..]);
+                encoded[id.index()][start as usize..start as usize + 16].copy_from_slice(&digest);
+                offsets[id.index()].insert(owner, (start, encoded[id.index()].len() as u64 - start));
             }
         }
         let mut directory = Vec::with_capacity(owners.len() * 72);
         for owner in owners {
-            assert!(owner.id != u32::MAX && owner.groups != 0 && owner.groups <= 3);
+            assert!(owner.id != u32::MAX);
             directory.extend_from_slice(&owner.id.to_le_bytes());
-            directory.extend_from_slice(&[owner.groups, 0, 0, 0]);
+            directory.extend_from_slice(&[owner.groups.0.mask(), 0, 0, 0]);
             for shape in owner.shapes {
                 directory.extend_from_slice(&shape);
             }
@@ -162,16 +264,17 @@ impl<'a> Proof<'a> {
         }
         Some(Some(directory_owner(row)?))
     }
-    pub fn rows(&self, wanted: usize) -> Option<Vec<Row>> {
-        if wanted > CALLBACKS {
-            return None;
-        }
+    /// ```compile_fail
+    /// use bald_pe_incr_ordered_state::{Proof, CALLBACKS};
+    /// Proof::default().rows(CALLBACKS.bit());
+    /// ```
+    pub fn rows(&self, wanted: OrderedGroup) -> Option<Vec<Row>> {
         if self.bytes().is_empty() {
             return Some(Vec::new());
         }
         let mut c = Cursor::new(self.bytes().strip_prefix(MAGIC)?);
         c.blob()?;
-        for id in 0..2 {
+        for id in OrderedGroup::ALL {
             let expected = c.array::<16>()?;
             let data = c.blob()?;
             if id == wanted {
@@ -204,7 +307,7 @@ pub fn encode_row(row: &Row, bytes: &mut Vec<u8>) {
     write_blob(bytes, &row.key);
     write_blob(bytes, &row.name);
     write_usize(bytes, row.definitions.len());
-    for (key, value) in &row.definitions {
+    for (key, value) in row.definitions.iter() {
         bytes.extend_from_slice(&key.to_le_bytes());
         bytes.extend_from_slice(&value.to_le_bytes());
     }
@@ -232,10 +335,7 @@ fn encode_rows<'a>(rows: impl ExactSizeIterator<Item = &'a Row> + Clone, bytes: 
     bytes[at..start].copy_from_slice(&len.to_le_bytes());
     start
 }
-pub fn decode_rows(bytes: &[u8], id: usize) -> Option<Vec<Row>> {
-    if id > CALLBACKS {
-        return None;
-    }
+pub fn decode_rows(bytes: &[u8], id: OrderedGroup) -> Option<Vec<Row>> {
     let mut c = Cursor::new(bytes);
     let mut rows = Vec::new();
     for _ in 0..c.count(48)? {
@@ -252,9 +352,7 @@ pub fn decode_rows(bytes: &[u8], id: usize) -> Option<Vec<Row>> {
         for _ in 0..count {
             definitions.push((u128::from_le_bytes(c.array()?), u32::from_le_bytes(c.array()?)));
         }
-        if definitions.windows(2).any(|w| w[0].0 >= w[1].0) {
-            return None;
-        }
+        let definitions = OrderedDefinitions::checked(definitions)?;
         if owner == u32::MAX
             || output >= 1 << 31
             || !alignment.is_power_of_two()
@@ -270,17 +368,73 @@ pub fn decode_rows(bytes: &[u8], id: usize) -> Option<Vec<Row>> {
     c.is_done().then_some(rows)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnerUpdate {
+    pub owner: Owner,
+    pub rows: [Vec<Row>; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableExtent {
+    output: u32,
+    start: u64,
+    capacity: std::num::NonZeroU64,
+}
+impl TableExtent {
+    pub fn new(output: u32, start: u64, capacity: u64) -> Option<Self> {
+        start.checked_add(capacity)?;
+        Some(Self { output, start, capacity: std::num::NonZeroU64::new(capacity)? })
+    }
+    pub fn output(self) -> u32 {
+        self.output
+    }
+    pub fn bounds(self) -> (u64, u64) {
+        (self.start, self.start + self.capacity.get())
+    }
+    fn encode(self, bytes: &mut Vec<u8>) {
+        bytes.extend_from_slice(&self.output.to_le_bytes());
+        bytes.extend_from_slice(&self.start.to_le_bytes());
+        bytes.extend_from_slice(&self.capacity.get().to_le_bytes());
+    }
+    fn decode(c: &mut Cursor<'_>) -> Option<Self> {
+        Self::new(u32::from_le_bytes(c.array()?), u64::from_le_bytes(c.array()?), u64::from_le_bytes(c.array()?))
+    }
+}
+
 /// Only owner-shape changes are durable. Current physical slots already live
 /// in ordinary object details; projections are local to one transaction.
 pub struct Groups<'a> {
     pub proof: Proof<'a>,
-    pub updates: std::collections::BTreeMap<u32, Owner>,
-    pub extents: [Option<(u32, u64, u64)>; 2],
-    pub named_extents: std::collections::BTreeMap<Vec<u8>, (u32, u64, u64)>,
-    pub active: u8,
+    pub updates: std::collections::BTreeMap<u32, OwnerUpdate>,
+    pub extents: [Option<TableExtent>; 2],
+    pub named_extents: std::collections::BTreeMap<Vec<u8>, TableExtent>,
+    pub active: ActiveGroups,
     pub projected: Vec<Row>,
     pub previous: Vec<Row>,
-    pub changed_rows: std::collections::BTreeMap<u32, [Vec<Row>; 2]>,
+    /// Unchanged owners whose CRT table entries a reflow moves instead of
+    /// replaying them, sorted; and where each row went. Local to a patch.
+    pub moved: MovableOwners,
+    pub moves: Vec<Move>,
+    /// The objects a patch must replay first when it cannot copy them so.
+    pub fallback: Vec<u32>,
+}
+/// An unchanged owner's table row a reflow moved, in its output section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Move {
+    pub owner: u32,
+    pub output: u32,
+    pub old: OldOffset,
+    pub new: NewOffset,
+    pub len: u64,
+}
+impl Move {
+    pub fn changed(&self) -> bool {
+        self.old.0 != self.new.0
+    }
+    pub fn shift(&self, base: u64, rva: u64) -> Option<u64> {
+        let at = base + self.old.0;
+        (at..at + self.len.max(1)).contains(&rva).then(|| rva - self.old.0 + self.new.0)
+    }
 }
 impl<'a> Groups<'a> {
     pub fn new(proof: Proof<'a>) -> Self {
@@ -289,51 +443,47 @@ impl<'a> Groups<'a> {
             updates: std::collections::BTreeMap::new(),
             extents: [None; 2],
             named_extents: Default::default(),
-            active: 0,
+            active: ActiveGroups::default(),
             projected: Vec::new(),
             previous: Vec::new(),
-            changed_rows: std::collections::BTreeMap::new(),
+            moved: MovableOwners::default(),
+            moves: Vec::new(),
+            fallback: Vec::new(),
         }
     }
     pub fn owner(&self, id: u32) -> Option<Option<Owner>> {
-        if let Some(owner) = self.updates.get(&id) { Some(Some(*owner)) } else { self.proof.owner(id) }
+        if let Some(owner) = self.updates.get(&id) { Some(Some(owner.owner)) } else { self.proof.owner(id) }
     }
-    pub fn note(&mut self, owner: Owner) -> Option<()> {
+    pub fn note(&mut self, owner: Owner, rows: impl FnOnce() -> [Vec<Row>; 2]) -> Option<()> {
         let original = self.proof.owner(owner.id)?;
-        if original == Some(owner) || original.is_none() && owner.groups == 0 {
+        if original == Some(owner) || original.is_none() && owner.groups.is_empty() {
             self.updates.remove(&owner.id);
-            self.changed_rows.remove(&owner.id);
         } else {
-            self.updates.insert(owner.id, owner);
+            self.updates.insert(owner.id, OwnerUpdate { owner, rows: rows() });
         }
         Some(())
     }
     pub fn encode_updates(&self, bytes: &mut Vec<u8>) {
         for extent in self.extents {
             write_usize(bytes, usize::from(extent.is_some()));
-            if let Some((output, start, capacity)) = extent {
-                bytes.extend_from_slice(&output.to_le_bytes());
-                bytes.extend_from_slice(&start.to_le_bytes());
-                bytes.extend_from_slice(&capacity.to_le_bytes());
+            if let Some(extent) = extent {
+                extent.encode(bytes);
             }
         }
         write_usize(bytes, self.named_extents.len());
-        for (name, &(output, start, capacity)) in &self.named_extents {
+        for (name, extent) in &self.named_extents {
             write_blob(bytes, name);
-            bytes.extend_from_slice(&output.to_le_bytes());
-            bytes.extend_from_slice(&start.to_le_bytes());
-            bytes.extend_from_slice(&capacity.to_le_bytes());
+            extent.encode(bytes);
         }
         write_usize(bytes, self.updates.len());
-        for owner in self.updates.values() {
+        for OwnerUpdate { owner, rows } in self.updates.values() {
             bytes.extend_from_slice(&owner.id.to_le_bytes());
-            bytes.extend_from_slice(&[owner.groups, 0, 0, 0]);
+            bytes.extend_from_slice(&[owner.groups.mask(), 0, 0, 0]);
             for shape in owner.shapes {
                 bytes.extend_from_slice(&shape);
             }
-            for id in 0..2 {
-                let rows = self.changed_rows.get(&owner.id).map_or(&[][..], |r| &r[id]);
-                encode_rows(rows.iter(), bytes);
+            for block in rows {
+                encode_rows(block.iter(), bytes);
             }
         }
     }
@@ -341,35 +491,23 @@ impl<'a> Groups<'a> {
         let mut this = Self::new(proof);
         for extent in &mut this.extents {
             if c.flag()? {
-                let output = u32::from_le_bytes(c.array()?);
-                let start = u64::from_le_bytes(c.array()?);
-                let capacity = u64::from_le_bytes(c.array()?);
-                if capacity == 0 || start.checked_add(capacity).is_none() {
-                    return None;
-                }
-                *extent = Some((output, start, capacity));
+                *extent = Some(TableExtent::decode(c)?);
             }
         }
         for _ in 0..c.count(21)? {
             let name = c.blob()?.to_vec();
-            let output = u32::from_le_bytes(c.array()?);
-            let start = u64::from_le_bytes(c.array()?);
-            let capacity = u64::from_le_bytes(c.array()?);
-            if name.is_empty()
-                || capacity == 0
-                || start.checked_add(capacity).is_none()
-                || this.named_extents.last_key_value().is_some_and(|(old, _)| old >= &name)
-            {
+            let extent = TableExtent::decode(c)?;
+            if name.is_empty() || this.named_extents.last_key_value().is_some_and(|(old, _)| old >= &name) {
                 return None;
             }
-            this.named_extents.insert(name, (output, start, capacity));
+            this.named_extents.insert(name, extent);
         }
         for _ in 0..c.count(40)? {
             let id = u32::from_le_bytes(c.array()?);
             let mask = c.array::<4>()?;
+            let groups = ActiveGroups::from_mask(mask[0])?;
             let shapes = [c.array()?, c.array()?];
             if id as usize >= count
-                || mask[0] > 3
                 || mask[1..] != [0; 3]
                 || this.updates.last_key_value().is_some_and(|(&previous, _)| previous >= id)
             {
@@ -379,8 +517,8 @@ impl<'a> Groups<'a> {
             if rows.iter().flatten().any(|row| row.owner != id) {
                 return None;
             }
-            this.changed_rows.insert(id, rows);
-            this.updates.insert(id, Owner { id, groups: mask[0], shapes });
+            let owner = Owner { id, groups, shapes };
+            this.updates.insert(id, OwnerUpdate { owner, rows });
         }
         Some(this)
     }
@@ -399,34 +537,51 @@ impl<'a> Groups<'a> {
         }
         Some(Some(Box::new(Self::decode_updates(Proof::borrowed(seed)?, c, count)?)))
     }
-    pub fn participants(&self, mask: u8, count: usize) -> Option<Vec<u32>> {
+    pub fn participants(&self, mask: ActiveGroups, count: usize) -> Option<Vec<u32>> {
         let mut owners = Vec::new();
-        let mut updates = self.updates.iter().peekable();
+        let mut updates = self.updates.iter();
+        let mut next = updates.next();
         let mut previous = None;
         if !self.proof.bytes().is_empty() {
             let mut c = Cursor::new(self.proof.bytes().strip_prefix(MAGIC)?);
-            for row in c.blob()?.as_chunks::<72>().0 {
-                let owner = directory_owner(row)?;
-                let id = owner.id;
+            let directory = c.blob()?.as_chunks::<72>().0;
+            owners.reserve(directory.len() + self.updates.len());
+            for row in directory {
+                let (id, groups) = directory_header(row)?;
                 if id as usize >= count || previous.is_some_and(|old| old >= id) {
                     return None;
                 }
                 previous = Some(id);
-                let mut replacement = None;
-                while let Some((&key, &changed)) = updates.next_if(|&(&key, _)| key <= id) {
+                // Keep only the key and mask hot. Neither the shape hashes
+                // nor the rows participate in this merge.
+                let mut selected = (id, groups.0);
+                while let Some((&key, update)) = next {
+                    if key > id {
+                        break;
+                    }
+                    next = updates.next();
+                    let changed = &update.owner;
                     if key == id {
-                        replacement = Some(changed);
-                    } else if changed.groups & mask != 0 {
+                        selected = (changed.id, changed.groups);
+                        break;
+                    }
+                    if changed.groups.intersects(mask) {
                         owners.push(changed.id);
                     }
                 }
-                let owner = replacement.unwrap_or(owner);
-                if owner.groups & mask != 0 {
-                    owners.push(owner.id);
+                if selected.1.intersects(mask) {
+                    owners.push(selected.0);
                 }
             }
         }
-        owners.extend(updates.filter_map(|(_, owner)| (owner.groups & mask != 0).then_some(owner.id)));
+        if self.proof.bytes().is_empty() {
+            owners.reserve(self.updates.len());
+        }
+        for (_, update) in next.into_iter().chain(updates) {
+            if update.owner.groups.intersects(mask) {
+                owners.push(update.owner.id);
+            }
+        }
         Some(owners)
     }
 }
@@ -442,10 +597,7 @@ pub fn symbol_key(name: &[u8]) -> u128 {
 
 impl Proof<'_> {
     /// Read only one owner's indexed contribution block on its first edit.
-    pub fn owner_rows(&self, owner: u32, group: usize) -> Option<Vec<Row>> {
-        if group > CALLBACKS {
-            return None;
-        }
+    pub fn owner_rows(&self, owner: u32, group: OrderedGroup) -> Option<Vec<Row>> {
         if self.bytes().is_empty() {
             return Some(Vec::new());
         }
@@ -456,13 +608,13 @@ impl Proof<'_> {
             return Some(Vec::new());
         };
         self.owner(owner)??;
-        let at = 40 + group * 16;
+        let at = 40 + group.index() * 16;
         let start = usize::try_from(u64::from_le_bytes(row[at..at + 8].try_into().ok()?)).ok()?;
         let len = usize::try_from(u64::from_le_bytes(row[at + 8..at + 16].try_into().ok()?)).ok()?;
         if len == 0 {
             return (start == 0).then(Vec::new);
         }
-        for id in 0..2 {
+        for id in OrderedGroup::ALL {
             c.array::<16>()?;
             let data = c.blob()?;
             if id != group {
@@ -479,4 +631,44 @@ impl Proof<'_> {
         }
         None
     }
+}
+
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OldOffset(pub u64);
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NewOffset(pub u64);
+
+/// Unchanged owners a callbacks reflow may keep out of the patch, their
+/// rows copied (`bald_pe_incr_ordered::moved`). A TLS reflow replays them.
+#[derive(Default, Clone)]
+pub struct MovableOwners(Vec<u32>);
+impl MovableOwners {
+    pub fn prove(active: ActiveGroups, mut missing: Vec<u32>) -> Result<Self, Vec<u32>> {
+        missing.sort_unstable();
+        if !missing.is_empty() && !active.callbacks_only() {
+            return Err(missing);
+        }
+        Ok(Self(missing))
+    }
+    pub fn ids(&self) -> &[u32] {
+        &self.0
+    }
+    pub fn contains(&self, owner: u32) -> bool {
+        self.0.binary_search(&owner).is_ok()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+#[test]
+fn move_requires_a_callbacks_reflow_only() {
+    let mut active = ActiveGroups::default();
+    active.insert(CALLBACKS);
+    assert_eq!(MovableOwners::prove(active, vec![3, 1]).unwrap().ids(), &[1, 3]);
+    active.insert(TLS);
+    assert_eq!(MovableOwners::prove(active, vec![3, 1]).err(), Some(vec![1, 3]));
+    assert!(MovableOwners::prove(active, Vec::new()).unwrap().is_empty());
 }

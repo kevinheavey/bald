@@ -2,7 +2,7 @@ mod ordinary;
 use bald_coff::CoffObject;
 use bald_coff_types::align_of_characteristics;
 use bald_pe_incr_model::FIXED_RUN;
-use bald_pe_incr_ordered_state::{Owner, Proof, Row, tracked_group};
+use bald_pe_incr_ordered_state::{ActiveGroups, NonEmptyGroups, Owner, PendingRow, Proof, Row, tracked_group};
 use bald_pe_incr_refs::policy::fixed_position;
 use bald_pe_write_prepare::Prepared;
 use rayon::prelude::*;
@@ -12,10 +12,10 @@ use rayon::prelude::*;
 type Run = (u32, u64, u64, u32, bool);
 pub type Runs = Vec<Vec<(u32, u64, u64)>>;
 #[derive(Default)]
-struct Capture {
+struct Capture<D> {
     runs: Vec<Run>,
-    rows: [Vec<Row>; 2],
-    owners: Vec<Owner>,
+    rows: [Vec<Row<D>>; 2],
+    owners: Vec<Owner<NonEmptyGroups>>,
 }
 fn exception_records(name: &[u8]) -> bool {
     bald_coff_types::section_family::is_pdata(name)
@@ -58,8 +58,8 @@ pub fn record(
                 if !bald_coff_types::SyntheticObject::Incremental.is(&object.name)
                     && let Some(id) = tracked_group(name, registries)
                 {
-                    present |= 1 << id;
-                    capture.rows[id].push(Row {
+                    present |= id.bit();
+                    capture.rows[id.index()].push(Row {
                         owner: oi as u32,
                         ordinal: si as u32,
                         output: placement.out.index() as u32,
@@ -101,20 +101,14 @@ pub fn record(
                             .push((bald_pe_incr_ordered_state::symbol_key(object.symbol_name(symbol)), symbol.value));
                     }
                 }
-                for rows in &mut capture.rows {
-                    for row in rows.iter_mut().rev().take_while(|r| r.owner == oi as u32) {
-                        row.definitions.sort_unstable_by_key(|d| d.0);
-                        row.definitions.dedup_by_key(|d| d.0);
-                    }
-                }
                 let mut ordinals = std::collections::BTreeMap::<&[u8], usize>::new();
-                let mut raw_groups = 0;
+                let mut raw_groups = ActiveGroups::default();
                 let mut bytes: [Vec<u8>; 2] = std::array::from_fn(|_| Vec::new());
                 for (si, header) in object.sections.iter().enumerate() {
                     let name = object.section_name_at(si);
                     if let Some(id) = tracked_group(name, registries) {
-                        raw_groups |= 1 << id;
-                        bald_cache_codec::write_blob(&mut bytes[id], name);
+                        raw_groups.insert(id);
+                        bald_cache_codec::write_blob(&mut bytes[id.index()], name);
                         let ordinal = if bald_pe_incr_model::keys::numbered(prepared.comdats[oi][si]) {
                             let next = ordinals.entry(name).or_default();
                             let value = *next;
@@ -124,21 +118,29 @@ pub fn record(
                             0
                         };
                         let key = bald_pe_incr_model::keys::section_key(object, &prepared.comdats[oi], si, ordinal);
-                        bald_cache_codec::write_blob(&mut bytes[id], &key);
+                        bald_cache_codec::write_blob(&mut bytes[id.index()], &key);
                         if let Some((id, at)) = targets[si] {
                             capture.rows[id][at].key = key;
                         }
                         for value in [header.size_of_raw_data, header.virtual_size, header.characteristics] {
-                            bytes[id].extend_from_slice(&value.to_le_bytes());
+                            bytes[id.index()].extend_from_slice(&value.to_le_bytes());
                         }
                     }
                 }
                 let shapes = bytes.map(|bytes| {
                     if bytes.is_empty() { [0; 16] } else { twox_hash::XxHash3_128::oneshot(&bytes).to_le_bytes() }
                 });
-                capture.owners.push(Owner { id: oi as u32, groups: raw_groups, shapes });
+                capture
+                    .owners
+                    .push(Owner { id: oi as u32, groups: raw_groups, shapes }.base().expect("tracked group present"));
             }
             capture
+        })
+        // Finish definitions on their collecting workers, before combining rows.
+        .map(|capture| Capture {
+            runs: capture.runs,
+            rows: capture.rows.map(|group| group.into_iter().map(PendingRow::finish).collect()),
+            owners: capture.owners,
         })
         .reduce(Capture::default, |mut a, mut b| {
             a.runs.append(&mut b.runs);

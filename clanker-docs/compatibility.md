@@ -555,7 +555,10 @@ IR input that no plugin claims. Plugins are never ignored silently:
 ### Linking
 
 - The COFF driver defaults to incremental layout with `/DEBUG` unless
-  explicit `/OPT:REF` or `/OPT:ICF` disables the default. `/INCREMENTAL[:NO]`
+  explicit `/OPT:REF` or `/OPT:ICF` disables the default. A Cargo binary's
+  dev-profile link (`CARGO_BIN_NAME` set, `/DEBUG /OPT:REF,NOICF` as rustc
+  writes it) keeps the layout, and with it unreferenced sections, as
+  rustc's `--gc-sections` links do on ELF. `/INCREMENTAL[:NO]`
   and Bald's `--incremental` and `--no-incremental` set the same layout
   control. The last explicit setting wins. Explicit `/OPT:REF` disables
   incremental layout and warns if the command also requests it. Run as

@@ -9,11 +9,11 @@ pub fn specs(requests: &[ExportRequest]) -> Vec<String> {
                 s.push('=');
                 s.push_str(&r.target.to_string());
             }
-            if let Some(n) = r.ordinal {
+            if let Some(n) = r.ordinal() {
                 s.push_str(&format!(",@{n}"));
             }
             for (set, flag) in
-                [(r.noname, "NONAME"), (r.data, "DATA"), (r.private, "PRIVATE"), (r.constant, "CONSTANT")]
+                [(r.noname(), "NONAME"), (r.data, "DATA"), (r.private, "PRIVATE"), (r.constant, "CONSTANT")]
             {
                 if set {
                     s.push(',');

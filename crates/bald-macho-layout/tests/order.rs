@@ -13,7 +13,7 @@ fn section(name: &str, flags: u32, text: bool) -> OutSec {
         sectname: name.into(),
         flags,
         align_pow2: 3,
-        size: 8,
+        extent: 8u64.into(),
         addr: 0,
         offset: 0,
         zerofill: matches!(flags, S_THREAD_LOCAL_ZEROFILL | S_ZEROFILL),
@@ -108,7 +108,8 @@ fn snapshot(result: &(ImageLayout, Vec<OutSec>)) -> Vec<u8> {
                 s.sectname,
                 s.flags,
                 s.align_pow2,
-                s.size,
+                s.extent.allocated(),
+                s.extent.parts().1,
                 s.addr,
                 s.offset,
                 s.zerofill,
@@ -170,12 +171,13 @@ fn utf8_names_keep_input_and_stable_tie_order() {
 fn section_wire(s: &OutSec) -> String {
     let text = |value: &str| serde_json::to_string(value).unwrap();
     format!(
-        r#"{{"segment":{},"name":{},"flags":{},"align":{},"size":{},"addr":{},"offset":{},"zerofill":{},"reserved1":{},"reserved2":{}}}"#,
+        r#"{{"segment":{},"name":{},"flags":{},"align":{},"size":{},"private_tail":{},"addr":{},"offset":{},"zerofill":{},"reserved1":{},"reserved2":{}}}"#,
         text(&s.segname),
         text(&s.sectname),
         s.flags,
         s.align_pow2,
-        s.size,
+        s.extent.allocated(),
+        s.extent.parts().1,
         s.addr,
         s.offset,
         s.zerofill,
@@ -226,6 +228,7 @@ fn cache_keys_records_and_replay_use_the_section_wire_format() {
         section("__slash\\", S_ATTR_PURE_INSTRUCTIONS, true),
         section("__line\n", S_ATTR_PURE_INSTRUCTIONS, true),
         section("__data", 0, false),
+        section("__target", 0, false),
     ];
     for (i, section) in sections.iter_mut().enumerate() {
         section.reserved1 = i as u32;
@@ -241,6 +244,10 @@ fn cache_keys_records_and_replay_use_the_section_wire_format() {
         assert_eq!(stored["sections"].as_array().unwrap().len(), sections.len());
         assert_eq!(stored["sections"][1]["name"], "__quote\"");
         assert_eq!(stored["sections"][4]["reserved2"], 17);
+        let target = &expected.1[5];
+        assert_eq!(stored["sections"][5]["private_tail"], target.extent.parts().1);
+        assert_eq!(target.extent.parts().1 > 0, incremental);
+        assert_eq!(target.extent.visible(), 8);
         assert_eq!(stored["text_vm"], expected.0.text_vmsize);
         assert_eq!(stored["linkedit"], expected.0.linkedit_fileoff);
         assert_eq!(stored["commands"], expected.0.sizeofcmds);
@@ -275,7 +282,7 @@ fn section_then_segment_rename_accepts_an_absent_source() {
                 routed_inputs(
                     vec![section("__original", 0, false), {
                         let mut empty = section("__data", 0, false);
-                        empty.size = 0;
+                        empty.extent = 0u64.into();
                         empty
                     }],
                     &header,
@@ -322,10 +329,10 @@ fn thread_variable_descriptors_have_pointer_alignment() {
         for alignment in [0, 1, 3, 5] {
             let mut data = section("__data", 0, false);
             data.align_pow2 = 0;
-            data.size = 1;
+            data.extent = 1u64.into();
             let mut descriptor = section("__thread_vars", S_THREAD_LOCAL_VARIABLES, false);
             descriptor.align_pow2 = alignment;
-            descriptor.size = 24;
+            descriptor.extent = 24u64.into();
             let sections = vec![data, descriptor];
             let header = HeaderOptions::default();
             let fresh = run(sections.clone(), &header, arch, OutputMode::Dylib, None);

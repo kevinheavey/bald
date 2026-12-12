@@ -119,3 +119,92 @@ fn x86_data_in_code_transitions() {
 fn arm_data_in_code_transitions() {
     run(true);
 }
+
+/// Data placed in `__TEXT,__text` is read through its address, not called.
+/// When an edit moves such data, an unchanged object that loads it through a
+/// page-relative or RIP-relative reference still reads the data's current
+/// contents, exactly as in a fresh link.
+#[test]
+fn unchanged_readers_of_moved_text_data_read_the_data() {
+    if !bald_test_support_macho::macho::have_tools() {
+        return;
+    }
+    let table = [10u32, 20, 30, 40].iter().flat_map(|word| word.to_le_bytes()).collect::<Vec<_>>();
+    for arm in [true, false] {
+        let t = bald_test_support_macho::macho::Md::new();
+        let target = if arm { "arm64-apple-macos11" } else { "x86_64-apple-macos11" };
+        let object = |name: &str, source: &str| {
+            t.cc_for(target, &format!("{name}.s"), &format!("{source}\n.subsections_via_symbols\n"));
+        };
+        object(
+            "reader",
+            if arm {
+                ".text\n.globl _reader\n_reader:\nadrp x8, _tbl@PAGE\nadd x8, x8, _tbl@PAGEOFF\nldr w0, [x8]\nret"
+            } else {
+                ".text\n.globl _reader\n_reader:\nleaq _tbl(%rip), %rax\nmovl (%rax), %eax\nretq"
+            },
+        );
+        object("pad", if arm { ".text\n.globl _pad\n_pad: ret" } else { ".text\n.globl _pad\n_pad: retq" });
+        let link = |fresh: bool| {
+            let output = t.path(if fresh { "fresh.dylib" } else { "out.dylib" });
+            let result = Command::new(env!("CARGO_BIN_EXE_bald"))
+                .args([
+                    "--no-fork",
+                    "--threads=1",
+                    "--incremental",
+                    "--stats",
+                    "-arch",
+                    if arm { "arm64" } else { "x86_64" },
+                    "-dylib",
+                    "-platform_version",
+                    "macos",
+                    "11",
+                    "11",
+                    "-install_name",
+                    "/test/text-data.dylib",
+                ])
+                .args(["reader.o", "table.o", "pad.o"].map(|name| t.path(name)))
+                .arg("-o")
+                .arg(&output)
+                .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
+                .output()
+                .unwrap();
+            bald_test_support_macho::macho::assert_success(&result, "text data link");
+            (output, String::from_utf8_lossy(&result.stderr).into_owned())
+        };
+        for (step, tail) in ["", ".space 400"].into_iter().enumerate() {
+            object("table", &format!(".text\n.globl _tbl\n.p2align 4\n_tbl:\n.long 10, 20, 30, 40\n{tail}"));
+            let (cached, log) = link(false);
+            if step > 0 {
+                assert!(log.contains("patch-link:"), "arm={arm}: {log}");
+            }
+            let (fresh, _) = link(true);
+            for image in [&fresh, &cached] {
+                let bytes = std::fs::read(image).unwrap();
+                let address =
+                    referenced_address(&bytes, bald_test_support_macho::macho::sym_addr(image, "_reader"), arm);
+                assert_eq!(
+                    bald_test_support_macho::image::read_at_vmaddr(&bytes, address, 16).unwrap(),
+                    table,
+                    "arm={arm} step={step} {}: _reader loads from {address:#x}, _tbl is at {:#x}\n{log}",
+                    image.display(),
+                    bald_test_support_macho::macho::sym_addr(image, "_tbl"),
+                );
+            }
+        }
+    }
+}
+/// The address the `adrp`/`add` pair or `leaq` at `reader` computes.
+fn referenced_address(bytes: &[u8], reader: u64, arm: bool) -> u64 {
+    let code = bald_test_support_macho::image::read_at_vmaddr(bytes, reader, 8).unwrap();
+    if arm {
+        let adrp = u32::from_le_bytes(code[..4].try_into().unwrap());
+        let add = u32::from_le_bytes(code[4..].try_into().unwrap());
+        let pages = i64::from((((((adrp >> 5) & 0x7ffff) << 2) | ((adrp >> 29) & 3)) << 11) as i32 >> 11);
+        let page = (reader & !0xfff).wrapping_add_signed(pages << 12);
+        page + u64::from((add >> 10) & 0xfff)
+    } else {
+        assert_eq!(code[..3], [0x48, 0x8d, 0x05], "leaq _tbl(%rip), %rax");
+        (reader + 7).wrapping_add_signed(i64::from(i32::from_le_bytes(code[3..7].try_into().unwrap())))
+    }
+}

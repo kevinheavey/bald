@@ -6,14 +6,13 @@ panic/signal/hang.
 Usage:  uv run --script scripts/fuzz-archive.py [seconds] [random-seed]
 """
 
-from fuzz_support import finish_mutations, mutation_settings, record_crash
-from fuzz_support import run_crash_command
 import os, sys, random, subprocess, tempfile, time
+
+from fuzz_support import finish_mutations, mutation_settings, run_mutation
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
 WORK = tempfile.mkdtemp(prefix="bald-arfuzz-")
-CR = os.path.join(WORK, "crashes"); os.makedirs(CR, exist_ok=True)
 AR_MAGIC = b"!<arch>\n"; THIN_MAGIC = b"!<thin>\n"
 
 
@@ -90,24 +89,16 @@ def mutate(data):
     return bytes(b)
 
 
-def run(data, main_o):
-    with tempfile.NamedTemporaryFile(suffix=".a", delete=False, dir=WORK) as f:
-        f.write(data); path = f.name
-    outp = os.path.join(WORK, "out.bin")
-    cmd = [BALD, "--no-fork", "-e", "main", "-o", outp, main_o, path]
-    return run_crash_command(cmd, cleanup=(path, outp), cwd=WORK, encoded_signals=False)
-
-
 def main():
     budget = mutation_settings(BALD, sys.argv)
     seeds, main_o = build_corpus()
     names = list(seeds)
     t0 = time.time(); n = 0; seen = {}
     while time.time() - t0 < budget:
-        v, err = run(mutate(seeds[random.choice(names)]), main_o)
+        command = [BALD, "--no-fork", "-e", "main", "-o", "@OUT@", main_o, "@IN@"]
+        run_mutation(WORK, seen, command, mutate(seeds[random.choice(names)]),
+                     suffix=".a", cwd=WORK, encoded_signals=False)
         n += 1
-        if record_crash(seen, v, err) is not None:
-            print(f"[{n}] {v}: {err[:110]!r}")
     sys.exit(finish_mutations(n, seen, WORK))
 
 

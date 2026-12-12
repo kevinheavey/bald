@@ -11,13 +11,12 @@ Usage:  uv run --script scripts/fuzz-macho.py [seconds] [random-seed]
 
 import os, sys, random, struct, subprocess, tempfile, shutil
 
-from fuzz_support import make_crash_classifier, mutate_bytes, mutation_settings, run_mutations
+
+from fuzz_support import run_mutations, mutation_settings, mutate_bytes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
 WORK = tempfile.mkdtemp(prefix="bald-machofuzz-")
-CRASH_DIR = os.path.join(WORK, "crashes")
-os.makedirs(CRASH_DIR, exist_ok=True)
 
 SRC = "extern int ext(int);\n__thread int tv = 3;\nint cv;\n" \
       "static int helper(int x){ return x*3; }\n" \
@@ -109,9 +108,6 @@ def corrupt_load_commands(b):
         b[random.randrange(len(b))] = random.randrange(256)
 
 
-classify = make_crash_classifier(BALD, WORK)
-
-
 MODES = [["-arch", "arm64", "-dylib", "@IN@"],
          ["-arch", "arm64", "@IN@", "@GOOD@"],
          ["-arch", "x86_64", "-dylib", "@IN@"],
@@ -132,8 +128,7 @@ def main():
         print("skipping: clang Apple cross target not available")
         shutil.rmtree(WORK, ignore_errors=True)
         return
-    sys.exit(run_mutations(seeds, mutate, lambda args, data: classify(args, data, good),
-                           MODES, CRASH_DIR, WORK, budget))
+    sys.exit(run_mutations(seeds, mutate, BALD, MODES, WORK, budget, good=good))
 
 
 if __name__ == "__main__":

@@ -212,7 +212,7 @@ pub fn load<'link>(
         bald_macho_eh_prune::implicit::validate_frame_targets(object)
     };
     let personality_failure = (state.objects.par_iter()).position_first(|object| frame_check(object).is_err());
-    let platform_version = match request.options.explicit_platform_version {
+    let platform_version = match request.options.has_platform_version() {
         true => request.options.platform_version,
         false => (state.objects.iter().find_map(macho_input::MachoObject::build_version))
             .unwrap_or(request.options.platform_version),

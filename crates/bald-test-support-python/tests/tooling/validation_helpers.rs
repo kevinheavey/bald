@@ -162,3 +162,118 @@ result = [first, second, str(python)]
     assert_eq!(result[1][0], 1);
     assert_eq!(result[1][1], result[2]);
 }
+
+#[test]
+#[ignore = "requires managed Python"]
+fn probe_comparison_detects_missing_words_and_abnormal_exits() {
+    let result = evaluate(
+        r#"
+from subprocess import CompletedProcess
+from fuzz_probes import compare, failure
+def failed(code, message=""):
+    return failure(CompletedProcess([], code, stderr=message))
+short, long = {0: ["g0"]}, {0: ["g0", "g1"]}
+result = [bool(compare(a, b, [0], lambda *_: True)) for a, b in
+          [(short, long), (long, short), (long, long), (failed(1), failed(1, "other"))]]
+for code, message in [(101, ""), (-11, ""), (139, ""), (1, "panicked"), (124, "")]:
+    bad = failed(code, message)
+    result.extend(bool(compare(a, b, [0])) for a, b in [(bad, failed(1)), (failed(1), bad), (bad, bad)])
+"#,
+        json!({}),
+    );
+    assert_eq!(&result.as_array().unwrap()[..4], &[json!(true), json!(true), json!(false), json!(false)]);
+    assert!(result.as_array().unwrap()[4..].iter().all(|entry| entry == true));
+}
+
+#[test]
+#[ignore = "requires managed Python"]
+fn mutation_cleanup_keeps_distinct_timeouts_and_replayable_commands() {
+    let temp = tempfile::tempdir().unwrap();
+    let result = evaluate(
+        r#"
+from pathlib import Path
+import contextlib, io, subprocess, sys
+from unittest.mock import patch
+import fuzz_support as support
+root = Path(data["root"])
+clean = root / "clean"
+clean.mkdir()
+seen = {}
+command = [sys.executable, "-c", "import sys; print(open(sys.argv[1], 'rb').read().hex(), sys.argv[2])",
+           "@IN@", "one"]
+with contextlib.redirect_stdout(io.StringIO()):
+    assert support.finish_mutations(1, {}, clean) == 0 and not clean.exists()
+    with patch.object(support, "run_crash_command", return_value=("HANG", b"")):
+        for content, mode in [(b"a", "one"), (b"a", "one"), (b"a", "two"), (b"b", "one")]:
+            command[-1] = mode
+            support.run_mutation(str(root), seen, command, content, suffix=".a")
+    assert support.finish_mutations(4, seen, root) == 1
+result = sorted(subprocess.check_output([sys.executable, script], text=True).strip()
+                for script in (root / "crashes").glob("*.py"))
+"#,
+        json!({"root": temp.path()}),
+    );
+    assert_eq!(result, json!(["61 one", "61 two", "62 one"]));
+}
+
+#[test]
+#[ignore = "requires managed Python"]
+fn semantic_rounds_cover_all_pairs_and_preserve_cross_assembler_flags() {
+    let result = evaluate(
+        r#"
+from itertools import islice, product
+from unittest.mock import patch
+from fuzz_targets import MODES, TARGETS, Target, target_schedule
+targets = list(TARGETS.values())
+expected = set(product(targets, MODES))
+def rounds():
+    stream = target_schedule(42, targets + targets[:1], MODES)
+    return [list(islice(stream, len(expected))) for _ in range(4)]
+schedule = rounds()
+assert schedule == rounds()
+assert all(set(items) == expected for items in schedule)
+assert schedule[0] != schedule[1]
+with patch("sys.platform", "linux"), patch("shutil.which", return_value="/tools/as"):
+    assert Target("x86_64", None).assembler == ("/tools/as", "--64")
+    assert TARGETS["aarch64"].assembler == ("aarch64-linux-gnu-gcc", "-c")
+with patch("shutil.which", return_value=None):
+    assert Target("x86_64", None).assembler == ("gcc", "-c")
+result = True
+"#,
+        json!({}),
+    );
+    assert_eq!(result, true);
+}
+
+#[test]
+#[ignore = "requires managed Python"]
+fn semantic_summary_counts_only_comparisons_and_distinct_states() {
+    let temp = tempfile::tempdir().unwrap();
+    let result = evaluate(
+        r#"
+import contextlib, io, json
+from pathlib import Path
+from unittest.mock import patch
+import fuzz_targets as targets
+root = Path(data["root"])
+def action(case, bald, rng, target, mode):
+    (case / "manifest.json").write_text(json.dumps({"coverage": {"bridge": True}}))
+    return next(outcomes)
+def cases(prefix, budget, seed, run, finding, harness):
+    for _ in range(3):
+        run(root, None)
+    return 0, 3
+outcomes = iter([None, "matched rejection", "skipped"])
+output = io.StringIO()
+with patch.object(targets, "run_cases", cases), contextlib.redirect_stdout(output), patch.object(
+        targets, "add_target_arguments", return_value=([targets.TARGETS["x86_64"]], ["gnu"], [])):
+    targets.run_target_cases("fixture", "", 0, 0, root, [], action, ValueError, KeyError, tools=())
+result = output.getvalue()
+"#,
+        json!({"root": temp.path()}),
+    );
+    let text = result.as_str().unwrap();
+    assert!(text.contains("2 compared, 1 accepted, 1 matched rejections, 1 skipped"));
+    assert!(text.contains("1 distinct recorded coverage combinations"));
+    assert!(text.contains("bridge 2"));
+}

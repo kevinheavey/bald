@@ -8,22 +8,22 @@ mod chronology;
 
 /// Buffer speculative LTO observations until the accepted pass is known.
 /// Errors emit their observations on scope exit; retries explicitly discard them.
-#[expect(clippy::box_collection, reason = "keep the disabled trace buffer pointer-sized")]
 #[derive(Default)]
-pub struct Deferred(Option<Box<Vec<String>>>);
+pub struct Deferred(Option<Box<(bool, Vec<String>)>>);
 impl Deferred {
-    fn set(&mut self, lines: Vec<String>) {
-        self.0 = Some(Box::new(lines));
+    fn set(&mut self, lines: Vec<String>, stdout: bool) {
+        if !lines.is_empty() {
+            self.0 = Some(Box::new((stdout, lines)));
+        }
     }
     pub fn discard(&mut self) {
         self.0 = None;
     }
     pub fn emit(&mut self) {
         if let Some(lines) = self.0.take() {
-            use std::io::Write;
-            let mut stderr = std::io::stderr().lock();
-            for line in *lines {
-                let _ = writeln!(stderr, "{line}");
+            let (stdout, lines) = *lines;
+            for line in lines {
+                print_line(stdout, format_args!("{line}"));
             }
         }
     }
@@ -33,6 +33,14 @@ impl Drop for Deferred {
         self.emit();
     }
 }
+fn print_line(stdout: bool, line: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    if stdout {
+        let _ = writeln!(std::io::stdout().lock(), "{line}");
+    } else {
+        let _ = writeln!(std::io::stderr().lock(), "{line}");
+    }
+}
 pub fn report<'link, T: ExtractionInput<'link>>(
     units: &[T],
     live: &[bool],
@@ -40,7 +48,7 @@ pub fn report<'link, T: ExtractionInput<'link>>(
     roots: &bald_resolve_extract_types::Roots<'_>,
     ir: Option<&[bool]>,
 ) {
-    visit(units, live, requested, roots, ir, |line| eprintln!("{line}"));
+    visit(units, live, requested, roots, ir, |line| print_line(roots.ld_lld, line));
 }
 pub fn observe<'link, T: ExtractionInput<'link>>(
     units: &[T],
@@ -53,7 +61,7 @@ pub fn observe<'link, T: ExtractionInput<'link>>(
     if let Some(pending) = pending {
         let mut lines = Vec::new();
         visit(units, live, requested, roots, ir, |line| lines.push(line.to_string()));
-        pending.set(lines);
+        pending.set(lines, roots.ld_lld);
     } else {
         report(units, live, requested, roots, ir);
     }
@@ -74,21 +82,21 @@ fn visit<'link, T: ExtractionInput<'link>>(
         return chronology::visit(units, live, requested, roots, ir, output);
     }
     let names: HashSet<&[u8]> = requested.iter().map(|name| name.as_bytes()).collect();
-    let mut emit = |file: &str, name: &'link [u8], what: &str| {
+    let storage = bald_input_storage::LinkStorage::new();
+    let rename = bald_wrap_rename::build_wrap_rename(&storage, roots.wrap);
+    let mut emit = |file: &str, name: &'link [u8], defined: bool| {
+        let name = if !defined { rename.get(name).copied().unwrap_or(name) } else { name };
         if !names.contains(name) {
             return;
         }
+        let what = if defined { "definition of" } else { "reference to" };
         output(format_args!("bald: {file}: {what} {}", String::from_utf8_lossy(name)));
     };
     for (index, unit) in units.iter().enumerate() {
         match unit.extraction_view() {
             ExtractionView::Object(object) if live[index] => {
                 for symbol in &object.symbols[object.first_global..] {
-                    emit(
-                        object.name,
-                        object.sym_name(symbol),
-                        if symbol.st_shndx == bald_elf_types::SHN_UNDEF { "reference to" } else { "definition of" },
-                    );
+                    emit(object.name, object.sym_name(symbol), symbol.st_shndx != bald_elf_types::SHN_UNDEF);
                 }
             }
             ExtractionView::Summary { name, syms, .. } => {
@@ -100,7 +108,7 @@ fn visit<'link, T: ExtractionInput<'link>>(
                         LazySym::StrongUndef(name) | LazySym::WeakUndef(name) => (*name, false),
                     };
                     if live[index] {
-                        emit(&display, symbol, if defined { "definition of" } else { "reference to" });
+                        emit(&display, symbol, defined);
                     }
                 }
             }
@@ -111,7 +119,7 @@ fn visit<'link, T: ExtractionInput<'link>>(
                 let mut matches: Vec<_> = dso.defs.iter().filter(|(name, _)| names.contains(**name)).collect();
                 matches.sort_unstable_by_key(|(name, symbol)| (**symbol as *const _ as usize, **name));
                 for (&symbol, _) in matches {
-                    emit(&dso.name, symbol, "definition of");
+                    emit(&dso.name, symbol, true);
                 }
             }
             ExtractionView::Object(_) => {}
@@ -126,7 +134,7 @@ pub fn command_line<'a>(requested: &[String], forced: impl Iterator<Item = &'a [
     }
     for name in forced {
         if requested.iter().any(|trace| trace.as_bytes() == name) {
-            eprintln!("<internal>: reference to {}", String::from_utf8_lossy(name));
+            println!("<internal>: reference to {}", String::from_utf8_lossy(name));
         }
     }
 }

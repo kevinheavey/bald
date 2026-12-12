@@ -329,17 +329,17 @@ pub fn prepare(
             if let Some(import) = state.import(&spelled) {
                 imports.names.insert(name);
                 for (slot, map) in [
-                    (import.stub, &mut imports.stub),
+                    (import.stub(), &mut imports.stub),
                     (import.got, &mut imports.got),
                     (import.tlv, &mut imports.tlv),
-                    (import.objc.map(|objc| objc.stub), &mut imports.objc_stub),
+                    (import.objc().map(|objc| objc.stub), &mut imports.objc_stub),
                 ] {
                     if let Some(slot) = slot {
                         map.insert(name, slot);
                     }
                 }
-                import_ordinal.insert(name, DylibOrdinal::from_raw(import.ordinal));
-                if import.weak {
+                import_ordinal.insert(name, DylibOrdinal::from_raw(import.ordinal()));
+                if import.weak() {
                     weak_imports.insert(name);
                 }
             } else if spelled.starts_with("_objc_msgSend$") && state.import("_objc_msgSend").is_some() {
@@ -436,7 +436,7 @@ pub fn prepare(
                 sectname: section.sectname,
                 flags: section.flags,
                 align_pow2: section.align_pow2,
-                size: section.size,
+                extent: section.size.into(),
                 addr: section.addr,
                 offset: section.offset as u32,
                 reserved1: 0,
@@ -521,12 +521,12 @@ pub fn prepare(
             alignments_changed |= raise_alignment(atom, &mut out_secs[out])?;
             // Elsewhere an atom may only go back where it was: those sections
             // keep no room, and the runtime reads some of them as arrays.
-            let room = bald_macho_core::incremental_section(&atom.segname, &atom.sectname, atom.flags);
+            let room = bald_macho_core::section_policy(&atom.segname, &atom.sectname, atom.flags).can_place();
             let symbols = &by_atom[atom_index];
             let key = keys[object_index][atom_index];
             let size = atom.size;
             // New frames take slack while compact unwind can still name them.
-            let need = slot(atom, bald_macho_incr_live::placement::patch_slack(out_secs[out].size));
+            let need = slot(atom, bald_macho_incr_live::placement::patch_slack(out_secs[out].extent.allocated()));
             let pinned = defines_external(object, symbols)
                 || (!local_got.is_empty()
                     && (symbols.iter()).any(|&index| {
@@ -586,7 +586,7 @@ pub fn prepare(
                     let start = section.addr + cursors[out];
                     let addr =
                         start.checked_add(atom.alignment_padding(start)).ok_or("aligned atom address exceeds u64")?;
-                    if addr + need > section.addr + section.size {
+                    if addr + need > section.addr + section.extent.allocated() {
                         return Err(Refusal::Fail(bald_relink_reason::Decline::new(
                             bald_relink_reason::Kind::Capacity,
                             format!("{},{} has no room left", section.segname, section.sectname),
@@ -609,6 +609,9 @@ pub fn prepare(
                 out_secs[out].parts.push((AtomId::from_indices_unchecked(object_index, atom_index), placement.offset));
             }
             let slot = reuse.map_or(need, |(changed, index)| old_atoms[changed][index].slot);
+            if slot != size && bald_macho_core::section_policy(&atom.segname, &atom.sectname, atom.flags).exact() {
+                return fail("a custom section would contain an internal gap");
+            }
             placed.push((
                 object_index,
                 atom_index,
@@ -626,7 +629,13 @@ pub fn prepare(
             ));
         }
     }
-    for section in &mut out_secs {
+    for (i, section) in out_secs.iter_mut().enumerate() {
+        if bald_macho_core::section_policy(&section.segname, &section.sectname, section.flags).exact() {
+            alignments_changed |= cursors[i] != state.section(i).cursor;
+            let size = section.extent.allocated();
+            let tail = size.checked_sub(cursors[i]).ok_or("custom section overflow")?;
+            section.extent = bald_macho_core::SectionExtent::checked(size, tail).unwrap();
+        }
         section.parts.sort_unstable_by_key(|(_, offset)| *offset);
     }
     if bald_macho_incr_live::placement::frees_fixed_entry(&old_atoms, &taken, &out_secs) {

@@ -17,7 +17,6 @@ use bald_pe_extract_types::{
     names::ArchiveNames,
 };
 use bald_pe_selection_facts::replay;
-use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -108,58 +107,65 @@ pub fn load<'a>(
         && caches.speculated.insert(loc)
     {
         let seeds = std::iter::once(loc).chain(frontier.pending().filter_map(|id| definers.get(id).copied().flatten()));
-        let mut level: Vec<_> = seeds.filter(|&key| key == loc || caches.speculated.insert(key)).collect();
-        // Parse, level by level and in parallel, what selection can reach
-        // from here: members the pending names pull, then members their
-        // references pull, skipping names already defined. Selection, symbol
-        // interning and directive order remain serial. Errors in speculative
-        // members are ignored here; a selected malformed member is parsed
-        // normally below and reports the diagnostic.
+        let seeds: Vec<_> = seeds.filter(|&key| key == loc || caches.speculated.insert(key)).collect();
+        // Parse in parallel what selection can reach from here: members the
+        // pending names pull, then members their references pull, skipping
+        // names already defined. Each parsed member spawns the members it
+        // reaches first, rather than the reach advancing a level at a time:
+        // waiting out each level's slowest member held O3DE's selection at
+        // five busy CPUs for 200 ms. What is reached is the same either way,
+        // and it is cached in member order. Selection, symbol interning and
+        // directive order remain serial. Errors in speculative members are
+        // ignored here; a selected malformed member is parsed normally below
+        // and reports the diagnostic.
         let known = &*caches.names;
         let loaded = &*walk.members;
-        while !level.is_empty() {
-            let cached = &*caches.objects;
-            let parsed: Vec<_> = level
-                .par_iter()
-                .filter(|&&key| !cached.contains_key(&key))
-                .filter_map(|&key| {
-                    let (name, bytes, thin) = speculative_member(archives, paths, key, thin_ahead, context, rewrite)?;
-                    // A recorded member replays its facts instead.
-                    let replayable = recorded.filter(|_| thin.is_none() && !archives[&key.0].lazy_object);
-                    let (object, planned) =
-                        match replay::prepare(replayable, (archives, paths), key, name.clone(), bytes).ok()? {
-                            Some(replay::Prepared { object, plan, ids, weak }) => {
-                                (object, PlannedSymbols::from_plan(plan, weak, ids, known))
-                            }
-                            None => {
-                                let mut object = coff::CoffObject::parse(name, bytes).ok()?;
-                                if gnu_mode {
-                                    object.retain_gnu_directives();
-                                }
-                                let planned = PlannedSymbols::new(&object, known, gnu_mode);
-                                (object, planned)
-                            }
-                        };
-                    let mut next: Vec<_> = planned
-                        .known_references()
-                        .filter(|&id| !frontier.is_defined(id))
-                        .filter_map(|id| definers.get(id).copied().flatten())
-                        .filter(|member| !loaded.contains(member))
-                        .collect();
-                    next.sort_unstable();
-                    next.dedup();
-                    Some((key, Arc::new(object), planned, next, thin))
-                })
+        let cached = &*caches.objects;
+        let parse = |key: Member| {
+            let member = speculative_member(archives, paths, key, thin_ahead, context, rewrite)?;
+            let (name, bytes, thin) = match member {
+                SpeculativeMember::Embedded { name, bytes } => (name, bytes, None),
+                SpeculativeMember::Thin { name, parse_bytes, input } => (name, parse_bytes, Some(input)),
+            };
+            // A recorded member replays its facts instead.
+            let replayable = recorded.filter(|_| thin.is_none() && !archives[&key.0].lazy_object);
+            let (object, planned) =
+                match replay::prepare(replayable, (archives, paths), key, name.clone(), bytes).ok()? {
+                    Some(replay::Prepared { object, plan, ids, weak }) => {
+                        (object, PlannedSymbols::from_plan(plan, weak, ids, known))
+                    }
+                    None => {
+                        let mut object = coff::CoffObject::parse(name, bytes).ok()?;
+                        if gnu_mode {
+                            object.retain_gnu_directives();
+                        }
+                        let planned = PlannedSymbols::new(&object, known, gnu_mode);
+                        (object, planned)
+                    }
+                };
+            let mut next: Vec<_> = planned
+                .known_references()
+                .filter(|&id| !frontier.is_defined(id))
+                .filter_map(|id| definers.get(id).copied().flatten())
+                .filter(|member| !loaded.contains(member))
                 .collect();
-            level.clear();
-            for (key, object, planned, next, thin) in parsed {
-                if let Some((path, raw, deferred)) = thin {
-                    caches.lto.adopt_thin(path, raw, deferred);
-                }
-                caches.objects.insert(key, object);
-                caches.symbols.planned.insert(key, planned);
-                level.extend(next.into_iter().filter(|&key| caches.speculated.insert(key)));
+            next.sort_unstable();
+            next.dedup();
+            Some(((key, Arc::new(object), planned, thin), next))
+        };
+        let speculated = std::sync::Mutex::new(std::mem::take(caches.speculated));
+        let parsed = std::sync::Mutex::new(Vec::new());
+        let reach = Reach { parse: &parse, cached, speculated: &speculated, parsed: &parsed };
+        rayon::scope(|scope| seeds.into_iter().for_each(|key| scope.spawn(move |scope| reach.visit(scope, key))));
+        *caches.speculated = speculated.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut parsed = parsed.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+        parsed.sort_unstable_by_key(|(key, ..)| *key);
+        for (key, object, planned, thin) in parsed {
+            if let Some(input) = thin {
+                input.adopt(caches.lto);
             }
+            caches.objects.insert(key, object);
+            caches.symbols.planned.insert(key, planned);
         }
     }
     let (bytes, thin_path) = match member {
@@ -252,6 +258,19 @@ pub fn load<'a>(
     Ok(Load::Object(object, symbols))
 }
 
+pub enum QueueLoad {
+    Replayed(Arc<Parsed>),
+    Claim(Arc<Parsed>),
+    LoadedObject(Arc<Parsed>),
+}
+impl QueueLoad {
+    pub fn into_entry(self) -> Arc<Parsed> {
+        match self {
+            Self::Replayed(p) | Self::Claim(p) | Self::LoadedObject(p) => p,
+        }
+    }
+}
+
 /// The lld-link walk's load: `loc`'s queue entry, as loaded before or now,
 /// `entry` making a newly loaded object's; and whether an object loaded now.
 pub fn queue_load<'a>(
@@ -259,24 +278,42 @@ pub fn queue_load<'a>(
     (inputs, caches): (&Inputs<'_, 'a>, &mut Caches<'_, '_, 'a>),
     entry: impl Fn(&ParsedCoff<'a>, &Arc<ArchiveSymbols>, &mut ArchiveNames<'a>) -> Parsed,
     (loc, reason, frontier): (Member, usize, &Frontier<'_>),
-) -> Result<(Arc<Parsed>, bool)> {
+) -> Result<QueueLoad> {
     if let Some(known) = walk.replay.get(&loc) {
-        return Ok((known.clone(), false));
+        return Ok(QueueLoad::Replayed(known.clone()));
     }
-    let (parsed, new) = match load(walk, (inputs, &mut *caches), loc, reason, frontier)? {
-        Load::Claim(symbols) => (Parsed { symbols, ..Default::default() }, false),
-        Load::Object(object, symbols) => (entry(&object, &symbols, caches.names), true),
+    let loaded = load(walk, (inputs, &mut *caches), loc, reason, frontier)?;
+    let mut remember = |parsed| {
+        let parsed = Arc::new(parsed);
+        walk.replay.insert(loc, Arc::clone(&parsed));
+        parsed
     };
-    let parsed = Arc::new(parsed);
-    walk.replay.insert(loc, parsed.clone());
-    Ok((parsed, new))
+    Ok(match loaded {
+        Load::Claim(symbols) => QueueLoad::Claim(remember(Parsed { symbols, ..Default::default() })),
+        Load::Object(object, symbols) => QueueLoad::LoadedObject(remember(entry(&object, &symbols, caches.names))),
+    })
 }
 
 /// A member's name and bytes for a speculative parse, named as its load
 /// names it; for a thin member (read only when `thin`), also its path and
 /// unrewritten bytes, which its load then takes rather than read it again,
 /// and the dependency notes that load makes.
-type Speculated<'a> = (String, &'a [u8], Option<(PathBuf, &'a [u8], Vec<PathBuf>)>);
+enum SpeculativeMember<'a> {
+    Embedded { name: String, bytes: &'a [u8] },
+    Thin { name: String, parse_bytes: &'a [u8], input: ThinInput<'a> },
+}
+
+struct ThinInput<'a> {
+    path: PathBuf,
+    raw: &'a [u8],
+    deferred: Vec<PathBuf>,
+}
+impl<'a> ThinInput<'a> {
+    fn adopt(self, lto: &mut Lto<'_, 'a>) {
+        // The ledger publishes these only when selection loads this member.
+        lto.adopt_thin(self.path, self.raw, self.deferred);
+    }
+}
 
 fn speculative_member<'a>(
     archives: &FxHashMap<usize, CachedArchive<'a>>,
@@ -285,17 +322,68 @@ fn speculative_member<'a>(
     thin: bool,
     context: &bald_input_load::InputContext<'a>,
     rewrite: Option<&MemberRewrite<'a>>,
-) -> Option<Speculated<'a>> {
+) -> Option<SpeculativeMember<'a>> {
     let archive = archives.get(&key.0)?;
     match archive.member(key.1)? {
-        coff_archive::Member::Coff(bytes) => Some((archive.object_name(&paths[key.0], key.1), bytes, None)),
+        coff_archive::Member::Coff(bytes) => {
+            Some(SpeculativeMember::Embedded { name: archive.object_name(&paths[key.0], key.1), bytes })
+        }
         coff_archive::Member::Thin(_) if thin => {
             let (path, name) = archive.thin_member(&paths[key.0], key.1)?;
             let (raw, deferred) = context.dependency_ledger().deferring(|| bald_input_load::mmap_input(context, &path));
             let raw = raw.ok()?;
-            Some((name, rewrite.and_then(|rewrite| rewrite(raw)).unwrap_or(raw), Some((path, raw, deferred))))
+            Some(SpeculativeMember::Thin {
+                name,
+                parse_bytes: rewrite.and_then(|rewrite| rewrite(raw)).unwrap_or(raw),
+                input: ThinInput { path, raw, deferred },
+            })
         }
         coff_archive::Member::Thin(_) | coff_archive::Member::Import(_) | coff_archive::Member::Meta => None,
+    }
+}
+
+/// A speculative parse's traversal: each member it reaches is parsed as a
+/// job of its own, which spawns the members that one reaches first.
+struct Reach<'r, P, T, V> {
+    parse: &'r P,
+    /// Members parsed before this traversal.
+    cached: &'r FxHashMap<Member, V>,
+    /// Members considered for reading ahead, each spawned only once.
+    speculated: &'r std::sync::Mutex<FxHashSet<Member>>,
+    parsed: &'r std::sync::Mutex<Vec<T>>,
+}
+
+impl<P, T, V> Clone for Reach<'_, P, T, V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<P, T, V> Copy for Reach<'_, P, T, V> {}
+
+impl<'r, P, T, V> Reach<'r, P, T, V>
+where
+    P: Fn(Member) -> Option<(T, Vec<Member>)> + Sync,
+    T: Send,
+    V: Sync,
+{
+    fn visit<'s>(self, scope: &rayon::Scope<'s>, key: Member)
+    where
+        'r: 's,
+    {
+        if self.cached.contains_key(&key) {
+            return;
+        }
+        let Some((parsed, next)) = (self.parse)(key) else {
+            return;
+        };
+        self.parsed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(parsed);
+        let mut speculated = self.speculated.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let next: Vec<_> = next.into_iter().filter(|&key| speculated.insert(key)).collect();
+        drop(speculated);
+        for key in next {
+            scope.spawn(move |scope| self.visit(scope, key));
+        }
     }
 }
 

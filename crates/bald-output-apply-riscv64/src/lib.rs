@@ -320,7 +320,7 @@ pub fn apply_section<'link, const BE: bool>(
     // Where an initial-exec rewrite put its auipc, for the load that follows.
     let mut initial_exec_base: FxHashMap<u64, i64> = FxHashMap::default();
     for rela in relas.iter().filter(|rela| rela.rtype() == R_RISCV_TLSDESC_HI20) {
-        let mapped = sec_dels.map_or(rela.r_offset, |section| section.remap(rela.r_offset));
+        let mapped = sec_dels.map_or(rela.r_offset, |section| section.remap(rela.r_offset.into()).get());
         let p = (job.addr + mapped) as i64;
         let target = InputSymbolId::new(job.section.file(), SymbolId::from_u32(rela.sym()));
         // The scan refuses a library's descriptor with an addend.
@@ -401,7 +401,7 @@ pub fn apply_section<'link, const BE: bool>(
                     anyhow::anyhow!("{}: R_RISCV_ALIGN at {:#x} has invalid padding", obj.name, { rela.r_offset })
                 })?
             };
-            let end = sec_dels.map_or(rela.r_offset + n, |d| d.remap_boundary(rela.r_offset + n));
+            let end = sec_dels.map_or(rela.r_offset + n, |d| d.remap_boundary((rela.r_offset + n).into()).get());
             if (job.addr + end) & (align - 1) != 0 {
                 bail!(
                     "{}: R_RISCV_ALIGN at {:#x} does not align after relaxation: its \
@@ -414,7 +414,7 @@ pub fn apply_section<'link, const BE: bool>(
             // relaxation kept can end inside an instruction. Write fresh
             // ones, as lld and mold do.
             if let Some(d) = sec_dels {
-                let (start, end) = (d.remap_boundary(rela.r_offset) as usize, end as usize);
+                let (start, end) = (d.remap_boundary(rela.r_offset.into()).get() as usize, end as usize);
                 if end - start < n as usize {
                     let mut at = start;
                     while at + 4 <= end {
@@ -809,7 +809,7 @@ pub fn apply_section<'link, const BE: bool>(
                             base
                         } else {
                             recover_tlsdesc_bases(obj, shndx, values, symbol_flags, &mut initial_exec_base, |add| {
-                                (job.addr + sec_dels.map_or(add, |d| d.remap(add))) as i64
+                                (job.addr + sec_dels.map_or(add, |d| d.remap(add.into()).get())) as i64
                             })?;
                             *initial_exec_base.get(&label).ok_or_else(|| err("has no matching TLSDESC_ADD_LO12"))?
                         };

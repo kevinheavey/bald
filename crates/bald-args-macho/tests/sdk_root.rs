@@ -1,8 +1,11 @@
 use bald_args_macho::MachoArgs;
 
 fn legacy(root: &str) -> MachoArgs {
-    let mut args =
-        MachoArgs { platform_version: (1, 13 << 16, 13 << 16), legacy_platform_version: true, ..MachoArgs::default() };
+    let mut args = MachoArgs {
+        platform_version: (1, 13 << 16, 13 << 16),
+        platform_source: bald_args_macho::PlatformSource::Legacy,
+        ..MachoArgs::default()
+    };
     args.syslibroot.push(root.into());
     args
 }

@@ -1011,10 +1011,29 @@ Using bald in Chromium's build found:
   a full one (6.5 s). An image of the recorded file and size whose times
   moved is now `OutputTimesChanged` too, its bytes proven by the re-placing
   patch's digest, and a side output whose modification time moved to the
-  image's current one passes as drift (the PDB if its info stream's GUID and age are the image's CodeView record's, a kept
+  image's current one passes as drift (the PDB on its metadata, a kept
   artifact on its bytes). The generators now take 0.17 s, then 0.65 s at
   every later edit (the digest of their 300 MiB images); rebuilds 42-43 s,
-  weighted link 8.9 s.
+  weighted link 8.9 s. A PDB whose times moved must also name the image
+  (its info stream's GUID and age are the image's CodeView record's): a
+  link that leaves debug info alone never reads it otherwise.
+
+The historical report this followed (llvm/llvm-project#35265: a debug
+component build, 121.1 s rebuild, 98.3 weighted seconds of links) no longer
+reproduces. In a debug component build (`is_debug`, `is_component_build`,
+`symbol_level = 2`; chrome.dll 405 MiB) at the same Chromium revision, the
+edit compiles one object and relinks `base.dll` alone: its import library
+comes out unchanged and the `solink` rule's restat stops there.
+
+| linker | rebuild | `base.dll` link |
+| --- | --- | --- |
+| LLD | 6.1-6.2 s | 0.62-0.64 s |
+| bald `/INCREMENTAL`, first (full) | 6.0 s | 0.32 s |
+| bald `/INCREMENTAL`, patch | 5.7-5.8 s | 0.13-0.14 s |
+
+Siso's own work is most of the 6 s; bald saves about 0.5 s of link per
+edit. Bald's first link left the import library as LLD's had too: nothing
+downstream relinked.
 
 ## Godot 4.1 header edit under MSVC (godotengine/godot#77968, 2026-12-11)
 
@@ -1255,9 +1274,32 @@ declined by the policy (over 4 GiB of changed inputs).
   it), reflowing the table cannot grow `.CRT`: not taken on.
 - A replay's budget is now checked before the users are read: reading
   750 from their archives took 1.2 s of each such fallback.
-- Not taken on: moving unchanged contributors' table rows (copying their
-  bytes and base relocations) instead of replaying them would make these
-  commits patch; Godot's and Blender's series never replay a table.
+- A callbacks reflow now keeps unchanged contributors out of the patch
+  (`bald_pe_incr_ordered::moved`): their rows are laid out from the
+  ordered proof and copied where the projection puts them, with their base
+  relocations. That holds for any row that stays put and for a CRT table
+  entry, a pointer, wherever it goes. The group holds every registry, so
+  on O3DE every C++ object's RTTI (`.rdata$r`, `.rdata$T`, `.rtc$*`) is in
+  it: a changed object's row of unchanged size keeps its slot (projecting
+  it at its raw size had shifted every row after it), and a CRT entry
+  keeps its slot when it shrinks, as the CRT skips null pointers. When a
+  non-CRT row would still move, or a name in a moving row (the table's
+  end marker), the patch replays those objects (or the name's users and
+  definer) first. The records follow: the owner's slot or, for a cold
+  owner, its runs cut to the tables' extents; the proof's rows, as an
+  update of the same shape; the PDB's section contributions
+  (`Replacing::moved`, one list per section). Every kept-out row is
+  written back, moved or not: the reflow clears the whole extent (the
+  first version zeroed unmoved entries; the fuzzer found it).
+  On O3DE (main at 62b57e6568, after 31a905b68e, which made `.text$mn` a
+  registry and every code edit a 647,268-row reflow, was reverted):
+  OpenParticleSystem's commit `2bffdd5081` patches in 1.27 s (it took
+  40.9 s before the cold fix and fell back after). `bea48c72a7` grows the
+  8 MiB `.data$r` RTTI table past its extent, which a reflow moves whole:
+  the `.data` reserve is too small. `53c2867a48` now gets past the table
+  and refuses a COMDAT stand-in whose copy differs from its provider's.
+  Matching kept-out rows by scanning took 401 s with 647,268 rows: they
+  are found by hash.
 
 Regression check of Godot (38 commits) and Blender (60) on this: Blender
 57 patched (was 56). Godot's version bump `07e41850ef` linked in full:
@@ -1540,3 +1582,217 @@ The child's `exit_mmap` is 1.3-1.5 ms per test_aes link (6.2k file and
 the parent has exited, so it costs CPU and drained wall only; bpftrace's
 per-VMA times there are misleading, as freed pages are batched and charged
 to whichever VMA flushes the batch.
+
+## Windows fresh full links on a host full of page cache (EPYC 9254, 2026-12-12)
+
+The EPYC had 316 GB of its 382 GB on the standby list after a Chromium
+build, 41 GB free. Large pages then come slowly and erratically: a Clang
+link took 4.5 GB in 0.19 s or tripped the too-slow cutoff after 1.9 s,
+chrome.dll's summed acquisition time reached 54-119 s before
+50e858bd07 bounded it. A tripped link runs on small pages: O3DE 2.1 s
+against 1.65 s, Clang 0.74 against 0.64. Sort A/B samples by whether
+`--stats` reports "too slow" before comparing them, or the large-page
+state decides the result.
+
+Measuring on Windows:
+
+- A WPR trace distorts what it records. Clang's traced link waited
+  29 ms at `pe-sections` for the GUID hash and 0 ms untraced; O3DE's
+  `pe-import-plan` took 47 ms traced (and tripped) and 21 ms untraced.
+  Confirm a target in untraced `--stats` before working on it.
+- The `xN cpus` column of `--stats` does not show a phase's width on
+  Windows: `pe-pdb-streams` read x0.97 while a trace showed 16 threads
+  busy in it.
+- A harness that copies a fresh `bald.exe` before each sample times a
+  first launch (an extra 300 ms here): keep each arm's binary at a fixed
+  path. Arms at different paths write different PDBs (the linker module
+  records its path), so compare images exactly and PDBs by size.
+- `Copy-Item` keeps the source's modification time, so restoring a file
+  that way leaves Cargo's fingerprint stale: touch it before rebuilding.
+
+What paid:
+
+| Change | Effect (paired wall ratios unless stated) |
+|---|---|
+| Size hints when the type merge ends, every 128 MiB of module streams, and after the index streams (673769f50f) | `pe-pdb-msf` Clang 53 -> 27 ms, O3DE 71 -> 44, Godot 44 -> 21; Clang 0.95 |
+| Prefault the PDB after large pages tripped (5120345595) | Clang's write 114 -> 32 ms when tripped |
+| ICF's reuse of GC definitions hashed in 256-ID chunks; placement's re-sort as a stable sort of (key, contribution) (fa363ac6b3) | Godot 0.916, O3DE -5% |
+| PE pool route for any fan-in (eb667c3604) | Blender 0.863: beyond 128 inputs it had run on the ELF sizing's 12 workers |
+| Compiler PDBs count towards the background merge pool (06de28a9eb) | O3DE -4% |
+| Archive speculation without per-level barriers (c68eeeb335) | Blender 0.977 |
+| Outputs written in 8 MiB pieces (595e6d0d07) | One 462 MB WriteFile took 314-682 ms, 1-16 MiB pieces 110-130; Clang 0.846, LLD 0.897 |
+| Images of any size written beside the PDB (211dd69221) | chrome.dll ends 5-45 ms after its PDB instead of 117-158 |
+| 16 bootstrap workers for links of over 128 inputs (debcc974e9) | uv 0.955 (its 545 inputs loaded 33 ms slower on 8), O3DE 0.981 |
+| Type merge joined when the PDB takes the types, not when planning ends (0c5e1cec64) | uv 0.960 (its wait 109 -> 57 ms); others within noise |
+
+Measured and not kept:
+
+| Candidate | Observation |
+|---|---|
+| Positional WriteFile from 4-16 threads instead of the mapped PDB | 828 MB in 235-253 ms against 105-117 mapped; faulting the mapping ahead, then copying, takes 13 ms |
+| Background merge pool sized from the CPUs, not the link's pool | Blender -3.7% before the route change, nothing after it |
+| PE bootstrap pool at full width | Extraction unchanged; Blender 1.02 |
+| GUID hash pool at half the CPUs | Nothing: its wait exists only under tracing |
+| `BALD_THREADS=48` (all hardware threads) | Blender 982 ms against 925 at 24; small links 1.2-1.8x slower, losing their routes |
+| Parallel first-use dedupe of import names | `pe-import-plan` unchanged untraced (21 ms on O3DE) |
+| Parallel tail of `ArchiveNames::intern_all` and its batch | chrome.dll's interning 106 -> 97 ms of an 8 s link |
+| Public-symbol plan of the PDB index built in parallel | 2.5-5 ms serially on Clang, Godot and O3DE, 8-13 ms in parallel; chrome.dll's 85 ms is its buffers' allocation |
+| Background merge pool sized to the hardware threads the link's pool leaves idle | Clang's merge wait 34 -> 28 ms, links 0.99-1.01 |
+| A huge large-page buffer committed as placeholder pieces in parallel | VirtualAlloc2 refuses MEM_LARGE_PAGES with MEM_REPLACE_PLACEHOLDER (error 87) |
+| Full-width (24) bootstrap for links of over 128 inputs | uv 1.001, Blender 1.025 against 16 |
+| Merge pool at a third or half of the link's pool, now that it is joined late | Blender 0.956-0.978, Clang 0.966, LLD 0.96-0.98, but uv 1.054-1.074: its merge stays on the critical path |
+| GUID hash pool on the idle hardware threads | Clang's wait for it 25-70 -> 17-38 ms, links not clearly faster: it first-touches every input page |
+| Parallel per-round loops of ICF refinement | Only 6-24 ms of Godot's, Blender's, O3DE's and Clang's refinement is in its 5-8 rounds |
+
+O3DE's extraction (200 ms at about five CPUs) is one speculation round of
+1,647 members, depth 33: about 1 CPU-second of parsing, bounded by its
+268,000 page faults on mapped members rather than by the traversal.
+
+## Windows developer edit loops (Ryzen 7700X, 2026-12-12)
+
+Two captures stand for how developers link on Windows
+(`scripts/prepare-windows-quick-apps.py --only ruff cmake-debug`): ruff
+0.14.9's Cargo dev profile (946 inputs, 82 MB image, 526 MB PDB) and
+CMake 3.31's MSVC Debug build (`/ZI` objects in static libraries, CMake's
+`/debug /INCREMENTAL`). Fresh full links rank as elsewhere: ruff Bald
+1.0 s, RAD 1.4, LLD 3.4, `link.exe` 4.2-5.1; CMake Debug Bald 0.38 s, RAD
+0.60, LLD 1.35, `link.exe` 1.37. The edit loops did not:
+
+| Finding | Fix |
+|---|---|
+| Every link of these, and of Clang and Godot, tripped "too slow" on large pages; `BALD_LARGE_PAGES=0` was 5-15% faster (Clang up to 45 s of thread time stalled in acquisition) | 50e858bd07: one request in flight, reuse and an ordinary run with prefault after the trip; quiet-host medians within 0.96-1.04 of before, stalls gone |
+| The early-exit worker inherited rustc's pipes to cargo, so cargo waited for Bald's teardown: a ruff edit took 5.2 s with `/INCREMENTAL` (2.6 s without) | aa6c07144a: an explicit inherit list; 2.2 s either way |
+| cargo's uplift hard link (`target/debug/ruff.exe`) made every patch decline | ba29cf8bc2: the uplift counts as a name a patch writes through |
+| MSVC's `??_E` vector deleting destructor, a weak alias of a `??_G` whose COMDAT copy another member supplied, read as "an archive member defines" it: no re-placing patch of the CMake build | fde1ff4b78 |
+| `place` scanned every ordered-table row per kept section: 49 s of a patch replaying 844 Debug objects | same commit: rows by key |
+
+Still open:
+
+- Cargo dev builds pass `/OPT:REF,NOICF`, which turns `/INCREMENTAL` off as
+  in `link.exe`, so every ruff edit linked in full (2.49 s an edit). A
+  Cargo binary's dev link now keeps the incremental layout, as rustc's
+  links do on ELF (`bald_args_incremental::finish`): 1.29 s an edit with
+  rustc's own flags, back to back, the patched binary running. Tests,
+  benches, build scripts and release builds (`/OPT:REF,ICF`) are as before.
+- After a fresh `/INCREMENTAL` ruff link (1.0 s) the worker records the
+  next patch's state for another 1.9 s (3.3-3.5 s before 5d796f62f0, whose
+  boundary shapes keyed one section at a time); a link started meanwhile,
+  as in a fast edit loop, declines with "PE side outputs changed or proof
+  unavailable". Patches themselves take 0.10-0.15 s against a 1.0-1.1 s
+  full link.
+- Check that a patched image runs, not just that `patch-link` appears:
+  31a905b68e's suffix-group reflow made every ruff patch crash at start
+  (reverted in 62b57e6568; `D:ald-logs91
+uff-patch-check.ps1` on
+  CHERRY-WIN reproduces it).
+- That worker keeps the compiler PDBs mapped
+  (`bald-pe-driver-finish` maps them for the input cache's note), so a
+  compile started at once fails with cl's C1041 (0.65 s window on CMake).
+- CMake Debug patched no edit, first on the `??_E` alias above, then
+  because 31a905b68e made non-COMDAT code (`.text$x`, `.text$yd`) a
+  registry, so a callbacks reflow moved those rows and replayed 842 of 845
+  objects (28-46 s). With both gone (fde1ff4b78, 62b57e6568) every edit
+  kind patches in about 69 ms, and CMake's whole link step (`cmake -E
+  vs_link_exe`, manifest included) takes 98 ms against 485-511 ms with
+  `link.exe /INCREMENTAL`; the patched `cmake.exe` runs.
+- Fast loops: since 5d796f62f0 the record after a ruff link ends within
+  rustc's next compile, so back-to-back edits patch too (1.27-1.30 s an
+  edit with no pause between them).
+
+- rust-analyzer (271bcc0, rustc 1.100, cargo's newer build directory)
+  patched no edit until d82f8f9b38: rustc writes crates' Natvis files to
+  a new temporary directory each link (the arguments and the noted inputs
+  changed every time), petgraph's zero-sized `DUMMY` static was taken for
+  a private boundary of unknown placement in `.rdata`, and cargo 1.100
+  uplifts from `build/<package>/<hash>/out` under the binary's hyphenated
+  name. Since, edits patch from the second on: 2.4 s an edit against
+  3.2 s, the patch 94 ms, every patched binary parsing correctly. The
+  first edit after a fresh link still links in full: the edited crate's
+  rlib changed members, and its selection retry declines.
+
+Measuring here: other sessions run builds and test suites on this host;
+link at `HIGH_PRIORITY_CLASS` with interleaved arms and paired ratios, and
+find a profiled process by its ID (`BaldStacks.ThreadTime`), not by name.
+
+Single huge large-page allocations: chrome.dll's PDB index stream and
+hash buffers (hundreds of MB, allocated on the main thread) stalled the
+link on one CPU for 100-400 ms while Windows gathered and zeroed large
+pages, and up to 3.5 s in a run whose acquisition had slowed without
+tripping. b2015566ed gives such buffers ordinary pages when the process's
+acquisition rate predicts a slow request. With large pages on, links
+also free most of their big large-page buffers and acquire fresh ones:
+O3DE freed 5.9 of 7.3 GB, Blender 1.7 of 2.5, Clang 0.6 of 1.1.
+
+The night's net effect, 341f27ffe4 against b2015566ed (both sessions'
+changes), 10 alternating rounds each with large pages not tripped (O3DE
+2 of 20 samples tripped), paired wall ratios: Blender 0.771, Clang
+0.797, LLD 0.801, O3DE 0.886, Godot 0.902, DuckDB 0.964, CMake 0.969,
+zstd 0.972, CPython 0.983, SQLite 0.985, ripgrep 0.997, curl 1.012, uv
+1.015 [0.964, 1.067]. Every output was byte-identical except curl's
+CodeView GUID, which an upstream commit between them changed. Whole
+build link sets (`bench-windows-link-sets.py`, 4 rounds): CPython
+0.994/1.010/0.950 and uv 0.992/0.994/0.991 at J=1/8/48, with 2-11% less
+CPU for uv. uv's link now waits 35 ms longer for its type merge and
+loads 23 ms longer than on the 32-worker ELF-sized pool it had before
+the PE route; a merge pool on the idle hardware threads did not shorten
+the wait.
+
+## Large pages acquired ahead on helper threads: not kept (EPYC, 2026-12-12)
+
+What large pages are worth, in a fresh state (8 rounds against Bald with
+them): no large pages at all, O3DE 1.28, Blender 1.36, Clang 1.32; big
+buffers (>= 2 MiB) on ordinary pages, 1.18, 1.19, 1.11; magazines on
+ordinary pages, 1.06, 1.18, 1.22. Both halves matter.
+
+One thread gathering large pages from memory whose free pages are
+scattered took 0.1-0.8 GB/s (2-40 ms per 2 MiB); eight threads 2.5 GB/s.
+What a process gathers and releases stays quick to acquire again until the
+page cache takes the memory back. Free memory alone does not make the slow
+state (22-33 GB free: 14 GB in 0.1 s): scattered free pages do. To
+reproduce it, a holder process commits 60 GB in 64 KiB pieces, frees every
+other piece and keeps the rest (30 GB free, scattered), before every
+sample.
+
+A reservoir of large-page magazines filled ahead by four below-normal
+helper threads in the window's upper half, with workers taking a ready one
+or carving ordinary pages from a prefaulted run in the lower half, never
+waiting: neutral with plenty of free memory (O3DE 1611 against 1616 ms),
+and in the scattered state O3DE took 3.45 s against 2.19 (medians of 4).
+The helpers spent 6-13 s of thread time gathering 0.3-3.3 GB, and that
+gathering slowed the rest of the link far more than the large pages
+gained. With free memory exhausted outright (standby cache filled to the
+last page), 4.3 against 3.9 s. One request at a time, given up early as
+too slow (50e858bd07), stays the better policy: on such a host the gap to
+large pages is not recoverable from inside the link.
+
+## PE archive extraction on Windows is bound by page faults (EPYC, 2026-12-12)
+
+O3DE's first `pe-archive-extract` (186-189 ms, 12% of its link) parses
+the 1,647 members selection reaches, at 8.6 busy CPUs, 64% of it in the
+kernel: 268,000 soft faults on the mapped archives, 31% of the samples in
+`MiAddWorkingSetEntries` alone. They come from reading the members'
+metadata: `memchr` over string tables for symbol names (55% of the kernel
+time), the symbol tables, and section headers. Selected members are most
+of each archive (O3DE 2.0 of 3.1 GB, Blender 3.3 of 3.6, Clang 2.0 of
+2.5), and O3DE's unity-built objects carry about 1 GB of that metadata.
+
+Faulting in a cached 504 MB archive mapping (microbenchmark) takes about
+1 us a page from one thread and scales poorly: 4 threads 0.43 us a page,
+8 threads 0.57, 48 threads 0.38. `PrefetchVirtualMemory` on the view
+first made it slower (it maps nothing), `VirtualLock` far slower
+(245 ms), and a hard or soft working-set minimum changed nothing.
+Reading the same file with `ReadFile` into a large-page buffer took
+41 ms from 8 threads (13 GB/s) against 74 ms faulting the mapping in.
+
+Reading selected members (or only their symbol and string tables) instead
+of mapping them was not attempted:
+- Symbols and names are read through the member's mapped bytes
+  (`CoffObject::data`) throughout the PE linker.
+- Whole members are 65-92% of the archives, which reading in whole made
+  links 12-16% slower.
+- After large pages trip, a copy's destination pages fault on first write
+  at the same cost.
+
+Besides extraction, loading's serial stretches are short: the largest
+archive index's tail (about 10 ms on O3DE) and about 20 ms of
+single-thread interning and default-library lookup before extraction.

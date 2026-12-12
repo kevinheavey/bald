@@ -16,6 +16,8 @@ Homebrew LLVM (pinned-macos) or MSVC toolset and Windows SDK
 """
 
 import sys
+import tomllib
+from collections import Counter
 from pathlib import Path
 
 import yaml
@@ -54,8 +56,19 @@ def runners(job):
     return values
 
 
+def fuzz_matrix_problems():
+    """Run every registered binary exactly once across the manual shards."""
+    manifest = tomllib.loads((ROOT / "fuzz/Cargo.toml").read_text())
+    workflow = yaml.safe_load((ROOT / ".github/workflows/fuzz.yml").read_text())
+    shards = workflow["jobs"]["fuzz"]["strategy"]["matrix"]["include"]
+    scheduled = Counter(name for shard in shards for name in shard["targets"].split())
+    registered = {target["name"] for target in manifest["bin"]}
+    return [f"fuzz.yml: {name} scheduled {scheduled[name]} times, expected {int(name in registered)}"
+            for name in sorted(registered.union(scheduled)) if scheduled[name] != int(name in registered)]
+
+
 def problems():
-    found = []
+    found = fuzz_matrix_problems()
     for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         jobs = (yaml.safe_load(path.read_text()) or {}).get("jobs") or {}
         for name, job in jobs.items():

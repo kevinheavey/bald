@@ -65,7 +65,7 @@ fn placing<'a>(
                 if let (Some(slot), Some(&Some(at))) =
                     (segments.get_mut(s.index as usize), data.get(&(s.name, s.local())))
                 {
-                    *slot = Some(at - s.offset);
+                    *slot = Some(crate::SegmentPlacement::Existing(at - s.offset));
                 }
             }
             _ => {}

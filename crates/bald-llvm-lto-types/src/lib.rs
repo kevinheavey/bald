@@ -136,9 +136,47 @@ pub struct NativeSymbols<'a> {
     pub linker_redefined: bool,
 }
 
+/// LLVM's callback ID. IDs may be sparse when a task has no output.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TaskId(pub u32);
+impl TaskId {
+    pub const REGULAR: Self = Self(0);
+    pub fn wasm_path(self, path: &Path) -> PathBuf {
+        let mut name = path.as_os_str().to_os_string();
+        if self.0 != 0 {
+            name.push(self.0.to_string());
+        }
+        name.into()
+    }
+}
+
+/// Position among objects actually emitted in task order.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObjectOrdinal(pub usize);
+impl ObjectOrdinal {
+    pub fn macho_path(self, path: &Path, multiple: bool) -> PathBuf {
+        if multiple || path.is_dir() { path.join(format!("{}.o", self.0)) } else { path.to_owned() }
+    }
+    pub fn assembly_path(self, output: &Path, module: &Path) -> PathBuf {
+        numbered_path(output, module, self.0, "s")
+    }
+}
+
+/// LLVM IDs are distinct from positions among emitted objects.
+/// ```compile_fail
+/// use bald_llvm_lto_types::{ObjectOrdinal, temporary_path};
+/// use std::path::Path;
+/// temporary_path(Path::new("out"), Path::new("ld-temp.o"), ObjectOrdinal(1), "o");
+/// ```
+pub fn temporary_path(output: &Path, module: &Path, task: TaskId, extension: &str) -> PathBuf {
+    numbered_path(output, module, task.0 as usize, extension)
+}
+
 /// LLD's native temporary-file names for regular LTO tasks and ThinLTO modules.
 #[expect(clippy::wildcard_enum_match_arm)]
-pub fn temporary_path(output: &Path, module: &Path, task: u32, extension: &str) -> PathBuf {
+fn numbered_path(output: &Path, module: &Path, task: usize, extension: &str) -> PathBuf {
     let mut name = if module == Path::new("ld-temp.o") || module.as_os_str().is_empty() {
         let mut name = output.as_os_str().to_os_string();
         name.push(".lto");

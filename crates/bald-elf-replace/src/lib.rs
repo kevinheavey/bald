@@ -66,7 +66,7 @@ pub struct Options<'a> {
     /// its imports are those of the sections such a link would keep.
     pub kept: Option<Kept<'a>>,
     /// Where the image's link sent branches on to (`--branch-to-branch`).
-    pub routes: Option<&'a bald_elf_replace_routes::Routes>,
+    pub routes: &'a bald_elf_replace_routes::ValidatedBranchRoutes,
 }
 pub type Kept<'a> = &'a dyn Fn(&[(&Object<'_>, &Old)], &bald_elf_replace_plan::Plan) -> Result<(), Refused>;
 /// Whether the image's export of a name stands without the changed objects.
@@ -228,7 +228,7 @@ pub fn patch(
     }
     // A call the link sent on to code here goes to this address still: a
     // function that moves leaves a jump to where it goes, or the link runs.
-    if let Some(routes) = routes {
+    if let Some(routes) = routes.destinations() {
         let replaced = changed.iter().flat_map(|c| c.old.replaced());
         let sent = replaced.flat_map(|&(start, size, _)| routes.within(start, size));
         if sent.copied().any(|to| !plan.thunks.iter().any(|&(at, _)| at == to)) {

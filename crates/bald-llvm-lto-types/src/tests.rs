@@ -6,12 +6,18 @@ fn archive_modules_preserve_identity_in_native_side_outputs() {
     for offset in [86, 2426] {
         let module = format!("dir/lib.a(util.o at {offset})");
         assert_eq!(
-            temporary_path(Path::new("out"), Path::new(&module), 7, "s"),
+            temporary_path(Path::new("out"), Path::new(&module), super::TaskId(7), "s"),
             Path::new(&format!("dir/out.lto.lib.a(util.o at {offset}).s"))
         );
     }
-    assert_eq!(temporary_path(Path::new("out"), Path::new("dir/util.o"), 7, "o"), Path::new("dir/out.lto.util.o"));
-    assert_eq!(temporary_path(Path::new("out"), Path::new("ld-temp.o"), 7, "o"), Path::new("out.lto.7.o"));
+    assert_eq!(
+        temporary_path(Path::new("out"), Path::new("dir/util.o"), super::TaskId(7), "o"),
+        Path::new("dir/out.lto.util.o")
+    );
+    assert_eq!(
+        temporary_path(Path::new("out"), Path::new("ld-temp.o"), super::TaskId(7), "o"),
+        Path::new("out.lto.7.o")
+    );
 }
 
 #[test]

@@ -452,33 +452,35 @@ pub struct SegOut {
     pub members: Vec<OutputSectionId>,
 }
 
-/// Whether a later incremental link may place atoms in this output section:
-/// plain code, data, C strings, literal pools, zerofill, and thread-local
-/// variables with their initial values. dyld sets every thread variable
-/// descriptor it finds, so spare zeroed ones are harmless. Sections the runtime
-/// walks as arrays of other things (initializers, Objective-C and Swift
-/// lists), linker-built tables and unwind sections may not: a change there
-/// links in full.
-pub fn incremental_section(segname: &str, sectname: &str, flags: u32) -> bool {
-    const REGULAR: u32 = 0;
-    const ZEROFILL: u32 = 1;
-    const CSTRINGS: u32 = 2;
-    // Thread-local initial values, zerofill and variable descriptors.
-    const THREAD_LOCAL: [u32; 3] = [0x11, 0x12, 0x13];
-    // 4-, 8- and 16-byte literal pools.
-    const LITERALS: [u32; 3] = [3, 4, 0xe];
-    let kind = flags & bald_macho_types::SECTION_TYPE;
-    // DWARF unwind: a patch adds its changed objects' frames, which
-    // `__unwind_info` then names by offset.
-    let frames = text_eh_frame(segname, sectname);
-    frames
-        || matches!(segname, "__TEXT" | "__DATA" | "__DATA_CONST")
-            && (matches!(kind, REGULAR | ZEROFILL | CSTRINGS)
-                || LITERALS.contains(&kind)
-                || THREAD_LOCAL.contains(&kind))
-            && !(sectname.starts_with("__objc")
-                || sectname.starts_with("__swift")
-                || matches!(sectname, "__cfstring" | "__unwind_info" | "__const_objcinfo"))
+#[inline]
+pub fn section_policy(seg: &str, name: &str, flags: u32) -> bald_macho_types::SectionPolicy {
+    bald_macho_types::SectionPolicy::of(seg, name, flags)
+}
+
+/// Allocated bytes and the reserve hidden from section_64 readers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SectionExtent {
+    size: u64,
+    private_tail: u64,
+}
+impl From<u64> for SectionExtent {
+    fn from(size: u64) -> Self {
+        Self { size, private_tail: 0 }
+    }
+}
+impl SectionExtent {
+    pub fn checked(size: u64, private_tail: u64) -> Option<Self> {
+        (private_tail <= size).then_some(Self { size, private_tail })
+    }
+    pub fn allocated(self) -> u64 {
+        self.size
+    }
+    pub fn visible(self) -> u64 {
+        self.size - self.private_tail
+    }
+    pub fn parts(self) -> (u64, u64) {
+        (self.size, self.private_tail)
+    }
 }
 
 /// The room an incremental image gives an atom of `size` bytes from a
@@ -499,7 +501,8 @@ pub fn incremental_atom_slot(segname: &str, sectname: &str, flags: u32, size: u6
         return if frames_slack == 0 { size } else { (size + size * frames_slack / 1000 + 32).next_multiple_of(8) };
     }
     let plain = matches!(flags & bald_macho_types::SECTION_TYPE, 0 | 1);
-    if size >= 4096 && plain && incremental_section(segname, sectname, flags) {
+    if size >= 4096 && plain && section_policy(segname, sectname, flags) == bald_macho_types::SectionPolicy::Expandable
+    {
         (size + size / 8).next_multiple_of(16)
     } else {
         size
@@ -541,7 +544,7 @@ pub fn add_incremental_sections(sections: &mut Vec<OutSec>) {
                 sectname: sectname.into(),
                 flags,
                 align_pow2,
-                size: 0,
+                extent: 0u64.into(),
                 addr: 0,
                 offset: 0,
                 zerofill: flags == 0x1,
@@ -563,26 +566,26 @@ pub fn incremental_reserve(section: &OutSec) -> u64 {
     if section.in_segment(bald_macho_types::Segment::Text)
         && section.is_section(bald_macho_types::SectionKind::UnwindInfo)
     {
-        return (section.size / 4 + 4096).next_multiple_of(4);
+        return (section.extent.allocated() / 4 + 4096).next_multiple_of(4);
     }
     // Frames past the offsets compact unwind can name would be no use.
     if section.in_segment(bald_macho_types::Segment::Text) && section.is_section(bald_macho_types::SectionKind::EhFrame)
     {
         let largest = largest_slot(section);
-        let wanted = (section.size / 4).max(16 << 10).max(largest + largest / 8);
-        return wanted.min(FRAMES_LIMIT.saturating_sub(section.size + (64 << 10))) / 16 * 16;
+        let wanted = (section.extent.allocated() / 4).max(16 << 10).max(largest + largest / 8);
+        return wanted.min(FRAMES_LIMIT.saturating_sub(section.extent.allocated() + (64 << 10))) / 16 * 16;
     }
-    if !incremental_section(&section.segname, &section.sectname, section.flags) {
+    if !section_policy(&section.segname, &section.sectname, section.flags).can_place() {
         return 0;
     }
     match section.flags & bald_macho_types::SECTION_TYPE {
-        0x11 | 0x12 => (section.size / 4).max(1 << 10).next_multiple_of(16),
-        0x13 => (section.size / 4 / 24 + 32) * 24,
+        0x11 | 0x12 => (section.extent.allocated() / 4).max(1 << 10).next_multiple_of(16),
+        0x13 => (section.extent.allocated() / 4 / 24 + 32) * 24,
         // Enough, too, for the largest atom to move once: a C or C++
         // object's whole section is one.
         _ => {
             let largest = largest_slot(section);
-            (section.size / 4).max(16 << 10).max(largest + largest / 8).next_multiple_of(16)
+            (section.extent.allocated() / 4).max(16 << 10).max(largest + largest / 8).next_multiple_of(16)
         }
     }
 }
@@ -603,7 +606,7 @@ pub fn eh_frame_slack(frames: u64) -> u64 {
 fn largest_slot(section: &OutSec) -> u64 {
     let mut offsets: Vec<u64> = section.parts.iter().map(|&(_, offset)| offset).collect();
     offsets.sort_unstable();
-    offsets.push(section.size);
+    offsets.push(section.extent.allocated());
     offsets.windows(2).map(|pair| pair[1] - pair[0]).max().unwrap_or(0)
 }
 
@@ -614,7 +617,7 @@ pub struct OutSec {
     pub sectname: String,
     pub flags: u32,
     pub align_pow2: u32,
-    pub size: u64,
+    pub extent: SectionExtent,
     pub addr: u64,
     /// File offset of the section's bytes; 0 for zerofill.
     pub offset: u32,

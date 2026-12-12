@@ -21,14 +21,13 @@ missing rather than passing silently.
 Usage:  uv run --script scripts/fuzz-coff.py [seconds] [random-seed]
 """
 
-from fuzz_support import mutate_bytes
-import os, sys, random, struct, subprocess, tempfile, time, hashlib, shutil
+import os, sys, random, struct, subprocess, tempfile, time, shutil
+
+from fuzz_support import finish_mutations, mutation_settings, run_mutation, mutate_bytes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald" + (".exe" if os.name == "nt" else ""))
 WORK = tempfile.mkdtemp(prefix="bald-fuzzcoff-")
-CRASH_DIR = os.path.join(WORK, "crashes")
-os.makedirs(CRASH_DIR, exist_ok=True)
 
 SRC = """
 __declspec(dllexport) int exported_v = 3;
@@ -195,42 +194,8 @@ def mutate_lib(data):
     return bytes(b)
 
 
-def classify(args, data, suffix=".obj"):
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False, dir=WORK) as f:
-        f.write(data); path = f.name
-    outp = os.path.join(WORK, "out.exe")
-    cmd = [BALD, "--no-fork", "-e", "mainCRTStartup", "-o", outp] + \
-          [a if a != "@IN@" else path for a in args]
-    try:
-        r = subprocess.run(cmd, capture_output=True, timeout=10)
-        rc, err = r.returncode, r.stderr
-    except subprocess.TimeoutExpired:
-        rc, err = "TIMEOUT", b""
-    finally:
-        for p in (path, outp):
-            try: os.unlink(p)
-            except OSError: pass
-    if rc == "TIMEOUT":
-        return "HANG", b""
-    # Panic before signal: an aborting panic would otherwise be filed as a signal.
-    if b"panicked" in err:
-        return "PANIC", err
-    if isinstance(rc, int) and rc < 0:
-        return f"SIGNAL{-rc}", err
-    if rc == 101:
-        return "PANIC", err
-    if os.name == "nt" and isinstance(rc, int) and rc >= 0xC0000000:
-        return f"EXCEPTION{rc:#x}", err  # Windows reports crashes as NTSTATUS
-    if isinstance(rc, int) and rc > 128:
-        return f"SIGNAL{rc-128}", err
-    return None, err
-
-
 def main():
-    budget = float(sys.argv[1]) if len(sys.argv) > 1 else 60.0
-    random.seed(int(sys.argv[2]) if len(sys.argv) > 2 else 0)
-    if not os.path.exists(BALD):
-        sys.exit(f"build the release binary first: cargo build --release ({BALD} missing)")
+    budget = mutation_settings(BALD, sys.argv)
     seeds, good, good_lib = build_corpus()
     if not seeds:
         print("skipping: clang cannot emit COFF for *-pc-windows-msvc here")
@@ -253,23 +218,10 @@ def main():
             m, modes, suffix = mutate_lib(data), lib_modes, ".lib"
         else:
             m, modes, suffix = mutate(data), obj_modes, ".obj"
-        verdict, err = classify(random.choice(modes), m, suffix)
+        command = [BALD, "--no-fork", "-e", "mainCRTStartup", "-o", "@OUT@", *random.choice(modes)]
+        run_mutation(WORK, seen, command, m, suffix=suffix)
         n += 1
-        if verdict:
-            key = (verdict, err[:80])
-            if key not in seen:
-                sig = hashlib.sha1(m).hexdigest()[:12]
-                seen[key] = sig
-                fn = os.path.join(CRASH_DIR, f"{verdict}_{sig}.bin")
-                open(fn, "wb").write(m)
-                print(f"[{n}] {verdict}: {fn}\n     {err[:160]!r}")
-    print(f"\n{n} runs in {budget:.0f}s, {len(seen)} distinct findings")
-    if not seen:
-        print("clean: no crashes, panics, or hangs")
-    else:
-        print(f"crash inputs preserved in {CRASH_DIR}")
-        sys.exit(1)
-    shutil.rmtree(WORK, ignore_errors=True)
+    sys.exit(finish_mutations(n, seen, WORK))
 
 
 if __name__ == "__main__":

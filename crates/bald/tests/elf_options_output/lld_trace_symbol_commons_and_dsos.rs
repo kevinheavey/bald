@@ -31,7 +31,7 @@ fn trace_lines_follow_lld() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let lines: Vec<String> = String::from_utf8_lossy(&output.stderr)
+    let lines: Vec<String> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .map(|line| line.replace(&format!("{}/", t.path("").display()), "").replace(t.path("").to_str().unwrap(), ""))
         .collect();

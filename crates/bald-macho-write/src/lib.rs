@@ -122,7 +122,7 @@ pub fn build_symtab(input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
         let section = input
             .out_secs
             .iter()
-            .position(|s| first >= s.addr && first - s.addr < s.size)
+            .position(|s| first >= s.addr && first - s.addr < s.extent.allocated())
             .context("Objective-C stub has no output section")?;
         let number = output_section_number(input, OutputSectionId::from_usize_unchecked(section))?;
         for (&name, &address) in objc {

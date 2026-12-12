@@ -158,7 +158,17 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
   config.CSIRProfile = request.cs_profile.str();
   config.RunCSIRInstr = request.has(wire::CSProfileGenerate);
   config.PGOWarnMismatch = !request.has(wire::NoPGOWarnMismatch);
-  config.AlwaysEmitRegularLTOObj = !request.native_object.empty();
+  config.AlwaysEmitRegularLTOObj = !request.native_object.empty() || request.has(wire::RegularObject);
+  if (request.has(wire::RegularObject) && !inputs.files.empty()
+      && Triple(inputs.files.front()->getTargetTriple()).getArch() == Triple::wasm32)
+    config.PreOptModuleHook = [](unsigned task, const Module &module) {
+      // LLVM 18 gives the empty regular module a triple but no layout in a
+      // pure ThinLTO job. Before optimization infers memory64 from the default
+      // pointer size, initialize this exclusively owned, mutable LTO module.
+      if (task == 0 && module.getDataLayoutStr().empty())
+        const_cast<Module &>(module).setDataLayout("e-p:32:32");
+      return true;
+    };
   config.Options.FunctionSections = true;
   config.Options.DataSections = true;
   // ld64's final ARC contraction is required even when optimization leaves

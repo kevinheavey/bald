@@ -25,7 +25,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fuzz_probes import require_tools, resolve_seed, common_arguments, compare, default_bald, driver_dir, failure, new_case, reference_lld, seeds, shell  # noqa: E402
+from fuzz_probes import build_archive, require_tools, resolve_seed, common_arguments, compare, default_bald, driver_dir, failure, new_case, reference_lld, seeds, shell  # noqa: E402
 
 def gen(rng, nobj):
     names_g = [f"g{i}" for i in range(rng.randint(3, 15))]
@@ -127,13 +127,12 @@ def run_case(seed, args, bald, reference):
     keep = " ".join(f"/include:probe{o}" for o in range(nobj))
     base = "/entry:start /subsystem:console /nodefaultlib /debug:symtab"
     found = []
+    build_archive(case, "llvm-ar", "members.lib", [f"{name}.obj" for name in list(objs)[1:]])
     for mode in MODES:
         outputs = {}
         for who, linker in (("ref", reference), ("bald", "./lld-link")):
             if "LIB" in mode:
-                members = " ".join(f"{name}.obj" for name in list(objs)[1:])
-                shell(f"rm -f l.{who}.lib; llvm-ar rcs l.{who}.lib {members}", case)
-                result = shell(f"BALD_CACHE=0 {linker} {base} {mode.replace('LIB', '')} o0.obj l.{who}.lib /out:{who}.exe", case)
+                result = shell(f"BALD_CACHE=0 {linker} {base} {mode.replace('LIB', '')} o0.obj members.lib /out:{who}.exe", case)
             else:
                 result = shell(f"BALD_CACHE=0 {linker} {base} {keep} {mode} {objects} /out:{who}.exe", case)
             outputs[who] = failure(result) if result.returncode else probes(case / f"{who}.exe", nobj)

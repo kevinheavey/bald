@@ -333,9 +333,9 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
     // rustc deletes its output before each link: the copy kept beside the
     // cache, if it is the cached output, takes its place.
     let output_restored = bald_output_retain::restored(cache, output)
-        || cache.cache_path().is_some_and(|cache_path| {
-            bald_output_retain::restore_in_link(cache, output, cache_path, loaded.output().identity())
-        });
+        || cache
+            .cache_path()
+            .is_some_and(|cache_path| bald_output_retain::restore_in_link(cache, output, cache_path, loaded.output()));
     if !output_restored && !output_is_current(loaded, output, cache.cache_path()) {
         return Err(if output_times_moved(loaded, output) {
             FastRelinkMiss::OutputTimesChanged

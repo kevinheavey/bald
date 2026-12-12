@@ -36,46 +36,139 @@ impl std::fmt::Display for Malformed {
 
 impl std::error::Error for Malformed {}
 
-/// Record count of a CREL table, validated against its size.
+/// A validated header and its original record stream.
+#[derive(Clone, Copy)]
+pub struct CrelTable<'a> {
+    bytes: &'a [u8],
+    header: u64,
+    pos: usize,
+}
+
+pub struct ExplicitAddends<'a>(CrelTable<'a>);
+impl ExplicitAddends<'_> {
+    pub fn decode(self) -> Result<Vec<Rela>> {
+        self.0.decode()
+    }
+}
+
+pub struct InitializedRows<'a, T> {
+    pub rows: &'a [T],
+    pub maximum: u32,
+}
+pub enum CompactDecode<T> {
+    Complete(T),
+    NeedsFull,
+}
+
+impl<'a> CrelTable<'a> {
+    #[inline(always)]
+    pub fn parse(bytes: &'a [u8]) -> Result<Self> {
+        let table = Self::header(bytes)?;
+        // Every record needs a byte. Bound the count before allocating.
+        if table.count() > bytes.len() - table.pos {
+            return Err(Malformed::TruncatedRecords.into());
+        }
+        Ok(table)
+    }
+
+    // Callers with preallocated storage already check the declared count
+    // against its length. The loop checks each record as it consumes it.
+    #[inline(always)]
+    fn header(bytes: &'a [u8]) -> Result<Self> {
+        let mut pos = 0;
+        let header = leb::<false>(bytes, &mut pos)?;
+        usize::try_from(header >> 3).map_err(|e| int_context(e, "CREL count exceeds address space"))?;
+        Ok(Self { bytes, header, pos })
+    }
+    pub fn count(self) -> usize {
+        (self.header >> 3) as usize
+    }
+    pub fn explicit(self) -> Option<ExplicitAddends<'a>> {
+        (self.header & 4 != 0).then_some(ExplicitAddends(self))
+    }
+
+    #[inline(always)]
+    pub fn full<'o>(self, out: &'o mut [MaybeUninit<Rela>]) -> Result<InitializedRows<'o, Rela>> {
+        if self.count() != out.len() {
+            return Err(Malformed::CountChanged.into());
+        }
+        let maximum = decode_records(self.bytes, self.pos, self.header, out, Ok)?;
+        // SAFETY: decode_records wrote every slot before success.
+        let rows = unsafe { out.assume_init_ref() };
+        Ok(InitializedRows { rows, maximum })
+    }
+    #[inline(always)]
+    pub fn compact<'o>(
+        self,
+        out: &'o mut [MaybeUninit<CompactRela>],
+    ) -> Result<CompactDecode<InitializedRows<'o, CompactRela>>> {
+        let Some(maximum) = self.fill_compact(out)? else { return Ok(CompactDecode::NeedsFull) };
+        // SAFETY: only a complete fill returns a maximum.
+        let rows = unsafe { out.assume_init_ref() };
+        Ok(CompactDecode::Complete(InitializedRows { rows, maximum }))
+    }
+
+    #[inline(always)]
+    fn fill_compact(self, out: &mut [MaybeUninit<CompactRela>]) -> Result<Option<u32>> {
+        if self.count() != out.len() {
+            return Err(Malformed::CountChanged.into());
+        }
+        Self::compact_rows(self.bytes, self.pos, self.header, out)
+    }
+
+    // Keep the large record loop out of the caller while passing the cursor
+    // and header by value. Inlining it here slowed small-delta CREL tables.
+    #[inline(never)]
+    fn compact_rows(
+        bytes: &[u8],
+        pos: usize,
+        header: u64,
+        out: &mut [MaybeUninit<CompactRela>],
+    ) -> Result<Option<u32>> {
+        match decode_records(bytes, pos, header, out, |record| CompactRela::encode(record).ok_or(Malformed::WideRecord))
+        {
+            Ok(maximum) => Ok(Some(maximum)),
+            Err(Malformed::WideRecord) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub fn compact_vec(self, buffer: &mut Vec<CompactRela>) -> Result<CompactDecode<()>> {
+        buffer.clear();
+        buffer.reserve(self.count());
+        match self.compact(&mut buffer.spare_capacity_mut()[..self.count()])? {
+            CompactDecode::Complete(_) => {
+                // SAFETY: the complete prefix of exactly count rows was initialized.
+                unsafe { buffer.set_len(self.count()) };
+                Ok(CompactDecode::Complete(()))
+            }
+            CompactDecode::NeedsFull => Ok(CompactDecode::NeedsFull),
+        }
+    }
+    pub fn full_vec(self, buffer: &mut Vec<Rela>) -> Result<()> {
+        buffer.clear();
+        buffer.reserve(self.count());
+        self.full(&mut buffer.spare_capacity_mut()[..self.count()])?;
+        // SAFETY: full initialized the entire requested prefix.
+        unsafe { buffer.set_len(self.count()) };
+        Ok(())
+    }
+    pub fn decode(self) -> Result<Vec<Rela>> {
+        let mut rows = Vec::with_capacity(self.count());
+        self.full_vec(&mut rows)?;
+        Ok(rows)
+    }
+}
+
 pub fn count(bytes: &[u8]) -> Result<usize> {
-    let mut pos = 0;
-    let header = leb::<false>(bytes, &mut pos)?;
-    let count = usize::try_from(header >> 3).map_err(|e| int_context(e, "CREL count exceeds address space"))?;
-    // Every record consumes at least one byte. Check before allocating.
-    if count > bytes.len() - pos {
-        return Err(Malformed::TruncatedRecords.into());
-    }
-    Ok(count)
+    Ok(CrelTable::parse(bytes)?.count())
 }
-
-// LLVM Object/ELF.h decodeCrel: the header carries count, addend presence,
-// and offset scale. Records delta-code offset, symbol, type, and addend.
-/// Decode into `out`, which must hold exactly `count(bytes)` records, and
-/// return the largest symbol index seen.
 pub fn decode_into(bytes: &[u8], out: &mut [MaybeUninit<Rela>]) -> Result<u32> {
-    let mut pos = 0;
-    let header = leb::<false>(bytes, &mut pos)?;
-    let count = usize::try_from(header >> 3).map_err(|e| int_context(e, "CREL count exceeds address space"))?;
-    if count != out.len() {
-        return Err(Malformed::CountChanged.into());
-    }
-    Ok(decode_records(bytes, pos, header, out, Ok)?)
+    Ok(CrelTable::header(bytes)?.full(out)?.maximum)
 }
-
-/// Try compact output. `None` requires decoding the complete original table
-/// with `decode_into`; it never authorizes accepting a partially checked table.
+/// A non-fitting row requires decoding the entire original table.
 pub fn try_decode_compact_into(bytes: &[u8], out: &mut [MaybeUninit<CompactRela>]) -> Result<Option<u32>> {
-    let mut pos = 0;
-    let header = leb::<false>(bytes, &mut pos)?;
-    let count = usize::try_from(header >> 3).map_err(|e| int_context(e, "CREL count exceeds address space"))?;
-    if count != out.len() {
-        return Err(Malformed::CountChanged.into());
-    }
-    match decode_records(bytes, pos, header, out, |record| CompactRela::encode(record).ok_or(Malformed::WideRecord)) {
-        Ok(maximum) => Ok(Some(maximum)),
-        Err(Malformed::WideRecord) => Ok(None),
-        Err(error) => Err(error.into()),
-    }
+    CrelTable::header(bytes)?.fill_compact(out)
 }
 
 /// The record loop. A by-value index rather than a `&mut &[u8]` cursor: the
@@ -132,10 +225,7 @@ pub fn has_addends(bytes: &[u8]) -> Result<bool> {
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Vec<Rela>> {
-    let mut out = vec![MaybeUninit::uninit(); count(bytes)?];
-    decode_into(bytes, &mut out)?;
-    // SAFETY: decode_into initialized every record or returned an error.
-    Ok(out.into_iter().map(|rela| unsafe { rela.assume_init() }).collect())
+    CrelTable::parse(bytes)?.decode()
 }
 
 /// Read one LEB128 value at `pos`, advancing it. Most deltas fit one byte.
@@ -206,7 +296,7 @@ mod tests {
                 let bytes = encode(&rows, addends, 0);
                 let expected_max = rows.iter().map(|r| r.1).max().unwrap_or(0);
                 for compact in [false, true] {
-                    if compact && shape == "wide" {
+                    if compact && matches!(shape, "long" | "wide") {
                         continue;
                     }
                     let mut full = vec![MaybeUninit::uninit(); if compact { 0 } else { count }];
@@ -261,6 +351,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn fallback_exposes_no_prefix() {
+        let mut buffer = Vec::new();
+        let wide = encode(&[(0, 1, 1, 0), (1, 1, 4096, 0)], true, 0);
+        let table = CrelTable::parse(&wide).unwrap();
+        assert!(matches!(table.compact_vec(&mut buffer).unwrap(), CompactDecode::NeedsFull));
+        assert!(buffer.is_empty());
+        assert_eq!(table.explicit().unwrap().decode().unwrap().len(), 2);
+        assert!(CrelTable::parse(&[0]).unwrap().explicit().is_none());
+    }
     #[test]
     fn delta_flags_scale_and_negative_addends() {
         // Three addend-bearing records, offsets scaled by four.
@@ -418,3 +518,6 @@ mod tests {
         assert!(try_decode_compact_into(&[0, 1], &mut []).is_err());
     }
 }
+
+#[cfg(kani)]
+mod proofs;

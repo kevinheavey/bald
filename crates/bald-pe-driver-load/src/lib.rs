@@ -5,7 +5,7 @@ use bald_coff_archive as coff_archive;
 use bald_coff_directive_option::DirectiveOption;
 use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_UNKNOWN};
 use bald_error::implementation::anyhow_context_message as ctx;
-use bald_input_format::is_module_definition_input;
+use bald_input_format::{DefinitionOrigin, definition_origin};
 use bald_input_load::{InputContext, mmap_input};
 use bald_input_storage::CompactArena;
 use bald_pe_auto_import_aliases as auto_import;
@@ -91,25 +91,20 @@ pub fn load<'link>(
     }
     let wdm = pe_args.driver_wdm && pe_args.lld_link;
     let msvc_entries = pe_args.lld_link && !pe_args.lld_mingw;
-    let default_entry = if dll && !msvc_entries {
-        "DllMainCRTStartup"
-    } else if dll {
-        "_DllMainCRTStartup"
-    } else if wdm {
-        "_NtProcessStartup"
-    } else {
-        "mainCRTStartup"
+    let default_entry = match (dll, msvc_entries, wdm) {
+        (true, false, _) => "DllMainCRTStartup",
+        (true, true, _) => "_DllMainCRTStartup",
+        (_, _, true) => "_NtProcessStartup",
+        _ => "mainCRTStartup",
     };
     let mut defaulted_entry = !request.entry_explicit && (requested_entry == "_start" || requested_entry == "start");
     let mut requested_entry = requested_entry.to_owned();
     let mut directive_entries = rustc_hash::FxHashSet::default();
     let mut settings;
-    let mut entry = if pe_args.entry.omitted() {
-        String::new()
-    } else if defaulted_entry {
-        default_entry.to_string()
-    } else {
-        requested_entry.to_string()
+    let mut entry = match (pe_args.entry.omitted(), defaulted_entry) {
+        (true, _) => String::new(),
+        (_, true) => default_entry.to_owned(),
+        _ => requested_entry.clone(),
     };
     let mut paths: Vec<std::path::PathBuf> = Vec::new();
     let mut modes = Vec::new();
@@ -157,12 +152,18 @@ pub fn load<'link>(
                         input_context.cache_recorder(),
                     );
                 }
-                if !input.binary && is_module_definition_input(&pe_args.definitions, &path) {
+                if !input.binary
+                    && let Some(origin) = definition_origin(&pe_args.definitions, &path)
+                {
                     let data = mmap_input(input_context, &path)
                         .map_err(|e| ctx(e, format!("cannot read module-definition file {}", path.display())))?;
                     let mut next = parse_module_definition(&path.display().to_string(), data, gnu)?;
                     warnings.extend(std::mem::take(&mut next.warnings).into_iter().map(Into::into));
                     if gnu {
+                        // GNU ld ignores positional SECTIONS. Select before merging with /DEF:.
+                        if origin == DefinitionOrigin::Positional {
+                            next.directives.clear();
+                        }
                         bald_pe_dll_import::deferred::record(&mut import_definitions, &path, &next.imports);
                         let start = module_definition.as_ref().map_or(0, |d| d.exports.len());
                         definition_ranges.push((path.clone(), start..start + next.exports.len()));
@@ -199,19 +200,19 @@ pub fn load<'link>(
                         if gnu {
                             candidates.push(format!("lib{name}.lib"));
                         }
-                        // Then the DLL itself, which GNU ld links directly.
                         if !pe_args.lld_link {
                             if let Some(prefix) = &pe_args.dll_search_prefix {
                                 candidates.push(format!("{prefix}{name}.dll"));
                             }
-                            candidates.push(format!("lib{name}.dll"));
+                            if gnu || pe_args.dll_search_prefix.is_none() {
+                                candidates.push(format!("lib{name}.dll"));
+                            }
                             candidates.push(format!("{name}.dll"));
                         }
                         candidates
                     }
                 };
-                // GNU ld skips a library for another machine and searches on.
-                let machine = pe_args.machine.filter(|_| !pe_args.lld_link);
+                let machine = pe_args.machine.filter(|_| gnu);
                 let mut probe = |d: &std::path::Path, cand: &str| {
                     let p = d.join(cand);
                     let p = match &overlay {
@@ -254,8 +255,8 @@ pub fn load<'link>(
         for path in pe_args.manifest_inputs.iter().chain(&pe_args.stub).chain(&pe_args.section_layout) {
             mmap_input(input_context, path)?;
         }
-        // A `/PDBSTREAM` or `/NATVIS` file that cannot be read is skipped with a warning.
-        for path in (pe_args.pdb_streams.iter().map(|(_, path)| path)).chain(&pe_args.natvis) {
+        let noted = bald_relink_args::noted(&pe_args.natvis, &pe_args.hashed_natvis);
+        for path in pe_args.pdb_streams.iter().map(|(_, path)| path).chain(noted) {
             let _ = mmap_input(input_context, path);
         }
     }
@@ -305,8 +306,7 @@ pub fn load<'link>(
             // CMake/windres also names COFF objects `.res`; only resource magic selects conversion.
             resource_paths.push((path, data));
         } else if (!pe_args.lld_link || pe_args.lld_mingw) && bald_pe_dll_import::is_dll(data) {
-            // GNU reads direct DLL providers after ordinary archives; repeated DLL names
-            // add nothing (`pe_implied_import_dll`).
+            // GNU reads direct DLL providers after ordinary archives; repeated DLLs add nothing.
             let imports = bald_pe_dll_import::import_library(data)
                 .map_err(|e| ctx(e, format!("cannot import from {}", path.display())))?;
             if let Some(imports) = imports
@@ -491,7 +491,7 @@ pub fn load<'link>(
             }
         }
     }
-    if let Some(definition) = &module_definition {
+    if let Some(definition) = module_definition.as_ref() {
         command_directives.extend(definition.directives.iter().cloned());
     }
     if !pe_args.delay_load.is_empty() {

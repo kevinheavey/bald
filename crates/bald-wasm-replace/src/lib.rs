@@ -8,7 +8,7 @@ pub mod pull;
 
 use bald_wasm_object::object::{Object, Reloc};
 use bald_wasm_replace_check::BindingStrength;
-use bald_wasm_replace_check::indices::{BodyIndex, FunctionIndex, Placement, TableSlot, TypeIndex};
+use bald_wasm_replace_check::indices::{BodyIndex, FunctionIndex, Placement, SegmentPlacement, TableSlot, TypeIndex};
 use bald_wasm_replace_image::Image;
 use bald_wasm_replace_old::Old;
 use bald_wasm_replace_state::State;
@@ -26,7 +26,7 @@ pub struct Plan {
 struct Placing<'a> {
     object: Object<'a>,
     bodies: Vec<Option<Placement>>,
-    segments: Vec<Option<u64>>,
+    segments: Vec<Option<SegmentPlacement>>,
     /// Bodies whose bytes are what their slots hold.
     same: Vec<bool>,
     /// For an unchanged input that defines something the patch comes to
@@ -48,7 +48,7 @@ struct Resolver<'i, 'a> {
     data: HashMap<String, (u64, BindingStrength)>,
     /// Types and table entries the patch adds, in order.
     new_types: Vec<Vec<u8>>,
-    new_table: Vec<u32>,
+    new_table: Vec<FunctionIndex>,
 }
 
 impl Resolver<'_, '_> {
@@ -59,7 +59,7 @@ impl Resolver<'_, '_> {
     }
 
     fn table_slot(&mut self, index: FunctionIndex) -> Result<TableSlot, String> {
-        bald_wasm_replace_image::append::table_slot(self.image, &mut self.new_table, index.0).map(TableSlot)
+        bald_wasm_replace_image::append::table_slot(self.image, &mut self.new_table, index)
     }
 }
 
@@ -106,7 +106,7 @@ impl Resolver<'_, '_> {
             if s.undefined() {
                 return Err(format!("{} is not data the link has", s.name));
             }
-            let base = placing.segments.get(s.index as usize).copied().flatten();
+            let base = placing.segments.get(s.index as usize).copied().flatten().map(SegmentPlacement::base);
             base.map(|b| b + s.offset).ok_or_else(|| format!("{} has no address yet", s.name))
         };
         match r.kind {

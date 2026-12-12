@@ -1,19 +1,21 @@
 use bald_cache_codec::Cursor;
+use bald_pe_incr_ordered_state::ActiveGroups;
+use bald_pe_incr_ordered_state::OwnerUpdate;
 use bald_pe_incr_ordered_state::{Groups, Owner, Proof, Row};
 
 #[test]
 fn variable_owner_blocks_and_appended_updates_round_trip() {
     let owners = [
-        Owner { id: 1, groups: 1, shapes: [[1; 16], [0; 16]] },
-        Owner { id: 3, groups: 2, shapes: [[0; 16], [3; 16]] },
-        Owner { id: 7, groups: 3, shapes: [[7; 16], [8; 16]] },
+        Owner { id: 1, groups: ActiveGroups::from_mask(1).unwrap(), shapes: [[1; 16], [0; 16]] },
+        Owner { id: 3, groups: ActiveGroups::from_mask(2).unwrap(), shapes: [[0; 16], [3; 16]] },
+        Owner { id: 7, groups: ActiveGroups::from_mask(3).unwrap(), shapes: [[7; 16], [8; 16]] },
     ];
     for count in [0, 1, 2, 9, 257] {
         let mut rows: [Vec<Row>; 2] = std::array::from_fn(|_| Vec::new());
         for ordinal in 0..count {
             for owner in owners.iter().rev() {
                 for (id, rows) in rows.iter_mut().enumerate() {
-                    if owner.groups & (1 << id) == 0 {
+                    if owner.groups.mask() & (1 << id) == 0 {
                         continue;
                     }
                     rows.push(Row {
@@ -31,27 +33,38 @@ fn variable_owner_blocks_and_appended_updates_round_trip() {
                 }
             }
         }
-        let proof = Proof::record([&rows[0], &rows[1]], &owners);
+        let proof = Proof::record([&rows[0], &rows[1]], &owners.map(|o| o.base().unwrap()));
         let recorded = Proof::borrowed(proof.bytes()).unwrap();
         for (id, rows) in rows.iter().enumerate() {
             let mut by_owner = rows.clone();
             by_owner.sort_by_key(|row| row.owner);
-            assert_eq!(recorded.rows(id).unwrap(), by_owner);
+            assert_eq!(recorded.rows(bald_pe_incr_ordered_state::OrderedGroup::ALL[id]).unwrap(), by_owner);
         }
         for owner in owners {
             assert_eq!(recorded.owner(owner.id), Some(Some(owner)));
         }
         let mut groups = Groups::new(Proof::borrowed(proof.bytes()).unwrap());
-        groups.extents = [Some((3, 1u64 << 40, 8192)), Some((4, 16, 32))];
+        groups.extents = [
+            bald_pe_incr_ordered_state::TableExtent::new(3, 1u64 << 40, 8192),
+            bald_pe_incr_ordered_state::TableExtent::new(4, 16, 32),
+        ];
         for owner in owners {
-            groups.updates.insert(owner.id, owner);
-            groups.changed_rows.insert(
+            groups.updates.insert(
                 owner.id,
-                std::array::from_fn(|id| rows[id].iter().filter(|r| r.owner == owner.id).cloned().collect()),
+                OwnerUpdate {
+                    owner,
+                    rows: std::array::from_fn(|id| rows[id].iter().filter(|r| r.owner == owner.id).cloned().collect()),
+                },
             );
         }
         // A retired owner's empty blocks still carry their counted payloads.
-        groups.updates.insert(8, Owner { id: 8, groups: 0, shapes: [[0; 16]; 2] });
+        groups.updates.insert(
+            8,
+            OwnerUpdate {
+                owner: Owner { id: 8, groups: ActiveGroups::from_mask(0).unwrap(), shapes: [[0; 16]; 2] },
+                rows: Default::default(),
+            },
+        );
         for prefix in [Vec::new(), vec![0x5a; 7], vec![0xff; 4097]] {
             let mut actual = prefix.clone();
             groups.encode_updates(&mut actual);
@@ -62,10 +75,22 @@ fn variable_owner_blocks_and_appended_updates_round_trip() {
             assert_eq!(restored.updates, groups.updates);
             assert_eq!(restored.extents, groups.extents);
             for owner in owners {
-                assert_eq!(restored.changed_rows[&owner.id], groups.changed_rows[&owner.id]);
+                assert_eq!(restored.updates[&owner.id].rows, groups.updates[&owner.id].rows);
             }
-            assert!(restored.changed_rows[&8].iter().all(Vec::is_empty));
+            assert!(restored.updates[&8].rows.iter().all(Vec::is_empty));
         }
     }
     assert!(Proof::record([&[], &[]], &[]).bytes().is_empty());
+}
+
+#[test]
+fn only_updates_can_retire_an_owner_and_extents_must_be_addressable() {
+    use bald_pe_incr_ordered_state::{OrderedDefinitions, TableExtent};
+    assert!(ActiveGroups::from_mask(4).is_none());
+    assert!(Owner { id: 1, groups: ActiveGroups::default(), shapes: [[0; 16]; 2] }.base().is_none());
+    assert_eq!(TableExtent::new(0, 0, 0), None);
+    assert_eq!(TableExtent::new(0, u64::MAX, 1), None);
+    assert_eq!(TableExtent::new(0, 3, 5).unwrap().bounds(), (3, 8));
+    let defs = OrderedDefinitions::from(vec![(3, 10), (1, 4), (3, 10)]);
+    assert_eq!(&*defs, &[(1, 4), (3, 10)]);
 }

@@ -1,4 +1,6 @@
 use bald_cache_codec::Cursor;
+use bald_pe_incr_ordered_state::ActiveGroups;
+use bald_pe_incr_ordered_state::OwnerUpdate;
 use bald_pe_incr_ordered_state::{Groups, Owner, Proof, Row};
 use std::{hint::black_box, time::Instant};
 fn fixture(count: usize, width: usize, shape: &str) -> ([Vec<Row>; 2], Vec<Owner>, Groups<'static>) {
@@ -7,13 +9,17 @@ fn fixture(count: usize, width: usize, shape: &str) -> ([Vec<Row>; 2], Vec<Owner
         "callbacks" => 2,
         _ => 3,
     };
-    let owners: Vec<_> =
-        (0..count).map(|id| Owner { id: id as u32, groups: mask, shapes: [[id as u8; 16], [0xa5; 16]] }).collect();
+    let owners: Vec<_> = (0..count)
+        .map(|id| Owner {
+            id: id as u32,
+            groups: ActiveGroups::from_mask(mask).unwrap(),
+            shapes: [[id as u8; 16], [0xa5; 16]],
+        })
+        .collect();
     let mut groups = Groups::new(Proof::default());
-    groups.extents[0] = Some((3, 1u64 << 40, 8192));
+    groups.extents[0] = bald_pe_incr_ordered_state::TableExtent::new(3, 1u64 << 40, 8192);
     for owner in &owners {
-        groups.updates.insert(owner.id, *owner);
-        groups.changed_rows.insert(owner.id, [Vec::new(), Vec::new()]);
+        groups.updates.insert(owner.id, OwnerUpdate { owner: *owner, rows: Default::default() });
     }
     let mut rows: [Vec<Row>; 2] = std::array::from_fn(|_| Vec::new());
     for ordinal in 0..width {
@@ -39,9 +45,9 @@ fn fixture(count: usize, width: usize, shape: &str) -> ([Vec<Row>; 2], Vec<Owner
                     len: if ordinal % 7 == 0 { 0 } else { 8 },
                     key,
                     name: name.to_vec(),
-                    definitions,
+                    definitions: definitions.into(),
                 };
-                groups.changed_rows.get_mut(&(owner as u32)).unwrap()[id].push(row.clone());
+                groups.updates.get_mut(&(owner as u32)).unwrap().rows[id].push(row.clone());
                 rows.push(row);
             }
         }
@@ -64,15 +70,19 @@ pub fn run() {
     let width = parts[1].parse().unwrap();
     let n: usize = args[2].parse().unwrap();
     let (rows, owners, groups) = fixture(count, width, parts[2]);
-    let proof = Proof::record([&rows[0], &rows[1]], &owners);
+    let base: Vec<_> = owners.iter().map(|o| o.base().unwrap()).collect();
+    let proof = Proof::record([&rows[0], &rows[1]], &base);
     let borrowed = Proof::borrowed(proof.bytes()).unwrap();
     for (id, group_rows) in rows.iter().enumerate() {
         let mut expected = group_rows.clone();
         expected.sort_by_key(|r| r.owner);
-        assert_eq!(borrowed.rows(id).unwrap(), expected);
+        assert_eq!(borrowed.rows(bald_pe_incr_ordered_state::OrderedGroup::ALL[id]).unwrap(), expected);
         for owner in &owners {
             assert_eq!(borrowed.owner(owner.id).unwrap(), Some(*owner));
-            assert_eq!(borrowed.owner_rows(owner.id, id).unwrap(), groups.changed_rows[&owner.id][id]);
+            assert_eq!(
+                borrowed.owner_rows(owner.id, bald_pe_incr_ordered_state::OrderedGroup::ALL[id]).unwrap(),
+                groups.updates[&owner.id].rows[id]
+            );
         }
     }
     let updates = update(&groups);
@@ -80,7 +90,6 @@ pub fn run() {
     let restored = Groups::decode_updates(Proof::default(), &mut cursor, count).unwrap();
     assert!(cursor.is_done());
     assert_eq!(restored.updates, groups.updates);
-    assert_eq!(restored.changed_rows, groups.changed_rows);
     assert_eq!(restored.extents, groups.extents);
     let expected = if parts[3] == "record" { proof.bytes() } else { &updates };
     let length = expected.len();
@@ -88,7 +97,7 @@ pub fn run() {
     let begin = Instant::now();
     if parts[3] == "record" {
         for _ in 0..n {
-            black_box(Proof::record(black_box([&rows[0], &rows[1]]), black_box(&owners)));
+            black_box(Proof::record(black_box([&rows[0], &rows[1]]), black_box(&base)));
         }
     } else {
         for _ in 0..n {
@@ -97,7 +106,7 @@ pub fn run() {
     }
     let ns = begin.elapsed().as_nanos();
     if parts[3] == "record" {
-        assert_eq!(Proof::record([&rows[0], &rows[1]], &owners).bytes(), expected);
+        assert_eq!(Proof::record([&rows[0], &rows[1]], &base).bytes(), expected);
     } else {
         assert_eq!(update(&groups), expected);
     }

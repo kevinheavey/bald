@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-replace-check.workspace = true
 bald-wasm-incr-fingerprint.workspace = true
 bald-wasm-room.workspace = true
 bald-wasm-types.workspace = true

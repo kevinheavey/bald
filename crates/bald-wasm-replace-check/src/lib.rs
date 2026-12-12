@@ -325,7 +325,7 @@ pub fn type_index(
 /// when a type change moves a function to a new slot.
 pub fn moved<'a>(
     exports: &HashSet<u32>,
-    table: &HashMap<u32, u32>,
+    table: &HashMap<indices::FunctionIndex, indices::TableSlot>,
     imports: u32,
     state: &State,
     replaced: &HashSet<usize>,
@@ -338,7 +338,7 @@ pub fn moved<'a>(
             continue;
         }
         let index = imports + was;
-        if exports.contains(&index) || table.contains_key(&index) {
+        if exports.contains(&index) || table.contains_key(&indices::FunctionIndex(index)) {
             return Err(format!("`{name}` moves, which an export or table entry names"));
         }
         moved.insert(name);
@@ -376,7 +376,7 @@ pub fn decode(field: &[u8], kind: u8) -> Option<i64> {
 pub fn placed(
     object: &Object<'_>,
     bodies: &[Option<indices::Placement>],
-    segments: &[Option<u64>],
+    segments: &[Option<indices::SegmentPlacement>],
 ) -> (Vec<bald_wasm_replace_state::Function>, Vec<bald_wasm_replace_state::Data>) {
     use bald_wasm_replace_state::{Data, Function};
     let defined = |kind| object.symbols.iter().filter(move |s| s.kind == kind && !s.undefined() && !s.name.is_empty());
@@ -388,7 +388,7 @@ pub fn placed(
         .collect();
     let data = defined(1)
         .filter_map(|s| {
-            let base = segments.get(s.index as usize).copied().flatten()?;
+            let base = segments.get(s.index as usize).copied().flatten()?.base();
             let read_only = object.data_names.get(s.index as usize).is_some_and(|n| n.starts_with(".rodata"));
             let (address, weak) = (base + s.offset, s.weak());
             Some(Data { name: s.name.to_owned(), local: s.local(), address, size: s.size, read_only, weak })

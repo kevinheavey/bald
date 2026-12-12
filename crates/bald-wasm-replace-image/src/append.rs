@@ -2,6 +2,7 @@
 //! bodies with their names, and new custom sections at its end.
 use crate::Image;
 use crate::edit::{Writes, leb};
+use bald_wasm_replace_check::indices::{FunctionIndex, TableSlot};
 use bald_wasm_room::uleb;
 
 /// A slot's body: `bytes` with `nop`s before its closing `end` to `span`.
@@ -152,7 +153,11 @@ pub fn sections(mut size: u64, made: Vec<(String, Vec<u8>)>, writes: &mut Writes
 
 /// Function `index`'s table slot: the one it has, or a new one after the
 /// element segment's, recorded in `added`.
-pub fn table_slot(image: &Image<'_>, added: &mut Vec<u32>, index: u32) -> Result<u32, String> {
+pub fn table_slot(
+    image: &Image<'_>,
+    added: &mut Vec<FunctionIndex>,
+    index: FunctionIndex,
+) -> Result<TableSlot, String> {
     if let Some(&slot) = image.table.get(&index) {
         return Ok(slot);
     }
@@ -170,5 +175,5 @@ pub fn table_slot(image: &Image<'_>, added: &mut Vec<u32>, index: u32) -> Result
             added.len() - 1
         }
     };
-    Ok(base + count + at as u32)
+    Ok(TableSlot(base + count + at as u32))
 }

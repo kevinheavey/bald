@@ -627,8 +627,10 @@ pub fn apply_implicit_scripts(
     mut scripts: Vec<bald_input_script::ImplicitScript>,
 ) -> Result<()> {
     scripts.sort_by_key(|script| script.position);
+    let entry_position =
+        elf.script.cli_script_order.as_ref().and_then(|order| order.entry_position).unwrap_or_default();
     let ordered = bald_args_defsym_order::implicit::prepare(elf, &scripts)?;
-    bald_args_implicit_directives::capture_entry(common, elf, &scripts);
+    bald_args_implicit_directives::select_entry(common, elf, &mut scripts, entry_position);
     let mut provides = (!elf.linking.ld_lld).then(bald_input_script::provide::Capture::default);
     let mut assigns = Vec::new();
     let mut literal_bindings = None;
@@ -657,14 +659,6 @@ pub fn apply_implicit_scripts(
             && let Some(capture) = &mut provides
         {
             capture.pending(assigns.len(), &script);
-        }
-        // Implicit scripts load after every `-T`; LLD keeps the first entry.
-        let keep = bald_script_clause_policy::Repeated::Entry.keep(elf.linking.ld_lld);
-        if let Some(entry) = script.entry
-            && !common.entry.explicit()
-            && (keep == bald_script_clause_policy::Keep::Last || !common.entry.from_script())
-        {
-            common.entry = bald_args_common::EntryPoint::Script(entry.into_bytes());
         }
         if elf.linking.ld_lld {
             elf.dynamic.undefined.extend(script.externs);
@@ -773,7 +767,9 @@ fn replace_layout(
             if gnu_prefix && let Some(first) = layout.inserts.first_mut() {
                 first.start = 0;
             }
-            if full {
+            // Appending another implicit GNU script must keep the empty
+            // insert that anchors all of them after the built-in layout.
+            if full && !layout.default_precedes {
                 layout.pending_inserts = true;
             }
         } else {

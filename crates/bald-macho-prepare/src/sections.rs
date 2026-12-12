@@ -160,7 +160,7 @@ fn merge_impl<const ROUTED: bool>(
                 sectname: section_names::<ROUTED>(section, separate_cstring_literals, routing).1.to_owned(),
                 flags: section.flags,
                 align_pow2: section.align_pow2,
-                size: 0,
+                extent: 0u64.into(),
                 addr: 0,
                 offset: 0,
                 zerofill: section.is_zerofill(),
@@ -186,11 +186,13 @@ fn merge_impl<const ROUTED: bool>(
         out.align_pow2 = out.align_pow2.max(align_pow2);
         out.flags |= flags & (bald_macho_types::S_ATTR_PURE_INSTRUCTIONS | bald_macho_types::S_ATTR_SOME_INSTRUCTIONS);
         let alignment = 1u64.checked_shl(align_pow2).context("Mach-O input-section alignment exponent is too large")?;
-        out.size = out
-            .size
-            .checked_add(align_modulus.wrapping_sub(out.size) & (alignment - 1))
-            .context("merged Mach-O output section exceeds u64")?;
-        let offset = out.size;
+        out.extent = out
+            .extent
+            .allocated()
+            .checked_add(align_modulus.wrapping_sub(out.extent.allocated()) & (alignment - 1))
+            .context("merged Mach-O output section exceeds u64")?
+            .into();
+        let offset = out.extent.allocated();
         out.parts.push((atom, offset));
         // An incremental image gives atoms a slot to grow into, except in a
         // section whose `section$` bounds would then span the gaps.
@@ -199,7 +201,8 @@ fn merge_impl<const ROUTED: bool>(
         } else {
             size
         };
-        out.size = out.size.checked_add(slot).context("merged Mach-O output section exceeds u64")?;
+        out.extent =
+            out.extent.allocated().checked_add(slot).context("merged Mach-O output section exceeds u64")?.into();
         placements.set(atom, Some(Placement { out_sec: OutputSectionId::from_usize_unchecked(index), offset }));
     }
     for (&atom, &representative) in folds {

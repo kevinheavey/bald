@@ -333,8 +333,22 @@ fn is_module_definition_path(path: &Path) -> bool {
     path.extension().and_then(std::ffi::OsStr::to_str).is_some_and(|extension| extension.eq_ignore_ascii_case("def"))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DefinitionOrigin {
+    Positional,
+    DefOption,
+}
+
+pub fn definition_origin(definitions: &[PathBuf], path: &Path) -> Option<DefinitionOrigin> {
+    if definitions.iter().any(|definition| definition == path) {
+        Some(DefinitionOrigin::DefOption)
+    } else {
+        is_module_definition_path(path).then_some(DefinitionOrigin::Positional)
+    }
+}
+
 pub fn is_module_definition_input(definitions: &[PathBuf], path: &Path) -> bool {
-    is_module_definition_path(path) || definitions.iter().any(|definition| definition == path)
+    definition_origin(definitions, path).is_some()
 }
 
 /// Retain the ELF machine from the same header read used for dispatch. This

@@ -70,6 +70,7 @@ pub fn decode(bytes: &[u8]) -> Result<Request<'_>> {
                 | crate::STAGE_WASM_TEMPS
                 | crate::NO_PGO_WARN_MISMATCH
                 | crate::CACHE_PROFILE_NAMESPACE
+                | crate::REGULAR_OBJECT
                 | crate::BACKEND_DEFAULT_THREADS)
             == 0
             && settings[1] <= 3

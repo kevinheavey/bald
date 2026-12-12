@@ -473,6 +473,28 @@ fn cleanup_only_removes_batch_artifacts_when_disk_space_is_low() {
 
 #[test]
 #[ignore = "requires managed Python"]
+fn startup_removes_only_build_directories_whose_run_has_ended() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    // Untagged directories predate the owner's PID in the name.
+    for directory in ["bald-msrv-100-abc", "bald-msrv-200-def", "bald-msrv-legacy", "other-100-ghi"] {
+        fs::create_dir_all(root.join(directory)).unwrap();
+    }
+    release_tool(
+        r#"
+    release.remove_orphaned_build_directories(data, alive=lambda pid: pid == 200)
+    result = None
+"#,
+        json!(root),
+    );
+    assert!(!root.join("bald-msrv-100-abc").exists());
+    assert!(root.join("bald-msrv-200-def").exists());
+    assert!(!root.join("bald-msrv-legacy").exists());
+    assert!(root.join("other-100-ghi").exists());
+}
+
+#[test]
+#[ignore = "requires managed Python"]
 fn limit_requires_a_positive_batch_size() {
     let result = release_tool(
         r#"

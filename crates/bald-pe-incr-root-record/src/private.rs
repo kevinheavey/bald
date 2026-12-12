@@ -1,8 +1,16 @@
 use crate::Inputs;
+use bald_pe_incr_boundary_proof::{self as boundary, OutputId};
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_roots::{Action, Root};
 use bald_pe_write_plan::Def;
 use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Boundary {
+    OwnedEnd,
+    Empty,
+    RustZeroSizedStatic,
+}
 
 pub(super) struct Candidate {
     name: u128,
@@ -12,7 +20,7 @@ pub(super) struct Candidate {
     value: u32,
     rva: u64,
     out: u32,
-    owned: bool,
+    boundary: Boundary,
 }
 fn section_key(inputs: &Inputs<'_, '_>, oi: usize, si: usize) -> Vec<u8> {
     let object = &inputs.objects[oi];
@@ -39,10 +47,12 @@ pub(super) fn candidate(inputs: &Inputs<'_, '_>, name: &[u8], def: Def) -> Optio
     let si = sym.section_number as usize - 1;
     let header = object.sections.get(si)?;
     let size = header.size_of_raw_data.max(header.virtual_size);
-    let owned = size != 0 && sym.value == size;
-    if size != 0 && !owned {
-        return None;
-    }
+    let boundary = match size {
+        0 if object.name.contains(".rcgu.o") => Boundary::RustZeroSizedStatic,
+        0 => Boundary::Empty,
+        n if n == sym.value => Boundary::OwnedEnd,
+        _ => return None,
+    };
     if object.symbol_name(sym) != name {
         return None;
     }
@@ -61,7 +71,7 @@ pub(super) fn candidate(inputs: &Inputs<'_, '_>, name: &[u8], def: Def) -> Optio
         value: sym.value,
         rva: def.rva,
         out: def.out.index() as u32,
-        owned,
+        boundary,
     })
 }
 
@@ -83,7 +93,7 @@ fn unused(inputs: &Inputs<'_, '_>, candidates: &[Candidate]) -> rustc_hash::FxHa
         .collect();
     // Each name an unowned candidate goes by, and the candidate's key.
     let mut names: rustc_hash::FxHashMap<&[u8], u128> = rustc_hash::FxHashMap::default();
-    for candidate in candidates.iter().filter(|c| !c.owned) {
+    for candidate in candidates.iter().filter(|c| c.boundary != Boundary::OwnedEnd) {
         let object = &inputs.objects[candidate.owner as usize];
         let mut reached = vec![object.symbol_name(&object.symbols[candidate.symbol as usize])];
         let mut at = 0;
@@ -126,7 +136,7 @@ fn unused(inputs: &Inputs<'_, '_>, candidates: &[Candidate]) -> rustc_hash::FxHa
 }
 
 pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, roots: &mut Vec<Root>) -> Seeds {
-    if candidates.iter().any(|c| !c.owned) {
+    if candidates.iter().any(|c| c.boundary != Boundary::OwnedEnd) {
         let unused = unused(inputs, &candidates);
         candidates.retain(|c| !unused.contains(&c.name));
     }
@@ -138,7 +148,7 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
     let mut boundaries = Vec::new();
     let mut sizes = BTreeMap::new();
     candidates.retain(|candidate| {
-        if !candidate.owned {
+        if candidate.boundary != Boundary::OwnedEnd {
             return true;
         }
         let oi = candidate.owner as usize;
@@ -235,49 +245,73 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
         }
     }
     let mut unknown_outputs = std::collections::BTreeSet::new();
+    // A Rust static of no size names no boundary: rustc relies on no
+    // static's place beside another, as a C marker can on its neighbour's
+    // end. Its own name stays unknown, so a patch of its object links in
+    // full; taken for a boundary, it made every patch touching its output
+    // decline (petgraph's `DUMMY` in `.rdata`: no edit of rust-analyzer
+    // patched).
     for candidate in candidates.iter().filter(|c| !bound.contains(&c.name)) {
         roots.push(Root { key: candidate.name, action: Action::Unknown });
-        unknown_outputs.insert(candidate.out);
+        if candidate.boundary != Boundary::RustZeroSizedStatic {
+            unknown_outputs.insert(candidate.out);
+        }
     }
     // A zero-sized boundary can denote padding or another owner's storage.
     // Stable names alone do not prove that relation after alignment/order drift.
     for output in boundary_outputs {
         if unknown_outputs.contains(&output) {
-            roots.push(Root { key: bald_pe_incr_boundary_proof::output_key(output), action: Action::Unknown });
+            roots.push(Root { key: boundary::output_key(OutputId(output)).0, action: Action::Unknown });
         }
         let alignment = u32::try_from(inputs.prepared.outsecs[output as usize].align).unwrap();
         roots.push(Root {
-            key: bald_pe_incr_boundary_proof::output_key(output),
+            key: boundary::output_key(OutputId(output)).0,
             action: Action::TopologyOutput { output, alignment },
         });
-        for (owner, object) in inputs.objects.iter().enumerate() {
-            let lookup = |name: &[u8]| {
-                let base = bald_pe_write_plan::canonical(name);
-                inputs
-                    .merges
-                    .binary_search_by(|(n, _)| n.as_slice().cmp(base))
-                    .ok()
-                    .map(|at| inputs.merges[at].1)
-                    .or_else(|| {
-                        inputs.prepared.out_index.get(base).map(|&out| inputs.prepared.canonical(out).index() as u32)
-                    })
-            };
-            let shape = bald_pe_incr_boundary_proof::shape_selected(
-                object,
-                &inputs.prepared.comdats[owner],
-                output,
-                alignment,
-                lookup,
-                |si| {
-                    let placement = inputs.prepared.placements[owner][si];
-                    placement.dropped
-                        || placement.folded
-                        || inputs.prepared.canonical(placement.out).index() as u32 == output
-                },
-            );
+        // Each object's shape in parallel: a Debug link has hundreds of
+        // objects of tens of thousands of sections each.
+        use rayon::prelude::*;
+        let shapes: Vec<boundary::BoundaryShape> = (inputs.objects.par_iter().enumerate())
+            .map(|(owner, object)| {
+                let lookup = |name: &[u8]| {
+                    let base = bald_pe_write_plan::canonical(name);
+                    inputs
+                        .merges
+                        .binary_search_by(|(n, _)| n.as_slice().cmp(base))
+                        .ok()
+                        .map(|at| inputs.merges[at].1)
+                        .or_else(|| {
+                            inputs
+                                .prepared
+                                .out_index
+                                .get(base)
+                                .map(|&out| inputs.prepared.canonical(out).index() as u32)
+                        })
+                };
+                boundary::shape_selected(
+                    object,
+                    &inputs.prepared.comdats[owner],
+                    OutputId(output),
+                    alignment,
+                    lookup,
+                    |si| {
+                        let placement = inputs.prepared.placements[owner][si];
+                        placement.dropped
+                            || placement.folded
+                            || inputs.prepared.canonical(placement.out).index() as u32 == output
+                    },
+                )
+            })
+            .collect();
+        for (owner, shape) in shapes.into_iter().enumerate() {
             roots.push(Root {
-                key: bald_pe_incr_boundary_proof::owner_key(owner as u32, output),
-                action: Action::Topology { owner: owner as u32, output: output.try_into().unwrap(), alignment, shape },
+                key: boundary::owner_key(boundary::OwnerId(owner as u32), OutputId(output)).0,
+                action: Action::Topology {
+                    owner: owner as u32,
+                    output: output.try_into().unwrap(),
+                    alignment,
+                    shape: shape.0,
+                },
             });
         }
     }
