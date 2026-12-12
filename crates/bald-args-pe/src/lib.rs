@@ -105,6 +105,8 @@ pub struct PeArgs {
     pub pdb_alt_path: Option<String>,
     pub pdb_source_path: Option<PathBuf>,
     pub natvis: Vec<PathBuf>,
+    /// The subset covered by the relink argument digest for this link.
+    pub hashed_natvis: Vec<PathBuf>,
     pub delay_load: Vec<String>,
     /// `/DELAY:UNLOAD`: write unload copies of the delay IATs.
     pub delay_unload: bool,
@@ -439,6 +441,7 @@ impl Default for PeArgs {
             pdb_alt_path: None,
             pdb_source_path: None,
             natvis: Vec::new(),
+            hashed_natvis: Vec::new(),
             delay_load: Vec::new(),
             delay_unload: false,
             call_graph_profile_sort: true,

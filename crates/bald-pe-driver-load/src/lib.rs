@@ -255,8 +255,8 @@ pub fn load<'link>(
         for path in pe_args.manifest_inputs.iter().chain(&pe_args.stub).chain(&pe_args.section_layout) {
             mmap_input(input_context, path)?;
         }
-        // Unreadable /PDBSTREAM or /NATVIS files are skipped with a warning; rustc's temporary Natvis files count by contents.
-        for path in pe_args.pdb_streams.iter().map(|(_, path)| path).chain(bald_relink_args::noted(&pe_args.natvis)) {
+        let noted = bald_relink_args::noted(&pe_args.natvis, &pe_args.hashed_natvis);
+        for path in pe_args.pdb_streams.iter().map(|(_, path)| path).chain(noted) {
             let _ = mmap_input(input_context, path);
         }
     }

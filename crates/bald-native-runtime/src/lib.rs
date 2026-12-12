@@ -557,18 +557,19 @@ fn run(
         })?;
         let pe_or_macho = matches!(input_format, InputFormat::Coff | InputFormat::Macho);
         let hashes = if hash_arguments {
-            bald_relink_args::argument_hashes(
+            bald_relink_args::hash_with_natvis(
                 argv,
                 direct_input_paths(&parsed.common.inputs),
                 parsed.relink_ignored_args.iter(),
                 exe_arg_identity,
                 parsed.elf.dynamic.aux_hash,
                 pe_or_macho || parsed.elf.linking.incremental,
+                &mut parsed.pe.hashed_natvis,
             )
         } else {
             bald_relink_args::ArgumentHashes::default()
         };
-        let [args_hash, rename_args_hash, churn_args_hash] = if pe_or_macho {
+        let keys = if pe_or_macho {
             let coff = input_format == InputFormat::Coff;
             bald_relink_args::native_relink_hashes(
                 hashes,
@@ -576,26 +577,23 @@ fn run(
                 !parsed.pe.ignore_env,
                 if coff { parsed.pe.timestamp } else { 0 },
             )
-        } else if bald_fast_relink_probe::elf_input_names_matter(
-            parsed.elf.script.script_sections.as_deref(),
-            &parsed.elf.dynamic.exclude_libs,
-            &parsed.elf.optimization.remap_inputs,
-            &parsed.common.inputs,
-        ) {
-            [hashes.strict, hashes.strict, 0]
         } else {
-            // An --incremental re-place adds and drops rustc's codegen units.
-            let churn = if parsed.elf.linking.incremental { hashes.churn } else { 0 };
-            [hashes.strict, hashes.rename, churn]
+            let names_matter = bald_fast_relink_probe::elf_input_names_matter(
+                parsed.elf.script.script_sections.as_deref(),
+                &parsed.elf.dynamic.exclude_libs,
+                &parsed.elf.optimization.remap_inputs,
+                &parsed.common.inputs,
+            );
+            hashes.elf(names_matter, parsed.elf.linking.incremental)
         };
         let mut cache_session = if input_format != InputFormat::Coff || parsed.elf.linking.incremental {
             bald_input_cache_state::open_for_output(
                 link_storage,
                 &cache_mode,
                 &parsed.common.output,
-                args_hash,
-                rename_args_hash,
-                churn_args_hash,
+                keys.strict.0,
+                keys.rename.0,
+                keys.churn.0,
                 input_format == InputFormat::Elf && parsed.elf.linking.incremental && !parsed.common.relocatable,
             )
         } else {
