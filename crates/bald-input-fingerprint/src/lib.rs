@@ -65,13 +65,8 @@ pub fn probe_hash(bytes: &[u8]) -> u64 {
 }
 
 /// [`probe_hash`] of bytes that arrive in pieces, fewer than [`WIDE`] in all.
+#[derive(Default)]
 pub struct ProbeHasher(twox_hash::XxHash3_128);
-
-impl Default for ProbeHasher {
-    fn default() -> Self {
-        Self(twox_hash::XxHash3_128::new())
-    }
-}
 
 impl ProbeHasher {
     pub fn write(&mut self, bytes: &[u8]) {

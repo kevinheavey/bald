@@ -29,7 +29,7 @@ impl<T> LockIgnoringPoison<T> for Mutex<T> {
 pub struct CacheRead<'link>(Option<&'link CacheSession<'link>>);
 /// Records a full link's next cache generation and probes existing tables.
 #[repr(transparent)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct CacheRecorder<'link>(Option<&'link CacheSession<'link>>);
 
 #[repr(transparent)]
@@ -216,12 +216,6 @@ impl<'link> CacheRecorder<'link> {
     /// Input-only recording still needs opened-file identities and notes.
     pub fn captures_inputs(self) -> bool {
         self.0.is_some()
-    }
-}
-
-impl Default for CacheRecorder<'_> {
-    fn default() -> Self {
-        Self::disabled()
     }
 }
 
