@@ -9,6 +9,11 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-llvm-lto-core.workspace = true
+bald-llvm-lto-adapter.workspace = true
+bald-llvm-lto-bridge.workspace = true
+bald-llvm-lto-types.workspace = true
+bald-lto-abi.workspace = true
 bald-env.workspace = true
 bald-lto-control.workspace = true
 bald-error.workspace = true
