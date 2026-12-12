@@ -14724,6 +14724,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
  "bald-execution",
+ "bald-rayon",
 ]
 
 [[package]]
