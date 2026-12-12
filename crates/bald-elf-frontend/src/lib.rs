@@ -22,7 +22,7 @@ impl NativeBackend for Backend {
 
     fn link<'arg: 'link, 'link>(
         &self,
-        _par: &bald_par::Par,
+        par: &bald_par::Par,
         request: LinkRequest<'arg, 'link, '_>,
     ) -> bald_error_core::Result<()> {
         let LinkRequest {
@@ -51,6 +51,7 @@ impl NativeBackend for Backend {
         }
         let mut elf_args = bald_args_script::LinkConfiguration { common: &args.common, elf: &mut args.elf };
         bald_elf_driver::link(
+            par,
             input_context,
             diagnostics,
             output_transaction,

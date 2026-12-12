@@ -62,7 +62,9 @@ fn two_stage_plan(
     })
 }
 
+#[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
 pub fn link<'arg: 'link, 'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     diagnostics: &Diagnostics,
     output_transaction: &OutputTransaction,
@@ -83,7 +85,7 @@ pub fn link<'arg: 'link, 'link>(
         diagnostics.retain_warnings();
     }
     let result =
-        link_inner(input_context, diagnostics, output_transaction, configuration, timer, execution, cache_commit)
+        link_inner(par, input_context, diagnostics, output_transaction, configuration, timer, execution, cache_commit)
             .with_kind(ErrorKind::InvalidInput);
     for text in diagnostics.take_retained_warnings() {
         if !input_cache::fast_relink_committed(input_context.cache_read()) {
@@ -100,7 +102,9 @@ pub fn link<'arg: 'link, 'link>(
 }
 
 #[expect(clippy::disallowed_methods, reason = "a root: a link installs the pool it builds for itself")]
+#[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
 fn link_inner<'arg: 'link, 'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     diagnostics: &Diagnostics,
     output_transaction: &OutputTransaction,
@@ -140,6 +144,7 @@ fn link_inner<'arg: 'link, 'link>(
         let fast_relink_check =
             if defer_bootstrap { FastRelinkCheck::PrecreatedPostPool } else { FastRelinkCheck::BootstrapPool };
         return link_full_two_stage(
+            par,
             input_context,
             diagnostics,
             output_transaction,
@@ -162,7 +167,7 @@ fn link_inner<'arg: 'link, 'link>(
     // patch when changed objects drifted only in relocation-free bytes.
     // A patch that fails midway falls through to the full link, which
     // rewrites the output from scratch.
-    if let Some(result) = bald_par::temp_root(|par| {
+    if let Some(result) = {
         complete_fast_relink(
             par,
             input_context,
@@ -175,7 +180,7 @@ fn link_inner<'arg: 'link, 'link>(
             args.common.stats,
             timer,
         )
-    }) {
+    } {
         return result;
     }
     // Once fast relinking declines, the full link needs its worker pool.
@@ -205,6 +210,7 @@ fn link_inner<'arg: 'link, 'link>(
     };
     if let Some(plan) = two_stage_plan(args.common.threads, runtime.workers, automatic_route, transcoded(args)) {
         return link_full_two_stage(
+            par,
             input_context,
             diagnostics,
             output_transaction,
@@ -256,8 +262,9 @@ fn link_inner<'arg: 'link, 'link>(
         };
         let compact_wide_arena =
             compact_wide_arena(args.common.inputs.len(), input_estimate, executor.current_num_threads());
-        return bald_par::Par::install(input_context.retain_executor(executor), |_| {
+        return bald_par::Par::install(input_context.retain_executor(executor), |par| {
             link_full_scoped(
+                par,
                 input_context,
                 diagnostics,
                 output_transaction,
@@ -270,6 +277,7 @@ fn link_inner<'arg: 'link, 'link>(
     let compact_wide_arena = compact_wide_arena(args.common.inputs.len(), input_estimate, rayon::current_num_threads());
 
     link_full_scoped(
+        par,
         input_context,
         diagnostics,
         output_transaction,
@@ -287,8 +295,8 @@ struct FullLinkExecution<'a> {
     compact_wide_arena: bool,
 }
 
-#[expect(clippy::disallowed_methods, reason = "a root: an outside caller's link enters the global pool here")]
 fn link_full_scoped<'arg: 'link, 'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     diagnostics: &Diagnostics,
     output_transaction: &OutputTransaction,
@@ -299,8 +307,10 @@ fn link_full_scoped<'arg: 'link, 'link>(
     // Caller-owned lanes and nested links already execute as pool workers.
     // The outer scope spawns no jobs; only outside callers need it to enter
     // a worker context before the link's own nested parallel operations.
-    let mut run = || link_full(input_context, diagnostics, output_transaction, configuration, execution, timer);
-    if rayon::current_thread_index().is_some() { run() } else { bald_par::Par::enter(|par| par.scope(|_, _| run())) }
+    let mut run = |par: &bald_par::Par| {
+        link_full(par, input_context, diagnostics, output_transaction, configuration, execution, timer)
+    };
+    if rayon::current_thread_index().is_some() { run(par) } else { par.scope(|par, _| run(par)) }
 }
 
 #[inline]
@@ -367,6 +377,7 @@ fn apply_expanded_scripts<'view, 'arg>(
 
 #[expect(clippy::disallowed_methods, reason = "a root: a link installs the post-expansion pool it builds")]
 fn link_full<'arg: 'link, 'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     diagnostics: &Diagnostics,
     output_transaction: &OutputTransaction,
@@ -384,11 +395,7 @@ fn link_full<'arg: 'link, 'link>(
     }
     configure_parse(input_context, args, input_estimate);
     let _compact_arena = compact_wide_arena
-        .then(|| {
-            bald_par::temp_root(|par| {
-                bald_input_storage::CompactArena::install_current_pool(par, input_context.storage())
-            })
-        })
+        .then(|| bald_input_storage::CompactArena::install_current_pool(par, input_context.storage()))
         .flatten();
     let workers = rayon::current_num_threads();
     let start_preparation =
@@ -396,8 +403,7 @@ fn link_full<'arg: 'link, 'link>(
     let deferred = defer_layout_prepopulate(args.common.inputs.len());
     let mut layout_prepopulate = if deferred { None } else { start_preparation()? };
     let sizes = |index| runtime.primed_sizes.and_then(|primed| primed.priced(&args.common.inputs, index));
-    let mut expanded =
-        bald_par::temp_root(|par| expand_inputs(par, input_context, args, input_estimate.prefer_known_len, &sizes))?;
+    let mut expanded = expand_inputs(par, input_context, args, input_estimate.prefer_known_len, &sizes)?;
     if deferred {
         layout_prepopulate = start_preparation()?;
     }
@@ -413,7 +419,7 @@ fn link_full<'arg: 'link, 'link>(
     let scripted = scripted.as_ref().map(|(common, elf)| LinkArgs { common, elf });
     let args = scripted.as_ref().unwrap_or(args);
     let mut raw = expanded.units;
-    append_implied_inputs(input_context, args, &mut raw)?;
+    append_implied_inputs(par, input_context, args, &mut raw)?;
     if let Some(post_workers) = transcoded_workers(&runtime, args, expanded.object_bytes).or_else(|| {
         pool::expanded_refinement_workers(
             runtime.workers,
@@ -457,30 +463,17 @@ fn link_full<'arg: 'link, 'link>(
             )
         })
     } else {
-        let prepared = bald_par::temp_root(|par| {
-            prepare_link_expanded(
-                par,
-                input_context,
-                diagnostics,
-                output_transaction,
-                args,
-                timer,
-                (raw, &expanded.input_positions),
-                layout_prepopulate,
-            )
-        })?;
-        bald_par::temp_root(|par| {
-            finish_link_expanded(
-                par,
-                input_context,
-                diagnostics,
-                output_transaction,
-                args,
-                timer,
-                layout_tuning,
-                prepared,
-            )
-        })
+        let prepared = prepare_link_expanded(
+            par,
+            input_context,
+            diagnostics,
+            output_transaction,
+            args,
+            timer,
+            (raw, &expanded.input_positions),
+            layout_prepopulate,
+        )?;
+        finish_link_expanded(par, input_context, diagnostics, output_transaction, args, timer, layout_tuning, prepared)
     }
 }
 /// Where a two-stage link runs its fast-relink check, if it still has one.
@@ -526,7 +519,9 @@ fn configure_parse(input_context: &InputContext<'_>, args: &LinkArgs<'_, '_>, in
 }
 
 #[expect(clippy::disallowed_methods, reason = "a root: a two-stage link installs the pools it builds for each stage")]
+#[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
 fn link_full_two_stage<'arg: 'link, 'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     diagnostics: &Diagnostics,
     output_transaction: &OutputTransaction,
@@ -549,7 +544,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
             anyhow::bail!("deferred bootstrap requires a precreated post pool")
         };
         let verdict = bald_par::Par::install(post_pool, |par| cached_elf_relink(par, input_context, args));
-        if let Some(result) = bald_par::temp_root(|par| {
+        if let Some(result) = {
             complete_fast_relink(
                 par,
                 input_context,
@@ -562,7 +557,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
                 args.common.stats,
                 timer,
             )
-        }) {
+        } {
             if let Some(post_pool) = precreated_post_pool.take() {
                 let _retained_pool = LinkLifetime::new(post_pool, one_shot);
             }
@@ -578,7 +573,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     timer.phase("bootstrap-pool");
     if matches!(fast_relink_check, FastRelinkCheck::BootstrapPool) {
         let verdict = bald_par::Par::install(&bootstrap_pool, |par| cached_elf_relink(par, input_context, args));
-        if let Some(result) = bald_par::temp_root(|par| {
+        if let Some(result) = {
             complete_fast_relink(
                 par,
                 input_context,
@@ -591,7 +586,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
                 args.common.stats,
                 timer,
             )
-        }) {
+        } {
             // A one-shot process leaves these to exit. Teardown before the main
             // process notifies its caller would put an executor implementation
             // detail back on the null/patch critical path.
@@ -642,7 +637,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     timer.phase("expand");
 
     let mut raw = expanded.units;
-    append_implied_inputs(input_context, args, &mut raw)?;
+    append_implied_inputs(par, input_context, args, &mut raw)?;
     let (post_pool, refined) = if let Some(late) =
         plan.late_post.filter(|late| late.applies(args.common.inputs.len(), raw.len(), expanded.object_bytes))
     {
@@ -677,34 +672,21 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     };
     timer.phase("route-pool");
     let post_pool = input_context.retain_executor(post_pool);
-    bald_par::Par::install(post_pool, |_| {
-        let mut prepared = bald_par::temp_root(|par| {
-            prepare_link_expanded(
-                par,
-                input_context,
-                diagnostics,
-                output_transaction,
-                args,
-                timer,
-                (raw, &expanded.input_positions),
-                layout_prepopulate,
-            )
-        })?;
+    bald_par::Par::install(post_pool, |par| {
+        let mut prepared = prepare_link_expanded(
+            par,
+            input_context,
+            diagnostics,
+            output_transaction,
+            args,
+            timer,
+            (raw, &expanded.input_positions),
+            layout_prepopulate,
+        )?;
         if !refined {
             prepared.write_workers = plan.write_workers;
         }
-        bald_par::temp_root(|par| {
-            finish_link_expanded(
-                par,
-                input_context,
-                diagnostics,
-                output_transaction,
-                args,
-                timer,
-                layout_tuning,
-                prepared,
-            )
-        })
+        finish_link_expanded(par, input_context, diagnostics, output_transaction, args, timer, layout_tuning, prepared)
     })
 }
 
@@ -714,12 +696,13 @@ mod tests;
 /// requests, and ppc64's `-Os` save/restore routines (a member, taken if
 /// named).
 fn append_implied_inputs<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     args: &LinkArgs<'_, '_>,
     raw: &mut Vec<bald_input_types::RawInput<'link>>,
 ) -> Result<()> {
     if !args.elf.output_kind.is_relocatable() {
-        bald_par::temp_root(|par| bald_ppc64_save_restore::append_member(par, input_context.storage(), raw))?;
+        bald_ppc64_save_restore::append_member(par, input_context.storage(), raw)?;
     }
     Ok(())
 }
