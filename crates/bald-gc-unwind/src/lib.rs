@@ -142,3 +142,6 @@ pub fn expand_live_dependents(
     }
     (found, changed)
 }
+
+#[cfg(kani)]
+mod proofs;

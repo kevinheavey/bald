@@ -15,6 +15,8 @@ ELF8	aarch64-auth-relr	partition_and_reservation_converge_or_fall_back	packed < 
 ELF9	elf-loongarch	flags_require_consensus	objabi.max(f & EF_LOONGARCH_OBJABI_MASK)	objabi.min(f & EF_LOONGARCH_OBJABI_MASK)	merged == Ok(bits)
 INIT1	parallel-write	marked_ordinals_publish_in_serial_order	words[words.len() - 1] >> (total % 64)	words[0] >> (total % 64)	accepted == distinct && usize::from(a.max(b).max(c)) < total
 INIT10	layout-assign-symbols/collect.rs	collecting_two_chunks_initializes_even_on_error	unsafe { out.write(base + index, None) };	if index != 0 { unsafe { out.write(base + index, None) }; }	self.1.get() == 15
+INIT11	layout-bin-merge-dedup/shard.rs	representative_results_expand_in_fragment_order	result_start[table_id] + offsets[sh] as usize	result_start[table_id] + offsets[0] as usize	unsafe { raw[i].assume_init() } != u32::MAX
+INIT12	layout-bin-merge-grouped/dedup.rs	empty_group_preserves_each_fragment_and_shard	grouped.frag_start[current as usize] + rec.fragment as usize	rec.fragment as usize	self.0[i].replace(Some(x)).is_none()
 INIT13	layout-dyn-info/dynsym/large.rs	two_runs_publish_each_hash_and_byte_once	hashes_out.write(run * RUN + index,	hashes_out.write(run + index,	self.0[i].replace(Some(value)).is_none()
 INIT13.copy	layout-dyn-info/dynsym.rs	raw_name_copy_preserves_neighbors	destination.add(name.len()).write(0);	destination.add(name.len()).write(1);	bytes[i] == 0
 INIT14.compact	layout-merge-types/bounds.rs	compact_bounds_match_every_fragment_search	if u64::from(f.in_off) > lim {	if u64::from(f.in_off) >= lim {	bound == expected
@@ -34,6 +36,8 @@ INIT23.caller	reloc-scan/import_filter.rs	colliding_imports_reach_the_demand_lis
 INIT25	symbol-insertion/populate.rs	paired_keys_and_entries_follow_part_order	entry.write((position, kind, false));	entry.write((position, kind, true));	keys.0[i].0 == Some(u32::from(expected)) && pos as usize == i + 1 && !object
 INIT27	veneer-bins/build.rs	filtered_sites_fill_exact_bin_ranges	index: call.index + base	index: call.index + base.saturating_sub(1)	row.index as usize == i && row.site == site(i) && row.target == site(i) + 1024
 INIT28	version-script-lex/export_list/runs.rs	split_runs_write_only_complete_export_lists	at = skip(b, at + semi + 1);	at = skip(b, at + semi);	result.is_some() == valid
+INIT3	bucket-sort	serial_publication_requires_the_counted_histogram	end != wanted	end != wanted && next[0] != items.len()	output.is_some() == (before == after)
+INIT4	bucket-sort/scatter.rs	published_scatter_matches_stable_bucket_ranks	unsafe { sorted.set_len(n) };	unsafe { sorted.set_len(n - 1) };	sorted.len() == 4
 INIT9	input-cache-io/read_candidate.rs	only_a_complete_candidate_read_is_published	data.set_len(data.len() + count)	data.set_len(count)	remaining == file.expected - file.read
 LAY1	layout-placement	align_interval_counts_only_surviving_bytes	u64::from(start) - u64::from(self.cum[k - 1])	off - u64::from(self.cum[k - 1])	start == kept(lo)
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
@@ -88,6 +92,7 @@ PUB5.fields	input-cache-format	selected_record_matches_every_field	patch_len: rd
 PUB5.path	input-cache-format	cache_path_matches_wide_endpoint	fn region_path(data: &[u8], offset: usize, len: usize) -> Option<&[u8]> {	fn region_path(data: &[u8], offset: usize, len: usize) -> Option<&[u8]> { let offset = offset.saturating_add(1);	path.is_some() == (end <= 32)
 PUB5.read	input-cache-format/span.rs	read_spans_require_alignment_and_a_complete_range	if !offset.is_multiple_of(align) {	if !offset.is_multiple_of(align.min(4)) {	span.is_some() == (aligned && end <= extent as u128)
 PUB6	relink-artifact/retained.rs	retained_map_requires_both_generation_identities	if bytes.get(36..44)? != input_manifest(cache)?.to_le_bytes() {	if bytes.get(36..44)? != input_manifest(cache)?.to_le_bytes() && false {	admitted.is_some() == expected
+PUB8	input-patch-spans/gaps.rs	variable_gaps_follow_the_rank_of_surviving_bytes	removed += count as usize;	removed = count as usize;	gap.output_start + usize::from(witness - lo) == usize::from(rank)
 RES1	resolve-shards	ordinary_shards_preserve_file_order_and_winner	($fg + i) as u32	(i + 1 + $fg) as u32	row.sym as usize == i + 1
 RES1.local	resolve-occ	ordinary_shards_preserve_file_order_and_winner	(self.identity_or_wrapped.load(Ordering::Relaxed) >> 32) as u32	self.identity_or_wrapped.load(Ordering::Relaxed) as u32	actual == first_strong.or(first_weak)
 RES2	resolve-comdat/discard.rs	competing_groups_charge_each_copied_section_once	if !mask[si] && obj.sec_class.get(si).is_some_and(|class| class.copied())	if obj.sec_class.get(si).is_some_and(|class| class.copied())	result.dropped_bytes[1] == known.then_some(total)
@@ -96,6 +101,7 @@ RES4	icf-refine	refinement_uses_semantic_identity	classes[left.index()] == class
 RES4.inline	icf-types/target_record.rs	refinement_uses_semantic_identity	self.head == other.head && self.value == other.value	self.head == other.head	coarse == left == right
 RES4.pool	icf-types/target_record.rs	separate_wide_slots_compare_the_original_values	context.wide_identity(self.head >> 4)	context.wide_identity(self.head >> 5)	same == (left == right)
 RES6	dso-gnu-hash	visible_chain_prefers_first_strong_then_first_weak	self.syms[index].binding() != STB_WEAK	self.syms[index].binding() == STB_WEAK	found == expected
+RES7	gc-unwind	newly_armed_sources_reach_the_least_closed_set	changed = true;	changed = !found.is_empty();	changed == (added != 0)
 RES9	input-dedup	removed_indices_repair_all_boundaries	at < *position as usize	at <= *position as usize	positions[0] == rank
 WAS1	wasm-incr-reframe	partition_selects_the_first_containing_span	partition_point(|s| s.old.end <= at)	partition_point(|s| s.old.end < at)	selected == expected
 WAS1.caller	wasm-incr-reframe	offset_agrees_with_fixed_stride_at_the_cutover	large_section(rest, at)?	large_section(&rest[..rest.len()-1], at)?	actual == expected

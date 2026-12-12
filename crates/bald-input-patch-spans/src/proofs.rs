@@ -95,3 +95,76 @@ fn nested_regular_views() {
     }
     kani::cover!(width == 4 && l > 0 && a > 0 && split > 0 && split < b - a, "interior split in nested narrow view");
 }
+
+// Two windows leave at most three nonempty gaps. Supply just that
+// storage to the real generator and check its allocation and every push.
+mod bounded_gaps {
+    use super::PatchWindow;
+    use crate::GapCopy;
+
+    pub(super) struct Vec<T> {
+        data: [T; 3],
+        len: usize,
+    }
+    impl Vec<GapCopy> {
+        fn with_capacity(n: usize) -> Self {
+            assert!(n == 3);
+            Self { data: [GapCopy { input_start: 0, input_end: 0, output_start: 0 }; 3], len: 0 }
+        }
+        fn push(&mut self, gap: GapCopy) {
+            self.data[self.len] = gap;
+            self.len += 1;
+        }
+    }
+    impl<T> std::ops::Deref for Vec<T> {
+        type Target = [T];
+        fn deref(&self) -> &[T] {
+            &self.data[..self.len]
+        }
+    }
+
+    include!("gaps.rs");
+}
+
+// Two separated protected windows. Every deletion has positive length and
+// the caller supplies disjoint deletions sorted by input position.
+#[kani::proof]
+#[kani::unwind(4)]
+fn variable_gaps_follow_the_rank_of_surviving_bytes() {
+    let [a, b, c, d, e, f, g, h] = kani::any::<[u8; 8]>();
+    kani::assume(a < b && b < c && c < d && d <= 8);
+    let windows = [PatchWindow { start: a.into(), end: b.into() }, PatchWindow { start: c.into(), end: d.into() }];
+    let count = kani::any_where(|n: &usize| *n <= 2);
+    // Empty intervals stand for the absent rows in the independent rank
+    // calculation. Only the actual nonempty rows go to the implementation.
+    kani::assume(if count == 0 { e == 0 && f == 0 } else { e < f && f <= 8 });
+    kani::assume(if count < 2 { g == 8 && h == 8 } else { f <= g && g < h && h <= 8 });
+    let deletions = [(e.into(), (f - e).into()), (g.into(), (h - g).into())];
+    let inside = |x, y| a <= x && y <= b || c <= x && y <= d;
+    let valid = count == 0 || inside(e, f) && (count == 1 || inside(g, h));
+    let result = bounded_gaps::gap_copies(&windows, &deletions[..count], 8);
+    assert!(result.is_some() == valid);
+    kani::cover!(count == 1 && a <= e && e < b && b < f && f <= c, "deletion crosses into the middle gap");
+    let Some(copies) = result else { return };
+    let witness = kani::any_where(|x: &u8| *x < 8);
+    // Subtract the intersections of the two deletion intervals with
+    // [0, witness). This is independent of the production cursor.
+    let rank = witness - witness.min(f).saturating_sub(e) - witness.min(h).saturating_sub(g);
+    let check = |gap: &super::GapCopy, lo: u8, hi: u8| {
+        assert!(gap.input_start == usize::from(lo) && gap.input_end == usize::from(hi));
+        if lo <= witness && witness < hi {
+            assert!(gap.output_start + usize::from(witness - lo) == usize::from(rank));
+        }
+    };
+    let middle = usize::from(a > 0);
+    assert!(copies.len() == middle + 1 + usize::from(d < 8));
+    if a > 0 {
+        check(&copies[0], 0, a);
+    }
+    check(&copies[middle], b, c);
+    if d < 8 {
+        check(&copies[middle + 1], d, 8);
+    }
+    kani::cover!(a == 0 && d == 8 && count == 0, "only the middle gap");
+    kani::cover!(a > 0 && d < 8 && count == 2 && d <= witness, "both deletions shift the final gap");
+}

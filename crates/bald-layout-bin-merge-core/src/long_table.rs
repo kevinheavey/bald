@@ -167,3 +167,12 @@ mod tests {
         assert_eq!(table.get_or_insert::<false>(h, b"abc", 1, &mut end), (1, false));
     }
 }
+
+#[cfg(kani)]
+impl Table<'_> {
+    /// Four buckets fit both possible entries below the growth threshold.
+    /// Keep the real collision, occupancy and insert logic.
+    pub fn empty_for_two_entries() -> Self {
+        Self { slots: Vec::from([EMPTY; 4]), occupied: vec![0], used: 0, lifetime: PhantomData }
+    }
+}

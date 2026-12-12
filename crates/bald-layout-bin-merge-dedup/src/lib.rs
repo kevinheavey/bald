@@ -469,18 +469,7 @@ pub fn expand_results<'link, const SHARDS: usize, const OFFSETS: usize>(
     const { assert!(OFFSETS == SHARDS + 1) }
     debug_assert_eq!(scan.len(), results.len());
     let slots = storage.with_arena(|arena| arena.slice_uninit::<MergeFrag>(scan.len()));
-    for (sh, &base) in bases.iter().enumerate() {
-        let range = offsets[sh] as usize..offsets[sh + 1] as usize;
-        for (fragment, &result) in scan[range.clone()].iter().zip(&results[range]) {
-            slots[fragment.fi.index()].write(MergeFrag {
-                in_off: fragment.in_off,
-                out_off: (result & !DEDUP_OWNED) + base,
-                len: fragment.len,
-                owned: result & DEDUP_OWNED != 0,
-                shard: sh as u8,
-            });
-        }
-    }
+    include!("expand.rs");
     // SAFETY: a representative scan lists every fragment index exactly once.
     unsafe { assume_init_mut(slots) }
 }
@@ -625,16 +614,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
     // in parallel; content shards fill them below.
     let mut frag_table_of = Vec::with_capacity(nsec);
     let mut frag_table_sections = Vec::new();
-    for (si, &representative) in representatives.iter().enumerate() {
-        let table = if representative.index() == si {
-            let table = FragTableId(frag_table_sections.len() as u32);
-            frag_table_sections.push(MergeInputId::from_usize_unchecked(si));
-            table
-        } else {
-            frag_table_of[representative.index()]
-        };
-        frag_table_of.push(table);
-    }
+    include!("representatives.rs");
     let nnames = names.len();
     let representative_frags: usize = representative_frags_by_name.iter().sum();
     // Debug-heavy links are usually about 20-30% distinct fragments, but long
@@ -683,11 +663,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
     // (see `DedupResults`): one slot per fragment, a table's slots starting
     // at `result_start`. Smaller links write their tables directly.
     let mut result_start = vec![0usize];
-    if long_compare {
-        for &si in &frag_table_sections {
-            result_start.push(result_start.last().unwrap() + scanned[si.index()].0.len());
-        }
-    }
+    include!("starts.rs");
     let mut results = UninitVec::<u32>::new(*result_start.last().unwrap());
     let result_writer = results.writer();
     let mut direct_tables: Vec<&'link mut [std::mem::MaybeUninit<MergeFrag>]> = if long_compare {
@@ -752,48 +728,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
             let mut aligns = vec![1u64; nnames];
             let mut writes = many_merge_frags
                 .then(|| initial_table_capacity.iter().map(|&n| Vec::with_capacity(n)).collect::<Vec<_>>());
-            // Tables are created in first-representative order. Aliases have
-            // no fragments to deduplicate; do not revisit them in every shard.
-            for (table_id, &section) in frag_table_sections.iter().enumerate() {
-                let si = section.index();
-                let (scan, offsets) = scanned[si];
-                let own = &scan[offsets[sh] as usize..offsets[sh + 1] as usize];
-                if own.is_empty() {
-                    continue;
-                }
-                let ni = sec_ni[si];
-                let align = sec_align[si];
-                aligns[ni.index()] = aligns[ni.index()].max(align);
-                let data = merge_data[si];
-                let local = &mut local[ni.index()];
-                let output = writes.as_mut().map(|w| &mut w[ni.index()]);
-                if long_compare {
-                    let results = (result_writer, result_start[table_id] + offsets[sh] as usize);
-                    let table = &mut long_tables[ni.index()];
-                    match (align == 1, hashed2) {
-                        (true, true) => {
-                            dedup_fragment_slice_long::<false, true>(own, data, table, results, align, local, output)
-                        }
-                        (true, false) => {
-                            dedup_fragment_slice_long::<false, false>(own, data, table, results, align, local, output)
-                        }
-                        (false, true) => {
-                            dedup_fragment_slice_long::<true, true>(own, data, table, results, align, local, output)
-                        }
-                        (false, false) => {
-                            dedup_fragment_slice_long::<true, false>(own, data, table, results, align, local, output)
-                        }
-                    }
-                } else {
-                    let fragments = (table_writers[table_id], sh as u8);
-                    let table = &mut tables[ni.index()];
-                    if align == 1 {
-                        dedup_fragment_slice::<false>(own, data, table, fragments, align, local, output);
-                    } else {
-                        dedup_fragment_slice::<true>(own, data, table, fragments, align, local, output);
-                    }
-                }
-            }
+            include!("shard.rs");
             ShardDedup { sizes: local, aligns, writes }
         })
         .collect();
@@ -904,4 +839,9 @@ mod tests {
         let first = first_result::<SHARDS, OFFSETS>(sec, &results, bases).unwrap();
         assert_eq!((first.in_off, first.out_off), (want[0].in_off, want[0].out_off));
     }
+}
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/representatives.rs");
 }
