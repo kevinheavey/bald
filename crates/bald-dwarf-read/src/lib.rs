@@ -91,8 +91,21 @@ fn leb_error<const SIGNED: bool>(error: Leb128Error) -> anyhow::Error {
 #[derive(Clone, Copy)]
 pub struct AttrSpec {
     pub attr: u64,
-    pub form: u64,
-    pub implicit_const: i64,
+    form: u64,
+    implicit_const: i64,
+}
+impl AttrSpec {
+    pub fn read(attr: u64, form: u64, r: &mut Reader<'_>) -> Result<Self> {
+        let implicit_const = if form == DW_FORM_IMPLICIT_CONST { r.sleb()? } else { 0 };
+        Ok(Self { attr, form, implicit_const })
+    }
+    pub fn form(&self) -> u64 {
+        self.form
+    }
+    #[inline]
+    pub fn value(&self, r: &mut Reader<'_>, addr_size: u8, offset_size: u8, version: u16) -> Result<Value> {
+        read_form(r, self.form, self.implicit_const, addr_size, offset_size, version)
+    }
 }
 
 /// The abbreviations of one `.debug_abbrev` table, keyed by declaration code.
@@ -119,11 +132,11 @@ pub fn parse_abbrevs_traced(section: &[u8], offset: u64, trace: impl FnOnce(usiz
         loop {
             let attr = r.uleb()?;
             let form = r.uleb()?;
-            let implicit_const = if form == DW_FORM_IMPLICIT_CONST { r.sleb()? } else { 0 };
+
             if attr == 0 && form == 0 {
                 break;
             }
-            attrs.push(AttrSpec { attr, form, implicit_const });
+            attrs.push(AttrSpec::read(attr, form, &mut r)?);
         }
         decls.insert(code, attrs);
     }

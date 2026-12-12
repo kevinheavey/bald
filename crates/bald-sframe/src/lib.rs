@@ -12,7 +12,6 @@ use bald_input_types::{FileRef, InputSectionId, SymbolId, SymbolValue};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{DROPPED, Placement};
 use rayon::prelude::*;
-
 const MAGIC: u16 = 0xdee2;
 const VERSION_2: u8 = 2;
 const VERSION_3: u8 = 3;
@@ -29,11 +28,20 @@ const FDE: usize = 20;
 const FDE_PCMASK: u8 = 0x10;
 /// An FRE info byte: CFA from the stack pointer, at one 1-byte offset.
 const CFA_SP: u8 = 0x03;
-
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Version {
+    V2 = VERSION_2,
+    V3 = VERSION_3,
+}
+struct FdeCount(u32);
+struct FreCount(u32);
+struct FreBytes(u32);
+struct Counts(FdeCount, FreCount, FreBytes);
 /// The merged table's contents, but for addresses.
 #[derive(Clone, Debug)]
 pub struct Plan {
-    version: u8,
+    version: Version,
     fdes: Vec<Fde>,
     /// FDEs for code the linker made: the PLT.
     synthetic: Vec<Synthetic>,
@@ -44,7 +52,6 @@ pub struct Plan {
     fre_bytes: u64,
     big_endian: bool,
 }
-
 /// One kept FDE of an input table.
 #[derive(Clone, Copy, Debug)]
 struct Fde {
@@ -59,7 +66,6 @@ struct Fde {
     sym: u32,
     addend: i64,
 }
-
 /// An FDE for linker-made code, `size` bytes at `offset` in `section`.
 #[derive(Clone, Copy, Debug)]
 struct Synthetic {
@@ -72,15 +78,14 @@ struct Synthetic {
     /// Its FREs: start offset, info byte and CFA offset each.
     fres: &'static [u8],
 }
-
 impl Plan {
     pub fn size(&self) -> u64 {
-        let stride = if self.version == VERSION_3 { V3_INDEX } else { FDE };
+        let stride = if self.version == Version::V3 { V3_INDEX } else { FDE };
         (HEADER + (self.fdes.len() + self.synthetic.len()) * stride) as u64 + self.row_bytes()
     }
 
     fn row_bytes(&self) -> u64 {
-        let attributes = if self.version == VERSION_3 { self.synthetic.len() * V3_ATTR } else { 0 };
+        let attributes = if self.version == Version::V3 { self.synthetic.len() * V3_ATTR } else { 0 };
         self.fre_bytes + attributes as u64
     }
 
@@ -124,7 +129,6 @@ impl Plan {
         }
     }
 }
-
 /// The v2 function-start relocation on `arch`; `None` where
 /// SFrame is not defined.
 #[expect(clippy::wildcard_enum_match_arm)]
@@ -136,13 +140,11 @@ pub fn start_relocation(arch: Arch) -> Option<u32> {
         _ => None,
     }
 }
-
 /// Bounds-checked fields of one input table.
 struct Reader<'a> {
     bytes: &'a [u8],
     big_endian: bool,
 }
-
 impl Reader<'_> {
     // Keep the bounds check at the field use, including in both table specializations.
     #[inline(always)]
@@ -170,16 +172,14 @@ impl Reader<'_> {
         Ok(u32::from_le_bytes(self.field(at)?) as usize)
     }
 }
-
 /// One input table: its header facts and the FDEs of live functions.
 struct Input {
-    version: u8,
+    version: Version,
     abi: [u8; 3],
     frame_pointer: bool,
     big_endian: bool,
     fdes: Vec<Fde>,
 }
-
 /// Plan the merged table of `inputs` (the `.sframe` input sections, in
 /// input order), keeping the FDEs whose function's section `placements`
 /// keeps. `Ok(Err(reason))` means the inputs cannot be merged.
@@ -216,8 +216,8 @@ pub fn plan(
         });
         if input.version != plan.version {
             // Name the input, as GNU ld does since PR 33849.
-            let (file, version) = (&files[section.file().index()].name, input.version);
-            return Ok(Err(format!("{file}: {MIXED_VERSIONS} (v{version} here, v{} before)", plan.version)));
+            let (file, version) = (&files[section.file().index()].name, input.version as u8);
+            return Ok(Err(format!("{file}: {MIXED_VERSIONS} (v{version} here, v{} before)", plan.version as u8)));
         }
         if (input.abi, input.big_endian) != (plan.abi, plan.big_endian) {
             return Ok(Err("inputs disagree on the SFrame ABI".into()));
@@ -228,7 +228,6 @@ pub fn plan(
     }
     Ok(merged.ok_or_else(|| "no input tables".to_string()))
 }
-
 fn parse(
     file: &FileRef,
     section: InputSectionId,
@@ -241,8 +240,7 @@ fn parse(
     let mut scratch = Vec::new();
     let mut relas = file.relas_for(shndx)?.in_offset_order(&mut scratch).iter();
     let r = Reader { bytes, big_endian: file.big_endian };
-    let version = bytes.get(2).copied().unwrap_or(0);
-    let v3 = version == VERSION_3;
+    let v3 = bytes.get(2) == Some(&VERSION_3);
     Ok((|| {
         let relocation = if v3 {
             match relocation {
@@ -279,7 +277,7 @@ fn parse(
             };
             let (header, end) = if v3 { table::<V3_INDEX>(&r, start, keep) } else { table::<FDE>(&r, start, keep) }?;
             let input = input.get_or_insert_with(|| Input {
-                version,
+                version: if v3 { Version::V3 } else { Version::V2 },
                 abi: header.abi,
                 frame_pointer: true,
                 big_endian: file.big_endian,
@@ -306,14 +304,12 @@ fn next_table(bytes: &[u8], end: usize) -> std::result::Result<Option<usize>, &'
     }
     Ok(Some(start))
 }
-
 /// The header facts and kept FDEs of one table.
 struct Table {
     abi: [u8; 3],
     frame_pointer: bool,
     fdes: Vec<Fde>,
 }
-
 /// Parse the table at `start`, passing each FDE (its offset, and the FDE
 /// with its FREs found) to `keep`, which completes or drops it. Returns the
 /// table and its end.
@@ -401,7 +397,6 @@ fn table<const STRIDE: usize>(
     };
     Ok((table, fres_end))
 }
-
 /// Write `plan`'s table into `out` at `section`, each FDE's function start
 /// resolved through `values` (final symbol values by file and symbol), and
 /// the linker-made code's through `outsecs`.
@@ -433,13 +428,12 @@ pub fn write(
         (start, plan.fdes.len() + index)
     }));
     par.sort_unstable(&mut starts);
-    if plan.version == VERSION_3 {
+    if plan.version == Version::V3 {
         write_sorted::<V3_INDEX>(out, plan, section, files, &starts)
     } else {
         write_sorted::<FDE>(out, plan, section, files, &starts)
     }
 }
-
 fn write_sorted<const STRIDE: usize>(
     out: &mut [u8],
     plan: &Plan,
@@ -458,7 +452,7 @@ fn write_sorted<const STRIDE: usize>(
     let num_fres = plan.fdes.iter().map(|fde| fde.num_fres).sum::<u32>() + synthetic_fres.sum::<u32>();
     let fdes = plan.fdes.len() + plan.synthetic.len();
     let fre_start = HEADER + fdes * STRIDE;
-    let counts = [fdes as u32, num_fres, plan.row_bytes() as u32];
+    let counts = Counts(FdeCount(fdes as u32), FreCount(num_fres), FreBytes(plan.row_bytes() as u32));
     header::<STRIDE>(table, be, plan.abi, plan.frame_pointer, counts);
     if STRIDE == V3_INDEX {
         table[3] |= F_FDE_SORTED;
@@ -510,7 +504,7 @@ fn write_sorted<const STRIDE: usize>(
 
 /// Write a table header without an auxiliary header: FDEs at the start of
 /// the body, then FREs; `counts` are the FDEs, the FREs and the FRE bytes.
-fn header<const STRIDE: usize>(table: &mut [u8], be: bool, abi: [u8; 3], frame_pointer: bool, counts: [u32; 3]) {
+fn header<const STRIDE: usize>(table: &mut [u8], be: bool, abi: [u8; 3], frame_pointer: bool, counts: Counts) {
     let u32_bytes = |v: u32| if be { v.to_be_bytes() } else { v.to_le_bytes() };
     let magic = if be { MAGIC.to_be_bytes() } else { MAGIC.to_le_bytes() };
     table[..2].copy_from_slice(&magic);
@@ -523,7 +517,7 @@ fn header<const STRIDE: usize>(table: &mut [u8], be: bool, abi: [u8; 3], frame_p
     table[3] = flags;
     table[4..7].copy_from_slice(&abi);
     table[7] = 0; // no auxiliary header
-    let [fdes, num_fres, fre_bytes] = counts;
+    let Counts(FdeCount(fdes), FreCount(num_fres), FreBytes(fre_bytes)) = counts;
     for (at, value) in [(8, fdes), (12, num_fres), (16, fre_bytes), (20, 0), (24, fdes * STRIDE as u32)] {
         table[at..at + 4].copy_from_slice(&u32_bytes(value));
     }
@@ -631,7 +625,7 @@ fn merge_impl<const STRIDE: usize, const ORDERED: bool>(
         return Ok(false);
     }
     let mut merged = vec![0; bytes.len()];
-    let counts = [fdes.len() as u32, num_fres, fre_bytes as u32];
+    let counts = Counts(FdeCount(fdes.len() as u32), FreCount(num_fres), FreBytes(fre_bytes as u32));
     header::<STRIDE>(&mut merged, big_endian, abi, frame_pointer, counts);
     // FDEs in input order are not sorted by PC once a final link places the
     // text sections (GNU ld PR 32789).
@@ -688,7 +682,13 @@ mod tests {
     /// CFA offsets are `first`, `first + 1`, ...
     fn tiny(n: u32, first: u8) -> Vec<u8> {
         let mut bytes = vec![0u8; HEADER + n as usize * (FDE + 3)];
-        header::<FDE>(&mut bytes, false, [3, 0, 0xf8], false, [n, n, 3 * n]);
+        header::<FDE>(
+            &mut bytes,
+            false,
+            [3, 0, 0xf8],
+            false,
+            super::Counts(super::FdeCount(n), super::FreCount(n), super::FreBytes(3 * n)),
+        );
         for k in 0..n as usize {
             let at = HEADER + k * FDE;
             bytes[at + 4] = 9; // function size

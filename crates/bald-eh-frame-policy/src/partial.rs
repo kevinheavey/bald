@@ -5,11 +5,16 @@ use bald_input_types::{FileRef, InputSectionId, ObjectFile};
 use bald_layout_placement::{Deletions, SectionDels};
 use rustc_hash::FxHashMap;
 
+#[derive(PartialEq, Eq)]
+enum Survival {
+    Unseen,
+    RemovedOnly,
+    Live,
+}
 struct Cie {
     range: (u32, u32),
     pointer: Option<u8>,
-    live: bool,
-    removed: bool,
+    survival: Survival,
 }
 
 // Cache width and aligned-pointer policy once per CIE. Unsupported formats
@@ -117,8 +122,7 @@ fn additions<const GC: bool>(
             let cie = Cie {
                 range: (u32::try_from(record.offset())?, u32::try_from(record.total_len())?),
                 pointer: pointer_format(record, word),
-                live: false,
-                removed: false,
+                survival: Survival::Unseen,
             };
             if let Some((offset, old)) = last.replace((record.offset(), cie)) {
                 earlier.insert(offset, old);
@@ -152,16 +156,18 @@ fn additions<const GC: bool>(
                 offsets.get(next).is_none_or(|&offset| offset >= end)
             });
         if deleted || empty {
-            cie.removed = true;
+            if cie.survival == Survival::Unseen {
+                cie.survival = Survival::RemovedOnly;
+            }
             if !deleted {
                 ranges.push((u32::try_from(record.offset())?, u32::try_from(record.total_len())?));
             }
         } else {
-            cie.live = true;
+            cie.survival = Survival::Live;
         }
     }
     for cie in earlier.into_values().chain(last.into_iter().map(|(_, cie)| cie)) {
-        if cie.removed && !cie.live {
+        if cie.survival == Survival::RemovedOnly {
             ranges.push(cie.range);
         }
     }

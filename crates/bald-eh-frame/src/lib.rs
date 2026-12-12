@@ -36,17 +36,23 @@ fn cie_fragment(rec: &Rec) -> FragKind {
     let relative_at = if rec.kind == RecKind::RelativeCie { u32::MAX } else { 0 };
     FragKind::Cie { relative_at }
 }
-/// One parsed record, in input order. Everything here is derivable from the
-/// section alone; anything needing cross-section state (CIE dedup, fragment
-/// index, output offset) is left to the fold in `collect`.
-///
-/// Kept to 16 bytes and free of owned allocations: there is one of these per
-/// input record. CIE dedup keys live in a separate per-section list.
+#[derive(Clone, Copy)]
+struct CieIndex(u32);
+#[derive(Clone, Copy)]
+struct RecordIndex(u32);
+#[derive(Clone, Copy)]
+struct CachedCie {
+    offset: u32,
+    key: CieIndex,
+    encoding: u8,
+    relative: bool,
+}
+/// One 16-byte input record. Keep CIE keys separate until cross-section deduplication.
 struct Rec {
     in_off: u32,
     len: u32,
     /// Index into the sparse CIE-key array: this CIE, or an FDE's owner.
-    payload: u32,
+    payload: CieIndex,
     /// FDE pointer encoding, parsed once at its CIE.
     pc_enc: u8,
     kind: RecKind,
@@ -138,7 +144,7 @@ pub fn collect_with_policy<'link>(
                         vec![Rec {
                             in_off: 0,
                             len: u32::try_from(bytes.len())?,
-                            payload: 0,
+                            payload: CieIndex(0),
                             pc_enc: 0,
                             kind: RecKind::Cie,
                         }],
@@ -227,7 +233,6 @@ pub fn collect_with_policy<'link>(
     }
     Ok(eh)
 }
-
 /// Whether the FDE at `record` covers no code (`pc_range` zero): an empty
 /// function, or GCC's zero-length `.cold` part, starts where the next does.
 fn empty_range(data: &[u8], record: usize, pc_enc: u8, elf32: bool) -> bool {
@@ -251,7 +256,6 @@ fn range_extent(data: &[u8], record: usize, pc_enc: u8, elf32: bool, big: bool) 
         _ => bald_binary_read::read_u64_le(data, at).map(|v| if big { v.swap_bytes() } else { v }),
     }
 }
-
 /// The fragment list built in parallel: per-section counts, a serial plan
 /// over CIEs only, then each section's fragments into its own slice.
 fn collect_parallel<'link>(
@@ -287,7 +291,7 @@ fn collect_parallel<'link>(
         cies: Vec<(EhFrameFragmentId, bool)>,
     }
     fn cie_key<'a, 'link>(keys: &'a [CieKey<'link>], rec: &Rec) -> Result<&'a CieKey<'link>> {
-        keys.get(rec.payload as usize).ok_or_else(|| missing("CIE record has no deduplication key"))
+        keys.get(rec.payload.0 as usize).ok_or_else(|| missing("CIE record has no deduplication key"))
     }
     let chunk = parsed.len().div_ceil(rayon::current_num_threads() * 4).max(256);
     let chunk_firsts = par
@@ -390,7 +394,7 @@ fn collect_parallel<'link>(
                 } else {
                     // Only CIEs that precede an FDE can own it.
                     let cie = plan.cies[..seen_cies]
-                        .get(rec.payload as usize)
+                        .get(rec.payload.0 as usize)
                         .map(|&(idx, _)| idx)
                         .ok_or_else(|| missing_message(format!("FDE at {}: CIE not found", rec.in_off)))?;
                     FragKind::Fde { cie, pc_enc: rec.pc_enc }
@@ -417,10 +421,7 @@ fn collect_parallel<'link>(
     }
     Ok(eh)
 }
-/// The fragment list in one pass over every section's records, for links
-/// too small to repay the parallel count/plan/emit passes. Produces the same
-/// fragments: CIEs deduplicated in record order, each FDE owned by the CIE
-/// ordinal recorded while parsing.
+/// Small links deduplicate CIEs in record order and use parsed owner ordinals directly.
 fn collect_serial<'link>(sections: &[InputSectionId], parsed: Vec<(Vec<Rec>, Vec<CieKey<'link>>)>) -> Result<EhFrames> {
     let mut cie_dedup: FxHashMap<CieKey<'link>, EhFrameFragmentId> = FxHashMap::default();
     let mut eh = EhFrames::default();
@@ -433,7 +434,7 @@ fn collect_serial<'link>(sections: &[InputSectionId], parsed: Vec<(Vec<Rec>, Vec
         for rec in recs {
             let kind = if rec.is_cie() {
                 let key = keys
-                    .get_mut(rec.payload as usize)
+                    .get_mut(rec.payload.0 as usize)
                     .and_then(Option::take)
                     .ok_or_else(|| missing("CIE record has no deduplication key"))?;
                 match cie_dedup.entry(key) {
@@ -452,7 +453,7 @@ fn collect_serial<'link>(sections: &[InputSectionId], parsed: Vec<(Vec<Rec>, Vec
                 }
             } else {
                 let cie = local_cies
-                    .get(rec.payload as usize)
+                    .get(rec.payload.0 as usize)
                     .copied()
                     .ok_or_else(|| missing_message(format!("FDE at {}: CIE not found", rec.in_off)))?;
                 eh.fde_count += 1;
@@ -494,7 +495,6 @@ fn parse_section<'link, const HEADER: bool>(
 }
 type ParsedRecords<'link> = (Vec<Rec>, Vec<CieKey<'link>>, Option<Box<bald_eh_frame_plan::Tracker>>);
 type Parsed<'link> = (Vec<Rec>, Vec<CieKey<'link>>, Found, Option<Box<bald_eh_frame_plan::Tracker>>);
-
 const _: () = assert!(std::mem::size_of::<ParsedRecords<'static>>() <= 56);
 const _: () = assert!(std::mem::size_of::<Parsed<'static>>() <= 64);
 /// `parse_section` over relocations in offset order, which the record walk
@@ -524,7 +524,7 @@ fn parse_records<'link, const HEADER: bool>(
     // Validate every CIE once, including those no live FDE references.
     // A record index reuses both the encoding and CIE ordinal already stored
     // in `out`. The (u32, u32) hash entry is no larger than (u32, u8).
-    let mut local_cies: FxHashMap<u32, u32> = FxHashMap::default();
+    let mut local_cies: FxHashMap<u32, RecordIndex> = FxHashMap::default();
     let (mut first_cie, mut last_cie) = (None, None);
     // Both streams are ordered by section offset. Consume the relocation
     // stream once instead of binary-searching the whole table for every CIE
@@ -599,7 +599,7 @@ fn parse_records<'link, const HEADER: bool>(
                 let location = (u64::from(record_offset) << 32) | u64::from(r.rtype());
                 relocs.push((location, target, r.r_addend));
             }
-            let key_index = u32::try_from(keys.len()).map_err(|e| integer(e, "too many CIE records"))?;
+            let key_index = CieIndex(u32::try_from(keys.len()).map_err(|e| integer(e, "too many CIE records"))?);
             let key = CieKey { bytes, relocs, opaque: None };
             keys.push(key);
             let record_index = u32::try_from(out.len()).map_err(|e| integer(e, "too many .eh_frame records"))?;
@@ -610,8 +610,8 @@ fn parse_records<'link, const HEADER: bool>(
                 pc_enc,
                 kind: if relative { RecKind::RelativeCie } else { RecKind::Cie },
             });
-            local_cies.insert(in_off, record_index);
-            let info = (in_off, key_index, pc_enc, relative);
+            local_cies.insert(in_off, RecordIndex(record_index));
+            let info = CachedCie { offset: in_off, key: key_index, encoding: pc_enc, relative };
             first_cie.get_or_insert(info);
             last_cie = Some(info);
         } else {
@@ -623,14 +623,15 @@ fn parse_records<'link, const HEADER: bool>(
                 .checked_sub(cie_ptr as u64)
                 .ok_or_else(|| missing_message(format!("FDE at {pos}: bad CIE pointer")))?;
             let cie_off_u32 = u32::try_from(cie_off).map_err(|e| integer(e, ".eh_frame CIE offset exceeds u32"))?;
-            let cached = first_cie.filter(|c| c.0 == cie_off_u32).or_else(|| last_cie.filter(|c| c.0 == cie_off_u32));
-            let (cie_index, pc_enc, converted) = if let Some((_, index, encoding, relative)) = cached {
-                (index, encoding, relative)
+            let cached =
+                first_cie.filter(|c| c.offset == cie_off_u32).or_else(|| last_cie.filter(|c| c.offset == cie_off_u32));
+            let (cie_index, pc_enc, converted) = if let Some(c) = cached {
+                (c.key, c.encoding, c.relative)
             } else {
                 let &record = local_cies
                     .get(&cie_off_u32)
                     .ok_or_else(|| missing_message(format!("FDE at {pos}: CIE not found at offset {cie_off}")))?;
-                let cie = &out[record as usize];
+                let cie = &out[record.0 as usize];
                 (cie.payload, cie.pc_enc, cie.kind == RecKind::RelativeCie)
             };
             // Drop empty FDEs as GNU ld does, and under LLD with a header, whose row may name one (gold
@@ -753,7 +754,7 @@ fn parse_records<'link, const HEADER: bool>(
 fn retain_live_cies(records: &mut Vec<Rec>, keys: &mut Vec<CieKey<'_>>) {
     let mut ordinals = vec![u32::MAX; keys.len()];
     for record in records.iter().filter(|record| !record.is_cie()) {
-        ordinals[record.payload as usize] = 0;
+        ordinals[record.payload.0 as usize] = 0;
     }
     let mut next = 0;
     for ordinal in &mut ordinals {
@@ -762,9 +763,9 @@ fn retain_live_cies(records: &mut Vec<Rec>, keys: &mut Vec<CieKey<'_>>) {
             next += 1;
         }
     }
-    records.retain(|record| ordinals[record.payload as usize] != u32::MAX);
+    records.retain(|record| ordinals[record.payload.0 as usize] != u32::MAX);
     for record in records {
-        record.payload = ordinals[record.payload as usize];
+        record.payload = CieIndex(ordinals[record.payload.0 as usize]);
     }
     let mut index = 0;
     keys.retain(|_| {
@@ -773,10 +774,7 @@ fn retain_live_cies(records: &mut Vec<Rec>, keys: &mut Vec<CieKey<'_>>) {
         keep
     });
 }
-/// An input `.eh_frame`'s relocations in offset order, which the record
-/// walks rely on. Assemblers write them that way; a table that is not (a
-/// tool rewrote it; `EhFrames::unsorted`) is sorted into a copy, as lld
-/// does, keeping the order of relocations at one offset.
+/// Stable offset order for record walks on rewritten (unsorted) input.
 pub fn sorted_relas(obj: &ObjectFile<'_>, shndx: usize) -> Result<Vec<bald_elf_abi::Rela>> {
     let mut sorted = obj.relas_for(shndx)?.to_vec();
     sorted.sort_by_key(|r| r.r_offset);
@@ -895,10 +893,10 @@ mod tests {
 mod fragment_tests {
     use super::*;
     fn cie(in_off: u32, len: u32, key: u32) -> Rec {
-        Rec { in_off, len, payload: key, pc_enc: 0, kind: RecKind::Cie }
+        Rec { in_off, len, payload: super::CieIndex(key), pc_enc: 0, kind: RecKind::Cie }
     }
     fn fde(in_off: u32, len: u32, cie_index: u32, pc_enc: u8) -> Rec {
-        Rec { in_off, len, payload: cie_index, pc_enc, kind: RecKind::Fde }
+        Rec { in_off, len, payload: super::CieIndex(cie_index), pc_enc, kind: RecKind::Fde }
     }
     fn key(bytes: &'static [u8]) -> CieKey<'static> {
         CieKey { bytes, opaque: None, relocs: Vec::new() }

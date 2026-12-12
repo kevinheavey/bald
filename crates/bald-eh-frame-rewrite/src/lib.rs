@@ -20,12 +20,17 @@ impl Record {
         self.fields.binary_search(&input).is_ok()
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Augmentation {
+    InsertSize,
+    ExistingZ,
+    Unprefixed,
+}
 #[derive(Clone)]
 pub struct Cie {
     pub record: Record,
     pub encoding: u8,
-    augmented: bool,
-    add_size: bool,
+    augmentation: Augmentation,
     pub width: usize,
 }
 #[derive(Clone, Default)]
@@ -163,7 +168,13 @@ pub fn cie(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>> {
     };
     let mut record =
         Record { width, signed: relative & 8 != 0, bytes: bytes.to_vec(), insertions: Vec::new(), fields: Vec::new() };
-    let add_size = augmentation.is_empty();
+    let mode = if augmentation.is_empty() {
+        Augmentation::InsertSize
+    } else if augmented {
+        Augmentation::ExistingZ
+    } else {
+        Augmentation::Unprefixed
+    };
     let cfi_at = if augmented { data_end } else { at };
     if let Some(encoding_at) = encoding_at {
         record.bytes[encoding_at] = relative;
@@ -171,11 +182,11 @@ pub fn cie(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>> {
         // An empty augmentation becomes zR; FDEs also gain a zero augmentation
         // length. Existing z-augmentations gain R at the front, so their old
         // data fields and relocations need only an insertion translation.
-        if add_size {
+        if mode == Augmentation::InsertSize {
             record.insertions = vec![(9, 2), (size_at, 2)];
             record.bytes.splice(size_at..size_at, [1, relative]);
             record.bytes.splice(9..9, *b"zR");
-        } else if augmented {
+        } else if mode == Augmentation::ExistingZ {
             let mut size = data_end - data_start + 1;
             let mut prefix = Vec::new();
             loop {
@@ -209,11 +220,11 @@ pub fn cie(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>> {
         record.bytes.push(0);
     }
     length(&mut record, big)?;
-    Ok(Some(Cie { record, encoding: relative, augmented, add_size, width }))
+    Ok(Some(Cie { record, encoding: relative, augmentation: mode, width }))
 }
 pub fn fde(bytes: &[u8], cie: &Cie, big: bool) -> Result<Record> {
     let mut at = 8 + 2 * cie.width;
-    if cie.augmented {
+    if cie.augmentation == Augmentation::ExistingZ {
         let size = usize::try_from(leb(bytes, &mut at)?).map_err(|error| {
             bald_error::implementation::integer_context(error, "eh_frame: FDE augmentation size overflow")
         })?;
@@ -223,7 +234,7 @@ pub fn fde(bytes: &[u8], cie: &Cie, big: bool) -> Result<Record> {
     fields.extend(cfi::locations(bytes, at, cie.width)?);
     let mut record =
         Record { width: cie.width, signed: cie.record.signed, bytes: bytes.to_vec(), insertions: Vec::new(), fields };
-    if cie.add_size {
+    if cie.augmentation == Augmentation::InsertSize {
         record.insertions.push((at, 1));
         record.bytes.insert(at, 0);
     }
