@@ -66,7 +66,7 @@ pub fn group(name: &[u8]) -> Option<OrderedGroup> {
 
 /// A complete table namespace, independent of its subsection suffix.
 pub fn namespace(name: &[u8]) -> &[u8] {
-    name.iter().rposition(|&b| b == b'$').map_or(name, |at| &name[..at])
+    name.iter().position(|&b| b == b'$').map_or(name, |at| &name[..at])
 }
 pub fn tracked_group(name: &[u8], registries: &[Vec<u8>]) -> Option<OrderedGroup> {
     let id = group(name)?;

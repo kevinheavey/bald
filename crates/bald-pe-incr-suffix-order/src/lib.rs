@@ -58,7 +58,7 @@ impl Run {
 
 /// The namespace and suffix of a contribution whose order a patch keeps.
 pub fn ordered(name: &[u8], characteristics: u32) -> Option<(&[u8], &[u8])> {
-    let at = name.iter().rposition(|&b| b == b'$')?;
+    let at = name.iter().position(|&b| b == b'$')?;
     let comdat_code = characteristics & IMAGE_SCN_LNK_COMDAT != 0 && characteristics & IMAGE_SCN_CNT_CODE != 0;
     (!comdat_code && !is_pdata(name)).then(|| (&name[..at], &name[at + 1..]))
 }
@@ -90,7 +90,7 @@ impl<'a> Recorder<'a> {
         let mut runs: Vec<Run> = (self.0.into_iter())
             .map(|((out, name), mut spans)| {
                 spans.sort_unstable();
-                let at = name.iter().rposition(|&b| b == b'$').unwrap_or(name.len());
+                let at = name.iter().position(|&b| b == b'$').unwrap_or(name.len());
                 Run::new(out, &name[..at], name.get(at + 1..).unwrap_or_default(), spans)
             })
             .collect();

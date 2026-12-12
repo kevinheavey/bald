@@ -219,7 +219,7 @@ fn a_growing_function_stays_inside_its_code_dollar_group() {
     let grouped = |name: &str, suffix: &str, value: u64, pad: usize| {
         t.cc_target(
             target,
-            name,
+            &format!("{name}.s"),
             &format!(".section .text${suffix},\"xr\"\n.p2align 4\n.quad {value:#x}\n.fill {pad},1,0x90\nret\n"),
         )
     };
@@ -238,4 +238,159 @@ fn a_growing_function_stays_inside_its_code_dollar_group() {
     assert!(log.contains("would break its suffix order"), "{log}");
     link_grouped(&t, &objects, true);
     assert_bracketed(&t, "grown", b".text", START, &[ENTRY_A, ENTRY_B], END);
+}
+
+/// The nonzero 8-byte words of `section` in `image` strictly between the
+/// `start` and `end` markers, in hex. Padding words are zero, and table
+/// walkers skip them.
+fn words_between(image: &std::path::Path, section: &[u8], start: u64, end: u64) -> Vec<String> {
+    let [first, last] = marker_offsets(image, section, &[start, end]).try_into().unwrap();
+    assert!(first < last, "{}: start {first:#x} after end {last:#x}", image.display());
+    let bytes = pe_section_bytes(image, section);
+    bytes[first + 8..last]
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|word| u64::from_le_bytes(*word))
+        .filter(|&word| word != 0)
+        .map(|word| format!("{word:#x}"))
+        .collect()
+}
+
+/// Section names may hold more than one `$`: the whole name after the
+/// output section's is the suffix, and `.CRT$XCU` sorts before
+/// `.CRT$XCU$a`, which sorts before `.CRT$XCU$c`. An initializer that grows
+/// in `.CRT$XCU`, or moves there from past the `.CRT$XCZ` end marker, sits
+/// in the table between `.CRT$XCA` and `.CRT$XCZ` in full-name order with
+/// every other entry intact, as in a fresh link.
+#[test]
+fn initializers_keep_full_name_order_when_suffixes_hold_a_second_dollar() {
+    if !tools() {
+        return;
+    }
+    const START: u64 = 0x7c7c_0000_0000_00a0;
+    const END: u64 = 0x7c7c_0000_0000_00ff;
+    const A: u64 = 0x7c7c_0000_0000_00a1;
+    const B: u64 = 0x7c7c_0000_0000_00b1;
+    const E: u64 = 0x7c7c_0000_0000_00e1;
+    const C: u64 = 0x7c7c_0000_0000_00c1;
+    const D: u64 = 0x7c7c_0000_0000_00d1;
+    let target = "x86_64-pc-windows-msvc";
+    // b's section and entries before and after the edit.
+    for (before, after) in [(("XCU", &[B][..]), ("XCU", &[B, E][..])), (("XCV$a", &[B][..]), ("XCU", &[B][..]))] {
+        let context = format!("{before:?} -> {after:?}");
+        let t = P::new();
+        let entry = |name: &str, suffix: &str, values: &[u64]| {
+            let words: String = values.iter().map(|value| format!(".quad {value:#x}\n")).collect();
+            t.cc_target(
+                target,
+                &format!("{name}.s"),
+                &format!(".text\n.globl f_{name}\nf_{name}: ret\n.section .CRT${suffix},\"dr\"\n{words}"),
+            )
+        };
+        let main = t.cc_target(
+            target,
+            "main.s",
+            &format!(
+                ".text\n.globl entry\nentry: ret\n.section .CRT$XCA,\"dr\"\n.quad {START:#x}\n\
+                 .section .CRT$XCZ,\"dr\"\n.quad {END:#x}\n"
+            ),
+        );
+        let a = entry("a", "XCT$y", &[A]);
+        let b = entry("b", before.0, before.1);
+        let c = entry("c", "XCU$c", &[C]);
+        let d = entry("d", "XCU$a", &[D]);
+        let objects = [a.as_path(), &b, &c, &d, &main];
+        link_grouped(&t, &objects, false);
+        entry("b", after.0, after.1);
+        let log = link_grouped(&t, &objects, false);
+        assert!(log.contains("patch-link"), "{context}: {log}");
+        link_grouped(&t, &objects, true);
+        let expected: Vec<_> = [&[A][..], after.1, &[D, C]].concat().iter().map(|word| format!("{word:#x}")).collect();
+        let fresh = words_between(&t.path("fresh.exe"), b".CRT", START, END);
+        assert_eq!(fresh, expected, "{context}: fresh");
+        let warm = words_between(&t.path("warm.exe"), b".CRT", START, END);
+        assert_eq!(warm, fresh, "{context}: patched");
+    }
+}
+
+/// A suffix with a second `$` sorts by the whole name: `.rdata$b$o1` and
+/// `.rdata$b$o2` sit between `.rdata$a` and `.rdata$c`. An entry that
+/// outgrows its slot stays between those markers, as in a fresh link.
+#[test]
+fn a_growing_entry_with_a_nested_dollar_suffix_stays_between_its_markers() {
+    if !tools() {
+        return;
+    }
+    const START: u64 = 0x3d3d_0000_0000_00a1;
+    const ENTRY_1: u64 = 0x3d3d_0000_0000_00b1;
+    const ENTRY_2: u64 = 0x3d3d_0000_0000_00b2;
+    const END: u64 = 0x3d3d_0000_0000_00c1;
+    let target = "x86_64-pc-windows-msvc";
+    let t = P::new();
+    let entry = |name: &str, value: u64, pad: usize| {
+        t.cc_target(
+            target,
+            &format!("{name}.s"),
+            &format!(
+                ".text\n.globl f_{name}\nf_{name}: ret\n.section .rdata$b${name},\"dr\"\n.quad {value:#x}\n\
+                 .fill {pad},8,0x3\n"
+            ),
+        )
+    };
+    let main = t.cc_target(
+        target,
+        "m.s",
+        &format!(
+            ".text\n.globl entry\nentry: ret\n.section .rdata$a,\"dr\"\n.quad {START:#x}\n\
+             .section .rdata$c,\"dr\"\n.quad {END:#x}\n"
+        ),
+    );
+    let o1 = entry("o1", ENTRY_1, 0);
+    let o2 = entry("o2", ENTRY_2, 0);
+    let objects = [main.as_path(), &o1, &o2];
+    link_grouped(&t, &objects, false);
+    entry("o1", ENTRY_1, 300);
+    let log = link_grouped(&t, &objects, false);
+    assert!(log.contains("patch-link") || log.contains("incremental patch declined"), "{log}");
+    link_grouped(&t, &objects, true);
+    assert_bracketed(&t, "grown", b".rdata", START, &[ENTRY_1, ENTRY_2], END);
+}
+
+/// Contributions under one section name keep input order: with every entry
+/// in `.rdata$R`, a start marker from the first object and an end marker
+/// from the last bracket the entries of the objects between them. An entry
+/// that outgrows its slot stays between those markers, as in a fresh link.
+#[test]
+fn a_growing_entry_stays_between_markers_sharing_its_section_name() {
+    if !tools() {
+        return;
+    }
+    const START: u64 = 0x4e4e_0000_0000_00a1;
+    const ENTRY_1: u64 = 0x4e4e_0000_0000_00b1;
+    const ENTRY_2: u64 = 0x4e4e_0000_0000_00b2;
+    const END: u64 = 0x4e4e_0000_0000_00c1;
+    let target = "x86_64-pc-windows-msvc";
+    let t = P::new();
+    let entry = |name: &str, value: u64, pad: usize| {
+        t.cc_target(
+            target,
+            &format!("{name}.s"),
+            &format!(
+                ".text\n.globl f_{name}\nf_{name}: ret\n.section .rdata$R,\"dr\"\n.quad {value:#x}\n.fill {pad},8,0x3\n"
+            ),
+        )
+    };
+    let begin = t.cc_target(target, "begin.s", &format!(".section .rdata$R,\"dr\"\n.quad {START:#x}\n"));
+    let main = t.cc_target(target, "m.s", ".text\n.globl entry\nentry: ret\n");
+    let o1 = entry("o1", ENTRY_1, 0);
+    let o2 = entry("o2", ENTRY_2, 0);
+    let end = t.cc_target(target, "end.s", &format!(".section .rdata$R,\"dr\"\n.quad {END:#x}\n"));
+    let objects = [begin.as_path(), &main, &o1, &o2, &end];
+    link_grouped(&t, &objects, false);
+    entry("o1", ENTRY_1, 300);
+    let log = link_grouped(&t, &objects, false);
+    assert!(log.contains("patch-link") || log.contains("incremental patch declined"), "{log}");
+    link_grouped(&t, &objects, true);
+    assert_bracketed(&t, "grown", b".rdata", START, &[ENTRY_1, ENTRY_2], END);
 }
