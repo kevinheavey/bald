@@ -1913,6 +1913,9 @@ dependencies = [
 [[package]]
 name = "bald-hash-slots"
 version = "1.0.0"
+dependencies = [
+ "bald-parallel-write",
+]
 
 [[package]]
 name = "bald-id"
@@ -3848,11 +3851,11 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-codeview-types",
+ "bald-hash-slots",
  "bald-par",
  "bald-parallel-write",
  "bald-pdb-model",
  "bald-rayon",
- "hashbrown 0.15.5",
  "rustc-hash",
 ]
 

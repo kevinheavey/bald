@@ -10,6 +10,8 @@
 //! saturated memory bandwidth where LLD's slowed 9x, and type merging was
 //! the largest part of it.
 
+pub mod bytes;
+
 #[derive(Clone, Copy)]
 struct Slot {
     hash: u64,
