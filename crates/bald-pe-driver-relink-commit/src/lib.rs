@@ -55,6 +55,19 @@ fn written(ok: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Where cargo uplifts an output rustc links into its `deps` directory: the
+/// same name one directory up (`target/debug/deps/app.exe` to
+/// `target/debug/app.exe`, and its PDB alike), which cargo hard-links to the
+/// output after each build. A patch may write through that name: cargo would
+/// link it to the patched output anyway. `None` outside a `deps` directory.
+fn cargo_uplift(output: &Path) -> Option<PathBuf> {
+    let deps = output.parent()?;
+    if deps.file_name()? != "deps" {
+        return None;
+    }
+    Some(deps.parent()?.join(output.file_name()?))
+}
+
 /// Write a prepared patch: the cache's output identity is disowned first
 /// and written last, so a crash leaves no reusable proof for a partly
 /// written image.
@@ -103,22 +116,29 @@ pub fn commit(
     } else {
         None
     };
-    // An output a patch would refuse to stage (another hard link to it, such
-    // as cargo's uplift, beside bald's own) links in full, before anything is
-    // disowned or written.
+    // An output a patch would refuse to stage (another hard link to it
+    // beside bald's own and, for rustc's links, cargo's uplift) links in
+    // full, before anything is disowned or written. Refusing the uplift as
+    // well fully relinked every edit of a cargo build on Windows: 6.5-8 s
+    // against 0.9-2.1 s patched for ruff's dev build.
     let cache_path = c.cache.cache_path();
-    let reusable = |path: &Path, file: &std::fs::File, mode, kept: Option<PathBuf>| {
-        bald_output_io::reusable_in_place(path, file, mode, kept.as_deref())
+    let rustc = bald_output_retain::driven_by_rustc(request.inputs.iter().filter_map(|input| input.kind.file_path()));
+    let peers = |path: &Path, kept: Option<PathBuf>| -> Vec<PathBuf> {
+        kept.into_iter().chain(rustc.then(|| cargo_uplift(path)).flatten()).collect()
     };
-    if !reusable(
-        request.output,
-        &file,
-        bald_output_io::OutputMode::Executable,
-        cache_path.map(bald_output_retain::path_beside),
-    ) || pdb_file.as_ref().is_some_and(|(path, pdb, _)| {
-        let kept = cache_path.map(|cache| bald_input_cache_io::side_file(cache, PDB_KEPT));
-        !reusable(path, pdb, bald_output_io::OutputMode::Regular, kept)
-    }) {
+    let output_peers = peers(request.output, cache_path.map(bald_output_retain::path_beside));
+    let pdb_peers = pdb_file
+        .as_ref()
+        .map(|(path, _, _)| peers(path, cache_path.map(|cache| bald_input_cache_io::side_file(cache, PDB_KEPT))));
+    let reusable = |path: &Path, file: &std::fs::File, mode, peers: &[PathBuf]| {
+        bald_output_io::reusable_in_place_among(path, file, mode, &peers.iter().map(PathBuf::as_path).collect::<Vec<_>>())
+    };
+    if !reusable(request.output, &file, bald_output_io::OutputMode::Executable, &output_peers)
+        || pdb_file
+            .as_ref()
+            .zip(pdb_peers.as_ref())
+            .is_some_and(|((path, pdb, _), peers)| !reusable(path, pdb, bald_output_io::OutputMode::Regular, peers))
+    {
         return Err(bald_relink_reason::Decline::proof("the output or PDB has other hard links").into());
     }
     let tx = Transaction::open(c.cache).ok_or(CACHE)?;
@@ -130,19 +150,13 @@ pub fn commit(
         let tx = tx.disown().ok_or_else(|| anyhow::anyhow!("the relink cache cannot be updated"))?;
         // Staged, so a patch interrupted outright leaves neither torn. The
         // copies `retain_outputs` kept are hard links of these on Windows.
-        let stage = |path: &Path, file: &std::fs::File, mode, kept: Option<PathBuf>| match kept {
-            Some(kept) => bald_output_io::stage_retained_for_patch(path, file, request.output_transaction, mode, &kept),
-            None => bald_output_io::stage_for_patch(path, file, request.output_transaction, mode),
+        let stage = |path: &Path, file: &std::fs::File, mode, peers: &[PathBuf]| {
+            let peers: Vec<_> = peers.iter().map(PathBuf::as_path).collect();
+            bald_output_io::stage_for_patch_among(path, file, request.output_transaction, mode, &peers)
         };
-        stage(
-            request.output,
-            &file,
-            bald_output_io::OutputMode::Executable,
-            cache_path.map(bald_output_retain::path_beside),
-        )?;
-        if let Some((path, pdb, _)) = &pdb_file {
-            let kept = cache_path.map(|cache| bald_input_cache_io::side_file(cache, PDB_KEPT));
-            stage(path, pdb, bald_output_io::OutputMode::Regular, kept)?;
+        stage(request.output, &file, bald_output_io::OutputMode::Executable, &output_peers)?;
+        if let Some(((path, pdb, _), peers)) = pdb_file.as_ref().zip(pdb_peers.as_ref()) {
+            stage(path, pdb, bald_output_io::OutputMode::Regular, peers)?;
         }
         bald_output_patch_write::write_mapped(par, &file, &c.writes, c.len)?;
         if let Some((_, pdb, writes)) = &pdb_file {

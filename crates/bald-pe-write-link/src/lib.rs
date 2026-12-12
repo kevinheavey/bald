@@ -121,12 +121,56 @@ fn link_output<'a>(
     objects: &'a [CoffObject<'a>],
     (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
-    mut timer: Option<&mut bald_timing::Timer>,
+    timer: Option<&mut bald_timing::Timer>,
     pdb_writer: Option<bald_pdb_model::OutputWriters<'_, '_>>,
-    (image_writer, image_target): (Option<(&ImageWriter<'_>, usize)>, Option<&ImageTarget<'_>>),
+    images: (Option<(&ImageWriter<'_>, usize)>, Option<&ImageTarget<'_>>),
     reloc_size: u64,
     attempt: usize,
 ) -> Result<LinkOutput<'a>> {
+    // A scope around the whole link, so the PDB's type merge can run on
+    // until the PDB needs it, not only beside section planning.
+    bald_execution::threads::scope(|background| {
+        link_output_in(par, background, objects, (imports, names), opts, timer, pdb_writer, images, reloc_size, attempt)
+    })
+}
+
+/// The merged types of a link's PDB, merging still or merged.
+enum PendingTypes<'scope, 'a> {
+    Merged(Result<bald_pe_pdb::PreparedTypes<'a>>),
+    Merging(bald_execution::threads::Join<'scope, Result<bald_pe_pdb::PreparedTypes<'a>>>),
+}
+
+impl<'a> PendingTypes<'_, 'a> {
+    fn wait(self) -> Result<bald_pe_pdb::PreparedTypes<'a>> {
+        match self {
+            Self::Merged(types) => types,
+            Self::Merging(merging) => {
+                if !merging.is_finished() {
+                    // Its below-normal workers would otherwise wait out the link's own.
+                    bald_execution::raise_lowered_threads();
+                }
+                merging.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            }
+        }
+    }
+}
+
+#[expect(clippy::too_many_arguments, reason = "bounded script layout convergence")]
+fn link_output_in<'a, 'scope, 'w: 'scope, 'x: 'scope>(
+    par: &bald_par::Par,
+    background: &bald_execution::threads::Threads<'scope, '_>,
+    objects: &'a [CoffObject<'a>],
+    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
+    opts: &'a PeOptions,
+    mut timer: Option<&mut bald_timing::Timer>,
+    pdb_writer: Option<bald_pdb_model::OutputWriters<'w, 'x>>,
+    (image_writer, image_target): (Option<(&ImageWriter<'_>, usize)>, Option<&ImageTarget<'_>>),
+    reloc_size: u64,
+    attempt: usize,
+) -> Result<LinkOutput<'a>>
+where
+    'a: 'scope,
+{
     let mut phase = |name: &str| {
         if let Some(timer) = timer.as_deref_mut() {
             timer.phase(name);
@@ -234,7 +278,7 @@ fn link_output<'a>(
     // Type graphs need no output addresses. Overlap their merge with COMDAT, GC and layout planning, joining
     // before either result is consumed. Error selection still prefers section planning. Small links gain too:
     // SQLite's MSVC link (240 KB of types) merged them in 1.1 ms after planning, all of it on the critical path.
-    let type_sources = if opts.pdb_path.is_some() && rayon::current_num_threads() > 1 {
+    let mut type_sources = if opts.pdb_path.is_some() && rayon::current_num_threads() > 1 {
         // Of the objects the PDB has modules for (`pdb_hidden_objects`).
         let hidden = bald_pe_write_types::pdb_hidden_objects(objects.iter().map(|o| o.name.as_str()));
         metadata::type_sources(par, &objects[hidden..], !opts.gnu_symbols)?
@@ -270,10 +314,10 @@ fn link_output<'a>(
             // they exist, which is usually well before planning is done: the
             // PDB's pages can be faulted in during planning's narrow phases.
             let size_hint = pdb_writer.as_ref().map(|writers| writers.size_hint);
-            let merge = |par: &bald_par::Par| {
+            let merge = move |par: &bald_par::Par, sources: &[bald_pdb_model::TypeSource<'a>]| {
                 let types = bald_pe_pdb::prepare_types_with_servers(
                     par,
-                    &type_sources,
+                    sources,
                     opts.type_server_dir.as_deref(),
                     &opts.type_server_inputs,
                     opts.ifcs.as_deref(),
@@ -283,25 +327,28 @@ fn link_output<'a>(
                 }
                 types
             };
-            let (types, sections) = match background_pool(&type_sources) {
-                Some(pool) => bald_execution::threads::scope(|scope| {
+            match background_pool(&type_sources) {
+                // Merged on, below normal priority, until the PDB needs the
+                // types: Clang's link otherwise waited 20-55 ms for them here.
+                Some(pool) => {
+                    let sources = std::mem::take(&mut type_sources);
                     #[expect(
                         clippy::disallowed_methods,
                         reason = "a root: the type merge's own background pool, started from its own thread"
                     )]
-                    let types = scope.spawn(|| bald_par::Par::install(&pool, merge));
+                    let types = background.spawn(move || bald_par::Par::install(&pool, |par| merge(par, &sources)));
                     let sections =
                         prepare_timed(par, objects, imports, prepare_options, &section_overrides, &mut phase);
-                    if !types.is_finished() {
-                        bald_execution::raise_lowered_threads();
-                    }
-                    (types.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), sections)
-                }),
-                None => par.join(merge, |par| {
-                    prepare_timed(par, objects, imports, prepare_options, &section_overrides, &mut phase)
-                }),
-            };
-            (sections?, Some(types?))
+                    (sections?, Some(PendingTypes::Merging(types)))
+                }
+                None => {
+                    let (types, sections) = par.join(
+                        |par| merge(par, &type_sources),
+                        |par| prepare_timed(par, objects, imports, prepare_options, &section_overrides, &mut phase),
+                    );
+                    (sections?, Some(PendingTypes::Merged(types)))
+                }
+            }
         } else {
             (prepare_timed(par, objects, imports, prepare_options, &section_overrides, &mut phase)?, None)
         })
@@ -688,6 +735,7 @@ fn link_output<'a>(
             })
         });
         let build_pdb = || {
+            let prepared_types = prepared_types.map(PendingTypes::wait).transpose()?;
             let pdb = metadata::pdb(
                 par,
                 objects,

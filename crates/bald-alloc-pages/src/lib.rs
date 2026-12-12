@@ -3,6 +3,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 pub mod prefault;
 #[cfg(windows)]
 mod reuse;
+#[cfg(windows)]
+pub mod run;
 pub mod system_heap;
 #[cfg(any(windows, target_os = "linux"))]
 use std::sync::atomic::Ordering;
@@ -30,6 +32,17 @@ pub static LARGE_PAGES_SLOW: std::sync::atomic::AtomicBool = std::sync::atomic::
 pub static LARGE_PAGE_NANOS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 #[cfg(windows)]
 pub static LARGE_PAGE_MIB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether a failed [`allocate_large_pages`] only waited too long behind
+/// another request (`GetLastError()` just after it).
+#[cfg(windows)]
+pub fn busy(error: u32) -> bool {
+    error == windows_sys::Win32::Foundation::ERROR_BUSY
+}
+
+/// Whether a large-page request is in flight.
+#[cfg(windows)]
+static IN_FLIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Why this process has no large pages, once [`large_page_minimum`] has
 /// looked: 0 while it has them or has not looked.
@@ -81,17 +94,46 @@ pub fn large_page_report() -> (u64, f64, bool) {
 }
 
 /// Reserve large pages at the requested address, or let Windows choose when zero.
+/// Null with [`busy`] last error: another request held them up, so take
+/// ordinary pages this once without giving large pages up.
 #[cfg(windows)]
 pub fn allocate_large_pages(base: usize, size: usize) -> *mut std::ffi::c_void {
     use windows_sys::Win32::{
-        Foundation::{ERROR_NOT_ENOUGH_MEMORY, GetLastError, SetLastError},
+        Foundation::{ERROR_BUSY, ERROR_NOT_ENOUGH_MEMORY, GetLastError, SetLastError},
         System::Memory::{MEM_COMMIT, MEM_LARGE_PAGES, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc},
     };
-    if LARGE_PAGES_SLOW.load(Ordering::Relaxed) {
+    let refuse = |error| {
         unsafe {
-            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            SetLastError(error);
         }
-        return std::ptr::null_mut();
+        std::ptr::null_mut()
+    };
+    // One request at a time. Windows zeroes (and, with physical memory
+    // fragmented, first gathers) a large page in the requesting thread, at
+    // about 25 GB/s from one thread on a Ryzen 7700X, but a request can take
+    // 30-40 ms instead, once in every few GB even on an idle host, and on a
+    // busy one most do. When every worker asked at once, all of them stalled
+    // in such calls before any finished and the budget below saw them: on
+    // that host Clang's link spent up to 45 s of thread time in them and took
+    // 15% longer in the median than with no large pages at all; a Chromium
+    // link on a 48-thread EPYC spent 119 s in them. A request
+    // that finds another in flight waits for it only briefly, then takes
+    // ordinary pages this once, so at most the one thread inside the call
+    // stalls.
+    let mut waited = None;
+    loop {
+        if LARGE_PAGES_SLOW.load(Ordering::Relaxed) {
+            return refuse(ERROR_NOT_ENOUGH_MEMORY);
+        }
+        if IN_FLIGHT.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_ok() {
+            break;
+        }
+        let since = *waited.get_or_insert_with(std::time::Instant::now);
+        if since.elapsed() > std::time::Duration::from_millis(1) {
+            return refuse(ERROR_BUSY);
+        }
+        // Neither allocates nor blocks.
+        std::thread::yield_now();
     }
     let start = std::time::Instant::now();
     let address = unsafe {
@@ -106,16 +148,14 @@ pub fn allocate_large_pages(base: usize, size: usize) -> *mut std::ffi::c_void {
     // never commit an unrelated reservation after a failed large-page request.
     let error = unsafe { GetLastError() };
     // Isolated slow calls also occur in otherwise fast Clang/LLD links. Use
-    // cumulative worker time relative to acquired memory, allowing 64 ms of
-    // initial slack plus 0.15 ms/MiB. Publish byte credit before elapsed cost
-    // so concurrent completions cannot charge time before their own bytes.
-    // The budget is a heuristic, not a hard elapsed-time bound: calls already
-    // in flight finish and ordinary-page faults/release still have a cost.
+    // cumulative time relative to acquired memory, allowing 64 ms of initial
+    // slack plus 0.15 ms/MiB. Publish byte credit before elapsed cost.
     let mib = if address.is_null() { 0 } else { size.div_ceil(1 << 20) as u64 };
     LARGE_PAGE_MIB.fetch_add(mib, Ordering::Relaxed);
     let nanos = start.elapsed().as_nanos() as u64;
     let all_nanos = LARGE_PAGE_NANOS.fetch_add(nanos, Ordering::AcqRel) + nanos;
     let all_mib = LARGE_PAGE_MIB.load(Ordering::Relaxed);
+    IN_FLIGHT.store(false, Ordering::Release);
     if all_nanos as u128 > 64_000_000 + all_mib as u128 * 150_000 {
         LARGE_PAGES_SLOW.store(true, Ordering::Relaxed);
     }
@@ -123,6 +163,20 @@ pub fn allocate_large_pages(base: usize, size: usize) -> *mut std::ffi::c_void {
         SetLastError(error);
     }
     address
+}
+
+/// Set when a large buffer could not have large pages: later ones take
+/// ordinary pages without asking.
+#[cfg(windows)]
+static LARGE_PAGES_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether new large buffers take ordinary pages: large pages are off, too
+/// slow, or failed. They then reuse freed buffers (`reuse`), large-page ones
+/// included, rather than fault fresh pages in.
+#[cfg(windows)]
+#[inline]
+fn ordinary_pages() -> bool {
+    large_page_minimum() == 0 || LARGE_PAGES_SLOW.load(Ordering::Relaxed) || LARGE_PAGES_FAILED.load(Ordering::Relaxed)
 }
 
 #[cfg(windows)]
@@ -181,17 +235,39 @@ pub fn large_page_minimum() -> usize {
     })
 }
 
+/// Whether one large-page request of `size` bytes, at the rate this
+/// process's large pages have come so far, would take over 16 ms. Windows
+/// zeroes and gathers them on the asking thread alone, while a buffer of
+/// 64 MiB or more is one the workers fill together, faulting ordinary pages
+/// in parallel: a Chromium link at 70 µs/MiB spent 300 and 100 ms on one
+/// CPU acquiring its PDB index's two such buffers while the workers waited.
+#[cfg(windows)]
+fn predicted_slow(size: usize) -> bool {
+    let mib = LARGE_PAGE_MIB.load(Ordering::Relaxed);
+    let nanos = LARGE_PAGE_NANOS.load(Ordering::Relaxed);
+    size >= 64 << 20 && mib >= 64 && u128::from(nanos) * (size >> 20) as u128 / u128::from(mib) > 16_000_000
+}
+
 #[cfg(windows)]
 pub fn try_large_pages(size: usize, minimum: usize) -> *mut u8 {
     // Match the magazine cutoff. Leaving 2–8 MiB buffers on ordinary pages
     // faults large temporary arrays page by page during parallel PE/PDB work.
-    if size < SYS_BIG || minimum == 0 {
-        return std::ptr::null_mut();
+    let rounded = size.checked_add(minimum.wrapping_sub(1)).map(|n| n & !(minimum.wrapping_sub(1)));
+    match rounded {
+        Some(rounded) if size >= SYS_BIG && minimum != 0 && predicted_slow(rounded) => {
+            // Ordinary pages this once (see [`busy`]).
+            unsafe { windows_sys::Win32::Foundation::SetLastError(windows_sys::Win32::Foundation::ERROR_BUSY) };
+            std::ptr::null_mut()
+        }
+        Some(rounded) if size >= SYS_BIG && minimum != 0 => allocate_large_pages(0, rounded).cast(),
+        _ => {
+            // Never [`busy`]: these sizes never get large pages.
+            unsafe {
+                windows_sys::Win32::Foundation::SetLastError(windows_sys::Win32::Foundation::ERROR_NOT_ENOUGH_MEMORY)
+            };
+            std::ptr::null_mut()
+        }
     }
-    let Some(rounded) = size.checked_add(minimum - 1).map(|n| n & !(minimum - 1)) else {
-        return std::ptr::null_mut();
-    };
-    allocate_large_pages(0, rounded).cast()
 }
 
 /// Large Windows buffers have independent page reservations. This avoids NT
@@ -208,8 +284,7 @@ pub unsafe fn outside_alloc<const ZEROED: bool>(layout: Layout) -> *mut u8 {
     #[cfg(windows)]
     if virtual_layout(layout) {
         use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
-        static LARGE_PAGES_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        if large_page_minimum() == 0
+        if ordinary_pages()
             && let Some(kept) = reuse::take(layout.size())
         {
             if ZEROED {
@@ -226,7 +301,9 @@ pub unsafe fn outside_alloc<const ZEROED: bool>(layout: Layout) -> *mut u8 {
             }
             // Fragmented or exhausted physical memory can make repeated large
             // page attempts expensive. Use pageable buffers after the first miss.
-            LARGE_PAGES_FAILED.store(true, Ordering::Relaxed);
+            if !busy(unsafe { windows_sys::Win32::Foundation::GetLastError() }) {
+                LARGE_PAGES_FAILED.store(true, Ordering::Relaxed);
+            }
         }
         return unsafe {
             VirtualAlloc(std::ptr::null(), layout.size(), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE).cast()
@@ -257,7 +334,7 @@ pub unsafe fn outside_dealloc(ptr: *mut u8, layout: Layout) {
     #[cfg(windows)]
     if virtual_layout(layout) {
         use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
-        if large_page_minimum() == 0 && reuse::keep(ptr) {
+        if ordinary_pages() && reuse::keep(ptr) {
             return;
         }
         unsafe {

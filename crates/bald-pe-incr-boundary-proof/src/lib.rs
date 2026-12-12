@@ -42,7 +42,11 @@ pub fn shape_selected(
     assert!(alignment.is_power_of_two());
     let mut bytes = Vec::new();
     let mut previous = None;
-    let mut ordinals = rustc_hash::FxHashMap::<&[u8], usize>::default();
+    // Every section's key at once: one at a time, each associative section's
+    // scanned the sections before it, which for each of a Rust or MSVC
+    // Debug object's tens of thousands took 1.6 s of the record after
+    // ruff's dev link, delaying its next patch.
+    let keys = std::cell::OnceCell::new();
     for (si, header) in object.sections.iter().enumerate() {
         if !include(si) {
             continue;
@@ -60,22 +64,14 @@ pub fn shape_selected(
         if mapped != Some(output) {
             continue;
         }
-        // Numbering includes discarded sections with the same input name.
-        // Unrelated output contributions need neither an identity nor storage.
-        let ordinal = if bald_pe_incr_model::keys::numbered(roles[si]) {
-            let next = ordinals.entry(name).or_default();
-            let ordinal = *next;
-            *next += 1;
-            ordinal
-        } else {
-            0
-        };
+        // Unrelated output contributions need neither an identity nor storage;
+        // keys number discarded sections with the same input name too.
         if object.is_droppable_section(si) {
             continue;
         }
-        let key = bald_pe_incr_model::keys::section_key(par, object, roles, si, ordinal);
+        let key = &keys.get_or_init(|| bald_pe_incr_model::keys::section_keys(par, object, roles))[si];
         bald_cache_codec::write_blob(&mut bytes, name);
-        bald_cache_codec::write_blob(&mut bytes, &key);
+        bald_cache_codec::write_blob(&mut bytes, key);
         bytes.extend_from_slice(&align_of_characteristics(header.characteristics).to_le_bytes());
         let flags = header.characteristics & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_CNT_UNINITIALIZED_DATA);
         bytes.extend_from_slice(&flags.to_le_bytes());

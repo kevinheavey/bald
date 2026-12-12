@@ -62,29 +62,11 @@ pub fn affected(
     state: &mut State,
     objects: &[(usize, CoffObject<'_>)],
 ) -> Result<Vec<u32>, Decline> {
-    // Include namespaces introduced by the edit in the existing geometry
-    // probe. Ordinary sections need neither a lookup nor an owner record.
-    let mut tracked = false;
-    for (_, object) in objects {
-        for (si, header) in object.sections.iter().enumerate() {
-            let name = object.section_name_at(si);
-            if group(name).is_none() {
-                continue;
-            }
-            if tracked_group(name, &state.groups).is_some() {
-                tracked = true;
-            } else if header.characteristics & bald_coff_types::IMAGE_SCN_LNK_COMDAT == 0
-                && !bald_coff_types::section_family::is_pdata(name)
-            {
-                let prefix = namespace(name);
-                let at = state.groups.partition_point(|g| g.as_slice() < prefix);
-                state.groups.insert(at, prefix.to_vec());
-                tracked = true;
-            }
-        }
-    }
     if state.ordered.is_none() {
-        if !tracked {
+        if !objects
+            .iter()
+            .any(|(_, o)| (0..o.sections.len()).any(|si| tracked_group(o.section_name_at(si), &state.groups).is_some()))
+        {
             return Ok(Vec::new());
         }
         state.ordered =
@@ -178,13 +160,13 @@ pub fn affected(
         }
         previous.extend(rows);
     }
-    // Unchanged owners of CRT entries only keep out of the patch, their
-    // entries moved (`moved`), once their names' users are in it.
-    let movable =
-        match MovableOwners::prove(active, &previous, missing, |rows, owners| moved::users(par, state, rows, owners)) {
-            Ok(proof) => proof,
-            Err(replay) => return Ok(replay),
-        };
+    // Unchanged owners keep out of the patch, their rows copied where the
+    // projection puts them (`moved`), unless that would move what only
+    // their objects can lay out.
+    let movable = match MovableOwners::prove(active, missing) {
+        Ok(proof) => proof,
+        Err(replay) => return Ok(replay),
+    };
     let groups = state.ordered.as_mut().unwrap();
     groups.active = active;
     groups.previous = previous;
@@ -228,10 +210,19 @@ pub fn project(
             if keep[si] != Some(true) {
                 continue;
             }
-            let len = if header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
+            let len = u64::from(if header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
                 header.size_of_raw_data.max(header.virtual_size)
             } else {
                 header.size_of_raw_data
+            });
+            // A row the same size keeps the slot it had, so the rest of its
+            // table stays put. A CRT table entry keeps it when it shrinks
+            // too, the null pointers past it skipped as the CRT skips them;
+            // other registries are read as packed arrays.
+            let len = match old.get(keys[si].as_slice()) {
+                Some(slot) if slot.len == len => len.max(slot.capacity),
+                Some(slot) if bald_coff_types::section_family::is_crt_table(name) => len.max(slot.capacity),
+                _ => len,
             };
             targets[si] = Some((id, rows[id.index()].len()));
             rows[id.index()].push(Row {
@@ -240,7 +231,7 @@ pub fn project(
                 output: 0,
                 alignment: align_of_characteristics(header.characteristics) as u32,
                 offset: 0,
-                len: u64::from(len),
+                len,
                 key: keys[si].clone(),
                 name: name.to_vec(),
                 definitions: Vec::new(),
@@ -298,14 +289,6 @@ pub fn project(
                 return Err("ordered group has an overlapping foreign contribution".into());
             }
             let out = &mut state.outputs[output as usize];
-            // Losing a private code contribution can invalidate a retained
-            // COMDAT pointer. Public-definition replay cannot prove it safe.
-            if out.chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0 && !old.is_empty() {
-                let current: FxHashSet<_> = table_rows.iter().map(|r| (r.owner, &r.key)).collect();
-                if old.iter().any(|r| r.definitions.is_empty() && !current.contains(&(r.owner, &r.key))) {
-                    return Err("an ordered private code contribution disappeared".into());
-                }
-            }
             let (start, old_end) = match extent {
                 Some((saved_output, start, capacity)) if saved_output == output => (start, start + capacity),
                 Some(_) => return Err("ordered storage changed output section".into()),

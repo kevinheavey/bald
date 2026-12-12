@@ -533,10 +533,10 @@ pub fn finish<'link>(
     {
         warnings.push(format!("/order: missing symbol: {name} [LNK4037]").into());
     }
-    // Very large images regressed with overlapped writes, so they keep the late-write path. Without a PDB,
-    // the image is written while the next patch's state is recorded, unless a forked link records it later:
-    // alone, the one writer took 59 ms of a MinGW image the late parallel write writes in 8.
-    const MAX_PARALLEL_IMAGE_BYTES: usize = 256 * 1024 * 1024;
+    // Any image is written beside the PDB (chrome.dll's 462 MB, written in pieces, then ends 5-45 ms after it, not
+    // 120-160). Without a PDB, it is written while the next patch's state is recorded, unless a forked link records
+    // it later: alone, the one writer took 59 ms of a MinGW image the late parallel write writes in 8.
+    const MAX_PARALLEL_IMAGE_BYTES: usize = usize::MAX;
     let alongside = opts.incremental_record && !bald_input_cache_io::output_digest::forked();
     let overlap_image = request.can_overlap_output_writes(alongside, rayon::current_num_threads());
     let write_image = |par: &bald_par::Par, image: &[u8]| {
@@ -785,7 +785,7 @@ pub fn finish<'link>(
     let image_file = image_file.into_inner();
     let published = linked.image.publish_to(image_file.as_ref());
     if !published.with_context(|| format!("cannot write {}", output.display()))?
-        && (!overlap_image || mapped_output || linked.image.len() > MAX_PARALLEL_IMAGE_BYTES)
+        && (!overlap_image || mapped_output)
     {
         bald_output_io::write_file(
             par,

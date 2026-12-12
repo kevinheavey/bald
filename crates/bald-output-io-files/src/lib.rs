@@ -59,21 +59,10 @@ pub fn path_key(path: &Path) -> Result<PathBuf> {
 }
 
 pub fn displaced_path(path: &Path) -> PathBuf {
-    let mut candidate = path.as_os_str().to_owned();
-    candidate.push(format!(".bald-old-{}", std::process::id()));
-    let first = PathBuf::from(candidate);
-    if !first.exists() {
-        return first;
-    }
-    for suffix in 1u32.. {
-        let mut candidate = path.as_os_str().to_owned();
-        candidate.push(format!(".bald-old-{}-{suffix}", std::process::id()));
-        let candidate = PathBuf::from(candidate);
-        if !candidate.exists() {
-            return candidate;
-        }
-    }
-    unreachable!()
+    let id = std::process::id();
+    let names = std::iter::once(format!("bald-old-{id}")).chain((1u32..).map(|n| format!("bald-old-{id}-{n}")));
+    let mut candidates = names.map(|name| path.with_added_extension(name));
+    candidates.find(|candidate| !candidate.exists()).expect("a free name below u32::MAX")
 }
 
 /// After renaming `path` to `working`: the file moved must be `file`, the one

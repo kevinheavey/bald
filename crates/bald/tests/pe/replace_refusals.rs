@@ -1372,22 +1372,28 @@ fn crt_table_moves(extra: &[&str]) {
          {for(;p<end;++p)if(*p)(*p)();}\
          int entry(void){run(&xc_a+1,&xc_z);return seq;}",
     );
-    let a = |extra: &str| {
+    // `.rdata$aa` and `.rdata$zz` make `.rdata` a registry of the same
+    // reflowed group, as RTTI's `.rdata$r` does: `b`'s row there stays put
+    // when the CRT table changes, and `b` reads its digit from it.
+    let a_sized = |pad: usize, extra: &str| {
         cc(
             &t,
             "a.c",
             &format!(
                 "extern int seq;static void one(void){{seq=seq*10+1;}}\
-                 __attribute__((section(\".CRT$XCU\"),used)) static void (*const p1)(void)=one;{extra}"
+                 __attribute__((section(\".CRT$XCU\"),used)) static void (*const p1)(void)=one;\
+                 __attribute__((section(\".rdata$aa\"),used)) const char pa[{pad}]={{1}};{extra}"
             ),
         )
     };
+    let a = |extra: &str| a_sized(8, extra);
     let b = |digit: u32, extra: &str| {
         cc(
             &t,
             "b.c",
             &format!(
-                "extern int seq;static void three(void){{seq=seq*10+{digit};}}\
+                "extern int seq;__attribute__((section(\".rdata$zz\"))) const volatile int bz={digit};\
+                 static void three(void){{seq=seq*10+bz;}}\
                  __attribute__((section(\".CRT$XCU\"),used)) static void (*const p3)(void)=three;{extra}"
             ),
         )
@@ -1403,19 +1409,27 @@ fn crt_table_moves(extra: &[&str]) {
     assert_patched(&out, "a new initializer beside an unchanged one");
     assert!(stderr(&out).contains("pe-replace-moved"), "no entry moved: {}", stderr(&out));
     exit(123);
+    // `a`'s entries shrink within the slot they had: nothing moves, and
+    // the cleared table is written back.
     a("");
-    let out = link_to(&t, "app", &objects, extra);
-    assert_patched(&out, "an initializer removed beside an unchanged one");
-    assert!(stderr(&out).contains("pe-replace-moved"), "no entry moved: {}", stderr(&out));
+    assert_patched(&link_to(&t, "app", &objects, extra), "an initializer removed beside an unchanged one");
     exit(13);
     b(4, "");
     assert_patched(&link_to(&t, "app", &objects, extra), "the moved entry's object edited");
     exit(14);
     // `b` grows the table after `a`'s entry, which stays where it is: the
     // reflow clears it with the rest, and the patch writes it back.
-    b(4, "static void five(void){seq=seq*10+5;}\
-          __attribute__((section(\".CRT$XCU\"),used)) static void (*const p5)(void)=five;");
+    b(
+        4,
+        "static void five(void){seq=seq*10+5;}\
+          __attribute__((section(\".CRT$XCU\"),used)) static void (*const p5)(void)=five;",
+    );
     assert_patched(&link_to(&t, "app", &objects, extra), "an entry after an unmoved one");
+    exit(145);
+    // `a`'s registry row grows and moves `b`'s, which only `b`'s object can
+    // lay out: `b` is replayed.
+    a_sized(64, "");
+    assert_patched(&link_to(&t, "app", &objects, extra), "a registry row moved");
     exit(145);
 }
 

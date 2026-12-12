@@ -532,7 +532,7 @@ fn write_file_mode<const REUSE: bool>(
     }
     // Write, then cut any older tail: on ext4 (auto_da_alloc), a file
     // truncated to zero flushes on close, synchronously (60 ms for 38 MB).
-    file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())))?;
+    write_in_pieces(&mut file, bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())))?;
     file.set_len(bytes.len() as u64)
         .map_err(|error| io_msg(error, format!("cannot truncate output file {}", path.display())))?;
     #[cfg(unix)]
@@ -577,7 +577,7 @@ pub fn create_failure_report(par: &Par, path: &Path, transaction: &OutputTransac
 /// until the whole link commits.
 pub fn write_artifact(par: &Par, path: &Path, bytes: &[u8], transaction: &OutputTransaction) -> Result<()> {
     let mut file = create_artifact(par, path, transaction)?;
-    file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write output artifact {}", path.display())))
+    write_in_pieces(&mut file, bytes).map_err(|e| io_msg(e, format!("cannot write output artifact {}", path.display())))
 }
 
 /// Adopt a private clone only after its caller has proven the patch or payload.
@@ -727,7 +727,12 @@ pub fn write_pdb_into(
     }
     let mut bytes = vec![0; size];
     populate(&mut bytes)?;
-    file.write_all(&bytes).map_err(|error| io_msg(error, format!("cannot write PDB {}", path.display())))
+    write_in_pieces(&mut file, &bytes).map_err(|error| io_msg(error, format!("cannot write PDB {}", path.display())))
+}
+
+/// `write_all` in 8 MiB pieces on Windows, where one large cached write is slower (462 MB: 0.3-0.7 s, not 0.12).
+fn write_in_pieces(file: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
+    bytes.chunks(if cfg!(windows) { 8 << 20 } else { usize::MAX }).try_for_each(|piece| file.write_all(piece))
 }
 
 /// Open the output at its working file: the existing output when it may be reused, else a fresh
@@ -824,7 +829,7 @@ pub fn stage_for_patch(
     transaction: &OutputTransaction,
     mode: OutputMode,
 ) -> Result<()> {
-    stage(path, file, transaction, mode, None)
+    stage(path, file, transaction, mode, &[])
 }
 
 /// [`stage_for_patch`] for an output whose copy bald keeps at `kept`: on
@@ -837,19 +842,32 @@ pub fn stage_retained_for_patch(
     mode: OutputMode,
     kept: &Path,
 ) -> Result<()> {
-    stage(path, file, transaction, mode, Some(kept))
+    stage(path, file, transaction, mode, &[kept])
+}
+
+/// [`stage_retained_for_patch`] for any names a patch writes through by design (as cargo's uplift).
+pub fn stage_for_patch_among(
+    path: &Path,
+    file: &std::fs::File,
+    tx: &OutputTransaction,
+    mode: OutputMode,
+    peers: &[&Path],
+) -> Result<()> {
+    stage(path, file, tx, mode, peers)
 }
 
 /// Whether [`stage_for_patch`] (or, given `kept`, [`stage_retained_for_patch`])
 /// would stage the output: a full link would reuse it in place. Checked
 /// before a patch mutates anything, so a refused output links in full.
 pub fn reusable_in_place(path: &Path, file: &std::fs::File, mode: OutputMode, kept: Option<&Path>) -> bool {
+    reusable_in_place_among(path, file, mode, kept.as_slice())
+}
+
+/// [`reusable_in_place`] for [`stage_for_patch_among`].
+pub fn reusable_in_place_among(path: &Path, file: &std::fs::File, mode: OutputMode, peers: &[&Path]) -> bool {
     std::fs::symlink_metadata(path)
         .is_ok_and(|metadata| bald_output_stage::reusable_metadata(&metadata, mode == OutputMode::Executable))
-        && kept.map_or_else(
-            || bald_output_stage::reusable_handle(file),
-            |kept| bald_output_stage::reusable_handle_beside(file, kept),
-        )
+        && bald_output_stage::reusable_handle_among(file, peers)
 }
 
 fn stage(
@@ -857,14 +875,14 @@ fn stage(
     file: &std::fs::File,
     transaction: &OutputTransaction,
     mode: OutputMode,
-    kept: Option<&Path>,
+    peers: &[&Path],
 ) -> Result<()> {
     if cfg!(target_os = "linux")
         && let Err(reason) = transaction.staging.check_overwrite(file)
     {
         bail!("{}: {reason}", path.display());
     }
-    if !reusable_in_place(path, file, mode, kept) {
+    if !reusable_in_place_among(path, file, mode, peers) {
         bail!("{} is not reused in place", path.display());
     }
     // A rename refused (a PDB a debugger holds without delete sharing, an

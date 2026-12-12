@@ -1,31 +1,25 @@
-//! Unchanged contributors' CRT table entries a reflow moves instead of
-//! replaying their objects (O3DE's 750, a new initializer in one of them
-//! shifting the rest). A `.CRT$X*` entry is a pointer: its bytes and base
-//! relocations are the same wherever it lies. What the move changes is
-//! where its owner's records, and any name in it (the table's end marker),
-//! say it is.
+//! Unchanged contributors' rows a callbacks reflow keeps out of the patch
+//! (O3DE's 750 objects: a new initializer in one shifts a CRT table, and
+//! every C++ object has RTTI rows in the same group). Their bytes are
+//! copied where the projection puts them, with their base relocations.
+//! That holds for any row that stays put, and for a CRT table entry, a
+//! pointer, wherever it goes. A row of another table that moves, or a name
+//! in a row that moves, needs its objects: those are replayed first, as a
+//! moved definition's users are.
 use bald_pe_incr_image::image::Image;
 use bald_pe_incr_model::{FIXED_RUN, Resolved};
-use bald_pe_incr_ordered_state::{CALLBACKS, Move, NewOffset, OldOffset, Row, TLS};
+use bald_pe_incr_ordered_state::{CALLBACKS, Move, NewOffset, OldOffset, Row, TLS, group, namespace};
 use bald_pe_incr_state::state::State;
 use bald_pe_incr_tables::headers::{DIRECTORY_BASERELOC, Headers};
+use bald_relink_reason::Decline;
 
-fn ranges<'r>(state: &State, rows: impl Iterator<Item = &'r Row>) -> Vec<(u64, u64)> {
-    let mut ranges: Vec<_> = rows
-        .filter(|row| row.len != 0)
-        .map(|row| {
-            let start = state.outputs[row.output as usize].rva + row.offset;
-            (start, start + row.len)
-        })
-        .collect();
-    ranges.sort_unstable();
-    ranges
-}
-
-/// The names the image defines in `ranges` (sorted, disjoint RVA ranges),
-/// with their bindings: the full link's and those patches added.
+/// The names the image defines in `ranges` (sorted, disjoint RVA ranges):
+/// the full link's and those patches added, with their place.
 fn names_in(par: &bald_par::Par, state: &State, ranges: &[(u64, u64)]) -> Vec<(u128, u64, u32)> {
     use rayon::prelude::*;
+    if ranges.is_empty() {
+        return Vec::new();
+    }
     let inside = |rva: u64| {
         let at = ranges.partition_point(|range| range.0 <= rva);
         at.checked_sub(1).is_some_and(|at| rva < ranges[at].1)
@@ -41,48 +35,27 @@ fn names_in(par: &bald_par::Par, state: &State, ranges: &[(u64, u64)]) -> Vec<(u
     names
 }
 
-/// The objects outside the patch that use a name in a moved owner's rows
-/// (a CRT's end marker), and its owner, whose own uses of it no record
-/// lists: replayed first, as a moved definition's users are. None when a
-/// user cannot be told.
-pub(crate) fn users(par: &bald_par::Par, state: &State, previous: &[Row], moved: &[u32]) -> Option<Vec<u32>> {
-    let rows: Vec<&Row> = previous.iter().filter(|row| moved.binary_search(&row.owner).is_ok()).collect();
-    let ranges = ranges(state, rows.iter().copied());
-    let mut users = Vec::new();
-    for (key, rva, _) in names_in(par, state, &ranges) {
-        let start = |row: &&Row| state.outputs[row.output as usize].rva + row.offset;
-        users.extend(rows.iter().filter(|row| (start(row)..start(row) + row.len).contains(&rva)).map(|row| row.owner));
-        let found = bald_pe_incr_live_users::users(state, key)?;
-        if found.rooted && !state.root_covered(key) {
-            return None;
-        }
-        users.extend(found.objects.into_iter().filter(|&oi| !state.in_patch.contains(&(oi as usize))));
-    }
-    users.sort_unstable();
-    users.dedup();
-    Some(users)
-}
-
-/// After projection: where each moved row went, and the records that say
-/// so. Names in a row move with it; its owner's slot (a placed object's) or
-/// runs (a cold object's, which in a table's extent are its rows alone)
-/// follow, and the ordered proof keeps its rows for the next patch.
-pub(crate) fn commit(par: &bald_par::Par, state: &mut State) -> Result<(), String> {
+/// After projection: where each kept-out row went, and the records that
+/// say so. Names in a row move with it; its owner's slot (a placed
+/// object's) or runs (a cold object's, which within a table's extent are
+/// its rows alone) follow, and the ordered proof keeps its rows for the
+/// next patch. Or, when it cannot copy them so, the objects to replay
+/// first (`Groups::fallback`).
+pub(crate) fn commit(par: &bald_par::Par, state: &mut State) -> Result<(), Decline> {
     let Some(groups) = state.ordered.as_ref().filter(|g| !g.moved.is_empty()) else {
         return Ok(());
     };
     let moved = groups.moved.clone();
     let is_moved = |row: &&Row| moved.contains(row.owner);
     let mut moves = Vec::new();
-    let mut rows: Vec<(u32, Row, Row)> = Vec::new();
-    for old in groups.previous.iter().filter(is_moved) {
-        let new = groups
-            .projected
-            .iter()
-            .find(|row| row.owner == old.owner && row.ordinal == old.ordinal)
-            .ok_or("a moved table entry has no projected place")?;
+    let mut rows: Vec<(Row, Row)> = Vec::new();
+    // Hundreds of thousands of rows in a large link: found by hash.
+    let projected: rustc_hash::FxHashMap<(u32, u32), &Row> =
+        groups.projected.iter().map(|row| ((row.owner, row.ordinal), row)).collect();
+    for old in groups.previous.iter().filter(is_moved).filter(|row| group(&row.name) == Some(CALLBACKS)) {
+        let new = *projected.get(&(old.owner, old.ordinal)).ok_or("a kept-out table row has no projected place")?;
         if new.output != old.output {
-            return Err("a moved table entry changed output section".into());
+            return Err("a kept-out table row changed output section".into());
         }
         // Every row, moved or not: the reflow clears the group's extent.
         moves.push(Move {
@@ -92,87 +65,106 @@ pub(crate) fn commit(par: &bald_par::Par, state: &mut State) -> Result<(), Strin
             new: NewOffset(new.offset),
             len: old.len,
         });
-        rows.push((old.owner, old.clone(), new.clone()));
+        rows.push((old.clone(), new.clone()));
     }
-    // The extents the group's rows had and have: a cold owner's runs there
-    // are rows (and their padding) only.
-    let extent = |rows: &mut dyn Iterator<Item = &Row>| {
-        rows.filter(|row| bald_pe_incr_ordered_state::group(&row.name) == Some(CALLBACKS))
-            .map(|row| (row.output, row.offset, row.offset + row.len))
-            .collect::<Vec<_>>()
-    };
-    let mut extents = extent(&mut groups.previous.iter());
-    extents.extend(extent(&mut groups.projected.iter()));
-    let ranges_old = ranges(state, groups.previous.iter().filter(is_moved));
-    let names = names_in(par, state, &ranges_old);
-    let shifted = |rva: u64| {
-        moves.iter().find_map(|m| {
-            let base = state.outputs[m.output as usize].rva;
-            m.shift(base, rva)
-        })
-    };
-    let names: Vec<_> = names.into_iter().filter_map(|(key, rva, out)| Some((key, shifted(rva)?, out))).collect();
-    let names: Vec<_> = names
-        .into_iter()
-        .filter(|&(key, rva, out)| state.resolve_key(key) != Some(Resolved::Defined { rva, out }))
-        .collect();
-    let rebound: Vec<(u128, Resolved, bool)> = names
+    let base = |row: &Row| state.outputs[row.output as usize].rva + row.offset;
+    let mut moving: Vec<(u64, u64, u32)> = rows
         .iter()
-        .map(|&(key, rva, out)| {
-            (key, Resolved::Defined { rva, out }, state.added.get(key).is_some_and(|b| b.is_weak()))
-        })
+        .filter(|(old, new)| old.offset != new.offset && old.len != 0)
+        .map(|(old, _)| (base(old), base(old) + old.len, old.owner))
         .collect();
-    let pins: Vec<(u128, u64)> = names.iter().map(|&(key, rva, _)| (key, rva)).collect();
-    let proof_rows = |owner: u32| -> Result<Vec<Row>, String> {
+    moving.sort_unstable();
+    let fallback = |state: &mut State, owners: Vec<u32>| -> Result<(), Decline> {
+        let groups = state.ordered.as_mut().unwrap();
+        groups.fallback = owners;
+        Err("kept-out table rows need their objects".into())
+    };
+    // Only a CRT table entry is the same bytes wherever it lies.
+    if rows
+        .iter()
+        .any(|(old, new)| old.offset != new.offset && !bald_coff_types::section_family::is_crt_table(&old.name))
+    {
+        return fallback(state, moved.ids().to_vec());
+    }
+    let ranges: Vec<(u64, u64)> = moving.iter().map(|&(start, end, _)| (start, end)).collect();
+    let names = names_in(par, state, &ranges);
+    let mut users = Vec::new();
+    for &(key, rva, _) in &names {
+        let at = moving.partition_point(|m| m.0 <= rva) - 1;
+        // Its definer's own uses of it no record lists.
+        users.push(moving[at].2);
+        let Some(found) = bald_pe_incr_live_users::users(state, key) else {
+            return fallback(state, moved.ids().to_vec());
+        };
+        if found.rooted && !state.root_covered(key) {
+            return fallback(state, moved.ids().to_vec());
+        }
+        users.extend(found.objects.into_iter().filter(|&oi| !state.in_patch.contains(&(oi as usize))));
+    }
+    if !users.is_empty() {
+        users.sort_unstable();
+        users.dedup();
+        return fallback(state, users);
+    }
+    // No name moves with a row; the records follow. A cold owner's runs
+    // are cut to the tables' extents, old and new, and its rows added.
+    let mut extents: Vec<(u32, u64, u64)> = Vec::new();
+    for rows in [&groups.previous, &groups.projected] {
+        let mut tables: std::collections::BTreeMap<(u32, &[u8]), (u64, u64)> = Default::default();
+        for row in rows.iter().filter(|row| group(&row.name) == Some(CALLBACKS)) {
+            let entry = tables.entry((row.output, namespace(&row.name))).or_insert((u64::MAX, 0));
+            *entry = (entry.0.min(row.offset), entry.1.max(row.offset + row.len));
+        }
+        extents.extend(tables.into_iter().map(|((output, _), (start, end))| (output, start, end)));
+    }
+    let proof_rows = |owner: u32| -> Result<Vec<Row>, Decline> {
         match groups.changed_rows.get(&owner) {
             Some(rows) => Ok(rows[TLS.index()].clone()),
             None => groups.proof.owner_rows(owner, TLS).ok_or_else(|| "ordered owner proof is unreadable".into()),
         }
     };
+    let mut by_owner: rustc_hash::FxHashMap<u32, Vec<usize>> = rustc_hash::FxHashMap::default();
+    for (at, (old, _)) in rows.iter().enumerate() {
+        by_owner.entry(old.owner).or_default().push(at);
+    }
     let mut updates = Vec::new();
     for &owner in moved.ids() {
         let shape = groups.owner(owner).ok_or("ordered owner proof is unreadable")?;
-        let callbacks: Vec<Row> = rows.iter().filter(|r| r.0 == owner).map(|r| r.2.clone()).collect();
+        let callbacks: Vec<Row> = by_owner.get(&owner).into_iter().flatten().map(|&at| rows[at].1.clone()).collect();
         updates.push((owner, shape, [proof_rows(owner)?, callbacks]));
     }
-    for (key, resolved, weak) in rebound {
-        if weak { state.add_weak(key, resolved) } else { state.add(key, resolved) }
-    }
-    for (owner, old, new) in &rows {
-        let object = &mut state.objects[*owner as usize];
-        if let Some(detail) = &mut object.detail {
-            if let Some(slot) = detail.sections.iter_mut().find(|s| s.key == old.key) {
-                slot.off = new.offset;
-            }
-            for pin in &mut detail.pinned {
-                if let Some(&(_, rva)) = pins.iter().find(|p| p.0 == pin.key) {
-                    pin.rva = rva;
-                }
-            }
-        } else {
-            let mut runs = Vec::new();
-            for &(out, off, len) in &object.ranges {
-                let index = out & !FIXED_RUN;
-                // What lies outside the group's old and new extents stays.
-                let mut pieces = vec![(off, off + len)];
-                for &(_, start, end) in extents.iter().filter(|e| e.0 == index) {
-                    pieces = pieces
-                        .into_iter()
-                        .flat_map(|(a, b)| [(a, b.min(start)), (a.max(end), b)])
-                        .filter(|(a, b)| a < b)
-                        .collect();
-                }
-                runs.extend(pieces.into_iter().map(|(a, b)| (out, a, b - a)));
-            }
-            object.ranges = runs;
+    for (old, new) in &rows {
+        let object = &mut state.objects[old.owner as usize];
+        if let Some(detail) = &mut object.detail
+            && let Some(slot) = detail.sections.iter_mut().find(|s| s.key == old.key)
+        {
+            slot.off = new.offset;
         }
     }
-    for (owner, old, new) in rows {
+    for &owner in moved.ids() {
         let object = &mut state.objects[owner as usize];
-        if object.detail.is_none() && new.len != 0 {
-            let fixed = if bald_pe_incr_refs::policy::fixed_position(&old.name) { FIXED_RUN } else { 0 };
-            object.ranges.push((new.output | fixed, new.offset, new.len));
+        if object.detail.is_some() {
+            continue;
         }
+        let mut runs = Vec::new();
+        for &(out, off, len) in &object.ranges {
+            let index = out & !FIXED_RUN;
+            // What lies outside the tables' extents stays.
+            let mut pieces = vec![(off, off + len)];
+            for &(_, start, end) in extents.iter().filter(|e| e.0 == index) {
+                pieces = pieces
+                    .into_iter()
+                    .flat_map(|(a, b)| [(a, b.min(start)), (a.max(end), b)])
+                    .filter(|(a, b)| a < b)
+                    .collect();
+            }
+            runs.extend(pieces.into_iter().map(|(a, b)| (out, a, b - a)));
+        }
+        for (old, new) in by_owner.get(&owner).into_iter().flatten().map(|&at| &rows[at]).filter(|r| r.1.len != 0) {
+            let fixed = if bald_pe_incr_refs::policy::fixed_position(&old.name) { FIXED_RUN } else { 0 };
+            runs.push((new.output | fixed, new.offset, new.len));
+        }
+        object.ranges = runs;
     }
     state.owners = Default::default();
     let groups = state.ordered.as_mut().unwrap();
@@ -184,6 +176,16 @@ pub(crate) fn commit(par: &bald_par::Par, state: &mut State) -> Result<(), Strin
     }
     groups.moves = moves;
     Ok(())
+}
+
+/// The objects to replay before a patch that could not keep them out
+/// (`commit`'s fallback), if that is why it declined.
+pub fn fallback(state: &State) -> Option<Vec<bald_pe_incr_live_users::source::Input>> {
+    let owners = &state.ordered.as_ref()?.fallback;
+    if owners.is_empty() {
+        return None;
+    }
+    owners.iter().map(|&oi| bald_pe_incr_live_users::source::Input::recorded(state, oi)).collect()
 }
 
 /// A moved row: its old RVA, new RVA, bytes and base relocation sites.
@@ -212,7 +214,7 @@ impl Moved {
             _ => Vec::new(),
         };
         let mut moved = Vec::new();
-        for m in &groups.moves {
+        for m in groups.moves.iter().filter(|m| m.len != 0) {
             let base = state.outputs[m.output as usize].rva;
             let (old, new) = (base + m.old.0, base + m.new.0);
             let at = state.file_offset(old, m.len).ok_or("a moved table entry has no file bytes")?;
@@ -233,8 +235,9 @@ impl Moved {
         })
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+    /// Whether any row moved (the rest are written back where they were).
+    pub fn any(&self) -> bool {
+        self.0.iter().any(|entry| entry.old_rva != entry.new_rva)
     }
 
     /// Write each row at its new place, after the patch's objects: their
