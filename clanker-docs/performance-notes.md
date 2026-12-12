@@ -1942,6 +1942,34 @@ job object that waits for the forked worker. Totals:
   The remaining wall gap is about the extra CPU spread over 16 threads, so
   only less work per link, and fewer misses per instruction, closes it.
 
+**Module streams converted in place: not landed.** An experiment (local
+branch `b91-inplace`, cc983230d0) collected each module's symbol subsections
+into one buffer, reserved from its `.debug$S` subsection headers, and
+converted the records where they lie, so the module stream was that buffer
+rather than a copy.
+- Correct: byte-identical executables and PDBs on all 87 ruff test links and
+  a CMake MSVC Debug link (with each linker run from one path, since the
+  linker module's S_ENVBLOCK names the linker and the import library), and
+  the PE suites passed.
+- Inputs: none of 467,858 records in 400 rustc objects needed padding, and
+  67 of those objects lacked their own S_OBJNAME. 69% of the records in 400
+  MSVC objects did need it (3.2 MB).
+- Memory: `ty_test`'s peak commit fell from 1,581 to 1,511 MiB. The module
+  stream phase now added 268 MB instead of 399, mostly each module's
+  global-only records (S_UDT, S_CONSTANT), still copied out into their own
+  vectors. Quiet, the 87 links took 98 GiB of large pages against 100.
+- Busy build, 5 rounds: 21.24 s median against 21.96 (ranges overlap; main
+  had a 24.4 s outlier), with the same 267 s of machine CPU and rustc at
+  296 against 288 G cycles. Peak footprint is not what slows the busy build,
+  so it was not worth a 4.0.0 of `bald-pdb-model`, `bald-pdb-linker` and
+  `bald-pe-pdb-chunks`.
+
+Two Windows tests fail on main (11362691e1) as well as with the experiment:
+- `pe_mingw_gnu`'s `output_def_keeps_names_resolved_by_stdcall_fixup`: GNU
+  ld writes `--output-def` with CRLF line endings, Bald with LF.
+- `pe_replace_refusals`' `imports_left_unreferenced_stay_while_their_dll_is_used`:
+  the second patch with 2 callers links in full.
+
 **Measuring.** Linker-tree CPU needs a job object that the linker is
 started into suspended. Bald's forked worker outlives the link, so only an
 enclosing job, for example around Cargo, sees all of its CPU. Machine-wide
