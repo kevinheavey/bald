@@ -42,23 +42,15 @@ pub struct ImportAddresses {
 }
 
 pub fn resolve<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     options: &bald_pe_write_plan::PeOptions,
     prepared: &Prepared<'a>,
 ) -> Result<Symbols<'a>> {
-    resolve_with_synthetics(objects, options, prepared, |_| Ok(()))
+    resolve_with_synthetics(par, objects, options, prepared, |_| Ok(()))
 }
 
 pub fn resolve_with_synthetics<'a>(
-    objects: &'a [CoffObject<'a>],
-    options: &bald_pe_write_plan::PeOptions,
-    prepared: &Prepared<'a>,
-    before_aliases: impl FnOnce(&mut Symbols<'a>) -> Result<()>,
-) -> Result<Symbols<'a>> {
-    bald_par::temp_root(|par| resolve_with_synthetics_in(par, objects, options, prepared, before_aliases))
-}
-
-fn resolve_with_synthetics_in<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     options: &bald_pe_write_plan::PeOptions,

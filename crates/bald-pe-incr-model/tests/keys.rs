@@ -26,7 +26,7 @@ fn sparse_keys_match_canonical_ordinals_and_forward_associative_parents() {
         Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(5) }),
         Some(Comdat::Discarded),
     ];
-    let all = section_keys(&object, &roles);
+    let all = bald_test_support_par::par(|par| section_keys(par, &object, &roles));
     assert_eq!(all[0], b".tls$M\0#0");
     assert_eq!(all[1], b".tls$M\0#1");
     assert_eq!(all[7], b".tls$M\0#2");
@@ -40,7 +40,11 @@ fn sparse_keys_match_canonical_ordinals_and_forward_associative_parents() {
         } else {
             0
         };
-        assert_eq!(section_key(&object, &roles, si, ordinal), all[si], "section {si}");
+        assert_eq!(
+            bald_test_support_par::par(|par| section_key(par, &object, &roles, si, ordinal)),
+            all[si],
+            "section {si}"
+        );
     }
 }
 
@@ -64,11 +68,11 @@ fn associative_siblings_with_equal_names_have_distinct_identities() {
         Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(0) }),
         Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(0) }),
     ];
-    let keys = section_keys(&object, &roles);
+    let keys = bald_test_support_par::par(|par| section_keys(par, &object, &roles));
     assert_ne!(keys[1], keys[2]);
     assert_ne!(keys[2], keys[3]);
     for (index, key) in keys.iter().enumerate() {
-        assert_eq!(&section_key(&object, &roles, index, 0), key);
+        assert_eq!(&bald_test_support_par::par(|par| section_key(par, &object, &roles, index, 0)), key);
     }
 }
 
@@ -84,10 +88,10 @@ fn forward_association_chains_include_their_distinct_roots() {
         Some(Comdat::Leader { key: b"first", selection: IMAGE_COMDAT_SELECT_ANY, autortfm: false }),
         Some(Comdat::Leader { key: b"second", selection: IMAGE_COMDAT_SELECT_ANY, autortfm: false }),
     ];
-    let keys = section_keys(&object, &roles);
+    let keys = bald_test_support_par::par(|par| section_keys(par, &object, &roles));
     assert_ne!(keys[0], keys[1]);
     for (index, key) in keys.iter().enumerate() {
-        assert_eq!(&section_key(&object, &roles, index, 0), key);
+        assert_eq!(&bald_test_support_par::par(|par| section_key(par, &object, &roles, index, 0)), key);
     }
 }
 
@@ -101,9 +105,12 @@ fn deep_associations_keep_bounded_keys_without_recursive_expansion() {
         (1..names.len())
             .map(|index| Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(index - 1) })),
     );
-    let keys = section_keys(&object, &roles);
+    let keys = bald_test_support_par::par(|par| section_keys(par, &object, &roles));
     assert!(keys.iter().all(|key| key.len() == 19));
-    assert_eq!(section_key(&object, &roles, names.len() - 1, 0), *keys.last().unwrap());
+    assert_eq!(
+        bald_test_support_par::par(|par| section_key(par, &object, &roles, names.len() - 1, 0)),
+        *keys.last().unwrap()
+    );
 }
 
 #[test]
@@ -122,11 +129,11 @@ fn compact_keys_keep_each_sections_own_effects_through_association_chains() {
                 .extend((1..names.len()).map(|index| {
                     Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(index - 1) })
                 }));
-            for (si, key) in section_keys(&object, &roles).iter().enumerate() {
+            for (si, key) in bald_test_support_par::par(|par| section_keys(par, &object, &roles)).iter().enumerate() {
                 assert_eq!(key.len(), 19);
                 assert_eq!(fixed_position(key), names[si] != b".text", "section {si}");
                 assert_eq!(shared(key), selection == IMAGE_COMDAT_SELECT_ANY);
-                assert_eq!(section_key(&object, &roles, si, 0), *key);
+                assert_eq!(bald_test_support_par::par(|par| section_key(par, &object, &roles, si, 0)), *key);
             }
         }
     }

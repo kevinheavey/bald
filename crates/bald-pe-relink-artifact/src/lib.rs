@@ -32,7 +32,7 @@ pub enum Update {
 impl Proof {
     /// Non-map edits invalidate reuse; missing artifacts and changed maps
     /// require a sealed payload bound to the current image, inputs and paths.
-    pub fn read(cache: CacheRead<'_>, request: &LinkRequest<'_, '_>) -> Option<Self> {
+    pub fn read(par: &bald_par::Par, cache: CacheRead<'_>, request: &LinkRequest<'_, '_>) -> Option<Self> {
         let requested = request.cache_side_outputs();
         if requested.is_empty() {
             return Some(Self {
@@ -67,9 +67,7 @@ impl Proof {
         // their manifest cannot match it; hashing the changed inputs to find
         // so (rebuilt Debug libraries run to hundreds of MiB) cost more than
         // the patch's own preparation.
-        let retained = (!request.retry_archive_selection)
-            .then(|| bald_par::temp_root(|par| bald_relink_artifact::load(par, cache)))
-            .flatten();
+        let retained = (!request.retry_archive_selection).then(|| bald_relink_artifact::load(par, cache)).flatten();
         let maps = if let Some(data) = retained.and_then(|bytes| {
             decode(&bytes, &paths, args_hash, cache.cache_path()?, |path| {
                 request.map_files().contains(&path)
@@ -105,7 +103,7 @@ impl Proof {
     }
 
     /// Stage side outputs from the verified generation before publication.
-    pub fn stage(&self, request: &LinkRequest<'_, '_>) -> anyhow::Result<()> {
+    pub fn stage(&self, par: &bald_par::Par, request: &LinkRequest<'_, '_>) -> anyhow::Result<()> {
         if !self.rewrite_maps {
             return Ok(());
         }
@@ -115,14 +113,12 @@ impl Proof {
             {
                 continue;
             }
-            bald_par::temp_root(|par| {
-                bald_output_io::write_artifact(
-                    par,
-                    path,
-                    bytes.bytes().ok_or_else(|| anyhow::anyhow!("unverified PE replay artifact"))?,
-                    request.output_transaction,
-                )
-            })?;
+            bald_output_io::write_artifact(
+                par,
+                path,
+                bytes.bytes().ok_or_else(|| anyhow::anyhow!("unverified PE replay artifact"))?,
+                request.output_transaction,
+            )?;
         }
         Ok(())
     }
@@ -193,11 +189,9 @@ pub struct PendingPayload {
     payload: Vec<u8>,
 }
 impl PendingPayload {
-    pub fn save(self, cache: CacheRead<'_>) {
+    pub fn save(self, par: &bald_par::Par, cache: CacheRead<'_>) {
         if let Some(manifest) = bald_relink_artifact::input_manifest(cache) {
-            let _ = bald_par::temp_root(|par| {
-                bald_relink_artifact::save_payload(par, &self.cache, &self.output, &self.payload, manifest)
-            });
+            let _ = bald_relink_artifact::save_payload(par, &self.cache, &self.output, &self.payload, manifest);
         }
     }
 }
@@ -233,7 +227,7 @@ pub fn record(
     let cache_path = cache.cache_path().map(Path::to_path_buf);
     // Deferred jobs run only after a commit, before the cache consumes the
     // input notes the manifest is made of.
-    context.defer_before_cache(move |_, context| {
+    context.defer_before_cache(move |par, context| {
         let record = || -> Option<()> {
             let manifest = bald_relink_artifact::input_manifest(context.cache_read());
             let proof = output_proof(&paths)?;
@@ -251,9 +245,7 @@ pub fn record(
             }
             save_bytes(&path, &proof)?;
             if let (Some(cache), Some(manifest), Some(payload)) = (cache_path, manifest, payload) {
-                let _ = bald_par::temp_root(|par| {
-                    bald_relink_artifact::save_payload(par, &cache, &output, &payload, manifest)
-                });
+                let _ = bald_relink_artifact::save_payload(par, &cache, &output, &payload, manifest);
             }
             Some(())
         };

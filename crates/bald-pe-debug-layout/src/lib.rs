@@ -19,7 +19,9 @@ pub struct Contexts<'a, 'link> {
 
 /// Loaded input and synthetic sections have produced every base-relocation
 /// site. Place that exact table first, then write the deferred debug inputs.
+#[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the layout's contexts")]
 pub fn finish(
+    par: &bald_par::Par,
     file: &mut bald_pe_image_buf::ImageBuf,
     prepared: &mut Prepared<'_>,
     symbols: &mut symbols::Symbols<'_>,
@@ -33,9 +35,9 @@ pub fn finish(
         && prepared.script_reloc.is_none()
         && let Some(first) = layout::debug_tail(prepared, context.objects)
     {
-        insert(file, prepared, symbols, numbers, sites, context.layout, context.objects, first)?
+        insert(par, file, prepared, symbols, numbers, sites, context.layout, context.objects, first)?
     } else {
-        layout::append_base_relocations(file, prepared, context.layout, numbers, sites)?
+        layout::append_base_relocations(par, file, prepared, context.layout, numbers, sites)?
     };
     relocations::finish_deferred(
         file,
@@ -53,6 +55,7 @@ pub fn finish(
 
 #[expect(clippy::too_many_arguments, reason = "exact layout needs both symbol and file contexts")]
 fn insert(
+    par: &bald_par::Par,
     file: &mut bald_pe_image_buf::ImageBuf,
     prepared: &mut Prepared<'_>,
     symbols: &mut symbols::Symbols<'_>,
@@ -81,7 +84,7 @@ fn insert(
     // DWARF inputs have not written their data yet. Reuse the original
     // allocation without reserving an oversized relocation table or copying it.
     file.truncate(usize::try_from(offset).map_err(|e| int_context(e, "PE prefix exceeds usize"))?);
-    let mut result = layout::append_base_relocations(file, prepared, &prefix, numbers, sites)?;
+    let mut result = layout::append_base_relocations(par, file, prepared, &prefix, numbers, sites)?;
     rva = result.directory[0].checked_add(result.directory[1]).context("PE relocation end overflows")?;
     offset = u64::try_from(file.len()).map_err(|e| int_context(e, "PE image exceeds u64"))?;
     let mut shifts = vec![0; prepared.outsecs.len()];

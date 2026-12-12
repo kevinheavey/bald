@@ -37,7 +37,12 @@ fn symbols(object: &CoffObject<'_>, rules: &[bald_pe_incr_roots::Root]) -> Vec<O
         })
         .collect()
 }
-fn section_hash(object: &CoffObject<'_>, roles: &[Option<bald_pe_comdat::Comdat<'_>>], si: usize) -> u128 {
+fn section_hash(
+    par: &bald_par::Par,
+    object: &CoffObject<'_>,
+    roles: &[Option<bald_pe_comdat::Comdat<'_>>],
+    si: usize,
+) -> u128 {
     let ordinal = if keys::numbered(roles[si]) {
         (0..si)
             .filter(|&before| {
@@ -47,19 +52,27 @@ fn section_hash(object: &CoffObject<'_>, roles: &[Option<bald_pe_comdat::Comdat<
     } else {
         0
     };
-    name_key(&keys::section_key(object, roles, si, ordinal))
+    name_key(&keys::section_key(par, object, roles, si, ordinal))
 }
 
 #[inline(always)]
-pub fn prepare(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Result<Vec<u128>, String> {
+pub fn prepare(
+    par: &bald_par::Par,
+    state: &mut State,
+    objects: &[(usize, CoffObject<'_>)],
+) -> Result<Vec<u128>, String> {
     if state.roots.as_ref().is_none_or(|r| !r.has_boundary_sources()) {
         return Ok(Vec::new());
     }
-    prepare_present(state, objects)
+    prepare_present(par, state, objects)
 }
 
 #[inline(never)]
-fn prepare_present(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Result<Vec<u128>, String> {
+fn prepare_present(
+    par: &bald_par::Par,
+    state: &mut State,
+    objects: &[(usize, CoffObject<'_>)],
+) -> Result<Vec<u128>, String> {
     let mut changed = Vec::new();
     for (oi, object) in objects {
         let roots = state.roots.as_ref().unwrap();
@@ -69,7 +82,7 @@ fn prepare_present(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Re
         for rule in roots.sources_for_owner(*oi as u32) {
             if let Action::Topology { output, alignment, shape, .. } = rule.action {
                 let output = u32::from(output);
-                if bald_pe_incr_boundary_proof::shape(object, &roles, output, alignment, lookup) != shape {
+                if bald_pe_incr_boundary_proof::shape(par, object, &roles, output, alignment, lookup) != shape {
                     return Err(format!(
                         "private boundary ordering or alignment residues changed in {} ({})",
                         String::from_utf8_lossy(&state.outputs[output as usize].name),
@@ -125,7 +138,7 @@ fn prepare_present(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Re
                 updates.push((rule.key, true, None));
                 continue;
             }
-            let hash = *hashes.entry(si).or_insert_with(|| section_hash(object, &roles, si));
+            let hash = *hashes.entry(si).or_insert_with(|| section_hash(par, object, &roles, si));
             if hash != section {
                 return Err("a private boundary changed its section identity".into());
             }

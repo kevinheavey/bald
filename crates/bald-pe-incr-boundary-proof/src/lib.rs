@@ -18,18 +18,20 @@ pub fn owner_key(owner: u32, output: u32) -> u128 {
 /// Exact identities and zero/nonzero transitions also preserve adjacency.
 /// `lookup` maps canonical output names; adjacent input subsections share it.
 pub fn shape(
+    par: &bald_par::Par,
     object: &CoffObject<'_>,
     roles: &[Option<Comdat<'_>>],
     output: u32,
     alignment: u32,
     lookup: impl Fn(&[u8]) -> Option<u32>,
 ) -> u128 {
-    shape_selected(object, roles, output, alignment, lookup, |_| true)
+    shape_selected(par, object, roles, output, alignment, lookup, |_| true)
 }
 /// Full-link placement can exclude live, unfolded contributions whose canonical
 /// output differs. Discarded and folded contributions still need their raw
 /// names, including their effect on same-name section numbering.
 pub fn shape_selected(
+    par: &bald_par::Par,
     object: &CoffObject<'_>,
     roles: &[Option<Comdat<'_>>],
     output: u32,
@@ -71,7 +73,7 @@ pub fn shape_selected(
         if object.is_droppable_section(si) {
             continue;
         }
-        let key = bald_pe_incr_model::keys::section_key(object, roles, si, ordinal);
+        let key = bald_pe_incr_model::keys::section_key(par, object, roles, si, ordinal);
         bald_cache_codec::write_blob(&mut bytes, name);
         bald_cache_codec::write_blob(&mut bytes, &key);
         bytes.extend_from_slice(&align_of_characteristics(header.characteristics).to_le_bytes());

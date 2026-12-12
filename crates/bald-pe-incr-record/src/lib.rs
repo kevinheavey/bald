@@ -285,7 +285,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                         .filter(|(_, place)| !place.dropped)
                         .map(|(s, place)| (place.out.index() as u32, s.characteristics)),
                 ),
-                detail: hot[oi].then(|| detail(inputs, oi, object)),
+                detail: hot[oi].then(|| detail(par, inputs, oi, object)),
                 ranges: if hot[oi] { Vec::new() } else { std::mem::take(ranges) },
             }
         })
@@ -316,8 +316,9 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             inputs.options.allow_multiple_definition || inputs.options.force_multiple,
         );
     }
-    let weak = private_weak.then(|| bald_pe_incr_weak_state::record::record(inputs, &objects)).flatten();
+    let weak = private_weak.then(|| bald_pe_incr_weak_state::record::record(par, inputs, &objects)).flatten();
     let mut roots = bald_pe_incr_root_record::record(
+        par,
         &bald_pe_incr_root_record::Inputs {
             prepared: inputs.prepared,
             weak: weak.as_ref(),
@@ -735,9 +736,9 @@ fn exception_records(name: &[u8]) -> bool {
     bald_coff_types::section_family::is_pdata(name)
 }
 
-fn detail(inputs: &Inputs<'_, '_>, oi: usize, object: &CoffObject<'_>) -> ObjectDetail {
+fn detail(par: &bald_par::Par, inputs: &Inputs<'_, '_>, oi: usize, object: &CoffObject<'_>) -> ObjectDetail {
     let p = inputs.prepared;
-    let keys = bald_pe_incr_model::keys::section_keys(object, &p.comdats[oi]);
+    let keys = bald_pe_incr_model::keys::section_keys(par, object, &p.comdats[oi]);
     let mut sections = Vec::new();
     for (si, placement) in p.placements[oi].iter().enumerate() {
         if placement.dropped || placement.folded || exception_records(object.section_name_at(si)) {

@@ -211,7 +211,7 @@ fn once<'d, D: AsRef<[u8]>>(
         )
         .into());
     }
-    let ordered_users = bald_pe_incr_ordered::affected(&mut state, &objects)?;
+    let ordered_users = bald_par::temp_root(|par| bald_pe_incr_ordered::affected(par, &mut state, &objects))?;
     if !ordered_users.is_empty() {
         let mut miss = Miss::from("ordered contributors need their current sources");
         miss.replay = Some(
@@ -231,7 +231,7 @@ fn once<'d, D: AsRef<[u8]>>(
         .map(|(index, _)| state.objects[*index].name.clone())
         .collect();
     weak::seed_cold(&mut state, &objects, source.cache)?;
-    bald_pe_incr_root_patch::private::prepare(&mut state, &objects)?;
+    bald_par::temp_root(|par| bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects))?;
     let mut cold_given_up = Vec::new();
     let mut retired = rustc_hash::FxHashSet::default();
     let names = (!cold.is_empty()).then(|| cold::NameIndex::new(&state));
@@ -355,22 +355,28 @@ fn once<'d, D: AsRef<[u8]>>(
         needs_guid_order,
         &mut binding_plan.bindings.pending,
     )?;
-    let weak = weak::prepare(
-        &mut state,
-        &objects,
-        source.cache,
-        &mut binding_plan.bindings.pending,
-        source.weak_duplicate_diagnostics,
-    )?;
+    let weak = bald_par::temp_root(|par| {
+        weak::prepare(
+            par,
+            &mut state,
+            &objects,
+            source.cache,
+            &mut binding_plan.bindings.pending,
+            source.weak_duplicate_diagnostics,
+        )
+    })?;
     let headers = binding_plan.headers.as_ref().unwrap_or(&headers);
     let new_headers = bald_pe_incr_sections::prepare(&mut state, &objects, &mut image, headers)?;
     let headers = new_headers.as_ref().unwrap_or(headers);
-    let ordered_headers = bald_pe_incr_ordered::project(&mut state, &objects, headers, &mut image)?;
+    let ordered_headers =
+        bald_par::temp_root(|par| bald_pe_incr_ordered::project(par, &mut state, &objects, headers, &mut image))?;
     let headers = ordered_headers.as_ref().unwrap_or(headers);
     let tls_headers = if state.ordered.as_ref().is_some_and(|g| g.active & 1 != 0) {
         None
     } else {
-        bald_pe_incr_metadata::template::prepare(&mut state, headers, &objects, &mut image)?
+        bald_par::temp_root(|par| {
+            bald_pe_incr_metadata::template::prepare(par, &mut state, headers, &objects, &mut image)
+        })?
     };
     let headers = tls_headers.as_ref().unwrap_or(headers);
     bald_pe_incr_symtab::refresh_bounds(&mut state);
@@ -444,7 +450,7 @@ fn finish(
     replay::bindings(&state, &prior_auto_bindings)?;
     // Lay every changed object out first, so each may refer to the others'
     // new definitions.
-    let mut private = bald_pe_incr_root_patch::private::prepare(&mut state, &objects)?;
+    let mut private = bald_par::temp_root(|par| bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects))?;
     let mut layouts = Vec::with_capacity(objects.len());
     let mut root_values = tables.absolute.replay.clone();
     tables.retired.extend(tables.absolute.values.iter().map(|&(key, _)| key));
@@ -603,7 +609,7 @@ fn finish(
         changed.extend(bindings.filter(|key| guard.pending.contains_key(key)));
     }
     aliases.extend(bald_pe_incr_root_patch::aliases::update(&mut state, changed.iter().copied())?);
-    let pseudo = bald_pe_incr_pseudo_live::prepare(&mut state, &objects, &layouts)?;
+    let pseudo = bald_par::temp_root(|par| bald_pe_incr_pseudo_live::prepare(par, &mut state, &objects, &layouts))?;
     if let Some(plan) = &pseudo {
         for ((key, old), (_, new)) in plan.bindings::<true>().into_iter().zip(plan.bindings::<false>()) {
             if old != new {
@@ -625,8 +631,9 @@ fn finish(
         )?;
     }
     phase("pe-replace-roots");
-    let overlay =
-        bald_pe_incr_symtab::prepare(&state, headers, &objects, &layouts, image.base(), state.guard.is_some())?;
+    let overlay = bald_par::temp_root(|par| {
+        bald_pe_incr_symtab::prepare(par, &state, headers, &objects, &layouts, image.base(), state.guard.is_some())
+    })?;
     let numbers = bald_pe_incr_pdb::section_numbers(&state, headers);
     phase("pe-replace-place");
     let mut code = bald_pe_incr_refs::CodeReferences::default();

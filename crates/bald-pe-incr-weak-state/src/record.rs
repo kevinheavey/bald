@@ -33,7 +33,7 @@ pub fn retain_defaults(inputs: &Inputs<'_, '_>, defaults: &mut Vec<u128>) {
         .collect();
     defaults.retain(|key| !absolute.contains(key));
 }
-pub fn record(inputs: &Inputs<'_, '_>, states: &[ObjectState]) -> Option<Proofs> {
+pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, states: &[ObjectState]) -> Option<Proofs> {
     if inputs.objects.iter().any(|o| o.selected_comdats.iter().any(Option::is_some)) {
         return None;
     }
@@ -52,7 +52,7 @@ pub fn record(inputs: &Inputs<'_, '_>, states: &[ObjectState]) -> Option<Proofs>
     let mut absolutes = FxHashSet::default();
     let mut defined = FxHashSet::default();
     for (oi, object) in inputs.objects.iter().enumerate() {
-        let owner = Owner::parse(object, u32::try_from(oi).ok()?, oi as u64)?;
+        let owner = Owner::parse(par, object, u32::try_from(oi).ok()?, oi as u64)?;
         if owner.digest != states.get(oi)?.digest {
             return None;
         }
@@ -64,7 +64,7 @@ pub fn record(inputs: &Inputs<'_, '_>, states: &[ObjectState]) -> Option<Proofs>
         }
         let sections = owner.sections();
         if !sections.is_empty() {
-            placements.push((oi as u128, bald_pe_incr_weak_placement::cold(inputs, owner.digest, &sections, oi)?));
+            placements.push((oi as u128, bald_pe_incr_weak_placement::cold(par, inputs, owner.digest, &sections, oi)?));
         }
         owners.push((oi as u128, owner.encode()));
         for symbol in &object.symbols {

@@ -14,7 +14,7 @@ pub(super) struct Candidate {
     out: u32,
     owned: bool,
 }
-fn section_key(inputs: &Inputs<'_, '_>, oi: usize, si: usize) -> Vec<u8> {
+fn section_key(par: &bald_par::Par, inputs: &Inputs<'_, '_>, oi: usize, si: usize) -> Vec<u8> {
     let object = &inputs.objects[oi];
     let roles = &inputs.prepared.comdats[oi];
     let ordinal = if bald_pe_incr_model::keys::numbered(roles[si]) {
@@ -27,9 +27,9 @@ fn section_key(inputs: &Inputs<'_, '_>, oi: usize, si: usize) -> Vec<u8> {
     } else {
         0
     };
-    bald_pe_incr_model::keys::section_key(object, roles, si, ordinal)
+    bald_pe_incr_model::keys::section_key(par, object, roles, si, ordinal)
 }
-pub(super) fn candidate(inputs: &Inputs<'_, '_>, name: &[u8], def: Def) -> Option<Candidate> {
+pub(super) fn candidate(par: &bald_par::Par, inputs: &Inputs<'_, '_>, name: &[u8], def: Def) -> Option<Candidate> {
     let (oi, symbol) = def.source()?;
     let object = inputs.objects.get(oi)?;
     let sym = object.symbols.get(symbol)?;
@@ -57,7 +57,7 @@ pub(super) fn candidate(inputs: &Inputs<'_, '_>, name: &[u8], def: Def) -> Optio
         name: crate::name_key(name),
         owner: oi as u32,
         symbol: symbol as u32,
-        source: crate::name_key(&section_key(inputs, oi, si)),
+        source: crate::name_key(&section_key(par, inputs, oi, si)),
         value: sym.value,
         rva: def.rva,
         out: def.out.index() as u32,
@@ -74,7 +74,7 @@ pub(super) struct Seeds {
 /// of aliases, and no root of the link names (the CRT's `memcpy_$fo$`, in an
 /// empty `.bss`): their addresses are unused, and what follows them is no
 /// boundary to keep.
-fn unused(inputs: &Inputs<'_, '_>, candidates: &[Candidate]) -> rustc_hash::FxHashSet<u128> {
+fn unused(par: &bald_par::Par, inputs: &Inputs<'_, '_>, candidates: &[Candidate]) -> rustc_hash::FxHashSet<u128> {
     use rayon::prelude::*;
     let p = inputs.prepared;
     let aliases: Vec<(&[u8], &[u8])> = (p.alternate_by_source.iter().chain(&p.coff_weak_by_source))
@@ -103,31 +103,35 @@ fn unused(inputs: &Inputs<'_, '_>, candidates: &[Candidate]) -> rustc_hash::FxHa
             unused.remove(key);
         }
     }
-    let used: Vec<u128> = bald_par::temp_root(|par| {
-        par.iter(inputs.objects)
-            .flat_map_iter(|object| {
-                let wanted: rustc_hash::FxHashMap<usize, u128> = (object.symbols.iter().enumerate())
-                    .filter_map(|(i, symbol)| names.get(object.symbol_name(symbol)).map(|&key| (i, key)))
-                    .collect();
-                let mut used = Vec::new();
-                if !wanted.is_empty() {
-                    for si in 0..object.sections.len() {
-                        used.extend(object.relocs(si).filter_map(|reloc| wanted.get(&reloc.symbol.index()).copied()));
-                    }
+    let used: Vec<u128> = par
+        .iter(inputs.objects)
+        .flat_map_iter(|object| {
+            let wanted: rustc_hash::FxHashMap<usize, u128> = (object.symbols.iter().enumerate())
+                .filter_map(|(i, symbol)| names.get(object.symbol_name(symbol)).map(|&key| (i, key)))
+                .collect();
+            let mut used = Vec::new();
+            if !wanted.is_empty() {
+                for si in 0..object.sections.len() {
+                    used.extend(object.relocs(si).filter_map(|reloc| wanted.get(&reloc.symbol.index()).copied()));
                 }
-                used
-            })
-            .collect()
-    });
+            }
+            used
+        })
+        .collect();
     for key in used {
         unused.remove(&key);
     }
     unused
 }
 
-pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, roots: &mut Vec<Root>) -> Seeds {
+pub(super) fn record(
+    par: &bald_par::Par,
+    inputs: &Inputs<'_, '_>,
+    mut candidates: Vec<Candidate>,
+    roots: &mut Vec<Root>,
+) -> Seeds {
     if candidates.iter().any(|c| !c.owned) {
-        let unused = unused(inputs, &candidates);
+        let unused = unused(par, inputs, &candidates);
         candidates.retain(|c| !unused.contains(&c.name));
     }
     if candidates.is_empty() {
@@ -146,7 +150,7 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
         let symbol = &object.symbols[candidate.symbol as usize];
         let si = symbol.section_number as usize - 1;
         let placement = inputs.prepared.placements[oi][si];
-        let key = section_key(inputs, oi, si);
+        let key = section_key(par, inputs, oi, si);
         let binding = bald_pe_incr_names::private_key(candidate.owner, &key);
         let start = inputs.prepared.outsecs[placement.out.index()].rva + placement.off;
         let out = placement.out.index() as u32;
@@ -205,7 +209,7 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
             if positive.get(first).is_none_or(|row| (row.0, row.2, row.3) != (out, oi, si)) {
                 continue;
             }
-            let key = section_key(inputs, oi, si);
+            let key = section_key(par, inputs, oi, si);
             let binding = bald_pe_incr_names::private_key(oi as u32, &key);
             if inputs.names.search(binding).is_ok() {
                 roots.push(Root { key: candidate.name, action: Action::Unknown });
@@ -263,6 +267,7 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
                     })
             };
             let shape = bald_pe_incr_boundary_proof::shape_selected(
+                par,
                 object,
                 &inputs.prepared.comdats[owner],
                 output,

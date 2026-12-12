@@ -404,6 +404,16 @@ pub trait ParIteratorExt: ParallelIterator {
     ) {
         self.for_each_init(init, move |state, item| f(&Par::new(), state, item));
     }
+
+    /// `fold`: per-split accumulators from `identity`.
+    #[inline]
+    fn fold_par<T: Send, Id: Fn() -> T + Sync + Send>(
+        self,
+        identity: Id,
+        f: impl Fn(&Par, T, Self::Item) -> T + Sync + Send,
+    ) -> rayon::iter::Fold<Self, Id, impl Fn(T, Self::Item) -> T + Sync + Send> {
+        self.fold(identity, move |accumulator, item| f(&Par::new(), accumulator, item))
+    }
 }
 
 impl<I: ParallelIterator> ParIteratorExt for I {}

@@ -135,7 +135,7 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
             )
         })
         .unwrap();
-        assert!(Proof::read(cache, &request).is_none());
+        assert!(bald_test_support_par::par(|par| Proof::read(par, cache, &request)).is_none());
         bald_test_support_par::par(|par| {
             bald_relink_artifact::save_payload(
                 par,
@@ -146,7 +146,8 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
             )
         })
         .unwrap();
-        let proof = Proof::read(cache, &request).expect("missing PDB has sealed replay bytes");
+        let proof = bald_test_support_par::par(|par| Proof::read(par, cache, &request))
+            .expect("missing PDB has sealed replay bytes");
         // Model clonefile's result with an ordinary copy, regardless of host.
         std::io::copy(&mut proof.maps[0].1.source().unwrap(), &mut std::fs::File::create(&pdb).unwrap()).unwrap();
         std::fs::File::options().write(true).open(&pdb).unwrap().set_modified(original.modified().unwrap()).unwrap();
@@ -160,16 +161,17 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
             std::fs::write(&pdb, b"edited pdb generation").unwrap();
         }
         let (finished, payload) = proof.finish(cache, &request, Update::Null);
-        payload.into_iter().for_each(|payload| payload.save(cache));
+        payload.into_iter().for_each(|payload| bald_test_support_par::par(|par| payload.save(par, cache)));
         assert_eq!(finished, !tamper);
         if tamper {
             assert_eq!(std::fs::read(&proof_file).unwrap(), old_proof);
-            assert!(Proof::read(cache, &request).is_none());
+            assert!(bald_test_support_par::par(|par| Proof::read(par, cache, &request)).is_none());
         } else {
             assert_eq!(std::fs::read(&proof_file).unwrap(), output_proof(&paths).unwrap());
-            let next = Proof::read(cache, &request).expect("refreshed identity must support the next null link");
+            let next = bald_test_support_par::par(|par| Proof::read(par, cache, &request))
+                .expect("refreshed identity must support the next null link");
             let (finished, payload) = next.finish(cache, &request, Update::Null);
-            payload.into_iter().for_each(|payload| payload.save(cache));
+            payload.into_iter().for_each(|payload| bald_test_support_par::par(|par| payload.save(par, cache)));
             assert!(finished);
         }
     }
@@ -235,15 +237,15 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
         let options = PeArgs { lld_link: true, ..Default::default() };
         let request = request(&output, &transaction, &options, &diagnostics);
         assert_eq!(request.cache_side_outputs(), paths);
-        let proof = Proof::read(cache, &request);
+        let proof = bald_test_support_par::par(|par| Proof::read(par, cache, &request));
         assert_eq!(proof.is_some(), sealed);
         if let Some(proof) = proof {
             assert!(proof.rewrite_maps);
-            proof.stage(&request).unwrap();
+            bald_test_support_par::par(|par| proof.stage(par, &request)).unwrap();
             bald_test_support_par::par(|par| transaction.publish(par)).unwrap();
             assert_eq!(std::fs::read(&manifest).unwrap(), b"dependency generation");
             let (finished, payload) = proof.finish(cache, &request, Update::Null);
-            payload.into_iter().for_each(|payload| payload.save(cache));
+            payload.into_iter().for_each(|payload| bald_test_support_par::par(|par| payload.save(par, cache)));
             assert!(finished);
         }
     }

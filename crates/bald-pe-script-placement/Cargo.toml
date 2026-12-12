@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-pe-script-synthetic.workspace = true
 bald-pe-section-plan.workspace = true
 bald-pe-gnu-symbols.workspace = true

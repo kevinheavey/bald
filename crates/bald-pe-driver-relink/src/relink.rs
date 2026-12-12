@@ -84,7 +84,7 @@ fn attempt(
     {
         bald_par::temp_root(|par| bald_output_retain::restore_side(par, pdb, cache_path, PDB_KEPT));
     }
-    let Some(proof) = Proof::read(cache.read(), request) else {
+    let Some(proof) = bald_par::temp_root(|par| Proof::read(par, cache.read(), request)) else {
         if stats {
             eprintln!("bald: fast relink declined: PE side outputs changed or proof unavailable");
         }
@@ -220,7 +220,7 @@ fn attempt(
     );
     if relinked && matches!(result, Some(Ok(()))) {
         let replay =
-            proof.stage(request).and_then(|()| bald_par::temp_root(|par| request.output_transaction.publish(par)));
+            bald_par::temp_root(|par| proof.stage(par, request).and_then(|()| request.output_transaction.publish(par)));
         if let Err(error) = replay {
             result = Some(Err(error));
         } else {
@@ -229,7 +229,7 @@ fn attempt(
                 veto_null(context.cache_recorder());
             }
             if let Some(payload) = payload {
-                context.defer_before_cache(move |_, context| payload.save(context.cache_read()));
+                context.defer_before_cache(move |par, context| payload.save(par, context.cache_read()));
             }
         }
     }
@@ -548,12 +548,17 @@ fn patch(
                 let prove = || {
                     let bytes = bald_pe_incr_files::read_state(context.cache_read())?;
                     let state = bald_pe_incr_state::state::State::decode(&bytes)?;
-                    bald_pe_incr_weak_state::warnings::unchanged(
-                        context.cache_read(),
-                        &state,
-                        changed.iter().map(|(name, data)| (name.as_str(), data.as_ref())),
-                        warned.iter().filter_map(|warning| bald_pe_relink_warnings::duplicate_weak_warning(warning)),
-                    )
+                    bald_par::temp_root(|par| {
+                        bald_pe_incr_weak_state::warnings::unchanged(
+                            par,
+                            context.cache_read(),
+                            &state,
+                            changed.iter().map(|(name, data)| (name.as_str(), data.as_ref())),
+                            warned
+                                .iter()
+                                .filter_map(|warning| bald_pe_relink_warnings::duplicate_weak_warning(warning)),
+                        )
+                    })
                 };
                 prove().is_some()
             })

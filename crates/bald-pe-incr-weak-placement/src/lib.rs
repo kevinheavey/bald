@@ -17,11 +17,17 @@ fn encode(digest: [u8; 16], rows: &[(u128, u64, u32, u64)]) -> Vec<u8> {
     }
     bytes
 }
-pub fn cold(inputs: &Inputs<'_, '_>, digest: [u8; 16], needed: &BTreeSet<u128>, oi: usize) -> Option<Vec<u8>> {
+pub fn cold(
+    par: &bald_par::Par,
+    inputs: &Inputs<'_, '_>,
+    digest: [u8; 16],
+    needed: &BTreeSet<u128>,
+    oi: usize,
+) -> Option<Vec<u8>> {
     let mut rows = Vec::new();
     if !needed.is_empty() {
         let object = &inputs.objects[oi];
-        let keys = bald_pe_incr_model::keys::section_keys(object, &inputs.prepared.comdats[oi]);
+        let keys = bald_pe_incr_model::keys::section_keys(par, object, &inputs.prepared.comdats[oi]);
         for (si, key) in keys.iter().enumerate() {
             let key = name_key(key);
             if !needed.contains(&key) {

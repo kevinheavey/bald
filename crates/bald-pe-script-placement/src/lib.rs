@@ -76,6 +76,7 @@ pub fn place(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeO
     Ok(())
 }
 pub fn layout<'a>(
+    par: &bald_par::Par,
     prepared: &mut Prepared<'a>,
     pe_offset: usize,
     reuse: Option<&bald_relink_reuse::Session>,
@@ -89,7 +90,7 @@ pub fn layout<'a>(
     // Only script links pay for convergence. Every pass resolves symbols from
     // the previous placement, then sizes inputs and symbols with one evaluator.
     for _ in 0..prepared.outsecs.len().saturating_add(2).max(8) {
-        let mut symbols = bald_pe_image_layout::symbols::resolve(objects, opts, prepared)?;
+        let mut symbols = bald_pe_image_layout::symbols::resolve(par, objects, opts, prepared)?;
         let imports = bald_pe_image_layout::symbols::import_addresses(prepared);
         bald_pe_gnu_symbols::define_all(&mut symbols, objects, prepared, &imports, opts);
         let program = walk::run::<false>(prepared, objects, opts, Some(&symbols), result.headers_size)?;

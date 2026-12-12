@@ -1,6 +1,7 @@
 mod ordinary;
 use bald_coff::CoffObject;
 use bald_coff_types::align_of_characteristics;
+use bald_par::ParIteratorExt;
 use bald_pe_incr_model::FIXED_RUN;
 use bald_pe_incr_ordered_state::{Owner, Proof, Row, tracked_group};
 use bald_pe_incr_refs::policy::fixed_position;
@@ -46,7 +47,7 @@ fn record_in(
     let mut captured = par
         .iter(objects)
         .enumerate()
-        .fold(Capture::default, |mut capture, (oi, object)| {
+        .fold_par(Capture::default, |par, mut capture, (oi, object)| {
             let placements = &prepared.placements[oi];
             let mut present = 0;
             for (si, placement) in placements.iter().enumerate() {
@@ -133,7 +134,8 @@ fn record_in(
                         } else {
                             0
                         };
-                        let key = bald_pe_incr_model::keys::section_key(object, &prepared.comdats[oi], si, ordinal);
+                        let key =
+                            bald_pe_incr_model::keys::section_key(par, object, &prepared.comdats[oi], si, ordinal);
                         bald_cache_codec::write_blob(&mut bytes[id], &key);
                         if let Some((id, at)) = targets[si] {
                             capture.rows[id][at].key = key;

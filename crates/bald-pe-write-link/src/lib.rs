@@ -365,6 +365,7 @@ fn link_output<'a>(
     phase("pe-security-reserve");
     let reloc_alignment = section_overrides.apply_alignment(&mut prepared.outsecs);
     let mut image_layout = script::layout(
+        par,
         &mut prepared,
         bald_pe_write_headers::pe_offset_for(opts.dos_stub.as_deref(), opts.gnu_ld),
         opts.replan.as_deref(),
@@ -394,7 +395,7 @@ fn link_output<'a>(
     );
     let import_addresses = symbols::import_addresses(&prepared);
     let mut pseudo_owned = None;
-    let mut symbols = symbols::resolve_with_synthetics(objects, opts, &prepared, |symbols| {
+    let mut symbols = symbols::resolve_with_synthetics(par, objects, opts, &prepared, |symbols| {
         pseudo_owned = pseudo_relocs.ownership(symbols, opts.gnu_symbols);
         bald_pe_gnu_symbols::define_all(symbols, objects, &prepared, &import_addresses, opts);
         script::define(symbols, objects, &prepared, opts, image_layout.headers_size)?;
@@ -455,7 +456,7 @@ fn link_output<'a>(
     // relink is in full. A DLL's entry is optional (none under /NOENTRY); a patch that defines a missing one links in full (`missing_entry`).
     let record = record_candidate
         && (prepared.merged.is_empty()
-            || bald_pe_incr_ordered_merges::ordered_renames(&prepared, objects, opts.gnu_ld))
+            || bald_pe_incr_ordered_merges::ordered_renames(par, &prepared, objects, opts.gnu_ld))
         && (entry_definition.is_some() || opts.dll);
     let interiors = record.then(|| bald_pe_incr_refs::InteriorTargets::new(objects.len()));
     let data_crcs = bald_pe_write_prepare::data_crcs::DataCrcs::for_debug(&prepared, objects);
@@ -513,6 +514,7 @@ fn link_output<'a>(
         }
     }
     let reloc_layout = bald_pe_debug_layout::finish(
+        par,
         &mut file,
         &mut prepared,
         &mut symbols,

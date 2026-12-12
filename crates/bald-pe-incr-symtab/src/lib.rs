@@ -42,6 +42,7 @@ pub enum Plan<'a> {
 /// Avoid reading unrelated symbols when the edited objects preserve their
 /// symbol coordinates, types, selected contributions and physical addresses.
 pub fn prepare<'a>(
+    par: &bald_par::Par,
     state: &State,
     headers: &Headers,
     objects: &[(usize, CoffObject<'_>)],
@@ -60,7 +61,7 @@ pub fn prepare<'a>(
                 && objects.iter().zip(layouts).all(|((i, object), layout)| {
                     let old = &state.objects[*i];
                     state.symbol_shapes.get(*i) == Some(&bald_pe_incr_symbol_policy::symbol_shape(object))
-                        && geometry_fixed(old.detail.as_ref(), object, layout)
+                        && geometry_fixed(par, old.detail.as_ref(), object, layout)
                 }));
     if fixed && at != 0 {
         let count = u32_at(image, headers.optional - 8).ok_or("unreadable COFF symbol count")? as usize;
@@ -78,14 +79,19 @@ pub fn prepare<'a>(
     Ok(Plan::Rebuild(capture(state, headers, image)?))
 }
 
-fn geometry_fixed(old: Option<&bald_pe_incr_model::ObjectDetail>, object: &CoffObject<'_>, layout: &Layout) -> bool {
+fn geometry_fixed(
+    par: &bald_par::Par,
+    old: Option<&bald_pe_incr_model::ObjectDetail>,
+    object: &CoffObject<'_>,
+    layout: &Layout,
+) -> bool {
     let Some(old) = old else {
         return false;
     };
     let Ok(roles) = bald_pe_comdat::comdat_info(object) else {
         return false;
     };
-    let keys = bald_pe_incr_model::keys::section_keys(object, &roles);
+    let keys = bald_pe_incr_model::keys::section_keys(par, object, &roles);
     let mut previous = usize::MAX;
     object
         .symbols

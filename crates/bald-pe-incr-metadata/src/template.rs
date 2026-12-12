@@ -6,6 +6,7 @@ use bald_pe_incr_state::state::State;
 use bald_pe_incr_tables::headers::Headers;
 
 pub fn prepare(
+    par: &bald_par::Par,
     state: &mut State,
     headers: &Headers,
     objects: &[(usize, CoffObject<'_>)],
@@ -44,7 +45,7 @@ pub fn prepare(
     if roles[si].is_some() {
         return Ok(None);
     }
-    let keys = bald_pe_incr_model::keys::section_keys(object, &roles);
+    let keys = bald_pe_incr_model::keys::section_keys(par, object, &roles);
     let detail = state.objects[owner].detail.as_mut().ok_or("TLS input has no placement proof")?;
     let Some(slot) = detail.sections.iter_mut().find(|s| s.key == keys[si]) else {
         return Ok(None);

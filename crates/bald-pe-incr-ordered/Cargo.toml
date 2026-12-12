@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-pe-incr-sections.workspace = true
 bald-pe-write-headers.workspace = true
 bald-coff.workspace = true

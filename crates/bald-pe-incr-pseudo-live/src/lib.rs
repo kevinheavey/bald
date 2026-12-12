@@ -35,6 +35,7 @@ fn bits(machine: u16, rtype: u16) -> Result<Option<u32>, Decline> {
 /// Collect rows from actual placed contributions, including empty replacements
 /// for source owners whose last reference disappeared. No other owner is read.
 fn rows(
+    par: &bald_par::Par,
     state: &State<'_>,
     view: View<'_>,
     objects: &[(usize, CoffObject<'_>)],
@@ -83,7 +84,7 @@ fn rows(
                 }
                 if keys.is_none() {
                     let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
-                    keys = Some(bald_pe_incr_model::keys::section_keys(object, &roles));
+                    keys = Some(bald_pe_incr_model::keys::section_keys(par, object, &roles));
                 }
                 let keys = keys.as_ref().unwrap();
                 let rva = state.outputs[p.out as usize]
@@ -112,6 +113,7 @@ fn rows(
 // needlessly faults in its code and stack on ordinary warm links.
 #[inline(always)]
 pub fn prepare(
+    par: &bald_par::Par,
     state: &mut State<'_>,
     objects: &[(usize, CoffObject<'_>)],
     layouts: &[Layout],
@@ -119,11 +121,12 @@ pub fn prepare(
     if state.pseudo.is_none() {
         return Ok(None);
     }
-    prepare_present(state, objects, layouts)
+    prepare_present(par, state, objects, layouts)
 }
 
 #[inline(never)]
 fn prepare_present(
+    par: &bald_par::Par,
     state: &mut State<'_>,
     objects: &[(usize, CoffObject<'_>)],
     layouts: &[Layout],
@@ -136,7 +139,7 @@ fn prepare_present(
         if view.table.used == 0 && view.aliases().rows().len() == 0 {
             return Ok(None);
         }
-        let replacements = rows(state, view, objects, layouts)?;
+        let replacements = rows(par, state, view, objects, layouts)?;
         // Resolve only the imports in the regenerated runtime table. The
         // planner's unchanged path performs neither this walk nor allocation.
         let shared = std::cell::RefCell::new(&mut *state);
