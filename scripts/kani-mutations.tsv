@@ -6,6 +6,8 @@ ELF1	elf-relr	elf32_loader_recovers_exactly_three_sites	let bits = WORD * 8 - 1;
 ELF10	arm-a8	thumb_branch_roundtrip	j1 << 13 | j2 << 11	j2 << 13 | j1 << 11	super::decode(word, at) == Some((kind, target))
 ELF2	elf-relr	authenticated_loader_recovers_unique_sites	distance >= 63 * 8 || !distance.is_multiple_of(8)	distance >= 63 * 8	bits != 0 && bits & (bits - 1) == 0
 ELF3	riscv-encoding	branch_fields_and_reach_match_the_isa	(b11 << 7)	(b11 << 8)	decoded == value
+ELF4	aarch64-memtag	all_descriptor_widths_match_wide_endpoints	uleb(granules - 1, bytes);	uleb(granules, bytes);	granules * 16 == u128::from(size)
+ELF5	aarch64-memtag	late_restart_with_extended_fields_matches_fresh_bytes	            last = 0;	            last = 16;	bytes[at] == 128 + (number % 128) as u8
 ELF6	arm-a8	page_edge_hits_follow_instruction_boundaries	at += if wide { 4 } else { 2 };	at += 2;	actual == expected
 ELF8	aarch64-auth-relr	partition_and_reservation_converge_or_fall_back	packed < self.packed	packed <= self.packed	settled == initial == packed && available >= required
 ELF9	elf-loongarch	flags_require_consensus	objabi.max(f & EF_LOONGARCH_OBJABI_MASK)	objabi.min(f & EF_LOONGARCH_OBJABI_MASK)	merged == Ok(bits)
