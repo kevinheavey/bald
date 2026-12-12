@@ -19,7 +19,7 @@ pub fn compute<'link>(
             && inputs.options.script.sections.is_none()
             && inputs.options.image.magic == bald_args_elf::Magic::Normal)
     {
-        return compute_layout(diagnostics, cache, inputs, resolution, pre)
+        return bald_par::temp_root(|par| compute_layout(par, diagnostics, cache, inputs, resolution, pre))
             .map_err(bald_error_core::Error::into_anyhow);
     }
     compute_optional(diagnostics, cache, inputs, resolution, pre, args)
@@ -41,8 +41,8 @@ fn compute_optional<'link>(
         .flatten()
         .filter(|id| matches!(resolution.globals[id.index()].def, Definition::LinkerDefined))
         .filter(|_| !bald_dso_selection_policy::required::explicit_header(args.elf));
-    let layout =
-        compute_layout(diagnostics, cache, inputs, resolution, pre).map_err(bald_error_core::Error::into_anyhow)?;
+    let layout = bald_par::temp_root(|par| compute_layout(par, diagnostics, cache, inputs, resolution, pre))
+        .map_err(bald_error_core::Error::into_anyhow)?;
     let Some(id) = candidate.filter(|_| {
         inputs.options.image.headerless
             || bald_layout_types::loaded_header_address(
@@ -56,7 +56,8 @@ fn compute_optional<'link>(
     };
     drop(layout);
     rebind_missing(diagnostics, inputs, resolution, id, args)?;
-    compute_layout(diagnostics, cache, inputs, resolution, None).map_err(bald_error_core::Error::into_anyhow)
+    bald_par::temp_root(|par| compute_layout(par, diagnostics, cache, inputs, resolution, None))
+        .map_err(bald_error_core::Error::into_anyhow)
 }
 #[cold]
 fn rebind_missing<'link>(

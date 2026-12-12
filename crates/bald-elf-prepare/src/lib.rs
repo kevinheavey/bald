@@ -491,16 +491,19 @@ pub fn prepare_link_expanded<'link>(
     let cross_ref_origins = cross_ref_original.as_deref().map(|original| positions::openings(original, &raw));
     let mut prepared = if bald_performance_policy::extraction::PRODUCTION.direct_raw_members(raw_members, has_lto) {
         timer.phase("parse");
-        bald_elf_archive_prepare::prepare_raw(
-            input_context.storage(),
-            input_context.cache_recorder(),
-            output_transaction,
-            archive_options,
-            timer,
-            raw,
-            lto,
-            layout_prepopulate,
-        )?
+        bald_par::temp_root(|par| {
+            bald_elf_archive_prepare::prepare_raw(
+                par,
+                input_context.storage(),
+                input_context.cache_recorder(),
+                output_transaction,
+                archive_options,
+                timer,
+                raw,
+                lto,
+                layout_prepopulate,
+            )
+        })?
     } else {
         let (loaded, unclaimed_ir) = bald_par::temp_root(|par| {
             input_materialize::materialize_partial(
@@ -512,17 +515,20 @@ pub fn prepare_link_expanded<'link>(
             )
         })?;
         timer.phase("parse");
-        let mut prepared = bald_elf_archive_prepare::prepare_loaded(
-            input_context.storage(),
-            input_context.cache_recorder(),
-            output_transaction,
-            archive_options,
-            timer,
-            loaded,
-            lto,
-            excluded_lto_symbols,
-            layout_prepopulate,
-        )?;
+        let mut prepared = bald_par::temp_root(|par| {
+            bald_elf_archive_prepare::prepare_loaded(
+                par,
+                input_context.storage(),
+                input_context.cache_recorder(),
+                output_transaction,
+                archive_options,
+                timer,
+                loaded,
+                lto,
+                excluded_lto_symbols,
+                layout_prepopulate,
+            )
+        })?;
         prepared.unclaimed_ir = unclaimed_ir;
         prepared
     };

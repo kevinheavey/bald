@@ -2,7 +2,7 @@ use crate::{Roots, Selection};
 use anyhow::Result;
 use bald_error::implementation::integer_context as int_context;
 use bald_input_materialize::PreParsed;
-use bald_input_types::{FileId, LazySym, ObjectFile};
+use bald_input_types::{FileId, LazySym};
 use bald_performance_policy::extraction::PRODUCTION as EXTRACTION;
 use bald_resolve_extract_chosen::{Chosen, DrainOrder, forget_attempt};
 use bald_resolve_extract_demand::DemandScan;
@@ -31,7 +31,7 @@ struct Pipeline<'a, 'link> {
     pre: Option<&'a PreParsed<'link>>,
     parsed_scheduled: &'a [AtomicBool],
     archive_bytes: usize,
-    on_parsed: Option<&'a (dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>,
+    on_parsed: Option<&'a crate::OnParsed<'a, 'link>>,
     why: Option<&'a mut Vec<WhyExtract<'link>>>,
     chosen: &'a mut Chosen<'link>,
 }
@@ -42,7 +42,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     files: &[T],
     roots: Roots<'_>,
     pre: Option<&PreParsed<'link>>,
-    on_parsed: Option<&(dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>,
+    on_parsed: Option<&crate::OnParsed<'_, 'link>>,
     why: Option<&mut Vec<WhyExtract<'link>>>,
     catalog: Option<&mut Option<bald_resolve_extract_demand::DemandCatalog>>,
     values: Option<&[Provide]>,
@@ -560,7 +560,7 @@ struct Link<'a, 'link, 'table, T, R> {
     pre: Option<&'a PreParsed<'link>>,
     parsed_scheduled: &'a [AtomicBool],
     archive_bytes: usize,
-    on_parsed: Option<&'a (dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>,
+    on_parsed: Option<&'a crate::OnParsed<'a, 'link>>,
 }
 fn extract<'link, 'table, T, R>(
     par: &bald_par::Par,
@@ -840,7 +840,7 @@ where
                             (files[member].archive_name_len(), files[member].rank()),
                         ) && let Some(analyze) = on_parsed
                         {
-                            analyze(member, object);
+                            analyze(par, member, object);
                         }
                     });
                 }
