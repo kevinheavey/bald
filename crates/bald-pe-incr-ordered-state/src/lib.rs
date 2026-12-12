@@ -281,6 +281,19 @@ pub struct Groups<'a> {
     pub projected: Vec<Row>,
     pub previous: Vec<Row>,
     pub changed_rows: std::collections::BTreeMap<u32, [Vec<Row>; 2]>,
+    /// Unchanged owners whose CRT table entries a reflow moves instead of
+    /// replaying them, sorted; and where each row went. Local to a patch.
+    pub moved: Vec<u32>,
+    pub moves: Vec<Move>,
+}
+/// An unchanged owner's table row a reflow moved, in its output section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Move {
+    pub owner: u32,
+    pub output: u32,
+    pub old: u64,
+    pub new: u64,
+    pub len: u64,
 }
 impl<'a> Groups<'a> {
     pub fn new(proof: Proof<'a>) -> Self {
@@ -293,6 +306,8 @@ impl<'a> Groups<'a> {
             projected: Vec::new(),
             previous: Vec::new(),
             changed_rows: std::collections::BTreeMap::new(),
+            moved: Vec::new(),
+            moves: Vec::new(),
         }
     }
     pub fn owner(&self, id: u32) -> Option<Option<Owner>> {

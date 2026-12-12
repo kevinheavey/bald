@@ -107,3 +107,24 @@ pub fn moved(state: &State, headers: &Headers, image: &Image<'_>, numbers: &[u16
     let moved = parts.concat();
     (!moved.is_empty()).then_some((section, moved))
 }
+
+/// `moved`'s, and the unchanged owners' CRT table entries a reflow moved
+/// (`bald_pe_incr_ordered::moved`), by section.
+pub fn moved_all(state: &State, headers: &Headers, image: &Image<'_>, numbers: &[u16]) -> Vec<(u16, Vec<(u32, u32)>)> {
+    let mut sections: Vec<(u16, Vec<(u32, u32)>)> = moved(state, headers, image, numbers).into_iter().collect();
+    for m in state.ordered.as_ref().map_or(&[][..], |g| g.moves.as_slice()).iter().filter(|m| m.old != m.new) {
+        let (Some(&section), Ok(old), Ok(new)) =
+            (numbers.get(m.output as usize), u32::try_from(m.old), u32::try_from(m.new))
+        else {
+            continue;
+        };
+        match sections.iter_mut().find(|s| s.0 == section) {
+            Some((_, list)) => list.push((old, new)),
+            None => sections.push((section, vec![(old, new)])),
+        }
+    }
+    for (_, list) in &mut sections {
+        list.sort_unstable();
+    }
+    sections
+}

@@ -1255,9 +1255,18 @@ declined by the policy (over 4 GiB of changed inputs).
   it), reflowing the table cannot grow `.CRT`: not taken on.
 - A replay's budget is now checked before the users are read: reading
   750 from their archives took 1.2 s of each such fallback.
-- Not taken on: moving unchanged contributors' table rows (copying their
-  bytes and base relocations) instead of replaying them would make these
-  commits patch; Godot's and Blender's series never replay a table.
+- A reflowed CRT table now moves its unchanged contributors' entries
+  (`bald_pe_incr_ordered::moved`) rather than replaying their objects: a
+  `.CRT$X*` entry is a pointer, so its bytes and base relocations are the
+  same wherever it lies. The move updates what records it: names in the
+  row (the table's markers), the owner's slot or, for a cold owner, its
+  runs within the table's extents, the ordered proof's rows (as an
+  update of the same shape), and the PDB's section contributions
+  (`Replacing::moved`, now one list per section). A name in a moved row
+  has its users and its definer replayed (the users index lists no
+  object's uses of its own names), as for a moved definition. TLS rows
+  are addressed relative to the TLS section and other registries' rows
+  may not be pointers: those still replay every contributor.
 
 Regression check of Godot (38 commits) and Blender (60) on this: Blender
 57 patched (was 56). Godot's version bump `07e41850ef` linked in full:
