@@ -20,24 +20,38 @@ use bald_input_format::InputFormat;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 pub type ParseOutcome<'arg> = ControlFlow<String, Args<'arg>>;
-pub fn parse<'arg, I: Iterator<Item = &'arg str>>(argv: I) -> bald_error_core::Result<ParseOutcome<'arg>> {
-    parse_with_diagnostics(&Diagnostics::default(), argv)
+pub fn parse<'arg, I: Iterator<Item = &'arg str>>(
+    par: &bald_par::Par,
+    argv: I,
+) -> bald_error_core::Result<ParseOutcome<'arg>> {
+    parse_with_diagnostics(par, &Diagnostics::default(), argv)
 }
 pub fn parse_with_diagnostics<'arg, I: Iterator<Item = &'arg str>>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     argv: I,
 ) -> bald_error_core::Result<ParseOutcome<'arg>> {
     let program = std::env::args_os().next();
-    parse_with_diagnostics_and_program(diagnostics, argv, program.as_deref())
+    parse_with_diagnostics_and_program(par, diagnostics, argv, program.as_deref())
 }
 
 pub fn parse_with_diagnostics_and_program<'arg, I: Iterator<Item = &'arg str>>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     argv: I,
     program: Option<&std::ffi::OsStr>,
 ) -> bald_error_core::Result<ParseOutcome<'arg>> {
-    parse_with_diagnostics_inner(diagnostics, argv, program, Default::default(), (None, Target::Options), None, false)
-        .with_kind(ErrorKind::InvalidInvocation)
+    parse_with_diagnostics_inner(
+        par,
+        diagnostics,
+        argv,
+        program,
+        Default::default(),
+        (None, Target::Options),
+        None,
+        false,
+    )
+    .with_kind(ErrorKind::InvalidInvocation)
 }
 
 /// A link's parse: [`parse_with_diagnostics_and_program`], with the program
@@ -45,6 +59,7 @@ pub fn parse_with_diagnostics_and_program<'arg, I: Iterator<Item = &'arg str>>(
 /// its command line for the incremental layout's default. A version error
 /// records a recognized input format in `link` for diagnostic dispatch.
 pub fn parse_link<'arg, I: Iterator<Item = &'arg str>>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     argv: I,
     program: Option<&std::ffi::OsStr>,
@@ -56,17 +71,12 @@ pub fn parse_link<'arg, I: Iterator<Item = &'arg str>>(
     let program = program.or(process.as_deref());
     let mut probe_wasm = false;
     let parsed = parse_with_diagnostics_inner(
+        par,
         diagnostics,
         argv,
         program,
         incremental,
-        (
-            link.frontend,
-            Target::for_link(&mut link.frontend, |state| {
-                // `Target` keeps a plain `fn`, which cannot carry a `Par`.
-                bald_par::temp_root(|par| bald_args_native::input_format(par, state))
-            }),
-        ),
+        (link.frontend, Target::for_link(&mut link.frontend, bald_args_native::input_format, par)),
         Some((&mut probe_wasm, &mut link.version_banner, &mut link.rejected_inputs)),
         default_pe,
     )
@@ -77,7 +87,9 @@ pub fn parse_link<'arg, I: Iterator<Item = &'arg str>>(
     Ok((parsed?, probe_wasm))
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     argv: I,
     program: Option<&std::ffi::OsStr>,
@@ -275,9 +287,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 && state.common.information.print_output_format
                 && !state.input.inputs.is_empty()
             {
-                let text = bald_par::temp_root(|par| {
-                    bald_args_parser::information::infer_output_format(par, &mut state, frontend)
-                })?;
+                let text = bald_args_parser::information::infer_output_format(par, &mut state, frontend)?;
                 return Ok(ControlFlow::Break(text));
             }
             if (state.common.information.print_output_format || state.elf_link.verbose)

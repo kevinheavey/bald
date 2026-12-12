@@ -5,11 +5,14 @@ use std::ops::ControlFlow;
 use std::path::Path;
 
 fn parse<'a>(program: &str, flags: &[&'a str]) -> bald_args_types::Args<'a> {
-    let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        flags.iter().copied().chain(["input.o"]),
-        Some(OsStr::new(program)),
-    )
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            flags.iter().copied().chain(["input.o"]),
+            Some(OsStr::new(program)),
+        )
+    })
     .unwrap() else {
         panic!("unexpected print request")
     };

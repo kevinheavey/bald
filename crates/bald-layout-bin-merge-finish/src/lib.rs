@@ -33,6 +33,7 @@ enum FinishedTable<'link> {
 }
 
 pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
+    par: &bald_par::Par,
     pd: PreDedupN<'link, OFFSETS>,
     context: MergeDedupContext<'_, '_, 'link>,
     outsecs: &mut OutSecs,
@@ -186,17 +187,13 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     // scan-order results on first use: relocation apply, in the parallel
     // write, rather than this barrier. Deferred names are unallocated, so
     // fragment GC never compacts them.
-    bald_par::temp_root(|par| {
-        par.iter_mut(&mut frag_tables).zip(&frag_table_sections).enumerate().for_each_par(
-            |par, (table, (frags, &si))| {
-                if deferred[table] {
-                    return;
-                }
-                let bases = shard_base[sec_out[si.index()].index()].map(|base| base as u32);
-                // One giant table (a link's .rodata.str) would otherwise run alone.
-                par.iter_mut(&mut **frags).with_min_len(1 << 14).for_each(|f| f.out_off += bases[usize::from(f.shard)]);
-            },
-        )
+    par.iter_mut(&mut frag_tables).zip(&frag_table_sections).enumerate().for_each_par(|par, (table, (frags, &si))| {
+        if deferred[table] {
+            return;
+        }
+        let bases = shard_base[sec_out[si.index()].index()].map(|base| base as u32);
+        // One giant table (a link's .rodata.str) would otherwise run alone.
+        par.iter_mut(&mut **frags).with_min_len(1 << 14).for_each(|f| f.out_off += bases[usize::from(f.shard)]);
     });
     let results: Option<&'link [u32]> = (deferred.iter().any(|&d| d)).then(|| &storage.retain(results)[..]);
     let finish_table = |(table, (frags, &si)): (usize, (&'link mut [MergeFrag], &MergeInputId))| {
@@ -223,9 +220,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     };
     // Only a giant link's deferred tables have per-table work to spread.
     let tables: Vec<FinishedTable<'link>> = if results.is_some() {
-        bald_par::temp_root(|par| {
-            par.into_iter(frag_tables).zip(&frag_table_sections).enumerate().map(finish_table).collect()
-        })
+        par.into_iter(frag_tables).zip(&frag_table_sections).enumerate().map(finish_table).collect()
     } else {
         frag_tables.into_iter().zip(&frag_table_sections).enumerate().map(finish_table).collect()
     };

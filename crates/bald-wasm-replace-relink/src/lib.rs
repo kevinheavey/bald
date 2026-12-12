@@ -20,8 +20,9 @@ pub fn after_churn<'a>(
     if !churned || !opts.incremental {
         return false;
     }
-    let replaced = bald_elf_replace_churn::churned_paths(cache.read(), previous, current())
-        .and_then(|changes| relink(cache, opts, &changes, (false, current)));
+    let replaced =
+        bald_par::temp_root(|par| bald_elf_replace_churn::churned_paths(par, cache.read(), previous, current()))
+            .and_then(|changes| relink(cache, opts, &changes, (false, current)));
     report(opts, replaced)
 }
 
@@ -125,7 +126,7 @@ fn relink<'a>(
     bald_par::temp_root(|par| bald_wasm_incr::write_staged(par, &opts.output, file, &planned.writes, planned.size))?;
     let dirty: Vec<_> = (planned.writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
     match &changes.churn {
-        Some(churn) => bald_elf_replace_churn::commit(cache, changes, churn, &dirty),
+        Some(churn) => bald_par::temp_root(|par| bald_elf_replace_churn::commit(par, cache, changes, churn, &dirty)),
         None => bald_par::temp_root(|par| bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty)),
     }
     // The in-place patch's snapshot describes the image before this one.

@@ -1,11 +1,14 @@
 use bald_args::parse_with_diagnostics_and_program;
 
-fn parse<'a>(args: impl Iterator<Item = &'a str>) -> bald_error_core::Result<bald_args::ParseOutcome<'a>> {
-    parse_with_diagnostics_and_program(
-        &bald_args_diagnostics::Diagnostics::default(),
-        args,
-        Some(std::ffi::OsStr::new("ld.bfd")),
-    )
+fn parse<'a>(args: impl Iterator<Item = &'a str> + Send) -> bald_error_core::Result<bald_args::ParseOutcome<'a>> {
+    bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &bald_args_diagnostics::Diagnostics::default(),
+            args,
+            Some(std::ffi::OsStr::new("ld.bfd")),
+        )
+    })
 }
 use bald_args_types::Args;
 use std::ops::ControlFlow;
@@ -39,11 +42,14 @@ fn assignment_names_obey_script_token_boundaries() {
     use bald_args_diagnostics::Diagnostics;
     use std::ffi::OsStr;
     fn parse_one<'a>(program: &str, text: &'a str) -> anyhow::Result<ControlFlow<String, Args<'a>>> {
-        Ok(parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            ["--defsym", text, "a.o"].into_iter(),
-            Some(OsStr::new(program)),
-        )?)
+        Ok(bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                ["--defsym", text, "a.o"].into_iter(),
+                Some(OsStr::new(program)),
+            )
+        })?)
     }
     for program in ["ld.bfd", "ld.lld"] {
         for text in ["foo /* comment */ =42", "foo# comment\n=42", "foo\n/* comment */=42"] {
@@ -67,11 +73,14 @@ fn gnu_invalid_name_bytes_warn_without_joining_tokens() {
     use std::ffi::OsStr;
     for text in ["fooé=42", "éfoo=42", "foo@=42"] {
         let diagnostics = Diagnostics::default();
-        let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-            &diagnostics,
-            ["--defsym", text, "a.o"].into_iter(),
-            Some(OsStr::new("ld.bfd")),
-        )
+        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &diagnostics,
+                ["--defsym", text, "a.o"].into_iter(),
+                Some(OsStr::new("ld.bfd")),
+            )
+        })
         .unwrap() else {
             panic!()
         };
@@ -80,11 +89,12 @@ fn gnu_invalid_name_bytes_warn_without_joining_tokens() {
     }
     for text in ["fooébar=42", "foo@bar=42"] {
         assert!(
-            parse_with_diagnostics_and_program(
+            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
+                par,
                 &Diagnostics::default(),
                 ["--defsym", text, "a.o"].into_iter(),
                 Some(OsStr::new("ld.bfd"))
-            )
+            ))
             .is_err()
         );
     }

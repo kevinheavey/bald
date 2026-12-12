@@ -19,11 +19,14 @@ fn script_input_kinds_keep_native_byte_identity() {
             std::fs::write(&include, body).unwrap();
             std::fs::write(&top, b"INCLUDE \"include\xff.ld\"").unwrap();
             let options = ["-L", dir.to_str().unwrap(), "-T", top.to_str().unwrap(), "entry.o"];
-            let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-                &Diagnostics::default(),
-                options.into_iter(),
-                Some(OsStr::new(program)),
-            )
+            let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+                parse_with_diagnostics_and_program(
+                    par,
+                    &Diagnostics::default(),
+                    options.into_iter(),
+                    Some(OsStr::new(program)),
+                )
+            })
             .unwrap() else {
                 panic!()
             };
@@ -65,10 +68,15 @@ fn exact_native_section_selector_loads_and_retargets_the_native_file() {
     std::fs::write(&script, b"SECTIONS { .data : { \"native\xff.o\"(.data) } }").unwrap();
     for program in ["ld.bfd", "ld.lld"] {
         let options = ["-L", dir.to_str().unwrap(), "-T", script.to_str().unwrap(), "entry.o"];
-        let ControlFlow::Continue(args) =
-            parse_with_diagnostics_and_program(&Diagnostics::default(), options.into_iter(), Some(OsStr::new(program)))
-                .unwrap()
-        else {
+        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                options.into_iter(),
+                Some(OsStr::new(program)),
+            )
+        })
+        .unwrap() else {
             panic!()
         };
         let natives: Vec<_> = args

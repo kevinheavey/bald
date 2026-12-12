@@ -10,7 +10,10 @@ fn remapping_precedes_serial_and_parallel_detection_and_chroot() {
     elf[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
     Le::put_at(&mut elf, 18, 62u16);
     std::fs::write(dir.path().join("chosen.o"), elf).unwrap();
-    let parsed = bald_args::parse(["missing.o"].into_iter()).unwrap().continue_value().unwrap();
+    let parsed = bald_test_support_par::par(|par| bald_args::parse(par, ["missing.o"].into_iter()))
+        .unwrap()
+        .continue_value()
+        .unwrap();
     let input: Input<'_> = parsed.common.inputs[0].clone();
     for count in [1, 17, 160] {
         let mut inputs = vec![input.clone(); count];

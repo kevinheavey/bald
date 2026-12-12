@@ -5,8 +5,15 @@ use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 fn parse(program: &str, argv: &[&'static str]) -> Args<'static> {
-    match parse_with_diagnostics_and_program(&Diagnostics::default(), argv.iter().copied(), Some(OsStr::new(program)))
-        .unwrap()
+    match bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            argv.iter().copied(),
+            Some(OsStr::new(program)),
+        )
+    })
+    .unwrap()
     {
         ControlFlow::Continue(args) => args,
         ControlFlow::Break(text) => panic!("unexpected information: {text}"),
@@ -20,11 +27,12 @@ fn versioned_link_aliases_use_coff_grammar_and_defaults() {
         assert!(args.pe.lld_link && args.pe.force_unresolved, "{program}");
         assert_eq!(args.pe.stack_reserve, 0x100000);
         assert!(
-            parse_with_diagnostics_and_program(
+            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
+                par,
                 &Diagnostics::default(),
                 ["--gc-sections", "m.obj"].into_iter(),
                 Some(OsStr::new(program))
-            )
+            ))
             .is_ok()
         );
     }
@@ -39,11 +47,12 @@ fn versioned_darwin_and_gnu_ld_darwin_lines_select_macho() {
         assert!(args.macho.ld64_syntax && args.macho.explicit_platform_version, "{program}");
     }
     assert!(
-        parse_with_diagnostics_and_program(
+        bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
+            par,
             &Diagnostics::default(),
             ["--gc-sections", "m.o"].into_iter(),
             Some(OsStr::new("ld64.lld-23"))
-        )
+        ))
         .is_err()
     );
     let args = parse("ld", &["--gc-sections", "m.o"]);
@@ -74,8 +83,13 @@ fn last_gnu_emulation_clears_previous_pe_machine_and_llvm_keeps_first_driver() {
     assert_eq!(args.pe.machine, Some(0x8664));
     for argv in [["-m", "elf_x86_64", "-m", "i386pep", "m.o"], ["-m", "i386pep", "-m", "elf_x86_64", "m.obj"]] {
         assert!(
-            parse_with_diagnostics_and_program(&Diagnostics::default(), argv.into_iter(), Some(OsStr::new("ld.lld")))
-                .is_err()
+            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                argv.into_iter(),
+                Some(OsStr::new("ld.lld"))
+            ))
+            .is_err()
         );
     }
 }

@@ -9,8 +9,14 @@ use bald_args_elf::{BuildId, OutputKind, UndefAction, Unresolved};
 use bald_args_types::Args;
 
 fn parse_as<'arg>(program: &str, argv: &'arg [&'arg str]) -> anyhow::Result<Args<'arg>> {
-    let parsed =
-        parse_with_diagnostics_and_program(&Diagnostics::default(), argv.iter().copied(), Some(OsStr::new(program)))?;
+    let parsed = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            argv.iter().copied(),
+            Some(OsStr::new(program)),
+        )
+    })?;
     match parsed {
         ControlFlow::Continue(args) => Ok(args),
         ControlFlow::Break(_) => anyhow::bail!("unexpected print request"),
@@ -213,10 +219,12 @@ fn lld_z_cancellations_restore_section_order_and_remove_only_the_pac_target_requ
         (["-znolrodata-after-bss", "-znopac-plt", "-zforce-bti", "-zlrodata-after-bss", "-zpac-plt", "a.o"], true),
     ] {
         let diag = Diagnostics::default();
-        let args = parse_with_diagnostics_and_program(&diag, argv.into_iter(), Some(OsStr::new("ld.lld")))
-            .unwrap()
-            .continue_value()
-            .unwrap();
+        let args = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(par, &diag, argv.into_iter(), Some(OsStr::new("ld.lld")))
+        })
+        .unwrap()
+        .continue_value()
+        .unwrap();
         assert_eq!(diag.warnings(), 0);
         assert_eq!(args.elf.layout.control.lrodata_after_bss, enabled);
         assert_eq!(args.elf.linking.z_flags.cet.pac_plt, enabled);
@@ -268,11 +276,14 @@ fn macho_dylib_versions_use_independent_winners_before_validation() {
             "-dylib_compatibility_version K: malformed version\n-current_version C: malformed version"
         );
 
-        let parsed = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            ["-arch", "arm64", "-current_version", "bad", "-help"].into_iter(),
-            Some(OsStr::new(program)),
-        )
+        let parsed = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                ["-arch", "arm64", "-current_version", "bad", "-help"].into_iter(),
+                Some(OsStr::new(program)),
+            )
+        })
         .unwrap();
         assert!(matches!(parsed, ControlFlow::Break(help) if help.contains("-platform_version")));
     }
@@ -287,14 +298,17 @@ fn macho_missing_target_precedes_version_and_namespace_checks() {
             (&["-current_version"][..], "-current_version: missing argument\nmust specify -platform_version"),
         ] {
             let flags = ["-arch", "arm64", "-dylib"];
-            let parsed = bald_args::parse_link(
-                &Diagnostics::default(),
-                flags.into_iter().chain(tail.iter().copied()),
-                Some(OsStr::new(program)),
-                Default::default(),
-                &mut None.into(),
-                false,
-            );
+            let parsed = bald_test_support_par::par(|par| {
+                bald_args::parse_link(
+                    par,
+                    &Diagnostics::default(),
+                    flags.into_iter().chain(tail.iter().copied()),
+                    Some(OsStr::new(program)),
+                    Default::default(),
+                    &mut None.into(),
+                    false,
+                )
+            });
             assert_eq!(parsed.err().unwrap().to_string(), expected);
         }
     }
@@ -308,14 +322,17 @@ fn native_version_error_uses_the_input_header_only_for_a_link() {
     let flags = [input.to_str().unwrap(), "-current_version", "bad"];
     let parsed = parse_as("bald", &flags).err().unwrap();
     assert_eq!(parsed.to_string(), "-current_version bad: malformed version");
-    let error = bald_args::parse_link(
-        &Diagnostics::default(),
-        flags.into_iter(),
-        Some(OsStr::new("bald")),
-        Default::default(),
-        &mut None.into(),
-        false,
-    )
+    let error = bald_test_support_par::par(|par| {
+        bald_args::parse_link(
+            par,
+            &Diagnostics::default(),
+            flags.into_iter(),
+            Some(OsStr::new("bald")),
+            Default::default(),
+            &mut None.into(),
+            false,
+        )
+    })
     .err()
     .unwrap();
     assert_eq!(error.to_string(), "must specify -platform_version");

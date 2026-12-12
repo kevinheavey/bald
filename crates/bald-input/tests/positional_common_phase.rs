@@ -27,11 +27,14 @@ fn gnu_partial_positional_common_can_follow_a_description_before_allocation() {
                 options.push(second.to_str().unwrap().to_owned());
             }
             options.push(empty.to_str().unwrap().to_owned());
-            let args = match parse_with_diagnostics_and_program(
-                &Diagnostics::default(),
-                options.iter().map(String::as_str),
-                Some(OsStr::new("ld.bfd")),
-            )
+            let args = match bald_test_support_par::par(|par| {
+                parse_with_diagnostics_and_program(
+                    par,
+                    &Diagnostics::default(),
+                    options.iter().map(String::as_str),
+                    Some(OsStr::new("ld.bfd")),
+                )
+            })
             .unwrap()
             {
                 ControlFlow::Continue(args) => args,

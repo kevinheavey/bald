@@ -81,11 +81,14 @@ fn image_base_does_not_trim_significant_spelling() {
 }
 
 fn image_base(program: &str, options: &[&str]) -> Option<u64> {
-    match parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        options.iter().copied().chain(["input.o"]),
-        Some(OsStr::new(program)),
-    ) {
+    match bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            options.iter().copied().chain(["input.o"]),
+            Some(OsStr::new(program)),
+        )
+    }) {
         Ok(std::ops::ControlFlow::Continue(args)) => args.common.image_base,
         Ok(std::ops::ControlFlow::Break(_)) | Err(_) => None,
     }

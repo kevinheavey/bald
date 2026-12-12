@@ -6,11 +6,14 @@ use bald_args_types::Args;
 use std::{ffi::OsStr, ops::ControlFlow};
 
 fn parse_as<'a>(program: &str, options: &'a [&'a str]) -> anyhow::Result<Args<'a>> {
-    match parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        options.iter().copied(),
-        Some(OsStr::new(program)),
-    )? {
+    match bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            options.iter().copied(),
+            Some(OsStr::new(program)),
+        )
+    })? {
         ControlFlow::Continue(args) => Ok(args),
         ControlFlow::Break(_) => panic!("unexpected informational option"),
     }
@@ -92,11 +95,14 @@ fn gnu_build_id_warning_follows_final_style_and_warning_policy() {
         (vec!["-w", "--build-id=bad", "--fatal-warnings"], false),
     ] {
         let diagnostics = Diagnostics::default();
-        let args = parse_with_diagnostics_and_program(
-            &diagnostics,
-            options.iter().copied().chain(["a.o"]),
-            Some(OsStr::new("ld.bfd")),
-        )
+        let args = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &diagnostics,
+                options.iter().copied().chain(["a.o"]),
+                Some(OsStr::new("ld.bfd")),
+            )
+        })
         .unwrap();
         assert!(matches!(args, ControlFlow::Continue(_)));
         assert_eq!(diagnostics.warnings(), u64::from(ignored), "{options:?}");
@@ -126,11 +132,14 @@ fn disable_replaces_an_invalid_or_ignored_build_id() {
     for program in ["bald", "bald-elf", "ld.bfd"] {
         for disable in ["--no-build-id", "--build-id=none"] {
             let diagnostics = Diagnostics::default();
-            let result = parse_with_diagnostics_and_program(
-                &diagnostics,
-                ["--build-id=bad", disable, "input.o"].into_iter(),
-                Some(OsStr::new(program)),
-            )
+            let result = bald_test_support_par::par(|par| {
+                parse_with_diagnostics_and_program(
+                    par,
+                    &diagnostics,
+                    ["--build-id=bad", disable, "input.o"].into_iter(),
+                    Some(OsStr::new(program)),
+                )
+            })
             .unwrap();
             let ControlFlow::Continue(args) = result else { panic!("expected a link") };
             assert_eq!(args.elf.layout.build_id, None);

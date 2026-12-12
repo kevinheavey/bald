@@ -310,6 +310,7 @@ dependencies = [
  "bald-script-sections",
  "bald-script-sort-section",
  "bald-script-wrap",
+ "bald-test-support-par",
  "bald-version-script",
  "tempfile",
 ]
@@ -638,6 +639,7 @@ dependencies = [
  "bald-error",
  "bald-input-format",
  "bald-lld-lto-options",
+ "bald-par",
  "bald-symbol-pattern",
 ]
 
@@ -2452,6 +2454,7 @@ dependencies = [
  "bald-script-expr",
  "bald-script-parse",
  "bald-script-sections",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -4459,6 +4462,7 @@ dependencies = [
  "bald-elf-loongarch",
  "bald-elf-types",
  "bald-input-types",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -10601,6 +10605,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-macho-incr-changed",
  "bald-macho-patch-snapshot",
+ "bald-par",
  "rustc-hash",
 ]
 
@@ -11995,6 +12000,7 @@ dependencies = [
  "bald-special-output",
  "bald-subprocess",
  "bald-teardown-marker",
+ "bald-test-support-par",
  "bald-timing",
 ]
 

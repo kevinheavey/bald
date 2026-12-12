@@ -35,11 +35,14 @@ fn llvm_fixed_operand_aliases_reach_the_same_parser_state_as_their_expansion() {
             ] {
                 let observe = |argv: &[&str]| {
                     let diagnostics = Diagnostics::default();
-                    let args = parse_with_diagnostics_and_program(
-                        &diagnostics,
-                        argv.iter().copied(),
-                        Some(OsStr::new(program)),
-                    )
+                    let args = bald_test_support_par::par(|par| {
+                        parse_with_diagnostics_and_program(
+                            par,
+                            &diagnostics,
+                            argv.iter().copied(),
+                            Some(OsStr::new(program)),
+                        )
+                    })
                     .unwrap_or_else(|error| panic!("{program} {argv:?}: {error}"))
                     .continue_value()
                     .unwrap();

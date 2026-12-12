@@ -13,11 +13,14 @@ fn implicit_cross_emulations_follow_explicit_byte_order() {
         ("powerpc64-linux-gnu-ld", "-EL", Arch::Ppc64),
         ("riscv64-linux-gnu-ld", "-EB", Arch::Riscv64Be),
     ] {
-        let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            [option, "input.o"].into_iter(),
-            Some(OsStr::new(program)),
-        )
+        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                [option, "input.o"].into_iter(),
+                Some(OsStr::new(program)),
+            )
+        })
         .unwrap() else {
             panic!("unexpected information request");
         };

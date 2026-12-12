@@ -5,11 +5,14 @@ use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 fn parse<'a>(program: &str, args: &'a [&'a str]) -> anyhow::Result<Args<'a>> {
-    let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        args.iter().copied().chain(["input.o"]),
-        Some(OsStr::new(program)),
-    )?
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            args.iter().copied().chain(["input.o"]),
+            Some(OsStr::new(program)),
+        )
+    })?
     else {
         panic!("unexpected print request")
     };
@@ -122,8 +125,10 @@ fn a_seeded_auto_image_base_uses_the_final_gnu_emulation_before_input() {
     let program = Some(OsStr::new("x86_64-w64-mingw32-ld.bfd"));
     let diagnostics = Diagnostics::default();
     let parse = |words: &[&str]| {
-        parse_with_diagnostics_and_program(&diagnostics, words.iter().copied(), program)
-            .map(|outcome| matches!(outcome, ControlFlow::Break(_)))
+        bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(par, &diagnostics, words.iter().copied(), program)
+        })
+        .map(|outcome| matches!(outcome, ControlFlow::Break(_)))
     };
     for words in [
         vec![flag, "--version"],
@@ -172,11 +177,14 @@ fn help_with_a_selected_pe_driver_bypasses_size_value_validation() {
         ("lld-link", &["/STACK:bad", "/?"][..]),
         ("ld.lld", &["-m", "i386pep", "--heap=bad", "--help"][..]),
     ] {
-        let result = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            args.iter().copied(),
-            Some(OsStr::new(program)),
-        )
+        let result = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                args.iter().copied(),
+                Some(OsStr::new(program)),
+            )
+        })
         .unwrap();
         assert!(matches!(result, ControlFlow::Break(help) if !help.is_empty()));
     }
@@ -228,9 +236,15 @@ fn coff_relocation_conflicts_precede_the_winning_size_error() {
 fn mingw_information_requests_precede_forwarded_coff_validation() {
     for switch in ["--help", "--version"] {
         let flags = ["-m", "i386pep", "--Xlink=/fixed", "--Xlink=/dynamicbase", "--heap=invalid", switch];
-        let result =
-            parse_with_diagnostics_and_program(&Diagnostics::default(), flags.into_iter(), Some(OsStr::new("ld.lld")))
-                .unwrap();
+        let result = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                flags.into_iter(),
+                Some(OsStr::new("ld.lld")),
+            )
+        })
+        .unwrap();
         assert!(matches!(result, ControlFlow::Break(text) if !text.is_empty()));
     }
 }
@@ -267,11 +281,14 @@ fn mingw_reports_the_forwarded_spelling_and_accepts_a_later_limit() {
 #[test]
 fn automatic_coff_information_describes_the_selected_driver() {
     for (option, expected) in [("/?", "/out:"), ("--version", "LLD")] {
-        let result = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            ["/subsystem:console", option].into_iter(),
-            Some(OsStr::new("bald")),
-        )
+        let result = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                ["/subsystem:console", option].into_iter(),
+                Some(OsStr::new("bald")),
+            )
+        })
         .unwrap();
         let ControlFlow::Break(text) = result else { panic!("expected information") };
         assert!(text.contains(expected), "{text}");

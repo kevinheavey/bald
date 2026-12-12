@@ -8,14 +8,17 @@ use std::ops::ControlFlow;
 
 fn incremental(program: &str, flags: &[&str], cargo_test_or_script: bool) -> bool {
     let hints = Hints { cargo_test_or_script, ..Hints::default() };
-    let (ControlFlow::Continue(args), _) = bald_args::parse_link(
-        &Diagnostics::default(),
-        flags.iter().copied(),
-        Some(OsStr::new(program)),
-        hints,
-        &mut None.into(),
-        false,
-    )
+    let (ControlFlow::Continue(args), _) = bald_test_support_par::par(|par| {
+        bald_args::parse_link(
+            par,
+            &Diagnostics::default(),
+            flags.iter().copied(),
+            Some(OsStr::new(program)),
+            hints,
+            &mut None.into(),
+            false,
+        )
+    })
     .unwrap() else {
         panic!("expected link arguments")
     };

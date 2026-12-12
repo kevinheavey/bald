@@ -7,9 +7,10 @@ fn numeric_gnu_insert_definitions_follow_command_line() {
     let directory = tempfile::tempdir().unwrap();
     let script = directory.path().join("insert.ld");
     std::fs::write(&script, "SECTIONS { marker = 5; } INSERT AFTER .text;").unwrap();
-    let ControlFlow::Continue(mut args) =
-        parse(["-T", script.to_str().unwrap(), "--defsym=marker=256", "a.o"].into_iter()).unwrap()
-    else {
+    let ControlFlow::Continue(mut args) = bald_test_support_par::par(|par| {
+        parse(par, ["-T", script.to_str().unwrap(), "--defsym=marker=256", "a.o"].into_iter())
+    })
+    .unwrap() else {
         panic!()
     };
     bald_args_script::apply_implicit_scripts(&mut args.common, &mut args.elf, Vec::new()).unwrap();

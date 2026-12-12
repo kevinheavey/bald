@@ -15,11 +15,14 @@ fn ignored_z_options_follow_final_fatal_warning_policy() {
             (vec!["-w", "-z", "unknown", "--fatal-warnings"], false, 0),
         ] {
             let diagnostics = Diagnostics::default();
-            let result = parse_with_diagnostics_and_program(
-                &diagnostics,
-                options.iter().copied().chain(["a.o"]),
-                Some(OsStr::new(program)),
-            );
+            let result = bald_test_support_par::par(|par| {
+                parse_with_diagnostics_and_program(
+                    par,
+                    &diagnostics,
+                    options.iter().copied().chain(["a.o"]),
+                    Some(OsStr::new(program)),
+                )
+            });
             if program == "ld.bfd" && fatal {
                 assert!(
                     result
@@ -46,11 +49,14 @@ fn late_quiet_switches_suppress_early_llvm_parser_warnings() {
         ("ld64.lld", vec!["-arch", "x86_64", "-i", "-w"], 0),
     ] {
         let diagnostics = Diagnostics::default();
-        let _ = parse_with_diagnostics_and_program(
-            &diagnostics,
-            flags.into_iter().chain(["a.o"]),
-            Some(OsStr::new(program)),
-        )
+        let _ = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &diagnostics,
+                flags.into_iter().chain(["a.o"]),
+                Some(OsStr::new(program)),
+            )
+        })
         .unwrap();
         assert_eq!(diagnostics.warnings(), expected, "{program}");
     }

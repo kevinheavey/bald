@@ -64,14 +64,17 @@ fn run(
     let llvm_elf_driver = program.is_some_and(bald_args_spelling::names_ld_lld);
     let named_gnu_driver = llvm_elf_driver || program.is_some_and(bald_args_spelling::names_ld_bfd);
     let mut handoff = frontend.into();
-    let mut parsed = match args::parse_link(
-        &diagnostics,
-        argv.iter().copied(),
-        program,
-        bald_args_incremental::hints(),
-        &mut handoff,
-        named_gnu_driver && frontend == Some(InputFormat::Coff),
-    ) {
+    let mut parsed = match bald_par::temp_root(|par| {
+        args::parse_link(
+            par,
+            &diagnostics,
+            argv.iter().copied(),
+            program,
+            bald_args_incremental::hints(),
+            &mut handoff,
+            named_gnu_driver && frontend == Some(InputFormat::Coff),
+        )
+    }) {
         Ok((std::ops::ControlFlow::Continue(args), _)) => args,
         Ok((std::ops::ControlFlow::Break(text), probe_wasm)) => {
             if probe_wasm
@@ -736,19 +739,22 @@ fn run(
                         std::fs::metadata(&parsed.common.output).map_or(bald_teardown_marker::MIN_OUTPUT, |m| m.len());
                     bald_teardown_marker::hold(cache, size, began.elapsed())
                 });
-                let completion = bald_link_outcome::complete_link(
-                    cache_handles.commit(),
-                    &diagnostics,
-                    &output_transaction,
-                    &parsed,
-                    &named_output,
-                    bald_driver_reports::CommandLine { program, frontend, argv },
-                    &dependencies,
-                    timer.samples(),
-                    done_fd,
-                    redirect.as_ref(),
-                    elf_input,
-                );
+                let completion = bald_par::temp_root(|par| {
+                    bald_link_outcome::complete_link(
+                        par,
+                        cache_handles.commit(),
+                        &diagnostics,
+                        &output_transaction,
+                        &parsed,
+                        &named_output,
+                        bald_driver_reports::CommandLine { program, frontend, argv },
+                        &dependencies,
+                        timer.samples(),
+                        done_fd,
+                        redirect.as_ref(),
+                        elf_input,
+                    )
+                });
                 let outputs = output_transaction.paths();
                 // Only a committed generation may reach the cache below.
                 let committed = match completion {

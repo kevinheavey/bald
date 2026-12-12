@@ -162,9 +162,11 @@ pub fn prepare<'cmd>(
         if args.common.dependency_file.is_some() {
             return Err(Some("a dependency file needs a full link".into()));
         }
-        return bald_elf_replace_churn::churned(context.cache_read(), previous, &args.common.inputs)
-            .map(attempt)
-            .map_err(|reason| Some(format!("the relink needs a full link: {reason}")));
+        return bald_par::temp_root(|par| {
+            bald_elf_replace_churn::churned(par, context.cache_read(), previous, &args.common.inputs)
+        })
+        .map(attempt)
+        .map_err(|reason| Some(format!("the relink needs a full link: {reason}")));
     }
     let inspect = || {
         bald_par::temp_root(|par| {
@@ -343,9 +345,9 @@ fn place(
         drop(map);
         if let Some(mut state) = state {
             let revision = state.remember_for_image(cache_path, verified)?;
-            commit(cache, &attempt.changes, &[], revision);
+            bald_par::temp_root(|par| commit(par, cache, &attempt.changes, &[], revision));
         } else {
-            commit(cache, &attempt.changes, &[], None);
+            bald_par::temp_root(|par| commit(par, cache, &attempt.changes, &[], None));
             if !verified.is_empty() {
                 let mut ledger = State::default();
                 ledger.remember(verified);
@@ -436,7 +438,7 @@ fn place(
         attempt.property_options.verify_selected(&mut parsed, inputs, context, attempt.lld)?;
     }
     if replay && changed.is_empty() && matches!(&gc, complete::gc::Collection::Archive(s) if s.unchanged()) {
-        commit(cache, &attempt.changes, &[], None);
+        bald_par::temp_root(|par| commit(par, cache, &attempt.changes, &[], None));
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
         timer.phase("null-link");
         return Ok(());
@@ -599,8 +601,9 @@ fn place(
             };
             // Data that must move is read by objects the relink did not change:
             // with those laid out again too, the patch is made.
-            let patched =
-                bald_elf_replace::patch(&parsed, state.clone(), &changed, &options, loaded.generation, &replan);
+            let patched = bald_par::temp_root(|par| {
+                bald_elf_replace::patch(par, &parsed, state.clone(), &changed, &options, loaded.generation, &replan)
+            });
             break 'plan match patched {
                 Ok(patched) => break 'round (patched, bounds_unused),
                 Err(Refused::GnuProperties) if !parsed.properties_verified() => {
@@ -702,7 +705,7 @@ fn place(
     let saved =
         bald_elf_replace_again::write_and_publish(&state, (output, cache_path, transaction), attempt.parallel, write)?;
     timer.phase("replace-write");
-    commit(cache, &attempt.changes, &dirty, saved.and_then(|record| record.revision));
+    bald_par::temp_root(|par| commit(par, cache, &attempt.changes, &dirty, saved.and_then(|record| record.revision)));
     if attempt.stats {
         let of = |area: bald_elf_replace_state::Area| format!("{} of {}", area.used, area.capacity);
         let (code, constants, data, relocated) = (of(state.code), of(state.rodata), of(state.data), of(state.relro));

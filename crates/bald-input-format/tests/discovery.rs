@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 fn discover(paths: &[PathBuf]) -> Option<InputFormat> {
     let names: Vec<_> = paths.iter().map(|path| path.to_str().unwrap()).collect();
-    let args = bald_args::parse(names.into_iter()).unwrap().continue_value().unwrap();
+    let args =
+        bald_test_support_par::par(|par| bald_args::parse(par, names.into_iter())).unwrap().continue_value().unwrap();
     match bald_test_support_par::par(|par| detect_with_elf_arch(par, None, &args.common.inputs, &[])).0 {
         Detection::Recognized(format) => Some(format),
         Detection::Unknown { .. } | Detection::AmbiguousBitcode { .. } => None,
@@ -78,7 +79,10 @@ fn weak_archives_yield_to_the_first_archive_with_concrete_members() {
     std::fs::write(&coff, archive(&[member])).unwrap();
     std::fs::write(&wasm, archive(&[b"\0asm\x01\0\0\0".to_vec()])).unwrap();
     // The archive reread must use the same positional remap as its header.
-    let remapped = bald_args::parse(["logical"; 17].into_iter()).unwrap().continue_value().unwrap();
+    let remapped = bald_test_support_par::par(|par| bald_args::parse(par, ["logical"; 17].into_iter()))
+        .unwrap()
+        .continue_value()
+        .unwrap();
     let lookup = |_: &Path, position: usize| Some(if position == 16 { coff.clone() } else { empty.clone() });
     let detect = |open_target| {
         bald_test_support_par::par(|par| {
@@ -98,7 +102,8 @@ fn weak_archives_yield_to_the_first_archive_with_concrete_members() {
     // the matching LLD driver accepts an unused foreign archive.
     assert!(matches!(detect(false), Detection::Unknown { .. }));
     let weak = [empty.to_str().unwrap(), bitcode.to_str().unwrap(), empty.to_str().unwrap()];
-    let parsed = bald_args::parse(weak.into_iter()).unwrap().continue_value().unwrap();
+    let parsed =
+        bald_test_support_par::par(|par| bald_args::parse(par, weak.into_iter())).unwrap().continue_value().unwrap();
     assert!(matches!(
         bald_test_support_par::par(|par| detect_with_elf_arch(par, None, &parsed.common.inputs, &[])).0,
         Detection::AmbiguousBitcode { path } if path == bitcode

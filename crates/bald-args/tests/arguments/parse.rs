@@ -10,17 +10,20 @@ use bald_elf_types::{DF_1_GROUP, DF_1_ORIGIN, DF_ORIGIN};
 
 use bald_args::{parse, parse_with_diagnostics_and_program};
 
-fn parse_bfd<'a>(args: impl Iterator<Item = &'a str>) -> bald_error_core::Result<bald_args::ParseOutcome<'a>> {
-    parse_with_diagnostics_and_program(
-        &bald_args_diagnostics::Diagnostics::default(),
-        args,
-        Some(std::ffi::OsStr::new("ld.bfd")),
-    )
+fn parse_bfd<'a>(args: impl Iterator<Item = &'a str> + Send) -> bald_error_core::Result<bald_args::ParseOutcome<'a>> {
+    bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &bald_args_diagnostics::Diagnostics::default(),
+            args,
+            Some(std::ffi::OsStr::new("ld.bfd")),
+        )
+    })
 }
 
 // Parse from string slices, as if the program name were already skipped.
 fn p<'arg>(args: &'arg [&'arg str]) -> Result<Args<'arg>> {
-    match parse(args.iter().copied())? {
+    match bald_test_support_par::par(|par| parse(par, args.iter().copied()))? {
         ControlFlow::Continue(args) => Ok(args),
         ControlFlow::Break(_) => bail!("unexpected print-only option"),
     }
@@ -69,7 +72,7 @@ fn paths(a: &Args<'_>) -> Vec<String> {
 }
 
 fn printed(args: &[&str]) -> String {
-    match parse(args.iter().copied()).unwrap() {
+    match bald_test_support_par::par(|par| parse(par, args.iter().copied())).unwrap() {
         ControlFlow::Break(text) => text,
         ControlFlow::Continue(_) => panic!("expected print-only outcome"),
     }
@@ -87,11 +90,14 @@ fn lld_named_programs_report_lld() {
         ("ld64.lld", false),
         ("/usr/bin/lld-link.exe", false),
     ] {
-        let outcome = bald_args::parse_with_diagnostics_and_program(
-            &Default::default(),
-            ["--version"].into_iter(),
-            Some(std::ffi::OsStr::new(program)),
-        )
+        let outcome = bald_test_support_par::par(|par| {
+            bald_args::parse_with_diagnostics_and_program(
+                par,
+                &Default::default(),
+                ["--version"].into_iter(),
+                Some(std::ffi::OsStr::new(program)),
+            )
+        })
         .unwrap();
         let ControlFlow::Break(text) = outcome else {
             panic!("{program} --version linked");
@@ -108,7 +114,9 @@ fn lld_named_programs_report_lld() {
 #[test]
 fn dash_v_with_inputs_still_links() {
     for flag in ["-v", "-V"] {
-        let ControlFlow::Continue(args) = parse([flag, "main.o", "-o", "out"].into_iter()).unwrap() else {
+        let ControlFlow::Continue(args) =
+            bald_test_support_par::par(|par| parse(par, [flag, "main.o", "-o", "out"].into_iter())).unwrap()
+        else {
             panic!("{flag} with an input stopped before linking");
         };
         assert_eq!(paths(&args), ["F:main.o"]);
@@ -118,7 +126,9 @@ fn dash_v_with_inputs_still_links() {
 #[test]
 fn informational_options_return_output_without_terminating_the_process() {
     assert_eq!(printed(&["--version"]), bald_args_gnu_defaults::version(true));
-    assert!(parse(["--version", "--definitely-not-an-option"].into_iter()).is_err());
+    assert!(
+        bald_test_support_par::par(|par| parse(par, ["--version", "--definitely-not-an-option"].into_iter())).is_err()
+    );
     // GNU ld's -v without inputs only prints the version.
     assert_eq!(printed(&["-v"]), printed(&["--version"]));
     assert_eq!(printed(&["-V", "-o", "out"]), printed(&["--version"]));
@@ -160,7 +170,7 @@ fn missing_option_values_preserve_flag_diagnostics_across_targets() {
         "-T",
         "-z",
     ] {
-        let error = match parse(["a.o", flag].into_iter()) {
+        let error = match bald_test_support_par::par(|par| parse(par, ["a.o", flag].into_iter())) {
             Ok(_) => panic!("{flag} accepted a missing value"),
             Err(error) => error,
         };
@@ -182,7 +192,7 @@ fn missing_option_values_preserve_flag_diagnostics_across_targets() {
 
 #[test]
 fn parse_errors_have_a_stable_category() {
-    let error = match parse(["--definitely-not-a-bald-option"].into_iter()) {
+    let error = match bald_test_support_par::par(|par| parse(par, ["--definitely-not-a-bald-option"].into_iter())) {
         Ok(_) => panic!("unknown option was accepted"),
         Err(error) => error,
     };
@@ -369,11 +379,14 @@ fn groups_must_be_balanced_brackets() {
 #[test]
 fn lld_group_end_preserves_library_extraction_and_diagnostics() {
     let parse_lld = |args| {
-        parse_with_diagnostics_and_program(
-            &bald_args_diagnostics::Diagnostics::default(),
-            args,
-            Some(std::ffi::OsStr::new("ld.lld")),
-        )
+        bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &bald_args_diagnostics::Diagnostics::default(),
+                args,
+                Some(std::ffi::OsStr::new("ld.lld")),
+            )
+        })
     };
     let words = ["--start-lib", "one.o", "--end-group", "two.o", "--start-group", "three.o", "--end-lib", "four.o"];
     let ControlFlow::Continue(args) = parse_lld(words.as_slice().iter().copied()).unwrap() else { panic!() };
@@ -513,7 +526,9 @@ fn emulation_and_unknown_flags() {
     // So are lld's backward-reference warnings, the last switch winning.
     let backrefs = |args: &[&str]| {
         let diagnostics = bald_args_diagnostics::Diagnostics::default();
-        let parsed = bald_args::parse_with_diagnostics(&diagnostics, args.iter().copied());
+        let parsed = bald_test_support_par::par(|par| {
+            bald_args::parse_with_diagnostics(par, &diagnostics, args.iter().copied())
+        });
         assert!(parsed.is_ok());
         diagnostics.backrefs_exclude()
     };
@@ -1385,11 +1400,14 @@ fn late_libraries_inherit_final_search_mode_separately_from_static_output() {
 
 #[test]
 fn lld_search_paths_expand_only_equals_sysroot_marker() {
-    let ControlFlow::Continue(args) = bald_args::parse_with_diagnostics_and_program(
-        &Default::default(),
-        ["-nostdlib", "--sysroot=/sdk", "-L=/lib", "-L$SYSROOT/lib", "-L${SYSROOT}/lib", "a.o"].into_iter(),
-        Some(std::ffi::OsStr::new("ld.lld")),
-    )
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        bald_args::parse_with_diagnostics_and_program(
+            par,
+            &Default::default(),
+            ["-nostdlib", "--sysroot=/sdk", "-L=/lib", "-L$SYSROOT/lib", "-L${SYSROOT}/lib", "a.o"].into_iter(),
+            Some(std::ffi::OsStr::new("ld.lld")),
+        )
+    })
     .unwrap() else {
         panic!("unexpected information request")
     };
@@ -1425,11 +1443,14 @@ fn memory_seal_options_use_the_last_explicit_request() {
 #[test]
 fn lld_does_not_request_gnu_memory_sealing() {
     for keyword in ["memory-seal", "nomemory-seal"] {
-        let ControlFlow::Continue(args) = bald_args::parse_with_diagnostics_and_program(
-            &Default::default(),
-            ["-z", keyword, "a.o"].into_iter(),
-            Some(std::ffi::OsStr::new("ld.lld")),
-        )
+        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+            bald_args::parse_with_diagnostics_and_program(
+                par,
+                &Default::default(),
+                ["-z", keyword, "a.o"].into_iter(),
+                Some(std::ffi::OsStr::new("ld.lld")),
+            )
+        })
         .unwrap() else {
             panic!("unexpected information request")
         };
@@ -1448,11 +1469,14 @@ fn legacy_gnu_debug_compression_reports_the_emitted_format() {
                 if separate { vec!["--compress-debug-sections", value, "o.o"] } else { vec![joined.as_str(), "o.o"] };
             let diagnostics = bald_args_diagnostics::Diagnostics::default();
             diagnostics.retain_warnings();
-            let ControlFlow::Continue(args) = bald_args::parse_with_diagnostics_and_program(
-                &diagnostics,
-                argv.iter().copied(),
-                Some(std::ffi::OsStr::new("ld.bfd")),
-            )
+            let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+                bald_args::parse_with_diagnostics_and_program(
+                    par,
+                    &diagnostics,
+                    argv.iter().copied(),
+                    Some(std::ffi::OsStr::new("ld.bfd")),
+                )
+            })
             .unwrap() else {
                 panic!("unexpected information request")
             };
@@ -1462,11 +1486,14 @@ fn legacy_gnu_debug_compression_reports_the_emitted_format() {
                 diagnostics.take_retained_warnings(),
                 ["--compress-debug-sections=zlib-gnu: writing zlib-gabi sections"]
             );
-            let error = bald_args::parse_with_diagnostics_and_program(
-                &Default::default(),
-                argv.iter().copied(),
-                Some(std::ffi::OsStr::new("ld.lld")),
-            )
+            let error = bald_test_support_par::par(|par| {
+                bald_args::parse_with_diagnostics_and_program(
+                    par,
+                    &Default::default(),
+                    argv.iter().copied(),
+                    Some(std::ffi::OsStr::new("ld.lld")),
+                )
+            })
             .err()
             .unwrap();
             assert!(error.to_string().contains("unsupported --compress-debug-sections mode"));

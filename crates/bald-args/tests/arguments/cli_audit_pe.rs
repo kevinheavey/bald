@@ -9,7 +9,14 @@ use std::ops::ControlFlow;
 use std::path::Path;
 
 fn parse<'a>(program: &str, argv: &[&'a str]) -> anyhow::Result<ControlFlow<String, Args<'a>>> {
-    Ok(parse_with_diagnostics_and_program(&Diagnostics::default(), argv.iter().copied(), Some(OsStr::new(program)))?)
+    Ok(bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            argv.iter().copied(),
+            Some(OsStr::new(program)),
+        )
+    })?)
 }
 
 fn parsed<'a>(program: &str, argv: &[&'a str]) -> anyhow::Result<Args<'a>> {

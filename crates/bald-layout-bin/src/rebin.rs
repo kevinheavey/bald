@@ -89,7 +89,7 @@ impl<'a, 'link> CodeRebin<'a, 'link> {
                 false,
             );
         }
-        if !bin.graft_code(&core) {
+        if !bald_par::temp_root(|par| bin.graft_code(par, &core)) {
             return Ok(None);
         }
         bin.merge_writes = std::mem::take(writes);

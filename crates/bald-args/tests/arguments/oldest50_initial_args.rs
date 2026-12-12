@@ -30,11 +30,14 @@ fn lld_call_graph_defaults_preserve_explicit_algorithm_selection() {
         ("ld.lld", vec!["--call-graph-profile-sort=hfsort"], "Hfsort"),
         ("ld.lld", vec!["--call-graph-profile-sort=cdsort"], "Cdsort"),
     ] {
-        let parsed = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            flags.into_iter().chain(["input.o"]),
-            Some(OsStr::new(program)),
-        )
+        let parsed = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                flags.into_iter().chain(["input.o"]),
+                Some(OsStr::new(program)),
+            )
+        })
         .unwrap();
         let ControlFlow::Continue(args) = parsed else { panic!("unexpected printing") };
         assert_eq!(format!("{:?}", args.elf.optimization.call_graph_profile_sort), expected);
@@ -54,11 +57,14 @@ fn lld_plugin_aliases_select_linker_owned_artifacts_in_every_accepted_spelling()
             vec!["--plugin-opt".into(), name.into()],
             vec!["-plugin-opt".into(), name.into()],
         ] {
-            let parsed = parse_with_diagnostics_and_program(
-                &Diagnostics::default(),
-                options.iter().map(String::as_str).chain(["input.o"]),
-                Some(OsStr::new("ld.lld")),
-            )
+            let parsed = bald_test_support_par::par(|par| {
+                parse_with_diagnostics_and_program(
+                    par,
+                    &Diagnostics::default(),
+                    options.iter().map(String::as_str).chain(["input.o"]),
+                    Some(OsStr::new("ld.lld")),
+                )
+            })
             .unwrap();
             let ControlFlow::Continue(args) = parsed else { panic!("unexpected printing") };
             assert_eq!(args.elf.linking.plugin_opts, [expected]);
@@ -66,19 +72,23 @@ fn lld_plugin_aliases_select_linker_owned_artifacts_in_every_accepted_spelling()
     }
     for option in ["--plugin-opt", "-plugin-opt"] {
         assert!(
-            parse_with_diagnostics_and_program(
+            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
+                par,
                 &Diagnostics::default(),
                 [option].into_iter(),
                 Some(OsStr::new("ld.lld"))
-            )
+            ))
             .is_err()
         );
     }
-    let parsed = parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        ["--plugin-opt=time-trace=trace.json", "input.o"].into_iter(),
-        Some(OsStr::new("ld.lld")),
-    )
+    let parsed = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            ["--plugin-opt=time-trace=trace.json", "input.o"].into_iter(),
+            Some(OsStr::new("ld.lld")),
+        )
+    })
     .unwrap();
     let ControlFlow::Continue(args) = parsed else { panic!("unexpected printing") };
     assert_eq!(args.common.time_trace.as_deref(), Some(std::path::Path::new("trace.json")));
@@ -88,11 +98,14 @@ fn lld_plugin_aliases_select_linker_owned_artifacts_in_every_accepted_spelling()
 #[test]
 fn gnu_remap_scope_distinguishes_repeated_occurrences_of_the_same_path() {
     for program in ["ld.bfd", "ld.lld"] {
-        let parsed = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            ["a.o", "--remap-inputs=a.o=b.o", "a.o"].into_iter(),
-            Some(OsStr::new(program)),
-        )
+        let parsed = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                ["a.o", "--remap-inputs=a.o=b.o", "a.o"].into_iter(),
+                Some(OsStr::new(program)),
+            )
+        })
         .unwrap();
         let ControlFlow::Continue(args) = parsed else { panic!("unexpected printing") };
         let remap = args.elf.optimization.input_remap().unwrap();

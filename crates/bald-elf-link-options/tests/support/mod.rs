@@ -29,7 +29,9 @@ pub fn dso_link<T>(
             .unwrap();
     library.big_endian = big_endian;
     let libraries = [library];
-    let std::ops::ControlFlow::Continue(mut parsed) = bald_args::parse([name].into_iter()).unwrap() else {
+    let std::ops::ControlFlow::Continue(mut parsed) =
+        bald_test_support_par::par(|par| bald_args::parse(par, [name].into_iter())).unwrap()
+    else {
         panic!("expected link arguments")
     };
     configure(&mut parsed.elf);

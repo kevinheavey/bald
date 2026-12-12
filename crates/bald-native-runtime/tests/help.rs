@@ -3,7 +3,9 @@ use bald_native_types::help_for;
 
 #[test]
 fn help_names_each_executable() {
-    let std::ops::ControlFlow::Break(help) = bald_args::parse(["--help"].into_iter()).unwrap() else {
+    let std::ops::ControlFlow::Break(help) =
+        bald_test_support_par::par(|par| bald_args::parse(par, ["--help"].into_iter())).unwrap()
+    else {
         panic!("--help did not return text");
     };
     for (target, title) in [

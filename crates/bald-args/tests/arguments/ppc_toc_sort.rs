@@ -11,9 +11,10 @@ fn gnu_toc_sort_is_enabled_by_default_and_the_last_option_wins() {
         (vec!["--no-toc-sort", "--toc-sort", "input.o"], false),
         (vec!["--toc-sort", "--no-toc-sort", "input.o"], true),
     ] {
-        let parsed =
-            parse_with_diagnostics_and_program(&Diagnostics::default(), flags.into_iter(), Some(OsStr::new("ld")))
-                .unwrap();
+        let parsed = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(par, &Diagnostics::default(), flags.into_iter(), Some(OsStr::new("ld")))
+        })
+        .unwrap();
         let ControlFlow::Continue(args) = parsed else { panic!("unexpected print request") };
         assert_eq!(args.elf.layout.control.no_toc_sort, disabled);
     }
